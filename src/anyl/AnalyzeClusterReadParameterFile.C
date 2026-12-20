@@ -24,11 +24,11 @@
 
 /* function prototypes */
 
-Eint AnalyzeClusterReadParameterFile(char *filename, Eint &NumberOfCenters, FLOAT *CenterList[],
-                                     AnalyzeClusterParameters *parm)
+int AnalyzeClusterReadParameterFile(char *filename, int &NumberOfCenters, FLOAT *CenterList[],
+                                    AnalyzeClusterParameters *parm)
 
 {
-  Eint dim, ret, j;
+  int dim, ret, j;
   char line[MAX_LINE_LENGTH], *char_dummy = new char[MAX_LINE_LENGTH];
   FLOAT center[MAX_DIMENSION], float_dummy;
 

@@ -25,14 +25,14 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid) {
+int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kParticles,
                       enzo::target::AccessMode::kReadOnly); /* declarations */
 
-  Eint dim, i;
+  int dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION], Width[MAX_DIMENSION];
   Real r, fanalytic = 0.0, fradial, ftang;
 

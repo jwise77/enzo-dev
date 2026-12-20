@@ -83,12 +83,12 @@ inline void FillHLLDConservedState(Real U[], Real rho, Real S_M, Real vy, Real v
 
 }  // namespace
 
-Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Eint ActiveSize) {
+int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, int ActiveSize) {
   Real Ul[MAX_NUMBER_OF_BARYON_FIELDS], Ur[MAX_NUMBER_OF_BARYON_FIELDS],
       Fl[MAX_NUMBER_OF_BARYON_FIELDS], Fr[MAX_NUMBER_OF_BARYON_FIELDS],
       Us[MAX_NUMBER_OF_BARYON_FIELDS], Uss[MAX_NUMBER_OF_BARYON_FIELDS];
 
-  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+  for (int n = 0; n < ActiveSize + 1; ++n) {
     const auto sl = enzo::rk::BuildMHDSideStateTotalPressure(priml, n, Ul, Fl);
     const auto sr = enzo::rk::BuildMHDSideStateTotalPressure(primr, n, Ur, Fr);
 
@@ -97,7 +97,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Ein
     const Real S_r = enzo::max(sl.vx, sr.vx) + enzo::max(sl.cf, sr.cf);
 
     if (S_l > 0) {
-      for (Eint field = 0; field < NEQ_MHD; ++field) {
+      for (int field = 0; field < NEQ_MHD; ++field) {
         if (field == iPhi) {
           continue;
         }
@@ -107,7 +107,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Ein
       continue;
     }
     if (S_r < 0) {
-      for (Eint field = 0; field < NEQ_MHD; ++field) {
+      for (int field = 0; field < NEQ_MHD; ++field) {
         if (field == iPhi) {
           continue;
         }
@@ -136,7 +136,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Ein
       const Real Ecr_s = CRModel ? side.Ecr * (S - side.vx) / (S - S_M) : Real(0.0);
       FillHLLDConservedState(Us, st.rho_s, S_M, st.vy_s, st.vz_s, st.etot_s, side.eint, Bx, st.By_s,
                              st.Bz_s, side.Phi, Ecr_s);
-      for (Eint field = 0; field < NEQ_MHD; ++field) {
+      for (int field = 0; field < NEQ_MHD; ++field) {
         if (field == iPhi) {
           continue;
         }
@@ -180,7 +180,7 @@ Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Ein
                              st.Bz_s, side.Phi, Ecr_s);
       FillHLLDConservedState(Uss, st.rho_s, S_M, vy_ss, vz_ss, etot_ss, side.eint, Bx, By_ss, Bz_ss,
                              side.Phi, Ecr_s);
-      for (Eint field = 0; field < NEQ_MHD; ++field) {
+      for (int field = 0; field < NEQ_MHD; ++field) {
         if (field == iPhi) {
           continue;
         }

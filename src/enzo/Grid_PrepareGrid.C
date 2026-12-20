@@ -36,11 +36,11 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
-void grid::PrepareGrid(Eint Rank, Eint GridDim[], FLOAT LeftEdge[], FLOAT RightEdge[],
-                       Eint NumParticles) {
+void grid::PrepareGrid(int Rank, int GridDim[], FLOAT LeftEdge[], FLOAT RightEdge[],
+                       int NumParticles) {
   /* debugging code */
   /*
   if (debug) {
@@ -54,7 +54,7 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[], FLOAT LeftEdge[], FLOAT RightE
   }
 */
 
-  Eint dim;
+  int dim;
 
   /* Set Particle quantities. */
 
@@ -82,10 +82,10 @@ void grid::PrepareGrid(Eint Rank, Eint GridDim[], FLOAT LeftEdge[], FLOAT RightE
 
   this->PrepareGridDerivedQuantities();
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
   }
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
   }
 
 #ifdef TRANSFER

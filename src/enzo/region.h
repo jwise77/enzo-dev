@@ -4,9 +4,9 @@
 #define REGION_DEFINED__
 
 struct region {
-  Eint StartIndex[MAX_DIMENSION];
-  Eint RegionDim[MAX_DIMENSION];
-  Eint Processor;
+  int StartIndex[MAX_DIMENSION];
+  int RegionDim[MAX_DIMENSION];
+  int Processor;
   Real *Data;
 };
 
@@ -19,7 +19,7 @@ struct commSndRcv {
 
 struct commSndRcv {
   struct region *Sends, *Receives;
-  Eint sends, receives, SendSize, ReceiveSize;
+  int sends, receives, SendSize, ReceiveSize;
 };
 
 /* int first_pass = 0; */

@@ -38,34 +38,34 @@ class ParticleAttributeHandler {
   MPI_Datatype mpitype;
 #endif
   hid_t hdf5type;
-  Eint element_size;
-  Eint offset;
+  int element_size;
+  int offset;
 
   virtual ~ParticleAttributeHandler() = default;
 
   virtual void SetAttribute(char **buffer, ActiveParticleType *pp) = 0;
 
-  virtual Eint GetAttribute(char **buffer, ActiveParticleType *pp) = 0;
+  virtual int GetAttribute(char **buffer, ActiveParticleType *pp) = 0;
 
   virtual void PrintAttribute(ActiveParticleType *pp) = 0;
 
   virtual bool IsVectorAttribute() const { return false; }
 
-  virtual Eint GetInstanceSize(ActiveParticleType * /*pp*/) const { return this->element_size; }
+  virtual int GetInstanceSize(ActiveParticleType * /*pp*/) const { return this->element_size; }
 
-  virtual Eint GetVectorLength(ActiveParticleType * /*pp*/) const { return 1; }
+  virtual int GetVectorLength(ActiveParticleType * /*pp*/) const { return 1; }
 
-  virtual void PackPaddedVector(char ** /*buffer*/, ActiveParticleType * /*pp*/,
-                                Eint /*padded_len*/, double /*pad_value*/) const {}
+  virtual void PackPaddedVector(char ** /*buffer*/, ActiveParticleType * /*pp*/, int /*padded_len*/,
+                                double /*pad_value*/) const {}
 
   virtual void UnpackPaddedVector(char ** /*buffer*/, ActiveParticleType * /*pp*/,
-                                  Eint /*stored_len*/, double /*pad_value*/) const {}
+                                  int /*stored_len*/, double /*pad_value*/) const {}
 };
 
 template <class APClass, typename Type, Type APClass::*var>
 class Handler : public ParticleAttributeHandler {
  public:
-  Handler(std::string name, Eint offset = 0) {
+  Handler(std::string name, int offset = 0) {
     this->name = name;
     this->offset = offset;
 
@@ -82,7 +82,7 @@ class Handler : public ParticleAttributeHandler {
     *buffer += sizeof(Type);
   }
 
-  Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
+  int GetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
     std::memcpy(*buffer, &(pp->*var), sizeof(Type));
     *buffer += sizeof(Type);
@@ -95,10 +95,10 @@ class Handler : public ParticleAttributeHandler {
   }
 };
 
-template <class APClass, typename Type, Eint N, Type (APClass::*var)[N]>
+template <class APClass, typename Type, int N, Type (APClass::*var)[N]>
 class ArrayHandler : public ParticleAttributeHandler {
  public:
-  ArrayHandler(std::string name, Eint offset = 0) {
+  ArrayHandler(std::string name, int offset = 0) {
     this->name = name;
     this->offset = offset;
 
@@ -131,7 +131,7 @@ class ArrayHandler : public ParticleAttributeHandler {
     }
   }
 
-  Eint GetAttribute(char **buffer, ActiveParticleType *pp_) {
+  int GetAttribute(char **buffer, ActiveParticleType *pp_) {
     APClass *pp = static_cast<APClass *>(pp_);
 
     /* For everything except particle_position and particle_velocity
@@ -157,33 +157,33 @@ class ArrayHandler : public ParticleAttributeHandler {
 template <class APClass, typename Type, std::vector<Type> APClass::*var>
 class VectorHandler : public ParticleAttributeHandler {
  public:
-  VectorHandler(std::string name, Eint offset = 0) {
+  VectorHandler(std::string name, int offset = 0) {
     this->name = name;
     this->offset = offset;
 #ifdef USE_MPI
     this->mpitype = enzo::mpi_type<Type>();
 #endif
     this->hdf5type = enzo::hdf5_mem_type<Type>();
-    this->element_size = static_cast<Eint>(sizeof(Type));
+    this->element_size = static_cast<int>(sizeof(Type));
   }
 
   bool IsVectorAttribute() const override { return true; }
 
-  Eint GetInstanceSize(ActiveParticleType *pp_) const override {
+  int GetInstanceSize(ActiveParticleType *pp_) const override {
     const APClass *pp = static_cast<const APClass *>(pp_);
-    return static_cast<Eint>(sizeof(Eint) + (pp->*var).size() * sizeof(Type));
+    return static_cast<int>(sizeof(int) + (pp->*var).size() * sizeof(Type));
   }
 
-  Eint GetVectorLength(ActiveParticleType *pp_) const override {
+  int GetVectorLength(ActiveParticleType *pp_) const override {
     const APClass *pp = static_cast<const APClass *>(pp_);
-    return static_cast<Eint>((pp->*var).size());
+    return static_cast<int>((pp->*var).size());
   }
 
   void SetAttribute(char **buffer, ActiveParticleType *pp_) override {
     APClass *pp = static_cast<APClass *>(pp_);
-    Eint len = 0;
-    std::memcpy(&len, *buffer, sizeof(Eint));
-    *buffer += sizeof(Eint);
+    int len = 0;
+    std::memcpy(&len, *buffer, sizeof(int));
+    *buffer += sizeof(int);
     if (len < 0) {
       ENZO_VFAIL("VectorHandler::SetAttribute: negative vector length {} for '{}'", len,
                  this->name);
@@ -197,39 +197,39 @@ class VectorHandler : public ParticleAttributeHandler {
     }
   }
 
-  Eint GetAttribute(char **buffer, ActiveParticleType *pp_) override {
+  int GetAttribute(char **buffer, ActiveParticleType *pp_) override {
     APClass *pp = static_cast<APClass *>(pp_);
     const auto &vec = pp->*var;
-    const Eint len = static_cast<Eint>(vec.size());
-    std::memcpy(*buffer, &len, sizeof(Eint));
-    *buffer += sizeof(Eint);
+    const int len = static_cast<int>(vec.size());
+    std::memcpy(*buffer, &len, sizeof(int));
+    *buffer += sizeof(int);
     const std::size_t nbytes = vec.size() * sizeof(Type);
     if (nbytes > 0) {
       std::memcpy(*buffer, vec.data(), nbytes);
       *buffer += nbytes;
     }
-    return static_cast<Eint>(sizeof(Eint) + nbytes);
+    return static_cast<int>(sizeof(int) + nbytes);
   }
 
-  void PackPaddedVector(char **buffer, ActiveParticleType *pp_, Eint padded_len,
+  void PackPaddedVector(char **buffer, ActiveParticleType *pp_, int padded_len,
                         double pad_value) const override {
     const APClass *pp = static_cast<const APClass *>(pp_);
     const auto &vec = pp->*var;
-    const Eint ncopy =
-        (static_cast<Eint>(vec.size()) < padded_len) ? static_cast<Eint>(vec.size()) : padded_len;
+    const int ncopy =
+        (static_cast<int>(vec.size()) < padded_len) ? static_cast<int>(vec.size()) : padded_len;
     if (ncopy > 0) {
       const std::size_t nbytes = static_cast<std::size_t>(ncopy) * sizeof(Type);
       std::memcpy(*buffer, vec.data(), nbytes);
       *buffer += nbytes;
     }
     const Type sentinel = static_cast<Type>(pad_value);
-    for (Eint idx = ncopy; idx < padded_len; idx++) {
+    for (int idx = ncopy; idx < padded_len; idx++) {
       std::memcpy(*buffer, &sentinel, sizeof(Type));
       *buffer += sizeof(Type);
     }
   }
 
-  void UnpackPaddedVector(char **buffer, ActiveParticleType *pp_, Eint stored_len,
+  void UnpackPaddedVector(char **buffer, ActiveParticleType *pp_, int stored_len,
                           double pad_value) const override {
     if (stored_len < 0) {
       ENZO_VFAIL("VectorHandler::UnpackPaddedVector: negative stored_len {} for '{}'", stored_len,

@@ -23,12 +23,12 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::PressurelessCollapseInitializeGrid(Eint PressurelessCollapseDirection,
-                                              Real PressurelessCollapseInitialDensity,
-                                              Eint PressurelessCollapseNumberOfCells) {
+int grid::PressurelessCollapseInitializeGrid(int PressurelessCollapseDirection,
+                                             Real PressurelessCollapseInitialDensity,
+                                             int PressurelessCollapseNumberOfCells) {
   /* declarations */
 
-  Eint Divisor, index, size, dim, i;
+  int Divisor, index, size, dim, i;
 
   /* error check */
 

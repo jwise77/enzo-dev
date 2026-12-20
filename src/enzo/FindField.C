@@ -19,8 +19,8 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
-Eint FindField(Eint field, Eint farray[], Eint numfields) {
-  for (Eint i = 0; i < numfields; i++)
+int FindField(int field, int farray[], int numfields) {
+  for (int i = 0; i < numfields; i++)
     if (field == farray[i])
       return i;
 

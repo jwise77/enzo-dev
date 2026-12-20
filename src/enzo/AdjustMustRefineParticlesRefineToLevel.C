@@ -43,7 +43,7 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level) {
+int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level) {
   if (MustRefineParticlesRefineToLevelAutoAdjust == FALSE || EL_level != 0)
     return SUCCESS;
 
@@ -56,7 +56,7 @@ Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level
   }
 
   const double ln2 = 0.69314718;
-  Eint MustRefineParticlesRefineToLevel_prev = MustRefineParticlesRefineToLevel;
+  int MustRefineParticlesRefineToLevel_prev = MustRefineParticlesRefineToLevel;
 
   /* Compute Units. */
 
@@ -72,9 +72,9 @@ Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level
   //          = MustRefineParticlesRefineToLevelAutoAdjust
 
   MustRefineParticlesRefineToLevel =
-      (Eint)floor(log(LengthUnits / MetaData->TopGridDims[0] /
-                      MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) /
-                  ln2);
+      (int)floor(log(LengthUnits / MetaData->TopGridDims[0] /
+                     MustRefineParticlesRefineToLevelAutoAdjust / pc_cm) /
+                 ln2);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(

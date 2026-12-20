@@ -31,14 +31,14 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
-Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                      TopGridData &MetaData) {
+int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                     TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 

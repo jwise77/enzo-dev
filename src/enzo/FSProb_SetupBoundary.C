@@ -62,12 +62,12 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-Eint FSProb::SetupBoundary(Eint Dim, Eint Face, Eint BdryConst, Real *BdryData) {
+int FSProb::SetupBoundary(int Dim, int Face, int BdryConst, Real *BdryData) {
   //   if (debug)
   //     printf("Entering FSProb::SetupBoundary routine\n");
 
   // local variables
-  Eint size, facesize, index, i;
+  int size, facesize, index, i;
 
   // Error check
   if ((Dim < 0) || (Dim >= rank)) {

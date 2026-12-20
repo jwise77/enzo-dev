@@ -17,7 +17,7 @@ c -------------------------------------------------------------------
 
 !     Arguments
 
-        INTG_PREC in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal
+        integer(kind=4) in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal
         R_PREC    de(in,jn,kn),   HI(in,jn,kn),   HII(in,jn,kn),
      &         HeI(in,jn,kn), HeII(in,jn,kn), HeIII(in,jn,kn)
         R_PREC    HM(in,jn,kn),  H2I(in,jn,kn), H2II(in,jn,kn)
@@ -27,7 +27,7 @@ c -------------------------------------------------------------------
 
 !     locals
 
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
 
 !     Multiply all fields by factor (1/a^3 or a^3)
 
@@ -93,7 +93,7 @@ c -------------------------------------------------------------------
 
 !     Arguments
 
-        INTG_PREC in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal
+        integer(kind=4) in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal
         R_PREC     d(in,jn,kn)
         R_PREC    de(in,jn,kn),   HI(in,jn,kn),   HII(in,jn,kn),
      &         HeI(in,jn,kn), HeII(in,jn,kn), HeIII(in,jn,kn)
@@ -103,7 +103,7 @@ c -------------------------------------------------------------------
 
 !     locals
 
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
 
 !     Multiply all fields by factor (1/a^3 or a^3)
 
@@ -189,13 +189,13 @@ c -------------------------------------------------------------------
 
 !     Arguments
 
-        INTG_PREC is, ie, imax, iradtype, iradshield, nratec,
+        integer(kind=4) is, ie, imax, iradtype, iradshield, nratec,
      &          in, jn, kn, ispecies, ithreebody, j, k,
      &          idust, ndratec, iradtrans
         R_PREC temstart, temend, tgas1d(in), dom,
      &          dtemstart, dtemend
         real*8 coolunit, tbase1, xbase1, dx_cgs
-        LOGIC_PREC itmask(imax)
+        logical(kind=4) itmask(imax)
 
 !     Chemistry rates as a function of temperature
 
@@ -234,13 +234,13 @@ c -------------------------------------------------------------------
 
 !     1D temporaries (passed in)
 
-        INTG_PREC indixe(imax)
+        integer(kind=4) indixe(imax)
         R_PREC t1(imax), t2(imax), logtem(imax), tdef(imax),
      &       tdust(imax), metallicity(imax)
 
 !     1D temporaries (not passed in)
 
-        INTG_PREC d_indixe(imax)
+        integer(kind=4) d_indixe(imax)
         R_PREC d_t1(imax), d_t2(imax), d_logtem(imax), d_tdef(imax),
      &       dusti1(imax), dusti2(imax), divrhoa(6)
 
@@ -252,7 +252,7 @@ c -------------------------------------------------------------------
 
 !     locals
 
-        INTG_PREC i, n1
+        integer(kind=4) i, n1
         R_PREC factor, x, logtem0, logtem9, dlogtem, nh,
      &       d_logtem0, d_logtem9, d_dlogtem, divrho, N_H2, f_shield,
      &       b_doppler, l_sobolev, alpha, c1, c2, c3, c4, c5, a1, a2
@@ -275,7 +275,7 @@ c -------------------------------------------------------------------
 !        Find index into tble and precompute interpolation values
 
             indixe(i) = min(nratec-1, max(1,
-     &           int((logtem(i)-logtem0)/dlogtem,IKIND)+1))
+     &           int((logtem(i)-logtem0)/dlogtem,4)+1))
             t1(i) = (logtem0 + (indixe(i) - 1)*dlogtem)
             t2(i) = (logtem0 + (indixe(i)    )*dlogtem)
             tdef(i) = (logtem(i) - t1(i)) / (t2(i) - t1(i))
@@ -404,7 +404,7 @@ c -------------------------------------------------------------------
 !                 Find index into table and precompute interpolation values
 
                 d_indixe(i) = min(ndratec-1, max(1,
-     &               int((d_logtem(i)-d_logtem0)/d_dlogtem,IKIND)+1))
+     &               int((d_logtem(i)-d_logtem0)/d_dlogtem,4)+1))
                 d_t1(i) = (d_logtem0 + (d_indixe(i) - 1)*d_dlogtem)
                 d_t2(i) = (d_logtem0 + (d_indixe(i)    )*d_dlogtem)
                 d_tdef(i) = (d_logtem(i) - d_t1(i)) /
@@ -591,11 +591,11 @@ c               endif
 
 !     arguments
 
-        INTG_PREC ispecies, idust, is, ie, j, k, in, jn, kn,
+        integer(kind=4) ispecies, idust, is, ie, j, k, in, jn, kn,
      &       iradtrans, irt_honly
         R_PREC dedot(in), HIdot(in), dom
         real*8 edot(in)
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !     Density fields
 
@@ -625,7 +625,7 @@ c               endif
 
 !     locals
 
-        INTG_PREC i
+        integer(kind=4) i
         real*8 h2heatfac(in), H2delta(in), H2dmag, atten, tau
 
         if (ispecies == 1) then
@@ -807,10 +807,10 @@ c -------------------------------------------------------------------
 
 !     arguments
 
-        INTG_PREC ispecies, idust, in, jn, kn, is, ie, j, k,
+        integer(kind=4) ispecies, idust, in, jn, kn, is, ie, j, k,
      &       iradtrans, irt_honly
         R_PREC    dtit(in), dedot_prev(in), HIdot_prev(in)
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !     Density fields
 
@@ -843,7 +843,7 @@ c -------------------------------------------------------------------
 
 !     locals
 
-        INTG_PREC i
+        integer(kind=4) i
         R_PREC scoef, acoef
 
 !   A) the 6-species integrator
@@ -1232,7 +1232,7 @@ c
 
 !     Arguments
 
-        INTG_PREC in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal,
+        integer(kind=4) in, jn, kn, is, ie, js, je, ks, ke, ispecies, imetal,
      &            imax
         R_PREC    de(in,jn,kn),   HI(in,jn,kn),   HII(in,jn,kn),
      &         HeI(in,jn,kn), HeII(in,jn,kn), HeIII(in,jn,kn),
@@ -1243,7 +1243,7 @@ c
 
 !     locals
 
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
         R_PREC totalH(imax), totalHe(imax),
      &       totalD, correctH, correctHe, correctD
         R_PREC metalfree(imax)

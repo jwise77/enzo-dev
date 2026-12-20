@@ -11,7 +11,7 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
         real*4 :: factor
@@ -54,7 +54,7 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
         real(kind=real64) :: factor
@@ -100,7 +100,7 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
         write (error_unit, '("SGI stride 1 FFT error")')

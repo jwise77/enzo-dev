@@ -30,7 +30,7 @@
 //  ShockPoolAngle) to the appropriate inflow boundary condition.
 //  This is a sinusoidal wave
 
-Eint ExternalBoundary::SetShockPoolBoundary(FLOAT time) {
+int ExternalBoundary::SetShockPoolBoundary(FLOAT time) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(stderr, "ShockPoolAngle = {:g}\n", ShockPoolAngle);
     enzo::print(stderr, "ShockPoolShockSpeed = {:g}\n", ShockPoolShockSpeed);
@@ -48,20 +48,20 @@ Eint ExternalBoundary::SetShockPoolBoundary(FLOAT time) {
 
   /* declarations */
 
-  Eint i, j, dim, index;
-  Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  int i, j, dim, index;
+  int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
   Real deltime, distance, pos[MAX_DIMENSION];
   const Real TwoPi = 6.283185;
 
   /* Compute size of entire mesh. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
     size = size * BoundaryDimension[dim];
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
@@ -72,13 +72,13 @@ Eint ExternalBoundary::SetShockPoolBoundary(FLOAT time) {
     if (BoundaryDimension[dim] != 1) {
       /* If the BoundaryValue fields are missing, create them. */
 
-      for (Eint field = 0; field < NumberOfBaryonFields; field++)
+      for (int field = 0; field < NumberOfBaryonFields; field++)
         if (BoundaryValue[field][dim][0] == NULL)
           BoundaryValue[field][dim][0] = new Real[size / BoundaryDimension[dim]];
 
       /* Compute quantities needed for boundary face loop (below). */
 
-      Eint dim1, dim2;
+      int dim1, dim2;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;
       dim2 = (dim2 == dim) ? dim2 + 1 : dim2;

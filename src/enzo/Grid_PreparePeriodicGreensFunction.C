@@ -25,10 +25,10 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::PreparePeriodicGreensFunction(region *GreensRegion) {
+int grid::PreparePeriodicGreensFunction(region *GreensRegion) {
   /* Declarations. */
 
-  Eint i, j, k, ii, jj, kk, dim, size;
+  int i, j, k, ii, jj, kk, dim, size;
   const Real twopi = 2.0 * pi;
 
   /* Error check. */
@@ -80,7 +80,7 @@ Eint grid::PreparePeriodicGreensFunction(region *GreensRegion) {
 
     /* Set Greens' function. */
 
-    Eint n = 0, DomainDim[] = {1, 1, 1};
+    int n = 0, DomainDim[] = {1, 1, 1};
     Real DomainSize[] = {1, 1, 1};
     for (dim = 0; dim < GridRank; dim++) {
       DomainSize[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];

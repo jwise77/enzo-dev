@@ -13,19 +13,19 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
-Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
-                                      Real vyr, Real vzl, Real vzr, Real pl, Real pr, Real crl,
-                                      Real crr, Real bxl, Real bxr, Real byl, Real byr, Real bzl,
-                                      Real bzr) {
+int grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
+                                     Real vyr, Real vzl, Real vzr, Real pl, Real pr, Real crl,
+                                     Real crr, Real bxl, Real bxr, Real byl, Real byr, Real bzl,
+                                     Real bzr) {
   const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
   this->ApplyFieldSchema(schema);
-  const Eint iCRD = schema.find(CRDensity);
+  const int iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -46,7 +46,7 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, R
   etotr = pr / ((Gamma - 1.0) * rhor) + 0.5 * v2;
 
   FLOAT x;
-  Eint i, j, k, idx;
+  int i, j, k, idx;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++) {
@@ -99,20 +99,20 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, R
 
 /* Version to specify three regions */
 
-Eint grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc, Real vxl,
-                                      Real vxr, Real vxc, Real vyl, Real vyr, Real vyc, Real vzl,
-                                      Real vzr, Real vzc, Real pl, Real pr, Real pc, Real crl,
-                                      Real crr, Real crc, Real bxl, Real bxr, Real bxc, Real byl,
-                                      Real byr, Real byc, Real bzl, Real bzr, Real bzc) {
+int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc, Real vxl,
+                                     Real vxr, Real vxc, Real vyl, Real vyr, Real vyc, Real vzl,
+                                     Real vzr, Real vzc, Real pl, Real pr, Real pc, Real crl,
+                                     Real crr, Real crc, Real bxl, Real bxr, Real bxc, Real byl,
+                                     Real byr, Real byc, Real bzl, Real bzr, Real bzc) {
   const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
   this->ApplyFieldSchema(schema);
-  const Eint iCRD = schema.find(CRDensity);
+  const int iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -136,7 +136,7 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Re
   etotc = pc / ((Gamma - 1.0) * rhoc) + 0.5 * v2;
 
   FLOAT x;
-  Eint i, j, k, idx;
+  int i, j, k, idx;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++) {
@@ -208,7 +208,7 @@ Eint grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Re
   // This sets of a linear ramp
 
   if (crc == 123.4) {
-    Eint i0, i1, i2;
+    int i0, i1, i2;
     i0 = GridDimension[0] / 4;
     i1 = i0 * 2;
     i2 = i0 * 3;

@@ -13,14 +13,14 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint ReassignSuperSources(LevelHierarchyEntry *LevelArray[]) {
+int ReassignSuperSources(LevelHierarchyEntry *LevelArray[]) {
   if (LevelArray == NULL)
     return SUCCESS;
 
   if (OldSourceClusteringTree == NULL)
     return SUCCESS;
 
-  Eint level;
+  int level;
   LevelHierarchyEntry *Temp;
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)

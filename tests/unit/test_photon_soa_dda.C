@@ -43,8 +43,8 @@
 #include "RadiativeTransferRayTables.h"
 #include "rt/MorayDeviceKernels.h"
 
-FLOAT FindCrossSection(Eint type, Real energy);
-void my_exit(Eint status) {
+FLOAT FindCrossSection(int type, Real energy);
+void my_exit(int status) {
   std::exit(status);
 }
 
@@ -79,18 +79,18 @@ void RunDDABoxTest(const enzo::Coord s0[3], const enzo_rt::RayDirData &rd, int e
                    int expected_steps_max) {
   const enzo::Coord box_min[3] = {enzo::Coord(0.0), enzo::Coord(0.0), enzo::Coord(0.0)};
   const enzo::Coord box_max[3] = {enzo::Coord(1.0), enzo::Coord(1.0), enzo::Coord(1.0)};
-  const enzo::Int n = 16;
-  const enzo::Int gs[3] = {3, 3, 3};
-  const enzo::Int ge[3] = {3 + n - 1, 3 + n - 1, 3 + n - 1};
-  const enzo::Int dim[3] = {n + 6, n + 6, n + 6};
-  const enzo::Int offset[3] = {1, dim[0], dim[0] * dim[1]};
+  const int n = 16;
+  const int gs[3] = {3, 3, 3};
+  const int ge[3] = {3 + n - 1, 3 + n - 1, 3 + n - 1};
+  const int dim[3] = {n + 6, n + 6, n + 6};
+  const int offset[3] = {1, dim[0], dim[0] * dim[1]};
   const enzo::Coord dx[3] = {enzo::Coord(1.0) / n, enzo::Coord(1.0) / n, enzo::Coord(1.0) / n};
   const enzo::Coord inv_dx[3] = {enzo::Coord(n), enzo::Coord(n), enzo::Coord(n)};
   const enzo::Coord dxhalf[3] = {enzo::Coord(0.5) * dx[0], enzo::Coord(0.5) * dx[1],
                                  enzo::Coord(0.5) * dx[2]};
 
   enzo::Coord r_init[3];
-  enzo::Int gidx[3];
+  int gidx[3];
   enzo::Coord cell_left[3];
   REQUIRE(enzo_rt::LocateInitialDDACell(s0, rd, enzo::Coord(0.0), box_min, dx, inv_dx, gs, dim,
                                         r_init, gidx, cell_left));
@@ -351,11 +351,11 @@ int main(int argc, char **argv) {
     const enzo::Coord right[3] = {enzo::Coord(1.0), enzo::Coord(1.0), enzo::Coord(1.0)};
     const enzo::Coord dx[3] = {enzo::Coord(0.25), enzo::Coord(0.25), enzo::Coord(0.25)};
     const enzo::Coord inv_dx[3] = {enzo::Coord(4.0), enzo::Coord(4.0), enzo::Coord(4.0)};
-    const enzo::Int gs[3] = {3, 3, 3};
-    const enzo::Int dim[3] = {10, 10, 10};
+    const int gs[3] = {3, 3, 3};
+    const int dim[3] = {10, 10, 10};
 
     const enzo::Coord p_in[3] = {enzo::Coord(0.5), enzo::Coord(0.26), enzo::Coord(0.99)};
-    enzo::Int gidx[3];
+    int gidx[3];
     REQUIRE(enzo_rt::LocateGridCell(p_in, left, inv_dx, gs, dim, gidx));
     REQUIRE(gidx[0] == 5 && gidx[1] == 4 && gidx[2] == 6);
     REQUIRE(enzo_rt::PointInsideDomain(p_in, left, right));
@@ -461,9 +461,9 @@ int main(int argc, char **argv) {
     const double energies[] = {13.61, 20.0, 24.7, 50.0, 55.0, 100.0, 500.0};
     for (int t = 0; t <= 3; t++) {
       for (double E : energies) {
-        const enzo::Coord ref = FindCrossSection(static_cast<Eint>(t), static_cast<enzo::Real>(E));
+        const enzo::Coord ref = FindCrossSection(static_cast<int>(t), static_cast<enzo::Real>(E));
         const enzo::Coord got =
-            enzo_rt::FindCrossSectionInline(static_cast<Eint>(t), static_cast<enzo::Real>(E));
+            enzo_rt::FindCrossSectionInline(static_cast<int>(t), static_cast<enzo::Real>(E));
         const double denom = std::max(std::fabs(static_cast<double>(ref)), 1.0e-30);
         REQUIRE(std::fabs(static_cast<double>(got - ref)) / denom < 1.0e-6);
       }
@@ -831,11 +831,11 @@ int main(int argc, char **argv) {
             while (alive) {
               const enzo_rt::RTDeviceGridCtx &ctx = h_ctx[cur_fid];
               enzo::Coord r[3], cl[3];
-              enzo::Int gidx[3];
-              const enzo::Int gstart[3] = {ctx.GridStartIndex[0], ctx.GridStartIndex[1],
-                                           ctx.GridStartIndex[2]};
-              const enzo::Int gdim[3] = {ctx.GridDimension[0], ctx.GridDimension[1],
-                                         ctx.GridDimension[2]};
+              int gidx[3];
+              const int gstart[3] = {ctx.GridStartIndex[0], ctx.GridStartIndex[1],
+                                     ctx.GridStartIndex[2]};
+              const int gdim[3] = {ctx.GridDimension[0], ctx.GridDimension[1],
+                                   ctx.GridDimension[2]};
               if (!enzo_rt::LocateInitialDDACell(s0, rd, cur_ray.Radius, ctx.GridLeftEdge, ctx.dx,
                                                  ctx.inv_dx, gstart, gdim, r, gidx, cl)) {
                 alive = false;
@@ -866,7 +866,7 @@ int main(int argc, char **argv) {
                 cur_ray.SourcePositionZ = s0[2];
                 continue;
               }
-              const enzo::Int off3[3] = {ctx.offset[0], ctx.offset[1], ctx.offset[2]};
+              const int off3[3] = {ctx.offset[0], ctx.offset[1], ctx.offset[2]};
               enzo_rt::AmanatidesWooState dda;
               enzo_rt::InitAmanatidesWooState(s0, rd, cur_ray.Radius, ctx.dx, ctx.dxhalf, off3,
                                               gidx, cl, dda);

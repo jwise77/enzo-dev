@@ -112,7 +112,7 @@ inline void compute_second_order_a_slopes_from_corners(Real fbar, Real w000, Rea
 // Computes the 8 cell-corner averages and monotonic SecondOrderA slopes from a
 // 3x3x3 parent stencil loaded via `loader(px, py, pz)`.
 template <typename ParentLoaderT>
-inline void compute_second_order_a_slopes_3d(ParentLoaderT &&load_p, Eint pi, Eint pj, Eint pk,
+inline void compute_second_order_a_slopes_3d(ParentLoaderT &&load_p, int pi, int pj, int pk,
                                              Real tiny_val, Real eps_denom, std::int32_t *d_err,
                                              Real &fbar, Real &fx, Real &fy, Real &fz) noexcept {
   const Real p000 = load_p(pi - 1, pj - 1, pk - 1);
@@ -160,7 +160,7 @@ inline void compute_second_order_a_slopes_3d(ParentLoaderT &&load_p, Eint pi, Ei
 
 // Evaluates trilinear interpolation on the 2x2x2 cube `[ip..ip+1] x [jp..jp+1] x [kp..kp+1]`.
 template <typename ParentLoaderT>
-inline Real eval_trilinear_3d(ParentLoaderT &&load_p, Eint ip, Eint jp, Eint kp, Real dx, Real dy,
+inline Real eval_trilinear_3d(ParentLoaderT &&load_p, int ip, int jp, int kp, Real dx, Real dy,
                               Real dz) noexcept {
   const Real omx = Real(1.0) - dx;
   const Real omy = Real(1.0) - dy;
@@ -174,9 +174,9 @@ inline Real eval_trilinear_3d(ParentLoaderT &&load_p, Eint ip, Eint jp, Eint kp,
 
 // Computes trilinear potential prolongation value at child 1-based coordinates
 // `(i, j, k)` from a 3D source array `src` with dimensions `(sdim0, sdim1, sdim2)`.
-inline Real prolong_potential_cell_3d(const Real *src, Eint sdim0, Eint sdim1, Eint sdim2,
-                                      std::size_t sstride, Eint start0, Eint start1, Eint start2,
-                                      Real fact0, Real fact1, Real fact2, Eint i, Eint j, Eint k,
+inline Real prolong_potential_cell_3d(const Real *src, int sdim0, int sdim1, int sdim2,
+                                      std::size_t sstride, int start0, int start1, int start2,
+                                      Real fact0, Real fact1, Real fact2, int i, int j, int k,
                                       Real half = Real(0.5001)) noexcept {
   const Real edge0 = static_cast<Real>(sdim0) - half;
   const Real edge1 = static_cast<Real>(sdim1) - half;
@@ -184,19 +184,19 @@ inline Real prolong_potential_cell_3d(const Real *src, Eint sdim0, Eint sdim1, E
 
   const Real z =
       enzo::min(enzo::max((static_cast<Real>(k + start2) - Real(0.5)) * fact2, half), edge2);
-  const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+  const int k1 = static_cast<int>(z + Real(0.5)) - 1;
   const Real dz = static_cast<Real>(k1 + 1) + Real(0.5) - z;
   const Real om_dz = Real(1.0) - dz;
 
   const Real y =
       enzo::min(enzo::max((static_cast<Real>(j + start1) - Real(0.5)) * fact1, half), edge1);
-  const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+  const int j1 = static_cast<int>(y + Real(0.5)) - 1;
   const Real dy = static_cast<Real>(j1 + 1) + Real(0.5) - y;
   const Real om_dy = Real(1.0) - dy;
 
   const Real x =
       enzo::min(enzo::max((static_cast<Real>(i + start0) - Real(0.5)) * fact0, half), edge0);
-  const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+  const int i1 = static_cast<int>(x + Real(0.5)) - 1;
   const Real dx = static_cast<Real>(i1 + 1) + Real(0.5) - x;
   const Real om_dx = Real(1.0) - dx;
 
@@ -219,8 +219,8 @@ inline Real prolong_potential_cell_3d(const Real *src, Eint sdim0, Eint sdim1, E
 // Reconstructs TotalEnergy from GasEnergy + KE (+ ME for MHD_RK) in a single
 // slab cell `cell_idx` under DualEnergyFormalism.
 inline void restore_def_total_energy_cell(Real *slab, std::size_t stride, std::size_t cell_idx,
-                                          Eint dens_f, Eint ge_f, Eint te_f, Eint v1_f, Eint v2_f,
-                                          Eint v3_f, Eint b1_f, Eint b2_f, Eint b3_f,
+                                          int dens_f, int ge_f, int te_f, int v1_f, int v2_f,
+                                          int v3_f, int b1_f, int b2_f, int b3_f,
                                           bool use_mhd_rk) noexcept {
   const Real rho = slab[static_cast<std::size_t>(dens_f) * stride + cell_idx];
   const Real ge = slab[static_cast<std::size_t>(ge_f) * stride + cell_idx];

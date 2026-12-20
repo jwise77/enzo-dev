@@ -19,7 +19,7 @@ function gFLDProblem_DiffCoeff(Eg1, Eg2, T1, T2, k1, k2, dgi, LimType, &
   implicit none
 #include "fortran_types.def"
   R_PREC, intent(in) :: Eg1, Eg2, T1, T2, k1, k2, dgi, EgUnits
-  INTG_PREC, intent(in) :: LimType
+  integer(kind=4), intent(in) :: LimType
   R_PREC :: c, StBz, Rmin, tiny_v, AGradEg, Egf, sigT, Tf, omega, R, x
   R_PREC :: coth_x, Dlim
 
@@ -121,7 +121,7 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
 !     EgOld      - Gray radiation energy density (old time step)
 !     Temp       - fluid temperature
 !     kappaE     - energy mean absorption coefficient in cell
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -154,12 +154,12 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr, zlface, zrface
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr, zlface, zrface
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx, dy, dz
@@ -175,7 +175,7 @@ subroutine gFLDProblem_DiffRHS_3D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: dxi, dyi, dzi, sigT
   R_PREC, external :: gFLDProblem_DiffCoeff
   R_PREC, dimension(3) :: GradEgL, GradEgR, DEgL, DEgR
@@ -312,7 +312,7 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
 !     EgOld      - Gray radiation energy density (old time step)
 !     Temp       - fluid temperature
 !     kappaE     - energy mean absorption coefficient in cell
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -345,11 +345,11 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx, dy
@@ -360,7 +360,7 @@ subroutine gFLDProblem_DiffRHS_2D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j
+  integer(kind=4) :: i, j
   R_PREC :: dxi, dyi, sigT
   R_PREC, external :: gFLDProblem_DiffCoeff
   R_PREC, dimension(2) :: GradEgL, GradEgR, DEgL, DEgR
@@ -474,7 +474,7 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 !     EgOld      - Gray radiation energy density (old time step)
 !     Temp       - fluid temperature
 !     kappaE     - energy mean absorption coefficient in cell
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -507,10 +507,10 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
   R_PREC, intent(in) :: dx
@@ -520,7 +520,7 @@ subroutine gFLDProblem_DiffRHS_1D(rhs, EgCur, EgOld, Temp, kappaE, &
 
   !--------------
   ! locals
-  INTG_PREC :: i
+  integer(kind=4) :: i
   R_PREC :: dxi, sigT
   R_PREC, external :: gFLDProblem_DiffCoeff
   R_PREC :: GradEgL, GradEgR, DEgL, DEgR

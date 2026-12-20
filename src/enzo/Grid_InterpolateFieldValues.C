@@ -42,39 +42,36 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(interpolate)(Eint *rank, Real *pfield, Eint pdim[], Eint pis[],
-                                          Eint pie[], Eint r[], Real *field, Eint dim[], Eint is[],
-                                          Real *work, interpolation_type *imethod, Eint *posflag,
-                                          Eint *ierror);
+extern "C" void FORTRAN_NAME(interpolate)(int *rank, Real *pfield, int pdim[], int pis[], int pie[],
+                                          int r[], Real *field, int dim[], int is[], Real *work,
+                                          interpolation_type *imethod, int *posflag, int *ierror);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)(
-    Real *parentx, Real *parenty, Real *parentz, Eint parentdim[], Eint refine[], Real *childx,
-    Real *childy, Real *childz, Eint childdim[], Eint childstart[], Eint refinedim[], Real *otherbx,
-    Real *otherby, Real *otherbz, Eint otherdim[], Eint otherstart[], Real *DyBx, Real *DzBx,
+    Real *parentx, Real *parenty, Real *parentz, int parentdim[], int refine[], Real *childx,
+    Real *childy, Real *childz, int childdim[], int childstart[], int refinedim[], Real *otherbx,
+    Real *otherby, Real *otherbz, int otherdim[], int otherstart[], Real *DyBx, Real *DzBx,
     Real *DyzBx, Real *DxBy, Real *DzBy, Real *DxzBy, Real *DxBz, Real *DyBz, Real *DxyBz,
-    Eint *DBxFlag, Eint *DByFlag, Eint *DBzFlag, FLOAT *cellsizex, FLOAT *cellsizey,
-    FLOAT *cellsizez, Eint *face, Eint *step, Eint *counter);
+    int *DBxFlag, int *DByFlag, int *DBzFlag, FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
+    int *face, int *step, int *counter);
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dstart3);
-extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dstart3);
-extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                    Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
-                                    Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
-                                    Eint *dstart3, Eint *rstart1, Eint *rstart2, Eint *rstart3,
-                                    Eint *rend1, Eint *rend2, Eint *rend3);
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dstart3);
+extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dstart3);
+extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                    int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                    int *sstart3, int *dstart1, int *dstart2, int *dstart3,
+                                    int *rstart1, int *rstart2, int *rstart3, int *rend1,
+                                    int *rend2, int *rend3);
 extern "C" void FORTRAN_NAME(combine3d)(Real *source1, Real *weight1, Real *source2, Real *weight2,
-                                        Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                        Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
-                                        Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
-                                        Eint *dstart3, Eint *ivel_flag, Eint *irefine);
+                                        Real *dest, int *sdim1, int *sdim2, int *sdim3, int *ddim1,
+                                        int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                        int *sstart3, int *dstart1, int *dstart2, int *dstart3,
+                                        int *ivel_flag, int *irefine);
 
-Eint MakeFieldConservative(field_type field);
+int MakeFieldConservative(field_type field);
 
 namespace {
 
@@ -97,28 +94,28 @@ struct IfvSubDesc {
   const Real *d_parent = nullptr;
   std::size_t child_stride = 0;
   std::size_t parent_stride = 0;
-  Eint gd0 = 1, gd1 = 1, gd2 = 1;
-  Eint gplane = 1, gsize = 1;
-  Eint pd0 = 1, pd1 = 1;
-  Eint ps0 = 0, ps1 = 0, ps2 = 0;
-  Eint cdim0 = 1, cdim1 = 1, cdim2 = 1;
-  Eint cplane = 1, ncoarse = 1;
-  Eint r0 = 1, r1 = 1, r2 = 1;
-  Eint off0 = 0, off1 = 0, off2 = 0;
-  Eint nbf = 0;
-  Eint meta_off = 0;
-  Eint dens_f = -1;
-  Eint conservative_interp = 0;
-  Eint dual_energy = 0;
-  Eint use_mhd_rk = 0;
-  Eint ge_f = -1, te_f = -1;
-  Eint v1_f = -1, v2_f = -1, v3_f = -1;
-  Eint b1_f = -1, b2_f = -1, b3_f = -1;
+  int gd0 = 1, gd1 = 1, gd2 = 1;
+  int gplane = 1, gsize = 1;
+  int pd0 = 1, pd1 = 1;
+  int ps0 = 0, ps1 = 0, ps2 = 0;
+  int cdim0 = 1, cdim1 = 1, cdim2 = 1;
+  int cplane = 1, ncoarse = 1;
+  int r0 = 1, r1 = 1, r2 = 1;
+  int off0 = 0, off1 = 0, off2 = 0;
+  int nbf = 0;
+  int meta_off = 0;
+  int dens_f = -1;
+  int conservative_interp = 0;
+  int dual_energy = 0;
+  int use_mhd_rk = 0;
+  int ge_f = -1, te_f = -1;
+  int v1_f = -1, v2_f = -1, v3_f = -1;
+  int b1_f = -1, b2_f = -1, b3_f = -1;
 };
 
-bool ifv_subgrid_gpu_eligible(Eint rank, Eint nbf, Eint child_proc, Eint parent_proc,
-                              Eint child_accel, Eint parent_accel, const Eint field_types[],
-                              const Eint SecondOrderBFlag[]) {
+bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc, int child_accel,
+                              int parent_accel, const int field_types[],
+                              const int SecondOrderBFlag[]) {
   if (!enzo::target::gpu_active() || UseMHDCT || RandomForcing) {
     return false;
   }
@@ -131,7 +128,7 @@ bool ifv_subgrid_gpu_eligible(Eint rank, Eint nbf, Eint child_proc, Eint parent_
   if (child_accel != FALSE || parent_accel != FALSE) {
     return false;
   }
-  for (Eint f = 0; f < nbf; ++f) {
+  for (int f = 0; f < nbf; ++f) {
     const field_type ft = static_cast<field_type>(field_types[f]);
     if (ft == DebugField) {
       continue;
@@ -155,15 +152,15 @@ bool ifv_subgrid_gpu_eligible(Eint rank, Eint nbf, Eint child_proc, Eint parent_
 
 }  // namespace
 
-Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *local_indices,
-                                       Eint count, LevelHierarchyEntry *OldFineLevel,
-                                       TopGridData *MetaData) {
+int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *local_indices,
+                                      int count, LevelHierarchyEntry *OldFineLevel,
+                                      TopGridData *MetaData) {
   if (count <= 0 || Subgrids == NULL || local_indices == NULL) {
     return SUCCESS;
   }
   if (!enzo::target::gpu_active() || UseMHDCT || RandomForcing) {
-    for (Eint idx = 0; idx < count; ++idx) {
-      const Eint sg = local_indices[idx];
+    for (int idx = 0; idx < count; ++idx) {
+      const int sg = local_indices[idx];
       if (Subgrids[sg]->GridData->InterpolateFieldValues(Subgrids[sg]->ParentGrid->GridData,
                                                          OldFineLevel, MetaData) == FAIL) {
         return FAIL;
@@ -180,19 +177,19 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
   h_subs.reserve(static_cast<std::size_t>(count));
   batch_children.reserve(static_cast<std::size_t>(count));
 
-  for (Eint idx = 0; idx < count; ++idx) {
-    const Eint sg = local_indices[idx];
+  for (int idx = 0; idx < count; ++idx) {
+    const int sg = local_indices[idx];
     grid *child = Subgrids[sg]->GridData;
     grid *parent = Subgrids[sg]->ParentGrid->GridData;
 
-    Eint SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
     if (InterpolationMethod == SecondOrderB) {
-      for (Eint f = 0; f < child->NumberOfBaryonFields; ++f) {
+      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
         SecondOrderBFlag[f] = 2;
       }
     }
     if (HydroMethod == Zeus_Hydro) {
-      for (Eint f = 0; f < child->NumberOfBaryonFields; ++f) {
+      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
         if (child->FieldType[f] >= Velocity1 && child->FieldType[f] <= Velocity3) {
           SecondOrderBFlag[f] = child->FieldType[f] - Velocity1 + 1;
         } else {
@@ -212,19 +209,19 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     }
 
     child->Time = parent->Time;
-    const Eint nbf = child->NumberOfBaryonFields;
-    const Eint densfield = FindField(Density, child->FieldType, nbf);
+    const int nbf = child->NumberOfBaryonFields;
+    const int densfield = FindField(Density, child->FieldType, nbf);
     if (densfield < 0) {
       ENZO_FAIL("No density field!");
     }
 
-    Eint Refinement[MAX_DIMENSION] = {1, 1, 1};
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
     parent->ComputeRefinementFactors(child, Refinement);
 
-    Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], Offset[MAX_DIMENSION];
-    Eint ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION];
-    Eint GridSize = 1;
-    for (Eint dim = 0; dim < child->GridRank; ++dim) {
+    int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], Offset[MAX_DIMENSION];
+    int ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION];
+    int GridSize = 1;
+    for (int dim = 0; dim < child->GridRank; ++dim) {
       StartIndex[dim] = enzo::nint((child->CellLeftEdge[dim][0] - parent->CellLeftEdge[dim][0]) /
                                    child->CellWidth[dim][0]);
       EndIndex[dim] = enzo::nint((child->CellLeftEdge[dim][child->GridDimension[dim] - 1] +
@@ -232,9 +229,9 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                                   parent->CellLeftEdge[dim][0]) /
                                  child->CellWidth[dim][0]) -
                       1;
-      Offset[dim] = StartIndex[dim] - Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-      StartIndex[dim] = Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-      EndIndex[dim] = (Eint(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
+      Offset[dim] = StartIndex[dim] - int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+      StartIndex[dim] = int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+      EndIndex[dim] = (int(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
       ParentStartIndex[dim] = StartIndex[dim] / Refinement[dim];
       ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / Refinement[dim];
       ParentStartIndex[dim] -= 1;
@@ -289,14 +286,14 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     sd.off1 = Offset[1];
     sd.off2 = Offset[2];
     sd.nbf = nbf;
-    sd.meta_off = static_cast<Eint>(h_metas.size());
+    sd.meta_off = static_cast<int>(h_metas.size());
     sd.dens_f = densfield;
     sd.conservative_interp = (ConservativeInterpolation && densfield >= 0) ? 1 : 0;
     sd.dual_energy = DualEnergyFormalism ? 1 : 0;
     sd.use_mhd_rk = (HydroMethod == MHD_RK) ? 1 : 0;
 
     if (sd.dual_energy) {
-      Eint d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
+      int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
       if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n) ==
           FAIL) {
         ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
@@ -312,7 +309,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
       sd.b3_f = b3_n;
     }
 
-    for (Eint f = 0; f < nbf; ++f) {
+    for (int f = 0; f < nbf; ++f) {
       const field_type ft = static_cast<field_type>(child->FieldType[f]);
       IfvFieldMeta fm{};
       fm.is_conservative = (sd.conservative_interp && MakeFieldConservative(ft)) ? 1 : 0;
@@ -337,7 +334,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
       h_metas.push_back(fm);
     }
 
-    const Eint sub_idx = static_cast<Eint>(h_subs.size());
+    const int sub_idx = static_cast<int>(h_subs.size());
     h_subs.push_back(sd);
     batch_children.push_back(child);
 
@@ -390,20 +387,20 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     enzo::batch::for_each_tiled_batch<256>(
         d_t1, h_tiles1.size(), [=](std::int32_t sub_idx, std::int32_t local_i32) {
           const IfvSubDesc sd = d_subs[sub_idx];
-          const Eint local = static_cast<Eint>(local_i32);
+          const int local = static_cast<int>(local_i32);
           if (local >= sd.nbf * sd.ncoarse) {
             return;
           }
 
-          const Eint f = local / sd.ncoarse;
+          const int f = local / sd.ncoarse;
           const IfvFieldMeta fm = d_metas[sd.meta_off + f];
-          const Eint idx = local - f * sd.ncoarse;
-          Eint i = 0, j = 0, k = 0;
+          const int idx = local - f * sd.ncoarse;
+          int i = 0, j = 0, k = 0;
           enzo::geo::unflatten_3d_plane(idx, sd.cdim0, sd.cplane, i, j, k);
 
-          const Eint ci_lo = i * sd.r0 - sd.off0;
-          const Eint cj_lo = j * sd.r1 - sd.off1;
-          const Eint ck_lo = k * sd.r2 - sd.off2;
+          const int ci_lo = i * sd.r0 - sd.off0;
+          const int cj_lo = j * sd.r1 - sd.off1;
+          const int ck_lo = k * sd.r2 - sd.off2;
           if (ci_lo + sd.r0 - 1 < 0 || ci_lo >= sd.gd0 || cj_lo + sd.r1 - 1 < 0 ||
               cj_lo >= sd.gd1 || ck_lo + sd.r2 - 1 < 0 || ck_lo >= sd.gd2) {
             return;
@@ -414,18 +411,18 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
           const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
 
           if (fm.method == kIfvDebugZero) {
-            for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-              const Eint ck = ck_lo + k1;
+            for (int k1 = 0; k1 < sd.r2; ++k1) {
+              const int ck = ck_lo + k1;
               if (ck < 0 || ck >= sd.gd2)
                 continue;
-              for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-                const Eint cj = cj_lo + j1;
+              for (int j1 = 0; j1 < sd.r1; ++j1) {
+                const int cj = cj_lo + j1;
                 if (cj < 0 || cj >= sd.gd1)
                   continue;
                 const std::size_t row =
                     static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-                for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-                  const Eint ci = ci_lo + i1;
+                for (int i1 = 0; i1 < sd.r0; ++i1) {
+                  const int ci = ci_lo + i1;
                   if (ci < 0 || ci >= sd.gd0)
                     continue;
                   dst_f[row + static_cast<std::size_t>(ci)] = Real(0.0);
@@ -442,7 +439,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                   : nullptr;
           const std::size_t p0 = static_cast<std::size_t>(sd.pd0);
           const std::size_t pplane = p0 * static_cast<std::size_t>(sd.pd1);
-          auto load_p = [=](Eint px, Eint py, Eint pz) -> Real {
+          auto load_p = [=](int px, int py, int pz) -> Real {
             const std::size_t pidx = static_cast<std::size_t>(pz) * pplane +
                                      static_cast<std::size_t>(py) * p0 +
                                      static_cast<std::size_t>(px);
@@ -450,9 +447,9 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
             return (prho != nullptr) ? (v * prho[pidx]) : v;
           };
 
-          const Eint pi = sd.ps0 + 1 + i;
-          const Eint pj = sd.ps1 + 1 + j;
-          const Eint pk = sd.ps2 + 1 + k;
+          const int pi = sd.ps0 + 1 + i;
+          const int pj = sd.ps1 + 1 + j;
+          const int pk = sd.ps2 + 1 + k;
 
           if (fm.method == kIfvSecondOrderA) {
             Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
@@ -462,15 +459,15 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
             const Real inv_r1 = Real(1.0) / static_cast<Real>(sd.r1);
             const Real inv_r2 = Real(1.0) / static_cast<Real>(sd.r2);
 
-            for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-              const Eint ck = ck_lo + k1;
+            for (int k1 = 0; k1 < sd.r2; ++k1) {
+              const int ck = ck_lo + k1;
               if (ck < 0 || ck >= sd.gd2)
                 continue;
               const Real wz =
                   (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(sd.r2)) *
                   inv_r2 * fz;
-              for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-                const Eint cj = cj_lo + j1;
+              for (int j1 = 0; j1 < sd.r1; ++j1) {
+                const int cj = cj_lo + j1;
                 if (cj < 0 || cj >= sd.gd1)
                   continue;
                 const Real wy =
@@ -478,8 +475,8 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
                     inv_r1 * fy;
                 const std::size_t row =
                     static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-                for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-                  const Eint ci = ci_lo + i1;
+                for (int i1 = 0; i1 < sd.r0; ++i1) {
+                  const int ci = ci_lo + i1;
                   if (ci < 0 || ci >= sd.gd0)
                     continue;
                   const Real wx =
@@ -493,41 +490,41 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
             const Real xshift = (fm.posflag == 1) ? Real(1.0) : Real(0.5);
             const Real yshift = (fm.posflag == 2) ? Real(1.0) : Real(0.5);
             const Real zshift = (fm.posflag == 3) ? Real(1.0) : Real(0.5);
-            for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-              const Eint ck = ck_lo + k1;
+            for (int k1 = 0; k1 < sd.r2; ++k1) {
+              const int ck = ck_lo + k1;
               if (ck < 0 || ck >= sd.gd2)
                 continue;
-              const Eint kf = k * sd.r2 + k1;
+              const int kf = k * sd.r2 + k1;
               const Real zpos =
                   (static_cast<Real>(sd.r2 + 1 + kf) - zshift) / static_cast<Real>(sd.r2) +
                   Real(1.0);
-              const Eint kp1 = static_cast<Eint>(zpos - (Real(1.0) - zshift));
+              const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
               const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
-              const Eint kp = sd.ps2 + kp1 - 1;
-              for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-                const Eint cj = cj_lo + j1;
+              const int kp = sd.ps2 + kp1 - 1;
+              for (int j1 = 0; j1 < sd.r1; ++j1) {
+                const int cj = cj_lo + j1;
                 if (cj < 0 || cj >= sd.gd1)
                   continue;
-                const Eint jf = j * sd.r1 + j1;
+                const int jf = j * sd.r1 + j1;
                 const Real ypos =
                     (static_cast<Real>(sd.r1 + 1 + jf) - yshift) / static_cast<Real>(sd.r1) +
                     Real(1.0);
-                const Eint jp1 = static_cast<Eint>(ypos - (Real(1.0) - yshift));
+                const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
                 const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
-                const Eint jp = sd.ps1 + jp1 - 1;
+                const int jp = sd.ps1 + jp1 - 1;
                 const std::size_t row =
                     static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-                for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-                  const Eint ci = ci_lo + i1;
+                for (int i1 = 0; i1 < sd.r0; ++i1) {
+                  const int ci = ci_lo + i1;
                   if (ci < 0 || ci >= sd.gd0)
                     continue;
-                  const Eint if_ = i * sd.r0 + i1;
+                  const int if_ = i * sd.r0 + i1;
                   const Real xpos =
                       (static_cast<Real>(sd.r0 + 1 + if_) - xshift) / static_cast<Real>(sd.r0) +
                       Real(1.0);
-                  const Eint ip1 = static_cast<Eint>(xpos - (Real(1.0) - xshift));
+                  const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
                   const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
-                  const Eint ip = sd.ps0 + ip1 - 1;
+                  const int ip = sd.ps0 + ip1 - 1;
                   dst_f[row + static_cast<std::size_t>(ci)] =
                       enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
                 }
@@ -536,18 +533,18 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
           } else {
             /* kIfvNGP (FirstOrderA) */
             const Real pval = load_p(pi, pj, pk);
-            for (Eint k1 = 0; k1 < sd.r2; ++k1) {
-              const Eint ck = ck_lo + k1;
+            for (int k1 = 0; k1 < sd.r2; ++k1) {
+              const int ck = ck_lo + k1;
               if (ck < 0 || ck >= sd.gd2)
                 continue;
-              for (Eint j1 = 0; j1 < sd.r1; ++j1) {
-                const Eint cj = cj_lo + j1;
+              for (int j1 = 0; j1 < sd.r1; ++j1) {
+                const int cj = cj_lo + j1;
                 if (cj < 0 || cj >= sd.gd1)
                   continue;
                 const std::size_t row =
                     static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
-                for (Eint i1 = 0; i1 < sd.r0; ++i1) {
-                  const Eint ci = ci_lo + i1;
+                for (int i1 = 0; i1 < sd.r0; ++i1) {
+                  const int ci = ci_lo + i1;
                   if (ci < 0 || ci >= sd.gd0)
                     continue;
                   dst_f[row + static_cast<std::size_t>(ci)] = pval;
@@ -563,7 +560,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
     enzo::batch::for_each_tiled_batch<256>(
         d_t2, h_tiles2.size(), [=](std::int32_t sub_idx, std::int32_t cidx_i32) {
           const IfvSubDesc sd = d_subs[sub_idx];
-          const Eint cidx = static_cast<Eint>(cidx_i32);
+          const int cidx = static_cast<int>(cidx_i32);
           if (cidx >= sd.gsize) {
             return;
           }
@@ -571,7 +568,7 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
           const std::size_t cu = static_cast<std::size_t>(cidx);
           if (sd.conservative_interp && sd.dens_f >= 0) {
             const Real rho_c = sd.d_child[static_cast<std::size_t>(sd.dens_f) * cs + cu];
-            for (Eint f = 0; f < sd.nbf; ++f) {
+            for (int f = 0; f < sd.nbf; ++f) {
               if (d_metas[sd.meta_off + f].is_conservative) {
                 sd.d_child[static_cast<std::size_t>(f) * cs + cu] /= rho_c;
               }
@@ -604,8 +601,8 @@ Eint grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const Eint *l
 
 /* InterpolateBoundaryFromParent function */
 
-Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineLevel,
-                                  TopGridData *MetaData) {
+int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineLevel,
+                                 TopGridData *MetaData) {
   /* set grid time to the parent grid time */
 
   Time = ParentGrid->Time;
@@ -617,14 +614,14 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 
   /* declarations */
 
-  Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
-  Eint ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
-  Eint Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
-  Eint ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
-  Eint ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
-  Eint ParentDim[MAX_DIMENSION];
-  Eint ParentTempSize, WorkSize, TempSize, GridSize, One = 1, Zero = 0;
-  Eint dim, field, interp_error;
+  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION];
+  int ParentStartIndex[MAX_DIMENSION], ParentTempEndIndex[MAX_DIMENSION];
+  int Refinement[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  int ZeroVector[MAX_DIMENSION], ParentTempStartIndex[MAX_DIMENSION];
+  int ParentTempDim[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+  int ParentDim[MAX_DIMENSION];
+  int ParentTempSize, WorkSize, TempSize, GridSize, One = 1, Zero = 0;
+  int dim, field, interp_error;
   Real *TemporaryField, *TemporaryDensityField, *Work, *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS];
 
   if (NumberOfBaryonFields > 0) {
@@ -638,7 +635,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 
     /* Find density field */
 
-    Eint densfield;
+    int densfield;
     if ((densfield = FindField(Density, FieldType, NumberOfBaryonFields)) < 0) {
       ENZO_FAIL("No density field!");
     }
@@ -647,7 +644,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
        method.  These flags indicate if the quantity must always by > 0.
        For Zeus interpolation, they are overloaded as cell vs. face flags. */
 
-    Eint SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
+    int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
     if (InterpolationMethod == SecondOrderB)
       for (field = 0; field < NumberOfBaryonFields; field++) {
         if (FieldType[field] == TotalEnergy || FieldType[field] == Pressure ||
@@ -693,12 +690,12 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
       /* Record the offset between the real StartIndex and the one adjusted
 	 to conform with the parent. */
 
-      Offset[dim] = StartIndex[dim] - Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+      Offset[dim] = StartIndex[dim] - int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
 
       /* Adjust Start/end index to conform with parental cell edges. */
 
-      StartIndex[dim] = Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-      EndIndex[dim] = (Eint(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
+      StartIndex[dim] = int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+      EndIndex[dim] = (int(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
 
       /* Compute values for the ParentTemp fields. */
 
@@ -813,7 +810,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 
     const int inner_nt = enzo_omp::inner_threads();
     const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
-    Eint failed_field = -1;
+    int failed_field = -1;
     interpolation_type DensInterpolationMethod = InterpolationMethod;
     if (HydroMethod == Zeus_Hydro)
       DensInterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
@@ -826,7 +823,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-      for (Eint f = 0; f < NumberOfBaryonFields; f++)
+      for (int f = 0; f < NumberOfBaryonFields; f++)
         FORTRAN_NAME(copy3d)(ParentGrid->BaryonField[f], ParentTemp[f], ParentDim, ParentDim + 1,
                              ParentDim + 2, ParentTempDim, ParentTempDim + 1, ParentTempDim + 2,
                              &Zero, &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1,
@@ -837,7 +834,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint f = 0; f < NumberOfBaryonFields; f++) {
+        for (int f = 0; f < NumberOfBaryonFields; f++) {
           if (MakeFieldConservative(FieldType[f])) {
             FORTRAN_NAME(mult3d)(ParentTemp[densfield], ParentTemp[f], &ParentTempSize, &One, &One,
                                  &ParentTempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero,
@@ -875,7 +872,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-        for (Eint f = 0; f < NumberOfBaryonFields; f++) {
+        for (int f = 0; f < NumberOfBaryonFields; f++) {
           interpolation_type LocalInterpMethod = InterpolationMethod;
           if (HydroMethod == Zeus_Hydro) {
             LocalInterpMethod = (SecondOrderBFlag[f] == 0) ? SecondOrderA : SecondOrderC;
@@ -883,7 +880,7 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
           if (FieldTypeNoInterpolate(FieldType[f]) == TRUE)
             LocalInterpMethod = FirstOrderA;
 
-          Eint local_err = FALSE;
+          int local_err = FALSE;
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
           } else if (FieldType[f] != Density) {
@@ -946,14 +943,14 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
     }
 
     if (UseMHDCT) {
-      Eint MHDParentTempDims[3][3], MHDChildTempDims[3][3];
+      int MHDParentTempDims[3][3], MHDChildTempDims[3][3];
 
       Real *MHDChildTemp[3] = {NULL, NULL, NULL};
       Real dummy_val = 1.0;
 
-      Eint MHDParentTempSize[3] = {1, 1, 1}, MHDChildTempSize[3] = {1, 1, 1}, One[3] = {1, 1, 1};
-      Eint i;
-      Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+      int MHDParentTempSize[3] = {1, 1, 1}, MHDChildTempSize[3] = {1, 1, 1}, One[3] = {1, 1, 1};
+      int i;
+      int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
 
       ParentDx = (ParentGrid->CellWidth[0] != NULL)
                      ? ParentGrid->CellWidth[0][0]
@@ -1039,8 +1036,8 @@ Eint grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFine
       //So now the code is called twice, with the flag "step" to split this one routine into two.
 
       //Allocate derivatives on the parent grid.
-      Eint Step = 1;
-      Eint mhd_interpolate_face = 0;
+      int Step = 1;
+      int mhd_interpolate_face = 0;
       FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
                                     ParentTempDim, Refinement, MHDChildTemp[0], MHDChildTemp[1],
                                     MHDChildTemp[2], TempDim, ZeroVector, TempDim, &dummy_val,

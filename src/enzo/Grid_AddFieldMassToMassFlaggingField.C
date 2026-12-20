@@ -26,8 +26,8 @@
 //
 /* function prototypes */
 
-Eint grid::AddFieldMassToMassFlaggingField() {
-  Eint i, DensField;
+int grid::AddFieldMassToMassFlaggingField() {
+  int i, DensField;
   Real CellVolume;
 
   if (NumberOfBaryonFields > 0) {
@@ -48,7 +48,7 @@ Eint grid::AddFieldMassToMassFlaggingField() {
 
     /* calculate grid size */
 
-    Eint dim, size = 1;
+    int dim, size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 

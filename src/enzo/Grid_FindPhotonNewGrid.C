@@ -25,7 +25,7 @@
 namespace {
 
 inline bool ApplyOutsideDomainBoundary(const FLOAT r[3], const Real *DomainWidth,
-                                       PhotonRaySlot &ray, grid *&MoveToGrid, Eint &DeleteMe) {
+                                       PhotonRaySlot &ray, grid *&MoveToGrid, int &DeleteMe) {
   if (RadiativeTransferPeriodicBoundary) {
     for (int d = 0; d < 3; d++) {
       ray.source_pos(d) += enzo_rt::PeriodicDomainWrapDelta(r[d], DomainLeftEdge[d],
@@ -40,9 +40,9 @@ inline bool ApplyOutsideDomainBoundary(const FLOAT r[3], const Real *DomainWidth
 
 }  // namespace
 
-Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, const FLOAT *u, Eint *g, PhotonRaySlot &ray,
-                             grid *&MoveToGrid, Eint &DeltaLevel, const Real *DomainWidth,
-                             Eint &DeleteMe, grid *ParentGrid) {
+int grid::FindPhotonNewGrid(int cindex, FLOAT *r, const FLOAT *u, int *g, PhotonRaySlot &ray,
+                            grid *&MoveToGrid, int &DeltaLevel, const Real *DomainWidth,
+                            int &DeleteMe, grid *ParentGrid) {
   /* Apply Pasta-style boundary-only nudge along the ray direction so the ray
      lands cleanly inside the neighbor patch without accumulating interior drift. */
   const FLOAT dx0 = static_cast<FLOAT>(CellWidth[0][0]);
@@ -71,7 +71,7 @@ Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, const FLOAT *u, Eint *g, Pho
   }
 
   cindex = GRIDINDEX_NOGHOST(g[0], g[1], g[2]);
-  const Eint RayInsideGrid = this->PointInGridNB(r);
+  const int RayInsideGrid = this->PointInGridNB(r);
   MoveToGrid = SubgridMarker[cindex];
 
   if (RayInsideGrid) {
@@ -87,7 +87,7 @@ Eint grid::FindPhotonNewGrid(Eint cindex, FLOAT *r, const FLOAT *u, Eint *g, Pho
     if (MoveToGrid == ParentGrid) {
       DeltaLevel = -1;
     } else if (MoveToGrid != NULL) {
-      Eint Refinement = enzo::nint(MoveToGrid->CellWidth[0][0] / CellWidth[0][0]);
+      int Refinement = enzo::nint(MoveToGrid->CellWidth[0][0] / CellWidth[0][0]);
       DeltaLevel = 0;
       while (Refinement > 1) {
         Refinement /= RefineBy;

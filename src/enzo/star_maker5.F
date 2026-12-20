@@ -83,8 +83,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC procnum, imetalSNIa
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) procnum, imetalSNIa
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz)
         R_PREC    temp(nx,ny,nz), coolrate(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
@@ -104,13 +104,13 @@ c
         save   sformsum
         data   sformsum/0/
 !$omp threadprivate(sformsum)
-        INTG_PREC ran1_init
+        integer(kind=4) ran1_init
         save   ran1_init
         data   ran1_init/0/
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii
+        integer(kind=4)  i, j, k, ii
         R_PREC   div, tdyn, dtot, dummy1
         R_PREC   newd, newdt, newcool, newtemp
         R_PREC   tempx, tempy, tempz
@@ -321,7 +321,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
@@ -331,12 +331,12 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
+        integer(kind=4) type(npart)
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n
+        integer(kind=4) i, j, k, n
         R_PREC mform, tfactor, energy, sn_param, msolar_e51,
      &       yield, minitial, xv1, xv2, dratio, sqrtepssn,
      &       beta
@@ -350,9 +350,9 @@ c    energy formalisms.
         do n=1, npart
           if(tcp(n) .eq. t .and. mp(n) .gt. 0 .and. type(n) .eq. 2) then
 
-            i = int((xp(n) - xstart)/dx,IKIND) +1
-            j = int((yp(n) - ystart)/dx,IKIND) +1
-            k = int((zp(n) - zstart)/dx,IKIND) +1
+            i = int((xp(n) - xstart)/dx,4) +1
+            j = int((yp(n) - ystart)/dx,4) +1
+            k = int((zp(n) - zstart)/dx,4) +1
 
 c
 c         check bounds - if star particle is outside of this grid
@@ -369,7 +369,7 @@ c
 
 
 c           Metal Feedback
-            if (imetal .eq. 1_IKIND) then
+            if (imetal .eq. 1) then
               metal(i,j,k) = metal(i,j,k) +
      &              (1._RKIND-beta)*yield*mp(n)/d(i,j,k)         !Eq(40)
             endif

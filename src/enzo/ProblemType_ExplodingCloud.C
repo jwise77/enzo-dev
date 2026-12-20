@@ -63,12 +63,12 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
   ~ProblemType_ExplodingCloud() {}
 
-  virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  virtual int InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     return SUCCESS;
   }
 
-  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData) {
+  virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData) {
     if (debug) {
       enzo::print("Entering ExplodingCloudInitialize\n");
       fflush(stdout);
@@ -77,7 +77,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
     /* local declarations */
 
     char line[MAX_LINE_LENGTH];
-    Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+    int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       ExplodingCloudCenterPosition[dim] =
@@ -156,7 +156,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
     /* Create new HierarchyEntries. */
 
-    Eint lev;
+    int lev;
     for (lev = 0; lev < MaximumRefinementLevel; lev++)
       Subgrid[lev] = new HierarchyEntry;
 
@@ -166,7 +166,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
             enzo::nint(
                 (ExplodingCloudSubgridRight - ExplodingCloudSubgridLeft) /
                 ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]))) *
-            Eint(enzo::pow(RefineBy, lev + 1));
+            int(enzo::pow(RefineBy, lev + 1));
 
       if (debug)
         enzo::print("ExplodingCloud:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,
@@ -255,7 +255,7 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
   */
 
-  Eint InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  int InitializeGrid(grid *thisgrid_orig, HierarchyEntry &TopGrid, TopGridData &MetaData) {
     ExplodingCloudGrid *thisgrid = static_cast<ExplodingCloudGrid *>(thisgrid_orig);
 
     if (thisgrid->ProcessorNumber != MyProcessorNumber)
@@ -266,14 +266,14 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
       fflush(stdout);
     }
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     if (thisgrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
         FAIL)
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
 
     /* declarations */
 
-    Eint i, j, k, n = 0, size = 1, dim, cellindex;
+    int i, j, k, n = 0, size = 1, dim, cellindex;
     Real x, y, z, r, cellvolume = 1.0;
 
     // Calculate size of baryon field
@@ -315,15 +315,15 @@ class ProblemType_ExplodingCloud : public EnzoProblemType {
 
     // Add in the energy dump
 
-    i = Eint(thisgrid->GridDimension[0] *
-             (ExplodingCloudEnergyDumpPosition[0] - thisgrid->GridLeftEdge[0]) /
-             (thisgrid->GridRightEdge[0] - thisgrid->GridLeftEdge[0]));
-    j = Eint(thisgrid->GridDimension[1] *
-             (ExplodingCloudEnergyDumpPosition[1] - thisgrid->GridLeftEdge[1]) /
-             (thisgrid->GridRightEdge[1] - thisgrid->GridLeftEdge[1]));
-    k = Eint(thisgrid->GridDimension[2] *
-             (ExplodingCloudEnergyDumpPosition[2] - thisgrid->GridLeftEdge[2]) /
-             (thisgrid->GridRightEdge[2] - thisgrid->GridLeftEdge[2]));
+    i = int(thisgrid->GridDimension[0] *
+            (ExplodingCloudEnergyDumpPosition[0] - thisgrid->GridLeftEdge[0]) /
+            (thisgrid->GridRightEdge[0] - thisgrid->GridLeftEdge[0]));
+    j = int(thisgrid->GridDimension[1] *
+            (ExplodingCloudEnergyDumpPosition[1] - thisgrid->GridLeftEdge[1]) /
+            (thisgrid->GridRightEdge[1] - thisgrid->GridLeftEdge[1]));
+    k = int(thisgrid->GridDimension[2] *
+            (ExplodingCloudEnergyDumpPosition[2] - thisgrid->GridLeftEdge[2]) /
+            (thisgrid->GridRightEdge[2] - thisgrid->GridLeftEdge[2]));
     n = i + j * thisgrid->GridDimension[0] +
         k * thisgrid->GridDimension[0] * thisgrid->GridDimension[1];
 

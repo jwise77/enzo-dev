@@ -30,8 +30,8 @@
 #define ACCRETE_DEBUG 0
 #define NO_ACCRETION 0
 
-Eint grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
-                                        Real *AccretionRate) {
+int grid::AccreteOntoSmartStarParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
+                                       Real *AccretionRate) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;

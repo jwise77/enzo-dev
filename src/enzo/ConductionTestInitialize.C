@@ -32,15 +32,15 @@
 #include "phys_constants.h"
 
 // Problem Initializer
-Eint ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData) {
+int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData) {
   if (debug) {
     enzo::print("Entering ConductionTestInitialize\n");
     fflush(stdout);
   }
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   Real ConductionTestDensity = 1.0;
   Real ConductionTestTemperature = 1.0;
@@ -50,13 +50,13 @@ Eint ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   FLOAT ConductionTestPulseCenter[3] = {0.5, 0.5, 0.5};
   Real ConductionTestInitialUniformBField[3] = {0.0, 0.0, 0.0};  // in Gauss
 
-  for (Eint i = 0; i < MetaData.TopGridRank; i++) {
+  for (int i = 0; i < MetaData.TopGridRank; i++) {
     ConductionTestVelocity[i] = 0.0;
   }
 
   Real ConductionTestPulseHeight = 0.0;
   FLOAT ConductionTestPulseWidth = 0.0;
-  Eint ConductionTestPulseType = 0, ConductionTestFieldGeometry = 0;
+  int ConductionTestPulseType = 0, ConductionTestFieldGeometry = 0;
 
   // Read parameters
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {

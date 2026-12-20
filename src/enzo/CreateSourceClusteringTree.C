@@ -14,9 +14,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint loop_count;
+int loop_count;
 void DeleteSourceClusteringTree(SuperSourceEntry *&leaf);
-Eint ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
+int ReassignSuperSources(LevelHierarchyEntry *LevelArray[]);
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr);
 
 std::int32_t compare_x(const void *a, const void *b) {
@@ -47,14 +47,14 @@ std::int32_t compare_z(const void *a, const void *b) {
   return 0;
 }
 
-Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
-                                LevelHierarchyEntry *LevelArray[]) {
+int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
+                               LevelHierarchyEntry *LevelArray[]) {
   if (GlobalRadiationSources == NULL)
     return SUCCESS;
 
-  const Eint LymanWernerBin = 3;
+  const int LymanWernerBin = 3;
 
-  Eint i, j, LR_leaf_flag[2], dim, sort_dim, nleft, nright;
+  int i, j, LR_leaf_flag[2], dim, sort_dim, nleft, nright;
   bool top_level = false;
   SuperSourceEntry *new_leaf = NULL;
   SuperSourceData *temp = NULL;  // workspace
@@ -80,8 +80,8 @@ Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
       for (dim = 0; dim < MAX_DIMENSION; dim++)
         SourceList[i].Position[dim] = RadSource->Position[dim];
       SourceList[i].Luminosity = RadSource->Luminosity;
-      Eint lw_bin = -1;
-      for (Eint ebin = 0; ebin < RadSource->EnergyBins; ebin++) {
+      int lw_bin = -1;
+      for (int ebin = 0; ebin < RadSource->EnergyBins; ebin++) {
         if (RadSource->Energy[ebin] >= 11.2 && RadSource->Energy[ebin] < 13.6) {
           lw_bin = ebin;
           break;
@@ -278,7 +278,7 @@ Eint CreateSourceClusteringTree(Eint nShine, SuperSourceData *SourceList,
 }
 
 void DeleteSourceClusteringTree(SuperSourceEntry *&leaf) {
-  Eint i;
+  int i;
   for (i = 0; i < MAX_LEAF; i++)
     if (leaf->ChildSource[i] != NULL)
       DeleteSourceClusteringTree(leaf->ChildSource[i]);
@@ -287,7 +287,7 @@ void DeleteSourceClusteringTree(SuperSourceEntry *&leaf) {
 }
 
 void PrintSourceClusteringTree(SuperSourceEntry *leaf, FILE *fptr) {
-  Eint i;
+  int i;
 
   if (leaf == NULL)
     return;

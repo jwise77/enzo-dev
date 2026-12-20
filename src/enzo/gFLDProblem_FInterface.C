@@ -27,78 +27,75 @@
 
 /* Fortran function prototypes */
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_3d)(
-    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, Eint *LimType,
+    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, int *LimType,
     Real *dt, FLOAT *a, Real *theta, Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx,
-    Real *dy, Real *dz, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *x2s, Eint *x2e, Eint *Nx,
-    Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr,
-    Eint *xrface, Eint *yrface, Eint *zrface, Eint *Model, Eint *ier);
+    Real *dy, Real *dz, int *x0s, int *x0e, int *x1s, int *x1e, int *x2s, int *x2e, int *Nx,
+    int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *xrface,
+    int *yrface, int *zrface, int *Model, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_2d)(
-    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, Eint *LimType,
+    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, int *LimType,
     Real *dt, FLOAT *a, Real *theta, Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx,
-    Real *dy, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *Nx, Eint *Ny, Eint *NGxl,
-    Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *xrface, Eint *yrface, Eint *Model, Eint *ier);
+    Real *dy, int *x0s, int *x0e, int *x1s, int *x1e, int *Nx, int *Ny, int *NGxl, int *NGxr,
+    int *NGyl, int *NGyr, int *xrface, int *yrface, int *Model, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_matrixentries_1d)(
-    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, Eint *LimType,
+    double *matentries, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Real *adjvec, int *LimType,
     Real *dt, FLOAT *a, Real *theta, Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx,
-    Eint *x0s, Eint *x0e, Eint *Nx, Eint *NGxl, Eint *NGxr, Eint *xrface, Eint *Model, Eint *ier);
+    int *x0s, int *x0e, int *Nx, int *NGxl, int *NGxr, int *xrface, int *Model, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_3d)(
     double *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, Real *LenUnits, Real *ErUnits,
-    Real *dx, Real *dy, Real *dz, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *x2s, Eint *x2e,
-    Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl,
-    Eint *NGzr, Eint *BCxL, Eint *BCxR, Eint *BCyL, Eint *BCyR, Eint *BCzL, Eint *BCzR,
-    Eint *xlface, Eint *xrface, Eint *ylface, Eint *yrface, Eint *zlface, Eint *zrface, Eint *ier);
+    Real *dx, Real *dy, Real *dz, int *x0s, int *x0e, int *x1s, int *x1e, int *x2s, int *x2e,
+    int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr,
+    int *BCxL, int *BCxR, int *BCyL, int *BCyR, int *BCzL, int *BCzR, int *xlface, int *xrface,
+    int *ylface, int *yrface, int *zlface, int *zrface, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_2d)(
     double *matentries, Real *rhsentries, FLOAT *a, Real *aUnits, Real *LenUnits, Real *ErUnits,
-    Real *dx, Real *dy, Eint *x0s, Eint *x0e, Eint *x1s, Eint *x1e, Eint *Nx, Eint *Ny, Eint *NGxl,
-    Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *BCxL, Eint *BCxR, Eint *BCyL, Eint *BCyR,
-    Eint *xlface, Eint *xrface, Eint *ylface, Eint *yrface, Eint *ier);
+    Real *dx, Real *dy, int *x0s, int *x0e, int *x1s, int *x1e, int *Nx, int *Ny, int *NGxl,
+    int *NGxr, int *NGyl, int *NGyr, int *BCxL, int *BCxR, int *BCyL, int *BCyR, int *xlface,
+    int *xrface, int *ylface, int *yrface, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_setnewtonbcs_1d)(double *matentries, Real *rhsentries,
                                                           FLOAT *a, Real *aUnits, Real *LenUnits,
-                                                          Real *ErUnits, Real *dx, Eint *x0s,
-                                                          Eint *x0e, Eint *Nx, Eint *NGxl,
-                                                          Eint *NGxr, Eint *BCxL, Eint *BCxR,
-                                                          Eint *xlface, Eint *xrface, Eint *ier);
+                                                          Real *ErUnits, Real *dx, int *x0s,
+                                                          int *x0e, int *Nx, int *NGxl, int *NGxr,
+                                                          int *BCxL, int *BCxR, int *xlface,
+                                                          int *xrface, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_diffrhs_3d)(
-    Real *drhs, Real *Er, Real *Er0, Real *Temp, Real *kappaE, Eint *LimType, FLOAT *a,
-    Real *aUnits, Real *LenUnits, Real *ErUnits, Real *dx, Real *dy, Real *dz, Eint *Nx, Eint *Ny,
-    Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *xlface,
-    Eint *xrface, Eint *ylface, Eint *yrface, Eint *zlface, Eint *zrface, Eint *Model, Eint *ier);
+    Real *drhs, Real *Er, Real *Er0, Real *Temp, Real *kappaE, int *LimType, FLOAT *a, Real *aUnits,
+    Real *LenUnits, Real *ErUnits, Real *dx, Real *dy, Real *dz, int *Nx, int *Ny, int *Nz,
+    int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *xlface, int *xrface,
+    int *ylface, int *yrface, int *zlface, int *zrface, int *Model, int *ier);
 
-extern "C" void FORTRAN_NAME(gfldproblem_diffrhs_2d)(Real *drhs, Real *Er, Real *Er0, Real *Temp,
-                                                     Real *kappaE, Eint *LimType, FLOAT *a,
-                                                     Real *aUnits, Real *LenUnits, Real *ErUnits,
-                                                     Real *dx, Real *dy, Eint *Nx, Eint *Ny,
-                                                     Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr,
-                                                     Eint *xlface, Eint *xrface, Eint *ylface,
-                                                     Eint *yrface, Eint *Model, Eint *ier);
+extern "C" void FORTRAN_NAME(gfldproblem_diffrhs_2d)(
+    Real *drhs, Real *Er, Real *Er0, Real *Temp, Real *kappaE, int *LimType, FLOAT *a, Real *aUnits,
+    Real *LenUnits, Real *ErUnits, Real *dx, Real *dy, int *Nx, int *Ny, int *NGxl, int *NGxr,
+    int *NGyl, int *NGyr, int *xlface, int *xrface, int *ylface, int *yrface, int *Model, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_diffrhs_1d)(Real *drhs, Real *Er, Real *Er0, Real *Temp,
-                                                     Real *kappaE, Eint *LimType, FLOAT *a,
+                                                     Real *kappaE, int *LimType, FLOAT *a,
                                                      Real *aUnits, Real *LenUnits, Real *ErUnits,
-                                                     Real *dx, Eint *Nx, Eint *NGxl, Eint *NGxr,
-                                                     Eint *xlface, Eint *xrface, Eint *Model,
-                                                     Eint *ier);
+                                                     Real *dx, int *Nx, int *NGxl, int *NGxr,
+                                                     int *xlface, int *xrface, int *Model,
+                                                     int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_localrhs)(
     Real *Errhs, Real *ecrhs, Real *HIrhs, Real *HeIrhs, Real *HeIIrhs, Real *Ersrc, Real *ecsrc,
     Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, Real *vx, Real *vy, Real *vz, Real *rho,
     Real *ec, Real *Er, Real *nHI, Real *nHeI, Real *nHeII, Real *Temp, Real *eh, Real *kappaP,
-    Real *kappaE, FLOAT *a, FLOAT *adot, Real *gamma, Real *hfrac, Eint *model, Eint *AnalyticChem,
-    Eint *ESpectrum, Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI,
+    Real *kappaE, FLOAT *a, FLOAT *adot, Real *gamma, Real *hfrac, int *model, int *AnalyticChem,
+    int *ESpectrum, Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI,
     Real *IsEsHInu, Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu,
-    Eint *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb,
+    int *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb,
     Real *k5Tb, Real *k6Tb, Real *ceHITb, Real *ceHeITb, Real *ceHeIITb, Real *ciHITb,
     Real *ciHeITb, Real *ciHeISTb, Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, Real *reHeII2Tb,
     Real *reHeIIITb, Real *bremTb, Real *piHI, Real *piHeI, Real *piHeII, Real *aUnits,
     Real *DenUnits, Real *VelUnits, Real *LenUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits,
-    Real *ecScale, Eint *Nchem, Real *dx, Real *dy, Real *dz, Eint *Nx, Eint *Ny, Eint *Nz,
-    Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *ier);
+    Real *ecScale, int *Nchem, Real *dx, Real *dy, Real *dz, int *Nx, int *Ny, int *Nz, int *NGxl,
+    int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_localjac)(
     Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real *Erjac_HeI, Real *Erjac_HeII,
@@ -107,84 +104,84 @@ extern "C" void FORTRAN_NAME(gfldproblem_localjac)(
     Real *HeIjac_Er, Real *HeIjac_ec, Real *HeIjac_HI, Real *HeIjac_HeI, Real *HeIjac_HeII,
     Real *HeIIjac_Er, Real *HeIIjac_ec, Real *HeIIjac_HI, Real *HeIIjac_HeI, Real *HeIIjac_HeII,
     Real *time, Real *Er, Real *ec, Real *nHI, Real *nHeI, Real *nHeII, Real *eh, Real *rho,
-    Real *vx, Real *vy, Real *vz, Eint *Nchem, Real *hfrac, Eint *model, Eint *ESpectrum,
-    Eint *probtype, Eint *dualenergy, FLOAT *a, FLOAT *adot, Real *CompA, Real *Comp_xray,
+    Real *vx, Real *vy, Real *vz, int *Nchem, Real *hfrac, int *model, int *ESpectrum,
+    int *probtype, int *dualenergy, FLOAT *a, FLOAT *adot, Real *CompA, Real *Comp_xray,
     Real *Comp_temp, Real *IsE, Real *IsEsHI, Real *IsEsHInu, Real *IsEsHeI, Real *IsEsHeInu,
     Real *IsEsHeII, Real *IsEsHeIInu, Real *PlC0, Real *PlC1, Real *PlC2, Real *PlC3, Real *PlC4,
-    Real *RoC0, Real *RoC1, Real *RoC2, Real *RoC3, Real *RoC4, Real *gamma, Eint *NTempBins,
+    Real *RoC0, Real *RoC1, Real *RoC2, Real *RoC3, Real *RoC4, Real *gamma, int *NTempBins,
     Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb, Real *k5Tb,
     Real *k6Tb, Real *ceHITb, Real *ceHeITb, Real *ceHeIITb, Real *ciHITb, Real *ciHeITb,
     Real *ciHeISTb, Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, Real *reHeII2Tb,
     Real *reHeIIITb, Real *bremTb, Real *piHI, Real *piHeI, Real *piHeII, Real *aUnits,
     Real *DenUnits, Real *VelUnits, Real *LenUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits,
-    Real *ecScale, Real *dx, Real *dy, Real *dz, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl,
-    Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *ier);
+    Real *ecScale, Real *dx, Real *dy, Real *dz, int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr,
+    int *NGyl, int *NGyr, int *NGzl, int *NGzr, int *ier);
 
-extern "C" void FORTRAN_NAME(blocksolve)(Real *Amat, Real *xvec, Real *bvec, Eint *N, Eint *M,
-                                         Eint *ier);
+extern "C" void FORTRAN_NAME(blocksolve)(Real *Amat, Real *xvec, Real *bvec, int *N, int *M,
+                                         int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_opacity)(
     Real *kappaP, Real *kappaE, Real *time, Real *rho, Real *n_HI, Real *n_HeI, Real *n_HeII,
-    Real *Temperature, FLOAT *a, Eint *Model, Real *IsE, Real *IsEsHI, Real *IsEsHInu,
-    Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu, Real *PlC0, Real *PlC1,
-    Real *PlC2, Real *PlC3, Real *PlC4, Real *EmC0, Real *EmC1, Real *EmC2, Real *EmC3, Real *EmC4,
-    Real *aUnits, Real *DenUnits, Real *LenUnits, Real *TimeUnits, Real *NiUnits, Eint *Nchem,
-    Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl,
-    Eint *NGzr, Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
+    Real *Temperature, FLOAT *a, int *Model, Real *IsE, Real *IsEsHI, Real *IsEsHInu, Real *IsEsHeI,
+    Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu, Real *PlC0, Real *PlC1, Real *PlC2,
+    Real *PlC3, Real *PlC4, Real *EmC0, Real *EmC1, Real *EmC2, Real *EmC3, Real *EmC4,
+    Real *aUnits, Real *DenUnits, Real *LenUnits, Real *TimeUnits, Real *NiUnits, int *Nchem,
+    int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr,
+    Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_radiationsource)(
     Real *Ersrc, Real *time, Real *Er, Real *ec, Real *n_HI, Real *n_HeI, Real *n_HeII,
-    Real *Temperature, Real *rho, Real *eh, Real *vx, Real *vy, Real *vz, FLOAT *a, Eint *Model,
-    Eint *ProblemType, Eint *Nchem, Real *HFrac, Eint *ESpectrum, Real *NGammaDot, Real *EtaRadius,
+    Real *Temperature, Real *rho, Real *eh, Real *vx, Real *vy, Real *vz, FLOAT *a, int *Model,
+    int *ProblemType, int *Nchem, Real *HFrac, int *ESpectrum, Real *NGammaDot, Real *EtaRadius,
     Real *EtaCenter0, Real *EtaCenter1, Real *EtaCenter2, Real *aUnits, Real *DenUnits,
     Real *VelUnits, Real *LenUnits, Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits,
-    Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl,
-    Eint *NGzr, Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
+    int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr,
+    Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_gasenergysource)(
     Real *ecsrc, Real *time, Real *Er, Real *ec, Real *n_HI, Real *n_HeI, Real *n_HeII,
-    Real *Temperature, Real *rho, Real *eh, Real *vx, Real *vy, Real *vz, FLOAT *a, Eint *Model,
-    Eint *ProblemType, Eint *Nchem, Real *HFrac, Real *aUnits, Real *DenUnits, Real *VelUnits,
-    Real *LenUnits, Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Eint *Nx,
-    Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr,
-    Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
+    Real *Temperature, Real *rho, Real *eh, Real *vx, Real *vy, Real *vz, FLOAT *a, int *Model,
+    int *ProblemType, int *Nchem, Real *HFrac, Real *aUnits, Real *DenUnits, Real *VelUnits,
+    Real *LenUnits, Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, int *Nx, int *Ny,
+    int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, Real *x0R,
+    Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_chemistrysource)(
     Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, Real *Er, Real *ec, Real *n_HI,
     Real *n_HeI, Real *n_HeII, Real *Temperature, Real *rho, Real *eh, Real *vx, Real *vy, Real *vz,
-    FLOAT *a, Eint *Model, Eint *Nchem, Real *HFrac, Real *aUnits, Real *DenUnits, Real *VelUnits,
-    Real *LenUnits, Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Eint *Nx,
-    Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl, Eint *NGzr,
-    Real *x0L, Real *x0R, Real *x1L, Real *x1R, Real *x2L, Real *x2R, Eint *ier);
+    FLOAT *a, int *Model, int *Nchem, Real *HFrac, Real *aUnits, Real *DenUnits, Real *VelUnits,
+    Real *LenUnits, Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, int *Nx, int *Ny,
+    int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr, Real *x0L, Real *x0R,
+    Real *x1L, Real *x1R, Real *x2L, Real *x2R, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_analyticinitguess)(
     Real *Er, Real *ec, Real *HI, Real *HeI, Real *HeII, Real *dt, Real *vx, Real *vy, Real *vz,
     Real *rho, Real *eh, Real *src_Er, Real *src_ec, Real *src_HI, Real *src_HeI, Real *src_HeII,
-    Real *gamma, Real *HFrac, Eint *Model, Eint *ESpectrum, Eint *DualEnergy, FLOAT *a, FLOAT *adot,
+    Real *gamma, Real *HFrac, int *Model, int *ESpectrum, int *DualEnergy, FLOAT *a, FLOAT *adot,
     Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI, Real *IsEsHInu,
-    Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu, Eint *NTempBins,
+    Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu, int *NTempBins,
     Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb, Real *k5Tb,
     Real *k6Tb, Real *ceHITb, Real *ceHeITb, Real *ceHeIITb, Real *ciHITb, Real *ciHeITb,
     Real *ciHeISTb, Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, Real *reHeII2Tb,
     Real *reHeIIITb, Real *bremTb, Real *aUnits, Real *DenUnits, Real *VelUnits, Real *LenUnits,
-    Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, Eint *Nchem,
-    Real *dx, Real *dy, Real *dz, Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl,
-    Eint *NGyr, Eint *NGzl, Eint *NGzr, Eint *ier);
+    Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, int *Nchem,
+    Real *dx, Real *dy, Real *dz, int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl,
+    int *NGyr, int *NGzl, int *NGzr, int *ier);
 
 extern "C" void FORTRAN_NAME(gfldproblem_analyticresid)(
     Real *ecres, Real *HIres, Real *HeIres, Real *HeIIres, Real *Er, Real *ec, Real *HI, Real *HeI,
     Real *HeII, Real *Er0, Real *ec0, Real *HI0, Real *HeI0, Real *HeII0, Real *dt, Real *vx,
     Real *vy, Real *vz, Real *rho, Real *eh, Real *src_Er, Real *src_ec, Real *src_HI,
-    Real *src_HeI, Real *src_HeII, Real *gamma, Real *HFrac, Eint *Model, Eint *DualEnergy,
-    FLOAT *a, FLOAT *adot, Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI,
+    Real *src_HeI, Real *src_HeII, Real *gamma, Real *HFrac, int *Model, int *DualEnergy, FLOAT *a,
+    FLOAT *adot, Real *CompA, Real *Comp_xray, Real *Comp_temp, Real *IsE, Real *IsEsHI,
     Real *IsEsHInu, Real *IsEsHeI, Real *IsEsHeInu, Real *IsEsHeII, Real *IsEsHeIInu,
-    Eint *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb,
+    int *NTempBins, Real *TempStart, Real *TempEnd, Real *k1Tb, Real *k2Tb, Real *k3Tb, Real *k4Tb,
     Real *k5Tb, Real *k6Tb, Real *ceHITb, Real *ceHeITb, Real *ceHeIITb, Real *ciHITb,
     Real *ciHeITb, Real *ciHeISTb, Real *ciHeIITb, Real *reHIITb, Real *reHeII1Tb, Real *reHeII2Tb,
     Real *reHeIIITb, Real *bremTb, Real *aUnits, Real *DenUnits, Real *VelUnits, Real *LenUnits,
-    Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, Eint *Nchem,
-    Eint *Nx, Eint *Ny, Eint *Nz, Eint *NGxl, Eint *NGxr, Eint *NGyl, Eint *NGyr, Eint *NGzl,
-    Eint *NGzr, Eint *ier);
+    Real *TimeUnits, Real *ErUnits, Real *ecUnits, Real *NiUnits, Real *ecScale, int *Nchem,
+    int *Nx, int *Ny, int *Nz, int *NGxl, int *NGxr, int *NGyl, int *NGyr, int *NGzl, int *NGzr,
+    int *ier);
 
 /* C++ interface wrappers */
 /* These are each designed to extract as much relevant information 
@@ -192,19 +189,19 @@ extern "C" void FORTRAN_NAME(gfldproblem_analyticresid)(
    lists are simplified to only the relevant input/output arguments. */
 
 /********/
-Eint gFLDProblem::MatrixEntries(double *matentries, Real *Er, Real *Er0, Real *Temperature,
-                                Real *sigA, Real *adjvec) {
-  Eint xrface = (OnBdry[0][1]) ? 1 : 0;
-  Eint yrface = (OnBdry[1][1]) ? 1 : 0;
-  Eint zrface = (OnBdry[2][1]) ? 1 : 0;
-  Eint x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
+int gFLDProblem::MatrixEntries(double *matentries, Real *Er, Real *Er0, Real *Temperature,
+                               Real *sigA, Real *adjvec) {
+  int xrface = (OnBdry[0][1]) ? 1 : 0;
+  int yrface = (OnBdry[1][1]) ? 1 : 0;
+  int zrface = (OnBdry[2][1]) ? 1 : 0;
+  int x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
   x0s -= (OnBdry[0][0] && (BdryType[0][0] == 1)) ? 1 : 0;
   x0e += (OnBdry[0][1] && (BdryType[0][1] == 1)) ? 1 : 0;
   x1s -= (OnBdry[1][0] && (BdryType[1][0] == 1)) ? 1 : 0;
   x1e += (OnBdry[1][1] && (BdryType[1][1] == 1)) ? 1 : 0;
   x2s -= (OnBdry[2][0] && (BdryType[2][0] == 1)) ? 1 : 0;
   x2e += (OnBdry[2][1] && (BdryType[2][1] == 1)) ? 1 : 0;
-  Eint ier;
+  int ier;
   if (rank == 3) {
     FORTRAN_NAME(gfldproblem_matrixentries_3d)
     (matentries, Er, Er0, Temperature, sigA, adjvec, &LimType, &dt, &a, &theta, &aUnits, &LenUnits,
@@ -228,21 +225,21 @@ Eint gFLDProblem::MatrixEntries(double *matentries, Real *Er, Real *Er0, Real *T
 }
 
 /********/
-Eint gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
-  Eint xlface = (OnBdry[0][0]) ? 1 : 0;
-  Eint xrface = (OnBdry[0][1]) ? 1 : 0;
-  Eint ylface = (OnBdry[1][0]) ? 1 : 0;
-  Eint yrface = (OnBdry[1][1]) ? 1 : 0;
-  Eint zlface = (OnBdry[2][0]) ? 1 : 0;
-  Eint zrface = (OnBdry[2][1]) ? 1 : 0;
-  Eint x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
+int gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
+  int xlface = (OnBdry[0][0]) ? 1 : 0;
+  int xrface = (OnBdry[0][1]) ? 1 : 0;
+  int ylface = (OnBdry[1][0]) ? 1 : 0;
+  int yrface = (OnBdry[1][1]) ? 1 : 0;
+  int zlface = (OnBdry[2][0]) ? 1 : 0;
+  int zrface = (OnBdry[2][1]) ? 1 : 0;
+  int x0s = 1, x0e = LocDims[0], x1s = 1, x1e = LocDims[1], x2s = 1, x2e = LocDims[2];
   x0s -= (OnBdry[0][0] && (BdryType[0][0] == 1)) ? 1 : 0;
   x0e += (OnBdry[0][1] && (BdryType[0][1] == 1)) ? 1 : 0;
   x1s -= (OnBdry[1][0] && (BdryType[1][0] == 1)) ? 1 : 0;
   x1e += (OnBdry[1][1] && (BdryType[1][1] == 1)) ? 1 : 0;
   x2s -= (OnBdry[2][0] && (BdryType[2][0] == 1)) ? 1 : 0;
   x2e += (OnBdry[2][1] && (BdryType[2][1] == 1)) ? 1 : 0;
-  Eint ier;
+  int ier;
   if (rank == 3) {
     FORTRAN_NAME(gfldproblem_setnewtonbcs_3d)
     (matentries, rhsentries, &a, &aUnits, &LenUnits, &ErUnits, &dx[0], &dx[1], &dx[2], &x0s, &x0e,
@@ -267,14 +264,14 @@ Eint gFLDProblem::SetNewtonBCs(double *matentries, Real *rhsentries) {
 }
 
 /********/
-Eint gFLDProblem::DiffRHS(Real *drhs, Real *Er, Real *Er0, Real *Temperature, Real *sigA) {
-  Eint xlface = (OnBdry[0][0]) ? 1 : 0;
-  Eint xrface = (OnBdry[0][1]) ? 1 : 0;
-  Eint ylface = (OnBdry[1][0]) ? 1 : 0;
-  Eint yrface = (OnBdry[1][1]) ? 1 : 0;
-  Eint zlface = (OnBdry[2][0]) ? 1 : 0;
-  Eint zrface = (OnBdry[2][1]) ? 1 : 0;
-  Eint ier;
+int gFLDProblem::DiffRHS(Real *drhs, Real *Er, Real *Er0, Real *Temperature, Real *sigA) {
+  int xlface = (OnBdry[0][0]) ? 1 : 0;
+  int xrface = (OnBdry[0][1]) ? 1 : 0;
+  int ylface = (OnBdry[1][0]) ? 1 : 0;
+  int yrface = (OnBdry[1][1]) ? 1 : 0;
+  int zlface = (OnBdry[2][0]) ? 1 : 0;
+  int zrface = (OnBdry[2][1]) ? 1 : 0;
+  int ier;
   if (rank == 3) {
     FORTRAN_NAME(gfldproblem_diffrhs_3d)
     (drhs, Er, Er0, Temperature, sigA, &LimType, &a, &aUnits, &LenUnits, &ErUnits, &dx[0], &dx[1],
@@ -297,11 +294,11 @@ Eint gFLDProblem::DiffRHS(Real *drhs, Real *Er, Real *Er0, Real *Temperature, Re
 }
 
 /********/
-Eint gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_HeI, Real *rhs_HeII,
-                           Real *src_Er, Real *src_ec, Real *src_HI, Real *src_HeI, Real *src_HeII,
-                           Real *time, Real *ec, Real *Er, Real *Temperature, Real *kappaP,
-                           Real *kappaE, Real *nHI, Real *nHeI, Real *nHeII) {
-  Eint ier;
+int gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_HeI, Real *rhs_HeII,
+                          Real *src_Er, Real *src_ec, Real *src_HI, Real *src_HeI, Real *src_HeII,
+                          Real *time, Real *ec, Real *Er, Real *Temperature, Real *kappaP,
+                          Real *kappaE, Real *nHI, Real *nHeI, Real *nHeII) {
+  int ier;
   FORTRAN_NAME(gfldproblem_localrhs)
   (rhs_Er, rhs_ec, rhs_HI, rhs_HeI, rhs_HeII, src_Er, src_ec, src_HI, src_HeI, src_HeII, time, vx,
    vy, vz, rho, ec, Er, nHI, nHeI, nHeII, Temperature, eh, kappaP, kappaE, &a, &adot, &Gamma,
@@ -319,16 +316,16 @@ Eint gFLDProblem::LocalRHS(Real *rhs_Er, Real *rhs_ec, Real *rhs_HI, Real *rhs_H
 }
 
 /********/
-Eint gFLDProblem::LocalJac(Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real *Erjac_HeI,
-                           Real *Erjac_HeII, Real *ecjac_Er, Real *ecjac_ec, Real *ecjac_HI,
-                           Real *ecjac_HeI, Real *ecjac_HeII, Real *HIjac_Er, Real *HIjac_ec,
-                           Real *HIjac_HI, Real *HIjac_HeI, Real *HIjac_HeII, Real *HeIjac_Er,
-                           Real *HeIjac_ec, Real *HeIjac_HI, Real *HeIjac_HeI, Real *HeIjac_HeII,
-                           Real *HeIIjac_Er, Real *HeIIjac_ec, Real *HeIIjac_HI, Real *HeIIjac_HeI,
-                           Real *HeIIjac_HeII, Real *time, Real *Er, Real *ec, Real *nHI,
-                           Real *nHeI, Real *nHeII) {
-  Eint ier;
-  Eint dualenergy = (DualEnergyFormalism) ? 1 : 0;
+int gFLDProblem::LocalJac(Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real *Erjac_HeI,
+                          Real *Erjac_HeII, Real *ecjac_Er, Real *ecjac_ec, Real *ecjac_HI,
+                          Real *ecjac_HeI, Real *ecjac_HeII, Real *HIjac_Er, Real *HIjac_ec,
+                          Real *HIjac_HI, Real *HIjac_HeI, Real *HIjac_HeII, Real *HeIjac_Er,
+                          Real *HeIjac_ec, Real *HeIjac_HI, Real *HeIjac_HeI, Real *HeIjac_HeII,
+                          Real *HeIIjac_Er, Real *HeIIjac_ec, Real *HeIIjac_HI, Real *HeIIjac_HeI,
+                          Real *HeIIjac_HeII, Real *time, Real *Er, Real *ec, Real *nHI, Real *nHeI,
+                          Real *nHeII) {
+  int ier;
+  int dualenergy = (DualEnergyFormalism) ? 1 : 0;
   FORTRAN_NAME(gfldproblem_localjac)
   (Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, Erjac_HeII, ecjac_Er, ecjac_ec, ecjac_HI, ecjac_HeI,
    ecjac_HeII, HIjac_Er, HIjac_ec, HIjac_HI, HIjac_HeI, HIjac_HeII, HeIjac_Er, HeIjac_ec, HeIjac_HI,
@@ -350,16 +347,16 @@ Eint gFLDProblem::LocalJac(Real *Erjac_Er, Real *Erjac_ec, Real *Erjac_HI, Real 
 }
 
 /********/
-Eint gFLDProblem::BlockSolve(Real *Amat, Real *xvec, Real *bvec, Eint *N, Eint *M) {
-  Eint ier;
+int gFLDProblem::BlockSolve(Real *Amat, Real *xvec, Real *bvec, int *N, int *M) {
+  int ier;
   FORTRAN_NAME(blocksolve)(Amat, xvec, bvec, N, M, &ier);
   return (ier);
 }
 
 /********/
-Eint gFLDProblem::Opacity(Real *kappaP, Real *kappaE, Real *time, Real *n_HI, Real *n_HeI,
-                          Real *n_HeII, Real *Temperature) {
-  Eint ier;
+int gFLDProblem::Opacity(Real *kappaP, Real *kappaE, Real *time, Real *n_HI, Real *n_HeI,
+                         Real *n_HeII, Real *Temperature) {
+  int ier;
   FORTRAN_NAME(gfldproblem_opacity)
   (kappaP, kappaE, time, rho, n_HI, n_HeI, n_HeII, Temperature, &a, &Model, &intSigE, &intSigESigHI,
    &intSigESigHInu, &intSigESigHeI, &intSigESigHeInu, &intSigESigHeII, &intSigESigHeIInu,
@@ -373,9 +370,9 @@ Eint gFLDProblem::Opacity(Real *kappaP, Real *kappaE, Real *time, Real *n_HI, Re
 }
 
 /********/
-Eint gFLDProblem::RadiationSource(Real *Ersrc, Real *time, Real *Er, Real *ec, Real *n_HI,
-                                  Real *n_HeI, Real *n_HeII, Real *Temperature) {
-  Eint ier;
+int gFLDProblem::RadiationSource(Real *Ersrc, Real *time, Real *Er, Real *ec, Real *n_HI,
+                                 Real *n_HeI, Real *n_HeII, Real *Temperature) {
+  int ier;
   FORTRAN_NAME(gfldproblem_radiationsource)
   (Ersrc, time, Er, ec, n_HI, n_HeI, n_HeII, Temperature, rho, eh, vx, vy, vz, &a, &Model,
    &ProblemType, &Nchem, &HFrac, &ESpectrum, &IonizationParms[0], &IonizationParms[1],
@@ -388,9 +385,9 @@ Eint gFLDProblem::RadiationSource(Real *Ersrc, Real *time, Real *Er, Real *ec, R
 }
 
 /********/
-Eint gFLDProblem::GasEnergySource(Real *ecsrc, Real *time, Real *Er, Real *ec, Real *n_HI,
-                                  Real *n_HeI, Real *n_HeII, Real *Temperature) {
-  Eint ier;
+int gFLDProblem::GasEnergySource(Real *ecsrc, Real *time, Real *Er, Real *ec, Real *n_HI,
+                                 Real *n_HeI, Real *n_HeII, Real *Temperature) {
+  int ier;
   FORTRAN_NAME(gfldproblem_gasenergysource)
   (ecsrc, time, Er, ec, n_HI, n_HeI, n_HeII, Temperature, rho, eh, vx, vy, vz, &a, &Model,
    &ProblemType, &Nchem, &HFrac, &aUnits, &DenUnits, &VelUnits, &LenUnits, &TimeUnits, &ErUnits,
@@ -401,10 +398,10 @@ Eint gFLDProblem::GasEnergySource(Real *ecsrc, Real *time, Real *Er, Real *ec, R
 }
 
 /********/
-Eint gFLDProblem::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, Real *Er,
-                                  Real *ec, Real *n_HI, Real *n_HeI, Real *n_HeII,
-                                  Real *Temperature) {
-  Eint ier;
+int gFLDProblem::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real *time, Real *Er,
+                                 Real *ec, Real *n_HI, Real *n_HeI, Real *n_HeII,
+                                 Real *Temperature) {
+  int ier;
   FORTRAN_NAME(gfldproblem_chemistrysource)
   (HIsrc, HeIsrc, HeIIsrc, time, Er, ec, n_HI, n_HeI, n_HeII, Temperature, rho, eh, vx, vy, vz, &a,
    &Model, &Nchem, &HFrac, &aUnits, &DenUnits, &VelUnits, &LenUnits, &TimeUnits, &ErUnits, &ecUnits,
@@ -415,9 +412,9 @@ Eint gFLDProblem::ChemistrySource(Real *HIsrc, Real *HeIsrc, Real *HeIIsrc, Real
 }
 
 /********/
-Eint gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
-  Eint ier;
-  Eint dualenergy = (DualEnergyFormalism) ? 1 : 0;
+int gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
+  int ier;
+  int dualenergy = (DualEnergyFormalism) ? 1 : 0;
   Real *Er = u->GetData(0);
   Real *ec = u->GetData(1);
   Real *HI = u->GetData(2);
@@ -444,9 +441,9 @@ Eint gFLDProblem::AnalyticInitGuess(EnzoVector *u, Real deltat) {
 }
 
 /********/
-Eint gFLDProblem::AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real deltat) {
-  Eint ier;
-  Eint dualenergy = (DualEnergyFormalism) ? 1 : 0;
+int gFLDProblem::AnalyticResid(EnzoVector *u0, EnzoVector *u, EnzoVector *fu, Real deltat) {
+  int ier;
+  int dualenergy = (DualEnergyFormalism) ? 1 : 0;
   Real *Er0 = u0->GetData(0);
   Real *ec0 = u0->GetData(1);
   Real *HI0 = u0->GetData(2);

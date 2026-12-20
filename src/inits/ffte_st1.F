@@ -3,15 +3,15 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         CMPLX_PREC :: x(n1)
 
         R_PREC :: factor
         R_PREC :: scale
         CMPLX_PREC, allocatable :: work(:)
 
-        INTG_PREC :: nwork, jdir
-        INTG_PREC :: m1
+        integer(kind=4) :: nwork, jdir
+        integer(kind=4) :: m1
 
         m1 = n1
         nwork = n1*2
@@ -19,7 +19,7 @@
 
         allocate( work(nwork) )
 
-        call ffte_zfft1d(x, m1, 0_IKIND, work)
+        call ffte_zfft1d(x, m1, 0, work)
         call ffte_zfft1d(x, m1, jdir,    work)
 
         deallocate( work )

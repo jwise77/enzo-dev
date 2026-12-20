@@ -33,7 +33,7 @@ FSProb::~FSProb() {
 #endif
 
   // delete EnzoVectors and other internal arrays
-  Eint i, j;
+  int i, j;
   //   EnzoVectors require deleting the structure
   delete U0;
   delete extsrc;

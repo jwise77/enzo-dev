@@ -33,9 +33,9 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
+int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   // ensure that CoolData object has been set up
   if (CoolData.ceHI == NULL)
     if (InitializeRateData(Time) == FAIL)
@@ -49,7 +49,7 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
 
   // Find a TopLevel grid owned by this processor, to compute temperature
   HierarchyEntry *ThisGrid = &TopGrid;
-  Eint i, foundgrid = 0;
+  int i, foundgrid = 0;
   for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -63,15 +63,15 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
 
   // compute temperature
   //    find the first active cell on this grid (idx)
-  Eint rank = ThisGrid->GridData->GetGridRank();
-  Eint ghZl = (rank > 2) ? NumberOfGhostZones : 0;
-  Eint ghYl = (rank > 1) ? NumberOfGhostZones : 0;
-  Eint ghXl = NumberOfGhostZones;
-  Eint n3[] = {1, 1, 1};
-  for (Eint dim = 0; dim < rank; dim++)
+  int rank = ThisGrid->GridData->GetGridRank();
+  int ghZl = (rank > 2) ? NumberOfGhostZones : 0;
+  int ghYl = (rank > 1) ? NumberOfGhostZones : 0;
+  int ghXl = NumberOfGhostZones;
+  int n3[] = {1, 1, 1};
+  for (int dim = 0; dim < rank; dim++)
     n3[dim] =
         ThisGrid->GridData->GetGridEndIndex(dim) - ThisGrid->GridData->GetGridStartIndex(dim) + 1;
-  Eint idx = (ghZl * (n3[1] + 2 * ghYl) + ghYl) * (n3[0] + 2 * ghXl) + ghXl;
+  int idx = (ghZl * (n3[1] + 2 * ghYl) + ghYl) * (n3[0] + 2 * ghXl) + ghXl;
 
   //    compute the internal energy
   Real eint;
@@ -121,9 +121,9 @@ Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   Real lTempE = log(CoolData.TemperatureEnd);
   Real dlTemp = (lTempE - lTempS) / (1.0 * CoolData.NumberOfTemperatureBins - 1.0);
   Real lTemp = enzo::min(enzo::max(log(Temp), lTempS), lTempE);
-  Eint Tidx = enzo::min(CoolData.NumberOfTemperatureBins - 1,
-                        enzo::max(1, Eint((lTemp - lTempS) / dlTemp) + 1));
-  Eint Tidxp = Tidx + 1;
+  int Tidx = enzo::min(CoolData.NumberOfTemperatureBins - 1,
+                       enzo::max(1, int((lTemp - lTempS) / dlTemp) + 1));
+  int Tidxp = Tidx + 1;
   Real Tl = lTempS + (Tidx - 1) * dlTemp;
   Real Tr = lTempS + Tidx * dlTemp;
   Real Tfac = (lTemp - Tl) / (Tr - Tl);

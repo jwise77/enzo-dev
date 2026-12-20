@@ -47,7 +47,7 @@ double profile_wtime() {
 #endif
 }
 
-void profile_add(ProfSection sec, Eint level, double dt) {
+void profile_add(ProfSection sec, int level, double dt) {
   int lv =
       (level < 0) ? 0 : (level >= kProfMaxLevels ? kProfMaxLevels - 1 : static_cast<int>(level));
 #ifdef _OPENMP
@@ -131,6 +131,6 @@ void profile_report() {
 }
 }  // namespace enzo_omp
 
-extern "C" Eint FORTRAN_NAME(enzo_omp_inner_threads)(void) {
-  return static_cast<Eint>(enzo_omp::inner_threads());
+extern "C" int FORTRAN_NAME(enzo_omp_inner_threads)(void) {
+  return static_cast<int>(enzo_omp::inner_threads());
 }

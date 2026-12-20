@@ -31,11 +31,11 @@
 /* function prototypes */
 
 void DeleteFluxes(fluxes *Fluxes);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 void DeleteStarList(Star *&Node);
 
 grid::~grid() {
-  Eint i, j;
+  int i, j;
 
   /* Error check. */
 

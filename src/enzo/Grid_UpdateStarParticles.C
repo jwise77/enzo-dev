@@ -23,7 +23,7 @@
 #include "Grid.h"
 #include "Star.h"
 
-Eint grid::UpdateStarParticles(Eint level) {
+int grid::UpdateStarParticles(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -32,7 +32,7 @@ Eint grid::UpdateStarParticles(Eint level) {
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
-  Eint i;
+  int i;
   Star *cstar;
 
   for (cstar = Stars; cstar; cstar = cstar->NextStar)

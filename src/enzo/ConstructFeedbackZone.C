@@ -28,15 +28,15 @@
 #include "CommunicationUtilities.h"
 #include "communication.h"
 
-Eint CommunicationBufferPurge(void);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int CommunicationBufferPurge(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
-grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadius, FLOAT dx,
-                            HierarchyEntry **Grids, Eint NumberOfGrids, Eint SendField) {
-  Eint j, dim, size;
-  Eint FeedbackZoneRank;
+grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
+                            HierarchyEntry **Grids, int NumberOfGrids, int SendField) {
+  int j, dim, size;
+  int FeedbackZoneRank;
   FLOAT FBRdx;
   FLOAT ParticlePosition[3] = {ThisParticle->ReturnPosition()[0], ThisParticle->ReturnPosition()[1],
                                ThisParticle->ReturnPosition()[2]};
@@ -63,7 +63,7 @@ grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadiu
 
   FeedbackZoneRank = APGrid->GetGridRank();
 
-  Eint FeedbackZoneDimension[MAX_DIMENSION];
+  int FeedbackZoneDimension[MAX_DIMENSION];
   FLOAT FeedbackZoneLeftEdge[MAX_DIMENSION], FeedbackZoneRightEdge[MAX_DIMENSION],
       ncells[MAX_DIMENSION];
   FLOAT CellSize, GridGZLeftEdge;

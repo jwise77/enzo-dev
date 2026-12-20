@@ -32,7 +32,7 @@
 
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::lsetup(EnzoVector *u) {
+int gFLDProblem::lsetup(EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::lsetup routine\n");
 
   // check that the gFLDProblem has been set up
@@ -40,7 +40,7 @@ Eint gFLDProblem::lsetup(EnzoVector *u) {
     ENZO_FAIL("lsetup error: gFLDProblem not yet prepared");
 
   // get local mesh description
-  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0])
     ENZO_FAIL("lsetup error: x0 vector dims do not match");
@@ -58,7 +58,7 @@ Eint gFLDProblem::lsetup(EnzoVector *u) {
     ENZO_FAIL("lsetup error: x2 vector sizes do not match");
 
   // clear Jacobian data arrays
-  Eint i, j, ns;
+  int i, j, ns;
   for (ns = 0; ns < (2 + Nchem); ns++)
     L[ns]->constant(0.0);
 
@@ -210,7 +210,7 @@ Eint gFLDProblem::lsetup(EnzoVector *u) {
 
     // approximate the local jacobian components differently,
     // depending on whether we are using AnalyticChem or not.
-    Eint iz, iy, ix, idx, ns2;
+    int iz, iy, ix, idx, ns2;
     Real sigma, *uarray, *utmparray, *farray, *ftmparray, *Lblock;
     Real typfac = 0.001;
     if (AnalyticChem == 1) {

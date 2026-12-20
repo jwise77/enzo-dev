@@ -24,7 +24,7 @@ is set to true.  Parameters are written with the new numbering.
 #include "TopGridData.h"
 #include "StarParticleData.h"
 
-Eint MHDCT_ParameterJuggle() {
+int MHDCT_ParameterJuggle() {
   if (UseMHDCT == FALSE)
     return SUCCESS;
 

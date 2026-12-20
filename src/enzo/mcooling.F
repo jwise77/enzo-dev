@@ -562,7 +562,7 @@ C
 C
         R_PREC E(30),EA(30),S2(30),S3(30),S4(30),S5(30)
      .      ,WAVE(MAXLN),E3(MAXLN),F(MAXLN)
-        INTG_PREC LLL(30)
+        integer(kind=4) LLL(30)
 C
         R_PREC PHOTR(12,30),AP1(12,30),AP2(12,30)
         R_PREC CNC(12,30,NID)
@@ -1235,10 +1235,10 @@ C
 C
         R_PREC E(30),EA(30),S2(30),S3(30),S4(30),S5(30)
      .      ,WAVE(MAXLN),E3(MAXLN),F(MAXLN)
-        INTG_PREC LLL(30)
-        INTG_PREC INPUT_DONE
+        integer(kind=4) LLL(30)
+        integer(kind=4) INPUT_DONE
 
-        INTG_PREC io_err
+        integer(kind=4) io_err
 
         DATA INPUT_DONE / 0 /
 

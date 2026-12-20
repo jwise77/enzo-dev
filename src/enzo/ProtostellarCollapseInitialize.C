@@ -36,8 +36,8 @@
 #define DEFINE_STORAGE
 #undef DEFINE_STORAGE
 
-Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData) {
+int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData) {
   /* parameter declarations */
 
   FLOAT ProtostellarCollapseSubgridLeft, ProtostellarCollapseSubgridRight;
@@ -46,7 +46,7 @@ Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
   Real TopCell[MAX_DIMENSION];
 
   /* make sure it is 3D */
@@ -132,15 +132,15 @@ Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
      XYZ symmetry is assumed nearly everywhere.
   */
 
-  Eint startWithSubgrids = FALSE;
+  int startWithSubgrids = FALSE;
   if (ProtostellarCollapseSubgridRight > ProtostellarCollapseSubgridLeft) {
     startWithSubgrids = TRUE;
     for (dim = 0; dim < MetaData.TopGridRank; dim++)
       TopCell[dim] =
           (DomainRightEdge[dim] - DomainLeftEdge[dim]) / (Real(MetaData.TopGridDims[dim]));
 
-    Eint nzones = enzo::nint((ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft) /
-                             TopCell[0] / 2.0);
+    int nzones = enzo::nint((ProtostellarCollapseSubgridRight - ProtostellarCollapseSubgridLeft) /
+                            TopCell[0] / 2.0);
     ProtostellarCollapseSubgridLeft =
         (DomainRightEdge[0] + DomainLeftEdge[0]) / 2.0 - TopCell[0] * nzones;
     ProtostellarCollapseSubgridRight =
@@ -153,7 +153,7 @@ Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 

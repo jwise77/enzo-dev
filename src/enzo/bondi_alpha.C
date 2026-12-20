@@ -14,7 +14,7 @@ Real bondi_alpha(Real x) {
 #define NTABLE 51
 
   Real lambda_c, xtable, xtablep1, alpha_exp;
-  Eint idx;
+  int idx;
 
   /* This is a precomputed table of alpha values.  These correspond to x values
      that run from 0.01 to 2.0 with uniform logarithmic spacing.  The reason for

@@ -42,7 +42,7 @@ void DeleteLibytCharArray(void *p) {
 #endif
 
 /* Note that previously we allowed WriteTime to be supplied and we do not now */
-void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Eint level,
+void grid::ConvertToLibyt(int LocalGridID, int GlobalGridID, int ParentID, int level,
                           yt_grid &GridInfo) {
   this->DebugCheck("Converting to libyt arrays");
   this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadWrite);
@@ -62,7 +62,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
      *
      * */
   Real cell_width[MAX_DIMENSION] = {1.0, 1.0, 1.0};
-  for (Eint i = 0; i < MAX_DIMENSION; i++) {
+  for (int i = 0; i < MAX_DIMENSION; i++) {
     GridInfo.grid_dimensions[i] =
         (this->GridEndIndex[i]) - (this->GridStartIndex[i]) + 1;  // this is active dimension
     GridInfo.left_edge[i] = this->GridLeftEdge[i];
@@ -73,7 +73,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
   GridInfo.parent_id = ParentID;
   GridInfo.level = level;
 
-  for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+  for (int field = 0; field < NumberOfBaryonFields; field++) {
     /* These are pointers, and *not* copies. Ownership is retained here. *
          * Note that we are only setting with the *current* BaryonField values,
          * and ignoring OldBaryonField.
@@ -91,7 +91,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
          * initialization.)
          *
          * */
-    Eint libyt_field = libyt_field_lookup[field];
+    int libyt_field = libyt_field_lookup[field];
     if (libyt_field == -1)
       continue;  // TODO: will this ever be -1?
     GridInfo.field_data[libyt_field].data_ptr = BaryonField[field];
@@ -131,7 +131,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
 
   if (this->ComputeTemperatureField(temp_field) == SUCCESS) {
     libyt_generated_data.push_back(LibytAllocatedBuffer{temp_field, DeleteLibytRealArray});
-    Eint temp_field_i = ((yt_param_yt *)param_yt)->num_fields - 2;
+    int temp_field_i = ((yt_param_yt *)param_yt)->num_fields - 2;
     GridInfo.field_data[temp_field_i].data_ptr = temp_field;
   } else {
     delete[] temp_field;
@@ -142,7 +142,7 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
       cooling_time_field[i] = fabs(cooling_time_field[i]) * TimeUnits;
     }
     libyt_generated_data.push_back(LibytAllocatedBuffer{cooling_time_field, DeleteLibytRealArray});
-    Eint cooling_time_field_i = ((yt_param_yt *)param_yt)->num_fields - 1;
+    int cooling_time_field_i = ((yt_param_yt *)param_yt)->num_fields - 1;
     GridInfo.field_data[cooling_time_field_i].data_ptr = cooling_time_field;
   } else {
     delete[] cooling_time_field;
@@ -152,14 +152,14 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
   if (this->ReturnNumberOfParticles() > 0) {
     // Get real particle mass
     Real *particle_mass = new Real[this->ReturnNumberOfParticles()];
-    for (Eint i = 0; i < this->ReturnNumberOfParticles(); i++) {
+    for (int i = 0; i < this->ReturnNumberOfParticles(); i++) {
       particle_mass[i] = this->ParticleMass[i] * cell_width[0] * cell_width[1] * cell_width[2];
     }
     libyt_generated_data.push_back(LibytAllocatedBuffer{particle_mass, DeleteLibytRealArray});
 
     // Load particle data
     GridInfo.par_count_list[0] = this->ReturnNumberOfParticles();
-    for (Eint field = 0; field < 3; field++) {
+    for (int field = 0; field < 3; field++) {
       /* Set particle positions and velocities */
       GridInfo.particle_data[0][field].data_ptr = this->ParticlePosition[field];
       GridInfo.particle_data[0][field + 3].data_ptr = this->ParticleVelocity[field];
@@ -167,9 +167,9 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
     GridInfo.particle_data[0][6].data_ptr = particle_mass;
     GridInfo.particle_data[0][7].data_ptr = this->ParticleNumber;
     GridInfo.particle_data[0][8].data_ptr = this->ParticleType;
-    const Eint n_par_attr =
-        enzo::min(NumberOfParticleAttributes, static_cast<Eint>(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES));
-    for (Eint field = 0; field < n_par_attr; field++) {
+    const int n_par_attr =
+        enzo::min(NumberOfParticleAttributes, static_cast<int>(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES));
+    for (int field = 0; field < n_par_attr; field++) {
       GridInfo.particle_data[0][9 + field].data_ptr = this->ParticleAttribute[field];
     }
   } else {
@@ -177,18 +177,18 @@ void grid::ConvertToLibyt(Eint LocalGridID, Eint GlobalGridID, Eint ParentID, Ei
   }
 
   /* fill in active particle count */
-  std::vector<Eint> active_particle_count(EnabledActiveParticlesCount, 0);
-  for (Eint i = 0; i < NumberOfActiveParticles; i++) {
+  std::vector<int> active_particle_count(EnabledActiveParticlesCount, 0);
+  for (int i = 0; i < NumberOfActiveParticles; i++) {
     active_particle_count[(this->ActiveParticles)[i]->GetEnabledParticleID()]++;
   }
-  for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+  for (int i = 0; i < EnabledActiveParticlesCount; i++) {
     GridInfo.par_count_list[1 + i] = active_particle_count[i];
   }
 
   /* fill in buffer only if there is active particle, which is sum of active particle count > 0
      * ignore AccretionRate/AccretionRateTime/Accreted_angmom for now since they are not one dimensional */
   if (NumberOfActiveParticles > 0) {
-    for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+    for (int i = 0; i < EnabledActiveParticlesCount; i++) {
       ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
 
       // the returned buffer ignores multi-dimensional array for now, it set them as nullptr.

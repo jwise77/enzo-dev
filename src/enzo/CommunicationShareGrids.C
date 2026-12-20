@@ -32,32 +32,32 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static int FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_PackedGrid;
 #endif
 
-Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
-                             Eint ShareParticles) {
+int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
+                            int ShareParticles) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
   /* Declarations. */
 
   struct PackedGrid {
-    Eint Rank;
-    Eint Dimension[MAX_DIMENSION];
+    int Rank;
+    int Dimension[MAX_DIMENSION];
     FLOAT LeftEdge[MAX_DIMENSION];
     FLOAT RightEdge[MAX_DIMENSION];
-    Eint NumberOfParticles;
-    Eint NumberOfStars;
-    Eint NumberOfActiveParticles;
-    Eint ParentNumber;
+    int NumberOfParticles;
+    int NumberOfStars;
+    int NumberOfActiveParticles;
+    int ParentNumber;
   };
-  Eint i;
+  int i;
 
   /* Count the subgrids on this processor. */
 
-  Eint GridsToSend = 0;
+  int GridsToSend = 0;
   HierarchyEntry *Temp;
   for (i = 0; i < NumberOfGrids; i++) {
     Temp = GridHierarchyPointer[i]->NextGridNextLevel;
@@ -72,7 +72,7 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
 
   /* Allocate an array of packed subgrids and fill it out. */
 
-  Eint Counter = 0;
+  int Counter = 0;
   PackedGrid *SendList = NULL;
   if (GridsToSend > 0) {
     SendList = new PackedGrid[GridsToSend];
@@ -100,7 +100,7 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
   /* Allocate the array to receive subgrids. */
 
   PackedGrid *SharedList = NULL;
-  Eint NumberOfSharedGrids = 0;
+  int NumberOfSharedGrids = 0;
 
 #ifdef USE_MPI
 
@@ -115,7 +115,7 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
     FirstTimeCalled = FALSE;
   }
 
-  Eint *SharedListCount = new Eint[NumberOfProcessors];
+  int *SharedListCount = new int[NumberOfProcessors];
 
   int *MPI_SharedListCount = new int[NumberOfProcessors],
       *MPI_SharedListDisplacements = new int[NumberOfProcessors];
@@ -128,8 +128,8 @@ Eint CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], Eint Number
 
   int Sendcount = 1;
   int Recvcount = 1;
-  MPI_Datatype DataTypeInt1 = enzo::mpi_type<Eint>();
-  MPI_Datatype DataTypeInt2 = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt1 = enzo::mpi_type<int>();
+  MPI_Datatype DataTypeInt2 = enzo::mpi_type<int>();
 
   MPI_Allgather(&GridsToSend, Sendcount, DataTypeInt1, SharedListCount, Recvcount, DataTypeInt2,
                 MPI_COMM_WORLD);

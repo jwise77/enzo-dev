@@ -22,8 +22,8 @@
 
 void PrintUsage(char *myname);
 
-Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, char *ParameterFile[],
-                          char *SubGridParameterFile[]) {
+int InterpretCommandLine(int argc, char *argv[], char *myname, char *ParameterFile[],
+                         char *SubGridParameterFile[]) {
   // Interpret command-line arguments
 
   char c;

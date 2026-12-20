@@ -37,8 +37,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CopyBaryonFieldToOldBaryonField() {
-  Eint i, field;
+int grid::CopyBaryonFieldToOldBaryonField() {
+  int i, field;
 
   /* update the old baryon field time */
 
@@ -53,9 +53,9 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
 
   /* compute the field size */
 
-  Eint size = 1;
+  int size = 1;
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
@@ -115,23 +115,23 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   }
 #endif /* SAB */
 
-  const Eint host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
+  const int host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  const Eint total_fields = host_baryon_fields
+  const int total_fields = host_baryon_fields
 #ifdef SAB
-                            + ((copy_sab && !d2d_sab) ? GridRank : 0)
+                           + ((copy_sab && !d2d_sab) ? GridRank : 0)
 #endif
       ;
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 16384 && total_fields > 1) schedule(static)
 #endif
-  for (Eint f = 0; f < total_fields; f++) {
+  for (int f = 0; f < total_fields; f++) {
     if (f < host_baryon_fields) {
       memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
     }
 #ifdef SAB
     else {
-      const Eint af = f - host_baryon_fields;
+      const int af = f - host_baryon_fields;
       memcpy(OldAccelerationField[af], AccelerationField[af],
              static_cast<std::size_t>(size) * sizeof(Real));
     }
@@ -157,13 +157,13 @@ Eint grid::CopyBaryonFieldToOldBaryonField() {
   return SUCCESS;
 }
 
-Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_grids) {
+int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids) {
   if (num_grids <= 0 || grids == nullptr) {
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!enzo::target::gpu_active() || UseMHDCT) {
-    for (Eint gi = 0; gi < num_grids; ++gi) {
+    for (int gi = 0; gi < num_grids; ++gi) {
       if (grids[gi]->CopyBaryonFieldToOldBaryonField() == FAIL) {
         return FAIL;
       }
@@ -183,17 +183,17 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
   h_descs.clear();
   h_tiles.clear();
 
-  for (Eint gi = 0; gi < num_grids; ++gi) {
+  for (int gi = 0; gi < num_grids; ++gi) {
     grid *g = grids[gi];
     if (g->ProcessorNumber != MyProcessorNumber) {
       g->OldTime = g->Time;
       continue;
     }
-    Eint size = 1;
-    for (Eint dim = 0; dim < g->GridRank; ++dim) {
+    int size = 1;
+    for (int dim = 0; dim < g->GridRank; ++dim) {
       size *= g->GridDimension[dim];
     }
-    for (Eint field = 0; field < g->NumberOfBaryonFields; ++field) {
+    for (int field = 0; field < g->NumberOfBaryonFields; ++field) {
       if (g->BaryonField[field] == nullptr) {
         ENZO_FAIL("BaryonField missing.\n");
       }
@@ -211,7 +211,7 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
                           (g->NumberOfBaryonFields > 0);
     bool d2d_sab = false;
     if (copy_sab) {
-      for (Eint field = 0; field < g->GridRank; ++field) {
+      for (int field = 0; field < g->GridRank; ++field) {
         if (g->AccelerationField[field] == nullptr) {
           ENZO_FAIL("Error-- in CopyBF to Old, no AccelerationField.\n");
         }
@@ -287,7 +287,7 @@ Eint grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], Eint num_gr
       });
   return SUCCESS;
 #else
-  for (Eint gi = 0; gi < num_grids; ++gi) {
+  for (int gi = 0; gi < num_grids; ++gi) {
     if (grids[gi]->CopyBaryonFieldToOldBaryonField() == FAIL) {
       return FAIL;
     }

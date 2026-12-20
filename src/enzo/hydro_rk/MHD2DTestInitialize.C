@@ -29,21 +29,21 @@
 #include "MHD2DTestGlobalData.h"
 #undef DEFINE_STORAGE
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior, FLOAT WriteTime);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                         Eint SetBaryonFields) {
+int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                        int SetBaryonFields) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = FALSE;
-  Eint MHD2DProblemType = 0;
+  int RefineAtStart = FALSE;
+  int MHD2DProblemType = 0;
   RampWidth = 0.05;
   LowerDensity = 1.0;
   UpperDensity = 1.0;
@@ -101,7 +101,7 @@ Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   /* set up grid */
   HierarchyEntry *CurrentGrid;  // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
-  Eint count = 0;
+  int count = 0;
   while (CurrentGrid != NULL) {
     enzo::print("count {} {}\n", count++, MyProcessorNumber);
     if (CurrentGrid->GridData->MHD2DTestInitializeGrid(
@@ -123,7 +123,7 @@ Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   /* If requested, refine the grid to the desired level. */
 
   if (SetBaryonFields && RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int /*child_level*/) {
           if (g->MHD2DTestInitializeGrid(
                   MHD2DProblemType, UseColour, RampWidth, LowerDensity, UpperDensity,
                   LowerVelocityX, UpperVelocityX, LowerVelocityY, UpperVelocityY, LowerPressure,

@@ -25,9 +25,9 @@
 #include "phys_constants.h"
 
 /* function prototypes */
-Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
+int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
-Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
+int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //   if (debug)  printf("Entering gFLDProblem::Evolve routine\n");
 
   // Only continue if we own this grid
@@ -42,7 +42,7 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
     enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber,
-                Eint(MPI_id));
+                int(MPI_id));
     ENZO_FAIL("Error in gFLDProblem_Evolve");
   }
 #endif
@@ -60,7 +60,7 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   // Set pointers to each variable (zero out fluid energy correction
   // since that is not internal to Enzo)
   Real *RadiationEnergy = NULL;
-  Eint i;
+  int i;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
     FluidEnergyCorrection[i] = 0.0;
   vx = ThisGrid->GridData->AccessVelocity1();
@@ -89,14 +89,14 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     if (eh == NULL)
       ENZO_FAIL("gFLDProblem Evolve: could not obtain fluid energy");
     if (UseMHD) {
-      Eint B1Num = -1, B2Num = -1, B3Num = -1;
+      int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
           B2Num >= 0 && B3Num >= 0) {
         const Real *Bx = ThisGrid->GridData->AccessBaryonField(B1Num);
         const Real *By = ThisGrid->GridData->AccessBaryonField(B2Num);
         const Real *Bz = ThisGrid->GridData->AccessBaryonField(B3Num);
         if (Bx != NULL && By != NULL && Bz != NULL) {
-          const Eint sz = ArrDims[0] * ArrDims[1] * ArrDims[2];
+          const int sz = ArrDims[0] * ArrDims[1] * ArrDims[2];
           Real *eh_hydro = eh_scratch.alloc<Real>(static_cast<std::size_t>(sz));
           for (i = 0; i < sz; i++) {
             const Real e_mag =
@@ -244,7 +244,7 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   // rescale Enzo units with input scalings to non-dimensionalize within solver
   U0->scale_component(0, 1.0 / ErScale);
   U0->scale_component(1, 1.0 / ecScale);
-  Eint ns;
+  int ns;
   for (ns = 1; ns <= Nchem; ns++)
     U0->scale_component(ns + 1, 1.0 / NiScale);
 
@@ -378,7 +378,7 @@ Eint gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("ERROR: INSolve failure!!");
   }
   // get Newton solver diagnostics
-  Eint NewtIts = INSolve->GetNonlinearIterations();
+  int NewtIts = INSolve->GetNonlinearIterations();
   Real FStep = INSolve->GetLinesearchStepsize();
   Real FRes = INSolve->GetNonlinearResidual();
   if (FRes > newt_tol) {

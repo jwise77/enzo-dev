@@ -24,16 +24,15 @@
 
 // Function prototypes
 
-extern "C" void FORTRAN_NAME(prefort)(FLOAT *data, FLOAT *work, Eint *dim1, Eint *dim2, Eint *dim3,
-                                      Eint *rdim1, Eint *rdim2, Eint *rdim3, Eint *rank,
-                                      Eint *isign);
+extern "C" void FORTRAN_NAME(prefort)(FLOAT *data, FLOAT *work, int *dim1, int *dim2, int *dim3,
+                                      int *rdim1, int *rdim2, int *rdim3, int *rank, int *isign);
 
-extern "C" void FORTRAN_NAME(fortfft)(FLOAT *data, Eint *ndim, Eint *dim1, Eint *dim2, Eint *dim3,
-                                      Eint *isign);
+extern "C" void FORTRAN_NAME(fortfft)(FLOAT *data, int *ndim, int *dim1, int *dim2, int *dim3,
+                                      int *isign);
 
-Eint FastFourierTransformPrepareComplex(FLOAT *buffer, Eint Rank, Eint DimensionReal[],
-                                        Eint Dimension[], Eint direction, Eint type) {
-  Eint dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];
+int FastFourierTransformPrepareComplex(FLOAT *buffer, int Rank, int DimensionReal[],
+                                       int Dimension[], int direction, int type) {
+  int dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];
 
   // Error check.
 
@@ -55,7 +54,7 @@ Eint FastFourierTransformPrepareComplex(FLOAT *buffer, Eint Rank, Eint Dimension
 
   // Compute size of required temporary buffer.
 
-  Eint size = 1;
+  int size = 1;
 
   for (dim = 0; dim < Rank; dim++)
     size *= Dimension[dim];

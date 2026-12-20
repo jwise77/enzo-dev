@@ -48,8 +48,8 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic start\n", MyProcessorNumber);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -65,10 +65,10 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
     rho = BaryonField[DensNum];
   }
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
@@ -79,14 +79,14 @@ void grid::SGS_AddMom_nonlinear_kinetic(Real **Tau) {
   Real CDeltaSqr = 1. / 12. * SGScoeffNLu * enzo::pow(SGSFilterWidth, 2.) *
                    enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
-  Eint igrid;
+  int igrid;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        for (Eint l = 0; l < MAX_DIMENSION; l++) {
+        for (int l = 0; l < MAX_DIMENSION; l++) {
           Tau[SGSXX][igrid] +=
               CDeltaSqr * rho[igrid] * JacVel[SGSX][l][igrid] * JacVel[SGSX][l][igrid];
           Tau[SGSYY][igrid] +=
@@ -118,8 +118,8 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonlinear_kinetic_scaled start\n", MyProcessorNumber);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -135,10 +135,10 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
     rho = BaryonField[DensNum];
   }
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
@@ -153,11 +153,11 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
   Real JacNorm;
   Real prefactor;
 
-  Eint igrid;
+  int igrid;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         traceSthird =
@@ -172,14 +172,14 @@ void grid::SGS_AddMom_nonlinear_kinetic_scaled(Real **Tau) {
                     enzo::pow(JacVel[SGSX][SGSZ][igrid] + JacVel[SGSZ][SGSX][igrid], 2.));
 
         JacNorm = 0.;
-        for (Eint l = 0; l < MAX_DIMENSION; l++)
-          for (Eint s = 0; s < MAX_DIMENSION; s++)
+        for (int l = 0; l < MAX_DIMENSION; l++)
+          for (int s = 0; s < MAX_DIMENSION; s++)
             JacNorm += JacVel[l][s][igrid] * JacVel[l][s][igrid];
 
         prefactor =
             (JacNorm > tiny_number) ? (TwoCDeltaSqr * rho[igrid] * SStarSqr / JacNorm) : Real(0.0);
 
-        for (Eint l = 0; l < MAX_DIMENSION; l++) {
+        for (int l = 0; l < MAX_DIMENSION; l++) {
           Tau[SGSXX][igrid] += prefactor * JacVel[SGSX][l][igrid] * JacVel[SGSX][l][igrid];
           Tau[SGSYY][igrid] += prefactor * JacVel[SGSY][l][igrid] * JacVel[SGSY][l][igrid];
           Tau[SGSZZ][igrid] += prefactor * JacVel[SGSZ][l][igrid] * JacVel[SGSZ][l][igrid];
@@ -203,10 +203,10 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_nonliner_magnetic start\n", MyProcessorNumber);
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
@@ -217,18 +217,18 @@ void grid::SGS_AddMom_nonliner_magnetic(Real **Tau) {
   Real CDeltaSqr = 1. / 12. * SGScoeffNLb * enzo::pow(SGSFilterWidth, 2.) *
                    enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
-  Eint igrid;
+  int igrid;
   Real turbMagPres;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         turbMagPres = 0.;
 
         // the pure Maxwell stress component
-        for (Eint l = 0; l < MAX_DIMENSION; l++) {
+        for (int l = 0; l < MAX_DIMENSION; l++) {
           turbMagPres += JacB[SGSX][l][igrid] * JacB[SGSX][l][igrid] +
                          JacB[SGSY][l][igrid] * JacB[SGSY][l][igrid] +
                          JacB[SGSZ][l][igrid] * JacB[SGSZ][l][igrid];
@@ -265,8 +265,8 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_eddy_viscosity_scaled start\n", MyProcessorNumber);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -282,10 +282,10 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
     rho = BaryonField[DensNum];
   }
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
@@ -299,13 +299,13 @@ void grid::SGS_AddMom_eddy_viscosity_scaled(Real **Tau) {
   Real TwoThirdC2DeltaSqr = 2. / 3. * SGScoeffEnS2StarTrace * enzo::pow(SGSFilterWidth, 2.) *
                             enzo::pow(CellWidth[0][0] * CellWidth[1][0] * CellWidth[2][0], 2. / 3.);
 
-  Eint igrid;
+  int igrid;
   Real traceSthird;
   Real SStarSqr;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         traceSthird =
@@ -349,21 +349,21 @@ void grid::SGS_AddMom_scale_similarity_kinetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_scale_similarity_kinetic start\n", MyProcessorNumber);
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-  Eint igrid;
+  int igrid;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         Tau[SGSXX][igrid] += SGScoeffSSu * (FltrhoUU[SGSXX][igrid] - FilteredFields[0][igrid] *
@@ -398,21 +398,21 @@ void grid::SGS_AddMom_scale_similarity_magnetic(Real **Tau) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMom_scale_similarity_magnetic start\n", MyProcessorNumber);
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     /* we need Tau in the first ghost zone as well
      * as we'll take another derivative later on */
     StartIndex[dim] = GridStartIndex[dim] - 1;
     EndIndex[dim] = GridEndIndex[dim] + 1;
   }
 
-  Eint igrid;
+  int igrid;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         Tau[SGSXX][igrid] += SGScoeffSSb * (FltBB[SGSXX][igrid] -
@@ -436,7 +436,7 @@ void grid::SGS_AddMom_scale_similarity_magnetic(Real **Tau) {
  * Finally, the divergence of the tensor is added to the dU vector used by
  * the MUSCL framework in hydro_rk/Grid_MHDSourceTerms.C 
  */
-Eint grid::SGS_AddMomentumTerms(Real **dU) {
+int grid::SGS_AddMomentumTerms(Real **dU) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -449,8 +449,8 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
   if (debug1)
     enzo::print("[{}] grid::SGS_AddMomentumTerms start\n", MyProcessorNumber);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -466,15 +466,15 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
     rho = BaryonField[DensNum];
   }
 
-  Eint size = 1;
+  int size = 1;
   Real *Tau[6];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= GridDimension[dim];
   }
 
   enzo::ScratchScope scratch;
-  for (Eint dim = 0; dim < 6; dim++) {
+  for (int dim = 0; dim < 6; dim++) {
     Tau[dim] = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
   }
 
@@ -497,17 +497,17 @@ Eint grid::SGS_AddMomentumTerms(Real **dU) {
   if (SGScoeffSSb != 0.)
     SGS_AddMom_scale_similarity_magnetic(Tau);
 
-  Eint n = 0;
-  Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
+  int n = 0;
+  int igrid, ip1, im1, jp1, jm1, kp1, km1;
   Real MomxIncr, MomyIncr, MomzIncr, EtotIncr;
 
   Real facX = 1. / (2. * CellWidth[0][0]);
   Real facY = 1. / (2. * CellWidth[1][0]);
   Real facZ = 1. / (2. * CellWidth[2][0]);
 
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
         im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];

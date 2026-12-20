@@ -35,8 +35,8 @@
 #define H_DEBUG 0
 /* function prototypes */
 
-Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real dtLevelAbove,
-                                 Eint &NumberOfNewParticles) {
+int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dtLevelAbove,
+                                int &NumberOfNewParticles) {
   if (EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
@@ -55,7 +55,7 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
                  Time) == SUCCESS) {
       bool all_have_thresh = true;
       Real min_thresh = huge_number;
-      for (Eint ti = 0; ti < EnabledActiveParticlesCount; ti++) {
+      for (int ti = 0; ti < EnabledActiveParticlesCount; ti++) {
         const Real th =
             EnabledActiveParticles[ti]->particle_instance->GetMinFormationDensityThreshold(
                 DensityUnits);
@@ -66,7 +66,7 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
         min_thresh = enzo::min(min_thresh, th);
       }
       if (all_have_thresh && min_thresh < huge_number) {
-        Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+        int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
         if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
             SUCCESS) {
           this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -77,8 +77,8 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
             if (sg == NULL)
               continue;
             bool overlap = true;
-            Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-            for (Eint d = 0; d < 3; d++) {
+            int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+            for (int d = 0; d < 3; d++) {
               if (sg->GridRightEdge[d] <= GridLeftEdge[d] ||
                   sg->GridLeftEdge[d] >= GridRightEdge[d]) {
                 overlap = false;
@@ -143,7 +143,7 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
 
   struct ActiveParticleFormationDataFlags flags = flags_default;
 
-  Eint i;
+  int i;
   for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     ActiveParticleTypeToEvaluate->DescribeSupplementalData(flags);
@@ -194,8 +194,8 @@ Eint grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Rea
   return SUCCESS;
 }
 
-Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint level, Eint gridnum,
-                                         Eint &NumberOfNewParticles) {
+int grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, int level, int gridnum,
+                                        int &NumberOfNewParticles) {
   if (NumberOfParticles == 0)
     return SUCCESS;
   if (MyProcessorNumber != ProcessorNumber)
@@ -218,14 +218,14 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
 
   LCAPERF_START("grid_ActiveParticleHandler_Convert");
 
-  Eint particles2convert = 0;
+  int particles2convert = 0;
 
   enzo::ScratchScope scratch;
-  Eint *hasharray = scratch.alloc<Eint>(static_cast<std::size_t>(NumberOfParticles));
-  for (Eint i = 0; i < NumberOfParticles; i++)
+  int *hasharray = scratch.alloc<int>(static_cast<std::size_t>(NumberOfParticles));
+  for (int i = 0; i < NumberOfParticles; i++)
     hasharray[i] = 1;
   NumberOfNewParticles = 0;
-  for (Eint i = 0; i < NumberOfParticles; i++) {
+  for (int i = 0; i < NumberOfParticles; i++) {
     const char *ap_name = NULL;
     if (ParticleType[i] == PARTICLE_TYPE_CLUSTER) {
       ap_name = "CenOstriker";
@@ -235,7 +235,7 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
     if (ap_name != NULL) {
       particles2convert++;
       ActiveParticleType_info *my_type = get_active_particle_types()[ap_name];
-      Eint enabled_num = my_type->GetEnabledParticleID();
+      int enabled_num = my_type->GetEnabledParticleID();
       hasharray[i] = 0;
       ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[enabled_num];
       ActiveParticleTypeToEvaluate->CreateParticle(this, supplemental_data, i);
@@ -262,11 +262,11 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
   }
 #endif
   if (particles2convert > 0) {
-    Eint ii = 0;
+    int ii = 0;
     /* Destroy particles that are now active particles */
-    for (Eint i = 0; i < NumberOfParticles; i++) {
+    for (int i = 0; i < NumberOfParticles; i++) {
       if (hasharray[i] == 1) {
-        for (Eint j = 0; j < MAX_DIMENSION; j++) {
+        for (int j = 0; j < MAX_DIMENSION; j++) {
           ParticlePosition[j][ii] = ParticlePosition[j][i];
           ParticleVelocity[j][ii] = ParticleVelocity[j][i];
           //ParticleAcceleration[j][ii] = ParticleAcceleration[j][i];
@@ -277,7 +277,7 @@ Eint grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, Eint le
         ParticleMass[ii] = ParticleMass[i];
         ParticleNumber[ii] = ParticleNumber[i];
         ParticleType[ii] = ParticleType[i];
-        for (Eint j = 0; j < NumberOfParticleAttributes; j++)
+        for (int j = 0; j < NumberOfParticleAttributes; j++)
           ParticleAttribute[j][ii] = ParticleAttribute[j][i];
         ii++;
       }

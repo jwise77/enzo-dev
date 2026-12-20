@@ -27,17 +27,16 @@
 
 /* function prototypes */
 
-Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
-                                    Eint &NumberOfSubgrids);
+int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids);
 
-Eint FindSubgrids(HierarchyEntry *Grid, Eint level, std::int64_t &TotalFlaggedCells,
-                  Eint &FlaggedGrids) {
+int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCells,
+                 int &FlaggedGrids) {
   /* declarations */
 #ifdef MPI_INSTRUMENTATION
-  Eint GridMemory, NumberOfCells, CellsTotal, Particles;
+  int GridMemory, NumberOfCells, CellsTotal, Particles;
   Real AxialRatio, GridVolume;
 #endif /* MPI_INSTRUMENTATION */
-  Eint NumberOfFlaggedCells = INT_UNDEFINED, i;
+  int NumberOfFlaggedCells = INT_UNDEFINED, i;
   grid *CurrentGrid = Grid->GridData;
 
   /* Clear pointer to lower grids. */
@@ -101,7 +100,7 @@ Eint FindSubgrids(HierarchyEntry *Grid, Eint level, std::int64_t &TotalFlaggedCe
 
     std::vector<ProtoSubgrid *> SubgridList;
     SubgridList.reserve(64);
-    Eint NumberOfSubgrids = 1;
+    int NumberOfSubgrids = 1;
     SubgridList.push_back(new ProtoSubgrid);
 
     SubgridList[0]->SetLevel(level + 1);

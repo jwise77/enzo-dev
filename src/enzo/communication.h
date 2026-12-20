@@ -62,18 +62,18 @@
       (CommunicationReceiveHandler) which does this for all the receieve
       methods. */
 
-EXTERN Eint CommunicationDirection;
+EXTERN int CommunicationDirection;
 
 /* This variable contains the most recent receive dependence; that is, the
    index of the receive handler which must complete first. */
 
-EXTERN Eint CommunicationReceiveCurrentDependsOn;
+EXTERN int CommunicationReceiveCurrentDependsOn;
 
 /* This is the index of the current receive buffer.
    Marked threadprivate under OpenMP so conflict-free completed receives can be
    unpacked and processed concurrently in CommunicationReceiveHandler. */
 
-EXTERN Eint CommunicationReceiveIndex;
+EXTERN int CommunicationReceiveIndex;
 #ifdef _OPENMP
 #pragma omp threadprivate(CommunicationReceiveIndex)
 #endif
@@ -95,29 +95,29 @@ EXTERN Eint CommunicationReceiveIndex;
 
 #ifdef USE_MPI
 
-EXTERN Eint CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
+EXTERN int CommunicationReceiveCallType[MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Request CommunicationReceiveMPI_Request[MAX_RECEIVE_BUFFERS];
 EXTERN Real *CommunicationReceiveBuffer[MAX_RECEIVE_BUFFERS];
 EXTERN grid *CommunicationReceiveGridOne[MAX_RECEIVE_BUFFERS];
 EXTERN grid *CommunicationReceiveGridTwo[MAX_RECEIVE_BUFFERS];
-EXTERN Eint CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
+EXTERN int CommunicationReceiveDependsOn[MAX_RECEIVE_BUFFERS];
 EXTERN FLOAT CommunicationReceiveArgument[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
-EXTERN Eint CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
+EXTERN int CommunicationReceiveArgumentInt[MAX_DIMENSION][MAX_RECEIVE_BUFFERS];
 EXTERN MPI_Errhandler CommunicationErrorHandler;
 
 #ifndef ENZO_COMMUNICATION_BUFFERED_SEND_DECLARED_
 #define ENZO_COMMUNICATION_BUFFERED_SEND_DECLARED_
 #include <type_traits>
 
-Eint CommunicationBufferedSend(void *buffer, Eint size, MPI_Datatype Type, Eint Target, Eint Tag,
-                               MPI_Comm CommWorld, Eint BufferSize);
-Eint CommunicationBufferedSendWithDeleter(void *buffer, Eint size, MPI_Datatype Type, Eint Target,
-                                          Eint Tag, MPI_Comm CommWorld, Eint BufferSize,
-                                          void (*deleter)(void *));
+int CommunicationBufferedSend(void *buffer, int size, MPI_Datatype Type, int Target, int Tag,
+                              MPI_Comm CommWorld, int BufferSize);
+int CommunicationBufferedSendWithDeleter(void *buffer, int size, MPI_Datatype Type, int Target,
+                                         int Tag, MPI_Comm CommWorld, int BufferSize,
+                                         void (*deleter)(void *));
 
 template <typename T, typename = std::enable_if_t<!std::is_void_v<std::remove_cv_t<T>>>>
-inline Eint CommunicationBufferedSend(T *buffer, Eint size, MPI_Datatype Type, Eint Target,
-                                      Eint Tag, MPI_Comm CommWorld, Eint BufferSize) {
+inline int CommunicationBufferedSend(T *buffer, int size, MPI_Datatype Type, int Target, int Tag,
+                                     MPI_Comm CommWorld, int BufferSize) {
   using NonCvT = std::remove_cv_t<T>;
   void (*del)(void *) = [](void *p) { delete[] static_cast<NonCvT *>(p); };
   return CommunicationBufferedSendWithDeleter(static_cast<void *>(const_cast<NonCvT *>(buffer)),

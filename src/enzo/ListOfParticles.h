@@ -4,8 +4,8 @@
 #define LIST_OF_PARTICLES_DEFINED__
 
 struct ListOfParticles {
-  Eint NumberOfParticles;
-  Eint NumberOfValues;
+  int NumberOfParticles;
+  int NumberOfValues;
   Real *ParticlePosition[MAX_DIMENSION];
   Real *ParticleVelocity[MAX_DIMENSION];
   PINT *ParticleIndex;

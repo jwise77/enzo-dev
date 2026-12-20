@@ -46,14 +46,14 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC i1, i2, idim, j1, j2, jdim
+        integer(kind=4) i1, i2, idim, j1, j2, jdim
         R_PREC    gamma, pmin
         R_PREC dslice(idim,jdim), eslice(idim,jdim), pslice(idim,jdim),
      &       uslice(idim,jdim), vslice(idim,jdim), wslice(idim,jdim)
 c
 c  locals
 c
-        INTG_PREC i, j
+        integer(kind=4) i, j
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================

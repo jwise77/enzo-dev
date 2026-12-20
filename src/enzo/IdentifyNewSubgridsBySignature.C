@@ -28,12 +28,12 @@
 
 /* function prototypes */
 
-Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
-                                    Eint &NumberOfSubgrids) {
-  Eint dim, i, j, NumberOfNewGrids;
+int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
+                                   int &NumberOfSubgrids) {
+  int dim, i, j, NumberOfNewGrids;
   ProtoSubgrid *NewSubgrid, *Subgrid;
-  using GridEndPair = Eint[2];
-  const Eint MaxGridEnds = enzo::min<Eint>(MAX_NUMBER_OF_SUBGRIDS, 4096);
+  using GridEndPair = int[2];
+  const int MaxGridEnds = enzo::min<int>(MAX_NUMBER_OF_SUBGRIDS, 4096);
   std::unique_ptr<GridEndPair[]> GridEnds_owner(new GridEndPair[MaxGridEnds]);
   GridEndPair *GridEnds = GridEnds_owner.get();
 
@@ -45,7 +45,7 @@ Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         MyProcessorNumber)
   }
 
-  Eint index = 0;
+  int index = 0;
 
   while (index < NumberOfSubgrids) {
     Subgrid = SubgridList[index];
@@ -105,7 +105,7 @@ Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
       /* If we couldn't partition by simple zeros then try the 2nd deriv. */
 
       if (NumberOfNewGrids <= 1) {
-        Eint MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt;
+        int MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt;
 
         /* First check large axis ratio and split on that if necessary */
 
@@ -125,7 +125,7 @@ Eint IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
               ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
             }
 
-            Eint MinimumNewGridWidth;
+            int MinimumNewGridWidth;
             MinimumNewGridWidth = enzo::min(GridEnds[dim * 2][1] - GridEnds[dim * 2][0],
                                             GridEnds[dim * 2 + 1][1] - GridEnds[dim * 2 + 1][0]);
 

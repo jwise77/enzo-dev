@@ -56,7 +56,7 @@
 #include "AMRH5writer.h"
 #include "EnzoScratchPool.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
 //  --JHK notes--
 //  import RootResolution from TopGridDimension[0] to calculate levelIdx
@@ -66,22 +66,22 @@ void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
 //  WriteDataHierarchy.C, EvolveLevel.C, SetDefaultGlobalValues.C,
 //  Grid.h
 
-Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Eint RootResolution,
-                             FLOAT StopTime, AMRHDF5Writer &AmiraGrid, Eint lastMovieStep,
-                             Eint TopGridCycle, Eint WriteMe, Eint MovieTimestepCounter, Eint open,
-                             FLOAT WriteTime, Eint alreadyopened[][MAX_DEPTH_OF_HIERARCHY],
-                             Eint NumberOfStarParticlesOnProcOnLvl[][MAX_DEPTH_OF_HIERARCHY]) {
+int grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], int RootResolution,
+                            FLOAT StopTime, AMRHDF5Writer &AmiraGrid, int lastMovieStep,
+                            int TopGridCycle, int WriteMe, int MovieTimestepCounter, int open,
+                            FLOAT WriteTime, int alreadyopened[][MAX_DEPTH_OF_HIERARCHY],
+                            int NumberOfStarParticlesOnProcOnLvl[][MAX_DEPTH_OF_HIERARCHY]) {
   /* Declarations */
-  Eint i, j, k, dim, field, size = 1, allsize = 1, vcsize = 1;
-  Eint gridindex, tempindex;
-  Eint ActiveDim[MAX_DIMENSION];
-  Eint dataWritten;
+  int i, j, k, dim, field, size = 1, allsize = 1, vcsize = 1;
+  int gridindex, tempindex;
+  int ActiveDim[MAX_DIMENSION];
+  int dataWritten;
   FLOAT CurrentRedshift, Left[MAX_DIMENSION], Right[MAX_DIMENSION], a = 1, dadt;
   Real *temp = NULL, *ThisField = NULL;
   Real *temperature = NULL;
   const double ln2 = 0.69314718;
-  Eint TemperatureField = NumberOfBaryonFields + 1;
-  Eint thislevel;
+  int TemperatureField = NumberOfBaryonFields + 1;
+  int thislevel;
   Real root_dx = 1.0 / RootResolution;
 
   double doubleTime, doubleRedshift;
@@ -116,8 +116,8 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
                                                     ? enzo::target::AccessMode::kReadWrite
                                                     : enzo::target::AccessMode::kReadOnly);
 
-  Eint nFields = 0;
-  Eint NeedTemperature = FALSE;
+  int nFields = 0;
+  int NeedTemperature = FALSE;
   while (MovieDataField[nFields] != INT_UNDEFINED) {
     if (MovieDataField[nFields] == TEMPERATURE_FIELD)
       NeedTemperature = TRUE;
@@ -154,7 +154,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     }
 
     char *AmiraFileName = new char[80];
-    Eint *RefineByArray = new Eint[3];
+    int *RefineByArray = new int[3];
     bool error = FALSE;
     hid_t DataType = enzo::hdf5_mem_type<Real>();
     char Amira_fileID[16], Amira_pid[16];
@@ -219,9 +219,9 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
   for (dim = 0; dim < GridRank; dim++)
     ActiveDim[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
 
-  Eint ghostzoneFlags[6];
-  Eint numGhostzones[3];
-  Eint AmiraDims[3];
+  int ghostzoneFlags[6];
+  int numGhostzones[3];
+  int AmiraDims[3];
   std::int64_t integerOrigin[3];
   double delta[3], doubleGridLeftEdge[3];
 
@@ -235,14 +235,14 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
 
   /* Create attributes for this grid's entry */
 
-  thislevel = (Eint)enzo::nint(-log(*CellWidth[0] * RootResolution) / ln2);
+  thislevel = (int)enzo::nint(-log(*CellWidth[0] * RootResolution) / ln2);
   doubleTime = (double)WriteTime;
   doubleRedshift = (double)CurrentRedshift;
 
   for (i = 0; i < 6; i++)
     ghostzoneFlags[i] = 0;
 
-  Eint DimensionCorrection = (MovieVertexCentered) ? 1 : 0;
+  int DimensionCorrection = (MovieVertexCentered) ? 1 : 0;
 
   for (dim = 0; dim < 3; dim++) {
     numGhostzones[dim] = 0;
@@ -273,7 +273,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
     }
   }
 
-  Eint field_num;
+  int field_num;
 
   if (Movie3DVolumes > 0) {
     for (field = 0; field < nFields; field++) {
@@ -330,7 +330,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
       else
         enzo::copy_str(FieldName, "Temperature");
 
-      Eint NumberOfWrittenParticles = 0;
+      int NumberOfWrittenParticles = 0;
       if (NewMovieParticleOn == ALL_PARTICLES)
         NumberOfWrittenParticles = NumberOfParticles;
       else if (NewMovieParticleOn == NON_DM_PARTICLES)
@@ -392,14 +392,14 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
        element.  We don't store the data first because we need the
        particle number first. */
 
-    Eint *NonDMParticleIndices = new Eint[NumberOfParticles];
-    Eint NumberOfNonDMParticles = 0;
-    Eint iattr;
+    int *NonDMParticleIndices = new int[NumberOfParticles];
+    int NumberOfNonDMParticles = 0;
+    int iattr;
 
     FLOAT *TempPosition[3] = {NULL, NULL, NULL};
     Real *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
     Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    Eint *TempType = NULL;
+    int *TempType = NULL;
     PINT *TempNumber = NULL;
 
     for (i = 0; i < NumberOfParticles; i++)
@@ -418,7 +418,7 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
       TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
         TempAttr[i] = new Real[NumberOfNonDMParticles];
-      TempType = new Eint[NumberOfNonDMParticles];
+      TempType = new int[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
     }  // ENDIF non-DM particles > 0
 
@@ -471,9 +471,9 @@ Eint grid::WriteNewMovieData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[], Ei
      - Ji-hoon Kim, Apr.2010 */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_LEVEL) {
-    Eint *NonDMParticleIndices = new Eint[NumberOfParticles];
-    Eint NumberOfNonDMParticles = 0, filled_upto_here = 0;
-    Eint iattr;
+    int *NonDMParticleIndices = new int[NumberOfParticles];
+    int NumberOfNonDMParticles = 0, filled_upto_here = 0;
+    int iattr;
 
     for (i = 0; i < NumberOfParticles; i++)
       NonDMParticleIndices[i] = -1;

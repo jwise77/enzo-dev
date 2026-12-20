@@ -26,7 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ComovingGravitySourceTerm() {
+int grid::ComovingGravitySourceTerm() {
   /* Return is this is not the right processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -48,21 +48,21 @@ Eint grid::ComovingGravitySourceTerm() {
 
   /* Loop over the field, subtracting off the mean field. */
 
-  const Eint gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
-                     GravitatingMassFieldDimension[2];
+  const int gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+                    GravitatingMassFieldDimension[2];
   if (enzo::target::gpu_active()) {
     this->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadWrite);
     Real *d_gmf = this->GetDeviceGravitatingMassField();
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(gsize, pol, [=](Eint idx) { d_gmf[idx] -= AverageDensity; });
+    enzo::exec::parallel_for_1d(gsize, pol, [=](int idx) { d_gmf[idx] -= AverageDensity; });
     return SUCCESS;
   }
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && gsize >= 32768) schedule(static)
 #endif
-  for (Eint idx = 0; idx < gsize; idx++) {
+  for (int idx = 0; idx < gsize; idx++) {
     GravitatingMassField[idx] -= AverageDensity;
   }
 

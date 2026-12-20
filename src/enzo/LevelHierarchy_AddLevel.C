@@ -28,7 +28,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, Eint level) {
+void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level) {
   LevelHierarchyEntry *ThisLevel;
 
   /* create a new LevelHierarchyEntry for the HierarchyEntry Grid

@@ -38,7 +38,7 @@
 #include "CommunicationUtilities.h"
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static int FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_STAR;
 #endif
 
@@ -46,15 +46,15 @@ static MPI_Datatype MPI_STAR;
    this memory fragmentation */
 
 StarBuffer *recvBuffer = NULL, *sendBuffer = NULL;
-Eint recvBufferSize = 0, sendBufferSize = 0;
+int recvBufferSize = 0, sendBufferSize = 0;
 
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStarList(Star *&Node);
-Star *StarBufferToList(StarBuffer *buffer, Eint n);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+Star *StarBufferToList(StarBuffer *buffer, int n);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
-  Eint level, TotalNumberOfStars, LocalNumberOfStars;
+int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
+  int level, TotalNumberOfStars, LocalNumberOfStars;
   Star *LocalStars = NULL, *GridStars = NULL, *cstar = NULL;
 
   minStarLifetime = 1e20;
@@ -64,7 +64,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   if (AllStars != NULL)
     DeleteStarList(AllStars);
 
-  std::vector<std::pair<Eint, grid *>> all_local_grids;
+  std::vector<std::pair<int, grid *>> all_local_grids;
   all_local_grids.reserve(128);
   bool any_existing_stars = false;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
@@ -81,8 +81,8 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   /* Skip scanning all grids' particle arrays when no Star-object creation method
      is active and no Star objects exist locally (e.g., standard Cen & Ostriker
      NORMAL_STAR runs without StarParticleRadiativeFeedback). */
-  const Eint star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
-                             (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
+  const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
+                            (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
   const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
                                      BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
   if (!any_existing_stars && !can_create_star_objs) {
@@ -91,46 +91,46 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       return SUCCESS;
     }
   } else {
-    const Eint nloc_all = static_cast<Eint>(all_local_grids.size());
+    const int nloc_all = static_cast<int>(all_local_grids.size());
     std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 2);
     if (enzo::level::LevelPipeline::DeviceOffloadActive() && nloc_all > 0) {
       std::vector<grid *> gptrs(static_cast<std::size_t>(nloc_all));
-      for (Eint idx = 0; idx < nloc_all; ++idx) {
+      for (int idx = 0; idx < nloc_all; ++idx) {
         gptrs[static_cast<std::size_t>(idx)] = all_local_grids[idx].second;
       }
       enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(gptrs.data(), nloc_all,
                                                                       gpu_cand_status.data());
     }
-    const Eint sf_max_t = static_cast<Eint>(enzo_omp::max_threads());
-    Eint tot_p = 0;
-    for (Eint idx = 0; idx < nloc_all; idx++) {
+    const int sf_max_t = static_cast<int>(enzo_omp::max_threads());
+    int tot_p = 0;
+    for (int idx = 0; idx < nloc_all; idx++) {
       if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 ||
           all_local_grids[idx].second->ReturnNumberOfStars() > 0) {
         tot_p += all_local_grids[idx].second->ReturnNumberOfParticles();
       }
     }
-    std::vector<Eint> heavy_idx;
-    std::vector<Eint> light_idx;
+    std::vector<int> heavy_idx;
+    std::vector<int> light_idx;
     heavy_idx.reserve(nloc_all);
     light_idx.reserve(nloc_all);
-    for (Eint idx = 0; idx < nloc_all; idx++) {
+    for (int idx = 0; idx < nloc_all; idx++) {
       const bool need_find = (gpu_cand_status[static_cast<std::size_t>(idx)] != 0);
       const bool need_upd = (all_local_grids[idx].second->ReturnNumberOfStars() > 0);
       if (!need_find && !need_upd) {
         continue;
       }
-      const Eint np = all_local_grids[idx].second->ReturnNumberOfParticles();
+      const int np = all_local_grids[idx].second->ReturnNumberOfParticles();
       if (sf_max_t > 1 && (nloc_all == 1 || (np >= 8192 && np * 5 >= tot_p * 2))) {
         heavy_idx.push_back(idx);
       } else {
         light_idx.push_back(idx);
       }
     }
-    Eint star_err = 0;
+    int star_err = 0;
     if (!heavy_idx.empty()) {
       enzo_omp::ScopedNestedGuard sf_hguard(1, sf_max_t);
-      for (Eint idx : heavy_idx) {
-        const Eint lv = all_local_grids[idx].first;
+      for (int idx : heavy_idx) {
+        const int lv = all_local_grids[idx].first;
         grid *g = all_local_grids[idx].second;
         if (g->UpdateStarParticles(lv) == FAIL)
           star_err = 1;
@@ -140,19 +140,19 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       }
     }
     if (!light_idx.empty() && star_err == 0) {
-      const Eint nlight = static_cast<Eint>(light_idx.size());
+      const int nlight = static_cast<int>(light_idx.size());
       enzo_omp::ScopedNestedGuard sf_lguard((nlight < sf_max_t) ? nlight : sf_max_t, 1);
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (nlight > 1) schedule(dynamic, 1)
 #endif
-      for (Eint li = 0; li < nlight; li++) {
+      for (int li = 0; li < nlight; li++) {
         if (exc_guard.failed()) {
           continue;
         }
-        exc_guard.run([&]() -> Eint {
-          const Eint idx = light_idx[li];
-          const Eint lv = all_local_grids[idx].first;
+        exc_guard.run([&]() -> int {
+          const int idx = light_idx[li];
+          const int lv = all_local_grids[idx].first;
           grid *g = all_local_grids[idx].second;
           if (g->UpdateStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
@@ -180,7 +180,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       ENZO_FAIL("Error in grid::FindNewStarParticles.");
     }
 
-    for (Eint idx = 0; idx < nloc_all; idx++) {
+    for (int idx = 0; idx < nloc_all; idx++) {
       GridStars = all_local_grids[idx].second->ReturnStarPointer();
       while (GridStars != NULL) {
         cstar = GridStars->copy();
@@ -199,7 +199,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    Eint i;
+    int i;
     if (FirstTimeCalled) {
       MPI_Type_contiguous(sizeof(StarBuffer), MPI_BYTE, &MPI_STAR);
       MPI_Type_commit(&MPI_STAR);
@@ -235,7 +235,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
         if (recvBufferSize > 0) {
           delete[] recvBuffer;
         }
-        recvBufferSize = static_cast<Eint>(recv_cap);
+        recvBufferSize = static_cast<int>(recv_cap);
         recvBuffer = new StarBuffer[recvBufferSize];
       }
       if (LocalNumberOfStars > 0) {
@@ -250,7 +250,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
           if (sendBufferSize > 0) {
             delete[] sendBuffer;
           }
-          sendBufferSize = static_cast<Eint>(send_cap);
+          sendBufferSize = static_cast<int>(send_cap);
           sendBuffer = new StarBuffer[sendBufferSize];
         }
       }
@@ -275,7 +275,7 @@ Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 
       /* Re-assign CurrentGrid pointers to local particles */
 
-      Eint i0, i1;
+      int i0, i1;
       cstar = AllStars;
       Star *lstar = LocalStars;
       for (i = 0; i < TotalNumberOfStars; i++) {

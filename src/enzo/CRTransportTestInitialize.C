@@ -15,22 +15,22 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior, FLOAT WriteTime);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData) {
+int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* set default parameters */
 
-  Eint RefineAtStart = FALSE;
-  Eint TestType = 0;
+  int RefineAtStart = FALSE;
+  int TestType = 0;
 
   Real Center = 0.5, GasDensity = 1.0, VelocityX = 0.0, VelocityY = 0.0, VelocityZ = 0.0,
        GasPressure = 0.0, CREnergyDensity = 1.0, Bx = 0.0, By = 0.0, Bz = 0.0;
@@ -78,7 +78,7 @@ Eint CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
 
   if (RefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(
-            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+            MetaData, TopGrid, [&](grid *subgrid, int /*child_level*/) {
               subgrid->CRTransportTestInitializeGrid(TestType, Center, GasDensity, VelocityX,
                                                      VelocityY, VelocityZ, GasPressure,
                                                      CREnergyDensity, Bx, By, Bz);

@@ -41,20 +41,20 @@
 #include "EnzoParamIO.h"
 #include "typedefs.h"
 
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FILE *log_fptr);
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE *log_fptr);
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
 
 namespace {
 
 struct RawGridMeta {
-  Eint raw_task = 0;
-  Eint rank = 3;
-  Eint dims[MAX_DIMENSION] = {1, 1, 1};
-  Eint nbf = 0;
-  Eint npart = 0;
-  Eint next_sib = 0;
-  Eint first_child = 0;
+  int raw_task = 0;
+  int rank = 3;
+  int dims[MAX_DIMENSION] = {1, 1, 1};
+  int nbf = 0;
+  int npart = 0;
+  int next_sib = 0;
+  int first_child = 0;
   bool present = false;
 };
 
@@ -76,11 +76,11 @@ int parse_initial_lb_mode() noexcept {
 
 double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   double padded_cells = 1.0;
-  const Eint rank = std::max<Eint>(1, std::min<Eint>(g.rank, MAX_DIMENSION));
-  for (Eint d = 0; d < rank; ++d) {
-    padded_cells *= static_cast<double>(std::max<Eint>(1, g.dims[d]));
+  const int rank = std::max<int>(1, std::min<int>(g.rank, MAX_DIMENSION));
+  for (int d = 0; d < rank; ++d) {
+    padded_cells *= static_cast<double>(std::max<int>(1, g.dims[d]));
   }
-  Eint nbf_eff = (g.nbf > 0) ? g.nbf : 1;
+  int nbf_eff = (g.nbf > 0) ? g.nbf : 1;
 #ifdef TRANSFER
   if (RadiativeTransfer && g.nbf > 0) {
     nbf_eff += 2;
@@ -95,23 +95,23 @@ double estimate_grid_memory_bytes(const RawGridMeta &g) noexcept {
   double bytes = field_count * padded_cells * static_cast<double>(sizeof(Real));
   if (g.npart > 0) {
     const std::size_t n_attr =
-        static_cast<std::size_t>(std::max<Eint>(0, NumberOfParticleAttributes));
+        static_cast<std::size_t>(std::max<int>(0, NumberOfParticleAttributes));
     const std::size_t per_part =
-        3u * sizeof(FLOAT) + (4u + n_attr) * sizeof(Real) + sizeof(PINT) + sizeof(Eint);
+        3u * sizeof(FLOAT) + (4u + n_attr) * sizeof(Real) + sizeof(PINT) + sizeof(int);
     bytes += static_cast<double>(g.npart) * static_cast<double>(per_part);
   }
   return std::max(bytes, 1024.0);
 }
 
-bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max_gid,
-                          Eint &max_raw_task) {
+bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_gid,
+                          int &max_raw_task) {
   if (fptr == nullptr) {
     return false;
   }
   std::rewind(fptr);
 
-  auto ensure_grid = [&](Eint gid) -> RawGridMeta & {
-    if (gid >= static_cast<Eint>(grids.size())) {
+  auto ensure_grid = [&](int gid) -> RawGridMeta & {
+    if (gid >= static_cast<int>(grids.size())) {
       grids.resize(static_cast<std::size_t>(gid) + 1u);
     }
     if (gid > max_gid) {
@@ -121,7 +121,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
   };
 
   char line[MAX_LINE_LENGTH];
-  Eint cur_gid = 0;
+  int cur_gid = 0;
   while (std::fgets(line, MAX_LINE_LENGTH, fptr) != nullptr) {
     const char *p = line;
     while (*p == ' ' || *p == '\t') {
@@ -132,13 +132,13 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
     }
 
     if (std::strncmp(p, "Pointer: Grid[", 14) == 0) {
-      Eint owner = 0;
+      int owner = 0;
       const char *q = p + 14;
       if (enzo::scan_values(q, owner) == 1 && owner >= 1) {
         const char *arrow = std::strstr(q, "]->");
         if (arrow != nullptr) {
           const char *field = arrow + 3;
-          Eint target_id = 0;
+          int target_id = 0;
           if (std::strncmp(field, "NextGridThisLevel", 17) == 0) {
             const char *eq = std::strchr(field + 17, '=');
             if (eq != nullptr && enzo::scan_values(eq + 1, target_id) == 1) {
@@ -155,7 +155,7 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
       continue;
     }
 
-    Eint gid = 0;
+    int gid = 0;
     if (enzo::read_param(p, "Grid", gid) > 0 && gid >= 1) {
       cur_gid = gid;
       RawGridMeta &g = ensure_grid(cur_gid);
@@ -168,16 +168,16 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
     }
     RawGridMeta &cur = grids[static_cast<std::size_t>(cur_gid)];
 
-    Eint val = 0;
+    int val = 0;
     if (enzo::read_param(p, "Task", val) > 0) {
       cur.raw_task = val;
       if (val > max_raw_task) {
         max_raw_task = val;
       }
     } else if (enzo::read_param(p, "GridRank", val) > 0) {
-      cur.rank = std::max<Eint>(1, std::min<Eint>(val, MAX_DIMENSION));
+      cur.rank = std::max<int>(1, std::min<int>(val, MAX_DIMENSION));
     } else if (std::strncmp(p, "GridDimension", 13) == 0) {
-      Eint dtmp[MAX_DIMENSION] = {1, 1, 1};
+      int dtmp[MAX_DIMENSION] = {1, 1, 1};
       const int nread =
           enzo::read_param_array(p, "GridDimension", dtmp, static_cast<std::size_t>(cur.rank));
       for (int d = 0; d < nread && d < MAX_DIMENSION; ++d) {
@@ -194,8 +194,8 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, Eint &max
   return (max_gid > 0);
 }
 
-bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, Eint &max_gid,
-                         Eint &max_raw_task) {
+bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &max_gid,
+                         int &max_raw_task) {
   if (Hfile_id < 0 || TotalNumberOfGrids <= 0 || LevelLookupTable == nullptr) {
     return false;
   }
@@ -203,8 +203,8 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, Eint &
   grids.assign(static_cast<std::size_t>(max_gid) + 1u, RawGridMeta{});
 
   char group_name[MAX_LINE_LENGTH];
-  for (Eint gid = 1; gid <= TotalNumberOfGrids; ++gid) {
-    const Eint lvl = LevelLookupTable[gid - 1];
+  for (int gid = 1; gid <= TotalNumberOfGrids; ++gid) {
+    const int lvl = LevelLookupTable[gid - 1];
     enzo::format_to_buf(group_name, "Level{}/Grid{:08d}", lvl, gid);
     hid_t group_id = H5Gopen(Hfile_id, group_name);
     if (group_id < 0) {
@@ -218,7 +218,7 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, Eint &
       max_raw_task = g.raw_task;
     }
     HDF5_ReadAttribute(group_id, "GridRank", g.rank, nullptr);
-    g.rank = std::max<Eint>(1, std::min<Eint>(g.rank, MAX_DIMENSION));
+    g.rank = std::max<int>(1, std::min<int>(g.rank, MAX_DIMENSION));
     HDF5_ReadAttribute(group_id, "NumberOfBaryonFields", g.nbf, nullptr);
     HDF5_ReadAttribute(group_id, "NextGridThisLevelID", g.next_sib, nullptr);
     HDF5_ReadAttribute(group_id, "NextGridNextLevelID", g.first_child, nullptr);
@@ -231,8 +231,8 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, Eint &
 
 }  // namespace
 
-Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGridsOut,
-                                 Eint *&GridProcessorsOut) {
+int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOut,
+                                int *&GridProcessorsOut) {
   NumberOfGridsOut = 0;
   GridProcessorsOut = nullptr;
 
@@ -245,12 +245,12 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
     return SUCCESS;
   }
 
-  Eint max_gid = 0;
-  std::vector<Eint> assigned_proc;
+  int max_gid = 0;
+  std::vector<int> assigned_proc;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::vector<RawGridMeta> grids;
-    Eint max_raw_task = 0;
+    int max_raw_task = 0;
     bool ok = false;
     if (HierarchyFileInputFormat == 1) {
       ok = scan_ascii_hierarchy(fptr, grids, max_gid, max_raw_task);
@@ -260,21 +260,21 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
 
     if (ok && max_gid > 1) {
       const std::size_t n_slots = static_cast<std::size_t>(max_gid) + 1u;
-      std::vector<Eint> parent(n_slots, 0);
-      std::vector<Eint> level(n_slots, -1);
-      std::vector<Eint> roots;
-      std::vector<Eint> dfs_order;
+      std::vector<int> parent(n_slots, 0);
+      std::vector<int> level(n_slots, -1);
+      std::vector<int> roots;
+      std::vector<int> dfs_order;
       dfs_order.reserve(n_slots);
 
       struct Frame {
-        Eint gid;
-        Eint par;
-        Eint lvl;
+        int gid;
+        int par;
+        int lvl;
       };
       std::vector<Frame> stack;
       stack.reserve(1024);
 
-      auto traverse_from = [&](Eint start_gid) {
+      auto traverse_from = [&](int start_gid) {
         stack.push_back({start_gid, 0, 0});
         while (!stack.empty()) {
           const Frame fr = stack.back();
@@ -292,8 +292,8 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
             roots.push_back(fr.gid);
           }
           dfs_order.push_back(fr.gid);
-          const Eint ns = grids[idx].next_sib;
-          const Eint fc = grids[idx].first_child;
+          const int ns = grids[idx].next_sib;
+          const int fc = grids[idx].first_child;
           if (ns >= 1 && ns <= max_gid) {
             stack.push_back({ns, fr.par, fr.lvl});
           }
@@ -306,7 +306,7 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
       if (grids[1].present) {
         traverse_from(1);
       }
-      for (Eint gid = 1; gid <= max_gid; ++gid) {
+      for (int gid = 1; gid <= max_gid; ++gid) {
         if (grids[static_cast<std::size_t>(gid)].present &&
             level[static_cast<std::size_t>(gid)] < 0) {
           traverse_from(gid);
@@ -317,9 +317,9 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
       std::vector<double> mem(n_slots, 0.0);
       std::vector<double> sub_mem(n_slots, 0.0);
       double total_mem = 0.0;
-      Eint num_present = 0;
+      int num_present = 0;
 
-      for (Eint gid : dfs_order) {
+      for (int gid : dfs_order) {
         const std::size_t idx = static_cast<std::size_t>(gid);
         mem[idx] = estimate_grid_memory_bytes(grids[idx]);
         sub_mem[idx] = mem[idx];
@@ -328,25 +328,25 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
       }
 
       // Sort by descending level for exact bottom-up accumulation.
-      std::vector<Eint> bottom_up = dfs_order;
-      std::sort(bottom_up.begin(), bottom_up.end(), [&](Eint a, Eint b) {
+      std::vector<int> bottom_up = dfs_order;
+      std::sort(bottom_up.begin(), bottom_up.end(), [&](int a, int b) {
         return level[static_cast<std::size_t>(a)] > level[static_cast<std::size_t>(b)];
       });
-      for (Eint gid : bottom_up) {
-        const Eint par = parent[static_cast<std::size_t>(gid)];
+      for (int gid : bottom_up) {
+        const int par = parent[static_cast<std::size_t>(gid)];
         if (par >= 1) {
           sub_mem[static_cast<std::size_t>(par)] += sub_mem[static_cast<std::size_t>(gid)];
         }
       }
 
-      const Eint P = NumberOfProcessors;
+      const int P = NumberOfProcessors;
       const double target = (total_mem > 0.0) ? (total_mem / static_cast<double>(P)) : 1.0;
 
       // Measure existing Task % P memory imbalance.
       std::vector<double> cur_rank_mem(static_cast<std::size_t>(P), 0.0);
-      for (Eint gid : dfs_order) {
+      for (int gid : dfs_order) {
         const std::size_t idx = static_cast<std::size_t>(gid);
-        Eint t = grids[idx].raw_task % P;
+        int t = grids[idx].raw_task % P;
         if (t < 0) {
           t += P;
         }
@@ -366,13 +366,13 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
       if (should_redistribute && num_present > 1) {
         const double cap = 1.03 * target;
         std::vector<double> rank_mem(static_cast<std::size_t>(P), 0.0);
-        std::vector<Eint> rank_l0(static_cast<std::size_t>(P), 0);
-        std::vector<Eint> proc(n_slots, 0);
+        std::vector<int> rank_l0(static_cast<std::size_t>(P), 0);
+        std::vector<int> proc(n_slots, 0);
         std::vector<bool> root_uncut(n_slots, false);
 
-        auto pick_min_rank = [&]() -> Eint {
-          Eint best = 0;
-          for (Eint p = 1; p < P; ++p) {
+        auto pick_min_rank = [&]() -> int {
+          int best = 0;
+          for (int p = 1; p < P; ++p) {
             const std::size_t pi = static_cast<std::size_t>(p);
             const std::size_t bi = static_cast<std::size_t>(best);
             if (rank_mem[pi] < rank_mem[bi] ||
@@ -383,17 +383,17 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
           return best;
         };
 
-        std::vector<Eint> sub_stack;
+        std::vector<int> sub_stack;
         sub_stack.reserve(1024);
-        auto assign_subtree = [&](Eint u, Eint p) {
+        auto assign_subtree = [&](int u, int p) {
           sub_stack.clear();
           sub_stack.push_back(u);
           while (!sub_stack.empty()) {
-            const Eint x = sub_stack.back();
+            const int x = sub_stack.back();
             sub_stack.pop_back();
             const std::size_t xi = static_cast<std::size_t>(x);
             proc[xi] = p;
-            for (Eint c = grids[xi].first_child; c >= 1 && c <= max_gid;
+            for (int c = grids[xi].first_child; c >= 1 && c <= max_gid;
                  c = grids[static_cast<std::size_t>(c)].next_sib) {
               if (parent[static_cast<std::size_t>(c)] == x) {
                 sub_stack.push_back(c);
@@ -407,9 +407,9 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
           }
         };
 
-        auto place_node = [&](auto &&self, Eint u, Eint pref_p) -> void {
+        auto place_node = [&](auto &&self, int u, int pref_p) -> void {
           const std::size_t ui = static_cast<std::size_t>(u);
-          const Eint p_min = pick_min_rank();
+          const int p_min = pick_min_rank();
           const bool has_children =
               (grids[ui].first_child >= 1 && grids[ui].first_child <= max_gid);
 
@@ -423,7 +423,7 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
           }
 
           // Split u: place u itself on pref_p if within cap, else on lightest rank p_min.
-          const Eint pu =
+          const int pu =
               (pref_p >= 0 && rank_mem[static_cast<std::size_t>(pref_p)] + mem[ui] <= cap) ? pref_p
                                                                                            : p_min;
           proc[ui] = pu;
@@ -432,33 +432,33 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
             rank_l0[static_cast<std::size_t>(pu)] += 1;
           }
 
-          std::vector<Eint> kids;
-          for (Eint c = grids[ui].first_child; c >= 1 && c <= max_gid;
+          std::vector<int> kids;
+          for (int c = grids[ui].first_child; c >= 1 && c <= max_gid;
                c = grids[static_cast<std::size_t>(c)].next_sib) {
             if (parent[static_cast<std::size_t>(c)] == u) {
               kids.push_back(c);
             }
           }
-          std::sort(kids.begin(), kids.end(), [&](Eint a, Eint b) {
+          std::sort(kids.begin(), kids.end(), [&](int a, int b) {
             return sub_mem[static_cast<std::size_t>(a)] > sub_mem[static_cast<std::size_t>(b)];
           });
-          for (Eint c : kids) {
+          for (int c : kids) {
             self(self, c, pu);
           }
         };
 
-        std::sort(roots.begin(), roots.end(), [&](Eint a, Eint b) {
+        std::sort(roots.begin(), roots.end(), [&](int a, int b) {
           return sub_mem[static_cast<std::size_t>(a)] > sub_mem[static_cast<std::size_t>(b)];
         });
-        for (Eint r : roots) {
+        for (int r : roots) {
           place_node(place_node, r, -1);
         }
 
         // Phase 2 polish: if still >4% imbalanced, move uncut root subtrees from p_max -> p_min
         // (zero new parent-child cuts).
-        for (Eint iter = 0; iter < 4 * P; ++iter) {
-          Eint p_max = 0, p_min = 0;
-          for (Eint p = 1; p < P; ++p) {
+        for (int iter = 0; iter < 4 * P; ++iter) {
+          int p_max = 0, p_min = 0;
+          for (int p = 1; p < P; ++p) {
             if (rank_mem[static_cast<std::size_t>(p)] > rank_mem[static_cast<std::size_t>(p_max)]) {
               p_max = p;
             }
@@ -470,9 +470,9 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
             break;
           }
           const double cur_hi = rank_mem[static_cast<std::size_t>(p_max)];
-          Eint best_r = -1;
+          int best_r = -1;
           double best_hi = cur_hi;
-          for (Eint r : roots) {
+          for (int r : roots) {
             const std::size_t ri = static_cast<std::size_t>(r);
             if (!root_uncut[ri] || proc[ri] != p_max) {
               continue;
@@ -495,18 +495,18 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
 
         // Summarize quality metrics on Rank 0.
         double new_min_mem = rank_mem[0], new_max_mem = rank_mem[0];
-        Eint min_l0 = rank_l0[0], max_l0 = rank_l0[0];
-        for (Eint p = 1; p < P; ++p) {
+        int min_l0 = rank_l0[0], max_l0 = rank_l0[0];
+        for (int p = 1; p < P; ++p) {
           const std::size_t pi = static_cast<std::size_t>(p);
           new_min_mem = std::min(new_min_mem, rank_mem[pi]);
           new_max_mem = std::max(new_max_mem, rank_mem[pi]);
           min_l0 = std::min(min_l0, rank_l0[pi]);
           max_l0 = std::max(max_l0, rank_l0[pi]);
         }
-        Eint cuts = 0, child_edges = 0;
-        for (Eint gid : dfs_order) {
+        int cuts = 0, child_edges = 0;
+        for (int gid : dfs_order) {
           const std::size_t idx = static_cast<std::size_t>(gid);
-          const Eint par = parent[idx];
+          const int par = parent[idx];
           if (par >= 1) {
             ++child_edges;
             if (proc[idx] != proc[static_cast<std::size_t>(par)]) {
@@ -528,7 +528,7 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
             max_l0);
 
         assigned_proc.assign(static_cast<std::size_t>(max_gid), 0);
-        for (Eint gid = 1; gid <= max_gid; ++gid) {
+        for (int gid = 1; gid <= max_gid; ++gid) {
           assigned_proc[static_cast<std::size_t>(gid - 1)] = proc[static_cast<std::size_t>(gid)];
         }
         NumberOfGridsOut = max_gid;
@@ -537,17 +537,17 @@ Eint InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, Eint &NumberOfGrids
   }
 
 #ifdef USE_MPI
-  MPI_Bcast(&NumberOfGridsOut, 1, enzo::mpi_type<Eint>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Bcast(&NumberOfGridsOut, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif
 
   if (NumberOfGridsOut > 0) {
-    GridProcessorsOut = new Eint[static_cast<std::size_t>(NumberOfGridsOut)];
+    GridProcessorsOut = new int[static_cast<std::size_t>(NumberOfGridsOut)];
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       std::memcpy(GridProcessorsOut, assigned_proc.data(),
-                  static_cast<std::size_t>(NumberOfGridsOut) * sizeof(Eint));
+                  static_cast<std::size_t>(NumberOfGridsOut) * sizeof(int));
     }
 #ifdef USE_MPI
-    MPI_Bcast(GridProcessorsOut, NumberOfGridsOut, enzo::mpi_type<Eint>(), ROOT_PROCESSOR,
+    MPI_Bcast(GridProcessorsOut, NumberOfGridsOut, enzo::mpi_type<int>(), ROOT_PROCESSOR,
               MPI_COMM_WORLD);
 #endif
   }

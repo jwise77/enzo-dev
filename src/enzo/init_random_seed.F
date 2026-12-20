@@ -16,7 +16,7 @@ c=======================================================================
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC in_seed
+        integer(kind=4) in_seed
 
         integer*4 i, n
         integer*4, allocatable :: seed(:)

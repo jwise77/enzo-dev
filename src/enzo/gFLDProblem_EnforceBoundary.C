@@ -40,7 +40,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::EnforceBoundary(EnzoVector *u, Eint flag) {
+int gFLDProblem::EnforceBoundary(EnzoVector *u, int flag) {
   //   if (debug)
   //     printf("Entering gFLDProblem::EnforceBoundary routine\n");
 
@@ -49,8 +49,8 @@ Eint gFLDProblem::EnforceBoundary(EnzoVector *u, Eint flag) {
     ENZO_FAIL("EnforceBoundary ERROR: gFLDProblem unprepared");
 
   // get information about the vector u, and check against BC dims
-  Eint i, i2, j, j2, k, k2, idx, idx2, idxbc;
-  Eint udims[4], ugh[3][2];
+  int i, i2, j, j2, k, k2, idx, idx2, idxbc;
+  int udims[4], ugh[3][2];
   u->size(&udims[0], &udims[1], &udims[2], &udims[3], &ugh[0][0], &ugh[0][1], &ugh[1][0],
           &ugh[1][1], &ugh[2][0], &ugh[2][1]);
   if (udims[0] != LocDims[0]) {
@@ -74,8 +74,8 @@ Eint gFLDProblem::EnforceBoundary(EnzoVector *u, Eint flag) {
   }
 
   // set some shortcuts for the EnzoVector dimensions, scaling
-  Eint x0len = udims[0] + ugh[0][0] + ugh[0][1];
-  Eint x1len = udims[1] + ugh[1][0] + ugh[1][1];
+  int x0len = udims[0] + ugh[0][0] + ugh[0][1];
+  int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
   // flag == 0: set BCs into udata
   Real *udata;
@@ -248,7 +248,7 @@ Eint gFLDProblem::EnforceBoundary(EnzoVector *u, Eint flag) {
 
     //////////////////////////////////////////////
     // last do the chemical species variables
-    for (Eint ns = 1; ns <= Nchem; ns++) {
+    for (int ns = 1; ns <= Nchem; ns++) {
       udata = u->GetData(1 + ns);
 
       /// GET THESE FROM ENZO

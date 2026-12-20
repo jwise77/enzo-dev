@@ -22,12 +22,12 @@
 
 !     Arguments
 
-        INTG_PREC :: nxz, nyz, nzz, in, jn
+        integer(kind=4) :: nxz, nyz, nzz, in, jn
         R_PREC :: array(in, jn, *)
 
 !     Locals
 
-        INTG_PREC :: j, k
+        integer(kind=4) :: j, k
 
 !-----------------------------------------------------------------------
 

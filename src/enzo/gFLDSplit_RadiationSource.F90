@@ -57,11 +57,11 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: ESpectrum, ProbType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: ESpectrum, ProbType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, NGammaDot, EtaRadius
   R_PREC, intent(in) :: EtaCenter(3)
@@ -71,7 +71,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: pi, h_nu0, h_nu1, h_nu2, etaconst, specconst, factor
   R_PREC :: etaloc(3)
   R_PREC :: dx, dy, dz, dV, cellXl, cellXr, cellYl, cellYr, cellZl, cellZr
@@ -256,7 +256,7 @@ subroutine gFLDSplit_RadiationSource(Ersrc, time, a, ProbType, ESpectrum, &
     etaconst = h_nu0*NGammaDot*specconst/dV
 
     ! place ionization source in center of subdomain
-    Ersrc(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
+    Ersrc(int(Nx/2, 4), int(Ny/2, 4), int(Nz/2, 4)) = etaconst
 
     !   homogeneous emissivity field w/ strength hnu0*NGammaDot/dV
   else if (ProbType == 416) then

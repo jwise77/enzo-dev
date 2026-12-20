@@ -29,20 +29,13 @@
 #include "phys_constants.h"
 #include "StarTypeDescriptors.h"
 
-void Star::SetFeedbackFlag(Eint flag) {
-  this->FeedbackFlag = flag;
-  return;
-}
-
-#ifdef LARGE_INTS
 void Star::SetFeedbackFlag(int flag) {
   this->FeedbackFlag = flag;
   return;
 }
-#endif
 
-Eint Star::SetFeedbackFlag(FLOAT Time) {
-  Eint abs_type;
+int Star::SetFeedbackFlag(FLOAT Time) {
+  int abs_type;
   Real AgeInMyr;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;

@@ -35,20 +35,20 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static int FirstTimeCalled = TRUE;
 static MPI_Datatype ParticleDataType;
 #endif /* USE_MPI */
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 /* Send particle from this grid to ToGrid on processor ToProcessor, using
    FromNumber particles counting from FromStart.  Place into ToGrid at
    particle number ToStart. If ToStart = -1, then add to end. */
 
-Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromStart,
-                                      Eint FromNumber, Eint ToStart) {
+int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStart, int FromNumber,
+                                     int ToStart) {
 #ifdef USE_MPI
-  Eint i, j, dim, index;
+  int i, j, dim, index;
 
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
@@ -64,7 +64,7 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
 
   //  int NumberOfFields = 1+GridRank+NumberOfParticleAttributes;
   //  int RegionSize = FromNumber;
-  Eint TransferSize = FromNumber;
+  int TransferSize = FromNumber;
 
   //  fprintf(stderr, "P(%" ISYM"): sending %" ISYM" from %" ISYM" -> %" ISYM" (%" ISYM" %" ISYM")\n",
   //  	  MyProcessorNumber, FromNumber, ProcessorNumber, ToProcessor,
@@ -84,7 +84,7 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
     if (enzo::target::gpu_active()) {
       this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     }
-    Eint FromEnd = FromStart + FromNumber;
+    int FromEnd = FromStart + FromNumber;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) private(index, dim, j)
 #endif
@@ -105,7 +105,7 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
 
   /* Allocate Number field on destination processor (slab-safe). */
 
-  Eint NewNumber = FromNumber;
+  int NewNumber = FromNumber;
   if (ToStart == -1)
     NewNumber += ToGrid->NumberOfParticles;
 
@@ -199,7 +199,7 @@ Eint grid::CommunicationSendParticles(grid *ToGrid, Eint ToProcessor, Eint FromS
 
   if (MyProcessorNumber == ToProcessor && (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
                                            CommunicationDirection == COMMUNICATION_RECEIVE)) {
-    Eint ToEnd = ToStart + FromNumber;
+    int ToEnd = ToStart + FromNumber;
 
 #ifdef _OPENMP
 #pragma omp parallel private(dim, j)

@@ -40,16 +40,16 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
-Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, Eint in, Eint jn,
-                Eint kn, Eint rank, Eint igamfield, Eint is, Eint ie, Eint js, Eint je, Eint ks,
-                Eint ke, Real C1, Real C2, Eint ipresfree, Real *gamma, Real dt, Real pmin,
-                Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc, Real *gr_yacc,
-                Real *gr_zacc, Eint bottom, Real minsupecoef, Eint CRModel, Real CRgamma) {
+int ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, int in, int jn,
+               int kn, int rank, int igamfield, int is, int ie, int js, int je, int ks, int ke,
+               Real C1, Real C2, int ipresfree, Real *gamma, Real dt, Real pmin, Real dx[],
+               Real dy[], Real dz[], int gravity, Real *gr_xacc, Real *gr_yacc, Real *gr_zacc,
+               int bottom, Real minsupecoef, int CRModel, Real CRgamma) {
   /* Local declarations */
 
-  Eint i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
+  int i, j, k, jep1, kep1, jsm2, ksm2, n, nstep;
   Real alpha, deltav, e1, gamma1, dt1, CRalpha;
-  const Eint max_dim = enzo::max(in, enzo::max(jn, kn));
+  const int max_dim = enzo::max(in, enzo::max(jn, kn));
   enzo::ScratchScope scratch;
   Real *q = scratch.alloc<Real>(static_cast<std::size_t>(max_dim));
   Real *div = scratch.alloc<Real>(static_cast<std::size_t>(in));
@@ -155,11 +155,11 @@ Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
 
   /* 2) Substep 2 -- artificial viscosity */
 
-  auto apply_art_visc_line = [&](Eint base, Eint stride, Eint s_start, Eint s_end, Real *vel,
+  auto apply_art_visc_line = [&](int base, int stride, int s_start, int s_end, Real *vel,
                                  const Real *ds) {
     /* a) Quadratic viscosity */
-    for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
-      const Eint idx = base + s * stride;
+    for (int s = s_start - 2; s <= s_end + 2; ++s) {
+      const int idx = base + s * stride;
       const Real dv = vel[idx + stride] - vel[idx];
       if (dv < 0.0) {
         q[s] = C2 * d[idx] * pow(dv, 2.0);
@@ -171,14 +171,14 @@ Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
     /* b) Linear viscosity */
     if (C1 != 0.0) {
       if (igamfield == 1) {
-        for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
-          const Eint idx = base + s * stride;
+        for (int s = s_start - 2; s <= s_end + 2; ++s) {
+          const int idx = base + s * stride;
           q[s] = q[s] +
                  C1 * d[idx] * (vel[idx + stride] - vel[idx]) * sqrt(gamma[idx] * p[idx] / d[idx]);
         }
       } else {
-        for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
-          const Eint idx = base + s * stride;
+        for (int s = s_start - 2; s <= s_end + 2; ++s) {
+          const int idx = base + s * stride;
           q[s] =
               q[s] + C1 * d[idx] * (vel[idx + stride] - vel[idx]) * sqrt(gamma1 * p[idx] / d[idx]);
         }
@@ -189,12 +189,12 @@ Eint ZeusSource(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Real *cr, 
     q[s_end + 3] = q[s_end + 2];
 
     /* Update energy and velocity along this line */
-    for (Eint s = s_start - 2; s <= s_end + 2; ++s) {
-      const Eint idx = base + s * stride;
+    for (int s = s_start - 2; s <= s_end + 2; ++s) {
+      const int idx = base + s * stride;
       e[idx] = e[idx] + dt1 * q[s] / d[idx] * (vel[idx] - vel[idx + stride]) / ds[s];
     }
-    for (Eint s = s_start - 2; s <= s_end + 3; ++s) {
-      const Eint idx = base + s * stride;
+    for (int s = s_start - 2; s <= s_end + 3; ++s) {
+      const int idx = base + s * stride;
       vel[idx] = vel[idx] + dt1 * (q[s - 1] - q[s]) / (ds[s] * 0.5 * (d[idx] + d[idx - stride]));
     }
   };

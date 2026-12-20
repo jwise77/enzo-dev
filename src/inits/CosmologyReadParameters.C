@@ -20,9 +20,9 @@
 #include "EnzoParamIO.h"
 #include "CosmologyParameters.h"
 
-Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
-Eint CosmologyReadParameters(FILE *fptr) {
+int CosmologyReadParameters(FILE *fptr) {
   char line[MAX_LINE_LENGTH];
 
   // Set defaults
@@ -39,7 +39,7 @@ Eint CosmologyReadParameters(FILE *fptr) {
   // Read input from file
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    Eint ret = 0;
+    int ret = 0;
 
     // Read parameters
 

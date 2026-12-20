@@ -79,8 +79,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC procnum, ctype, iradtrans
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) procnum, ctype, iradtrans
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz), h2d(nx,ny,nz)
         R_PREC    h2diss(nx,ny,nz), kph(nx,ny,nz)
@@ -91,13 +91,13 @@ c
         P_PREC xp(nmax), yp(nmax), zp(nmax)
         R_PREC    up(nmax), vp(nmax), wp(nmax)
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
-        INTG_PREC type(nmax)
+        integer(kind=4) type(nmax)
         R_PREC    odthresh, starmass, h2crit, lifetime
         R_PREC    metalcrit
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii
+        integer(kind=4)  i, j, k, ii
         R_PREC   div, dvx, dvy, dvz, tdyn
         R_PREC   m1, bmass, jeanmass, lum
         R_PREC   mp_val, tdp_val, mp_dummy
@@ -292,7 +292,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod, ctype
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod, ctype
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
@@ -302,16 +302,16 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), life(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
+        integer(kind=4) type(npart)
 c
 c  Locals
 c
-        INTG_PREC i, j, k, n, in_bounds
+        integer(kind=4) i, j, k, n, in_bounds
         R_PREC energy, lum, sn_nrg, m_eject, yield, m1
         R_PREC lower_pisn, upper_pisn, lsun, he_core, starmass, lifetime
         parameter (lower_pisn = 140._RKIND, upper_pisn = 260._RKIND,
      $             lsun = 2.e33_RKIND)
-        LOGIC_PREC death, pisn
+        logical(kind=4) death, pisn
 c
 c-----------------------------------------------------------------------
 c

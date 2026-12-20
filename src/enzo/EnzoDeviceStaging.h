@@ -140,7 +140,7 @@ class StagingPack {
     std::memset(stage_->host() + s.offset, 0, s.bytes);
   }
 
-  void upload(Eint level = 0,
+  void upload(int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (total_bytes_ == 0 || !stage_.has_value()) {
       return;
@@ -150,7 +150,7 @@ class StagingPack {
 
   template <typename T>
   void upload_slice(
-      const Slice<T> &s, Eint level = 0,
+      const Slice<T> &s, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (s.bytes == 0 || !stage_.has_value()) {
       return;
@@ -160,7 +160,7 @@ class StagingPack {
 
   template <typename T>
   void download_slice(
-      const Slice<T> &s, Eint level = 0,
+      const Slice<T> &s, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (s.bytes == 0 || !stage_.has_value()) {
       return;
@@ -170,7 +170,7 @@ class StagingPack {
 
   template <typename T>
   void download_into(
-      const Slice<T> &s, T *dst, std::size_t count, Eint level = 0,
+      const Slice<T> &s, T *dst, std::size_t count, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     if (count == 0 || dst == nullptr || s.bytes == 0 || !stage_.has_value()) {
       return;
@@ -182,7 +182,7 @@ class StagingPack {
 
   template <typename T>
   T download_scalar(
-      const Slice<T> &s, Eint level = 0,
+      const Slice<T> &s, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
     T val{};
     download_into(s, &val, 1, level, group);
@@ -232,7 +232,7 @@ class PersistentDeviceBuffer {
     return d_ptr_;
   }
 
-  void upload(const void *h_src, std::size_t bytes, Eint level = 0,
+  void upload(const void *h_src, std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) {
     if (bytes == 0 || h_src == nullptr) {
       return;

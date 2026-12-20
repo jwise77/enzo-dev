@@ -45,51 +45,50 @@
 #include "Grid.h"
 #include "communication.h"
 
-extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Eint *dim2,
-                                        Eint *dim3, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                        Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
-                                        Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
-                                        Eint *dstart3);
+extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, int *dim1, int *dim2, int *dim3,
+                                        int *sdim1, int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                        int *ddim3, int *sstart1, int *sstart2, int *sstart3,
+                                        int *dstart1, int *dstart2, int *dstart3);
 
-Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
-                                   Eint FieldStart, Eint FieldEnd) {
+int grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION], int FieldStart,
+                                  int FieldEnd) {
   if (ProcessorNumber != MyProcessorNumber || OtherGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  const Eint f_begin = enzo::max(FieldStart, Eint(0));
-  const Eint f_end =
+  const int f_begin = enzo::max(FieldStart, int(0));
+  const int f_end =
       (FieldEnd < 0 || FieldEnd > NumberOfBaryonFields) ? NumberOfBaryonFields : FieldEnd;
   if (f_begin >= f_end)
     return SUCCESS;
 
   FLOAT GridLeft[MAX_DIMENSION];
   FLOAT GridRight[MAX_DIMENSION];
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridLeft[dim] = CellLeftEdge[dim][0] + EdgeOffset[dim];
     GridRight[dim] = CellLeftEdge[dim][GridDimension[dim] - 1] +
                      CellWidth[dim][GridDimension[dim] - 1] + EdgeOffset[dim];
   }
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     if (GridLeft[dim] >= OtherGrid->GridRightEdge[dim] ||
         GridRight[dim] <= OtherGrid->GridLeftEdge[dim])
       return SUCCESS;
 
   FLOAT Left[MAX_DIMENSION];
   FLOAT Right[MAX_DIMENSION];
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  Eint OtherDim[MAX_DIMENSION];
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int OtherDim[MAX_DIMENSION];
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     Start[dim] = 0;
     End[dim] = 0;
     StartOther[dim] = 0;
     OtherDim[dim] = 1;
     Dim[dim] = 1;
   }
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     if (GridDimension[dim] > 1) {
       Left[dim] = enzo::max(GridLeft[dim], OtherGrid->GridLeftEdge[dim]);
       Right[dim] = enzo::min(GridRight[dim], OtherGrid->GridRightEdge[dim]);
@@ -110,34 +109,34 @@ Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const Real *src_slab = OtherGrid->GetDeviceBaryonSlab();
     Real *dst_slab = this->GetDeviceBaryonSlab();
-    const Eint src_stride = OtherGrid->GetBaryonFieldStride();
-    const Eint dst_stride = this->GetBaryonFieldStride();
-    const Eint d0 = Dim[0];
-    const Eint d1 = Dim[1];
-    const Eint d2 = Dim[2];
-    const Eint nfields = f_end - f_begin;
-    const Eint sdim0 = OtherDim[0];
-    const Eint sdim1 = OtherDim[1];
-    const Eint ddim0 = GridDimension[0];
-    const Eint ddim1 = GridDimension[1];
-    const Eint s0 = StartOther[0];
-    const Eint s1 = StartOther[1];
-    const Eint s2 = StartOther[2];
-    const Eint ds0 = Start[0];
-    const Eint ds1 = Start[1];
-    const Eint ds2 = Start[2];
-    const Eint plane = d0 * d1;
-    const Eint box = plane * d2;
-    const Eint total = box * nfields;
+    const int src_stride = OtherGrid->GetBaryonFieldStride();
+    const int dst_stride = this->GetBaryonFieldStride();
+    const int d0 = Dim[0];
+    const int d1 = Dim[1];
+    const int d2 = Dim[2];
+    const int nfields = f_end - f_begin;
+    const int sdim0 = OtherDim[0];
+    const int sdim1 = OtherDim[1];
+    const int ddim0 = GridDimension[0];
+    const int ddim1 = GridDimension[1];
+    const int s0 = StartOther[0];
+    const int s1 = StartOther[1];
+    const int s2 = StartOther[2];
+    const int ds0 = Start[0];
+    const int ds1 = Start[1];
+    const int ds2 = Start[2];
+    const int plane = d0 * d1;
+    const int box = plane * d2;
+    const int total = box * nfields;
     if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
-      enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-        const Eint fl = idx / box;
-        const Eint rem = idx - fl * box;
-        Eint i = 0, j = 0, k = 0;
+      enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+        const int fl = idx / box;
+        const int rem = idx - fl * box;
+        int i = 0, j = 0, k = 0;
         enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
-        const Eint f = f_begin + fl;
+        const int f = f_begin + fl;
         const std::size_t si = static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
                                enzo::geo::grid_offset_3d(i + s0, j + s1, k + s2, sdim0, sdim1);
         const std::size_t di = static_cast<std::size_t>(f) * static_cast<std::size_t>(dst_stride) +
@@ -154,7 +153,7 @@ Eint grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
           (this->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
           enzo::target::AccessMode::kReadWrite);
     }
-    for (Eint field = f_begin; field < f_end; field++) {
+    for (int field = f_begin; field < f_end; field++) {
       FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
                               Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
                               GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,
@@ -177,24 +176,24 @@ struct CopyZoneBoxDesc {
   Real *dst_slab;
   std::size_t src_stride;
   std::size_t dst_stride;
-  Eint sdim0, sdim1;
-  Eint ddim0, ddim1;
-  Eint s0, s1, s2;
-  Eint ds0, ds1, ds2;
-  Eint d0, d1, d2;
-  Eint plane, box;
-  Eint nbf, total;
+  int sdim0, sdim1;
+  int ddim0, ddim1;
+  int s0, s1, s2;
+  int ds0, ds1, ds2;
+  int d0, d1, d2;
+  int plane, box;
+  int nbf, total;
 };
 
 }  // namespace
 
-Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint count) {
+int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count) {
   if (count <= 0 || pairs == NULL) {
     return SUCCESS;
   }
   FLOAT LocalZero[MAX_DIMENSION] = {0, 0, 0};
   if (!enzo::target::gpu_active()) {
-    for (Eint p = 0; p < count; ++p) {
+    for (int p = 0; p < count; ++p) {
       grid *dst = pairs[p].dst;
       grid *src = pairs[p].src;
       dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
@@ -206,7 +205,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_boxes.reserve(static_cast<std::size_t>(count));
 
-  for (Eint p = 0; p < count; ++p) {
+  for (int p = 0; p < count; ++p) {
     grid *src = pairs[p].src;
     grid *dst = pairs[p].dst;
     if (src == NULL || dst == NULL)
@@ -224,7 +223,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
 
     FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
     bool overlaps = true;
-    for (Eint dim = 0; dim < dst->GridRank; ++dim) {
+    for (int dim = 0; dim < dst->GridRank; ++dim) {
       GridLeft[dim] = dst->CellLeftEdge[dim][0];
       GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
                        dst->CellWidth[dim][dst->GridDimension[dim] - 1];
@@ -236,15 +235,15 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     if (!overlaps)
       continue;
 
-    Eint Start[MAX_DIMENSION] = {0, 0, 0};
-    Eint StartOther[MAX_DIMENSION] = {0, 0, 0};
-    Eint Dim[MAX_DIMENSION] = {1, 1, 1};
-    for (Eint dim = 0; dim < dst->GridRank; ++dim) {
+    int Start[MAX_DIMENSION] = {0, 0, 0};
+    int StartOther[MAX_DIMENSION] = {0, 0, 0};
+    int Dim[MAX_DIMENSION] = {1, 1, 1};
+    for (int dim = 0; dim < dst->GridRank; ++dim) {
       if (dst->GridDimension[dim] > 1) {
         const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
         const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
         Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
-        const Eint End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
+        const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
         if (End - Start[dim] < 0) {
           overlaps = false;
           break;
@@ -297,7 +296,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
     if (bd.total <= 0)
       continue;
 
-    const Eint bi = static_cast<Eint>(h_boxes.size());
+    const int bi = static_cast<int>(h_boxes.size());
     h_boxes.push_back(bd);
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
                                     static_cast<std::int32_t>(bd.box));
@@ -321,16 +320,16 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(), [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
         const CopyZoneBoxDesc bd = d_boxes[box_idx];
-        const Eint cell_idx = static_cast<Eint>(cell_idx_i32);
+        const int cell_idx = static_cast<int>(cell_idx_i32);
         if (cell_idx >= bd.box)
           return;
-        Eint i = 0, j = 0, k = 0;
+        int i = 0, j = 0, k = 0;
         enzo::geo::unflatten_3d_plane(cell_idx, bd.d0, bd.plane, i, j, k);
         const std::size_t si0 =
             enzo::geo::grid_offset_3d(i + bd.s0, j + bd.s1, k + bd.s2, bd.sdim0, bd.sdim1);
         const std::size_t di0 =
             enzo::geo::grid_offset_3d(i + bd.ds0, j + bd.ds1, k + bd.ds2, bd.ddim0, bd.ddim1);
-        for (Eint f = 0; f < bd.nbf; ++f) {
+        for (int f = 0; f < bd.nbf; ++f) {
           bd.dst_slab[static_cast<std::size_t>(f) * bd.dst_stride + di0] =
               bd.src_slab[static_cast<std::size_t>(f) * bd.src_stride + si0];
         }
@@ -339,7 +338,7 @@ Eint grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, Eint cou
   return SUCCESS;
 }
 
-Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber)
@@ -352,7 +351,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   /* declarations */
 
-  Eint i, j, k, dim, loop, iLoop, field, otherindexB;
+  int i, j, k, dim, loop, iLoop, field, otherindexB;
   Real vx, vy, vz, v2, rho, bx, by, bz, b2;
 
   bool shiftPos = false, shiftNeg = false;
@@ -403,9 +402,9 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   //FLOAT Left, Right;
   FLOAT Left[MAX_DIMENSION];
   FLOAT Right[MAX_DIMENSION];
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  Eint OtherDim[MAX_DIMENSION];
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int OtherDim[MAX_DIMENSION];
 
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */
@@ -435,8 +434,8 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       End[dim] = enzo::nint((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
       if (ShearingVelocityDirection == dim && isShearing) {
-        Start[dim] = (Eint)ceil((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
-        End[dim] = (Eint)ceil((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
+        Start[dim] = (int)ceil((Left[dim] - GridLeft[dim]) / CellWidth[dim][0]);
+        End[dim] = (int)ceil((Right[dim] - GridLeft[dim]) / CellWidth[dim][0]) - 1;
 
         if (Start[dim] >= GridDimension[dim] || End[dim] >= GridDimension[dim])
           return SUCCESS;
@@ -454,7 +453,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
       if (isShearing && ShearingVelocityDirection == dim) {
         StartOther[dim] =
-            (Eint)floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+            (int)floor((Left[dim] - OtherGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
       }
 
       /* Copy dimensions into temporary space */
@@ -464,7 +463,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   }
 
   //Shearing Boundary Variables
-  Eint thisindex, otherindex = 0;
+  int thisindex, otherindex = 0;
   FLOAT a = 0.0, b = 0.0;
   FLOAT val1 = -9999;
   FLOAT val2 = -9999;
@@ -486,7 +485,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   //need extra cell if you want to do shearing boundaries
   //and that needs to be communicated from other grids possibly
 
-  Eint ShearingCommunicationDims[MAX_DIMENSION];
+  int ShearingCommunicationDims[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     ShearingCommunicationDims[dim] = Dim[dim];
@@ -543,9 +542,9 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  // If DualEnergyFormalism is turned off, subtract v and b from Etotal to get Eint
+  // If DualEnergyFormalism is turned off, subtract v and b from Etotal to get int
 
-  Eint iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
+  int iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
   if (isShearing) {
     iden = FindField(Density, FieldType, NumberOfBaryonFields);
     ivx = FindField(Velocity1, FieldType, NumberOfBaryonFields);
@@ -563,16 +562,16 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     }
   }
 
-  //   PrintToScreenBoundaries(BaryonField[ieint], "Eint before a copy");
+  //   PrintToScreenBoundaries(BaryonField[ieint], "int before a copy");
   //   PrintToScreenBoundaries(BaryonField[ietot], "Etot before a copy");
 
   /* Copy zones */
 
-  Eint addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
-  Eint velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
+  int addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
+  int velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
 
   if (!isShearing) {
-    const Eint RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
+    const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
     if (enzo::target::gpu_active() && !UseMHDCT &&
         AccelerationHack == OtherGrid->AccelerationHack) {
       const bool accel_mode = (AccelerationHack != FALSE);
@@ -581,39 +580,39 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
                                        : enzo::target::FieldGroupIndex::kBaryons;
       this->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
       Real *dst_slab = accel_mode ? this->GetDeviceAccelSlab() : this->GetDeviceBaryonSlab();
-      const Eint dst_stride =
+      const int dst_stride =
           accel_mode ? this->GetAccelFieldStride() : this->GetBaryonFieldStride();
-      const Eint d0 = Dim[0];
-      const Eint d1 = Dim[1];
-      const Eint d2 = Dim[2];
-      const Eint nbf = NumberOfBaryonFields;
-      const Eint sdim0 = OtherDim[0];
-      const Eint sdim1 = OtherDim[1];
-      const Eint ddim0 = GridDimension[0];
-      const Eint ddim1 = GridDimension[1];
-      const Eint s0 = StartOther[0];
-      const Eint s1 = StartOther[1];
-      const Eint s2 = StartOther[2];
-      const Eint ds0 = Start[0];
-      const Eint ds1 = Start[1];
-      const Eint ds2 = Start[2];
-      const Eint plane = d0 * d1;
-      const Eint box = plane * d2;
-      const Eint total = box * nbf;
+      const int d0 = Dim[0];
+      const int d1 = Dim[1];
+      const int d2 = Dim[2];
+      const int nbf = NumberOfBaryonFields;
+      const int sdim0 = OtherDim[0];
+      const int sdim1 = OtherDim[1];
+      const int ddim0 = GridDimension[0];
+      const int ddim1 = GridDimension[1];
+      const int s0 = StartOther[0];
+      const int s1 = StartOther[1];
+      const int s2 = StartOther[2];
+      const int ds0 = Start[0];
+      const int ds1 = Start[1];
+      const int ds2 = Start[2];
+      const int plane = d0 * d1;
+      const int box = plane * d2;
+      const int total = box * nbf;
 
       if (direct_recv_buf == NULL) {
         OtherGrid->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
         const Real *src_slab =
             accel_mode ? OtherGrid->GetDeviceAccelSlab() : OtherGrid->GetDeviceBaryonSlab();
-        const Eint src_stride =
+        const int src_stride =
             accel_mode ? OtherGrid->GetAccelFieldStride() : OtherGrid->GetBaryonFieldStride();
         if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
-          enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-            const Eint f = idx / box;
-            const Eint rem = idx - f * box;
-            Eint i = 0, j = 0, k = 0;
+          enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+            const int f = idx / box;
+            const int rem = idx - f * box;
+            int i = 0, j = 0, k = 0;
             enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
             const std::size_t si =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(src_stride) +
@@ -639,10 +638,10 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           const Real *src_buf = d_recv;
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
-          enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-            const Eint f = idx / box;
-            const Eint rem = idx - f * box;
-            Eint i = 0, j = 0, k = 0;
+          enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+            const int f = idx / box;
+            const int rem = idx - f * box;
+            int i = 0, j = 0, k = 0;
             enzo::geo::unflatten_3d_plane(rem, d0, plane, i, j, k);
             const std::size_t si =
                 static_cast<std::size_t>(f) * static_cast<std::size_t>(RegionSize) +
@@ -801,7 +800,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     // Only the right edge, face centered field (i.e. Bzf(z=1) on the z face) is coppied
     // for boundary calls.  This ensures correct periodicity. dcc.
 
-    Eint MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
+    int MHDDim[3][3], MHDOtherDim[3][3], MHDShift[3][3];
 
     for (field = 0; field < 3; field++)
       for (dim = 0; dim < 3; dim++) {
@@ -858,7 +857,7 @@ Eint grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 #endif
 
   this->DebugCheck("CopyZonesFromGrid (after)");
-  //  PrintToScreenBoundaries(BaryonField[ieint], "Eint after a copy");
+  //  PrintToScreenBoundaries(BaryonField[ieint], "int after a copy");
   //   PrintToScreenBoundaries(BaryonField[ietot], "Etot after a copy");
   //  printf("***Labels copy %" ISYM " \n", FieldType[ivy]);
 

@@ -24,29 +24,29 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
-                                 Real UniformInternalEnergy, Real UniformVelocity[],
-                                 Real UniformBField[], Real UniformCR) {
+int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
+                                Real UniformInternalEnergy, Real UniformVelocity[],
+                                Real UniformBField[], Real UniformCR) {
   /* declarations */
 
-  Eint dim, i, j, k, index, size, field, GCM;
+  int dim, i, j, k, index, size, field, GCM;
 
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0,
-       MetalIINum = 0, B1Num = 0, PhiNum = 0, CRNum = 0;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0,
+      MetalIINum = 0, B1Num = 0, PhiNum = 0, CRNum = 0;
 
-  Eint CINum = 0, CIINum = 0, OINum = 0, OIINum = 0, SiINum = 0, SiIINum = 0, SiIIINum = 0,
-       CHINum = 0, CH2INum = 0, CH3IINum = 0, C2INum = 0, COINum = 0, HCOIINum = 0, OHINum = 0,
-       H2OINum = 0, O2INum = 0;
+  int CINum = 0, CIINum = 0, OINum = 0, OIINum = 0, SiINum = 0, SiIINum = 0, SiIIINum = 0,
+      CHINum = 0, CH2INum = 0, CH3IINum = 0, C2INum = 0, COINum = 0, HCOIINum = 0, OHINum = 0,
+      H2OINum = 0, O2INum = 0;
 
-  Eint ExtraField[2] = {0, 0};
+  int ExtraField[2] = {0, 0};
 
   /* create fields */
 
   const enzo::init::FieldSchema schema = enzo::init::BuildUniformGridFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
 
-  const Eint vel = schema.find_or_zero(Velocity1);
+  const int vel = schema.find_or_zero(Velocity1);
   B1Num = schema.find_or_zero(Bfield1);
   PhiNum = schema.find_or_zero(PhiField);
   CRNum = schema.find_or_zero(CRDensity);

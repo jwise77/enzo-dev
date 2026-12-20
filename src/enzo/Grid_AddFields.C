@@ -24,17 +24,17 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint grid::AddFields(Eint TypesToAdd[], Eint NumberOfFields) {
+int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  Eint dim, i, j, n, size = 1;
+  int dim, i, j, n, size = 1;
   Real value;
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  const Eint old_num_fields = NumberOfBaryonFields;
+  const int old_num_fields = NumberOfBaryonFields;
   if (ProcessorNumber == MyProcessorNumber) {
     for (i = 0; i < NumberOfFields; i++) {
       n = old_num_fields + i;

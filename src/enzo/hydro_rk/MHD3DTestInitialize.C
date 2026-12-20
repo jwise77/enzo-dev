@@ -26,21 +26,20 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior, FLOAT WriteTime);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                         TopGridData &MetaData) {
+int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = FALSE;
-  Eint MHD3DProblemType = 0;
+  int RefineAtStart = FALSE;
+  int MHD3DProblemType = 0;
   Real rhol = 1.0, rhou = 1.0, vxl = 0, vxu = 0, vyl = 0, vyu = 0, pl = 1.0, pu = 1.0, Bxl = 0.0,
        Bxu = 0.0, Byl = 0.0, Byu = 0.0;
 
@@ -88,7 +87,7 @@ Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int /*child_level*/) {
           if (g->MHD3DTestInitializeGrid(MHD3DProblemType, rhol, rhou, vxl, vxu, vyl, vyu, pl, pu,
                                          Bxl, Bxu, Byl, Byu) == FAIL) {
             enzo::print(stderr, "Error in MHD3DTestInitializeGrid.\n");

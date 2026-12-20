@@ -27,23 +27,23 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
-Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-              Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
-Eint WRITE_BV(Real *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-              Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
+int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize,
+             int BoundaryDimension[], int BoundaryRank, int Nfields);
+int WRITE_BV(Real *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[],
+             int BoundaryRank, int Nfields);
 
 // Set external boundaries to a face-constant value.
 //   (Note: we do not need BoundaryValue if the boundary type is inflow)
 
-Eint ExternalBoundary::InitializeExternalBoundaryFace(Eint dim, boundary_type LeftBoundaryType,
-                                                      boundary_type RightBoundaryType,
-                                                      Real LeftBoundaryValue[],
-                                                      Real RightBoundaryValue[]) {
-  Eint field, index;
+int ExternalBoundary::InitializeExternalBoundaryFace(int dim, boundary_type LeftBoundaryType,
+                                                     boundary_type RightBoundaryType,
+                                                     Real LeftBoundaryValue[],
+                                                     Real RightBoundaryValue[]) {
+  int field, index;
 
 #ifdef OOC_BOUNDARY
   hid_t file_id, dset_id, attr_id;
@@ -60,7 +60,7 @@ Eint ExternalBoundary::InitializeExternalBoundaryFace(Eint dim, boundary_type Le
   herr_t h5_status;
   herr_t h5_error = -1;
 
-  Eint slabsize;
+  int slabsize;
   Real *bv_buffer;
   boundary_type *bt_buffer;
 #endif
@@ -73,8 +73,8 @@ Eint ExternalBoundary::InitializeExternalBoundaryFace(Eint dim, boundary_type Le
 
   /* compute size of entire mesh */
 
-  Eint size = 1;
-  for (Eint i = 0; i < BoundaryRank; i++)
+  int size = 1;
+  for (int i = 0; i < BoundaryRank; i++)
     size = size * BoundaryDimension[i];
 
   /* set BoundaryType faces to a constant */

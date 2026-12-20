@@ -21,10 +21,10 @@
 
 // function prototypes
 
-void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr);
+void fcol(FLOAT *x, int n, int m, FILE *log_fptr);
 
-Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Eint Npart,
-                Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3]) {
+int WriteField(int Rank, int Dims[3], FLOAT *Field, char *Name, int Part, int Npart, int GridRank,
+               int Starts[3], int Ends[3], int Tops[3]) {
   hid_t file_id, dset_id, attr_id;
   hid_t file_dsp_id, mem_dsp_id, attr_dsp_id;
   hid_t file_type_id, mem_type_id;
@@ -33,7 +33,7 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
   hsize_t out_dims[3];
   hsize_t dimm;
   hsize_t slab_dims[4];
-  Eint slab_rank;
+  int slab_rank;
   hsize_t mem_stride, mem_count;
   hsize_t file_stride[4], file_count[4];
   hsize_t attr_count;
@@ -43,26 +43,26 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
 
   herr_t h5_status;
 
-  Eint dim;
+  int dim;
 
-  Eint component_rank_attr;
+  int component_rank_attr;
   std::int64_t component_size_attr;
-  Eint field_rank_attr;
-  Eint field_dims_attr[3];
+  int field_rank_attr;
+  int field_dims_attr[3];
 
   FILE *dumpfile = NULL;
   FILE *log = NULL;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
 #ifdef DUMP_OK
-  Eint dump_ok = 1;
+  int dump_ok = 1;
 #else
-  Eint dump_ok = 0;
+  int dump_ok = 0;
 #endif
 
   if (dump_ok)
@@ -112,7 +112,7 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
 
   for (dim = 0; dim < slab_rank; dim++) {
     if (io_log)
-      enzo::print(log, "    {}:  {}\n", dim, (Eint)slab_dims[dim]);
+      enzo::print(log, "    {}:  {}\n", dim, (int)slab_dims[dim]);
   }
 
   dimm = 1;
@@ -125,7 +125,7 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
     enzo::print(log, "  Grid Elements {}\n", (unsigned long long)dimm);
 
   if (dump_ok)
-    fcol(Field, (Eint)dimm, 8, dumpfile);
+    fcol(Field, (int)dimm, 8, dumpfile);
 
   component_rank_attr = Npart;
   component_size_attr = static_cast<std::int64_t>(dimm);
@@ -168,7 +168,7 @@ Eint WriteField(Eint Rank, Eint Dims[3], FLOAT *Field, char *Name, Eint Part, Ei
   int_mem_type_id = enzo::hdf5_mem_type<std::int32_t>();
   int_file_type_id = enzo::hdf5_file_type<std::int32_t>();
 
-  Eint ii = sizeof(FLOAT);
+  int ii = sizeof(FLOAT);
 
   switch (ii) {
     case 4:

@@ -30,7 +30,7 @@
 #include "Grid.h"
 #include "communication.h"
 
-Eint grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+int grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != OtherGrid->ProcessorNumber)
     return SUCCESS;
 
@@ -38,7 +38,7 @@ Eint grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX
 
   /* declarations */
 
-  Eint i, j, k, dim, thisindex, otherindex;
+  int i, j, k, dim, thisindex, otherindex;
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
   /* Do a quick check to see if there is any overlap. */
@@ -62,8 +62,8 @@ Eint grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX
 
   /* There is some overlap, so copy overlapping region */
 
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
-  Eint ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION], StartOther[MAX_DIMENSION];
+  int ThisDim[MAX_DIMENSION], OtherDim[MAX_DIMENSION], Dim[MAX_DIMENSION];
 
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */
@@ -157,20 +157,20 @@ Eint grid::AddOverlappingParticleMassField(grid *OtherGrid, FLOAT EdgeOffset[MAX
         d_src = d_tmp_other;
       }
     }
-    const Eint d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
-    const Eint s0 = Start[0], s1 = Start[1], s2 = Start[2];
-    const Eint so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
-    const Eint td0 = ThisDim[0], td1 = ThisDim[1];
-    const Eint od0 = OtherDim[0], od1 = OtherDim[1];
-    const Eint plane = d0 * d1;
-    const Eint total = plane * d2;
+    const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
+    const int s0 = Start[0], s1 = Start[1], s2 = Start[2];
+    const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
+    const int td0 = ThisDim[0], td1 = ThisDim[1];
+    const int od0 = OtherDim[0], od1 = OtherDim[1];
+    const int plane = d0 * d1;
+    const int total = plane * d2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-      const Eint kk = idx / plane;
-      const Eint rem = idx - kk * plane;
-      const Eint jj = rem / d0;
-      const Eint ii = rem - jj * d0;
+    enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+      const int kk = idx / plane;
+      const int rem = idx - kk * plane;
+      const int jj = rem / d0;
+      const int ii = rem - jj * d0;
       const std::size_t tidx =
           (static_cast<std::size_t>(kk + s2) * td1 + static_cast<std::size_t>(jj + s1)) * td0 +
           static_cast<std::size_t>(ii + s0);

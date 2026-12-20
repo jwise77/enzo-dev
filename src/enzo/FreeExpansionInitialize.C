@@ -37,8 +37,8 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData) {
+int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData) {
   /* parameter declarations */
 
   Real FreeExpansionTotalEnergy, FreeExpansionGasEnergy, B2, V2;
@@ -48,9 +48,9 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
-  Eint FreeExpansionFullBox = FALSE;
+  int FreeExpansionFullBox = FALSE;
   Real FreeExpansionVelocity[3] = {0.0, 0.0, 0.0};  // gas initally (t=0) at rest
   Real FreeExpansionBField[3] = {0.0, 0.0, 0.0};    // Gauss
   Real FreeExpansionDensity = 1.0;
@@ -150,7 +150,7 @@ Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 

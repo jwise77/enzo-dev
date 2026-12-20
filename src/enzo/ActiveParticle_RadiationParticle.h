@@ -65,7 +65,7 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    * This is called inside the grid::ActiveParticleHandler function, which is in
    *   turn called just after the grids take a hydro timestep in EvolveLevel.
    */
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
   /*
    * Perform distributed operations on active particles.  This function can
@@ -80,10 +80,10 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    * file.
    */
   template <class active_particle_class>
-  static Eint BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                                LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                                bool CallEvolvePhotons, Eint TotalActiveParticleCountPrevious[],
-                                Eint RadiationParticleID);
+  static int BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                               LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                               bool CallEvolvePhotons, int TotalActiveParticleCountPrevious[],
+                               int RadiationParticleID);
 
   /*
    * Perform distributed operations on the hierarchy.  This function can
@@ -98,14 +98,14 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    * file.
    */
   template <class active_particle_class>
-  static Eint AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                               LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                               Eint TotalActiveParticleCountPrevious[], Eint RadiationParticleID) {
+  static int AfterEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                              LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                              int TotalActiveParticleCountPrevious[], int RadiationParticleID) {
     if (DEBUG) {
       FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
       Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
       GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-      Eint nParticles = 0, ipart = 0;
+      int nParticles = 0, ipart = 0;
       ActiveParticleList<ActiveParticleType> RadiationParticleList;
       ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
 
@@ -131,14 +131,14 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    * This is called inside the EnableActiveParticleType function which is itself
    * called inside ReadParameterFile.
    */
-  static Eint InitializeParticleType();
+  static int InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
   static void SetRadiationDefaults();
   static void GetGridIndices(const FLOAT *position, const FLOAT *GridLeftEdge, Real CellWidth,
-                             Eint out_indices[3]);
-  static Eint ReadRadiationParameterFile();
+                             int out_indices[3]);
+  static int ReadRadiationParameterFile();
 
-  static Eint ResetAcceleration(Real *ActiveParticleAcceleration);
+  static int ResetAcceleration(Real *ActiveParticleAcceleration);
   /*
    * This must appear unchanged in all particle types.  It is a macro that
    * returns a unique ID for the particle type.  The ID may be different from
@@ -151,7 +151,7 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
    * only one copy of these variables for all instances of the class.  This is
    * useful for storing the value of a runtime parameter, for example.
    */
-  static Eint RadiationNumSources, RadiationSEDNumberOfBins;
+  static int RadiationNumSources, RadiationSEDNumberOfBins;
   static Real *RadiationEnergyBins, *RadiationSED, RadiationLifetime;
   static Real RadiationPhotonsPerSecond;
   static InitData *Root;

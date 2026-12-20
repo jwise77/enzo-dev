@@ -23,20 +23,20 @@
 #include "macros_and_parameters.h"
 #include "InitsReadFile.h"
 
-Eint ReadAttr(const char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr) {
+int ReadAttr(const char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr) {
   hid_t file_id, dset_id;
   herr_t h5_status;
   herr_t h5_error = -1;
 
-  Eint component_rank_attr;
-  Eint component_size_attr;
-  Eint field_rank_attr;
-  Eint field_dims_attr[3];
+  int component_rank_attr;
+  int component_size_attr;
+  int field_rank_attr;
+  int field_dims_attr[3];
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   if (io_log)
@@ -73,7 +73,7 @@ Eint ReadAttr(const char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg
 
   ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
   if (io_log) {
-    for (Eint dim = 0; dim < field_rank_attr; dim++)
+    for (int dim = 0; dim < field_rank_attr; dim++)
       enzo::print(log_fptr, "DIMS {}:  {}\n", dim, field_dims_attr[dim]);
   }
 
@@ -95,7 +95,7 @@ Eint ReadAttr(const char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg
   *NSeg = component_rank_attr;
   *LSeg = component_size_attr;
 
-  for (Eint dim = 0; dim < field_rank_attr; dim++) {
+  for (int dim = 0; dim < field_rank_attr; dim++) {
     Dims[dim] = field_dims_attr[dim];
   }
 

@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::TestOrbitInitializeGrid(Eint NumberOfTestParticles, FLOAT TestRadius, Real CentralMass,
-                                   Real TestMass, Eint UseBaryons) {
+int grid::TestOrbitInitializeGrid(int NumberOfTestParticles, FLOAT TestRadius, Real CentralMass,
+                                  Real TestMass, int UseBaryons) {
   /* declarations */
 
-  Eint dim, i;
+  int dim, i;
 
   NumberOfParticles = NumberOfTestParticles + 1;
 

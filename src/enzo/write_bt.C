@@ -8,14 +8,14 @@
 
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-              Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields) {
-  Eint io_log = 0;
-  Eint i;
+int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize,
+             int BoundaryDimension[], int BoundaryRank, int NumberOfBaryonFields) {
+  int io_log = 0;
+  int i;
 
   const char *Name = "BoundaryType";
 
@@ -41,12 +41,12 @@ Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint sl
 */
 
   bsize = slabsize;
-  Eint cubesize = 1;
-  Eint facesize = 1;
+  int cubesize = 1;
+  int facesize = 1;
   for (i = 0; i < BoundaryRank; i++) {
     cubesize = cubesize * BoundaryDimension[i];
   }
-  Eint MaxFaceSize = 1;
+  int MaxFaceSize = 1;
   for (i = 0; i < BoundaryRank; i++) {
     MaxFaceSize = enzo::max(MaxFaceSize, cubesize / BoundaryDimension[i]);
   }
@@ -58,8 +58,8 @@ Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint sl
   bt_dims[1] = BoundaryRank;
   bt_dims[0] = NumberOfBaryonFields;
 
-  file_type_id = enzo::hdf5_file_type<Eint>();
-  mem_type_id = enzo::hdf5_mem_type<Eint>();
+  file_type_id = enzo::hdf5_file_type<int>();
+  mem_type_id = enzo::hdf5_mem_type<int>();
 
   if (MyProcessorNumber == 0) {
     /*

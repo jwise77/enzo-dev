@@ -12,7 +12,7 @@
 #include "gFLDSplit.h"
 #include "EnzoFLDCommon.h"
 
-Eint gFLDSplit::SetupBoundary(Eint Dim, Eint Face, Eint BdryConst, Real *BdryData) {
+int gFLDSplit::SetupBoundary(int Dim, int Face, int BdryConst, Real *BdryData) {
   return enzo::fld::SetupBoundaryFace(rank, LocDims, BdryVals, Dim, Face, BdryConst, BdryData,
                                       "gFLDSplit_SetupBoundary");
 }

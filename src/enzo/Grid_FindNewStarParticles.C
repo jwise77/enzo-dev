@@ -26,7 +26,7 @@
 
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint grid::FindNewStarParticles(Eint level) {
+int grid::FindNewStarParticles(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -35,19 +35,19 @@ Eint grid::FindNewStarParticles(Eint level) {
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
-  Eint i;
+  int i;
   Star *NewStar, *cstar;
   bool exists;
 
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   if (inner_nt > 1 && NumberOfParticles >= 8192) {
-    Eint has_candidate = 0;
+    int has_candidate = 0;
     const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
 #ifdef _OPENMP
 #pragma omp parallel for reduction(| : has_candidate) schedule(static)
 #endif
-    for (Eint pi = 0; pi < NumberOfParticles; pi++) {
-      const Eint pt = ParticleType[pi];
+    for (int pi = 0; pi < NumberOfParticles; pi++) {
+      const int pt = ParticleType[pi];
       if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
           pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
           pt == -PARTICLE_TYPE_SIMPLE_SOURCE || enzo::abs(pt) == PARTICLE_TYPE_MBH ||

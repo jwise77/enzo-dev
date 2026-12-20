@@ -44,7 +44,7 @@ class ScopedTimeInterpolatedFields {
   ScopedTimeInterpolatedFields(const ScopedTimeInterpolatedFields &) = delete;
   ScopedTimeInterpolatedFields &operator=(const ScopedTimeInterpolatedFields &) = delete;
 
-  void apply(Real *const *baryon_fields, Real *const *old_baryon_fields, Eint nfields, Eint size,
+  void apply(Real *const *baryon_fields, Real *const *old_baryon_fields, int nfields, int size,
              Real coef1, Real coef2) {
     if (coef2 == Real(1.0) || nfields <= 0 || size <= 0) {
       return;
@@ -55,12 +55,12 @@ class ScopedTimeInterpolatedFields {
     const std::size_t n_elems = static_cast<std::size_t>(nfields) * static_cast<std::size_t>(size);
     saved_ = scratch_.alloc<Real>(n_elems);
     const std::size_t field_bytes = static_cast<std::size_t>(size) * sizeof(Real);
-    for (Eint f = 0; f < nfields; ++f) {
+    for (int f = 0; f < nfields; ++f) {
       Real *dst_save = saved_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(size);
       if (baryon_fields[f] != nullptr) {
         std::memcpy(dst_save, baryon_fields[f], field_bytes);
         if (old_baryon_fields[f] != nullptr) {
-          for (Eint i = 0; i < size; ++i) {
+          for (int i = 0; i < size; ++i) {
             baryon_fields[f][i] = coef1 * old_baryon_fields[f][i] + coef2 * dst_save[i];
           }
         }
@@ -74,7 +74,7 @@ class ScopedTimeInterpolatedFields {
       return;
     }
     const std::size_t field_bytes = static_cast<std::size_t>(size_) * sizeof(Real);
-    for (Eint f = 0; f < nfields_; ++f) {
+    for (int f = 0; f < nfields_; ++f) {
       if (baryon_fields_[f] != nullptr) {
         const Real *src_save =
             saved_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(size_);
@@ -86,8 +86,8 @@ class ScopedTimeInterpolatedFields {
 
  private:
   Real *const *baryon_fields_ = nullptr;
-  Eint nfields_ = 0;
-  Eint size_ = 0;
+  int nfields_ = 0;
+  int size_ = 0;
   enzo::ScratchScope scratch_;
   Real *saved_ = nullptr;
   bool active_ = false;
@@ -95,16 +95,16 @@ class ScopedTimeInterpolatedFields {
 
 /* Copy an active subbox of GravitatingMassFieldParticles into a contiguous output buffer. */
 template <typename OutT>
-inline void CopyGravMassParticlesSubbox(const Real *gmf_particles, const Eint gmf_dim[3],
-                                        const Eint start_idx[3], const Eint end_idx[3],
-                                        const Eint active_dim[3], OutT *dst) noexcept {
-  const Eint gdim0 = gmf_dim[0];
-  const Eint gplane = gdim0 * gmf_dim[1];
-  const Eint adim0 = active_dim[0];
-  const Eint aplane = adim0 * active_dim[1];
-  for (Eint k = start_idx[2]; k <= end_idx[2]; ++k) {
-    for (Eint j = start_idx[1]; j <= end_idx[1]; ++j) {
-      for (Eint i = start_idx[0]; i <= end_idx[0]; ++i) {
+inline void CopyGravMassParticlesSubbox(const Real *gmf_particles, const int gmf_dim[3],
+                                        const int start_idx[3], const int end_idx[3],
+                                        const int active_dim[3], OutT *dst) noexcept {
+  const int gdim0 = gmf_dim[0];
+  const int gplane = gdim0 * gmf_dim[1];
+  const int adim0 = active_dim[0];
+  const int aplane = adim0 * active_dim[1];
+  for (int k = start_idx[2]; k <= end_idx[2]; ++k) {
+    for (int j = start_idx[1]; j <= end_idx[1]; ++j) {
+      for (int i = start_idx[0]; i <= end_idx[0]; ++i) {
         dst[(i - start_idx[0]) + (j - start_idx[1]) * adim0 + (k - start_idx[2]) * aplane] =
             static_cast<OutT>(gmf_particles[i + j * gdim0 + k * gplane]);
       }

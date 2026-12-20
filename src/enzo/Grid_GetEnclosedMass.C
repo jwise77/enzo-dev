@@ -27,16 +27,16 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicity,
-                           Real &coldgas_mass, Real AvgVelocity[]) {
+int grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicity,
+                          Real &coldgas_mass, Real AvgVelocity[]) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   /* Quick check to see if sphere overlaps this grid (periodic-aware on periodic axes). */
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   FLOAT DomainWidth[MAX_DIMENSION];
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     size *= GridDimension[dim];
@@ -50,8 +50,8 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
 
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
-    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
-    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
+    const int max_shift = periodic_axis[dim] ? 1 : 0;
+    for (int shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = star->pos[dim] + shift * DomainWidth[dim];
       if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -80,16 +80,16 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
       (Real)(double(LengthUnits * CellWidthTemp) * double(LengthUnits * CellWidthTemp) *
              double(LengthUnits * CellWidthTemp) * double(DensityUnits) / SolarMass);
 
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-  Eint Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
-  Eint GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
-  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
+  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  int Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+  int GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
+  int ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
   if ((ColorField < 0) && (star->ReturnFeedbackFlag() == COLOR_FIELD))
     ENZO_FAIL("Couldn't Find Color Field!");
 
   /* Find metallicity field and set flag. */
 
-  Eint MetallicityField = FALSE, MetalNum;
+  int MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
@@ -97,7 +97,7 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
 
   /* Find SN colour field */
 
-  Eint UseColour = FALSE, SNColourNum;
+  int UseColour = FALSE, SNColourNum;
   if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) != -1)
     UseColour = TRUE;
   else
@@ -177,16 +177,16 @@ Eint grid::GetEnclosedMass(Star *star, Real radius, Real &mass, Real &metallicit
 
 // GetEnclosedMass when not using Star object - Ji-hoon Kim, Jan, 2010
 
-Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &metallicity,
-                           Real &coldgas_mass, Real AvgVelocity[], Real &OneOverRSquaredSum) {
+int grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &metallicity,
+                          Real &coldgas_mass, Real AvgVelocity[], Real &OneOverRSquaredSum) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   /* Quick check to see if sphere overlaps this grid (periodic-aware on periodic axes). */
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   FLOAT DomainWidth[MAX_DIMENSION];
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     size *= GridDimension[dim];
@@ -200,8 +200,8 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
 
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
-    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
-    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
+    const int max_shift = periodic_axis[dim] ? 1 : 0;
+    for (int shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = star_pos[dim] + shift * DomainWidth[dim];
       if (p - radius <= GridRightEdge[dim] && p + radius >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -228,13 +228,13 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
       (Real)(double(LengthUnits * CellWidthTemp) * double(LengthUnits * CellWidthTemp) *
              double(LengthUnits * CellWidthTemp) * double(DensityUnits) / SolarMass);
 
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-  Eint Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
-  Eint GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
+  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  int Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+  int GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
 
   /* Find metallicity field and set flag. */
 
-  Eint MetallicityField = FALSE, MetalNum;
+  int MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
@@ -242,7 +242,7 @@ Eint grid::GetEnclosedMass(FLOAT star_pos[], Real radius, Real &mass, Real &meta
 
   /* Find SN colour field */
 
-  Eint UseColour = FALSE, SNColourNum;
+  int UseColour = FALSE, SNColourNum;
   if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) != -1)
     UseColour = TRUE;
   else

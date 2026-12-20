@@ -24,7 +24,7 @@
 #include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
-Eint InitializeHM12Photorates() {
+int InitializeHM12Photorates() {
   /* Open input file for data. */
 
   std::string table_text;
@@ -36,7 +36,7 @@ Eint InitializeHM12Photorates() {
    Note that photoheating rates are per ion in eV/s */
 
   enzo::MemoryLineReader reader(table_text);
-  Eint index = 0;
+  int index = 0;
   char line[MAX_LINE_LENGTH];
 
   RateData.HM12NumberOfRedshiftBins = 0;

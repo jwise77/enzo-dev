@@ -32,10 +32,10 @@
 
 namespace {
 
-Eint ReadEightColumnRefineRegionFile(const char *filename, const char *label, Eint time_type,
-                                     FLOAT times[], FLOAT left_edge[][MAX_DIMENSION],
-                                     FLOAT right_edge[][MAX_DIMENSION], Eint *min_level_out,
-                                     Eint &ntimes_out) {
+int ReadEightColumnRefineRegionFile(const char *filename, const char *label, int time_type,
+                                    FLOAT times[], FLOAT left_edge[][MAX_DIMENSION],
+                                    FLOAT right_edge[][MAX_DIMENSION], int *min_level_out,
+                                    int &ntimes_out) {
   std::string table_text;
   if (!enzo::read_text_file_rank0_bcast(filename, table_text)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -46,12 +46,12 @@ Eint ReadEightColumnRefineRegionFile(const char *filename, const char *label, Ei
 
   enzo::MemoryLineReader reader(table_text);
   char line[MAX_LINE_LENGTH];
-  Eint i = 0;
+  int i = 0;
   ntimes_out = 0;
   while (reader.getline(line, MAX_LINE_LENGTH)) {
-    Eint dummy = 0;
-    Eint &level_target = (min_level_out != nullptr) ? min_level_out[i] : dummy;
-    const Eint nret =
+    int dummy = 0;
+    int &level_target = (min_level_out != nullptr) ? min_level_out[i] : dummy;
+    const int nret =
         enzo::scan_values(line, times[i], left_edge[i][0], left_edge[i][1], left_edge[i][2],
                           right_edge[i][0], right_edge[i][1], right_edge[i][2], level_target);
     if (debug1 && MyProcessorNumber == ROOT_PROCESSOR) {
@@ -84,7 +84,7 @@ Eint ReadEightColumnRefineRegionFile(const char *filename, const char *label, Ei
     enzo::print(
         "ReadEvolveRefineFile: And here is what I think my times, edges, and minimum levels "
         "are:\n");
-    for (Eint j = 0; j < ntimes_out; j++) {
+    for (int j = 0; j < ntimes_out; j++) {
       if (min_level_out != nullptr) {
         enzo::print("ReadEvolveRefineFile ({}): {:f} {:f} {:f} {:f} {:f} {:f} {:f} {}\n", label,
                     times[j], left_edge[j][0], left_edge[j][1], left_edge[j][2], right_edge[j][0],
@@ -103,7 +103,7 @@ Eint ReadEightColumnRefineRegionFile(const char *filename, const char *label, Ei
 
 }  // namespace
 
-Eint ReadEvolveRefineFile(void) {
+int ReadEvolveRefineFile(void) {
   /* Read in data file for an evolving RefineRegion */
   if ((RefineRegionTimeType == 0) || (RefineRegionTimeType == 1)) {
     std::string table_text;
@@ -116,7 +116,7 @@ Eint ReadEvolveRefineFile(void) {
 
     enzo::MemoryLineReader reader(table_text);
     char line[MAX_LINE_LENGTH];
-    Eint nret, i = 0;
+    int nret, i = 0;
     EvolveRefineRegionNtimes = 0;
     while (reader.getline(line, MAX_LINE_LENGTH)) {
       nret = enzo::scan_values(line, EvolveRefineRegionTime[i], EvolveRefineRegionLeftEdge[i][0],

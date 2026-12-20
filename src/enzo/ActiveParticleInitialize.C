@@ -36,9 +36,9 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void DeleteGlobalRadiationSources(void);
 #endif
 
-Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                              LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
-  Eint i;
+int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                             LevelHierarchyEntry *LevelArray[], int ThisLevel) {
+  int i;
 
   /* Return if this does not concern us */
   if (EnabledActiveParticlesCount == 0)
@@ -46,7 +46,7 @@ Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Ei
 
   LCAPERF_START("ActiveParticleInitialize");
 
-  Eint *TotalActiveParticleCount = new Eint[NumberOfGrids]();
+  int *TotalActiveParticleCount = new int[NumberOfGrids]();
 
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles;  // - NumberOfActiveParticles;
@@ -77,7 +77,7 @@ Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Ei
 
   /* Call initialization routines for each active particle type */
 
-  Eint ActiveParticleID;
+  int ActiveParticleID;
 
   for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
@@ -90,7 +90,7 @@ Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Ei
 
 #ifdef DEBUG
 
-  Eint nParticles;
+  int nParticles;
   ActiveParticleList ParticleList;
 
   ActiveParticleFindAll(LevelArray, &nParticles, 0, ParticleList);

@@ -26,16 +26,16 @@
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
 
-Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
-                                          FLOAT TestStarParticleStarVelocity[],
-                                          FLOAT TestStarParticleStarPosition[],
-                                          Eint TestStarParticleIsothermalSphere,
-                                          Eint TestStarParticleUseSmartStar,
-                                          Real TestStarParticleSmartStarAge) {
+int grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
+                                         FLOAT TestStarParticleStarVelocity[],
+                                         FLOAT TestStarParticleStarPosition[],
+                                         int TestStarParticleIsothermalSphere,
+                                         int TestStarParticleUseSmartStar,
+                                         Real TestStarParticleSmartStarAge) {
   /* declarations */
 
   Real CentralMass = 1.0;
-  Eint i, dim;
+  int i, dim;
 
   /* Keep NumberOfParticleAttributes consistent across all MPI ranks. */
 
@@ -63,8 +63,8 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
     const bool is_mhd = enzo::eos::is_mhd_active();
     const bool is_zeus = enzo::eos::is_zeus_hydro();
     const bool use_dual = (DualEnergyFormalism != 0);
-    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
     if (is_mhd) {
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                            B2Num, B3Num) == FAIL) {
@@ -74,16 +74,16 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
     const FLOAT min_r2 = FLOAT(0.25) * CellWidth[0][0] * CellWidth[0][0];
     const FLOAT box_w = DomainRightEdge[0] - DomainLeftEdge[0];
     const FLOAT max_r2 = FLOAT(0.25) * box_w * box_w;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
       const FLOAT dz =
           TestStarParticleStarPosition[2] - (CellLeftEdge[2][k] + 0.5 * CellWidth[2][k]);
       const FLOAT dz2 = dz * dz;
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
         const FLOAT dy =
             TestStarParticleStarPosition[1] - (CellLeftEdge[1][j] + 0.5 * CellWidth[1][j]);
         const FLOAT dr2_0 = dy * dy + dz2;
-        Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-        for (Eint ii = GridStartIndex[0]; ii <= GridEndIndex[0]; ii++, index++) {
+        int index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+        for (int ii = GridStartIndex[0]; ii <= GridEndIndex[0]; ii++, index++) {
           const FLOAT dx =
               TestStarParticleStarPosition[0] - (CellLeftEdge[0][ii] + 0.5 * CellWidth[0][ii]);
           const FLOAT dr2 = enzo::max(dr2_0 + dx * dx, min_r2);
@@ -103,7 +103,7 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
                   BaryonField[TENum][index], ge_field, BaryonField[DensNum][index], vx, vy, vz, bx,
                   by, bz, use_dual && GENum >= 0, true, is_zeus);
             }
-            for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+            for (int field = 0; field < NumberOfBaryonFields; field++) {
               if (FieldTypeIsDensity(FieldType[field])) {
                 BaryonField[field][index] *= factor;
               }
@@ -132,7 +132,7 @@ Eint grid::TestStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *I
   if (TestStarParticleUseSmartStar == 0) {
     NumberOfParticles = 1;
     this->AllocateNewParticles(NumberOfParticles);
-    for (Eint attr = 0; attr < NumberOfParticleAttributes; attr++)
+    for (int attr = 0; attr < NumberOfParticleAttributes; attr++)
       ParticleAttribute[attr][0] = 0.0;
     enzo::print("Allocated {} particles\n", NumberOfParticles);
 

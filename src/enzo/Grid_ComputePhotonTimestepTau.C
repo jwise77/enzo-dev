@@ -43,7 +43,7 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   //  if (this->HasRadiation == FALSE)
   //    return huge_number;
 
-  Eint i, j, k, index;
+  int i, j, k, index;
   Real dt = huge_number, this_dt, sigma_dx;
 
   enzo::ctx::PhysicsContextOptions opts;
@@ -54,11 +54,11 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
   opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint kphHINum = ctx.rt.kphHI;
+  const int size = ctx.size;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int kphHINum = ctx.rt.kphHI;
   const FLOAT a = ctx.units.a;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -69,7 +69,7 @@ Real grid::ComputePhotonTimestepTau(Real DensityUnits, Real LengthUnits, Real Ve
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  Eint nbins;
+  int nbins;
   Real HIIdot, a3inv, a6inv, kr1, kr2, tau;
   Real logtem0, logtem9, dlogtem;
 

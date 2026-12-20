@@ -28,7 +28,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CopyPotentialToBaryonField() {
+int grid::CopyPotentialToBaryonField() {
   if (CopyGravPotential == FALSE)
     return SUCCESS;
 
@@ -39,7 +39,7 @@ Eint grid::CopyPotentialToBaryonField() {
 
   // Find the field
 
-  Eint field = FindField(GravPotential, FieldType, NumberOfBaryonFields);
+  int field = FindField(GravPotential, FieldType, NumberOfBaryonFields);
 
   // Check to make sure BaryonField "GravPotential" exists
 
@@ -61,8 +61,8 @@ Eint grid::CopyPotentialToBaryonField() {
      See Grid_InitializeGravitatingMassField.C for details.
   */
 
-  Eint dim;
-  Eint Off[3] = {0, 0, 0};
+  int dim;
+  int Off[3] = {0, 0, 0};
 
   for (dim = 0; dim < GridRank; dim++) {
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
@@ -75,18 +75,18 @@ Eint grid::CopyPotentialToBaryonField() {
     Real *d_dst =
         this->GetDeviceBaryonSlab() +
         static_cast<std::size_t>(field) * static_cast<std::size_t>(this->GetBaryonFieldStride());
-    const Eint gd0 = GridDimension[0], gd1 = GridDimension[1], gd2 = GridDimension[2];
-    const Eint pd0 = GravitatingMassFieldDimension[0], pd1 = GravitatingMassFieldDimension[1];
-    const Eint off0 = Off[0], off1 = Off[1], off2 = Off[2];
-    const Eint plane = gd0 * gd1;
-    const Eint total = plane * gd2;
+    const int gd0 = GridDimension[0], gd1 = GridDimension[1], gd2 = GridDimension[2];
+    const int pd0 = GravitatingMassFieldDimension[0], pd1 = GravitatingMassFieldDimension[1];
+    const int off0 = Off[0], off1 = Off[1], off2 = Off[2];
+    const int plane = gd0 * gd1;
+    const int total = plane * gd2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-      const Eint k = idx / plane;
-      const Eint rem = idx - k * plane;
-      const Eint j = rem / gd0;
-      const Eint i = rem - j * gd0;
+    enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+      const int k = idx / plane;
+      const int rem = idx - k * plane;
+      const int j = rem / gd0;
+      const int i = rem - j * gd0;
       const std::size_t pidx =
           (static_cast<std::size_t>(k + off2) * pd1 + static_cast<std::size_t>(j + off1)) * pd0 +
           static_cast<std::size_t>(i + off0);
@@ -95,9 +95,9 @@ Eint grid::CopyPotentialToBaryonField() {
     return SUCCESS;
   }
 
-  Eint i, j, k;
-  Eint index;
-  Eint jj = 0;
+  int i, j, k;
+  int index;
+  int jj = 0;
 
   Real maxPot = -1e30, minPot = 1e30;
   for (k = 0; k < GridDimension[2]; k++) {

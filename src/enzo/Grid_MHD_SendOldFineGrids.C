@@ -26,11 +26,11 @@
 #include "Grid.h"
 #include "fortran.def"
 
-Eint grid::MHD_SendOldFineGrids(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
-                                TopGridData *MetaData) {
-  Eint StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], Offset[MAX_DIMENSION], TempDim[3];
-  Eint Refinement[MAX_DIMENSION];
-  Eint dim;
+int grid::MHD_SendOldFineGrids(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
+                               TopGridData *MetaData) {
+  int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], Offset[MAX_DIMENSION], TempDim[3];
+  int Refinement[MAX_DIMENSION];
+  int dim;
 
   ParentGrid->ComputeRefinementFactors(this, Refinement);
 
@@ -46,12 +46,12 @@ Eint grid::MHD_SendOldFineGrids(LevelHierarchyEntry *OldFineLevel, grid *ParentG
     /* Record the offset between the real StartIndex and the one adjusted
        to conform with the parent. */
 
-    Offset[dim] = StartIndex[dim] - Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+    Offset[dim] = StartIndex[dim] - int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
 
     /* Adjust Start/end index to conform with parental cell edges. */
 
-    StartIndex[dim] = Eint(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
-    EndIndex[dim] = (Eint(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
+    StartIndex[dim] = int(StartIndex[dim] / Refinement[dim]) * Refinement[dim];
+    EndIndex[dim] = (int(EndIndex[dim] / Refinement[dim]) + 1) * Refinement[dim] - 1;
 
     TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
   }

@@ -17,7 +17,7 @@ void CheckTrue(bool cond, const char *msg) {
   }
 }
 
-void CheckEqInt(Eint actual, Eint expected, const char *msg) {
+void CheckEqInt(int actual, int expected, const char *msg) {
   if (actual != expected) {
     std::fprintf(stderr, "FAIL: %s (actual=%lld expected=%lld)\n", msg,
                  static_cast<long long>(actual), static_cast<long long>(expected));
@@ -123,8 +123,8 @@ void TestPhysicsExtensionsAndApply() {
     CheckEqStr(s.entry(s.find(CRDensity)).label, "CREnergyDensity", "CR label");
     CheckEqStr(s.entry(s.find(HDIDensity)).label, "HDI_Density", "MultiSpecies=3 HDI");
 
-    Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    Eint nfields = 0;
+    int field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int nfields = 0;
     s.apply_to_fields(field_types, nfields);
     CheckEqInt(nfields, 24, "apply_to_fields A count");
     CheckEqInt(field_types[0], Density, "apply_to_fields A [0]");
@@ -160,8 +160,8 @@ void TestPhysicsExtensionsAndApply() {
     CheckEqStr(s.entry(s.find(RadiationFreq0)).label, "Grey_Radiation_Energy", "FLD label");
     CheckEqStr(s.entry(s.find(RePsi)).label, "Re_Psi", "FDM Re_Psi label");
 
-    Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    Eint nfields = 0;
+    int field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int nfields = 0;
     s.apply_to_fields(field_types, nfields);
     CheckEqInt(nfields, 19, "apply_to_fields B count");
     CheckEqInt(field_types[18], FDMDensity, "apply_to_fields B [18]");
@@ -176,7 +176,7 @@ void TestPhysicsExtensionsAndApply() {
   // Capacity clamp at MAX_NUMBER_OF_BARYON_FIELDS
   {
     FieldSchema s;
-    for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS + 5; ++i) {
+    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS + 5; ++i) {
       s.add(Density, "Density");
     }
     CheckEqInt(s.count(), MAX_NUMBER_OF_BARYON_FIELDS, "FieldSchema capacity clamp");
@@ -186,8 +186,8 @@ void TestPhysicsExtensionsAndApply() {
 void TestGloverAndTransferSchemas() {
   using enzo::init::FieldSchema;
 
-  const Eint gcm_modes[] = {0, 1, 2, 3, 4, 5, 7};
-  const Eint expected_counts[] = {0, 9, 16, 25, 3, 4, 22};
+  const int gcm_modes[] = {0, 1, 2, 3, 4, 5, 7};
+  const int expected_counts[] = {0, 9, 16, 25, 3, 4, 22};
   for (int idx = 0; idx < 7; ++idx) {
     FieldSchema s;
     s.add_glover(gcm_modes[idx]);
@@ -229,7 +229,7 @@ void TestComputeDefaultMinMassForRefinement() {
 
   const FLOAT left[3] = {0.0, -1.0, 2.0};
   const FLOAT right[3] = {2.0, 3.0, 10.0};
-  const Eint dims[3] = {16, 32, 64};
+  const int dims[3] = {16, 32, 64};
 
   // dx = 0.125, dy = 0.125, dz = 0.125
   const Real m1 = ComputeDefaultMinMassForRefinement(Real(4.0), 1, left, right, dims, 1);
@@ -244,7 +244,7 @@ void TestComputeDefaultMinMassForRefinement() {
   // Non-cubic + power=2 (e.g., HydroShockTubes / Sod 2-power scaling)
   const FLOAT left_nc[3] = {0.0, 0.0, 0.0};
   const FLOAT right_nc[3] = {1.0, 2.0, 4.0};
-  const Eint dims_nc[3] = {4, 4, 4};  // widths: 0.25, 0.5, 1.0
+  const int dims_nc[3] = {4, 4, 4};  // widths: 0.25, 0.5, 1.0
   const Real mp2 = ComputeDefaultMinMassForRefinement(Real(2.0), 3, left_nc, right_nc, dims_nc, 2);
   // 2 * (0.25^2) * (0.5^2) * (1.0^2) = 2 * 0.0625 * 0.25 * 1.0 = 0.03125
   CheckClose(mp2, Real(0.03125), Real(1e-6), "3D non-cubic power=2 min mass");
@@ -335,8 +335,8 @@ void TestOptionalFieldNormalization() {
   // Simulate 1D hydro without dual energy or MHD: Density=0, TotalEnergy=1, Vel1=2.
   FieldSchema s;
   s.add_hydro(HydroFieldOrder::TotalEnergyFirst, 1, false, false);
-  Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  Eint nfields = 0;
+  int field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int nfields = 0;
   s.apply_to_fields(field_types, nfields);
   CheckEqInt(nfields, 3, "1D normalization nfields");
 
@@ -373,8 +373,8 @@ void TestOptionalFieldNormalization() {
   CheckEqInt(f.PhiNum, -1, "absent PhiNum normalized to -1");
 
   // Out-of-bounds indices must also normalize to -1.
-  Eint oob_neg = -5;
-  Eint oob_hi = 99;
+  int oob_neg = -5;
+  int oob_hi = 99;
   NormalizeOptionalFieldIndex(oob_neg, field_types, nfields, TotalEnergy);
   NormalizeOptionalFieldIndex(oob_hi, field_types, nfields, TotalEnergy);
   CheckEqInt(oob_neg, -1, "negative index normalized to -1");

@@ -32,14 +32,14 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                            TopGridData &MetaData) {
+int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                           TopGridData &MetaData) {
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   Real RotatingDiskScaleRadius = 2265.0;   // [pc]
   Real RotatingDiskScaleHeight = 100.0;    // [pc]
@@ -48,7 +48,7 @@ Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real RotatingDiskTemperature = 1e4;      // [K]
   Real RotatingDiskTotalDMMass = 1e11;     // [Msun]
   Real RotatingDiskDMConcentration = 10.0;
-  Eint RotatingDiskRefineAtStart = 1;
+  int RotatingDiskRefineAtStart = 1;
 
   /* read input from file */
 
@@ -82,7 +82,7 @@ Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   if (RotatingDiskRefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(
-            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+            MetaData, TopGrid, [&](grid *subgrid, int /*child_level*/) {
               if (subgrid->RotatingDiskInitializeGrid(
                       RotatingDiskScaleRadius, RotatingDiskScaleHeight, RotatingDiskTemperature,
                       RotatingDiskDMConcentration, RotatingDiskTotalDMMass,

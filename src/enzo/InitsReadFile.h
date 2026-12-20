@@ -7,23 +7,23 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
-Eint ReadFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-              Eint BufferOffset[], Real *buffer, Real **tempbuffer, Eint Part, Eint Npart);
+int ReadFile(const char *name, int Rank, int Dim[], int StartIndex[], int EndIndex[],
+             int BufferOffset[], Real *buffer, Real **tempbuffer, int Part, int Npart);
 
-Eint ReadIntFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart);
+int ReadIntFile(const char *name, int Rank, int Dim[], int StartIndex[], int EndIndex[],
+                int BufferOffset[], int *buffer, int **tempbuffer, int Part, int Npart);
 
-Eint ReadAttr(const char *Fname, Eint *Rank, Eint Dims[], Eint *NSeg, Eint *LSeg, FILE *log_fptr);
+int ReadAttr(const char *Fname, int *Rank, int Dims[], int *NSeg, int *LSeg, FILE *log_fptr);
 
-void ReadAttribute(hid_t dset_id, Eint *Attribute, const char *AttributeName, FILE *log_fptr,
-                   Eint io_log);
+void ReadAttribute(hid_t dset_id, int *Attribute, const char *AttributeName, FILE *log_fptr,
+                   int io_log);
 
 namespace enzo {
 
 template <typename OutT, typename FileBufT>
-Eint ReadInitsHdf5Field(const char *name, const char *log_prefix, Eint Rank, Eint Dim[],
-                        Eint StartIndex[], Eint EndIndex[], Eint BufferOffset[], OutT *buffer,
-                        FileBufT **tempbuffer, Eint Part, Eint Npart);
+int ReadInitsHdf5Field(const char *name, const char *log_prefix, int Rank, int Dim[],
+                       int StartIndex[], int EndIndex[], int BufferOffset[], OutT *buffer,
+                       FileBufT **tempbuffer, int Part, int Npart);
 
 }  // namespace enzo
 

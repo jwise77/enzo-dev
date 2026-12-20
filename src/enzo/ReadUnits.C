@@ -24,7 +24,7 @@
 #include "units.h"
 #include "phys_constants.h"
 
-Eint ReadUnits(FILE *fptr) {
+int ReadUnits(FILE *fptr) {
   char line[MAX_LINE_LENGTH];
 
   /* Set defaults. */

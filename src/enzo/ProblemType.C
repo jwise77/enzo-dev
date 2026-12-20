@@ -61,10 +61,10 @@ EnzoProblemType::EnzoProblemType() {
   this->DataLabelCount = 0;
 }
 
-Eint EnzoProblemType::AddDataLabel(const char *FieldName) {
+int EnzoProblemType::AddDataLabel(const char *FieldName) {
   /* We allocate a new copy of FieldName */
   /* Include NUL-terminator */
-  Eint slen = strlen(FieldName) + 1;
+  int slen = strlen(FieldName) + 1;
   char *fcopy = new char[slen];
   strncpy(fcopy, FieldName, slen);
   DataLabel[this->DataLabelCount] = fcopy;
@@ -73,8 +73,8 @@ Eint EnzoProblemType::AddDataLabel(const char *FieldName) {
   return DataLabelCount++;
 }
 
-grid *EnzoProblemType::CreateNewUniformGrid(grid *ParentGrid, Eint Rank, Eint Dimensions[],
-                                            FLOAT LeftEdge[], FLOAT RightEdge[], Eint NumParticles,
+grid *EnzoProblemType::CreateNewUniformGrid(grid *ParentGrid, int Rank, int Dimensions[],
+                                            FLOAT LeftEdge[], FLOAT RightEdge[], int NumParticles,
                                             Real UniformDensity, Real UniformTotalEnergy,
                                             Real UniformInternalEnergy, Real UniformVelocity[],
                                             Real UniformBField[]) {
@@ -86,9 +86,9 @@ grid *EnzoProblemType::CreateNewUniformGrid(grid *ParentGrid, Eint Rank, Eint Di
   return grid_data;
 }
 
-Eint EnzoProblemType::InitializeUniformGrid(grid *tg, Real UniformDensity, Real UniformTotalEnergy,
-                                            Real UniformInternalEnergy, Real UniformVelocity[],
-                                            Real UniformBField[]) {
+int EnzoProblemType::InitializeUniformGrid(grid *tg, Real UniformDensity, Real UniformTotalEnergy,
+                                           Real UniformInternalEnergy, Real UniformVelocity[],
+                                           Real UniformBField[]) {
   return tg->InitializeUniformGrid(UniformDensity, UniformTotalEnergy, UniformInternalEnergy,
                                    UniformVelocity, UniformBField);
 }
@@ -97,7 +97,7 @@ void EnzoProblemType::FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &
                                     TopGridData &MetaData) {
   /* set up subgrids from level 1 to max refinement level -1 */
 
-  Eint lev;
+  int lev;
   for (lev = MaximumRefinementLevel - 1; lev > 0; lev--)
     if (RefLevels[lev]->GridData->ProjectSolutionToParentGrid(*(RefLevels[lev - 1]->GridData)) ==
         FAIL) {

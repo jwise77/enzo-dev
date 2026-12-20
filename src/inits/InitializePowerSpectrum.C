@@ -25,18 +25,18 @@
 
 // function prototypes
 
-extern "C" void FORTRAN_NAME(midpnt)(Real (*func)(Real *), Real *a, Real *b, Real *s, Eint *n);
-extern "C" void FORTRAN_NAME(midinf)(Real (*func)(Real *), Real *a, Real *b, Real *s, Eint *n);
+extern "C" void FORTRAN_NAME(midpnt)(Real (*func)(Real *), Real *a, Real *b, Real *s, int *n);
+extern "C" void FORTRAN_NAME(midinf)(Real (*func)(Real *), Real *a, Real *b, Real *s, int *n);
 extern "C" void FORTRAN_NAME(qromo)(Real (*func)(Real *), Real *a, Real *b, Real *ss,
                                     void (*choose)(Real (*)(Real *), Real *, Real *, Real *,
-                                                   Eint *));
+                                                   int *));
 extern "C" void FORTRAN_NAME(set_common)(Real *lam0_in, Real *omega0_in, Real *zri_in,
                                          Real *hub_in);
 extern "C" Real FORTRAN_NAME(calc_growth)(Real *z);
 Real ps_tophat(Real *kptnr);
-FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species);
+FLOAT EvaluatePowerSpectrum(FLOAT k, int Species);
 
-Eint InitializePowerSpectrum() {
+int InitializePowerSpectrum() {
   // Set amplitude based on sigma8
 
   Real r_zero = Real(0.0), r_huge = Real(1.0e2);
@@ -82,8 +82,8 @@ Eint InitializePowerSpectrum() {
 // allows separate outputs of initial and z=0 power spectra, which
 // differ by more than just the growth factor in the CMBFAST case.
 
-Eint MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename) {
-  Eint i, species;
+int MakePowerSpectrumLookUpTable(char *PowerSpectrumFilename) {
+  int i, species;
   FLOAT k, k1, k2, delk;
 
   if (debug)

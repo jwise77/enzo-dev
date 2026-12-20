@@ -24,8 +24,7 @@
 
 namespace {
 
-Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
-                               bool ReturnMassFractions) {
+int ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim, bool ReturnMassFractions) {
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = (HydroMethod == MHD_RK);
@@ -37,13 +36,13 @@ Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
 
   const auto ctx = g.BuildPhysicsContext(opts);
 
-  Eint n0 = 0;
+  int n0 = 0;
   if (HydroMethod == HD_RK) {
     n0 = NEQ_HYDRO;
   } else if (HydroMethod == MHD_RK) {
     n0 = NEQ_MHD;
   }
-  Eint nfield = n0;
+  int nfield = n0;
 
   Prim[iden] = Fields[ctx.hydro.Dens];
   Prim[ivx] = Fields[ctx.hydro.Vel1];
@@ -110,8 +109,8 @@ Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
   /* Convert the species and color fields into mass fractions */
 
   if (ReturnMassFractions) {
-    for (Eint n = n0; n < nfield; n++) {
-      for (Eint i = 0; i < ctx.size; i++) {
+    for (int n = n0; n < nfield; n++) {
+      for (int i = 0; i < ctx.size; i++) {
         Prim[n][i] /= Prim[iden][i];
       }
     }
@@ -122,7 +121,7 @@ Eint ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim,
 
 }  // namespace
 
-Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+int grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
@@ -130,7 +129,7 @@ Eint grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   return ReturnHydroRKPointersImpl(*this, BaryonField, Prim, ReturnMassFractions);
 }
 
-Eint grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
+int grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }

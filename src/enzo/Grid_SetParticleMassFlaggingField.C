@@ -29,7 +29,7 @@
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
-Eint Return_MPI_Tag(Eint grid_num, Eint proc);
+int Return_MPI_Tag(int grid_num, int proc);
 
 /* The following is defined in Grid_DepositParticlePositions.C. */
 
@@ -38,9 +38,9 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
-Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level,
-                                        Eint ParticleMassMethod, Eint MustRefineMethod,
-                                        Eint *SendProcs, Eint NumberOfSends) {
+int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
+                                       int ParticleMassMethod, int MustRefineMethod, int *SendProcs,
+                                       int NumberOfSends) {
   //printf("grid::SetParticleMassFlaggingField called \n");
   bool and_flag;
 
@@ -63,7 +63,7 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
   //	 CommunicationDirection, NumberOfParticles);
 
 #ifdef USE_MPI
-  Eint i, dim, size = 1, proc;
+  int i, dim, size = 1, proc;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int Source;
@@ -74,7 +74,7 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
 #endif /* USE_MPI */
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
-    Eint NumberOfFlaggedCells;
+    int NumberOfFlaggedCells;
     bool KeepFlaggingField;
 
     /* Calculate the flagging field only if 
@@ -213,7 +213,7 @@ Eint grid::SetParticleMassFlaggingField(Eint StartProc, Eint EndProc, Eint level
 
 /************************************************************************/
 
-Eint Return_MPI_Tag(Eint grid_num, Eint proc) {
+int Return_MPI_Tag(int grid_num, int proc) {
   // Return a somewhat-unique MPI tag for communication.  The factors
   // are prime.
   return 6373 * MPI_SENDPMFLAG_TAG + 4041 * grid_num + 1973 * proc;
@@ -222,7 +222,7 @@ Eint Return_MPI_Tag(Eint grid_num, Eint proc) {
 #ifdef UNUSED
 void InitializeParticleMassFlaggingFieldCommunication(void) {
 #ifdef USE_MPI
-  Eint i;
+  int i;
   irq = 0;
   for (i = 0; i < MAX_REQUEST_HANDLES; i++) {
     FlagRequestHandle[i] = NULL;

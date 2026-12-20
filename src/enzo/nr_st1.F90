@@ -3,10 +3,10 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
-        INTG_PREC :: n(3)
+        integer(kind=4) :: n(3)
         R_PREC :: factor
 
         factor = 1.0_RKIND/real(n1, RKIND)
@@ -15,7 +15,7 @@
         n(2) = 1
         n(3) = 1
 
-        call fourn(x, n, 1_IKIND, idir)
+        call fourn(x, n, 1, idir)
 
         if (idir == 1) then
           x = x*factor

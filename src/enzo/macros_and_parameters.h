@@ -458,14 +458,14 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 
 #ifdef __cplusplus
 // Canonical shared prototypes for core Enzo unit/cosmology/field lookups.
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
-                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
-Eint FindField(Eint field, Eint farray[], Eint numfields);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                      Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
+int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+int FindField(int field, int farray[], int numfields);
 #endif
 
 #endif

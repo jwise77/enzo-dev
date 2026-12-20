@@ -86,18 +86,18 @@ const Real OMEGA_LAMBDA = 0.7;
 
 // Simulation constants
 // Shouldn't need to change these unless the setup isn't working right.
-const Eint N_RADIAL_BINS = 2048;
-const Eint N_SAMPLES_PER_BIN = 10;
+const int N_RADIAL_BINS = 2048;
+const int N_SAMPLES_PER_BIN = 10;
 const Real MIN_BIN_RADIUS = 1.0e-1;           // Code units
 const Real MAX_BIN_RADIUS = 2.0e3;            // Code units
 const Real RS_INTEGRATION_INTERVAL = 1.0e-2;  // Code units
 
-Eint grid::RotatingSphereInitializeGrid(
+int grid::RotatingSphereInitializeGrid(
     Real RotatingSphereNFWMass, Real RotatingSphereNFWConcentration, Real RotatingSphereCoreRadius,
     Real RotatingSphereCentralDensity, Real RotatingSphereCoreDensityExponent,
     Real RotatingSphereOuterDensityExponent, Real RotatingSphereExternalTemperature,
     Real RotatingSphereSpinParameter, Real RotatingSphereAngularMomentumExponent,
-    Eint RotatingSphereUseTurbulence, Real RotatingSphereTurbulenceRMS,
+    int RotatingSphereUseTurbulence, Real RotatingSphereTurbulenceRMS,
     Real RotatingSphereRedshift) {
   std::string turbulence_text;
   if (RotatingSphereUseTurbulence) {
@@ -118,8 +118,8 @@ Eint grid::RotatingSphereInitializeGrid(
     fflush(stdout);
   }
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum, MetalNum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
@@ -198,7 +198,7 @@ Eint grid::RotatingSphereInitializeGrid(
   Real bin_step = (log_r_max - log_r_min) / (Real)(N_RADIAL_BINS);
   Real this_bin_log_radius = log_r_min;
 
-  for (Eint i = 0; i < N_RADIAL_BINS; i++) {
+  for (int i = 0; i < N_RADIAL_BINS; i++) {
     bin_left_edge[i] = pow(10.0, this_bin_log_radius);
     bin_right_edge[i] = pow(10.0, this_bin_log_radius + bin_step);
     bin_center[i] =
@@ -209,11 +209,11 @@ Eint grid::RotatingSphereInitializeGrid(
   enzo::print("Done setting up radial bins.\n");
 
   // Set the density.
-  for (Eint i = 0; i < N_RADIAL_BINS; i++) {
+  for (int i = 0; i < N_RADIAL_BINS; i++) {
     Real dens_sum = 0.0;
     Real rad;
 
-    for (Eint s = 0; s < N_SAMPLES_PER_BIN; s++) {
+    for (int s = 0; s < N_SAMPLES_PER_BIN; s++) {
       rad = bin_left_edge[i] +
             (bin_right_edge[i] - bin_left_edge[i]) * (Real)s / ((Real)N_SAMPLES_PER_BIN);
       dens_sum += get_gas_density(rad, RotatingSphereCoreRadius, RotatingSphereCentralDensity,
@@ -227,11 +227,11 @@ Eint grid::RotatingSphereInitializeGrid(
   enzo::print("Done setting up the density.\n");
 
   // Set the temperature
-  for (Eint i = 0; i < N_RADIAL_BINS; i++) {
+  for (int i = 0; i < N_RADIAL_BINS; i++) {
     Real temp_sum = 0.0;
     Real rad;
 
-    for (Eint s = 0; s < N_SAMPLES_PER_BIN; s++) {
+    for (int s = 0; s < N_SAMPLES_PER_BIN; s++) {
       rad = bin_left_edge[i] +
             (bin_right_edge[i] - bin_left_edge[i]) * (Real)s / ((Real)N_SAMPLES_PER_BIN);
       temp_sum +=
@@ -259,7 +259,7 @@ Eint grid::RotatingSphereInitializeGrid(
                                 pow(mass_energy[0], 5.0 / 2.0) / pow(fabs(mass_energy[2]), 0.5);
   Real total_gas_mass = mass_energy[0];
 
-  for (Eint i = 0; i < N_RADIAL_BINS; i++) {
+  for (int i = 0; i < N_RADIAL_BINS; i++) {
     if (bin_center[i] < r_sphere) {
       mass_energy =
           integrate_mass_energy(bin_center[i], RotatingSphereCoreRadius,
@@ -278,9 +278,9 @@ Eint grid::RotatingSphereInitializeGrid(
   enzo::print("Done setting up rotation.\n");
 
   // Set up the turblence field.
-  Eint pert_size_x = 0;
-  Eint pert_size_y = 0;
-  Eint pert_size_z = 0;
+  int pert_size_x = 0;
+  int pert_size_y = 0;
+  int pert_size_z = 0;
 
   Real ***turbulence_field_vx = NULL;
   Real ***turbulence_field_vy = NULL;
@@ -290,8 +290,8 @@ Eint grid::RotatingSphereInitializeGrid(
     enzo::MemoryLineReader reader(turbulence_text);
 
     // Read in comments and the first two lines (the dimension and the grid size)
-    Eint lines_read = 0;
-    Eint pert_dim = 0;
+    int lines_read = 0;
+    int pert_dim = 0;
     char line[MAX_LINE_LENGTH];
 
     while (lines_read < 2 && reader.getline(line, sizeof(line))) {
@@ -314,21 +314,21 @@ Eint grid::RotatingSphereInitializeGrid(
     turbulence_field_vy = new Real **[pert_size_z];
     turbulence_field_vz = new Real **[pert_size_z];
 
-    for (Eint j = 0; j < pert_size_z; j++) {
+    for (int j = 0; j < pert_size_z; j++) {
       turbulence_field_vx[j] = new Real *[pert_size_y];
       turbulence_field_vy[j] = new Real *[pert_size_y];
       turbulence_field_vz[j] = new Real *[pert_size_y];
 
-      for (Eint i = 0; i < pert_size_y; i++) {
+      for (int i = 0; i < pert_size_y; i++) {
         turbulence_field_vx[j][i] = new Real[pert_size_x];
         turbulence_field_vy[j][i] = new Real[pert_size_x];
         turbulence_field_vz[j][i] = new Real[pert_size_x];
       }
     }
 
-    for (Eint k = 0; k < pert_size_z; k++)
-      for (Eint j = 0; j < pert_size_y; j++)
-        for (Eint i = 0; i < pert_size_x; i++) {
+    for (int k = 0; k < pert_size_z; k++)
+      for (int j = 0; j < pert_size_y; j++)
+        for (int i = 0; i < pert_size_x; i++) {
           turbulence_field_vx[k][j][i] = 0.0;
           turbulence_field_vy[k][j][i] = 0.0;
           turbulence_field_vz[k][j][i] = 0.0;
@@ -339,7 +339,7 @@ Eint grid::RotatingSphereInitializeGrid(
       if (line[0] == '#' || line[0] == '\n' || line[0] == '\r' || line[0] == '\0') {
         continue;
       }
-      Eint x = 0, y = 0, z = 0;
+      int x = 0, y = 0, z = 0;
       Real vx = 0.0, vy = 0.0, vz = 0.0;
 
       enzo::scan_values(line, x, y, z, vx, vy, vz);
@@ -355,18 +355,18 @@ Eint grid::RotatingSphereInitializeGrid(
     // is some fraction of the halo sound speed.
     Real ssum = 0.0;
 
-    for (Eint k = 0; k < pert_size_z; k++)
-      for (Eint j = 0; j < pert_size_y; j++)
-        for (Eint i = 0; i < pert_size_x; i++) {
+    for (int k = 0; k < pert_size_z; k++)
+      for (int j = 0; j < pert_size_y; j++)
+        for (int i = 0; i < pert_size_x; i++) {
           ssum += pow(turbulence_field_vx[k][j][i], 2.0) + pow(turbulence_field_vy[k][j][i], 2.0) +
                   pow(turbulence_field_vz[k][j][i], 2.0);
         }
     ssum /= (Real)(pert_size_z * pert_size_y * pert_size_x);
     ssum = sqrt(ssum);
 
-    for (Eint k = 0; k < pert_size_z; k++)
-      for (Eint j = 0; j < pert_size_y; j++)
-        for (Eint i = 0; i < pert_size_x; i++) {
+    for (int k = 0; k < pert_size_z; k++)
+      for (int j = 0; j < pert_size_y; j++)
+        for (int i = 0; i < pert_size_x; i++) {
           turbulence_field_vx[k][j][i] *= (RotatingSphereTurbulenceRMS * nfw_cs / ssum);
           turbulence_field_vy[k][j][i] *= (RotatingSphereTurbulenceRMS * nfw_cs / ssum);
           turbulence_field_vz[k][j][i] *= (RotatingSphereTurbulenceRMS * nfw_cs / ssum);
@@ -386,13 +386,13 @@ Eint grid::RotatingSphereInitializeGrid(
   // Set grid values.
   enzo::print("Setting grid values. This might take a minute.\n");
 
-  Eint cell_index, bin_index;
+  int cell_index, bin_index;
   Real x, y, z;
   Real radius, radius_in_plane;
 
-  for (Eint k = 0; k < GridDimension[2]; k++) {
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+  for (int k = 0; k < GridDimension[2]; k++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         cell_index = k * (GridDimension[1] * GridDimension[0]) + j * GridDimension[0] + i;
 
         // x, y, z, radius in code units
@@ -417,7 +417,7 @@ Eint grid::RotatingSphereInitializeGrid(
         // Figure out which radial bin contains this cell
         bin_index = 0;
 
-        for (Eint n = 1; n < N_RADIAL_BINS; n++) {
+        for (int n = 1; n < N_RADIAL_BINS; n++) {
           if (bin_left_edge[n - 1] <= radius && radius < bin_left_edge[n])
             bin_index = n;
         }
@@ -442,7 +442,7 @@ Eint grid::RotatingSphereInitializeGrid(
 
         // Add turbulence
         if (RotatingSphereUseTurbulence) {
-          Eint pert_index[3];
+          int pert_index[3];
 
           pert_index[0] = floor((Real)pert_size_x * (x - DomainLeftEdge[0]) /
                                 (DomainRightEdge[0] - DomainLeftEdge[0]));
@@ -565,8 +565,8 @@ Eint grid::RotatingSphereInitializeGrid(
 
   // Free the turbulent velocity array
   if (RotatingSphereUseTurbulence) {
-    for (Eint j = 0; j < pert_size_z; j++) {
-      for (Eint i = 0; i < pert_size_y; i++) {
+    for (int j = 0; j < pert_size_z; j++) {
+      for (int i = 0; i < pert_size_y; i++) {
         delete[] turbulence_field_vx[j][i];
         delete[] turbulence_field_vy[j][i];
         delete[] turbulence_field_vz[j][i];

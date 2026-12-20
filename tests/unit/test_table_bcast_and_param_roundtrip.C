@@ -71,9 +71,9 @@ void test_typed_broadcasts() {
   ENZO_TEST_NEAR(arr[3], static_cast<enzo::Real>(8.75), static_cast<enzo::Real>(1.0));
 
   // Allocated array broadcast (non-zero and zero counts)
-  enzo::Int *dyn = nullptr;
+  int *dyn = nullptr;
   if (root) {
-    dyn = new enzo::Int[3];
+    dyn = new int[3];
     dyn[0] = 11;
     dyn[1] = 22;
     dyn[2] = 33;
@@ -83,7 +83,7 @@ void test_typed_broadcasts() {
   ENZO_TEST_REQUIRE(dyn[0] == 11 && dyn[1] == 22 && dyn[2] == 33);
   delete[] dyn;
 
-  enzo::Int *empty_dyn = nullptr;
+  int *empty_dyn = nullptr;
   enzo::bcast_alloc_array(empty_dyn, 0);
   ENZO_TEST_REQUIRE(empty_dyn == nullptr);
 
@@ -144,14 +144,14 @@ void test_rank0_text_file_and_reader() {
   ENZO_TEST_REQUIRE(reader.getline(line, sizeof(line)));
   ENZO_TEST_REQUIRE(std::strncmp(line, "# Header comment", 16) == 0);
   ENZO_TEST_REQUIRE(reader.getline(line, sizeof(line)));
-  enzo::Int n1 = 0, n2 = 0;
+  int n1 = 0, n2 = 0;
   ENZO_TEST_REQUIRE(line[0] == '#' && enzo::scan_values(line + 1, n1, n2) == 2);
   ENZO_TEST_REQUIRE(n1 == 3 && n2 == 2);
 
   reader.skip_comment_lines('#');
 
   // scan_param_line rollback on mismatch, then match
-  enzo::Int ndens = 0;
+  int ndens = 0;
   ENZO_TEST_REQUIRE(reader.scan_param_line("WrongKey", ndens) == 0);
   ENZO_TEST_REQUIRE(ndens == 0);
   ENZO_TEST_REQUIRE(reader.scan_param_line("NumberOfDensityPoints", ndens) == 1);
@@ -178,7 +178,7 @@ void test_param_writer_reader_roundtrip() {
 
   const enzo::Real gamma_in = static_cast<enzo::Real>(5.0 / 3.0);
   const enzo::Coord time_in = static_cast<enzo::Coord>(0.123456789012345);
-  const enzo::Int dims_in[3] = {16, 32, 64};
+  const int dims_in[3] = {16, 32, 64};
   const enzo::Coord edges_in[3] = {static_cast<enzo::Coord>(0.0), static_cast<enzo::Coord>(0.5),
                                    static_cast<enzo::Coord>(1.0)};
   const enzo::Real mass_lo = static_cast<enzo::Real>(10.5);
@@ -195,10 +195,9 @@ void test_param_writer_reader_roundtrip() {
   enzo::write_param_array(fp, "TopGridDimensions", dims_in);
   enzo::write_param_array(fp, "DomainRightEdge", edges_in, 3);
   enzo::write_param_multi(fp, "PopIIIMassRange", mass_lo, mass_hi);
-  enzo::write_param_indexed(fp, "DataLabel", static_cast<enzo::Int>(2), "TotalEnergy");
-  enzo::write_param_indexed_full(fp, "TimeActionTime", static_cast<enzo::Int>(1), time_in);
-  enzo::write_param_indexed_array(fp, "StaticRefineRegionLeftEdge", static_cast<enzo::Int>(0),
-                                  edges_in);
+  enzo::write_param_indexed(fp, "DataLabel", static_cast<int>(2), "TotalEnergy");
+  enzo::write_param_indexed_full(fp, "TimeActionTime", static_cast<int>(1), time_in);
+  enzo::write_param_indexed_array(fp, "StaticRefineRegionLeftEdge", static_cast<int>(0), edges_in);
 
   ENZO_TEST_REQUIRE(std::fseek(fp, 0, SEEK_SET) == 0);
 
@@ -207,10 +206,10 @@ void test_param_writer_reader_roundtrip() {
   char uuid_out[64] = {0};
   char opt_missing[64] = {0};
   char opt_present[64] = {0};
-  enzo::Int dims_out[3] = {0, 0, 0};
+  int dims_out[3] = {0, 0, 0};
   enzo::Coord edges_out[3] = {0, 0, 0};
   enzo::Real mass_lo_out = 0, mass_hi_out = 0;
-  enzo::Int label_idx = -1;
+  int label_idx = -1;
   char label_out[64] = {0};
   enzo::Coord action_times[4] = {0, 0, 0, 0};
   enzo::Coord static_left[2][3] = {};
@@ -302,9 +301,9 @@ void test_particle_splitter_per_axis_params() {
   std::FILE *fp = std::tmpfile();
   ENZO_TEST_REQUIRE(fp != nullptr);
   for (int d = 0; d < kMaxDim; ++d) {
-    enzo::write_param_indexed_array(fp, "ParticleSplitterFraction", static_cast<enzo::Int>(d),
+    enzo::write_param_indexed_array(fp, "ParticleSplitterFraction", static_cast<int>(d),
                                     rect_frac[d]);
-    enzo::write_param_indexed_array(fp, "ParticleSplitterCenterRegion", static_cast<enzo::Int>(d),
+    enzo::write_param_indexed_array(fp, "ParticleSplitterCenterRegion", static_cast<int>(d),
                                     rect_reg[d]);
   }
   ENZO_TEST_REQUIRE(std::fseek(fp, 0, SEEK_SET) == 0);
@@ -341,12 +340,12 @@ void test_vector_attribute_handler() {
   src[2].history = {static_cast<enzo::Real>(10.0), static_cast<enzo::Real>(20.0),
                     static_cast<enzo::Real>(30.0), static_cast<enzo::Real>(40.0)};
 
-  Eint total_bytes = 0;
-  Eint max_len = 0;
+  int total_bytes = 0;
+  int max_len = 0;
   for (int i = 0; i < 3; ++i) {
     ActiveParticleType *ap = &src[i];
     total_bytes += handler.GetInstanceSize(ap);
-    const Eint vlen = handler.GetVectorLength(ap);
+    const int vlen = handler.GetVectorLength(ap);
     if (vlen > max_len) {
       max_len = vlen;
     }
@@ -356,7 +355,7 @@ void test_vector_attribute_handler() {
   // 1. Dynamic MPI buffer pack/unpack round-trip.
   std::vector<char> dyn_buf(static_cast<std::size_t>(total_bytes), 0);
   char *wptr = dyn_buf.data();
-  Eint written = 0;
+  int written = 0;
   for (int i = 0; i < 3; ++i) {
     written += handler.GetAttribute(&wptr, &src[i]);
   }
@@ -375,7 +374,7 @@ void test_vector_attribute_handler() {
   ENZO_TEST_REQUIRE(rptr == dyn_buf.data() + total_bytes);
 
   // 2. Padded 2D HDF5 buffer pack/unpack with sentinel stripping.
-  const Eint padded_len = max_len;
+  const int padded_len = max_len;
   std::vector<char> pad_buf(static_cast<std::size_t>(3 * padded_len) * sizeof(enzo::Real), 0);
   char *pw = pad_buf.data();
   for (int i = 0; i < 3; ++i) {

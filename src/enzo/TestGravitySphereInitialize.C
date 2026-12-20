@@ -36,15 +36,15 @@
 #include "TestGravitySphereGlobalData.h"
 #undef DEFINE_STORAGE
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData) {
+int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
-  Eint NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  int dim, ret;
+  int NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
   /* Error check. */
@@ -60,8 +60,8 @@ Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   TestGravitySphereType = 0;                  // uniform density
   FLOAT TestGravitySphereSubgridLeft = 0.0;   // start of subgrid
   FLOAT TestGravitySphereSubgridRight = 0.0;  // end of subgrid
-  Eint TestGravitySphereUseBaryons = TRUE;
-  Eint TestGravitySphereRefineAtStart = FALSE;
+  int TestGravitySphereUseBaryons = TRUE;
+  int TestGravitySphereRefineAtStart = FALSE;
   FLOAT TestGravitySphereCenter[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     TestGravitySphereCenter[dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
@@ -110,7 +110,7 @@ Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
 
   if (TestGravitySphereRefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(
-            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+            MetaData, TopGrid, [&](grid *subgrid, int /*child_level*/) {
               if (subgrid->TestGravitySphereInitializeGrid(
                       TestGravitySphereInteriorDensity, TestGravitySphereExteriorDensity,
                       TestGravitySphereRadius, TestGravitySphereType, TestGravitySphereUseBaryons,

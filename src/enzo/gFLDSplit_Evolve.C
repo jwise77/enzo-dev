@@ -35,7 +35,7 @@
 #define NO_FAIL_ON_NAN
 
 /* function prototypes */
-Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
+int RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 
 // This routine evolves the radiation and gas energy/chemistry equations in
 // an operator-split fashion, subcycling the physics in the following manner:
@@ -43,7 +43,7 @@ Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time);
 // Prior to completion, the routine also updates the maximum time step the
 // overall Grid module can take to meet a maximum subcycling ratio of
 // radiation to hydrodynamics.
-Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
+int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   //   if (debug)  printf("Entering gFLDSplit::Evolve routine\n");
 
   // Only continue if we own this grid
@@ -58,14 +58,14 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
     enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber,
-                Eint(MPI_id));
+                int(MPI_id));
     ENZO_FAIL("Error in gFLDSplit_Evolve");
   }
 #endif
 
   // in case MPI is not included
 #ifndef MPI_INT
-  Eint MPI_COMM_WORLD = 0;
+  int MPI_COMM_WORLD = 0;
 #endif
 
   // start MPI timer for overall solver
@@ -84,7 +84,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   // Set pointers to each variable (zero out fluid energy correction
   // since that is not internal to Enzo)
   Real *RadiationEnergy = NULL;
-  Eint i;
+  int i;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
     FluidEnergyCorrection[i] = 0.0;
   vx = ThisGrid->GridData->AccessVelocity1();
@@ -113,14 +113,14 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     if (eh == NULL)
       ENZO_FAIL("gFLDSplit Evolve: could not obtain fluid energy");
     if (UseMHD) {
-      Eint B1Num = -1, B2Num = -1, B3Num = -1;
+      int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
           B2Num >= 0 && B3Num >= 0) {
         const Real *Bx = ThisGrid->GridData->AccessBaryonField(B1Num);
         const Real *By = ThisGrid->GridData->AccessBaryonField(B2Num);
         const Real *Bz = ThisGrid->GridData->AccessBaryonField(B3Num);
         if (Bx != NULL && By != NULL && Bz != NULL) {
-          const Eint sz = ArrDims[0] * ArrDims[1] * ArrDims[2];
+          const int sz = ArrDims[0] * ArrDims[1] * ArrDims[2];
           Real *eh_hydro = eh_scratch.alloc<Real>(static_cast<std::size_t>(sz));
           for (i = 0; i < sz; i++) {
             const Real e_mag =
@@ -173,7 +173,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   Real *RadSrc = extsrc->GetData(0);
   if (RadSrc == NULL)
     ENZO_FAIL("gFLDSplit Evolve: could not access Radiaton source");
-  Eint eta_set = 0;
+  int eta_set = 0;
 #ifdef EMISSIVITY
   // if using external Emissivity field source, copy into extsrc
   if (StarMakerEmissivityField > 0) {
@@ -207,7 +207,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   // rescale Enzo units with input scalings to non-dimensionalize within solver
   U0->scale_component(0, 1.0 / ErScale);
   U0->scale_component(1, 1.0 / ecScale);
-  Eint ns;
+  int ns;
   for (ns = 1; ns <= Nchem; ns++)
     U0->scale_component(ns + 1, 1.0 / NiScale);
 
@@ -301,9 +301,9 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   }
 
   // initialize variables that we'll use throughout the time subcycling
-  Real stime2, ftime2, stime3, ftime3;        // radiation, chemistry timers
-  Real thisdt, dtchem2, tchem;                // chemistry time-stepping variables
-  Eint radstep, chemstep, radstop, chemstop;  // subcycle iterators
+  Real stime2, ftime2, stime3, ftime3;       // radiation, chemistry timers
+  Real thisdt, dtchem2, tchem;               // chemistry time-stepping variables
+  int radstep, chemstep, radstop, chemstop;  // subcycle iterators
   Real *sol_ec = sol->GetData(1);
 
   // have U0 finish communication of neighbor information
@@ -329,7 +329,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
 
     // keep trying time steps until radiation solver succeeds.
     // Note: if we reach the minimum time step size, RadStep will call ENZO_FAIL
-    Eint recompute_step = 1;
+    int recompute_step = 1;
     while (recompute_step) {
       // update time-step information.  Note: dtrad was set on previous
       // iteration of solver, or by user input for first iteration
@@ -507,7 +507,7 @@ Eint gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
 
 // This routine evolves one time step of the chemistry and gas energy subsystem
 // within the gFLDSplit module.
-Eint gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur) {
+int gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur) {
   // update internal Enzo units for current times
   Real TempUnits, RadUnits;
   double MassUnits;
@@ -581,7 +581,7 @@ Eint gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur) {
 
   // enforce a solution floor on number densities
   Real epsilon2 = 0.0;  // put a hard floor of 0 on these fields
-  Eint i;
+  int i;
   if (Nchem > 0)
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       sol_HI[i] = enzo::min(enzo::max(sol_HI[i], epsilon2), (rho[i] * HFrac) / NiScale);
@@ -610,7 +610,7 @@ Eint gFLDSplit::ChemStep(HierarchyEntry *ThisGrid, Real thisdt, Real tcur) {
 // This routine adjusts Enzo's chemical species HI, HeI, HeII to correspond
 // to the density, since rho and ni are advected differently in hydro solver,
 // which can destroy cell-local mass conservation.
-Eint gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
+int gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
   // Set pointers to each variable
   Real *nHI = NULL;
   Real *nHII = NULL;
@@ -639,7 +639,7 @@ Eint gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
   }
 
   // Hydrogen chemistry
-  Eint i;
+  int i;
   Real rhochem;
   if (Nchem > 0) {
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
@@ -704,7 +704,7 @@ Eint gFLDSplit::ChemBounds(HierarchyEntry *ThisGrid) {
 // cannot be solved to the desired tolerance (meaning the time step is
 // likely much too large), it will return a flag to the calling routine to
 // have the step recomputed with a smaller time step size.
-Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set) {
+int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set) {
   // update internal Enzo units for current times
   Real TempUnits, RadUnits;
   double MassUnits;
@@ -817,7 +817,7 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set) {
   delta = enzo::min(delta, 1.0e-2);
 
   // insert sol initial guess into HYPRE vector x
-  Eint xBuff, yBuff, zBuff, Zbl, Ybl, ix, iy, iz;  // mesh indexing shortcuts
+  int xBuff, yBuff, zBuff, Zbl, Ybl, ix, iy, iz;  // mesh indexing shortcuts
   ilower[0] = SolvIndices[0][0];
   iupper[0] = SolvIndices[0][1];
   xBuff = GhDims[0][0] - SolvOff[0];
@@ -860,7 +860,7 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set) {
 
   // Multigrid solver: for periodic dims, only coarsen until grid no longer divisible by 2
   std::int32_t max_levels, level = -1;
-  Eint Ndir;
+  int Ndir;
   if (BdryType[0][0] == 0) {
     level = 0;
     Ndir = GlobDims[0];
@@ -991,7 +991,7 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set) {
   if (debug)
     enzo::print("   lin resid = {:.1e} (tol = {:.1e}, |rhs| = {:.1e}), its = ({},{})\n", finalresid,
                 delta, rhsnorm, Sits, Pits);
-  Eint recompute_step = 0;
+  int recompute_step = 0;
   if ((sol_tolerance != 0.0) || (finalresid != finalresid)) {
     //   if ((sol_tolerance != 0.0) || isnan(finalresid)) {
     // if final residual is too large (or nan) set return value to reduce
@@ -1064,7 +1064,7 @@ Eint gFLDSplit::RadStep(HierarchyEntry *ThisGrid, Eint eta_set) {
   Real epsilon = 1.0;  // radiation floor
   while (epsilon * 0.25 > 0.0)
     epsilon *= 0.5;
-  for (Eint i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
+  for (int i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
     Eg_new[i] = enzo::max(Eg_new[i], epsilon);
 
   // rescale dt, told, tnew, adot back to normalized values

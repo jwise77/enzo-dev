@@ -40,21 +40,21 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 
-void fpcol(double *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(double *x, int n, int m, FILE *log_fptr);
 
-Eint anneal(Eint ngrids, Eint nnodes, Eint *&proc, double *cells, double *scells, Real temperature,
-            Real node_weight, Real same_node_prob);
-double TotalCostFunction(Eint ngrids, Eint nnodes, Eint *proc, double *cells, double *scells,
+int anneal(int ngrids, int nnodes, int *&proc, double *cells, double *scells, Real temperature,
+           Real node_weight, Real same_node_prob);
+double TotalCostFunction(int ngrids, int nnodes, int *proc, double *cells, double *scells,
                          Real node_weight);
-double ProcessorCostFunction(Eint ngrids, Eint *proc, double *cells);
-double NodeCostFunction(Eint ngrids, Eint nnodes, Eint *proc, double *scells, Real weight);
-Eint DetermineNodeNumber(Eint pp, Eint nnodes);
+double ProcessorCostFunction(int ngrids, int *proc, double *cells);
+double NodeCostFunction(int ngrids, int nnodes, int *proc, double *scells, Real weight);
+int DetermineNodeNumber(int pp, int nnodes);
 
 #define NO_LB_DEBUG
 //#define LB_DEBUG
 
-Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, Eint *&ProcessorNumbers,
-                                   double *NumberOfCells, double *NumberOfSubcells) {
+int LoadBalanceSimulatedAnnealing(int NumberOfGrids, int NumberOfNodes, int *&ProcessorNumbers,
+                                  double *NumberOfCells, double *NumberOfSubcells) {
   /* Tunable parameters */
 
   // The higher the initial temperature, the more the initial
@@ -75,13 +75,13 @@ Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, Eint 
   const Real same_node_prob = 0.0;
 
   // Number of iterations (i.e. temperature reductions)
-  const Eint NumberOfIterations = 100;
+  const int NumberOfIterations = 100;
 
   // Number of attempted moves at a single temperature
-  const Eint NumberOfTries = NumberOfGrids;
+  const int NumberOfTries = NumberOfGrids;
 
   // Maximum number of moves at a temperature
-  Eint MoveLimit = NumberOfTries / 5;
+  int MoveLimit = NumberOfTries / 5;
 
   // Factor to reduce the temperature each iteration
   const Real TemperatureReduce = 0.95;
@@ -96,7 +96,7 @@ Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, Eint 
     rand_init = 1;
   }
 
-  Eint i, j, node, nsucc;
+  int i, j, node, nsucc;
   Real temperature;
   double *ProcWork, *NodeWork;
 
@@ -179,10 +179,10 @@ Eint LoadBalanceSimulatedAnnealing(Eint NumberOfGrids, Eint NumberOfNodes, Eint 
 
 /************************************************************************/
 
-Eint anneal(Eint ngrids, Eint nnodes, Eint *&proc, double *cells, double *scells, Real temperature,
-            Real node_weight, Real same_node_prob) {
-  Eint change_grid, old_proc, new_proc, old_node;
-  Eint random_proc_on_node = 0;
+int anneal(int ngrids, int nnodes, int *&proc, double *cells, double *scells, Real temperature,
+           Real node_weight, Real same_node_prob) {
+  int change_grid, old_proc, new_proc, old_node;
+  int random_proc_on_node = 0;
   Real prob;
   double H0, H1, dH;
 
@@ -237,16 +237,16 @@ Eint anneal(Eint ngrids, Eint nnodes, Eint *&proc, double *cells, double *scells
 /*                            COST FUNCTIONS                            */
 /************************************************************************/
 
-double TotalCostFunction(Eint ngrids, Eint nnodes, Eint *proc, double *cells, double *scells,
+double TotalCostFunction(int ngrids, int nnodes, int *proc, double *cells, double *scells,
                          Real node_weight) {
   return ProcessorCostFunction(ngrids, proc, cells) +
          NodeCostFunction(ngrids, nnodes, proc, scells, node_weight);
 }
 
-double ProcessorCostFunction(Eint ngrids, Eint *proc, double *cells) {
+double ProcessorCostFunction(int ngrids, int *proc, double *cells) {
   // Least squares of the work on each processor.
 
-  Eint i;
+  int i;
   double factor, result = 0, TotalWork = 0;
   double *WorkPerProc = new double[NumberOfProcessors];
 
@@ -269,8 +269,8 @@ double ProcessorCostFunction(Eint ngrids, Eint *proc, double *cells) {
   return result;
 }
 
-double NodeCostFunction(Eint ngrids, Eint nnodes, Eint *proc, double *scells, Real weight) {
-  Eint i, node;
+double NodeCostFunction(int ngrids, int nnodes, int *proc, double *scells, Real weight) {
+  int i, node;
   double factor, result = 0, TotalWork = 0;
   double *WorkPerNode = new double[nnodes];
 
@@ -294,8 +294,8 @@ double NodeCostFunction(Eint ngrids, Eint nnodes, Eint *proc, double *scells, Re
   return result;
 }
 
-Eint DetermineNodeNumber(Eint pp, Eint nnodes) {
-  Eint result = 0;
+int DetermineNodeNumber(int pp, int nnodes) {
+  int result = 0;
   if (LoadBalancing == 2)
     result = pp / CoresPerNode;
   else if (LoadBalancing == 3)

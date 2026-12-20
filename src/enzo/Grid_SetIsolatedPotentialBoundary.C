@@ -26,7 +26,7 @@
 #define GINDEX(i1, i2, i3) \
   (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
-Eint grid::SetIsolatedPotentialBoundary() {
+int grid::SetIsolatedPotentialBoundary() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -37,7 +37,7 @@ Eint grid::SetIsolatedPotentialBoundary() {
 
   /* Set start index and dimension of active part of potential field. */
 
-  Eint dim, i, j, k, GravStart[] = {0, 0, 0}, GravEnd[] = {0, 0, 0};
+  int dim, i, j, k, GravStart[] = {0, 0, 0}, GravEnd[] = {0, 0, 0};
   for (dim = 0; dim < GridRank; dim++) {
     GravStart[dim] = enzo::nint((GridLeftEdge[dim] - GravitatingMassFieldLeftEdge[dim]) /
                                 GravitatingMassFieldCellSize);

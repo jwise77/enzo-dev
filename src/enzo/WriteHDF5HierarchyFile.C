@@ -26,29 +26,28 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 
-Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid);
+int SetGlobalGridID(int &GlobalID, HierarchyEntry *Grid);
 
 // the following HDF5 helper routines are defined in
 // Grid_WriteHierarchyInformationHDF5.C
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint Attribute, FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, PINT Attribute, FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, FLOAT Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
-                       Eint NumberOfElements, FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, int Attribute, FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, PINT Attribute, FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, FLOAT Attribute, FILE *log_fptr);
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int *Dataset, int NumberOfElements,
+                      FILE *log_fptr);
 
 // #define IO_LOG
 
-Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData,
-                            LevelHierarchyEntry *LevelArray[]) {
+int WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData MetaData,
+                           LevelHierarchyEntry *LevelArray[]) {
   char FileName[MAX_LINE_LENGTH];
   char GroupName[MAX_LINE_LENGTH];
 
-  Eint level, i;
-  Eint FinestLevel = 0;
-  Eint *ParentGridIDs = NULL, *DaughterGridIDs = NULL;
-  Eint *LevelLookupTable;
-  Eint *OriginalIDs;
+  int level, i;
+  int FinestLevel = 0;
+  int *ParentGridIDs = NULL, *DaughterGridIDs = NULL;
+  int *LevelLookupTable;
+  int *OriginalIDs;
 
   FILE *log_fptr = NULL;
 
@@ -59,12 +58,12 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
 
-  Eint jj = sizeof(Eint);
+  int jj = sizeof(int);
   switch (jj) {
     case 4:
       break;
@@ -130,8 +129,8 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   if (io_log)
     enzo::print(log_fptr, "FinestLevel = {}\n", FinestLevel);
 
-  Eint NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
-  Eint TotalNumberOfGrids = 0;
+  int NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
+  int TotalNumberOfGrids = 0;
   for (level = 0; level <= FinestLevel; level++) {
     NumberOfGrids[level] = 0;
     for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel, NumberOfGrids[level]++)
@@ -150,13 +149,13 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   // GridID at the end of this routine.
 
   // First, save original grid ids.
-  OriginalIDs = new Eint[TotalNumberOfGrids];
+  OriginalIDs = new int[TotalNumberOfGrids];
   for (level = 0, i = 0; level <= FinestLevel; level++)
     for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel)
       OriginalIDs[i++] = LTemp->GridData->GetGridID();
 
   // Now, set grid ids to the global ones.
-  Eint GlobalID = 1;
+  int GlobalID = 1;
   SetGlobalGridID(GlobalID, TopGrid);
 
   // create all level groups
@@ -176,34 +175,34 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
       // find ParentGridIs
       if (level > 0) {
-        ParentGridIDs = new Eint[level];
+        ParentGridIDs = new int[level];
 
-        Eint counter = 0;
+        int counter = 0;
         for (HTemp = LTemp->GridHierarchyEntry->ParentGrid; HTemp; HTemp = HTemp->ParentGrid) {
           ParentGridIDs[counter++] = HTemp->GridData->GetGridID();
         }
       }
 
       // find DaughterGridIDs
-      Eint NumberOfDaughterGrids = 0;
+      int NumberOfDaughterGrids = 0;
       for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2;
            HTemp2 = HTemp2->NextGridThisLevel)
         NumberOfDaughterGrids++;
 
       if (NumberOfDaughterGrids > 0) {
-        DaughterGridIDs = new Eint[NumberOfDaughterGrids];
+        DaughterGridIDs = new int[NumberOfDaughterGrids];
 
-        Eint counter = 0;
+        int counter = 0;
         for (HTemp2 = LTemp->GridHierarchyEntry->NextGridNextLevel; HTemp2;
              HTemp2 = HTemp2->NextGridThisLevel)
           DaughterGridIDs[counter++] = HTemp2->GridData->GetGridID();
       }
 
-      Eint NextGridThisLevelID = 0;
+      int NextGridThisLevelID = 0;
       if (LTemp->GridHierarchyEntry->NextGridThisLevel)
         NextGridThisLevelID = LTemp->GridHierarchyEntry->NextGridThisLevel->GridData->GetGridID();
 
-      Eint NextGridNextLevelID = 0;
+      int NextGridNextLevelID = 0;
       if (LTemp->GridHierarchyEntry->NextGridNextLevel)
         NextGridNextLevelID = LTemp->GridHierarchyEntry->NextGridNextLevel->GridData->GetGridID();
 
@@ -250,7 +249,7 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
 
   // are GridIDs always sequential, meaning the largest GridID is
   // equal to TotalNumberOfGrids? (I hope so...)
-  LevelLookupTable = new Eint[TotalNumberOfGrids];
+  LevelLookupTable = new int[TotalNumberOfGrids];
   for (level = 0; level <= FinestLevel; level++) {
     for (LTemp = LevelArray[level]; LTemp; LTemp = LTemp->NextGridThisLevel) {
       LevelLookupTable[LTemp->GridData->GetGridID() - 1] = level;
@@ -285,7 +284,7 @@ Eint WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridDat
   return SUCCESS;
 }
 
-Eint SetGlobalGridID(Eint &GlobalID, HierarchyEntry *Grid) {
+int SetGlobalGridID(int &GlobalID, HierarchyEntry *Grid) {
   Grid->GridData->SetGridID(GlobalID++);
 
   if (Grid->NextGridThisLevel)

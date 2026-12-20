@@ -45,23 +45,22 @@
 #define CELLS_PER_LOOP 3e8
 #define GRIDS_PER_LOOP 100000
 
-void my_exit(Eint status);
+void my_exit(int status);
 double ReturnWallTime(void);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
-Eint CommunicationBufferPurge(void);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+int CommunicationBufferPurge(void);
 std::int32_t compare_proc1(const void *a, const void *b);
 std::int32_t compare_grid1(const void *a, const void *b);
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled = TRUE;
+static int FirstTimeCalled = TRUE;
 static MPI_Datatype MPI_TwoInt;
 #endif
 
-Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                      bool AllLocal) {
+int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal) {
   /* Check if there are any grids on this level, and if we're already
      at the maximum refinement level. */
 
@@ -74,7 +73,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
   /* Check if there's we're refining by particle mass or must-refine
      particles. */
 
-  Eint method, ParticleMassMethod = INT_UNDEFINED, MustRefineMethod = INT_UNDEFINED;
+  int method, ParticleMassMethod = INT_UNDEFINED, MustRefineMethod = INT_UNDEFINED;
   bool ParticleFlaggingOn = false;
 
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -103,28 +102,28 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
       if (MyProcessorNumber == Temp->GridData->ReturnProcessorNumber())
         local_grids.push_back(Temp->GridData);
     }
-    const Eint nloc = static_cast<Eint>(local_grids.size());
-    const Eint max_t = static_cast<Eint>(enzo_omp::max_threads());
-    Eint total_p = 0;
-    for (Eint gi = 0; gi < nloc; gi++)
+    const int nloc = static_cast<int>(local_grids.size());
+    const int max_t = static_cast<int>(enzo_omp::max_threads());
+    int total_p = 0;
+    for (int gi = 0; gi < nloc; gi++)
       total_p += local_grids[gi]->ReturnNumberOfParticles();
     std::vector<grid *> heavy_grids;
     std::vector<grid *> light_grids;
     heavy_grids.reserve(nloc);
     light_grids.reserve(nloc);
-    for (Eint gi = 0; gi < nloc; gi++) {
-      const Eint np = local_grids[gi]->ReturnNumberOfParticles();
+    for (int gi = 0; gi < nloc; gi++) {
+      const int np = local_grids[gi]->ReturnNumberOfParticles();
       if (max_t > 1 && (nloc == 1 || (np >= 4096 && np * 2 >= total_p))) {
         heavy_grids.push_back(local_grids[gi]);
       } else {
         light_grids.push_back(local_grids[gi]);
       }
     }
-    Eint failed = FALSE;
+    int failed = FALSE;
     if (!heavy_grids.empty()) {
       enzo_omp::ScopedNestedGuard heavy_guard(1, max_t);
       for (grid *g : heavy_grids) {
-        Eint Zero = 0;
+        int Zero = 0;
         if (g->SetParticleMassFlaggingField(Zero, Zero, level, ParticleMassMethod,
                                             MustRefineMethod) == FAIL) {
           failed = TRUE;
@@ -132,15 +131,15 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
       }
     }
     if (!light_grids.empty() && !failed) {
-      const Eint nlight = static_cast<Eint>(light_grids.size());
-      const Eint light_outer = (nlight < max_t) ? nlight : max_t;
+      const int nlight = static_cast<int>(light_grids.size());
+      const int light_outer = (nlight < max_t) ? nlight : max_t;
       enzo_omp::ScopedNestedGuard light_guard(light_outer, 1);
       enzo_omp::ParallelExceptionGuard light_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (light_outer > 1) schedule(dynamic, 1)
 #endif
-      for (Eint gi = 0; gi < nlight; gi++) {
-        Eint Zero = 0;
+      for (int gi = 0; gi < nlight; gi++) {
+        int Zero = 0;
         if (light_exc.run([&]() {
               return light_grids[gi]->SetParticleMassFlaggingField(
                   Zero, Zero, level, ParticleMassMethod, MustRefineMethod);
@@ -168,12 +167,12 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
 
     int Count;
     int stat;
-    MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+    MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
     MPI_Datatype DataTypeByte = MPI_BYTE;
-    Eint sizeof_twoint = sizeof(two_int);
+    int sizeof_twoint = sizeof(two_int);
 
-    Eint *NumberOfSends = new Eint[NumberOfProcessors];
-    Eint *RecvListCount = new Eint[NumberOfProcessors];
+    int *NumberOfSends = new int[NumberOfProcessors];
+    int *RecvListCount = new int[NumberOfProcessors];
     int *MPI_SendListCount = new int[NumberOfProcessors];
     int *MPI_SendListDisplacements = new int[NumberOfProcessors];
     int *MPI_RecvListCount = new int[NumberOfProcessors];
@@ -191,8 +190,8 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
     }
 
     HierarchyEntry **Grids;
-    Eint i, count, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
-    Eint TotalNumberOfRecv, TotalNumberOfSends;
+    int i, count, proc, grid1, StartGrid, EndGrid, NumberOfGrids;
+    int TotalNumberOfRecv, TotalNumberOfSends;
     two_int *SendList = NULL;
     two_int *SharedList = NULL;
 
@@ -333,8 +332,8 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
        communication loop to reduce memory usage (see note at the top
        of this file) */
 
-    Eint dim, size, ProcessorsPerLoop, TotalNumberOfCells;
-    Eint Rank, ThisDims[MAX_DIMENSION];
+    int dim, size, ProcessorsPerLoop, TotalNumberOfCells;
+    int Rank, ThisDims[MAX_DIMENSION];
     FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
     TotalNumberOfCells = 0;
@@ -346,13 +345,13 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
       TotalNumberOfCells += size;
     }  // ENDFOR grids
 
-    const Eint cells_per_proc = enzo::max<Eint>(TotalNumberOfCells / NumberOfProcessors, 1);
-    ProcessorsPerLoop = Eint(CELLS_PER_LOOP / cells_per_proc);
+    const int cells_per_proc = enzo::max<int>(TotalNumberOfCells / NumberOfProcessors, 1);
+    ProcessorsPerLoop = int(CELLS_PER_LOOP / cells_per_proc);
     ProcessorsPerLoop = enzo::min(enzo::max(ProcessorsPerLoop, 1), NumberOfProcessors);
     //    ProcessorsPerLoop = NumberOfProcessors;
 
-    Eint *SendProcs;
-    Eint StartProc, EndProc, nSends;
+    int *SendProcs;
+    int StartProc, EndProc, nSends;
 
     for (StartProc = 0; StartProc < NumberOfProcessors; StartProc += ProcessorsPerLoop) {
       count = 0;
@@ -382,7 +381,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
             }
 
             if (nSends > 0) {
-              SendProcs = new Eint[nSends];
+              SendProcs = new int[nSends];
               for (i = 0; i < nSends; i++)
                 SendProcs[i] = SharedList[count - i - 1].proc;
               if (Grids[grid1]->GridData->SetParticleMassFlaggingField(
@@ -401,7 +400,7 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
            then process local grids concurrently with OpenMP. */
 
         CommunicationDirection = COMMUNICATION_SEND;
-        std::vector<Eint> local_pmf_grids;
+        std::vector<int> local_pmf_grids;
         local_pmf_grids.reserve(EndGrid - StartGrid);
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -413,13 +412,13 @@ Eint DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], Eint le
             }
           }
         }
-        const Eint nloc_pmf = static_cast<Eint>(local_pmf_grids.size());
-        Eint pmf_failed = FALSE;
+        const int nloc_pmf = static_cast<int>(local_pmf_grids.size());
+        int pmf_failed = FALSE;
         enzo_omp::ParallelExceptionGuard pmf_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_pmf > 1) schedule(dynamic, 1)
 #endif
-        for (Eint idx = 0; idx < nloc_pmf; idx++) {
+        for (int idx = 0; idx < nloc_pmf; idx++) {
           if (pmf_exc.run([&]() {
                 return Grids[local_pmf_grids[idx]]->GridData->SetParticleMassFlaggingField(
                     StartProc, EndProc, level, ParticleMassMethod, MustRefineMethod);

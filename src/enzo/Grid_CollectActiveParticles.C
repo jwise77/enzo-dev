@@ -24,12 +24,11 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-Eint grid::CollectActiveParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
-                                  Eint &EndIndex, ActiveParticleList<ActiveParticleType> &List,
-                                  Eint CopyDirection) {
+int grid::CollectActiveParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
+                                 ActiveParticleList<ActiveParticleType> &List, int CopyDirection) {
   /* Declarations. */
 
-  Eint i, n1;
+  int i, n1;
 
   /* ----------------------------------------------------------------- */
   /* Copy star out of grid. */

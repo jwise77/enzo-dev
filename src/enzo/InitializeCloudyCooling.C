@@ -36,9 +36,9 @@
 /**************************** Functions Prototypes ******************************/
 
 // Initialize Cloudy Cooling
-Eint InitializeCloudyCooling(FLOAT Time) {
+int InitializeCloudyCooling(FLOAT Time) {
   FLOAT a = 1, dadt;
-  Eint q, w;
+  int q, w;
   double *temp_data;
   std::int64_t temp_int;
   std::int64_t *temp_int_arr;
@@ -47,7 +47,7 @@ Eint InitializeCloudyCooling(FLOAT Time) {
   // Initialize things needed even if cloudy cooling is not used.
 
   CloudyCoolingData.CloudyCoolingGridParameters = new Real *[CLOUDY_COOLING_MAX_DIMENSION];
-  CloudyCoolingData.CloudyCoolingGridDimension = new Eint[CLOUDY_COOLING_MAX_DIMENSION];
+  CloudyCoolingData.CloudyCoolingGridDimension = new int[CLOUDY_COOLING_MAX_DIMENSION];
   for (q = 0; q < CLOUDY_COOLING_MAX_DIMENSION; q++) {
     CloudyCoolingData.CloudyCoolingGridDimension[q] = 0;
   }
@@ -136,7 +136,7 @@ Eint InitializeCloudyCooling(FLOAT Time) {
         H5Fclose(file_id);
         return false;
       }
-      CloudyCoolingData.CloudyCoolingGridRank = (Eint)temp_int;
+      CloudyCoolingData.CloudyCoolingGridRank = (int)temp_int;
       if (CloudyCoolingData.CloudyCoolingGridRank > CLOUDY_COOLING_MAX_DIMENSION) {
         enzo::print(stderr,
                     "Error: rank of Cloudy cooling data must be less than or equal to {}.\n",
@@ -171,7 +171,7 @@ Eint InitializeCloudyCooling(FLOAT Time) {
       if (debug)
         enzo::print(stderr, "Cloudy cooling grid dimensions:");
       for (q = 0; q < CloudyCoolingData.CloudyCoolingGridRank; q++) {
-        CloudyCoolingData.CloudyCoolingGridDimension[q] = (Eint)temp_int_arr[q];
+        CloudyCoolingData.CloudyCoolingGridDimension[q] = (int)temp_int_arr[q];
         if (debug)
           enzo::print(stderr, " {}", CloudyCoolingData.CloudyCoolingGridDimension[q]);
       }

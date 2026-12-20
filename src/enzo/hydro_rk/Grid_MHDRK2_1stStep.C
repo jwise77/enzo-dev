@@ -24,8 +24,8 @@
 #include "EnzoHydroStageCommon.h"
 #include "HydroMHDRK2Common.h"
 
-Eint grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                          ExternalBoundary * /*Exterior*/) {
+int grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
+                         ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
@@ -43,7 +43,7 @@ Eint grid::MHDRK2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
   Real *Prim[MAX_NUMBER_OF_BARYON_FIELDS];
   this->ReturnHydroRKPointers(Prim, false);
 
-  const Eint ret = enzo::rk::RunRK2StageCPU<true, false>(
+  const int ret = enzo::rk::RunRK2StageCPU<true, false>(
       this, BaryonField, FieldType, NumberOfBaryonFields, GridRank, GridDimension, dtFixed,
       SubgridFluxes, NumberOfSubgrids, level, Prim, "Grid_MHDRK2_1stStep");
   TIMER_STOP("MHDRK2");

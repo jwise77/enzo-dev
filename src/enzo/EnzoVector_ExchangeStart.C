@@ -39,16 +39,16 @@
 
 //  Vector Boundary Communication Routine
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_start() {
+int EnzoVector::exchange_start() {
 #ifdef USE_MPI
 
   // some local variables
-  Eint i, j, k, l, idx;
+  int i, j, k, l, idx;
   int myrank;
   MPI_Datatype FDataType = enzo::mpi_type<Real>();
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
@@ -464,13 +464,13 @@ Eint EnzoVector::exchange_start() {
   // If MPI not used, just copy one boundary to ghosts of other boundary
 
   // some local variables
-  Eint i, j, k;
+  int i, j, k;
 #ifndef MPI_INT
-  Eint MPI_PROC_NULL = -3;
+  int MPI_PROC_NULL = -3;
 #endif
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // first check that right and left procs are the same
   // (should be either MPI_PROC_NULL or 0, but definitely the same)
@@ -490,7 +490,7 @@ Eint EnzoVector::exchange_start() {
   // iterate over all of the species, filling ghosts with opposite face data
 
   Real *mydata;
-  for (Eint idat = 0; idat < Nspecies; idat++) {
+  for (int idat = 0; idat < Nspecies; idat++) {
     // extract this variable from the vector array
     mydata = data[idat];
 
@@ -553,16 +553,16 @@ Eint EnzoVector::exchange_start() {
 
 //  Vector Boundary Communication Routine (single component)
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_start_component(Eint ivar) {
+int EnzoVector::exchange_start_component(int ivar) {
 #ifdef USE_MPI
 
   // some local variables
-  Eint i, j, k, idx;
+  int i, j, k, idx;
   int myrank;
   MPI_Datatype FDataType = enzo::mpi_type<Real>();
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
@@ -781,13 +781,13 @@ Eint EnzoVector::exchange_start_component(Eint ivar) {
   // If MPI not used, just copy one boundary to ghosts of other boundary
 
   // some local variables
-  Eint i, j, k;
+  int i, j, k;
 #ifndef MPI_INT
-  Eint MPI_PROC_NULL = -3;
+  int MPI_PROC_NULL = -3;
 #endif
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // first check that right and left procs are the same
   // (should be either MPI_PROC_NULL or 0, but definitely the same)

@@ -34,12 +34,12 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Real *Initialdt) {
+int TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, Real *Initialdt) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 
@@ -53,10 +53,10 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
   Real TestStarParticleBField[3] = {0.0, 0.0, 0.0};
   Real TestStarParticleStarMass = 100.0;
-  Eint TestStarParticleUseSmartStar = 0;
+  int TestStarParticleUseSmartStar = 0;
   Real TestStarParticleSmartStarAge = 0.0;  // Myr
-  Eint TestStarParticleIsothermalSphere = 0;
-  Eint TestProblemUseMetallicityField = 1;
+  int TestStarParticleIsothermalSphere = 0;
+  int TestProblemUseMetallicityField = 1;
   Real TestProblemInitialMetallicityFraction = 2e-3;  // 0.1 Zsun
 
   TestProblemData.MultiSpecies = MultiSpecies;
@@ -96,7 +96,7 @@ Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   if (TestStarParticleUseSmartStar) {
     bool already_enabled = false;
-    for (Eint ap_idx = 0; ap_idx < EnabledActiveParticlesCount; ap_idx++) {
+    for (int ap_idx = 0; ap_idx < EnabledActiveParticlesCount; ap_idx++) {
       if (EnabledActiveParticles[ap_idx]->GetEnabledParticleName() == "SmartStar") {
         already_enabled = true;
         break;

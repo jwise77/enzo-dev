@@ -62,11 +62,11 @@ subroutine gFLDSplit_Opacity(kappaE, time, rho, n_HI, n_HeI, n_HeII, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, IsE, IsEsHI, IsEsHInu, IsEsHeI
   R_PREC, intent(in) :: IsEsHeInu, IsEsHeII, IsEsHeIInu
@@ -79,7 +79,7 @@ subroutine gFLDSplit_Opacity(kappaE, time, rho, n_HI, n_HeI, n_HeII, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: mp, HIconst, HeIconst, HeIIconst
   R_PREC :: rhoval, Tval
 

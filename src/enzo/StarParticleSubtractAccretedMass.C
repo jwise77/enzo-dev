@@ -35,17 +35,17 @@
 
 #include "phys_constants.h"
 
-Eint CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], Eint level, FLOAT star_pos[],
-                                    double star_mass, Real star_last_accretion_rate,
-                                    star_type star_type, grid *star_CurrentGrid,
-                                    Real StarLevelCellWidth, Real dtForThisStar, Real &Radius,
-                                    double &Subtraction);
+int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level, FLOAT star_pos[],
+                                   double star_mass, Real star_last_accretion_rate,
+                                   star_type star_type, grid *star_CurrentGrid,
+                                   Real StarLevelCellWidth, Real dtForThisStar, Real &Radius,
+                                   double &Subtraction);
 
-Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-                                      Eint level, Star *&AllStars) {
+int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                                     int level, Star *&AllStars) {
   Star *cstar;
   bool MarkedSubgrids = false;
-  Eint l, SphereContained, SphereContainedNextLevel, dummy;
+  int l, SphereContained, SphereContainedNextLevel, dummy;
   Real influenceRadius, RootCellWidth;
   Real dtForThisStar, StarLevelCellWidth;
   double Subtraction, dummy_float = 0;
@@ -155,7 +155,7 @@ Eint StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry
 
         /* Now set cells within the radius to their values after subtraction. */
 
-        Eint CellsModified = 0;
+        int CellsModified = 0;
 
         for (l = level; l < MAX_DEPTH_OF_HIERARCHY; l++)
           for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)

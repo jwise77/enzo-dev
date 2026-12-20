@@ -14,7 +14,7 @@
 
 struct PhotonBuffer {
   enzo::Real Photons;
-  enzo::Int Type;
+  int Type;
   enzo::Real Energy;
   enzo::Real ColumnDensity;
   double CrossSection;
@@ -30,7 +30,7 @@ struct PhotonBuffer {
 
   inline void pack_from(const PhotonRaySlot &ray) noexcept {
     Photons = ray.Photons;
-    Type = static_cast<enzo::Int>(ray.Type);
+    Type = static_cast<int>(ray.Type);
     Energy = ray.Energy;
     ColumnDensity = ray.ColumnDensity;
     CrossSection = ray.CrossSection;
@@ -84,13 +84,13 @@ struct PhotonBuffer {
 
 struct GroupPhotonList {
   char PausedPhoton;
-  enzo::Int ToLevel;
-  enzo::Int ToGrid;
+  int ToLevel;
+  int ToGrid;
   PhotonBuffer buffer;
 };
 
 struct RemotePhotonPacket {
-  enzo::Int ToProcessor;
+  int ToProcessor;
   GroupPhotonList pkt;
 };
 

@@ -36,29 +36,28 @@
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
 
-Eint CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, Eint GridNum,
-                                 Real *norm, Real TopGridTimeStep, Eint level,
-                                 Eint LevelCycleCount[]);
-Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
-                                        Eint RTCoupledSolverIntermediateStep);
-bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
+int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
+                                Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
+int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
+                                       int RTCoupledSolverIntermediateStep);
+bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                                    std::vector<std::uint8_t> &skip_star_out);
-bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint level);
+bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int level);
 
 namespace enzo::level {
 
 WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
-                                             const std::vector<Eint> &grid_order, Eint local_grids,
+                                             const std::vector<int> &grid_order, int local_grids,
                                              double particle_weight, double heavy_frac,
                                              double min_heavy_work, double alt_active_min,
                                              double alt_heavy_frac) {
   WorkPartition part;
-  const Eint num_grids = static_cast<Eint>(grid_order.size());
-  const Eint max_t = static_cast<Eint>(enzo_omp::max_threads());
+  const int num_grids = static_cast<int>(grid_order.size());
+  const int max_t = static_cast<int>(enzo_omp::max_threads());
 
   double total_work = 0.0;
-  for (Eint idx = 0; idx < num_grids; ++idx) {
-    const Eint g1 = grid_order[idx];
+  for (int idx = 0; idx < num_grids; ++idx) {
+    const int g1 = grid_order[idx];
     if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       total_work +=
           static_cast<double>(Grids[g1]->GridData->GetActiveSize()) +
@@ -72,8 +71,8 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
   const double alt_thresh =
       (max_t > 1 && alt_heavy_frac > 0.0) ? (total_work * alt_heavy_frac) : 1.0e30;
 
-  for (Eint idx = 0; idx < num_grids; ++idx) {
-    const Eint g1 = grid_order[idx];
+  for (int idx = 0; idx < num_grids; ++idx) {
+    const int g1 = grid_order[idx];
     if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
       part.light_grids.push_back(g1);
       continue;
@@ -93,12 +92,12 @@ WorkPartition WorkPartition::PartitionByWork(HierarchyEntry *Grids[],
   return part;
 }
 
-void LevelPipeline::EnsureGridsOnHost(HierarchyEntry *Grids[], Eint NumberOfGrids,
+void LevelPipeline::EnsureGridsOnHost(HierarchyEntry *Grids[], int NumberOfGrids,
                                       std::uint32_t field_mask, enzo::target::AccessMode mode) {
   if (!enzo::target::gpu_active() || Grids == nullptr || NumberOfGrids <= 0) {
     return;
   }
-  for (Eint i = 0; i < NumberOfGrids; ++i) {
+  for (int i = 0; i < NumberOfGrids; ++i) {
     if (Grids[i] != nullptr && Grids[i]->GridData != nullptr &&
         Grids[i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       Grids[i]->GridData->RequireOnHost(field_mask, mode);
@@ -106,28 +105,28 @@ void LevelPipeline::EnsureGridsOnHost(HierarchyEntry *Grids[], Eint NumberOfGrid
   }
 }
 
-void LevelPipeline::EnsureGridListOnHost(grid *const *grids, Eint ngrids, std::uint32_t field_mask,
+void LevelPipeline::EnsureGridListOnHost(grid *const *grids, int ngrids, std::uint32_t field_mask,
                                          enzo::target::AccessMode mode) {
   if (!enzo::target::gpu_active() || grids == nullptr || ngrids <= 0) {
     return;
   }
-  for (Eint i = 0; i < ngrids; ++i) {
+  for (int i = 0; i < ngrids; ++i) {
     if (grids[i] != nullptr && grids[i]->ReturnProcessorNumber() == MyProcessorNumber) {
       grids[i]->RequireOnHost(field_mask, mode);
     }
   }
 }
 
-void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                             Eint level, [[maybe_unused]] bool thread_grid_loop) {
+void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                                             [[maybe_unused]] bool thread_grid_loop) {
   [[maybe_unused]] const bool use_gpu_clear = enzo::target::gpu_active();
   enzo::device_pool::ScopedBatchZero batch_zero_fluxes;
   enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (thread_grid_loop && !use_gpu_clear) schedule(dynamic)
 #endif
-  for (Eint grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
-    exc_guard.run([&]() -> Eint {
+  for (int grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+    exc_guard.run([&]() -> int {
       Grids[grid1]->GridData->ClearBoundaryFluxes();
       if (level > 0) {
         Grids[grid1]->GridData->ClearAvgElectricField();
@@ -140,11 +139,11 @@ void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], Eint Numbe
 }
 
 void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
-                                        const std::vector<Eint> &hydro_order, Eint NumberOfGrids,
-                                        Eint local_grids, Eint level, TopGridData *MetaData,
-                                        Real *norm, Real top_grid_dt, Eint LevelCycleCount[]) {
+                                        const std::vector<int> &hydro_order, int NumberOfGrids,
+                                        int local_grids, int level, TopGridData *MetaData,
+                                        Real *norm, Real top_grid_dt, int LevelCycleCount[]) {
   enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
-  const Eint grav_max_t = static_cast<Eint>(enzo_omp::max_threads());
+  const int grav_max_t = static_cast<int>(enzo_omp::max_threads());
   const WorkPartition grav_part =
       WorkPartition::PartitionByWork(Grids, hydro_order, local_grids, 8.0, 0.45, 8192.0);
 
@@ -158,22 +157,22 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
   if (use_grav_pot_batch) {
     std::vector<grid *> gbatch;
     gbatch.reserve(static_cast<std::size_t>(local_grids));
-    for (Eint idx = 0; idx < NumberOfGrids; ++idx) {
-      const Eint g1 = hydro_order[idx];
+    for (int idx = 0; idx < NumberOfGrids; ++idx) {
+      const int g1 = hydro_order[idx];
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         CallProblemSpecificRoutines(MetaData, Grids[g1], g1, norm, top_grid_dt, level,
                                     LevelCycleCount);
         gbatch.push_back(Grids[g1]->GridData);
       }
     }
-    grid::SolveForPotentialBatch(gbatch.data(), static_cast<Eint>(gbatch.size()), level);
+    grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
     if (use_gpu_grav && !gbatch.empty()) {
       batched_grav_accel =
-          EnzoComputeLevelGravityAccelBatch(gbatch.data(), static_cast<Eint>(gbatch.size()), level);
+          EnzoComputeLevelGravityAccelBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
     }
   }
 
-  auto run_grav_grid = [&](Eint g1) {
+  auto run_grav_grid = [&](int g1) {
     START_LOAD_TIMER;
     const bool is_loc_g = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
     if (!use_grav_pot_batch || !is_loc_g) {
@@ -204,11 +203,11 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
 }
 
 bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
-                                        const std::vector<Eint> &hydro_order, Eint NumberOfGrids,
-                                        Eint local_grids, Eint level, Eint LevelCycleCount[],
-                                        Eint NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                                        const std::vector<int> &hydro_order, int NumberOfGrids,
+                                        int local_grids, int level, int LevelCycleCount[],
+                                        int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
                                         TopGridData *MetaData,
-                                        std::vector<Eint> &remaining_grids_out) {
+                                        std::vector<int> &remaining_grids_out) {
   remaining_grids_out.clear();
   const int max_t = enzo_omp::max_threads();
   const bool use_gpu_ppm = enzo::target::gpu_active();
@@ -222,15 +221,15 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
        MetaData->TopGridRank == 3);
   const bool use_flat_ppm = (ppm_flat_eligible && (use_gpu_ppm || local_grids < 4 * max_t));
 
-  std::vector<Eint> heavy_ppm_grids;
+  std::vector<int> heavy_ppm_grids;
   if (ppm_flat_eligible && !use_flat_ppm) {
     double tot_hydro_act = 0.0;
-    for (Eint li = 0; li < local_grids; ++li) {
+    for (int li = 0; li < local_grids; ++li) {
       tot_hydro_act += static_cast<double>(Grids[hydro_order[li]]->GridData->GetActiveSize());
     }
     const double heavy_hydro_cut = tot_hydro_act / static_cast<double>(2 * max_t);
-    for (Eint idx = 0; idx < NumberOfGrids; ++idx) {
-      const Eint g1 = hydro_order[idx];
+    for (int idx = 0; idx < NumberOfGrids; ++idx) {
+      const int g1 = hydro_order[idx];
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         const double asz = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
         if (asz >= 32768.0 && asz > heavy_hydro_cut) {
@@ -247,35 +246,35 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     return false;
   }
 
-  const Eint n_flat_grids = use_flat_ppm ? local_grids : static_cast<Eint>(heavy_ppm_grids.size());
+  const int n_flat_grids = use_flat_ppm ? local_grids : static_cast<int>(heavy_ppm_grids.size());
 
   struct FlatPPMGrid {
-    Eint g1;
+    int g1;
     grid *g;
-    Eint dims[MAX_DIMENSION];
-    Eint nxz, nyz, nzz;
+    int dims[MAX_DIMENSION];
+    int nxz, nyz, nzz;
     std::int64_t GridGlobalStart[MAX_DIMENSION];
     Real *CellWidthTemp[MAX_DIMENSION];
-    Eint GravityOn;
-    Eint NumberOfColours;
-    Eint colnum[MAX_NUMBER_OF_BARYON_FIELDS];
+    int GravityOn;
+    int NumberOfColours;
+    int colnum[MAX_NUMBER_OF_BARYON_FIELDS];
     Real MinimumSupportEnergyCoefficient;
     Real *Pressure;
-    Eint size;
+    int size;
     bool prepped;
   };
 
   std::vector<FlatPPMGrid> fgrids(static_cast<std::size_t>(n_flat_grids));
   std::size_t tot_p = 0;
   std::size_t tot_cw = 0;
-  Eint n_tasks[3] = {0, 0, 0};
-  for (Eint li = 0; li < n_flat_grids; ++li) {
-    const Eint g1 = use_flat_ppm ? hydro_order[li] : heavy_ppm_grids[li];
+  int n_tasks[3] = {0, 0, 0};
+  for (int li = 0; li < n_flat_grids; ++li) {
+    const int g1 = use_flat_ppm ? hydro_order[li] : heavy_ppm_grids[li];
     grid *g = Grids[g1]->GridData;
     fgrids[li].g1 = g1;
     fgrids[li].g = g;
-    Eint sz = 1;
-    for (Eint d = 0; d < 3; ++d) {
+    int sz = 1;
+    for (int d = 0; d < 3; ++d) {
       fgrids[li].dims[d] = g->GetGridDimension(d);
       sz *= fgrids[li].dims[d];
       tot_cw += static_cast<std::size_t>(fgrids[li].dims[d]);
@@ -300,34 +299,34 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   enzo::ScratchScope flat_scratch;
   Real *p_ptr = use_ss_ppm ? nullptr : flat_scratch.alloc<Real>(tot_p);
   Real *cw_ptr = flat_scratch.alloc<Real>(tot_cw);
-  std::vector<std::pair<Eint, Eint>> tasks[3];
+  std::vector<std::pair<int, int>> tasks[3];
   if (!use_ss_ppm) {
-    for (Eint d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d) {
       tasks[d].reserve(static_cast<std::size_t>(n_tasks[d]));
     }
   }
-  for (Eint li = 0; li < n_flat_grids; ++li) {
+  for (int li = 0; li < n_flat_grids; ++li) {
     if (!use_ss_ppm) {
       fgrids[li].Pressure = p_ptr;
       p_ptr += fgrids[li].size;
     }
-    for (Eint d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d) {
       fgrids[li].CellWidthTemp[d] = cw_ptr;
       cw_ptr += fgrids[li].dims[d];
     }
     if (!use_ss_ppm) {
       if (fgrids[li].nxz > 1) {
-        for (Eint k = 0; k < fgrids[li].dims[2]; ++k) {
+        for (int k = 0; k < fgrids[li].dims[2]; ++k) {
           tasks[0].emplace_back(li, k);
         }
       }
       if (fgrids[li].nyz > 1) {
-        for (Eint i = 0; i < fgrids[li].dims[0]; ++i) {
+        for (int i = 0; i < fgrids[li].dims[0]; ++i) {
           tasks[1].emplace_back(li, i);
         }
       }
       if (fgrids[li].nzz > 1) {
-        for (Eint j = 0; j < fgrids[li].dims[1]; ++j) {
+        for (int j = 0; j < fgrids[li].dims[1]; ++j) {
           tasks[2].emplace_back(li, j);
         }
       }
@@ -335,14 +334,14 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   }
 
   TIMER_START("SolveHydroEquations");
-  const Eint ixyz = LevelCycleCount[level] % 3;
-  Eint prep_fail = FALSE;
-  Eint failed_dir = -1;
-  Eint failed_slice = -1;
+  const int ixyz = LevelCycleCount[level] % 3;
+  int prep_fail = FALSE;
+  int failed_dir = -1;
+  int failed_slice = -1;
 
   if (use_ss_ppm) {
     std::vector<grid *> b_grids(static_cast<std::size_t>(n_flat_grids));
-    for (Eint li = 0; li < n_flat_grids; ++li) {
+    for (int li = 0; li < n_flat_grids; ++li) {
       b_grids[li] = fgrids[li].g;
     }
     if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids) == FAIL) {
@@ -350,7 +349,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
     if (!prep_fail) {
       enzo::device_pool::ScopedBatchZero batch_zero_subflux;
-      for (Eint li = 0; li < n_flat_grids; ++li) {
+      for (int li = 0; li < n_flat_grids; ++li) {
         FlatPPMGrid &fg = fgrids[li];
         if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1],
                                         level, fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn,
@@ -363,15 +362,15 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       batch_zero_subflux.flush();
     }
     if (!prep_fail) {
-      std::vector<Eint> b_nsub(static_cast<std::size_t>(n_flat_grids));
+      std::vector<int> b_nsub(static_cast<std::size_t>(n_flat_grids));
       std::vector<fluxes *const *> b_sflux(static_cast<std::size_t>(n_flat_grids));
       std::vector<const std::int64_t *> b_ggs(static_cast<std::size_t>(n_flat_grids));
       std::vector<const Real *const *> b_cw(static_cast<std::size_t>(n_flat_grids));
-      std::vector<Eint> b_grav(static_cast<std::size_t>(n_flat_grids));
-      std::vector<Eint> b_ncol(static_cast<std::size_t>(n_flat_grids));
-      std::vector<const Eint *> b_colnum(static_cast<std::size_t>(n_flat_grids));
+      std::vector<int> b_grav(static_cast<std::size_t>(n_flat_grids));
+      std::vector<int> b_ncol(static_cast<std::size_t>(n_flat_grids));
+      std::vector<const int *> b_colnum(static_cast<std::size_t>(n_flat_grids));
       std::vector<Real> b_minsup(static_cast<std::size_t>(n_flat_grids));
-      for (Eint li = 0; li < n_flat_grids; ++li) {
+      for (int li = 0; li < n_flat_grids; ++li) {
         FlatPPMGrid &fg = fgrids[li];
         b_nsub[li] = NumberOfSubgrids[fg.g1];
         b_sflux[li] = SubgridFluxesEstimate[fg.g1];
@@ -404,11 +403,11 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
       return true;
     };
 
-    auto run_sweep_slice = [&](Eint dir, Eint ti) {
-      const Eint li = tasks[dir][ti].first;
-      const Eint sl = tasks[dir][ti].second;
+    auto run_sweep_slice = [&](int dir, int ti) {
+      const int li = tasks[dir][ti].first;
+      const int sl = tasks[dir][ti].second;
       FlatPPMGrid &fg = fgrids[li];
-      Eint rc = SUCCESS;
+      int rc = SUCCESS;
       if (dir == 0) {
         rc = fg.g->xEulerSweep(sl, NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1],
                                fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn,
@@ -437,7 +436,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 
     {
       enzo_omp::ScopedNestedGuard single_guard(1, max_t);
-      for (Eint li = 0; li < n_flat_grids; ++li) {
+      for (int li = 0; li < n_flat_grids; ++li) {
         FlatPPMGrid &fg = fgrids[li];
         if (n_flat_grids == 1 || fg.size >= 32768) {
           if (!prep_host_ppm_grid(fg)) {
@@ -460,13 +459,13 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-          for (Eint li = 0; li < n_flat_grids; ++li) {
+          for (int li = 0; li < n_flat_grids; ++li) {
             FlatPPMGrid &fg = fgrids[li];
             if (fg.prepped) {
               continue;
             }
-            const Eint rc =
-                exc_guard.run([&]() -> Eint { return prep_host_ppm_grid(fg) ? SUCCESS : FAIL; });
+            const int rc =
+                exc_guard.run([&]() -> int { return prep_host_ppm_grid(fg) ? SUCCESS : FAIL; });
             if (rc == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -477,15 +476,15 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
         }
 
         if (!prep_fail && !exc_guard.failed()) {
-          for (Eint step = 0; step < 3; ++step) {
-            const Eint dir = (ixyz + step) % 3;
-            const Eint nt = static_cast<Eint>(tasks[dir].size());
+          for (int step = 0; step < 3; ++step) {
+            const int dir = (ixyz + step) % 3;
+            const int nt = static_cast<int>(tasks[dir].size());
             if (n_flat_grids == 1) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-              for (Eint ti = 0; ti < nt; ++ti) {
-                exc_guard.run([&]() -> Eint {
+              for (int ti = 0; ti < nt; ++ti) {
+                exc_guard.run([&]() -> int {
                   run_sweep_slice(dir, ti);
                   return SUCCESS;
                 });
@@ -494,8 +493,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-              for (Eint ti = 0; ti < nt; ++ti) {
-                exc_guard.run([&]() -> Eint {
+              for (int ti = 0; ti < nt; ++ti) {
+                exc_guard.run([&]() -> int {
                   run_sweep_slice(dir, ti);
                   return SUCCESS;
                 });
@@ -509,8 +508,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-            for (Eint li = 0; li < n_flat_grids; ++li) {
-              exc_guard.run([&]() -> Eint {
+            for (int li = 0; li < n_flat_grids; ++li) {
+              exc_guard.run([&]() -> int {
                 return fgrids[li].g->ComputePressure(fgrids[li].g->ReturnTime(),
                                                      fgrids[li].Pressure);
               });
@@ -539,8 +538,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   return use_flat_ppm;
 }
 
-Eint LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                            PhysicsBatchState &state_out) {
+int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,
+                                           PhysicsBatchState &state_out) {
   state_out.batched_rate_cool = false;
   state_out.batched_update_particles = false;
   state_out.skip_star_handler.clear();
@@ -557,14 +556,14 @@ Eint LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], Eint Number
       ProblemType != 62) {
     std::vector<grid *> phys_grids;
     phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
-    for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         phys_grids.push_back(Grids[g1]->GridData);
       }
     }
     if (!phys_grids.empty()) {
-      if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(),
-                                             static_cast<Eint>(phys_grids.size()), FALSE) == FAIL) {
+      if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(), static_cast<int>(phys_grids.size()),
+                                             FALSE) == FAIL) {
         return FAIL;
       }
     }
@@ -576,19 +575,19 @@ Eint LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], Eint Number
   return SUCCESS;
 }
 
-void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], Eint NumberOfGrids) {
+void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int NumberOfGrids) {
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0) {
     return;
   }
   if (!ComovingExpansionTermsLevelDevice(Grids, NumberOfGrids)) {
-    for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       Grids[g1]->GridData->ComovingExpansionTerms();
     }
   }
 }
 
-bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
-                                            SiblingGridList SiblingList[], Eint NumberOfGrids,
+bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                            SiblingGridList SiblingList[], int NumberOfGrids,
                                             TopGridData *MetaData, bool use_fast_sib) {
   if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 || UseMHDCT) {
     return false;

@@ -35,16 +35,16 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-extern Eint LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
+extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 //int LastTimestepUseHII = FALSE;
 Real LastPhotonDT[2] = {-1, -1};
 
-Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                      Real dtLevelAbove, Eint level) {
+int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                     Real dtLevelAbove, int level) {
   if (RadiativeTransferAdaptiveTimestep == FALSE && dtPhoton != FLOAT_UNDEFINED)
     return SUCCESS;
 
-  const Eint MaxStepsPerHydroStep = 8;
+  const int MaxStepsPerHydroStep = 8;
   Real PhotonCourantFactor;
 
   switch (RadiativeTransferAdaptiveTimestep) {
@@ -64,7 +64,7 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
   const Real MaxDTDecrease = 1e-10;
 
   LevelHierarchyEntry *Temp;
-  Eint l, maxLevel, ncells_rad;
+  int l, maxLevel, ncells_rad;
   FLOAT HydroTime;
   const Real unchangedLimit = 0.1 * PhotonCourantFactor * huge_number;
   const Real lowerLimit = MaxDTDecrease * LastPhotonDT[0];
@@ -127,7 +127,7 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
   }
 
   if (RadiativeTransferHIIRestrictedTimestep || RadiativeTransferAdaptiveTimestep == 2) {
-    const Eint nloc = static_cast<Eint>(all_local_grids.size());
+    const int nloc = static_cast<int>(all_local_grids.size());
     // Calculate timestep by limiting to a max change in HII
     if (RadiativeTransferHIIRestrictedTimestep && nloc > 0) {
       Real local_dt = dtPhoton;
@@ -135,7 +135,7 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
 #pragma omp parallel for if (nloc > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
     reduction(min : local_dt)
 #endif
-      for (Eint gi = 0; gi < nloc; gi++) {
+      for (int gi = 0; gi < nloc; gi++) {
         Real gdt = all_local_grids[gi]->ComputePhotonTimestepHII(
             DensityUnits, LengthUnits, VelocityUnits, afloat, MetaData->GlobalMaximumkphIfront);
         if (gdt > lowerLimit && gdt < local_dt)
@@ -152,7 +152,7 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
 #pragma omp parallel for if (nloc > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
     reduction(min : local_dt)
 #endif
-      for (Eint gi = 0; gi < nloc; gi++) {
+      for (int gi = 0; gi < nloc; gi++) {
         Real gdt = all_local_grids[gi]->ComputePhotonTimestepTau(DensityUnits, LengthUnits,
                                                                  VelocityUnits, afloat);
         if (gdt > lowerLimit && gdt < local_dt)
@@ -193,13 +193,13 @@ Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGrid
     for (Temp = LevelArray[maxLevel]; Temp; Temp = Temp->NextGridThisLevel)
       if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber)
         maxlev_grids.push_back(Temp->GridData);
-    const Eint nml = static_cast<Eint>(maxlev_grids.size());
+    const int nml = static_cast<int>(maxlev_grids.size());
     Real local_dt = dtPhoton;
 #ifdef _OPENMP
 #pragma omp parallel for if (nml > 1 && !enzo::target::gpu_active()) schedule(dynamic, 1) \
     reduction(min : local_dt)
 #endif
-    for (Eint gi = 0; gi < nml; gi++) {
+    for (int gi = 0; gi < nml; gi++) {
       Real gdt = maxlev_grids[gi]->ComputePhotonTimestep();
       if (gdt < local_dt)
         local_dt = gdt;

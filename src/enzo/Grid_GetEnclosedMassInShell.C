@@ -27,16 +27,16 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
-                                  Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
-                                  Real AvgVelocity[]) {
+int grid::GetEnclosedMassInShell(Star *star, Real radius0, Real radius1, Real &mass,
+                                 Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
+                                 Real AvgVelocity[]) {
   return this->GetEnclosedMassInShell(star->pos, radius0, radius1, mass, metallicity2, metallicity3,
                                       coldgas_mass, AvgVelocity, star->ReturnFeedbackFlag());
 }
 
-Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &mass,
-                                  Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
-                                  Real AvgVelocity[], Eint feedback_flag) {
+int grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &mass,
+                                 Real &metallicity2, Real &metallicity3, Real &coldgas_mass,
+                                 Real AvgVelocity[], int feedback_flag) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -44,7 +44,7 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
      overlap with a sphere of radius=radius1 but not be completely
      contained in a sphere with radius=radius0 */
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   FLOAT DomainWidth[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -62,8 +62,8 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
     bool outer_dim = false;
     FLOAT min_max_d = FLOAT(0);
     bool first_shift = true;
-    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
-    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
+    const int max_shift = periodic_axis[dim] ? 1 : 0;
+    for (int shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = pos[dim] + shift * DomainWidth[dim];
       if (p - radius1 <= GridRightEdge[dim] && p + radius1 >= GridLeftEdge[dim])
         outer_dim = true;
@@ -87,7 +87,7 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
                                                   : enzo::target::AccessMode::kReadOnly);
   this->DebugCheck((char *)"Grid_GetEnclosedMass");
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -103,16 +103,16 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
       (Real)(double(LengthUnits * CellWidthTemp) * double(LengthUnits * CellWidthTemp) *
              double(LengthUnits * CellWidthTemp) * double(DensityUnits) / SolarMass);
 
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-  Eint Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
-  Eint GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
-  Eint ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
+  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  int Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+  int GENum = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
+  int ColorField = FindField(ForbiddenRefinement, FieldType, NumberOfBaryonFields);
   if ((ColorField < 0) && (feedback_flag == COLOR_FIELD))
     ENZO_FAIL("Couldn't Find Color Field!");
 
   /* Find metallicity field and set flag. */
 
-  Eint MetallicityField = FALSE, MetalNum;
+  int MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
@@ -120,7 +120,7 @@ Eint grid::GetEnclosedMassInShell(FLOAT *pos, Real radius0, Real radius1, Real &
 
   /* Find SN colour field */
 
-  Eint UseColour = FALSE, SNColourNum;
+  int UseColour = FALSE, SNColourNum;
   if ((SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields)) != -1)
     UseColour = TRUE;
   else

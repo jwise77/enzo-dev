@@ -23,43 +23,41 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 //#define IO_LOG
 
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint &Attribute, FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Real &Attribute, FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int32_t &Attribute,
-                        FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int64_t &Attribute,
-                        FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, float &Attribute,
-                        FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, double &Attribute,
-                        FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, long double &Attribute,
-                        FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint Attribute[],
-                        Eint NumberOfElements, FILE *log_fptr);
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute[],
-                        FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute, FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Real &Attribute, FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int32_t &Attribute,
+                       FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int64_t &Attribute,
+                       FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, float &Attribute, FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, double &Attribute,
+                       FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, long double &Attribute,
+                       FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int Attribute[],
+                       int NumberOfElements, FILE *log_fptr);
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute[], FILE *log_fptr);
 
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FILE *log_fptr);
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr);
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], FILE *log_fptr);
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE *log_fptr);
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr);
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], FILE *log_fptr);
 
-Eint grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, Eint GridID, Eint &Task,
-                                        Eint &NextGridThisLevelID, Eint &NextGridNextLevelID,
-                                        char DataFilename[], FILE *log_fptr) {
+int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
+                                       int &NextGridThisLevelID, int &NextGridNextLevelID,
+                                       char DataFilename[], FILE *log_fptr) {
   char GroupName[MAX_LINE_LENGTH];
 
-  Eint level;
+  int level;
 
   hid_t group_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -132,13 +130,13 @@ Eint grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, Eint GridID, Eint &Task,
 
   // If HierarchyFile has different Ghostzones (which should be a parameter not a macro ...)
   // (useful in a restart with different hydro/mhd solvers)
-  Eint ghosts = NumberOfGhostZones;
+  int ghosts = NumberOfGhostZones;
   if (GridStartIndex[0] != ghosts) {
     if (GridID < 2)
       enzo::print(stderr,
                   "Grid_ReadHierarchyInformationHDF5: Adjusting Ghostzones which in the HDF5 "
                   "hierarchy file did not match the selected HydroMethod.\n");
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       GridDimension[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1 + 2 * ghosts;
       GridStartIndex[dim] = ghosts;
       GridEndIndex[dim] = GridStartIndex[dim] + GridDimension[dim] - 1 - 2 * ghosts;
@@ -159,13 +157,13 @@ Eint grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, Eint GridID, Eint &Task,
 // HDF5 utility routines (to read attributes and datasets)
 
 // 32-bit int (Eint32)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int32_t &Attribute,
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int32_t &Attribute,
+                       FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -186,13 +184,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int32_t 
 }
 
 // 64-bit int (Eint64)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int64_t &Attribute,
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int64_t &Attribute,
+                       FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -213,13 +211,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, std::int64_t 
 }
 
 // 32-bit float (Eflt32)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, float &Attribute,
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, float &Attribute,
+                       FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -239,13 +237,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, float &Attrib
 }
 
 // 64-bit float (Eflt64)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, double &Attribute,
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, double &Attribute,
+                       FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -266,13 +264,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, double &Attri
 }
 
 // 128-bit float (Eflt128)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, long double &Attribute,
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, long double &Attribute,
+                       FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -293,13 +291,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, long double &
 }
 
 // int vector
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint Attribute[],
-                        Eint NumberOfElements, FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int Attribute[],
+                       int NumberOfElements, FILE *log_fptr) {
   hid_t attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 1;
+  int io_log = 1;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -308,7 +306,7 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint Attribut
   if (io_log)
     enzo::print(log_fptr, "H5Aopen_name: attr_id = {}\n", attr_id);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), Attribute);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), Attribute);
   if (io_log)
     enzo::print(log_fptr, "H5Aread: status = {}\n", h5_status);
 
@@ -320,13 +318,13 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, Eint Attribut
 }
 
 // string (char vector)
-Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute[],
-                        FILE *log_fptr) {
+int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribute[],
+                       FILE *log_fptr) {
   hid_t attr_id, string_type_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -349,12 +347,12 @@ Eint HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, char Attribut
 }
 
 // int
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FILE *log_fptr) {
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int &Dataset, FILE *log_fptr) {
   hid_t dset_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -363,8 +361,8 @@ Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FI
   if (io_log)
     enzo::print(log_fptr, "H5Dopen: dset_id = {}\n", dset_id);
 
-  h5_status = H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                      (void *)&Dataset);
+  h5_status =
+      H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)&Dataset);
   if (io_log)
     enzo::print(log_fptr, "H5Dread: status = {}\n", h5_status);
 
@@ -376,12 +374,12 @@ Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint &Dataset, FI
 }
 
 // int vector
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], FILE *log_fptr) {
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, int Dataset[], FILE *log_fptr) {
   hid_t dset_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -391,7 +389,7 @@ Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], F
     enzo::print(log_fptr, "H5Dopen: dset_id = {}\n", dset_id);
 
   h5_status =
-      H5Dread(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)Dataset);
+      H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)Dataset);
   if (io_log)
     enzo::print(log_fptr, "H5Dread: status = {}\n", h5_status);
 
@@ -403,12 +401,12 @@ Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, Eint Dataset[], F
 }
 
 // FLOAT vector
-Eint HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], FILE *log_fptr) {
+int HDF5_ReadDataset(hid_t group_id, const char *DatasetName, FLOAT Dataset[], FILE *log_fptr) {
   hid_t dset_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif

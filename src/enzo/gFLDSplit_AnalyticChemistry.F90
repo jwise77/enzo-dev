@@ -31,11 +31,11 @@ subroutine gFLDSplit_AnalyticChemistry(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, PType, Nchem, NTempBins, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, PType, Nchem, NTempBins, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: CompA, CompXray, CompTemp
@@ -180,11 +180,11 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: CompA, CompXray, CompTemp
@@ -204,7 +204,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, l, sweeps, sweeps2
+  integer(kind=4) :: i, j, k, l, sweeps, sweeps2
   real(kind=real64) :: zr, Comp1, Comp2, CompX, CompT, KEconst, eint, gam
   real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
   real(kind=real64) :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn
@@ -298,7 +298,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                         res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
                    Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                 eint, 0.0e0_real64, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                               Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -328,7 +328,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                         res_HeI, res_HeII, Ernew, ecnew, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, &
                    Erold, ecold, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                 eint, 0.0e0_real64, ecsrc, 0.0e0_real64, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                                 Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -385,7 +385,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                                res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
                           Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                        eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                               Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -416,7 +416,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                                res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
                           Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                        eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                                 Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -481,7 +481,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
                                    rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
-                                         HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
+                                               HydFrac, Model, 0, aval, dadt, Comp1, Comp2, CompX, &
                                                CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
                                                k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, &
@@ -517,7 +517,7 @@ subroutine gFLDSplit_AnalyticChemistry1(Er, ec, HI, HeI, HeII, Er0, ec0, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
                                    rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
-                                         HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
+                                               HydFrac, Model, 0, aval, dadt, Comp1, Comp2, CompX, &
                                                  CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
                                                  k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, &
@@ -635,11 +635,11 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: DenUnits, VelUnits, ErUnits, NiUnits, ecScale
@@ -651,7 +651,7 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, Tidx, Tidxp
   real(kind=real64) :: KEconst, eint, HydFrac, deltat, int1, int2, int3
   real(kind=real64) :: dUn, rUn, nUn, res_Er, res_HI, aval, dadt, Ernew, HInew
   real(kind=real64) :: Erold, HIold, rhoval, HIsrc, T, lamT, lTemp
@@ -694,7 +694,7 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
   lTempE = log(TempEnd)
   dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
   lTemp = min(max(log(T), lTempS), lTempE)
-  Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+  Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
   Tidxp = Tidx + 1
   Tl = lTempS + (Tidx - 1)*dlTemp
   Tr = lTempS + Tidx*dlTemp
@@ -722,7 +722,7 @@ subroutine gFLDSplit_AnalyticChemistry4(Er, HI, Er0, HI0, dt, vx, vy, vz, &
 
         ! call the local residual routine
         call gFLDProblem_AnalyticLocResid4(res_Er, res_HI, Ernew, HInew, &
-                              Erold, HIold, deltat, rhoval, 0.0e0_real64, HIsrc, HydFrac, 0_IKIND, &
+                                    Erold, HIold, deltat, rhoval, 0.0e0_real64, HIsrc, HydFrac, 0, &
                                            aval, dadt, int1, int2, int3, k1, k2, dUn, rUn, nUn, ier)
 
         ! check the error flag
@@ -790,11 +790,11 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, PType, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, PType, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, gamma
   R_PREC, intent(in) :: DenUnits, VelUnits, TimeUnits, LenUnits, &
@@ -805,7 +805,7 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, l
+  integer(kind=4) :: i, j, k, l
   real(kind=real64) :: zr, KEconst, eint, gam, deltat, aUn, dUn, vUn, lUn, tUn, rUn
   real(kind=real64) :: eUn, nUn, kap, res_Er, res_ec, aval, dadt, Ernew, ecnew
   real(kind=real64) :: Erold, ecold, rhoval, ecsrc
@@ -852,7 +852,7 @@ subroutine gFLDSplit_AnalyticChemistry10(Er, ec, Er0, ec0, dt, vx, vy, &
         ! call the local residual routine
         call gFLDProblem_AnalyticLTEResid(res_Er, res_ec, Ernew, &
                                           ecnew, Erold, ecold, deltat, rhoval, eint, 0.0e0_real64, &
-                                          ecsrc, kap, gam, Model, PType, 0_IKIND, aval, dadt, aUn, &
+                                          ecsrc, kap, gam, Model, PType, 0, aval, dadt, aUn, &
                                           dUn, lUn, tUn, rUn, eUn, nUn, ier)
 
         ! check the error flag
@@ -952,11 +952,11 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, DualEnergy, ESpectrum
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, DualEnergy, ESpectrum
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, dx, dy, dz, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: CompA, CompXray, CompTemp
@@ -978,7 +978,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 !--------------
 ! locals
-  INTG_PREC :: ijk, i, j, k, l, l2, sweeps, sweeps2, lmax, lmin, lsum, Tidx, Tidxp
+  integer(kind=4) :: ijk, i, j, k, l, l2, sweeps, sweeps2, lmax, lmin, lsum, Tidx, Tidxp
   real(kind=real64) :: chmin, chmax, chsum, eint, gam
   real(kind=real64) :: FPtol, lam, lam2, change, zr, Comp1, Comp2, CompX, CompT, KEconst
   real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
@@ -1059,7 +1059,7 @@ subroutine gFLDSplit_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
     lTempE = log(TempEnd)
     dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
     lTemp = min(max(log(T), lTempS), lTempE)
-    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
     Tidxp = Tidx + 1
     Tl = lTempS + (Tidx - 1)*dlTemp
     Tr = lTempS + Tidx*dlTemp
@@ -1513,8 +1513,8 @@ subroutine gFLDProblem_AnalyticLTEResid(Erres, ecres, Er, ec, Er0, ec0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Model, PType, ESpectrum
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, PType, ESpectrum
+  integer(kind=4), intent(out) :: ier
   real(kind=real64), intent(in) :: a, adot
   real(kind=real64), intent(in) :: dt, gamma, kappa
   real(kind=real64), intent(in) :: DenUnits, TimeUnits, LenUnits, &

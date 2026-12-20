@@ -12,7 +12,7 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
-Eint gFLDProblem::SetupBoundary(Eint Dim, Eint Face, Eint BdryConst, Real *BdryData) {
+int gFLDProblem::SetupBoundary(int Dim, int Face, int BdryConst, Real *BdryData) {
   return enzo::fld::SetupBoundaryFace(rank, LocDims, EBdryVals, Dim, Face, BdryConst, BdryData,
                                       "gFLDProblem_SetupBoundary");
 }

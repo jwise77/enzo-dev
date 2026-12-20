@@ -20,11 +20,11 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr) {
+int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr) {
   hid_t attr_id;
   hid_t attr_dsp_id;
   hid_t attr_type_id;
@@ -34,9 +34,9 @@ Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE
   const char *NoString = "none";
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   if (io_log)

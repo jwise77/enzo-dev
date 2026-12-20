@@ -34,12 +34,11 @@
 #define N 8
 #define ANGULAR_MOMENTUM_ACCRETION 0
 #define DEBUG_AP 0
-Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
-                              Real AccretionRate, Real *AccretedMass, Real *DeltaV,
-                              FLOAT KernelRadius, FLOAT KernelNormalization,
-                              Real MaxAccretionRate) {
+int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
+                             Real AccretionRate, Real *AccretedMass, Real *DeltaV,
+                             FLOAT KernelRadius, FLOAT KernelNormalization, Real MaxAccretionRate) {
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  Eint index = 0, numcells = 0;
+  int index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
   Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], eint, eintnew;
@@ -47,7 +46,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
 
   Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
   double totalmass_before = 0.0;
-  Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
   /* Set the units. */
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
@@ -64,19 +63,19 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
   }
-  Eint SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
-       Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+  int SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+      Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
   if (this->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
   }
-  constexpr Eint kNumColour = 7;
-  const Eint colour_fields[kNumColour] = {SNColourNum,     Metal2Num,    MetalIaNum,
-                                          MetalIINum,      MBHColourNum, Galaxy1ColourNum,
-                                          Galaxy2ColourNum};
+  constexpr int kNumColour = 7;
+  const int colour_fields[kNumColour] = {SNColourNum,     Metal2Num,    MetalIaNum,
+                                         MetalIINum,      MBHColourNum, Galaxy1ColourNum,
+                                         Galaxy2ColourNum};
   MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   /* Calculate cell volume */
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     CellVolume *= (double)CellWidth[dim][0];
   }
   FLOAT xparticle[3] = {ThisParticle->ReturnPosition()[0], ThisParticle->ReturnPosition()[1],
@@ -85,8 +84,8 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
                        ThisParticle->ReturnVelocity()[2]};
   double mparticle = ThisParticle->ReturnMass() * CellVolume;
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -113,10 +112,10 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
     return SUCCESS;
   }
   bool reached_max_accretion = false;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2] && !reached_max_accretion; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1] && !reached_max_accretion; j++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2] && !reached_max_accretion; k++) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1] && !reached_max_accretion; j++) {
       index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         rhocell = BaryonField[DensNum][index];
         mcell = rhocell * CellVolume;
         if (mcell < TINY_NUMBER || rhocell <= SmallRhoFac * SmallRho) {
@@ -155,7 +154,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
 	   * Calculate the specific angular momentum of each point particle 
 	   * in each cell. 
 	   */
-          Eint numpoints = 0;
+          int numpoints = 0;
 
           FLOAT CLEdge[3] = {CellLeftEdge[0][i], CellLeftEdge[1][j], CellLeftEdge[2][k]};
           if (radius < CellWidth[0][0]) { /* Host cell */
@@ -228,7 +227,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
             enzo::subgrid::ScaleMultiSpeciesAtCell(BaryonField, index, MultiSpecies, sp,
                                                    density_change);
           }
-          for (Eint colour = 0; colour < kNumColour; colour++) {
+          for (int colour = 0; colour < kNumColour; colour++) {
             if (colour_fields[colour] >= 0) {
               BaryonField[colour_fields[colour]][index] =
                   static_cast<Real>(BaryonField[colour_fields[colour]][index] * density_change);
@@ -300,7 +299,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
     return SUCCESS;
   }
   /* Calculate mass weighted average velocity inside accretion sphere. */
-  for (Eint i = 0; i < 3; i++)
+  for (int i = 0; i < 3; i++)
     AveragedVelocity[i] /= totalmass_before;
 
 #if DEBUG_AP
@@ -341,7 +340,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
                    (mparticle + cumulative_accreted_mass);
   NewVelocity[2] = (mparticle * vparticle[2] + cumulative_accreted_mass * AveragedVelocity[2]) /
                    (mparticle + cumulative_accreted_mass);
-  for (Eint i = 0; i < 3; i++)
+  for (int i = 0; i < 3; i++)
     DeltaV[i] = NewVelocity[i] - vparticle[i];
 
 #if DEBUG_AP
@@ -366,7 +365,7 @@ Eint grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionR
   SSLinearMomentumAfter[1] = (mparticle + cumulative_accreted_mass) * NewVelocity[1];
   SSLinearMomentumAfter[2] = (mparticle + cumulative_accreted_mass) * NewVelocity[2];
 
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     TotalLinearMomentumBefore[i] = SSLinearMomentumBefore[i] + GasLinearMomentumBefore[i];
     TotalLinearMomentumAfter[i] = SSLinearMomentumAfter[i] + GasLinearMomentumAfter[i];
     TotalAngularMomentumBefore[i] = SSAngularMomentumBefore[i] + GasAngularMomentumBefore[i];

@@ -26,12 +26,12 @@ EXTERN Real GlobalDensityUnits;
 EXTERN Real GlobalTimeUnits;
 
 #ifdef __cplusplus
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
-                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                      Real *TimeUnits, Real *VelocityUnits, FLOAT Time);
 #endif
 
 #endif

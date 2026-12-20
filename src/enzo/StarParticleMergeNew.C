@@ -38,11 +38,11 @@ Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStar(Star *&Node);
 
-Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
+int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Star *ThisStar, *OtherStar, *LastStar, *MoveStar;
   Real rmerge2, rmerge2o, dx, dx2;
   FLOAT TimeNow = 0.0;
-  Eint level;
+  int level;
 
   /* Get the time at the finest level */
 

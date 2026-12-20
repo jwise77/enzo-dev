@@ -43,8 +43,8 @@
 
 /* function prototypes */
 
-Eint CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
-                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time) {
+int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
+                      Real *TimeUnits, Real *VelocityUnits, FLOAT Time) {
   /* From the time, compute the current redshift. */
 
   FLOAT a, dadt;

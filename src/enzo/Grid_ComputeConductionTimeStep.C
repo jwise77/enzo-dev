@@ -63,12 +63,12 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
-  const Eint DensNum = ctx.hydro.Dens;
+  const int DensNum = ctx.hydro.Dens;
   const Real DensityUnits = ctx.units.DensityUnits;
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real TimeUnits = ctx.units.TimeUnits;
   const Real VelocityUnits = ctx.units.VelocityUnits;
-  Eint grid_index, right_side_index;
+  int grid_index, right_side_index;
 
   enzo::ScratchScope scratch;
   Real *Temp = scratch.alloc<Real>(static_cast<std::size_t>(ctx.size));
@@ -99,8 +99,8 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   cfzero.T = cfzero.dT = cfzero.kappa = cfzero.dedt = cfzero.rho = 0.0;
 
   // Find shortest time scale on the grid patch
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim] - 1;
   }
@@ -119,10 +119,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
      Grid_ComputeHeat. */
 
   if (GridRank > 0) {
-    for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
-      for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
+    for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
+      for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
         r = cfzero;
-        for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+        for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
           l = r;
 
           grid_index = ELT(i, j, k);
@@ -154,10 +154,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   }  // if (GridRank>0)
 
   if (GridRank > 1) {
-    for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
-      for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
+    for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
+      for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
         r = cfzero;
-        for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
+        for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
           l = r;
 
           grid_index = ELT(i, j, k);
@@ -184,10 +184,10 @@ Real grid::ComputeConductionTimeStep(Real &dt) {
   }  // if (GridRank>1)
 
   if (GridRank > 2) {
-    for (Eint j = GridStart[1]; j <= GridEnd[1]; j++) {
-      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+    for (int j = GridStart[1]; j <= GridEnd[1]; j++) {
+      for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
         r = cfzero;
-        for (Eint k = GridStart[2]; k <= GridEnd[2]; k++) {
+        for (int k = GridStart[2]; k <= GridEnd[2]; k++) {
           l = r;
 
           grid_index = ELT(i, j, k);

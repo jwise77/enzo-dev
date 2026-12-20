@@ -20,9 +20,9 @@
 
 // function prototypes
 
-Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
+int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
 
-Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits) {
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits) {
   FLOAT TimeHubble0;
 
   /* Find Omega due to curvature. */

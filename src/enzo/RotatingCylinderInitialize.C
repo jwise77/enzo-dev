@@ -31,8 +31,8 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData) {
+int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData) {
   if (debug) {
     enzo::print("Entering RotatingCylinderInitialize\n");
     fflush(stdout);
@@ -47,7 +47,7 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   /* make sure it is 3D */
 
@@ -124,7 +124,7 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 
@@ -134,7 +134,7 @@ Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
           enzo::nint(
               (RotatingCylinderSubgridRight[dim] - RotatingCylinderSubgridLeft[dim]) /
               ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]))) *
-          Eint(enzo::pow(RefineBy, lev + 1));
+          int(enzo::pow(RefineBy, lev + 1));
 
     if (debug)
       enzo::print("RotatingCylinder:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,

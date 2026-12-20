@@ -24,15 +24,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CreateParticleTypeGrouping(hid_t ptype_dset, hid_t ptype_dspace, hid_t parent_group,
-                                      hid_t file_id) {
+int grid::CreateParticleTypeGrouping(hid_t ptype_dset, hid_t ptype_dspace, hid_t parent_group,
+                                     hid_t file_id) {
   if (NumberOfParticles <= 0)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
-  Eint CurrentParticleType = ParticleType[0];
-  Eint i;
+  int CurrentParticleType = ParticleType[0];
+  int i;
   hsize_t start[1], count[1];
   hid_t new_dset, new_dspace;
   hdset_reg_ref_t reference[1];

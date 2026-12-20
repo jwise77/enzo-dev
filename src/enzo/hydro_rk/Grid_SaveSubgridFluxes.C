@@ -26,12 +26,11 @@
 
 namespace {
 
-Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
-                             const Eint GridDimension[], const FLOAT GridLeftEdge[],
-                             FLOAT *const CellWidth[], FLOAT Time, Real dtFixed,
-                             fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real *Flux3D[],
-                             Eint flux, Real fluxcoef, Eint neq, bool is_mhd,
-                             Eint NumberOfBaryonFields) {
+int SaveRKSubgridFluxesImpl(grid &g, int ProcessorNumber, int GridRank, const int GridDimension[],
+                            const FLOAT GridLeftEdge[], FLOAT *const CellWidth[], FLOAT Time,
+                            Real dtFixed, fluxes *SubgridFluxes[], int NumberOfSubgrids,
+                            Real *Flux3D[], int flux, Real fluxcoef, int neq, bool is_mhd,
+                            int NumberOfBaryonFields) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfSubgrids <= 0) {
     return SUCCESS;
   }
@@ -46,8 +45,8 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
   opts.include_units = false;
   const auto ctx = g.BuildPhysicsContext(opts);
 
-  Eint bf_map[MAX_NUMBER_OF_BARYON_FIELDS];
-  for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+  int bf_map[MAX_NUMBER_OF_BARYON_FIELDS];
+  for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
     bf_map[i] = -1;
   }
   bf_map[iD] = ctx.hydro.Dens;
@@ -68,7 +67,7 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
     }
   }
 
-  Eint nfield = neq;
+  int nfield = neq;
   if (MultiSpecies) {
     bf_map[nfield++] = ctx.species.HI;
     bf_map[nfield++] = ctx.species.HII;
@@ -103,7 +102,7 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
     bf_map[nfield++] = ctx.colours.SNColour;
   }
 
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION], Dim[MAX_DIMENSION], Activesize[MAX_DIMENSION];
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION], Dim[MAX_DIMENSION], Activesize[MAX_DIMENSION];
 
   Activesize[0] = GridDimension[0] - 2 * NumberOfGhostZones;
   Activesize[1] = GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1;
@@ -117,13 +116,13 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
     }
   }
 
-  for (Eint subgrid = 0; subgrid < NumberOfSubgrids; ++subgrid) {
-    for (Eint dim = 0; dim < MAX_DIMENSION; ++dim) {
+  for (int subgrid = 0; subgrid < NumberOfSubgrids; ++subgrid) {
+    for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
       Start[dim] = 0;
       End[dim] = 0;
     }
 
-    for (Eint dim = 0; dim < GridRank; ++dim) {
+    for (int dim = 0; dim < GridRank; ++dim) {
       Start[dim] =
           SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][dim] -
           enzo::nint<std::int64_t>((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
@@ -133,28 +132,28 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
       End[flux] = Start[flux];
     }
 
-    for (Eint dim = 0; dim < MAX_DIMENSION; ++dim) {
+    for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
       Dim[dim] = End[dim] - Start[dim] + 1;
     }
 
-    Eint Offset = SubgridFluxes[subgrid]->RightFluxStartGlobalIndex[flux][flux] -
-                  SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][flux] + 1;
-    for (Eint dim = 0; dim < flux; ++dim) {
+    int Offset = SubgridFluxes[subgrid]->RightFluxStartGlobalIndex[flux][flux] -
+                 SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][flux] + 1;
+    for (int dim = 0; dim < flux; ++dim) {
       Offset *= (Activesize[dim] + 1);
     }
 
     const FLOAT dtdx = dtFixed / (a * CellWidth[flux][0]);
-    for (Eint rk_field = 0; rk_field < nfield; ++rk_field) {
-      const Eint bf_field = bf_map[rk_field];
+    for (int rk_field = 0; rk_field < nfield; ++rk_field) {
+      const int bf_field = bf_map[rk_field];
       if (bf_field < 0 || bf_field >= NumberOfBaryonFields) {
         continue;
       }
-      for (Eint k = Start[2]; k <= End[2]; ++k) {
-        for (Eint j = Start[1]; j <= End[1]; ++j) {
-          for (Eint i = Start[0]; i <= End[0]; ++i) {
-            const Eint iflux =
+      for (int k = Start[2]; k <= End[2]; ++k) {
+        for (int j = Start[1]; j <= End[1]; ++j) {
+          for (int i = Start[0]; i <= End[0]; ++i) {
+            const int iflux =
                 (k - Start[2]) * Dim[1] * Dim[0] + (j - Start[1]) * Dim[0] + (i - Start[0]);
-            const Eint igridflux =
+            const int igridflux =
                 i + j * (Activesize[0] + 1) + k * (Activesize[0] + 1) * (Activesize[1] + 1);
             SubgridFluxes[subgrid]->LeftFluxes[bf_field][flux][iflux] +=
                 fluxcoef * Flux3D[rk_field][igridflux] * dtdx;
@@ -171,15 +170,15 @@ Eint SaveRKSubgridFluxesImpl(grid &g, Eint ProcessorNumber, Eint GridRank,
 
 }  // namespace
 
-Eint grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real *Flux3D[],
-                             Eint flux, Real fluxcoef, Real /*dt*/) {
+int grid::SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids, Real *Flux3D[], int flux,
+                            Real fluxcoef, Real /*dt*/) {
   return SaveRKSubgridFluxesImpl(*this, ProcessorNumber, GridRank, GridDimension, GridLeftEdge,
                                  CellWidth, Time, dtFixed, SubgridFluxes, NumberOfSubgrids, Flux3D,
                                  flux, fluxcoef, NEQ_HYDRO, false, NumberOfBaryonFields);
 }
 
-Eint grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real *Flux3D[],
-                                Eint flux, Real fluxcoef, Real /*dt*/) {
+int grid::SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids, Real *Flux3D[],
+                               int flux, Real fluxcoef, Real /*dt*/) {
   return SaveRKSubgridFluxesImpl(*this, ProcessorNumber, GridRank, GridDimension, GridLeftEdge,
                                  CellWidth, Time, dtFixed, SubgridFluxes, NumberOfSubgrids, Flux3D,
                                  flux, fluxcoef, NEQ_MHD, true, NumberOfBaryonFields);

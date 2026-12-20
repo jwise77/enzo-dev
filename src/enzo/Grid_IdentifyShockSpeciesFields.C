@@ -25,7 +25,7 @@
 
 /* function prototypes */
 
-Eint grid::IdentifyShockSpeciesFields(Eint &MachNum, Eint &PSTempNum, Eint &PSDenNum) {
+int grid::IdentifyShockSpeciesFields(int &MachNum, int &PSTempNum, int &PSDenNum) {
   MachNum = PSTempNum = PSDenNum = 0;
 
   // Basic: Mach, CR Protons

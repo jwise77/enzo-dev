@@ -25,10 +25,10 @@
 #include "Grid.h"
 #include "EnzoGeometry.h"
 
-Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT RefinementRadius) {
+int grid::DepositRefinementZone(int level, FLOAT *ParticlePosition, FLOAT RefinementRadius) {
   /* Return if this grid is not on this processor. */
 
-  Eint dim, method = 0, ParticleMassMethod = 0, i, j, k, size = 1;
+  int dim, method = 0, ParticleMassMethod = 0, i, j, k, size = 1;
   Real MustRefineMass;
   bool overlaps[MAX_DIMENSION];
   FLOAT CellSize, LeftCorner[MAX_DIMENSION], RightCorner[MAX_DIMENSION];
@@ -102,7 +102,7 @@ Eint grid::DepositRefinementZone(Eint level, FLOAT *ParticlePosition, FLOAT Refi
 
   /* Loop over all cells and flag the ones that overlap the accretion zone */
 
-  Eint index;
+  int index;
 
   for (i = 0; i < GridDimension[0]; i++) {
     for (j = 0; j < GridDimension[1]; j++) {

@@ -36,7 +36,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke,
      &         idual, iexpand, nratec, idim, imethod, igammah, cool_method
         R_PREC    dt, aye, temstart, temend, fh, gammaha,
      &          utem, uxyz, urho, utim,
@@ -46,7 +46,7 @@ c
 c
 c  Parameters
 c
-        INTG_PREC itmax, ijk
+        integer(kind=4) itmax, ijk
         parameter (itmax = 5000, ijk = MAX_ANY_SINGLE_DIRECTION)
 
 #ifdef CONFIG_BFLOAT_4
@@ -61,14 +61,14 @@ c
 
 c  Locals
 c
-        INTG_PREC i, j, k, iter, nthreads, iter_err
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, iter, nthreads, iter_err
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC energy, dt2, ttmin
 c
 c  Slice locals
 c
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk), p2d(ijk),
      &       dtit(ijk), ttot(ijk), tgas(ijk), tgasold(ijk),
      &       cool(ijk), edot(ijk)
@@ -78,12 +78,12 @@ c=======================================================================
 c
 c     Loop over slices (in the k-direction)
 c
-        nthreads = 1_IKIND
+        nthreads = 1
 !$      nthreads = enzo_omp_inner_threads()
-        iter_err = 0_IKIND
+        iter_err = 0
 
-!$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& (ke - ks + 1_IKIND)*(je - js + 1_IKIND) .ge. 16_IKIND)
+!$omp parallel do if (nthreads .gt. 1 .and.
+!$omp& (ke - ks + 1)*(je - js + 1) .ge. 16)
 !$omp& collapse(2)
 !$omp& default(shared) private(k, j, i, iter, energy, dt2, ttmin,
 !$omp& indixe, t1, t2, logtem, tdef, p2d, dtit, ttot, tgas, tgasold,
@@ -193,7 +193,7 @@ c       Print warning if iteration count exceeds maximum
 c
             if (iter .gt. itmax) then
               write(6,*) 'SOLVE_COOL iter exceeds ',itmax,' at j,k =',j,k
-              iter_err = 1_IKIND
+              iter_err = 1
             endif
             if (iter .gt. itmax/2) write(6,*) 'COOL iter,j,k =',iter,j,k
 c
@@ -209,7 +209,7 @@ c
         enddo
 !$omp end parallel do
 c
-        if (iter_err .ne. 0_IKIND) then
+        if (iter_err .ne. 0) then
           ERROR_MESSAGE
         endif
 c

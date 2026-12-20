@@ -29,23 +29,23 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
 // function prototypes
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
+int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
-Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
+int grid::WriteGridX(FILE *fptr, char *base_name, int grid_id) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(
         enzo::target::kBaryons | enzo::target::kGravMassParticles | enzo::target::kParticles,
         enzo::target::AccessMode::kReadWrite);
   }
-  Eint i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
+  int i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION];
 
   float *temp = NULL;
 
@@ -72,9 +72,9 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
   /*  char *ParticleAttributeLabel[] = {"creation_time", "dynamical_time",
       "metallicity_fraction", "alpha_fraction"};*/
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   enzo::print("THIS IS WGX \n");
@@ -163,7 +163,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
   /* ------------------------------------------------------------------- */
   /* 2) save baryon field quantities (including fields). */
 
-  Eint ii = sizeof(float);
+  int ii = sizeof(float);
 
   switch (ii) {
     case 4:
@@ -181,7 +181,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
       file_type_id = enzo::hdf5_file_type<float>();
   }
 
-  Eint jj = sizeof(FLOAT);
+  int jj = sizeof(FLOAT);
 
   switch (jj) {
     case 4:
@@ -423,7 +423,7 @@ Eint grid::WriteGridX(FILE *fptr, char *base_name, Eint grid_id) {
       if (GravitatingMassFieldParticles != NULL) {
         /* Set dimensions. */
 
-        Eint StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
+        int StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
         for (dim = 0; dim < GridRank; dim++) {
           StartIndex[dim] =
               enzo::nint((GridLeftEdge[dim] - GravitatingMassFieldParticlesLeftEdge[dim]) /

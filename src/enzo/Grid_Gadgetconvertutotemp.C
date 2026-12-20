@@ -44,7 +44,7 @@ void Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess);
 Real grid::Gadgetconvert_u_to_temp(Real u, Real rho, Real *ne_guess) {
   Real temp, temp_old, temp_new, max = 0, ne_old;
   Real mu;
-  Eint iter = 0;
+  int iter = 0;
 
   Real u_input, rho_input, ne_input;
 

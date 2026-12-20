@@ -20,15 +20,15 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
-Eint ProtoSubgrid::CleanUp() {
+int ProtoSubgrid::CleanUp() {
   delete[] GridFlaggingField;
   GridFlaggingField = NULL;
 
   /* Delete signatures unless dim=1 in which case Signature[0] = GFF */
 
-  Eint dim;
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     delete[] Signature[dim];
     Signature[dim] = NULL;
@@ -36,7 +36,7 @@ Eint ProtoSubgrid::CleanUp() {
 
   /* Set the dimension according to the refinement and ghost zones. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
     GridDimension[dim] = GridDimension[dim] * RefineBy + 2 * NumberOfGhostZones;
@@ -44,7 +44,7 @@ Eint ProtoSubgrid::CleanUp() {
 
   /* Compute efficiency & report. */
 
-  Eint i;
+  int i;
   if (debug1) {
     enzo::print("ProtoSubgrid: efficiency = {:6.1f}% ({}/{}) dims=",
                 Real(NumberFlagged) / Real(size) * 100.0, NumberFlagged, size);

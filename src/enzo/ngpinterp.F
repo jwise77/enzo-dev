@@ -26,7 +26,7 @@ c     parent      - parent field
 c     dim1,2,3    - declared dimension of parent
 c     start1,2,3  - starting index in parent in units of grid (one based)
 c     end1,2,3    - ending index in parent in units of grid (one based)
-c     refine1,2,3 - INTG_PREC refinement factors
+c     refine1,2,3 - integer(kind=4) refinement factors
 c     gdim1,2,3   - declared dimension of grid
 c     gstart1,2,3 - starting offset of refined region in grid (one based)
 c
@@ -46,14 +46,14 @@ c-----------------------------------------------------------------------
 c
 c  arguments
 c
-        INTG_PREC dim1, dim2, dim3, start1, start2, start3, ndim,
+        integer(kind=4) dim1, dim2, dim3, start1, start2, start3, ndim,
      &          end1, end2, end3, refine1, refine2, refine3,
      &          gdim1, gdim2, gdim3, gstart1, gstart2, gstart3
         R_PREC    parent(dim1, dim2, dim3), grid(gdim1, gdim2, gdim3)
 c
 c  locals
 c
-        INTG_PREC i, j, k, iparent, jparent, kparent
+        integer(kind=4) i, j, k, iparent, jparent, kparent
         R_PREC    dx, dy, dz, xpos, ypos, zpos
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////

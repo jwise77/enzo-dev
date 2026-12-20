@@ -119,12 +119,12 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, ProbType, DualEnergy
-  INTG_PREC, intent(in) :: NTempBins
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, ProbType, DualEnergy
+  integer(kind=4), intent(in) :: NTempBins
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dx, dy, dz
   R_PREC, intent(in) :: time, HFrac, gamma, IsE, IsEsHI, IsEsHInu
@@ -153,7 +153,7 @@ subroutine gFLDProblem_LocalJac(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: dxi2, dyi2, dzi2, DivV, GradRhoDotV, aval
 
   !=======================================================================
@@ -415,12 +415,12 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, DualEnergy
-  INTG_PREC, intent(in) :: NTempBins
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, DualEnergy
+  integer(kind=4), intent(in) :: NTempBins
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: time, HFrac, gamma, IsE, IsEsHI, IsEsHInu
   R_PREC, intent(in) :: IsEsHeI, IsEsHeInu, IsEsHeII, IsEsHeIInu
@@ -443,7 +443,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, Tfac2
   R_PREC :: k1, k2, k3, k4, k5, k6
   R_PREC :: dk1_dT, dk2_dT, dk3_dT, dk4_dT, dk5_dT, dk6_dT
@@ -593,7 +593,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! look up rates, derivatives
           lTemp = min(max(log(T), lTempS), lTempE)
-          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
           Tidxp = Tidx + 1
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
@@ -737,7 +737,7 @@ subroutine gFLDProblem_LocalJac1(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! look up rates
           lTemp = min(max(log(T), lTempS), lTempE)
-          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
           Tidxp = Tidx + 1
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
@@ -1062,12 +1062,12 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, DualEnergy
-  INTG_PREC, intent(in) :: NTempBins
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, DualEnergy
+  integer(kind=4), intent(in) :: NTempBins
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: time, HFrac, gamma, IsE, IsEsHI, IsEsHInu
   R_PREC, intent(in) :: IsEsHeI, IsEsHeInu, IsEsHeII, IsEsHeIInu
@@ -1090,7 +1090,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, Tfac2
   R_PREC :: k1, k2, k3, k4, k5, k6
   R_PREC :: dk1_dT, dk2_dT, dk3_dT, dk4_dT, dk5_dT, dk6_dT
@@ -1238,7 +1238,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! look up rates, derivatives
           lTemp = min(max(log(T), lTempS), lTempE)
-          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
           Tidxp = Tidx + 1
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
@@ -1371,7 +1371,7 @@ subroutine gFLDProblem_LocalJac2(Erjac_Er, Erjac_ec, Erjac_HI, Erjac_HeI, &
 
           ! look up rates
           lTemp = min(max(log(T), lTempS), lTempE)
-          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+          Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
           Tidxp = Tidx + 1
           Tl = lTempS + (Tidx - 1)*dlTemp
           Tr = lTempS + Tidx*dlTemp
@@ -1652,12 +1652,12 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, DualEnergy
-  INTG_PREC, intent(in) :: NTempBins
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, DualEnergy
+  integer(kind=4), intent(in) :: NTempBins
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: time, HFrac, gamma, IsE, IsEsHI, IsEsHInu
   R_PREC, intent(in) :: TempStart, TempEnd
@@ -1673,7 +1673,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac, k1, k2
   R_PREC :: afac, grey, T, min_temp, lamT
   R_PREC :: c, hp, kb, StBz, eint, Er, rho, mp, KEconst
@@ -1761,7 +1761,7 @@ subroutine gFLDProblem_LocalJac4(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
         ! look up rates
         lTemp = min(max(log(T), lTempS), lTempE)
-        Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+        Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
         Tidxp = Tidx + 1
         Tl = lTempS + (Tidx - 1)*dlTemp
         Tr = lTempS + Tidx*dlTemp
@@ -1857,11 +1857,11 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: ErUnits, NiUnits
   R_PREC, intent(in) :: IsE, IsEsHI
@@ -1875,7 +1875,7 @@ subroutine gFLDProblem_LocalJac5(Erjac_Er, Erjac_ec, Erjac_HI, ecjac_Er, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: c, nHI, Er, kappaE, afac, grey
 
   !=======================================================================
@@ -2006,11 +2006,11 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, ProbType, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, ProbType, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: time, gamma
   R_PREC, intent(in) :: PmC0, PmC1, PmC2, PmC3, PmC4
@@ -2025,7 +2025,7 @@ subroutine gFLDProblem_LocalJac10(Erjac_Er, Erjac_ec, ecjac_Er, ecjac_ec, &
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: T, dT_dec, min_temp, mol_weight
   R_PREC :: pi, c, hp, kb, rc, StBz, eint, Er, rho, afac, grey, mp, KEconst
   R_PREC :: kappaP, dkappaP_dec, kappaE, dkappaE_dec

@@ -29,10 +29,10 @@
 
 Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
                          const Real min_radius, Real result0);
-Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG);
+int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG);
 
-Eint grid::AddH2DissociationFromTree(void) {
-  Eint i, j, k, index;
+int grid::AddH2DissociationFromTree(void) {
+  int i, j, k, index;
   FLOAT pos[MAX_DIMENSION];
   double H2Luminosity, H2ISigma = 3.71e-18;
 
@@ -50,8 +50,8 @@ Eint grid::AddH2DissociationFromTree(void) {
 
   /* Get photo-ionization fields */
 
-  Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  Eint gammaNum;
+  int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  int gammaNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 

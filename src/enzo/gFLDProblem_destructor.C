@@ -34,7 +34,7 @@ gFLDProblem::~gFLDProblem() {
 #endif
 
   // delete EnzoVectors and other internal arrays
-  Eint i, j;
+  int i, j;
   //   InexactNewton solver requires deleting the structure
   delete INSolve;
   //   EnzoVectors require deleting the structure

@@ -123,12 +123,12 @@ double BHArray[100][6] = {
     {1.746463e+58, 6.558310e-01, 2.931956e-02, 1.960125e-01, 6.487986e-03, 2.781257e-04},
     {1.016622e+59, 4.899245e-01, 3.021142e-02, 2.987737e-01, 5.118229e-02, 4.777958e-04}};
 
-static Eint CalculateArrayIndex(Real Mass, Real AccRate);
+static int CalculateArrayIndex(Real Mass, Real AccRate);
 extern "C" void FORTRAN_NAME(stellar)(Real *smdot, Real *dt_enzo, Real *slum, Real *rad);
 
-Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
+int ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) {
   if ((SmartStarBHRadiativeFeedback == FALSE) && (SmartStarStellarRadiativeFeedback == FALSE)) {
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = 0.0;
       this->RadiationSED[bin] = 0.0;
     }
@@ -172,7 +172,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
   if (this->ParticleClass == POPIII) {
     const Real E[NUMRADIATIONBINS] = {2.0, 12.8, 28.0, 30.0, 58.0};
     double Q[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = E[bin];
     }
 
@@ -185,9 +185,9 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     Q[4] = PopIIIHeliumIonization ? q_schaerer[2] : 0.0;  // HeII
 
     double QTotal = 0.0;
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++)
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++)
       QTotal += Q[bin];
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationSED[bin] = (QTotal > 0.0) ? static_cast<Real>(Q[bin] / QTotal) : Real(0.0);
     }
     this->LuminosityPerSolarMass = (mass_msun > 0.0) ? (QTotal / mass_msun) : 0.0;
@@ -198,7 +198,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
 
     const Real E[NUMRADIATIONBINS] = {2.0, 12.8, 21.62, 30.0, 60.0};
     double Q[NUMRADIATIONBINS] = {0.0, 0.0, 0.0, 0.0, 0.0};
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = E[bin];
     }
 
@@ -216,9 +216,9 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     }
 
     double QTotal = 0.0;
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++)
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++)
       QTotal += Q[bin];
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationSED[bin] = (QTotal > 0.0) ? static_cast<Real>(Q[bin] / QTotal) : Real(0.0);
     }
     this->LuminosityPerSolarMass = (mass_msun > 0.0) ? (QTotal / mass_msun) : 0.0;
@@ -229,7 +229,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
    */
   else if (this->ParticleClass == SMS) {
     this->LuminosityPerSolarMass = 1.4e51 / 500.0;
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = SMSEnergyBins[bin];
       this->RadiationSED[bin] = SMSSEDFracBins[bin];
     }
@@ -252,7 +252,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     double eddrate = enzo::subgrid::ComputeEddingtonAccretionRateCGS(BHMass * SolarMass, epsilon);
     eddrate = eddrate * yr_s / SolarMass;  // in Msolar/yr
     accrate = enzo::min(enzo::max(accrate, 1e-6), 1e3);
-    Eint arrayindex = CalculateArrayIndex(BHMass, accrate);
+    int arrayindex = CalculateArrayIndex(BHMass, accrate);
     this->LuminosityPerSolarMass = BHArray[arrayindex][0] / BHMass;  // photons/s/Msun
 
     if (SmartStarSuperEddingtonAdjustment == TRUE) {
@@ -264,7 +264,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
         double accrate_cgs = accrate * SolarMass / yr_s;
         double LSuperEdd = Ledd * MadauFit(a, accrate_cgs, medddot);
         double mean_e_ev = 0.0;
-        for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+        for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
           mean_e_ev += BHEnergyBins[bin] * BHArray[arrayindex][bin + 1];
         }
         const double mean_e_erg = enzo::max(mean_e_ev, 1.0) * eV_erg;
@@ -273,10 +273,10 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
     }
 
     /* Count recent low-accretion steps safely across the dynamic history vector. */
-    Eint zero_accrates = 0;
-    const Eint hist_size = static_cast<Eint>(this->AccretionRate.size());
-    const Eint start_idx = enzo::min(this->TimeIndex - 1, hist_size - 1);
-    for (Eint idx = start_idx; idx >= 0 && idx > this->TimeIndex - 11; idx--) {
+    int zero_accrates = 0;
+    const int hist_size = static_cast<int>(this->AccretionRate.size());
+    const int start_idx = enzo::min(this->TimeIndex - 1, hist_size - 1);
+    for (int idx = start_idx; idx >= 0 && idx > this->TimeIndex - 11; idx--) {
       const double prev_accrate = (this->AccretionRate[static_cast<std::size_t>(idx)] *
                                    (MassUnits / SolarMass) / TimeUnits) *
                                   yr_s;
@@ -295,7 +295,7 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
       this->LuminosityPerSolarMass *= ramp;
     }
 
-    for (Eint bin = 0; bin < NUMRADIATIONBINS; bin++) {
+    for (int bin = 0; bin < NUMRADIATIONBINS; bin++) {
       this->RadiationEnergyBins[bin] = BHEnergyBins[bin];
       this->RadiationSED[bin] = BHArray[arrayindex][bin + 1];
     }
@@ -319,14 +319,14 @@ Eint ActiveParticleType_SmartStar::DetermineSEDParameters(FLOAT Time, FLOAT dx) 
  * The matrix is set to be 10x10 for simplicity as it makes the 
  * indexing very easy. 
  */
-static Eint CalculateArrayIndex(Real Mass, Real AccRate) {
+static int CalculateArrayIndex(Real Mass, Real AccRate) {
   Real logmass = log10(Mass), logaccrate = log10(AccRate);
-  Eint rowlength = 10;
-  Eint accrate_offset = 5;
-  Eint column = enzo::min(
-      enzo::max(static_cast<Eint>(floor(logaccrate)) + accrate_offset + 1, Eint(0)), rowlength - 1);
-  Eint row = enzo::min(enzo::max(static_cast<Eint>(floor(logmass)), Eint(0)), rowlength - 1);
-  Eint index = rowlength * row + column;
+  int rowlength = 10;
+  int accrate_offset = 5;
+  int column = enzo::min(
+      enzo::max(static_cast<int>(floor(logaccrate)) + accrate_offset + 1, int(0)), rowlength - 1);
+  int row = enzo::min(enzo::max(static_cast<int>(floor(logmass)), int(0)), rowlength - 1);
+  int index = rowlength * row + column;
   //printf("%s: Row: %" ISYM " Column: %" ISYM " Index: %" ISYM "\n", __FUNCTION__, row, column, index);
   return index;
 }

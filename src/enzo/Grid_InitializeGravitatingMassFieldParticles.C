@@ -24,13 +24,13 @@
 
 /* function prototypes */
 
-Eint grid::InitializeGravitatingMassFieldParticles(Eint RefinementFactor) {
+int grid::InitializeGravitatingMassFieldParticles(int RefinementFactor) {
   /* Check to see if the field was already initialized. */
 
   if (GravitatingMassFieldParticlesCellSize != FLOAT_UNDEFINED)
     return SUCCESS;
 
-  Eint dim, GravityBufferSize = GRAVITY_BUFFER_SIZE;
+  int dim, GravityBufferSize = GRAVITY_BUFFER_SIZE;
 
   /* Determine the size of the mass grid we'll need.  */
 

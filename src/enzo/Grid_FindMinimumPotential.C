@@ -26,13 +26,13 @@ Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialFie
   if (PotentialField == NULL)
     ENZO_FAIL("PotentialField not defined.");
 
-  Eint i = 0, j = 0, k = 0;
+  int i = 0, j = 0, k = 0;
   FLOAT dx, dy, dz;
   FLOAT dx2, dy2, dz2;
   const FLOAT r2 = radius * radius;
   FLOAT pos[3];
   Real GravitationalMinimum = 1e20;
-  Eint index = 0;
+  int index = 0;
 
   /* Need to find gravitational minimum of this grid in advance */
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
@@ -65,17 +65,17 @@ Real grid::FindMinimumPotential(FLOAT *cellpos, FLOAT radius, Real *PotentialFie
  * This is an N^2 problem - be careful how frequently you call it.
  * Phi = -G m_j / (x - x_j)
  */
-void grid::CalculatePotentialField(Real *PotentialField, Eint DensNum, Real DensityUnits,
+void grid::CalculatePotentialField(Real *PotentialField, int DensNum, Real DensityUnits,
                                    Real TimeUnits, Real LengthUnits) {
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-  Eint i = 0, j = 0, k = 0, ii = 0, jj = 0, kk = 0;
+  int i = 0, j = 0, k = 0, ii = 0, jj = 0, kk = 0;
   FLOAT dx, dy, dz, dx2, dy2, dz2;
   FLOAT sep = 0;
   const FLOAT dV = CellWidth[0][0] * CellWidth[0][0] * CellWidth[0][0];
   FLOAT pos[3], pos_j[3];
   Real G = GravitationalConstant;
   Real mass_j = 0;
-  Eint index = 0, lindex = 0;
+  int index = 0, lindex = 0;
   Real *density = BaryonField[DensNum];
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {

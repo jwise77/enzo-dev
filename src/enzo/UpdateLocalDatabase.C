@@ -48,16 +48,15 @@ const char creation_query[] =
 
 /* function prototypes */
 
-Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID, char *dset_uuid,
-                         char *Filename) {
+int UpdateLocalDatabase(TopGridData &MetaData, int CurrentTimeID, char *dset_uuid, char *Filename) {
 #ifdef USE_SQLITE
   if ((DatabaseLocation == NULL) || (MyProcessorNumber != ROOT_PROCESSOR))
     return SUCCESS;
 
-  Eint retval = 0;
+  int retval = 0;
 
   static sqlite3 *handle = NULL;
-  static Eint DatabaseInitialized = 0;
+  static int DatabaseInitialized = 0;
   if (DatabaseInitialized == 0) {
     retval = sqlite3_open(DatabaseLocation, &handle);
     if (retval) {
@@ -98,7 +97,7 @@ Eint UpdateLocalDatabase(TopGridData &MetaData, Eint CurrentTimeID, char *dset_u
   Real this_time = MetaData.Time * TimeUnits;
 
   /* Top Grid Dimensions. */
-  Eint topgrid[3], dim;
+  int topgrid[3], dim;
   for (dim = 0; dim < 3; dim++)
     topgrid[dim] = 0;
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {

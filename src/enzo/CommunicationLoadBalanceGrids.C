@@ -34,28 +34,28 @@
 
 // Function prototypes
 
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void fpcol(Real *x, int n, int m, FILE *fptr);
 double ReturnWallTime(void);
 
 #define LOAD_BALANCE_RATIO 1.05
 #define NO_SYNC_TIMING
 
-Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
-                                   Eint MoveParticles) {
+int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
+                                  int MoveParticles) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
 
-  Eint i, GridMemory, NumberOfCells, CellsTotal, Particles, GridsMoved, proc;
+  int i, GridMemory, NumberOfCells, CellsTotal, Particles, GridsMoved, proc;
   Real AxialRatio, GridVolume;
   Real *ComputeTime = new Real[NumberOfGrids];
   Real *ProcessorComputeTime = new Real[NumberOfProcessors];
-  Eint *NewProcessorNumber = new Eint[NumberOfGrids];
+  int *NewProcessorNumber = new int[NumberOfGrids];
 
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
@@ -88,8 +88,8 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
   // Mode 1: Load balance over all processors.  Mode 2/3: Load balance
   // only within a node.  Assumes scheduling in blocks (2) or
   // round-robin (3).
-  Eint StartProc = 0, EndProc = 0;
-  Eint proc0 = -1, dproc = -1;
+  int StartProc = 0, EndProc = 0;
+  int proc0 = -1, dproc = -1;
   switch (LoadBalancing) {
     case 1:
       StartProc = 0;
@@ -105,7 +105,7 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
       }
       break;
     case 3:  // round-robin scheduling
-      dproc = enzo::max(Eint(1), NumberOfProcessors / enzo::max(Eint(1), CoresPerNode));
+      dproc = enzo::max(int(1), NumberOfProcessors / enzo::max(int(1), CoresPerNode));
       proc0 = MyProcessorNumber % dproc;
       break;
     default:
@@ -119,7 +119,7 @@ Eint CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], Eint 
 
   /* Transfer grids from heavily-loaded processors. */
 
-  Eint Done = FALSE, MinProc = 0, MaxProc = 0;
+  int Done = FALSE, MinProc = 0, MaxProc = 0;
   while (!Done) {
     /* Find min and max */
 

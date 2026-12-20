@@ -26,8 +26,8 @@
 
 // function prototypes
 
-Eint SetParameterDefaults(parmstruct *Parameters) {
-  Eint dim;
+int SetParameterDefaults(parmstruct *Parameters) {
+  int dim;
 
   static char ppos_name[] = "ParticlePositions";
   static char pvel_name[] = "ParticleVelocities";

@@ -35,7 +35,7 @@ struct SingleArraySlabRef {
   T *&slab;
   T *&slab_end;
   std::size_t &slab_bytes;
-  Eint &slab_size;
+  int &slab_size;
   enzo::target::FieldGroupIndex group;
 };
 
@@ -61,7 +61,7 @@ void release_single_slab(SingleArraySlabRef<T> ref, enzo::GridDeviceState &dev_s
 }
 
 template <typename T>
-void allocate_single_slab(SingleArraySlabRef<T> ref, Eint size, bool zero_init,
+void allocate_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
                           enzo::GridDeviceState &dev_state) {
   release_single_slab(ref, dev_state);
   if (size <= 0) {
@@ -82,7 +82,7 @@ void allocate_single_slab(SingleArraySlabRef<T> ref, Eint size, bool zero_init,
 }
 
 template <typename T>
-void ensure_single_slab(SingleArraySlabRef<T> ref, Eint size, bool zero_init,
+void ensure_single_slab(SingleArraySlabRef<T> ref, int size, bool zero_init,
                         enzo::GridDeviceState &dev_state) {
   if (size <= 0) {
     return;
@@ -98,13 +98,13 @@ void ensure_single_slab(SingleArraySlabRef<T> ref, Eint size, bool zero_init,
 }
 
 template <typename T>
-void adopt_legacy_single_slab(SingleArraySlabRef<T> ref, const Eint dims[], Eint rank,
+void adopt_legacy_single_slab(SingleArraySlabRef<T> ref, const int dims[], int rank,
                               enzo::GridDeviceState &dev_state) {
   if (ref.field == NULL || is_in_range(ref.field, ref.slab, ref.slab_end)) {
     return;
   }
-  Eint sz = 1;
-  for (Eint d = 0; d < rank; ++d) {
+  int sz = 1;
+  for (int d = 0; d < rank; ++d) {
     sz *= dims[d];
   }
   if (sz <= 0) {
@@ -118,7 +118,7 @@ void adopt_legacy_single_slab(SingleArraySlabRef<T> ref, const Eint dims[], Eint
 }
 
 template <typename PredFn>
-inline void free_slot_ptr(Real *fields[], Eint slot, Eint max_slots, PredFn skip_delete) noexcept {
+inline void free_slot_ptr(Real *fields[], int slot, int max_slots, PredFn skip_delete) noexcept {
   if (slot < 0 || slot >= max_slots) {
     return;
   }
@@ -133,19 +133,19 @@ inline void free_slot_ptr(Real *fields[], Eint slot, Eint max_slots, PredFn skip
 
 struct MultiFieldSlabRef {
   Real **fields;
-  Eint max_slots;
+  int max_slots;
   Real *&slab;
   Real *&slab_end;
   std::size_t &slab_bytes;
-  Eint &stride;
-  Eint *cap_fields;  // nullptr for fixed-rank slabs (Accel / OldAccel)
+  int &stride;
+  int *cap_fields;  // nullptr for fixed-rank slabs (Accel / OldAccel)
   enzo::target::FieldGroupIndex group;
 };
 
 template <typename SkipDeleteFn>
 void release_multi_slab(MultiFieldSlabRef ref, enzo::GridDeviceState &dev_state,
                         SkipDeleteFn skip_delete) noexcept {
-  for (Eint i = 0; i < ref.max_slots; ++i) {
+  for (int i = 0; i < ref.max_slots; ++i) {
     free_slot_ptr(ref.fields, i, ref.max_slots, skip_delete);
   }
   if (ref.slab != NULL) {
@@ -161,13 +161,13 @@ void release_multi_slab(MultiFieldSlabRef ref, enzo::GridDeviceState &dev_state,
   dev_state.release_group(ref.group);
 }
 
-void allocate_uniform_multi_slab(MultiFieldSlabRef ref, Eint num_fields, Eint grid_size,
+void allocate_uniform_multi_slab(MultiFieldSlabRef ref, int num_fields, int grid_size,
                                  bool zero_init, bool clear_tail_slots,
                                  enzo::GridDeviceState &dev_state) {
   if (num_fields <= 0 || grid_size <= 0) {
     return;
   }
-  const Eint stride = grid::ComputePaddedFieldStride(grid_size);
+  const int stride = grid::ComputePaddedFieldStride(grid_size);
   const std::size_t total_elems =
       static_cast<std::size_t>(num_fields) * static_cast<std::size_t>(stride);
   const std::size_t bytes = total_elems * sizeof(Real);
@@ -184,8 +184,8 @@ void allocate_uniform_multi_slab(MultiFieldSlabRef ref, Eint num_fields, Eint gr
     enzo::device_pool::zero_host_slab_numa(ref.slab, total_elems);
   }
 
-  const Eint bind_limit = clear_tail_slots ? ref.max_slots : num_fields;
-  for (Eint f = 0; f < bind_limit; ++f) {
+  const int bind_limit = clear_tail_slots ? ref.max_slots : num_fields;
+  for (int f = 0; f < bind_limit; ++f) {
     ref.fields[f] =
         (f < num_fields)
             ? (ref.slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride))
@@ -196,15 +196,15 @@ void allocate_uniform_multi_slab(MultiFieldSlabRef ref, Eint num_fields, Eint gr
 }
 
 template <typename AllocateFn>
-void ensure_accel_slab_impl(MultiFieldSlabRef ref, Eint rank, Eint grid_size, bool zero_init,
+void ensure_accel_slab_impl(MultiFieldSlabRef ref, int rank, int grid_size, bool zero_init,
                             enzo::GridDeviceState &dev_state, AllocateFn alloc_fn) {
   if (grid_size <= 0 || rank <= 0) {
     return;
   }
-  const Eint stride = grid::ComputePaddedFieldStride(grid_size);
+  const int stride = grid::ComputePaddedFieldStride(grid_size);
   bool ok = (ref.slab != NULL && ref.stride == stride);
   if (ok) {
-    for (Eint d = 0; d < rank; ++d) {
+    for (int d = 0; d < rank; ++d) {
       Real *expected = ref.slab + static_cast<std::size_t>(d) * static_cast<std::size_t>(stride);
       if (ref.fields[d] != expected) {
         ok = false;
@@ -225,15 +225,15 @@ void ensure_accel_slab_impl(MultiFieldSlabRef ref, Eint rank, Eint grid_size, bo
 }
 
 template <typename IsOwnedFn, typename AllocateFn>
-void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
+void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
                              bool sync_existing_to_host, enzo::GridDeviceState &dev_state,
-                             Eint grid_level, IsOwnedFn is_owned, AllocateFn alloc_fn) {
+                             int grid_level, IsOwnedFn is_owned, AllocateFn alloc_fn) {
   if (num_active <= 0) {
     return;
   }
   bool needs_adopt = (ref.slab == NULL || ref.stride <= 0);
   bool any_nonnull = false;
-  for (Eint f = 0; f < num_active; ++f) {
+  for (int f = 0; f < num_active; ++f) {
     if (ref.fields[f] != NULL) {
       any_nonnull = true;
       if (!is_owned(ref.fields[f])) {
@@ -253,7 +253,7 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
   Real *saved_extra[MAX_NUMBER_OF_BARYON_FIELDS] = {NULL};
   Real *old_slab = ref.slab;
   const std::size_t old_bytes = ref.slab_bytes;
-  for (Eint f = 0; f < num_active; ++f) {
+  for (int f = 0; f < num_active; ++f) {
     saved_ptrs[f] = ref.fields[f];
     saved_legacy[f] = (ref.fields[f] != NULL && !is_owned(ref.fields[f]));
     ref.fields[f] = NULL;
@@ -261,9 +261,9 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
   /* Preserve auxiliary slots >= num_active (e.g., BaryonField[NumberOfBaryonFields]
      under-subgrid covering mask allocated by ZeroSolutionUnderSubgrid) across
      AllocateBaryonSlab -> ReleaseBaryonSlab. */
-  const Eint extra_limit =
+  const int extra_limit =
       (ref.max_slots < MAX_NUMBER_OF_BARYON_FIELDS) ? ref.max_slots : MAX_NUMBER_OF_BARYON_FIELDS;
-  for (Eint f = num_active; f < extra_limit; ++f) {
+  for (int f = num_active; f < extra_limit; ++f) {
     if (ref.fields[f] != NULL && !is_owned(ref.fields[f])) {
       saved_extra[f] = ref.fields[f];
     }
@@ -280,7 +280,7 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
 
   alloc_fn(gsize);
   const std::size_t copy_bytes = static_cast<std::size_t>(gsize) * sizeof(Real);
-  for (Eint f = 0; f < num_active; ++f) {
+  for (int f = 0; f < num_active; ++f) {
     if (saved_ptrs[f] != NULL) {
       std::memcpy(ref.fields[f], saved_ptrs[f], copy_bytes);
       if (saved_legacy[f]) {
@@ -288,7 +288,7 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
       }
     }
   }
-  for (Eint f = num_active; f < extra_limit; ++f) {
+  for (int f = num_active; f < extra_limit; ++f) {
     if (saved_extra[f] != NULL) {
       ref.fields[f] = saved_extra[f];
     }
@@ -299,12 +299,12 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, Eint num_active, Eint gsize,
 }
 
 void bind_particle_pointers_from_layout(
-    std::uint8_t *slab, const enzo::slab::ParticleSlabLayout &lay, Eint rank, Eint nattr,
-    FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION], Real *&mass, PINT *&number, Eint *&type,
+    std::uint8_t *slab, const enzo::slab::ParticleSlabLayout &lay, int rank, int nattr,
+    FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION], Real *&mass, PINT *&number, int *&type,
     Real *attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES], std::size_t pos_off[MAX_DIMENSION],
     std::size_t vel_off[MAX_DIMENSION], std::size_t &mass_off, std::size_t &num_off,
     std::size_t &type_off, std::size_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES]) noexcept {
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     pos_off[d] = (d < rank) ? lay.pos_off[d] : 0;
     vel_off[d] = (d < rank) ? lay.vel_off[d] : 0;
     pos[d] = (d < rank) ? reinterpret_cast<FLOAT *>(slab + lay.pos_off[d]) : NULL;
@@ -315,16 +315,16 @@ void bind_particle_pointers_from_layout(
   type_off = lay.type_off;
   mass = reinterpret_cast<Real *>(slab + lay.mass_off);
   number = reinterpret_cast<PINT *>(slab + lay.num_off);
-  type = reinterpret_cast<Eint *>(slab + lay.type_off);
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  type = reinterpret_cast<int *>(slab + lay.type_off);
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     attr_off[a] = (a < nattr) ? lay.attr_off[a] : 0;
     attr[a] = (a < nattr) ? reinterpret_cast<Real *>(slab + lay.attr_off[a]) : NULL;
   }
 }
 
 void detach_particle_pointers(std::uint8_t *&slab, std::uint8_t *&slab_end, std::size_t &slab_bytes,
-                              Eint &slab_cap, FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION],
-                              Real *&mass, PINT *&number, Eint *&type,
+                              int &slab_cap, FLOAT *pos[MAX_DIMENSION], Real *vel[MAX_DIMENSION],
+                              Real *&mass, PINT *&number, int *&type,
                               Real *attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES]) noexcept {
   slab = NULL;
   slab_end = NULL;
@@ -333,18 +333,18 @@ void detach_particle_pointers(std::uint8_t *&slab, std::uint8_t *&slab_end, std:
   mass = NULL;
   number = NULL;
   type = NULL;
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     pos[d] = NULL;
     vel[d] = NULL;
   }
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     attr[a] = NULL;
   }
 }
 
 inline void sync_group_residency(enzo::GridDeviceState &dev_state, bool to_device,
                                  enzo::target::FieldGroupIndex grp, enzo::target::AccessMode mode,
-                                 void *host_slab, std::size_t bytes, Eint grid_level) {
+                                 void *host_slab, std::size_t bytes, int grid_level) {
   if (host_slab == NULL || bytes == 0) {
     return;
   }
@@ -357,15 +357,15 @@ inline void sync_group_residency(enzo::GridDeviceState &dev_state, bool to_devic
 
 }  // namespace
 
-Eint grid::ComputePaddedFieldStride(Eint grid_size) noexcept {
+int grid::ComputePaddedFieldStride(int grid_size) noexcept {
   if (grid_size <= 0) {
     return 0;
   }
-  return static_cast<Eint>(
+  return static_cast<int>(
       enzo::target::align_up_elements(static_cast<std::size_t>(grid_size), sizeof(Real)));
 }
 
-void grid::AllocateBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init) {
+void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init) {
   this->ReleaseBaryonSlab();
   if (num_fields <= 0 || grid_size <= 0) {
     return;
@@ -386,7 +386,7 @@ void grid::AllocateBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init) {
   allocate_uniform_multi_slab(ref, num_fields, grid_size, zero_init, false, DeviceState_);
 }
 
-void grid::AllocateOldBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init) {
+void grid::AllocateOldBaryonSlab(int num_fields, int grid_size, bool zero_init) {
   this->ReleaseOldBaryonSlab();
   if (num_fields <= 0 || grid_size <= 0) {
     return;
@@ -407,15 +407,15 @@ void grid::AllocateOldBaryonSlab(Eint num_fields, Eint grid_size, bool zero_init
   allocate_uniform_multi_slab(ref, num_fields, grid_size, zero_init, false, DeviceState_);
 }
 
-void grid::EnsureOldBaryonSlab(Eint num_fields, Eint grid_size) {
+void grid::EnsureOldBaryonSlab(int num_fields, int grid_size) {
   if (num_fields <= 0 || grid_size <= 0) {
     return;
   }
-  const Eint stride = ComputePaddedFieldStride(grid_size);
+  const int stride = ComputePaddedFieldStride(grid_size);
   bool already_contiguous = (OldBaryonSlab_ != NULL && OldBaryonFieldStride_ == stride &&
                              OldBaryonSlabCapacityFields_ >= num_fields);
   if (already_contiguous) {
-    for (Eint f = 0; f < num_fields; ++f) {
+    for (int f = 0; f < num_fields; ++f) {
       Real *expected =
           OldBaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
       if (OldBaryonField[f] == NULL) {
@@ -432,8 +432,8 @@ void grid::EnsureOldBaryonSlab(Eint num_fields, Eint grid_size) {
   this->AllocateOldBaryonSlab(num_fields, grid_size, false);
 }
 
-void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
-                                    Eint active_fields_to_preserve) {
+void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
+                                    int active_fields_to_preserve) {
   if (required_fields <= 0 || grid_size <= 0) {
     return;
   }
@@ -444,14 +444,14 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
         required_fields, MAX_NUMBER_OF_BARYON_FIELDS);
   }
 
-  const Eint preserve =
+  const int preserve =
       (active_fields_to_preserve >= 0) ? active_fields_to_preserve : NumberOfBaryonFields;
-  const Eint stride = ComputePaddedFieldStride(grid_size);
+  const int stride = ComputePaddedFieldStride(grid_size);
 
   if (BaryonSlab_ != NULL && BaryonFieldStride_ == stride &&
       BaryonSlabCapacityFields_ >= required_fields) {
     bool layout_matches = true;
-    for (Eint f = 0; f < preserve; ++f) {
+    for (int f = 0; f < preserve; ++f) {
       Real *expected = BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
       if (BaryonField[f] != NULL && BaryonField[f] != expected) {
         layout_matches = false;
@@ -460,7 +460,7 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
     }
     if (layout_matches) {
       bool any_new = false;
-      for (Eint f = 0; f < required_fields; ++f) {
+      for (int f = 0; f < required_fields; ++f) {
         if (BaryonField[f] == NULL) {
           any_new = true;
           break;
@@ -468,7 +468,7 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
       }
       if (any_new) {
         this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-        for (Eint f = 0; f < required_fields; ++f) {
+        for (int f = 0; f < required_fields; ++f) {
           if (BaryonField[f] == NULL) {
             BaryonField[f] =
                 BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
@@ -491,9 +491,9 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
   Real *new_slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(new_bytes));
   enzo::device_pool::zero_host_slab_numa(new_slab, total_elems);
 
-  const Eint copy_count = (preserve < required_fields) ? preserve : required_fields;
+  const int copy_count = (preserve < required_fields) ? preserve : required_fields;
   const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
-  for (Eint f = 0; f < copy_count; ++f) {
+  for (int f = 0; f < copy_count; ++f) {
     Real *dst = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
     if (BaryonField[f] != NULL) {
       std::memcpy(dst, BaryonField[f], copy_bytes);
@@ -503,14 +503,14 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
     }
     BaryonField[f] = dst;
   }
-  for (Eint f = copy_count; f < required_fields; ++f) {
+  for (int f = copy_count; f < required_fields; ++f) {
     if (BaryonField[f] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[f]) &&
         !IsRandomForcingAlias(BaryonField[f])) {
       delete[] BaryonField[f];
     }
     BaryonField[f] = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
   }
-  for (Eint f = required_fields; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+  for (int f = required_fields; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
     if (BaryonField[f] != NULL && IsSlabOwnedBaryonPtr(BaryonField[f])) {
       BaryonField[f] = NULL;
     }
@@ -529,7 +529,7 @@ void grid::EnsureBaryonSlabCapacity(Eint required_fields, Eint grid_size,
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kBaryons, BaryonSlab_, new_bytes);
 }
 
-void grid::RepackBaryonSlab(Eint active_fields, Eint grid_size) {
+void grid::RepackBaryonSlab(int active_fields, int grid_size) {
   if (active_fields <= 0 || grid_size <= 0) {
     this->ReleaseBaryonSlab();
     return;
@@ -541,19 +541,19 @@ void grid::AllocateMHDSlab(bool zero_init) {
   this->ReleaseMHDSlab();
 
   std::size_t total_elems = 0;
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     MHDFieldOffsets_[f] = total_elems;
     if (MagneticSize[f] > 0) {
       total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(MagneticSize[f]));
     }
   }
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     MHDFieldOffsets_[3 + f] = total_elems;
     if (ElectricSize[f] > 0) {
       total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(ElectricSize[f]));
     }
   }
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     MHDFieldOffsets_[6 + f] = total_elems;
     if (ElectricSize[f] > 0) {
       total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(ElectricSize[f]));
@@ -573,7 +573,7 @@ void grid::AllocateMHDSlab(bool zero_init) {
     enzo::device_pool::zero_host_slab_numa(MHDFieldSlab_, total_elems);
   }
 
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     MagneticField[f] = (MagneticSize[f] > 0) ? (MHDFieldSlab_ + MHDFieldOffsets_[f]) : NULL;
     ElectricField[f] = (ElectricSize[f] > 0) ? (MHDFieldSlab_ + MHDFieldOffsets_[3 + f]) : NULL;
     AvgElectricField[f] = (ElectricSize[f] > 0) ? (MHDFieldSlab_ + MHDFieldOffsets_[6 + f]) : NULL;
@@ -593,7 +593,7 @@ void grid::EnsureMHDSlabAdopted() {
       }
     }
   };
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     check_slot(MagneticField[f]);
     check_slot(ElectricField[f]);
     check_slot(AvgElectricField[f]);
@@ -602,17 +602,17 @@ void grid::EnsureMHDSlabAdopted() {
     return;
   }
 
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     if (MagneticField[f] != NULL && MagneticSize[f] <= 0) {
-      Eint sz = 1;
-      for (Eint d = 0; d < 3; ++d) {
+      int sz = 1;
+      for (int d = 0; d < 3; ++d) {
         sz *= MagneticDims[f][d];
       }
       MagneticSize[f] = sz;
     }
     if ((ElectricField[f] != NULL || AvgElectricField[f] != NULL) && ElectricSize[f] <= 0) {
-      Eint sz = 1;
-      for (Eint d = 0; d < 3; ++d) {
+      int sz = 1;
+      for (int d = 0; d < 3; ++d) {
         sz *= ElectricDims[f][d];
       }
       ElectricSize[f] = sz;
@@ -631,7 +631,7 @@ void grid::EnsureMHDSlabAdopted() {
   bool leg_b[3] = {false, false, false};
   bool leg_e[3] = {false, false, false};
   bool leg_ae[3] = {false, false, false};
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     saved_b[f] = MagneticField[f];
     saved_e[f] = ElectricField[f];
     saved_ae[f] = AvgElectricField[f];
@@ -647,13 +647,13 @@ void grid::EnsureMHDSlabAdopted() {
   MHDFieldSlab_ = NULL;
   MHDFieldSlabEnd_ = NULL;
   MHDFieldSlabBytes_ = 0;
-  for (Eint i = 0; i < 9; ++i) {
+  for (int i = 0; i < 9; ++i) {
     MHDFieldOffsets_[i] = 0;
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kMhdCt);
 
   this->AllocateMHDSlab(true);
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     if (saved_b[f] != NULL && MagneticField[f] != NULL && MagneticSize[f] > 0) {
       std::memcpy(MagneticField[f], saved_b[f],
                   static_cast<std::size_t>(MagneticSize[f]) * sizeof(Real));
@@ -684,7 +684,7 @@ void grid::EnsureMHDSlabAdopted() {
 void grid::EnsureOldMHDSlab() {
   std::size_t total_elems = 0;
   std::size_t offsets[3] = {0, 0, 0};
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     offsets[f] = total_elems;
     if (MagneticSize[f] > 0) {
       total_elems += static_cast<std::size_t>(ComputePaddedFieldStride(MagneticSize[f]));
@@ -697,7 +697,7 @@ void grid::EnsureOldMHDSlab() {
   const std::size_t bytes = total_elems * sizeof(Real);
   if (OldMHDFieldSlab_ != NULL && OldMHDFieldSlabBytes_ == bytes) {
     bool matches = true;
-    for (Eint f = 0; f < 3; ++f) {
+    for (int f = 0; f < 3; ++f) {
       Real *expected = (MagneticSize[f] > 0) ? (OldMHDFieldSlab_ + offsets[f]) : NULL;
       if (OldMagneticField[f] == NULL) {
         OldMagneticField[f] = expected;
@@ -715,7 +715,7 @@ void grid::EnsureOldMHDSlab() {
   OldMHDFieldSlab_ = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
   OldMHDFieldSlabEnd_ = OldMHDFieldSlab_ + total_elems;
   OldMHDFieldSlabBytes_ = bytes;
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     OldMHDFieldOffsets_[f] = offsets[f];
     OldMagneticField[f] = (MagneticSize[f] > 0) ? (OldMHDFieldSlab_ + offsets[f]) : NULL;
   }
@@ -726,7 +726,7 @@ void grid::EnsureOldMHDSlab() {
 void grid::EnsureOldMHDSlabAdopted() {
   bool any_nonnull = false;
   bool needs_adopt = (OldMHDFieldSlab_ == NULL);
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     if (OldMagneticField[f] != NULL) {
       any_nonnull = true;
       if (!IsSlabOwnedOldMHDPtr(OldMagneticField[f])) {
@@ -738,10 +738,10 @@ void grid::EnsureOldMHDSlabAdopted() {
     return;
   }
 
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     if (OldMagneticField[f] != NULL && MagneticSize[f] <= 0) {
-      Eint sz = 1;
-      for (Eint d = 0; d < 3; ++d) {
+      int sz = 1;
+      for (int d = 0; d < 3; ++d) {
         sz *= MagneticDims[f][d];
       }
       MagneticSize[f] = sz;
@@ -756,7 +756,7 @@ void grid::EnsureOldMHDSlabAdopted() {
 
   Real *saved_ob[3] = {NULL, NULL, NULL};
   bool leg_ob[3] = {false, false, false};
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     saved_ob[f] = OldMagneticField[f];
     leg_ob[f] = (saved_ob[f] != NULL && !IsSlabOwnedOldMHDPtr(saved_ob[f]));
     OldMagneticField[f] = NULL;
@@ -766,7 +766,7 @@ void grid::EnsureOldMHDSlabAdopted() {
   OldMHDFieldSlab_ = NULL;
   OldMHDFieldSlabEnd_ = NULL;
   OldMHDFieldSlabBytes_ = 0;
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     OldMHDFieldOffsets_[f] = 0;
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldMhdCt);
@@ -775,7 +775,7 @@ void grid::EnsureOldMHDSlabAdopted() {
   if (OldMHDFieldSlab_ != NULL) {
     enzo::device_pool::zero_host_slab_numa(OldMHDFieldSlab_, OldMHDFieldSlabBytes_ / sizeof(Real));
   }
-  for (Eint f = 0; f < 3; ++f) {
+  for (int f = 0; f < 3; ++f) {
     if (saved_ob[f] != NULL && OldMagneticField[f] != NULL && MagneticSize[f] > 0) {
       std::memcpy(OldMagneticField[f], saved_ob[f],
                   static_cast<std::size_t>(MagneticSize[f]) * sizeof(Real));
@@ -789,33 +789,33 @@ void grid::EnsureOldMHDSlabAdopted() {
   }
 }
 
-void grid::FreeBaryonFieldSlot(Eint slot) noexcept {
+void grid::FreeBaryonFieldSlot(int slot) noexcept {
   free_slot_ptr(BaryonField, slot, MAX_NUMBER_OF_BARYON_FIELDS, [this](const Real *p) noexcept {
     return IsSlabOwnedBaryonPtr(p) || IsRandomForcingAlias(p);
   });
 }
 
-void grid::FreeOldBaryonFieldSlot(Eint slot) noexcept {
+void grid::FreeOldBaryonFieldSlot(int slot) noexcept {
   free_slot_ptr(OldBaryonField, slot, MAX_NUMBER_OF_BARYON_FIELDS,
                 [this](const Real *p) noexcept { return IsSlabOwnedOldBaryonPtr(p); });
 }
 
-void grid::FreeMagneticFieldSlot(Eint slot) noexcept {
+void grid::FreeMagneticFieldSlot(int slot) noexcept {
   free_slot_ptr(MagneticField, slot, 3,
                 [this](const Real *p) noexcept { return IsSlabOwnedMHDPtr(p); });
 }
 
-void grid::FreeOldMagneticFieldSlot(Eint slot) noexcept {
+void grid::FreeOldMagneticFieldSlot(int slot) noexcept {
   free_slot_ptr(OldMagneticField, slot, 3,
                 [this](const Real *p) noexcept { return IsSlabOwnedOldMHDPtr(p); });
 }
 
-void grid::FreeElectricFieldSlot(Eint slot) noexcept {
+void grid::FreeElectricFieldSlot(int slot) noexcept {
   free_slot_ptr(ElectricField, slot, 3,
                 [this](const Real *p) noexcept { return IsSlabOwnedMHDPtr(p); });
 }
 
-void grid::FreeAvgElectricFieldSlot(Eint slot) noexcept {
+void grid::FreeAvgElectricFieldSlot(int slot) noexcept {
   free_slot_ptr(AvgElectricField, slot, 3,
                 [this](const Real *p) noexcept { return IsSlabOwnedMHDPtr(p); });
 }
@@ -848,7 +848,7 @@ void grid::ReleaseOldBaryonSlab() noexcept {
 }
 
 void grid::ReleaseMHDSlab() noexcept {
-  for (Eint i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3; ++i) {
     this->FreeMagneticFieldSlot(i);
     this->FreeElectricFieldSlot(i);
     this->FreeAvgElectricFieldSlot(i);
@@ -859,14 +859,14 @@ void grid::ReleaseMHDSlab() noexcept {
     MHDFieldSlabEnd_ = NULL;
     MHDFieldSlabBytes_ = 0;
   }
-  for (Eint i = 0; i < 9; ++i) {
+  for (int i = 0; i < 9; ++i) {
     MHDFieldOffsets_[i] = 0;
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kMhdCt);
 }
 
 void grid::ReleaseOldMHDSlab() noexcept {
-  for (Eint i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3; ++i) {
     this->FreeOldMagneticFieldSlot(i);
     if (OldElectricField[i] != NULL) {
       delete[] OldElectricField[i];
@@ -879,20 +879,20 @@ void grid::ReleaseOldMHDSlab() noexcept {
     OldMHDFieldSlabEnd_ = NULL;
     OldMHDFieldSlabBytes_ = 0;
   }
-  for (Eint i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3; ++i) {
     OldMHDFieldOffsets_[i] = 0;
   }
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldMhdCt);
 }
 
-void grid::AllocatePotentialSlab(Eint size, bool zero_init) {
+void grid::AllocatePotentialSlab(int size, bool zero_init) {
   allocate_single_slab(SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
                                                 PotentialSlabBytes_, PotentialSlabSize_,
                                                 enzo::target::FieldGroupIndex::kPotential},
                        size, zero_init, DeviceState_);
 }
 
-void grid::EnsurePotentialSlab(Eint size, bool zero_init) {
+void grid::EnsurePotentialSlab(int size, bool zero_init) {
   ensure_single_slab(SingleArraySlabRef<Real>{PotentialField, PotentialSlab_, PotentialSlabEnd_,
                                               PotentialSlabBytes_, PotentialSlabSize_,
                                               enzo::target::FieldGroupIndex::kPotential},
@@ -906,7 +906,7 @@ void grid::ReleasePotentialSlab() noexcept {
                       DeviceState_);
 }
 
-void grid::AllocateGravMassSlab(Eint size, bool zero_init) {
+void grid::AllocateGravMassSlab(int size, bool zero_init) {
   allocate_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
                                GravMassSlabBytes_, GravMassSlabSize_,
@@ -914,7 +914,7 @@ void grid::AllocateGravMassSlab(Eint size, bool zero_init) {
       size, zero_init, DeviceState_);
 }
 
-void grid::EnsureGravMassSlab(Eint size, bool zero_init) {
+void grid::EnsureGravMassSlab(int size, bool zero_init) {
   ensure_single_slab(SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
                                               GravMassSlabBytes_, GravMassSlabSize_,
                                               enzo::target::FieldGroupIndex::kGravMass},
@@ -929,7 +929,7 @@ void grid::ReleaseGravMassSlab() noexcept {
       DeviceState_);
 }
 
-void grid::AllocateGravMassParticlesSlab(Eint size, bool zero_init) {
+void grid::AllocateGravMassParticlesSlab(int size, bool zero_init) {
   allocate_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassFieldParticles, GravMassParticlesSlab_,
                                GravMassParticlesSlabEnd_, GravMassParticlesSlabBytes_,
@@ -938,7 +938,7 @@ void grid::AllocateGravMassParticlesSlab(Eint size, bool zero_init) {
       size, zero_init, DeviceState_);
 }
 
-void grid::EnsureGravMassParticlesSlab(Eint size, bool zero_init) {
+void grid::EnsureGravMassParticlesSlab(int size, bool zero_init) {
   ensure_single_slab(
       SingleArraySlabRef<Real>{GravitatingMassFieldParticles, GravMassParticlesSlab_,
                                GravMassParticlesSlabEnd_, GravMassParticlesSlabBytes_,
@@ -956,17 +956,17 @@ void grid::ReleaseGravMassParticlesSlab() noexcept {
       DeviceState_);
 }
 
-void grid::AllocateAccelSlab(Eint grid_size, bool zero_init) {
+void grid::AllocateAccelSlab(int grid_size, bool zero_init) {
   this->ReleaseAccelSlab();
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{
       AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
       AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
   allocate_uniform_multi_slab(ref, rank, grid_size, zero_init, true, DeviceState_);
 }
 
-void grid::EnsureAccelSlab(Eint grid_size, bool zero_init) {
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+void grid::EnsureAccelSlab(int grid_size, bool zero_init) {
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{
       AccelerationField, MAX_DIMENSION,     AccelSlab_, AccelSlabEnd_,
       AccelSlabBytes_,   AccelFieldStride_, nullptr,    enzo::target::FieldGroupIndex::kAccel};
@@ -975,7 +975,7 @@ void grid::EnsureAccelSlab(Eint grid_size, bool zero_init) {
       [this, grid_size, zero_init]() { this->AllocateAccelSlab(grid_size, zero_init); });
 }
 
-void grid::FreeAccelerationFieldSlot(Eint dim) noexcept {
+void grid::FreeAccelerationFieldSlot(int dim) noexcept {
   free_slot_ptr(AccelerationField, dim, MAX_DIMENSION,
                 [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); });
 }
@@ -988,10 +988,10 @@ void grid::ReleaseAccelSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); });
 }
 
-void grid::AllocateOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] bool zero_init) {
+void grid::AllocateOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]] bool zero_init) {
   this->ReleaseOldAccelSlab();
 #ifdef SAB
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
                         OldAccelSlab_,
@@ -1004,9 +1004,9 @@ void grid::AllocateOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]
 #endif
 }
 
-void grid::EnsureOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] bool zero_init) {
+void grid::EnsureOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]] bool zero_init) {
 #ifdef SAB
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
                         OldAccelSlab_,
@@ -1021,7 +1021,7 @@ void grid::EnsureOldAccelSlab([[maybe_unused]] Eint grid_size, [[maybe_unused]] 
 #endif
 }
 
-void grid::FreeOldAccelerationFieldSlot([[maybe_unused]] Eint dim) noexcept {
+void grid::FreeOldAccelerationFieldSlot([[maybe_unused]] int dim) noexcept {
 #ifdef SAB
   free_slot_ptr(OldAccelerationField, dim, MAX_DIMENSION,
                 [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); });
@@ -1052,13 +1052,13 @@ void grid::ReleaseOldAccelSlab() noexcept {
 #endif
 }
 
-void grid::AllocateParticleSlab(Eint capacity) {
+void grid::AllocateParticleSlab(int capacity) {
   this->ReleaseParticleSlab();
   if (capacity <= 0) {
     return;
   }
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
-  const Eint nattr = NumberOfParticleAttributes;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int nattr = NumberOfParticleAttributes;
   const enzo::slab::ParticleSlabLayout lay =
       enzo::slab::ParticleSlabLayout::compute(capacity, rank, nattr);
   ParticleSlab_ = static_cast<std::uint8_t *>(enzo::device_pool::alloc_host_slab(lay.total_bytes));
@@ -1076,7 +1076,7 @@ void grid::AllocateParticleSlab(Eint capacity) {
                                    lay.total_bytes);
 }
 
-void grid::ComputeParticleSlabLayout(Eint capacity, Eint rank, Eint nattr,
+void grid::ComputeParticleSlabLayout(int capacity, int rank, int nattr,
                                      std::size_t pos_off[MAX_DIMENSION],
                                      std::size_t vel_off[MAX_DIMENSION], std::size_t &mass_off,
                                      std::size_t &num_off, std::size_t &type_off,
@@ -1084,20 +1084,20 @@ void grid::ComputeParticleSlabLayout(Eint capacity, Eint rank, Eint nattr,
                                      std::size_t &total_bytes) noexcept {
   const enzo::slab::ParticleSlabLayout lay =
       enzo::slab::ParticleSlabLayout::compute(capacity, rank, nattr);
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     pos_off[d] = lay.pos_off[d];
     vel_off[d] = lay.vel_off[d];
   }
   mass_off = lay.mass_off;
   num_off = lay.num_off;
   type_off = lay.type_off;
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     attr_off[a] = lay.attr_off[a];
   }
   total_bytes = lay.total_bytes;
 }
 
-void grid::AdoptNewDeviceParticleSlab(Eint count, void *d_slab, std::size_t bytes) {
+void grid::AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes) {
   if (count <= 0) {
     this->ReleaseParticleSlab();
     NumberOfParticles = 0;
@@ -1118,14 +1118,14 @@ void grid::EnsureParticleSlab() {
   if (NumberOfParticles <= 0) {
     return;
   }
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
-  const Eint nattr = NumberOfParticleAttributes;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int nattr = NumberOfParticleAttributes;
   bool already_slab =
       (ParticleSlab_ != NULL && ParticleSlabCapacity_ >= NumberOfParticles &&
        ParticleSlabNumAttributes_ == nattr && IsSlabOwnedParticlePtr(ParticleMass) &&
        IsSlabOwnedParticlePtr(ParticleNumber) && IsSlabOwnedParticlePtr(ParticleType));
   if (already_slab) {
-    for (Eint d = 0; d < rank; ++d) {
+    for (int d = 0; d < rank; ++d) {
       if (!IsSlabOwnedParticlePtr(ParticlePosition[d]) ||
           !IsSlabOwnedParticlePtr(ParticleVelocity[d])) {
         already_slab = false;
@@ -1134,7 +1134,7 @@ void grid::EnsureParticleSlab() {
     }
   }
   if (already_slab) {
-    for (Eint a = 0; a < nattr; ++a) {
+    for (int a = 0; a < nattr; ++a) {
       if (!IsSlabOwnedParticlePtr(ParticleAttribute[a])) {
         already_slab = false;
         break;
@@ -1149,13 +1149,13 @@ void grid::EnsureParticleSlab() {
   Real *old_vel[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *old_mass = ParticleMass;
   PINT *old_num = ParticleNumber;
-  Eint *old_type = ParticleType;
+  int *old_type = ParticleType;
   Real *old_attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     old_pos[d] = ParticlePosition[d];
     old_vel[d] = ParticleVelocity[d];
   }
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     old_attr[a] = ParticleAttribute[a];
   }
   std::uint8_t *old_slab = ParticleSlab_;
@@ -1179,14 +1179,14 @@ void grid::EnsureParticleSlab() {
   if (old_num != NULL)
     std::memcpy(ParticleNumber, old_num, np * sizeof(PINT));
   if (old_type != NULL)
-    std::memcpy(ParticleType, old_type, np * sizeof(Eint));
-  for (Eint d = 0; d < rank; ++d) {
+    std::memcpy(ParticleType, old_type, np * sizeof(int));
+  for (int d = 0; d < rank; ++d) {
     if (old_pos[d] != NULL)
       std::memcpy(ParticlePosition[d], old_pos[d], np * sizeof(FLOAT));
     if (old_vel[d] != NULL)
       std::memcpy(ParticleVelocity[d], old_vel[d], np * sizeof(Real));
   }
-  for (Eint a = 0; a < nattr; ++a) {
+  for (int a = 0; a < nattr; ++a) {
     if (old_attr[a] != NULL)
       std::memcpy(ParticleAttribute[a], old_attr[a], np * sizeof(Real));
   }
@@ -1197,13 +1197,13 @@ void grid::EnsureParticleSlab() {
     delete[] old_num;
   if (old_type != NULL && !is_old_slab(old_type))
     delete[] old_type;
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     if (old_pos[d] != NULL && !is_old_slab(old_pos[d]))
       delete[] old_pos[d];
     if (old_vel[d] != NULL && !is_old_slab(old_vel[d]))
       delete[] old_vel[d];
   }
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     if (old_attr[a] != NULL && !is_old_slab(old_attr[a]))
       delete[] old_attr[a];
   }
@@ -1212,18 +1212,18 @@ void grid::EnsureParticleSlab() {
   }
 }
 
-void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
+void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
   if (min_capacity <= 0) {
     return;
   }
-  const Eint rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
-  const Eint nattr = NumberOfParticleAttributes;
+  const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+  const int nattr = NumberOfParticleAttributes;
   if (ParticleSlab_ != NULL && ParticleSlabCapacity_ >= min_capacity &&
       ParticleSlabNumAttributes_ == nattr && IsSlabOwnedParticlePtr(ParticleMass)) {
     return;
   }
 
-  Eint new_cap = (ParticleSlabCapacity_ > 0) ? (ParticleSlabCapacity_ * 2) : 256;
+  int new_cap = (ParticleSlabCapacity_ > 0) ? (ParticleSlabCapacity_ * 2) : 256;
   if (new_cap < min_capacity) {
     new_cap = min_capacity;
   }
@@ -1240,7 +1240,7 @@ void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
     const auto *old_d = GetDeviceParticleSlab();
     const std::size_t np = static_cast<std::size_t>(NumberOfParticles);
     if (np > 0 && old_d != NULL) {
-      for (Eint d = 0; d < rank; ++d) {
+      for (int d = 0; d < rank; ++d) {
         enzo::device_pool::memcpy_d2d(new_d + new_lay.pos_off[d],
                                       old_d + ParticlePosOffsetBytes_[d], np * sizeof(FLOAT));
         enzo::device_pool::memcpy_d2d(new_d + new_lay.vel_off[d],
@@ -1251,8 +1251,8 @@ void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
       enzo::device_pool::memcpy_d2d(new_d + new_lay.num_off, old_d + ParticleNumberOffsetBytes_,
                                     np * sizeof(PINT));
       enzo::device_pool::memcpy_d2d(new_d + new_lay.type_off, old_d + ParticleTypeOffsetBytes_,
-                                    np * sizeof(Eint));
-      for (Eint a = 0; a < nattr; ++a) {
+                                    np * sizeof(int));
+      for (int a = 0; a < nattr; ++a) {
         enzo::device_pool::memcpy_d2d(new_d + new_lay.attr_off[a],
                                       old_d + ParticleAttrOffsetBytes_[a], np * sizeof(Real));
       }
@@ -1278,7 +1278,7 @@ void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
   if (NumberOfParticles > 0 && ParticleSlab_ != NULL) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
-  const Eint saved_np = NumberOfParticles;
+  const int saved_np = NumberOfParticles;
   this->EnsureParticleSlab();
   if (ParticleSlabCapacity_ >= new_cap) {
     return;
@@ -1290,11 +1290,11 @@ void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
   std::size_t old_num_off = ParticleNumberOffsetBytes_;
   std::size_t old_type_off = ParticleTypeOffsetBytes_;
   std::size_t old_attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     old_pos_off[d] = ParticlePosOffsetBytes_[d];
     old_vel_off[d] = ParticleVelOffsetBytes_[d];
   }
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     old_attr_off[a] = ParticleAttrOffsetBytes_[a];
   }
 
@@ -1306,14 +1306,14 @@ void grid::EnsureParticleSlabCapacity(Eint min_capacity, bool keep_on_device) {
   this->AllocateParticleSlab(new_cap);
   if (old_slab != NULL && saved_np > 0) {
     const std::size_t np = static_cast<std::size_t>(saved_np);
-    for (Eint d = 0; d < rank; ++d) {
+    for (int d = 0; d < rank; ++d) {
       std::memcpy(ParticlePosition[d], old_slab + old_pos_off[d], np * sizeof(FLOAT));
       std::memcpy(ParticleVelocity[d], old_slab + old_vel_off[d], np * sizeof(Real));
     }
     std::memcpy(ParticleMass, old_slab + old_mass_off, np * sizeof(Real));
     std::memcpy(ParticleNumber, old_slab + old_num_off, np * sizeof(PINT));
-    std::memcpy(ParticleType, old_slab + old_type_off, np * sizeof(Eint));
-    for (Eint a = 0; a < nattr; ++a) {
+    std::memcpy(ParticleType, old_slab + old_type_off, np * sizeof(int));
+    for (int a = 0; a < nattr; ++a) {
       std::memcpy(ParticleAttribute[a], old_slab + old_attr_off[a], np * sizeof(Real));
     }
   }
@@ -1332,7 +1332,7 @@ void grid::ReleaseParticleSlab() noexcept {
   if (ParticleType != NULL && !IsSlabOwnedParticlePtr(ParticleType)) {
     delete[] ParticleType;
   }
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     if (ParticlePosition[d] != NULL && !IsSlabOwnedParticlePtr(ParticlePosition[d])) {
       delete[] ParticlePosition[d];
     }
@@ -1342,7 +1342,7 @@ void grid::ReleaseParticleSlab() noexcept {
     ParticlePosOffsetBytes_[d] = 0;
     ParticleVelOffsetBytes_[d] = 0;
   }
-  for (Eint a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
     if (ParticleAttribute[a] != NULL && !IsSlabOwnedParticlePtr(ParticleAttribute[a])) {
       delete[] ParticleAttribute[a];
     }
@@ -1361,9 +1361,9 @@ void grid::ReleaseParticleSlab() noexcept {
   DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
 }
 
-void grid::AllocateParticleAccelSlab(Eint count, bool include_pot, bool zero_init) {
+void grid::AllocateParticleAccelSlab(int count, bool include_pot, bool zero_init) {
   this->ReleaseParticleAccelSlab();
-  const Eint ncomp = ((GridRank > 0) ? GridRank : MAX_DIMENSION) + (include_pot ? 1 : 0);
+  const int ncomp = ((GridRank > 0) ? GridRank : MAX_DIMENSION) + (include_pot ? 1 : 0);
   if (count <= 0 || ncomp <= 0) {
     return;
   }
@@ -1385,17 +1385,17 @@ void grid::ReleaseParticleAccelSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedParticleAccelPtr(p); });
 }
 
-void grid::AllocateFlaggingSlab(Eint size, bool zero_init) {
+void grid::AllocateFlaggingSlab(int size, bool zero_init) {
   allocate_single_slab(
-      SingleArraySlabRef<Eint>{FlaggingField, FlaggingSlab_, FlaggingSlabEnd_, FlaggingSlabBytes_,
-                               FlaggingSlabSize_, enzo::target::FieldGroupIndex::kFlagging},
+      SingleArraySlabRef<int>{FlaggingField, FlaggingSlab_, FlaggingSlabEnd_, FlaggingSlabBytes_,
+                              FlaggingSlabSize_, enzo::target::FieldGroupIndex::kFlagging},
       size, zero_init, DeviceState_);
 }
 
 void grid::ReleaseFlaggingSlab() noexcept {
   release_single_slab(
-      SingleArraySlabRef<Eint>{FlaggingField, FlaggingSlab_, FlaggingSlabEnd_, FlaggingSlabBytes_,
-                               FlaggingSlabSize_, enzo::target::FieldGroupIndex::kFlagging},
+      SingleArraySlabRef<int>{FlaggingField, FlaggingSlab_, FlaggingSlabEnd_, FlaggingSlabBytes_,
+                              FlaggingSlabSize_, enzo::target::FieldGroupIndex::kFlagging},
       DeviceState_);
 }
 
@@ -1403,7 +1403,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
   if (ProcessorNumber != MyProcessorNumber) {
     return;
   }
-  const Eint gsize = this->GetGridSize();
+  const int gsize = this->GetGridSize();
 
   if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0 &&
       AccelerationHack == FALSE) {
@@ -1418,7 +1418,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     adopt_legacy_multi_slab(
         ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel,
         [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); },
-        [this](Eint sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+        [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
                                        static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
@@ -1439,7 +1439,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     adopt_legacy_multi_slab(
         ref, NumberOfBaryonFields, gsize, false, DeviceState_, GridLevel,
         [this](const Real *p) noexcept { return IsSlabOwnedOldBaryonPtr(p); },
-        [this](Eint sz) { this->AllocateOldBaryonSlab(NumberOfBaryonFields, sz, true); });
+        [this](int sz) { this->AllocateOldBaryonSlab(NumberOfBaryonFields, sz, true); });
     if (OldBaryonSlab_ != NULL && OldBaryonFieldStride_ > 0) {
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
                                        static_cast<std::size_t>(OldBaryonFieldStride_) *
@@ -1474,7 +1474,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     adopt_legacy_multi_slab(
         ref, GridRank, gsize, true, DeviceState_, GridLevel,
         [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); },
-        [this](Eint sz) { this->AllocateAccelSlab(sz, true); });
+        [this](int sz) { this->AllocateAccelSlab(sz, true); });
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kAccel, mode,
                          AccelSlab_, AccelSlabBytes_, GridLevel);
   }
@@ -1491,7 +1491,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     adopt_legacy_multi_slab(
         ref, GridRank, gsize, true, DeviceState_, GridLevel,
         [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); },
-        [this](Eint sz) { this->AllocateOldAccelSlab(sz, true); });
+        [this](int sz) { this->AllocateOldAccelSlab(sz, true); });
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kOldAccel, mode,
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
   }
@@ -1540,7 +1540,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
   const bool allow_adopt =
       !(mode == enzo::target::AccessMode::kReadOnly && enzo_omp::in_parallel());
-  const Eint gsize = allow_adopt ? this->GetGridSize() : 0;
+  const int gsize = allow_adopt ? this->GetGridSize() : 0;
 
   if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0 &&
       AccelerationHack == FALSE) {
@@ -1556,7 +1556,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       adopt_legacy_multi_slab(
           ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel,
           [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); },
-          [this](Eint sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+          [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
     }
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
@@ -1580,7 +1580,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       adopt_legacy_multi_slab(
           ref, GridRank, gsize, true, DeviceState_, GridLevel,
           [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); },
-          [this](Eint sz) { this->AllocateAccelSlab(sz, true); });
+          [this](int sz) { this->AllocateAccelSlab(sz, true); });
     }
     sync_group_residency(DeviceState_, false, enzo::target::FieldGroupIndex::kAccel, mode,
                          AccelSlab_, AccelSlabBytes_, GridLevel);
@@ -1599,7 +1599,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       adopt_legacy_multi_slab(
           ref, GridRank, gsize, true, DeviceState_, GridLevel,
           [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); },
-          [this](Eint sz) { this->AllocateOldAccelSlab(sz, true); });
+          [this](int sz) { this->AllocateOldAccelSlab(sz, true); });
     }
     sync_group_residency(DeviceState_, false, enzo::target::FieldGroupIndex::kOldAccel, mode,
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
@@ -1685,9 +1685,9 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
 
 namespace {
 
-void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], Eint num_baryon_fields,
-                             Real *baryon_slab, Real *d_slab, Eint stride_in,
-                             const Eint *field_indices, Eint count, Eint grid_level,
+void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], int num_baryon_fields,
+                             Real *baryon_slab, Real *d_slab, int stride_in,
+                             const int *field_indices, int count, int grid_level,
                              enzo::GridDeviceState &dev_state) {
   if (!enzo::target::gpu_active() || field_indices == NULL || count <= 0 || baryon_slab == NULL ||
       stride_in <= 0 || num_baryon_fields <= 0) {
@@ -1701,8 +1701,8 @@ void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], Eint num
     bool seen[MAX_NUMBER_OF_BARYON_FIELDS] = {false};
     const std::size_t stride = static_cast<std::size_t>(stride_in);
     const std::size_t field_bytes = stride * sizeof(Real);
-    for (Eint i = 0; i < count; ++i) {
-      const Eint f = field_indices[i];
+    for (int i = 0; i < count; ++i) {
+      const int f = field_indices[i];
       if (f < 0 || f >= num_baryon_fields || seen[f] || baryon_fields[f] == NULL) {
         continue;
       }
@@ -1721,13 +1721,13 @@ void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], Eint num
 
 }  // namespace
 
-void grid::StageBaryonSubsetToHost(const Eint *field_indices, Eint count) {
+void grid::StageBaryonSubsetToHost(const int *field_indices, int count) {
   sync_baryon_subset_impl(true, BaryonField, NumberOfBaryonFields, BaryonSlab_,
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);
 }
 
-void grid::CommitBaryonSubsetFromHost(const Eint *field_indices, Eint count) {
+void grid::CommitBaryonSubsetFromHost(const int *field_indices, int count) {
   sync_baryon_subset_impl(false, BaryonField, NumberOfBaryonFields, BaryonSlab_,
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);
@@ -1737,13 +1737,13 @@ void grid::CreateDensitySquaredField() {
   if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
     ENZO_FAIL("CreateDensitySquaredField: MAX_NUMBER_OF_BARYON_FIELDS exceeded.");
   }
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   this->EnsureBaryonSlabCapacity(NumberOfBaryonFields + 1, size, NumberOfBaryonFields);
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     BaryonField[NumberOfBaryonFields][i] = BaryonField[0][i] * BaryonField[0][i];
   }
   FieldType[NumberOfBaryonFields++] = Density;

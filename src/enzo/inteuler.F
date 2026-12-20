@@ -40,9 +40,9 @@ c    grslice - acceleration in this direction in this slice
 c    i1,i2  - starting and ending addresses for dimension 1
 c    idim   - declared leading dimension of slices
 c    idual  - dual energy formalism flag (0 = off)
-c    iflatten - INTG_PREC flag for flattener (eq. A1, A2) (0 = off)
-c    iconsrec - INTG_PREC flag for conservative reconstruction (0 = off)
-c    isteep - INTG_PREC flag for steepener (eq. 1.14,1.17,3.2) (0 = off)
+c    iflatten - integer(kind=4) flag for flattener (eq. A1, A2) (0 = off)
+c    iconsrec - integer(kind=4) flag for conservative reconstruction (0 = off)
+c    isteep - integer(kind=4) flag for steepener (eq. 1.14,1.17,3.2) (0 = off)
 c    ipresfree - pressure free flag (0 = off, 1 = on, i.e. p=0)
 c    j1,j2  - starting and ending addresses for dimension 2
 c    jdim   - declared second dimension of slices
@@ -70,14 +70,14 @@ c
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC ijkn
+        integer(kind=4) ijkn
         parameter (ijkn=MAX_ANY_SINGLE_DIRECTION)
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC gravity, i1, i2, idim, idual, iflatten, ipresfree,
+        integer(kind=4) gravity, i1, i2, idim, idual, iflatten, ipresfree,
      &          isteep, j1, j2, jdim, ncolor, iconsrec, iposrec
         R_PREC  dt, eta1, eta2, gamma
         R_PREC  dslice(idim,jdim),     dxi(idim     ),  pslice(idim,jdim),
@@ -93,7 +93,7 @@ c
 c
 c  local declarations
 c
-        INTG_PREC i, j, n, m, ic
+        integer(kind=4) i, j, n, m, ic
         R_PREC steepen(idim),tmp1(idim),tmp2(idim),tmp3(idim),tmp4(idim)
         R_PREC qa,qb,qc,qd,qe,s1,s2,f1
         R_PREC  c1(idim), c2(idim), c3(idim), c4(idim), c5(idim),
@@ -115,14 +115,14 @@ c
      &      ,betalp(idim),betalm(idim),betal0(idim),cla(idim)
      &      ,betarp(idim),betarm(idim),betar0(idim),cra(idim)
      &      ,gela(idim),gera(idim),gel0(idim),ger0(idim)
-     &      ,colla(idim,max(1_IKIND,ncolor))
-     &      ,colra(idim,max(1_IKIND,ncolor))
-     &      ,coll0(idim,max(1_IKIND,ncolor))
-     &      ,colr0(idim,max(1_IKIND,ncolor))
-     &      ,dcol(idim,max(1_IKIND,ncolor))
-     &      ,coll(idim,max(1_IKIND,ncolor))
-     &      ,colr(idim,max(1_IKIND,ncolor))
-     &      ,col6(idim,max(1_IKIND,ncolor))
+     &      ,colla(idim,max(1,ncolor))
+     &      ,colra(idim,max(1,ncolor))
+     &      ,coll0(idim,max(1,ncolor))
+     &      ,colr0(idim,max(1,ncolor))
+     &      ,dcol(idim,max(1,ncolor))
+     &      ,coll(idim,max(1,ncolor))
+     &      ,colr(idim,max(1,ncolor))
+     &      ,col6(idim,max(1,ncolor))
         R_PREC lem(idim,5,5),rem(idim,5,5), dxdt2(idim)
 c
 c  parameters
@@ -241,22 +241,22 @@ c
      &           char1, char2, c0,
      &           tmp1, tmp2, tmp3, tmp4, dla, dra, dl0, dr0)
 c
-            call intvar(pslice(1,j), idim, i1, i2, 0_IKIND, steepen,
+            call intvar(pslice(1,j), idim, i1, i2, 0, steepen,
      &           iflatten, flatten, c1, c2, c3, c4, c5, c6,
      &           char1, char2, c0,
      &           dp, pl, pr, p6, pla, pra, pl0, pr0)
 c
-            call intvar(uslice(1,j), idim, i1, i2, 0_IKIND, steepen,
+            call intvar(uslice(1,j), idim, i1, i2, 0, steepen,
      &           iflatten, flatten, c1, c2, c3, c4, c5, c6,
      &           char1, char2, c0,
      &           du, ul, ur, u6, ula, ura, ul0, ur0)
 c
-            call intvar(vslice(1,j), idim, i1, i2, 0_IKIND, steepen,
+            call intvar(vslice(1,j), idim, i1, i2, 0, steepen,
      &           iflatten, flatten, c1, c2, c3, c4, c5, c6,
      &           char1, char2, c0,
      &           dv, vl, vr, v6, vla, vra, vl0, vr0)
 c
-            call intvar(wslice(1,j), idim, i1, i2, 0_IKIND, steepen,
+            call intvar(wslice(1,j), idim, i1, i2, 0, steepen,
      &           iflatten, flatten, c1, c2, c3, c4, c5, c6,
      &           char1, char2, c0,
      &           dw, wl, wr, w6, wla, wra, wl0, wr0)
@@ -273,12 +273,12 @@ c
 
 c
           if (idual .eq. 1)
-     &     call intvar(geslice(1,j), idim, i1, i2, 0_IKIND, steepen,
+     &     call intvar(geslice(1,j), idim, i1, i2, 0, steepen,
      &                iflatten, flatten, c1, c2, c3, c4, c5, c6, char1,
      &                char2, c0,dge, gel, ger, ge6, gela, gera, gel0, ger0)
 c
           do ic=1,ncolor
-            call intvar(colslice(1,j,ic), idim, i1,i2, 0_IKIND, steepen,
+            call intvar(colslice(1,j,ic), idim, i1,i2, 0, steepen,
      &                iflatten, flatten, c1, c2, c3, c4, c5, c6, char1,
      &                char2, c0,dcol(1,ic), coll(1,ic), colr(1,ic),
      &                col6(1,ic), colla(1,ic), colra(1,ic), coll0(1,ic),

@@ -24,9 +24,9 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, Real vxl, Real vxu,
-                                   Real vyl, Real vyu, Real pl, Real pu, Real Bxl, Real Bxu,
-                                   Real Byl, Real Byu) {
+int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Real vxl, Real vxu,
+                                  Real vyl, Real vyu, Real pl, Real pu, Real Bxl, Real Bxu,
+                                  Real Byl, Real Byu) {
   // Neutral
   const Real HIIFraction = 1.2e-5;
   const Real HeIIFraction = 1.0e-14;
@@ -65,19 +65,19 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
   schema_opts.include_species = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint DeNum = schema.find_or_zero(ElectronDensity);
-  const Eint HINum = schema.find_or_zero(HIDensity);
-  const Eint HIINum = schema.find_or_zero(HIIDensity);
-  const Eint HeINum = schema.find_or_zero(HeIDensity);
-  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
-  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
-  const Eint HMNum = schema.find_or_zero(HMDensity);
-  const Eint H2INum = schema.find_or_zero(H2IDensity);
-  const Eint H2IINum = schema.find_or_zero(H2IIDensity);
-  const Eint DINum = schema.find_or_zero(DIDensity);
-  const Eint DIINum = schema.find_or_zero(DIIDensity);
-  const Eint HDINum = schema.find_or_zero(HDIDensity);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int DeNum = schema.find_or_zero(ElectronDensity);
+  const int HINum = schema.find_or_zero(HIDensity);
+  const int HIINum = schema.find_or_zero(HIIDensity);
+  const int HeINum = schema.find_or_zero(HeIDensity);
+  const int HeIINum = schema.find_or_zero(HeIIDensity);
+  const int HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const int HMNum = schema.find_or_zero(HMDensity);
+  const int H2INum = schema.find_or_zero(H2IDensity);
+  const int H2IINum = schema.find_or_zero(H2IIDensity);
+  const int DINum = schema.find_or_zero(DIDensity);
+  const int DIINum = schema.find_or_zero(DIIDensity);
+  const int HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -85,7 +85,7 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
     return SUCCESS;
   }
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -101,12 +101,12 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
   B2 = Bxu * Bxu + Byu * Byu;
   etotu = pu / ((Gamma - 1.0) * rhou) + 0.5 * v2 + 0.5 * B2 / rhou;
 
-  Eint igrid;
+  int igrid;
   FLOAT x, y, z;
   if (MHD3DProblemType == 0) {  // Planar shock
-    for (Eint k = 0; k < GridDimension[2]; k++) {
-      for (Eint j = 0; j < GridDimension[1]; j++) {
-        for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int k = 0; k < GridDimension[2]; k++) {
+      for (int j = 0; j < GridDimension[1]; j++) {
+        for (int i = 0; i < GridDimension[0]; i++) {
           /* Compute position */
           igrid = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
 
@@ -153,9 +153,9 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
 
   if (MHD3DProblemType == 1) {  // Uniform Density with a Shear
     Real pres, eintl, h, cs, dpdrho, dpde;
-    for (Eint k = 0; k < GridDimension[2]; k++) {
-      for (Eint j = 0; j < GridDimension[1]; j++) {
-        for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int k = 0; k < GridDimension[2]; k++) {
+      for (int j = 0; j < GridDimension[1]; j++) {
+        for (int i = 0; i < GridDimension[0]; i++) {
           /* Compute position */
           igrid = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
 
@@ -194,7 +194,7 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
   /* Rayleigh-Taylor problem with a single-mode (2) or multiple modes
      (3) */
 
-  Eint i, j, k, index, seed;
+  int i, j, k, index, seed;
   Real pres, rho, ramp, dpdrho, dpde, h, cs, vz, eintl = 0.0, eintu = 0.0;
   FLOAT DomainWidth[MAX_DIMENSION];
   //const float delz = 5e-3;  // range in z to apply ramp
@@ -280,9 +280,9 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
     Real *ax = new Real[size];
     Real *ay = new Real[size];
     Real *az = new Real[size];
-    for (Eint k = 0; k < GridDimension[2]; k++) {
-      for (Eint j = 0; j < GridDimension[1]; j++) {
-        for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int k = 0; k < GridDimension[2]; k++) {
+      for (int j = 0; j < GridDimension[1]; j++) {
+        for (int i = 0; i < GridDimension[0]; i++) {
           /* Compute position */
           igrid = GRIDINDEX_NOGHOST(i, j, k);
           x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - 0.5;
@@ -302,13 +302,13 @@ Eint grid::MHD3DTestInitializeGrid(Eint MHD3DProblemType, Real rhol, Real rhou, 
       }
     }
 
-    for (Eint k = 1; k < GridDimension[2] - 1; k++) {
-      for (Eint j = 1; j < GridDimension[1] - 1; j++) {
-        for (Eint i = 1; i < GridDimension[0] - 1; i++) {
+    for (int k = 1; k < GridDimension[2] - 1; k++) {
+      for (int j = 1; j < GridDimension[1] - 1; j++) {
+        for (int i = 1; i < GridDimension[0] - 1; i++) {
           Real rho;
           rho = rhol;
           Real vx = 0., vy = 0., vz = 0.;
-          Eint igridyp1, igridym1, igridzp1, igridzm1;
+          int igridyp1, igridym1, igridzp1, igridzm1;
 
           igrid = GRIDINDEX_NOGHOST(i, j, k);
           igridyp1 = GRIDINDEX_NOGHOST(i, j + 1, k);

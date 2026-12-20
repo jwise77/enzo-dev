@@ -36,15 +36,15 @@
 #if defined(MEMORY_TRACE) || defined(USE_LOG2ALLOC)
 
 #ifdef USE_LOG2ALLOC
-#define LOG2ALLOC(size) ((size) > 1 ? ((size_t)pow(2, (Eint)log2(size - 1) + 1)) : 1)
+#define LOG2ALLOC(size) ((size) > 1 ? ((size_t)pow(2, (int)log2(size - 1) + 1)) : 1)
 #else
 #define LOG2ALLOC(size) (size)
 #endif
 
 #ifdef MEMORY_TRACE
-Eint CurrentMemoryUsage = 0;  // in words
-Eint MaximumMemoryUsage = 0;
-Eint NumberOfCalls = 0;
+int CurrentMemoryUsage = 0;  // in words
+int MaximumMemoryUsage = 0;
+int NumberOfCalls = 0;
 void *FirstAddress = NULL;
 void *LargestAddress = NULL;
 #endif /* MEMORY_TRACE */

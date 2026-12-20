@@ -20,21 +20,20 @@
 /* function prototypes */
 
 void PrintUsage(char *myname);
-void my_exit(Eint status);
+void my_exit(int status);
 void WriteConfigure(FILE *fp);
 
 int hide_isdigit(int c);
 
-Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, Eint &restart, Eint &debug,
-                          Eint &extract, Eint &InformationOutput, Eint &OutputAsParticleData,
-                          Eint &project, Eint &ProjectionDimension, Eint &ProjectionSmooth,
-                          Eint &velanyl, char *ParameterFile[], Eint RegionStart[],
-                          Eint RegionEnd[], FLOAT RegionStartCoordinate[],
-                          FLOAT RegionEndCoordinate[], Eint &RegionLevel, Eint &HaloFinderOnly,
-                          Eint &WritePotentialOnly, Eint &SmoothedDarkMatterOnly,
-                          Eint &WriteCoolingTimeOnly, Eint &WriteDustTemperatureOnly,
-                          Eint MyProcessorNumber) {
-  Eint dim;
+int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
+                         int &extract, int &InformationOutput, int &OutputAsParticleData,
+                         int &project, int &ProjectionDimension, int &ProjectionSmooth,
+                         int &velanyl, char *ParameterFile[], int RegionStart[], int RegionEnd[],
+                         FLOAT RegionStartCoordinate[], FLOAT RegionEndCoordinate[],
+                         int &RegionLevel, int &HaloFinderOnly, int &WritePotentialOnly,
+                         int &SmoothedDarkMatterOnly, int &WriteCoolingTimeOnly,
+                         int &WriteDustTemperatureOnly, int MyProcessorNumber) {
+  int dim;
 
   /* Initialize Region start/end. */
 

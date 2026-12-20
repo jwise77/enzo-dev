@@ -29,7 +29,7 @@
 // Below
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
 
-Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level, Eint *ParticleBufferSize) {
+int grid::ChangeParticleTypeBeforeSN(int _type, int level, int *ParticleBufferSize) {
   /* If there are no stars in this grid or this rank doesn't own it, return. */
 
   if (Stars == NULL || MyProcessorNumber != ProcessorNumber)
@@ -47,7 +47,7 @@ Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level, Eint *ParticleBuff
   // The refined region will be 2*BufferZone*SNradius wide
   const Real BufferZone = 1.1;
 
-  Eint i;
+  int i;
   Real factor, Diameter, DesiredResolution;
   Star *ThisStar;
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
@@ -115,7 +115,7 @@ Eint grid::ChangeParticleTypeBeforeSN(Eint _type, Eint level, Eint *ParticleBuff
 
               // Now calculate the number of cells we want to refine
               // around the particle.
-              *ParticleBufferSize = Eint(Diameter / CellWidth[0][0]);
+              *ParticleBufferSize = int(Diameter / CellWidth[0][0]);
               *ParticleBufferSize = enzo::max(*ParticleBufferSize, 1) + 1;
               enzo::print("ParticleBufferSize = {} ({:f})\n", *ParticleBufferSize,
                           Diameter / CellWidth[0][0]);

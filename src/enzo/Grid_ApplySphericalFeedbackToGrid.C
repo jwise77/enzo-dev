@@ -30,9 +30,9 @@
 
 #define MAX_TEMPERATURE 1e8
 
-Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real EjectaDensity,
-                                        Real EjectaThermalEnergy, Real EjectaMetalDensity,
-                                        FLOAT FeedbackRadius) {
+int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real EjectaDensity,
+                                       Real EjectaThermalEnergy, Real EjectaMetalDensity,
+                                       FLOAT FeedbackRadius) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -44,8 +44,8 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -59,21 +59,21 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
     }
   }
 
-  Eint SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
-       Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+  int SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+      Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
   if (this->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
   }
 
-  const Eint MetalNum = enzo::max(Metal2Num, SNColourNum);
+  const int MetalNum = enzo::max(Metal2Num, SNColourNum);
   const bool MetallicityField = (MetalNum >= 0);
 
   ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(*ThisParticle);
   FLOAT DistanceToBoundary = huge_number;
   FLOAT *pos = SS->ReturnPosition();
   const Real average_density = SS->mass_in_accretion_sphere;  // mass stored as density
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     DistanceToBoundary = enzo::min(DistanceToBoundary, enzo::min(DomainRightEdge[dim] - pos[dim],
                                                                  pos[dim] - DomainLeftEdge[dim]));
   }
@@ -95,16 +95,16 @@ Eint grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real 
   const bool is_mhd = enzo::eos::is_mhd_active();
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
-  const Eint offset[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const int offset[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     const FLOAT dz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2];
     const FLOAT dz2 = dz * dz;
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       const FLOAT dy = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1];
       const FLOAT dy2 = dy * dy;
-      Eint index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+      int index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         const FLOAT dxi = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0];
         const FLOAT radius2 = dxi * dxi + dy2 + dz2;
         if (radius2 < outerRadius2) {

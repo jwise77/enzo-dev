@@ -34,9 +34,9 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
-                         Eint reset, Eint ParentID, Eint level);
-void ExposeGridHierarchy(Eint NumberOfGrids);
+int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, int &GridID, FLOAT WriteTime,
+                        int reset, int ParentID, int level);
+void ExposeGridHierarchy(int NumberOfGrids);
 
 static PyObject *_parameterFindingError = NULL;
 
@@ -58,14 +58,14 @@ static PyMethodDef _EnzoModuleMethods[] = {
 static struct PyModuleDef _EnzoModuleDef = {
     PyModuleDef_HEAD_INIT, "enzo", NULL, -1, _EnzoModuleMethods, NULL, NULL, NULL, NULL};
 
-Eint enzo_import_numpy() {
+int enzo_import_numpy() {
   import_array1(FAIL);
   return SUCCESS;
 }
 
-Eint InitializePythonInterface(Eint argc, char *argv[]) {
+int InitializePythonInterface(int argc, char *argv[]) {
 #undef int
-  static Eint PythonInterpreterInitialized = 0;
+  static int PythonInterpreterInitialized = 0;
   if (PythonInterpreterInitialized == 0) {
 #if PY_VERSION_HEX >= 0x03080000
     PyConfig config;
@@ -94,11 +94,11 @@ Eint InitializePythonInterface(Eint argc, char *argv[]) {
       ENZO_FAIL("Couldn't initialize Python!");
     if (argc > 0 && argv != NULL) {
       wchar_t **wargv = new wchar_t *[argc];
-      for (Eint i = 0; i < argc; i++) {
+      for (int i = 0; i < argc; i++) {
         wargv[i] = Py_DecodeLocale(argv[i], NULL);
       }
       PySys_SetArgv(static_cast<int>(argc), wargv);
-      for (Eint i = 0; i < argc; i++) {
+      for (int i = 0; i < argc; i++) {
         if (wargv[i] != NULL) {
           PyMem_RawFree(wargv[i]);
         }
@@ -106,7 +106,7 @@ Eint InitializePythonInterface(Eint argc, char *argv[]) {
       delete[] wargv;
     }
 #endif
-    Eint rv = enzo_import_numpy();
+    int rv = enzo_import_numpy();
     if (rv == FAIL) {
       _import_array();
       PyErr_PrintEx(0);
@@ -116,7 +116,7 @@ Eint InitializePythonInterface(Eint argc, char *argv[]) {
     PyRun_SimpleString("import gc\n");
     PythonInterpreterInitialized = 1;
   }
-  static Eint PythonEnzoModuleInitialized = 0;
+  static int PythonEnzoModuleInitialized = 0;
   if (PythonEnzoModuleInitialized == 0) {
     PyObject *enzo_module, *enzo_module_dict;
     enzo_module = PyModule_Create(&_EnzoModuleDef);
@@ -146,7 +146,7 @@ Eint InitializePythonInterface(Eint argc, char *argv[]) {
   return SUCCESS;
 }
 
-Eint FinalizePythonInterface() {
+int FinalizePythonInterface() {
   Py_Finalize();
   if (debug)
     enzo::print(stdout, "Completed Python interpreter finalization.\n");
@@ -320,7 +320,7 @@ void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime
   Py_XDECREF(tgd2);
 
   /* Do the conversion factors */
-  for (Eint dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
+  for (int dim = 0; dim < MAX_NUMBER_OF_BARYON_FIELDS; dim++) {
     if (DataLabel[dim]) {
       if (strstr(DataLabel[dim], "Density") != NULL) {
         TEMP_PYFLOAT(DensityUnits);

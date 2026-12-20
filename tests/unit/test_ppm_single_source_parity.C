@@ -59,11 +59,11 @@
 #include "EnzoTarget.h"
 #include "ppm/PpmKernels.h"
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint InitializeCosmologyTable();
-Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int InitializeCosmologyTable();
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -85,27 +85,27 @@ double ppm_rel_tol() noexcept {
 
 struct TestGridData {
   std::unique_ptr<grid> g;
-  Eint nfields = 0;
-  Eint size = 0;
+  int nfields = 0;
+  int size = 0;
 };
 
-TestGridData build_sod_grid(Eint nx, Eint ny, Eint nz, bool with_colours, bool with_gravity,
-                            bool sedov_mode, Eint ppm_flat = 1, Eint ppm_diff = 1,
-                            Eint ppm_steep = 0, Eint planar_axis = -1) {
+TestGridData build_sod_grid(int nx, int ny, int nz, bool with_colours, bool with_gravity,
+                            bool sedov_mode, int ppm_flat = 1, int ppm_diff = 1, int ppm_steep = 0,
+                            int planar_axis = -1) {
   TestGridData td;
   td.g = std::make_unique<grid>();
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
-  Eint dims[3] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
-                  nz + 2 * NumberOfGhostZones};
+  int dims[3] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
+                 nz + 2 * NumberOfGhostZones};
   td.g->PrepareGrid(3, dims, left, right, 0);
   td.g->SetProcessorNumber(MyProcessorNumber);
   td.g->SetTime(FLOAT(0.1));
   td.g->SetTimeStep(Real(0.002));
   td.g->SetHydroParameters(Real(0.5), ppm_flat, ppm_diff, ppm_steep);
 
-  Eint ftypes[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint nf = 0;
+  int ftypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  int nf = 0;
   ftypes[nf++] = Density;
   ftypes[nf++] = TotalEnergy;
   ftypes[nf++] = InternalEnergy;
@@ -123,16 +123,16 @@ TestGridData build_sod_grid(Eint nx, Eint ny, Eint nz, bool with_colours, bool w
   REQUIRE(td.g->AddFields(ftypes, nf) == SUCCESS);
   td.nfields = nf;
 
-  const Eint d0 = td.g->GetGridDimension(0);
-  const Eint d1 = td.g->GetGridDimension(1);
-  const Eint d2 = td.g->GetGridDimension(2);
+  const int d0 = td.g->GetGridDimension(0);
+  const int d1 = td.g->GetGridDimension(1);
+  const int d2 = td.g->GetGridDimension(2);
   td.size = d0 * d1 * d2;
   Real *slab = td.g->GetBaryonSlabHost();
-  const Eint stride = td.g->GetBaryonFieldStride();
+  const int stride = td.g->GetBaryonFieldStride();
 
-  for (Eint k = 0; k < d2; ++k) {
-    for (Eint j = 0; j < d1; ++j) {
-      for (Eint i = 0; i < d0; ++i) {
+  for (int k = 0; k < d2; ++k) {
+    for (int j = 0; j < d1; ++j) {
+      for (int i = 0; i < d0; ++i) {
         const std::size_t idx =
             (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
         const double x = (static_cast<double>(i) - NumberOfGhostZones + 0.5) / nx;
@@ -211,10 +211,10 @@ TestGridData build_sod_grid(Eint nx, Eint ny, Eint nz, bool with_colours, bool w
   if (with_gravity) {
     td.g->AllocateAccelSlab(td.size, false);
     Real *aslab = td.g->GetAccelSlabHost();
-    const Eint astride = td.g->GetAccelFieldStride();
-    for (Eint k = 0; k < d2; ++k) {
-      for (Eint j = 0; j < d1; ++j) {
-        for (Eint i = 0; i < d0; ++i) {
+    const int astride = td.g->GetAccelFieldStride();
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
           const std::size_t idx =
               (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
           const double x = (static_cast<double>(i) - NumberOfGhostZones + 0.5) / nx - 0.5;
@@ -233,21 +233,21 @@ TestGridData build_sod_grid(Eint nx, Eint ny, Eint nz, bool with_colours, bool w
   return td;
 }
 
-double max_rel_diff_active(grid *a, grid *b, Eint nfields) {
+double max_rel_diff_active(grid *a, grid *b, int nfields) {
   a->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   b->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   const Real *sa = a->GetBaryonSlabHost();
   const Real *sb = b->GetBaryonSlabHost();
-  const Eint stra = a->GetBaryonFieldStride();
-  const Eint strb = b->GetBaryonFieldStride();
-  const Eint d0 = a->GetGridDimension(0);
-  const Eint d1 = a->GetGridDimension(1);
+  const int stra = a->GetBaryonFieldStride();
+  const int strb = b->GetBaryonFieldStride();
+  const int d0 = a->GetGridDimension(0);
+  const int d1 = a->GetGridDimension(1);
   double max_rel = 0.0;
-  for (Eint f = 0; f < nfields; ++f) {
+  for (int f = 0; f < nfields; ++f) {
     double fmax = 1.0e-12;
-    for (Eint k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
-      for (Eint j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
-        for (Eint i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
+    for (int k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
+      for (int j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
+        for (int i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
           const std::size_t idx =
               (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
           fmax = std::max(
@@ -255,9 +255,9 @@ double max_rel_diff_active(grid *a, grid *b, Eint nfields) {
         }
       }
     }
-    for (Eint k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
-      for (Eint j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
-        for (Eint i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
+    for (int k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
+      for (int j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
+        for (int i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
           const std::size_t idx =
               (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
           const double va = static_cast<double>(sa[static_cast<std::size_t>(f) * stra + idx]);
@@ -273,7 +273,7 @@ double max_rel_diff_active(grid *a, grid *b, Eint nfields) {
 }
 
 void test_case1_sod_solvers() {
-  const Eint solvers[3] = {TwoShock, HLL, HLLC};
+  const int solvers[3] = {TwoShock, HLL, HLLC};
   const char *names[3] = {"TwoShock", "HLL", "HLLC"};
   MultiSpecies = 1;
   DualEnergyFormalism = 1;
@@ -290,12 +290,12 @@ void test_case1_sod_solvers() {
     auto g_ss = build_sod_grid(12, 12, 12, true, false, false, 0, 0, 0);
 
     enzo::ppm::SetForceLegacyFortranPPM(true);
-    for (Eint cyc = 0; cyc < 3; ++cyc) {
+    for (int cyc = 0; cyc < 3; ++cyc) {
       REQUIRE(g_ref.g->SolveHydroEquations(cyc, 0, nullptr, 0) == SUCCESS);
     }
 
     enzo::ppm::SetForceLegacyFortranPPM(false);
-    for (Eint cyc = 0; cyc < 3; ++cyc) {
+    for (int cyc = 0; cyc < 3; ++cyc) {
       REQUIRE(g_ss.g->SolveHydroEquations(cyc, 0, nullptr, 0) == SUCCESS);
     }
 
@@ -306,12 +306,12 @@ void test_case1_sod_solvers() {
   }
 
   /* 1b: Planar 3D shocks along X, Y, Z with flatten=1/3 & diff=1 vs. legacy Fortran */
-  const Eint planar_solvers[2] = {TwoShock, HLLC};
+  const int planar_solvers[2] = {TwoShock, HLLC};
   const char *planar_names[2] = {"TwoShock", "HLLC"};
   for (int si = 0; si < 2; ++si) {
     RiemannSolver = planar_solvers[si];
-    for (Eint axis = 0; axis < 3; ++axis) {
-      const Eint fl = (axis == 2) ? 3 : 1;
+    for (int axis = 0; axis < 3; ++axis) {
+      const int fl = (axis == 2) ? 3 : 1;
       auto g_ref = build_sod_grid(12, 12, 12, true, false, false, fl, 1, 0, axis);
       auto g_ss = build_sod_grid(12, 12, 12, true, false, false, fl, 1, 0, axis);
       enzo::ppm::SetForceLegacyFortranPPM(true);
@@ -490,8 +490,8 @@ void test_case5_amr_subgrid_fluxes_zero_pcie() {
   auto make_subgrid_flux = [&]() -> fluxes * {
     fluxes *sf = new fluxes;
     InitializeFluxes(sf);
-    for (Eint d = 0; d < 3; ++d) {
-      for (Eint j = 0; j < 3; ++j) {
+    for (int d = 0; d < 3; ++d) {
+      for (int j = 0; j < 3; ++j) {
         sf->LeftFluxStartGlobalIndex[d][j] = 4;
         sf->LeftFluxEndGlobalIndex[d][j] = 11;
         sf->RightFluxStartGlobalIndex[d][j] = 4;
@@ -594,7 +594,7 @@ void test_case6_steady_state_residency() {
   REQUIRE(g2.g->SolveHydroEquations(0, 0, nullptr, 0) == SUCCESS);
 
   const auto st0 = enzo::device_pool::stats();
-  for (Eint step = 1; step <= 5; ++step) {
+  for (int step = 1; step <= 5; ++step) {
     g1.g->CopyBaryonFieldToOldBaryonField();
     g2.g->CopyBaryonFieldToOldBaryonField();
     REQUIRE(g1.g->SolveHydroEquations(step, 0, nullptr, 0) == SUCCESS);
@@ -633,12 +633,12 @@ void run_benchmark() {
   SelfGravity = 1;
   enzo::ppm::SetForceLegacyFortranPPM(false);
 
-  constexpr Eint kNGrids = 8;
-  constexpr Eint kN = 32;
-  constexpr Eint kWarmup = 15;
-  constexpr Eint kTimed = 20;
+  constexpr int kNGrids = 8;
+  constexpr int kN = 32;
+  constexpr int kWarmup = 15;
+  constexpr int kTimed = 20;
 
-  const Eint solvers[2] = {TwoShock, HLLC};
+  const int solvers[2] = {TwoShock, HLLC};
   const char *snames[2] = {"TwoShock", "HLLC"};
 
   for (int si = 0; si < 2; ++si) {
@@ -646,32 +646,32 @@ void run_benchmark() {
     std::vector<TestGridData> grids_data;
     grids_data.reserve(kNGrids);
     std::vector<grid *> g_ptrs(kNGrids);
-    std::vector<Eint> nsub(kNGrids, 0);
+    std::vector<int> nsub(kNGrids, 0);
     std::vector<fluxes *const *> sflux(kNGrids, nullptr);
     std::vector<std::int64_t> ggs_store(kNGrids * 3, 0);
     std::vector<const std::int64_t *> ggs_ptrs(kNGrids);
     std::vector<Real> cw_store(kNGrids * 3 * (kN + 2 * NumberOfGhostZones), Real(1.0 / kN));
     std::vector<const Real *> cw_axis_ptrs(kNGrids * 3);
     std::vector<const Real *const *> cw_ptrs(kNGrids);
-    std::vector<Eint> grav_on(kNGrids, 1);
-    std::vector<Eint> ncol(kNGrids, 6);
-    std::vector<Eint> colnum_store = {6, 7, 8, 9, 10, 11};
-    std::vector<const Eint *> colnum_ptrs(kNGrids, colnum_store.data());
+    std::vector<int> grav_on(kNGrids, 1);
+    std::vector<int> ncol(kNGrids, 6);
+    std::vector<int> colnum_store = {6, 7, 8, 9, 10, 11};
+    std::vector<const int *> colnum_ptrs(kNGrids, colnum_store.data());
     std::vector<Real> minsup(kNGrids, Real(0.0));
 
-    for (Eint g = 0; g < kNGrids; ++g) {
+    for (int g = 0; g < kNGrids; ++g) {
       grids_data.push_back(build_sod_grid(kN, kN, kN, true, true, false));
       grids_data.back().g->SetTimeStep(Real(1.0e-5));
       g_ptrs[g] = grids_data.back().g.get();
       ggs_ptrs[g] = ggs_store.data() + g * 3;
       const std::size_t dim = static_cast<std::size_t>(kN + 2 * NumberOfGhostZones);
-      for (Eint d = 0; d < 3; ++d) {
+      for (int d = 0; d < 3; ++d) {
         cw_axis_ptrs[g * 3 + d] = cw_store.data() + (static_cast<std::size_t>(g) * 3 + d) * dim;
       }
       cw_ptrs[g] = cw_axis_ptrs.data() + g * 3;
     }
 
-    for (Eint w = 0; w < kWarmup; ++w) {
+    for (int w = 0; w < kWarmup; ++w) {
       REQUIRE(grid::SolvePPM_DE_Batch(g_ptrs.data(), kNGrids, w, nsub.data(), sflux.data(),
                                       ggs_ptrs.data(), cw_ptrs.data(), grav_on.data(), ncol.data(),
                                       colnum_ptrs.data(), minsup.data()) == SUCCESS);
@@ -679,7 +679,7 @@ void run_benchmark() {
 
     const auto st0 = enzo::device_pool::stats();
     const auto t0 = std::chrono::steady_clock::now();
-    for (Eint s = 0; s < kTimed; ++s) {
+    for (int s = 0; s < kTimed; ++s) {
       REQUIRE(grid::SolvePPM_DE_Batch(g_ptrs.data(), kNGrids, kWarmup + s, nsub.data(),
                                       sflux.data(), ggs_ptrs.data(), cw_ptrs.data(), grav_on.data(),
                                       ncol.data(), colnum_ptrs.data(), minsup.data()) == SUCCESS);
@@ -712,8 +712,8 @@ int main(int argc, char *argv[]) {
   int rank_i = 0, size_i = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank_i);
   MPI_Comm_size(MPI_COMM_WORLD, &size_i);
-  MyProcessorNumber = static_cast<Eint>(rank_i);
-  NumberOfProcessors = static_cast<Eint>(size_i);
+  MyProcessorNumber = static_cast<int>(rank_i);
+  NumberOfProcessors = static_cast<int>(size_i);
 #else
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
@@ -736,7 +736,7 @@ int main(int argc, char *argv[]) {
   HydroMethod = PPM_DirectEuler;
   Gamma = Real(5.0 / 3.0);
   tiny_number = Real(1.0e-20);
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     DomainLeftEdge[d] = FLOAT(0.0);
     DomainRightEdge[d] = FLOAT(1.0);
   }

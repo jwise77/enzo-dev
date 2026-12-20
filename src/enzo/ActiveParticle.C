@@ -96,8 +96,8 @@ void EnableActiveParticleType(char *active_particle_type_name) {
   return;
 }
 
-Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
-                                     hid_t data_type, void *read_to) {
+int ActiveParticleType::ReadDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
+                                    hid_t data_type, void *read_to) {
   hid_t file_dsp_id;
   hid_t dset_id;
   herr_t h5_error = -1;
@@ -128,8 +128,8 @@ Eint ActiveParticleType::ReadDataset(Eint ndims, hsize_t *dims, const char *name
   return SUCCESS;
 }
 
-Eint ActiveParticleType::WriteDataset(Eint ndims, hsize_t *dims, const char *name, hid_t group,
-                                      hid_t data_type, void *data) {
+int ActiveParticleType::WriteDataset(int ndims, hsize_t *dims, const char *name, hid_t group,
+                                     hid_t data_type, void *data) {
   hid_t file_dsp_id;
   hid_t dset_id;
   hid_t h5_status;
@@ -168,8 +168,8 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* initialize */
 
-  Eint i, j, k, index;
-  Eint H2INum = 0, H2IINum = 0;
+  int i, j, k, index;
+  int H2INum = 0, H2IINum = 0;
 
   _grid->DebugCheck("StarParticleHandler");
 
@@ -180,16 +180,16 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
   ctx_opts.include_units = true;
   const auto ctx = _grid->BuildPhysicsContext(ctx_opts);
 
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
-  const Eint B1Num = ctx.mhd.B1;
-  const Eint B2Num = ctx.mhd.B2;
-  const Eint B3Num = ctx.mhd.B3;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
+  const int B1Num = ctx.mhd.B1;
+  const int B2Num = ctx.mhd.B2;
+  const int B3Num = ctx.mhd.B3;
 
   data.CellSize = _grid->CellWidth[0][0];
 
@@ -216,9 +216,9 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
 
   /* Find metallicity field and set flag. */
 
-  const Eint SNColourNum = ctx.colours.SNColour;
-  const Eint MetalNum = ctx.colours.Metal;
-  const Eint MetalIaNum = ctx.colours.MetalIa;
+  const int SNColourNum = ctx.colours.SNColour;
+  const int MetalNum = ctx.colours.Metal;
+  const int MetalIaNum = ctx.colours.MetalIa;
 
   /* Now we fill in the *Num attributes of data */
   data.DensNum = DensNum;
@@ -259,7 +259,7 @@ void ActiveParticleType::ConstructData(grid *_grid, ActiveParticleFormationDataF
      0.5*B^2 fixed; DestroyData restores it using post-update density. */
   const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
   if (is_mhd) {
-    for (Eint n = 0; n < size; n++) {
+    for (int n = 0; n < size; n++) {
       _grid->BaryonField[TENum][n] -= enzo::eos::magnetic_specific(
           _grid->BaryonField[DensNum][n], _grid->BaryonField[B1Num][n],
           _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
@@ -348,12 +348,12 @@ void ActiveParticleType::DestroyData(grid *_grid, ActiveParticleFormationData &d
   /* Restore magnetic energy to total energy using post-update density. */
   const bool is_mhd = (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
   if (is_mhd) {
-    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
     if (_grid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
       ENZO_FAIL("Error in IdentifyMHDQuantities.");
     }
-    const Eint size = _grid->GetGridSize();
-    for (Eint n = 0; n < size; n++) {
+    const int size = _grid->GetGridSize();
+    for (int n = 0; n < size; n++) {
       _grid->BaryonField[data.TENum][n] += enzo::eos::magnetic_specific(
           _grid->BaryonField[data.DensNum][n], _grid->BaryonField[B1Num][n],
           _grid->BaryonField[B2Num][n], _grid->BaryonField[B3Num][n], true);
@@ -388,21 +388,21 @@ void ActiveParticleType::SetupBaseParticleAttributes(
   handlers.push_back(new Handler<ap, Real, &ap::DynamicalTime>("dynamical_time"));
   handlers.push_back(new Handler<ap, Real, &ap::Metallicity>("metallicity"));
   handlers.push_back(new Handler<ap, PINT, &ap::Identifier>("identifier"));
-  handlers.push_back(new Handler<ap, Eint, &ap::level>("level"));
-  handlers.push_back(new Handler<ap, Eint, &ap::GridID>("GridID"));
-  handlers.push_back(new Handler<ap, Eint, &ap::WillDelete>("WillDelete"));
+  handlers.push_back(new Handler<ap, int, &ap::level>("level"));
+  handlers.push_back(new Handler<ap, int, &ap::GridID>("GridID"));
+  handlers.push_back(new Handler<ap, int, &ap::WillDelete>("WillDelete"));
 }
 
 void ActiveParticleType::EnableParticleMassRefinement(void) {
   bool turn_on = true;
-  for (Eint method = 0; method < MAX_FLAGGING_METHODS; method++) {
+  for (int method = 0; method < MAX_FLAGGING_METHODS; method++) {
     if (CellFlaggingMethod[method] == 8 || CellFlaggingMethod[method] == 4) {
       turn_on = false;
       break;
     }
   }
   if (turn_on) {
-    Eint method = 0;
+    int method = 0;
     while (method < MAX_FLAGGING_METHODS && CellFlaggingMethod[method] != INT_UNDEFINED) {
       method++;
     }
@@ -416,14 +416,14 @@ FLOAT ActiveParticleType::FinestLevelCellWidth(const TopGridData *MetaData) {
   return FinestLevelCellWidth(MetaData->TopGridDims);
 }
 
-FLOAT ActiveParticleType::FinestLevelCellWidth(const Eint TopGridDims[]) {
+FLOAT ActiveParticleType::FinestLevelCellWidth(const int TopGridDims[]) {
   return (DomainRightEdge[0] - DomainLeftEdge[0]) /
          (TopGridDims[0] *
           enzo::pow(static_cast<FLOAT>(RefineBy), static_cast<FLOAT>(MaximumRefinementLevel)));
 }
 
 void ActiveParticleType::PopulateFromGridParticle(grid *_grid, ActiveParticleFormationData &data,
-                                                  Eint particle_index) {
+                                                  int particle_index) {
   this->level = data.level;
   this->GridID = data.GridID;
   this->CurrentGrid = _grid;
@@ -456,14 +456,14 @@ void ActiveParticleType::OutputPositionInformation() {
 }
 
 void ActiveParticleType::DrainMassFromCell(grid *_grid, ActiveParticleFormationData &data,
-                                           Eint cell_index, Real mass_density_drained) {
+                                           int cell_index, Real mass_density_drained) {
   if (_grid == NULL || data.DensNum < 0 || mass_density_drained <= Real(0.0))
     return;
   const Real old_rho = _grid->BaryonField[data.DensNum][cell_index];
   const Real new_rho = enzo::max(old_rho - mass_density_drained, Real(0.0));
   if (!data.MagneticEnergyStripped && data.TENum >= 0 && !enzo::eos::is_zeus_hydro() &&
       enzo::eos::is_mhd_active() && old_rho > Real(0.0) && new_rho > Real(0.0)) {
-    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
     if (_grid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
       ENZO_FAIL("Error in IdentifyMHDQuantities.");
     }
@@ -477,12 +477,12 @@ void ActiveParticleType::DrainMassFromCell(grid *_grid, ActiveParticleFormationD
   _grid->BaryonField[data.DensNum][cell_index] = new_rho;
 }
 
-void DrainActiveParticleMassFromCell(grid *_grid, ActiveParticleFormationData &data,
-                                     Eint cell_index, Real mass_density_drained) {
+void DrainActiveParticleMassFromCell(grid *_grid, ActiveParticleFormationData &data, int cell_index,
+                                     Real mass_density_drained) {
   ActiveParticleType::DrainMassFromCell(_grid, data, cell_index, mass_density_drained);
 }
 
-Eint ActiveParticleType_info::TotalEnabledParticleCount = 0;
+int ActiveParticleType_info::TotalEnabledParticleCount = 0;
 
 #ifdef TRANSFER
 namespace ActiveParticleHelpers {

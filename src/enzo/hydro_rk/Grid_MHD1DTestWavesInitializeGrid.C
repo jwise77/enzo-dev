@@ -23,8 +23,8 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl, Real etotl,
-                                        Real Bxl, Real Byl, Real Bzl) {
+int grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl, Real etotl,
+                                       Real Bxl, Real Byl, Real Bzl) {
   /* create fields */
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
@@ -39,7 +39,7 @@ Eint grid::MHD1DTestWavesInitializeGrid(Real rhol, Real vxl, Real vyl, Real vzl,
   this->AllocateGrids();
 
   FLOAT x, rhobg, bxbg, bybg, bzbg, etotbg, B2 = 0., ampl = 1.e-6;
-  Eint i;
+  int i;
 
   rhobg = 1.;
   if (HydroMethod == MHD_RK) {

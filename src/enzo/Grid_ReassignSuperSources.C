@@ -15,10 +15,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
-                               std::int32_t &OutLeafID);
+int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                              std::int32_t &OutLeafID);
 
-Eint grid::ReassignSuperSources(void) {
+int grid::ReassignSuperSources(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -45,7 +45,7 @@ Eint grid::ReassignSuperSources(void) {
       FLOAT dx1 = new_tbl.PosY[old_id] - old_tbl.PosY[old_id];
       FLOAT dx2 = new_tbl.PosZ[old_id] - old_tbl.PosZ[old_id];
       if (RadiativeTransferPeriodicBoundary) {
-        auto wrap = [](FLOAT d, Eint dim) -> FLOAT {
+        auto wrap = [](FLOAT d, int dim) -> FLOAT {
           const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
           if (d > FLOAT(0.5) * width)
             return d - width;

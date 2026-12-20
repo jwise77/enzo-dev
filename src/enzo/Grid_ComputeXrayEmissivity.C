@@ -43,15 +43,15 @@
    SpectrumEmissivity is the emissivity in that bin, at that temperature,
    temp1, temp2 are log10(K) of the first and last temperature bins. */
 
-static Eint FirstTimeCalled = TRUE;
+static int FirstTimeCalled = TRUE;
 static std::string CachedXrayTableFileName;
 static Real *SpectrumEnergykeV = NULL, *SpectrumEmissivity = NULL;
-static Eint NumberOfSpectralBins = 0;
-static Eint NumberOfTemperatureBins = 0;
+static int NumberOfSpectralBins = 0;
+static int NumberOfTemperatureBins = 0;
 static Real temp1 = 0.0, temp2 = 0.0;
 
 namespace {
-Eint ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileName) {
+int ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileName) {
   enzo::MemoryLineReader reader(text);
   char dummy[MAX_LINE_LENGTH];
 
@@ -76,7 +76,7 @@ Eint ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileNa
   /* Skip five lines and read in spectral energy bins and then emissivity
      table (one per temperature bin). */
 
-  for (Eint j = 0; j < 5; j++)
+  for (int j = 0; j < 5; j++)
     reader.getline(dummy, MAX_LINE_LENGTH);
 
   delete[] SpectrumEnergykeV;
@@ -84,14 +84,14 @@ Eint ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileNa
   SpectrumEnergykeV = new Real[NumberOfSpectralBins];
   SpectrumEmissivity = new Real[NumberOfTemperatureBins * NumberOfSpectralBins];
 
-  for (Eint j = 0; j < NumberOfSpectralBins; j++)
+  for (int j = 0; j < NumberOfSpectralBins; j++)
     if (reader.scan_tokens(SpectrumEnergykeV[j]) != 1) {
       ENZO_VFAIL("Error reading energy: {}\n", XrayTableFileName)
     }
 
-  Eint n = 0;
-  for (Eint i = 0; i < NumberOfTemperatureBins; i++)
-    for (Eint j = 0; j < NumberOfSpectralBins; j++, n++) {
+  int n = 0;
+  for (int i = 0; i < NumberOfTemperatureBins; i++)
+    for (int j = 0; j < NumberOfSpectralBins; j++, n++) {
       if (reader.scan_tokens(SpectrumEmissivity[n]) != 1) {
         ENZO_VFAIL("Error reading file {}\n", XrayTableFileName)
       }
@@ -103,7 +103,7 @@ Eint ParseXrayEmissivityTable(std::string_view text, const char *XrayTableFileNa
 }
 }  // namespace
 
-Eint InitializeXrayEmissivityTable(const char *XrayTableFileName) {
+int InitializeXrayEmissivityTable(const char *XrayTableFileName) {
   if (XrayTableFileName == NULL) {
     return FAIL;
   }
@@ -117,8 +117,8 @@ Eint InitializeXrayEmissivityTable(const char *XrayTableFileName) {
   return ParseXrayEmissivityTable(table_text, XrayTableFileName);
 }
 
-Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
-                                 char *XrayTableFileName) {
+int grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real keV1, Real keV2,
+                                char *XrayTableFileName) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
@@ -129,8 +129,8 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
 
   /* Compute the size of the fields. */
 
-  Eint DensNum, i, j, size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int DensNum, i, j, size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find Density, if possible. */
@@ -209,8 +209,8 @@ Eint grid::ComputeXrayEmissivity(Real *temperature, Real *xray_emissivity, Real 
     /* Look-up temperature and compute temperature bins to interpolate from. */
 
     temp = enzo::min(enzo::max(temp, temp1), temp2 * 0.999);
-    j = enzo::min(enzo::max(Eint((temp - temp1) / deltemp), Eint(0)),
-                  static_cast<Eint>(NumberOfTemperatureBins) - 2);
+    j = enzo::min(enzo::max(int((temp - temp1) / deltemp), int(0)),
+                  static_cast<int>(NumberOfTemperatureBins) - 2);
     frac = (temp - (temp1 + j * deltemp)) / deltemp;
 
     if (frac < -0.01 || frac > 1.01) {

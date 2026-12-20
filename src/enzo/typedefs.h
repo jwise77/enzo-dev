@@ -22,17 +22,17 @@
 
 /* These are the different types of baryon fields. */
 
-using field_type = Eint;
-using boundary_type = Eint;
-using gravity_boundary_type = Eint;
-using interpolation_type = Eint;
-using hydro_method = Eint;
-using star_type = Eint;
-using enum_type = Eint;
-using staggering = Eint;
-using fieldtype = Eint;
-using mhd_ct_method = Eint;
-using forcing_type = Eint;
+using field_type = int;
+using boundary_type = int;
+using gravity_boundary_type = int;
+using interpolation_type = int;
+using hydro_method = int;
+using star_type = int;
+using enum_type = int;
+using staggering = int;
+using fieldtype = int;
+using mhd_ct_method = int;
+using forcing_type = int;
 
 const field_type Density = 0, TotalEnergy = 1, InternalEnergy = 2, Pressure = 3, Velocity1 = 4,
                  Velocity2 = 5, Velocity3 = 6, ElectronDensity = 7, HIDensity = 8, HIIDensity = 9,
@@ -222,27 +222,27 @@ struct particle_data {
   Real mass;
   Real attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   PINT id;
-  Eint type;
-  Eint grid;
-  Eint proc;
+  int type;
+  int grid;
+  int proc;
 };
 
 #include "StarBuffer.h"
 struct star_data {
   StarBuffer data;
-  Eint grid;
-  Eint proc;
+  int grid;
+  int proc;
 };
 
 struct hilbert_data {
   double hkey;
-  Eint grid_num;
+  int grid_num;
 };
 
 // Used in DepositParticleMassFlaggingField.C
 struct two_int {
-  Eint grid;
-  Eint proc;
+  int grid;
+  int proc;
 };
 
 #endif

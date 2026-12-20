@@ -33,47 +33,46 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-extern Eint RadiationFieldRecomputeMetalRates;
+extern int RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint GadgetCoolingTime(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *cooltime,
-                       Eint *in, Eint *jn, Eint *kn, Eint *iexpand, hydro_method *imethod,
-                       Eint *idual, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je,
-                       Eint *ke, Real *dt, Real *aye, Real *fh, Real *utem, Real *uxyz, Real *uaye,
-                       Real *urho, Real *utim, Real *gamma);
+int RadiationFieldCalculateRates(FLOAT Time);
+int GadgetCoolingTime(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *cooltime,
+                      int *in, int *jn, int *kn, int *iexpand, hydro_method *imethod, int *idual,
+                      int *idim, int *is, int *js, int *ks, int *ie, int *je, int *ke, Real *dt,
+                      Real *aye, Real *fh, Real *utem, Real *uxyz, Real *uaye, Real *urho,
+                      Real *utim, Real *gamma);
 
 extern "C" void FORTRAN_NAME(cool_multi_time)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
-    Real *HeII, Real *HeIII, Real *cooltime, Eint *coolonly, Eint *in, Eint *jn, Eint *kn,
-    Eint *nratec, Eint *iexpand, hydro_method *imethod, Eint *idual, Eint *ispecies, Eint *imetal,
-    Eint *imcool, Eint *idust, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je,
-    Eint *ke, Eint *ih2co, Eint *ipiht, Eint *igammah, Real *dt, Real *aye, Real *redshift,
-    Real *temstart, Real *temend, Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
-    Real *eta1, Real *eta2, Real *gamma, Real *z_solar, Real *ceHIa, Real *ceHeIa, Real *ceHeIIa,
-    Real *ciHIa, Real *ciHeIa, Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a,
-    Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa, Real *gammaha, Real *comp_xraya,
-    Real *comp_temp, Real *piHI, Real *piHeI, Real *piHeII, Real *HM, Real *H2I, Real *H2II,
-    Real *DI, Real *DII, Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha,
-    Real *rotha, Real *rotla, Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa, Real *gaHIa,
-    Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, Eint *n_xe,
-    Real *xe_start, Real *xe_end, Real *inutot, Eint *iradfield, Eint *nfreq, Eint *imetalregen,
-    Eint *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p, Eint *iradtrans,
-    Real *photogamma, Eint *ih2optical, Eint *iciecool, Real *ciecoa, Eint *icmbTfloor,
-    Eint *iClHeat, Real *clEleFra, Eint *clGridRank, Eint *clGridDim, Real *clPar1, Real *clPar2,
-    Real *clPar3, Real *clPar4, Real *clPar5, Eint *clDataSize, Real *clCooling, Real *clHeating);
+    Real *HeII, Real *HeIII, Real *cooltime, int *coolonly, int *in, int *jn, int *kn, int *nratec,
+    int *iexpand, hydro_method *imethod, int *idual, int *ispecies, int *imetal, int *imcool,
+    int *idust, int *idim, int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co,
+    int *ipiht, int *igammah, Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend,
+    Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
+    Real *z_solar, Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa,
+    Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa,
+    Real *brema, Real *compa, Real *gammaha, Real *comp_xraya, Real *comp_temp, Real *piHI,
+    Real *piHeI, Real *piHeII, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
+    Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla, Real *gpldl,
+    Real *gphdl, Real *HDltea, Real *HDlowa, Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa,
+    Real *gaela, Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end, Real *inutot,
+    int *iradfield, int *nfreq, int *imetalregen, int *iradshield, Real *avgsighp, Real *avgsighep,
+    Real *avgsighe2p, int *iradtrans, Real *photogamma, int *ih2optical, int *iciecool,
+    Real *ciecoa, int *icmbTfloor, int *iClHeat, Real *clEleFra, int *clGridRank, int *clGridDim,
+    Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5, int *clDataSize,
+    Real *clCooling, Real *clHeating);
 
 extern "C" void FORTRAN_NAME(cool_time)(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
-                                        Real *cooltime, Eint *in, Eint *jn, Eint *kn, Eint *nratec,
-                                        Eint *iexpand, hydro_method *imethod, Eint *idual,
-                                        Eint *idim, Eint *igammah, Eint *is, Eint *js, Eint *ks,
-                                        Eint *ie, Eint *je, Eint *ke, Real *dt, Real *aye,
-                                        Real *temstart, Real *temend, Real *fh, Real *utem,
-                                        Real *urho, Real *eta1, Real *eta2, Real *gamma,
-                                        Real *coola, Real *gammaha, Real *mu);
+                                        Real *cooltime, int *in, int *jn, int *kn, int *nratec,
+                                        int *iexpand, hydro_method *imethod, int *idual, int *idim,
+                                        int *igammah, int *is, int *js, int *ks, int *ie, int *je,
+                                        int *ke, Real *dt, Real *aye, Real *temstart, Real *temend,
+                                        Real *fh, Real *utem, Real *urho, Real *eta1, Real *eta2,
+                                        Real *gamma, Real *coola, Real *gammaha, Real *mu);
 
-Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
+int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
   /* Return if this doesn't concern us. */
 
   if (RadiativeCooling == 0)
@@ -87,7 +86,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
 
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
   enzo::ScratchScope scratch;
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
   /* Get easy to handle pointers for each variable. */
 
@@ -107,7 +106,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
 
   /* Metal cooling codes. */
 
-  Eint MetalFieldPresent = FALSE;
+  int MetalFieldPresent = FALSE;
   Real *MetalPointer = this->ResolveTotalMetalField(size, ctx.colours, scratch, MetalFieldPresent);
 
   // Double check if there's a metal field when we have metal cooling
@@ -121,7 +120,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
   if (grackle_data->use_grackle == TRUE) {
     std::int32_t g_grid_dimension[MAX_DIMENSION], g_grid_start[MAX_DIMENSION],
         g_grid_end[MAX_DIMENSION];
-    for (Eint i = 0; i < GridRank; i++) {
+    for (int i = 0; i < GridRank; i++) {
       g_grid_dimension[i] = (std::int32_t)GridDimension[i];
       g_grid_start[i] = 0;
       g_grid_end[i] = (std::int32_t)GridDimension[i] - 1;
@@ -148,7 +147,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     } else {
       thermal_energy = scratch.alloc<Real>(static_cast<std::size_t>(size));
       const bool is_mhd = ctx.mhd.active;
-      for (Eint i = 0; i < size; i++) {
+      for (int i = 0; i < size; i++) {
         const Real vy = (GridRank > 1) ? BaryonField[ctx.hydro.Vel2][i] : Real(0);
         const Real vz = (GridRank > 2) ? BaryonField[ctx.hydro.Vel3][i] : Real(0);
         const Real bx = is_mhd ? BaryonField[ctx.mhd.B1][i] : Real(0);
@@ -241,7 +240,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
       /* Convert RT heating rate to CGS in a scratch buffer (preserving kReadOnly residency). */
       if (ctx.rt.gamma >= 0) {
         Real *rt_heat_cgs = scratch.alloc<Real>(static_cast<std::size_t>(size));
-        for (Eint i = 0; i < size; i++)
+        for (int i = 0; i < size; i++)
           rt_heat_cgs[i] = BaryonField[ctx.rt.gamma][i] * rtunits;
 
         my_fields.RT_heating_rate = buf_rt_heat.prepare(rt_heat_cgs, size);
@@ -256,7 +255,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
     }
     buf_cool_time.copy_back();
 
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       if (CoolingTimeOnly == TRUE) {
         cooling_time[i] = (cooling_time[i] < Real(0)) ? -cooling_time[i] : huge_number;
       } else {
@@ -298,7 +297,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
      in the ghost zones.  Note that we calculate these numbers as unique variables 
      and feed them into the various routines for clarity!  */
 
-  Eint GridStartIndexX, GridStartIndexY, GridStartIndexZ, GridEndIndexX, GridEndIndexY,
+  int GridStartIndexX, GridStartIndexY, GridStartIndexZ, GridEndIndexX, GridEndIndexY,
       GridEndIndexZ;
 
   GridStartIndexX = 0;
@@ -312,7 +311,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
   /* Call the appropriate FORTRAN routine to do the work. */
 
   if (MultiSpecies) {
-    Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+    int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     // printf("Grid_ComputeCoolingTime.C, integer arguments to cool_multi_time:\n");
     // printf("  in =%" ISYM"\n",GridDimension[0]);
     // printf("  jn =%" ISYM"\n",GridDimension[1]);
@@ -391,7 +390,7 @@ Eint grid::ComputeCoolingTime(Real *cooling_time, Eint CoolingTimeOnly) {
         CloudyCoolingData.CloudyCoolingGridParameters[4], &CloudyCoolingData.CloudyDataSize,
         CloudyCoolingData.CloudyCooling, CloudyCoolingData.CloudyHeating);
   } else if (GadgetEquilibriumCooling == 1) {
-    Eint result = GadgetCoolingTime(
+    int result = GadgetCoolingTime(
         density, totalenergy, gasenergy, velocity1, velocity2, velocity3, cooling_time,
         GridDimension, GridDimension + 1, GridDimension + 2, &ComovingCoordinates, &HydroMethod,
         &DualEnergyFormalism, &GridRank, &GridStartIndexX, &GridStartIndexY, &GridStartIndexZ,

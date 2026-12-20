@@ -113,13 +113,13 @@ c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC ijkn
+        integer(kind=4) ijkn
         parameter (ijkn=MAX_ANY_SINGLE_DIRECTION)
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC dimx, dimy, dimz, i1, i2, idiff, idim, idir, iflatten,
+        integer(kind=4) dimx, dimy, dimz, i1, i2, idiff, idim, idir, iflatten,
      &          j1, j2, jdim, k, kdim, nzz
         R_PREC    gamma, dt, dx(idim), dy(jdim), dz(kdim)
         R_PREC    dslice(idim,jdim), eslice(idim,jdim), uslice(idim,jdim),
@@ -128,14 +128,14 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, nyz, is, isp, ism
+        integer(kind=4) i, j, nyz, is, isp, ism
         R_PREC    cj2s, di(ijkn), difftemp(ijkn), flattemp(ijkn),
      &          kappa(ijkn), kappa_tilde, omega(ijkn),
      &          qa, qb, qc, s, sigma(ijkn),
      &          sigma_tilde, vdiff1(ijkn), vdiff2(ijkn), wdiff1(ijkn),
      &          wdiff2(ijkn), wflag(ijkn), Z, ZE
-        LOGIC_PREC ljx1,ljy1,ljz1,ljx2,ljy2,ljz2,lj1,lj2
-        LOGIC_PREC lkx1,lky1,lkz1,lkx2,lky2,lkz2,lk1,lk2
+        logical(kind=4) ljx1,ljy1,ljz1,ljx2,ljy2,ljz2,lj1,lj2
+        logical(kind=4) lkx1,lky1,lkz1,lkx2,lky2,lkz2,lk1,lk2
         R_PREC dp1,dp2,de1,de2,dee,dpp,omega_tilde
 c
 c  parameters

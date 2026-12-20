@@ -31,12 +31,11 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], Eint level,
-                              Real &BondiRadius, Real &density,
-                              Real &RecalibrateAccretingMassRatio);
+int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], int level,
+                             Real &BondiRadius, Real &density, Real &RecalibrateAccretingMassRatio);
 
-Eint StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                           Star *&AllStars) {
+int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                          Star *&AllStars) {
 #define NOT_SEDOV_TEST
 #define NOT_HII_REGION_TEST
 

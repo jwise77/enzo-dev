@@ -25,7 +25,7 @@
 #include "TopGridData.h"
 
 double ReturnWallTime();
-Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop) {
+int CheckForResubmit(TopGridData &MetaData, int &Stop) {
   if (MetaData.ResubmitOn == FALSE)
     return SUCCESS;
 

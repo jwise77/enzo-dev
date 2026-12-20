@@ -31,10 +31,10 @@
 #include "EnzoTableBroadcast.h"
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                  TopGridData &MetaData, Eint local) {
+int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, int local) {
 #ifdef TRANSFER
 
   if (debug)
@@ -52,8 +52,8 @@ Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   //  5. direction for streaming radiation {0:l->r, 1:r->l}
   Real RadHydroDensity = 1.0;
   Real RadHydroRadEnergy = 1.0e-10;
-  Eint RadStreamDim = 0;
-  Eint RadStreamDir = 0;
+  int RadStreamDim = 0;
+  int RadStreamDir = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];

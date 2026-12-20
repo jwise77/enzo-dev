@@ -38,7 +38,7 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
+        integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
      &          start1, start2, start3, iflag
         R_PREC    source(sdim1, sdim2, sdim3), delx, dely, delz,
      &          dest1(ddim1, ddim2, ddim3), dest2(ddim1, ddim2, ddim3),
@@ -46,8 +46,8 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k, nthreads
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, nthreads
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC    fact1, fact2, fact3
 
@@ -112,11 +112,11 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
-          nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
+          nthreads = 1
+          if (ddim1*ddim2*ddim3 .ge. 2048) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
-!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp parallel do if (nthreads .gt. 1) num_threads(nthreads)
 !$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2
@@ -214,11 +214,11 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
-          nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
+          nthreads = 1
+          if (ddim1*ddim2*ddim3 .ge. 2048) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
-!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp parallel do if (nthreads .gt. 1) num_threads(nthreads)
 !$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2
@@ -299,11 +299,11 @@ c
 c     2) 3D
 c
         if (ndim .eq. 3) then
-          nthreads = 1_IKIND
-          if (ddim1*ddim2*ddim3 .ge. 2048_IKIND) then
+          nthreads = 1
+          if (ddim1*ddim2*ddim3 .ge. 2048) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
-!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp parallel do if (nthreads .gt. 1) num_threads(nthreads)
 !$omp& default(shared) private(k, j, i) schedule(static)
           do k=1, ddim3
             do j=1, ddim2

@@ -34,7 +34,7 @@
 
 /* function prototypes */
 
-Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
+int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   //  if (debug)  printf("Entering FSProb::Evolve routine\n");
 
   // Only continue if we own this grid
@@ -42,7 +42,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     return SUCCESS;
 
   // declare some variables
-  Eint i, j, k;
+  int i, j, k;
 
 #ifdef USE_MPI
   //  check that MyProcessorNumber agrees with MPI process ID
@@ -50,12 +50,12 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   MPI_Comm_rank(MPI_COMM_WORLD, &MPI_id);
   if (MyProcessorNumber != MPI_id) {
     enzo::print(stderr, "ERROR: Enzo PID {} doesn't match MPI ID {}\n", MyProcessorNumber,
-                Eint(MPI_id));
+                int(MPI_id));
     ENZO_FAIL(" ");
   }
 #endif
 #ifndef MPI_INT
-  Eint MPI_COMM_WORLD = 0;
+  int MPI_COMM_WORLD = 0;
 #endif
 
   // start MPI timer
@@ -124,7 +124,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   }
 
   // fill in the emissivity source array
-  Eint src_set = 0;
+  int src_set = 0;
   Real *RadSrc = extsrc->GetData(0);
   Real *EmissivitySource;
   if (RadSrc == NULL)
@@ -250,7 +250,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   double delta = (rhsnorm > 0.0) ? enzo::min(sol_tolerance / rhsnorm, 1.0e-8) : 1.0e-8;
 
   //       insert zero initial guess into HYPRE vector solvec
-  Eint ix, iy, iz, size;
+  int ix, iy, iz, size;
   size = (SolvIndices[0][1] - SolvIndices[0][0] + 1) * (SolvIndices[1][1] - SolvIndices[1][0] + 1) *
          (SolvIndices[2][1] - SolvIndices[2][0] + 1);
   for (ix = 0; ix < size; ix++)
@@ -325,7 +325,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   }
 
   //       extract values from solution vector
-  Eint Zbl, Ybl, xBuff, yBuff, zBuff;
+  int Zbl, Ybl, xBuff, yBuff, zBuff;
   xBuff = GhDims[0][0] - SolvOff[0];
   yBuff = (GhDims[1][0] - SolvOff[1]) - SolvIndices[1][0];
   zBuff = (GhDims[2][0] - SolvOff[2]) - SolvIndices[2][0];
@@ -369,8 +369,8 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
 
   // estimate the next time step size (in case it is asked)
   Real diff, w, tmp;
-  Eint x0len = LocDims[0] + GhDims[0][0] + GhDims[0][1];
-  Eint x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
+  int x0len = LocDims[0] + GhDims[0][0] + GhDims[0][1];
+  int x1len = LocDims[1] + GhDims[1][0] + GhDims[1][1];
 
   // perform local estimates for the radiation energy relative change
   Real dtfac = 0.0;   //// change this to an input parameter ////
@@ -405,7 +405,7 @@ Eint FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
 
     // communicate to obtain overall sum/max
     Real glob_est;
-    Eint Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
+    int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
 #ifdef USE_MPI
     if (Nglobal == LocDims[0] * LocDims[1] * LocDims[2])
       glob_est = loc_est;

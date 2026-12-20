@@ -63,8 +63,8 @@ void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
                                  const std::vector<enzo::exec::BrickDescriptor> &bricks,
                                  bool use_device) {
   this->release();
-  num_patches_ = static_cast<Eint>(patches.size());
-  num_bricks_ = static_cast<Eint>(bricks.size());
+  num_patches_ = static_cast<int>(patches.size());
+  num_bricks_ = static_cast<int>(bricks.size());
   on_device_ = use_device;
   if (num_patches_ == 0 || num_bricks_ == 0) {
     return;
@@ -101,21 +101,21 @@ void BrickBatch::upload_metadata(const std::vector<PatchDescriptor> &patches,
   }
 }
 
-void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint32_t read_mask,
+void BrickBatch::build_from_grids(grid *const *grids, int num_grids, std::uint32_t read_mask,
                                   std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                                   BrickShape shape, bool allow_gpu, bool include_ghosts) {
   const bool use_dev = allow_gpu && enzo::target::gpu_active();
-  const Eint bx = enzo::max(shape.bx, Eint(1));
-  const Eint by = enzo::max(shape.by, Eint(1));
-  const Eint bz = enzo::max(shape.bz, Eint(1));
+  const int bx = enzo::max(shape.bx, int(1));
+  const int by = enzo::max(shape.by, int(1));
+  const int bz = enzo::max(shape.bz, int(1));
 
   std::vector<PatchDescriptor> patches;
   std::vector<enzo::exec::BrickDescriptor> bricks;
-  patches.reserve(static_cast<std::size_t>(enzo::max(num_grids, Eint(0))));
-  Eint tot_cells = 0;
-  Eint max_bc = 0;
+  patches.reserve(static_cast<std::size_t>(enzo::max(num_grids, int(0))));
+  int tot_cells = 0;
+  int max_bc = 0;
 
-  for (Eint gidx = 0; gidx < num_grids; ++gidx) {
+  for (int gidx = 0; gidx < num_grids; ++gidx) {
     grid *g = grids[gidx];
     if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
       continue;
@@ -147,7 +147,7 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
     pd.accel_stride = g->GetAccelFieldStride();
     pd.gmf_cell_size = g->ReturnGravitatingMassFieldCellSize();
 
-    for (Eint d = 0; d < 3; ++d) {
+    for (int d = 0; d < 3; ++d) {
       if (d < pd.rank) {
         pd.dims[d] = g->GetGridDimension(d);
         pd.start[d] = g->GetGridStartIndex(d);
@@ -187,8 +187,8 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
     }
 
     if (pd.num_fields > 0) {
-      Eint d_num = 0, ge_num = 0, v1_num = 0, v2_num = 0, v3_num = 0, te_num = 0;
-      Eint b1_num = 0, b2_num = 0, b3_num = 0, phi_num = 0;
+      int d_num = 0, ge_num = 0, v1_num = 0, v2_num = 0, v3_num = 0, te_num = 0;
+      int b1_num = 0, b2_num = 0, b3_num = 0, phi_num = 0;
       if (g->IdentifyPhysicalQuantities(d_num, ge_num, v1_num, v2_num, v3_num, te_num, b1_num,
                                         b2_num, b3_num, phi_num) == SUCCESS) {
         pd.fields.dens = d_num;
@@ -202,15 +202,15 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
         pd.fields.b3 = b3_num;
       }
       if (CRModel) {
-        Eint cr_num = 0;
+        int cr_num = 0;
         if (g->IdentifyPhysicalQuantities(d_num, ge_num, v1_num, v2_num, v3_num, te_num, cr_num) ==
             SUCCESS) {
           pd.fields.cr = cr_num;
         }
       }
       if (MultiSpecies > 1) {
-        Eint de = 0, hi = 0, hii = 0, hei = 0, heii = 0, heiii = 0;
-        Eint hm = 0, h2i = 0, h2ii = 0, di = 0, dii = 0, hdi = 0;
+        int de = 0, hi = 0, hii = 0, hei = 0, heii = 0, heiii = 0;
+        int hm = 0, h2i = 0, h2ii = 0, di = 0, dii = 0, hdi = 0;
         if (g->IdentifySpeciesFields(de, hi, hii, hei, heii, heiii, hm, h2i, h2ii, di, dii, hdi) ==
             SUCCESS) {
           pd.fields.de = de;
@@ -225,22 +225,22 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
       }
     }
 
-    const Eint patch_id = static_cast<Eint>(patches.size());
+    const int patch_id = static_cast<int>(patches.size());
     patches.push_back(pd);
 
-    const Eint k_start = include_ghosts ? Eint(0) : pd.start[2];
-    const Eint k_end = include_ghosts ? (pd.dims[2] - 1) : pd.end[2];
-    const Eint j_start = include_ghosts ? Eint(0) : pd.start[1];
-    const Eint j_end = include_ghosts ? (pd.dims[1] - 1) : pd.end[1];
-    const Eint i_start = include_ghosts ? Eint(0) : pd.start[0];
-    const Eint i_end = include_ghosts ? (pd.dims[0] - 1) : pd.end[0];
+    const int k_start = include_ghosts ? int(0) : pd.start[2];
+    const int k_end = include_ghosts ? (pd.dims[2] - 1) : pd.end[2];
+    const int j_start = include_ghosts ? int(0) : pd.start[1];
+    const int j_end = include_ghosts ? (pd.dims[1] - 1) : pd.end[1];
+    const int i_start = include_ghosts ? int(0) : pd.start[0];
+    const int i_end = include_ghosts ? (pd.dims[0] - 1) : pd.end[0];
 
-    for (Eint k0 = k_start; k0 <= k_end; k0 += bz) {
-      const Eint nk = enzo::min(bz, k_end - k0 + 1);
-      for (Eint j0 = j_start; j0 <= j_end; j0 += by) {
-        const Eint nj = enzo::min(by, j_end - j0 + 1);
-        for (Eint i0 = i_start; i0 <= i_end; i0 += bx) {
-          const Eint ni = enzo::min(bx, i_end - i0 + 1);
+    for (int k0 = k_start; k0 <= k_end; k0 += bz) {
+      const int nk = enzo::min(bz, k_end - k0 + 1);
+      for (int j0 = j_start; j0 <= j_end; j0 += by) {
+        const int nj = enzo::min(by, j_end - j0 + 1);
+        for (int i0 = i_start; i0 <= i_end; i0 += bx) {
+          const int ni = enzo::min(bx, i_end - i0 + 1);
           enzo::exec::BrickDescriptor bd;
           bd.patch_id = patch_id;
           bd.i0 = i0;
@@ -250,7 +250,7 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
           bd.nj = nj;
           bd.nk = nk;
           bricks.push_back(bd);
-          const Eint bcells = ni * nj * nk;
+          const int bcells = ni * nj * nk;
           tot_cells += bcells;
           max_bc = enzo::max(max_bc, bcells);
         }
@@ -263,13 +263,13 @@ void BrickBatch::build_from_grids(grid *const *grids, Eint num_grids, std::uint3
   total_cells_ = tot_cells;
 }
 
-void BrickBatch::build_from_hierarchy(HierarchyEntry *const *entries, Eint num_grids,
+void BrickBatch::build_from_hierarchy(HierarchyEntry *const *entries, int num_grids,
                                       std::uint32_t read_mask, std::uint32_t write_mask,
                                       enzo::target::AccessMode write_mode, BrickShape shape,
                                       bool allow_gpu, bool include_ghosts) {
   std::vector<grid *> ptrs;
-  ptrs.reserve(static_cast<std::size_t>(enzo::max(num_grids, Eint(0))));
-  for (Eint i = 0; i < num_grids; ++i) {
+  ptrs.reserve(static_cast<std::size_t>(enzo::max(num_grids, int(0))));
+  for (int i = 0; i < num_grids; ++i) {
     ptrs.push_back((entries != nullptr && entries[i] != nullptr) ? entries[i]->GridData : nullptr);
   }
   build_from_grids(ptrs.data(), num_grids, read_mask, write_mask, write_mode, shape, allow_gpu,
@@ -304,16 +304,16 @@ namespace {
 
 bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
                                 HaloCopyBlock &out) {
-  const Eint rank = dst->GetGridRank();
-  const Eint nbf = dst->ReturnNumberOfBaryonFields();
+  const int rank = dst->GetGridRank();
+  const int nbf = dst->ReturnNumberOfBaryonFields();
   if (nbf <= 0) {
     return false;
   }
 
   FLOAT grid_left[MAX_DIMENSION];
   FLOAT grid_right[MAX_DIMENSION];
-  for (Eint dim = 0; dim < rank; ++dim) {
-    const Eint gdim = dst->GetGridDimension(dim);
+  for (int dim = 0; dim < rank; ++dim) {
+    const int gdim = dst->GetGridDimension(dim);
     grid_left[dim] = dst->GetCellLeftEdge(dim, 0) + EdgeOffset[dim];
     grid_right[dim] =
         dst->GetCellLeftEdge(dim, gdim - 1) + dst->GetCellWidth(dim, gdim - 1) + EdgeOffset[dim];
@@ -323,21 +323,21 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
     }
   }
 
-  Eint start[3] = {0, 0, 0};
-  Eint start_other[3] = {0, 0, 0};
-  Eint dim_box[3] = {1, 1, 1};
-  Eint src_dims[3] = {1, 1, 1};
-  Eint dst_dims[3] = {1, 1, 1};
+  int start[3] = {0, 0, 0};
+  int start_other[3] = {0, 0, 0};
+  int dim_box[3] = {1, 1, 1};
+  int src_dims[3] = {1, 1, 1};
+  int dst_dims[3] = {1, 1, 1};
 
-  for (Eint dim = 0; dim < rank; ++dim) {
+  for (int dim = 0; dim < rank; ++dim) {
     dst_dims[dim] = dst->GetGridDimension(dim);
     src_dims[dim] = src->GetGridDimension(dim);
     if (dst_dims[dim] > 1) {
       const FLOAT left = enzo::max(grid_left[dim], src->GetGridLeftEdge(dim));
       const FLOAT right = enzo::min(grid_right[dim], src->GetGridRightEdge(dim));
       const FLOAT dx = dst->GetCellWidth(dim, 0);
-      const Eint s0 = enzo::nint((left - grid_left[dim]) / dx);
-      const Eint e0 = enzo::nint((right - grid_left[dim]) / dx) - 1;
+      const int s0 = enzo::nint((left - grid_left[dim]) / dx);
+      const int e0 = enzo::nint((right - grid_left[dim]) / dx) - 1;
       if (e0 - s0 < 0) {
         return false;
       }
@@ -370,11 +370,11 @@ template <typename CallbackT>
 void enumerate_periodic_overlaps(grid *dst, grid *src,
                                  const boundary_type LeftFaceBoundaryCondition[],
                                  const boundary_type RightFaceBoundaryCondition[], CallbackT &&cb) {
-  const Eint rank = dst->GetGridRank();
+  const int rank = dst->GetGridRank();
   FLOAT dst_left[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT dst_right[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
-  for (Eint dim = 0; dim < rank; ++dim) {
-    const Eint gdim = dst->GetGridDimension(dim);
+  for (int dim = 0; dim < rank; ++dim) {
+    const int gdim = dst->GetGridDimension(dim);
     dst_left[dim] = dst->GetCellLeftEdge(dim, 0);
     dst_right[dim] = dst->GetCellLeftEdge(dim, gdim - 1);
   }
@@ -391,7 +391,7 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
 enum class HaloTransferMode { kPack, kUnpack, kLocalD2D };
 
 template <HaloTransferMode Mode>
-void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_buf_ptr,
+void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *super_buf_ptr,
                          bool on_device) {
   if (num_blocks <= 0 || h_blocks == nullptr) {
     return;
@@ -420,7 +420,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev)                       \
     is_device_ptr(d_blocks, sbuf) firstprivate(num_blocks, total_threads)
     for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
-      const Eint b = static_cast<Eint>(raw_id / kHaloTPB);
+      const int b = static_cast<int>(raw_id / kHaloTPB);
       const std::uint32_t tid =
           static_cast<std::uint32_t>(raw_id - static_cast<std::int64_t>(b) * kHaloTPB);
       if (b >= num_blocks) {
@@ -430,7 +430,7 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
       const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
       const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
       const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
-      const Eint nf = blk.num_fields;
+      const int nf = blk.num_fields;
       for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
         std::uint32_t i = 0;
         std::uint32_t j = 0;
@@ -438,38 +438,38 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
         enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
         if constexpr (Mode == HaloTransferMode::kPack) {
           const std::size_t scell = enzo::geo::grid_offset_3d(
-              static_cast<Eint>(i) + blk.src_start0, static_cast<Eint>(j) + blk.src_start1,
-              static_cast<Eint>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+              static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
+              static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
           const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
           const Real *src_slab = blk.src_slab;
           Real *dst_buf = sbuf + blk.buf_offset;
-          for (Eint f = 0; f < nf; ++f) {
+          for (int f = 0; f < nf; ++f) {
             dst_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell] =
                 src_slab[static_cast<std::size_t>(f) * sstride + scell];
           }
         } else if constexpr (Mode == HaloTransferMode::kUnpack) {
           const std::size_t dcell = enzo::geo::grid_offset_3d(
-              static_cast<Eint>(i) + blk.dst_start0, static_cast<Eint>(j) + blk.dst_start1,
-              static_cast<Eint>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+              static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
+              static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
           const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
           Real *dst_slab = blk.dst_slab;
           const Real *src_buf = sbuf + blk.buf_offset;
-          for (Eint f = 0; f < nf; ++f) {
+          for (int f = 0; f < nf; ++f) {
             dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
                 src_buf[static_cast<std::size_t>(f) * static_cast<std::size_t>(reg_sz) + cell];
           }
         } else {
           const std::size_t scell = enzo::geo::grid_offset_3d(
-              static_cast<Eint>(i) + blk.src_start0, static_cast<Eint>(j) + blk.src_start1,
-              static_cast<Eint>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+              static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
+              static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
           const std::size_t dcell = enzo::geo::grid_offset_3d(
-              static_cast<Eint>(i) + blk.dst_start0, static_cast<Eint>(j) + blk.dst_start1,
-              static_cast<Eint>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+              static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
+              static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
           const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
           const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
           const Real *src_slab = blk.src_slab;
           Real *dst_slab = blk.dst_slab;
-          for (Eint f = 0; f < nf; ++f) {
+          for (int f = 0; f < nf; ++f) {
             dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
                 src_slab[static_cast<std::size_t>(f) * sstride + scell];
           }
@@ -483,11 +483,11 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
 #ifdef _OPENMP
 #pragma omp parallel for if (num_blocks > 1) schedule(dynamic, 1)
 #endif
-  for (Eint b = 0; b < num_blocks; ++b) {
+  for (int b = 0; b < num_blocks; ++b) {
     const HaloCopyBlock &blk = h_blocks[b];
     const std::size_t row_bytes = static_cast<std::size_t>(blk.dim0) * sizeof(Real);
     std::size_t buf_idx = 0;
-    for (Eint f = 0; f < blk.num_fields; ++f) {
+    for (int f = 0; f < blk.num_fields; ++f) {
       const Real *sfield = (Mode != HaloTransferMode::kUnpack)
                                ? (blk.src_slab + static_cast<std::size_t>(f) *
                                                      static_cast<std::size_t>(blk.src_stride))
@@ -496,8 +496,8 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
                          ? (blk.dst_slab +
                             static_cast<std::size_t>(f) * static_cast<std::size_t>(blk.dst_stride))
                          : nullptr;
-      for (Eint k = 0; k < blk.dim2; ++k) {
-        for (Eint j = 0; j < blk.dim1; ++j) {
+      for (int k = 0; k < blk.dim2; ++k) {
+        for (int j = 0; j < blk.dim1; ++j) {
           if constexpr (Mode == HaloTransferMode::kPack) {
             const std::size_t sbase = enzo::geo::grid_offset_3d(
                 blk.src_start0, j + blk.src_start1, k + blk.src_start2, blk.src_dim0, blk.src_dim1);
@@ -523,24 +523,24 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *s
 
 }  // namespace
 
-void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_buf_ptr,
+void PackHaloBlocks(const HaloCopyBlock *h_blocks, int num_blocks, Real *super_buf_ptr,
                     bool on_device) {
   ExecuteHaloTransfer<HaloTransferMode::kPack>(h_blocks, num_blocks, super_buf_ptr, on_device);
 }
 
-void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real *super_buf_ptr,
+void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, int num_blocks, const Real *super_buf_ptr,
                       bool on_device) {
   ExecuteHaloTransfer<HaloTransferMode::kUnpack>(h_blocks, num_blocks,
                                                  const_cast<Real *>(super_buf_ptr), on_device);
 }
 
-void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool on_device) {
+void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool on_device) {
   ExecuteHaloTransfer<HaloTransferMode::kLocalD2D>(h_blocks, num_blocks, nullptr, on_device);
 }
 
-Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
-                                   SiblingGridList SiblingList[], Eint NumberOfGrids,
-                                   TopGridData *MetaData, bool use_fast_sib) {
+int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                  SiblingGridList SiblingList[], int NumberOfGrids,
+                                  TopGridData *MetaData, bool use_fast_sib) {
   const bool on_dev = enzo::target::gpu_active();
   const bool accel_hack =
       (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL &&
@@ -554,7 +554,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
     }
     return on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
   };
-  auto get_stride = [&](grid *g) -> Eint {
+  auto get_stride = [&](grid *g) -> int {
     return accel_hack ? g->GetAccelFieldStride() : g->GetBaryonFieldStride();
   };
 
@@ -569,18 +569,18 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   };
 
   std::vector<PendingLocal> local_pending;
-  std::map<Eint, std::vector<PendingRemote>> send_by_peer;
-  std::map<Eint, std::vector<PendingRemote>> recv_by_peer;
+  std::map<int, std::vector<PendingRemote>> send_by_peer;
+  std::map<int, std::vector<PendingRemote>> recv_by_peer;
   std::unordered_set<grid *> read_grids;
   std::unordered_set<grid *> write_grids;
 
-  for (Eint g1 = StartGrid; g1 < EndGrid; ++g1) {
+  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     grid *dst = Grids[g1]->GridData;
-    const Eint dst_proc = dst->ReturnProcessorNumber();
-    const Eint nsib = use_fast_sib ? SiblingList[g1].NumberOfSiblings : NumberOfGrids;
-    for (Eint g2 = 0; g2 < nsib; ++g2) {
+    const int dst_proc = dst->ReturnProcessorNumber();
+    const int nsib = use_fast_sib ? SiblingList[g1].NumberOfSiblings : NumberOfGrids;
+    for (int g2 = 0; g2 < nsib; ++g2) {
       grid *src = use_fast_sib ? SiblingList[g1].GridList[g2] : Grids[g2]->GridData;
-      const Eint src_proc = src->ReturnProcessorNumber();
+      const int src_proc = src->ReturnProcessorNumber();
       if (dst_proc != MyProcessorNumber && src_proc != MyProcessorNumber) {
         continue;
       }
@@ -746,7 +746,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   // 2) Pack all outgoing O(n_cell^2) surface halos in 1 batched launch, stage D2H if needed,
   //    and post 1 MPI_Isend per outgoing peer rank.
   if (!send_blocks.empty()) {
-    PackHaloBlocks(send_blocks.data(), static_cast<Eint>(send_blocks.size()),
+    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
                    on_dev ? d_send : h_send, on_dev);
 #ifndef ENZO_GPU_AWARE_MPI
     if (on_dev && !enzo::target::unified_memory_compiled() && send_bytes > 0) {
@@ -772,7 +772,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
 
   // 3) Overlap batched local D2D sibling halo copies while MPI super-buffers are in flight.
   if (!local_blocks.empty()) {
-    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<Eint>(local_blocks.size()), on_dev);
+    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
   }
 
   // 4) Wait for all peer super-buffers, upload only O(n_cell^2) received halos H2D, and unpack in 1 launch.
@@ -786,7 +786,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
       enzo::device_pool::memcpy_h2d(d_recv, h_recv, recv_bytes, 0, xfer_grp);
     }
 #endif
-    UnpackHaloBlocks(recv_blocks.data(), static_cast<Eint>(recv_blocks.size()),
+    UnpackHaloBlocks(recv_blocks.data(), static_cast<int>(recv_blocks.size()),
                      on_dev ? d_recv : h_recv, on_dev);
   }
 
@@ -806,7 +806,7 @@ Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint
   }
 #else
   if (!local_blocks.empty()) {
-    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<Eint>(local_blocks.size()), on_dev);
+    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
   }
 #endif
 

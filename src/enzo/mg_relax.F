@@ -34,20 +34,20 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ndim, dim1, dim2, dim3
+        integer(kind=4) ndim, dim1, dim2, dim3
         R_PREC    solution(dim1, dim2, dim3), rhs(dim1, dim2, dim3)
 c
 c  locals
 c
-        INTG_PREC i, j, k, ipass, istart, jstart, kstart
-        INTG_PREC nthreads
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, ipass, istart, jstart, kstart
+        integer(kind=4) nthreads
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC    h1, h2, h3, coef1, coef2, coef3
 
-        nthreads = 1_IKIND
+        nthreads = 1
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768_IKIND) then
+        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768) then
 !$        nthreads = enzo_omp_inner_threads()
         endif
 #endif
@@ -295,16 +295,16 @@ c
 c     c) 3D
 c
         if (ndim .eq. 3) then
-          if (nthreads .gt. 1_IKIND .and.
-     &        dim1*dim2*dim3 .ge. 32768_IKIND) then
+          if (nthreads .gt. 1 .and.
+     &        dim1*dim2*dim3 .ge. 32768) then
 !$omp parallel num_threads(nthreads) default(shared)
 !$omp& private(ipass, k, j, i, istart)
             do ipass=1, 2
 !$omp do schedule(static)
               do k=2, dim3-1
                 do j=2, dim2-1
-                  istart = 1_IKIND + mod(k + j + ipass - 1_IKIND,
-     &                                   2_IKIND)
+                  istart = 1 + mod(k + j + ipass - 1,
+     &                                   2)
                   do i=istart+1, dim1-1, 2
                     solution(i,j,k) = coef3*(
      &                 solution(i-1,j  ,k  ) + solution(i+1,j  ,k  ) +

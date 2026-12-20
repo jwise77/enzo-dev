@@ -15,11 +15,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData) {
+int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData) {
   if (!UseMHD)
     ENZO_FAIL("DivergenceCleaning only useful with MHD simulations");
 
@@ -29,9 +29,9 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
 
   /* set default parameters */
 
-  Eint TestType = 0;
+  int TestType = 0;
   Real TestGeometryControl = 1;
-  Eint RefineAtStart = 0;
+  int RefineAtStart = 0;
 
   /* read input from file */
 
@@ -57,7 +57,7 @@ Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
     opts.project_to_parent = false;
     if (enzo::init::RefineHierarchyAtStart(
             MetaData, TopGrid,
-            [&](grid *subgrid, Eint /*child_level*/) {
+            [&](grid *subgrid, int /*child_level*/) {
               if (subgrid->PoissonSolverTestInitializeGrid(TestType, TestGeometryControl) == FAIL) {
                 ENZO_FAIL("Error in PoissonSolverTestInitializeGrid.\n");
               }

@@ -40,7 +40,7 @@ static Real minmod(Real var1, Real var2); /* minmod limiter */
 static Real mcd(Real var1, Real var2);    /* monotonized central diff. limiter */
 
 // Member functions
-Eint grid::ComputeHeat(Real dedt[]) {
+int grid::ComputeHeat(Real dedt[]) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -55,15 +55,15 @@ Eint grid::ComputeHeat(Real dedt[]) {
   double kappa_star = enzo::phys::spitzer_kappa;
   Real Bx_face, By_face, Bz_face, Bxhat, Byhat, Bzhat, Bmag;
   Real dTx, dTy, dTz;
-  Eint x_offset = 0, y_offset = 0, z_offset = 0;
+  int x_offset = 0, y_offset = 0, z_offset = 0;
 
   enzo::ctx::PhysicsContextOptions opts;
   opts.include_hydro = true;
   opts.include_mhd = (AnisotropicConduction != 0);
   opts.include_units = true;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
-  Eint grid_index, right_side_index;
+  const int size = ctx.size;
+  int grid_index, right_side_index;
 
   enzo::ScratchScope scratch;
   Real *Temp = scratch.alloc<Real>(static_cast<std::size_t>(size));
@@ -88,7 +88,7 @@ Eint grid::ComputeHeat(Real dedt[]) {
   }  // if(AnisotropicConduction)
 
   // Zero-out the de/dt array
-  for (Eint i = 0; i < size; i++)
+  for (int i = 0; i < size; i++)
     dedt[i] = 0.0;
 
   // conversion from CGS to Enzo internal units for de/dt
@@ -122,9 +122,9 @@ Eint grid::ComputeHeat(Real dedt[]) {
 
   /* When computing heat, loop over the whole grid, EXCEPT for the
      first and last cells.*/
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim] - 1;
   }
@@ -143,10 +143,10 @@ Eint grid::ComputeHeat(Real dedt[]) {
      GridRank=2,3 (y and z) are not commented very much.  Read the x
      loop to understand what's going on. */
   if (GridRank > 0) {
-    for (Eint k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
-      for (Eint j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
+    for (int k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
+      for (int j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
         r = cfzero;
-        for (Eint i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
+        for (int i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
           l = r;       // left face of this cell is the right face of the previous cell.
           r = cfzero;  // zero out right face: we're going to set this later.
 
@@ -239,10 +239,10 @@ Eint grid::ComputeHeat(Real dedt[]) {
   }  // if (GridRank>0)
 
   if (GridRank > 1) {
-    for (Eint i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
-      for (Eint k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
+    for (int i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
+      for (int k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
         r = cfzero;
-        for (Eint j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
+        for (int j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
           l = r;
           r = cfzero;
 
@@ -304,10 +304,10 @@ Eint grid::ComputeHeat(Real dedt[]) {
   }  // if (GridRank>1)
 
   if (GridRank > 2) {
-    for (Eint j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
-      for (Eint i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
+    for (int j = GridStart[1] + y_offset; j <= GridEnd[1] - y_offset; j++) {
+      for (int i = GridStart[0] + x_offset; i <= GridEnd[0] - x_offset; i++) {
         r = cfzero;
-        for (Eint k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
+        for (int k = GridStart[2] + z_offset; k <= GridEnd[2] - z_offset; k++) {
           l = r;
           r = cfzero;
 
@@ -367,7 +367,7 @@ Eint grid::ComputeHeat(Real dedt[]) {
 
   // sweep through once and multiply everything by constants
   // (units and factor of 1/dx^2)
-  for (Eint i = 0; i < size; i++)
+  for (int i = 0; i < size; i++)
     dedt[i] *= units / (dx * dx);
 
   return SUCCESS;

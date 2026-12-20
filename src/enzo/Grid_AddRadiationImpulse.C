@@ -25,9 +25,9 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint grid::AddRadiationImpulse(Eint field, double Luminosity, double sigma, FLOAT BirthTime,
-                               FLOAT *pos) {
-  Eint i, j, k, index, dim, FieldNum;
+int grid::AddRadiationImpulse(int field, double Luminosity, double sigma, FLOAT BirthTime,
+                              FLOAT *pos) {
+  int i, j, k, index, dim, FieldNum;
   Real kdiss_r2;
   FLOAT delx, dely, delz, DomainWidth[MAX_DIMENSION];
   FLOAT innerFront, outerFront;

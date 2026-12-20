@@ -197,11 +197,11 @@
 !     Locals
 
         R_PREC :: aye_temp, aye_old, calc_time, dtda, tfinal, tfromfinal
-        INTG_PREC :: i
+        integer(kind=4) :: i
 
 !     Parameters
 
-        INTG_PREC, parameter :: niter = 10
+        integer(kind=4), parameter :: niter = 10
         R_PREC, parameter :: tolerance = 1.e-5_RKIND
 
 

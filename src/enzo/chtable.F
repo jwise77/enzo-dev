@@ -45,7 +45,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC NFREQ
+        integer(kind=4) NFREQ
         R_PREC    FREQDEL, SIGH(NFREQ), SIGHE(NFREQ), SIGHE2(NFREQ),
      &          SPSTAR1(NFREQ), SPSTAR2(NFREQ)
 c
@@ -55,7 +55,7 @@ c
 c
 c  Locals
 c
-        INTG_PREC N, NTI
+        integer(kind=4) N, NTI
         R_PREC    E0, sigma0, ya, P, yw, y0, y1, x, y, Fy, FNU, FNU2,
      &          SPTMO, SUM, TBB, RAT, FLAMRAT, FNURAT, ALA, A,
      &          FNUPOWBK1, FNUPOWBK2, SPITP(9), FNUITP(9), WORK(9),
@@ -160,7 +160,7 @@ C
         DO N=1,NFREQ
           FNU = 10._RKIND**((N-1._RKIND)*FREQDEL)
           IF(FNU.LT.50.12_RKIND) THEN
-            CALL IN_EXTP(FNUITP,SPITP,9_IKIND,FNU,SPTMO,WORK)
+            CALL IN_EXTP(FNUITP,SPITP,9,FNU,SPTMO,WORK)
             SPSTAR1(N) = SPTMO
           ELSE
             SPSTAR1(N) = 10._RKIND**(-(FNU-60._RKIND) /
@@ -440,7 +440,7 @@ C
         implicit none
 #include "fortran_types.def"
 C
-        INTG_PREC N, NPOLY, NSHIFT, I
+        integer(kind=4) N, NPOLY, NSHIFT, I
         R_PREC    XN, YN, X, Y, XX, XNTMP, YNTMP, DIRV1, DIRVN, DY
         DIMENSION XN(N),YN(N),XX(N)
         DIMENSION XNTMP(10),YNTMP(10)
@@ -490,7 +490,7 @@ C
       SUBROUTINE RATINT(XA,YA,N,X,Y,DY)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC N, NMAX, NS, I, M
+        integer(kind=4) N, NMAX, NS, I, M
         R_PREC    XA, YA, X, Y, DY, TINY, C, D, HH, H, W, T, DD
         PARAMETER (NMAX=10,TINY=1.E-25)
         DIMENSION XA(N),YA(N),C(NMAX),D(NMAX)

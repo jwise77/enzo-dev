@@ -27,19 +27,19 @@
 #include "Hierarchy.h"
 #include "ActiveParticle.h"
 
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
+int search_lower_bound(int *arr, int value, int low, int high, int total);
 
-Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
-                                                Eint TopGridDims[], Eint *&NumberToMove,
-                                                Eint StartIndex, Eint EndIndex,
-                                                ActiveParticleList<ActiveParticleType> &List,
-                                                Eint *Layout, Eint *GStartIndex[], Eint *GridMap,
-                                                Eint CopyDirection) {
+int grid::CommunicationTransferActiveParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
+                                               int TopGridDims[], int *&NumberToMove,
+                                               int StartIndex, int EndIndex,
+                                               ActiveParticleList<ActiveParticleType> &List,
+                                               int *Layout, int *GStartIndex[], int *GridMap,
+                                               int CopyDirection) {
   /* Declarations. */
 
-  Eint i, dim, grid, proc, grid_num, CenterIndex;
-  Eint GridPosition[MAX_DIMENSION];
-  Eint *ToGrid;
+  int i, dim, grid, proc, grid_num, CenterIndex;
+  int GridPosition[MAX_DIMENSION];
+  int *ToGrid;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
@@ -58,13 +58,13 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
 
     /* Count the number of active particles already moved */
 
-    Eint PreviousTotalToMove = 0;
+    int PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count active particles to move.  Apply perioidic wrap to them. */
 
-    ToGrid = new Eint[this->NumberOfActiveParticles];
+    ToGrid = new int[this->NumberOfActiveParticles];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -91,12 +91,12 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
           GridPosition[dim] = 0;
         } else {
           CenterIndex =
-              (Eint)(TopGridDims[dim] * (ActiveParticles[i]->pos[dim] - DomainLeftEdge[dim]) *
-                     DomainWidthInv[dim]);
+              (int)(TopGridDims[dim] * (ActiveParticles[i]->pos[dim] - DomainLeftEdge[dim]) *
+                    DomainWidthInv[dim]);
 
           GridPosition[dim] =
               search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim] - 1, Layout[dim]);
-          GridPosition[dim] = enzo::max(enzo::min(GridPosition[dim], Layout[dim] - 1), Eint(0));
+          GridPosition[dim] = enzo::max(enzo::min(GridPosition[dim], Layout[dim] - 1), int(0));
 
         }  // ENDELSE Layout
 
@@ -117,13 +117,13 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
 
     /* Move active particles into list */
 
-    Eint n1 = PreviousTotalToMove;
+    int n1 = PreviousTotalToMove;
 
-    Eint TotalToMove = 0;
+    int TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
-    Eint NumberToMoveThisGrid = TotalToMove - PreviousTotalToMove;
-    Eint NumberLeft = this->NumberOfActiveParticles - NumberToMoveThisGrid;
+    int NumberToMoveThisGrid = TotalToMove - PreviousTotalToMove;
+    int NumberLeft = this->NumberOfActiveParticles - NumberToMoveThisGrid;
 
     if (NumberToMoveThisGrid > 0) {
       for (i = 0; i < this->NumberOfActiveParticles; i++) {
@@ -150,7 +150,7 @@ Eint grid::CommunicationTransferActiveParticles(grid *Grids[], Eint NumberOfGrid
   else {
     /* Count up total number. */
 
-    Eint NumberOfNewActiveParticles = EndIndex - StartIndex;
+    int NumberOfNewActiveParticles = EndIndex - StartIndex;
 
     /* Copy active particles from buffer */
 

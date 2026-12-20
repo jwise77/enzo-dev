@@ -31,7 +31,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::InitialGuess(EnzoVector *uvec) {
+int gFLDProblem::InitialGuess(EnzoVector *uvec) {
   // set some pointers
 
   // set initial guess depending on user choice

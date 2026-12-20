@@ -44,10 +44,10 @@
 void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FOFData &D,
                     bool SmoothData);
 void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                  Eint FOFOnly);
+                  int FOFOnly);
 /************************************************************************/
 
-Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteData, Eint FOFOnly) {
+int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int WroteData, int FOFOnly) {
   if (!InlineHaloFinder)
     return SUCCESS;
 
@@ -177,13 +177,13 @@ void set_units(FOFData &AllVars) {
 
 /************************************************************************/
 
-void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime) {
+void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
   FILE *fd = NULL;
   hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
-  Eint i, gr, dim, index;
-  Eint head = 0, len = 0;
+  int i, gr, dim, index;
+  int head = 0, len = 0;
   Real cm[3], cmv[3], AM[3], vrms, spin, mtot, mstars, redshift;
   Real mvir, rvir;
   double *temp;
@@ -269,7 +269,7 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime) {
           } else {
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups",
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "Number of groups",
                                  &AllVars.NgroupsAll);
             H5Gclose(group_id);
           }
@@ -377,12 +377,12 @@ void save_groups(FOFData &AllVars, Eint CycleNumber, FLOAT EnzoTime) {
 
 /************************************************************************/
 
-Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFData &AllVars) {
+int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData &AllVars) {
 #ifdef USE_MPI
   MPI_Status status;
-  Eint nrecv;
+  int nrecv;
 #endif
-  Eint i, imin, imax, pp, nlocal;
+  int i, imin, imax, pp, nlocal;
   FOF_particle_data *localbuf;
 
   if (NumberOfProcessors == 1) {
@@ -400,8 +400,8 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
   }  // ENDIF serial
 
 #ifdef USE_MPI
-  MPI_Bcast(&minid, 1, enzo::mpi_type<Eint>(), dest, MPI_COMM_WORLD);
-  MPI_Bcast(&len, 1, enzo::mpi_type<Eint>(), dest, MPI_COMM_WORLD);
+  MPI_Bcast(&minid, 1, enzo::mpi_type<int>(), dest, MPI_COMM_WORLD);
+  MPI_Bcast(&len, 1, enzo::mpi_type<int>(), dest, MPI_COMM_WORLD);
 #endif
 
   localbuf = new FOF_particle_data[len];
@@ -457,7 +457,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
       buf[i] = localbuf[i];
     for (i = 0; i < NumberOfProcessors; i++) {
       if (i != MyProcessorNumber) {
-        MPI_Recv(&nrecv, 1, enzo::mpi_type<Eint>(), i, i, MPI_COMM_WORLD, &status);
+        MPI_Recv(&nrecv, 1, enzo::mpi_type<int>(), i, i, MPI_COMM_WORLD, &status);
         if (nrecv) {
           MPI_Recv(&buf[nlocal], enzo::mpi_count(nrecv), mpi_fof_part.type, i, i, MPI_COMM_WORLD,
                    &status);
@@ -466,7 +466,7 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
       }  // ENDIF other processor
     }  // ENDFOR processors
   } else {
-    MPI_Ssend(&nlocal, 1, enzo::mpi_type<Eint>(), dest, MyProcessorNumber, MPI_COMM_WORLD);
+    MPI_Ssend(&nlocal, 1, enzo::mpi_type<int>(), dest, MyProcessorNumber, MPI_COMM_WORLD);
     if (nlocal)
       MPI_Ssend(localbuf, enzo::mpi_count(nlocal), mpi_fof_part.type, dest, MyProcessorNumber,
                 MPI_COMM_WORLD);
@@ -484,14 +484,14 @@ Eint get_particles(Eint dest, Eint minid, Eint len, FOF_particle_data *buf, FOFD
 
 /************************************************************************/
 
-Eint link_across(FOFData &AllVars) {
+int link_across(FOFData &AllVars) {
 #ifdef USE_MPI
   MPI_Status status;
 #endif
   FOF_particle_data *buftoleft, *buftoright, *buffer;
-  Eint i, j, slab, nl, nr, nbuf;
-  Eint leftTask, rightTask;
-  Eint nlinktot = 0;
+  int i, j, slab, nl, nr, nbuf;
+  int leftTask, rightTask;
+  int nlinktot = 0;
   id_data *iddat;
 
   buftoleft = new FOF_particle_data[AllVars.NtoLeft[MyProcessorNumber]];
@@ -581,8 +581,7 @@ Eint link_across(FOFData &AllVars) {
   delete[] buftoleft;
 
 #ifdef USE_MPI
-  MPI_Allreduce(&AllVars.NLinkAcross, &nlinktot, 1, enzo::mpi_type<Eint>(), MPI_SUM,
-                MPI_COMM_WORLD);
+  MPI_Allreduce(&AllVars.NLinkAcross, &nlinktot, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
 #else
   nlinktot = AllVars.NLinkAcross;
 #endif
@@ -594,8 +593,8 @@ void compile_group_catalogue(FOFData &AllVars) {
 #ifdef USE_MPI
   MPI_Status status;
 #endif
-  Eint i, n;
-  Eint nbound, Nbound = 0;
+  int i, n;
+  int nbound, Nbound = 0;
 
   for (n = 1, AllVars.Ngroups = AllVars.Ncontrib = nbound = 0; n <= AllVars.Nlocal; n++) {
     if (AllVars.Head[n] == n)
@@ -615,9 +614,9 @@ void compile_group_catalogue(FOFData &AllVars) {
     Nbound = nbound;
   } else {
 #ifdef USE_MPI
-    MPI_Allreduce(&AllVars.Ngroups, &AllVars.NgroupsAll, 1, enzo::mpi_type<Eint>(), MPI_SUM,
+    MPI_Allreduce(&AllVars.Ngroups, &AllVars.NgroupsAll, 1, enzo::mpi_type<int>(), MPI_SUM,
                   MPI_COMM_WORLD);
-    MPI_Allreduce(&nbound, &Nbound, 1, enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&nbound, &Nbound, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
 #endif
   }  // ENDELSE serial
 
@@ -646,14 +645,14 @@ void compile_group_catalogue(FOFData &AllVars) {
   if (AllVars.Ncontrib > 0)
     sort2_int(AllVars.Ncontrib, AllVars.ContribID - 1, AllVars.ContribHead - 1);
 
-  AllVars.NgroupsList = new Eint[NumberOfProcessors];
+  AllVars.NgroupsList = new int[NumberOfProcessors];
 
   if (NumberOfProcessors == 1)
     AllVars.NgroupsList[0] = AllVars.Ngroups;
 #ifdef USE_MPI
   else
-    MPI_Allgather(&AllVars.Ngroups, 1, enzo::mpi_type<Eint>(), AllVars.NgroupsList, 1,
-                  enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
+    MPI_Allgather(&AllVars.Ngroups, 1, enzo::mpi_type<int>(), AllVars.NgroupsList, 1,
+                  enzo::mpi_type<int>(), MPI_COMM_WORLD);
 #endif /* USE_MPI */
 
   AllVars.GroupDatAll = new gr_data[AllVars.NgroupsAll];
@@ -666,7 +665,7 @@ void compile_group_catalogue(FOFData &AllVars) {
       AllVars.GroupDatAll[i] = AllVars.GroupDat[i];
 
 #ifdef USE_MPI
-    Eint count = AllVars.Ngroups;
+    int count = AllVars.Ngroups;
     for (i = 1; i < NumberOfProcessors; i++) {
       MPI_Recv(&AllVars.GroupDatAll[count], enzo::mpi_count(AllVars.NgroupsList[i]),
                mpi_gr_data.type, i, 0, MPI_COMM_WORLD, &status);
@@ -696,7 +695,7 @@ void compile_group_catalogue(FOFData &AllVars) {
 /************************************************************************/
 
 void find_minids(FOFData &AllVars) {
-  Eint n, pp, len;
+  int n, pp, len;
 
   for (n = 1; n <= AllVars.Nlocal; n++)
     if (AllVars.Head[n] == n) {
@@ -730,9 +729,9 @@ void stitch_together(FOFData &AllVars) {
   MPI_Status status;
 #endif
   FOF_particle_data *buftoleft, *buftoright, *buffer;
-  Eint i, slab, nl, nr, nbuf, len;
-  Eint leftTask, rightTask;
-  Eint pp;
+  int i, slab, nl, nr, nbuf, len;
+  int leftTask, rightTask;
+  int pp;
   PINT newid;
   idmin_data *iddat;
 
@@ -832,13 +831,13 @@ void stitch_together(FOFData &AllVars) {
 
 /************************************************************************/
 
-void exchange_shadow(FOFData &AllVars, Eint TopGridResolution, bool SmoothData) {
+void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData) {
 #ifdef USE_MPI
   MPI_Status status;
 #endif
   FOF_particle_data *buftoleft, *buftoright;
-  Eint i, slab, nl, nr, region, dim;
-  Eint leftTask, rightTask;
+  int i, slab, nl, nr, region, dim;
+  int leftTask, rightTask;
   bool inside;
   double sr;
   Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1] = {};
@@ -958,8 +957,8 @@ void exchange_shadow(FOFData &AllVars, Eint TopGridResolution, bool SmoothData) 
 /************************************************************************/
 
 void link_local_slab(FOFData &AllVars) {
-  Eint nx, ny, nz;
-  Eint count;
+  int nx, ny, nz;
+  int count;
 
   for (AllVars.GridCorner[0] = 0, nx = 0; nx < AllVars.Nx;
        AllVars.GridCorner[0] += (AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension, nx++)
@@ -985,7 +984,7 @@ void link_local_slab(FOFData &AllVars) {
 /************************************************************************/
 
 void init_coarse_grid(FOFData &AllVars) {
-  Eint i;
+  int i;
 
   if (AllVars.SearchRadius <= 0.0) {
     ENZO_FAIL("FOF: SearchRadius must be positive in init_coarse_grid.");
@@ -1006,11 +1005,11 @@ void init_coarse_grid(FOFData &AllVars) {
         AllVars.BoxSize / AllVars.MaxPlacement * AllVars.Grid / (AllVars.Grid - 2.001);
 
   AllVars.Nx =
-      (Eint)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
+      (int)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
   AllVars.Ny =
-      (Eint)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
+      (int)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
   AllVars.Nz =
-      (Eint)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
+      (int)(AllVars.BoxSize / ((AllVars.Grid - 2.0) / AllVars.Grid * AllVars.GridExtension) + 1);
 
   //  if (debug)
   //    printf("\nGrid has to be placed (%" ISYM"|%" ISYM"|%" ISYM") times in each dimension.\n",
@@ -1043,7 +1042,7 @@ void init_coarse_grid(FOFData &AllVars) {
 /* New code added to ensure no two particles lie on top of each other. */
 
 void marking(FOFData &AllVars) {
-  Eint i, k, iter, idone;
+  int i, k, iter, idone;
 
   //  if (debug)
   //    fprintf(stdout, "marking ...\n");
@@ -1094,8 +1093,8 @@ double FOF_periodic_wrap(double x, double boxsize) {
 
 /************************************************************************/
 
-Eint coarse_binning(FOFData &AllVars) {
-  Eint i, j, k, n, count;
+int coarse_binning(FOFData &AllVars) {
+  int i, j, k, n, count;
   double fac;
   double pos[3];
 
@@ -1130,13 +1129,13 @@ Eint coarse_binning(FOFData &AllVars) {
             if (pos[2] >= AllVars.GridCorner[2])
               if (pos[2] < (AllVars.GridCorner[2] + AllVars.GridExtension)) {
                 i = enzo::min(
-                    enzo::max(static_cast<Eint>((pos[0] - AllVars.GridCorner[0]) * fac), Eint(0)),
+                    enzo::max(static_cast<int>((pos[0] - AllVars.GridCorner[0]) * fac), int(0)),
                     AllVars.Grid - 1);
                 j = enzo::min(
-                    enzo::max(static_cast<Eint>((pos[1] - AllVars.GridCorner[1]) * fac), Eint(0)),
+                    enzo::max(static_cast<int>((pos[1] - AllVars.GridCorner[1]) * fac), int(0)),
                     AllVars.Grid - 1);
                 k = enzo::min(
-                    enzo::max(static_cast<Eint>((pos[2] - AllVars.GridCorner[2]) * fac), Eint(0)),
+                    enzo::max(static_cast<int>((pos[2] - AllVars.GridCorner[2]) * fac), int(0)),
                     AllVars.Grid - 1);
                 if (AllVars.GridFirst[i][j][k]) {
                   AllVars.GridNext[AllVars.GridLast[i][j][k]] = n;
@@ -1158,8 +1157,8 @@ Eint coarse_binning(FOFData &AllVars) {
 /************************************************************************/
 
 void find_groups(FOFData &AllVars) {
-  Eint i, j, k;
-  Eint p;
+  int i, j, k;
+  int p;
 
   //  if (debug)
   //    printf("linking..."); fflush(stdout);
@@ -1199,10 +1198,10 @@ void find_groups(FOFData &AllVars) {
 
 /************************************************************************/
 
-void check_cell(FOFData &AllVars, Eint p, Eint i, Eint j, Eint k) {
+void check_cell(FOFData &AllVars, int p, int i, int j, int k) {
   double r2, s2, dx, dy, dz;
-  Eint pp, ss;
-  Eint s, flag;
+  int pp, ss;
+  int s, flag;
 
   if ((s = AllVars.GridFirst[i][j][k])) {
     flag = AllVars.Head[s];
@@ -1271,8 +1270,8 @@ void check_cell(FOFData &AllVars, Eint p, Eint i, Eint j, Eint k) {
 
 /************************************************************************/
 
-void linkit(Eint p, Eint s, FOFData &AllVars) {
-  Eint ss, pp;
+void linkit(int p, int s, FOFData &AllVars) {
+  int ss, pp;
 
   /* only if not yet linked */
   if (AllVars.Head[p] != AllVars.Head[s]) {
@@ -1311,7 +1310,7 @@ void *mymalloc(size_t size) {
   p = malloc(size);
 
   if (!p) {
-    ENZO_VFAIL("Failed to alloc {} bytes on process {}.\n", (Eint)size, MyProcessorNumber)
+    ENZO_VFAIL("Failed to alloc {} bytes on process {}.\n", (int)size, MyProcessorNumber)
   }
   return p;
 }
@@ -1321,7 +1320,7 @@ void *mymalloc(size_t size) {
 #ifdef UNUSED
 void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *cataloguetxt) {
   FILE *in, *out;
-  Eint i, Ngroups, *Npart_g;
+  int i, Ngroups, *Npart_g;
   Real *CM, *Mass;
   double Msun = UnitMass_in_g / SolarMass;
   Real RootBoxSize[3];
@@ -1333,7 +1332,7 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *catal
     in = fopen(fofprop_fname, "r");
     assert(in != NULL);
 
-    fread(&Ngroups, sizeof(Eint), 1, in);
+    fread(&Ngroups, sizeof(int), 1, in);
     CM = malloc(sizeof(Real) * 3 * Ngroups);
     Mass = malloc(sizeof(Real) * Ngroups);
     fread(CM, sizeof(Real), 3 * Ngroups, in);
@@ -1342,9 +1341,9 @@ void write_ascii_catalog(char *catalogue_fname, char *fofprop_fname, char *catal
 
     in = fopen(catalogue_fname, "r");
     assert(in != NULL);
-    fread(&Ngroups, sizeof(Eint), 1, in);
-    Npart_g = malloc(sizeof(Eint) * Ngroups);
-    fread(Npart_g, sizeof(Eint), Ngroups, in);
+    fread(&Ngroups, sizeof(int), 1, in);
+    Npart_g = malloc(sizeof(int) * Ngroups);
+    fread(Npart_g, sizeof(int), Ngroups, in);
     fclose(in);
 
     out = fopen(cataloguetxt, "w");

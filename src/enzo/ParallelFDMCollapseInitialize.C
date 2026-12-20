@@ -44,33 +44,33 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-Eint CommunicationAllSumIntegerValues(Eint *Values, Eint Number);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
+int CommunicationAllSumIntegerValues(int *Values, int Number);
 
 static char *FDMCollapseRePsiName = NULL;
 static char *FDMCollapseImPsiName = NULL;
 static char *FDMCollapseAbsBdName = NULL;
-static Eint FDMCollapseSubgridsAreStatic = TRUE;
-static Eint FDMCollapseNumberOfInitialGrids = 1;
-static Eint FDMUseParticles = FALSE;
+static int FDMCollapseSubgridsAreStatic = TRUE;
+static int FDMCollapseNumberOfInitialGrids = 1;
+static int FDMUseParticles = FALSE;
 static Real FDMParticleMeanDensity = FLOAT_UNDEFINED;
 #define MAX_INITIAL_GRIDS 10
 
-Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                   TopGridData &MetaData) {
+int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                  TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, dim, gridnum, ret;
+  int i, dim, gridnum, ret;
   gridnum = 0;
 
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;
 
   /* Set default parameters and names */
 
-  Eint FDMCollapseGridLevel[MAX_INITIAL_GRIDS];
+  int FDMCollapseGridLevel[MAX_INITIAL_GRIDS];
   for (i = 0; i < MAX_INITIAL_GRIDS; i++)
     FDMCollapseGridLevel[i] = 1;
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
@@ -126,7 +126,7 @@ Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   ImagPsiName = FDMCollapseImPsiName;
   AbsBdName = FDMCollapseAbsBdName;
 
-  Eint TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
+  int TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy), FDMCollapseGridLevel[gridnum]));
 
   if (GridsList->GridData->ParallelFDMCollapseInitializeGrid(
           RealPsiName, ImagPsiName, AbsBdName, FDMUseParticles, FDMParticleMeanDensity,
@@ -153,8 +153,8 @@ Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   return SUCCESS;
 }
 
-Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
-  Eint gridnum = 0;
+int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
+  int gridnum = 0;
   char *RealPsiName = NULL, *ImagPsiName = NULL, *AbsBdName = NULL;
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
@@ -181,7 +181,7 @@ Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaD
 
   /* Call grid initializer.  Use TotalRefinement = -1 to flag real read. */
 
-  Eint TotalRefinement = -1;
+  int TotalRefinement = -1;
   HierarchyEntry *Temp = TopGrid;
   while (Temp != NULL) {
     if (Temp->GridData->ParallelFDMCollapseInitializeGrid(

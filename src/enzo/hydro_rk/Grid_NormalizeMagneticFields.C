@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::NormalizeMagneticFields(Real fac) {
+int grid::NormalizeMagneticFields(Real fac) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -37,7 +37,7 @@ Eint grid::NormalizeMagneticFields(Real fac) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   enzo::print(stderr, "Grid_NormalizeMagneticFields: \n");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
@@ -45,7 +45,7 @@ Eint grid::NormalizeMagneticFields(Real fac) {
     ENZO_FAIL("");
   }
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -57,7 +57,7 @@ Eint grid::NormalizeMagneticFields(Real fac) {
             BaryonField[DensNum][index];
 
         for (dim = 0; dim < GridRank; dim++) {
-          Eint bf = B1Num + dim;
+          int bf = B1Num + dim;
           BaryonField[bf][index] *= fac;
         }
         BaryonField[TENum][index] +=

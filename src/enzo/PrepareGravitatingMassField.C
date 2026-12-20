@@ -33,17 +33,17 @@
 /* function prototypes */
 
 #ifndef FAST_SIB
-Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                       LevelHierarchyEntry *LevelArray[], Eint level);
+int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                      LevelHierarchyEntry *LevelArray[], int level);
 #endif
-Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When);
+int DepositBaryons(HierarchyEntry *Grid, FLOAT When);
 
 /* EvolveHierarchy function */
 
-Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
+int PrepareGravitatingMassField1(HierarchyEntry *Grid) {
   /* declarations */
 
-  Eint RefinementFactor = RefineBy;
+  int RefinementFactor = RefineBy;
   grid *CurrentGrid = Grid->GridData;
 
   START_LOAD_TIMER;
@@ -84,17 +84,17 @@ Eint PrepareGravitatingMassField1(HierarchyEntry *Grid) {
 /************************************************************************/
 
 #ifdef FAST_SIB
-Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, Eint grid1, SiblingGridList SiblingList[],
-                                   TopGridData *MetaData, Eint level, FLOAT When)
+int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1, SiblingGridList SiblingList[],
+                                  TopGridData *MetaData, int level, FLOAT When)
 #else
-Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-                                   LevelHierarchyEntry *LevelArray[], Eint level, FLOAT When)
+int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
+                                  LevelHierarchyEntry *LevelArray[], int level, FLOAT When)
 #endif
 {
 
   /* declarations */
 
-  Eint grid2;
+  int grid2;
   grid *CurrentGrid = Grid->GridData;
 
   START_LOAD_TIMER;
@@ -160,7 +160,7 @@ Eint PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
 /************************************************************************/
 
-Eint PrepareGravitatingMassField2b(HierarchyEntry *Grid, Eint level) {
+int PrepareGravitatingMassField2b(HierarchyEntry *Grid, int level) {
   /* declarations */
 
   grid *CurrentGrid = Grid->GridData;

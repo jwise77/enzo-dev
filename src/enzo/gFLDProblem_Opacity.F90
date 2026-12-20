@@ -68,10 +68,10 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(in) :: Model, Nchem
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, IsE, IsEsHI, IsEsHInu, IsEsHeI
   R_PREC, intent(in) :: IsEsHeInu, IsEsHeII, IsEsHeIInu
@@ -83,11 +83,11 @@ subroutine gFLDProblem_Opacity(kappaP, kappaE, time, rho, n_HI, n_HeI, &
     :: rho, n_HI, n_HeI, n_HeII, Temp
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(out) &
     :: kappaP, kappaE
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: mp, HIconst, HeIconst, HeIIconst
   R_PREC :: rhoval, Tval
 

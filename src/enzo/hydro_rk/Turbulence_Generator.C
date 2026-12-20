@@ -15,13 +15,12 @@
 #include <stdio.h>
 
 #include "macros_and_parameters.h"
-extern Eint NumberOfGhostZones;
+extern int NumberOfGhostZones;
 
 double Gaussian(double cs);
 
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed,
-                          bool normalize)
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed, bool normalize)
 /* 
       vel[3][ActiveSize]
       size: the grid dimension
@@ -32,7 +31,7 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
       kmax: the upper wave number cutoff 
    */
 {
-  Eint igrid, i, j, k;
+  int igrid, i, j, k;
   igrid = 0;
   for (k = 0; k < dim2; k++) {
     for (j = 0; j < dim1; j++) {
@@ -102,9 +101,9 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
         for (k = 0; k < dim2; k++) {
           for (j = 0; j < dim1; j++) {
             for (i = 0; i < dim0; i++, igrid++) {
-              Eint ii = i + NumberOfGhostZones;
-              Eint jj = j + NumberOfGhostZones;
-              Eint kk = k + NumberOfGhostZones;
+              int ii = i + NumberOfGhostZones;
+              int jj = j + NumberOfGhostZones;
+              int kk = k + NumberOfGhostZones;
               double x = LeftEdge[0][ii] + (0.5) * CellWidth[0][ii];
               double y = LeftEdge[1][jj] + (0.5) * CellWidth[1][jj];
               double z = LeftEdge[2][kk] + (0.5) * CellWidth[2][kk];
@@ -123,11 +122,11 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
   /* Normalize to unit domain-global 3D RMS velocity using the analytic Parseval
      norm so adjacent AMR/MPI grids share the exact same normalization factor. */
   if (normalize) {
-    const Eint size = dim0 * dim1 * dim2;
+    const int size = dim0 * dim1 * dim2;
     const Real v_rms = static_cast<Real>(std::sqrt(v_rms2_analytic));
     if (v_rms > Real(0.0)) {
-      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-        for (Eint n = 0; n < size; n++) {
+      for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (int n = 0; n < size; n++) {
           vel[dim][n] /= v_rms;
         }
       }
@@ -137,8 +136,8 @@ void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind,
   return;
 }
 
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed) {
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed) {
   Turbulence_Generator(vel, dim0, dim1, dim2, ind, kmin, kmax, dk, LeftEdge, CellWidth, seed,
                        false);
 }

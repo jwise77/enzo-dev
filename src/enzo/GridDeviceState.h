@@ -132,7 +132,7 @@ class GridDeviceState {
   }
 
   void *require_on_device(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
-                          std::size_t active_bytes, Eint level = 0) {
+                          std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {
       return nullptr;
     }
@@ -199,7 +199,7 @@ class GridDeviceState {
   }
 
   void require_on_host(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
-                       std::size_t active_bytes, Eint level = 0) {
+                       std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {
       return;
     }
@@ -233,7 +233,7 @@ class GridDeviceState {
   }
 
   std::size_t evict_to_host(target::FieldGroupIndex idx, void *h_slab, std::size_t active_bytes,
-                            Eint level = 0, bool discard_device = false) {
+                            int level = 0, bool discard_device = false) {
     std::lock_guard<std::mutex> lock(mtx_);
     const std::size_t s = slot(idx);
     if (!target::gpu_active() || target::unified_memory_compiled() || d_ptr_[s] == nullptr) {

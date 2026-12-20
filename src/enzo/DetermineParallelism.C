@@ -39,10 +39,10 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
+int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   /* Determine grid corresponding to this process from the Hierarchy */
   HierarchyEntry *ThisGrid = TopGrid;
-  Eint i, foundgrid = 0;
+  int i, foundgrid = 0;
   for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -92,7 +92,7 @@ Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   X0ProcMesh[0] = MyLeftEdge[0];
   X1ProcMesh[0] = MyLeftEdge[1];
   X2ProcMesh[0] = MyLeftEdge[2];
-  Eint j, x0procs = 1, x1procs = 1, x2procs = 1;
+  int j, x0procs = 1, x1procs = 1, x2procs = 1;
 
   /* Set periodicity-related faces */
   FLOAT MyNeighborFace[3][2];
@@ -127,7 +127,7 @@ Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   FLOAT x0Left, x0Right, x1Left, x1Right, x2Left, x2Right;
   bool NotEvenOnce;
   HierarchyEntry *ThatGrid = TopGrid;
-  Eint ThatProc;
+  int ThatProc;
   for (i = 0; i < NProcs; i++) {
     /* get processor number for that grid */
     ThatProc = ThatGrid->GridData->ReturnProcessorNumber();
@@ -224,7 +224,7 @@ Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
 
   /* Determine this processor's location in the overall proc grid */
   /*    x0 direction */
-  Eint location = 0;
+  int location = 0;
   for (j = 0; j < x0procs; j++)
     if ((MyLeftEdge[0] - X0ProcMesh[j]) > tol)
       location++;

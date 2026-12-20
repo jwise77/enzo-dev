@@ -24,22 +24,22 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::AllocateInterpolatedRadiation() {
+int grid::AllocateInterpolatedRadiation() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 
-  Eint i, field, dim, vcsize = 1;
+  int i, field, dim, vcsize = 1;
 
   for (dim = 0; dim < GridRank; dim++)
     vcsize *= GridEndIndex[dim] - GridStartIndex[dim] + 2;
 
   /* Initialize interpolated radiation fields if needed */
 
-  Eint rkph, rgamma;
+  int rkph, rgamma;
 
   for (field = 0; field < NumberOfBaryonFields; field++)
     if (FieldsToInterpolate[field] == TRUE) {

@@ -29,9 +29,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
-                           boundary_type RightFaceBoundaryCondition[],
-                           Eint (grid::*CopyFunction)(grid *OtherGrid, FLOAT EdgeOffset[])) {
+int grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
+                          boundary_type RightFaceBoundaryCondition[],
+                          int (grid::*CopyFunction)(grid *OtherGrid, FLOAT EdgeOffset[])) {
   // Return if this doesn't involve us
 
   if (this->CommunicationMethodShouldExit(OtherGrid))
@@ -39,22 +39,22 @@ Eint grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondit
 
   START_GRID_TIMER;
 
-  Eint i, j, k, dim;
+  int i, j, k, dim;
   FLOAT EdgeOffset[MAX_DIMENSION] = {0.0, 0.0, 0.0};
 
   /* If the copy function is AddOverlappingParticleMassField, then
      apply to self, otherwise don't. */
 
 #ifndef TRANSFER
-  Eint DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField) ? TRUE : FALSE;
+  int DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField) ? TRUE : FALSE;
 #else
-  Eint DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField ||
-                 CopyFunction == &grid::SetSubgridMarkerFromSibling)
-                    ? TRUE
-                    : FALSE;
+  int DoSelf = (CopyFunction == &grid::AddOverlappingParticleMassField ||
+                CopyFunction == &grid::SetSubgridMarkerFromSibling)
+                   ? TRUE
+                   : FALSE;
 #endif
 
-  Eint FullPeriod = (CopyFunction == &grid::CopyPotentialField) ? TRUE : FALSE;
+  int FullPeriod = (CopyFunction == &grid::CopyPotentialField) ? TRUE : FALSE;
 
   //  if (CopyFunction == &grid::CopyZonesFromGrid)
   //    FullPeriod = TRUE;
@@ -135,8 +135,8 @@ Eint grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryCondit
 
   //PrintToScreenBoundaries(BaryonField[2], "Vy");
 
-  Eint kdim = (GridRank > 2) ? 1 : 0;
-  Eint jdim = (GridRank > 1) ? 1 : 0;
+  int kdim = (GridRank > 2) ? 1 : 0;
+  int jdim = (GridRank > 1) ? 1 : 0;
   for (k = -kdim; k <= +kdim; k++) {
     EdgeOffset[2] = FLOAT(k) * DomainWidth[2];
     zcheck = (k != +1 || BoundaryCheck[4]) && (k != -1 || BoundaryCheck[5]);

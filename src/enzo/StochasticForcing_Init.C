@@ -48,9 +48,9 @@
 
 void mt_init(unsigned int seed);
 
-Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profile, Eint *my_alpha,
-                             Real *domain_length, Real *my_band_width, Real *my_intgr_vel,
-                             Real *my_auto_corrl, Real my_soln_weight, Eint my_seed) {
+int StochasticForcing::Init(int my_spectral_rank, forcing_type my_spect_profile, int *my_alpha,
+                            Real *domain_length, Real *my_band_width, Real *my_intgr_vel,
+                            Real *my_auto_corrl, Real my_soln_weight, int my_seed) {
   i1 = i2 = 0;
   j1 = j2 = 0;
   k1 = k2 = 0;
@@ -64,7 +64,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
   /* set physical parameters */
 
-  for (Eint dim = 0; dim < SpectralRank; dim++) {
+  for (int dim = 0; dim < SpectralRank; dim++) {
     alpha[dim] = my_alpha[dim];
     BandWidth[dim] = (my_band_width[dim] > 0.0) ? my_band_width[dim] : 0.0;
     IntgrVelocity[dim] = my_intgr_vel[dim];
@@ -133,7 +133,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
   NumModes = i2 + j2 * (i2 - i1 + 1) + k2 * (j2 - j1 + 1) * (i2 - i1 + 1);
 
-  mask = new Eint[NumModes];
+  mask = new int[NumModes];
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     if (debug)
@@ -141,12 +141,12 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
     /* determine forcing field amplitudes */
 
-    for (Eint dim = 0; dim < SpectralRank; dim++) {
+    for (int dim = 0; dim < SpectralRank; dim++) {
       Amplitude[dim] = new Real[NumModes];
     }
 
     if (SpectProfile == Peak) {
-      for (Eint n = 0; n < NumModes; n++)
+      for (int n = 0; n < NumModes; n++)
         Amplitude[0][n] = 0.0;
 
       Amplitude[0][(i2 - 1) / 2] = 1.0;
@@ -157,7 +157,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
         Amplitude[0][(k2 + 1) * (j2 - j1 + 1) * (i2 - i1 + 1) / 2 - 1] = 1.0;
 
     } else {
-      Eint i, j, k, n;
+      int i, j, k, n;
       Real x1, x2;
       Real a, a1 = 1.0, a2 = 1.0;
 
@@ -327,12 +327,12 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
            set flags for modes with amplitude larger than the threshold */
 
     Real norm = 0.0;
-    for (Eint n = 0; n < NumModes; n++)
+    for (int n = 0; n < NumModes; n++)
       norm += 2 * Amplitude[0][n] * Amplitude[0][n];
     norm = 1 / sqrt(norm);
 
     NumNonZeroModes = 0;
-    for (Eint n = 0; n < NumModes; n++) {
+    for (int n = 0; n < NumModes; n++) {
       Amplitude[0][n] *= norm;
       if (Amplitude[0][n] > AmpltThresh) {
         mask[n] = 1;
@@ -351,7 +351,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
     if (NumNonZeroModes == 0)
       return FAIL;
 
-    for (Eint dim = 0; dim < SpectralRank; dim++) {
+    for (int dim = 0; dim < SpectralRank; dim++) {
       InjectionEven[dim] = new Real[NumModes];
       InjectionOdd[dim] = new Real[NumModes];
 
@@ -361,7 +361,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
       //	    if (debug) cout << "Normalization factor[" << dim << "] = " << norm << "\n";
 
-      for (Eint n = 0; n < NumModes; n++) {
+      for (int n = 0; n < NumModes; n++) {
         Amplitude[dim][n] *= norm;
         InjectionEven[dim][n] = 0.0;
         InjectionOdd[dim][n] = 0.0;
@@ -384,7 +384,7 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
   if (MyProcessorNumber != ROOT_PROCESSOR) {
     NumNonZeroModes = 0;
-    for (Eint n = 0; n < NumModes; n++)
+    for (int n = 0; n < NumModes; n++)
       if (mask[n])
         ++NumNonZeroModes;
     if (debug)
@@ -394,12 +394,12 @@ Eint StochasticForcing::Init(Eint my_spectral_rank, forcing_type my_spect_profil
 
   /* allocate memory for the forcing spectrum and set inital random deviates */
 
-  for (Eint dim = 0; dim < SpectralRank; dim++) {
+  for (int dim = 0; dim < SpectralRank; dim++) {
     SpectrumEven[dim] = new Real[NumNonZeroModes];
     SpectrumOdd[dim] = new Real[NumNonZeroModes];
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      for (Eint n = 0, m = 0; n < NumModes; n++) {
+      for (int n = 0, m = 0; n < NumModes; n++) {
         if (mask[n]) {
           SpectrumEven[dim][m] = InjectionEven[dim][n];
           SpectrumOdd[dim][m] = InjectionOdd[dim][n];

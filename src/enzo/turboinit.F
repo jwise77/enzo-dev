@@ -40,15 +40,15 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC rank, nbox, in, jn, kn, ig, jg, kg
+        integer(kind=4) rank, nbox, in, jn, kn, ig, jg, kg
         R_PREC u(in,jn,kn), v(in,jn,kn), w(in,jn,kn)
         P_PREC random_forcing
 c
 c  Locals
 c
-        INTG_PREC i, j, k, imo, nmode
+        integer(kind=4) i, j, k, imo, nmode
         parameter (nmode=16)
-        INTG_PREC mode(3,nmode)
+        integer(kind=4) mode(3,nmode)
         data    mode/
      &               1,1,1,
      &               -1,1,1,

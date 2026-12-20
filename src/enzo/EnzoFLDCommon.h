@@ -279,8 +279,8 @@ inline bool ComputeRadiationIntegrals(Int ESpectrum, bool support_extra_monochro
 
 #if !defined(ENZO_FLD_COMMON_PURE_CORE) && defined(TRANSFER)
 
-inline Eint SetupBoundaryFace(Eint rank, const Eint LocDims[], Real *BdryVals[3][2], Eint Dim,
-                              Eint Face, Eint BdryConst, const Real *BdryData, const char *caller) {
+inline int SetupBoundaryFace(int rank, const int LocDims[], Real *BdryVals[3][2], int Dim, int Face,
+                             int BdryConst, const Real *BdryData, const char *caller) {
   if ((Dim < 0) || (Dim >= rank)) {
     enzo::print(stderr, "SetupBoundary: Dim {} out of bounds.\n", Dim);
     ENZO_VFAIL("Error in {}", caller);
@@ -290,11 +290,11 @@ inline Eint SetupBoundaryFace(Eint rank, const Eint LocDims[], Real *BdryVals[3]
     ENZO_VFAIL("Error in {}", caller);
   }
 
-  Eint size = 1;
-  for (Eint i = 0; i < rank; ++i) {
+  int size = 1;
+  for (int i = 0; i < rank; ++i) {
     size *= LocDims[i];
   }
-  const Eint facesize = size / LocDims[Dim];
+  const int facesize = size / LocDims[Dim];
 
   if (BdryVals[Dim][Face] != NULL) {
     delete[] BdryVals[Dim][Face];
@@ -302,21 +302,20 @@ inline Eint SetupBoundaryFace(Eint rank, const Eint LocDims[], Real *BdryVals[3]
   BdryVals[Dim][Face] = new Real[facesize];
 
   if (BdryConst) {
-    for (Eint index = 0; index < facesize; ++index) {
+    for (int index = 0; index < facesize; ++index) {
       BdryVals[Dim][Face][index] = *BdryData;
     }
   } else {
-    for (Eint index = 0; index < facesize; ++index) {
+    for (int index = 0; index < facesize; ++index) {
       BdryVals[Dim][Face][index] = BdryData[index];
     }
   }
   return SUCCESS;
 }
 
-inline void ValidateTimeStepVectorDims(EnzoVector *unew, const Eint LocDims[3],
-                                       const Eint ArrDims[3], Eint Nchem, Eint &Nx, Eint &Ny,
-                                       Eint &Nz, Eint &Nvar, Eint &ghXl, Eint &ghXr, Eint &ghYl,
-                                       Eint &ghYr, Eint &ghZl, Eint &ghZr) {
+inline void ValidateTimeStepVectorDims(EnzoVector *unew, const int LocDims[3], const int ArrDims[3],
+                                       int Nchem, int &Nx, int &Ny, int &Nz, int &Nvar, int &ghXl,
+                                       int &ghXr, int &ghYl, int &ghYr, int &ghZl, int &ghZr) {
   unew->size(&Nx, &Ny, &Nz, &Nvar, &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (Nx != LocDims[0]) {
     ENZO_FAIL("ComputeTimeStep error: x0 vector dims do not match");
@@ -345,24 +344,24 @@ inline void ValidateTimeStepVectorDims(EnzoVector *unew, const Eint LocDims[3],
 // radiation energy (0), gas energy correction (1), and chemistry species (2..Nchem+1).
 inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, const Real *eh,
                                           Real ecScale, const Real *dtfactor, Real atol,
-                                          Real dtnorm, Eint Nx, Eint Ny, Eint Nz, Eint Nvar,
-                                          Eint ghXl, Eint ghXr, Eint ghYl, Eint ghYr, Eint ghZl,
-                                          const Eint GlobDims[3], std::vector<Real> &glob_est) {
-  const Eint x0len = Nx + ghXl + ghXr;
-  const Eint x1len = Ny + ghYl + ghYr;
+                                          Real dtnorm, int Nx, int Ny, int Nz, int Nvar, int ghXl,
+                                          int ghXr, int ghYl, int ghYr, int ghZl,
+                                          const int GlobDims[3], std::vector<Real> &glob_est) {
+  const int x0len = Nx + ghXl + ghXr;
+  const int x1len = Ny + ghYl + ghYr;
   std::vector<Real> loc_est(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
 
-  auto accum_rel_pair = [&](Eint comp, Real dtf) {
+  auto accum_rel_pair = [&](int comp, Real dtf) {
     if (dtf == huge_number) {
       return;
     }
     const Real *old_data = uold->GetData(comp);
     const Real *new_data = unew->GetData(comp);
     Real acc = static_cast<Real>(0.0);
-    for (Eint k = ghZl; k < Nz + ghZl; ++k) {
-      for (Eint j = ghYl; j < Ny + ghYl; ++j) {
-        for (Eint i = ghXl; i < Nx + ghXl; ++i) {
-          const Eint idx = (k * x1len + j) * x0len + i;
+    for (int k = ghZl; k < Nz + ghZl; ++k) {
+      for (int j = ghYl; j < Ny + ghYl; ++j) {
+        for (int i = ghXl; i < Nx + ghXl; ++i) {
+          const int idx = (k * x1len + j) * x0len + i;
           const Real w = dtf * (std::sqrt(std::fabs(new_data[idx] * old_data[idx])) + atol);
           const Real tmp = std::fabs((new_data[idx] - old_data[idx]) / w);
           if (dtnorm > static_cast<Real>(0.0)) {
@@ -383,10 +382,10 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
   if (dtfactor[1] != huge_number) {
     const Real *ec = unew->GetData(1);
     Real acc = static_cast<Real>(0.0);
-    for (Eint k = ghZl; k < Nz + ghZl; ++k) {
-      for (Eint j = ghYl; j < Ny + ghYl; ++j) {
-        for (Eint i = ghXl; i < Nx + ghXl; ++i) {
-          const Eint idx = (k * x1len + j) * x0len + i;
+    for (int k = ghZl; k < Nz + ghZl; ++k) {
+      for (int j = ghYl; j < Ny + ghYl; ++j) {
+        for (int i = ghXl; i < Nx + ghXl; ++i) {
+          const int idx = (k * x1len + j) * x0len + i;
           const Real w = dtfactor[1] * (std::fabs(ec[idx] + eh[idx] / ecScale) + atol);
           const Real tmp = std::fabs(ec[idx] / w);
           if (dtnorm > static_cast<Real>(0.0)) {
@@ -401,12 +400,12 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
   }
 
   // Components 2..Nvar-1: chemistry species
-  for (Eint l = 2; l < Nvar; ++l) {
+  for (int l = 2; l < Nvar; ++l) {
     accum_rel_pair(l, dtfactor[l]);
   }
 
   glob_est.assign(static_cast<std::size_t>(Nvar), static_cast<Real>(0.0));
-  const Eint Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
+  const int Nglobal = GlobDims[0] * GlobDims[1] * GlobDims[2];
 #ifdef USE_MPI
   if (Nglobal == Nx * Ny * Nz) {
     glob_est = loc_est;
@@ -419,7 +418,7 @@ inline void ComputeComponentNormEstimates(EnzoVector *uold, EnzoVector *unew, co
 #endif
 
   if (dtnorm > static_cast<Real>(0.0)) {
-    for (Eint l = 0; l < Nvar; ++l) {
+    for (int l = 0; l < Nvar; ++l) {
       glob_est[static_cast<std::size_t>(l)] /= Nglobal;
       glob_est[static_cast<std::size_t>(l)] =
           enzo::pow(glob_est[static_cast<std::size_t>(l)], static_cast<Real>(1.0) / dtnorm);

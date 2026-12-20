@@ -62,90 +62,89 @@
 
 // function prototypes
 
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
-Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                 Real dtLevelAbove, ExternalBoundary *Exterior
+int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
-                 ,
-                 ImplicitProblemABC *ImplicitSolver
+                ,
+                ImplicitProblemABC *ImplicitSolver
 #endif
-                 ,
-                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]);
+                ,
+                FLOAT dt0, SiblingGridList *SiblingGridListStorage[]);
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior,
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                  ImplicitProblemABC *ImplicitSolver,
+                 ImplicitProblemABC *ImplicitSolver,
 #endif
-                  FLOAT WriteTime = -1);
+                 FLOAT WriteTime = -1);
 
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
+                       FLOAT WriteTime = -1, int RestartDump = FALSE);
 
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]);
-Eint TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]);
-Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]);
+int TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]);
+int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                    ImplicitProblemABC *ImplicitSolver,
+                   ImplicitProblemABC *ImplicitSolver,
 #endif
-                    Eint Restart = FALSE);
-Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
-Eint CheckForResubmit(TopGridData &MetaData, Eint &Stop);
-Eint CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
-Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]);
-Eint PrepareGravitatingMassField(HierarchyEntry *Grid, TopGridData *MetaData,
-                                 LevelHierarchyEntry *LevelArray[], Eint level);
-Eint ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
-                         LevelHierarchyEntry *LevelArray[]);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+                   int Restart = FALSE);
+int CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
+int CheckForResubmit(TopGridData &MetaData, int &Stop);
+int CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
+int OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]);
+int PrepareGravitatingMassField(HierarchyEntry *Grid, TopGridData *MetaData,
+                                LevelHierarchyEntry *LevelArray[], int level);
+int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                        LevelHierarchyEntry *LevelArray[]);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
-Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
-Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteData,
-         Eint FOFOnly = FALSE);
-Eint StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]);
-Eint CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], Eint TopGridRank,
-                                       Eint CycleNumber);
-Eint ParticleSplitter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel, TopGridData *MetaData);
-Eint MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], Eint ThisLevel,
-                           TopGridData *MetaData);
+int Enzo_Dims_create(int nnodes, int ndims, int *dims);
+int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int WroteData,
+        int FOFOnly = FALSE);
+int StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]);
+int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], int TopGridRank,
+                                      int CycleNumber);
+int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData);
+int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData);
 void PrintMemoryUsage(const char *str);
-Eint SetEvolveRefineRegion(FLOAT time);
+int SetEvolveRefineRegion(FLOAT time);
 
-Eint SetStellarMassThreshold(FLOAT time);
-Eint SetStellarFeedbackEfficiency(FLOAT time);
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                     Eint from_topgrid);
+int SetStellarMassThreshold(FLOAT time);
+int SetStellarFeedbackEfficiency(FLOAT time);
+int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                    int from_topgrid);
 
 #ifdef MEM_TRACE
 std::int64_t mused(void);
 #endif
 #ifdef USE_PYTHON
-Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                Eint from_topgrid);
+int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+               int from_topgrid);
 #endif
 
 #define NO_REDUCE_FRAGMENTATION
 
-Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                     ImplicitProblemABC *ImplicitSolver,
+                    ImplicitProblemABC *ImplicitSolver,
 #endif
-                     LevelHierarchyEntry *LevelArray[], Real Initialdt) {
+                    LevelHierarchyEntry *LevelArray[], Real Initialdt) {
 
   Real dt;
 
-  Eint i, Stop = FALSE;
-  Eint StoppedByOutput = FALSE;
-  Eint Restart = FALSE;
+  int i, Stop = FALSE;
+  int StoppedByOutput = FALSE;
+  int Restart = FALSE;
   double tlev0 = 0.0, tlev1 = 0.0, treb0 = 0.0, treb1 = 0.0, tloop0 = 0.0, tloop1 = 0.0;
   LevelHierarchyEntry *Temp;
   double LastCPUTime;
@@ -307,7 +306,7 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
   LCAPERF_END("EH");
 
   SiblingGridList *SiblingGridListStorage[MAX_DEPTH_OF_HIERARCHY];
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     SiblingGridListStorage[level] = NULL;
   }
 
@@ -369,14 +368,14 @@ Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBou
         level0_entries.push_back(Temp->GridHierarchyEntry);
         Temp = Temp->NextGridThisLevel;
       }
-      const Eint n0 = static_cast<Eint>(level0_entries.size());
+      const int n0 = static_cast<int>(level0_entries.size());
       if (enzo::target::gpu_active() && n0 > 0) {
         dtProc = grid::ComputeTimeStepBatched(level0_entries.data(), n0, 0);
       } else {
 #ifdef _OPENMP
 #pragma omp parallel for if (n0 > 1) schedule(dynamic, 1) reduction(min : dtProc)
 #endif
-        for (Eint g0 = 0; g0 < n0; g0++) {
+        for (int g0 = 0; g0 < n0; g0++) {
           Real dtProcTemp = level0_entries[g0]->GridData->ComputeTimeStep();
           if (dtProcTemp < dtProc)
             dtProc = dtProcTemp;

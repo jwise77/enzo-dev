@@ -38,14 +38,14 @@
 #include "CosmologySimulationHelpers.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 void PrintMemoryUsage(const char *str);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint InitializeRateData(FLOAT Time);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int InitializeRateData(FLOAT Time);
 
-extern Eint MustCollectParticlesToLevelZero;
+extern int MustCollectParticlesToLevelZero;
 
 namespace enzo {
 namespace cosmo_init {
@@ -65,10 +65,9 @@ void FlagMustRefineParticlesOnGrid(grid *GridData) {
   }
 }
 
-Eint InvokeGridInitializer(bool is_nested, grid *GridData, Eint gridnum,
-                           const CosmologySimulationConfig &cfg,
-                           const CosmologyGridFileNames &files, Eint SubgridsAreStatic,
-                           Eint TotalRefinement, PINT &ParticleCount) {
+int InvokeGridInitializer(bool is_nested, grid *GridData, int gridnum,
+                          const CosmologySimulationConfig &cfg, const CosmologyGridFileNames &files,
+                          int SubgridsAreStatic, int TotalRefinement, PINT &ParticleCount) {
   if (is_nested) {
     if (GridData->NestedCosmologySimulationInitializeGrid(
             gridnum, cfg.OmegaBaryonNow, cfg.OmegaCDMNow, cfg.InitialTemperature, files.DensityName,
@@ -183,7 +182,7 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
   enzo::print(Outfptr, "CosmologySimulationSubgridsAreStatic    = {}\n", cfg.SubgridsAreStatic);
   enzo::print(Outfptr, "CosmologySimulationCalculatePositions   = {}\n", cfg.CalculatePositions);
 
-  for (Eint gridnum = 1; gridnum < CosmologySimulationNumberOfInitialGrids; gridnum++) {
+  for (int gridnum = 1; gridnum < CosmologySimulationNumberOfInitialGrids; gridnum++) {
     enzo::print(Outfptr, "CosmologySimulationGridLeftEdge[{}]     = ", gridnum);
     WriteListOfFloats(Outfptr, MetaData.TopGridRank,
                       const_cast<FLOAT *>(cfg.GridLeftEdge[gridnum]));
@@ -191,7 +190,7 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
     WriteListOfFloats(Outfptr, MetaData.TopGridRank,
                       const_cast<FLOAT *>(cfg.GridRightEdge[gridnum]));
     enzo::print(Outfptr, "CosmologySimulationGridDimension[{}]    = ", gridnum);
-    WriteListOfInts(Outfptr, MetaData.TopGridRank, const_cast<Eint *>(cfg.GridDimension[gridnum]));
+    WriteListOfInts(Outfptr, MetaData.TopGridRank, const_cast<int *>(cfg.GridDimension[gridnum]));
   }
   enzo::print(Outfptr, "\n");
 
@@ -209,24 +208,24 @@ void WriteCosmologySimParameters(bool is_nested, FILE *Outfptr,
   enzo::print(Outfptr, "CosmologySimulationUseMetallicityField  = {}\n\n", cfg.UseMetallicityField);
 
   Real CSBField[MAX_DIMENSION];
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+  for (int dim = 0; dim < MAX_DIMENSION; dim++)
     CSBField[dim] = cfg.InitialUniformBField[dim] * MagneticUnits;
   enzo::print(Outfptr, "CosmologySimulationInitialUniformBField = ");
   WriteListOfFloats(Outfptr, 3, CSBField);
 }
 
 void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
-  Eint Rank, TempDims[MAX_DIMENSION];
+  int Rank, TempDims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT LeftParent[MAX_DIMENSION], RightParent[MAX_DIMENSION];
 
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;
   AddLevel(LevelArray, TopGrid, 0);
 
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     for (LevelHierarchyEntry *CArray = LevelArray[level]; CArray;
          CArray = CArray->NextGridThisLevel) {
       if (level > 0)
@@ -236,12 +235,12 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
     }
   }
 
-  for (Eint level = 1; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (int level = 1; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     for (LevelHierarchyEntry *CArray = LevelArray[level]; CArray;
          CArray = CArray->NextGridThisLevel) {
       HierarchyEntry *Current = CArray->GridHierarchyEntry;
       Current->GridData->ReturnGridInfo(&Rank, TempDims, LeftEdge, RightEdge);
-      for (Eint dim = 0; dim < Rank; dim++)
+      for (int dim = 0; dim < Rank; dim++)
         GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
 
       for (LevelHierarchyEntry *PArray = LevelArray[level - 1]; PArray;
@@ -250,7 +249,7 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
         Parent->GridData->ReturnGridInfo(&Rank, TempDims, LeftParent, RightParent);
 
         bool match = true;
-        for (Eint dim = 0; dim < Rank; dim++)
+        for (int dim = 0; dim < Rank; dim++)
           match &= (GridCenter[dim] >= LeftParent[dim]) && (GridCenter[dim] <= RightParent[dim]);
 
         if (match) {
@@ -266,11 +265,11 @@ void RebuildNestedInitialParentLinks(HierarchyEntry *TopGrid) {
 
 }  // namespace
 
-Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
-                                       FILE *Outfptr, HierarchyEntry &TopGrid,
-                                       TopGridData &MetaData) {
+int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
+                                      FILE *Outfptr, HierarchyEntry &TopGrid,
+                                      TopGridData &MetaData) {
   char line[MAX_LINE_LENGTH];
-  Eint i, dim, gridnum, ret, SubgridsAreStatic, region;
+  int i, dim, gridnum, ret, SubgridsAreStatic, region;
 
   cfg = CosmologySimulationConfig{};
   for (i = 0; i < kMaxCosmologyInitialGrids; i++)
@@ -295,7 +294,7 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
 
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
-  Eint comment_count = 0;
+  int comment_count = 0;
 
   while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL) && (is_nested || comment_count < 2)) {
     ret = 0;
@@ -524,7 +523,7 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
 
     HierarchyEntry *Subgrid = new HierarchyEntry;
 
-    Eint ParentGrid = INT_UNDEFINED;
+    int ParentGrid = INT_UNDEFINED;
     for (i = 0; i < gridnum; i++) {
       if (cfg.GridLevel[i] == cfg.GridLevel[gridnum] - 1) {
         for (dim = 0; dim < MetaData.TopGridRank; dim++) {
@@ -640,7 +639,7 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
     SubgridsAreStatic =
         (GridsList[gridnum]->NextGridNextLevel == NULL) ? FALSE : cfg.SubgridsAreStatic;
 
-    Eint TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy), cfg.GridLevel[gridnum]));
+    int TotalRefinement = enzo::nint(enzo::pow(FLOAT(RefineBy), cfg.GridLevel[gridnum]));
     if (is_nested && MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print("Call CSIG for gridnum {} with TR {} and Dname {}\n", gridnum, TotalRefinement,
                   files.DensityName);
@@ -680,10 +679,10 @@ Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig
   return SUCCESS;
 }
 
-Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
-                                         HierarchyEntry *TopGrid, TopGridData &MetaData) {
+int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
+                                        HierarchyEntry *TopGrid, TopGridData &MetaData) {
   const bool multi_grid_suffix = (CosmologySimulationNumberOfInitialGrids > 1);
-  const Eint num_reinit_grids = is_nested ? CosmologySimulationNumberOfInitialGrids : 1;
+  const int num_reinit_grids = is_nested ? CosmologySimulationNumberOfInitialGrids : 1;
 
   if (MustRefineParticlesCreateParticles == 1 && MustRefineParticlesRefineToLevel != -1 &&
       MustRefineParticlesRightEdge[0] == 0.0 && MustRefineParticlesRightEdge[1] == 0.0 &&
@@ -694,7 +693,7 @@ Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulati
   HierarchyEntry *CurrentGrid = TopGrid;
   PINT ParticleCount = 0;
 
-  for (Eint gridnum = 0; gridnum < num_reinit_grids; gridnum++) {
+  for (int gridnum = 0; gridnum < num_reinit_grids; gridnum++) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       if (is_nested)
         enzo::print("NestedCosmologySimulation: ReInitializing grid {}\n", gridnum);
@@ -705,9 +704,9 @@ Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulati
     CosmologyGridFileNames files;
     files.resolve(cfg, gridnum, multi_grid_suffix, MAX_DIMENSION);
 
-    Eint SubgridsAreStatic =
+    int SubgridsAreStatic =
         (CurrentGrid->NextGridNextLevel == NULL) ? FALSE : cfg.SubgridsAreStatic;
-    Eint TotalRefinement = -1;
+    int TotalRefinement = -1;
 
     if (!is_nested)
       PrintMemoryUsage("Call G_CSIG");
@@ -757,7 +756,7 @@ Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulati
   while (CurrentGrid != NULL) {
     HierarchyEntry *Temp = CurrentGrid;
     while (Temp != NULL) {
-      Eint LocalNumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
+      int LocalNumberOfParticles = Temp->GridData->ReturnNumberOfParticles();
 #ifdef USE_MPI
       CommunicationAllReduceValues(&LocalNumberOfParticles, 1, MPI_SUM);
 #endif /* USE_MPI */

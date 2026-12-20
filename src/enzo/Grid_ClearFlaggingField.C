@@ -40,15 +40,15 @@ void grid::ClearFlaggingField() {
 
   /* compute size and allocate */
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   if (enzo::target::gpu_active() && !enzo_omp::in_parallel()) {
     this->AllocateFlaggingSlab(size, true);
     this->RequireOnDevice(enzo::target::kFlagging, enzo::target::AccessMode::kWriteOverwrite);
     enzo::device_pool::zero_device_slab(this->GetDeviceFlaggingField(),
-                                        static_cast<std::size_t>(size) * sizeof(Eint));
+                                        static_cast<std::size_t>(size) * sizeof(int));
     return;
   }
 

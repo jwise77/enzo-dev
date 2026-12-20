@@ -24,12 +24,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FlagCellsToBeRefinedByMustRefineRegion(Eint level) {
+int grid::FlagCellsToBeRefinedByMustRefineRegion(int level) {
   /* declarations */
 
-  Eint i, j, k, index, dim, size = 1, NumberOfFlaggedCells = 0;
+  int i, j, k, index, dim, size = 1, NumberOfFlaggedCells = 0;
 
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
   FLOAT CellSize, xpos, ypos, zpos;
 
@@ -52,7 +52,7 @@ Eint grid::FlagCellsToBeRefinedByMustRefineRegion(Eint level) {
   }
 
   /* compute size */
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* NOTE:  This _only_ works for GridRank = 3 (i.e. 3D calculations).  It could be

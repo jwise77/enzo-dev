@@ -34,7 +34,7 @@ static double dtdr(double n);
 
 static double *rad, *nofr, *Tofr, g, bunch_of_constants, dKdr, dKdr_cgs, K_mid, T_mid, n_mid, r_mid,
     r_mid_cgs, r_max_cgs;
-static Eint ncells;
+static int ncells;
 
 #define KEV_KELVIN 1.1604e+7
 #define DEFAULT_MU 0.6  // we assume total ionization
@@ -42,9 +42,9 @@ static Eint ncells;
 // Grid Initializer: all input values are in Enzo internal units _except_
 // for MidpointEntropy, EntropyGradient and MidpointTemperature, which
 // are assumed to be in CGS
-Eint grid::ConductionBubbleInitialize(FLOAT BubbleRadius, Eint PulseType, Real DeltaEntropy,
-                                      Real MidpointEntropy, Real EntropyGradient,
-                                      Real MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]) {
+int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real DeltaEntropy,
+                                     Real MidpointEntropy, Real EntropyGradient,
+                                     Real MidpointTemperature, FLOAT BubbleCenter[MAX_DIMENSION]) {
   if (debug) {
     enzo::print("Entering ConductionBubbleInitialize\n");
     fflush(stdout);
@@ -55,9 +55,9 @@ Eint grid::ConductionBubbleInitialize(FLOAT BubbleRadius, Eint PulseType, Real D
 
   FLOAT x, y, z, r2;
 
-  Eint i, j, k;
+  int i, j, k;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
   Real TemperatureUnits = 1.0, DensityUnits = 1.0, LengthUnits = 1.0;
   Real VelocityUnits = 1.0, TimeUnits = 1.0;
@@ -141,13 +141,13 @@ Eint grid::ConductionBubbleInitialize(FLOAT BubbleRadius, Eint PulseType, Real D
         (TemperatureUnits * (Gamma - 1.0) * DEFAULT_MU);  // convert from temp to internal energy
   }
 
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim] - 1;
   }
 
-  Eint ii, small_index = 0;
+  int ii, small_index = 0;
   FLOAT smallest_d, celldist;
 
   // loop over grid and set cell values: we're setting both the
@@ -326,7 +326,7 @@ static void get_dens_temp(void) {
 
   double r, dr;
   double this_n, this_t, last_n, last_t;
-  Eint i;
+  int i;
 
   this_n = last_n = n_mid;
   this_t = last_t = T_mid;

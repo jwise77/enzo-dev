@@ -22,8 +22,8 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressure,
-                                    Real DrivenFlowMagField, Eint SetBaryonFields) {
+int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressure,
+                                   Real DrivenFlowMagField, int SetBaryonFields) {
   /* create fields */
 
   this->ApplyFieldSchema(enzo::init::BuildDrivenFlowFieldSchema());
@@ -36,9 +36,9 @@ Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPress
   if (!SetBaryonFields)
     return SUCCESS;
 
-  Eint size = 1;
+  int size = 1;
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   this->AllocateGrids();
@@ -47,27 +47,27 @@ Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPress
 
   Real Energy = DrivenFlowPressure / ((Gamma - 1.0) * DrivenFlowDensity);
 
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     BaryonField[iden][i] = DrivenFlowDensity;
     BaryonField[ietot][i] = Energy;
   }
 
   if (DualEnergyFormalism)  ///CF (internal energy = total energy, because v=0)
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       BaryonField[ieint][i] = Energy;
     }
   enzo::print("DrivenFlowInitializeGrid {:f} {:f} {:f} {:f}\n", DrivenFlowDensity,
               DrivenFlowPressure, Gamma, Energy);
 
   if (HydroMethod == MHD_RK) {
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       BaryonField[iBx][i] = DrivenFlowMagField;
     }
     Energy += 0.5 * pow(DrivenFlowMagField, 2) / DrivenFlowDensity;
   }
 
   if (UseMHDCT) {
-    for (Eint i = 0; i < MagneticSize[0]; i++) {
+    for (int i = 0; i < MagneticSize[0]; i++) {
       MagneticField[0][i] = DrivenFlowMagField;
     }
     Energy += 0.5 * pow(DrivenFlowMagField, 2) / DrivenFlowDensity;
@@ -75,7 +75,7 @@ Eint grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPress
   }
 
   if (EquationOfState == 0)
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       BaryonField[ietot][i] = Energy;
 
   return SUCCESS;

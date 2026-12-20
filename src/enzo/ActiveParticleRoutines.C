@@ -53,7 +53,7 @@ std::uint64_t mt_random(void);
  *******************************/
 
 ActiveParticleType::ActiveParticleType(void) {
-  Eint dim;
+  int dim;
   CurrentGrid = NULL;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = 0.0;
@@ -67,7 +67,7 @@ ActiveParticleType::ActiveParticleType(void) {
 }
 
 ActiveParticleType::ActiveParticleType(ActiveParticleType *part) {
-  Eint dim;
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = part->pos[dim];
     vel[dim] = part->vel[dim];
@@ -85,7 +85,7 @@ ActiveParticleType::ActiveParticleType(ActiveParticleType *part) {
 }
 
 ActiveParticleType::ActiveParticleType(grid *_grid, ActiveParticleFormationData &data) {
-  Eint dim;
+  int dim;
   CurrentGrid = _grid;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = 0.0;
@@ -110,7 +110,7 @@ ActiveParticleType::~ActiveParticleType(void) {}
  ***************/
 
 void ActiveParticleType::operator=(ActiveParticleType *a) {
-  Eint dim;
+  int dim;
   CurrentGrid = a->CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = a->pos[dim];
@@ -135,7 +135,7 @@ void ActiveParticleType::operator=(ActiveParticleType *a) {
 
 template <class active_particle_class>
 active_particle_class *ActiveParticleType::copy(void) {
-  Eint dim;
+  int dim;
   active_particle_class *a = new active_particle_class();
   a->CurrentGrid = CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -165,28 +165,28 @@ void ActiveParticleType::ConvertMassToSolar(void) {
 }
 
 void ActiveParticleType::AdjustVelocity(Real VelocityIncrement[]) {
-  Eint i;
+  int i;
   for (i = 0; i < 3; i++)
     vel[i] += VelocityIncrement[i];
   return;
 }
 
 void ActiveParticleType::SetVelocity(Real NewVelocity[]) {
-  Eint i;
+  int i;
   for (i = 0; i < 3; i++)
     vel[i] = NewVelocity[i];
   return;
 }
 
 void ActiveParticleType::SetPosition(FLOAT NewPosition[]) {
-  Eint i;
+  int i;
   for (i = 0; i < 3; i++)
     pos[i] = NewPosition[i];
   return;
 }
 
 void ActiveParticleType::SetPositionPeriod(FLOAT period[]) {
-  Eint i;
+  int i;
   for (i = 0; i < 3; i++) {
     pos[i] = fmod(pos[i], period[i]);
     if (pos[i] < 0) {
@@ -200,7 +200,7 @@ void ActiveParticleType::SetPositionPeriod(FLOAT period[]) {
  * Merge active particles 
  */
 void ActiveParticleType::Merge(ActiveParticleType *a) {
-  Eint dim;
+  int dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a->Mass);
   ratio2 = 1.0 - ratio1;
@@ -222,7 +222,7 @@ void ActiveParticleType::Merge(ActiveParticleType *a) {
  * 1. It's mass is greater than the "a" star.
  */
 void ActiveParticleType_SmartStar::SmartMerge(ActiveParticleType_SmartStar *a) {
-  Eint dim;
+  int dim;
   const double m1 = enzo::max(Mass, 1e-10);
   const double m2 = enzo::max(a->Mass, 1e-10);
   const double ratio1 = m1 / (m1 + m2);
@@ -305,7 +305,7 @@ bool ActiveParticleType::MergableMBH(ActiveParticleType *a) {
  * particles
  */
 Real ActiveParticleType::Separation2(ActiveParticleType *a) {
-  Eint dim;
+  int dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a->pos[dim];
@@ -323,7 +323,7 @@ Real ActiveParticleType::Separation(ActiveParticleType *a) {
 }
 
 Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {
-  Eint dim;
+  int dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a->vel[dim];
@@ -333,8 +333,8 @@ Real ActiveParticleType::RelativeVelocity2(ActiveParticleType *a) {
 }
 
 void ActiveParticleType::UpdatePositionVelocity(void) {
-  Eint i, dim;
-  Eint _id = -1;
+  int i, dim;
+  int _id = -1;
   if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
@@ -351,8 +351,8 @@ void ActiveParticleType::UpdatePositionVelocity(void) {
   return;
 }
 
-void ActiveParticleType::CopyFromParticle(grid *_grid, Eint _id, Eint _level) {
-  Eint dim;
+void ActiveParticleType::CopyFromParticle(grid *_grid, int _id, int _level) {
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -405,7 +405,7 @@ RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
   source->RampTime = 0.0;
   source->Orientation = NULL;
   source->Position = new FLOAT[3];
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     if (IsDomainPeriodicAxis(dim) && this->pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = this->pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
     else if (IsDomainPeriodicAxis(dim) && this->pos[dim] >= DomainRightEdge[dim])
@@ -418,7 +418,7 @@ RadiationSourceEntry *ActiveParticleType::RadiationSourceInitialize(void) {
 }
 #endif /* TRANSFER */
 
-Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
+int ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   if (CurrentGrid == NULL || MyProcessorNumber != CurrentGrid->ReturnProcessorNumber())
     return SUCCESS;
   CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
@@ -427,7 +427,7 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
     ENZO_FAIL("SmartStar:AccreteAngularMomentum: 1 or 2 dimension is not implemented! \n");
   }
 
-  Eint dim, i, j, k, index;
+  int dim, i, j, k, index;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
   FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
   FLOAT a = 1, dadt;
@@ -436,7 +436,7 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   if (ComovingCoordinates) {
@@ -453,30 +453,30 @@ Eint ActiveParticleType_SmartStar::CalculateAccretedAngularMomentum() {
 
   /* indices for SS particle */
 
-  i = (Eint)((pos[0] - CurrentGrid->GetCellLeftEdge(0, 0)) / CurrentGrid->GetCellWidth(0, 0));
-  j = (Eint)((pos[1] - CurrentGrid->GetCellLeftEdge(1, 0)) / CurrentGrid->GetCellWidth(1, 0));
-  k = (Eint)((pos[2] - CurrentGrid->GetCellLeftEdge(2, 0)) / CurrentGrid->GetCellWidth(2, 0));
+  i = (int)((pos[0] - CurrentGrid->GetCellLeftEdge(0, 0)) / CurrentGrid->GetCellWidth(0, 0));
+  j = (int)((pos[1] - CurrentGrid->GetCellLeftEdge(1, 0)) / CurrentGrid->GetCellWidth(1, 0));
+  k = (int)((pos[2] - CurrentGrid->GetCellLeftEdge(2, 0)) / CurrentGrid->GetCellWidth(2, 0));
 
-  const Eint k_min = enzo::max(k - 1, Eint(0));
-  const Eint k_max = enzo::min(k + 1, CurrentGrid->GetGridDimension(2) - 1);
-  const Eint j_min = enzo::max(j - 1, Eint(0));
-  const Eint j_max = enzo::min(j + 1, CurrentGrid->GetGridDimension(1) - 1);
-  const Eint i_min = enzo::max(i - 1, Eint(0));
-  const Eint i_max = enzo::min(i + 1, CurrentGrid->GetGridDimension(0) - 1);
+  const int k_min = enzo::max(k - 1, int(0));
+  const int k_max = enzo::min(k + 1, CurrentGrid->GetGridDimension(2) - 1);
+  const int j_min = enzo::max(j - 1, int(0));
+  const int j_max = enzo::min(j + 1, CurrentGrid->GetGridDimension(1) - 1);
+  const int i_min = enzo::max(i - 1, int(0));
+  const int i_max = enzo::min(i + 1, CurrentGrid->GetGridDimension(0) - 1);
 
   /* Find angular momentum in 27 cells */
 
-  for (Eint kk = k_min; kk <= k_max; kk++) {
+  for (int kk = k_min; kk <= k_max; kk++) {
     // relative position
     delz = (CurrentGrid->GetCellLeftEdge(2, kk) + 0.5 * CurrentGrid->GetCellWidth(2, 0) - pos[2]) *
            BoxSize;  // in Mpc
 
-    for (Eint jj = j_min; jj <= j_max; jj++) {
+    for (int jj = j_min; jj <= j_max; jj++) {
       dely =
           (CurrentGrid->GetCellLeftEdge(1, jj) + 0.5 * CurrentGrid->GetCellWidth(1, 0) - pos[1]) *
           BoxSize;
 
-      for (Eint ii = i_min; ii <= i_max; ii++) {
+      for (int ii = i_min; ii <= i_max; ii++) {
         delx =
             (CurrentGrid->GetCellLeftEdge(0, ii) + 0.5 * CurrentGrid->GetCellWidth(0, 0) - pos[0]) *
             BoxSize;
@@ -532,8 +532,8 @@ void ActiveParticleType_SmartStar::AssignMassFromIMF() {
   }
 
   /* Binary search for the mass bin corresponding to the random number. */
-  Eint width = IMF_TABLE_ENTRIES / 2;
-  Eint bin_number = IMF_TABLE_ENTRIES / 2;
+  int width = IMF_TABLE_ENTRIES / 2;
+  int bin_number = IMF_TABLE_ENTRIES / 2;
 
   while (width > 1) {
     width /= 2;

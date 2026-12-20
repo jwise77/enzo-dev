@@ -14,14 +14,14 @@
 #include "DebugTools.h"
 #include "phys_constants.h"
 
-Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Real Vz, Real B0,
-                           FLOAT R0, FLOAT Center[], Eint CurrentAxis) {
+int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Real Vz, Real B0,
+                          FLOAT R0, FLOAT Center[], int CurrentAxis) {
   enzo::print(stderr, "GridDim {} {} {}\n", GridDimension[0], GridDimension[1], GridDimension[2]);
-  Eint field = 0;
+  int field = 0;
 
   this->ApplyFieldSchema(enzo::init::BuildMHDBlastLoopFieldSchema(false, false));
 
-  Eint Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
+  int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
   if (this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng, BxNum, ByNum,
                                        BzNum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -47,7 +47,7 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
   enzo::print(stderr, "=================================\n");
 
   Real R, X, Y, GasEnergy = Pressure / (Gamma - 1), LoopTotalEnergy = 0;
-  Eint index, i, j, k;
+  int index, i, j, k;
   Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
@@ -151,7 +151,7 @@ Eint grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Re
   if (HydroMethod == MHD_RK) {
     UseMHDCT = FALSE;
     this->ReleaseMHDSlab();
-    for (Eint field = 0; field < 3; field++) {
+    for (int field = 0; field < 3; field++) {
       MagneticSize[field] = 0;
       ElectricSize[field] = 0;
     }

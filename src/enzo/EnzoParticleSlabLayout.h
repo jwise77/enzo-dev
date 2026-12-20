@@ -30,19 +30,19 @@ struct ParticleSlabLayout {
   std::size_t type_off = 0;
   std::size_t attr_off[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {0};
   std::size_t total_bytes = 0;
-  Eint rank = 0;
-  Eint num_attrs = 0;
+  int rank = 0;
+  int num_attrs = 0;
 
-  static inline ParticleSlabLayout compute(Eint capacity, Eint grid_rank,
-                                           Eint num_attributes) noexcept {
+  static inline ParticleSlabLayout compute(int capacity, int grid_rank,
+                                           int num_attributes) noexcept {
     ParticleSlabLayout lay{};
     if (capacity <= 0) {
       return lay;
     }
-    const Eint r = (grid_rank > MAX_DIMENSION) ? MAX_DIMENSION : grid_rank;
-    const Eint na = (num_attributes > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
-                        ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
-                        : num_attributes;
+    const int r = (grid_rank > MAX_DIMENSION) ? MAX_DIMENSION : grid_rank;
+    const int na = (num_attributes > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
+                       ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
+                       : num_attributes;
     lay.rank = r;
     lay.num_attrs = na;
 
@@ -50,14 +50,14 @@ struct ParticleSlabLayout {
     const std::size_t pos_bytes = enzo::target::align_up_bytes(cap * sizeof(FLOAT));
     const std::size_t real_bytes = enzo::target::align_up_bytes(cap * sizeof(Real));
     const std::size_t pint_bytes = enzo::target::align_up_bytes(cap * sizeof(PINT));
-    const std::size_t eint_bytes = enzo::target::align_up_bytes(cap * sizeof(Eint));
+    const std::size_t eint_bytes = enzo::target::align_up_bytes(cap * sizeof(int));
 
     std::size_t off = 0;
-    for (Eint d = 0; d < r; ++d) {
+    for (int d = 0; d < r; ++d) {
       lay.pos_off[d] = off;
       off += pos_bytes;
     }
-    for (Eint d = 0; d < r; ++d) {
+    for (int d = 0; d < r; ++d) {
       lay.vel_off[d] = off;
       off += real_bytes;
     }
@@ -67,7 +67,7 @@ struct ParticleSlabLayout {
     off += pint_bytes;
     lay.type_off = off;
     off += eint_bytes;
-    for (Eint a = 0; a < na; ++a) {
+    for (int a = 0; a < na; ++a) {
       lay.attr_off[a] = off;
       off += real_bytes;
     }
@@ -76,13 +76,13 @@ struct ParticleSlabLayout {
   }
 };
 
-inline void copy_one_particle_3d(const std::uint8_t *src_slab, Eint src_cap, Eint src_idx,
-                                 std::uint8_t *dst_slab, Eint dst_cap, Eint dst_idx, Eint nattr,
+inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int src_idx,
+                                 std::uint8_t *dst_slab, int dst_cap, int dst_idx, int nattr,
                                  Real mass_scale, bool apply_scale) noexcept {
   const ParticleSlabLayout sl = ParticleSlabLayout::compute(src_cap, 3, nattr);
   const ParticleSlabLayout dl = ParticleSlabLayout::compute(dst_cap, 3, nattr);
 
-  for (Eint d = 0; d < 3; ++d) {
+  for (int d = 0; d < 3; ++d) {
     reinterpret_cast<FLOAT *>(dst_slab + dl.pos_off[d])[dst_idx] =
         reinterpret_cast<const FLOAT *>(src_slab + sl.pos_off[d])[src_idx];
     reinterpret_cast<Real *>(dst_slab + dl.vel_off[d])[dst_idx] =
@@ -93,9 +93,9 @@ inline void copy_one_particle_3d(const std::uint8_t *src_slab, Eint src_cap, Ein
       apply_scale ? (m_val * mass_scale) : m_val;
   reinterpret_cast<PINT *>(dst_slab + dl.num_off)[dst_idx] =
       reinterpret_cast<const PINT *>(src_slab + sl.num_off)[src_idx];
-  reinterpret_cast<Eint *>(dst_slab + dl.type_off)[dst_idx] =
-      reinterpret_cast<const Eint *>(src_slab + sl.type_off)[src_idx];
-  for (Eint a = 0; a < dl.num_attrs; ++a) {
+  reinterpret_cast<int *>(dst_slab + dl.type_off)[dst_idx] =
+      reinterpret_cast<const int *>(src_slab + sl.type_off)[src_idx];
+  for (int a = 0; a < dl.num_attrs; ++a) {
     reinterpret_cast<Real *>(dst_slab + dl.attr_off[a])[dst_idx] =
         reinterpret_cast<const Real *>(src_slab + sl.attr_off[a])[src_idx];
   }

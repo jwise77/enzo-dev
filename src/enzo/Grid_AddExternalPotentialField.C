@@ -28,7 +28,7 @@
 #define GINDEX(i1, i2, i3) \
   (((i3) * GravitatingMassFieldDimension[1] + (i2)) * GravitatingMassFieldDimension[0] + (i1))
 
-Eint grid::AddExternalPotentialField(Real *potential) {
+int grid::AddExternalPotentialField(Real *potential) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -36,7 +36,7 @@ Eint grid::AddExternalPotentialField(Real *potential) {
 
   /* declarations */
 
-  Eint i, j, k;
+  int i, j, k;
   double CircularVelocity, xpos = 0.0, ypos = 0.0, zpos = 0.0;
   double rsquared, zsquared, rcore;
   double ExternalPotential = 0.0;

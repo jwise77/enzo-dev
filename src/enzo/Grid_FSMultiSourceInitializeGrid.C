@@ -27,15 +27,15 @@
 
 // function prototypes
 
-Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Real VyConstant,
-                                       Real VzConstant, Real TEConstant, Real RadConstant,
-                                       Eint local) {
+int grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Real VyConstant,
+                                      Real VzConstant, Real TEConstant, Real RadConstant,
+                                      int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::FSMultiSourceInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  Eint NewData = TRUE;
+  int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -43,12 +43,12 @@ Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Re
   const enzo::init::FieldSchema schema = enzo::init::BuildRadHydroFLDFieldSchema(
       false, false, false, false, "Internal_Energy", "FS_Radiation", false);
   this->ApplyFieldSchema(schema);
-  const Eint RhoNum = schema.find_or_zero(Density);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint V0Num = schema.find_or_zero(Velocity1);
-  const Eint V1Num = schema.find_or_zero(Velocity2);
-  const Eint V2Num = schema.find_or_zero(Velocity3);
-  const Eint RadNum = schema.find_or_zero(RadiationFreq0);
+  const int RhoNum = schema.find_or_zero(Density);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int V0Num = schema.find_or_zero(Velocity1);
+  const int V1Num = schema.find_or_zero(Velocity2);
+  const int V2Num = schema.find_or_zero(Velocity3);
+  const int RadNum = schema.find_or_zero(RadiationFreq0);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
@@ -76,8 +76,8 @@ Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Re
   // allocate fields
   if (NewData == TRUE) {
     // compute size of fields
-    Eint size = 1;
-    for (Eint dim = 0; dim < GridRank; dim++)
+    int size = 1;
+    for (int dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 
     // allocate the fields
@@ -85,7 +85,7 @@ Eint grid::FSMultiSourceInitializeGrid(Real DensityConstant, Real VxConstant, Re
 
     // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy, electron density, chemical species
-    Eint i;
+    int i;
     Real eUnits = VelocityUnits * VelocityUnits;
     Real rUnits = DensityUnits * eUnits;
     for (i = 0; i < size; i++) {

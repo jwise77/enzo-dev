@@ -21,47 +21,47 @@ class ProtoSubgrid {
   friend struct enzo::level::LevelPipeline;
 
  private:
-  Eint GridRank;
-  Eint GridDimension[MAX_DIMENSION];
+  int GridRank;
+  int GridDimension[MAX_DIMENSION];
 
-  Eint Level;
+  int Level;
 
   FLOAT GridLeftEdge[MAX_DIMENSION];
   FLOAT GridRightEdge[MAX_DIMENSION];
 
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  Eint NumberFlagged;
+  int NumberFlagged;
 
-  Eint *GridFlaggingField;
-  Eint *Signature[MAX_DIMENSION];
+  int *GridFlaggingField;
+  int *Signature[MAX_DIMENSION];
 
  public:
   ProtoSubgrid();
   ~ProtoSubgrid();
 
-  Eint AcceptableSubgrid();
-  Eint ReturnNthLongestDimension(Eint n);
-  Eint ComputeSignature(Eint dim);
-  Eint FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
-                                Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]);
-  Eint CopyToNewSubgrid(Eint dim, Eint GridStart, Eint GridEnd, ProtoSubgrid *NewGrid);
-  Eint ComputeSecondDerivative(Eint dim, Eint &ZeroCrossStrength, Eint GridEnds[2][2]);
-  Eint LargeAxisRatioCheck(Eint &dim, Eint GridEnds[MAX_DIMENSION * 2][2], Real CriticalRatio);
-  Eint CopyFlaggedZonesFromGrid(grid *Grid);
-  Eint ShrinkToMinimumSize();
-  Eint CleanUp();
+  int AcceptableSubgrid();
+  int ReturnNthLongestDimension(int n);
+  int ComputeSignature(int dim);
+  int FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
+                               int GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]);
+  int CopyToNewSubgrid(int dim, int GridStart, int GridEnd, ProtoSubgrid *NewGrid);
+  int ComputeSecondDerivative(int dim, int &ZeroCrossStrength, int GridEnds[2][2]);
+  int LargeAxisRatioCheck(int &dim, int GridEnds[MAX_DIMENSION * 2][2], Real CriticalRatio);
+  int CopyFlaggedZonesFromGrid(grid *Grid);
+  int ShrinkToMinimumSize();
+  int CleanUp();
 
-  Eint ReturnGridRank() { return GridRank; };
-  Eint *ReturnGridDimension() { return GridDimension; };
+  int ReturnGridRank() { return GridRank; };
+  int *ReturnGridDimension() { return GridDimension; };
   FLOAT *ReturnGridLeftEdge() { return GridLeftEdge; };
   FLOAT *ReturnGridRightEdge() { return GridRightEdge; };
 
   /* Return, set level */
 
-  void SetLevel(Eint level) { Level = level; };
-  Eint GetLevel(void) { return Level; };
+  void SetLevel(int level) { Level = level; };
+  int GetLevel(void) { return Level; };
 };
 
 #endif

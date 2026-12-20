@@ -27,13 +27,13 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::OutputStarParticleInformation(FILE *StarFile) {
+int grid::OutputStarParticleInformation(FILE *StarFile) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   }
   /* Declarations */
 
-  Eint i, j, dim;
+  int i, j, dim;
 
   /* Compute the volume factor. */
 

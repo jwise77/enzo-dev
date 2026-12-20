@@ -46,7 +46,7 @@ inline Real minmod(Real a, Real b, Real c) {
          Min(fabs(a), fabs(b), fabs(c));
 }
 
-inline Eint same_sign(Real a, Real b, Real c) {
+inline int same_sign(Real a, Real b, Real c) {
   /*
   if (a*b <= 0)
     return 0;
@@ -56,7 +56,7 @@ inline Eint same_sign(Real a, Real b, Real c) {
   return 0.25 * (enzo::sign(a) + enzo::sign(b)) * (enzo::sign(a) + enzo::sign(c));
 }
 
-inline Eint which_MIN(Real a, Real b, Real c) {
+inline int which_MIN(Real a, Real b, Real c) {
   if (a < b) {
     if (c < a)
       return 2;

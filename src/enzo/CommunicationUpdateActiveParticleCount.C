@@ -44,12 +44,12 @@
 
 #define NO_DEBUG
 
-Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                            Eint NumberOfGrids, Eint NumberOfNewActiveParticles[]) {
+int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                           int NumberOfGrids, int NumberOfNewActiveParticles[]) {
   LCAPERF_START("UpdateActiveParticleCount");
 
-  Eint grid, *TotalNewActiveParticleCount = new Eint[NumberOfGrids],
-             *PartialNewActiveParticleCount = new Eint[NumberOfGrids];
+  int grid, *TotalNewActiveParticleCount = new int[NumberOfGrids],
+            *PartialNewActiveParticleCount = new int[NumberOfGrids];
 
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
@@ -71,7 +71,7 @@ Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
 
   int GridCount = NumberOfGrids;
 
@@ -107,9 +107,9 @@ Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData
 
   // Update ActiveParticleType counts as well
 
-  Eint i, j, idx;
-  Eint stride = EnabledActiveParticlesCount;
-  Eint *buffer = new Eint[NumberOfGrids * stride];
+  int i, j, idx;
+  int stride = EnabledActiveParticlesCount;
+  int *buffer = new int[NumberOfGrids * stride];
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride)
     if (Grids[i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {

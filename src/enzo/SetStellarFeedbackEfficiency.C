@@ -29,9 +29,9 @@
 #include "CosmologyParameters.h"
 #include "StarParticleData.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint SetStellarFeedbackEfficiency(FLOAT time) {
+int SetStellarFeedbackEfficiency(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   FLOAT fb_avg, tdiff;  // for option 5 to make the code more legible
   Real early_fbeff, late_fbeff, current_fbeff, float_time = 0.0, float_redshift = 0.0;

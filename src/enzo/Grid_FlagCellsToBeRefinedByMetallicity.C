@@ -25,10 +25,10 @@
 #include "Grid.h"
 #include "EnzoGridContext.h"
 
-Eint grid::FlagCellsToBeRefinedByMetallicity(Eint level) {
+int grid::FlagCellsToBeRefinedByMetallicity(int level) {
   /* declarations */
 
-  Eint i, NumberOfFlaggedCells = 0;
+  int i, NumberOfFlaggedCells = 0;
 
   /* Return if this grid is not on this processor. */
   if (MyProcessorNumber != ProcessorNumber)
@@ -52,15 +52,15 @@ Eint grid::FlagCellsToBeRefinedByMetallicity(Eint level) {
   opts.include_units = false;
   const auto ctx = this->BuildPhysicsContext(opts);
 
-  const Eint MetalNum = ctx.colours.Metal;
-  const Eint SNColourNum = ctx.colours.SNColour;
+  const int MetalNum = ctx.colours.Metal;
+  const int SNColourNum = ctx.colours.SNColour;
   if (MetalNum < 0 && SNColourNum < 0) {
     enzo::print(stderr, "FlagCellsToBeRefinedByMetallicity: no metallicity field!\n");
     return -1;
   }
 
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int size = ctx.size;
 
   if (MetalNum > 0)
     for (i = 0; i < size; i++)

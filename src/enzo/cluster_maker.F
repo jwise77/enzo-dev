@@ -86,8 +86,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC procnum, ctype, iradtrans, imulti, imetalSNIa
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) procnum, ctype, iradtrans, imulti, imetalSNIa
         R_PREC    formleft(3), formright(3)
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
@@ -99,14 +99,14 @@ c
         P_PREC xp(nmax), yp(nmax), zp(nmax)
         R_PREC    up(nmax), vp(nmax), wp(nmax)
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
-        INTG_PREC type(nmax)
+        integer(kind=4) type(nmax)
         R_PREC    odthresh, efficiency
         R_PREC    lifetime
         R_PREC    metalcrit
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, dim
+        integer(kind=4)  i, j, k, ii, dim
         R_PREC   div, dvx, dvy, dvz, tdyn
         R_PREC   bmass, jeanmass, min_temp
         R_PREC   tdp_val, up_avg, vp_avg, wp_avg

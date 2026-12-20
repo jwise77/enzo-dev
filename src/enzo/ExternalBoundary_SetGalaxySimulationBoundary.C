@@ -40,10 +40,10 @@ struct ICMRawRow {
 
 std::mutex g_icm_mtx;
 bool g_icm_raw_loaded = false;
-Eint g_icm_expected_steps = 0;
+int g_icm_expected_steps = 0;
 std::vector<ICMRawRow> g_icm_raw_rows;
 
-Eint ParseICMRawTableLocked(std::string_view text) {
+int ParseICMRawTableLocked(std::string_view text) {
   g_icm_raw_rows.clear();
   g_icm_expected_steps = 0;
   enzo::MemoryLineReader reader(text);
@@ -56,7 +56,7 @@ Eint ParseICMRawTableLocked(std::string_view text) {
       }
     } else if (line[0] != '#') {
       if (g_icm_expected_steps <= 0 ||
-          static_cast<Eint>(g_icm_raw_rows.size()) >= g_icm_expected_steps) {
+          static_cast<int>(g_icm_raw_rows.size()) >= g_icm_expected_steps) {
         ENZO_FAIL("ICMinflow_data.in missing NumberOfSteps or has extra rows.\n");
       }
       ICMRawRow row;
@@ -69,7 +69,7 @@ Eint ParseICMRawTableLocked(std::string_view text) {
 }
 }  // namespace
 
-Eint InitializeGalaxySimulationRPSWindTable() {
+int InitializeGalaxySimulationRPSWindTable() {
   std::lock_guard<std::mutex> lock(g_icm_mtx);
   if (g_icm_raw_loaded) {
     return SUCCESS;
@@ -86,45 +86,45 @@ Eint InitializeGalaxySimulationRPSWindTable() {
 // Set the Left BoundaryValue of the chosen wave direction (set by
 //  GalaxySimulationRPSWindSpeed) to the appropriate inflow boundary condition.
 
-Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
+int ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
   if (0 == GalaxySimulationRPSWind)
     return SUCCESS;
 
   /* declarations */
 
-  Eint i, j, dim, index;
-  Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  int i, j, dim, index;
+  int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
   Real deltime, distance, pos[MAX_DIMENSION];
 
   /* Compute size of entire mesh. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
     size = size * BoundaryDimension[dim];
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  Eint DeNum = FindField(ElectronDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HINum = FindField(HIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HIINum = FindField(HIIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HeINum = FindField(HeIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HeIINum = FindField(HeIIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HeIIINum = FindField(HeIIIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HMNum = FindField(HMDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint H2INum = FindField(H2IDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint H2IINum = FindField(H2IIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint DINum = FindField(DIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint DIINum = FindField(DIIDensity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint HDINum = FindField(HDIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int DeNum = FindField(ElectronDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HINum = FindField(HIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HIINum = FindField(HIIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HeINum = FindField(HeIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HeIINum = FindField(HeIIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HeIIINum = FindField(HeIIIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HMNum = FindField(HMDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int H2INum = FindField(H2IDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int H2IINum = FindField(H2IIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int DINum = FindField(DIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int DIINum = FindField(DIIDensity, BoundaryFieldType, NumberOfBaryonFields);
+  int HDINum = FindField(HDIDensity, BoundaryFieldType, NumberOfBaryonFields);
 
   /* Determine if we're using metallicity (as a color field) */
-  Eint MetalNum = FindField(Metallicity, BoundaryFieldType, NumberOfBaryonFields);
-  Eint UseMetallicityField = (MetalNum == -1) ? 0 : 1;
+  int MetalNum = FindField(Metallicity, BoundaryFieldType, NumberOfBaryonFields);
+  int UseMetallicityField = (MetalNum == -1) ? 0 : 1;
 
   /* Prepare unit-scaled ICM table locally once if GalaxySimulationRPSWind == 2
      (thread-safe and restart-deterministic without mutable function statics). */
@@ -172,13 +172,13 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
     if (BoundaryDimension[dim] != 1) {
       /* If the BoundaryValue fields are missing, create them. */
 
-      for (Eint field = 0; field < NumberOfBaryonFields; field++)
+      for (int field = 0; field < NumberOfBaryonFields; field++)
         if (BoundaryValue[field][dim][0] == NULL)
           BoundaryValue[field][dim][0] = new Real[size / BoundaryDimension[dim]];
 
       /* Compute quantities needed for boundary face loop (below). */
 
-      Eint dim1, dim2;
+      int dim1, dim2;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;
       dim2 = (dim2 == dim) ? dim2 + 1 : dim2;
@@ -197,7 +197,7 @@ Eint ExternalBoundary::SetGalaxySimulationBoundary(FLOAT time) {
           index = j * BoundaryDimension[dim1] + i;
 
           // update bndry type (needed for restart runs)
-          for (Eint field = 0; field < NumberOfBaryonFields; ++field) {
+          for (int field = 0; field < NumberOfBaryonFields; ++field) {
             BoundaryType[field][dim][0][index] = inflow;   // left bnd
             BoundaryType[field][dim][1][index] = outflow;  // right bnd
           }

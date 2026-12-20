@@ -645,7 +645,7 @@ void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
 }
 
 void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *h_src,
-                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
+                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] int level,
                      [[maybe_unused]] enzo::target::FieldGroupIndex group,
                      [[maybe_unused]] bool try_pin) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -688,7 +688,7 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
 }
 
 void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *d_src,
-                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] Eint level,
+                     [[maybe_unused]] std::size_t bytes, [[maybe_unused]] int level,
                      [[maybe_unused]] enzo::target::FieldGroupIndex group,
                      [[maybe_unused]] bool try_pin) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1472,12 +1472,12 @@ ScopedBatchZero::~ScopedBatchZero() {
   }
 }
 
-void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level,
+void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level,
                 enzo::target::FieldGroupIndex group) {
   memcpy_h2d_impl(d_dst, h_src, bytes, level, group, /*try_pin=*/true);
 }
 
-void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, Eint level,
+void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level,
                 enzo::target::FieldGroupIndex group) {
   memcpy_d2h_impl(h_dst, d_src, bytes, level, group, /*try_pin=*/true);
 }
@@ -1655,7 +1655,7 @@ ScopedStagingBuffer::~ScopedStagingBuffer() noexcept {
   }
 }
 
-void ScopedStagingBuffer::upload(std::size_t bytes, Eint level,
+void ScopedStagingBuffer::upload(std::size_t bytes, int level,
                                  enzo::target::FieldGroupIndex group) const {
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;
@@ -1663,7 +1663,7 @@ void ScopedStagingBuffer::upload(std::size_t bytes, Eint level,
   memcpy_h2d_impl(device_, host_, bytes, level, group, /*try_pin=*/false);
 }
 
-void ScopedStagingBuffer::download(std::size_t bytes, Eint level,
+void ScopedStagingBuffer::download(std::size_t bytes, int level,
                                    enzo::target::FieldGroupIndex group) const {
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;
@@ -1671,7 +1671,7 @@ void ScopedStagingBuffer::download(std::size_t bytes, Eint level,
   memcpy_d2h_impl(host_, device_, bytes, level, group, /*try_pin=*/false);
 }
 
-void ScopedStagingBuffer::upload_slice(std::size_t offset, std::size_t bytes, Eint level,
+void ScopedStagingBuffer::upload_slice(std::size_t offset, std::size_t bytes, int level,
                                        enzo::target::FieldGroupIndex group) const {
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;
@@ -1679,7 +1679,7 @@ void ScopedStagingBuffer::upload_slice(std::size_t offset, std::size_t bytes, Ei
   memcpy_h2d_impl(device_ + offset, host_ + offset, bytes, level, group, /*try_pin=*/false);
 }
 
-void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, Eint level,
+void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, int level,
                                          enzo::target::FieldGroupIndex group) const {
   if (bytes == 0 || device_ == nullptr || host_ == nullptr || device_ == host_) {
     return;

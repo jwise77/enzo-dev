@@ -13,7 +13,7 @@
 //  Default constructor (Set all data to null/default state).
 //
 StochasticForcing::~StochasticForcing() {
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     delete[] Amplitude[dim];
     delete[] InjectionEven[dim];
     delete[] InjectionOdd[dim];

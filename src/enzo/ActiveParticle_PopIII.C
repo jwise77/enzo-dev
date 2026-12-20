@@ -28,7 +28,7 @@ Real ActiveParticleType_PopIII::H2CriticalFraction = FLOAT_UNDEFINED;
 Real ActiveParticleType_PopIII::StarMass = FLOAT_UNDEFINED;
 
 // get some parameters from the Param object
-Eint ActiveParticleType_PopIII::InitializeParticleType() {
+int ActiveParticleType_PopIII::InitializeParticleType() {
   OverDensityThreshold = PopIIIOverDensityThreshold;
   MetalCriticalFraction = PopIIIMetalCriticalFraction;
   H2CriticalFraction = PopIIIH2CriticalFraction;
@@ -39,8 +39,8 @@ Eint ActiveParticleType_PopIII::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
-                                                  ActiveParticleFormationData &supp_data) {
+int ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
+                                                 ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadOnly);
@@ -48,7 +48,7 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
   PopIIIGrid *tg = static_cast<PopIIIGrid *>(thisgrid_orig);
 
   Real bmass, div, dtot, tdyn, LifetimeInYears;
-  Eint i, j, k, index, offset_y, offset_z;
+  int i, j, k, index, offset_y, offset_z;
 
   /* Make it pretty */
 
@@ -59,14 +59,14 @@ Eint ActiveParticleType_PopIII::EvaluateFormation(grid *thisgrid_orig,
 
   bool HasMetalField = (supp_data.MetalNum != -1 || supp_data.ColourNum != -1);
 
-  Eint GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
+  int GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
   offset_y = tg->GridDimension[0];
   offset_z = tg->GridDimension[0] * tg->GridDimension[1];
   Real CellVolume = Real(1);
-  for (Eint d = 0; d < tg->GridRank; d++)
+  for (int d = 0; d < tg->GridRank; d++)
     CellVolume *= tg->CellWidth[d][0];
 
   for (k = tg->GridStartIndex[2]; k <= tg->GridEndIndex[2]; k++) {
@@ -186,9 +186,9 @@ bool ActiveParticleType_PopIII::IsARadiationSource(FLOAT Time) {
   return true;
 }
 
-Eint ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
-                                               ActiveParticleFormationData &data,
-                                               Eint particle_index) {
+int ActiveParticleType_PopIII::CreateParticle(grid *thisgrid_orig,
+                                              ActiveParticleFormationData &data,
+                                              int particle_index) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadOnly);

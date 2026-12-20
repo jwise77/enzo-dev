@@ -34,14 +34,14 @@
 #include "CommunicationUtilities.h"
 #include "phys_constants.h"
 
-Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level, Real &Radius,
-                              double &EjectaDensity, double &EjectaThermalEnergy,
-                              Eint &SphereContained, Eint &SkipMassRemoval, Real DensityUnits,
-                              Real LengthUnits, Real TemperatureUnits, Real TimeUnits,
-                              Real VelocityUnits, FLOAT Time, bool &MarkedSubgrids) {
+int Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], int level, Real &Radius,
+                             double &EjectaDensity, double &EjectaThermalEnergy,
+                             int &SphereContained, int &SkipMassRemoval, Real DensityUnits,
+                             Real LengthUnits, Real TemperatureUnits, Real TimeUnits,
+                             Real VelocityUnits, FLOAT Time, bool &MarkedSubgrids) {
   Real values[7];
   Real AccretedMass = 0.0, DynamicalTime = 0.0, AvgDensity = 0.0, AvgVelocity[MAX_DIMENSION];
-  Eint StarType, l, dim, SphereTooSmall;
+  int StarType, l, dim, SphereTooSmall;
   Real MassEnclosed, Metallicity2, Metallicity3, ColdGasMass, ColdGasFraction = 0.0, initialRadius,
                                                               tdyn_code;
   Real ShellMass, ShellMetallicity2, ShellMetallicity3, ShellColdGasMass,
@@ -51,7 +51,7 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level, Rea
 
   /* Get cell width */
 
-  Eint Rank, Dims[MAX_DIMENSION];
+  int Rank, Dims[MAX_DIMENSION];
   Real CellWidth;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
@@ -97,7 +97,7 @@ Eint Star::FindFeedbackSphere(LevelHierarchyEntry *LevelArray[], Eint level, Rea
   /* MBHFeedbackToConstantMass is implemented to apply your feedback energy 
      always to a constant mass, not to a constant volume.  For now, this is 
      for future use and not tested, and shouldn't be used.  -Ji-hoon Kim, Sep.2009 */
-  Eint MBHFeedbackToConstantMass = FALSE;
+  int MBHFeedbackToConstantMass = FALSE;
   MBHFeedbackThermalRadiusTooSmall = (type == MBH && MBHFeedbackToConstantMass);
 
   while (SphereTooSmall || MBHFeedbackThermalRadiusTooSmall) {

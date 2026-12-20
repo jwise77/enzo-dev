@@ -29,8 +29,8 @@
 
 #define NO_DEBUG_AP
 
-Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
-                                        Real *AccretionRate) {
+int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT AccretionRadius,
+                                       Real *AccretionRate) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -54,22 +54,22 @@ Eint grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT 
 
   FLOAT KernelRadius, radius2;
 
-  Eint i, j, k, index;
-  Eint size = this->GetGridSize();
+  int i, j, k, index;
+  int size = this->GetGridSize();
   Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
   Real SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0,
        AccretedMomentum[3] = {0, 0, 0}, vgas[3] = {0, 0, 0}, mcell, eint, Weight, maccreted,
        rhocell, pcell[3] = {0, 0, 0}, eintnew, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
 
-  Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
-  Eint cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
-  Eint cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
+  int cindex = (GridEndIndex[0] - GridStartIndex[0]) / 2 + GridStartIndex[0];
+  int cgindex = GRIDINDEX_NOGHOST(cindex, cindex, cindex);
 
   /* Get indices in BaryonField for density, internal energy, thermal energy,
    * velocity, magnetic fields */
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");

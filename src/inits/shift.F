@@ -26,12 +26,12 @@
 
 !  Arguments
 
-        INTG_PREC :: in, jn, kn, nx, ny, nz
+        integer(kind=4) :: in, jn, kn, nx, ny, nz
         R_PREC    :: field(in, jn, kn), temp(in,jn,kn)
 
 !  Locals
 
-        INTG_PREC :: i, j, k, j1, k1
+        integer(kind=4) :: i, j, k, j1, k1
         R_PREC    :: coef
 
 

@@ -24,13 +24,13 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::SedovBlastInitializeGrid(Real dr, Real SedovBlastInnerTotalEnergy) {
+int grid::SedovBlastInitializeGrid(Real dr, Real SedovBlastInnerTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   /* declarations */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -41,7 +41,7 @@ Eint grid::SedovBlastInitializeGrid(Real dr, Real SedovBlastInnerTotalEnergy) {
 
   /* set fields in the initial explosion region: x^2+y^2 < dr^2. */
 
-  Eint index, jndex, i;
+  int index, jndex, i;
   Real zonex, zoney, dr2 = dr * dr;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];

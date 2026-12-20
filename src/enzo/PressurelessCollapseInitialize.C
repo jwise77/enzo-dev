@@ -31,12 +31,12 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData) {
+int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 
@@ -53,9 +53,9 @@ Eint PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
 
   /* set default parameters */
 
-  Eint PressurelessCollapseDirection = 0;  // along the x-axis
+  int PressurelessCollapseDirection = 0;  // along the x-axis
   Real PressurelessCollapseInitialDensity = 1;
-  Eint PressurelessCollapseNumberOfCells = INT_UNDEFINED;
+  int PressurelessCollapseNumberOfCells = INT_UNDEFINED;
 
   /* read input from file */
 

@@ -28,9 +28,9 @@
 
 #define NUMBER_OF_COOLANTS 11
 
-Eint ReadMetalCoolingRatios(char *filename) {
+int ReadMetalCoolingRatios(char *filename) {
   char line[MAX_LINE_LENGTH];
-  Eint nbins;
+  int nbins;
 
   std::string table_text;
   if (!enzo::read_text_file_rank0_bcast(filename, table_text)) {
@@ -56,7 +56,7 @@ Eint ReadMetalCoolingRatios(char *filename) {
     ENZO_FAIL("Error reading number of ranges (line 3)\n");
   }
 
-  Eint icool, ixe, itemp, index;
+  int icool, ixe, itemp, index;
   Real dummy;
 
   nbins = NUMBER_OF_COOLANTS * CoolData.MR_NumberOfTemperatureBins *

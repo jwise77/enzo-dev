@@ -31,22 +31,22 @@
 
 /* function prototypes */
 
-Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
-                                                      FLOAT CellWidth[]) {
+int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[],
+                                                     FLOAT CellWidth[]) {
   /* declarations */
 
-  Eint i, j, dim, index;
-  Eint NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
+  int i, j, dim, index;
+  int NumberOfZones[MAX_DIMENSION], Offset[MAX_DIMENSION];
 
   /* Compute size of entire mesh. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < BoundaryRank; dim++)
     size = size * BoundaryDimension[dim];
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num, PhiNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -58,7 +58,7 @@ Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeft
     if (BoundaryDimension[dim] != 1) {
       /* If the BoundaryValue fields are missing, create them. */
 
-      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+      for (int field = 0; field < NumberOfBaryonFields; field++) {
         if (BoundaryValue[field][dim][0] == NULL)
           BoundaryValue[field][dim][0] = new Real[size / BoundaryDimension[dim]];
         if (BoundaryValue[field][dim][1] == NULL)
@@ -66,7 +66,7 @@ Eint ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeft
       }
       /* Compute quantities needed for boundary face loop (below). */
 
-      Eint dim1, dim2;
+      int dim1, dim2;
       FLOAT x, y;
       dim1 = (dim == 0) ? 1 : 0;
       dim2 = dim1 + 1;

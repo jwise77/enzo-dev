@@ -29,16 +29,16 @@
 
 // Function prototypes
 
-Eint CosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+int CosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
 
-Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
 
-Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
 
-Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
-                                     TopGridData &MetaData);  //FDM collapse, ParallelIo
+int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
+                                    TopGridData &MetaData);  //FDM collapse, ParallelIo
 
-Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // Call local problem initializer
   if (debug)
     enzo::print("InitializeLocal: Starting problem initialization.\n");

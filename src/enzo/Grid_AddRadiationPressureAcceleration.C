@@ -26,7 +26,7 @@
 
 /* function prototypes */
 
-Eint grid::AddRadiationPressureAcceleration() {
+int grid::AddRadiationPressureAcceleration() {
   /* Return if this does not concern us */
   if (!(RadiativeTransfer && RadiationPressure))
     return SUCCESS;
@@ -36,7 +36,7 @@ Eint grid::AddRadiationPressureAcceleration() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint dim, i, j, k, index, size = 1;
+  int dim, i, j, k, index, size = 1;
 
   /* Compute field size (in floats). */
 
@@ -45,7 +45,7 @@ Eint grid::AddRadiationPressureAcceleration() {
 
   /* Get acceleration fields from radiation pressure */
 
-  Eint RPresNum1, RPresNum2, RPresNum3;
+  int RPresNum1, RPresNum2, RPresNum3;
   if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) == FAIL) {
     ENZO_FAIL("Error in IdentifyRadiationPressureFields.\n");
   }

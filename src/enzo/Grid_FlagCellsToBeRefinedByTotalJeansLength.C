@@ -31,10 +31,10 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                      Eint *sdim2, Eint *sdim3);
+extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *sdim1, int *sdim2,
+                                      int *sdim3);
 
-Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
+int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
   }
@@ -42,7 +42,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
                       enzo::target::AccessMode::kReadWrite);
   /* declarations */
 
-  Eint i;
+  int i;
 
   /* error check */
 
@@ -56,20 +56,20 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, true));
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
-  const Eint B1Num = ctx.mhd.B1;
-  const Eint B2Num = ctx.mhd.B2;
-  const Eint B3Num = ctx.mhd.B3;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
+  const int B1Num = ctx.mhd.B1;
+  const int B2Num = ctx.mhd.B2;
+  const int B3Num = ctx.mhd.B3;
   const Real DensityUnits = ctx.units.DensityUnits;
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real VelocityUnits = ctx.units.VelocityUnits;
-  Eint GPotNum = 0;
+  int GPotNum = 0;
 
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
@@ -97,7 +97,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
   }
 
   FLOAT CellWidthSquared = CellWidth[0][0] * CellWidth[0][0];
-  Eint j, jj, k, index;
+  int j, jj, k, index;
   Real rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
 
   if ((GPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {
@@ -110,8 +110,8 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
     Phi[i] = BaryonField[GPotNum][i];
   //    Phi[i] = BaryonField[GPotNum][i];
 
-  Eint Off[MAX_DIMENSION] = {0, 0, 0};
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int Off[MAX_DIMENSION] = {0, 0, 0};
+  for (int dim = 0; dim < GridRank; dim++)
     Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
 
   jj = 0;
@@ -129,14 +129,14 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
 
   //  printf("GpotNum : %" ISYM "\n", GPotNum);
   rhox = rhoy = rhoz = 0.;
-  Eint ci, cj, ck, cind;
+  int ci, cj, ck, cind;
   if (GridRank == 3) {
-    const Eint ks = enzo::max<Eint>(GridStartIndex[2], 1);
-    const Eint ke = enzo::min<Eint>(GridEndIndex[2], GridDimension[2] - 2);
-    const Eint js = enzo::max<Eint>(GridStartIndex[1], 1);
-    const Eint je = enzo::min<Eint>(GridEndIndex[1], GridDimension[1] - 2);
-    const Eint is = enzo::max<Eint>(GridStartIndex[0], 1);
-    const Eint ie = enzo::min<Eint>(GridEndIndex[0], GridDimension[0] - 2);
+    const int ks = enzo::max<int>(GridStartIndex[2], 1);
+    const int ke = enzo::min<int>(GridEndIndex[2], GridDimension[2] - 2);
+    const int js = enzo::max<int>(GridStartIndex[1], 1);
+    const int je = enzo::min<int>(GridEndIndex[1], GridDimension[1] - 2);
+    const int is = enzo::max<int>(GridStartIndex[0], 1);
+    const int ie = enzo::min<int>(GridEndIndex[0], GridDimension[0] - 2);
     for (k = ks; k <= ke; k++) {
       for (j = js; j <= je; j++) {
         for (i = is; i <= ie; i++) {
@@ -251,7 +251,7 @@ Eint grid::FlagCellsToBeRefinedByTotalJeansLength() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1) ? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];

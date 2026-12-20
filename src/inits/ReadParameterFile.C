@@ -25,11 +25,11 @@
 #include "global_data.h"
 #include "Parameters.h"
 
-Eint intpow(Eint base, Eint exponent);
+int intpow(int base, int exponent);
 
-Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
+int ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
+  int dim, ret;
   char *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
 
@@ -143,8 +143,8 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
     /* Set MaxDims based on RootGridDims and max refinement level (N*r^l). */
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
-      Eint dim_temp = Parameters->RootGridDims[dim] *
-                      intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel);
+      int dim_temp = Parameters->RootGridDims[dim] *
+                     intpow(Parameters->RefineBy, Parameters->MaximumInitialRefinementLevel);
       if (Parameters->MaxDims[dim] != INT_UNDEFINED && Parameters->MaxDims[dim] != dim_temp) {
         enzo::print(stderr, "Do not set MaxDims with MaximumInitialRefinementLevel\n");
         return FAIL;
@@ -175,7 +175,7 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
 
   // If NewCenterFloat was set, then set NewCenter
 
-  Eint SetNewCenter = FALSE;
+  int SetNewCenter = FALSE;
 
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->NewCenterFloat[dim] != FLOAT_UNDEFINED) {
@@ -214,7 +214,7 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
                 Parameters->EndIndexInNewCenterTopGridSystem[dim]);
   }
 
-  Eint SetWithNewSystem = FALSE;
+  int SetWithNewSystem = FALSE;
 
   for (dim = 0; dim < Parameters->Rank; dim++)
     if (Parameters->StartIndexInNewCenterTopGridSystem[dim] != INT_UNDEFINED) {
@@ -223,7 +223,7 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
         return FAIL;
       }
       SetWithNewSystem = TRUE;
-      Eint MoveBy = Parameters->NewCenter[dim] - (Parameters->MaxDims[dim] / 2 - 1);
+      int MoveBy = Parameters->NewCenter[dim] - (Parameters->MaxDims[dim] / 2 - 1);
       Parameters->StartIndex[dim] =
           (Parameters->StartIndexInNewCenterTopGridSystem[dim] * Parameters->MaxDims[dim]) /
               Parameters->RootGridDims[dim] +
@@ -264,9 +264,9 @@ Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters) {
                 Parameters->EndIndexInNewCenterTopGridSystem[dim]);
   }
 
-  Eint EndIndex;
-  Eint Starts[3];
-  Eint Ends[3];
+  int EndIndex;
+  int Starts[3];
+  int Ends[3];
 
   for (dim = 0; dim < Parameters->Rank; dim++) {
     Starts[dim] =

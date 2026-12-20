@@ -28,7 +28,7 @@ class SkeletonGrid : private grid {
 Real ActiveParticleType_Skeleton::OverdensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Skeleton::MassEfficiency = FLOAT_UNDEFINED;
 
-Eint ActiveParticleType_Skeleton::InitializeParticleType() {
+int ActiveParticleType_Skeleton::InitializeParticleType() {
   // This is here for compatibility with old-style ascii parameter files, where
   // these parameters exist as global variables that are assigned in
   // ReadParameterFile using sscanf.
@@ -51,8 +51,8 @@ Eint ActiveParticleType_Skeleton::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
-                                                    ActiveParticleFormationData &data) {
+int ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
+                                                   ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -60,7 +60,7 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
   // Create a 'friend' grid alias that we can use to access private grid data.
   SkeletonGrid *thisGrid = static_cast<SkeletonGrid *>(thisgrid_orig);
 
-  Eint i, j, k, index, offset_y, offset_z;
+  int i, j, k, index, offset_y, offset_z;
 
   Real *density = thisGrid->BaryonField[data.DensNum];
   Real *velx = thisGrid->BaryonField[data.Vel1Num];
@@ -69,8 +69,8 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
 
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
@@ -134,8 +134,8 @@ Eint ActiveParticleType_Skeleton::EvaluateFormation(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
-                                                   ActiveParticleFormationData &data) {
+int ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
+                                                  ActiveParticleFormationData &data) {
   if (thisGrid_orig != NULL) {
     thisGrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -148,11 +148,11 @@ Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
   FLOAT ystart = thisGrid->CellLeftEdge[1][0];
   FLOAT zstart = thisGrid->CellLeftEdge[2][0];
 
-  Eint npart = thisGrid->NumberOfActiveParticles;
-  Eint GridXSize = thisGrid->GridDimension[0];
-  Eint GridYSize = thisGrid->GridDimension[1];
-  Eint GridZSize = thisGrid->GridDimension[2];
-  Eint n, i, j, k;
+  int npart = thisGrid->NumberOfActiveParticles;
+  int GridXSize = thisGrid->GridDimension[0];
+  int GridYSize = thisGrid->GridDimension[1];
+  int GridZSize = thisGrid->GridDimension[2];
+  int n, i, j, k;
 
   for (n = 0; n < npart; n++) {
     ActiveParticleType_Skeleton *particle =
@@ -162,9 +162,9 @@ Eint ActiveParticleType_Skeleton::EvaluateFeedback(grid *thisGrid_orig,
     ypos = particle->pos[1];
     zpos = particle->pos[2];
 
-    i = Eint((xpos - xstart) / thisGrid->CellWidth[0][0]);
-    j = Eint((ypos - ystart) / thisGrid->CellWidth[1][0]);
-    k = Eint((zpos - zstart) / thisGrid->CellWidth[2][0]);
+    i = int((xpos - xstart) / thisGrid->CellWidth[0][0]);
+    j = int((ypos - ystart) / thisGrid->CellWidth[1][0]);
+    k = int((zpos - zstart) / thisGrid->CellWidth[2][0]);
 
     // Check bounds - if star particle is outside of this grid then give a warning and continue
 

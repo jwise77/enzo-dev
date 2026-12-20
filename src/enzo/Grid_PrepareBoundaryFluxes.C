@@ -27,7 +27,7 @@
 #include "Grid.h"
 
 void grid::PrepareBoundaryFluxes() {
-  Eint dim, i, j, field;
+  int dim, i, j, field;
 
   /* If unallocated, then create BoundaryFluxes. */
 

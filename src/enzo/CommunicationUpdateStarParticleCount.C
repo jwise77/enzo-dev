@@ -41,25 +41,24 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                          Eint NumberOfGrids,
-                                          Eint TotalStarParticleCountPrevious[]) {
+int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                         int NumberOfGrids, int TotalStarParticleCountPrevious[]) {
   LCAPERF_START("UpdateStarParticleCount");
 
   if (NumberOfProcessors == 1) {
-    for (Eint g = 0; g < NumberOfGrids; g++) {
+    for (int g = 0; g < NumberOfGrids; g++) {
       Grids[g]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
     }
     LCAPERF_STOP("UpdateStarParticleCount");
     return SUCCESS;
   }
 
-  Eint grid, *TotalParticleCount = new Eint[NumberOfGrids],
-             *PartialParticleCount = new Eint[NumberOfGrids],
-             *TotalStarParticleCount = new Eint[NumberOfGrids],
-             *PartialStarParticleCount = new Eint[NumberOfGrids];
-  Eint *buffer = new Eint[2 * NumberOfGrids];
-  Eint *rbuffer = new Eint[2 * NumberOfGrids];
+  int grid, *TotalParticleCount = new int[NumberOfGrids],
+            *PartialParticleCount = new int[NumberOfGrids],
+            *TotalStarParticleCount = new int[NumberOfGrids],
+            *PartialStarParticleCount = new int[NumberOfGrids];
+  int *buffer = new int[2 * NumberOfGrids];
+  int *rbuffer = new int[2 * NumberOfGrids];
 
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
@@ -84,11 +83,11 @@ Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
 
   int GridCount = NumberOfGrids;
 
-  Eint index;
+  int index;
   for (grid = 0, index = 0; grid < NumberOfGrids; index += 2, grid++) {
     buffer[index] = PartialParticleCount[grid];
     buffer[index + 1] = PartialStarParticleCount[grid];
@@ -175,12 +174,12 @@ Eint CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *
    but it has assigned indices incorrectly */
 
 #ifdef UNUSED
-Eint CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                             Eint NumberOfGrids) {
-  Eint grid, *TotalParticleCount = new Eint[NumberOfGrids],
-             *PartialParticleCount = new Eint[NumberOfGrids],
-             *TotalStarParticleCount = new Eint[NumberOfGrids],
-             *PartialStarParticleCount = new Eint[NumberOfGrids];
+int CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                            int NumberOfGrids) {
+  int grid, *TotalParticleCount = new int[NumberOfGrids],
+            *PartialParticleCount = new int[NumberOfGrids],
+            *TotalStarParticleCount = new int[NumberOfGrids],
+            *PartialStarParticleCount = new int[NumberOfGrids];
 
   /* Set ParticleCount to zero and record number of particles for grids
      on this processor. */
@@ -205,7 +204,7 @@ Eint CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[], TopGridDat
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
 
   int GridCount = NumberOfGrids;
 

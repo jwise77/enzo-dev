@@ -28,11 +28,11 @@
 #include "fortran.def"
 
 #ifdef EMISSIVITY
-Eint grid::ClearEmissivity() {
+int grid::ClearEmissivity() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Eint EtaNum;
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int EtaNum;
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields)) < 0) {
@@ -40,7 +40,7 @@ Eint grid::ClearEmissivity() {
     return FAIL;
   }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     if (BaryonField[EtaNum][i] > 1e-40)
       enzo::print("before clear was {:22.16e}\n", BaryonField[EtaNum][i]);
     BaryonField[EtaNum][i] = 0;

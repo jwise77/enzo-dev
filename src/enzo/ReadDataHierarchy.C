@@ -33,14 +33,14 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-extern std::map<HierarchyEntry *, Eint> OriginalGridID;
+extern std::map<HierarchyEntry *, int> OriginalGridID;
 
 /* function prototypes */
 
-static Eint ReadDataGridCounter = 0;
+static int ReadDataGridCounter = 0;
 
 namespace {
-inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, Eint &grid_id, Eint &next_id) {
+inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, int &grid_id, int &next_id) {
   char line[MAX_LINE_LENGTH];
   while (fgets(line, sizeof(line), fptr) != NULL) {
     const char *p = line;
@@ -72,16 +72,16 @@ inline bool ReadGridPointerLine(FILE *fptr, const char *field_name, Eint &grid_i
 }
 }  // namespace
 
-Eint ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, Eint GridID,
-                       HierarchyEntry *ParentGrid, FILE *log_fptr, Eint InitialLBNumGrids,
-                       const Eint *InitialLBProcessors) {
-  Eint TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
-  Eint Task = 0;
+int ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, int GridID,
+                      HierarchyEntry *ParentGrid, FILE *log_fptr, int InitialLBNumGrids,
+                      const int *InitialLBProcessors) {
+  int TestGridID = 0, NextGridThisLevelID = 0, NextGridNextLevelID = 0;
+  int Task = 0;
 
   char DataFilename[MAX_LINE_LENGTH];
 
   //dcollins, August 5 2009.  Updated failsafe for old files that don't have Task defined.
-  Eint NewProc = ReadDataGridCounter % NumberOfProcessors;
+  int NewProc = ReadDataGridCounter % NumberOfProcessors;
 
   if (HierarchyFileInputFormat == 1) {
     /* Read header info for this grid */

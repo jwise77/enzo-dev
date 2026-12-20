@@ -7,11 +7,11 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: rank, n1, n2, n3, dir
+        integer(kind=4), intent(in) :: rank, n1, n2, n3, dir
         CMPLX_PREC, intent(inout) :: x(n1)
         external :: method
 
-        INTG_PREC :: n(3)
+        integer(kind=4) :: n(3)
 
         if (rank /= 1) then
           write (error_unit, *) "1D wrapper rank != 1"
@@ -42,8 +42,8 @@
 #include "fortran_types.def"
 
         CMPLX_PREC, intent(inout) :: a(*)
-        INTG_PREC, intent(in) :: n(3)
-        INTG_PREC, intent(in) :: dir
+        integer(kind=4), intent(in) :: n(3)
+        integer(kind=4), intent(in) :: dir
         external :: method
 
         call method(a, n(1), dir)

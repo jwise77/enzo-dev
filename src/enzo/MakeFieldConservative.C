@@ -16,8 +16,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint MakeFieldConservative(field_type field) {
-  Eint MultiplyField = TRUE, counter = 0;
+int MakeFieldConservative(field_type field) {
+  int MultiplyField = TRUE, counter = 0;
   //types_to_skip lists types not to be multiplied.
   //Please leave FieldUndefined as the last element, it terminates the loop.
   //

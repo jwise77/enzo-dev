@@ -32,11 +32,11 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, Real DensityUnits,
-                                          Real LengthUnits, Real VelocityUnits,
-                                          Real TemperatureUnits, Real TimeUnits, double Subtraction,
-                                          Eint &CellsModified) {
-  Eint dim, i, j, k, index;
+int grid::SubtractAccretedMassFromSphere(Star *cstar, int level, Real radius, Real DensityUnits,
+                                         Real LengthUnits, Real VelocityUnits,
+                                         Real TemperatureUnits, Real TimeUnits, double Subtraction,
+                                         int &CellsModified) {
+  int dim, i, j, k, index;
   FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION];
   double increase;
 
@@ -60,8 +60,8 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
   for (dim = 0; dim < GridRank; dim++) {
     bool overlap_dim = false;
     const FLOAT reach = radius + NumberOfGhostZones * CellWidth[dim][0];
-    const Eint max_shift = periodic_axis[dim] ? 1 : 0;
-    for (Eint shift = -max_shift; shift <= max_shift; shift++) {
+    const int max_shift = periodic_axis[dim] ? 1 : 0;
+    for (int shift = -max_shift; shift <= max_shift; shift++) {
       const FLOAT p = cstar->pos[dim] + shift * DomainWidth[dim];
       if (p - reach <= GridRightEdge[dim] && p + reach >= GridLeftEdge[dim]) {
         overlap_dim = true;
@@ -76,8 +76,8 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
 
   /* Find fields: density, total energy, velocity1-3, and magnetic fields. */
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = -1, B2Num = -1, B3Num = -1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -97,9 +97,9 @@ Eint grid::SubtractAccretedMassFromSphere(Star *cstar, Eint level, Real radius, 
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
       MetalIINum;
-  Eint MetallicityField = FALSE;
+  int MetallicityField = FALSE;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)

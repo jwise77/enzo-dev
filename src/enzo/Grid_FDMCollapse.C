@@ -33,15 +33,15 @@
 
 #define READFILE ReadFile
 
-Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity) {
+int grid::FDMCollapseInitializeGrid(int UseParticles, Real ParticleMeanDensity) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                         enzo::target::AccessMode::kReadWrite);
   }
   /* declarations */
 
-  Eint dim, i, size;
-  Eint RePsiNum, ImPsiNum, FDMDensNum;
+  int dim, i, size;
+  int RePsiNum, ImPsiNum, FDMDensNum;
 
   /* create fields */
 
@@ -70,7 +70,7 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
 
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  Eint Offset[] = {0, 0, 0};
+  int Offset[] = {0, 0, 0};
   Real *tempbuffer = NULL;
 
   // Allocate Fields
@@ -101,9 +101,9 @@ Eint grid::FDMCollapseInitializeGrid(Eint UseParticles, Real ParticleMeanDensity
   // }
 
   // If use particle, initial particles according to the FDM values and turn off QuantumPressure
-  Eint CollapseTestParticleCount = 0;
-  Eint SetupLoopCount, npart = 0;
-  Eint ParticleCount = 0;
+  int CollapseTestParticleCount = 0;
+  int SetupLoopCount, npart = 0;
+  int ParticleCount = 0;
   double cluster_size = kpc_cm / LengthUnits;
 
   if (UseParticles > 0) {

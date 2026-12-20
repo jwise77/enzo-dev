@@ -94,9 +94,9 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC imetalSNIa, procnum, tindsf
-        INTG_PREC usejeans, veldivcrit, selfboundcrit, thermalcrit, h2crit
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) imetalSNIa, procnum, tindsf
+        integer(kind=4) usejeans, veldivcrit, selfboundcrit, thermalcrit, h2crit
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz), h2(nx,ny,nz)
         R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz), metal(nx,ny,nz)
@@ -117,7 +117,7 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, make_star
+        integer(kind=4)  i, j, k, ii, make_star
         R_PREC   div, tdyn
         R_PREC   dvx, dvy, dvz
         R_PREC   alpha
@@ -200,7 +200,7 @@ c
                 tdyn = max(tdyn, mintdyn*yr_s/t1)
               endif
 
-              call sm_star_fraction_threshold(bmass, smthresh, 0_IKIND,
+              call sm_star_fraction_threshold(bmass, smthresh, 0,
      &             starfraction, sformsum, make_star)
               if (make_star .eq. 0) goto 10
 c
@@ -325,7 +325,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod,
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod,
      &        distrad, diststep, distcells
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
@@ -336,20 +336,20 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
-        INTG_PREC crmodel
+        integer(kind=4) type(npart)
+        integer(kind=4) crmodel
         R_PREC cr(nx,ny,nz)
         R_PREC crfeedback
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
-        INTG_PREC nthreads, gimin, gimax, gjmin, gjmax, gkmin, gkmax
-        INTG_PREC timin, timax, tjmin, tjmax, tkmin, tkmax
-        INTG_PREC bimin, bimax, bjmin, bjmax, bkmin, bkmax
-        INTG_PREC nactive, bcells, ncomp, iz, icr, active, in_bounds
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, n, ic, jc, kc, stepk, stepj, cellstep
+        integer(kind=4) nthreads, gimin, gimax, gjmin, gjmax, gkmin, gkmax
+        integer(kind=4) timin, timax, tjmin, tjmax, tkmin, tkmax
+        integer(kind=4) bimin, bimax, bjmin, bjmax, bkmin, bkmax
+        integer(kind=4) nactive, bcells, ncomp, iz, icr, active, in_bounds
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC mform, energy, sn_param,
      &       m_eject, yield, minitial, xv1, xv2, dratio,
@@ -362,18 +362,18 @@ c
 c     Fast active-star pre-scan to skip empty grids and tighten the
 c     conserved-delta bounding box to only cells touched by active stars.
 c
-        nactive = 0_IKIND
+        nactive = 0
         bimin = nx + 1
         bimax = 0
         bjmin = ny + 1
         bjmax = 0
         bkmin = nz + 1
-        nthreads = 1_IKIND
+        nthreads = 1
 !$      nthreads = enzo_omp_inner_threads()
 
         bkmax = 0
-!$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& npart .ge. 8192_IKIND)
+!$omp parallel do if (nthreads .gt. 1 .and.
+!$omp& npart .ge. 8192)
 !$omp& default(shared) private(n, xv1, i, j, k)
 !$omp& reduction(+:nactive)
 !$omp& reduction(min:bimin, bjmin, bkmin)
@@ -383,12 +383,12 @@ c
      &        type(n) .eq. 2) then
             xv1 = (t - tcp(n))/tdp(n)
             if (xv1 .gt. 12._RKIND) cycle
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
+            i = int((xp(n) - xstart)/dx,4) + 1
+            j = int((yp(n) - ystart)/dx,4) + 1
+            k = int((zp(n) - zstart)/dx,4) + 1
             if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
      &          j .gt. ny .or. k .lt. 1 .or. k .gt. nz) cycle
-            nactive = nactive + 1_IKIND
+            nactive = nactive + 1
             if (distrad .gt. 0) then
               i = max((1 + ibuff + distrad),
      &             min((nx - ibuff - distrad), i))
@@ -406,35 +406,35 @@ c
           endif
         enddo
 
-        if (nactive .eq. 0_IKIND) return
+        if (nactive .eq. 0) return
 
-        bimin = max(1_IKIND, bimin)
+        bimin = max(1, bimin)
         bimax = min(nx, bimax)
-        bjmin = max(1_IKIND, bjmin)
+        bjmin = max(1, bjmin)
         bjmax = min(ny, bjmax)
-        bkmin = max(1_IKIND, bkmin)
+        bkmin = max(1, bkmin)
         bkmax = min(nz, bkmax)
-        bcells = (bimax - bimin + 1_IKIND) *
-     &           (bjmax - bjmin + 1_IKIND) *
-     &           (bkmax - bkmin + 1_IKIND)
+        bcells = (bimax - bimin + 1) *
+     &           (bjmax - bjmin + 1) *
+     &           (bkmax - bkmin + 1)
 
-        if (nactive .ge. 64_IKIND .and.
-     &      bcells .le. 131072_IKIND .and.
-     &      ((nthreads .gt. 1_IKIND .and.
-     &        (nactive * 32_IKIND .ge. nthreads * bcells .or.
-     &         (nactive .ge. 64_IKIND .and.
-     &          bcells .le. 8192_IKIND))) .or.
-     &       (nthreads .eq. 1_IKIND .and.
-     &        nactive * 4_IKIND .ge. bcells))) then
-          ncomp = 5_IKIND
-          iz = 0_IKIND
-          icr = 0_IKIND
+        if (nactive .ge. 64 .and.
+     &      bcells .le. 131072 .and.
+     &      ((nthreads .gt. 1 .and.
+     &        (nactive * 32 .ge. nthreads * bcells .or.
+     &         (nactive .ge. 64 .and.
+     &          bcells .le. 8192))) .or.
+     &       (nthreads .eq. 1 .and.
+     &        nactive * 4 .ge. bcells))) then
+          ncomp = 5
+          iz = 0
+          icr = 0
           if (imetal .eq. 1) then
-            ncomp = ncomp + 1_IKIND
+            ncomp = ncomp + 1
             iz = ncomp
           endif
           if (crmodel .gt. 0) then
-            ncomp = ncomp + 1_IKIND
+            ncomp = ncomp + 1
             icr = ncomp
           endif
           allocate(delta(ncomp, bimin:bimax, bjmin:bjmax, bkmin:bkmax))
@@ -446,7 +446,7 @@ c
           gkmin = bkmax + 1
           gkmax = bkmin - 1
 
-          if (nthreads .gt. 1_IKIND) then
+          if (nthreads .gt. 1) then
 !$omp parallel default(shared)
 !$omp& private(n, xv1, xv2, e1, e2, minitial, mform, i, j, k,
 !$omp& distmass, energy, e_th, e_cr, z_add, px_add, py_add, pz_add,
@@ -479,9 +479,9 @@ c
      &                              (1._RKIND + xv2)*e2)
                 mform = max(min(mform, mp(n)), 0._RKIND)
 
-                i = int((xp(n) - xstart)/dx,IKIND) + 1
-                j = int((yp(n) - ystart)/dx,IKIND) + 1
-                k = int((zp(n) - zstart)/dx,IKIND) + 1
+                i = int((xp(n) - xstart)/dx,4) + 1
+                j = int((yp(n) - ystart)/dx,4) + 1
+                k = int((zp(n) - zstart)/dx,4) + 1
                 if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
      &              j .gt. ny .or. k .lt. 1 .or. k .gt. nz) then
                   write(6,*) 'warning: star particle out of grid',i,j,k
@@ -615,9 +615,9 @@ c
      &                              (1._RKIND + xv2)*e2)
                 mform = max(min(mform, mp(n)), 0._RKIND)
 
-                i = int((xp(n) - xstart)/dx,IKIND) + 1
-                j = int((yp(n) - ystart)/dx,IKIND) + 1
-                k = int((zp(n) - zstart)/dx,IKIND) + 1
+                i = int((xp(n) - xstart)/dx,4) + 1
+                j = int((yp(n) - ystart)/dx,4) + 1
+                k = int((zp(n) - zstart)/dx,4) + 1
                 if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or.
      &              j .gt. ny .or. k .lt. 1 .or. k .gt. nz) then
                   write(6,*) 'warning: star particle out of grid',i,j,k
@@ -697,8 +697,8 @@ c
           endif
 
           if (gimin .le. gimax) then
-!$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& bcells .ge. 256_IKIND) collapse(2)
+!$omp parallel do if (nthreads .gt. 1 .and.
+!$omp& bcells .ge. 256) collapse(2)
 !$omp& default(shared) private(kc, jc, ic, d0, dnew, dratio)
 !$omp& schedule(static)
             do kc = gkmin, gkmax
@@ -752,7 +752,7 @@ c
 c        Calculate mass formed during dt using the Cen & Ostriker integral.
 c
             call sf_cen_ostriker_mform(t, dt, tcp(n), tdp(n), mp(n),
-     &           m_eject, 1_IKIND, minitial, mform, active)
+     &           m_eject, 1, minitial, mform, active)
             if (active .eq. 0) goto 10
 c
 c         Compute index of the cell that the star particle resides in.
@@ -797,7 +797,7 @@ c
      &           i, j, k, distrad, diststep,
      &           distmass, energy, delta_metal, 0._RKIND,
      &           up(n), vp(n), wp(n), idual, imetal,
-     &           0_IKIND, 0_IKIND, imethod, crmodel, crfeedback)
+     &           0, 0, imethod, crmodel, crfeedback)
 c
    10       continue
           endif

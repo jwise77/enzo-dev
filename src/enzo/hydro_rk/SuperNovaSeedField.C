@@ -76,7 +76,7 @@ static void Rotate_Vector(FLOAT v_z[3], FLOAT v_sn[3], FLOAT v_to_rotate[3]) {
   // normalizing v_z and v_sn in case they aren't already
   // copy[3] will be a helper vector when reassigning values in v_to_rotate
   // temp stores the normalized v_sn, which needs to undergo more
-  for (Eint i = 0; i < 3; ++i) {
+  for (int i = 0; i < 3; ++i) {
     copy[i] = v_to_rotate[i];
     v_z_norm[i] = v_z[i] / Magnitude(v_z);
     v_sn_norm[i] = v_sn[i] / Magnitude(v_sn);
@@ -178,7 +178,7 @@ snsf_source_terms SuperNova::getSourceTerms(double dx, double dy, double dz, dou
   FLOAT b_t_exp = 1 - t_exp;
 
   // Compute phi_hat in rotated frame
-  Eint z_direction;
+  int z_direction;
   if (zHat[2] < 0)
     z_direction = -1;
   else

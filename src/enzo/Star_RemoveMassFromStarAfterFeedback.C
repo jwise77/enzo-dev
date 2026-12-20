@@ -32,8 +32,8 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, Real DensityUnits,
-                                           Real LengthUnits, Eint &CellsModified) {
+int Star::RemoveMassFromStarAfterFeedback(Real &Radius, double &EjectaDensity, Real DensityUnits,
+                                          Real LengthUnits, int &CellsModified) {
   double old_mass;
 
   /* Check if the star type is correct */

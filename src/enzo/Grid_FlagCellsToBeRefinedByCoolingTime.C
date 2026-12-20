@@ -28,10 +28,10 @@
 
 /* function prototypes */
 
-Eint grid::FlagCellsToBeRefinedByCoolingTime() {
+int grid::FlagCellsToBeRefinedByCoolingTime() {
   /* declarations */
 
-  Eint i, dim;
+  int i, dim;
 
   /* Return if this grid is not on this processor. */
 
@@ -63,10 +63,10 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime() {
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
   const FLOAT a = ctx.units.a;
-  const Eint size = ctx.size;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
+  const int size = ctx.size;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int Vel1Num = ctx.hydro.Vel1;
 
   /* Compute the cooling time. */
 
@@ -83,7 +83,7 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime() {
   Real Coef = Gamma * (Gamma - 1.0) / enzo::pow(a * CellWidth[0][0], 2);
   Real gas_energy;
 
-  Eint FieldIndex = TENum;
+  int FieldIndex = TENum;
   if (DualEnergyFormalism)
     FieldIndex = GENum;
   if (HydroMethod == Zeus_Hydro || DualEnergyFormalism) {
@@ -104,7 +104,7 @@ Eint grid::FlagCellsToBeRefinedByCoolingTime() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
 

@@ -25,7 +25,7 @@
 
 #include "mpio_extern_hdf5.h"
 
-Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 
 int main(int argc, char *argv[]) {
   hid_t file_id, dset_id, attr_id;
@@ -47,27 +47,27 @@ int main(int argc, char *argv[]) {
   hssize_t mem_offset;
   hssize_t slab_offset[3];
 
-  Eint i, j, k, m, n;
-  Eint a, b, c;
-  Eint ii, jj, kk;
-  Eint ic, ipc, jpc, ppc, iblk;
-  Eint hits;
-  Eint fln, ext, lex;
+  int i, j, k, m, n;
+  int a, b, c;
+  int ii, jj, kk;
+  int ic, ipc, jpc, ppc, iblk;
+  int hits;
+  int fln, ext, lex;
 
-  Eint thisnode, prevnode, nextnode, ltype, rtype, stype, ier;
+  int thisnode, prevnode, nextnode, ltype, rtype, stype, ier;
 
-  Eint dim, rank, ngrids, gridcounter;
+  int dim, rank, ngrids, gridcounter;
 
-  Eint mode;
+  int mode;
   char *argin;
   char s1[5];
   char proc_name[MAX_LINE_LENGTH];
 
-  Eint enzo_layout[3] = {0, 0, 0};
+  int enzo_layout[3] = {0, 0, 0};
 
-  Eint Starts[3];
-  Eint Ends[3];
-  Eint TopGridDims[3];
+  int Starts[3];
+  int Ends[3];
+  int TopGridDims[3];
 
   double DomainLeftEdge[3] = {0.0, 0.0, 0.0};
   double DomainRightEdge[3] = {1.0, 1.0, 1.0};
@@ -85,8 +85,8 @@ int main(int argc, char *argv[]) {
 
   std::int64_t dbuff_size;
   PINT TotalParticleCount;
-  Eint NumberOfParticles;
-  Eint ParticleRank;
+  int NumberOfParticles;
+  int ParticleRank;
 
   double Start_Wall_Time, End_Wall_Time, Total_Wall_Time;
 
@@ -100,8 +100,8 @@ int main(int argc, char *argv[]) {
   char *PTin = NULL;
   char *Extension = NULL;
 
-  Eint io_log = 1;
-  Eint io_log_d = 0;
+  int io_log = 1;
+  int io_log_d = 0;
 
   //
 
@@ -120,8 +120,8 @@ int main(int argc, char *argv[]) {
   //  MPI_Arg mpi_layout[3] = {0,0,0};
   //  MPI_Arg ncpu, jcpu
 
-  Eint mpi_layout[3] = {0, 0, 0};
-  Eint ncpu, jcpu;
+  int mpi_layout[3] = {0, 0, 0};
+  int ncpu, jcpu;
 
   //
 
@@ -362,7 +362,7 @@ int main(int argc, char *argv[]) {
     enzo::print(log, "H5Aopen with Name = Component_Rank\n");
   assert(attr_id != h5_error);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &ParticleRank);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), &ParticleRank);
   if (io_log)
     enzo::print(log, "H5Aread: {}\n", h5_status);
   assert(h5_status != h5_error);
@@ -399,7 +399,7 @@ int main(int argc, char *argv[]) {
     enzo::print(log, "H5Aopen with Name = TopGridStart\n");
   assert(attr_id != h5_error);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), Starts);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), Starts);
   if (io_log)
     enzo::print(log, "H5Aread: {}\n", h5_status);
   assert(h5_status != h5_error);
@@ -414,7 +414,7 @@ int main(int argc, char *argv[]) {
     enzo::print(log, "H5Aopen with Name = TopGridEnd\n");
   assert(attr_id != h5_error);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), Ends);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), Ends);
   if (io_log)
     enzo::print(log, "H5Aread: {}\n", h5_status);
   assert(h5_status != h5_error);
@@ -429,7 +429,7 @@ int main(int argc, char *argv[]) {
     enzo::print(log, "H5Aopen with Name = TopGridDims\n");
   assert(attr_id != h5_error);
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), TopGridDims);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), TopGridDims);
   if (io_log)
     enzo::print(log, "H5Aread: {}\n", h5_status);
   assert(h5_status != h5_error);
@@ -461,7 +461,7 @@ int main(int argc, char *argv[]) {
   PINT FakeParticleCount;
   PINT Fakes;
   PINT ParticlesPerCPU;
-  Eint nfake;
+  int nfake;
 
   if (TotalParticleCount % ncpu == 0) {
     ParticlesPerCPU = TotalParticleCount / ncpu;
@@ -582,23 +582,23 @@ int main(int argc, char *argv[]) {
 
   // Particle mask array - one bit per particle
 
-  Euint *BitArray = NULL;
-  Euint *BitMask = NULL;
-  Euint BitsPerInt;
-  Euint BitMaskSize;
-  Euint BitMaskTrue;
-  Euint TestBit;
-  Euint MaskAddr;
-  Euint WordAddr;
-  Euint BitAddr;
+  unsigned int *BitArray = NULL;
+  unsigned int *BitMask = NULL;
+  unsigned int BitsPerInt;
+  unsigned int BitMaskSize;
+  unsigned int BitMaskTrue;
+  unsigned int TestBit;
+  unsigned int MaskAddr;
+  unsigned int WordAddr;
+  unsigned int BitAddr;
 
-  Eint XMask;
+  int XMask;
 
   BitsPerInt = 8 * sizeof(BitsPerInt);
   BitMaskSize = (FakeParticleCount / BitsPerInt) + 1;
 
-  BitMask = new Euint[BitMaskSize];
-  BitArray = new Euint[BitsPerInt];
+  BitMask = new unsigned int[BitMaskSize];
+  BitArray = new unsigned int[BitsPerInt];
 
   for (i = 0; i < BitMaskSize; i++)
     BitMask[i] = 0;
@@ -1283,13 +1283,13 @@ int main(int argc, char *argv[]) {
           enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
         assert(attr_dsp_id != h5_error);
 
-        attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+        attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<int>(), attr_dsp_id,
                             H5P_DEFAULT);
         if (io_log)
           enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
         assert(attr_id != h5_error);
 
-        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
+        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), &NumberOfParticles);
         if (io_log)
           enzo::print(log, "H5Awrite: {}\n", h5_status);
         assert(h5_status != h5_error);
@@ -1733,13 +1733,13 @@ int main(int argc, char *argv[]) {
           enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
         assert(attr_dsp_id != h5_error);
 
-        attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+        attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<int>(), attr_dsp_id,
                             H5P_DEFAULT);
         if (io_log)
           enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
         assert(attr_id != h5_error);
 
-        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
+        h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), &NumberOfParticles);
         if (io_log)
           enzo::print(log, "H5Awrite: {}\n", h5_status);
         assert(h5_status != h5_error);
@@ -2181,13 +2181,13 @@ int main(int argc, char *argv[]) {
         enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert(attr_dsp_id != h5_error);
 
-      attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+      attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<int>(), attr_dsp_id,
                           H5P_DEFAULT);
       if (io_log)
         enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert(attr_id != h5_error);
 
-      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
+      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), &NumberOfParticles);
       if (io_log)
         enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert(h5_status != h5_error);
@@ -2308,12 +2308,12 @@ int main(int argc, char *argv[]) {
     if (io_log)
       enzo::print(log, "Read particle types under bit mask\n");
 
-    Eint *ibuff[2];
-    ibuff[0] = new Eint[dbuff_size];
-    ibuff[1] = new Eint[dbuff_size];
+    int *ibuff[2];
+    ibuff[0] = new int[dbuff_size];
+    ibuff[1] = new int[dbuff_size];
 
-    Eint *outibuff = NULL;
-    outibuff = new Eint[NumberOfParticles];
+    int *outibuff = NULL;
+    outibuff = new int[NumberOfParticles];
 
     dim = 0;
 
@@ -2322,8 +2322,8 @@ int main(int argc, char *argv[]) {
     dims[0] = 1;
     dims[1] = TotalParticleCount;
 
-    int_mem_type_id = enzo::hdf5_mem_type<Eint>();
-    int_file_type_id = enzo::hdf5_file_type<Eint>();
+    int_mem_type_id = enzo::hdf5_mem_type<int>();
+    int_file_type_id = enzo::hdf5_file_type<int>();
 
 #ifdef MPIO
 
@@ -2489,7 +2489,7 @@ int main(int argc, char *argv[]) {
       Count = enzo::mpi_count(ParticlesPerCPU);
       Source = nextnode;
       Tag = ltype;
-      Type = enzo::mpi_type<Eint>();
+      Type = enzo::mpi_type<int>();
 
       //  ier = MPI_Irecv( ibuff[j], ParticlesPerCPU, MPI_INT, nextnode, ltype, MPI_COMM_WORLD, req1 );
       ier = MPI_Irecv(ibuff[j], Count, Type, Source, Tag, MPI_COMM_WORLD, req1);
@@ -2499,7 +2499,7 @@ int main(int argc, char *argv[]) {
       Count = enzo::mpi_count(ParticlesPerCPU);
       Dest = prevnode;
       Tag = stype;
-      Type = enzo::mpi_type<Eint>();
+      Type = enzo::mpi_type<int>();
 
       //  ier = MPI_Isend( ibuff[i], ParticlesPerCPU, MPI_INT, prevnode, stype, MPI_COMM_WORLD, req2 );
       ier = MPI_Isend(ibuff[i], Count, Type, Dest, Tag, MPI_COMM_WORLD, req2);
@@ -2640,13 +2640,13 @@ int main(int argc, char *argv[]) {
         enzo::print(log, "H5Screate_simple: {}\n", attr_dsp_id);
       assert(attr_dsp_id != h5_error);
 
-      attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<Eint>(), attr_dsp_id,
+      attr_id = H5Acreate(dset_id, "NumberOfParticles", enzo::hdf5_file_type<int>(), attr_dsp_id,
                           H5P_DEFAULT);
       if (io_log)
         enzo::print(log, "H5Acreate with Name = NumberOfParticles\n");
       assert(attr_id != h5_error);
 
-      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &NumberOfParticles);
+      h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), &NumberOfParticles);
       if (io_log)
         enzo::print(log, "H5Awrite: {}\n", h5_status);
       assert(h5_status != h5_error);

@@ -34,7 +34,7 @@
 
 /* function prototypes */
 
-Eint grid::FlagRefinedCells(grid *Subgrid) {
+int grid::FlagRefinedCells(grid *Subgrid) {
   /* Return if this grid is not on this processor,
    or if there is no subgrid. */
 
@@ -43,8 +43,8 @@ Eint grid::FlagRefinedCells(grid *Subgrid) {
 
   /* declarations */
 
-  Eint i, j, k, dim, index;
-  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  int i, j, k, dim, index;
+  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     SubgridStart[dim] = 0;

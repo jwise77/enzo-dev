@@ -29,13 +29,13 @@ c
 c
 c     Arguments
 c
-        INTG_PREC idim, is, ie
+        integer(kind=4) idim, is, ie
         R_PREC dslice(idim), cs(idim)
         R_PREC lem(idim,5,5), rem(idim,5,5)
 c
 c     Locals
 c
-        INTG_PREC i, n, m
+        integer(kind=4) i, n, m
         R_PREC csi, csqi, csq
 c
         do m = 1,5

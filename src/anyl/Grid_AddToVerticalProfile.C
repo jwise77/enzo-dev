@@ -31,18 +31,18 @@
 
 /* function prototypes */
 
-Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
-                                FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
-                                FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
-                                FLOAT ProfileWeight[][MAX_PROFILES],
-                                const char *ProfileName[MAX_PROFILES],
-                                AnalyzeClusterParameters *parameters, Real *DiskVector) {
+int grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
+                               FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfBins,
+                               FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
+                               FLOAT ProfileWeight[][MAX_PROFILES],
+                               const char *ProfileName[MAX_PROFILES],
+                               AnalyzeClusterParameters *parameters, Real *DiskVector) {
   /* Return if the data is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint i, j, k, index, m, n, dim;
+  int i, j, k, index, m, n, dim;
   FLOAT radius2, radial_vel, vel[MAX_DIMENSION], circ_vel, AngWeight, height, length, delx, dely,
       delz;
   const double SolarMass = enzo::phys::SolarMass, Mpc = enzo::phys::Mpc_cm;
@@ -107,7 +107,7 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
   else
     BoxSize = LengthUnits / Mpc;
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     CellVolume *= CellWidth[dim][0] * BoxSize;
     size *= GridDimension[dim];
@@ -116,20 +116,20 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
 
   FLOAT DConv = CellVolume * DensityConversion;  //Ji-hoon Kim
 
-  Eint MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);  //Ji-hoon Kim
+  int MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);  //Ji-hoon Kim
 
   Real tang[3], plane[3];
 
   /* Find fields: density, total energy, velocity1-3. */
 
   if (NumberOfBaryonFields > 0) {
-    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
     /* Find Multi-species fields. */
 
-    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
     if (MultiSpecies)
       if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -353,7 +353,7 @@ Eint grid::AddToVerticalProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRa
   /* Loop over particles. */
 
   dely = delz = 0;
-  Eint StarParticle;
+  int StarParticle;
 
   for (i = 0; i < NumberOfParticles; i++) {
     delx = ParticlePosition[0][i] - SphereCenter[0];

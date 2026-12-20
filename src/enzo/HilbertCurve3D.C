@@ -23,7 +23,7 @@
 #include "global_data.h"
 
 double HilbertCurve3D(FLOAT *coord) {
-  const Eint MAXLEVEL = 19;
+  const int MAXLEVEL = 19;
   const unsigned int IMAX = ~0;
 
   static const char idata3d[] = {
@@ -46,7 +46,7 @@ double HilbertCurve3D(FLOAT *coord) {
       13, 16, 19, 19, 2,  5,  16, 13, 20, 20, 4,  3,  15, 12, 9,  21, 18, 21, 15, 14, 23, 10,
       22, 22, 6,  1,  23, 11, 4,  3,  14, 23, 2,  9,  22, 23, 21, 0};
 
-  Eint dim, level, idx;
+  int dim, level, idx;
   unsigned int temp, state, c[3], key[2];
 
   /* Error check */

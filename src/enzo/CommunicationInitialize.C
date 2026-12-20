@@ -41,13 +41,13 @@
 #include "communication.h"
 
 /* function prototypes */
-void my_exit(Eint exit_status);
+void my_exit(int exit_status);
 
 #ifdef USE_MPI
 void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...);
 #endif
 
-Eint CommunicationInitialize(int *argc, char **argv[]) {
+int CommunicationInitialize(int *argc, char **argv[]) {
 #ifdef USE_MPI
 
   /* Initialize MPI and get info. */
@@ -113,7 +113,7 @@ Eint CommunicationInitialize(int *argc, char **argv[]) {
   }
 
 #ifdef _OPENMP
-  Eint CoresPerProcessor = 1;
+  int CoresPerProcessor = 1;
 #pragma omp parallel default(shared)
   {
 #pragma omp single
@@ -160,7 +160,7 @@ void CommunicationErrorHandlerFn(MPI_Comm *comm, int *err, ...) {
 }
 #endif /* USE_MPI */
 
-Eint CommunicationFinalize() {
+int CommunicationFinalize() {
   enzo::device_pool::shutdown();
 #ifdef USE_MPI
   MPI_Errhandler_free(&CommunicationErrorHandler);
@@ -170,7 +170,7 @@ Eint CommunicationFinalize() {
   return SUCCESS;
 }
 
-void CommunicationAbort(Eint status) {
+void CommunicationAbort(int status) {
 #ifdef USE_MPI
   MPI_Abort(MPI_COMM_WORLD, status);
 #else

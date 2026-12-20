@@ -27,10 +27,10 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                      Real *dtThisLevelSoFar, Real *dtThisLevel, Real dtLevelAbove) {
+int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
+                     Real *dtThisLevel, Real dtLevelAbove) {
   Real dtGrid, dtActual;
-  Eint grid1;
+  int grid1;
 
   LCAPERF_START("SetLevelTimeStep");  // SetTimeStep()
 
@@ -44,11 +44,11 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
   } else {
     /* Calculate timestep without conduction and get conduction separately later. */
 
-    Eint my_isotropic_conduction = IsotropicConduction;
-    Eint my_anisotropic_conduction = AnisotropicConduction;
-    Eint dynamic_hierarchy_rebuild = ConductionDynamicRebuildHierarchy &&
-                                     level >= ConductionDynamicRebuildMinLevel &&
-                                     dtRebuildHierarchy[level] <= 0.0;
+    int my_isotropic_conduction = IsotropicConduction;
+    int my_anisotropic_conduction = AnisotropicConduction;
+    int dynamic_hierarchy_rebuild = ConductionDynamicRebuildHierarchy &&
+                                    level >= ConductionDynamicRebuildMinLevel &&
+                                    dtRebuildHierarchy[level] <= 0.0;
 
     if (dynamic_hierarchy_rebuild) {
       IsotropicConduction = AnisotropicConduction = FALSE;
@@ -91,7 +91,7 @@ Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
       dt_conduction = CommunicationMinValue(dt_conduction);
       dt_conduction *= Real(NumberOfGhostZones);  // for subcycling
 
-      Eint my_cycle_skip = enzo::max(1, (Eint)(*dtThisLevel / dt_conduction));
+      int my_cycle_skip = enzo::max(1, (int)(*dtThisLevel / dt_conduction));
       dtRebuildHierarchy[level] = *dtThisLevel;
       if (debug)
         enzo::print(stderr,

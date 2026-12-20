@@ -12,7 +12,7 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
-Real gFLDProblem::CrossSections(Real nu, Eint species) {
+Real gFLDProblem::CrossSections(Real nu, int species) {
   const enzo::fld::IonizationThresholds thr{hnu0_HI, hnu0_HeI, hnu0_HeII};
   const Real sigma = enzo::fld::EvalCrossSection(nu, species, thr);
   if (sigma < Real(0.0)) {

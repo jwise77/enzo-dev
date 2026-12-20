@@ -43,15 +43,15 @@ class NonlinearProblemABC : public virtual ImplicitProblemABC {
   virtual ~NonlinearProblemABC() = default;
 
   // Problem-defining nonlinear residual operations
-  virtual Eint nlresid(EnzoVector *fu, EnzoVector *u) = 0;
+  virtual int nlresid(EnzoVector *fu, EnzoVector *u) = 0;
 
   // Problem-specific Linear system setup function, sets up the
   //   linear Newton system matrix J(u) given an updated state u.
-  virtual Eint lsetup(EnzoVector *u) = 0;
+  virtual int lsetup(EnzoVector *u) = 0;
 
   // Problem-specific Linear solver function
   //   solves ||J(u)*s - b|| to tolerance delta
-  virtual Eint lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta) = 0;
+  virtual int lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta) = 0;
 };
 
 #endif

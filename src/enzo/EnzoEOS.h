@@ -36,7 +36,7 @@
 
 namespace enzo::eos {
 
-enum class Mode : enzo::Int {
+enum class Mode : int {
   Barotropic = 0,
   FromPressureRho = 1,
   FromInternalEnergyRho = 2,
@@ -48,7 +48,7 @@ struct UnitScale {
 };
 
 struct Params {
-  enzo::Int eos_type = 0;
+  int eos_type = 0;
   Real gamma = static_cast<Real>(5.0 / 3.0);
   double eos_gamma = 1.0;
   double eos_cs = 0.0;
@@ -57,39 +57,39 @@ struct Params {
 };
 
 struct FieldIndexBundle {
-  enzo::Int dens = -1;
-  enzo::Int ge = -1;
-  enzo::Int te = -1;
-  enzo::Int vel1 = -1;
-  enzo::Int vel2 = -1;
-  enzo::Int vel3 = -1;
-  enzo::Int b1 = -1;
-  enzo::Int b2 = -1;
-  enzo::Int b3 = -1;
-  enzo::Int cr = -1;
-  enzo::Int de = -1;
-  enzo::Int hi = -1;
-  enzo::Int hii = -1;
-  enzo::Int hei = -1;
-  enzo::Int heii = -1;
-  enzo::Int heiii = -1;
-  enzo::Int h2i = -1;
-  enzo::Int h2ii = -1;
+  int dens = -1;
+  int ge = -1;
+  int te = -1;
+  int vel1 = -1;
+  int vel2 = -1;
+  int vel3 = -1;
+  int b1 = -1;
+  int b2 = -1;
+  int b3 = -1;
+  int cr = -1;
+  int de = -1;
+  int hi = -1;
+  int hii = -1;
+  int hei = -1;
+  int heii = -1;
+  int heiii = -1;
+  int h2i = -1;
+  int h2ii = -1;
 };
 
 struct EOSParams {
-  enzo::Int rank = 3;
-  enzo::Int max_vel_index = 3;
-  enzo::Int hydro_method = 0;
-  enzo::Int equation_of_state = 0;
-  enzo::Int eos_type = 0;
-  enzo::Int dual_energy = 0;
-  enzo::Int use_mhd = 0;
-  enzo::Int use_mhd_ct = 0;
-  enzo::Int pressure_free = 0;
-  enzo::Int multi_species = 0;
-  enzo::Int cr_model = 0;
-  enzo::Int include_crs = 0;
+  int rank = 3;
+  int max_vel_index = 3;
+  int hydro_method = 0;
+  int equation_of_state = 0;
+  int eos_type = 0;
+  int dual_energy = 0;
+  int use_mhd = 0;
+  int use_mhd_ct = 0;
+  int pressure_free = 0;
+  int multi_species = 0;
+  int cr_model = 0;
+  int include_crs = 0;
   Real gamma = static_cast<Real>(5.0 / 3.0);
   Real cr_gamma = static_cast<Real>(4.0 / 3.0);
   Real iso_cs = static_cast<Real>(1.0);
@@ -109,11 +109,11 @@ struct RKEOSResult {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-constexpr bool is_barotropic(enzo::Int eos_type) noexcept {
+constexpr bool is_barotropic(int eos_type) noexcept {
   return (eos_type >= 1 && eos_type <= 5) || (eos_type == 7);
 }
 
-constexpr bool needs_units(enzo::Int eos_type) noexcept {
+constexpr bool needs_units(int eos_type) noexcept {
   return (eos_type == 1) || (eos_type == 2) || (eos_type == 6) || (eos_type == 7);
 }
 
@@ -127,7 +127,7 @@ constexpr Real kinetic_specific(Real vx, Real vy = static_cast<Real>(0),
   return static_cast<Real>(0.5) * (vx * vx + vy * vy + vz * vz);
 }
 
-constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, enzo::Int max_vel_idx,
+constexpr Real kinetic_energy_spec(Real vx, Real vy, Real vz, int max_vel_idx,
                                    bool zeus_hydro) noexcept {
   if (zeus_hydro) {
     return static_cast<Real>(0.0);
@@ -172,7 +172,7 @@ constexpr Real compose_total_energy(Real internal_energy, Real rho, Real vx, Rea
 }
 
 inline Real restore_total_energy(Real ge, Real rho, Real vx, Real vy, Real vz, Real bx, Real by,
-                                 Real bz, enzo::Int rank, bool include_mhd) noexcept {
+                                 Real bz, int rank, bool include_mhd) noexcept {
   Real etot = ge + static_cast<Real>(0.5) * vx * vx;
   if (rank > 1) {
     etot += static_cast<Real>(0.5) * vy * vy;
@@ -247,7 +247,7 @@ inline Real compute_h2_gamma_eff(Real temp, Real num_dens, Real n_h2, Real gamma
 inline void eval(Real &p, Real rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde, Mode mode,
                  const Params &params) noexcept {
   Real poverrho = static_cast<Real>(0.0);
-  const enzo::Int eostype = params.eos_type;
+  const int eostype = params.eos_type;
 
   if (eostype == 0) {
     if (mode == Mode::FromPressureRho) {
@@ -476,9 +476,9 @@ inline Real extract_gas_energy(Real etot, Real ge, Real rho, Real vx, Real vy, R
   if (p.dual_energy != 0) {
     return ge;
   }
-  const bool is_zeus = (p.hydro_method == static_cast<enzo::Int>(Zeus_Hydro));
+  const bool is_zeus = (p.hydro_method == static_cast<int>(Zeus_Hydro));
   Real eint = etot - kinetic_energy_spec(vx, vy, vz, p.max_vel_index, is_zeus);
-  if (p.use_mhd != 0 || p.hydro_method == static_cast<enzo::Int>(MHD_RK) || p.use_mhd_ct != 0) {
+  if (p.use_mhd != 0 || p.hydro_method == static_cast<int>(MHD_RK) || p.use_mhd_ct != 0) {
     eint -= magnetic_specific(rho, bx, by, bz, true);
   }
   return eint;
@@ -556,7 +556,7 @@ inline UnitScale make_unit_scale(FLOAT time) {
   return u;
 }
 
-inline Params make_params(Eint eos_type, const UnitScale &units) noexcept {
+inline Params make_params(int eos_type, const UnitScale &units) noexcept {
   Params params{};
   params.eos_type = eos_type;
   params.gamma = Gamma;
@@ -567,7 +567,7 @@ inline Params make_params(Eint eos_type, const UnitScale &units) noexcept {
   return params;
 }
 
-inline Params make_params_at_time(Eint eos_type, FLOAT time) {
+inline Params make_params_at_time(int eos_type, FLOAT time) {
   UnitScale units{};
   if (needs_units(eos_type)) {
     units = make_unit_scale(time);
@@ -575,17 +575,17 @@ inline Params make_params_at_time(Eint eos_type, FLOAT time) {
   return make_params(eos_type, units);
 }
 
-inline EOSParams make_cell_eos_params_with_units(Eint grid_rank, double denu, double velu,
+inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, double velu,
                                                  Real temp_units = static_cast<Real>(1.0),
                                                  Real min_support_coeff = static_cast<Real>(0.0),
-                                                 Eint include_crs = -1) noexcept {
+                                                 int include_crs = -1) noexcept {
   EOSParams ep{};
   ep.rank = grid_rank;
   ep.max_vel_index = (grid_rank > 1) ? grid_rank : 1;
   if (UseMHD || HydroMethod == HD_RK || HydroMethod == MHD_RK || UseMHDCT) {
     ep.max_vel_index = 3;
   }
-  ep.hydro_method = static_cast<Eint>(HydroMethod);
+  ep.hydro_method = static_cast<int>(HydroMethod);
   ep.equation_of_state = EquationOfState;
   ep.eos_type = EOSType;
   ep.dual_energy = DualEnergyFormalism;
@@ -619,9 +619,9 @@ inline EOSParams make_cell_eos_params_with_units(Eint grid_rank, double denu, do
   return ep;
 }
 
-inline EOSParams make_cell_eos_params(Eint grid_rank, Real temp_units = static_cast<Real>(1.0),
+inline EOSParams make_cell_eos_params(int grid_rank, Real temp_units = static_cast<Real>(1.0),
                                       Real min_support_coeff = static_cast<Real>(0.0),
-                                      Eint include_crs = -1, FLOAT time = static_cast<FLOAT>(1.0)) {
+                                      int include_crs = -1, FLOAT time = static_cast<FLOAT>(1.0)) {
   UnitScale u{};
   if (needs_units(EOSType)) {
     u = make_unit_scale(time);

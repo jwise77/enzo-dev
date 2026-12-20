@@ -26,7 +26,7 @@
 #include "EOS.h"
 #include "HydroMHDRK2Common.h"
 
-Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
+int grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -34,8 +34,8 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
   this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
                       enzo::target::AccessMode::kReadWrite);
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
+      B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
@@ -45,7 +45,7 @@ Eint grid::UpdateMHDPrim(Real **dU, Real c1, Real c2) {
       ENZO_FAIL("Cannot Find Cosmic Rays");
   }
 
-  Eint i, j, k, n, dim, igrid, size, activesize;
+  int i, j, k, n, dim, igrid, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }

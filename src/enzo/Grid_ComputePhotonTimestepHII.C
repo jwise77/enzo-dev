@@ -50,7 +50,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   if (!HasRadiation && !RTFieldsDirty)
     return huge_number;
 
-  Eint i, j, k, index, indexn;
+  int i, j, k, index, indexn;
   Real dt = huge_number, this_dt;
 
   enzo::ctx::PhysicsContextOptions opts;
@@ -62,14 +62,14 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   opts.unit_time_policy = enzo::ctx::TimeEvalPolicy::AtGridTime;
   opts.expansion_time_policy = enzo::ctx::TimeEvalPolicy::AtHalfStep;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint kphHINum = ctx.rt.kphHI;
+  const int size = ctx.size;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int kphHINum = ctx.rt.kphHI;
   const FLOAT a = ctx.units.a;
 
   bool use_gpu_hii = enzo::target::gpu_active() && (GridRank == 3) && (RateData.k1 != nullptr) &&
@@ -105,8 +105,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     // 1. Fast device pre-scan (4-byte D2H): skip temperature & alldt if no cell in I-front range
     const std::int32_t nxy = nx * ny;
     const std::int32_t has_ifront = enzo::exec::parallel_reduce_sum(
-        static_cast<enzo::Int>(nact), std::int32_t(0), kPolicy,
-        [d_kph, nxy, nx, gs0, gs1, gs2, dim0, dim1, Ifront_kph](enzo::Int c_in) noexcept {
+        static_cast<int>(nact), std::int32_t(0), kPolicy,
+        [d_kph, nxy, nx, gs0, gs1, gs2, dim0, dim1, Ifront_kph](int c_in) noexcept {
           const std::int32_t c = static_cast<std::int32_t>(c_in);
           std::int32_t ii, jj, kk;
           enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
@@ -150,9 +150,9 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
       fidx.b2 = ctx.mhd.B2;
       fidx.b3 = ctx.mhd.B3;
     }
-    const Eint dims_arr[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
-    const Eint s_arr[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
-    const Eint e_arr[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
+    const int dims_arr[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
+    const int s_arr[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
+    const int e_arr[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
     const Real a_units_val =
         ComovingCoordinates ? (Real(1.0) / (Real(1.0) + InitialRedshift)) : Real(1.0);
     const enzo::cooling::RateCoolParams rc_prm = enzo::cooling::build_rate_cool_params(
@@ -188,11 +188,11 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     // 3. Populate d_alldt across all cells (ghost zones = -huge_number, active cells exact formula)
     const std::int32_t d01 = dim0 * dim1;
     enzo::exec::parallel_for_1d(
-        static_cast<enzo::Int>(sz_i32), kPolicy,
+        static_cast<int>(sz_i32), kPolicy,
         [d_alldt, d_temp, d_kph, d_hi, d_hii, d_de, d_vx, d_vy, d_vz, d_k1, d_k2, d01, dim0, gs0,
          gs1, gs2, ge0, ge1, ge2, huge_d, Ifront_kph, logtem0_d, logtem9_d, dlogtem_d, nbins_d,
          a3inv_d, a6inv_d, cs_factor_d, gamma_d, csn_d, aye, dxinv_d, dyinv_d,
-         dzinv_d](enzo::Int idx_in) noexcept {
+         dzinv_d](int idx_in) noexcept {
           const std::int32_t idx = static_cast<std::int32_t>(idx_in);
           std::int32_t ii, jj, kk;
           enzo::geo::unflatten_3d_plane(idx, dim0, d01, ii, jj, kk);
@@ -203,7 +203,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
           const Real kv = d_kph[idx];
           const Real tv_c = d_temp[idx];
           if (kv <= Ifront_kph && kv > Real(0.0)) {
-            const Eint nbins_e = static_cast<Eint>(nbins_d);
+            const int nbins_e = static_cast<int>(nbins_d);
             const Real kr1 = enzo::cooling::interp_log_temp_rate(d_k1, tv_c, logtem0_d, logtem9_d,
                                                                  dlogtem_d, nbins_e);
             const Real kr2 = enzo::cooling::interp_log_temp_rate(d_k2, tv_c, logtem0_d, logtem9_d,
@@ -226,9 +226,9 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     // 4. 3^3 weighted average + min-reduction over I-front cells
     const std::int32_t i1_lim = enzo::min(ge0, dim0 - 1);
     const Real dt_min = enzo::exec::parallel_reduce_min(
-        static_cast<enzo::Int>(nact), huge_d, kPolicy,
+        static_cast<int>(nact), huge_d, kPolicy,
         [d_alldt, d_kph, nxy, nx, gs0, gs1, gs2, ge1, ge2, dim0, dim1, i1_lim, Ifront_kph,
-         huge_d](enzo::Int c_in) noexcept {
+         huge_d](int c_in) noexcept {
           const std::int32_t c = static_cast<std::int32_t>(c_in);
           std::int32_t ii, jj, kk;
           enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
@@ -302,7 +302,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   this->ComputeTemperatureField(temperature);
 
-  Eint nbins;
+  int nbins;
   Real dxinv, dyinv, dzinv;
   Real HIIdot, a3inv, a6inv, kr1, kr2, cs;
   Real logtem0, logtem9, dlogtem, cs_factor;
@@ -380,8 +380,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
 
   /* Use a weighted averaged of the timestep in a 3^3 cube */
 
-  Eint i0, j0, k0, i1, j1, k1, ii, jj, kk;
-  Eint imin, nn;
+  int i0, j0, k0, i1, j1, k1, ii, jj, kk;
+  int imin, nn;
   Real weight, kernel2;
 
   const Real kernel[] = {0.25, 0.33, 0.25, 0.33, 0.50, 0.33, 0.25, 0.33, 0.25,

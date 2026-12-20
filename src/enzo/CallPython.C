@@ -26,13 +26,13 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
-                         Eint reset, Eint ParentID, Eint level);
-void ExposeGridHierarchy(Eint NumberOfGrids);
+int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, int &GridID, FLOAT WriteTime,
+                        int reset, int ParentID, int level);
+void ExposeGridHierarchy(int NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 
-Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                Eint from_topgrid) {
+int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+               int from_topgrid) {
 #ifndef USE_PYTHON
   return SUCCESS;
 #else
@@ -54,7 +54,7 @@ Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint l
 
   FLOAT CurrentTime, OldTime;
   Real dtFixed;
-  Eint num_grids, start_index;
+  int num_grids, start_index;
   num_grids = 0;
   start_index = 1;
 
@@ -65,7 +65,7 @@ Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint l
   /* Count the grids */
   /* I think there is a better idiom for this somewhere
        but I couldn't find it, and I think this works     */
-  for (Eint lc = 0; LevelArray[lc] != NULL; lc++) {
+  for (int lc = 0; LevelArray[lc] != NULL; lc++) {
     Temp2 = LevelArray[lc];
     while (Temp2 != NULL) {
       num_grids++;

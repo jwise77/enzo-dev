@@ -26,7 +26,7 @@
 
 /* function prototypes */
 
-Eint InitializeEquilibriumCoolData(FLOAT Time) {
+int InitializeEquilibriumCoolData(FLOAT Time) {
   /* Declarations. */
 
   FLOAT a = 1, dadt;
@@ -47,7 +47,7 @@ Eint InitializeEquilibriumCoolData(FLOAT Time) {
     /* Read rate data, skipping over comments (count first). */
 
     enzo::MemoryLineReader reader(table_text);
-    Eint index = 0;
+    int index = 0;
     char line[MAX_LINE_LENGTH];
     CoolData.NumberOfTemperatureBins = 0;
     while (reader.getline(line, MAX_LINE_LENGTH))

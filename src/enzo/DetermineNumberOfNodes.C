@@ -23,13 +23,13 @@
 #include "CommunicationUtilities.h"
 #include "global_data.h"
 
-Eint DetermineNumberOfNodes(void) {
+int DetermineNumberOfNodes(void) {
   if (NumberOfProcessors == 1) {
     CoresPerNode = 1;
     return NumberOfProcessors;
   }
 
-  Eint i, j, NumberOfNodes = 0;
+  int i, j, NumberOfNodes = 0;
   char *AllHosts = NULL, *UniqueHosts = NULL, hostname[MAX_LINE_LENGTH];
   char host1[MAX_LINE_LENGTH], host2[MAX_LINE_LENGTH];
   bool unique;

@@ -27,23 +27,23 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData) {
+int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, sphere;
+  int dim, ret, sphere;
 
   /* set default parameters */
 
-  Eint NumberOfHalos = 1;
-  Eint RefineAtStart = TRUE;
-  Eint UseParticles = FALSE, UseGas = TRUE;
+  int NumberOfHalos = 1;
+  int RefineAtStart = TRUE;
+  int UseParticles = FALSE, UseGas = TRUE;
   Real MediumTemperature = 1000, MediumDensity = 1.0;
-  Eint GalaxyType[MAX_SPHERES];
+  int GalaxyType[MAX_SPHERES];
   Real HaloDensity[MAX_SPHERES], HaloTemperature[MAX_SPHERES],
       HaloVelocity[MAX_SPHERES][MAX_DIMENSION], HaloSpin[MAX_SPHERES], HaloAngVel[MAX_SPHERES],
       DiskDensity[MAX_SPHERES], DiskTemperature[MAX_SPHERES], DiskMassFraction[MAX_SPHERES],
@@ -125,7 +125,7 @@ Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   if (UsePhysicalUnit) {
     MediumDensity /= DensityUnits;
-    for (Eint sphere = 0; sphere < NumberOfHalos; sphere++) {
+    for (int sphere = 0; sphere < NumberOfHalos; sphere++) {
       HaloDensity[sphere] /= DensityUnits;
       HaloAngVel[sphere] *= TimeUnits;
       DiskDensity[sphere] /= DensityUnits;
@@ -169,7 +169,7 @@ Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
           if (g->GalaxyDiskInitializeGrid(
                   NumberOfHalos, HaloRadius, HaloCoreRadius, HaloDensity, HaloTemperature,
                   HaloPosition, HaloSpin, HaloVelocity, HaloAngVel, HaloMagneticField, DiskRadius,

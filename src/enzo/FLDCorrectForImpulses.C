@@ -33,12 +33,12 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[], Eint level,
-                           Star *AllStars, FLOAT FLDTime, Real dtFLD) {
+int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, Star *AllStars,
+                          FLOAT FLDTime, Real dtFLD) {
   RadiationSourceEntry *RS = NULL;
   Star *cstar = NULL;
 
-  Eint nbins;
+  int nbins;
   FLOAT BirthTime, *Position;
   double Luminosity, LConv, LL[MAX_ENERGY_BINS], sigma;
   Real TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];

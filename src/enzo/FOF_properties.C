@@ -12,14 +12,14 @@
 
 /************************************************************************/
 
-void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Real *pcm, Real *pcmv,
+void get_properties(FOFData D, FOF_particle_data *p, int len, bool subgroup, Real *pcm, Real *pcmv,
                     Real *pmtot, Real *pmstars, Real *pmvir, Real *prvir, Real *pL, Real *pvrms,
                     Real *pspin) {
-  Eint i, k, dim, irvir;
+  int i, k, dim, irvir;
   double s[3], sv[3], L[3], delx[3], delv[3], vrms, spin, mvir, rvir, del;
   double mtot, mtot0, mstars, menc, rho, factor, rho178, r3, e2;
   Real *radius;
-  Eint *pindex;
+  int *pindex;
 
   vrms = 0;
   for (i = 0; i < 3; i++) {
@@ -59,13 +59,13 @@ void get_properties(FOFData D, FOF_particle_data *p, Eint len, bool subgroup, Re
   }
 
   mtot0 = mtot;
-  pindex = new Eint[len];
+  pindex = new int[len];
   radius = new Real[len];
 
   /* Search for iterative center of mass, decreasing sphere radius by
      5% in each step */
 
-  Eint ninside = len;
+  int ninside = len;
   Real rmax;
   bool first = true;
   while (ninside > 2) {

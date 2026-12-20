@@ -36,21 +36,21 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ndim, dim1, dim2, dim3
+        integer(kind=4) ndim, dim1, dim2, dim3
         R_PREC    solution(dim1, dim2, dim3), rhs(dim1, dim2, dim3),
      &          defect(dim1, dim2, dim3), norm
         REAL*8  sum
 c
 c  locals
 c
-        INTG_PREC i, j, k, nthreads
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, nthreads
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC    h1, h2, h3
 
-        nthreads = 1_IKIND
+        nthreads = 1
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768_IKIND) then
+        if (ndim .eq. 3 .and. dim1*dim2*dim3 .ge. 32768) then
 !$        nthreads = enzo_omp_inner_threads()
         endif
 #endif
@@ -359,8 +359,8 @@ c     c) 3D
 c
         if (ndim .eq. 3) then
           sum = 0._RKIND
-          if (nthreads .gt. 1_IKIND .and.
-     &        dim1*dim2*dim3 .ge. 32768_IKIND) then
+          if (nthreads .gt. 1 .and.
+     &        dim1*dim2*dim3 .ge. 32768) then
 !$omp parallel do num_threads(nthreads) default(shared)
 !$omp& private(k, j, i) reduction(+:sum) schedule(static)
             do k=2, dim3-1

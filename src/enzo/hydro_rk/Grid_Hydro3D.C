@@ -30,32 +30,32 @@
 namespace {
 
 template <bool IsMHD>
-Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRank,
-                             Eint GridDimension[], Eint GridStartIndex[], FLOAT *CellLeftEdge[],
-                             FLOAT *CellWidth[], FLOAT Time, Real dtFixed, Real **Prim, Real **dU,
-                             Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Real fluxcoef,
-                             Real min_coeff, Eint fallback) {
+int Compute3DFluxDivergence(grid *this_grid, int ProcessorNumber, int GridRank, int GridDimension[],
+                            int GridStartIndex[], FLOAT *CellLeftEdge[], FLOAT *CellWidth[],
+                            FLOAT Time, Real dtFixed, Real **Prim, Real **dU, Real dt,
+                            fluxes *SubgridFluxes[], int NumberOfSubgrids, Real fluxcoef,
+                            Real min_coeff, int fallback) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  const Eint neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
-  const Eint ntotal = neq + NSpecies + NColor;
+  const int neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
+  const int ntotal = neq + NSpecies + NColor;
 
-  Eint fluxsize = 1;
-  for (Eint dim = 0; dim < GridRank; ++dim) {
+  int fluxsize = 1;
+  for (int dim = 0; dim < GridRank; ++dim) {
     fluxsize *= (GridDimension[dim] - 2 * NumberOfGhostZones + 1);
   }
 
-  const Eint Xactivesize = GridDimension[0] - 2 * NumberOfGhostZones;
-  const Eint Yactivesize = GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1;
-  const Eint Zactivesize = GridDimension[2] > 1 ? GridDimension[2] - 2 * NumberOfGhostZones : 1;
+  const int Xactivesize = GridDimension[0] - 2 * NumberOfGhostZones;
+  const int Yactivesize = GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1;
+  const int Zactivesize = GridDimension[2] > 1 ? GridDimension[2] - 2 * NumberOfGhostZones : 1;
 
   enzo::ScratchScope scratch;
   Real **Flux3D = scratch.alloc<Real *>(static_cast<std::size_t>(ntotal));
   Real *flux_buf = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(ntotal) *
                                               static_cast<std::size_t>(fluxsize));
-  for (Eint field = 0; field < ntotal; ++field) {
+  for (int field = 0; field < ntotal; ++field) {
     Flux3D[field] = flux_buf + static_cast<std::size_t>(field) * static_cast<std::size_t>(fluxsize);
   }
 
@@ -68,16 +68,16 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
   }
 
   using DtdxT = std::conditional_t<IsMHD, FLOAT, Real>;
-  const Eint offset[3] = {1, Xactivesize + 1, (Xactivesize + 1) * (Yactivesize + 1)};
+  const int offset[3] = {1, Xactivesize + 1, (Xactivesize + 1) * (Yactivesize + 1)};
 
-  auto apply_cartesian_flux_div = [&](Eint dim, DtdxT dtdx) {
-    const Eint off = offset[dim];
-    for (Eint field = 0; field < ntotal; ++field) {
-      Eint n = 0;
-      for (Eint k = 0; k < Zactivesize; ++k) {
-        for (Eint j = 0; j < Yactivesize; ++j) {
-          Eint iflux = (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-          for (Eint i = 0; i < Xactivesize; ++i, ++n, ++iflux) {
+  auto apply_cartesian_flux_div = [&](int dim, DtdxT dtdx) {
+    const int off = offset[dim];
+    for (int field = 0; field < ntotal; ++field) {
+      int n = 0;
+      for (int k = 0; k < Zactivesize; ++k) {
+        for (int j = 0; j < Yactivesize; ++j) {
+          int iflux = (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+          for (int i = 0; i < Xactivesize; ++i, ++n, ++iflux) {
             const Real delta = (Flux3D[field][iflux + off] - Flux3D[field][iflux]) * dtdx;
             if (dim == 0) {
               dU[field][n] = -delta;
@@ -90,7 +90,7 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
     }
   };
 
-  auto save_subgrid_fluxes = [&](Eint dim) -> Eint {
+  auto save_subgrid_fluxes = [&](int dim) -> int {
     if (!FluxCorrection) {
       return SUCCESS;
     }
@@ -115,13 +115,13 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
   }
   if constexpr (!IsMHD) {
     if (Coordinate == Spherical) {
-      for (Eint field = 0; field < ntotal; ++field) {
-        Eint n = 0;
-        for (Eint k = 0; k < Zactivesize; ++k) {
-          for (Eint j = 0; j < Yactivesize; ++j) {
-            for (Eint i = 0; i < Xactivesize; ++i, ++n) {
-              const Eint iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-              const Eint i1 = i + GridStartIndex[0];
+      for (int field = 0; field < ntotal; ++field) {
+        int n = 0;
+        for (int k = 0; k < Zactivesize; ++k) {
+          for (int j = 0; j < Yactivesize; ++j) {
+            for (int i = 0; i < Xactivesize; ++i, ++n) {
+              const int iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+              const int i1 = i + GridStartIndex[0];
               const FLOAT xl = CellLeftEdge[0][i1];
               const FLOAT xc = xl + 0.5 * CellWidth[0][i1];
               const FLOAT xr = xl + CellWidth[0][i1];
@@ -136,18 +136,18 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
     }
   } else {
     if (Coordinate == Cylindrical) {
-      Eint n = 0;
-      for (Eint k = 0; k < Zactivesize; ++k) {
-        for (Eint j = 0; j < Yactivesize; ++j) {
-          for (Eint i = 0; i < Xactivesize; ++i, ++n) {
-            const Eint iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-            const Eint i1 = i + GridStartIndex[0];
+      int n = 0;
+      for (int k = 0; k < Zactivesize; ++k) {
+        for (int j = 0; j < Yactivesize; ++j) {
+          for (int i = 0; i < Xactivesize; ++i, ++n) {
+            const int iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+            const int i1 = i + GridStartIndex[0];
             const FLOAT xl = CellLeftEdge[0][i1];
             const FLOAT xc = xl + 0.5 * CellWidth[0][i1];
             const FLOAT xr = xl + CellWidth[0][i1];
             const FLOAT geofacr = xr / xc;
             const FLOAT geofacl = xl / xc;
-            for (Eint field = 0; field < ntotal; ++field) {
+            for (int field = 0; field < ntotal; ++field) {
               dU[field][n] =
                   -(geofacr * Flux3D[field][iflux + 1] - geofacl * Flux3D[field][iflux]) * dtdx;
             }
@@ -173,15 +173,15 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
         apply_cartesian_flux_div(1, dtdx);
       }
       if (Coordinate == Spherical) {
-        for (Eint field = 0; field < ntotal; ++field) {
-          Eint n = 0;
-          for (Eint k = 0; k < Zactivesize; ++k) {
-            for (Eint j = 0; j < Yactivesize; ++j) {
-              for (Eint i = 0; i < Xactivesize; ++i, ++n) {
-                const Eint iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-                const Eint ifluxp1 = iflux + offset[1];
-                const Eint i1 = i + GridStartIndex[0];
-                const Eint j1 = j + GridStartIndex[1];
+        for (int field = 0; field < ntotal; ++field) {
+          int n = 0;
+          for (int k = 0; k < Zactivesize; ++k) {
+            for (int j = 0; j < Yactivesize; ++j) {
+              for (int i = 0; i < Xactivesize; ++i, ++n) {
+                const int iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+                const int ifluxp1 = iflux + offset[1];
+                const int i1 = i + GridStartIndex[0];
+                const int j1 = j + GridStartIndex[1];
                 const FLOAT yl = CellLeftEdge[1][j1];
                 const FLOAT yc = yl + 0.5 * CellWidth[1][j1];
                 const FLOAT yr = yl + CellWidth[1][j1];
@@ -222,15 +222,15 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
     }
     if constexpr (!IsMHD) {
       if (Coordinate == Spherical) {
-        for (Eint field = 0; field < ntotal; ++field) {
-          Eint n = 0;
-          for (Eint k = 0; k < Zactivesize; ++k) {
-            for (Eint j = 0; j < Yactivesize; ++j) {
-              for (Eint i = 0; i < Xactivesize; ++i, ++n) {
-                const Eint iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-                const Eint ifluxp1 = iflux + offset[2];
-                const Eint i1 = i + GridStartIndex[0];
-                const Eint j1 = j + GridStartIndex[1];
+        for (int field = 0; field < ntotal; ++field) {
+          int n = 0;
+          for (int k = 0; k < Zactivesize; ++k) {
+            for (int j = 0; j < Yactivesize; ++j) {
+              for (int i = 0; i < Xactivesize; ++i, ++n) {
+                const int iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+                const int ifluxp1 = iflux + offset[2];
+                const int i1 = i + GridStartIndex[0];
+                const int j1 = j + GridStartIndex[1];
                 const FLOAT xc = CellLeftEdge[0][i1] + 0.5 * CellWidth[0][i1];
                 const FLOAT yc = CellLeftEdge[1][j1] + 0.5 * CellWidth[1][j1];
                 dU[field][n] -=
@@ -242,15 +242,15 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
       }
     } else {
       if (Coordinate == Cylindrical) {
-        Eint n = 0;
-        for (Eint k = 0; k < Zactivesize; ++k) {
-          for (Eint j = 0; j < Yactivesize; ++j) {
-            for (Eint i = 0; i < Xactivesize; ++i, ++n) {
-              const Eint iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
-              const Eint ifluxp1 = iflux + offset[2];
-              const Eint i1 = i + GridStartIndex[0];
+        int n = 0;
+        for (int k = 0; k < Zactivesize; ++k) {
+          for (int j = 0; j < Yactivesize; ++j) {
+            for (int i = 0; i < Xactivesize; ++i, ++n) {
+              const int iflux = i + (Xactivesize + 1) * (j + k * (Yactivesize + 1));
+              const int ifluxp1 = iflux + offset[2];
+              const int i1 = i + GridStartIndex[0];
               const FLOAT xc = CellLeftEdge[0][i1] + 0.5 * CellWidth[0][i1];
-              for (Eint field = 0; field < ntotal; ++field) {
+              for (int field = 0; field < ntotal; ++field) {
                 dU[field][n] -= (Flux3D[field][ifluxp1] - Flux3D[field][iflux]) * dtdx / xc;
               }
             }
@@ -269,8 +269,8 @@ Eint Compute3DFluxDivergence(grid *this_grid, Eint ProcessorNumber, Eint GridRan
 
 }  // namespace
 
-Eint grid::Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
-                   Real fluxcoef, Real min_coeff, Eint fallback) {
+int grid::Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], int NumberOfSubgrids,
+                  Real fluxcoef, Real min_coeff, int fallback) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -279,8 +279,8 @@ Eint grid::Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Ein
       dtFixed, Prim, dU, dt, SubgridFluxes, NumberOfSubgrids, fluxcoef, min_coeff, fallback);
 }
 
-Eint grid::MHD3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], Eint NumberOfSubgrids,
-                 Real fluxcoef, Real min_coeff, Eint fallback) {
+int grid::MHD3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], int NumberOfSubgrids,
+                Real fluxcoef, Real min_coeff, int fallback) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }

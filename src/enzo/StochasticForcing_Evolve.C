@@ -31,10 +31,10 @@ void StochasticForcing::Evolve(Real dt) {
          * drift and diffusion coefficients given eq (J.41)
          * */
 
-      for (Eint dim = 0; dim < SpectralRank; dim++) {
+      for (int dim = 0; dim < SpectralRank; dim++) {
         DriftCoeff[dim] = exp(-dt / AutoCorrlTime[dim]);
         DiffCoeff[dim] = sqrt(1 - DriftCoeff[dim] * DriftCoeff[dim]);
-        for (Eint n = 0, m = 0; n < NumModes; n++)
+        for (int n = 0, m = 0; n < NumModes; n++)
           if (mask[n]) {
             SpectrumEven[dim][m] =
                 DriftCoeff[dim] * SpectrumEven[dim][m] + DiffCoeff[dim] * InjectionEven[dim][n];
@@ -47,9 +47,9 @@ void StochasticForcing::Evolve(Real dt) {
     } else {
       /* increment forcing spectrum (drift only) */
 
-      for (Eint dim = 0; dim < SpectralRank; dim++) {
+      for (int dim = 0; dim < SpectralRank; dim++) {
         DriftCoeff[dim] = exp(-dt / AutoCorrlTime[dim]);
-        for (Eint m = 0; m < NumNonZeroModes; m++) {
+        for (int m = 0; m < NumNonZeroModes; m++) {
           SpectrumEven[dim][m] = DriftCoeff[dim] * SpectrumEven[dim][m];
           SpectrumOdd[dim][m] = DriftCoeff[dim] * SpectrumOdd[dim][m];
         }
@@ -65,7 +65,7 @@ void StochasticForcing::Evolve(Real dt) {
 //
 void StochasticForcing::Inject(void) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    Eint i, j, k, n, dim;
+    int i, j, k, n, dim;
     Real a, b, contr;
 
     /* compute Gaussian deviates */
@@ -144,10 +144,10 @@ void StochasticForcing::Inject(void) {
 }
 
 Real StochasticForcing::RMS(void) {
-  Eint m;
+  int m;
   Real sum_even = 0.0, sum_odd = 0.0;
 
-  for (Eint dim = 0; dim < SpectralRank; dim++) {
+  for (int dim = 0; dim < SpectralRank; dim++) {
     for (m = 0; m < NumNonZeroModes; m++)
       sum_even += SpectrumEven[dim][m] * SpectrumEven[dim][m];
     for (m = 0; m < NumNonZeroModes; m++)

@@ -33,10 +33,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity,
-                                Real KHInnerInternalEnergy, Real KHOuterInternalEnergy,
-                                Real KHPerturbationAmplitude, Real KHInnerVx, Real KHOuterVx,
-                                Real KHInnerPressure, Real KHOuterPressure, Real KHRampWidth) {
+int grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity, Real KHInnerInternalEnergy,
+                               Real KHOuterInternalEnergy, Real KHPerturbationAmplitude,
+                               Real KHInnerVx, Real KHOuterVx, Real KHInnerPressure,
+                               Real KHOuterPressure, Real KHRampWidth) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -47,7 +47,7 @@ Eint grid::KHInitializeGridRamp(Real KHInnerDensity, Real KHOuterDensity,
     ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
   }
 
-  Eint i, j, k, n = 0;
+  int i, j, k, n = 0;
   FLOAT x, y, KHRampWidth2, DensityDiff, VelocityDiff;
   KHRampWidth2 = KHRampWidth * KHRampWidth;
   DensityDiff = (KHInnerDensity - KHOuterDensity);

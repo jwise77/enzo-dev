@@ -27,12 +27,12 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
-Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGridList *list,
-                                          boundary_type LeftBoundaryCondition[],
-                                          boundary_type RightBoundaryCondition[]) {
+int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGridList *list,
+                                         boundary_type LeftBoundaryCondition[],
+                                         boundary_type RightBoundaryCondition[]) {
   /* declarations */
 
-  Eint index, n, i1, j1, k1, i, j, k, dim, istart[] = {0, 0, 0}, iend[] = {0, 0, 0};
+  int index, n, i1, j1, k1, i, j, k, dim, istart[] = {0, 0, 0}, iend[] = {0, 0, 0};
   FLOAT Left, Right;
   ChainingMeshLink *current_link;
   std::vector<grid *> TempList;
@@ -50,7 +50,7 @@ Eint grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGr
 
   /* Compute start and end indices of. */
 
-  Eint OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
+  int OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
   for (dim = 0; dim < GridRank; dim++) {
     /* Compute Left and Right edge of this grid.
        Use the GravitatingMassFieldLeftEdge and RightEdge because

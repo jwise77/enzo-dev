@@ -129,17 +129,17 @@
 
 !  General Arguments
 
-    INTG_PREC, intent(in) :: in, jn, kn, is, js, ks, ie, je, ke, nratec, &
-      imethod, idual, iexpand, ih2co, ipiht, ispecies, imetal, idim, &
-      iradtype, nfreq, imetalregen, iradshield, iradtrans, &
-      iradcoupled, iradstep, n_xe, imcool, idust, irt_honly, &
-      igammah, ih2optical, iciecool, ithreebody, imax, &
-      ndratec
+    integer(kind=4), intent(in) :: in, jn, kn, is, js, ks, ie, je, ke, nratec, &
+                                   imethod, idual, iexpand, ih2co, ipiht, ispecies, imetal, idim, &
+                                   iradtype, nfreq, imetalregen, iradshield, iradtrans, &
+                                   iradcoupled, iradstep, n_xe, imcool, idust, irt_honly, &
+                                   igammah, ih2optical, iciecool, ithreebody, imax, &
+                                   ndratec
     R_PREC, intent(in) :: dx
     R_PREC, intent(in) :: dt, aye, temstart, temend, eta1, eta2, gamma, &
       utim, uxyz, uaye, urho, utem, fh, dtoh, xe_start, xe_end, &
       dtemstart, dtemend, z_solar, redshift
-    INTG_PREC, intent(out) :: ierr
+    integer(kind=4), intent(out) :: ierr
 
 !  Density, energy and velocity fields fields
 
@@ -177,8 +177,8 @@
 
 !  Cloudy cooling data
 
-    INTG_PREC, intent(in) :: icmbTfloor, iClHeat, clGridRank, clDataSize
-    INTG_PREC, intent(in) :: clGridDim(clGridRank)
+    integer(kind=4), intent(in) :: icmbTfloor, iClHeat, clGridRank, clDataSize
+    integer(kind=4), intent(in) :: clGridDim(clGridRank)
     R_PREC, intent(in) :: clEleFra
     R_PREC, intent(in) :: clPar1(clGridDim(1)), clPar2(clGridDim(2)), &
       clPar3(clGridDim(3)), clPar4(clGridDim(4)), &
@@ -187,7 +187,7 @@
 
 !  Parameters
 
-    INTG_PREC, parameter :: itmax = 10000
+    integer(kind=4), parameter :: itmax = 10000
 
 #ifdef CONFIG_BFLOAT_4
     R_PREC, parameter :: tolerance = 1.0e-5_RKIND
@@ -199,9 +199,9 @@
 
 !  Locals
 
-    INTG_PREC :: i, j, k, iter, nthreads
-!$  INTG_PREC, external :: enzo_omp_inner_threads
-    INTG_PREC :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
+    integer(kind=4) :: i, j, k, iter, nthreads
+!$  integer(kind=4), external :: enzo_omp_inner_threads
+    integer(kind=4) :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
     R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, dx_cgs
     real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
@@ -209,7 +209,7 @@
 
     !  row temporaries
 
-    INTG_PREC, dimension(:), allocatable :: indixe
+    integer(kind=4), dimension(:), allocatable :: indixe
     R_PREC, dimension(:), allocatable :: &
       t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
       tdust, metallicity, rhoH
@@ -238,7 +238,7 @@
 
     !  Iteration mask
 
-    LOGIC_PREC, allocatable :: itmask(:)
+    logical(kind=4), allocatable :: itmask(:)
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -273,15 +273,15 @@
                          is, ie, js, je, ks, ke, &
                          in, jn, kn, ispecies, imetal)
 
-    nthreads = 1_IKIND
-    if ((ke - ks + 1_IKIND) .ge. 4_IKIND .and. &
-        (imcool .ne. 2_IKIND .or. imetalregen .eq. 0_IKIND)) then
+    nthreads = 1
+    if ((ke - ks + 1) .ge. 4 .and. &
+        (imcool .ne. 2 .or. imetalregen .eq. 0)) then
 !$    nthreads = enzo_omp_inner_threads()
     end if
 
 !  Loop over zones, and do an entire i-column in one go
 
-!$omp parallel if (nthreads .gt. 1_IKIND) num_threads(nthreads) &
+!$omp parallel if (nthreads .gt. 1) num_threads(nthreads) &
 !$omp& default(shared) &
 !$omp& private(i, j, k, iter, ttmin, energy, comp1, comp2, olddtit, &
 !$omp& heq1, heq2, eqk221, eqk222, eqk131, eqk132, eqt1, eqt2, eqtdef, &
@@ -792,7 +792,7 @@
 !$omp end critical
       end if
 
-      if (iter .gt. itmax/2_IKIND) then
+      if (iter .gt. itmax/2) then
 !$omp critical
         write (output_unit, *) "MULTI_COOL iter,j,k =", iter, j, k
 !$omp end critical

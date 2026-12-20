@@ -55,7 +55,7 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 !     Temp       - fluid temperature
 !     kappaE     - Energy mean absorption coefficient in cell
 !     adjvec     - Schur complement adjustment vector (for diagonal)
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -96,12 +96,12 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, yrface, x1s, x1e
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr, zrface, x2s, x2e
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, yrface, x1s, x1e
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr, zrface, x2s, x2e
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy, dz, dt, theta
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
@@ -118,7 +118,7 @@ subroutine gFLDProblem_MatrixEntries_3D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: c, pi, StBz, dxi, dyi, dzi, dtfac
   R_PREC :: Egf, omega, R, sigT, AGradEg, Tf
   R_PREC :: Dlim
@@ -546,7 +546,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 !     Temp       - fluid temperature
 !     kappaE     - Energy mean absorption coefficient in cell
 !     adjvec     - Schur complement adjustment vector (for diagonal)
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -587,11 +587,11 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, yrface, x1s, x1e
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, yrface, x1s, x1e
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy, dt, theta
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
@@ -604,7 +604,7 @@ subroutine gFLDProblem_MatrixEntries_2D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j
+  integer(kind=4) :: i, j
   R_PREC :: c, pi, StBz, dxi, dyi, dtfac
   R_PREC :: Egf, omega, R, sigT, AGradEg, Tf
   R_PREC :: Dlim
@@ -914,7 +914,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 !     Temp       - fluid temperature
 !     kappaE     - Energy mean absorption coefficient in cell
 !     adjvec     - Schur complement adjustment vector (for diagonal)
-!     LimType    - INTG_PREC flag denoting type of flux limiter:
+!     LimType    - integer(kind=4) flag denoting type of flux limiter:
 !                       0 -> standard Levermore-Pomraning lim. (LP, 1981)
 !                       1 -> rational approx. to LP lim. (LP, 1981)
 !                       2 -> Larsen n=2 limiter
@@ -955,10 +955,10 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: LimType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
-  INTG_PREC, intent(in) :: Model
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: LimType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, xrface, x0s, x0e
+  integer(kind=4), intent(in) :: Model
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dt, theta
   R_PREC, intent(in) :: aUnits, LenUnits, EgUnits
@@ -969,7 +969,7 @@ subroutine gFLDProblem_MatrixEntries_1D(matentries, EgCur, EgOld, Temp, &
 
 !--------------
 ! locals
-  INTG_PREC :: i
+  integer(kind=4) :: i
   R_PREC :: c, pi, StBz, dxi, dtfac
   R_PREC :: Egf, omega, R, sigT, AGradEg, Tf
   R_PREC :: Dlim

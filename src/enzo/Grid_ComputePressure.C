@@ -31,11 +31,11 @@
 
 /* function prototypes */
 
-Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient,
-                           Eint IncludeCRs) {
+int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyCoefficient,
+                          int IncludeCRs) {
   /* declarations */
 
-  Eint i, size = 1;
+  int i, size = 1;
 
   /* Error Check */
 
@@ -59,12 +59,12 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
 
   /* Compute the size of the grid. */
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find fields: density, total energy, velocity1-3, magnetic fields, cosmic rays. */
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num, PhiNum, CRNum) == FAIL) {
     if (enzo_omp::in_parallel()) {
@@ -81,13 +81,13 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
   const bool use_dual = (DualEnergyFormalism != 0);
   const enzo::eos::Params eos_params = enzo::eos::make_params_at_time(EOSType, time);
 
-  auto load_field = [&](Eint field_idx, Eint cell_idx) -> Real {
+  auto load_field = [&](int field_idx, int cell_idx) -> Real {
     if (no_interp) {
       return BaryonField[field_idx][cell_idx];
     }
     return coef * BaryonField[field_idx][cell_idx] + coefold * OldBaryonField[field_idx][cell_idx];
   };
-  auto load_bfield = [&](Eint field_idx, Eint cell_idx) -> Real {
+  auto load_bfield = [&](int field_idx, int cell_idx) -> Real {
     if (no_interp || OldBaryonField[field_idx] == NULL) {
       return BaryonField[field_idx][cell_idx];
     }
@@ -104,7 +104,7 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 4096) num_threads(inner_nt) schedule(static)
 #endif
-  for (Eint ci = 0; ci < size; ci++) {
+  for (int ci = 0; ci < size; ci++) {
     const Real l_density = load_field(DensNum, ci);
     if (EquationOfState == 1) {
       pressure[ci] = IsothermalSoundSpeed * IsothermalSoundSpeed * l_density;
@@ -156,7 +156,7 @@ Eint grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergy
 
     /* Find Multi-species fields. */
 
-    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
         HDINum;
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                               H2IINum, DINum, DIINum, HDINum) == FAIL) {

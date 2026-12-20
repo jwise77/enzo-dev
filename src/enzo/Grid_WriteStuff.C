@@ -21,15 +21,15 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
-Eint grid::WriteStuff(FILE *fptr, char *base_name, Eint grid_id) {
-  Eint dim;
+int grid::WriteStuff(FILE *fptr, char *base_name, int grid_id) {
+  int dim;
 
   /* make sure quantities defined at least for 3d */
 

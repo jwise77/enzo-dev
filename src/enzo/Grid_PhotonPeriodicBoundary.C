@@ -25,8 +25,8 @@
 #include "PhotonPackage.h"
 #include "RadiativeTransferRayTables.h"
 
-Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, PhotonRaySlot &ray,
-                                  grid *&MoveToGrid, const Real *DomainWidth, Eint &DeleteMe) {
+int grid::PhotonPeriodicBoundary(int &cindex, FLOAT *r, int *g, FLOAT *s, PhotonRaySlot &ray,
+                                 grid *&MoveToGrid, const Real *DomainWidth, int &DeleteMe) {
   if (enzo_rt::PointInsideDomain(r, DomainLeftEdge, DomainRightEdge))
     return TRUE;
 
@@ -44,7 +44,7 @@ Eint grid::PhotonPeriodicBoundary(Eint &cindex, FLOAT *r, Eint *g, FLOAT *s, Pho
       ray.source_pos(dim) += delta;
       r[dim] += delta;
       s[dim] += delta;
-      const Eint ncells = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+      const int ncells = GridEndIndex[dim] - GridStartIndex[dim] + 1;
       g[dim] += (delta > FLOAT(0)) ? ncells : -ncells;
     }
   }

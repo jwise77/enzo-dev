@@ -7,18 +7,18 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
-Eint cons_plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq, char direc);
-Eint ppm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq);
-Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize);
-Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize);
+int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
+int cons_plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq, char direc);
+int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq);
+int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize);
+int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize);
 
-Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
-Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
-Eint llf(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize);
-Eint hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
-Eint hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
-Eint llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, Eint ActiveSize);
+int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
+int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
+int llf(Real **FluxLine, Real **priml, Real **primr, int ActiveSize);
+int hll_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
+int hlld_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
+int llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real **prim, int ActiveSize);
 
 namespace enzo {
 namespace rk {
@@ -30,16 +30,16 @@ enum class ReconKind : std::uint8_t {
 };
 
 template <bool IsMHD, ReconKind Recon, bool AllowConsPLM, bool AllowCudaPLM, typename SolverFn>
-Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **species, Real **colors,
-                             Real **FluxLine, Eint ActiveSize, char direc, SolverFn solver_fn) {
-  const Eint neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
-  const Eint idual = (DualEnergyFormalism) ? 1 : 0;
-  const Eint neq_prim = neq - idual;
+int ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **species, Real **colors,
+                            Real **FluxLine, int ActiveSize, char direc, SolverFn solver_fn) {
+  const int neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
+  const int idual = (DualEnergyFormalism) ? 1 : 0;
+  const int neq_prim = neq - idual;
 
   if constexpr (Recon == ReconKind::kZero) {
-    for (Eint field = 0; field < neq_prim; ++field) {
-      for (Eint i = 0; i < ActiveSize + 1; ++i) {
-        const Eint iprim = i + NumberOfGhostZones - 1;
+    for (int field = 0; field < neq_prim; ++field) {
+      for (int i = 0; i < ActiveSize + 1; ++i) {
+        const int iprim = i + NumberOfGhostZones - 1;
         priml[field][i] = prim[field][iprim];
         primr[field][i] = prim[field][iprim + 1];
       }
@@ -60,8 +60,8 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
     if (ppm(prim, priml, primr, ActiveSize, neq_prim) == FAIL) {
       return FAIL;
     }
-    for (Eint field = 0; field < neq_prim; ++field) {
-      for (Eint i = 0; i < ActiveSize + 1; ++i) {
+    for (int field = 0; field < neq_prim; ++field) {
+      for (int i = 0; i < ActiveSize + 1; ++i) {
         priml[field][i] = priml[field][i + 1];
         primr[field][i] = primr[field][i + 1];
       }
@@ -74,36 +74,36 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
 
   if constexpr (Recon == ReconKind::kZero) {
     if (NSpecies > 0) {
-      for (Eint i = 0; i < ActiveSize + 1; ++i) {
-        const Eint iprim = i + NumberOfGhostZones - 1;
-        for (Eint field = 0; field < NSpecies; ++field) {
+      for (int i = 0; i < ActiveSize + 1; ++i) {
+        const int iprim = i + NumberOfGhostZones - 1;
+        for (int field = 0; field < NSpecies; ++field) {
           species[field][i] = (FluxLine[iD][i] >= 0) ? prim[field + neq_prim][iprim]
                                                      : prim[field + neq_prim][iprim + 1];
         }
         if (NoMultiSpeciesButColors != TRUE) {
           Real sum = 0.0;
-          for (Eint field = 0; field < NSpecies; ++field) {
+          for (int field = 0; field < NSpecies; ++field) {
             sum += species[field][i];
           }
           if (sum > static_cast<Real>(0.0)) {
-            for (Eint field = 0; field < NSpecies; ++field) {
+            for (int field = 0; field < NSpecies; ++field) {
               species[field][i] /= sum;
             }
           }
         }
-        for (Eint field = 0; field < NSpecies; ++field) {
+        for (int field = 0; field < NSpecies; ++field) {
           FluxLine[field + neq][i] = FluxLine[iD][i] * species[field][i];
         }
       }
     }
     if (NColor > 0) {
-      for (Eint i = 0; i < ActiveSize + 1; ++i) {
-        const Eint iprim = i + NumberOfGhostZones - 1;
-        for (Eint field = 0; field < NColor; ++field) {
+      for (int i = 0; i < ActiveSize + 1; ++i) {
+        const int iprim = i + NumberOfGhostZones - 1;
+        for (int field = 0; field < NColor; ++field) {
           colors[field][i] = (FluxLine[iD][i] >= 0) ? prim[field + neq_prim + NSpecies][iprim]
                                                     : prim[field + neq_prim + NSpecies][iprim + 1];
         }
-        for (Eint field = 0; field < NColor; ++field) {
+        for (int field = 0; field < NColor; ++field) {
           FluxLine[field + neq + NSpecies][i] = FluxLine[iD][i] * colors[field][i];
         }
       }
@@ -111,16 +111,16 @@ Eint ReconstructAndSolveLine(Real **prim, Real **priml, Real **primr, Real **spe
   } else {
     if (NSpecies > 0) {
       plm_species(prim, neq_prim, species, FluxLine[iD], ActiveSize);
-      for (Eint field = neq; field < neq + NSpecies; ++field) {
-        for (Eint i = 0; i < ActiveSize + 1; ++i) {
+      for (int field = neq; field < neq + NSpecies; ++field) {
+        for (int i = 0; i < ActiveSize + 1; ++i) {
           FluxLine[field][i] = FluxLine[iD][i] * species[field - neq][i];
         }
       }
     }
     if (NColor > 0) {
       plm_color(prim, neq_prim, colors, FluxLine[iD], ActiveSize);
-      for (Eint field = neq + NSpecies; field < neq + NSpecies + NColor; ++field) {
-        for (Eint i = 0; i < ActiveSize + 1; ++i) {
+      for (int field = neq + NSpecies; field < neq + NSpecies + NColor; ++field) {
+        for (int i = 0; i < ActiveSize + 1; ++i) {
           FluxLine[field][i] = FluxLine[iD][i] * colors[field - neq - NSpecies][i];
         }
       }

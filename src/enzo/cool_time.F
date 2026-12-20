@@ -32,7 +32,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke,
      &          idual, iexpand, nratec, idim, imethod, igammah
         R_PREC    dt, aye, temstart, temend, fh, utem, urho, gammaha,
      &          eta1, eta2, gamma, coola(nratec), mu
@@ -42,17 +42,17 @@ c
 c
 c  Parameters
 c
-        INTG_PREC ijk
+        integer(kind=4) ijk
         parameter (ijk = MAX_ANY_SINGLE_DIRECTION)
 c
 c  Locals
 c
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
         R_PREC    energy
 c
 c  Slice locals
 c
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk), p2d(ijk),
      &       dtit(ijk), ttot(ijk), edot(ijk), tgas(ijk), tgasold(ijk),
      &       cool(ijk)
@@ -75,7 +75,7 @@ c        Compute the cooling rate on a slice
 c
             call cool1d(d, e, ge, u, v, w,
      &                  in, jn, kn, nratec, idual, idim, imethod,
-     &                  1_IKIND, igammah,
+     &                  1, igammah,
      &                  is, ie, j, k,
      &                  temstart, temend, fh, utem, urho, aye,
      &                  eta1, eta2, gamma, coola, gammaha,

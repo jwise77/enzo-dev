@@ -29,14 +29,14 @@
 
 // function prototypes
 
-Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IEConstant,
-                                                 Real EgConstant, Eint GreyMarshDir, Eint local) {
+int grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IEConstant,
+                                                Real EgConstant, int GreyMarshDir, int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroGreyMarshakWaveInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  Eint NewData = TRUE;
+  int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -48,13 +48,13 @@ Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECo
   const enzo::init::FieldSchema schema =
       enzo::init::BuildRadHydroFLDFieldSchema(false, false, false, false);
   this->ApplyFieldSchema(schema);
-  const Eint RhoNum = schema.find_or_zero(Density);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint IENum = schema.find_or_zero(InternalEnergy);
-  const Eint V0Num = schema.find_or_zero(Velocity1);
-  const Eint V1Num = schema.find_or_zero(Velocity2);
-  const Eint V2Num = schema.find_or_zero(Velocity3);
-  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
+  const int RhoNum = schema.find_or_zero(Density);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int IENum = schema.find_or_zero(InternalEnergy);
+  const int V0Num = schema.find_or_zero(Velocity1);
+  const int V1Num = schema.find_or_zero(Velocity2);
+  const int V2Num = schema.find_or_zero(Velocity3);
+  const int EgNum = schema.find_or_zero(RadiationFreq0);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
@@ -79,8 +79,8 @@ Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECo
   }
 
   // compute size of fields
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   // allocate fields
@@ -90,7 +90,7 @@ Eint grid::RadHydroGreyMarshakWaveInitializeGrid(Real DensityConstant, Real IECo
     // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy, electron density, chemical species
 
-    Eint i, j, k;
+    int i, j, k;
 
     Real Vxconstant = 0.0;
     Real Vyconstant = 0.0;

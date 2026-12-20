@@ -25,11 +25,11 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint Star::Accrete(void) {
+int Star::Accrete(void) {
   if (this->CurrentGrid == NULL || (this->naccretions == 0 && fabs(this->DeltaMass) < tiny_number))
     return SUCCESS;
 
-  Eint dim, i, n, count;
+  int dim, i, n, count;
   FLOAT time = CurrentGrid->Time;
   Real dt = CurrentGrid->dtFixed;
   Real this_dt = 0.0;

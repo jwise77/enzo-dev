@@ -11,33 +11,31 @@
 #include "EnzoDirectionalAxis.h"
 #include "EnzoScratchPool.h"
 
-Eint HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
-               Real **FluxLine, Eint ActiveSize, Real dtdx, char direc, Eint ij, Eint ik,
-               Eint fallback);
-Eint MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
-             Real **FluxLine, Eint ActiveSize, Real dtdx, char direc, Eint jj, Eint kk,
-             Eint fallback);
+int HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
+              Real **FluxLine, int ActiveSize, Real dtdx, char direc, int ij, int ik, int fallback);
+int MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors, Real **FluxLine,
+            int ActiveSize, Real dtdx, char direc, int jj, int kk, int fallback);
 
 namespace enzo {
 namespace rk {
 
 template <int Axis, bool IsMHD>
-Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridStartIndex[],
-                    Real dtdx, Real min_coeff, Eint fallback) {
-  const Eint neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
-  const Eint idual = (DualEnergyFormalism) ? 1 : 0;
-  const Eint ntotal = neq + NSpecies + NColor;
-  const Eint nprim_total = ntotal - idual;
-  const Eint nprim_core = neq - idual;
+int SweepDirection(Real **Prim, Real **Flux3D, int GridDimension[], int GridStartIndex[], Real dtdx,
+                   Real min_coeff, int fallback) {
+  const int neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
+  const int idual = (DualEnergyFormalism) ? 1 : 0;
+  const int ntotal = neq + NSpecies + NColor;
+  const int nprim_total = ntotal - idual;
+  const int nprim_core = neq - idual;
 
-  const Eint active_size[3] = {
+  const int active_size[3] = {
       GridDimension[0] - 2 * NumberOfGhostZones,
       GridDimension[1] > 1 ? GridDimension[1] - 2 * NumberOfGhostZones : 1,
       GridDimension[2] > 1 ? GridDimension[2] - 2 * NumberOfGhostZones : 1,
   };
-  const Eint line_active = active_size[Axis];
-  const Eint line_dim = GridDimension[Axis];
-  const Eint extra = (ReconstructionMethod == PPM) ? 1 : 0;
+  const int line_active = active_size[Axis];
+  const int line_dim = GridDimension[Axis];
+  const int extra = (ReconstructionMethod == PPM) ? 1 : 0;
 
   enzo::ScratchScope scratch;
   Real **FluxLine = scratch.alloc<Real *>(static_cast<std::size_t>(ntotal));
@@ -53,31 +51,31 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
   const std::size_t rec_len = static_cast<std::size_t>(line_active + 1 + extra);
 
   Real *flux_buf = scratch.alloc<Real>(static_cast<std::size_t>(ntotal) * flux_len);
-  for (Eint field = 0; field < ntotal; ++field) {
+  for (int field = 0; field < ntotal; ++field) {
     FluxLine[field] = flux_buf + static_cast<std::size_t>(field) * flux_len;
   }
 
   Real *prim1_buf = scratch.alloc<Real>(static_cast<std::size_t>(nprim_total) * prim_len);
-  for (Eint field = 0; field < nprim_total; ++field) {
+  for (int field = 0; field < nprim_total; ++field) {
     Prim1[field] = prim1_buf + static_cast<std::size_t>(field) * prim_len;
   }
 
   Real *priml_buf = scratch.alloc<Real>(static_cast<std::size_t>(nprim_core) * rec_len);
   Real *primr_buf = scratch.alloc<Real>(static_cast<std::size_t>(nprim_core) * rec_len);
-  for (Eint field = 0; field < nprim_core; ++field) {
+  for (int field = 0; field < nprim_core; ++field) {
     priml[field] = priml_buf + static_cast<std::size_t>(field) * rec_len;
     primr[field] = primr_buf + static_cast<std::size_t>(field) * rec_len;
   }
 
   if (NSpecies > 0) {
     Real *sp_buf = scratch.alloc<Real>(static_cast<std::size_t>(NSpecies) * flux_len);
-    for (Eint field = 0; field < NSpecies; ++field) {
+    for (int field = 0; field < NSpecies; ++field) {
       species[field] = sp_buf + static_cast<std::size_t>(field) * flux_len;
     }
   }
   if (NColor > 0) {
     Real *col_buf = scratch.alloc<Real>(static_cast<std::size_t>(NColor) * flux_len);
-    for (Eint field = 0; field < NColor; ++field) {
+    for (int field = 0; field < NColor; ++field) {
       colors[field] = col_buf + static_cast<std::size_t>(field) * flux_len;
     }
   }
@@ -87,10 +85,10 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
   constexpr auto kInv = enzo::axis::kInvCyclicMap[Axis];
   constexpr char kDir = enzo::axis::kDirChar[Axis];
 
-  const Eint v_idx[3] = {ivx, ivy, ivz};
-  const Eint b_idx[3] = {iBx, iBy, iBz};
-  const Eint s_flux_idx[3] = {iS1, iS2, iS3};
-  const Eint b_flux_idx[3] = {iBx, iBy, iBz};
+  const int v_idx[3] = {ivx, ivy, ivz};
+  const int b_idx[3] = {iBx, iBy, iBz};
+  const int s_flux_idx[3] = {iS1, iS2, iS3};
+  const int b_flux_idx[3] = {iBx, iBy, iBz};
 
   // Outer loop axes preserve exact original sweep traversal order:
   //   Axis 0: outer k (2), inner j (1)
@@ -99,21 +97,21 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
   constexpr int kOuterAxis = (Axis == 2) ? 1 : 2;
   constexpr int kInnerAxis = (Axis == 0) ? 1 : 0;
 
-  const Eint grid_stride[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
-  const Eint flux_stride[3] = {
+  const int grid_stride[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const int flux_stride[3] = {
       1,
       active_size[0] + 1,
       (active_size[0] + 1) * (active_size[1] + 1),
   };
 
-  for (Eint out_i = 0; out_i < active_size[kOuterAxis]; ++out_i) {
-    for (Eint in_i = 0; in_i < active_size[kInnerAxis]; ++in_i) {
-      const Eint base_grid = (out_i + GridStartIndex[kOuterAxis]) * grid_stride[kOuterAxis] +
-                             (in_i + GridStartIndex[kInnerAxis]) * grid_stride[kInnerAxis];
-      const Eint line_grid_stride = grid_stride[Axis];
+  for (int out_i = 0; out_i < active_size[kOuterAxis]; ++out_i) {
+    for (int in_i = 0; in_i < active_size[kInnerAxis]; ++in_i) {
+      const int base_grid = (out_i + GridStartIndex[kOuterAxis]) * grid_stride[kOuterAxis] +
+                            (in_i + GridStartIndex[kInnerAxis]) * grid_stride[kInnerAxis];
+      const int line_grid_stride = grid_stride[Axis];
 
-      for (Eint s = 0; s < line_dim; ++s) {
-        const Eint igrid = base_grid + s * line_grid_stride;
+      for (int s = 0; s < line_dim; ++s) {
+        const int igrid = base_grid + s * line_grid_stride;
         const Real rho = Prim[iden][igrid];
         const Real vx = Prim[v_idx[kCyc[0]]][igrid];
         const Real vy = Prim[v_idx[kCyc[1]]][igrid];
@@ -180,9 +178,9 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
       }
 
       // Copy species & color fields
-      for (Eint field = neq; field < ntotal; ++field) {
-        for (Eint s = 0; s < line_dim; ++s) {
-          const Eint igrid = base_grid + s * line_grid_stride;
+      for (int field = neq; field < ntotal; ++field) {
+        for (int s = 0; s < line_dim; ++s) {
+          const int igrid = base_grid + s * line_grid_stride;
           Prim1[field - idual][s] = Prim[field][igrid];
         }
       }
@@ -201,18 +199,18 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
         }
       }
 
-      const Eint base_flux = out_i * flux_stride[kOuterAxis] + in_i * flux_stride[kInnerAxis];
-      const Eint line_flux_stride = flux_stride[Axis];
+      const int base_flux = out_i * flux_stride[kOuterAxis] + in_i * flux_stride[kInnerAxis];
+      const int line_flux_stride = flux_stride[Axis];
 
       if constexpr (Axis == 0) {
-        for (Eint field = 0; field < ntotal; ++field) {
-          for (Eint s = 0; s < line_active + 1; ++s) {
+        for (int field = 0; field < ntotal; ++field) {
+          for (int s = 0; s < line_active + 1; ++s) {
             Flux3D[field][base_flux + s * line_flux_stride] = FluxLine[field][s];
           }
         }
       } else {
-        for (Eint s = 0; s < line_active + 1; ++s) {
-          const Eint iflux = base_flux + s * line_flux_stride;
+        for (int s = 0; s < line_active + 1; ++s) {
+          const int iflux = base_flux + s * line_flux_stride;
           Flux3D[iD][iflux] = FluxLine[iD][s];
           Flux3D[iS1][iflux] = FluxLine[s_flux_idx[kInv[0]]][s];
           Flux3D[iS2][iflux] = FluxLine[s_flux_idx[kInv[1]]][s];
@@ -230,7 +228,7 @@ Eint SweepDirection(Real **Prim, Real **Flux3D, Eint GridDimension[], Eint GridS
               Flux3D[iCR][iflux] = FluxLine[iCR][s];
             }
           }
-          for (Eint field = neq; field < ntotal; ++field) {
+          for (int field = neq; field < ntotal; ++field) {
             Flux3D[field][iflux] = FluxLine[field][s];
           }
         }

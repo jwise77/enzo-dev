@@ -43,37 +43,35 @@
 
 /* function prototypes */
 
-Eint ReadMetalCoolingRatios(char *filename);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                       LevelHierarchyEntry *LevelArray[], Eint level);
+int ReadMetalCoolingRatios(char *filename);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+int DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                      LevelHierarchyEntry *LevelArray[], int level);
 #ifdef TRANSFER
-Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, ExternalBoundary &Exterior,
-                                 ImplicitProblemABC *&ImplicitSolver,
-                                 LevelHierarchyEntry *LevelArray[]);
+int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                                ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
+                                LevelHierarchyEntry *LevelArray[]);
 #endif
 
 #define NUMBER_OF_PROJECTED_FIELDS 28
 
-Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                     LevelHierarchyEntry *LevelArray[], Eint ProjectStartTemp[],
-                     Eint ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
-                     FLOAT ProjectEndCoordinate[], Eint ProjectLevel, Eint ProjectionDimension,
-                     const char *ProjectionFileName, Eint ProjectionSmooth,
+int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                    LevelHierarchyEntry *LevelArray[], int ProjectStartTemp[], int ProjectEndTemp[],
+                    FLOAT ProjectStartCoordinate[], FLOAT ProjectEndCoordinate[], int ProjectLevel,
+                    int ProjectionDimension, const char *ProjectionFileName, int ProjectionSmooth,
 #ifdef TRANSFER
-                     ImplicitProblemABC *ImplicitSolver,
+                    ImplicitProblemABC *ImplicitSolver,
 #endif
-                     ExternalBoundary *Exterior) {
+                    ExternalBoundary *Exterior) {
 
   /* Declarations */
 
-  Eint i, j, dim, field, level, size = 1;
-  Eint NumberOfProjectedFields = NUMBER_OF_PROJECTED_FIELDS;
-  Eint ProjectDim[MAX_DIMENSION];
+  int i, j, dim, field, level, size = 1;
+  int NumberOfProjectedFields = NUMBER_OF_PROJECTED_FIELDS;
+  int ProjectDim[MAX_DIMENSION];
   Real **ProjectedField, TempCellWidth;
   double total_lum;
   FLOAT ProjectLeft[MAX_DIMENSION], ProjectRight[MAX_DIMENSION];
@@ -160,8 +158,8 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &
   /* Check to see if a metal cooling rates (and ratios of line and total
      emission) tables exist */
 
-  const Eint NumberOfMetalLines = 11;
-  Eint MetalLinesUseLookupTable = FALSE;
+  const int NumberOfMetalLines = 11;
+  int MetalLinesUseLookupTable = FALSE;
   char MetalLinesFilename[MAX_LINE_LENGTH] = "metal_cool_ratios.dat";
   if (enzo::file_exists_rank0_bcast(MetalLinesFilename)) {
     NumberOfProjectedFields += NumberOfMetalLines;
@@ -309,12 +307,12 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &
 
     /* Write HDF5 attributes for simulation parameters */
 
-    Eint h5_floattype =
+    int h5_floattype =
         (sizeof(Real) == 4) ? enzo::hdf5_mem_type<float>() : enzo::hdf5_mem_type<double>();
-    Eint h5_inttype = (sizeof(Eint) == 4) ? enzo::hdf5_mem_type<std::int32_t>()
-                                          : enzo::hdf5_mem_type<std::int64_t>();
+    int h5_inttype = (sizeof(int) == 4) ? enzo::hdf5_mem_type<std::int32_t>()
+                                        : enzo::hdf5_mem_type<std::int64_t>();
 
-    Eint err = 0;
+    int err = 0;
     Real FieldOfView = (ProjectRight[0] - ProjectLeft[0]) * ComovingBoxSize /
                        (1.0 + CurrentRedshift) / HubbleConstantNow;
     Real floatZ = (Real)CurrentRedshift;
@@ -327,7 +325,7 @@ Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &
     /* Write projected planes to HDF file. */
 
     Real *density_squared = new Real[size];
-    Eint RhoWeighted, Rho2Weighted, LuminosityField, SubmmField;
+    int RhoWeighted, Rho2Weighted, LuminosityField, SubmmField;
     const char *FieldName, *Units;
 
     for (i = 0; i < size; i++)

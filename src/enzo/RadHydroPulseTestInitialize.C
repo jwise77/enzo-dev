@@ -31,10 +31,10 @@
 #include "EnzoTableBroadcast.h"
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local) {
+int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RadHydroPulseTestInitialize routine\n");
@@ -55,7 +55,7 @@ Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   //  5. direction for streaming radiation {0:l->r, 1:r->l}
   Real RadHydroDensity = 1.0;
   Real RadHydroRadEnergy = 1.0e-10;
-  Eint RadPulseDim = 0;
+  int RadPulseDim = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];

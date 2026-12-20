@@ -21,7 +21,7 @@
 
 /* function prototypes */
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 void StochasticForcing::CommunicationBroadcastSpectrum(void) {
   if (NumberOfProcessors == 1)
@@ -32,8 +32,8 @@ void StochasticForcing::CommunicationBroadcastSpectrum(void) {
   if (debug)
     enzo::print("Broadcasting spectrum, proc # {} \n", MyProcessorNumber);
 
-  Eint dim, m, n;
-  Eint TransferSize = 2 * SpectralRank * NumNonZeroModes;
+  int dim, m, n;
+  int TransferSize = 2 * SpectralRank * NumNonZeroModes;
   Real *buffer = NULL;
 
   buffer = new Real[TransferSize];

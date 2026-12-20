@@ -5,10 +5,10 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, dim1, dim2, dim3, dir
+        integer(kind=4) :: rank, dim1, dim2, dim3, dir
         CMPLX_PREC :: x(dim1,dim2,dim3)
 
-        INTG_PREC :: method
+        integer(kind=4) :: method
 
         real*8 :: t0, t1, t2, wall_clock
 

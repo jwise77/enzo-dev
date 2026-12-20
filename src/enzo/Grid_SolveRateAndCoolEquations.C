@@ -35,41 +35,40 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-extern Eint RadiationFieldRecomputeMetalRates;
+extern int RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
+int RadiationFieldCalculateRates(FLOAT Time);
 double ReturnWallTime();
 extern "C" void FORTRAN_NAME(solve_rate_cool)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
-    Real *HeII, Real *HeIII, Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
-    hydro_method *imethod, Eint *idual, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idust,
-    Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke, Eint *imax, Eint *ih2co,
-    Eint *ipiht, Eint *igammah, Real *dx, Real *dt, Real *aye, Real *redshift, Real *temstart,
+    Real *HeII, Real *HeIII, int *in, int *jn, int *kn, int *nratec, int *iexpand,
+    hydro_method *imethod, int *idual, int *ispecies, int *imetal, int *imcool, int *idust,
+    int *idim, int *is, int *js, int *ks, int *ie, int *je, int *ke, int *imax, int *ih2co,
+    int *ipiht, int *igammah, Real *dx, Real *dt, Real *aye, Real *redshift, Real *temstart,
     Real *temend, Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1,
     Real *eta2, Real *gamma, Real *fh, Real *dtoh, Real *z_solar, Real *k1a, Real *k2a, Real *k3a,
     Real *k4a, Real *k5a, Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a, Real *k11a,
     Real *k12a, Real *k13a, Real *k13dda, Real *k14a, Real *k15a, Real *k16a, Real *k17a,
     Real *k18a, Real *k19a, Real *k22a, Real *k24, Real *k25, Real *k26, Real *k27, Real *k28,
     Real *k29, Real *k30, Real *k31, Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a,
-    Real *k55a, Real *k56a, Eint *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta,
+    Real *k55a, Real *k56a, int *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta,
     Real *ncrna, Real *ncrd1a, Real *ncrd2a, Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa,
     Real *ciHeIa, Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a,
     Real *reHeIIIa, Real *brema, Real *compa, Real *gammaha, Real *comp_xraya, Real *comp_temp,
     Real *piHI, Real *piHeI, Real *piHeII, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII,
     Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
     Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa, Real *gaHIa, Real *gaH2a, Real *gaHea,
-    Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end,
-    Real *inutot, Eint *iradtype, Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp,
-    Real *avgsighep, Real *avgsighe2p, Eint *iradtrans, Eint *iradcoupled, Eint *iradstep,
-    Eint *ierr, Eint *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII, Real *kdissH2I,
-    Real *photogamma, Eint *ih2optical, Eint *iciecool, Eint *ithreebody, Real *ciecoa,
-    Eint *icmbTfloor, Eint *iClHeat, Real *clEleFra, Eint *clGridRank, Eint *clGridDim,
-    Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5, Eint *clDataSize,
-    Real *clCooling, Real *clHeating);
+    Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end,
+    Real *inutot, int *iradtype, int *nfreq, int *imetalregen, int *iradshield, Real *avgsighp,
+    Real *avgsighep, Real *avgsighe2p, int *iradtrans, int *iradcoupled, int *iradstep, int *ierr,
+    int *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII, Real *kdissH2I, Real *photogamma,
+    int *ih2optical, int *iciecool, int *ithreebody, Real *ciecoa, int *icmbTfloor, int *iClHeat,
+    Real *clEleFra, int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3,
+    Real *clPar4, Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating);
 
-Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
+int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
   /* Return if this doesn't concern us. */
   if (!(MultiSpecies && RadiativeCooling))
     return SUCCESS;
@@ -91,10 +90,10 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling(dtCool));
   enzo::ScratchScope scratch;
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
-  Eint MaxDimension = 0;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int MaxDimension = 0;
+  for (int dim = 0; dim < GridRank; dim++) {
     MaxDimension = enzo::max(MaxDimension, GridDimension[dim]);
   }
 
@@ -102,7 +101,7 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   /* Metal cooling codes. */
 
-  Eint MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
+  int MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {
@@ -131,9 +130,9 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
 
   /* Call the solver to solve cooling equations. */
 
-  Eint ierr = 0;
-  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
-  Eint RTcoupled = RadiativeTransferCoupledRateSolver;
+  int ierr = 0;
+  int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  int RTcoupled = RadiativeTransferCoupledRateSolver;
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;  // disable if using FLD and not ray-tracing
 
@@ -186,7 +185,7 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat,
         ctx.units.aUnits, ctx.units.DensityUnits, ctx.units.LengthUnits, ctx.units.TemperatureUnits,
         ctx.units.TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling, H2FormationOnDust,
-        DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, addRT, RTcoupled,
+        DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT, RTcoupled,
         RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor, HeIIShieldFactor,
         RadiativeCoolingModel);
 
@@ -268,8 +267,8 @@ Eint grid::SolveRateAndCoolEquations(Eint RTCoupledSolverIntermediateStep) {
   return SUCCESS;
 }
 
-Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
-                                        Eint RTCoupledSolverIntermediateStep) {
+int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
+                                       int RTCoupledSolverIntermediateStep) {
   if (!(MultiSpecies && RadiativeCooling) || NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
@@ -277,7 +276,7 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
       !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
   const bool on_dev = enzo::target::gpu_active();
   if (!want_ss_cool || !on_dev) {
-    for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+    for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL) {
         if (Grids[gi]->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep) == FAIL)
           return FAIL;
@@ -286,8 +285,8 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
     return SUCCESS;
   }
 
-  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
-  Eint RTcoupled = RadiativeTransferCoupledRateSolver;
+  int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  int RTcoupled = RadiativeTransferCoupledRateSolver;
   if ((RadiativeTransferFLD) && (RadiativeTransfer == 0))
     RTcoupled = 0;
 
@@ -302,7 +301,7 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
   Real aUnits = Real(1.0);
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
 
-  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber ||
         g->ReturnNumberOfBaryonFields() == 0) {
@@ -317,14 +316,14 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
       continue;
     }
 
-    Eint rank = 0;
-    Eint dims[MAX_DIMENSION] = {1, 1, 1};
+    int rank = 0;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
     FLOAT left[MAX_DIMENSION] = {0, 0, 0};
     FLOAT right[MAX_DIMENSION] = {0, 0, 0};
     g->ReturnGridInfo(&rank, dims, left, right);
-    Eint start_idx[3] = {0, 0, 0};
-    Eint end_idx[3] = {0, 0, 0};
-    for (Eint d = 0; d < 3; ++d) {
+    int start_idx[3] = {0, 0, 0};
+    int end_idx[3] = {0, 0, 0};
+    for (int d = 0; d < 3; ++d) {
       if (d < rank && dims[d] > 1) {
         start_idx[d] = NumberOfGhostZones;
         end_idx[d] = dims[d] - NumberOfGhostZones - 1;
@@ -367,32 +366,32 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
       have_time_cache = true;
     }
 
-    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                       B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
 
-    Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
-    Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
     if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                  H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
     }
 
-    Eint kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
-         kphHMNum = -1, kdissH2IINum = -1;
+    int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+        kphHMNum = -1, kdissH2IINum = -1;
     g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
 
-    Eint SNColourNum = -1, MetalNum = -1, MetalIaNum = -1, MetalIINum = -1, MBHColourNum = -1,
-         Galaxy1ColourNum = -1, Galaxy2ColourNum = -1;
+    int SNColourNum = -1, MetalNum = -1, MetalIaNum = -1, MetalIINum = -1, MBHColourNum = -1,
+        Galaxy1ColourNum = -1, Galaxy2ColourNum = -1;
     if (g->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyColourFields.");
     }
-    const Eint MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1) ? TRUE : FALSE;
+    const int MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1) ? TRUE : FALSE;
     if (MetalCooling && MetalFieldPresent == FALSE) {
       if (debug)
         enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
@@ -444,7 +443,7 @@ Eint EnzoSolveRateAndCoolEquationsBatch(grid **Grids, Eint NumberOfGrids,
     item.params = enzo::cooling::build_rate_cool_params(
         dims, start_idx, end_idx, rank, dtCool, dx_val, afloat, aUnits, DensityUnits, LengthUnits,
         TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling,
-        H2FormationOnDust, DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, addRT,
+        H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT,
         RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
         HeIIShieldFactor, RadiativeCoolingModel);
     batch_items.push_back(item);

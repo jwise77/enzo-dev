@@ -37,15 +37,15 @@
 #include "SphericalInfall.h"
 #undef DEFINE_STORAGE
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData) {
+int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
-  Eint NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  int dim, ret;
+  int NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
   /* Error check. */
@@ -60,8 +60,8 @@ Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   FLOAT SphericalInfallSubgridRight = 0.0;        // end of subgrid
   Real SphericalInfallOmegaBaryonNow = 1.0;
   Real SphericalInfallOmegaCDMNow = 0.0;
-  Eint SphericalInfallUseBaryons = TRUE;
-  Eint SphericalInfallSubgridIsStatic = FALSE;
+  int SphericalInfallUseBaryons = TRUE;
+  int SphericalInfallSubgridIsStatic = FALSE;
   SphericalInfallFixedAcceleration = FALSE;
   SphericalInfallFixedMass = FLOAT_UNDEFINED;
   for (dim = 0; dim < MAX_DIMENSION; dim++)

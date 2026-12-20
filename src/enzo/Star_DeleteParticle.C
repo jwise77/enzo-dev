@@ -28,10 +28,10 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-Eint Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
-  Eint i, NumberOfGrids, changedGrid = INT_UNDEFINED, found = FALSE;
+int Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
+  int i, NumberOfGrids, changedGrid = INT_UNDEFINED, found = FALSE;
   HierarchyEntry **Grids;
 
   NumberOfGrids = GenerateGridArray(LevelArray, this->level, &Grids);

@@ -11,15 +11,15 @@
 
 !     Arguments
 
-        INTG_PREC :: rank, n1, n2, n3, dir
+        integer(kind=4) :: rank, n1, n2, n3, dir
         CMPLX_PREC :: x(n1,n2,n3)
         external :: method
 
 !     Locals
 
         CMPLX_PREC, allocatable :: y(:,:,:), z(:,:,:)
-        INTG_PREC :: n(3)
-        INTG_PREC :: i,j,k
+        integer(kind=4) :: n(3)
+        integer(kind=4) :: i,j,k
 
         if( rank /= 3 ) then
           write(0,*) '3D wrapper rank != 3'
@@ -75,8 +75,8 @@
 #include "../enzo/fortran_types.def"
 
         CMPLX_PREC :: a(*)
-        INTG_PREC :: n(3)
-        INTG_PREC :: dir
+        integer(kind=4) :: n(3)
+        integer(kind=4) :: dir
         external :: method
 
         call method(a, n(1), dir)

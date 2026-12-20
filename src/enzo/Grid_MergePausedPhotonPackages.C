@@ -24,7 +24,7 @@
 #include "PhotonSort.h"
 #include "RadiativeTransferRayTables.h"
 
-Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_in) {
+int grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_in) {
   const std::size_t nphotons = PausedPhotonPackages.size();
   if (nphotons == 0)
     return 0;
@@ -40,7 +40,7 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
   std::vector<std::int32_t> perm;
   enzo_rt::BuildPhotonSortPermutation(pv, nphotons, perm);
 
-  Eint merges = 0;
+  int merges = 0;
   PhotonRaySlot cur;
   bool has_cur = false;
   std::int32_t prev_ss = -2;
@@ -96,7 +96,7 @@ Eint grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_i
   flush_merged_ray();
 
   PausedPhotonPackages.clear();
-  NumberOfPhotonPackages = static_cast<Eint>(PhotonPackages.size() + FinishedPhotonPackages.size());
+  NumberOfPhotonPackages = static_cast<int>(PhotonPackages.size() + FinishedPhotonPackages.size());
 
   return merges;
 }

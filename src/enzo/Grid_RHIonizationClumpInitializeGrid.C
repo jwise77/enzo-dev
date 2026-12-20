@@ -29,18 +29,18 @@
 
 // function prototypes
 
-Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn, Real NumDensityOut,
-                                           Real VxConst, Real VyConst, Real VzConst, Real IEConstIn,
-                                           Real IEConstOut, Real EgConst, Real HMassFrac,
-                                           Real InitFracHII, Real InitFracHeII, Real InitFracHeIII,
-                                           Real ClumpCenterX, Real ClumpCenterY, Real ClumpCenterZ,
-                                           Real ClumpRadius, Eint local) {
+int grid::RHIonizationClumpInitializeGrid(int NumChemicals, Real NumDensityIn, Real NumDensityOut,
+                                          Real VxConst, Real VyConst, Real VzConst, Real IEConstIn,
+                                          Real IEConstOut, Real EgConst, Real HMassFrac,
+                                          Real InitFracHII, Real InitFracHeII, Real InitFracHeIII,
+                                          Real ClumpCenterX, Real ClumpCenterY, Real ClumpCenterZ,
+                                          Real ClumpRadius, int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RHIonizationClumpInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  Eint NewData = TRUE;
+  int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -52,24 +52,24 @@ Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn,
   const enzo::init::FieldSchema schema = enzo::init::BuildRadHydroFLDFieldSchema(
       true, (NumChemicals == 3) || (MultiSpecies > 0), RadiativeCooling != 0, false);
   this->ApplyFieldSchema(schema);
-  const Eint RhoNum = schema.find_or_zero(Density);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint IENum = schema.find_or_zero(InternalEnergy);
-  const Eint V0Num = schema.find_or_zero(Velocity1);
-  const Eint V1Num = schema.find_or_zero(Velocity2);
-  const Eint V2Num = schema.find_or_zero(Velocity3);
-  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
-  const Eint DeNum = schema.find_or_zero(ElectronDensity);
-  const Eint HINum = schema.find_or_zero(HIDensity);
-  const Eint HIINum = schema.find_or_zero(HIIDensity);
-  const Eint HeINum = schema.find_or_zero(HeIDensity);
-  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
-  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
-  const Eint kphHINum = schema.find_or_zero(kphHI);
-  const Eint kphHeINum = schema.find_or_zero(kphHeI);
-  const Eint kphHeIINum = schema.find_or_zero(kphHeII);
-  const Eint gammaNum = schema.find_or_zero(PhotoGamma);
-  const Eint kdissH2INum = schema.find_or_zero(kdissH2I);
+  const int RhoNum = schema.find_or_zero(Density);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int IENum = schema.find_or_zero(InternalEnergy);
+  const int V0Num = schema.find_or_zero(Velocity1);
+  const int V1Num = schema.find_or_zero(Velocity2);
+  const int V2Num = schema.find_or_zero(Velocity3);
+  const int EgNum = schema.find_or_zero(RadiationFreq0);
+  const int DeNum = schema.find_or_zero(ElectronDensity);
+  const int HINum = schema.find_or_zero(HIDensity);
+  const int HIINum = schema.find_or_zero(HIIDensity);
+  const int HeINum = schema.find_or_zero(HeIDensity);
+  const int HeIINum = schema.find_or_zero(HeIIDensity);
+  const int HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const int kphHINum = schema.find_or_zero(kphHI);
+  const int kphHeINum = schema.find_or_zero(kphHeI);
+  const int kphHeIINum = schema.find_or_zero(kphHeII);
+  const int gammaNum = schema.find_or_zero(PhotoGamma);
+  const int kdissH2INum = schema.find_or_zero(kdissH2I);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
@@ -94,8 +94,8 @@ Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn,
   }
 
   // compute size of fields
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   // allocate fields
@@ -104,7 +104,7 @@ Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn,
 
     // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy, electron density, chemical species
-    Eint i, j, k;
+    int i, j, k;
     Real TEConstIn =
         (IEConstIn + 0.5 * (VxConst * VxConst + VyConst * VyConst + VzConst * VzConst));
     Real TEConstOut =
@@ -160,7 +160,7 @@ Eint grid::RHIonizationClumpInitializeGrid(Eint NumChemicals, Real NumDensityIn,
     Real dx0 = (gridx0r - gridx0l) / (GridEndIndex[0] - GridStartIndex[0] + 1);
     Real dx1 = (gridx1r - gridx1l) / (GridEndIndex[1] - GridStartIndex[1] + 1);
     Real dx2 = (gridx2r - gridx2l) / (GridEndIndex[2] - GridStartIndex[2] + 1);
-    Eint idx, l;
+    int idx, l;
     Real x0l, x0r, x1l, x1r, x2l, x2r, Vin, Vout;
     Real d[8];
     for (k = 0; k < GridDimension[2]; k++) {

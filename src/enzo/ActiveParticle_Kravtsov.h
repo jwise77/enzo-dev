@@ -27,9 +27,9 @@ class ActiveParticleType_Kravtsov : public ActiveParticleType {
     return static_cast<ActiveParticleType *>(new ActiveParticleType_Kravtsov(this));
   }
   // Static members
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &supp_data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &supp_data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint InitializeParticleType(void);
+  static int InitializeParticleType(void);
   ENABLED_PARTICLE_ID_ACCESSOR
   Real GetMinFormationDensityThreshold(Real DensityUnits) const {
     return (DensityThreshold > Real(0) && DensityUnits > Real(0))

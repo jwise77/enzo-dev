@@ -24,9 +24,9 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
-                                      Real EjectaThermalEnergy, FLOAT EjectaCenter[3],
-                                      Eint ColourField, Eint *NumberOfCellsSet) {
+int grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
+                                     Real EjectaThermalEnergy, FLOAT EjectaCenter[3],
+                                     int ColourField, int *NumberOfCellsSet) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -34,7 +34,7 @@ Eint grid::SupernovaRestartInitialize(Real EjectaDensity, Real EjectaRadius,
 
   /* declarations */
 
-  Eint dim, i, j, k, n;
+  int dim, i, j, k, n;
   FLOAT delx, dely, delz, radius2, DomainWidth[MAX_DIMENSION] = {0.0, 0.0, 0.0};
   for (dim = 0; dim < GridRank; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];

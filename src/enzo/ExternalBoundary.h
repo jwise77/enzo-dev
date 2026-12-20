@@ -15,11 +15,11 @@
 
 class ExternalBoundary {
  private:
-  Eint BoundaryRank;                      // This is the rank and dimension
-  Eint BoundaryDimension[MAX_DIMENSION];  //  of the grid to which the boundary
-                                          //  values apply
-  Eint NumberOfBaryonFields;              // Number of boundary fields
-  Eint BoundaryFieldType[MAX_NUMBER_OF_BARYON_FIELDS];
+  int BoundaryRank;                      // This is the rank and dimension
+  int BoundaryDimension[MAX_DIMENSION];  //  of the grid to which the boundary
+                                         //  values apply
+  int NumberOfBaryonFields;              // Number of boundary fields
+  int BoundaryFieldType[MAX_NUMBER_OF_BARYON_FIELDS];
   // Field types
 
   boundary_type *BoundaryType[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION][2];
@@ -31,8 +31,8 @@ class ExternalBoundary {
 
   boundary_type ParticleBoundaryType;
 
-  Eint MagneticBoundaryDims[3][MAX_DIMENSION];  //  of the grid to which the boundary
-                                                //  values apply
+  int MagneticBoundaryDims[3][MAX_DIMENSION];  //  of the grid to which the boundary
+                                               //  values apply
   boundary_type MagneticBoundaryType[3][MAX_DIMENSION][2];
   Real *MagneticBoundaryValue[3][3][2];
 
@@ -50,9 +50,9 @@ class ExternalBoundary {
   // Release allocated boundary arrays
   //
   void CleanUp(void) {
-    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
-        for (Eint i = 0; i < 2; i++) {
+    for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+      for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (int i = 0; i < 2; i++) {
           delete[] BoundaryType[field][dim][i];
           BoundaryType[field][dim][i] = NULL;
           delete[] BoundaryValue[field][dim][i];
@@ -64,20 +64,20 @@ class ExternalBoundary {
   //
   // Prepare External Boundary (set dims, etc.) based on TopGrid in argument.
   //
-  Eint Prepare(class grid *TopGrid);
+  int Prepare(class grid *TopGrid);
   //
   // Checks if the External Boundary has been prepared
   //
-  Eint AmIPrepared() { return (BoundaryRank > 0) ? TRUE : FALSE; };
+  int AmIPrepared() { return (BoundaryRank > 0) ? TRUE : FALSE; };
   //
   // Set one face of external boundaries to a constant value
   //  (Note: this is not suitable for setting inflow conditions as
   //         BoundaryValue is not set).
   //  Returns SUCCESS or FAIL.
   //
-  Eint InitializeExternalBoundaryFace(Eint Dimension, boundary_type LeftBoundaryType,
-                                      boundary_type RightBoundaryType, Real LeftBoundaryValue[],
-                                      Real RightBoundaryValue[]);
+  int InitializeExternalBoundaryFace(int Dimension, boundary_type LeftBoundaryType,
+                                     boundary_type RightBoundaryType, Real LeftBoundaryValue[],
+                                     Real RightBoundaryValue[]);
   //
   //  Initialize particle boundary conditions
   //
@@ -87,43 +87,42 @@ class ExternalBoundary {
   //
   // Read an external boundary
   //
-  Eint ReadExternalBoundary(FILE *fptr, Eint ReadText = TRUE, Eint ReadData = TRUE);
+  int ReadExternalBoundary(FILE *fptr, int ReadText = TRUE, int ReadData = TRUE);
   //
   // Read an external boundary for hdf4
   //
-  Eint ReadExternalBoundaryHDF4(FILE *fptr);
+  int ReadExternalBoundaryHDF4(FILE *fptr);
   //
   // Write an external boundary
   //
-  Eint WriteExternalBoundary(FILE *fptr, const char *hdfname);
+  int WriteExternalBoundary(FILE *fptr, const char *hdfname);
   //
   // Given a pointer to a field and its field type, find the equivalent
   //   field type in the list of boundary's and apply that boundary value/type.
   //   Returns: 0 on failure
   //
-  Eint SetExternalBoundary(Eint FieldRank, Eint GridDims[], Eint GridOffset[], Eint StartIndex[],
-                           Eint EndIndex[], Real *Field, Eint FieldType);
-  Eint SetMagneticBoundary(Eint FieldRank, Eint GridDims[], Eint GridOffset[], Eint StartIndex[],
-                           Eint EndIndex[], Real *Field, Eint FieldType);
+  int SetExternalBoundary(int FieldRank, int GridDims[], int GridOffset[], int StartIndex[],
+                          int EndIndex[], Real *Field, int FieldType);
+  int SetMagneticBoundary(int FieldRank, int GridDims[], int GridOffset[], int StartIndex[],
+                          int EndIndex[], Real *Field, int FieldType);
   //
   // This routine handle the boundary conditions for particles.  The conditions
   //   are assumed to be the same as the mass field.
   //
-  Eint SetExternalBoundaryParticles(Eint FieldRank, Eint NumberOfParticles, FLOAT *Position[],
-                                    Real *Velocity[]);
+  int SetExternalBoundaryParticles(int FieldRank, int NumberOfParticles, FLOAT *Position[],
+                                   Real *Velocity[]);
   //
   // Finds and returns the indexes to commonly used physical quantities.
   //
-  Eint IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                  Eint &Vel3Num, Eint &TENum);
-  Eint IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                  Eint &Vel3Num, Eint &TENum, Eint &CRNum);
-  Eint IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                  Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num, Eint &B3Num,
-                                  Eint &PhiNum);
+  int IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num, int &Vel3Num,
+                                 int &TENum);
+  int IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num, int &Vel3Num,
+                                 int &TENum, int &CRNum);
+  int IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num, int &Vel3Num,
+                                 int &TENum, int &B1Num, int &B2Num, int &B3Num, int &PhiNum);
 
-  Eint ReturnFieldNum(Eint field_type) {
-    Eint FieldNum = FindField(field_type, BoundaryFieldType, NumberOfBaryonFields);
+  int ReturnFieldNum(int field_type) {
+    int FieldNum = FindField(field_type, BoundaryFieldType, NumberOfBaryonFields);
     return FieldNum;
   }
 
@@ -134,38 +133,38 @@ class ExternalBoundary {
   //  This routine sets up the inflow boundary conditions to model an inflowing
   //   linear wave (from the left boundary).  See also WavePoolGlobalData.h.
   //
-  Eint SetWavePoolBoundary(FLOAT time);
+  int SetWavePoolBoundary(FLOAT time);
   //
   // ShockPool test problem:
   //  This routine sets up the inflow boundary conditions to model an inflowing
   //   shock wave (from the left boundary).
   //
-  Eint SetShockPoolBoundary(FLOAT time);
+  int SetShockPoolBoundary(FLOAT time);
 
   //
   // Galaxy Simulation RPS Wind boundary
   //   Sets up the inflow boundary conditions to model an
   //   ICM wind bombarding a galaxy from an arbitrary angle
-  Eint SetGalaxySimulationBoundary(FLOAT time);
+  int SetGalaxySimulationBoundary(FLOAT time);
 
   //
   // DoubleMach problem:
   //  This routine sets up the necessary inflow boundary conditions.
   //
-  Eint SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]);
+  int SetDoubleMachBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]);
 
   // Wengen colliding flow with pseudo cooling has  a particular shape.
-  Eint SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]);
+  int SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftEdge[], FLOAT CellWidth[]);
 
   /*  RandomForcing tricks. */
 
-  Eint AppendForcingToBaryonFields();
-  Eint DetachForcingFromBaryonFields();
+  int AppendForcingToBaryonFields();
+  int DetachForcingFromBaryonFields();
 
-  Eint AddField(Eint FieldType);
-  Eint DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields);
+  int AddField(int FieldType);
+  int DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields);
 };
 
-Eint InitializeGalaxySimulationRPSWindTable();
+int InitializeGalaxySimulationRPSWindTable();
 
 #endif

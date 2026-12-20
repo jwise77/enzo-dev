@@ -38,13 +38,13 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(expand_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
-                                           Eint *imethod, Real *gamma, Real *p, Real *d, Real *e,
+extern "C" void FORTRAN_NAME(expand_terms)(int *rank, int *isize, int *idual, Real *coef,
+                                           int *imethod, Real *gamma, Real *p, Real *d, Real *e,
                                            Real *ge, Real *u, Real *v, Real *w, Real *dold,
                                            Real *eold, Real *geold, Real *uold, Real *vold,
-                                           Real *wold, Eint *icr, Real *ecr, Real *ecrold);
-extern "C" void FORTRAN_NAME(expand_mhd_terms)(Eint *rank, Eint *isize, Eint *idual, Real *coef,
-                                               Eint *imethod, Real *gamma, Real *p, Real *pdual,
+                                           Real *wold, int *icr, Real *ecr, Real *ecrold);
+extern "C" void FORTRAN_NAME(expand_mhd_terms)(int *rank, int *isize, int *idual, Real *coef,
+                                               int *imethod, Real *gamma, Real *p, Real *pdual,
                                                Real *d, Real *e, Real *ge, Real *u, Real *v,
                                                Real *w, Real *bx, Real *by, Real *bz, Real *dold,
                                                Real *eold, Real *geold, Real *uold, Real *vold,
@@ -61,16 +61,16 @@ struct ComovingGridDesc {
   Real efac;
   Real vfac;
   Real crfac;
-  Eint rank;
-  Eint dens, te, ge, v1, v2, v3, cr;
-  Eint b1, b2, b3;
-  Eint de, hi, hii, hei, heii, heiii, h2i, h2ii;
+  int rank;
+  int dens, te, ge, v1, v2, v3, cr;
+  int b1, b2, b3;
+  int de, hi, hii, hei, heii, heiii, h2i, h2ii;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
 
 inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size_t fs,
-                                    std::size_t ofs, std::size_t idx, Eint field, Real c_new,
+                                    std::size_t ofs, std::size_t idx, int field, Real c_new,
                                     Real c_old) noexcept {
   const Real v_new = d_b[static_cast<std::size_t>(field) * fs + idx];
   return c_new * v_new + ((d_ob != nullptr)
@@ -81,15 +81,15 @@ inline Real comoving_midpoint_field(const Real *d_b, const Real *d_ob, std::size
 inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_arr, Real *u_arr,
                                             Real *v_arr, Real *w_arr, std::size_t idx, Real d_now,
                                             Real d_old, Real p_mid, Real coef, Real efac, Real vfac,
-                                            Real crfac, Real gterm, bool need_p, Eint idual_l,
-                                            Eint imethod_l, Eint icr_l) noexcept {
+                                            Real crfac, Real gterm, bool need_p, int idual_l,
+                                            int imethod_l, int icr_l) noexcept {
   if (idual_l == 1) {
     ge_arr[idx] *= efac;
   }
   if (icr_l > 0) {
     cr_arr[idx] *= crfac;
   }
-  if (imethod_l == static_cast<Eint>(Zeus_Hydro)) {
+  if (imethod_l == static_cast<int>(Zeus_Hydro)) {
     if (icr_l > 0) {
       e_arr[idx] *= efac;
     } else {
@@ -114,7 +114,7 @@ inline void apply_comoving_expansion_update(Real *e_arr, Real *ge_arr, Real *cr_
 
 inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_t idx,
                                           const enzo::eos::EOSParams &ep, Real gterm, bool need_p,
-                                          Eint idual_l, Eint imethod_l, Eint icr_l) noexcept {
+                                          int idual_l, int imethod_l, int icr_l) noexcept {
   Real *d_b = gd.d_b;
   const Real *d_ob = gd.d_ob;
   const std::size_t fs = gd.fs;
@@ -166,7 +166,7 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
       nh2 = Real(0.5) * (h2i + h2ii);
     }
     const bool use_mhd_e =
-        (ep.use_mhd != 0 || ep.hydro_method == static_cast<Eint>(MHD_RK) || ep.use_mhd_ct != 0);
+        (ep.use_mhd != 0 || ep.hydro_method == static_cast<int>(MHD_RK) || ep.use_mhd_ct != 0);
     const Real bx_m = (use_mhd_e && gd.b1 >= 0)
                           ? comoving_midpoint_field(d_b, d_ob, fs, ofs, idx, gd.b1, c_new, c_old)
                           : Real(0.0);
@@ -178,8 +178,8 @@ inline void apply_comoving_expansion_cell(const ComovingGridDesc &gd, std::size_
                           : Real(0.0);
     enzo::eos::EOSParams ep_g = ep;
     ep_g.rank = gd.rank;
-    if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<Eint>(MHD_RK) &&
-        ep_g.hydro_method != static_cast<Eint>(HD_RK) && ep_g.use_mhd_ct == 0) {
+    if (ep_g.use_mhd == 0 && ep_g.hydro_method != static_cast<int>(MHD_RK) &&
+        ep_g.hydro_method != static_cast<int>(HD_RK) && ep_g.use_mhd_ct == 0) {
       ep_g.max_vel_index = (gd.rank > 1) ? gd.rank : 1;
     }
     p_mid = enzo::eos::compute_cell_pressure(rho_m, te_m, ge_m, vx_m, vy_m, vz_m, bx_m, by_m, bz_m,
@@ -195,7 +195,7 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
-Eint grid::ComovingExpansionTerms() {
+int grid::ComovingExpansionTerms() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -219,14 +219,14 @@ Eint grid::ComovingExpansionTerms() {
     const auto ctx = this->BuildPhysicsContext(opts);
 
     Real Coefficient = dtFixed * ctx.units.dadt / ctx.units.a;
-    Eint size = ctx.size;
-    const Eint DensNum = ctx.hydro.Dens;
-    const Eint GENum = ctx.hydro.GE;
-    const Eint Vel1Num = ctx.hydro.Vel1;
-    const Eint Vel2Num = ctx.hydro.Vel2;
-    const Eint Vel3Num = ctx.hydro.Vel3;
-    const Eint TENum = ctx.hydro.TE;
-    const Eint CRNum = ctx.hydro.CR;
+    int size = ctx.size;
+    const int DensNum = ctx.hydro.Dens;
+    const int GENum = ctx.hydro.GE;
+    const int Vel1Num = ctx.hydro.Vel1;
+    const int Vel2Num = ctx.hydro.Vel2;
+    const int Vel3Num = ctx.hydro.Vel3;
+    const int TENum = ctx.hydro.TE;
+    const int CRNum = ctx.hydro.CR;
 
     if (enzo::target::gpu_active() && EOSType == 0) {
       const bool has_old = (OldBaryonField[0] != NULL && OldBaryonSlab_ != NULL);
@@ -235,8 +235,8 @@ Eint grid::ComovingExpansionTerms() {
         this->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
       }
 
-      Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
-      Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+      int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+      int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
       Real TempUnits = 1;
       if (MultiSpecies > 1) {
         if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
@@ -290,13 +290,13 @@ Eint grid::ComovingExpansionTerms() {
       const bool need_p =
           (HydroMethod == Zeus_Hydro && CRModel == 0) ||
           (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
-      const Eint idual_l = DualEnergyFormalism;
-      const Eint imethod_l = static_cast<Eint>(HydroMethod);
-      const Eint icr_l = CRModel;
+      const int idual_l = DualEnergyFormalism;
+      const int imethod_l = static_cast<int>(HydroMethod);
+      const int icr_l = CRModel;
 
       enzo::exec::ExecPolicy pol{};
       pol.allow_gpu = true;
-      enzo::exec::parallel_for_1d(size, pol, [=](Eint i_cell) noexcept {
+      enzo::exec::parallel_for_1d(size, pol, [=](int i_cell) noexcept {
         apply_comoving_expansion_cell(gd, static_cast<std::size_t>(i_cell), ep, gterm, need_p,
                                       idual_l, imethod_l, icr_l);
       });
@@ -343,12 +343,11 @@ Eint grid::ComovingExpansionTerms() {
     else 
     */
     FORTRAN_NAME(expand_terms)(
-        &GridRank, &size, &DualEnergyFormalism, &Coefficient, (Eint *)&HydroMethod, &Gamma,
-        Pressure, BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum],
-        BaryonField[Vel1Num], BaryonField[Vel2Num], BaryonField[Vel3Num], OldBaryonField[DensNum],
-        OldBaryonField[TENum], OldBaryonField[GENum], OldBaryonField[Vel1Num],
-        OldBaryonField[Vel2Num], OldBaryonField[Vel3Num], &CRModel, BaryonField[CRNum],
-        OldBaryonField[CRNum]);
+        &GridRank, &size, &DualEnergyFormalism, &Coefficient, (int *)&HydroMethod, &Gamma, Pressure,
+        BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num],
+        BaryonField[Vel2Num], BaryonField[Vel3Num], OldBaryonField[DensNum], OldBaryonField[TENum],
+        OldBaryonField[GENum], OldBaryonField[Vel1Num], OldBaryonField[Vel2Num],
+        OldBaryonField[Vel3Num], &CRModel, BaryonField[CRNum], OldBaryonField[CRNum]);
 
 #else /* USE_FORTRAN */
 
@@ -366,9 +365,9 @@ Eint grid::ComovingExpansionTerms() {
         (HydroMethod != Zeus_Hydro && gamma_gt_one) ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
     const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
                         (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
-    const Eint idual_l = DualEnergyFormalism;
-    const Eint imethod_l = static_cast<Eint>(HydroMethod);
-    const Eint icr_l = CRModel;
+    const int idual_l = DualEnergyFormalism;
+    const int imethod_l = static_cast<int>(HydroMethod);
+    const int icr_l = CRModel;
     Real *d_arr = BaryonField[DensNum];
     const Real *d_old_arr = (OldBaryonField[0] != NULL) ? OldBaryonField[DensNum] : nullptr;
     Real *e_arr = BaryonField[TENum];
@@ -378,7 +377,7 @@ Eint grid::ComovingExpansionTerms() {
     Real *ge_arr = (idual_l == 1) ? BaryonField[GENum] : nullptr;
     Real *cr_arr = (icr_l > 0) ? BaryonField[CRNum] : nullptr;
 
-    for (Eint i_cell = 0; i_cell < size; ++i_cell) {
+    for (int i_cell = 0; i_cell < size; ++i_cell) {
       const std::size_t idx = static_cast<std::size_t>(i_cell);
       const Real d_now = d_arr[idx];
       const Real d_old = (d_old_arr != nullptr) ? d_old_arr[idx] : d_now;
@@ -395,7 +394,7 @@ Eint grid::ComovingExpansionTerms() {
 }
 
 bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
-    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] Eint NumberOfGrids) {
+    [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] int NumberOfGrids) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!ComovingCoordinates || !enzo::target::gpu_active() || EOSType != 0 || NumberOfGrids <= 0) {
     return false;
@@ -413,9 +412,9 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
   FLOAT last_tmid = FLOAT(-1.0);
   FLOAT last_a = FLOAT(1.0);
   FLOAT last_dadt = FLOAT(0.0);
-  Eint max_rank = 1;
+  int max_rank = 1;
 
-  for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL) {
       continue;
     }
@@ -441,7 +440,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
 
     const Real coef = static_cast<Real>(g->dtFixed * last_dadt / last_a);
     std::size_t sz = 1;
-    for (Eint d = 0; d < g->GridRank; ++d) {
+    for (int d = 0; d < g->GridRank; ++d) {
       sz *= static_cast<std::size_t>(g->GridDimension[d]);
     }
     if (sz == 0) {
@@ -451,14 +450,14 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       max_rank = g->GridRank;
     }
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                       B2Num, B3Num, PhiNum, CRNum) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
 
-    Eint DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
-    Eint HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
+    int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
     if (MultiSpecies > 1) {
       if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                    H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -520,9 +519,9 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       (HydroMethod != Zeus_Hydro && gamma_gt_one) ? (Real(3.0) - Real(2.0) / gm1) : Real(0.0);
   const bool need_p = (HydroMethod == Zeus_Hydro && CRModel == 0) ||
                       (HydroMethod != Zeus_Hydro && gamma_gt_one && enzo::abs(gterm) > Real(0.0));
-  const Eint idual_l = DualEnergyFormalism;
-  const Eint imethod_l = static_cast<Eint>(HydroMethod);
-  const Eint icr_l = CRModel;
+  const int idual_l = DualEnergyFormalism;
+  const int imethod_l = static_cast<int>(HydroMethod);
+  const int icr_l = CRModel;
 
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<ComovingGridDesc>(h_descs);

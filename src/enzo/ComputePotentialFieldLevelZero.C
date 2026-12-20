@@ -66,31 +66,31 @@
 
 /* Function prototypes */
 
-Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region **OutRegion,
-                              Eint *NumberOfOutRegions, Eint DomainDim[], Eint Rank, Eint direction,
-                              Eint TransposeOnCompletion);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions, region **OutRegion,
+                             int *NumberOfOutRegions, int DomainDim[], int Rank, int direction,
+                             int TransposeOnCompletion);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
-Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, Eint DomainDim[],
-                                   TopGridData *MetaData);
+int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, int DomainDim[],
+                                  TopGridData *MetaData);
 
 #ifdef FAST_SIB
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
-                                       HierarchyEntry *Grids[], Eint NumberOfGrids);
+int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                      HierarchyEntry *Grids[], int NumberOfGrids);
 #else
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                       Eint NumberOfGrids);
+int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                      int NumberOfGrids);
 #endif
 
 #ifdef FAST_SIB
 
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
-                                    HierarchyEntry *Grids[], Eint NumberOfGrids)
+int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                   HierarchyEntry *Grids[], int NumberOfGrids)
 #else
-Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                    Eint NumberOfGrids)
+int ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                   int NumberOfGrids)
 #endif
 {
 
@@ -117,28 +117,28 @@ Eint ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids
 /******************************************************************/
 
 #ifdef FAST_SIB
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
-                                       HierarchyEntry *Grids[], Eint NumberOfGrids)
+int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
+                                      HierarchyEntry *Grids[], int NumberOfGrids)
 #else
-Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                       Eint NumberOfGrids)
+int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                      int NumberOfGrids)
 #endif
 {
 
   /* Static declarations (for Green's function). */
 
-  static Eint FirstCall = TRUE, NumberOfGreensRegions = 0;
+  static int FirstCall = TRUE, NumberOfGreensRegions = 0;
   static region *GreensRegion = NULL;
 
   /* Declarations. */
 
   region *OutRegion = NULL;
-  Eint NumberOfOutRegions, DomainDim[MAX_DIMENSION];
-  Eint i, j, grid1, grid2, dim, TransposeOnCompletion;
+  int NumberOfOutRegions, DomainDim[MAX_DIMENSION];
+  int i, j, grid1, grid2, dim, TransposeOnCompletion;
 
   /* Allocate space for grid info. */
 
-  Eint NumberOfRegions = NumberOfGrids;
+  int NumberOfRegions = NumberOfGrids;
   region *InitialRegion = new region[NumberOfRegions];
 
   /* Compute adot/a at time = t+1/2dt (time-centered). */
@@ -197,7 +197,7 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
       /* Generate Greens function in real space. */
 
-      Eint proc;
+      int proc;
       for (proc = 0; proc < NumberOfProcessors; proc++)
         if (PrepareIsolatedGreensFunction(&TempRegion[proc], proc, DomainDim, MetaData) == FAIL) {
           ENZO_FAIL("Error in PrepareIsolatedGreensFunction.");
@@ -265,7 +265,7 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 
   for (i = 0; i < NumberOfGreensRegions; i++)
     if (OutRegion[i].Data != NULL) {
-      Eint size = OutRegion[i].RegionDim[0] * OutRegion[i].RegionDim[1] * OutRegion[i].RegionDim[2];
+      int size = OutRegion[i].RegionDim[0] * OutRegion[i].RegionDim[1] * OutRegion[i].RegionDim[2];
 
       /* In periodic case, the Greens function is purely real. */
 
@@ -274,7 +274,7 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
 #pragma omp parallel for
 #endif
         for (j = 0; j < size; j += 2) {
-          Eint n = j / 2;
+          int n = j / 2;
           OutRegion[i].Data[j] *= coef * GreensRegion[i].Data[n];
           OutRegion[i].Data[j + 1] *= coef * GreensRegion[i].Data[n];
         }
@@ -323,10 +323,10 @@ Eint ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gr
   boundary_type BCTempLeft[MAX_DIMENSION], BCTempRight[MAX_DIMENSION];
 
   if (Grids[0]->GridData->ReturnGravityBoundaryType() == TopGridPeriodic) {
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
       BCTempLeft[dim] = BCTempRight[dim] = periodic;
   } else {
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
       BCTempLeft[dim] = BCTempRight[dim] = reflecting;  // doesn't matter as long as not periodic
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
       Grids[grid1]->GridData->SetIsolatedPotentialBoundary();

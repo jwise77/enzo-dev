@@ -13,8 +13,8 @@
      $    a, EquationOfState,SoundSpeed,hack)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC ndx,nu,nxb,nxe,I1,I2,ie
-        INTG_PREC npu, numberofcolours
+        integer(kind=4) ndx,nu,nxb,nxe,I1,I2,ie
+        integer(kind=4) npu, numberofcolours
         parameter (npu=8)
         R_PREC  u(ndx,9), u0(nu,ndx),fluxB(ndx), t
         R_PREC  uc(ndx,numberofcolours), fluxColour(ndx,numberofcolours)
@@ -23,37 +23,37 @@
         R_PREC fluxph(ndx,8), w(ndx,8), ux(ndx,8), ur(ndx,8), ul(ndx,8)
         R_PREC pre(ndx), ein(ndx), fluxE(ndx), entropy(ndx),
      $         diffu(ndx,8),  ekin(ndx),diffcoef(ndx)
-        INTG_PREC gravityon, extraCounter
+        integer(kind=4) gravityon, extraCounter
         R_PREC acc(ndx)
         P_PREC a(0:3)
-        INTG_PREC hack
+        integer(kind=4) hack
 
 c----------------------------------------------------------
 c
-        INTG_PREC omp_get_thread_num,ncyc
+        integer(kind=4) omp_get_thread_num,ncyc
         R_PREC rgam1(ndx), rt(ndx), shock(ndx), tdum0
      $       , dp, dv
 c-----------------------------------------------------------
         R_PREC gamma,gm1, prelow,rhomin,csmin
-        INTG_PREC MHDCTDualEnergyMethod, MHDCTSlopeLimiter, RiemannSolver
-        INTG_PREC idiffusion,ReconstructionMethod,MHDCTPowellSource
-        INTG_PREC ix, ixp1, iu, nuu,nxbe(4), isweep, ibn
+        integer(kind=4) MHDCTDualEnergyMethod, MHDCTSlopeLimiter, RiemannSolver
+        integer(kind=4) idiffusion,ReconstructionMethod,MHDCTPowellSource
+        integer(kind=4) ix, ixp1, iu, nuu,nxbe(4), isweep, ibn
         R_PREC ww(npu), we(npu), flux(npu)
         R_PREC entl, entr, alpha1,dtdx, eth, em_x, cfl, dBdx, eb
         R_PREC theta, cmax,flux1
         R_PREC cdiff,du1, rho, rhop, rhom, pre1, fluxm, fluxp
-        INTG_PREC iun
-        INTG_PREC printflag
+        integer(kind=4) iun
+        integer(kind=4) printflag
 c     dcc Added machinery for isothermal MHD.
 c     Note that for the most part things are treated identically as adiabatic.
 
-        INTG_PREC EquationOfState ! 0=adiabatic 1=isothermal
+        integer(kind=4) EquationOfState ! 0=adiabatic 1=isothermal
         R_PREC SoundSpeed, dummy(8)
         R_PREC wc(ndx,numberofcolours), ucx(ndx,numberofcolours)
         R_PREC wcr(ndx,numberofcolours), wcl(ndx,numberofcolours)
         R_PREC wcw(numberofcolours), wce(numberofcolours)
         R_PREC fluxc(numberofcolours)
-        INTG_PREC uchoice(ndx,npu)
+        integer(kind=4) uchoice(ndx,npu)
         R_PREC total
         common /printff/printflag
 !$omp threadprivate(/printff/)
@@ -228,7 +228,7 @@ c...  calculate the flux at interface in x-direction
      $                   ,numberofcolours,wce,wcw,fluxc
      $                  )
             else
-              call calc_fluxai_mhd(gamma,we,ww,flux,cmax,1_IKIND,
+              call calc_fluxai_mhd(gamma,we,ww,flux,cmax,1,
      $               RiemannSolver, csmin)
               do iu = 1, numberofcolours
                 if (flux(1) .ge. 0._RKIND) then
@@ -256,8 +256,8 @@ c...  calculate the flux at interface in x-direction
      $               (ww(5)**2 + ww(6)**2 + ww(7)**2)/max(ww(1),
      $               rhomin)))
             else
-              call calc_fluxai_mhd(1._RKIND,we,ww,flux,cmax,1_IKIND,
-     $               1_IKIND, csmin)
+              call calc_fluxai_mhd(1._RKIND,we,ww,flux,cmax,1,
+     $               1, csmin)
             endif
             do iu = 1, numberofcolours
               if (flux(1) .ge. 0._RKIND) then
@@ -299,12 +299,12 @@ c------------------------------------------------------------
             if (MHDCTDualEnergyMethod.eq.1) then
 c
 c... S-code
-              call calc_fluxAIN1_mhd(gamma,we,ww,flux1,1_IKIND,RiemannSolver,
+              call calc_fluxAIN1_mhd(gamma,we,ww,flux1,1,RiemannSolver,
      $                               csmin)
             else
 c
 c...  internal energy version -- rho*e_in*u(iun)
-              call calc_fluxAIN2_mhd(gamma,we,ww,flux1,1_IKIND,RiemannSolver,
+              call calc_fluxAIN2_mhd(gamma,we,ww,flux1,1,RiemannSolver,
      $                                csmin)
             end if
             fluxE(ix) = flux1

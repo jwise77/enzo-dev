@@ -64,7 +64,7 @@
 
 !  Arguments
 
-        INTG_PREC in, jn, kn, is, ie, j, k, nratec, imethod, idim,
+        integer(kind=4) in, jn, kn, is, ie, j, k, nratec, imethod, idim,
      &          idual, iexpand, ih2co, ipiht, ispecies, imcool, idust,
      &          nfreq, iradshield, iradtype, imetalregen, iradtrans,
      &          n_xe, imetal, igammah, ih2optical, iciecool
@@ -96,8 +96,8 @@
 
 !  Cloudy cooling data
 
-        INTG_PREC icmbTfloor, iClHeat, clGridRank, clDataSize
-        INTG_PREC clGridDim(5)
+        integer(kind=4) icmbTfloor, iClHeat, clGridRank, clDataSize
+        integer(kind=4) clGridDim(5)
         R_PREC clEleFra
         R_PREC clPar1(clGridDim(1)), clPar2(clGridDim(2)),
      &       clPar3(clGridDim(3)), clPar4(clGridDim(4)),
@@ -117,7 +117,7 @@
 
 !  Locals
 
-        INTG_PREC i, j1, iter, iradfield
+        integer(kind=4) i, j1, iter, iradfield
         R_PREC dom, qq, vibl, logtem0, logtem9, dlogtem, energy, zr
         R_PREC dt2, ttmin, comp1, comp2, scoef, acoef, HIdot,
      &       hdlte1, hdlow1, gamma2, x, fudge, fH2,
@@ -127,7 +127,7 @@
 
 !  Slice locals
 
-        INTG_PREC indixe(in)
+        integer(kind=4) indixe(in)
         R_PREC t1(in), t2(in), logtem(in), tdef(in), p2d(in),
      &       tgas(in), tgasold(in), tdust(in), rhoH(in), nh(in),
      &       metallicity(in)
@@ -146,14 +146,14 @@
 
 !  Metal cooling locals
 
-        INTG_PREC xe_idx, tcmb_idx
+        integer(kind=4) xe_idx, tcmb_idx
         R_PREC logxe0, logxe1, dlogxea, xe, log_xe, xe1, dlogT, dlogxe, xi
         R_PREC logTcmb, dlogTcmb, metalc_cmb, xe_max, metalfree
         R_PREC xe_slope, xe_logtem0, xe_min
         parameter (xe_slope = 5._RKIND, xe_logtem0 = 9.7859_RKIND)  ! e^9.78 = 10^4.25 K
         parameter (xe_min = -9.21_RKIND)  ! e^-9.21 = 1e-4
 #ifdef CEN_METALS
-        INTG_PREC nti, ndi, cmgenerate, NIT, NID, NIB
+        integer(kind=4) nti, ndi, cmgenerate, NIT, NID, NIB
         R_PREC    TEMMIN, DELT, DENMIN, DELD, FREQDEL, FREQMIN
         PARAMETER(NIT=200,TEMMIN=3._RKIND,DELT=0.03_RKIND)
         PARAMETER(NID=300,DENMIN=-12._RKIND,DELD=0.05_RKIND)
@@ -167,7 +167,7 @@
 
 !  Iteration mask
 
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -337,7 +337,7 @@
 !        Compute index into the table and precompute parts of linear interp
 
             indixe(i) = min(nratec-1, max(1,
-     &           int((logtem(i)-logtem0)/dlogtem,IKIND)+1))
+     &           int((logtem(i)-logtem0)/dlogtem,4)+1))
             t1(i) = (logtem0 + (indixe(i) - 1)*dlogtem)
             t2(i) = (logtem0 + (indixe(i)    )*dlogtem)
             tdef(i) = (logtem(i) - t1(i)) / (t2(i) - t1(i))
@@ -781,8 +781,8 @@ c  Determine temperature for CMB temperature so we can subtract metal
 c  cooling at T=T_cmb
 c
           logtcmb = min(max(log(comp2), logtem0), logtem9)
-          tcmb_idx = min(nratec - 1_IKIND, max(1_IKIND,
-     $         int((logtcmb-logtem0)/dlogtem,IKIND)+1_IKIND))
+          tcmb_idx = min(nratec - 1, max(1,
+     $         int((logtcmb-logtem0)/dlogtem,4)+1))
           dlogTcmb = (logtcmb - (logtem0 + (tcmb_idx-1)*dlogtem))
      $         / dlogtem
           do i = is+1, ie+1
@@ -803,7 +803,7 @@ c               if (tgas(i) < 1e4) xe = min(xe, 1e-2)
                 log_xe = min(log_xe, xe_max)
               endif
               xe_idx = min(n_xe-1, max(1,
-     $             int((log_xe - logxe0)/dlogxea,IKIND)+1))
+     $             int((log_xe - logxe0)/dlogxea,4)+1))
               xe1 = logxe0 + (xe_idx - 1)*dlogxea
               dlogT = tdef(i)
               dlogxe = (log_xe - xe1) / dlogxea

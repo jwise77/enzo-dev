@@ -53,14 +53,14 @@
 #define DEFAULT_MU 0.6
 #define DENSITY_FLOOR 0.01
 
-Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
+int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 
 namespace {
 
 // Read one component from a 2D pre-sorted Ring HDF5 dataset [n_components, num_particles].
 template <typename FileBufT>
-void ReadRingParticleSlab(const char *fname, Eint component, Eint n_components, Eint num_particles,
-                          FileBufT *out_buf, FILE *log_fptr, Eint io_log, bool log_open_stderr) {
+void ReadRingParticleSlab(const char *fname, int component, int n_components, int num_particles,
+                          FileBufT *out_buf, FILE *log_fptr, int io_log, bool log_open_stderr) {
   const herr_t h5_error = -1;
   const hsize_t count = (num_particles > 0) ? (hsize_t)num_particles : 1;
 
@@ -135,8 +135,8 @@ void ReadRingParticleSlab(const char *fname, Eint component, Eint n_components, 
 // Read a contiguous slice [offset, offset + count) of component `part` from an unsorted
 // 1D-particle Inits HDF5 dataset [Component_Rank, Dimensions[0]].
 template <typename FileBufT>
-void ReadUnsortedParticleSlice(const char *fname, Eint part, Eint offset, Eint count,
-                               FileBufT *out_buf, FILE *log_fptr, Eint io_log) {
+void ReadUnsortedParticleSlice(const char *fname, int part, int offset, int count,
+                               FileBufT *out_buf, FILE *log_fptr, int io_log) {
   const herr_t h5_error = -1;
 
   if (io_log)
@@ -153,10 +153,10 @@ void ReadUnsortedParticleSlice(const char *fname, Eint part, Eint offset, Eint c
     ENZO_FAIL("IO Problem");
   }
 
-  Eint component_rank_attr = 0;
-  Eint component_size_attr = 0;
-  Eint field_rank_attr = 0;
-  Eint field_dims_attr[3] = {0, 0, 0};
+  int component_rank_attr = 0;
+  int component_size_attr = 0;
+  int field_rank_attr = 0;
+  int field_dims_attr[3] = {0, 0, 0};
 
   ReadAttribute(dset_id, &component_rank_attr, "Component_Rank", log_fptr, io_log);
   ReadAttribute(dset_id, &component_size_attr, "Component_Size", log_fptr, io_log);
@@ -203,8 +203,8 @@ void ReadUnsortedParticleSlice(const char *fname, Eint part, Eint offset, Eint c
 
 }  // namespace
 
-Eint grid::CosmologySimulationInitializeGridImpl(
-    bool is_nested, Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+int grid::CosmologySimulationInitializeGridImpl(
+    bool is_nested, int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
     char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
     char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
@@ -212,8 +212,8 @@ Eint grid::CosmologySimulationInitializeGridImpl(
     char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
     char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
     char *CosmologySimulationParticleVelocityNames[],
-    char *CosmologySimulationParticleDisplacementNames[], Eint CosmologySimulationSubgridsAreStatic,
-    Eint TotalRefinement, Real CosmologySimulationInitialFractionHII,
+    char *CosmologySimulationParticleDisplacementNames[], int CosmologySimulationSubgridsAreStatic,
+    int TotalRefinement, Real CosmologySimulationInitialFractionHII,
     Real CosmologySimulationInitialFractionHeII, Real CosmologySimulationInitialFractionHeIII,
     Real CosmologySimulationInitialFractionHM, Real CosmologySimulationInitialFractionH2I,
     Real CosmologySimulationInitialFractionH2II, Real CosmologySimulationInitialFractionMetal,
@@ -221,37 +221,37 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 #ifdef TRANSFER
     Real RadHydroRadiation,
 #endif
-    Eint UseMetallicityField, PINT &CurrentParticleNumber,
-    Eint CosmologySimulationManuallySetParticleMassRatio,
-    Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+    int UseMetallicityField, PINT &CurrentParticleNumber,
+    int CosmologySimulationManuallySetParticleMassRatio,
+    Real CosmologySimulationManualParticleMassRatio, int CosmologySimulationCalculatePositions,
     FLOAT SubDomainLeftEdge[], FLOAT SubDomainRightEdge[],
     Real CosmologySimulationInitialUniformBField[]) {
-  Eint idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0;
+  int idim, dim, i, j, vel = 0, OneComponentPerFile = TRUE, ndim, level;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0, MetalIaNum = 0;
 #ifdef TRANSFER
-  Eint EgNum = 0;
+  int EgNum = 0;
 #endif
 #ifdef EMISSIVITY
-  Eint EtaNum = 0;
+  int EtaNum = 0;
 #endif
-  Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
-  Eint ExtraField[2] = {0, 0};
-  Eint ForbidNum = 0, iTE = is_nested ? ietot : 0, iGE = 0, iCRD = 0;
-  Eint RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
+  int MachNum = 0, PSTempNum = 0, PSDenNum = 0;
+  int ExtraField[2] = {0, 0};
+  int ForbidNum = 0, iTE = is_nested ? ietot : 0, iGE = 0, iCRD = 0;
+  int RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
   Real *tempbuffer = NULL;
-  Eint *int_tempbuffer = NULL;
+  int *int_tempbuffer = NULL;
 
   const herr_t h5_error = -1;
-  Eint NSeg = 0, LSeg = 0;
+  int NSeg = 0, LSeg = 0;
 
   FILE *log_fptr = NULL;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   if (NumberOfProcessors > 64) {
@@ -282,8 +282,8 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 
   /* Determine whether to read data now and compute buffer offsets. */
 
-  Eint ReadData = TRUE;
-  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
+  int ReadData = TRUE;
+  int Offset[MAX_DIMENSION] = {0, 0, 0};
 
   if (is_nested) {
     if (ParallelRootGridIO == TRUE && TotalRefinement > 0)
@@ -315,12 +315,12 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           " for nested cosmology run.");
     }
 
-    Eint field_dims_attr[3] = {0, 0, 0};
-    Eint TopGridStart[3] = {0, 0, 0};
-    Eint TopGridEnd[3] = {0, 0, 0};
-    Eint TopGridDims[3] = {0, 0, 0};
+    int field_dims_attr[3] = {0, 0, 0};
+    int TopGridStart[3] = {0, 0, 0};
+    int TopGridEnd[3] = {0, 0, 0};
+    int TopGridDims[3] = {0, 0, 0};
 
-    Eint meta_attrs[12] = {0};
+    int meta_attrs[12] = {0};
     if (enzo::is_mpi_root()) {
       hid_t file_id = H5Fopen(meta_fname, H5F_ACC_RDONLY, H5P_DEFAULT);
       if (io_log)
@@ -336,7 +336,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         ENZO_FAIL("IO Problem");
       }
 
-      Eint field_rank_attr = 0;
+      int field_rank_attr = 0;
       ReadAttribute(dset_id, &field_rank_attr, "Rank", log_fptr, io_log);
       ReadAttribute(dset_id, field_dims_attr, "Dimensions", log_fptr, io_log);
       ReadAttribute(dset_id, TopGridStart, "TopGridStart", log_fptr, io_log);
@@ -473,7 +473,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         ENZO_FAIL("Error in GetUnits.");
       }
 
-      Eint size = 1;
+      int size = 1;
       for (dim = 0; dim < GridRank; dim++)
         size *= GridDimension[dim];
 
@@ -641,9 +641,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         if (StringKick > 0.) {
           enzo::print("adding string kick {:f} {:f}\n", StringKick,
                       StringKick / VelocityUnits * 1e5);
-          Eint dim0 = vel + StringKickDimension;
-          Eint dim1 = vel + (StringKickDimension + 1) % GridRank;
-          Eint dim2 = vel + (StringKickDimension + 2) % GridRank;
+          int dim0 = vel + StringKickDimension;
+          int dim1 = vel + (StringKickDimension + 1) % GridRank;
+          int dim2 = vel + (StringKickDimension + 2) % GridRank;
           for (i = 0; i < size; i++) {
             BaryonField[0][i] = CosmologySimulationOmegaBaryonNow / OmegaMatterNow;
             BaryonField[dim0][i] = StringKick / VelocityUnits * 1e5;
@@ -669,11 +669,11 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         }
 
         if (UseMHDCT) {
-          for (Eint field = 0; field < 3; field++)
-            for (Eint k = 0; k < MagneticDims[field][2]; k++)
-              for (Eint jj = 0; jj < MagneticDims[field][1]; jj++)
-                for (Eint ii = 0; ii < MagneticDims[field][0]; ii++) {
-                  Eint index = ii + MagneticDims[field][0] * (jj + MagneticDims[field][1] * k);
+          for (int field = 0; field < 3; field++)
+            for (int k = 0; k < MagneticDims[field][2]; k++)
+              for (int jj = 0; jj < MagneticDims[field][1]; jj++)
+                for (int ii = 0; ii < MagneticDims[field][0]; ii++) {
+                  int index = ii + MagneticDims[field][0] * (jj + MagneticDims[field][1] * k);
                   MagneticField[field][index] = CosmologySimulationInitialUniformBField[field];
                 }
         }
@@ -746,8 +746,8 @@ Eint grid::CosmologySimulationInitializeGridImpl(
     if ((CosmologySimulationParticlePositionName != NULL || has_3d_pos_files ||
          CosmologySimulationCalculatePositions) &&
         ReadData) {
-      Eint TempInt = 0, Dim[1], Start[1] = {0}, End[1], Zero[1] = {0};
-      Eint TempIntArray[MAX_DIMENSION] = {0, 0, 0}, TotalParticleCount = 0;
+      int TempInt = 0, Dim[1], Start[1] = {0}, End[1], Zero[1] = {0};
+      int TempIntArray[MAX_DIMENSION] = {0, 0, 0}, TotalParticleCount = 0;
 
       if (!CosmologySimulationCalculatePositions && !has_3d_pos_files) {
         ReadAttr(CosmologySimulationParticlePositionName, &TempInt, TempIntArray, &NSeg, &LSeg,
@@ -773,10 +773,10 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 #ifdef USE_MPI
         MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
 #endif
-        Eint mpi_layout[3] = {0, 0, 0};
+        int mpi_layout[3] = {0, 0, 0};
         Enzo_Dims_create(mpi_size, 3, mpi_layout);
 
-        Eint enzo_layout[3];
+        int enzo_layout[3];
         for (idim = 0; idim < GridRank; idim++)
           enzo_layout[idim] = mpi_layout[GridRank - 1 - idim];
 
@@ -785,10 +785,10 @@ Eint grid::CosmologySimulationInitializeGridImpl(
                       enzo_layout[2]);
         }
 
-        const Eint A = enzo_layout[0];
-        const Eint B = enzo_layout[1];
-        const Eint C = enzo_layout[2];
-        Eint II, JJ, KK;
+        const int A = enzo_layout[0];
+        const int B = enzo_layout[1];
+        const int C = enzo_layout[2];
+        int II, JJ, KK;
         if (is_nested) {
           II = enzo::nint((GridLeftEdge[0] - SubDomainLeftEdge[0]) /
                           ((SubDomainRightEdge[0] - SubDomainLeftEdge[0]) / ((Real)A)));
@@ -801,7 +801,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           JJ = enzo::nint(GridLeftEdge[1] / ((DomainRightEdge[1] - DomainLeftEdge[1]) / ((Real)B)));
           KK = enzo::nint(GridLeftEdge[2] / ((DomainRightEdge[2] - DomainLeftEdge[2]) / ((Real)C)));
         }
-        const Eint MM = ((KK * B * A) + JJ * A) + II;
+        const int MM = ((KK * B * A) + JJ * A) + II;
 
         if (io_log)
           enzo::print(log_fptr, "ABC {} {} {};  IJK {} {} {};  M = {}\n", A, B, C, II, JJ, KK, MM);
@@ -824,8 +824,8 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           enzo::print(log_fptr, "Proc {} reads particle grid {}\n", MyProcessorNumber, PVel);
         }
 
-        Eint NumSortedParticles = 0;
-        Eint TotParticleCount = 0;
+        int NumSortedParticles = 0;
+        int TotParticleCount = 0;
 
         hid_t file_id = H5Fopen(PPos, H5F_ACC_RDONLY, H5P_DEFAULT);
         if (is_nested)
@@ -856,7 +856,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
           enzo::print("Allocating {} (NumberOfParticles)\n", NumberOfParticles);
 
         Real *RingTemp = new Real[NumberOfParticles];
-        Eint *IntRingTemp = new Eint[NumberOfParticles];
+        int *IntRingTemp = new int[NumberOfParticles];
 
         if (CosmologySimulationParticlePositionName != NULL) {
           for (dim = 0; dim < GridRank; dim++) {
@@ -897,43 +897,43 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         /* Unsorted ParallelRootGridIO: BitMask spatial filter across 1024-particle chunks. */
         enzo::print("UnsortedParticles - ParallelRootGridIO\n");
 
-        const Euint BitsPerInt = 8 * sizeof(Euint);
-        const Euint BitMaskSize = (TotalParticleCount / BitsPerInt) + 1;
+        const unsigned int BitsPerInt = 8 * sizeof(unsigned int);
+        const unsigned int BitMaskSize = (TotalParticleCount / BitsPerInt) + 1;
 
-        Euint *BitMask = new Euint[BitMaskSize];
-        Euint *BitArray = new Euint[BitsPerInt];
+        unsigned int *BitMask = new unsigned int[BitMaskSize];
+        unsigned int *BitArray = new unsigned int[BitsPerInt];
 
         BitArray[BitsPerInt - 1] = 1;
-        Euint BitMaskTrue = 1;
+        unsigned int BitMaskTrue = 1;
         for (i = BitsPerInt - 1; i > 0; i--) {
           BitArray[i - 1] = 2 * BitArray[i];
           BitMaskTrue |= BitArray[i - 1];
         }
-        for (Euint ibm = 0; ibm < BitMaskSize; ibm++)
+        for (unsigned int ibm = 0; ibm < BitMaskSize; ibm++)
           BitMask[ibm] = BitMaskTrue;
 
-        const Eint ppbuffsize = enzo::min(Eint(1024), TotalParticleCount);
+        const int ppbuffsize = enzo::min(int(1024), TotalParticleCount);
         Real *TempField = new Real[ppbuffsize];
-        Eint *IntTempField = new Eint[ppbuffsize];
+        int *IntTempField = new int[ppbuffsize];
 
-        auto is_masked_in = [&](Eint idx) -> bool {
-          const Euint WordAddr = (Euint)idx / BitsPerInt;
-          const Euint BitAddr = (Euint)idx % BitsPerInt;
+        auto is_masked_in = [&](int idx) -> bool {
+          const unsigned int WordAddr = (unsigned int)idx / BitsPerInt;
+          const unsigned int BitAddr = (unsigned int)idx % BitsPerInt;
           return (BitMask[WordAddr] & BitArray[BitAddr]) != 0;
         };
 
         /* Pass 1: build BitMask by scanning particle positions along each dimension. */
-        Eint n = 0;
+        int n = 0;
         for (dim = 0; dim < GridRank; dim++) {
           n = 0;
-          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
-            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-            const Eint ppcount = pp2 - pp1 + 1;
+          for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const int pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const int ppcount = pp2 - pp1 + 1;
             ReadUnsortedParticleSlice(CosmologySimulationParticlePositionName, dim, pp1, ppcount,
                                       TempField, log_fptr, io_log);
             for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
-              const Euint WordAddr = (Euint)i / BitsPerInt;
-              const Euint BitAddr = (Euint)i % BitsPerInt;
+              const unsigned int WordAddr = (unsigned int)i / BitsPerInt;
+              const unsigned int BitAddr = (unsigned int)i % BitsPerInt;
               if (TempField[j] < GridLeftEdge[dim] || TempField[j] > GridRightEdge[dim]) {
                 if ((BitMask[WordAddr] & BitArray[BitAddr]) != 0)
                   BitMask[WordAddr] ^= BitArray[BitAddr];
@@ -950,9 +950,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         /* Pass 2: gather masked positions, velocities, optional mass, and optional types. */
         for (dim = 0; dim < GridRank; dim++) {
           n = 0;
-          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
-            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-            const Eint ppcount = pp2 - pp1 + 1;
+          for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const int pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const int ppcount = pp2 - pp1 + 1;
             ReadUnsortedParticleSlice(CosmologySimulationParticlePositionName, dim, pp1, ppcount,
                                       TempField, log_fptr, io_log);
             for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
@@ -965,9 +965,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         if (CosmologySimulationParticleVelocityName != NULL) {
           for (dim = 0; dim < GridRank; dim++) {
             n = 0;
-            for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
-              const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-              const Eint ppcount = pp2 - pp1 + 1;
+            for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+              const int pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+              const int ppcount = pp2 - pp1 + 1;
               ReadUnsortedParticleSlice(CosmologySimulationParticleVelocityName, dim, pp1, ppcount,
                                         TempField, log_fptr, io_log);
               for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
@@ -980,9 +980,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 
         if (CosmologySimulationParticleMassName != NULL) {
           n = 0;
-          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
-            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-            const Eint ppcount = pp2 - pp1 + 1;
+          for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const int pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const int ppcount = pp2 - pp1 + 1;
             ReadUnsortedParticleSlice(CosmologySimulationParticleMassName, 0, pp1, ppcount,
                                       TempField, log_fptr, io_log);
             for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
@@ -994,9 +994,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 
         if (CosmologySimulationParticleTypeName != NULL) {
           n = 0;
-          for (Eint pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
-            const Eint pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
-            const Eint ppcount = pp2 - pp1 + 1;
+          for (int pp1 = 0; pp1 < TotalParticleCount; pp1 += ppbuffsize) {
+            const int pp2 = enzo::min(pp1 + ppbuffsize - 1, TotalParticleCount - 1);
+            const int ppcount = pp2 - pp1 + 1;
             ReadUnsortedParticleSlice(CosmologySimulationParticleTypeName, 0, pp1, ppcount,
                                       IntTempField, log_fptr, io_log);
             for (i = pp1, j = 0; i < pp1 + ppcount; i++, j++) {
@@ -1030,7 +1030,7 @@ Eint grid::CosmologySimulationInitializeGridImpl(
         }
       } else {
         /* Standard serial 1D particle I/O, or nested processor-even 1D particle slice. */
-        Eint PartOffset[MAX_DIMENSION] = {0, 0, 0};
+        int PartOffset[MAX_DIMENSION] = {0, 0, 0};
         if (is_nested) {
           enzo::print("Standard Parallel or Serial I/O\n");
           if (ParallelRootGridIO == TRUE) {
@@ -1109,9 +1109,9 @@ Eint grid::CosmologySimulationInitializeGridImpl(
 
         if (CosmologySimulationManuallySetParticleMassRatio == FALSE) {
           if (!is_nested) {
-            Eint NumberOfActiveCells = (GridEndIndex[0] - GridStartIndex[0] + 1) *
-                                       (GridEndIndex[1] - GridStartIndex[1] + 1) *
-                                       (GridEndIndex[2] - GridStartIndex[2] + 1);
+            int NumberOfActiveCells = (GridEndIndex[0] - GridStartIndex[0] + 1) *
+                                      (GridEndIndex[1] - GridStartIndex[1] + 1) *
+                                      (GridEndIndex[2] - GridStartIndex[2] + 1);
             if (NumberOfParticles * 8 == NumberOfActiveCells)
               UniformParticleMass *= 8;
             if (NumberOfParticles == NumberOfActiveCells * 8)
@@ -1197,8 +1197,8 @@ Eint grid::CosmologySimulationInitializeGridImpl(
   return SUCCESS;
 }
 
-Eint grid::CosmologySimulationInitializeGrid(
-    Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+int grid::CosmologySimulationInitializeGrid(
+    int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
     char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
     char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
@@ -1206,8 +1206,8 @@ Eint grid::CosmologySimulationInitializeGrid(
     char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
     char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
     char *CosmologySimulationParticleVelocityNames[],
-    char *CosmologySimulationParticleDisplacementNames[], Eint CosmologySimulationSubgridsAreStatic,
-    Eint TotalRefinement, Real CosmologySimulationInitialFractionHII,
+    char *CosmologySimulationParticleDisplacementNames[], int CosmologySimulationSubgridsAreStatic,
+    int TotalRefinement, Real CosmologySimulationInitialFractionHII,
     Real CosmologySimulationInitialFractionHeII, Real CosmologySimulationInitialFractionHeIII,
     Real CosmologySimulationInitialFractionHM, Real CosmologySimulationInitialFractionH2I,
     Real CosmologySimulationInitialFractionH2II, Real CosmologySimulationInitialFractionMetal,
@@ -1215,9 +1215,9 @@ Eint grid::CosmologySimulationInitializeGrid(
 #ifdef TRANSFER
     Real RadHydroRadiation,
 #endif
-    Eint UseMetallicityField, PINT &CurrentParticleNumber,
-    Eint CosmologySimulationManuallySetParticleMassRatio,
-    Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+    int UseMetallicityField, PINT &CurrentParticleNumber,
+    int CosmologySimulationManuallySetParticleMassRatio,
+    Real CosmologySimulationManualParticleMassRatio, int CosmologySimulationCalculatePositions,
     Real CosmologySimulationInitialUniformBField[]) {
   return this->CosmologySimulationInitializeGridImpl(
       false, InitialGridNumber, CosmologySimulationOmegaBaryonNow, CosmologySimulationOmegaCDMNow,

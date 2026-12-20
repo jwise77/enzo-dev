@@ -5,13 +5,13 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, dir
+        integer(kind=4) :: rank, n1, n2, n3, dir
         CMPLX_PREC :: x(n1,n2)
         external :: method
 
         CMPLX_PREC, allocatable :: y(:,:)
-        INTG_PREC :: n(3)
-        INTG_PREC :: i,j
+        integer(kind=4) :: n(3)
+        integer(kind=4) :: i,j
 
         if( rank /= 2 ) then
           write(0,*) '2D wrapper rank != 2'
@@ -55,8 +55,8 @@
 #include "../enzo/fortran_types.def"
 
         CMPLX_PREC :: a(*)
-        INTG_PREC :: n(3)
-        INTG_PREC :: dir
+        integer(kind=4) :: n(3)
+        integer(kind=4) :: dir
         external :: method
 
         call method(a, n(1), dir)

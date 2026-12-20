@@ -31,18 +31,18 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
+int grid::MoveAllParticles(int NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     ENZO_VFAIL("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
   /* Determine total number of local particles. */
 
-  Eint NumberOfSubgridParticles = 0;
-  Eint NumberOfSubgridActiveParticles = 0;
-  Eint TotalNumberOfParticles = NumberOfParticles;
-  Eint TotalNumberOfActiveParticles = NumberOfActiveParticles;
-  Eint i, j, grid, dim, *Type = NULL;
+  int NumberOfSubgridParticles = 0;
+  int NumberOfSubgridActiveParticles = 0;
+  int TotalNumberOfParticles = NumberOfParticles;
+  int TotalNumberOfActiveParticles = NumberOfActiveParticles;
+  int i, j, grid, dim, *Type = NULL;
   PINT *Number = NULL;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
@@ -78,12 +78,12 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 
   Mass = new Real[TotalNumberOfParticles];
   Number = new PINT[TotalNumberOfParticles];
-  Type = new Eint[TotalNumberOfParticles];
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  Type = new int[TotalNumberOfParticles];
+  for (int dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[TotalNumberOfParticles];
     Velocity[dim] = new Real[TotalNumberOfParticles];
   }
-  for (Eint i = 0; i < NumberOfParticleAttributes; i++)
+  for (int i = 0; i < NumberOfParticleAttributes; i++)
     Attribute[i] = new Real[TotalNumberOfParticles];
 
   if (GridRank > 0 && Velocity[GridRank - 1] == NULL) {
@@ -103,7 +103,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
   /* Copy this grid's particles and all FromGrids' particles in one OpenMP region
      (using prefix-sum offsets to eliminate repeated per-subgrid forks). */
 
-  std::vector<Eint> from_offsets(NumberOfGrids + 1, NumberOfParticles);
+  std::vector<int> from_offsets(NumberOfGrids + 1, NumberOfParticles);
   for (grid = 0; grid < NumberOfGrids; grid++) {
     from_offsets[grid + 1] = from_offsets[grid] + FromGrid[grid]->NumberOfParticles;
   }
@@ -119,7 +119,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+      for (int pi = 0; pi < NumberOfParticles; pi++) {
         Mass[pi] = ParticleMass[pi];
         Number[pi] = ParticleNumber[pi];
         Type[pi] = ParticleType[pi];
@@ -128,7 +128,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pi = 0; pi < NumberOfParticles; pi++) {
+        for (int pi = 0; pi < NumberOfParticles; pi++) {
           Position[dim][pi] = ParticlePosition[dim][pi];
           Velocity[dim][pi] = ParticleVelocity[dim][pi];
         }
@@ -137,7 +137,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pi = 0; pi < NumberOfParticles; pi++)
+        for (int pi = 0; pi < NumberOfParticles; pi++)
           Attribute[j][pi] = ParticleAttribute[j][pi];
       }
     }
@@ -146,15 +146,15 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1) nowait
 #endif
-      for (Eint g = 0; g < NumberOfGrids; g++) {
-        const Eint nfp = FromGrid[g]->NumberOfParticles;
+      for (int g = 0; g < NumberOfGrids; g++) {
+        const int nfp = FromGrid[g]->NumberOfParticles;
         if (nfp == 0)
           continue;
-        const Eint off = from_offsets[g];
+        const int off = from_offsets[g];
         Real *src_m = FromGrid[g]->ParticleMass;
         PINT *src_n = FromGrid[g]->ParticleNumber;
-        Eint *src_t = FromGrid[g]->ParticleType;
-        for (Eint pi = 0; pi < nfp; pi++) {
+        int *src_t = FromGrid[g]->ParticleType;
+        for (int pi = 0; pi < nfp; pi++) {
           Mass[off + pi] = src_m[pi] * MassDecrease;
           Number[off + pi] = src_n[pi];
           Type[off + pi] = src_t[pi];
@@ -162,30 +162,30 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
         for (dim = 0; dim < GridRank; dim++) {
           FLOAT *src_p = FromGrid[g]->ParticlePosition[dim];
           Real *src_v = FromGrid[g]->ParticleVelocity[dim];
-          for (Eint pi = 0; pi < nfp; pi++) {
+          for (int pi = 0; pi < nfp; pi++) {
             Position[dim][off + pi] = src_p[pi];
             Velocity[dim][off + pi] = src_v[pi];
           }
         }
         for (j = 0; j < NumberOfParticleAttributes; j++) {
           Real *src_a = FromGrid[g]->ParticleAttribute[j];
-          for (Eint pi = 0; pi < nfp; pi++)
+          for (int pi = 0; pi < nfp; pi++)
             Attribute[j][off + pi] = src_a[pi];
         }
       }
     } else {
-      for (Eint g = 0; g < NumberOfGrids; g++) {
-        const Eint nfp = FromGrid[g]->NumberOfParticles;
+      for (int g = 0; g < NumberOfGrids; g++) {
+        const int nfp = FromGrid[g]->NumberOfParticles;
         if (nfp == 0)
           continue;
-        const Eint off = from_offsets[g];
+        const int off = from_offsets[g];
         Real *src_m = FromGrid[g]->ParticleMass;
         PINT *src_n = FromGrid[g]->ParticleNumber;
-        Eint *src_t = FromGrid[g]->ParticleType;
+        int *src_t = FromGrid[g]->ParticleType;
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pi = 0; pi < nfp; pi++) {
+        for (int pi = 0; pi < nfp; pi++) {
           Mass[off + pi] = src_m[pi] * MassDecrease;
           Number[off + pi] = src_n[pi];
           Type[off + pi] = src_t[pi];
@@ -196,7 +196,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-          for (Eint pi = 0; pi < nfp; pi++) {
+          for (int pi = 0; pi < nfp; pi++) {
             Position[dim][off + pi] = src_p[pi];
             Velocity[dim][off + pi] = src_v[pi];
           }
@@ -206,7 +206,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-          for (Eint pi = 0; pi < nfp; pi++)
+          for (int pi = 0; pi < nfp; pi++)
             Attribute[j][off + pi] = src_a[pi];
         }
       }
@@ -236,7 +236,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 
   ActiveParticleList<ActiveParticleType> MoveParticles(NumberOfSubgridActiveParticles);
 
-  Eint dlevel = enzo::nint(logf(RefinementFactors[0]) / logf(RefineBy)); /* Fix by JHW */
+  int dlevel = enzo::nint(logf(RefinementFactors[0]) / logf(RefineBy)); /* Fix by JHW */
   //int dlevel = logf(RefinementFactors[0]) / logf(RefineBy);
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
@@ -258,7 +258,7 @@ Eint grid::MoveAllParticles(Eint NumberOfGrids, grid *FromGrid[]) {
 /* Old version of MoveAllParticles : 
    might just work for less computationally intensive runs */
 
-Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid *FromGrid[]) {
+int grid::MoveAllParticlesOld(int NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     enzo::print(stderr, "NumberOfGrids({}) must be > 0.\n", NumberOfGrids);
     return FAIL;
@@ -266,8 +266,8 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid *FromGrid[]) {
 
   /* Determine total number of particles. */
 
-  Eint TotalNumberOfParticles = NumberOfParticles;
-  Eint i, j, grid, dim, *Type = NULL;
+  int TotalNumberOfParticles = NumberOfParticles;
+  int i, j, grid, dim, *Type = NULL;
   PINT *Number = NULL;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
@@ -290,12 +290,12 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid *FromGrid[]) {
   if (MyProcessorNumber == ProcessorNumber) {
     Mass = new Real[TotalNumberOfParticles];
     Number = new PINT[TotalNumberOfParticles];
-    Type = new Eint[TotalNumberOfParticles];
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    Type = new int[TotalNumberOfParticles];
+    for (int dim = 0; dim < GridRank; dim++) {
       Position[dim] = new FLOAT[TotalNumberOfParticles];
       Velocity[dim] = new Real[TotalNumberOfParticles];
     }
-    for (Eint i = 0; i < NumberOfParticleAttributes; i++)
+    for (int i = 0; i < NumberOfParticleAttributes; i++)
       Attribute[i] = new Real[TotalNumberOfParticles];
 
     if (Velocity[GridRank - 1] == NULL) {
@@ -344,7 +344,7 @@ Eint grid::MoveAllParticlesOld(Eint NumberOfGrids, grid *FromGrid[]) {
 
   /* Copy FromGrids' particles to new space (starting at NumberOfParticles). */
 
-  Eint Index = NumberOfParticles;
+  int Index = NumberOfParticles;
   for (grid = 0; grid < NumberOfGrids; grid++) {
     /* If on the same processor, just copy. */
 

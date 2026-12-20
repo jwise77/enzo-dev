@@ -27,12 +27,12 @@
 #include "CosmologyParameters.h"
 #include "EnzoCICPrimitives.h"
 
-Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggingField) {
+int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingField) {
   /* declarations */
   //printf("grid::DepositMustRefineParticles called \n");
-  Eint i, dim, size = 1;
+  int i, dim, size = 1;
   FLOAT LeftEdge[MAX_DIMENSION], CellSize;
-  Eint ParticleBufferSize;
+  int ParticleBufferSize;
 
   ParticleBufferSize = 1;
   if (ProblemType == 106 || ProblemType == 107)
@@ -75,13 +75,13 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
   /* Loop over all particles, marking wich ones are must refine
      To add rules, modify number of rules here and add to loop below */
   bool *rules, rule0;
-  const Eint NumberOfRules = 2;
+  const int NumberOfRules = 2;
   rules = new bool[NumberOfRules];
 
   // Rules to prevent refinement, cancelling out the above rules.
   bool *antirules = NULL;
-  Eint *AntiFlaggingField = NULL;
-  Eint NumberOfAntiRules = 0;
+  int *AntiFlaggingField = NULL;
+  int NumberOfAntiRules = 0;
 
   // Add an antirule to unflag over-refined dark matter particles.
   if (MustRefineParticlesCreateParticles == 4) {
@@ -90,17 +90,17 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
 
   if (NumberOfAntiRules > 0) {
     antirules = new bool[NumberOfAntiRules];
-    AntiFlaggingField = new Eint[size];
+    AntiFlaggingField = new int[size];
     for (i = 0; i < size; i++)
       AntiFlaggingField[i] = 0;
   }
 
   // Flag particles as must refine particles
-  Eint *IsParticleMustRefine, *IsParticleNotMustRefine;
+  int *IsParticleMustRefine, *IsParticleNotMustRefine;
   bool OriginalParticle;
-  IsParticleMustRefine = new Eint[NumberOfParticles];
+  IsParticleMustRefine = new int[NumberOfParticles];
   if (NumberOfAntiRules > 0) {
-    IsParticleNotMustRefine = new Eint[NumberOfParticles];
+    IsParticleNotMustRefine = new int[NumberOfParticles];
   }
   for (i = 0; i < NumberOfParticles; i++) {
     IsParticleMustRefine[i] = 1;
@@ -129,7 +129,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
     //
 
     // set flag for this particle
-    for (Eint j = 0; j < NumberOfRules; j++)
+    for (int j = 0; j < NumberOfRules; j++)
       IsParticleMustRefine[i] *= rules[j];
 
     // anti-rules
@@ -140,7 +140,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
     }
 
     // set antiflag for this particle
-    for (Eint j = 0; j < NumberOfAntiRules; j++)
+    for (int j = 0; j < NumberOfAntiRules; j++)
       IsParticleNotMustRefine[i] *= antirules[j];
   }
 
@@ -169,7 +169,7 @@ Eint grid::DepositMustRefineParticles(Eint pmethod, Eint level, bool KeepFlaggin
      restrict the additional AMR to regions with must-refine
      particles, and don't use the particle mass field. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   if (!(ProblemType == 30 &&
         (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4) &&
         level == MustRefineParticlesRefineToLevel)) {

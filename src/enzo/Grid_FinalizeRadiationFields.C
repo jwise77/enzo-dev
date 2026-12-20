@@ -99,7 +99,7 @@ struct RTFinalizeGridDesc {
 }  // namespace
 #endif
 
-Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
+int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   if (ngrids <= 0)
     return SUCCESS;
 
@@ -109,7 +109,7 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
-    for (Eint gi = 0; gi < ngrids; gi++) {
+    for (int gi = 0; gi < ngrids; gi++) {
       if (grids[gi] != nullptr && grids[gi]->RadiationPresent() == TRUE) {
         exc_guard.run([&]() { return grids[gi]->FinalizeRadiationFields(); });
       }
@@ -132,26 +132,26 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
   prefix.reserve(static_cast<std::size_t>(ngrids) + 1);
   prefix.push_back(0);
 
-  for (Eint gi = 0; gi < ngrids; gi++) {
+  for (int gi = 0; gi < ngrids; gi++) {
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber || g->RadiationPresent() != TRUE)
       continue;
 
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
     if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                  H2IINum, DINum, DIINum, HDINum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
     }
-    Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-         kdissH2IINum = 0;
+    int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+        kdissH2IINum = 0;
     g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
 
     Real CellVolume = Real(1.0);
-    for (Eint dim = 0; dim < g->GridRank; dim++)
+    for (int dim = 0; dim < g->GridRank; dim++)
       CellVolume *= g->CellWidth[dim][0];
 
     RTFinalizeGridDesc d;
@@ -274,7 +274,7 @@ Eint grid::FinalizeRadiationFieldsBatch(grid *const *grids, Eint ngrids) {
   return SUCCESS;
 }
 
-Eint grid::FinalizeRadiationFields(void) {
+int grid::FinalizeRadiationFields(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -284,7 +284,7 @@ Eint grid::FinalizeRadiationFields(void) {
     return grid::FinalizeRadiationFieldsBatch(&self, 1);
   }
 
-  Eint i, j, k, dim;
+  int i, j, k, dim;
   Real CellVolume = 1;
 
   for (dim = 0; dim < GridRank; dim++)
@@ -292,7 +292,7 @@ Eint grid::FinalizeRadiationFields(void) {
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum;
   if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
                             DINum, DIINum, HDINum) == FAIL) {
@@ -301,7 +301,7 @@ Eint grid::FinalizeRadiationFields(void) {
 
   /* Find radiative transfer fields. */
 
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 
@@ -357,23 +357,23 @@ Eint grid::FinalizeRadiationFields(void) {
 }
 
 #ifdef TRANSFER
-Eint grid::CountRadiationCells(void) {
+int grid::CountRadiationCells(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
   if (!HasRadiation && !RTFieldsDirty)
     return 0;
 
-  Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-       kdissH2IINum = 0;
+  int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+      kdissH2IINum = 0;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                       kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
     return 0;
   }
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   if (enzo::target::gpu_active()) {
@@ -399,11 +399,11 @@ Eint grid::CountRadiationCells(void) {
       }
       ncells += loc;
     }
-    return static_cast<Eint>(ncells);
+    return static_cast<int>(ncells);
   }
 
-  Eint ncells = 0;
-  for (Eint i = 0; i < size; i++)
+  int ncells = 0;
+  for (int i = 0; i < size; i++)
     if (BaryonField[kphHINum][i] > 1)
       ncells++;
 

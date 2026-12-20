@@ -34,15 +34,15 @@
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
 
-Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
+int search_lower_bound(Real *arr, Real value, int low, int high, int total);
 
 namespace {
 
-const Eint nentries = 9;
+const int nentries = 9;
 const Real mass_list[] = {9.0, 12.0, 15.0, 20.0, 30.0, 40.0, 60.0, 85.0, 120.0};
 
-Eint find_element(Real element, const Real array[], Eint n) {
-  for (Eint j = 0; j < n; j++) {
+int find_element(Real element, const Real array[], int n) {
+  for (int j = 0; j < n; j++) {
     if (array[j] == element) {
       return j;
     }
@@ -53,11 +53,11 @@ Eint find_element(Real element, const Real array[], Eint n) {
 double InterpolateQ(Real Mass, Real age, const Real *parameters_a, const Real *parameters_b,
                     const Real *parameters_c) {
   const Real age2 = age * age;
-  const Eint exact_idx = find_element(Mass, mass_list, nentries);
+  const int exact_idx = find_element(Mass, mass_list, nentries);
   if (exact_idx != -1) {
     return parameters_a[exact_idx] * age2 + parameters_b[exact_idx] * age + parameters_c[exact_idx];
   }
-  const Eint bin = search_lower_bound(const_cast<Real *>(mass_list), Mass, 0, nentries, nentries);
+  const int bin = search_lower_bound(const_cast<Real *>(mass_list), Mass, 0, nentries, nentries);
   const Real frac = (Mass - mass_list[bin]) / (mass_list[bin + 1] - mass_list[bin]);
   const double Q_lower = (parameters_a[bin] * age2) + (parameters_b[bin] * age) + parameters_c[bin];
   const double Q_upper =
@@ -67,7 +67,7 @@ double InterpolateQ(Real Mass, Real age, const Real *parameters_a, const Real *p
 
 }  // namespace
 
-Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species) {
+Real CalculateRotationalPhotonRates(Real Mass, Real age, int species) {
   double Q = 0.0;
   if (species == 0) {
     static Real parameters_a[] = {-0.3014, 0.03601, 0.1357, 0.2404, 0.2116,
@@ -106,7 +106,7 @@ Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species) {
   return static_cast<Real>(Q);
 }
 
-Real CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species) {
+Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species) {
   double Q = 0.0;
   if (species == 0) {
     static Real parameters_a[] = {-0.35938, -0.03421, 0.05179, 0.17966, 0.18772,

@@ -20,8 +20,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint ProtoSubgrid::FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
-                                            Eint GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]) {
+int ProtoSubgrid::FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
+                                           int GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]) {
   /* Error check */
 
   if (dim >= GridRank) {
@@ -34,7 +34,7 @@ Eint ProtoSubgrid::FindGridsByZeroSignature(Eint dim, Eint &NumberOfNewGrids,
 
   /* Initialize */
 
-  Eint i = 0;
+  int i = 0;
   NumberOfNewGrids = 0;
 
   /* Loop over signature. */

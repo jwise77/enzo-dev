@@ -52,7 +52,7 @@ int main() {
   // 4. print(FILE*, ...) and write_param*
   std::FILE *tmp = std::tmpfile();
   ENZO_TEST_REQUIRE(tmp != nullptr);
-  enzo::write_param(tmp, "CycleNumber", enzo::Int(42));
+  enzo::write_param(tmp, "CycleNumber", int(42));
   enzo::write_param_full(tmp, "DensityUnits", 1.5e-24);
   std::rewind(tmp);
   char line1[128] = {0};
@@ -74,7 +74,7 @@ int main() {
   ENZO_TEST_REQUIRE(std::fabs(gamma - 1.6666667) < 1e-7);
 
   // 6. Integer, ParticleID, bool, string, and char[] parsing
-  enzo::Int ncycles = 0;
+  int ncycles = 0;
   enzo::ParticleID pid = 0;
   bool flag = false;
   std::string label;
@@ -145,7 +145,7 @@ int main() {
   ENZO_TEST_REQUIRE(ev_parsed == OPT_TWO);
 
   // 10. Indexed scalar/str returning index, multi, scan_values, fscan_values, fscan_param_line
-  enzo::Int idx_out = -1;
+  int idx_out = -1;
   double val_out = 0.0;
   ENZO_TEST_REQUIRE(enzo::read_param_indexed_scalar("TimeActionTime[5] = 12.5\n", "TimeActionTime",
                                                     idx_out, val_out) == 1);
@@ -161,7 +161,7 @@ int main() {
       enzo::read_param_multi("PopIIIMassRange = 10.0 300.0\n", "PopIIIMassRange", m1, m2) == 2);
   ENZO_TEST_REQUIRE(std::fabs(m1 - 10.0) < 1e-12 && std::fabs(m2 - 300.0) < 1e-12);
 
-  enzo::Int sv_i = 0;
+  int sv_i = 0;
   double sv_d = 0.0;
   ENZO_TEST_REQUIRE(enzo::scan_values("  42   3.5  ", sv_i, sv_d) == 2);
   ENZO_TEST_REQUIRE(sv_i == 42 && std::fabs(sv_d - 3.5) < 1e-12);
@@ -170,14 +170,14 @@ int main() {
   ENZO_TEST_REQUIRE(ft != nullptr);
   std::fputs("10 20 30\nBoundaryRank = 3\n", ft);
   std::rewind(ft);
-  enzo::Int a = 0, b = 0, c = 0;
+  int a = 0, b = 0, c = 0;
   ENZO_TEST_REQUIRE(enzo::fscan_values(ft, a, b) == 2);
   ENZO_TEST_REQUIRE(a == 10 && b == 20);
   // Stream should still be on the first line before " 30\n"
   ENZO_TEST_REQUIRE(enzo::fscan_values(ft, c) == 1 && c == 30);
   int next_ch = std::fgetc(ft);
   ENZO_TEST_REQUIRE(next_ch == '\n');
-  enzo::Int brank = 0;
+  int brank = 0;
   ENZO_TEST_REQUIRE(enzo::fscan_param_line(ft, "BoundaryRank", brank) == 1 && brank == 3);
   std::fclose(ft);
 
@@ -186,7 +186,7 @@ int main() {
   ENZO_TEST_REQUIRE(fp2 != nullptr);
   std::fputs("\n   \nGridRank = 3\nBaryonFileName = grid0001.cpu0000\n", fp2);
   std::rewind(fp2);
-  enzo::Int grank = 0;
+  int grank = 0;
   ENZO_TEST_REQUIRE(enzo::fscan_param_line(fp2, "WrongParam", grank) == 0);
   ENZO_TEST_REQUIRE(grank == 0);
   ENZO_TEST_REQUIRE(enzo::fscan_param_line(fp2, "GridRank", grank) == 1 && grank == 3);

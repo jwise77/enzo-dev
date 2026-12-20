@@ -35,15 +35,15 @@
 //
 // Note: MHDCT only works with RefineBy = 2, thus refinement factors are hard coded.
 
-Eint grid::MHD_DCheck(Eint *ChildDim, const char *mess) {
+int grid::MHD_DCheck(int *ChildDim, const char *mess) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  Eint rf[3] = {2, 2, 2}, i;
+  int rf[3] = {2, 2, 2}, i;
 
-  Eint dXsize = (ChildDim[0] / rf[0] + 2) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 1);
-  Eint dYsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 2) * (ChildDim[2] / rf[2] + 1);
-  Eint dZsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 2);
+  int dXsize = (ChildDim[0] / rf[0] + 2) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 1);
+  int dYsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 2) * (ChildDim[2] / rf[2] + 1);
+  int dZsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 2);
 
   for (i = 0; i < dXsize; i++)
     if (DyBx[i] != DyBx[i]) {
@@ -98,23 +98,23 @@ Eint grid::MHD_DCheck(Eint *ChildDim, const char *mess) {
 }
 
 // Note: This routine assumes that the refinement is always by a factor of two, and thus it is hard-wired.
-Eint grid::MHD_ProlongAllocate(Eint *ChildDim) {
+int grid::MHD_ProlongAllocate(int *ChildDim) {
   //I recognize that this may be a bad plan, hard wiring the refinement in like this.
   //However, since this routine must necessarily have a refinement=2, I'm not worried.
-  Eint rf[3] = {2, 2, 2}, i;
+  int rf[3] = {2, 2, 2}, i;
 
-  Eint dXsize = (ChildDim[0] / rf[0] + 2) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 1);
-  Eint dYsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 2) * (ChildDim[2] / rf[2] + 1);
-  Eint dZsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 2);
+  int dXsize = (ChildDim[0] / rf[0] + 2) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 1);
+  int dYsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 2) * (ChildDim[2] / rf[2] + 1);
+  int dZsize = (ChildDim[0] / rf[0] + 1) * (ChildDim[1] / rf[1] + 1) * (ChildDim[2] / rf[2] + 2);
 
   //delete the derivatives, if they exist.
   MHD_ProlongFree();
 
-  const Eint total_real = 3 * dXsize + 3 * dYsize + 3 * dZsize;
-  const Eint total_flag = dXsize + dYsize + dZsize;
+  const int total_real = 3 * dXsize + 3 * dYsize + 3 * dZsize;
+  const int total_flag = dXsize + dYsize + dZsize;
 
   // Allocate one contiguous Real block (owned by DyBx) and one contiguous
-  // Eint block (owned by DBxFlag) instead of 12 separate heap allocations.
+  // int block (owned by DBxFlag) instead of 12 separate heap allocations.
   DyBx = new Real[total_real]();
   DzBx = DyBx + dXsize;
   DyzBx = DzBx + dXsize;
@@ -129,14 +129,14 @@ Eint grid::MHD_ProlongAllocate(Eint *ChildDim) {
     DxBy[i] = 0.01;
   }
 
-  DBxFlag = new Eint[total_flag]();
+  DBxFlag = new int[total_flag]();
   DByFlag = DBxFlag + dXsize;
   DBzFlag = DByFlag + dYsize;
 
   return SUCCESS;
 }
 
-Eint grid::MHD_ProlongFree() {
+int grid::MHD_ProlongFree() {
   delete[] DyBx;
   DyBx = DzBx = DyzBx = NULL;
   DxBy = DzBy = DxzBy = NULL;

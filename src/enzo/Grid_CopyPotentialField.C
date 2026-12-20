@@ -43,7 +43,7 @@
 #include "Grid.h"
 #include "communication.h"
 
-Eint CopyPotentialFieldAverage = 0;
+int CopyPotentialFieldAverage = 0;
 
 namespace {
 
@@ -67,7 +67,7 @@ PotBatchState &pot_batch_state() {
 namespace enzo::grav {
 
 void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
-                               std::vector<PotOverlapDesc> &out_overlaps, Eint &out_max_n_shell) {
+                               std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell) {
   out_dests.clear();
   out_overlaps.clear();
   out_max_n_shell = 0;
@@ -94,8 +94,8 @@ void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
     }
     dd.n_shell = 2 * dd.gdim0 * dd.gdim1 + 2 * dd.gdim0 * (dd.gdim2 - 2) +
                  2 * (dd.gdim1 - 2) * (dd.gdim2 - 2);
-    dd.ov_off = static_cast<Eint>(out_overlaps.size());
-    dd.ov_cnt = static_cast<Eint>(ovs.size());
+    dd.ov_off = static_cast<int>(out_overlaps.size());
+    dd.ov_cnt = static_cast<int>(ovs.size());
     for (const PotOverlapDesc &ov : ovs) {
       out_overlaps.push_back(ov);
     }
@@ -120,13 +120,13 @@ void grid::BeginCopyPotentialBatch() {
   st.recording = enzo::target::gpu_active();
 }
 
-Eint grid::FlushCopyPotentialBatch() {
+int grid::FlushCopyPotentialBatch() {
   std::vector<PotDestDesc> h_dests;
   std::vector<PotOverlapDesc> h_overlaps;
-  Eint max_n_shell = 0;
+  int max_n_shell = 0;
   enzo::grav::ExtractCopyPotentialBatch(h_dests, h_overlaps, max_n_shell);
 
-  const Eint ndest = static_cast<Eint>(h_dests.size());
+  const int ndest = static_cast<int>(h_dests.size());
   if (ndest == 0 || max_n_shell <= 0) {
     return SUCCESS;
   }
@@ -157,10 +157,10 @@ Eint grid::FlushCopyPotentialBatch() {
 
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
-  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](Eint w) {
-    const Eint d = w / max_n_shell;
+  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](int w) {
+    const int d = w / max_n_shell;
     const PotDestDesc &dd = d_dests[d];
-    const Eint idx = w - d * max_n_shell;
+    const int idx = w - d * max_n_shell;
     if (idx >= dd.n_shell) {
       return;
     }
@@ -173,7 +173,7 @@ Eint grid::FlushCopyPotentialBatch() {
   return SUCCESS;
 }
 
-Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+int grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Return if this doesn't involve us. */
 
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber)
@@ -181,7 +181,7 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
 
   /* declarations */
 
-  Eint dim, OnlyBoundary = FALSE;
+  int dim, OnlyBoundary = FALSE;
 
   /* Compute the left and right edges of this grid (including ghost zones). */
 #ifdef UNUSED
@@ -234,9 +234,9 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
   /* There is some overlap, so copy overlapping region */
 
   FLOAT Left, Right;
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
-  Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  Eint OtherDim[MAX_DIMENSION];
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int OtherDim[MAX_DIMENSION];
 
   /* compute start and stop indicies of overlapping region for both this
      grid and the Other grid. */
@@ -369,25 +369,25 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
         d_src = d_tmp_other;
       }
     }
-    const Eint d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
-    const Eint s0 = Start[0], s1 = Start[1], s2 = Start[2];
-    const Eint so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
-    const Eint gdim0 = GravitatingMassFieldDimension[0];
-    const Eint gdim1 = GravitatingMassFieldDimension[1];
-    const Eint gdim2 = GravitatingMassFieldDimension[2];
-    const Eint odim0 = OtherDim[0], odim1 = OtherDim[1];
-    const Eint rank = GridRank;
+    const int d0 = Dim[0], d1 = Dim[1], d2 = Dim[2];
+    const int s0 = Start[0], s1 = Start[1], s2 = Start[2];
+    const int so0 = StartOther[0], so1 = StartOther[1], so2 = StartOther[2];
+    const int gdim0 = GravitatingMassFieldDimension[0];
+    const int gdim1 = GravitatingMassFieldDimension[1];
+    const int gdim2 = GravitatingMassFieldDimension[2];
+    const int odim0 = OtherDim[0], odim1 = OtherDim[1];
+    const int rank = GridRank;
     const bool only_bnd = (OnlyBoundary == TRUE);
     const bool do_avg = (CopyPotentialFieldAverage == 2);
-    const Eint plane = d0 * d1;
-    const Eint total = plane * d2;
+    const int plane = d0 * d1;
+    const int total = plane * d2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-      const Eint k = idx / plane;
-      const Eint rem = idx - k * plane;
-      const Eint j = rem / d0;
-      const Eint i = rem - j * d0;
+    enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+      const int k = idx / plane;
+      const int rem = idx - k * plane;
+      const int j = rem / d0;
+      const int i = rem - j * d0;
       if (only_bnd) {
         const bool on_jk = (rank > 1 && (j + s1 == 0 || j + s1 == gdim1 - 1)) ||
                            (rank > 2 && (k + s2 == 0 || k + s2 == gdim2 - 1));
@@ -410,7 +410,7 @@ Eint grid::CopyPotentialField(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) 
       enzo::device_pool::free_device_slab(d_tmp_other, tmp_bytes);
     }
   } else {
-    Eint i, j, k, thisindex, otherindex, OnBoundary;
+    int i, j, k, thisindex, otherindex, OnBoundary;
     for (k = 0; k < Dim[2]; k++)
       for (j = 0; j < Dim[1]; j++) {
         thisindex = ((k + Start[2]) * GravitatingMassFieldDimension[1] + (j + Start[1])) *

@@ -35,15 +35,15 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData) {
-  Eint CollapseTestUseParticles = FALSE;
+int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData) {
+  int CollapseTestUseParticles = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
 
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* set up grid */
 

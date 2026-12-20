@@ -31,7 +31,7 @@
 #include "hydro_rk/EOS.h"
 
 // Member functions
-Eint grid::ComputeCRStreamingTimeStep(Real &dt) {
+int grid::ComputeCRStreamingTimeStep(Real &dt) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -45,7 +45,7 @@ Eint grid::ComputeCRStreamingTimeStep(Real &dt) {
   // Some locals
   Real rho, v_stream, B2, dt_est;
 
-  Eint idx;
+  int idx;
 
   FLOAT dx = CellWidth[0][0];
 
@@ -56,23 +56,23 @@ Eint grid::ComputeCRStreamingTimeStep(Real &dt) {
   opts.include_cr = true;
   opts.include_units = false;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint B1Num = ctx.mhd.B1;
-  const Eint B2Num = ctx.mhd.B2;
-  const Eint B3Num = ctx.mhd.B3;
+  const int DensNum = ctx.hydro.Dens;
+  const int B1Num = ctx.mhd.B1;
+  const int B2Num = ctx.mhd.B2;
+  const int B3Num = ctx.mhd.B3;
 
   // Find shortest time scale on the grid patch
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 1;
     GridEnd[dim] = GridDimension[dim] - 2;
   }
 
   dt = huge_number;
 
-  for (Eint k = GridStart[2]; k <= GridEnd[2]; k++)
-    for (Eint j = GridStart[1]; j <= GridEnd[1]; j++)
-      for (Eint i = GridStart[0]; i <= GridEnd[0]; i++) {
+  for (int k = GridStart[2]; k <= GridEnd[2]; k++)
+    for (int j = GridStart[1]; j <= GridEnd[1]; j++)
+      for (int i = GridStart[0]; i <= GridEnd[0]; i++) {
         idx = ELT(i, j, k);
         rho = BaryonField[DensNum][idx];
 

@@ -58,20 +58,20 @@
 
 /* function prototypes */
 
-Eint MakeFieldConservative(field_type field);
+int MakeFieldConservative(field_type field);
 
 namespace {
 
 ENZO_BEGIN_DECLARE_TARGET
 
 struct FluxCorrectMeta {
-  Eint nfields = 0;
-  Eint nlist = 0;
-  Eint list[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_color_density[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_pos_check[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_cons_scale[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint is_species_scale[MAX_NUMBER_OF_BARYON_FIELDS];
+  int nfields = 0;
+  int nlist = 0;
+  int list[MAX_NUMBER_OF_BARYON_FIELDS];
+  int is_color_density[MAX_NUMBER_OF_BARYON_FIELDS];
+  int is_pos_check[MAX_NUMBER_OF_BARYON_FIELDS];
+  int is_cons_scale[MAX_NUMBER_OF_BARYON_FIELDS];
+  int is_species_scale[MAX_NUMBER_OF_BARYON_FIELDS];
 };
 
 struct UfgBfTask {
@@ -81,25 +81,25 @@ struct UfgBfTask {
   std::size_t bf_face;
   std::size_t src_dim_off;
   std::size_t src_face;
-  Eint bf_nf;
-  Eint src_nf;
-  Eint d0;
-  Eint d1;
-  Eint rx;
-  Eint ry;
-  Eint rz;
-  Eint nx;
-  Eint ny;
-  Eint nz;
-  Eint s0;
-  Eint s1;
-  Eint s2;
-  Eint gfs0;
-  Eint gfs1;
-  Eint gfs2;
-  Eint gfd0;
-  Eint gfd1;
-  Eint side;
+  int bf_nf;
+  int src_nf;
+  int d0;
+  int d1;
+  int rx;
+  int ry;
+  int rz;
+  int nx;
+  int ny;
+  int nz;
+  int s0;
+  int s1;
+  int s2;
+  int gfs0;
+  int gfs1;
+  int gfs2;
+  int gfd0;
+  int gfd1;
+  int side;
   Real dArea;
 };
 
@@ -112,46 +112,46 @@ struct UfgCellTask {
   std::size_t init_face;
   std::size_t src_dim_off;
   std::size_t src_face;
-  Eint init_nf;
-  Eint src_nf;
-  Eint gd0;
-  Eint gd1;
-  Eint s0;
-  Eint s1;
-  Eint s2;
-  Eint cell_offset;
-  Eint nx;
-  Eint ny;
-  Eint nz;
-  Eint dim0;
-  Eint dim1;
-  Eint ioff0;
-  Eint ioff1;
-  Eint ioff2;
-  Eint roff0;
-  Eint roff1;
-  Eint roff2;
-  Eint d0;
-  Eint d1;
-  Eint rx;
-  Eint ry;
-  Eint rz;
-  Eint side;
-  Eint is_subling;
+  int init_nf;
+  int src_nf;
+  int gd0;
+  int gd1;
+  int s0;
+  int s1;
+  int s2;
+  int cell_offset;
+  int nx;
+  int ny;
+  int nz;
+  int dim0;
+  int dim1;
+  int ioff0;
+  int ioff1;
+  int ioff2;
+  int roff0;
+  int roff1;
+  int roff2;
+  int d0;
+  int d1;
+  int rx;
+  int ry;
+  int rz;
+  int side;
+  int is_subling;
   Real dArea;
 };
 
 inline Real ufg_project_flux(const Real *d_src, std::size_t src_dim_off, std::size_t src_face,
-                             Eint src_nf, Eint side, Eint fld, Eint pi, Eint pj, Eint pk, Eint d0,
-                             Eint d1, Eint rx, Eint ry, Eint rz, Real dArea) noexcept {
+                             int src_nf, int side, int fld, int pi, int pj, int pk, int d0, int d1,
+                             int rx, int ry, int rz, Real dArea) noexcept {
   const std::size_t sbase = src_dim_off + static_cast<std::size_t>(side * src_nf + fld) * src_face;
   Real sum = Real(0.0);
-  for (Eint ok = 0; ok < rz; ++ok) {
-    const Eint sk = pk * rz + ok;
-    for (Eint oj = 0; oj < ry; ++oj) {
-      const Eint sj = pj * ry + oj;
+  for (int ok = 0; ok < rz; ++ok) {
+    const int sk = pk * rz + ok;
+    for (int oj = 0; oj < ry; ++oj) {
+      const int sj = pj * ry + oj;
       const std::size_t row = static_cast<std::size_t>(sk * d1 + sj) * static_cast<std::size_t>(d0);
-      for (Eint oi = 0; oi < rx; ++oi) {
+      for (int oi = 0; oi < rx; ++oi) {
         sum += d_src[sbase + row + static_cast<std::size_t>(pi * rx + oi)];
       }
     }
@@ -163,9 +163,9 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
-Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
-                                   fluxes *BoundaryFluxesThisTimeStep, Eint SUBlingGrid,
-                                   TopGridData *MetaData) {
+int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
+                                  fluxes *BoundaryFluxesThisTimeStep, int SUBlingGrid,
+                                  TopGridData *MetaData) {
   // Return if this doesn't concern us.
 
   if (ProcessorNumber != MyProcessorNumber || !UseHydro)
@@ -173,23 +173,23 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
   // declarations
 
-  Eint i1, i2, i, j, k, dim, field, ffield, index;
-  Eint FieldIndex, FluxIndex, GridFluxIndex, Offset, RefinedFluxIndex;
-  Eint End[MAX_DIMENSION], Start[MAX_DIMENSION];
+  int i1, i2, i, j, k, dim, field, ffield, index;
+  int FieldIndex, FluxIndex, GridFluxIndex, Offset, RefinedFluxIndex;
+  int End[MAX_DIMENSION], Start[MAX_DIMENSION];
 
   //Dimensions of Initial and Refined fluxes.  ("Dim" should be "InitialDim")
-  Eint Dim[MAX_DIMENSION], RefinedDim[MAX_DIMENSION] = {0, 0, 0};
+  int Dim[MAX_DIMENSION], RefinedDim[MAX_DIMENSION] = {0, 0, 0};
 
   //Dimension and Start Index for the ParentGrid (this grid) boundary flux.
-  Eint GridFluxDim[MAX_DIMENSION], GridFluxStartIndex[MAX_DIMENSION];
+  int GridFluxDim[MAX_DIMENSION], GridFluxStartIndex[MAX_DIMENSION];
 
   // Used for calculating position in the RefinedFlux and InitialFlux data structure.
-  Eint RefinedOffset[MAX_DIMENSION] = {0, 0, 0}, InitialOffset[MAX_DIMENSION] = {0, 0, 0};
+  int RefinedOffset[MAX_DIMENSION] = {0, 0, 0}, InitialOffset[MAX_DIMENSION] = {0, 0, 0};
 
   //Internal flags: Correct the BaryonField
-  Eint CorrectLeftBaryonField, CorrectRightBaryonField;
+  int CorrectLeftBaryonField, CorrectRightBaryonField;
   //For correction of the Parent Grid (this grid) boundary flux.
-  Eint CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
+  int CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
   Real CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
   //Floor for colour fields, the same as min_color in euler.F
   const Real min_color = 1e-5 * tiny_number;
@@ -222,7 +222,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
     }
     /* Find fields: density, total energy, velocity1-3. */
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
@@ -474,7 +474,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
           // Create an ordered list to store the fields in the order we wish to
           // process them.
-          std::vector<Eint> fieldNumberList;
+          std::vector<int> fieldNumberList;
 
           // Add density, total energy, then internal energy to the field list
           // first.  If we do not process those fields first, then the result
@@ -520,9 +520,9 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
             FluxCorrectMeta h_meta{};
             h_meta.nfields = NumberOfBaryonFields;
-            h_meta.nlist = static_cast<Eint>(fieldNumberList.size());
-            for (Eint fi = 0; fi < h_meta.nlist; ++fi) {
-              const Eint fld = fieldNumberList[static_cast<std::size_t>(fi)];
+            h_meta.nlist = static_cast<int>(fieldNumberList.size());
+            for (int fi = 0; fi < h_meta.nlist; ++fi) {
+              const int fld = fieldNumberList[static_cast<std::size_t>(fi)];
               h_meta.list[fi] = fld;
               h_meta.is_color_density[fi] =
                   (FieldTypeIsDensity(FieldType[fld]) == TRUE && FieldType[fld] != Density) ? 1 : 0;
@@ -532,7 +532,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       ? 1
                       : 0;
             }
-            for (Eint f = 0; f < NumberOfBaryonFields; ++f) {
+            for (int f = 0; f < NumberOfBaryonFields; ++f) {
               h_meta.is_cons_scale[f] =
                   (HydroMethod != Zeus_Hydro &&
                    (RadiativeCooling == 0 ||
@@ -550,11 +550,11 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                       : 0;
             }
 
-            const Eint nx = End[0] - Start[0] + 1;
-            const Eint ny = End[1] - Start[1] + 1;
-            const Eint nz = End[2] - Start[2] + 1;
-            const Eint nface = nx * ny * nz;
-            const Eint nplane = nx * ny;
+            const int nx = End[0] - Start[0] + 1;
+            const int ny = End[1] - Start[1] + 1;
+            const int nz = End[2] - Start[2] + 1;
+            const int nface = nx * ny * nz;
+            const int nplane = nx * ny;
 
             FluxCorrectMeta *d_meta = nullptr;
             if (enzo::target::unified_memory_compiled()) {
@@ -571,21 +571,21 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             const std::size_t init_dim_off = InitialFluxes->FluxDimOffset[dim];
             const std::size_t init_face =
                 static_cast<std::size_t>(InitialFluxes->FluxFaceSize[dim]);
-            const Eint init_nf = InitialFluxes->FluxNumFields;
+            const int init_nf = InitialFluxes->FluxNumFields;
             const std::size_t ref_dim_off = RefinedFluxes->FluxDimOffset[dim];
             const std::size_t ref_face = static_cast<std::size_t>(RefinedFluxes->FluxFaceSize[dim]);
-            const Eint ref_nf = RefinedFluxes->FluxNumFields;
+            const int ref_nf = RefinedFluxes->FluxNumFields;
 
-            const Eint dim0 = Dim[0];
-            const Eint dim1 = Dim[1];
-            const Eint rdim0 = RefinedDim[0];
-            const Eint rdim1 = RefinedDim[1];
-            const Eint ioff0 = InitialOffset[0];
-            const Eint ioff1 = InitialOffset[1];
-            const Eint ioff2 = InitialOffset[2];
-            const Eint roff0 = RefinedOffset[0];
-            const Eint roff1 = RefinedOffset[1];
-            const Eint roff2 = RefinedOffset[2];
+            const int dim0 = Dim[0];
+            const int dim1 = Dim[1];
+            const int rdim0 = RefinedDim[0];
+            const int rdim1 = RefinedDim[1];
+            const int ioff0 = InitialOffset[0];
+            const int ioff1 = InitialOffset[1];
+            const int ioff2 = InitialOffset[2];
+            const int roff0 = RefinedOffset[0];
+            const int roff1 = RefinedOffset[1];
+            const int roff2 = RefinedOffset[2];
             const bool is_subling = (SUBlingGrid != FALSE);
 
             enzo::exec::ExecPolicy pol;
@@ -600,27 +600,27 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const std::size_t bf_dim_off = BoundaryFluxesThisTimeStep->FluxDimOffset[dim];
               const std::size_t bf_face =
                   static_cast<std::size_t>(BoundaryFluxesThisTimeStep->FluxFaceSize[dim]);
-              const Eint bf_nf = BoundaryFluxesThisTimeStep->FluxNumFields;
-              const Eint s0 = Start[0];
-              const Eint s1 = Start[1];
-              const Eint s2 = Start[2];
-              const Eint gfs0 = GridFluxStartIndex[0];
-              const Eint gfs1 = GridFluxStartIndex[1];
-              const Eint gfs2 = GridFluxStartIndex[2];
-              const Eint gfd0 = GridFluxDim[0];
-              const Eint gfd1 = GridFluxDim[1];
+              const int bf_nf = BoundaryFluxesThisTimeStep->FluxNumFields;
+              const int s0 = Start[0];
+              const int s1 = Start[1];
+              const int s2 = Start[2];
+              const int gfs0 = GridFluxStartIndex[0];
+              const int gfs1 = GridFluxStartIndex[1];
+              const int gfs2 = GridFluxStartIndex[2];
+              const int gfd0 = GridFluxDim[0];
+              const int gfd1 = GridFluxDim[1];
               const bool do_lbf = (CorrectLeftBoundaryFlux != 0);
               const bool do_rbf = (CorrectRightBoundaryFlux != 0);
-              const Eint nlist = h_meta.nlist;
-              const Eint nbf_work = nlist * nface;
-              enzo::exec::parallel_for_1d(nbf_work, pol, [=](Eint tid) {
-                const Eint fi = tid / nface;
-                const Eint fpos = tid - fi * nface;
-                const Eint kk = fpos / nplane;
-                const Eint rem = fpos - kk * nplane;
-                const Eint jj = rem / nx;
-                const Eint ii = rem - jj * nx;
-                const Eint fld = d_meta->list[fi];
+              const int nlist = h_meta.nlist;
+              const int nbf_work = nlist * nface;
+              enzo::exec::parallel_for_1d(nbf_work, pol, [=](int tid) {
+                const int fi = tid / nface;
+                const int fpos = tid - fi * nface;
+                const int kk = fpos / nplane;
+                const int rem = fpos - kk * nplane;
+                const int jj = rem / nx;
+                const int ii = rem - jj * nx;
+                const int fld = d_meta->list[fi];
                 const std::size_t fidx = static_cast<std::size_t>(
                     ((kk + ioff2) * dim1 + (jj + ioff1)) * dim0 + (ii + ioff0));
                 const std::size_t gfidx = static_cast<std::size_t>(
@@ -639,35 +639,35 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
             if ((CorrectLeftBaryonField || CorrectRightBaryonField) && d_init != nullptr &&
                 d_ref != nullptr && nface > 0) {
               Real *d_slab = this->GetDeviceBaryonSlab();
-              const Eint fstride = this->GetBaryonFieldStride();
-              const Eint gd0 = GridDimension[0];
-              const Eint gd1 = GridDimension[1];
-              const Eint s0 = Start[0];
-              const Eint s1 = Start[1];
-              const Eint s2 = Start[2];
-              const Eint off = Offset;
+              const int fstride = this->GetBaryonFieldStride();
+              const int gd0 = GridDimension[0];
+              const int gd1 = GridDimension[1];
+              const int s0 = Start[0];
+              const int s1 = Start[1];
+              const int s2 = Start[2];
+              const int off = Offset;
               const bool do_left = (CorrectLeftBaryonField != 0);
               const bool do_right = (CorrectRightBaryonField != 0);
               const bool dual_e = (DualEnergyFormalism == TRUE);
               const bool use_mhd = (UseMHD != 0);
-              const Eint rank = GridRank;
-              const Eint dens_f = DensNum;
-              const Eint ge_f = GENum;
-              const Eint te_f = TENum;
-              const Eint v1_f = Vel1Num;
-              const Eint v2_f = Vel2Num;
-              const Eint v3_f = Vel3Num;
-              const Eint b1_f = B1Num;
-              const Eint b2_f = B2Num;
-              const Eint b3_f = B3Num;
+              const int rank = GridRank;
+              const int dens_f = DensNum;
+              const int ge_f = GENum;
+              const int te_f = TENum;
+              const int v1_f = Vel1Num;
+              const int v2_f = Vel2Num;
+              const int v3_f = Vel3Num;
+              const int b1_f = B1Num;
+              const int b2_f = B2Num;
+              const int b3_f = B3Num;
               const Real tiny_v = static_cast<Real>(tiny_number);
               const Real min_col = min_color;
 
-              enzo::exec::parallel_for_1d(nface, pol, [=](Eint fpos) {
-                const Eint kk = fpos / nplane;
-                const Eint rem = fpos - kk * nplane;
-                const Eint jj = rem / nx;
-                const Eint ii = rem - jj * nx;
+              enzo::exec::parallel_for_1d(nface, pol, [=](int fpos) {
+                const int kk = fpos / nplane;
+                const int rem = fpos - kk * nplane;
+                const int jj = rem / nx;
+                const int ii = rem - jj * nx;
                 const std::size_t idx_l =
                     (static_cast<std::size_t>(s2 + kk) * static_cast<std::size_t>(gd1) +
                      static_cast<std::size_t>(s1 + jj)) *
@@ -682,12 +682,12 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                                      ((kk + roff2) * rdim1 + (jj + roff1)) * rdim0 + (ii + roff0))
                                : fidx;
 
-                const Eint nf_tot = d_meta->nfields;
-                const Eint nlist = d_meta->nlist;
+                const int nf_tot = d_meta->nfields;
+                const int nlist = d_meta->nlist;
                 const Real rho_l0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_l];
                 const Real rho_r0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_r];
 
-                for (Eint f = 0; f < nf_tot; ++f) {
+                for (int f = 0; f < nf_tot; ++f) {
                   Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
                   if (d_meta->is_cons_scale[f]) {
                     if (do_left)
@@ -705,8 +705,8 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 
                 bool undo_left = false;
                 bool undo_right = false;
-                for (Eint fi = 0; fi < nlist; ++fi) {
-                  const Eint fld = d_meta->list[fi];
+                for (int fi = 0; fi < nlist; ++fi) {
+                  const int fld = d_meta->list[fi];
                   Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
                   const Real init_l =
                       d_init[init_dim_off + static_cast<std::size_t>(fld) * init_face + fidx];
@@ -726,8 +726,8 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                     if (d_meta->is_color_density[fi] && fp[idx_l] <= Real(0.0)) {
                       fp[idx_l] = min_col;
                     } else if (d_meta->is_pos_check[fi] && fp[idx_l] <= Real(0.0)) {
-                      for (Eint u = 0; u <= fi; ++u) {
-                        const Eint ufld = d_meta->list[u];
+                      for (int u = 0; u <= fi; ++u) {
+                        const int ufld = d_meta->list[u];
                         const Real u_il = d_init[init_dim_off +
                                                  static_cast<std::size_t>(ufld) * init_face + fidx];
                         const Real u_rl =
@@ -746,8 +746,8 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                     if (d_meta->is_color_density[fi] && fp[idx_r] <= Real(0.0)) {
                       fp[idx_r] = min_col;
                     } else if (d_meta->is_pos_check[fi] && fp[idx_r] <= Real(0.0)) {
-                      for (Eint u = 0; u <= fi; ++u) {
-                        const Eint ufld = d_meta->list[u];
+                      for (int u = 0; u <= fi; ++u) {
+                        const int ufld = d_meta->list[u];
                         const Real u_ir =
                             d_init[init_dim_off +
                                    static_cast<std::size_t>(init_nf + ufld) * init_face + fidx];
@@ -767,7 +767,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                 const Real rho_l1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_l];
                 const Real rho_r1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + idx_r];
 
-                for (Eint f = 0; f < nf_tot; ++f) {
+                for (int f = 0; f < nf_tot; ++f) {
                   Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
                   if (d_meta->is_cons_scale[f]) {
                     if (do_left)
@@ -778,7 +778,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                 }
 
                 if (dual_e) {
-                  for (Eint side = 0; side < 2; ++side) {
+                  for (int side = 0; side < 2; ++side) {
                     if ((side == 0 && !do_left) || (side == 1 && !do_right)) {
                       continue;
                     }
@@ -811,7 +811,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                   }
                 }
 
-                for (Eint f = 0; f < nf_tot; ++f) {
+                for (int f = 0; f < nf_tot; ++f) {
                   if (d_meta->is_species_scale[f]) {
                     Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
                     if (do_left)
@@ -1324,7 +1324,7 @@ Eint grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 }
 
 bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
-    HierarchyEntry *Grids[], const Eint *local_flux_grids, Eint nloc_flux, Eint NumberOfSubgrids[],
+    HierarchyEntry *Grids[], const int *local_flux_grids, int nloc_flux, int NumberOfSubgrids[],
     fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData) {
   if (!enzo::target::gpu_active() || !UseHydro || Coordinate != Cartesian) {
     return false;
@@ -1346,14 +1346,14 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   std::vector<grid *> touched_parents;
   touched_parents.reserve(static_cast<std::size_t>(nloc_flux));
 
-  Eint ref_rank = -1;
-  Eint ref_nbf = -1;
-  Eint ref_ft[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int ref_rank = -1;
+  int ref_nbf = -1;
+  int ref_ft[MAX_NUMBER_OF_BARYON_FIELDS];
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
 
-  for (Eint idx = 0; idx < nloc_flux; ++idx) {
-    const Eint g1 = local_flux_grids[idx];
+  for (int idx = 0; idx < nloc_flux; ++idx) {
+    const int g1 = local_flux_grids[idx];
     grid *parent = Grids[g1]->GridData;
     if (parent == nullptr || parent->ProcessorNumber != MyProcessorNumber) {
       continue;
@@ -1364,7 +1364,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     if (ref_nbf < 0) {
       ref_rank = parent->GridRank;
       ref_nbf = parent->NumberOfBaryonFields;
-      for (Eint f = 0; f < ref_nbf; ++f) {
+      for (int f = 0; f < ref_nbf; ++f) {
         ref_ft[f] = parent->FieldType[f];
       }
       if (parent->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
@@ -1375,19 +1375,19 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       if (parent->GridRank != ref_rank || parent->NumberOfBaryonFields != ref_nbf) {
         return false;
       }
-      for (Eint f = 0; f < ref_nbf; ++f) {
+      for (int f = 0; f < ref_nbf; ++f) {
         if (parent->FieldType[f] != ref_ft[f]) {
           return false;
         }
       }
     }
 
-    const Eint bf_slot = NumberOfSubgrids[g1] - 1;
+    const int bf_slot = NumberOfSubgrids[g1] - 1;
     fluxes *bf_flux = (bf_slot >= 0) ? SubgridFluxesEstimate[g1][bf_slot] : nullptr;
     bool parent_has_pair = false;
 
     HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
-    Eint loc_sub = 0;
+    int loc_sub = 0;
     while (LocNextGrid != NULL) {
       grid *child = LocNextGrid->GridData;
       if (child != nullptr && child->ProcessorNumber == MyProcessorNumber) {
@@ -1470,7 +1470,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   /* Build shared FluxCorrectMeta once for the entire level */
   FluxCorrectMeta h_meta{};
   h_meta.nfields = ref_nbf;
-  std::vector<Eint> fieldNumberList;
+  std::vector<int> fieldNumberList;
   fieldNumberList.reserve(static_cast<std::size_t>(ref_nbf));
   if (ref_ft[DensNum] == Density) {
     fieldNumberList.push_back(DensNum);
@@ -1484,13 +1484,13 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     }
   }
   if (FluxCorrection == 2) {
-    for (Eint f = 0; f < ref_nbf; ++f) {
+    for (int f = 0; f < ref_nbf; ++f) {
       if (ref_ft[f] >= ElectronDensity && ref_ft[f] <= ExtraType1) {
         fieldNumberList.push_back(f);
       }
     }
   }
-  for (Eint f = 0; f < ref_nbf; ++f) {
+  for (int f = 0; f < ref_nbf; ++f) {
     if (FieldTypeNoInterpolate(ref_ft[f]) == FALSE && ref_ft[f] != Density &&
         ref_ft[f] != TotalEnergy && ref_ft[f] != InternalEnergy && ref_ft[f] < ElectronDensity &&
         ref_ft[f] != DrivingField1 && ref_ft[f] != DrivingField2 && ref_ft[f] != DrivingField3 &&
@@ -1498,9 +1498,9 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       fieldNumberList.push_back(f);
     }
   }
-  h_meta.nlist = static_cast<Eint>(fieldNumberList.size());
-  for (Eint fi = 0; fi < h_meta.nlist; ++fi) {
-    const Eint fld = fieldNumberList[static_cast<std::size_t>(fi)];
+  h_meta.nlist = static_cast<int>(fieldNumberList.size());
+  for (int fi = 0; fi < h_meta.nlist; ++fi) {
+    const int fld = fieldNumberList[static_cast<std::size_t>(fi)];
     h_meta.list[fi] = fld;
     h_meta.is_color_density[fi] =
         (FieldTypeIsDensity(ref_ft[fld]) == TRUE && ref_ft[fld] != Density) ? 1 : 0;
@@ -1508,7 +1508,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         (ref_ft[fld] == Density || ref_ft[fld] == TotalEnergy || ref_ft[fld] == InternalEnergy) ? 1
                                                                                                 : 0;
   }
-  for (Eint f = 0; f < ref_nbf; ++f) {
+  for (int f = 0; f < ref_nbf; ++f) {
     h_meta.is_cons_scale[f] =
         (HydroMethod != Zeus_Hydro &&
          (RadiativeCooling == 0 || (ref_ft[f] != TotalEnergy && ref_ft[f] != InternalEnergy)) &&
@@ -1529,7 +1529,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   std::vector<UfgBfTask> h_bf_tasks;
   std::vector<UfgCellTask> h_buckets[12];
   h_bf_tasks.reserve(pairs.size() * 2u);
-  for (Eint b = 0; b < 12; ++b) {
+  for (int b = 0; b < 12; ++b) {
     h_buckets[b].reserve(pairs.size());
   }
 
@@ -1540,26 +1540,26 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     fluxes *BoundaryFluxesThisTimeStep = pe.bf_flux;
     const bool is_subling = pe.is_subling;
 
-    Eint rf[MAX_DIMENSION] = {1, 1, 1};
+    int rf[MAX_DIMENSION] = {1, 1, 1};
     parent->ComputeRefinementFactors(child, rf);
-    for (Eint i = ref_rank; i < MAX_DIMENSION; ++i) {
+    for (int i = ref_rank; i < MAX_DIMENSION; ++i) {
       rf[i] = 1;
     }
-    const Eint total_ref = rf[0] * rf[1] * rf[2];
+    const int total_ref = rf[0] * rf[1] * rf[2];
     const Real dArea = Real(1.0) / static_cast<Real>(total_ref);
 
-    for (Eint dim = 0; dim < ref_rank; ++dim) {
+    for (int dim = 0; dim < ref_rank; ++dim) {
       if (parent->GridDimension[dim] <= 1 || child->GridDimension[dim] <= 1) {
         continue;
       }
 
-      Eint child_dims[3] = {1, 1, 1};
+      int child_dims[3] = {1, 1, 1};
       std::int64_t ref_lstart[3] = {0, 0, 0}, ref_lend[3] = {0, 0, 0};
       std::int64_t ref_rstart[3] = {0, 0, 0}, ref_rend[3] = {0, 0, 0};
-      for (Eint i = 0; i < ref_rank; ++i) {
+      for (int i = 0; i < ref_rank; ++i) {
         child_dims[i] =
-            static_cast<Eint>(child->BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
-                              child->BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1);
+            static_cast<int>(child->BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] -
+                             child->BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] + 1);
         ref_lstart[i] = child->BoundaryFluxes->LeftFluxStartGlobalIndex[dim][i] / rf[i];
         ref_lend[i] = child->BoundaryFluxes->LeftFluxEndGlobalIndex[dim][i] / rf[i];
         ref_rstart[i] = child->BoundaryFluxes->RightFluxStartGlobalIndex[dim][i] / rf[i];
@@ -1567,7 +1567,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       }
 
       if (!is_subling) {
-        for (Eint j = 0; j < ref_rank; ++j) {
+        for (int j = 0; j < ref_rank; ++j) {
           if (InitialFluxes->LeftFluxStartGlobalIndex[dim][j] != ref_lstart[j] ||
               InitialFluxes->LeftFluxEndGlobalIndex[dim][j] != ref_lend[j]) {
             ENZO_FAIL("InitialFluxes & RefinedFluxes are different (GPU UFG batch).\n");
@@ -1577,8 +1577,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
 
       bool corr_left_b = true;
       bool corr_right_b = true;
-      Eint ref_off[3] = {0, 0, 0};
-      Eint init_off[3] = {0, 0, 0};
+      int ref_off[3] = {0, 0, 0};
+      int init_off[3] = {0, 0, 0};
 
       if (is_subling) {
         const std::int64_t GlobalDim = enzo::nint<std::int64_t>(
@@ -1600,8 +1600,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         }
         corr_right_b = (InitialFluxes->RightFluxStartGlobalIndex[dim][dim] == ref_lstart[dim]);
         corr_left_b = (InitialFluxes->LeftFluxStartGlobalIndex[dim][dim] == ref_rstart[dim]);
-        for (Eint i = 0; i < ref_rank; ++i) {
-          ref_off[i] = static_cast<Eint>(enzo::max<std::int64_t>(
+        for (int i = 0; i < ref_rank; ++i) {
+          ref_off[i] = static_cast<int>(enzo::max<std::int64_t>(
               InitialFluxes->LeftFluxStartGlobalIndex[dim][i] - ref_lstart[i], 0));
         }
         ref_lstart[dim] = 0;
@@ -1612,32 +1612,32 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         continue;
       }
 
-      Eint Start[3] = {0, 0, 0};
-      Eint End[3] = {0, 0, 0};
-      for (Eint i = 0; i < ref_rank; ++i) {
+      int Start[3] = {0, 0, 0};
+      int End[3] = {0, 0, 0};
+      for (int i = 0; i < ref_rank; ++i) {
         const std::int64_t grid_off = enzo::nint<std::int64_t>(
             (parent->CellLeftEdge[i][0] - DomainLeftEdge[i]) / parent->CellWidth[i][0]);
-        Start[i] = static_cast<Eint>(
+        Start[i] = static_cast<int>(
             enzo::max(InitialFluxes->LeftFluxStartGlobalIndex[dim][i], ref_lstart[i]) - grid_off);
-        End[i] = static_cast<Eint>(
+        End[i] = static_cast<int>(
             enzo::min(InitialFluxes->LeftFluxEndGlobalIndex[dim][i], ref_lend[i]) - grid_off);
       }
       Start[dim] = enzo::max(Start[dim] - 1, 0);
       End[dim] = Start[dim];
 
-      Eint Dim[3] = {End[0] - Start[0] + 1, End[1] - Start[1] + 1, End[2] - Start[2] + 1};
-      Eint Offset = static_cast<Eint>(InitialFluxes->RightFluxStartGlobalIndex[dim][dim] -
-                                      InitialFluxes->LeftFluxStartGlobalIndex[dim][dim] + 2);
+      int Dim[3] = {End[0] - Start[0] + 1, End[1] - Start[1] + 1, End[2] - Start[2] + 1};
+      int Offset = static_cast<int>(InitialFluxes->RightFluxStartGlobalIndex[dim][dim] -
+                                    InitialFluxes->LeftFluxStartGlobalIndex[dim][dim] + 2);
       Offset = enzo::min(Offset, parent->GridDimension[dim] - 1);
 
       if (is_subling) {
         Offset -= 2;
         Start[dim]++;
         End[dim]++;
-        for (Eint i = 0; i < ref_rank; ++i) {
+        for (int i = 0; i < ref_rank; ++i) {
           if (i != dim) {
             Dim[i] = parent->GridEndIndex[i] - parent->GridStartIndex[i] + 1;
-            init_off[i] = static_cast<Eint>(enzo::max<std::int64_t>(
+            init_off[i] = static_cast<int>(enzo::max<std::int64_t>(
                 ref_lstart[i] - InitialFluxes->LeftFluxStartGlobalIndex[dim][i], 0));
           } else {
             Dim[i] = 1;
@@ -1657,28 +1657,28 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         corr_right_b = false;
       }
 
-      const Eint nx = End[0] - Start[0] + 1;
-      const Eint ny = End[1] - Start[1] + 1;
-      const Eint nz = End[2] - Start[2] + 1;
+      const int nx = End[0] - Start[0] + 1;
+      const int ny = End[1] - Start[1] + 1;
+      const int nz = End[2] - Start[2] + 1;
       if (nx <= 0 || ny <= 0 || nz <= 0) {
         continue;
       }
 
-      const Eint rx = (dim == 0) ? 1 : rf[0];
-      const Eint ry = (dim == 1) ? 1 : rf[1];
-      const Eint rz = (dim == 2) ? 1 : rf[2];
+      const int rx = (dim == 0) ? 1 : rf[0];
+      const int ry = (dim == 1) ? 1 : rf[1];
+      const int rz = (dim == 2) ? 1 : rf[2];
 
       if ((corr_left_bf || corr_right_bf) && CorrectParentBoundaryFlux &&
           BoundaryFluxesThisTimeStep != nullptr &&
           BoundaryFluxesThisTimeStep->FluxDeviceSlab != nullptr && h_meta.nlist > 0) {
-        Eint gfs[3] = {parent->GridStartIndex[0], parent->GridStartIndex[1],
-                       parent->GridStartIndex[2]};
-        Eint gfd[3] = {parent->GridEndIndex[0] - parent->GridStartIndex[0] + 1,
-                       parent->GridEndIndex[1] - parent->GridStartIndex[1] + 1,
-                       parent->GridEndIndex[2] - parent->GridStartIndex[2] + 1};
+        int gfs[3] = {parent->GridStartIndex[0], parent->GridStartIndex[1],
+                      parent->GridStartIndex[2]};
+        int gfd[3] = {parent->GridEndIndex[0] - parent->GridStartIndex[0] + 1,
+                      parent->GridEndIndex[1] - parent->GridStartIndex[1] + 1,
+                      parent->GridEndIndex[2] - parent->GridStartIndex[2] + 1};
         gfs[dim] = Start[dim];
         gfd[dim] = 1;
-        auto push_bf = [&](Eint side) {
+        auto push_bf = [&](int side) {
           UfgBfTask bt{};
           bt.d_bf = BoundaryFluxesThisTimeStep->FluxDeviceSlab;
           bt.d_child_flux = child->BoundaryFluxes->FluxDeviceSlab;
@@ -1717,11 +1717,11 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       }
 
       if (corr_left_b || corr_right_b) {
-        Eint cell_offset = Offset;
-        for (Eint i = 0; i < dim; ++i) {
+        int cell_offset = Offset;
+        for (int i = 0; i < dim; ++i) {
           cell_offset *= parent->GridDimension[i];
         }
-        auto push_cell = [&](Eint side) {
+        auto push_cell = [&](int side) {
           UfgCellTask ct{};
           ct.d_slab = parent->GetDeviceBaryonSlab();
           ct.d_init = InitialFluxes->FluxDeviceSlab;
@@ -1758,7 +1758,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
           ct.side = side;
           ct.is_subling = is_subling ? 1 : 0;
           ct.dArea = dArea;
-          const Eint b = (is_subling ? 6 : 0) + dim * 2 + side;
+          const int b = (is_subling ? 6 : 0) + dim * 2 + side;
           h_buckets[b].push_back(ct);
         };
         if (corr_left_b) {
@@ -1774,20 +1774,20 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   /* Flatten 12 buckets into contiguous task + per-bucket prefix-sum arrays */
   std::vector<UfgCellTask> h_cell_tasks;
   std::size_t total_ct = 0;
-  for (Eint b = 0; b < 12; ++b) {
+  for (int b = 0; b < 12; ++b) {
     total_ct += h_buckets[b].size();
   }
   h_cell_tasks.reserve(total_ct);
   std::vector<std::size_t> h_cell_offs;
   h_cell_offs.reserve(total_ct + 12u);
 
-  Eint bucket_t_beg[12] = {};
-  Eint bucket_t_end[12] = {};
+  int bucket_t_beg[12] = {};
+  int bucket_t_end[12] = {};
   std::size_t bucket_off_beg[12] = {};
   std::size_t bucket_work[12] = {};
   std::size_t total_cell_work = 0;
-  for (Eint b = 0; b < 12; ++b) {
-    bucket_t_beg[b] = static_cast<Eint>(h_cell_tasks.size());
+  for (int b = 0; b < 12; ++b) {
+    bucket_t_beg[b] = static_cast<int>(h_cell_tasks.size());
     bucket_off_beg[b] = h_cell_offs.size();
     std::size_t b_acc = 0;
     h_cell_offs.push_back(0);
@@ -1797,7 +1797,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
                static_cast<std::size_t>(ct.nz);
       h_cell_offs.push_back(b_acc);
     }
-    bucket_t_end[b] = static_cast<Eint>(h_cell_tasks.size());
+    bucket_t_end[b] = static_cast<int>(h_cell_tasks.size());
     bucket_work[b] = b_acc;
     total_cell_work += b_acc;
   }
@@ -1848,18 +1848,18 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     enzo::batch::for_each_segmented(
         d_bfo, h_bf_tasks.size(), total_bf_faces, [=](std::size_t ti, std::size_t fpos_s) {
           const UfgBfTask &t = d_bft[ti];
-          const Eint fpos = static_cast<Eint>(fpos_s);
-          const Eint nplane = t.nx * t.ny;
-          const Eint kk = fpos / nplane;
-          const Eint rem = fpos - kk * nplane;
-          const Eint jj = rem / t.nx;
-          const Eint ii = rem - jj * t.nx;
+          const int fpos = static_cast<int>(fpos_s);
+          const int nplane = t.nx * t.ny;
+          const int kk = fpos / nplane;
+          const int rem = fpos - kk * nplane;
+          const int jj = rem / t.nx;
+          const int ii = rem - jj * t.nx;
           const std::size_t gfidx =
               static_cast<std::size_t>((t.s0 + ii - t.gfs0) + (t.s1 + jj - t.gfs1) * t.gfd0 +
                                        (t.s2 + kk - t.gfs2) * t.gfd1 * t.gfd0);
-          const Eint nlist = d_meta->nlist;
-          for (Eint fi = 0; fi < nlist; ++fi) {
-            const Eint fld = d_meta->list[fi];
+          const int nlist = d_meta->nlist;
+          for (int fi = 0; fi < nlist; ++fi) {
+            const int fld = d_meta->list[fi];
             const Real ref_val =
                 ufg_project_flux(t.d_child_flux, t.src_dim_off, t.src_face, t.src_nf, t.side, fld,
                                  ii, jj, kk, t.d0, t.d1, t.rx, t.ry, t.rz, t.dArea);
@@ -1873,20 +1873,20 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   /* Passes 1..12: Strictly race-free batched BaryonField corrections per (is_subling, dim, side) */
   const bool dual_e = (DualEnergyFormalism == TRUE);
   const bool use_mhd = (UseMHD != 0);
-  const Eint rank = ref_rank;
-  const Eint dens_f = DensNum;
-  const Eint ge_f = GENum;
-  const Eint te_f = TENum;
-  const Eint v1_f = Vel1Num;
-  const Eint v2_f = Vel2Num;
-  const Eint v3_f = Vel3Num;
-  const Eint b1_f = B1Num;
-  const Eint b2_f = B2Num;
-  const Eint b3_f = B3Num;
+  const int rank = ref_rank;
+  const int dens_f = DensNum;
+  const int ge_f = GENum;
+  const int te_f = TENum;
+  const int v1_f = Vel1Num;
+  const int v2_f = Vel2Num;
+  const int v3_f = Vel3Num;
+  const int b1_f = B1Num;
+  const int b2_f = B2Num;
+  const int b3_f = B3Num;
   const Real tiny_v = static_cast<Real>(tiny_number);
   const Real min_col = Real(1e-5) * static_cast<Real>(tiny_number);
 
-  for (Eint b = 0; b < 12; ++b) {
+  for (int b = 0; b < 12; ++b) {
     const std::size_t nwork = bucket_work[b];
     if (nwork == 0) {
       continue;
@@ -1896,12 +1896,12 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     const UfgCellTask *d_ct_b = d_ct + bucket_t_beg[b];
     enzo::batch::for_each_segmented(d_co_b, n_seg, nwork, [=](std::size_t ti, std::size_t fpos_s) {
       const UfgCellTask &t = d_ct_b[ti];
-      const Eint fpos = static_cast<Eint>(fpos_s);
-      const Eint nplane = t.nx * t.ny;
-      const Eint kk = fpos / nplane;
-      const Eint rem = fpos - kk * nplane;
-      const Eint jj = rem / t.nx;
-      const Eint ii = rem - jj * t.nx;
+      const int fpos = static_cast<int>(fpos_s);
+      const int nplane = t.nx * t.ny;
+      const int kk = fpos / nplane;
+      const int rem = fpos - kk * nplane;
+      const int jj = rem / t.nx;
+      const int ii = rem - jj * t.nx;
 
       const std::size_t idx_l =
           (static_cast<std::size_t>(t.s2 + kk) * static_cast<std::size_t>(t.gd1) +
@@ -1913,20 +1913,20 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
 
       const std::size_t fidx = static_cast<std::size_t>(
           ((kk + t.ioff2) * t.dim1 + (jj + t.ioff1)) * t.dim0 + (ii + t.ioff0));
-      const Eint pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
-      const Eint pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
-      const Eint pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
-      const Eint init_side = t.side;
-      const Eint ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
+      const int pi = (t.is_subling != 0) ? (ii + t.roff0) : (ii + t.ioff0);
+      const int pj = (t.is_subling != 0) ? (jj + t.roff1) : (jj + t.ioff1);
+      const int pk = (t.is_subling != 0) ? (kk + t.roff2) : (kk + t.ioff2);
+      const int init_side = t.side;
+      const int ref_side = (t.is_subling != 0) ? (1 - t.side) : t.side;
       const Real sgn = ((t.side == 0) != (t.is_subling != 0)) ? Real(1.0) : Real(-1.0);
 
       Real *d_slab = t.d_slab;
       const std::size_t fstride = t.fstride;
-      const Eint nf_tot = d_meta->nfields;
-      const Eint nlist = d_meta->nlist;
+      const int nf_tot = d_meta->nfields;
+      const int nlist = d_meta->nlist;
       const Real rho0 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
 
-      for (Eint f = 0; f < nf_tot; ++f) {
+      for (int f = 0; f < nf_tot; ++f) {
         Real *fp = d_slab + static_cast<std::size_t>(f) * fstride;
         if (d_meta->is_cons_scale[f]) {
           fp[cidx] *= rho0;
@@ -1937,11 +1937,11 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       }
 
       bool undo = false;
-      for (Eint fi = 0; fi < nlist; ++fi) {
+      for (int fi = 0; fi < nlist; ++fi) {
         if (undo) {
           break;
         }
-        const Eint fld = d_meta->list[fi];
+        const int fld = d_meta->list[fi];
         Real *fp = d_slab + static_cast<std::size_t>(fld) * fstride;
         const Real init_v =
             t.d_init[t.init_dim_off +
@@ -1953,8 +1953,8 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
         if (d_meta->is_color_density[fi] && fp[cidx] <= Real(0.0)) {
           fp[cidx] = min_col;
         } else if (d_meta->is_pos_check[fi] && fp[cidx] <= Real(0.0)) {
-          for (Eint u = 0; u <= fi; ++u) {
-            const Eint ufld = d_meta->list[u];
+          for (int u = 0; u <= fi; ++u) {
+            const int ufld = d_meta->list[u];
             const Real u_init =
                 t.d_init[t.init_dim_off +
                          static_cast<std::size_t>(init_side * t.init_nf + ufld) * t.init_face +
@@ -1969,7 +1969,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
       }
 
       const Real rho1 = d_slab[static_cast<std::size_t>(dens_f) * fstride + cidx];
-      for (Eint f = 0; f < nf_tot; ++f) {
+      for (int f = 0; f < nf_tot; ++f) {
         if (d_meta->is_cons_scale[f]) {
           d_slab[static_cast<std::size_t>(f) * fstride + cidx] /= rho1;
         }
@@ -1996,7 +1996,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
             enzo::eos::restore_total_energy(ge, rho1, vx, vy, vz, bx, by, bz, rank, use_mhd);
       }
 
-      for (Eint f = 0; f < nf_tot; ++f) {
+      for (int f = 0; f < nf_tot; ++f) {
         if (d_meta->is_species_scale[f]) {
           d_slab[static_cast<std::size_t>(f) * fstride + cidx] *= rho1;
         }

@@ -23,8 +23,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level) {
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level) {
   /* Loop over all grids in list (except for self). */
 
   LevelHierarchyEntry *Temp = LevelArray[level];

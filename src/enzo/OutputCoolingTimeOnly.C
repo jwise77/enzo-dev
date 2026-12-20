@@ -30,24 +30,23 @@
 #endif
 #include "CosmologyParameters.h"
 
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE);
+                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 #ifdef TRANSFER
-Eint RadiativeTransferReadParameters(FILE *fptr);
+int RadiativeTransferReadParameters(FILE *fptr);
 #endif
 
-Eint OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
-                           HierarchyEntry *TopGrid, TopGridData &MetaData,
-                           ExternalBoundary &Exterior
+int OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                          HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior
 #ifdef TRANSFER
-                           ,
-                           ImplicitProblemABC *ImplicitSolver
+                          ,
+                          ImplicitProblemABC *ImplicitSolver
 #endif
 ) {
 
@@ -63,7 +62,7 @@ Eint OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[
   /* Determine the parameter name prefix */
 
   char *cptr;
-  Eint DumpNumber;
+  int DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {

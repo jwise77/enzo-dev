@@ -20,15 +20,15 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum) {
+Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, int DensNum) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  Eint i = 0, j = 0, k = 0;
+  int i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
   Real TotalMass = 0.0;
-  Eint index = 0;
+  int index = 0;
   Real *density = BaryonField[DensNum];
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
@@ -50,14 +50,14 @@ Real grid::FindMassinRegion(FLOAT *cellpos, FLOAT radius, Eint DensNum) {
   return TotalMass;
 }
 
-Real grid::FindMassinGrid(Eint DensNum) {
+Real grid::FindMassinGrid(int DensNum) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  Eint i = 0, j = 0, k = 0;
+  int i = 0, j = 0, k = 0;
   FLOAT dx = CellWidth[0][0];
   Real TotalMass = 0.0;
-  Eint index = 0;
+  int index = 0;
   Real *density = BaryonField[DensNum];
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {

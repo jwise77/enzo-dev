@@ -29,15 +29,15 @@
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint CommunicationShareActiveParticles(Eint *NumberToMove,
-                                       ActiveParticleList<ActiveParticleType> &SendList,
-                                       Eint &NumberOfReceives,
-                                       ActiveParticleList<ActiveParticleType> &SharedList) {
-  Eint proc;
+int CommunicationShareActiveParticles(int *NumberToMove,
+                                      ActiveParticleList<ActiveParticleType> &SendList,
+                                      int &NumberOfReceives,
+                                      ActiveParticleList<ActiveParticleType> &SharedList) {
+  int proc;
 
-  Eint TotalNumberToMove = 0, GlobalNumberToMove;
+  int TotalNumberToMove = 0, GlobalNumberToMove;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
   GlobalNumberToMove = TotalNumberToMove;
@@ -55,8 +55,8 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
   if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
 
-    Eint i, type;
-    Eint NumberOfNewParticles;
+    int i, type;
+    int NumberOfNewParticles;
     ActiveParticleType_info *ap_info;
 
     /* We will have one collective communication per particle type.
@@ -76,11 +76,11 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
           SendOfType.copy_and_insert(*SendList[i]);
         }
       }
-      Eint NumberToSend = SendOfType.size();
+      int NumberToSend = SendOfType.size();
 
-      Eint *nCount = new Eint[NumberOfProcessors];
+      int *nCount = new int[NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+      MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
 
       MPI_Allgather(&NumberToSend, 1, DataTypeInt, nCount, 1, DataTypeInt, MPI_COMM_WORLD);
 
@@ -138,7 +138,7 @@ Eint CommunicationShareActiveParticles(Eint *NumberToMove,
 
       /* Unpack the particle buffers, generate global shared active particle list */
 
-      Eint count = 0;
+      int count = 0;
       for (proc = 0; proc < NumberOfProcessors; proc++) {
         if (nCount[proc] > 0) {
           ap_info->UnpackBuffer(recv_buffer + displace[proc], count, SharedList, nCount[proc]);

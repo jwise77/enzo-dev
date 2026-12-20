@@ -25,14 +25,14 @@
 
 //----------------------------------------------------------------------
 
-Eint static warning_count = 0;
+int static warning_count = 0;
 
 //----------------------------------------------------------------------
 
 void c_error(const char *sourcefile, int linenumber) {
 #ifdef USE_MPI
 #endif
-  Eint error_code;
+  int error_code;
 
 #ifdef USE_MPI
   int id;
@@ -76,7 +76,7 @@ void c_warning(const char *sourcefile, int linenumber) {
 
 //----------------------------------------------------------------------
 extern "C" {
-void FORTRAN_NAME(fc_error)(char *sourcefile, Eint *linenumber) {
+void FORTRAN_NAME(fc_error)(char *sourcefile, int *linenumber) {
   c_error(sourcefile, *linenumber);
 }
 }
@@ -84,7 +84,7 @@ void FORTRAN_NAME(fc_error)(char *sourcefile, Eint *linenumber) {
 //----------------------------------------------------------------------
 
 extern "C" {
-void FORTRAN_NAME(fc_warning)(char *sourcefile, Eint *linenumber) {
+void FORTRAN_NAME(fc_warning)(char *sourcefile, int *linenumber) {
   c_warning(sourcefile, *linenumber);
 }
 }

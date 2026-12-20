@@ -40,7 +40,7 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
-Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, bool BothFlags) {
+int grid::DepositParticlePositionsLocal(FLOAT DepositTime, int DepositField, bool BothFlags) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(
         enzo::target::kParticles | enzo::target::kGravMass | enzo::target::kGravMassParticles,
@@ -48,7 +48,7 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
   }
   /* Declarations. */
 
-  Eint dim, i, size;
+  int dim, i, size;
   Real MassFactor = 1.0, *ParticleMassTemp = NULL, *ParticleMassPointer = NULL;
 
   /* If there are no particles, don't deposit anything. */
@@ -73,7 +73,7 @@ Eint grid::DepositParticlePositionsLocal(FLOAT DepositTime, Eint DepositField, b
   const Real max_pmass = DepositParticleMaximumParticleMass;
 
   if (MassFactor != 1.0) {
-    if (static_cast<Eint>(dppl_mass_buf.size()) < NumberOfParticles)
+    if (static_cast<int>(dppl_mass_buf.size()) < NumberOfParticles)
       dppl_mass_buf.resize(NumberOfParticles);
     ParticleMassTemp = dppl_mass_buf.data();
     if (clamp_mass) {

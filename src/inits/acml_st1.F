@@ -9,7 +9,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         CMPLX_PREC :: x(n1)
 
         REAL*4 :: factor
@@ -25,7 +25,7 @@
 
         allocate( work(nwork) )
 
-        call cfft1d(0_IKIND, m1, x, work, info)
+        call cfft1d(0, m1, x, work, info)
         call cfft1d(jdir,    m1, x, work, info)
 
         deallocate( work )
@@ -52,7 +52,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         CMPLX_PREC :: x(n1)
 
         REAL*8 :: factor
@@ -68,7 +68,7 @@
 
         allocate( work(nwork) )
 
-        call zfft1d(0_IKIND, m1, x, work, info)
+        call zfft1d(0, m1, x, work, info)
         if( info .ne. 0 ) write(0,'("Info1 = ",i4)') info
         call zfft1d(jdir,    m1, x, work, info)
         if( info .ne. 0 ) write(0,'("Info2 = ",i4)') info
@@ -98,7 +98,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC n1, idir
+        integer(kind=4) n1, idir
         CMPLX_PREC x(n1)
 
         write(0,'("ACML stride 1 FFT error")')

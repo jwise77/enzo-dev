@@ -45,9 +45,9 @@
 #define OPENING_ANGLE pi / 360.0  // pi/3.9
 
 Real GetStellarRadius(Real cmass, Real accrate);
-Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
+int search_lower_bound(Real *arr, Real value, int low, int high, int total);
 
-Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
+int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -93,8 +93,8 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const double MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   const double MassConversion = static_cast<double>(dx * dx * dx) * MassUnits;  // g per code dens
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -103,7 +103,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool is_mhd = enzo::eos::is_mhd_active();
   const bool use_dual = (GENum >= 0 && DualEnergyFormalism != 0);
-  auto cell_old_ge = [&](Eint idx, Real rho_old) -> Real {
+  auto cell_old_ge = [&](int idx, Real rho_old) -> Real {
     const Real vx = this->BaryonField[Vel1Num][idx];
     const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
     const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
@@ -114,7 +114,7 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
     return enzo::eos::extract_internal_energy(this->BaryonField[TENum][idx], ge_field, rho_old, vx,
                                               vy, vz, bx, by, bz, use_dual, is_mhd, is_zeus);
   };
-  auto cell_write_energy = [&](Eint idx, Real rho_new, Real ge_val) {
+  auto cell_write_energy = [&](int idx, Real rho_new, Real ge_val) {
     const Real vx = this->BaryonField[Vel1Num][idx];
     const Real vy = (MaxVelocityIndex > 1) ? this->BaryonField[Vel2Num][idx] : Real(0);
     const Real vz = (MaxVelocityIndex > 2) ? this->BaryonField[Vel3Num][idx] : Real(0);
@@ -223,8 +223,8 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
           SNEnergy = 1e51;
           MetalMass = 0.1077 + 0.3383 * (StellarMass - 11.0);  // Fit to Nomoto+06
         } else {
-          Eint bin = search_lower_bound(SNExplosionMass, static_cast<Real>(StellarMass), 0, 5, 5);
-          bin = enzo::min(enzo::max(bin, Eint(0)), Eint(3));
+          int bin = search_lower_bound(SNExplosionMass, static_cast<Real>(StellarMass), 0, 5, 5);
+          bin = enzo::min(enzo::max(bin, int(0)), int(3));
           const Real frac = (static_cast<Real>(StellarMass) - SNExplosionMass[bin]) /
                             (SNExplosionMass[bin + 1] - SNExplosionMass[bin]);
           SNEnergy = 1e51 * (SNExplosionEnergy[bin] +
@@ -352,20 +352,20 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
                                 MBH_JETS
     ************************************************************************/
     if (SmartStarBHJetFeedback == TRUE) {
-      constexpr Eint MAX_SUPERCELL_NUMBER = 1000;
-      constexpr Eint SUPERCELL = 1;
+      constexpr int MAX_SUPERCELL_NUMBER = 1000;
+      constexpr int SUPERCELL = 1;
       enzo::subgrid::SupercellJetEdge jet_edges[MAX_SUPERCELL_NUMBER];
-      Eint n_cell_inside = 0, n_cell_edge = 0;
-      const Eint ibuff = NumberOfGhostZones;
+      int n_cell_inside = 0, n_cell_edge = 0;
+      const int ibuff = NumberOfGhostZones;
       const Real costheta = std::cos(OPENING_ANGLE);
 
       if ((SS->NotEjectedMass + SS->MassToBeEjected) * MassUnits / SolarMass < 1e-10) {
         return SUCCESS;
       }
 
-      const Eint i = static_cast<Eint>((pos[0] - this->CellLeftEdge[0][0]) / dx);
-      const Eint j = static_cast<Eint>((pos[1] - this->CellLeftEdge[1][0]) / dx);
-      const Eint k = static_cast<Eint>((pos[2] - this->CellLeftEdge[2][0]) / dx);
+      const int i = static_cast<int>((pos[0] - this->CellLeftEdge[0][0]) / dx);
+      const int j = static_cast<int>((pos[1] - this->CellLeftEdge[1][0]) / dx);
+      const int k = static_cast<int>((pos[2] - this->CellLeftEdge[2][0]) / dx);
 
       if (i < ibuff || i > this->GridDimension[0] - ibuff - 1 || j < ibuff ||
           j > this->GridDimension[1] - ibuff - 1 || k < ibuff ||
@@ -443,9 +443,9 @@ Eint grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             MBHFeedbackMassEjectionFraction, MBHJetsVelocity * VelocityUnits / clight);
       }
 
-      for (Eint ic = 0; ic < n_cell_edge; ic++) {
-        const Eint index = jet_edges[ic].index;
-        const Eint dir_sign =
+      for (int ic = 0; ic < n_cell_edge; ic++) {
+        const int index = jet_edges[ic].index;
+        const int dir_sign =
             enzo::sign(jet_edges[ic].nx * nx_L + jet_edges[ic].ny * ny_L + jet_edges[ic].nz * nz_L);
 
         const Real pre_jet_density = this->BaryonField[DensNum][index];

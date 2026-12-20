@@ -26,7 +26,7 @@
 
 /* function prototypes */
 
-Eint grid::ClearGravitatingMassFieldParticles() {
+int grid::ClearGravitatingMassFieldParticles() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -40,7 +40,7 @@ Eint grid::ClearGravitatingMassFieldParticles() {
 
   /* Compute size of the gravitating mass field. */
 
-  Eint dim, size = 1;
+  int dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldParticlesDimension[dim];
 

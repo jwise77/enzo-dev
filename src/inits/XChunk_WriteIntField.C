@@ -20,8 +20,8 @@
 
 #include "macros_and_parameters.h"
 
-Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, Eint Npart,
-                   Eint GridRank, Eint Starts[3], Eint Ends[3], Eint Tops[3]) {
+int WriteIntField(int Rank, int Dims[3], int *Field, char *Name, int Part, int Npart, int GridRank,
+                  int Starts[3], int Ends[3], int Tops[3]) {
   hid_t file_id, dset_id, attr_id;
   hid_t file_dsp_id, mem_dsp_id, attr_dsp_id;
   hid_t int_file_type_id, int_mem_type_id;
@@ -29,7 +29,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
   hsize_t out_dims[3];
   hsize_t dimm;
   hsize_t slab_dims[4];
-  Eint slab_rank;
+  int slab_rank;
   hsize_t mem_stride, mem_count;
   hsize_t file_stride[4], file_count[4];
   hsize_t attr_count;
@@ -41,29 +41,29 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
 
   herr_t h5_status;
 
-  Eint dim;
+  int dim;
 
-  Eint component_rank_attr;
+  int component_rank_attr;
   std::int64_t component_size_attr;
-  Eint field_rank_attr;
-  Eint field_dims_attr[3];
+  int field_rank_attr;
+  int field_dims_attr[3];
 
-  Eint chunk;
-  Eint numchunks = 0;
+  int chunk;
+  int numchunks = 0;
 
   FILE *dumpfile = NULL;
   FILE *log = NULL;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
 #ifdef DUMP_OK
-  Eint dump_ok = 1;
+  int dump_ok = 1;
 #else
-  Eint dump_ok = 0;
+  int dump_ok = 0;
 #endif
 
   if (dump_ok)
@@ -113,7 +113,7 @@ Eint WriteIntField(Eint Rank, Eint Dims[3], Eint *Field, char *Name, Eint Part, 
 
   for (dim = 0; dim < slab_rank; dim++) {
     if (io_log)
-      enzo::print(log, "    {}:  {}\n", dim, (Eint)slab_dims[dim]);
+      enzo::print(log, "    {}:  {}\n", dim, (int)slab_dims[dim]);
   }
 
   dimm = 1;

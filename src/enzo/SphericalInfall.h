@@ -18,7 +18,7 @@
 
 /* Flag indicating whether to use fixed perturbation mass. */
 
-SIEXTERN Eint SphericalInfallFixedAcceleration;
+SIEXTERN int SphericalInfallFixedAcceleration;
 
 /* Perturbation mass. */
 

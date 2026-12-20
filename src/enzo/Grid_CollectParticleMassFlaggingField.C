@@ -30,7 +30,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CollectParticleMassFlaggingField(void) {
+int grid::CollectParticleMassFlaggingField(void) {
   /* If serial, do nothing. */
 
   if (NumberOfProcessors == 1)
@@ -46,7 +46,7 @@ Eint grid::CollectParticleMassFlaggingField(void) {
 
   /* compute size */
 
-  Eint i, dim, size = 1;
+  int i, dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 

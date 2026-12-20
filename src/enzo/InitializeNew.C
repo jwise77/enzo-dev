@@ -43,176 +43,172 @@
 
 // Function prototypes
 
-Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
-Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
-Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename = NULL);
+int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *Filename = NULL);
 void ConvertTotalEnergyToGasEnergy(HierarchyEntry *Grid);
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum);
 
 // Initialization function prototypes
-Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData);  //FDM
-Eint FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData);  //FDM collapse
-Eint ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                   TopGridData &MetaData);  //FDM collapse, ParallelIO
-Eint ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
-                                     TopGridData &MetaData);  //FDM collapse, ParallelIo
-Eint HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData);
-Eint CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                            TopGridData &MetaData);
-Eint CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData);
-Eint WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData);  //FDM
+int FDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData);  //FDM collapse
+int ParallelFDMCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                  TopGridData &MetaData);  //FDM collapse, ParallelIO
+int ParallelFDMCollapseReInitialize(HierarchyEntry *TopGrid,
+                                    TopGridData &MetaData);  //FDM collapse, ParallelIo
+int HydroShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData);
+int CRShockTubesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                           TopGridData &MetaData);
+int CRTransportTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData);
+int WavePoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int DoubleMachInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                         ExternalBoundary &Exterior);
+int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                           ExternalBoundary &Exterior);
-Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData);
-Eint RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                            TopGridData &MetaData);
-Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData);
-Eint ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData);
-Eint ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData);
-Eint ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+int ImplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int RotatingCylinderInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                TopGridData &MetaData);
-Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData);
-Eint TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Real *Initialdt);
-Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData);
-Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData);
-Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData);
-Eint PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData);
-Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid);
-Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+int RotatingDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                            TopGridData &MetaData);
-Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData);
-Eint SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData);
-Eint GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                      TopGridData &MetaData);
-Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                            TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                       ExternalBoundary &Exterior);
-Eint TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData);
-Eint CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData);
-Eint OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                   TopGridData &MetaData);
-Eint CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                   TopGridData &MetaData);
-Eint CosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
-
-Eint NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData);
-Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
-
-Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData);
-Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
-
-Eint TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-
-Eint ShearingBoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData);
-Eint ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData);
-Eint ShearingBoxStratifiedInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+int ConductionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData);
+int ConductionBubbleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData);
+int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData);
+int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData);
+int TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, Real *Initialdt);
+int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData);
+int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData);
+int PressurelessCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData);
+int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid);
+int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData);
+int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, ExternalBoundary &Exterior);
+int TestGravitySphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData);
+int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData);
+int GravityEquilibriumTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                      TopGridData &MetaData);
-#ifdef TRANSFER
-Eint PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                          bool Reinitialize = false);
-Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, ExternalBoundary &Exterior);
-Eint FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData, Eint local);
+int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                           TopGridData &MetaData, ExternalBoundary &Exterior);
+int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                      ExternalBoundary &Exterior);
+int TestGravityMotion(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int SupernovaRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, ExternalBoundary &Exterior);
+int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData, ExternalBoundary &Exterior);
+int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData);
+int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData);
+int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                  TopGridData &MetaData);
+int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                  TopGridData &MetaData);
+int CosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
 
-Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                       TopGridData &MetaData, Eint local);
-Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Eint local);
-Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                  TopGridData &MetaData, Eint local);
-Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Eint local);
-Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData, Eint local);
-Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData, Real *Initialdt);
+int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData);
+int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+
+int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData);
+int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData);
+
+int TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+
+int ShearingBoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData);
+int ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData);
+int ShearingBoxStratifiedInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData);
+#ifdef TRANSFER
+int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                         bool Reinitialize = false);
+int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, ExternalBoundary &Exterior);
+int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, int local);
+
+int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                      TopGridData &MetaData, int local);
+int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, int local);
+int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, int local);
+int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, int local);
+int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData, int local);
+int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData, Real *Initialdt);
 #endif /* TRANSFER */
 
-Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                          Eint SetBaryonFields);
+int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                         int SetBaryonFields);
 
-Eint DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                          Eint SetBaryonFields);
+int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                         int SetBaryonFields);
 
-Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData);
-Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData);
-Eint MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData);
-Eint MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                         Eint SetBaryonFields);
-Eint MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData, Eint SetBaryonFields);
-Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData, Eint SetBaryonFields);
-Eint MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                      TopGridData &MetaData, Eint SetBaryonFields);
-Eint GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData);
-Eint AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
-Eint FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int MHD1DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData);
+int MHD2DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                        int SetBaryonFields);
+int MHD3DTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, int SetBaryonFields);
+int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, int SetBaryonFields);
+int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                     TopGridData &MetaData, int SetBaryonFields);
+int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData);
 
-Eint PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData);
+int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData);
 
-Eint MHDCT_ParameterJuggle();  //updates old style MHDCT parameter files to reflect new values
-Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                        ExternalBoundary &Exterior);
-Eint MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+int MHDCT_ParameterJuggle();  //updates old style MHDCT parameter files to reflect new values
+int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                        ExternalBoundary &Exterior);
-Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                 ExternalBoundary &Exterior);
+int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                      ExternalBoundary &Exterior);
+int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                ExternalBoundary &Exterior);
 
 void PrintMemoryUsage(const char *str);
 
@@ -220,12 +216,12 @@ void PrintMemoryUsage(const char *str);
 
 char outfilename[] = "amr.out";
 
-Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                   ExternalBoundary &Exterior, Real *Initialdt) {
+int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                  ExternalBoundary &Exterior, Real *Initialdt) {
   // Declarations
 
   FILE *fptr = NULL, *BCfptr = NULL, *Outfptr = NULL;
-  Eint dim, i;
+  int dim, i;
 
   // Open parameter file
 
@@ -339,7 +335,7 @@ Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaDat
     ENZO_FAIL("No problem specified.");
   }
 
-  Eint ret = INT_UNDEFINED;
+  int ret = INT_UNDEFINED;
 
   if (debug)
     enzo::print("InitializeNew: Starting problem initialization.\n");
@@ -724,7 +720,7 @@ Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaDat
   if (MetaData.StopCycle != INT_UNDEFINED && MetaData.StopTime == FLOAT_UNDEFINED)
     MetaData.StopTime = huge_number;
 
-  Eint nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
+  int nFields = TopGrid.GridData->ReturnNumberOfBaryonFields();
   if (nFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
     ENZO_VFAIL("NumberOfBaryonFields ({}) + 1 exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n", nFields,
                MAX_NUMBER_OF_BARYON_FIELDS)
@@ -773,7 +769,7 @@ Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaDat
       }
 
       Real Dummy[MAX_NUMBER_OF_BARYON_FIELDS];
-      for (Eint fieldIndex = 0; fieldIndex < TopGrid.GridData->ReturnNumberOfBaryonFields();
+      for (int fieldIndex = 0; fieldIndex < TopGrid.GridData->ReturnNumberOfBaryonFields();
            fieldIndex++) {
         Dummy[fieldIndex] = 0.0;
       }
@@ -867,7 +863,7 @@ Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaDat
   // Walk the grids
 
   HierarchyEntry *CurrentGrid;
-  Eint gridcounter = 0;
+  int gridcounter = 0;
 
   CurrentGrid = &TopGrid;
 

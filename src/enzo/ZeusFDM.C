@@ -40,14 +40,14 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
-Eint ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, Eint in, Eint jn, Eint kn,
-             Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke, Real C1, Real C2,
-             Real *gamma, Real dt, Real dx[], Real dy[], Real dz[], Eint gravity, Real *gr_xacc,
-             Real *gr_yacc, Real *gr_zacc, Real minsupecoef, Real lapcoef) {
+int ZeusFDM(Real *d, Real *e, Real *u, Real *v, Real *w, Real *p, int in, int jn, int kn, int rank,
+            int is, int ie, int js, int je, int ks, int ke, Real C1, Real C2, Real *gamma, Real dt,
+            Real dx[], Real dy[], Real dz[], int gravity, Real *gr_xacc, Real *gr_yacc,
+            Real *gr_zacc, Real minsupecoef, Real lapcoef) {
   /* Local declarations */
 
-  Eint i, j, k, jsm1, ksm1, jep2, kep2;
-  Eint size = in * jn * kn;
+  int i, j, k, jsm1, ksm1, jep2, kep2;
+  int size = in * jn * kn;
   Real deltav;
   enzo::ScratchScope scratch;
   Real *logd = scratch.alloc<Real>(static_cast<std::size_t>(size));

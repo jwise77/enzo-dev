@@ -68,16 +68,16 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
 
 }  // namespace
 
-Eint grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrids) {
+int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids) {
   if (ngrids <= 0)
     return SUCCESS;
 
   if (!enzo::target::gpu_active()) {
-    Eint status = SUCCESS;
+    int status = SUCCESS;
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
-    for (Eint gi = 0; gi < ngrids; gi++) {
+    for (int gi = 0; gi < ngrids; gi++) {
       if (grids[gi]->InitializeRadiativeTransferFields() == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -94,7 +94,7 @@ Eint grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrid
   const bool fused_lw_allstars = (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
                                   EnabledActiveParticlesCount == 0);
 
-  for (Eint gi = 0; gi < ngrids; gi++) {
+  for (int gi = 0; gi < ngrids; gi++) {
     grid *g = grids[gi];
     if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
       continue;
@@ -114,16 +114,16 @@ Eint grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrid
     Real *const d_slab = g->GetDeviceBaryonSlab();
     const std::int64_t fstride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
 
-    Eint kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-         kdissH2IINum = 0;
+    int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
+        kdissH2IINum = 0;
     g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
 
     std::int32_t sz = 1;
-    for (Eint dim = 0; dim < g->GridRank; dim++)
+    for (int dim = 0; dim < g->GridRank; dim++)
       sz *= static_cast<std::int32_t>(g->GridDimension[dim]);
 
-    auto add_slot = [&](Eint fnum) {
+    auto add_slot = [&](int fnum) {
       if (fnum >= 0 && d_slab != nullptr) {
         jobs.push_back({d_slab + static_cast<std::int64_t>(fnum) * fstride, sz});
       }
@@ -141,14 +141,14 @@ Eint grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrid
         add_slot(kdissH2IINum);
       }
       if (RadiationPressure) {
-        Eint RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
+        int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
         g->IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
         add_slot(RPresNum1);
         add_slot(RPresNum2);
         add_slot(RPresNum3);
       }
       if (RadiativeTransferLoadBalance) {
-        const Eint RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
+        const int RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         add_slot(RaySegNum);
       }
       g->RTFieldsDirty = FALSE;
@@ -171,7 +171,7 @@ Eint grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, Eint ngrid
   return SUCCESS;
 }
 
-Eint grid::InitializeRadiativeTransferFields() {
+int grid::InitializeRadiativeTransferFields() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -194,12 +194,12 @@ Eint grid::InitializeRadiativeTransferFields() {
     return SUCCESS;
   }
 
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kdissH2IINum, kphHMNum;
+  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kdissH2IINum, kphHMNum;
   IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
                                   kdissH2IINum);
 
   std::size_t size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= static_cast<std::size_t>(GridDimension[dim]);
   const std::size_t nbytes = size * sizeof(Real);
 
@@ -218,7 +218,7 @@ Eint grid::InitializeRadiativeTransferFields() {
     }
 
     if (RadiationPressure) {
-      Eint RPresNum1, RPresNum2, RPresNum3;
+      int RPresNum1, RPresNum2, RPresNum3;
       IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
       memset(BaryonField[RPresNum1], 0, nbytes);
       memset(BaryonField[RPresNum2], 0, nbytes);
@@ -226,7 +226,7 @@ Eint grid::InitializeRadiativeTransferFields() {
     }
 
     if (RadiativeTransferLoadBalance) {
-      Eint RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
+      int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
       memset(BaryonField[RaySegNum], 0, nbytes);
     }
 

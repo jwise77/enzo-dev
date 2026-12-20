@@ -51,17 +51,17 @@
 
 #define MAX_BINS 200
 
-static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], Eint start_col, Eint num_cols) {
+static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], int start_col, int num_cols) {
   std::vector<FLOAT> buf(static_cast<std::size_t>(MAX_BINS) * static_cast<std::size_t>(num_cols));
-  for (Eint bin = 0; bin < MAX_BINS; bin++) {
-    for (Eint col = 0; col < num_cols; col++) {
+  for (int bin = 0; bin < MAX_BINS; bin++) {
+    for (int col = 0; col < num_cols; col++) {
       buf[static_cast<std::size_t>(bin) * static_cast<std::size_t>(num_cols) +
           static_cast<std::size_t>(col)] = arr[bin][start_col + col];
     }
   }
   CommunicationSumValues(buf.data(), MAX_BINS * num_cols);
-  for (Eint bin = 0; bin < MAX_BINS; bin++) {
-    for (Eint col = 0; col < num_cols; col++) {
+  for (int bin = 0; bin < MAX_BINS; bin++) {
+    for (int col = 0; col < num_cols; col++) {
       arr[bin][start_col + col] =
           buf[static_cast<std::size_t>(bin) * static_cast<std::size_t>(num_cols) +
               static_cast<std::size_t>(col)];
@@ -70,34 +70,34 @@ static void SumProfileSlice(FLOAT arr[][MAX_PROFILES], Eint start_col, Eint num_
 }
 
 /* function prototypes */
-Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                 ExternalBoundary *Exterior, Real *Inititaldt);
-Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint AnalyzeClusterReadParameterFile(char *filename, Eint &NumberOfCenters, FLOAT *CenterList[],
-                                     AnalyzeClusterParameters *parameters);
-Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                         Eint NumberOfGridPoints, Eint NumberOfParticles,
-                                         FLOAT SphereCenter[], Real SphereRadius, char *Name);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
-                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
-Eint CommunicationInitialize(int *argc, char **argv[]);
-Eint CommunicationFinalize();
+int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                ExternalBoundary *Exterior, Real *Inititaldt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int AnalyzeClusterReadParameterFile(char *filename, int &NumberOfCenters, FLOAT *CenterList[],
+                                    AnalyzeClusterParameters *parameters);
+int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                        int NumberOfGridPoints, int NumberOfParticles,
+                                        FLOAT SphereCenter[], Real SphereRadius, char *Name);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
+                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
+int CommunicationInitialize(int *argc, char **argv[]);
+int CommunicationFinalize();
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
                       Real critical_density, Real BoxSize, FLOAT *Center, FLOAT OuterEdge,
-                      FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfPoints,
+                      FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfPoints,
                       FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
                       FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
                       AnalyzeClusterParameters *parameters);
-void my_exit(Eint status);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+void my_exit(int status);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
 int main(int argc, char *argv[]) {
   CommunicationInitialize(&argc, &argv);
@@ -117,7 +117,7 @@ int main(int argc, char *argv[]) {
 
   /* general declarations. */
 
-  Eint i, j, profile, dim, level, NumberOfGrids, grid, grid1;
+  int i, j, profile, dim, level, NumberOfGrids, grid, grid1;
   Real pi = enzo::phys::pi;
   const double Mpc = enzo::phys::Mpc_cm, SolarMass = enzo::phys::SolarMass,
                GravConst = enzo::phys::GravConst;
@@ -166,12 +166,12 @@ int main(int argc, char *argv[]) {
 
   /* Read the anyl parameter file. */
 
-  Eint NumberOfCenters;
+  int NumberOfCenters;
   FLOAT *CenterList[MAX_DIMENSION];
 
   AnalyzeClusterReadParameterFile(argv[2], NumberOfCenters, CenterList, &parameters);
 
-  Eint NumberOfPoints = parameters.npoints;
+  int NumberOfPoints = parameters.npoints;
 
   /* Set default constants for Cosmology Simulation(Type=30) if ComovingCoordinates = 0 */
 
@@ -329,7 +329,7 @@ int main(int argc, char *argv[]) {
   /* Loop over centers. */
 
   FLOAT Center[MAX_DIMENSION];
-  for (Eint center = 0; center < NumberOfCenters; center++) {
+  for (int center = 0; center < NumberOfCenters; center++) {
     if (NumberOfCenters > 1) {
       debug = FALSE;
       enzo::print("Computing center {}\n", center);
@@ -387,7 +387,7 @@ int main(int argc, char *argv[]) {
 
         /* Find max on root. */
 
-        Eint MaxIndex = 0;
+        int MaxIndex = 0;
         if (MyProcessorNumber == ROOT_PROCESSOR)
           for (i = 0; i < NumberOfProcessors; i++)
             if (Buffer2[i * (MAX_DIMENSION + 1)] > MaxDensity) {
@@ -791,8 +791,8 @@ int main(int argc, char *argv[]) {
     if (rvir > 0 && parameters.ComputeDiskInformation) {
       /* Allocate space. */
 
-      Eint const nimages = 6;
-      Eint image_size = parameters.DiskImageSize * parameters.DiskImageSize;
+      int const nimages = 6;
+      int image_size = parameters.DiskImageSize * parameters.DiskImageSize;
       FLOAT *DiskImage[nimages];
       for (j = 0; j < nimages; j++) {
         DiskImage[j] = new FLOAT[image_size];
@@ -846,7 +846,7 @@ int main(int argc, char *argv[]) {
 #ifdef USE_HDF4
         /* Save disk image. */
 
-        Eint ret = HDF_FAIL;
+        int ret = HDF_FAIL;
         char DiskImageName[MAX_LINE_LENGTH];
         std::int32_t OutDims[2];
         OutDims[0] = OutDims[1] = parameters.DiskImageSize;
@@ -950,7 +950,7 @@ int main(int argc, char *argv[]) {
 
       FILE *fptrs[NUMBER_OF_FILES];
       char *FileName[NUMBER_OF_FILES];
-      Eint ColumnNumber[NUMBER_OF_FILES];
+      int ColumnNumber[NUMBER_OF_FILES];
 
       /* Generate output file names. */
 
@@ -978,7 +978,7 @@ int main(int argc, char *argv[]) {
       /* Generate an array of file pointers so each profile knows which   
        file it should be sent to. */
 
-      Eint ProfileFile[MAX_PROFILES];
+      int ProfileFile[MAX_PROFILES];
       for (profile = 0; profile < 8; profile++)
         ProfileFile[profile] = 0;
       for (profile = 8; profile < 17; profile++)
@@ -1242,18 +1242,18 @@ int main(int argc, char *argv[]) {
   my_exit(EXIT_SUCCESS);
 }
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   CommunicationFinalize();
   exit(status);
 }
 
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,
                       Real critical_density, Real BoxSize, FLOAT *Center, FLOAT OuterEdge,
-                      FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfPoints,
+                      FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfPoints,
                       FLOAT *ProfileRadius, FLOAT ProfileValue[][MAX_PROFILES],
                       FLOAT ProfileWeight[][MAX_PROFILES], const char *ProfileName[MAX_PROFILES],
                       AnalyzeClusterParameters *parameters) {
-  Eint i, j, level;
+  int i, j, level;
   const Real pi = 3.14159;
 
   for (i = 0; i < MAX_PROFILES; i++) {

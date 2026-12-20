@@ -34,22 +34,20 @@
 
 // function prototypes
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dststart3);
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint SendField,
-                                      Eint NewOrOld, Eint RegionStart[], Eint RegionDim[],
-                                      Eint IncludeBoundary) {
+int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int SendField, int NewOrOld,
+                                     int RegionStart[], int RegionDim[], int IncludeBoundary) {
 #ifdef USE_MPI
   MPI_Status Status;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
 
-  Eint i, index, field, dim, Zero[] = {0, 0, 0};
+  int i, index, field, dim, Zero[] = {0, 0, 0};
 
   if (CommunicationShouldExit(FromProcessor, ProcessorNumber))
     return SUCCESS;
@@ -59,9 +57,9 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
   //    return SUCCESS;
 
   // Compute size of region to transfer
-  Eint NumberOfFields, RegionSize, TransferSize;
+  int NumberOfFields, RegionSize, TransferSize;
 
-  Eint SendAllBaryonFields = FALSE;
+  int SendAllBaryonFields = FALSE;
 
   switch (SendField) {
     case ALL_FIELDS:
@@ -100,7 +98,7 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
   TransferSize = RegionSize * NumberOfFields;
 
-  Eint FromDim[MAX_DIMENSION], FromOffset[MAX_DIMENSION];
+  int FromDim[MAX_DIMENSION], FromOffset[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     FromOffset[dim] =
         (dim < GridRank && IncludeBoundary == FALSE && SendField != INTERPOLATED_FIELDS)
@@ -112,12 +110,12 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
   //MHD if for the Magnetic Field
   //MHDe is for the ElectricField
 
-  Eint MHDRegionDim[3][3], MHDRegionSize[3] = {1, 1, 1}, MHDFromDim[3][3];
-  Eint MHDeRegionDim[3][3], MHDeRegionSize[3] = {1, 1, 1}, MHDeFromDim[3][3];
-  Eint MHD_SendBFlag[3] = {FALSE, FALSE, FALSE};
-  Eint MHD_SendEFlag[3] = {FALSE, FALSE, FALSE};
+  int MHDRegionDim[3][3], MHDRegionSize[3] = {1, 1, 1}, MHDFromDim[3][3];
+  int MHDeRegionDim[3][3], MHDeRegionSize[3] = {1, 1, 1}, MHDeFromDim[3][3];
+  int MHD_SendBFlag[3] = {FALSE, FALSE, FALSE};
+  int MHD_SendEFlag[3] = {FALSE, FALSE, FALSE};
   //This is used for determining the proper Electric dimensions.
-  Eint MHD_BoundaryOnly[3] = {FALSE, FALSE, FALSE};
+  int MHD_BoundaryOnly[3] = {FALSE, FALSE, FALSE};
 
   //This complicated Field Specific Send business is only important in MHD_ProjectFace.
   if (UseMHDCT) {
@@ -373,8 +371,8 @@ Eint grid::CommunicationReceiveRegion(grid *FromGrid, Eint FromProcessor, Eint S
 
   /* If this is the to processor, unpack fields */
 
-  Eint GridSize = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Eint ActiveDims[MAX_DIMENSION] = {1, 1, 1}, ActiveSize = 1;
+  int GridSize = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int ActiveDims[MAX_DIMENSION] = {1, 1, 1}, ActiveSize = 1;
   for (dim = 0; dim < GridRank; dim++) {
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     ActiveSize *= ActiveDims[dim];

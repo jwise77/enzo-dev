@@ -24,8 +24,8 @@
 #include "phys_constants.h"
 #include "TopGridData.h"
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, double *MassUnits, FLOAT Time) {
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time) {
   if (GetUnits(DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, Time) ==
       FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
@@ -39,8 +39,8 @@ Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Rea
   return SUCCESS;
 }
 
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time) {
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time) {
   /* If using cosmology, get cosmology units */
   if (ComovingCoordinates) {
     if (CosmologyGetUnits(DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,

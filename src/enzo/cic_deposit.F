@@ -48,7 +48,7 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        integer(kind=4) dim1, dim2, dim3, npositions, ndim
         P_PREC posx(npositions), posy(npositions), posz(npositions),
      &          leftedge(3)
         R_PREC    mass(npositions), field(dim1, dim2, dim3), cellsize,
@@ -56,8 +56,8 @@ c
 c
 c  locals
 c
-        INTG_PREC iii, jjj, kkk
-        INTG_PREC i1, j1, k1, n
+        integer(kind=4) iii, jjj, kkk
+        integer(kind=4) i1, j1, k1, n
         R_PREC    dx, dy, dz
         P_PREC    xpos, ypos, zpos
         P_PREC edge1, edge2, edge3, fact, shift, half, refine
@@ -92,10 +92,10 @@ c           Compute the position of the central cell
 c
             xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
 c
-c           Convert this into an INTG_PREC index
+c           Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
+            i1 = min(max(int(xpos - shift, 4) + 1, 1),
+     &               max(1, dim1 - 1))
 c
 c           Compute the weights
 c
@@ -123,12 +123,12 @@ c
             xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
             ypos = min(max((posy(n) - leftedge(2))*fact, half), edge2)
 c
-c           Convert this into an INTG_PREC index
+c           Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
-            j1 = min(max(int(ypos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim2 - 1_IKIND))
+            i1 = min(max(int(xpos - shift, 4) + 1, 1),
+     &               max(1, dim1 - 1))
+            j1 = min(max(int(ypos - shift, 4) + 1, 1),
+     &               max(1, dim2 - 1))
 c
 c           Compute the weights
 c
@@ -166,14 +166,14 @@ c
             ypos = min(max((posy(n) - leftedge(2))*fact, half),edge2)
             zpos = min(max((posz(n) - leftedge(3))*fact, half),edge3)
 c
-c     Convert this into an INTG_PREC index
+c     Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
-            j1 = min(max(int(ypos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim2 - 1_IKIND))
-            k1 = min(max(int(zpos - shift, IKIND) + 1_IKIND, 1_IKIND),
-     &               max(1_IKIND, dim3 - 1_IKIND))
+            i1 = min(max(int(xpos - shift, 4) + 1, 1),
+     &               max(1, dim1 - 1))
+            j1 = min(max(int(ypos - shift, 4) + 1, 1),
+     &               max(1, dim2 - 1))
+            k1 = min(max(int(zpos - shift, 4) + 1, 1),
+     &               max(1, dim3 - 1))
 c
 c     Compute the weights
 c

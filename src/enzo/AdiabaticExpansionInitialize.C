@@ -39,15 +39,15 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
-Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
-Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid) {
+int AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 
@@ -65,7 +65,7 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   Real AdiabaticExpansionInitialCR = 1.8e-15;                  // ergs/cm^3
 
   Real InitialVels[MAX_DIMENSION];  // Initialize arrays
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     AdiabaticExpansionInitialUniformBField[dim] = 0.0;
     InitialVels[dim] = 0.0;
   }
@@ -117,7 +117,7 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   MagneticUnits = sqrt(PressureUnits * 4.0 * pi);
   CRUnits = DensityUnits * (LengthUnits / TimeUnits) * (LengthUnits / TimeUnits);
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+  for (int dim = 0; dim < MAX_DIMENSION; dim++)
     AdiabaticExpansionInitialUniformBField[dim] /= MagneticUnits;
 
   AdiabaticExpansionInitialCR /= CRUnits;
@@ -131,11 +131,11 @@ Eint AdiabaticExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &Top
   InitialTotalEnergy = InitialGasEnergy;
   InitialVels[0] = AdiabaticExpansionInitialVelocity / VelocityUnits * 1.0e5;
   InitialTotalEnergy += 0.5 * enzo::pow(InitialVels[0], 2);
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     InitialTotalEnergy += 0.5 * AdiabaticExpansionInitialUniformBField[dim] *
                           AdiabaticExpansionInitialUniformBField[dim];
   }
-  for (Eint dim = 1; dim < MAX_DIMENSION; dim++)
+  for (int dim = 1; dim < MAX_DIMENSION; dim++)
     InitialVels[dim] = 0.0;
 
   /* set up grid */

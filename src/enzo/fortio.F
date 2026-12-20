@@ -23,7 +23,7 @@
 !  argument declarations
 
         character*(*) filename
-        INTG_PREC       unit
+        integer(kind=4)       unit
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
@@ -57,7 +57,7 @@
 
 !  argument declarations
 
-        INTG_PREC unit
+        integer(kind=4) unit
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================
@@ -89,7 +89,7 @@
 
 !  argument declarations
 
-        INTG_PREC  unit, rank, shape(3), i, j, k
+        integer(kind=4)  unit, rank, shape(3), i, j, k
         REAL*4   data(1)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -142,8 +142,8 @@
 
 !  argument declarations
 
-        INTG_PREC  unit, rank, shape(3), i, j, k
-        INTG_PREC  data(1)
+        integer(kind=4)  unit, rank, shape(3), i, j, k
+        integer(kind=4)  data(1)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 !=======================================================================

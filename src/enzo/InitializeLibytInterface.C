@@ -48,17 +48,17 @@ int InitializeLibytByItself(int argc, char *argv[]) {
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID, FLOAT WriteTime,
-                         Eint reset, Eint ParentID, Eint level);
-void ExposeGridHierarchy(Eint NumberOfGrids);
+int ExposeDataHierarchy(TopGridData *MetaData, HierarchyEntry *Grid, int &GridID, FLOAT WriteTime,
+                        int reset, int ParentID, int level);
+void ExposeGridHierarchy(int NumberOfGrids);
 
-Eint InitializeLibytInterface(int argc, char *argv[]) {
+int InitializeLibytInterface(int argc, char *argv[]) {
   InitializeLibytByItself(argc, argv);
 
   return 0;
 }
 
-Eint FinalizeLibytInterface() {
+int FinalizeLibytInterface() {
   yt_finalize();
   if (debug)
     enzo::print(stdout, "Completed Python interpreter finalization.\n");

@@ -21,7 +21,7 @@ struct GalaxyCandidateRow {
   Real dens = 0.0, radius = 0.0;
 };
 
-Eint g_galaxy_cached_cycle = -1;
+int g_galaxy_cached_cycle = -1;
 std::vector<GalaxyCandidateRow> g_galaxy_candidates;
 
 void ParseGalaxyCandidates(std::string_view text, std::vector<GalaxyCandidateRow> &out) {
@@ -49,7 +49,7 @@ class GalaxyParticleGrid : private grid {
  *    GalaxyParticleGrid *thisgrid =
  *      static_cast<GalaxyParticleGrid *>(thisgrid_orig); */
 
-Eint ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
+int ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
   // Need to turn on particle mass flagging if it isn't already turned on.
   ActiveParticleType::EnableParticleMassRefinement();
 
@@ -59,12 +59,12 @@ Eint ActiveParticleType_GalaxyParticle::InitializeParticleType(void) {
   ActiveParticleType::SetupBaseParticleAttributes(ah);
 
   ah.push_back(new Handler<ap, Real, &ap::Radius>("Radius"));
-  ah.push_back(new Handler<ap, Eint, &ap::initialized>("initialized"));
+  ah.push_back(new Handler<ap, int, &ap::initialized>("initialized"));
 
   return SUCCESS;
 }
 
-Eint ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(Eint cycle) {
+int ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(int cycle) {
   if (g_galaxy_cached_cycle == cycle) {
     return SUCCESS;
   }
@@ -83,8 +83,8 @@ Eint ActiveParticleType_GalaxyParticle::LoadCycleFormationTable(Eint cycle) {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
-                                                          ActiveParticleFormationData &data) {
+int ActiveParticleType_GalaxyParticle::EvaluateFormation(grid *thisgrid_orig,
+                                                         ActiveParticleFormationData &data) {
   // We actually allow insertion where there isn't maximum refinement,
   // although it's probably the case already, because we care about halos
   // not gas properties.
@@ -166,11 +166,11 @@ void ActiveParticleType_GalaxyParticle::DescribeSupplementalData(
   flags.MetalField = true;
 }
 
-Eint ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                         Eint level, Eint TopGridDims[],
-                                                         Eint GalaxyParticleID) {
+int ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
+                                                        int level, int TopGridDims[],
+                                                        int GalaxyParticleID) {
   /* Generate a list of all galaxy particles in the simulation box */
-  Eint i, nParticles;
+  int i, nParticles;
   FLOAT *pos = NULL, rad;
   ActiveParticleList<ActiveParticleType> GalaxyParticleList;
   LevelHierarchyEntry *Temp = NULL;
@@ -193,15 +193,15 @@ Eint ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *Le
   return SUCCESS;
 }
 
-grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadius, FLOAT dx,
-                            HierarchyEntry **Grids, Eint NumberOfGrids, Eint SendField);
+grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
+                            HierarchyEntry **Grids, int NumberOfGrids, int SendField);
 
-Eint DistributeFeedbackZone(grid *FeedbackZones, HierarchyEntry **Grids, Eint NumberOfGrids,
-                            Eint SendField);
+int DistributeFeedbackZone(grid *FeedbackZones, HierarchyEntry **Grids, int NumberOfGrids,
+                           int SendField);
 
-Eint ActiveParticleType_GalaxyParticle::SubtractMassFromGrid(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
-    LevelHierarchyEntry *LevelArray[], FLOAT dx, Eint ThisLevel) {
+int ActiveParticleType_GalaxyParticle::SubtractMassFromGrid(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
+    LevelHierarchyEntry *LevelArray[], FLOAT dx, int ThisLevel) {
   // This function is a work in progress.
   return SUCCESS;
 
@@ -267,9 +267,9 @@ Eint ActiveParticleType_GalaxyParticle::SubtractMassFromGrid(
   //   return SUCCESS;
 }
 
-Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel, FLOAT period[MAX_DIMENSION]) {
+int ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel, FLOAT period[MAX_DIMENSION]) {
   /* Skip if we're not on the maximum refinement level. 
      This should only ever happen right after creation and then
      only in pathological cases where creation is happening at 
@@ -281,13 +281,13 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
   /* For each particle, loop over all of the grids and do feedback 
      if the grid overlaps with the feedback zone                   */
 
-  Eint i, NumberOfGrids;
+  int i, NumberOfGrids;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
   enzo::ScratchScope scratch;
-  Eint *FeedbackRadius = scratch.alloc<Eint>(static_cast<std::size_t>(nParticles));
+  int *FeedbackRadius = scratch.alloc<int>(static_cast<std::size_t>(nParticles));
   for (i = 0; i < nParticles; i++) {
     FeedbackRadius[i] =
         enzo::nint(static_cast<ActiveParticleType_GalaxyParticle *>(ParticleList[i])->Radius / dx);
@@ -319,9 +319,9 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
   return SUCCESS;
 }
 
-Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel, FLOAT period[MAX_DIMENSION]) {
+int ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel, FLOAT period[MAX_DIMENSION]) {
   /* Skip if we're not on the maximum refinement level. 
      This should only ever happen right after creation and then
      only in pathological cases where creation is happening at 
@@ -333,13 +333,13 @@ Eint ActiveParticleType_GalaxyParticle::GalaxyParticleGravity(
   /* For each particle, loop over all of the grids and do gravity 
      if the grid overlaps with the feedback zone                   */
 
-  Eint i, NumberOfGrids;
+  int i, NumberOfGrids;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
   enzo::ScratchScope scratch;
-  Eint *FeedbackRadius = scratch.alloc<Eint>(static_cast<std::size_t>(nParticles));
+  int *FeedbackRadius = scratch.alloc<int>(static_cast<std::size_t>(nParticles));
   for (i = 0; i < nParticles; i++) {
     FeedbackRadius[i] =
         enzo::nint(static_cast<ActiveParticleType_GalaxyParticle *>(ParticleList[i])->Radius / dx);

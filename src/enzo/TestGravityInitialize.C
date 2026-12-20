@@ -34,13 +34,13 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData) {
+int TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
-  Eint NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  int dim, ret;
+  int NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
   /* Error check. */
@@ -50,11 +50,11 @@ Eint TestGravityInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set default parameters */
 
-  Real TestGravityDensity = 1.0;          // density of central peak
-  FLOAT TestGravitySubgridLeft = 0.0;     // start of subgrid
-  FLOAT TestGravitySubgridRight = 0.0;    // end of subgrid
-  Eint TestGravityNumberOfParticles = 0;  // number of test particles
-  Eint TestGravityUseBaryons = FALSE;
+  Real TestGravityDensity = 1.0;         // density of central peak
+  FLOAT TestGravitySubgridLeft = 0.0;    // start of subgrid
+  FLOAT TestGravitySubgridRight = 0.0;   // end of subgrid
+  int TestGravityNumberOfParticles = 0;  // number of test particles
+  int TestGravityUseBaryons = FALSE;
 
   /* read input from file */
 

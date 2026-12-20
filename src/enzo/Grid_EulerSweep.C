@@ -36,35 +36,35 @@
 namespace {
 
 template <int Axis>
-Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Eint GridRank,
-                    Eint GridDimension[], const Eint GridStartIndex[], const Eint GridEndIndex[],
-                    Real dtFixed, Eint PPMDiffusionParameter, Eint PPMFlatteningParameter,
-                    Eint PPMSteepeningParameter, Eint slice_idx, Eint NumberOfSubgrids,
-                    fluxes *SubgridFluxes[], std::int64_t GridGlobalStart[], Real *CellWidthTemp[],
-                    Eint GravityOn, Eint NumberOfColours, Eint colnum[], Real *pressure) {
-  constexpr Eint d0 = enzo::axis::kCyclicMap[Axis][0];
-  constexpr Eint d1 = enzo::axis::kCyclicMap[Axis][1];
-  constexpr Eint d2 = enzo::axis::kCyclicMap[Axis][2];
-  constexpr Eint idim = enzo::axis::kFaceTransverseAxes[Axis][0];
-  constexpr Eint jdim = enzo::axis::kFaceTransverseAxes[Axis][1];
-  Eint dim_p1 = Axis + 1;  // 1-based direction index for Fortran calcdiss
+int EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], int GridRank,
+                   int GridDimension[], const int GridStartIndex[], const int GridEndIndex[],
+                   Real dtFixed, int PPMDiffusionParameter, int PPMFlatteningParameter,
+                   int PPMSteepeningParameter, int slice_idx, int NumberOfSubgrids,
+                   fluxes *SubgridFluxes[], std::int64_t GridGlobalStart[], Real *CellWidthTemp[],
+                   int GravityOn, int NumberOfColours, int colnum[], Real *pressure) {
+  constexpr int d0 = enzo::axis::kCyclicMap[Axis][0];
+  constexpr int d1 = enzo::axis::kCyclicMap[Axis][1];
+  constexpr int d2 = enzo::axis::kCyclicMap[Axis][2];
+  constexpr int idim = enzo::axis::kFaceTransverseAxes[Axis][0];
+  constexpr int jdim = enzo::axis::kFaceTransverseAxes[Axis][1];
+  int dim_p1 = Axis + 1;  // 1-based direction index for Fortran calcdiss
 
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
-  const Eint vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
+  const int vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
 
-  const Eint n_active[3] = {
+  const int n_active[3] = {
       GridEndIndex[0] - GridStartIndex[0] + 1,
       GridEndIndex[1] - GridStartIndex[1] + 1,
       GridEndIndex[2] - GridStartIndex[2] + 1,
   };
-  Eint n_d2 = n_active[d2];
+  int n_d2 = n_active[d2];
 
   Real MinimumPressure = tiny_number;
 
-  const Eint dim0 = GridDimension[d0];
-  const Eint dim1 = GridDimension[d1];
-  const Eint size = dim0 * dim1;
+  const int dim0 = GridDimension[d0];
+  const int dim1 = GridDimension[d1];
+  const int size = dim0 * dim1;
   const std::size_t slice_elems = static_cast<std::size_t>(size);
   const std::size_t col_elems = static_cast<std::size_t>(NumberOfColours) * slice_elems;
 
@@ -81,8 +81,8 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 
   Real *vel_slices[3] = {uslice, vslice, wslice};
 
-  auto grid_index = [&](Eint c0, Eint c1) -> Eint {
-    Eint coord[3];
+  auto grid_index = [&](int c0, int c1) -> int {
+    int coord[3];
     coord[d0] = c0;
     coord[d1] = c1;
     coord[d2] = slice_idx;
@@ -92,48 +92,48 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 
   /* Copy from 3D baryon fields to 2D slice */
 
-  for (Eint c1 = 0; c1 < dim1; ++c1) {
-    const Eint base2 = c1 * dim0;
+  for (int c1 = 0; c1 < dim1; ++c1) {
+    const int base2 = c1 * dim0;
 
-    for (Eint c0 = 0; c0 < dim0; ++c0) {
-      const Eint index3 = grid_index(c0, c1);
+    for (int c0 = 0; c0 < dim0; ++c0) {
+      const int index3 = grid_index(c0, c1);
       dslice[base2 + c0] = BaryonField[DensNum][index3];
       eslice[base2 + c0] = BaryonField[TENum][index3];
       pslice[base2 + c0] = pressure[index3];
     }
 
     // Set velocities to zero if rank < 3 since hydro routines are hard-coded for 3-d
-    for (Eint comp = 0; comp < 3; ++comp) {
-      const Eint phys_axis = enzo::axis::kCyclicMap[Axis][comp];
+    for (int comp = 0; comp < 3; ++comp) {
+      const int phys_axis = enzo::axis::kCyclicMap[Axis][comp];
       Real *dst = vel_slices[comp];
       if (phys_axis == 0 || GridRank > phys_axis) {
         const Real *src = BaryonField[vel_num[phys_axis]];
-        for (Eint c0 = 0; c0 < dim0; ++c0) {
+        for (int c0 = 0; c0 < dim0; ++c0) {
           dst[base2 + c0] = src[grid_index(c0, c1)];
         }
       } else {
-        for (Eint c0 = 0; c0 < dim0; ++c0) {
+        for (int c0 = 0; c0 < dim0; ++c0) {
           dst[base2 + c0] = 0;
         }
       }
     }
 
     if (GravityOn) {
-      for (Eint c0 = 0; c0 < dim0; ++c0) {
+      for (int c0 = 0; c0 < dim0; ++c0) {
         grslice[base2 + c0] = AccelerationField[Axis][grid_index(c0, c1)];
       }
     }
 
     if (DualEnergyFormalism) {
-      for (Eint c0 = 0; c0 < dim0; ++c0) {
+      for (int c0 = 0; c0 < dim0; ++c0) {
         geslice[base2 + c0] = BaryonField[GENum][grid_index(c0, c1)];
       }
     }
 
-    for (Eint n = 0; n < NumberOfColours; ++n) {
-      const Eint col_base = (n * dim1 + c1) * dim0;
+    for (int n = 0; n < NumberOfColours; ++n) {
+      const int col_base = (n * dim1 + c1) * dim0;
       const Real *src = BaryonField[colnum[n]];
-      for (Eint c0 = 0; c0 < dim0; ++c0) {
+      for (int c0 = 0; c0 < dim0; ++c0) {
         colslice[col_base + c0] = src[grid_index(c0, c1)];
       }
     }
@@ -170,14 +170,14 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 
   /* Convert start and end indices into 1-based for Fortran */
 
-  Eint is = GridStartIndex[d0] + 1;
-  Eint ie = GridEndIndex[d0] + 1;
-  Eint js = 1;
-  Eint je = GridDimension[d1];
-  Eint is_m3 = is - 3;
-  Eint ie_p1 = ie + 1;
-  Eint ie_p3 = ie + 3;
-  Eint k_p1 = slice_idx + 1;
+  int is = GridStartIndex[d0] + 1;
+  int ie = GridEndIndex[d0] + 1;
+  int js = 1;
+  int je = GridDimension[d1];
+  int is_m3 = is - 3;
+  int ie_p1 = ie + 1;
+  int ie_p3 = ie + 3;
+  int k_p1 = slice_idx + 1;
 
   /* If requested, compute diffusion and slope flattening coefficients */
 
@@ -254,7 +254,7 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
       break;
 
     default:
-      for (Eint index = 0; index < size; ++index) {
+      for (int index = 0; index < size; ++index) {
         df[index] = 0;
         ef[index] = 0;
         uf[index] = 0;
@@ -288,15 +288,13 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
      the slice second axis is k (along jdim = 2); for Axis == 0 and 2, the
      slice coordinate is along jdim and the slice second axis is along idim. */
 
-  for (Eint n = 0; n < NumberOfSubgrids; ++n) {
-    const Eint fistart =
+  for (int n = 0; n < NumberOfSubgrids; ++n) {
+    const int fistart =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][idim] - GridGlobalStart[idim];
-    const Eint fiend =
-        SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][idim] - GridGlobalStart[idim];
-    const Eint fjstart =
+    const int fiend = SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][idim] - GridGlobalStart[idim];
+    const int fjstart =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
-    const Eint fjend =
-        SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
+    const int fjend = SubgridFluxes[n]->RightFluxEndGlobalIndex[Axis][jdim] - GridGlobalStart[jdim];
 
     const bool in_slice = (Axis == 1) ? (slice_idx >= fistart && slice_idx <= fiend)
                                       : (slice_idx >= fjstart && slice_idx <= fjend);
@@ -304,19 +302,19 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
       continue;
     }
 
-    const Eint nfi = fiend - fistart + 1;
-    const Eint s1_start = (Axis == 1) ? fjstart : fistart;
-    const Eint s1_end = (Axis == 1) ? fjend : fiend;
-    const Eint lface =
+    const int nfi = fiend - fistart + 1;
+    const int s1_start = (Axis == 1) ? fjstart : fistart;
+    const int s1_end = (Axis == 1) ? fjend : fiend;
+    const int lface =
         SubgridFluxes[n]->LeftFluxStartGlobalIndex[Axis][Axis] - GridGlobalStart[Axis];
-    const Eint rface =
+    const int rface =
         SubgridFluxes[n]->RightFluxStartGlobalIndex[Axis][Axis] - GridGlobalStart[Axis] + 1;
 
-    for (Eint s1 = s1_start; s1 <= s1_end; ++s1) {
-      const Eint offset = (Axis == 1) ? ((slice_idx - fistart) + (s1 - fjstart) * nfi)
-                                      : ((s1 - fistart) + (slice_idx - fjstart) * nfi);
-      const Eint lindex = s1 * dim0 + lface;
-      const Eint rindex = s1 * dim0 + rface;
+    for (int s1 = s1_start; s1 <= s1_end; ++s1) {
+      const int offset = (Axis == 1) ? ((slice_idx - fistart) + (s1 - fjstart) * nfi)
+                                     : ((s1 - fistart) + (slice_idx - fjstart) * nfi);
+      const int lindex = s1 * dim0 + lface;
+      const int rindex = s1 * dim0 + rface;
 
       SubgridFluxes[n]->LeftFluxes[DensNum][Axis][offset] = df[lindex];
       SubgridFluxes[n]->RightFluxes[DensNum][Axis][offset] = df[rindex];
@@ -341,9 +339,9 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
         SubgridFluxes[n]->RightFluxes[GENum][Axis][offset] = gef[rindex];
       }
 
-      for (Eint ncolour = 0; ncolour < NumberOfColours; ++ncolour) {
-        const Eint clindex = (s1 + ncolour * dim1) * dim0 + lface;
-        const Eint crindex = (s1 + ncolour * dim1) * dim0 + rface;
+      for (int ncolour = 0; ncolour < NumberOfColours; ++ncolour) {
+        const int clindex = (s1 + ncolour * dim1) * dim0 + lface;
+        const int crindex = (s1 + ncolour * dim1) * dim0 + rface;
         SubgridFluxes[n]->LeftFluxes[colnum[ncolour]][Axis][offset] = colf[clindex];
         SubgridFluxes[n]->RightFluxes[colnum[ncolour]][Axis][offset] = colf[crindex];
       }
@@ -352,36 +350,36 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 
   /* Copy updated 2D slice back into 3D baryon fields */
 
-  for (Eint c1 = 0; c1 < dim1; ++c1) {
-    const Eint base2 = c1 * dim0;
+  for (int c1 = 0; c1 < dim1; ++c1) {
+    const int base2 = c1 * dim0;
 
-    for (Eint c0 = 0; c0 < dim0; ++c0) {
-      const Eint index3 = grid_index(c0, c1);
+    for (int c0 = 0; c0 < dim0; ++c0) {
+      const int index3 = grid_index(c0, c1);
       BaryonField[DensNum][index3] = dslice[base2 + c0];
       BaryonField[TENum][index3] = eslice[base2 + c0];
     }
 
-    for (Eint comp = 0; comp < 3; ++comp) {
-      const Eint phys_axis = enzo::axis::kCyclicMap[Axis][comp];
+    for (int comp = 0; comp < 3; ++comp) {
+      const int phys_axis = enzo::axis::kCyclicMap[Axis][comp];
       if (phys_axis == 0 || GridRank > phys_axis) {
         Real *dst = BaryonField[vel_num[phys_axis]];
         const Real *src = vel_slices[comp];
-        for (Eint c0 = 0; c0 < dim0; ++c0) {
+        for (int c0 = 0; c0 < dim0; ++c0) {
           dst[grid_index(c0, c1)] = src[base2 + c0];
         }
       }
     }
 
     if (DualEnergyFormalism) {
-      for (Eint c0 = 0; c0 < dim0; ++c0) {
+      for (int c0 = 0; c0 < dim0; ++c0) {
         BaryonField[GENum][grid_index(c0, c1)] = geslice[base2 + c0];
       }
     }
 
-    for (Eint n = 0; n < NumberOfColours; ++n) {
-      const Eint col_base = (n * dim1 + c1) * dim0;
+    for (int n = 0; n < NumberOfColours; ++n) {
+      const int col_base = (n * dim1 + c1) * dim0;
       Real *dst = BaryonField[colnum[n]];
-      for (Eint c0 = 0; c0 < dim0; ++c0) {
+      for (int c0 = 0; c0 < dim0; ++c0) {
         dst[grid_index(c0, c1)] = colslice[col_base + c0];
       }
     }
@@ -392,9 +390,9 @@ Eint EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], Ein
 
 }  // namespace
 
-Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
-                       std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
-                       Eint NumberOfColours, Eint colnum[], Real *pressure) {
+int grid::xEulerSweep(int k, int NumberOfSubgrids, fluxes *SubgridFluxes[],
+                      std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,
+                      int NumberOfColours, int colnum[], Real *pressure) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
                         enzo::target::AccessMode::kReadWrite);
@@ -406,9 +404,9 @@ Eint grid::xEulerSweep(Eint k, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                            NumberOfColours, colnum, pressure);
 }
 
-Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
-                       std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
-                       Eint NumberOfColours, Eint colnum[], Real *pressure) {
+int grid::yEulerSweep(int i, int NumberOfSubgrids, fluxes *SubgridFluxes[],
+                      std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,
+                      int NumberOfColours, int colnum[], Real *pressure) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
                         enzo::target::AccessMode::kReadWrite);
@@ -420,9 +418,9 @@ Eint grid::yEulerSweep(Eint i, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
                            NumberOfColours, colnum, pressure);
 }
 
-Eint grid::zEulerSweep(Eint j, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
-                       std::int64_t GridGlobalStart[], Real *CellWidthTemp[], Eint GravityOn,
-                       Eint NumberOfColours, Eint colnum[], Real *pressure) {
+int grid::zEulerSweep(int j, int NumberOfSubgrids, fluxes *SubgridFluxes[],
+                      std::int64_t GridGlobalStart[], Real *CellWidthTemp[], int GravityOn,
+                      int NumberOfColours, int colnum[], Real *pressure) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
                         enzo::target::AccessMode::kReadWrite);

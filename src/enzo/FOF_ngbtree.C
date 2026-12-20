@@ -21,12 +21,12 @@
 #define SECFACTOR 1.2
 static ngb_t _TopData;
 
-Real ngb_treefind(FOF_particle_data *P, double xyz[3], Eint desngb, Real hguess, Eint **ngblistback,
+Real ngb_treefind(FOF_particle_data *P, double xyz[3], int desngb, Real hguess, int **ngblistback,
                   Real **r2listback) {
   void ngb_treesearch(NODE * THIS, FOF_particle_data * P);
-  Real selectb(unsigned long k, unsigned long n, Real arr[], Eint ind[]);
+  Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]);
   Real sr, sr2, h2max; /* search radius */
-  Eint i, ind, j, subnode, fak, k;
+  int i, ind, j, subnode, fak, k;
   Real dx, dy, dz, r2;
   NODE *th, *nn;
 
@@ -102,7 +102,7 @@ Real ngb_treefind(FOF_particle_data *P, double xyz[3], Eint desngb, Real hguess,
 /************************************************************************/
 
 void ngb_treesearch(NODE *THIS, FOF_particle_data *P) {
-  Eint k, p;
+  int k, p;
   NODE *nn;
 
   if (THIS->count == 1) {
@@ -149,8 +149,8 @@ void ngb_treesearch(NODE *THIS, FOF_particle_data *P) {
 /************************************************************************/
 
 /* usually maxnodes=2*npart is suffiecient */
-void ngb_treeallocate(FOFData &D, Eint npart, Eint maxnodes) {
-  Eint bytes;
+void ngb_treeallocate(FOFData &D, int npart, int maxnodes) {
+  int bytes;
 
   D.MaxNodes = maxnodes;
   _TopData.N = npart;
@@ -161,14 +161,14 @@ void ngb_treeallocate(FOFData &D, Eint npart, Eint maxnodes) {
     ENZO_VFAIL("Failed to allocate {} nodes ({} bytes).\n", D.MaxNodes, bytes)
   }
 
-  _TopData.next = new Eint[_TopData.N + 1];
-  bytes = (_TopData.N + 1) * sizeof(Eint);
+  _TopData.next = new int[_TopData.N + 1];
+  bytes = (_TopData.N + 1) * sizeof(int);
   if (_TopData.next == NULL) {
     ENZO_VFAIL("Failed to allocate {} spaces for next array\n", _TopData.N)
   }
 
-  _TopData.ngblist = new Eint[_TopData.N + 1];
-  bytes = (_TopData.N + 1) * sizeof(Eint);
+  _TopData.ngblist = new int[_TopData.N + 1];
+  bytes = (_TopData.N + 1) * sizeof(int);
   if (_TopData.ngblist == NULL) {
     ENZO_VFAIL("Failed to allocate {} spaces for ngblist array\n", _TopData.N)
   }
@@ -189,8 +189,8 @@ void ngb_treefree(void) {
 
 /* packs the particles 0...Npart-1 in tree */
 
-void ngb_treebuild(FOFData &D, Eint Npart) {
-  Eint i, j, k, subp, subi, p, ni, subnode, fak;
+void ngb_treebuild(FOFData &D, int Npart) {
+  int i, j, k, subp, subi, p, ni, subnode, fak;
   Real xmin[3], xmax[3], len;
   NODE *nfree, *th, *nn;
 

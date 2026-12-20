@@ -29,7 +29,7 @@ void InsertStarAfter(Star *&Node, Star *&NewNode);
 #define RESET_BH_LIFETIMES
 #define NO_RESET_MBH_MASS  //#####
 
-Eint grid::FindAllStarParticles(Eint level) {
+int grid::FindAllStarParticles(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -37,7 +37,7 @@ Eint grid::FindAllStarParticles(Eint level) {
   if (NumberOfParticles == 0)
     return SUCCESS;
 
-  Eint i;
+  int i;
   Real LifetimeFactor;
   Star *NewStar;
 

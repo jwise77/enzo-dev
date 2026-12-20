@@ -26,7 +26,7 @@
 #include "Grid.h"
 #include "SphericalInfall.h"
 
-Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
+int grid::SphericalInfallGetProfile(int level, int ReportLevel) {
   /* Return if this grid is not on this processor
       (this routine is not multi-processor safe). */
 
@@ -34,8 +34,8 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-  static Eint SphericalInfallGetProfileNumber = 0;
-  static Eint SphericalInfallGetProfileLowestLevel = 0;
+  static int SphericalInfallGetProfileNumber = 0;
+  static int SphericalInfallGetProfileLowestLevel = 0;
 
   /* ReportLevel == 0 means no reporting. */
 
@@ -49,14 +49,14 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
 
   /* declarations */
 
-  Eint i, j, k, n, dim, Index[MAX_DIMENSION] = {0, 0, 0};
+  int i, j, k, n, dim, Index[MAX_DIMENSION] = {0, 0, 0};
   const char *SphericalInfallReportName;
   char ProfileName[MAX_LINE_LENGTH];
   FILE *fptr;
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
@@ -80,7 +80,7 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
 
   /* Calculate Div-v. */
 
-  Eint index, offset1 = GridDimension[0], offset2 = offset1 * GridDimension[1];
+  int index, offset1 = GridDimension[0], offset2 = offset1 * GridDimension[1];
   Real DivVel, MaxDivVel = 0;
   for (k = GridStartIndex[2] + 1; k <= GridEndIndex[2] - 1; k++)
     for (j = GridStartIndex[1] + 1; j <= GridEndIndex[1] - 1; j++) {
@@ -148,7 +148,7 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
   /* Find center index. */
 
   for (dim = 0; dim < GridRank; dim++) {
-    Index[dim] = Eint((SphericalInfallCenter[dim] - *CellLeftEdge[dim]) / *CellWidth[dim]);
+    Index[dim] = int((SphericalInfallCenter[dim] - *CellLeftEdge[dim]) / *CellWidth[dim]);
     if (Index[dim] < 0 || Index[dim] >= GridDimension[dim]) {
       fclose(fptr);
       return SUCCESS;
@@ -158,7 +158,7 @@ Eint grid::SphericalInfallGetProfile(Eint level, Eint ReportLevel) {
   /* Loop from center to right edge of grid. */
 
   if (ReportLevel > 1) {
-    Eint Offset = GridDimension[0] * (Index[1] + Index[2] * GridDimension[1]);
+    int Offset = GridDimension[0] * (Index[1] + Index[2] * GridDimension[1]);
     for (i = Index[0]; i < GridDimension[0]; i++) {
       enzo::print(fptr, "{:f} ",
                   CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - SphericalInfallCenter[0]);

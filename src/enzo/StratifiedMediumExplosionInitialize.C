@@ -33,8 +33,8 @@
 #include "EnzoProblemInitHelpers.h"
 
 // Problem Initializer
-Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData) {
+int StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData) {
   if (debug) {
     enzo::print("Entering StratifiedMediumExplosionInitialize\n");
     fflush(stdout);
@@ -42,7 +42,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
 
   char line[MAX_LINE_LENGTH];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   Real StratifiedMediumExplosionDensity = 1.0;
   Real StratifiedMediumExplosionTotalEnergy = 1.0;
@@ -52,7 +52,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
   Real StratifiedMediumExplosionInitialUniformBField[3] = {0.0, 0.0, 0.0};  // in Gauss
 
   FLOAT StratifiedMediumExplosionRadiusOfBubble = 0.1;  // units of box size
-  Eint StratifiedMediumExplosionPulseType = 1;          // pulse type
+  int StratifiedMediumExplosionPulseType = 1;           // pulse type
   FLOAT StratifiedMediumExplosionCenter[MAX_DIMENSION] = {0.5, 0.5, 0.5};
 
   FLOAT StratifiedMediumExplosionSubgridLeft[3] = {0.0, 0.0, 0.0};
@@ -125,7 +125,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 
@@ -135,7 +135,7 @@ Eint StratifiedMediumExplosionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
                                               StratifiedMediumExplosionSubgridLeft[dim]) /
                                              ((DomainRightEdge[dim] - DomainLeftEdge[dim]) /
                                               Real(MetaData.TopGridDims[dim]))) *
-                                  Eint(enzo::pow(RefineBy, lev + 1));
+                                  int(enzo::pow(RefineBy, lev + 1));
 
     if (debug)
       enzo::print("StratifiedMediumExplosion:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,

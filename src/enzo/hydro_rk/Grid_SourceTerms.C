@@ -26,7 +26,7 @@
 #include "EOS.h"
 #include "HydroMHDRK2Common.h"
 
-Eint grid::SourceTerms(Real **dU, Real min_coeff) {
+int grid::SourceTerms(Real **dU, Real min_coeff) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -34,8 +34,8 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
   this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel,
                       enzo::target::AccessMode::kReadOnly);
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
+      B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -61,17 +61,17 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
     }
 
     if (Coordinate == Spherical) {
-      Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
+      int igrid, ip1, im1, jp1, jm1, kp1, km1;
       FLOAT xl, xc, xr, yl, yc, yr;
       FLOAT dx = CellWidth[0][0], dy = (GridRank > 1) ? CellWidth[1][0] : 1.0,
             dz = (GridRank > 2) ? CellWidth[2][0] : 1.0;
       FLOAT dtdx = 0.5 * dtFixed / dx, dtdy = (GridRank > 1) ? 0.5 * dtFixed / dy : 0.0,
             dtdz = (GridRank > 2) ? 0.5 * dtFixed / dz : 0.0;
       Real rho, eint, p = 0.0, divVdt, h, cs, dpdrho, dpde;
-      Eint n = 0;
-      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-        for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-          for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+      int n = 0;
+      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+        for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+          for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
             igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
             xl = CellLeftEdge[0][i] - 0.5 * dx;
             xc = xl + dx;
@@ -105,10 +105,10 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
     Real rho, eint, vx, vy, vz, h, cs, p = 0.0, dpdrho, dpde, coty;
     FLOAT x, y, dtxinv;
     Real pi = 4.0 * atan(1.0);
-    Eint n = 0, igrid;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    int n = 0, igrid;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
           y = (GridRank > 1) ? CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] : pi * 0.5;
@@ -145,7 +145,7 @@ Eint grid::SourceTerms(Real **dU, Real min_coeff) {
   /* Apply external driving force */
 
   if (UseDrivingField) {
-    Eint Drive1Num, Drive2Num, Drive3Num;
+    int Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::SourceTerms: cannot identify driving fields.\n");
       return FAIL;

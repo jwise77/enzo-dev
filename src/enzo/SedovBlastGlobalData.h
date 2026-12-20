@@ -24,11 +24,11 @@
  3) 3D with energy injected into a single cell
 */
 
-SEDEXTERN Eint SedovBlastType;
+SEDEXTERN int SedovBlastType;
 
 /* Density and total energy in the ambient medium. */
 
-SEDEXTERN Eint SedovBlastFullBox;
+SEDEXTERN int SedovBlastFullBox;
 SEDEXTERN Real SedovBlastDensity;
 SEDEXTERN Real SedovBlastTotalEnergy;
 SEDEXTERN Real SedovBlastInputEnergy;
@@ -42,4 +42,4 @@ SEDEXTERN Real SedovBlastInnerTotalEnergy;
    the total number of cells this equates to. */
 
 SEDEXTERN Real SedovBlastEnergyZones;
-SEDEXTERN Eint SedovBlastEnergyZonesUsed;
+SEDEXTERN int SedovBlastEnergyZonesUsed;

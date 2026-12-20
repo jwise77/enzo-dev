@@ -46,31 +46,31 @@ double ph_Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 
 /*******************************************************/
 
-static Eint PhotonTestParticleCount = 0;
+static int PhotonTestParticleCount = 0;
 
-Eint grid::PhotonTestInitializeGrid(
-    Eint NumberOfSpheres, Real SphereRadius[MAX_SPHERES], Real SphereCoreRadius[MAX_SPHERES],
+int grid::PhotonTestInitializeGrid(
+    int NumberOfSpheres, Real SphereRadius[MAX_SPHERES], Real SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Real SphereFracKeplerianRot[MAX_SPHERES],
     Real SphereTurbulence[MAX_SPHERES], Real SphereCutOff[MAX_SPHERES],
-    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], Eint SphereNumShells[MAX_SPHERES],
-    Eint SphereType[MAX_SPHERES], Eint SphereConstantPressure[MAX_SPHERES],
-    Eint SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
+    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], int SphereNumShells[MAX_SPHERES],
+    int SphereType[MAX_SPHERES], int SphereConstantPressure[MAX_SPHERES],
+    int SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
     Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES],
-    Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles, Real UniformVelocity[MAX_DIMENSION],
-    Eint SphereUseColour, Real InitialTemperature, Eint level, Real PhotonTestInitialFractionHII,
+    Real SphereH2I[MAX_SPHERES], int SphereUseParticles, Real UniformVelocity[MAX_DIMENSION],
+    int SphereUseColour, Real InitialTemperature, int level, Real PhotonTestInitialFractionHII,
     Real PhotonTestInitialFractionHeII, Real PhotonTestInitialFractionHeIII,
     Real PhotonTestInitialFractionHM, Real PhotonTestInitialFractionH2I,
-    Real PhotonTestInitialFractionH2II, Eint RefineByOpticalDepth, Eint TotalRefinement,
+    Real PhotonTestInitialFractionH2II, int RefineByOpticalDepth, int TotalRefinement,
     char *DensityFilename, char *HIIFractionFilename, char *HeIIFractionFilename,
     char *HeIIIFractionFilename, char *TemperatureFilename) {
   /* declarations */
 
-  Eint dim, i, j, k, m, sphere, active_size, index, cindex;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, kphHINum = 0, kdissH2INum = 0,
-       kdissH2IINum = 0, kphHMNum = 0;
+  int dim, i, j, k, m, sphere, active_size, index, cindex;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, kphHINum = 0, kdissH2INum = 0,
+      kdissH2IINum = 0, kphHMNum = 0;
   Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
        *Temperature_field = NULL;
 
@@ -81,7 +81,7 @@ Eint grid::PhotonTestInitializeGrid(
   const enzo::init::FieldSchema schema =
       enzo::init::BuildPhotonTestFieldSchema(GridRank, SphereUseColour != 0, "colour");
   this->ApplyFieldSchema(schema);
-  const Eint ivel = schema.find_or_zero(Velocity1);
+  const int ivel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);
@@ -94,7 +94,7 @@ Eint grid::PhotonTestInitializeGrid(
   DINum = schema.find_or_zero(DIDensity);
   DIINum = schema.find_or_zero(DIIDensity);
   HDINum = schema.find_or_zero(HDIDensity);
-  const Eint ColourNum = schema.find_or_zero(Metallicity);
+  const int ColourNum = schema.find_or_zero(Metallicity);
   kphHINum = schema.find_or_zero(kphHI);
   kdissH2INum = schema.find_or_zero(kdissH2I);
   kdissH2IINum = schema.find_or_zero(kdissH2II);
@@ -105,11 +105,11 @@ Eint grid::PhotonTestInitializeGrid(
 
   /* Return if this doesn't concern us. */
 
-  Eint ReadData =
+  int ReadData =
       (ParallelRootGridIO == FALSE || (ParallelRootGridIO == TRUE && TotalRefinement < 0));
 
   active_size = 1;
-  Eint ActiveDims[MAX_DIMENSION];
+  int ActiveDims[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     active_size *= ActiveDims[dim];
@@ -239,7 +239,7 @@ Eint grid::PhotonTestInitializeGrid(
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  Eint SetupLoopCount, npart = 0;
+  int SetupLoopCount, npart = 0;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
     /* Set densities */
@@ -282,7 +282,7 @@ Eint grid::PhotonTestInitializeGrid(
          HeIII_Fraction = PhotonTestInitialFractionHeIII,
          H2I_Fraction = PhotonTestInitialFractionH2I;
     FLOAT r, x, y = 0, z = 0;
-    Eint n = 0;
+    int n = 0;
 
     Real SphereRotationalPeriod[MAX_SPHERES];
     Real HydrostaticTemperature[MAX_SPHERES];
@@ -772,14 +772,14 @@ Eint grid::PhotonTestInitializeGrid(
      sources resides to flag the cells by optical depth */
 
   FLOAT pos[3];
-  Eint ci[3];
+  int ci[3];
   RadiationSourceEntry *Source = GlobalRadiationSources->NextSource;
 
   if (RefineByOpticalDepth) {
     while (Source != NULL) {
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
         pos[dim] = Source->Position[dim];
-        ci[dim] = Eint((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
+        ci[dim] = int((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
       }
 
       enzo::print("PhotonTest[{}]: Left edge = {:f} {:f} {:f}\n", level, GridLeftEdge[0],
@@ -813,7 +813,7 @@ Eint grid::PhotonTestInitializeGrid(
 /* Routine to return a Gaussian random deviate with zero mean and unite
    variance (adapted from Numerical Recipes). */
 
-static Eint ph_gasdev_iset = 0;
+static int ph_gasdev_iset = 0;
 static Real ph_gasdev_gset;
 
 Real ph_gasdev() {

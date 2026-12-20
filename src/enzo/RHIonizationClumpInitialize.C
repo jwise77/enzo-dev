@@ -36,10 +36,10 @@
 #define MIN_TEMP 1.0    // minimum temperature [K]
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local) {
+int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Entering RHIonizationClumpInitialize routine\n");
@@ -68,7 +68,7 @@ Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   Real RadHydroInitialFractionHII = 0.0;
   Real RadHydroInitialFractionHeII = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  Eint RadHydroChemistry = 1;
+  int RadHydroChemistry = 1;
   Real ClumpCenterX = 5.0;  // normalized units
   Real ClumpCenterY = 3.3;
   Real ClumpCenterZ = 3.3;

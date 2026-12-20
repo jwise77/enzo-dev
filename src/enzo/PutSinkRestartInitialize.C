@@ -39,20 +39,20 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                 ExternalBoundary *Exterior, Real *Initialdt);
-Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
-Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData, ExternalBoundary &Exterior) {
+int PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData, ExternalBoundary &Exterior) {
   enzo::print("       PutSinkRestart STARTED\n");
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, ret;
+  int level, ret;
   Real dummyf;
   /* Set default supernova parameters. */
 
@@ -173,7 +173,7 @@ Eint PutSinkRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
      if necessary. */
 
   LevelHierarchyEntry *Temp, *Temp2;
-  Eint NumberOfCellsSet = 0;
+  int NumberOfCellsSet = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
 

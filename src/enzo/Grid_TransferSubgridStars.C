@@ -32,13 +32,13 @@ Star *PopStar(Star *&Node);
 Star *StarBufferToList(StarBuffer buffer);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
-                                Eint StartIndex, Eint EndIndex, star_data *&List, bool KeepLocal,
-                                bool ParticlesAreLocal, Eint CopyDirection, Eint IncludeGhostZones,
-                                Eint CountOnly) {
-  Eint StarCounter = 0;
+int grid::TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
+                               int StartIndex, int EndIndex, star_data *&List, bool KeepLocal,
+                               bool ParticlesAreLocal, int CopyDirection, int IncludeGhostZones,
+                               int CountOnly) {
+  int StarCounter = 0;
   if (CopyDirection == COPY_OUT && CountOnly == FALSE) {
-    for (Eint i = 0; i < NumberOfProcessors; i++)
+    for (int i = 0; i < NumberOfProcessors; i++)
       StarCounter += NumberToMove[i];
   }
   return this->TransferSubgridStars(Subgrids, NumberOfSubgrids, NumberToMove, StarCounter,
@@ -46,17 +46,17 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
                                     CopyDirection, IncludeGhostZones, CountOnly);
 }
 
-Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove,
-                                Eint &StarCounter, Eint StartIndex, Eint EndIndex, star_data *&List,
-                                bool KeepLocal, bool ParticlesAreLocal, Eint CopyDirection,
-                                Eint IncludeGhostZones, Eint CountOnly) {
+int grid::TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
+                               int &StarCounter, int StartIndex, int EndIndex, star_data *&List,
+                               bool KeepLocal, bool ParticlesAreLocal, int CopyDirection,
+                               int IncludeGhostZones, int CountOnly) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
   /* Declarations. */
 
-  Eint i, index, dim, n1, proc;
-  Eint i0 = 0, j0 = 0, k0 = 0;
+  int i, index, dim, n1, proc;
+  int i0 = 0, j0 = 0, k0 = 0;
   Star *cstar, *MoveStar;
 
   /* ----------------------------------------------------------------- */
@@ -76,7 +76,7 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
 
     /* Set boundaries (with and without ghost zones) */
 
-    Eint StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
+    int StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
         StartIndex[dim] = 0;
@@ -90,23 +90,23 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
 
     /* Count the number of stars already moved */
 
-    Eint PreviousTotalToMove = 0;
+    int PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count stars to move */
 
     enzo::ScratchScope subgrid_scratch;
-    Eint *subgrid = subgrid_scratch.alloc_zeroed<Eint>(static_cast<std::size_t>(NumberOfStars));
+    int *subgrid = subgrid_scratch.alloc_zeroed<int>(static_cast<std::size_t>(NumberOfStars));
 
     for (i = 0, cstar = Stars; cstar; i++, cstar = cstar->NextStar) {
       /* Compute index of star position. */
 
-      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
+      i0 = int((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+        j0 = int((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+        k0 = int((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
       j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
@@ -137,7 +137,7 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
 
     /* Allocate space. */
 
-    Eint TotalToMove = 0;
+    int TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
@@ -188,8 +188,8 @@ Eint grid::TransferSubgridStars(grid *Subgrids[], Eint NumberOfSubgrids, Eint *&
   else {
     /* Count up total number. */
 
-    Eint TotalNumberOfStars;
-    Eint NumberOfNewStars = EndIndex - StartIndex;
+    int TotalNumberOfStars;
+    int NumberOfNewStars = EndIndex - StartIndex;
 
     TotalNumberOfStars = NumberOfStars + NumberOfNewStars;
 

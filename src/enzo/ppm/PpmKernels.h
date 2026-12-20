@@ -49,20 +49,20 @@ struct PpmSweepParams {
   Real color_floor_val = Real(1.0e-35);
   Real min_color_val = Real(1.0e-25);
   Real twoshock_tol = (sizeof(Real) == 4) ? Real(1.0e-7) : Real(1.0e-14);
-  Eint rank = 3;
-  Eint dual_energy = 0;
-  Eint gravity_on = 0;
-  Eint pressure_free = 0;
-  Eint ppm_diffusion = 0;
-  Eint ppm_flattening = 0;
-  Eint ppm_steepening = 0;
-  Eint cons_rec = 0;
-  Eint pos_rec = 0;
-  Eint riemann_solver = TwoShock;
-  Eint riemann_fallback = 0;
-  Eint reconstruction_method = PPM;
-  Eint problem_type = 0;
-  Eint self_gravity = 0;
+  int rank = 3;
+  int dual_energy = 0;
+  int gravity_on = 0;
+  int pressure_free = 0;
+  int ppm_diffusion = 0;
+  int ppm_flattening = 0;
+  int ppm_steepening = 0;
+  int cons_rec = 0;
+  int pos_rec = 0;
+  int riemann_solver = TwoShock;
+  int riemann_fallback = 0;
+  int reconstruction_method = PPM;
+  int problem_type = 0;
+  int self_gravity = 0;
 };
 
 struct PpmInterpCoeff {
@@ -134,15 +134,15 @@ struct PpmSubgridFaceDesc {
   Real *h_flux_slab = nullptr;
   std::size_t dim_offset = 0;
   std::size_t face_size = 0;
-  Eint nfields = 0;
-  Eint fistart = 0;
-  Eint fiend = 0;
-  Eint fjstart = 0;
-  Eint fjend = 0;
-  Eint lface = 0;
-  Eint rface = 0;
-  Eint grid_idx = 0;
-  Eint dim = 0;
+  int nfields = 0;
+  int fistart = 0;
+  int fiend = 0;
+  int fjstart = 0;
+  int fjend = 0;
+  int lface = 0;
+  int rface = 0;
+  int grid_idx = 0;
+  int dim = 0;
 };
 
 struct PpmGridDesc {
@@ -153,16 +153,16 @@ struct PpmGridDesc {
   std::size_t cell_offset = 0;
   std::size_t total_cells = 0;
   std::size_t cw_offset[MAX_DIMENSION] = {0, 0, 0};
-  Eint dims[MAX_DIMENSION] = {1, 1, 1};
-  Eint start[MAX_DIMENSION] = {0, 0, 0};
-  Eint end[MAX_DIMENSION] = {0, 0, 0};
-  Eint active[MAX_DIMENSION] = {1, 1, 1};
-  Eint rank = 3;
-  Eint gravity_on = 0;
-  Eint ncolors = 0;
-  Eint color_offset = 0;
-  Eint subgrid_offset[MAX_DIMENSION] = {0, 0, 0};
-  Eint subgrid_count[MAX_DIMENSION] = {0, 0, 0};
+  int dims[MAX_DIMENSION] = {1, 1, 1};
+  int start[MAX_DIMENSION] = {0, 0, 0};
+  int end[MAX_DIMENSION] = {0, 0, 0};
+  int active[MAX_DIMENSION] = {1, 1, 1};
+  int rank = 3;
+  int gravity_on = 0;
+  int ncolors = 0;
+  int color_offset = 0;
+  int subgrid_offset[MAX_DIMENSION] = {0, 0, 0};
+  int subgrid_count[MAX_DIMENSION] = {0, 0, 0};
   enzo::eos::FieldIndexBundle fb{};
   enzo::eos::EOSParams eos_p{};
   Real dt = Real(0.0);
@@ -170,9 +170,9 @@ struct PpmGridDesc {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-inline constexpr Eint kPpmRiemannTwoShock = 0;
-inline constexpr Eint kPpmRiemannHLL = 1;
-inline constexpr Eint kPpmRiemannHLLC = 2;
+inline constexpr int kPpmRiemannTwoShock = 0;
+inline constexpr int kPpmRiemannHLL = 1;
+inline constexpr int kPpmRiemannHLLC = 2;
 
 inline Real fortran_sign(Real mag, Real s) noexcept {
   return (s >= Real(0.0)) ? enzo::abs(mag) : -enzo::abs(mag);
@@ -201,8 +201,8 @@ inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0
 
 inline Real ppm_compute_pressure_cell(const Real *bslab, std::size_t fstride, std::size_t cell,
                                       const enzo::eos::FieldIndexBundle &fb,
-                                      const enzo::eos::EOSParams &ep, Eint problem_type,
-                                      Eint self_gravity) noexcept {
+                                      const enzo::eos::EOSParams &ep, int problem_type,
+                                      int self_gravity) noexcept {
   const Real rho = bslab[static_cast<std::size_t>(fb.dens) * fstride + cell];
   const Real te =
       (fb.te >= 0) ? bslab[static_cast<std::size_t>(fb.te) * fstride + cell] : Real(0.0);
@@ -272,7 +272,7 @@ inline PpmFlatTempOut ppm_calcdiss_flattemp_cell(Real d_m2, Real d_p2, Real d_is
                                                  Real p_is, Real p_isp, Real e_m2, Real e_m1,
                                                  Real e_p1, Real e_p2, Real u_m1, Real u_p1,
                                                  Real u_ism, Real u_isp, Real gamma, Real tiny_val,
-                                                 Eint iflatten, Eint idiff) noexcept {
+                                                 int iflatten, int idiff) noexcept {
   constexpr Real kEpsilon = Real(0.33);
   constexpr Real kKappa1 = Real(2.0);
   constexpr Real kKappa2 = Real(0.01);
@@ -354,7 +354,7 @@ inline Real ppm_monotonized_slope(Real q_m1, Real q_0, Real q_p1, Real c1, Real 
 }
 
 inline PpmParabolaLR ppm_mono_flat_check(Real q_m1, Real q_0, Real q_p1, Real ql, Real qr,
-                                         Eint iflatten, Real flat_val) noexcept {
+                                         int iflatten, Real flat_val) noexcept {
   const Real temp1 = (qr - q_0) * (q_0 - ql);
   const Real temp2 = qr - ql;
   const Real temp3 = Real(6.0) * (q_0 - Real(0.5) * (qr + ql));
@@ -416,8 +416,8 @@ inline PpmParabolaLR ppm_reconstruct_scalar_cell(Real q_m2, Real q_m1, Real q_0,
                                                  Real q_p2, Real c1_m1, Real c2_m1, Real c1_0,
                                                  Real c2_0, Real c1_p1, Real c2_p1, Real c3_0,
                                                  Real c4_0, Real c5_0, Real c6_0, Real c3_p1,
-                                                 Real c4_p1, Real c5_p1, Real c6_p1, Eint isteep,
-                                                 Real steep_val, Eint iflatten,
+                                                 Real c4_p1, Real c5_p1, Real c6_p1, int isteep,
+                                                 Real steep_val, int iflatten,
                                                  Real flat_val) noexcept {
   const Real dq_m1 = ppm_monotonized_slope(q_m2, q_m1, q_0, c1_m1, c2_m1);
   const Real dq_0 = ppm_monotonized_slope(q_m1, q_0, q_p1, c1_0, c2_0);
@@ -451,7 +451,7 @@ inline PpmPrimSlope5 ppm_char_slope_cell(Real d_m1, Real d_0, Real d_p1, Real u_
                                          Real u_p1, Real v_m1, Real v_0, Real v_p1, Real w_m1,
                                          Real w_0, Real w_p1, Real p_m1, Real p_0, Real p_p1,
                                          Real c1, Real c2, Real dxdt2, Real gamma, Real tiny_val,
-                                         Eint ipresfree, Eint iposrec) noexcept {
+                                         int ipresfree, int iposrec) noexcept {
   const Real dp_p = d_p1 - d_0;
   const Real dp_m = d_0 - d_m1;
   const Real dp_c = c1 * dp_p + c2 * dp_m;
@@ -562,7 +562,7 @@ inline PpmInterfaceHydro ppm_compute_interface_states(
     Real d_p, Real p_p, Real u_p, Real v_p, Real w_p, Real ge_p, Real gr_p, Real dx2i_p,
     Real dxdt2_p, const PpmHydroParabolas &pp,
     /* Flags / index for intpos */
-    Eint i_idx, Eint is_idx, const PpmSweepParams &sp) noexcept {
+    int i_idx, int is_idx, const PpmSweepParams &sp) noexcept {
   Real cs_m = enzo::sqrt(sp.gamma * p_m / d_m);
   Real cs_p = enzo::sqrt(sp.gamma * p_p / d_p);
   if (sp.pressure_free == 1) {
@@ -786,7 +786,7 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
     Real dpdul = -Real(1.0);
     Real dpdur = Real(1.0);
     bool active = true;
-    for (Eint n = 2; n <= 8; ++n) {
+    for (int n = 2; n <= 8; ++n) {
       if (active) {
         const Real zl = cl * enzo::sqrt(Real(1.0) + qa * (ps / st_pls - Real(1.0)));
         const Real zr = cr * enzo::sqrt(Real(1.0) + qa * (ps / st_prs - Real(1.0)));

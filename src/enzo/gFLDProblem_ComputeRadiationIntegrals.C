@@ -12,7 +12,7 @@
 #include "gFLDProblem.h"
 #include "EnzoFLDCommon.h"
 
-Eint gFLDProblem::ComputeRadiationIntegrals() {
+int gFLDProblem::ComputeRadiationIntegrals() {
   if (debug) {
     enzo::print("Entering gFLDProblem::ComputeRadiationIntegrals\n");
   }
@@ -22,7 +22,7 @@ Eint gFLDProblem::ComputeRadiationIntegrals() {
   const bool ok = enzo::fld::ComputeRadiationIntegrals(
       ESpectrum, /*support_extra_monochromatic=*/false,
       [this](Real nu) { return this->RadiationSpectrum(nu); },
-      [this](Real nu, Eint species) { return this->CrossSections(nu, species); }, integrals, thr);
+      [this](Real nu, int species) { return this->CrossSections(nu, species); }, integrals, thr);
   if (!ok) {
     ENZO_FAIL("ComputeRadiationIntegrals Error in evaluating spectrum");
   }

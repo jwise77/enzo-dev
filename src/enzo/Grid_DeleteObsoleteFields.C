@@ -26,11 +26,11 @@
 
 bool FirstTime = true;
 
-Eint grid::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields) {
+int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  Eint i, j, field, NumberOfDeletions = 0;
+  int i, j, field, NumberOfDeletions = 0;
 
   for (field = 0; field < NumberOfObsoleteFields; field++)
     for (i = 0; i < NumberOfBaryonFields; i++)

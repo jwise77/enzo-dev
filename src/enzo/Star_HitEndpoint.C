@@ -27,11 +27,11 @@
 #define KILL_STAR 1
 #define KILL_ALL 2
 
-Eint Star::HitEndpoint(FLOAT Time) {
+int Star::HitEndpoint(FLOAT Time) {
   /* First check if the star's past its lifetime and then check other
      constrains based on its star type */
 
-  Eint result = NO_DEATH;
+  int result = NO_DEATH;
   if ((Time > this->BirthTime + this->LifeTime) && this->type >= 0)
     result = KILL_STAR;
   else

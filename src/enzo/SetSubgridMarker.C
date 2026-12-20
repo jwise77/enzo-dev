@@ -32,25 +32,25 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                      Eint UpdateReplicatedGridsOnly) {
+int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                     int UpdateReplicatedGridsOnly) {
   if (!RadiativeTransfer)
     return SUCCESS;
 
-  Eint i, grid1, grid2, StartLevel;
+  int i, grid1, grid2, StartLevel;
   HierarchyEntry *Subgrid;
 
   ChainingMeshStructure ChainingMesh;
   SiblingGridList SiblingList;
   HierarchyEntry **Grids[MAX_DEPTH_OF_HIERARCHY];
-  Eint NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
+  int NumberOfGrids[MAX_DEPTH_OF_HIERARCHY];
   char *UpdateMask[MAX_DEPTH_OF_HIERARCHY];
 
   /* Generate grid arrays for lookups */
@@ -65,11 +65,11 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
 
   // Initialize SubgridMarker only on root grid
   if (level == 0 && NumberOfGrids[0] > 0) {
-    const Eint n0 = NumberOfGrids[0];
+    const int n0 = NumberOfGrids[0];
 #ifdef _OPENMP
 #pragma omp parallel for if (n0 > 1) schedule(dynamic, 1)
 #endif
-    for (Eint g0 = 0; g0 < n0; g0++)
+    for (int g0 = 0; g0 < n0; g0++)
       Grids[0][g0]->GridData->SetSubgridMarkerFromSubgrid(NULL);
   }
 
@@ -79,7 +79,7 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
      RT load balancing) if the argument UpdateReplicatedGridsOnly is
      true. */
 
-  Eint temp_proc, ori_proc;
+  int temp_proc, ori_proc;
 
   if (UpdateReplicatedGridsOnly) {
     for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
@@ -103,7 +103,7 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
   }  // ENDELSE
 
   for (i = StartLevel; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
-    const Eint nlev = NumberOfGrids[i];
+    const int nlev = NumberOfGrids[i];
     if (nlev == 0)
       continue;
 
@@ -179,8 +179,8 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
         CommunicationDirection = COMMUNICATION_SEND;
         for (grid1 = 0; grid1 < nlev; grid1++) {
           if (UpdateMask[i][grid1]) {
-            const Eint gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
-            const Eint pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+            const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
             if (gp != pp)
               Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
                   Grids[i][grid1]->ParentGrid->GridData, i);
@@ -191,8 +191,8 @@ Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], 
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
           if (UpdateMask[i][grid1]) {
-            const Eint gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
-            const Eint pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
+            const int gp = Grids[i][grid1]->GridData->ReturnProcessorNumber();
+            const int pp = Grids[i][grid1]->ParentGrid->GridData->ReturnProcessorNumber();
             if (gp == pp && gp == MyProcessorNumber)
               Grids[i][grid1]->GridData->SetSubgridMarkerFromParent(
                   Grids[i][grid1]->ParentGrid->GridData, i);

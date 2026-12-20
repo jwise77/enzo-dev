@@ -150,13 +150,13 @@ void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
 
 }  // namespace enzo_rt
 
-Real grid::ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
+Real grid::ReturnTotalNumberOfRaySegments(int RaySegNum) {
   if (RaySegNum < 0 || MyProcessorNumber != ProcessorNumber) {
     return Real(0.0);
   }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   Real result = 0.0;
-  Eint i, j, k, index;
+  int i, j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
@@ -166,18 +166,18 @@ Real grid::ReturnTotalNumberOfRaySegments(Eint RaySegNum) {
   return result;
 }
 
-Real grid::Max_kph(Eint &ncells) {
+Real grid::Max_kph(int &ncells) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
-  Eint i, dim, size = 1;
+  int i, dim, size = 1;
   Real max_kph = 0;
 
   ncells = 0;
 
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                       kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
@@ -195,16 +195,16 @@ Real grid::Max_kph(Eint &ncells) {
   return max_kph;
 }
 
-Real grid::Min_kph(Eint &ncells) {
+Real grid::Min_kph(int &ncells) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
 
-  Eint i, dim, size = 1;
+  int i, dim, size = 1;
   Real min_kph = 1e20;
 
   ncells = 0;
 
-  Eint kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
   if (IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                       kphHMNum, kdissH2IINum) == FAIL) {
     enzo::print(stdout, "Error in grid->IdentifyRadiativeTransferFields.\n");
@@ -223,26 +223,26 @@ Real grid::Min_kph(Eint &ncells) {
   return min_kph;
 }
 
-Eint grid::MoveFinishedPhotonsBack(void) {
+int grid::MoveFinishedPhotonsBack(void) {
   if (!FinishedPhotonPackages.empty()) {
     PhotonPackages.append_all(FinishedPhotonPackages);
     FinishedPhotonPackages.clear();
   }
-  NumberOfPhotonPackages = static_cast<Eint>(PhotonPackages.size());
+  NumberOfPhotonPackages = static_cast<int>(PhotonPackages.size());
   return SUCCESS;
 }
 
-Eint grid::CountPhotonNumber(void) {
+int grid::CountPhotonNumber(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return 0;
-  return static_cast<Eint>(PhotonPackages.size());
+  return static_cast<int>(PhotonPackages.size());
 }
 
-Eint grid::ErrorCheckPhotonNumber(Eint level) {
+int grid::ErrorCheckPhotonNumber(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  const Eint count = static_cast<Eint>(PhotonPackages.size());
-  const Eint fcount = static_cast<Eint>(FinishedPhotonPackages.size());
+  const int count = static_cast<int>(PhotonPackages.size());
+  const int fcount = static_cast<int>(FinishedPhotonPackages.size());
   if (count + fcount != NumberOfPhotonPackages) {
     enzo::print("level {}, grid {} ({:p})\n", level, this->ID, static_cast<const void *>(this));
     enzo::print("-> Mismatch between photon count ({}, {}) and NumberOfPhotonPackages ({})\n",

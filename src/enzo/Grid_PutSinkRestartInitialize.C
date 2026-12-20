@@ -23,13 +23,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "phys_constants.h"
-Eint grid::PutSinkRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
+int grid::PutSinkRestartInitialize(int level, int *NumberOfCellsSet) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   /* declarations */
 
-  Eint i, j, k, l;
+  int i, j, k, l;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -41,7 +41,7 @@ Eint grid::PutSinkRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }

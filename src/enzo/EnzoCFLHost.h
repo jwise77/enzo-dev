@@ -22,11 +22,11 @@
 
 namespace enzo::hydro {
 
-inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Eint i2, Eint j1,
-                         Eint j2, Eint k1, Eint k2, Eint ihydro, Real c2, const Coord *dx,
-                         const Coord *dy, const Coord *dz, Real vgx, Real vgy, Real vgz, Real gamma,
-                         Eint ipfree, Real aye, const Real *d, const Real *p, const Real *u,
-                         const Real *v, const Real *w, Real &dt, Real &dtviscous) noexcept {
+inline void calc_dt_host(int rank, int idim, int jdim, int kdim, int i1, int i2, int j1, int j2,
+                         int k1, int k2, int ihydro, Real c2, const Coord *dx, const Coord *dy,
+                         const Coord *dz, Real vgx, Real vgy, Real vgz, Real gamma, int ipfree,
+                         Real aye, const Real *d, const Real *p, const Real *u, const Real *v,
+                         const Real *w, Real &dt, Real &dtviscous) noexcept {
   const Real tiny_v = static_cast<Real>(tiny_number);
   const Coord aye_c = static_cast<Coord>(aye);
   const Real visc_coef = static_cast<Real>(4.0) * c2;
@@ -34,7 +34,7 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
   dtviscous = static_cast<Real>(huge_number);
 
   if (rank == 1) {
-    for (Eint i = i1; i <= i2; ++i) {
+    for (int i = i1; i <= i2; ++i) {
       Real cs = enzo::max(enzo::sqrt(gamma * p[i] / d[i]), tiny_v);
       if (ipfree == 1) {
         cs = tiny_v;
@@ -44,7 +44,7 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
       dt = enzo::min(dt, dt1);
     }
     if (ihydro == 2) {
-      for (Eint i = i1; i <= i2; ++i) {
+      for (int i = i1; i <= i2; ++i) {
         const Real dv = enzo::max(-u[i + 1] + u[i], tiny_v);
         const Real dt_v = static_cast<Real>((dx[i] * aye_c) / static_cast<Coord>(visc_coef * dv));
         dtviscous = enzo::min(dtviscous, dt_v);
@@ -57,9 +57,9 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
     if (v == nullptr || dy == nullptr)
       return;
     const std::size_t stride_j = static_cast<std::size_t>(idim);
-    for (Eint j = j1; j <= j2; ++j) {
+    for (int j = j1; j <= j2; ++j) {
       const std::size_t row = static_cast<std::size_t>(j) * stride_j;
-      for (Eint i = i1; i <= i2; ++i) {
+      for (int i = i1; i <= i2; ++i) {
         const std::size_t idx = row + static_cast<std::size_t>(i);
         Real cs = enzo::max(enzo::sqrt(gamma * p[idx] / d[idx]), tiny_v);
         if (ipfree == 1) {
@@ -78,7 +78,7 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
         }
       }
       if (ihydro == 2) {
-        for (Eint i = i1; i <= i2; ++i) {
+        for (int i = i1; i <= i2; ++i) {
           const std::size_t idx = row + static_cast<std::size_t>(i);
           const Real dux = enzo::max(-u[idx + 1] + u[idx], tiny_v);
           const Real dvy = enzo::max(-v[idx + stride_j] + v[idx], tiny_v);
@@ -96,11 +96,11 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
       return;
     const std::size_t stride_j = static_cast<std::size_t>(idim);
     const std::size_t plane = stride_j * static_cast<std::size_t>(jdim);
-    for (Eint k = k1; k <= k2; ++k) {
+    for (int k = k1; k <= k2; ++k) {
       const std::size_t slice = static_cast<std::size_t>(k) * plane;
-      for (Eint j = j1; j <= j2; ++j) {
+      for (int j = j1; j <= j2; ++j) {
         const std::size_t row = slice + static_cast<std::size_t>(j) * stride_j;
-        for (Eint i = i1; i <= i2; ++i) {
+        for (int i = i1; i <= i2; ++i) {
           const std::size_t idx = row + static_cast<std::size_t>(i);
           if (d[idx] != d[idx] || p[idx] != p[idx]) {
             enzo::print(stdout, "calc_dt {} {} {} {} {}\n", d[idx], p[idx], i + 1, j + 1, k + 1);
@@ -127,7 +127,7 @@ inline void calc_dt_host(Eint rank, Eint idim, Eint jdim, Eint kdim, Eint i1, Ei
           dt = enzo::min(dt, dt1);
         }
         if (ihydro == 2) {
-          for (Eint i = i1; i <= i2; ++i) {
+          for (int i = i1; i <= i2; ++i) {
             const std::size_t idx = row + static_cast<std::size_t>(i);
             const Real dux = enzo::max(-u[idx + 1] + u[idx], tiny_v);
             const Real dvy = enzo::max(-v[idx + stride_j] + v[idx], tiny_v);

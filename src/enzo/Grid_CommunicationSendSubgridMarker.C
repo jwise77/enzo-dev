@@ -38,7 +38,7 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor) {
+int grid::CommunicationSendSubgridMarker(grid *ToGrid, int ToProcessor) {
 #ifdef USE_MPI
 
   /* Note: No need to treat the case where ToProcessor ==
@@ -47,7 +47,7 @@ Eint grid::CommunicationSendSubgridMarker(grid *ToGrid, Eint ToProcessor) {
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
-  Eint i, dim, size, level, marker_level, MarkerRefinement;
+  int i, dim, size, level, marker_level, MarkerRefinement;
   std::int32_t *buffer;
 
   /* Calculate the grid size and level */

@@ -24,14 +24,14 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint grid::ReturnStarStatistics(Eint &Number, Real &minLife) {
+int grid::ReturnStarStatistics(int &Number, Real &minLife) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   if (NumberOfParticles > 0)
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
-  Eint i;
+  int i;
 
   for (i = 0; i < NumberOfParticles; i++)
     if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER && ParticleType[i] != PARTICLE_TYPE_TRACER &&

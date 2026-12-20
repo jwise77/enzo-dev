@@ -31,25 +31,25 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                          Eint SetBaryonFields) {
+int TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                         int SetBaryonFields) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = TRUE;
-  Eint PutSink = FALSE;
-  Eint SetTurbulence = TRUE;
-  Eint RandomSeed = 52761;
+  int RefineAtStart = TRUE;
+  int PutSink = FALSE;
+  int SetTurbulence = TRUE;
+  int RandomSeed = 52761;
   Real CloudDensity = 1.0, CloudSoundSpeed = 1.0, CloudMachNumber = 1.0, CloudAngularVelocity = 0.0,
        InitialBField = 0.0;
   FLOAT CloudRadius = 0.05;
-  Eint CloudType = 1;
+  int CloudType = 1;
 
   /* read input from parameter file */
 
@@ -160,7 +160,7 @@ Eint TurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, To
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
             if (g->TurbulenceInitializeGrid(CloudDensity, CloudSoundSpeed, CloudRadius, fac,
                                             CloudAngularVelocity, InitialBField, SetTurbulence,
                                             CloudType, RandomSeed, PutSink, child_level,

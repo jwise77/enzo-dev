@@ -25,9 +25,9 @@
 #include "phys_constants.h"
 
 // Grid Initializer
-Eint grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, Eint PulseType,
-                                    FLOAT PulseCenter[MAX_DIMENSION], Eint FieldGeometry,
-                                    Real BField) {
+int grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, int PulseType,
+                                   FLOAT PulseCenter[MAX_DIMENSION], int FieldGeometry,
+                                   Real BField) {
   if (debug) {
     enzo::print("Entering ConductionTestInitialize\n");
     fflush(stdout);
@@ -36,7 +36,7 @@ Eint grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, Eint Pul
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -51,9 +51,9 @@ Eint grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, Eint Pul
     iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
   }
 
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = 0;
     GridEnd[dim] = GridDimension[dim] - 1;
   }
@@ -62,7 +62,7 @@ Eint grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, Eint Pul
 
   FLOAT x, y, z, r2, celldist;
 
-  Eint i, j, k;
+  int i, j, k;
 
   // loop over grid and set pulse values
   for (k = GridStart[2]; k <= GridEnd[2]; k++)

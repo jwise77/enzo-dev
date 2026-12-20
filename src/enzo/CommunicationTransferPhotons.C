@@ -35,11 +35,11 @@
 #include "LevelHierarchy.h"
 #include "GroupPhotonList.h"
 
-Eint CommunicationTransferPhotonsSoA(
-    [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const Eint *nGrids,
+int CommunicationTransferPhotonsSoA(
+    [[maybe_unused]] HierarchyEntry **Grids[], [[maybe_unused]] const int *nGrids,
     [[maybe_unused]] const std::vector<RemotePhotonPacket> &outgoing,
     [[maybe_unused]] PhotonPackageSoA &recv_active_out,
-    [[maybe_unused]] std::vector<Eint> &grids_with_paused_out, Eint &global_moved_out) {
+    [[maybe_unused]] std::vector<int> &grids_with_paused_out, int &global_moved_out) {
   global_moved_out = 0;
 
   if (NumberOfProcessors == 1)
@@ -52,7 +52,7 @@ Eint CommunicationTransferPhotonsSoA(
   const int local_out = enzo::mpi_count(outgoing.size());
   int global_out = local_out;
   MPI_Allreduce(&local_out, &global_out, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
-  global_moved_out = static_cast<Eint>(global_out);
+  global_moved_out = static_cast<int>(global_out);
   if (global_out == 0)
     return SUCCESS;
 
@@ -114,14 +114,14 @@ Eint CommunicationTransferPhotonsSoA(
   const bool keep_ss = (RadiativeTransferSourceClustering != FALSE);
   for (int i = 0; i < total_recv; i++) {
     const GroupPhotonList &gp = recv_buf[i];
-    const Eint lvl = gp.ToLevel;
-    const Eint gi = gp.ToGrid;
+    const int lvl = gp.ToLevel;
+    const int gi = gp.ToGrid;
     if (lvl < 0 || lvl >= MAX_DEPTH_OF_HIERARCHY || gi < 0 || gi >= nGrids[lvl]) {
       enzo::print(
           "P{}: WARNING: CommunicationTransferPhotonsSoA: Bad level/grid = {}/{} (nGrids={}). "
           "SKIPPING!\n",
           MyProcessorNumber, lvl, gi,
-          (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY) ? nGrids[lvl] : Eint(-1));
+          (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY) ? nGrids[lvl] : int(-1));
       continue;
     }
     grid *dst = Grids[lvl][gi]->GridData;

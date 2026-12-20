@@ -25,7 +25,7 @@
 
 /* function prototypes */
 
-Eint grid::ApplyTimeAction(Eint Type, Real Parameter) {
+int grid::ApplyTimeAction(int Type, Real Parameter) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -45,14 +45,14 @@ Eint grid::ApplyTimeAction(Eint Type, Real Parameter) {
 
   /* Determine the size of the grids. */
 
-  Eint size = 1, i, dim;
+  int size = 1, i, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find the density, gas energy, velocities & total energy
      (where appropriate). */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }

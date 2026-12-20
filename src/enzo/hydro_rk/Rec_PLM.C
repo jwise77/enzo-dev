@@ -57,21 +57,21 @@ inline Real plm_point(Real vm1, Real v, Real vp1) {
   return v + 0.5 * dv;
 }
 
-Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq) {
-  Eint iprim;
+int plm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq) {
+  int iprim;
 
-  const Eint offset = NumberOfGhostZones - 1;
+  const int offset = NumberOfGhostZones - 1;
 
-  for (Eint field = 0; field < Neq; field++) {
+  for (int field = 0; field < Neq; field++) {
     iprim = offset;
-    for (Eint i = 0; i < ActiveSize + 1; i++, iprim++) {
+    for (int i = 0; i < ActiveSize + 1; i++, iprim++) {
       priml[field][i] =
           plm_point(prim[field][iprim - 1], prim[field][iprim], prim[field][iprim + 1]);
       primr[field][i] =
           plm_point(prim[field][iprim + 2], prim[field][iprim + 1], prim[field][iprim]);
     }
   }
-  for (Eint i = 0; i < ActiveSize + 1; i++) {
+  for (int i = 0; i < ActiveSize + 1; i++) {
     priml[0][i] = enzo::max(priml[0][i], SmallRho);
     //priml[1][i] = max(priml[1][i], SmallEint);
     primr[0][i] = enzo::max(primr[0][i], SmallRho);
@@ -81,17 +81,17 @@ Eint plm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq) {
   return SUCCESS;
 }
 
-Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveSize)
+int plm_species(Real **prim, int is, Real **species, Real *flux0, int ActiveSize)
 /* is : starting index of species field in prim */
 {
-  Eint iprim;
-  const Eint offset = NumberOfGhostZones - 1;
+  int iprim;
+  const int offset = NumberOfGhostZones - 1;
   enzo::ScratchScope scratch;
   Real *sum = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(ActiveSize + 1));
 
-  for (Eint field = 0; field < NSpecies; field++) {
+  for (int field = 0; field < NSpecies; field++) {
     iprim = offset;
-    for (Eint n = 0; n < ActiveSize + 1; n++, iprim++) {
+    for (int n = 0; n < ActiveSize + 1; n++, iprim++) {
       if (flux0[n] >= 0) {
         species[field][n] = plm_l(prim[field + is][iprim - 1], prim[field + is][iprim],
                                   prim[field + is][iprim + 1]);
@@ -105,15 +105,15 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
   /* renormalize species field */
 
   if (NoMultiSpeciesButColors != TRUE) {
-    for (Eint n = 0; n < ActiveSize + 1; n++)
+    for (int n = 0; n < ActiveSize + 1; n++)
       sum[n] = 0.0f;
-    for (Eint field = 0; field < NSpecies; field++) {
-      for (Eint n = 0; n < ActiveSize + 1; n++)
+    for (int field = 0; field < NSpecies; field++) {
+      for (int n = 0; n < ActiveSize + 1; n++)
         sum[n] += species[field][n];
     }
 
-    for (Eint field = 0; field < NSpecies; field++) {
-      for (Eint n = 0; n < ActiveSize + 1; n++) {
+    for (int field = 0; field < NSpecies; field++) {
+      for (int n = 0; n < ActiveSize + 1; n++) {
         if (sum[n] > Real(0.0)) {
           species[field][n] /= sum[n];
         }
@@ -124,14 +124,14 @@ Eint plm_species(Real **prim, Eint is, Real **species, Real *flux0, Eint ActiveS
   return SUCCESS;
 }
 
-Eint plm_color(Real **prim, Eint is, Real **color, Real *flux0, Eint ActiveSize)
+int plm_color(Real **prim, int is, Real **color, Real *flux0, int ActiveSize)
 /* is : starting index of *species* field in prim */
 {
-  Eint iprim;
-  const Eint offset = NumberOfGhostZones - 1;
-  for (Eint field = is + NSpecies; field < is + NSpecies + NColor; field++) {
+  int iprim;
+  const int offset = NumberOfGhostZones - 1;
+  for (int field = is + NSpecies; field < is + NSpecies + NColor; field++) {
     iprim = offset;
-    for (Eint n = 0; n < ActiveSize + 1; n++, iprim++) {
+    for (int n = 0; n < ActiveSize + 1; n++, iprim++) {
       if (flux0[n] >= 0) {
         color[field - is - NSpecies][n] =
             plm_l(prim[field][iprim - 1], prim[field][iprim], prim[field][iprim + 1]);

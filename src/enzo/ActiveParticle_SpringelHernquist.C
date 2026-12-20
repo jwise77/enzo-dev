@@ -29,7 +29,7 @@ Real ActiveParticleType_SpringelHernquist::PhysicalDensityThreshold = FLOAT_UNDE
 Real ActiveParticleType_SpringelHernquist::MinimumDynamicalTime = FLOAT_UNDEFINED;
 Real ActiveParticleType_SpringelHernquist::MinimumMass = FLOAT_UNDEFINED;
 
-Eint ActiveParticleType_SpringelHernquist::InitializeParticleType() {
+int ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   // get some parameters from the Param object
 
   OverDensityThreshold = StarMakerOverDensityThreshold;
@@ -53,7 +53,7 @@ Eint ActiveParticleType_SpringelHernquist::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
+int ActiveParticleType_SpringelHernquist::EvaluateFormation(
     grid *thisgrid_orig, ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
@@ -62,7 +62,7 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
   SpringelHernquistGrid *tg = static_cast<SpringelHernquistGrid *>(thisgrid_orig);
 
   Real bmass, tstar;
-  Eint i, j, k, index;
+  int i, j, k, index;
   Real r_float, y, x, pstar, starfraction, usn;
   Real msolar = SolarMass, mproton = mh, beta = 0.1, sqrtepssn = 2.0e24, kb = kboltz;
 
@@ -77,9 +77,9 @@ Eint ActiveParticleType_SpringelHernquist::EvaluateFormation(
 
   bool HasMetalField = (supp_data.MetalNum != -1 || supp_data.ColourNum != -1);
 
-  Eint GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
+  int GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
   Real CellVolume = Real(1);
-  for (Eint d = 0; d < tg->GridRank; d++)
+  for (int d = 0; d < tg->GridRank; d++)
     CellVolume *= tg->CellWidth[d][0];
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for

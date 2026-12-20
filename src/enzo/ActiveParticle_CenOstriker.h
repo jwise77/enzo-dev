@@ -28,19 +28,19 @@ class ActiveParticleType_CenOstriker : public ActiveParticleType {
   ActiveParticleType *clone() {
     return static_cast<ActiveParticleType *>(new ActiveParticleType_CenOstriker(this));
   }
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
-  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-                             Eint particle_index);
-  static Eint InitializeParticleType();
+  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+                            int particle_index);
+  static int InitializeParticleType();
   ENABLED_PARTICLE_ID_ACCESSOR
   Real GetMinFormationDensityThreshold(Real /*DensityUnits*/) const { return OverdensityThreshold; }
 
   static Real OverdensityThreshold, MassEfficiency, MinimumDynamicalTime, MinimumStarMass,
       MassEjectionFraction, EnergyToThermalFeedback, MetalYield;
 
-  static Eint FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
+  static int FeedbackDistTotalCells, FeedbackDistRadius, FeedbackDistCellStep;
 
   static bool JeansMassCriterion, StochasticStarFormation, UnigridVelocities, PhysicalOverdensity,
       dtDependence;

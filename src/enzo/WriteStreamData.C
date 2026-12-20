@@ -37,13 +37,13 @@
 /****************************** Prototypes ******************************/
 /************************************************************************/
 
-Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                     Eint *CycleCount, Eint open = FALSE) {
+int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                    int *CycleCount, int open = FALSE) {
   Real root_dx = 1.0 / MetaData->TopGridDims[0];
   FLOAT *pos;
-  Eint i, j;
+  int i, j;
 
-  Eint Zero = FALSE;
+  int Zero = FALSE;
   LevelHierarchyEntry *Temp;
 
   //  if (debug)
@@ -74,10 +74,10 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
   if (open == TRUE) {
     FILE *header;
     char *headerName = (char *)"movieHeader.dat";
-    Eint sizeOfFLOAT = sizeof(FLOAT);
-    Eint sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(Eint) + sizeof(Real) + 6 * sizeof(FLOAT);
+    int sizeOfFLOAT = sizeof(FLOAT);
+    int sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(int) + sizeof(Real) + 6 * sizeof(FLOAT);
     char *movieVersion = (char *)"1.3";
-    Eint nMovieFields = 0;
+    int nMovieFields = 0;
     while (MovieDataField[nMovieFields] != INT_UNDEFINED && nMovieFields < MAX_MOVIE_FIELDS)
       nMovieFields++;
 
@@ -94,8 +94,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
       fclose(header);
     } /* END: write movie header file */
 
-    Eint field;
-    Eint nFields = 0;
+    int field;
+    int nFields = 0;
     while (nFields < MAX_MOVIE_FIELDS && MovieDataField[nFields] != INT_UNDEFINED)
       nFields++;
     LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
@@ -111,14 +111,14 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
     }
 
     char AmiraFileName[MAX_LINE_LENGTH];
-    Eint *RefineByArray = new Eint[3];
+    int *RefineByArray = new int[3];
     bool error = FALSE;
     hid_t DataType = enzo::hdf5_mem_type<Real>();
     char fileID[16], pid[16];
 
     staggering stag = (MovieVertexCentered) ? VERTEX_CENTERED : CELL_CENTERED;
     fieldtype field_type = SCALAR;
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
       RefineByArray[dim] = RefineBy;
 
     /* Get expansion factor */
@@ -184,12 +184,12 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
   /* Write all grids at (1) l<level with radiation (their temperatures
      can change quickly!) or (2) l=level and finer */
 
-  Eint ilvl, StartLevel = level, WriteMe = TRUE;
+  int ilvl, StartLevel = level, WriteMe = TRUE;
   FLOAT WriteTime = LevelArray[level]->GridData->ReturnTime();
 
 #ifdef TRANSFER
-  Eint FineGrainWriting;
-  Eint IonFrontPresent[MAX_DEPTH_OF_HIERARCHY];
+  int FineGrainWriting;
+  int IonFrontPresent[MAX_DEPTH_OF_HIERARCHY];
 
   // Only write coarse grids with ionization fronts if the movie data
   // has something other than density or metallicity
@@ -231,10 +231,10 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
   }  // ENDIF RadiativeTransfer
 #endif /* TRANSFER */
 
-  std::unique_ptr<Eint[][MAX_DEPTH_OF_HIERARCHY]> NumberOfStarParticlesOnProcOnLvl(
-      new Eint[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
-  std::unique_ptr<Eint[][MAX_DEPTH_OF_HIERARCHY]> alreadyopened(
-      new Eint[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
+  std::unique_ptr<int[][MAX_DEPTH_OF_HIERARCHY]> NumberOfStarParticlesOnProcOnLvl(
+      new int[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
+  std::unique_ptr<int[][MAX_DEPTH_OF_HIERARCHY]> alreadyopened(
+      new int[NumberOfProcessors][MAX_DEPTH_OF_HIERARCHY]);
 
   for (i = 0; i < NumberOfProcessors; i++)
     for (j = 0; j < MAX_DEPTH_OF_HIERARCHY; j++) {
@@ -288,19 +288,19 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
     /* Allocate memory */
 
-    for (Eint l = 0; l < NumberOfProcessors; l++) {
+    for (int l = 0; l < NumberOfProcessors; l++) {
       if (NumberOfStarParticlesOnProcOnLvl[l][ilvl] > 0) {
-        for (Eint dim = 0; dim < 3; dim++) {
+        for (int dim = 0; dim < 3; dim++) {
           StarParticlesOnProcOnLvl_Position[l][dim] =
               new FLOAT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
           StarParticlesOnProcOnLvl_Velocity[l][dim] =
               new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
         }
         StarParticlesOnProcOnLvl_Mass[l] = new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-        for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
+        for (int nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
           StarParticlesOnProcOnLvl_Attr[l][nattr] =
               new Real[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
-        StarParticlesOnProcOnLvl_Type[l] = new Eint[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
+        StarParticlesOnProcOnLvl_Type[l] = new int[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
         StarParticlesOnProcOnLvl_Number[l] = new PINT[NumberOfStarParticlesOnProcOnLvl[l][ilvl]];
 
         // to use it later to determine whether all particles are collected
@@ -341,13 +341,13 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
     /* Free memory */
 
-    for (Eint l = 0; l < NumberOfProcessors; l++) {
+    for (int l = 0; l < NumberOfProcessors; l++) {
       if (NumberOfStarParticlesOnProcOnLvl[l][ilvl] > 0) {
-        for (Eint dim = 0; dim < 3; dim++) {
+        for (int dim = 0; dim < 3; dim++) {
           delete[] StarParticlesOnProcOnLvl_Position[l][dim];
           delete[] StarParticlesOnProcOnLvl_Velocity[l][dim];
         }
-        for (Eint nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
+        for (int nattr = 0; nattr < NumberOfParticleAttributes; nattr++)
           delete[] StarParticlesOnProcOnLvl_Attr[l][nattr];
         delete[] StarParticlesOnProcOnLvl_Mass[l];
         delete[] StarParticlesOnProcOnLvl_Type[l];
@@ -374,8 +374,8 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
      when only particles are being drawn.  - Ji-hoon Kim, Apr.2010 */
 
   if (NewMovieParticleOn == NON_DM_PARTICLES_MERGED_ALL) {
-    std::vector<Eint> NumberOfStarParticlesOnProc(NumberOfProcessors, 0);
-    std::vector<Eint> alreadyopened(NumberOfProcessors, FALSE);
+    std::vector<int> NumberOfStarParticlesOnProc(NumberOfProcessors, 0);
+    std::vector<int> alreadyopened(NumberOfProcessors, FALSE);
 
     for (i = 0; i < NumberOfProcessors; i++) {
       alreadyopened[i] = FALSE;  //whether the group for a certain timestep is already opened
@@ -433,9 +433,9 @@ Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData 
 
 #ifdef FIND_DENSEST
   Real value = MaxDensity;
-  Eint haveMax = FALSE;
-  Eint procWithMax = -1;
-  Eint tempProcNum = 0;
+  int haveMax = FALSE;
+  int procWithMax = -1;
+  int tempProcNum = 0;
 
 #ifdef USE_MPI
   CommunicationAllReduceValues(&value, 1, MPI_MAX);

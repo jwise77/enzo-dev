@@ -63,9 +63,9 @@
 
 c     Arguments
 
-        INTG_PREC parentdim(3)
-        INTG_PREC cd(3), childstart(3), refinedim(3), otherdim(3)
-        INTG_PREC rf(3), otherstart(3), face, step, cycle
+        integer(kind=4) parentdim(3)
+        integer(kind=4) cd(3), childstart(3), refinedim(3), otherdim(3)
+        integer(kind=4) rf(3), otherstart(3), face, step, cycle
 
         P_PREC  dx, dy, dz
 
@@ -114,32 +114,32 @@ c     offset1(3)      Starting position of coefficients wrt ParentGrid.  (Actual
         R_PREC DyBx(1+cd(1)/rf(1)+1, 1+cd(2)/rf(2), 1+cd(3)/rf(3))
         R_PREC DzBx(1+cd(1)/rf(1)+1, 1+cd(2)/rf(2), 1+cd(3)/rf(3))
         R_PREC DyzBx(1+cd(1)/rf(1)+1, 1+cd(2)/rf(2), 1+cd(3)/rf(3))
-        INTG_PREC DBxFlag(1+cd(1)/rf(1)+1, 1+cd(2)/rf(2), 1+cd(3)/rf(3))
+        integer(kind=4) DBxFlag(1+cd(1)/rf(1)+1, 1+cd(2)/rf(2), 1+cd(3)/rf(3))
 
         R_PREC DxBy(1+cd(1)/rf(1), 1+cd(2)/rf(2)+1, 1+cd(3)/rf(3))
         R_PREC DzBy(1+cd(1)/rf(1), 1+cd(2)/rf(2)+1, 1+cd(3)/rf(3))
         R_PREC DxzBy(1+cd(1)/rf(1), 1+cd(2)/rf(2)+1, 1+cd(3)/rf(3))
-        INTG_PREC DByFlag(1+cd(1)/rf(1), 1+cd(2)/rf(2)+1, 1+cd(3)/rf(3))
+        integer(kind=4) DByFlag(1+cd(1)/rf(1), 1+cd(2)/rf(2)+1, 1+cd(3)/rf(3))
 
         R_PREC DxBz(1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3)+1)
         R_PREC DyBz(1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3)+1)
         R_PREC DxyBz(1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3)+1)
-        INTG_PREC DBzFlag(1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3)+1)
+        integer(kind=4) DBzFlag(1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3)+1)
 
         R_PREC a(11,1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3))
         R_PREC b(11,1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3))
         R_PREC c(11,1+cd(1)/rf(1), 1+cd(2)/rf(2), 1+cd(3)/rf(3))
 
-        INTG_PREC i, j, k, l, i1, i2, j1, j2, k1, k2, m
-        INTG_PREC Li, Lj, Lk, Pi, Pj, Pk, oi, oj, ok
-        INTG_PREC offset1(3), offset2(3), t, pstart(3), s(3)
-        INTG_PREC prdim(3), pend(3)
-        INTG_PREC file0, file1, file2,file3, file4
-        INTG_PREC TestX, TestY, TestZ
+        integer(kind=4) i, j, k, l, i1, i2, j1, j2, k1, k2, m
+        integer(kind=4) Li, Lj, Lk, Pi, Pj, Pk, oi, oj, ok
+        integer(kind=4) offset1(3), offset2(3), t, pstart(3), s(3)
+        integer(kind=4) prdim(3), pend(3)
+        integer(kind=4) file0, file1, file2,file3, file4
+        integer(kind=4) TestX, TestY, TestZ
         R_PREC Lx, Ly, Lz, dxi, dyi, dzi
         R_PREC minmod
         R_PREC tol
-        INTG_PREC NanLoo
+        integer(kind=4) NanLoo
 
 
         R_PREC one, half, zero, quarter, two

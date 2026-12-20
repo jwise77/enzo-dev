@@ -23,8 +23,8 @@
 #include "EnzoTiming.h"
 #include "HydroMHDRK2Common.h"
 
-Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                          ExternalBoundary * /*Exterior*/) {
+int grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
+                         ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }
@@ -44,7 +44,7 @@ Eint grid::MHDRK2_2ndStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint l
     this->ReduceWindBoundary();
   }
 
-  const Eint ret = enzo::rk::RunRK2StageCPU<true, true>(
+  const int ret = enzo::rk::RunRK2StageCPU<true, true>(
       this, BaryonField, FieldType, NumberOfBaryonFields, GridRank, GridDimension, dtFixed,
       SubgridFluxes, NumberOfSubgrids, level, Prim, "Grid_MHDRK2_2ndStep");
   TIMER_STOP("MHDRK2");

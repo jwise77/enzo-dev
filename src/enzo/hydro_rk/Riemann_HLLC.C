@@ -17,13 +17,13 @@
 #include "EOS.h"
 #include "HydroMHDRiemannCommon.h"
 
-Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
+int hllc(Real **FluxLine, Real **priml, Real **primr, int ActiveSize) {
   Real Ul[MAX_NUMBER_OF_BARYON_FIELDS], Ur[MAX_NUMBER_OF_BARYON_FIELDS],
       Fl[MAX_NUMBER_OF_BARYON_FIELDS], Fr[MAX_NUMBER_OF_BARYON_FIELDS],
       Fc[MAX_NUMBER_OF_BARYON_FIELDS];
   const Real ap = 0.0, am = 0.0;
 
-  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+  for (int n = 0; n < ActiveSize + 1; ++n) {
     const auto sl = enzo::rk::BuildHydroSideState(priml, n, Ul, Fl);
     const auto sr = enzo::rk::BuildHydroSideState(primr, n, Ur, Fr);
 
@@ -52,17 +52,17 @@ Eint hllc(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
       if (DualEnergyFormalism) {
         Fc[iEint] = rho_c * eint_c * vx_c;
       }
-      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
+      for (int field = 0; field < NEQ_HYDRO; ++field) {
         FluxLine[field][n] = Fc[field];
       }
     };
 
     if (lam_l >= 0) {
-      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
+      for (int field = 0; field < NEQ_HYDRO; ++field) {
         FluxLine[field][n] = Fl[field];
       }
     } else if (lam_r <= 0) {
-      for (Eint field = 0; field < NEQ_HYDRO; ++field) {
+      for (int field = 0; field < NEQ_HYDRO; ++field) {
         FluxLine[field][n] = Fr[field];
       }
     } else if (lam_c >= 0) {

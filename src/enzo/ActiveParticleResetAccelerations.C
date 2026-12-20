@@ -36,17 +36,16 @@
  * for all active particles. We then loop over all active particles 
  * and call the API hook. 
  */
-Eint ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration,
-                                      Eint NumberOfActiveParticles,
-                                      ActiveParticleList<ActiveParticleType> &ActiveParticles) {
+int ActiveParticleResetAccelerations(Real *ActiveParticleAcceleration, int NumberOfActiveParticles,
+                                     ActiveParticleList<ActiveParticleType> &ActiveParticles) {
   if (NumberOfActiveParticles <= 0 || ActiveParticleAcceleration == NULL) {
     return SUCCESS;
   }
 
   /* Call reset acceleration routine for each active particle's type. */
 
-  for (Eint p = 0; p < NumberOfActiveParticles; p++) {
-    const Eint ap_id = ActiveParticles[p]->GetEnabledParticleID();
+  for (int p = 0; p < NumberOfActiveParticles; p++) {
+    const int ap_id = ActiveParticles[p]->GetEnabledParticleID();
     if (ap_id >= 0 && ap_id < EnabledActiveParticlesCount &&
         EnabledActiveParticles[ap_id] != NULL) {
       EnabledActiveParticles[ap_id]->ResetAcceleration(&ActiveParticleAcceleration[p]);

@@ -1,7 +1,7 @@
-void WriteSingleCube(Real *array, Eint Dims[], char *string, Eint dNum, Eint gNum, char *label);
+void WriteSingleCube(Real *array, int Dims[], char *string, int dNum, int gNum, char *label);
 
-Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
-                                      TopGridData *MetaData);
+int TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
+                                     TopGridData *MetaData);
 
 #ifdef DEFINE_STORAGE
 #define EXTERN

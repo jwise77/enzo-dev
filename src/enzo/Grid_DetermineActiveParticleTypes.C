@@ -25,19 +25,19 @@
 #include "CosmologyParameters.h"
 #include "ActiveParticle.h"
 
-Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
+int grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
   if (MyProcessorNumber == ProcessorNumber && NumberOfParticles > 0) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   }
   bool present = false;
-  Eint numtypes = 0;
+  int numtypes = 0;
 
-  for (Eint ptype = 0; ptype < MAX_ACTIVE_PARTICLE_TYPES; ptype++) {
+  for (int ptype = 0; ptype < MAX_ACTIVE_PARTICLE_TYPES; ptype++) {
     present = false;
-    Eint count_this_type = 0;
+    int count_this_type = 0;
     switch (ptype) {
       case PARTICLE_TYPE_SINGLE_STAR:
-        for (Eint part = 0; part < NumberOfParticles; part++) {
+        for (int part = 0; part < NumberOfParticles; part++) {
           if (ParticleType == NULL || ParticleType[part] != ptype)
             continue;
           if (ParticleType[part] == ptype) {
@@ -53,7 +53,7 @@ Eint grid::DetermineActiveParticleTypes(char **ActiveParticleType) {
         break;
 
       case PARTICLE_TYPE_CLUSTER:
-        for (Eint part = 0; part < NumberOfParticles; part++) {
+        for (int part = 0; part < NumberOfParticles; part++) {
           if (ParticleType == NULL || ParticleType[part] != ptype)
             continue;
           if (ParticleType[part] == ptype) {

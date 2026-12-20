@@ -26,14 +26,14 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::OldStarFeedback() {
+int grid::OldStarFeedback() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num = -1, B2Num = -1, B3Num = -1;
   if (UseMHD) {
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num) == FAIL)
@@ -47,7 +47,7 @@ Eint grid::OldStarFeedback() {
   //EllipticalGalaxyRe is Re in kpc
   //OldStarFeedbackAlpha  alpha -19
 
-  Eint i, j, k;
+  int i, j, k;
   Real a = 0;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
@@ -86,7 +86,7 @@ Eint grid::OldStarFeedback() {
         rho_star =
             ClusterSMBHBCG * SolarMass * 1.0e11 * a /
             (2.0 * pi * r * enzo::pow((r + a) * LengthUnits, 3));  //both r and a are in code units
-        const Eint idx = GRIDINDEX_NOGHOST(i, j, k);
+        const int idx = GRIDINDEX_NOGHOST(i, j, k);
         const Real old_rho = BaryonField[DensNum][idx];
         const Real drho =
             rho_star * (dtFixed * TimeUnits) * OldStarFeedbackAlpha * 1.0e-19 / DensityUnits;

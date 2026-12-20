@@ -23,19 +23,19 @@ c     M          - number of systems to solve
 c
 c  OUTPUT ARGUMENTS:
 c     xvec       - solution NxM matrix
-c     ier        - INTG_PREC return flag (0=>failure, 1=>success)
+c     ier        - integer(kind=4) return flag (0=>failure, 1=>success)
 c
 c=======================================================================
         implicit none
 #include "fortran_types.def"
 c
 c  argument declarations
-        INTG_PREC  N, M
-        INTG_PREC  ier
+        integer(kind=4)  N, M
+        integer(kind=4)  ier
         R_PREC  Amat(N*N), xvec(N*M), bvec(N*M)
 c
 c  locals
-        INTG_PREC  i, ierr, ipiv(N)
+        integer(kind=4)  i, ierr, ipiv(N)
 c
 c=======================================================================
 c
@@ -84,7 +84,7 @@ c
         implicit none
 #include "fortran_types.def"
         CHARACTER*1        TRANSA, TRANSB
-        INTG_PREC          M, N, K, LDA, LDB, LDC
+        integer(kind=4)          M, N, K, LDA, LDB, LDC
         R_PREC             ALPHA, BETA
 *     .. Array Arguments ..
         R_PREC             A( LDA, * ), B( LDB, * ), C( LDC, * )
@@ -131,18 +131,18 @@ c
 *
 *           Unchanged on exit.
 *
-*  M      - INTG_PREC.
+*  M      - integer(kind=4).
 *           On entry,  M  specifies  the number  of rows  of the  matrix
 *           op( A )  and of the  matrix  C.  M  must  be at least  zero.
 *           Unchanged on exit.
 *
-*  N      - INTG_PREC.
+*  N      - integer(kind=4).
 *           On entry,  N  specifies the number  of columns of the matrix
 *           op( B ) and the number of columns of the matrix C. N must be
 *           at least zero.
 *           Unchanged on exit.
 *
-*  K      - INTG_PREC.
+*  K      - integer(kind=4).
 *           On entry,  K  specifies  the number of columns of the matrix
 *           op( A ) and the number of rows of the matrix op( B ). K must
 *           be at least  zero.
@@ -160,7 +160,7 @@ c
 *           matrix A.
 *           Unchanged on exit.
 *
-*  LDA    - INTG_PREC.
+*  LDA    - integer(kind=4).
 *           On entry, LDA specifies the first dimension of A as declared
 *           in the calling (sub) program. When  TRANSA = 'N' or 'n' then
 *           LDA must be at least  max( 1, m ), otherwise  LDA must be at
@@ -175,7 +175,7 @@ c
 *           matrix B.
 *           Unchanged on exit.
 *
-*  LDB    - INTG_PREC.
+*  LDB    - integer(kind=4).
 *           On entry, LDB specifies the first dimension of B as declared
 *           in the calling (sub) program. When  TRANSB = 'N' or 'n' then
 *           LDB must be at least  max( 1, k ), otherwise  LDB must be at
@@ -194,7 +194,7 @@ c
 *           On exit, the array  C  is overwritten by the  m by n  matrix
 *           ( alpha*op( A )*op( B ) + beta*C ).
 *
-*  LDC    - INTG_PREC.
+*  LDC    - integer(kind=4).
 *           On entry, LDC specifies the first dimension of C as declared
 *           in  the  calling  (sub)  program.   LDC  must  be  at  least
 *           max( 1, m ).
@@ -211,15 +211,15 @@ c
 *
 *
 *     .. External Functions ..
-        LOGIC_PREC         LSAME
+        logical(kind=4)         LSAME
         EXTERNAL           LSAME
 *     .. External Subroutines ..
         EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
         INTRINSIC          MAX
 *     .. Local Scalars ..
-        LOGIC_PREC         NOTA, NOTB
-        INTG_PREC          I, INFO, J, L, NCOLA, NROWA, NROWB
+        logical(kind=4)         NOTA, NOTB
+        integer(kind=4)          I, INFO, J, L, NCOLA, NROWA, NROWB
         R_PREC             TEMP
 *     .. Parameters ..
         R_PREC             ONE         , ZERO
@@ -402,7 +402,7 @@ c
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
         R_PREC             ALPHA, BETA
-        INTG_PREC          INCX, INCY, LDA, M, N
+        integer(kind=4)          INCX, INCY, LDA, M, N
         CHARACTER*1        TRANS
 *     .. Array Arguments ..
         R_PREC             A( LDA, * ), X( * ), Y( * )
@@ -433,12 +433,12 @@ c
 *
 *           Unchanged on exit.
 *
-*  M      - INTG_PREC.
+*  M      - integer(kind=4).
 *           On entry, M specifies the number of rows of the matrix A.
 *           M must be at least zero.
 *           Unchanged on exit.
 *
-*  N      - INTG_PREC.
+*  N      - integer(kind=4).
 *           On entry, N specifies the number of columns of the matrix A.
 *           N must be at least zero.
 *           Unchanged on exit.
@@ -452,7 +452,7 @@ c
 *           contain the matrix of coefficients.
 *           Unchanged on exit.
 *
-*  LDA    - INTG_PREC.
+*  LDA    - integer(kind=4).
 *           On entry, LDA specifies the first dimension of A as declared
 *           in the calling (sub) program. LDA must be at least
 *           max( 1, m ).
@@ -466,7 +466,7 @@ c
 *           vector x.
 *           Unchanged on exit.
 *
-*  INCX   - INTG_PREC.
+*  INCX   - integer(kind=4).
 *           On entry, INCX specifies the increment for the elements of
 *           X. INCX must not be zero.
 *           Unchanged on exit.
@@ -484,7 +484,7 @@ c
 *           must contain the vector y. On exit, Y is overwritten by the
 *           updated vector y.
 *
-*  INCY   - INTG_PREC.
+*  INCY   - integer(kind=4).
 *           On entry, INCY specifies the increment for the elements of
 *           Y. INCY must not be zero.
 *           Unchanged on exit.
@@ -504,9 +504,9 @@ c
         PARAMETER        ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     .. Local Scalars ..
         R_PREC             TEMP
-        INTG_PREC          I, INFO, IX, IY, J, JX, JY, KX, KY, LENX, LENY
+        integer(kind=4)          I, INFO, IX, IY, J, JX, JY, KX, KY, LENX, LENY
 *     .. External Functions ..
-        LOGIC_PREC         LSAME
+        logical(kind=4)         LSAME
         EXTERNAL           LSAME
 *     .. External Subroutines ..
         EXTERNAL           E_XERBLA
@@ -667,7 +667,7 @@ c
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
         R_PREC             ALPHA
-        INTG_PREC          INCX, INCY, LDA, M, N
+        integer(kind=4)          INCX, INCY, LDA, M, N
 *     .. Array Arguments ..
         R_PREC             A( LDA, * ), X( * ), Y( * )
 *     ..
@@ -685,12 +685,12 @@ c
 *  Parameters
 *  ==========
 *
-*  M      - INTG_PREC.
+*  M      - integer(kind=4).
 *           On entry, M specifies the number of rows of the matrix A.
 *           M must be at least zero.
 *           Unchanged on exit.
 *
-*  N      - INTG_PREC.
+*  N      - integer(kind=4).
 *           On entry, N specifies the number of columns of the matrix A.
 *           N must be at least zero.
 *           Unchanged on exit.
@@ -705,7 +705,7 @@ c
 *           element vector x.
 *           Unchanged on exit.
 *
-*  INCX   - INTG_PREC.
+*  INCX   - integer(kind=4).
 *           On entry, INCX specifies the increment for the elements of
 *           X. INCX must not be zero.
 *           Unchanged on exit.
@@ -716,7 +716,7 @@ c
 *           element vector y.
 *           Unchanged on exit.
 *
-*  INCY   - INTG_PREC.
+*  INCY   - integer(kind=4).
 *           On entry, INCY specifies the increment for the elements of
 *           Y. INCY must not be zero.
 *           Unchanged on exit.
@@ -726,7 +726,7 @@ c
 *           contain the matrix of coefficients. On exit, A is
 *           overwritten by the updated matrix.
 *
-*  LDA    - INTG_PREC.
+*  LDA    - integer(kind=4).
 *           On entry, LDA specifies the first dimension of A as declared
 *           in the calling (sub) program. LDA must be at least
 *           max( 1, m ).
@@ -747,7 +747,7 @@ c
         PARAMETER        ( ZERO = 0._RKIND )
 *     .. Local Scalars ..
         R_PREC             TEMP
-        INTG_PREC          I, INFO, IX, J, JY, KX
+        integer(kind=4)          I, INFO, IX, J, JY, KX
 *     .. External Subroutines ..
         EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
@@ -834,10 +834,10 @@ c
         implicit none
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
-        INTG_PREC          INFO, LDA, M, N
+        integer(kind=4)          INFO, LDA, M, N
 *     ..
 *     .. Array Arguments ..
-        INTG_PREC          IPIV( * )
+        integer(kind=4)          IPIV( * )
         R_PREC             A( LDA, * )
 *     ..
 *
@@ -858,10 +858,10 @@ c
 *  Arguments
 *  =========
 *
-*  M       (input) INTG_PREC
+*  M       (input) integer(kind=4)
 *          The number of rows of the matrix A.  M >= 0.
 *
-*  N       (input) INTG_PREC
+*  N       (input) integer(kind=4)
 *          The number of columns of the matrix A.  N >= 0.
 *
 *  A       (input/output) R_PREC array, dimension (LDA,N)
@@ -869,14 +869,14 @@ c
 *          On exit, the factors L and U from the factorization
 *          A = P*L*U; the unit diagonal elements of L are not stored.
 *
-*  LDA     (input) INTG_PREC
+*  LDA     (input) integer(kind=4)
 *          The leading dimension of the array A.  LDA >= max(1,M).
 *
-*  IPIV    (output) INTG_PREC array, dimension (min(M,N))
+*  IPIV    (output) integer(kind=4) array, dimension (min(M,N))
 *          The pivot indices; for 1 <= i <= min(M,N), row i of the
 *          matrix was interchanged with row IPIV(i).
 *
-*  INFO    (output) INTG_PREC
+*  INFO    (output) integer(kind=4)
 *          = 0: successful exit
 *          < 0: if INFO = -k, the k-th argument had an illegal value
 *          > 0: if INFO = k, U(k,k) is exactly zero. The factorization
@@ -891,10 +891,10 @@ c
         PARAMETER          ( ONE = 1._RKIND, ZERO = 0._RKIND )
 *     ..
 *     .. Local Scalars ..
-        INTG_PREC          J, JP
+        integer(kind=4)          J, JP
 *     ..
 *     .. External Functions ..
-        INTG_PREC          e_idamax
+        integer(kind=4)          e_idamax
         EXTERNAL           e_idamax
 *     ..
 *     .. External Subroutines ..
@@ -929,7 +929,7 @@ c
 *
 *        Find pivot and test for singularity.
 *
-          JP = J - 1 + e_idamax( M-J+1, A( J, J ), 1_IKIND )
+          JP = J - 1 + e_idamax( M-J+1, A( J, J ), 1 )
           IPIV( J ) = JP
           IF( A( JP, J ).NE.ZERO ) THEN
 *
@@ -941,7 +941,7 @@ c
 *           Compute elements J+1:M of J-th column.
 *
             IF( J.LT.M )
-     $         CALL USCAL( M-J, ONE / A( J, J ), A( J+1, J ), 1_IKIND )
+     $         CALL USCAL( M-J, ONE / A( J, J ), A( J+1, J ), 1 )
 *
           ELSE IF( INFO.EQ.0 ) THEN
 *
@@ -952,7 +952,7 @@ c
 *
 *           Update trailing submatrix.
 *
-            CALL UGER( M-J, N-J, -ONE, A(J+1,J), 1_IKIND, A(J,J+1), LDA,
+            CALL UGER( M-J, N-J, -ONE, A(J+1,J), 1, A(J,J+1), LDA,
      $                 A(J+1,J+1), LDA )
           END IF
    10   CONTINUE
@@ -974,10 +974,10 @@ c
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-        INTG_PREC          INFO, LDA, M, N
+        integer(kind=4)          INFO, LDA, M, N
 *     ..
 *     .. Array Arguments ..
-        INTG_PREC          IPIV( * )
+        integer(kind=4)          IPIV( * )
         R_PREC             A( LDA, * )
 *     ..
 *
@@ -998,10 +998,10 @@ c
 *  Arguments
 *  =========
 *
-*  M       (input) INTG_PREC
+*  M       (input) integer(kind=4)
 *          The number of rows of the matrix A.  M >= 0.
 *
-*  N       (input) INTG_PREC
+*  N       (input) integer(kind=4)
 *          The number of columns of the matrix A.  N >= 0.
 *
 *  A       (input/output) R_PREC array, dimension (LDA,N)
@@ -1009,14 +1009,14 @@ c
 *          On exit, the factors L and U from the factorization
 *          A = P*L*U; the unit diagonal elements of L are not stored.
 *
-*  LDA     (input) INTG_PREC
+*  LDA     (input) integer(kind=4)
 *          The leading dimension of the array A.  LDA >= max(1,M).
 *
-*  IPIV    (output) INTG_PREC array, dimension (min(M,N))
+*  IPIV    (output) integer(kind=4) array, dimension (min(M,N))
 *          The pivot indices; for 1 <= i <= min(M,N), row i of the
 *          matrix was interchanged with row IPIV(i).
 *
-*  INFO    (output) INTG_PREC
+*  INFO    (output) integer(kind=4)
 *          = 0:  successful exit
 *          < 0:  if INFO = -i, the i-th argument had an illegal value
 *          > 0:  if INFO = i, U(i,i) is exactly zero. The factorization
@@ -1031,13 +1031,13 @@ c
         PARAMETER          ( ONE = 1._RKIND )
 *     ..
 *     .. Local Scalars ..
-        INTG_PREC          I, IINFO, J, JB, NB
+        integer(kind=4)          I, IINFO, J, JB, NB
 *     ..
 *     .. External Subroutines ..
         EXTERNAL           UGEMM, UGETF2, ULASWP, UTRSM, E_XERBLA
 *     ..
 *     .. External Functions ..
-        INTG_PREC          ILAENV
+        integer(kind=4)          ILAENV
         EXTERNAL           ILAENV
 *     ..
 *     .. Intrinsic Functions ..
@@ -1067,7 +1067,7 @@ c
 *
 *     Determine the block size for this environment.
 *
-        NB = ILAENV( 1_IKIND, 'UGETRF', ' ', M, N, -1_IKIND, -1_IKIND )
+        NB = ILAENV( 1, 'UGETRF', ' ', M, N, -1, -1 )
         IF( NB.LE.1 .OR. NB.GE.MIN( M, N ) ) THEN
 *
 *        Use unblocked code.
@@ -1083,7 +1083,7 @@ c
 *           Factor diagonal and subdiagonal blocks and test for exact
 *           singularity.
 *
-            CALL UGETF2( M-J+1_IKIND, JB, A(J,J), LDA, IPIV(J), IINFO )
+            CALL UGETF2( M-J+1, JB, A(J,J), LDA, IPIV(J), IINFO )
 *
 *           Adjust INFO and the pivot indices.
 *
@@ -1095,26 +1095,26 @@ c
 *
 *           Apply interchanges to columns 1:J-1.
 *
-            CALL ULASWP( J-1_IKIND, A, LDA, J, J+JB-1, IPIV, 1_IKIND )
+            CALL ULASWP( J-1, A, LDA, J, J+JB-1, IPIV, 1 )
 *
             IF( J+JB.LE.N ) THEN
 *
 *              Apply interchanges to columns J+JB:N.
 *
-              CALL ULASWP( N-J-JB+1_IKIND, A(1,J+JB), LDA, J,
-     $                     J+JB-1_IKIND, IPIV, 1_IKIND )
+              CALL ULASWP( N-J-JB+1, A(1,J+JB), LDA, J,
+     $                     J+JB-1, IPIV, 1 )
 *
 *              Compute block row of U.
 *
               CALL UTRSM( 'L', 'L', 'N', 'U', JB,
-     $                    N-J-JB+1_IKIND, ONE, A(J,J), LDA, A(J,J+JB),
+     $                    N-J-JB+1, ONE, A(J,J), LDA, A(J,J+JB),
      $                    LDA )
               IF( J+JB.LE.M ) THEN
 *
 *                 Update trailing submatrix.
 *
                 CALL UGEMM( 'N', 'N',
-     $                      M-J-JB+1_IKIND, N-J-JB+1_IKIND, JB, -ONE,
+     $                      M-J-JB+1, N-J-JB+1, JB, -ONE,
      $                      A(J+JB,J), LDA, A(J,J+JB), LDA, ONE,
      $                      A(J+JB,J+JB), LDA )
               END IF
@@ -1140,10 +1140,10 @@ c
 *
 *     .. Scalar Arguments ..
         CHARACTER          TRANS
-        INTG_PREC          INFO, LDA, LDB, N, NRHS
+        integer(kind=4)          INFO, LDA, LDB, N, NRHS
 *     ..
 *     .. Array Arguments ..
-        INTG_PREC          IPIV( * )
+        integer(kind=4)          IPIV( * )
         R_PREC             A( LDA, * ), B( LDB, * )
 *     ..
 *
@@ -1164,10 +1164,10 @@ c
 *          = 'T':  A'* X = B  (Transpose)
 *          = 'C':  A'* X = B  (Conjugate transpose = Transpose)
 *
-*  N       (input) INTG_PREC
+*  N       (input) integer(kind=4)
 *          The order of the matrix A.  N >= 0.
 *
-*  NRHS    (input) INTG_PREC
+*  NRHS    (input) integer(kind=4)
 *          The number of right hand sides, i.e., the number of columns
 *          of the matrix B.  NRHS >= 0.
 *
@@ -1175,10 +1175,10 @@ c
 *          The factors L and U from the factorization A = P*L*U
 *          as computed by UGETRF.
 *
-*  LDA     (input) INTG_PREC
+*  LDA     (input) integer(kind=4)
 *          The leading dimension of the array A.  LDA >= max(1,N).
 *
-*  IPIV    (input) INTG_PREC array, dimension (N)
+*  IPIV    (input) integer(kind=4) array, dimension (N)
 *          The pivot indices from UGETRF; for 1<=i<=N, row i of the
 *          matrix was interchanged with row IPIV(i).
 *
@@ -1186,10 +1186,10 @@ c
 *          On entry, the right hand side matrix B.
 *          On exit, the solution matrix X.
 *
-*  LDB     (input) INTG_PREC
+*  LDB     (input) integer(kind=4)
 *          The leading dimension of the array B.  LDB >= max(1,N).
 *
-*  INFO    (output) INTG_PREC
+*  INFO    (output) integer(kind=4)
 *          = 0:  successful exit
 *          < 0:  if INFO = -i, the i-th argument had an illegal value
 *
@@ -1200,10 +1200,10 @@ c
         PARAMETER          ( ONE = 1.0D+0 )
 *     ..
 *     .. Local Scalars ..
-        LOGIC_PREC         NOTRAN
+        logical(kind=4)         NOTRAN
 *     ..
 *     .. External Functions ..
-        LOGIC_PREC         LSAME
+        logical(kind=4)         LSAME
         EXTERNAL           LSAME
 *     ..
 *     .. External Subroutines ..
@@ -1246,7 +1246,7 @@ c
 *
 *        Apply row interchanges to the right hand sides.
 *
-          CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, 1_IKIND )
+          CALL ULASWP( NRHS, B, LDB, 1, N, IPIV, 1 )
 *
 *        Solve L*X = B, overwriting B with X.
 *
@@ -1273,7 +1273,7 @@ c
 *
 *        Apply row interchanges to the solution vectors.
 *
-          CALL ULASWP( NRHS, B, LDB, 1_IKIND, N, IPIV, -1_IKIND )
+          CALL ULASWP( NRHS, B, LDB, 1, N, IPIV, -1 )
         END IF
 *
         RETURN
@@ -1294,10 +1294,10 @@ c
 #include "fortran_types.def"
 *
 *     .. Scalar Arguments ..
-        INTG_PREC          INCX, K1, K2, LDA, N
+        integer(kind=4)          INCX, K1, K2, LDA, N
 *     ..
 *     .. Array Arguments ..
-        INTG_PREC          IPIV( * )
+        integer(kind=4)          IPIV( * )
         R_PREC             A( LDA, * )
 *     ..
 *
@@ -1310,7 +1310,7 @@ c
 *  Arguments
 *  =========
 *
-*  N       (input) INTG_PREC
+*  N       (input) integer(kind=4)
 *          The number of columns of the matrix A.
 *
 *  A       (input/output) R_PREC array, dimension (LDA,N)
@@ -1318,23 +1318,23 @@ c
 *          interchanges will be applied.
 *          On exit, the permuted matrix.
 *
-*  LDA     (input) INTG_PREC
+*  LDA     (input) integer(kind=4)
 *          The leading dimension of the array A.
 *
-*  K1      (input) INTG_PREC
+*  K1      (input) integer(kind=4)
 *          The first element of IPIV for which a row interchange will
 *          be done.
 *
-*  K2      (input) INTG_PREC
+*  K2      (input) integer(kind=4)
 *          The last element of IPIV for which a row interchange will
 *          be done.
 *
-*  IPIV    (input) INTG_PREC array, dimension (M*abs(INCX))
+*  IPIV    (input) integer(kind=4) array, dimension (M*abs(INCX))
 *          The vector of pivot indices.  Only the elements in positions
 *          K1 through K2 of IPIV are accessed.
 *          IPIV(K) = L implies rows K and L are to be interchanged.
 *
-*  INCX    (input) INTG_PREC
+*  INCX    (input) integer(kind=4)
 *          The increment between successive values of IPIV.  If IPIV
 *          is negative, the pivots are applied in reverse order.
 *
@@ -1347,7 +1347,7 @@ c
 * =====================================================================
 *
 *     .. Local Scalars ..
-        INTG_PREC          I, I1, I2, INC, IP, IX, IX0, J, K, N32
+        integer(kind=4)          I, I1, I2, INC, IP, IX, IX0, J, K, N32
         R_PREC             TEMP
 *     ..
 *     .. Executable Statements ..
@@ -1419,7 +1419,7 @@ c     modified 12/3/93, array(1) declarations changed to array(*)
 #include "fortran_types.def"
 c
         R_PREC dx(*),dy(*),dtemp
-        INTG_PREC i,incx,incy,ix,iy,m,mp1,n
+        integer(kind=4) i,incx,incy,ix,iy,m,mp1,n
 c
         if(n.le.0)return
         if(incx.eq.1.and.incy.eq.1)go to 20
@@ -1481,7 +1481,7 @@ c     modified 12/3/93, array(1) declarations changed to array(*)
 #include "fortran_types.def"
 c
         R_PREC da,dx(*)
-        INTG_PREC i,incx,m,mp1,n,nincx
+        integer(kind=4) i,incx,m,mp1,n,nincx
 c
         if( n.le.0 .or. incx.le.0 )return
         if(incx.eq.1)go to 20
@@ -1524,7 +1524,7 @@ c
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
         CHARACTER*1        SIDE, UPLO, TRANSA, DIAG
-        INTG_PREC          M, N, LDA, LDB
+        integer(kind=4)          M, N, LDA, LDB
         R_PREC             ALPHA
 *     .. Array Arguments ..
         R_PREC             A( LDA, * ), B( LDB, * )
@@ -1590,12 +1590,12 @@ c
 *
 *           Unchanged on exit.
 *
-*  M      - INTG_PREC.
+*  M      - integer(kind=4).
 *           On entry, M specifies the number of rows of B. M must be at
 *           least zero.
 *           Unchanged on exit.
 *
-*  N      - INTG_PREC.
+*  N      - integer(kind=4).
 *           On entry, N specifies the number of columns of B.  N must be
 *           at least zero.
 *           Unchanged on exit.
@@ -1620,7 +1620,7 @@ c
 *           A  are not referenced either,  but are assumed to be  unity.
 *           Unchanged on exit.
 *
-*  LDA    - INTG_PREC.
+*  LDA    - integer(kind=4).
 *           On entry, LDA specifies the first dimension of A as declared
 *           in the calling (sub) program.  When  SIDE = 'L' or 'l'  then
 *           LDA  must be at least  max( 1, m ),  when  SIDE = 'R' or 'r'
@@ -1632,7 +1632,7 @@ c
 *           contain  the  right-hand  side  matrix  B,  and  on exit  is
 *           overwritten by the solution matrix  X.
 *
-*  LDB    - INTG_PREC.
+*  LDB    - integer(kind=4).
 *           On entry, LDB specifies the first dimension of B as declared
 *           in  the  calling  (sub)  program.   LDB  must  be  at  least
 *           max( 1, m ).
@@ -1650,15 +1650,15 @@ c
 *
 *
 *     .. External Functions ..
-        LOGIC_PREC         LSAME
+        logical(kind=4)         LSAME
         EXTERNAL           LSAME
 *     .. External Subroutines ..
         EXTERNAL           E_XERBLA
 *     .. Intrinsic Functions ..
         INTRINSIC          MAX
 *     .. Local Scalars ..
-        LOGIC_PREC         LSIDE, NOUNIT, UPPER
-        INTG_PREC          I, INFO, J, K, NROWA
+        logical(kind=4)         LSIDE, NOUNIT, UPPER
+        integer(kind=4)          I, INFO, J, K, NROWA
         R_PREC             TEMP
 *     .. Parameters ..
         R_PREC             ONE         , ZERO
@@ -1901,7 +1901,7 @@ c
 c
 c=======================================================================
 c
-      INTG_PREC function e_idamax(n,dx,incx)
+      integer(kind=4) function e_idamax(n,dx,incx)
 c
 c     finds the index of element having max. absolute value.
 c     jack dongarra, linpack, 3/11/78.
@@ -1909,7 +1909,7 @@ c     modified 3/93 to return if incx .le. 0.
 c     modified 12/3/93, array(1) declarations changed to array(*)
 c
         R_PREC dx(*),dmax
-        INTG_PREC i,incx,ix,n
+        integer(kind=4) i,incx,ix,n
 c
         e_idamax = 0
         if( n.lt.1 .or. incx.le.0 ) return
@@ -1943,7 +1943,7 @@ c
 c
 c=======================================================================
 c
-      INTG_PREC        FUNCTION IEEECK( ISPEC, ZERO, ONE )
+      integer(kind=4)        FUNCTION IEEECK( ISPEC, ZERO, ONE )
 *
 *  -- LAPACK auxiliary routine (version 3.0) --
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
@@ -1951,7 +1951,7 @@ c
 *     June 30, 1998
 *
 *     .. Scalar Arguments ..
-        INTG_PREC        ISPEC
+        integer(kind=4)        ISPEC
         R_PREC           ONE, ZERO
 *     ..
 *
@@ -1964,7 +1964,7 @@ c
 *  Arguments
 *  =========
 *
-*  ISPEC   (input) INTG_PREC
+*  ISPEC   (input) integer(kind=4)
 *          Specifies whether to test just for inifinity arithmetic
 *          or whether to test for infinity and NaN arithmetic.
 *          = 0: Verify infinity arithmetic only.
@@ -1980,7 +1980,7 @@ c
 *          This is passed to prevent the compiler from optimizing
 *          away this code.
 *
-*  RETURN VALUE:  INTG_PREC
+*  RETURN VALUE:  integer(kind=4)
 *          = 0:  Arithmetic failed to produce the correct answers
 *          = 1:  Arithmetic produced the correct answers
 *
@@ -2094,7 +2094,7 @@ c
 c
 c=======================================================================
 c
-      INTG_PREC        FUNCTION ILAENV( ISPEC, NAME, OPTS, N1, N2, N3,
+      integer(kind=4)        FUNCTION ILAENV( ISPEC, NAME, OPTS, N1, N2, N3,
      $                 N4 )
 *
 *  -- LAPACK auxiliary routine (version 3.0) --
@@ -2106,7 +2106,7 @@ c
 #include "fortran_types.def"
 *     .. Scalar Arguments ..
         CHARACTER*( * )    NAME, OPTS
-        INTG_PREC          ISPEC, N1, N2, N3, N4
+        integer(kind=4)          ISPEC, N1, N2, N3, N4
 *     ..
 *
 *  Purpose
@@ -2128,7 +2128,7 @@ c
 *  Arguments
 *  =========
 *
-*  ISPEC   (input) INTG_PREC
+*  ISPEC   (input) integer(kind=4)
 *          Specifies the parameter to be returned as the value of
 *          ILAENV.
 *          = 1: the optimal blocksize; if this value is 1, an unblocked
@@ -2166,14 +2166,14 @@ c
 *          TRANS = 'T', and DIAG = 'N' for a triangular routine would
 *          be specified as OPTS = 'UTN'.
 *
-*  N1      (input) INTG_PREC
-*  N2      (input) INTG_PREC
-*  N3      (input) INTG_PREC
-*  N4      (input) INTG_PREC
+*  N1      (input) integer(kind=4)
+*  N2      (input) integer(kind=4)
+*  N3      (input) integer(kind=4)
+*  N4      (input) integer(kind=4)
 *          Problem dimensions for the subroutine NAME; these may not all
 *          be required.
 *
-* (ILAENV) (output) INTG_PREC
+* (ILAENV) (output) integer(kind=4)
 *          >= 0: the value of the parameter specified by ISPEC
 *          < 0:  if ILAENV = -k, the k-th argument had an illegal value.
 *
@@ -2200,18 +2200,18 @@ c
 *  =====================================================================
 *
 *     .. Local Scalars ..
-        LOGIC_PREC         CNAME, SNAME
+        logical(kind=4)         CNAME, SNAME
         CHARACTER*1        C1
         CHARACTER*2        C2, C4
         CHARACTER*3        C3
         CHARACTER*6        SUBNAM
-        INTG_PREC          I, IC, IZ, NB, NBMIN, NX
+        integer(kind=4)          I, IC, IZ, NB, NBMIN, NX
 *     ..
 *     .. Intrinsic Functions ..
         INTRINSIC          CHAR, ICHAR, INT, MIN, REAL
 *     ..
 *     .. External Functions ..
-        INTG_PREC          IEEECK
+        integer(kind=4)          IEEECK
         EXTERNAL           IEEECK
 *     ..
 *     .. Executable Statements ..
@@ -2592,7 +2592,7 @@ c
 *
 *     ISPEC = 6:  crossover point for SVD (used by xGELSS and xGESVD)
 *
-        ILAENV = INT( REAL( MIN( N1, N2 ), RKIND)*1.6_RKIND, IKIND)
+        ILAENV = INT( REAL( MIN( N1, N2 ), RKIND)*1.6_RKIND, 4)
         RETURN
 *
   700   CONTINUE
@@ -2625,7 +2625,7 @@ c
 C     ILAENV = 0
         ILAENV = 1
         IF( ILAENV.EQ.1 ) THEN
-          ILAENV = IEEECK( 0_IKIND, 0._RKIND, 1._RKIND )
+          ILAENV = IEEECK( 0, 0._RKIND, 1._RKIND )
         END IF
         RETURN
 *
@@ -2636,7 +2636,7 @@ C     ILAENV = 0
 C     ILAENV = 0
         ILAENV = 1
         IF( ILAENV.EQ.1 ) THEN
-          ILAENV = IEEECK( 1_IKIND, 0._RKIND, 1._RKIND )
+          ILAENV = IEEECK( 1, 0._RKIND, 1._RKIND )
         END IF
         RETURN
 *
@@ -2646,7 +2646,7 @@ C     ILAENV = 0
 c
 c=======================================================================
 c
-      LOGIC_PREC       FUNCTION LSAME( CA, CB )
+      logical(kind=4)       FUNCTION LSAME( CA, CB )
 *
 *  -- LAPACK auxiliary routine (version 2.0) --
 *     Univ. of Tennessee, Univ. of California Berkeley, NAG Ltd.,
@@ -2676,7 +2676,7 @@ c
         INTRINSIC          ICHAR
 *     ..
 *     .. Local Scalars ..
-        INTG_PREC          INTA, INTB, ZCODE
+        integer(kind=4)          INTA, INTB, ZCODE
 *     ..
 *     .. Executable Statements ..
 *
@@ -2747,7 +2747,7 @@ c
 *
 *     .. Scalar Arguments ..
         CHARACTER*6        SRNAME
-        INTG_PREC          INFO
+        integer(kind=4)          INFO
 *     ..
 *
 *  Purpose
@@ -2766,7 +2766,7 @@ c
 *  SRNAME  (input) CHARACTER*6
 *          The name of the routine which called E_XERBLA.
 *
-*  INFO    (input) INTG_PREC
+*  INFO    (input) integer(kind=4)
 *          The position of the invalid parameter in the parameter list
 *          of the calling routine.
 *

@@ -21,7 +21,7 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-Eint gFLDSplit::WriteParameters(FILE *fptr) {
+int gFLDSplit::WriteParameters(FILE *fptr) {
   //   if (debug)  printf("Entering gFLDSplit::WriteParameters routine\n");
 
   enzo::print(fptr, "RadHydroESpectrum = {}\n", ESpectrum);

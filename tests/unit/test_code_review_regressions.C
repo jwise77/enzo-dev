@@ -80,60 +80,60 @@
 #include "ppm/PpmKernels.h"
 #include "star/StarFeedbackKernels.h"
 
-Eint InitializeHM12Photorates();
+int InitializeHM12Photorates();
 #ifdef TRANSFER
-Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG);
-Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
-                               std::int32_t &OutLeafID);
+int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG);
+int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                              std::int32_t &OutLeafID);
 #endif
-extern "C" void FORTRAN_NAME(prolong_tsc)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                          Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                          Eint *ddim3, Eint *start1, Eint *start2, Eint *start3,
-                                          Eint *refine1, Eint *refine2, Eint *refine3);
-extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, Eint *ndim,
-                                     Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *nsmooth);
-extern "C" Eint FORTRAN_NAME(power_of_2)(Eint *in);
+extern "C" void FORTRAN_NAME(prolong_tsc)(Real *source, Real *dest, int *ndim, int *sdim1,
+                                          int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                          int *ddim3, int *start1, int *start2, int *start3,
+                                          int *refine1, int *refine2, int *refine3);
+extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, int *ndim,
+                                     int *sdim1, int *sdim2, int *sdim3, int *nsmooth);
+extern "C" int FORTRAN_NAME(power_of_2)(int *in);
 
-Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
-                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
-Eint ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 Real GetStellarRadius(Real cmass, Real accrate);
 field_type get_field_id(const char *field_name);
-Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
-                    FLOAT WriteTime);
+int WriteDataCubes(HierarchyEntry *Grid, int TGdims[], char *base_name, int &GridID,
+                   FLOAT WriteTime);
 
 extern "C" void FORTRAN_NAME(cool1d_multi)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
-    Real *HeII, Real *HeIII, Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *idual,
-    hydro_method *imethod, Eint *iexpand, Eint *ispecies, Eint *imetal, Eint *imcool, Eint *idust,
-    Eint *idim, Eint *is, Eint *ie, Eint *j, Eint *k, Eint *ih2co, Eint *ipiht, Eint *iter,
-    Eint *igammah, Real *aye, Real *redshift, Real *temstart, Real *temend, Real *z_solar,
-    Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
-    Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa,
-    Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema,
-    Real *compa, Real *gammaha, Real *comp_xraya, Real *comp_temp, Real *piHI, Real *piHeI,
-    Real *piHeII, Real *comp1, Real *comp2, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII,
-    Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla,
-    Real *hyd01k, Real *h2k01, Real *vibh, Real *roth, Real *rotl, Real *gpldla, Real *gphdla,
-    Real *gpldl, Real *gphdl, Real *hdltea, Real *hdlowa, Real *hdlte, Real *hdlow, Real *gaHIa,
-    Real *gaH2a, Real *gaHea, Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, Eint *n_xe,
-    Real *xe_start, Real *xe_end, double *ceHI, double *ceHeI, double *ceHeII, double *ciHI,
-    double *ciHeI, double *ciHeIS, double *ciHeII, double *reHII, double *reHeII1, double *reHeII2,
-    double *reHeIII, double *brem, Eint *indixe, Real *t1, Real *t2, Real *logtem, Real *tdef,
+    Real *HeII, Real *HeIII, int *in, int *jn, int *kn, int *nratec, int *idual,
+    hydro_method *imethod, int *iexpand, int *ispecies, int *imetal, int *imcool, int *idust,
+    int *idim, int *is, int *ie, int *j, int *k, int *ih2co, int *ipiht, int *iter, int *igammah,
+    Real *aye, Real *redshift, Real *temstart, Real *temend, Real *z_solar, Real *utem, Real *uxyz,
+    Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma, Real *ceHIa,
+    Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa, Real *ciHeIIa,
+    Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa,
+    Real *gammaha, Real *comp_xraya, Real *comp_temp, Real *piHI, Real *piHeI, Real *piHeII,
+    Real *comp1, Real *comp2, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
+    Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla, Real *hyd01k,
+    Real *h2k01, Real *vibh, Real *roth, Real *rotl, Real *gpldla, Real *gphdla, Real *gpldl,
+    Real *gphdl, Real *hdltea, Real *hdlowa, Real *hdlte, Real *hdlow, Real *gaHIa, Real *gaH2a,
+    Real *gaHea, Real *gaHpa, Real *gaela, Real *gasgra, Real *metala, int *n_xe, Real *xe_start,
+    Real *xe_end, double *ceHI, double *ceHeI, double *ceHeII, double *ciHI, double *ciHeI,
+    double *ciHeIS, double *ciHeII, double *reHII, double *reHeII1, double *reHeII2,
+    double *reHeIII, double *brem, int *indixe, Real *t1, Real *t2, Real *logtem, Real *tdef,
     double *edot, Real *tgas, Real *tgasold, Real *p2d, Real *tdust, Real *metallicity, Real *rhoH,
-    Real *inutot, Eint *iradtype, Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp,
-    Real *avgsighep, Real *avgsighe2p, Eint *iradtrans, Real *photogamma, Eint *ih2optical,
-    Eint *iciecool, Real *ciecoa, double *cieco, Eint *icmbTfloor, Eint *iClHeat, Real *clEleFra,
-    Eint *clGridRank, Eint *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4,
-    Real *clPar5, Eint *clDataSize, Real *clCooling, Real *clHeating, Eint *itmask);
-Eint InitializeCosmologyTable();
-Eint CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
-Eint CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
+    Real *inutot, int *iradtype, int *nfreq, int *imetalregen, int *iradshield, Real *avgsighp,
+    Real *avgsighep, Real *avgsighe2p, int *iradtrans, Real *photogamma, int *ih2optical,
+    int *iciecool, Real *ciecoa, double *cieco, int *icmbTfloor, int *iClHeat, Real *clEleFra,
+    int *clGridRank, int *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4,
+    Real *clPar5, int *clDataSize, Real *clCooling, Real *clHeating, int *itmask);
+int InitializeCosmologyTable();
+int CosmologyTableComputeTimeFromRedshift(FLOAT z, FLOAT *time);
+int CosmologyTableComputeExpansionFactor(FLOAT time, FLOAT *a);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -152,18 +152,18 @@ void test_c1_c2_mhd_eos_parity() {
   Gamma = Real(5.0) / Real(3.0);
 
   grid g;
-  Eint dims[MAX_DIMENSION] = {4, 4, 4};
+  int dims[MAX_DIMENSION] = {4, 4, 4};
   FLOAT left[MAX_DIMENSION] = {0.0, 0.0, 0.0};
   FLOAT right[MAX_DIMENSION] = {1.0, 1.0, 1.0};
   g.PrepareGrid(3, dims, left, right, 0);
   g.SetProcessorNumber(0);
 
-  Eint init_types[9] = {Density,   TotalEnergy, InternalEnergy, Velocity1, Velocity2,
-                        Velocity3, Bfield1,     Bfield2,        Bfield3};
+  int init_types[9] = {Density,   TotalEnergy, InternalEnergy, Velocity1, Velocity2,
+                       Velocity3, Bfield1,     Bfield2,        Bfield3};
   ENZO_TEST_REQUIRE(g.AddFields(init_types, 9) == SUCCESS);
 
-  const Eint size = dims[0] * dims[1] * dims[2];
-  const Eint stride = g.GetBaryonFieldStride();
+  const int size = dims[0] * dims[1] * dims[2];
+  const int stride = g.GetBaryonFieldStride();
   Real *slab = g.GetBaryonSlabHost();
   ENZO_TEST_REQUIRE(slab != nullptr);
   const Real rho = Real(2.5);
@@ -175,7 +175,7 @@ void test_c1_c2_mhd_eos_parity() {
   const Real by = Real(2.0);
   const Real bz = Real(-1.0);
 
-  for (Eint n = 0; n < size; ++n) {
+  for (int n = 0; n < size; ++n) {
     slab[0 * stride + n] = rho;
     slab[1 * stride + n] = Real(0.0);
     slab[2 * stride + n] = ge;
@@ -204,7 +204,7 @@ void test_c1_c2_mhd_eos_parity() {
 
   const Real expected_te = ge + Real(0.5) * (vx * vx + vy * vy + vz * vz) +
                            Real(0.5) * (bx * bx + by * by + bz * bz) / rho;
-  for (Eint n = 0; n < size; ++n) {
+  for (int n = 0; n < size; ++n) {
     ENZO_TEST_REQUIRE(std::isfinite(static_cast<double>(slab[1 * stride + n])));
     ENZO_TEST_NEAR(slab[1 * stride + n], expected_te, Real(16.0));
   }
@@ -226,23 +226,23 @@ void test_c3_reflecting_bc_symmetry() {
   DomainRightEdge[0] = DomainRightEdge[1] = DomainRightEdge[2] = FLOAT(1.0);
 
   grid g;
-  Eint dims[MAX_DIMENSION] = {10, 10, 10};  // active [3..6], 3 ghosts per side
+  int dims[MAX_DIMENSION] = {10, 10, 10};  // active [3..6], 3 ghosts per side
   FLOAT left[MAX_DIMENSION] = {0.0, 0.0, 0.0};
   FLOAT right[MAX_DIMENSION] = {1.0, 1.0, 1.0};
   g.PrepareGrid(3, dims, left, right, 0);
   g.SetProcessorNumber(0);
 
-  Eint init_types[4] = {Density, Velocity1, Velocity2, Velocity3};
+  int init_types[4] = {Density, Velocity1, Velocity2, Velocity3};
   ENZO_TEST_REQUIRE(g.AddFields(init_types, 4) == SUCCESS);
 
-  const Eint stride = g.GetBaryonFieldStride();
+  const int stride = g.GetBaryonFieldStride();
   Real *slab = g.GetBaryonSlabHost();
   ENZO_TEST_REQUIRE(slab != nullptr);
-  const Eint d0 = dims[0], d1 = dims[1], d2 = dims[2];
-  for (Eint k = 0; k < d2; ++k) {
-    for (Eint j = 0; j < d1; ++j) {
-      for (Eint i = 0; i < d0; ++i) {
-        const Eint idx = i + (j + k * d1) * d0;
+  const int d0 = dims[0], d1 = dims[1], d2 = dims[2];
+  for (int k = 0; k < d2; ++k) {
+    for (int j = 0; j < d1; ++j) {
+      for (int i = 0; i < d0; ++i) {
+        const int idx = i + (j + k * d1) * d0;
         const Real base = Real(100 * k + 10 * j + i + 1);
         slab[0 * stride + idx] = base;
         slab[1 * stride + idx] = base + Real(0.1);
@@ -259,24 +259,24 @@ void test_c3_reflecting_bc_symmetry() {
   slab = g.GetBaryonSlabHost();
 
   /* Right face mirrors: ghost (e+1, e+2, e+3) must mirror interior (e, e-1, e-2). */
-  const Eint e0 = 6, e1 = 6, e2 = 6;
-  const Eint ic = 4, jc = 4, kc = 4;
-  for (Eint off = 0; off < 3; ++off) {
+  const int e0 = 6, e1 = 6, e2 = 6;
+  const int ic = 4, jc = 4, kc = 4;
+  for (int off = 0; off < 3; ++off) {
     /* dim = 0 */
-    const Eint gx = (e0 + 1 + off) + (jc + kc * d1) * d0;
-    const Eint ix = (e0 - off) + (jc + kc * d1) * d0;
+    const int gx = (e0 + 1 + off) + (jc + kc * d1) * d0;
+    const int ix = (e0 - off) + (jc + kc * d1) * d0;
     ENZO_TEST_NEAR(slab[0 * stride + gx], slab[0 * stride + ix], Real(8.0));
     ENZO_TEST_NEAR(slab[1 * stride + gx], -slab[1 * stride + ix], Real(8.0));
 
     /* dim = 1 (previously off by 2 cells!) */
-    const Eint gy = ic + ((e1 + 1 + off) + kc * d1) * d0;
-    const Eint iy = ic + ((e1 - off) + kc * d1) * d0;
+    const int gy = ic + ((e1 + 1 + off) + kc * d1) * d0;
+    const int iy = ic + ((e1 - off) + kc * d1) * d0;
     ENZO_TEST_NEAR(slab[0 * stride + gy], slab[0 * stride + iy], Real(8.0));
     ENZO_TEST_NEAR(slab[2 * stride + gy], -slab[2 * stride + iy], Real(8.0));
 
     /* dim = 2 (previously off by 2 cells!) */
-    const Eint gz = ic + (jc + (e2 + 1 + off) * d1) * d0;
-    const Eint iz = ic + (jc + (e2 - off) * d1) * d0;
+    const int gz = ic + (jc + (e2 + 1 + off) * d1) * d0;
+    const int iz = ic + (jc + (e2 - off) * d1) * d0;
     ENZO_TEST_NEAR(slab[0 * stride + gz], slab[0 * stride + iz], Real(8.0));
     ENZO_TEST_NEAR(slab[3 * stride + gz], -slab[3 * stride + iz], Real(8.0));
   }
@@ -350,7 +350,7 @@ void test_c7_c26_cosmology_table() {
   ENZO_TEST_REQUIRE(InitializeCosmologyTable() == SUCCESS);
   /* C7: Bin 0 must be in log10(t) and strictly less than bin 1 */
   ENZO_TEST_REQUIRE(CosmologyTableLogt[0] < CosmologyTableLogt[1]);
-  for (Eint i = 1; i < CosmologyTableNumberOfBins; ++i) {
+  for (int i = 1; i < CosmologyTableNumberOfBins; ++i) {
     ENZO_TEST_REQUIRE(CosmologyTableLogt[i - 1] < CosmologyTableLogt[i]);
   }
 
@@ -484,7 +484,7 @@ void test_param_file_roundtrip() {
 }
 
 void test_cic_primitives() {
-  Eint idx = 0;
+  int idx = 0;
   Real w = Real(0.0);
   // refine > 1 (cloudsize < cellsize): w must stay clamped to [0, 1].
   enzo::cic::cic_index_and_weight(FLOAT(1.1), FLOAT(0.25), FLOAT(2.0), 4, idx, w);
@@ -492,7 +492,7 @@ void test_cic_primitives() {
   enzo::cic::cic_index_and_weight(FLOAT(1.99), FLOAT(0.25), FLOAT(2.0), 4, idx, w);
   ENZO_TEST_REQUIRE(w >= Real(0.0) && w <= Real(1.0));
 
-  const Eint dims[3] = {4, 4, 4};
+  const int dims[3] = {4, 4, 4};
   const FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   const FLOAT dx = FLOAT(0.25);
   FLOAT px_arr[1] = {FLOAT(0.30)};
@@ -520,11 +520,11 @@ void test_cic_primitives() {
   }
   ENZO_TEST_REQUIRE(smooth_sum > Real(0.0));
 
-  Eint irefflag[1] = {1};
-  std::vector<Eint> ffield(64, 0);
+  int irefflag[1] = {1};
+  std::vector<int> ffield(64, 0);
   enzo::cic::cic_flag_nd(irefflag, pos, 3, 1, ffield.data(), left, dims, dx, 1);
-  Eint flagged = 0;
-  for (Eint f : ffield) {
+  int flagged = 0;
+  for (int f : ffield) {
     flagged += (f != 0) ? 1 : 0;
   }
   ENZO_TEST_REQUIRE(flagged > 0);
@@ -590,8 +590,8 @@ void test_jhw_metal_cooling_parity_and_edge_cases() {
   ComovingCoordinates = 0;
   RadiationFieldRedshift = Real(-1.0);
 
-  const Eint nratec = 5;
-  const Eint n_xe = 4;
+  const int nratec = 5;
+  const int n_xe = 4;
   CoolData.NumberOfTemperatureBins = nratec;
   CoolData.TemperatureStart = Real(10.0);
   CoolData.TemperatureEnd = Real(1.0e6);
@@ -620,8 +620,8 @@ void test_jhw_metal_cooling_parity_and_edge_cases() {
 
   std::vector<Real> zeros(nratec, Real(0.0));
   std::vector<Real> metal_tab(nratec * n_xe, Real(0.0));
-  for (Eint jx = 0; jx < n_xe; ++jx) {
-    for (Eint it = 0; it < nratec; ++it) {
+  for (int jx = 0; jx < n_xe; ++jx) {
+    for (int it = 0; it < nratec; ++it) {
       metal_tab[jx * nratec + it] = Real(1.0) + Real(0.35) * static_cast<Real>(it) +
                                     Real(2.9) * static_cast<Real>(jx) +
                                     Real(0.17) * static_cast<Real>(it * jx);
@@ -641,9 +641,9 @@ void test_jhw_metal_cooling_parity_and_edge_cases() {
   CoolData.brem = zeros.data();
   CoolData.metals = metal_tab.data();
 
-  const Eint dims[3] = {1, 1, 1};
-  const Eint start[3] = {0, 0, 0};
-  const Eint end[3] = {0, 0, 0};
+  const int dims[3] = {1, 1, 1};
+  const int start[3] = {0, 0, 0};
+  const int end[3] = {0, 0, 0};
   const enzo::cooling::RateCoolParams p = enzo::cooling::build_rate_cool_params(
       dims, start, end, 3, Real(0.01), Real(1.0), Real(1.0), Real(1.0), Real(1.0), Real(1.0),
       Real(1.0), Real(1.0), 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, Real(0.0), Real(0.0), Real(0.0), 1);
@@ -692,12 +692,12 @@ void test_jhw_metal_cooling_parity_and_edge_cases() {
   Real f_de = de_val, f_hi = hi_val, f_hii = hii_val, f_hei = hei_val, f_heii = heii_val;
   Real f_heiii = heiii_val, f_hm = Real(0.0), f_h2i = Real(0.0), f_h2ii = Real(0.0);
   Real f_di = Real(0.0), f_dii = Real(0.0), f_hdi = Real(0.0), f_metal = metal_val;
-  Eint in = 1, jn = 1, kn = 1, f_nratec = nratec, idual = 1, iexpand = 0, ispecies = 1;
-  Eint imetal = 1, imcool = 1, idust = 0, idim = 3, is = 0, ie = 0, jj = 1, kk = 1;
-  Eint ih2co = 0, ipiht = 0, iter = 1, igammah = 0, n_xe_f = n_xe, iradtype = 0, nfreq = 1;
-  Eint imetalregen = 0, iradshield = 0, iradtrans = 0, ih2optical = 0, iciecool = 0;
-  Eint icmbTfloor = 0, iClHeat = 0, clGridRank = 0, clDataSize = 1;
-  Eint clGridDim[5] = {1, 1, 1, 1, 1};
+  int in = 1, jn = 1, kn = 1, f_nratec = nratec, idual = 1, iexpand = 0, ispecies = 1;
+  int imetal = 1, imcool = 1, idust = 0, idim = 3, is = 0, ie = 0, jj = 1, kk = 1;
+  int ih2co = 0, ipiht = 0, iter = 1, igammah = 0, n_xe_f = n_xe, iradtype = 0, nfreq = 1;
+  int imetalregen = 0, iradshield = 0, iradtrans = 0, ih2optical = 0, iciecool = 0;
+  int icmbTfloor = 0, iClHeat = 0, clGridRank = 0, clDataSize = 1;
+  int clGridDim[5] = {1, 1, 1, 1, 1};
   hydro_method imethod = PPM_DirectEuler;
   Real aye = Real(1.0), redshift = Real(0.0), temstart = p.temstart, temend = p.temend;
   Real z_solar = p.z_solar, utem = p.utem, uxyz = Real(1.0), uaye = Real(1.0), urho = Real(1.0);
@@ -711,7 +711,7 @@ void test_jhw_metal_cooling_parity_and_edge_cases() {
   Real s1[1] = {Real(0.0)};
   double ce8[1] = {0.0};
   double f_edot[1] = {0.0}, f_cieco[1] = {0.0};
-  Eint indixe[1] = {0}, itmask[1] = {TRUE};
+  int indixe[1] = {0}, itmask[1] = {TRUE};
   Real t1[1] = {}, t2[1] = {}, logtem[1] = {}, tdef[1] = {}, tgas[1] = {}, tgasold[1] = {};
   Real p2d[1] = {}, tdust[1] = {}, met_arr[1] = {}, rhoH[1] = {};
 
@@ -858,7 +858,7 @@ void test_omp_parallel_exception_guard() {
 #pragma omp parallel num_threads(2)
 #endif
   {
-    guard.run([&]() -> Eint {
+    guard.run([&]() -> int {
       ENZO_FAIL("simulated failure inside parallel region");
       return SUCCESS;
     });
@@ -999,7 +999,7 @@ void test_round3_must_refine_sibling_uuid_and_cr_fail() {
   ENZO_TEST_REQUIRE(InitializeMustRefineParticlesFlaggingList() == SUCCESS);
 
   grid g;
-  Eint dims[3] = {4, 4, 4};
+  int dims[3] = {4, 4, 4};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
   g.PrepareGrid(3, dims, left, right, 0);
@@ -1091,12 +1091,12 @@ void test_round3_must_refine_sibling_uuid_and_cr_fail() {
 void test_round4_regressions() {
   // 1. interp_log_temp_rate upper-bound clamping safety (C-R4-9).
   {
-    constexpr Eint nbins = 8;
+    constexpr int nbins = 8;
     const Real logtem0 = std::log(Real(1.0));
     const Real logtem9 = std::log(Real(1.0e7));
     const Real dlogtem = (logtem9 - logtem0) / static_cast<Real>(nbins - 1);
     std::vector<Real> buf(nbins + 1, Real(0.0));
-    for (Eint k = 0; k < nbins; ++k) {
+    for (int k = 0; k < nbins; ++k) {
       buf[k] = Real(10.0) + static_cast<Real>(k);
     }
     buf[nbins] = Real(1.0e30);  // Poison sentinel strictly past [0, nbins).
@@ -1111,7 +1111,7 @@ void test_round4_regressions() {
 
   // 2. ac_h2 H-mass conservation with iradtrans == 1 and self-shielded k31s < p.k31 (C-R4-8).
   {
-    constexpr Eint nratec = 8;
+    constexpr int nratec = 8;
     std::vector<Real> zeros(nratec, Real(0.0));
     enzo::cooling::RateCoolTableView tv{};
     tv.k1 = zeros.data();
@@ -1237,12 +1237,12 @@ void test_round4_regressions() {
     SetDefaultGlobalValues(meta);
     NumberOfParticleAttributes = 0;
     ComovingCoordinates = 0;
-    for (Eint ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
+    for (int ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
       CubeDumps[ci] = nullptr;
     }
     CubeDumps[0] = const_cast<char *>("particle_position_x");
 
-    Eint dims[3] = {4, 4, 4};
+    int dims[3] = {4, 4, 4};
     FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
     FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
     FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
@@ -1263,14 +1263,14 @@ void test_round4_regressions() {
     g1.SetNumberOfParticles(2);
 
     const FLOAT x0_vals[3] = {FLOAT(0.1), FLOAT(0.2), FLOAT(0.3)};
-    for (Eint i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i) {
       g0.GetParticlePositionHost(0)[i] = x0_vals[i];
       g0.GetParticlePositionHost(1)[i] = FLOAT(0.5);
       g0.GetParticlePositionHost(2)[i] = FLOAT(0.5);
       g0.GetParticleNumberHost()[i] = i;
     }
     const FLOAT x1_vals[2] = {FLOAT(0.6), FLOAT(0.8)};
-    for (Eint i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i) {
       g1.GetParticlePositionHost(0)[i] = x1_vals[i];
       g1.GetParticlePositionHost(1)[i] = FLOAT(0.5);
       g1.GetParticlePositionHost(2)[i] = FLOAT(0.5);
@@ -1289,8 +1289,8 @@ void test_round4_regressions() {
     std::snprintf(h5_path, sizeof(h5_path), "%s.particle_position_x", base_path);
     std::remove(h5_path);
 
-    Eint tg_dims[3] = {4, 4, 4};
-    Eint grid_id = 0;
+    int tg_dims[3] = {4, 4, 4};
+    int grid_id = 0;
     ENZO_TEST_REQUIRE(WriteDataCubes(&h0, tg_dims, base_path, grid_id, FLOAT(-1.0)) == SUCCESS);
 
     hid_t fid = H5Fopen(h5_path, H5F_ACC_RDONLY, H5P_DEFAULT);
@@ -1336,9 +1336,9 @@ void test_round5_regressions() {
     D.G = 4.3e-6;
     D.GroupMinLen = 2;
     D.DesLinkNgb = 2;
-    constexpr Eint len = 6;
+    constexpr int len = 6;
     std::vector<FOF_particle_data> pts(len);
-    for (Eint i = 0; i < len; ++i) {
+    for (int i = 0; i < len; ++i) {
       const double ang = (2.0 * enzo::phys::pi * static_cast<double>(i)) / len;
       pts[i].Pos[0] = 50.0 + 10.0 * std::cos(ang);
       pts[i].Pos[1] = 50.0 + 10.0 * std::sin(ang);
@@ -1360,7 +1360,7 @@ void test_round5_regressions() {
     FOFData D{};
     D.MaxNodes = 64;
     std::vector<FOF_particle_data> pts(4);  // 1-indexed
-    std::vector<Eint> next_idx(4, 0);
+    std::vector<int> next_idx(4, 0);
     pts[1].Pos[0] = 50.0;
     pts[1].Pos[1] = 50.0;
     pts[1].Pos[2] = 50.0;
@@ -1380,7 +1380,7 @@ void test_round5_regressions() {
     D.Index = next_idx.data();
     force_setkernel();
     force_treeallocate(D, D.MaxNodes);
-    const Eint nnodes = force_treebuild(D, 1, 3, Real(0.7));
+    const int nnodes = force_treebuild(D, 1, 3, Real(0.7));
     ENZO_TEST_REQUIRE(nnodes > 0 && nnodes < D.MaxNodes);
     Real pot = Real(0.0);
     force_treeevaluate_potential(pts[1].Pos, &pot, Real(1.0));
@@ -1405,15 +1405,15 @@ void test_round5_regressions() {
 
   // 4. C-R5-8: Legacy MHDCT raw-array adoption into MHDFieldSlab_ / OldMHDFieldSlab_.
   {
-    const Eint saved_mhdct = UseMHDCT;
+    const int saved_mhdct = UseMHDCT;
     UseMHDCT = TRUE;
     grid g;
-    Eint dims[3] = {8, 8, 8};
+    int dims[3] = {8, 8, 8};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    for (Eint f = 0; f < 3; ++f) {
+    for (int f = 0; f < 3; ++f) {
       g.MagneticField[f] = new Real[g.MagneticSize[f]];
       g.OldMagneticField[f] = new Real[g.MagneticSize[f]];
       g.ElectricField[f] = new Real[g.ElectricSize[f]];
@@ -1439,25 +1439,25 @@ void test_round5_regressions() {
 #ifdef TRANSFER
   // 5. C-R5-9: DeleteEmissivity repacks BaryonSlab_ preserving contiguity and values.
   {
-    const Eint saved_rt = RadiativeTransfer;
-    const Eint saved_fld = RadiativeTransferFLD;
+    const int saved_rt = RadiativeTransfer;
+    const int saved_fld = RadiativeTransferFLD;
     RadiativeTransfer = TRUE;
     RadiativeTransferFLD = TRUE;
     grid g;
-    Eint dims[3] = {8, 8, 8};
+    int dims[3] = {8, 8, 8};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[3] = {Density, Emissivity0, TotalEnergy};
+    int ftypes[3] = {Density, Emissivity0, TotalEnergy};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 3) != FAIL);
-    const Eint gsize = dims[0] * dims[1] * dims[2];
+    const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(2.0));
     std::fill_n(g.AccessBaryonField(1), gsize, Real(9.0));
     std::fill_n(g.AccessBaryonField(2), gsize, Real(5.0));
     ENZO_TEST_REQUIRE(g.DeleteEmissivity() == SUCCESS);
     ENZO_TEST_REQUIRE(g.ReturnNumberOfBaryonFields() == 2);
-    const Eint stride = g.GetBaryonFieldStride();
+    const int stride = g.GetBaryonFieldStride();
     ENZO_TEST_REQUIRE(g.AccessBaryonField(0) == g.GetBaryonSlabHost());
     ENZO_TEST_REQUIRE(g.AccessBaryonField(1) == g.GetBaryonSlabHost() + stride);
     ENZO_TEST_NEAR(g.AccessBaryonField(0)[0], Real(2.0), Real(10));
@@ -1485,9 +1485,9 @@ void test_round5_regressions() {
 
   // 7. C-R5-13: ComputeCRStreaming leaves ghost zones untouched and active cells finite.
   {
-    const Eint saved_mhd = UseMHD;
-    const Eint saved_cr = CRModel;
-    const Eint saved_hydro = HydroMethod;
+    const int saved_mhd = UseMHD;
+    const int saved_cr = CRModel;
+    const int saved_hydro = HydroMethod;
     const Real saved_sf = CRStreamStabilityFactor;
     const Real saved_vf = CRStreamVelocityFactor;
     UseMHD = TRUE;
@@ -1496,27 +1496,27 @@ void test_round5_regressions() {
     CRStreamStabilityFactor = Real(10.0);
     CRStreamVelocityFactor = Real(0.1);
     grid g;
-    Eint dims[3] = {10, 10, 10};
+    int dims[3] = {10, 10, 10};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
     g.SetTimeStep(Real(1.0e-3));
-    Eint ftypes[10] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
-                       Bfield1, Bfield2,     Bfield3,   PhiField,  CRDensity};
+    int ftypes[10] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
+                      Bfield1, Bfield2,     Bfield3,   PhiField,  CRDensity};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 10) != FAIL);
-    const Eint gsize = dims[0] * dims[1] * dims[2];
+    const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(1.0));
     std::fill_n(g.AccessBaryonField(1), gsize, Real(1.0));
     std::fill_n(g.AccessBaryonField(5), gsize, Real(1.0));
     Real *cr = g.AccessBaryonField(9);
     std::fill_n(cr, gsize, Real(1.0));
     // Put distinct sentinel in ghost cell just below GridStartIndex (i=2,j=3,k=3).
-    const Eint ghost_idx = 2 + (3 + 3 * dims[1]) * dims[0];
+    const int ghost_idx = 2 + (3 + 3 * dims[1]) * dims[0];
     cr[ghost_idx] = Real(42.0);
     ENZO_TEST_REQUIRE(g.ComputeCRStreaming() == SUCCESS);
     ENZO_TEST_NEAR(cr[ghost_idx], Real(42.0), Real(10));
-    for (Eint i = 0; i < gsize; ++i) {
+    for (int i = 0; i < gsize; ++i) {
       ENZO_TEST_REQUIRE(std::isfinite(cr[i]));
     }
     UseMHD = saved_mhd;
@@ -1529,35 +1529,35 @@ void test_round5_regressions() {
   // 8. C-R5-15: FlagCellsToBeRefinedByShear (OldShearMethod=0) on pure solid-body rotation
   //    and 2D FlagCellsToBeRefinedByResistiveLength.
   {
-    const Eint saved_old_shear = OldShearMethod;
+    const int saved_old_shear = OldShearMethod;
     const Real saved_min_shear = MinimumShearForRefinement;
-    const Eint saved_eos = EOSType;
+    const int saved_eos = EOSType;
     const Real saved_gamma = Gamma;
-    const Eint saved_hydro = HydroMethod;
+    const int saved_hydro = HydroMethod;
     OldShearMethod = 0;
     MinimumShearForRefinement = Real(0.1);
     EOSType = 0;
     Gamma = Real(5.0 / 3.0);
     HydroMethod = PPM_DirectEuler;
     grid g;
-    Eint dims[3] = {12, 12, 12};
+    int dims[3] = {12, 12, 12};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+    int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 5) != FAIL);
     Real *rho = g.AccessBaryonField(0);
     Real *te = g.AccessBaryonField(1);
     Real *vx = g.AccessBaryonField(2);
     Real *vy = g.AccessBaryonField(3);
     Real *vz = g.AccessBaryonField(4);
-    for (Eint k = 0; k < dims[2]; ++k) {
-      for (Eint j = 0; j < dims[1]; ++j) {
+    for (int k = 0; k < dims[2]; ++k) {
+      for (int j = 0; j < dims[1]; ++j) {
         const Real y = static_cast<Real>(j) / Real(dims[1]);
-        for (Eint i = 0; i < dims[0]; ++i) {
+        for (int i = 0; i < dims[0]; ++i) {
           const Real x = static_cast<Real>(i) / Real(dims[0]);
-          const Eint idx = i + (j + k * dims[1]) * dims[0];
+          const int idx = i + (j + k * dims[1]) * dims[0];
           rho[idx] = Real(1.0);
           vx[idx] = -y;
           vy[idx] = x;
@@ -1575,27 +1575,27 @@ void test_round5_regressions() {
     HydroMethod = saved_hydro;
   }
   {
-    const Eint saved_mhd = UseMHD;
-    const Eint saved_hydro = HydroMethod;
+    const int saved_mhd = UseMHD;
+    const int saved_hydro = HydroMethod;
     const Real saved_rfac = RefineByResistiveLengthSafetyFactor;
     UseMHD = TRUE;
     HydroMethod = MHD_RK;
     RefineByResistiveLengthSafetyFactor = Real(10.0);
     grid g;
-    Eint dims[3] = {12, 12, 1};
+    int dims[3] = {12, 12, 1};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(2, dims, left, right, 0);
-    Eint ftypes[9] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
-                      Bfield1, Bfield2,     Bfield3,   PhiField};
+    int ftypes[9] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
+                     Bfield1, Bfield2,     Bfield3,   PhiField};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 9) != FAIL);
-    const Eint gsize = dims[0] * dims[1];
+    const int gsize = dims[0] * dims[1];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(1.0));
     std::fill_n(g.AccessBaryonField(1), gsize, Real(1.0));
     Real *by = g.AccessBaryonField(6);
-    for (Eint j = 0; j < dims[1]; ++j) {
-      for (Eint i = 0; i < dims[0]; ++i) {
+    for (int j = 0; j < dims[1]; ++j) {
+      for (int i = 0; i < dims[0]; ++i) {
         by[i + j * dims[0]] = (i >= 6) ? Real(1.0) : Real(-1.0);
       }
     }
@@ -1647,13 +1647,13 @@ void test_round5_regressions() {
 
   // 10. C-R5-14: SGS_AddEMF_scale_similarity Galilean invariance when SGScoeffSSemf != 1.0.
   {
-    const Eint saved_sgs = UseSGSModel;
+    const int saved_sgs = UseSGSModel;
     const Real saved_coeff = SGScoeffSSemf;
-    const Eint saved_mixed = SGSNeedMixedFilteredQuantities;
-    const Eint saved_mhd = UseMHD;
-    const Eint saved_hydro = HydroMethod;
+    const int saved_mixed = SGSNeedMixedFilteredQuantities;
+    const int saved_mhd = UseMHD;
+    const int saved_hydro = HydroMethod;
     const Real saved_fw = SGSFilterWidth;
-    const Eint saved_fstencil = SGSFilterStencil;
+    const int saved_fstencil = SGSFilterStencil;
     const Real saved_fweights[4] = {SGSFilterWeights[0], SGSFilterWeights[1], SGSFilterWeights[2],
                                     SGSFilterWeights[3]};
     UseSGSModel = 1;
@@ -1668,15 +1668,15 @@ void test_round5_regressions() {
     SGSFilterWeights[2] = Real(0.0);
     SGSFilterWeights[3] = Real(0.0);
     grid g;
-    Eint dims[3] = {10, 10, 10};
+    int dims[3] = {10, 10, 10};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[9] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
-                      Bfield1, Bfield2,     Bfield3,   PhiField};
+    int ftypes[9] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
+                     Bfield1, Bfield2,     Bfield3,   PhiField};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 9) != FAIL);
-    const Eint gsize = dims[0] * dims[1] * dims[2];
+    const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(1.0));
     std::fill_n(g.AccessBaryonField(1), gsize, Real(10.0));
     std::fill_n(g.AccessBaryonField(2), gsize, Real(1.0));
@@ -1691,10 +1691,10 @@ void test_round5_regressions() {
     Real *emf[3] = {emf0.data(), emf1.data(), emf2.data()};
     g.SGS_AddEMF_scale_similarity(emf);
     const Real sgs_tol = (sizeof(Real) == 4) ? Real(1.0e-5) : Real(1.0e-12);
-    for (Eint k = 3; k <= 6; ++k) {
-      for (Eint j = 3; j <= 6; ++j) {
-        for (Eint i = 3; i <= 6; ++i) {
-          const Eint idx = i + (j + k * dims[1]) * dims[0];
+    for (int k = 3; k <= 6; ++k) {
+      for (int j = 3; j <= 6; ++j) {
+        for (int i = 3; i <= 6; ++i) {
+          const int idx = i + (j + k * dims[1]) * dims[0];
           ENZO_TEST_REQUIRE(std::fabs(emf0[idx]) < sgs_tol);
           ENZO_TEST_REQUIRE(std::fabs(emf1[idx]) < sgs_tol);
           ENZO_TEST_REQUIRE(std::fabs(emf2[idx]) < sgs_tol);
@@ -1720,19 +1720,19 @@ void test_round6_regressions() {
 #ifdef TRANSFER
   // 1. C-R6-1: DeleteEmissivity with sparse NULL slot after Emissivity0 must not crash.
   {
-    const Eint saved_rt = RadiativeTransfer;
-    const Eint saved_fld = RadiativeTransferFLD;
+    const int saved_rt = RadiativeTransfer;
+    const int saved_fld = RadiativeTransferFLD;
     RadiativeTransfer = TRUE;
     RadiativeTransferFLD = TRUE;
     grid g;
-    Eint dims[3] = {6, 6, 6};
+    int dims[3] = {6, 6, 6};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[4] = {Density, Emissivity0, TotalEnergy, Velocity1};
+    int ftypes[4] = {Density, Emissivity0, TotalEnergy, Velocity1};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 4) != FAIL);
-    const Eint gsize = dims[0] * dims[1] * dims[2];
+    const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(2.0));
     std::fill_n(g.AccessBaryonField(1), gsize, Real(9.0));
     std::fill_n(g.AccessBaryonField(3), gsize, Real(7.0));
@@ -1782,10 +1782,10 @@ void test_round6_regressions() {
   // 3. C-R6-19: Star::ComputePhotonRates packs LW into slot 1 when Helium ionization is off
   //    and !RadiativeTransferOpticallyThinH2 while preserving slot 3.
   {
-    const Eint saved_opt_thin = RadiativeTransferOpticallyThinH2;
-    const Eint saved_h_only = RadiativeTransferHydrogenOnly;
-    const Eint saved_he_pop2 = StarClusterHeliumIonization;
-    const Eint saved_ms = MultiSpecies;
+    const int saved_opt_thin = RadiativeTransferOpticallyThinH2;
+    const int saved_h_only = RadiativeTransferHydrogenOnly;
+    const int saved_he_pop2 = StarClusterHeliumIonization;
+    const int saved_ms = MultiSpecies;
     const double saved_lum = StarClusterIonizingLuminosity;
     RadiativeTransferOpticallyThinH2 = FALSE;
     RadiativeTransferHydrogenOnly = TRUE;
@@ -1801,7 +1801,7 @@ void test_round6_regressions() {
     sb.AddedEmissivity = true;
     Star s(sb);
     ENZO_TEST_REQUIRE(s.ReturnEmissivityFlag() == true);  // Y-R6-4
-    Eint nbins = 0;
+    int nbins = 0;
     Real E[MAX_ENERGY_BINS] = {0};
     double Q[MAX_ENERGY_BINS] = {0};
     ENZO_TEST_REQUIRE(s.ComputePhotonRates(Real(1.0), nbins, E, Q) == SUCCESS);
@@ -1820,14 +1820,14 @@ void test_round6_regressions() {
   // 4. C-R6-4: CreateDensitySquaredField uses slab ownership.
   {
     grid g;
-    Eint dims[3] = {4, 4, 4};
+    int dims[3] = {4, 4, 4};
     FLOAT left[3] = {0.0, 0.0, 0.0};
     FLOAT right[3] = {1.0, 1.0, 1.0};
     g.SetProcessorNumber(MyProcessorNumber);
     g.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[1] = {Density};
+    int ftypes[1] = {Density};
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 1) != FAIL);
-    const Eint gsize = dims[0] * dims[1] * dims[2];
+    const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(3.0));
     g.CreateDensitySquaredField();
     ENZO_TEST_REQUIRE(g.ReturnNumberOfBaryonFields() == 2);
@@ -1849,9 +1849,9 @@ void test_round6_regressions() {
     ENZO_TEST_NEAR(g_iso, Real(1.0), Real(10));
   }
 
-  // 6. C-R6-12: power_of_2 ABI matches Eint under both Int32 and Int64.
+  // 6. C-R6-12: power_of_2 ABI matches int under both Int32 and Int64.
   {
-    Eint v1 = 1, v8 = 8, v6 = 6, v0 = 0;
+    int v1 = 1, v8 = 8, v6 = 6, v0 = 0;
     ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v1) == 0);
     ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v8) == 0);
     ENZO_TEST_REQUIRE(FORTRAN_NAME(power_of_2)(&v6) == 1);
@@ -1862,11 +1862,11 @@ void test_round6_regressions() {
   {
     std::vector<Real> src1d(8, Real(3.5));
     std::vector<Real> dst1d(8, Real(0.0));
-    Eint ndim = 1, s1 = 8, s2 = 1, s3 = 1, d1 = 8, d2 = 1, d3 = 1;
-    Eint st1 = 2, st2 = 0, st3 = 0, r1 = 2, r2 = 1, r3 = 1;
+    int ndim = 1, s1 = 8, s2 = 1, s3 = 1, d1 = 8, d2 = 1, d3 = 1;
+    int st1 = 2, st2 = 0, st3 = 0, r1 = 2, r2 = 1, r3 = 1;
     FORTRAN_NAME(prolong_tsc)(src1d.data(), dst1d.data(), &ndim, &s1, &s2, &s3, &d1, &d2, &d3, &st1,
                               &st2, &st3, &r1, &r2, &r3);
-    for (Eint i = 0; i < d1; ++i) {
+    for (int i = 0; i < d1; ++i) {
       ENZO_TEST_NEAR(dst1d[i], Real(3.5), Real(100));
     }
 
@@ -1879,14 +1879,14 @@ void test_round6_regressions() {
     r2 = 2;
     FORTRAN_NAME(prolong_tsc)(src2d.data(), dst2d.data(), &ndim, &s1, &s2, &s3, &d1, &d2, &d3, &st1,
                               &st2, &st3, &r1, &r2, &r3);
-    for (Eint i = 0; i < d1 * d2; ++i) {
+    for (int i = 0; i < d1 * d2; ++i) {
       ENZO_TEST_NEAR(dst2d[i], Real(2.25), Real(100));
     }
 
     std::vector<Real> sm(12, Real(4.0));
-    Eint ns = 3, sm_dim = 12, one = 1, sm_ndim = 1;
+    int ns = 3, sm_dim = 12, one = 1, sm_ndim = 1;
     FORTRAN_NAME(smooth)(sm.data(), sm.data(), sm.data(), &sm_ndim, &sm_dim, &one, &one, &ns);
-    for (Eint i = 1; i < sm_dim; ++i) {
+    for (int i = 1; i < sm_dim; ++i) {
       ENZO_TEST_NEAR(sm[i], Real(4.0), Real(100));
     }
   }
@@ -1902,8 +1902,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   int rank = 0, nprocs = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-  MyProcessorNumber = static_cast<Eint>(rank);
-  NumberOfProcessors = static_cast<Eint>(nprocs);
+  MyProcessorNumber = static_cast<int>(rank);
+  NumberOfProcessors = static_cast<int>(nprocs);
 #else
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;

@@ -23,12 +23,12 @@
 #include "LevelHierarchy.h"
 
 bool Star::IsARadiationSource(FLOAT Time) {
-  Eint i;
+  int i;
   bool *rules, result = true;
 
   /* To add rules, you must also modify NumberOfRules. */
 
-  const Eint NumberOfRules = 4;
+  const int NumberOfRules = 4;
   rules = new bool[NumberOfRules];
 
   for (i = 0; i < NumberOfRules; i++)

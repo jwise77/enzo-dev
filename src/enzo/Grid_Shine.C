@@ -32,9 +32,9 @@
 #include "RadiativeTransferRayTables.h"
 
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
-FLOAT FindCrossSection(Eint type, Real energy);
+FLOAT FindCrossSection(int type, Real energy);
 
-Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
+int grid::Shine(RadiationSourceEntry *RadiationSource) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -46,14 +46,14 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   if (RS->Type == Beamed)
     min_beam_zvec = std::cos(pi * RadiativeTransferSourceBeamAngle / 180.0);
 
-  const Eint stype = RS->EnergyBins;
+  const int stype = RS->EnergyBins;
 
   if (MYPROC && DEBUG)
     enzo::print(stdout, "grid::Shine: Maximum Number of New Photon Packages {}\n",
                 BasePackages * stype);
 
   FLOAT AllCellWidth[3];
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     AllCellWidth[dim] = (GridRightEdge[dim] - GridLeftEdge[dim]) /
                         FLOAT(GridEndIndex[dim] - GridStartIndex[dim] + 1);
 
@@ -87,7 +87,7 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
   std::vector<EmitBin> active_bins;
   active_bins.reserve(static_cast<std::size_t>(stype));
 
-  for (Eint ebin = 0; ebin < stype; ebin++) {
+  for (int ebin = 0; ebin < stype; ebin++) {
     const Real energy = RS->Energy[ebin];
     if (energy <= Real(0.0))
       continue;
@@ -222,6 +222,6 @@ Eint grid::Shine(RadiationSourceEntry *RadiationSource) {
     }
   }
 
-  NumberOfPhotonPackages = static_cast<Eint>(PhotonPackages.size() + FinishedPhotonPackages.size());
+  NumberOfPhotonPackages = static_cast<int>(PhotonPackages.size() + FinishedPhotonPackages.size());
   return SUCCESS;
 }

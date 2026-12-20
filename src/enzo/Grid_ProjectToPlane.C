@@ -28,20 +28,19 @@
 
 #include "phys_constants.h"
 
-extern "C" void FORTRAN_NAME(projplane)(Real *grid1, Real *grid2, Real *flaggrid, Eint *iflag,
-                                        Eint *ismooth, Eint *gdim1, Eint *gdim2, Eint *gdim3,
-                                        FLOAT *gcellsize, Real *plane, Eint *pdim1, Eint *pdim2,
-                                        FLOAT *pcellsize, Eint *projdim, Eint *ifield, Real *weight,
+extern "C" void FORTRAN_NAME(projplane)(Real *grid1, Real *grid2, Real *flaggrid, int *iflag,
+                                        int *ismooth, int *gdim1, int *gdim2, int *gdim3,
+                                        FLOAT *gcellsize, Real *plane, int *pdim1, int *pdim2,
+                                        FLOAT *pcellsize, int *projdim, int *ifield, Real *weight,
                                         FLOAT *gleft, FLOAT *gfarleft, FLOAT *gright, FLOAT *pleft,
-                                        FLOAT *pright, Eint *npstart, Eint *npend, Real *fracleft,
+                                        FLOAT *pright, int *npstart, int *npend, Real *fracleft,
                                         Real *fracright);
 
-Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRightEdge[],
-                          Eint ProjectedFieldDims[], Real *ProjectedField[],
-                          Eint ProjectionDimension, Eint ProjectionSmooth,
-                          Eint NumberOfProjectedFields, Eint level, Eint XrayUseLookupTable,
-                          Real XrayLowerCutoffkeV, Real XrayUpperCutoffkeV,
-                          char *XrayTableFileName) {
+int grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRightEdge[],
+                         int ProjectedFieldDims[], Real *ProjectedField[], int ProjectionDimension,
+                         int ProjectionSmooth, int NumberOfProjectedFields, int level,
+                         int XrayUseLookupTable, Real XrayLowerCutoffkeV, Real XrayUpperCutoffkeV,
+                         char *XrayTableFileName) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(
         enzo::target::kBaryons | enzo::target::kGravMassParticles | enzo::target::kParticles,
@@ -56,14 +55,14 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* Declarations */
 
-  Eint i, j, k, dim, start, stop, Index[MAX_DIMENSION];
+  int i, j, k, dim, start, stop, Index[MAX_DIMENSION];
   Real LeftCellFraction, RightCellFraction, ConversionFactor;
   Real *temperature = NULL;
   Real *xray_emissivity = NULL, *first_field, *second_field;
 
   /* Check To see if grid overlaps the projected field. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     if (GridLeftEdge[dim] > ProjectedFieldRightEdge[dim] ||
         GridRightEdge[dim] < ProjectedFieldLeftEdge[dim])
@@ -73,7 +72,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (NumberOfBaryonFields > 0)
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
         FAIL) {
@@ -82,7 +81,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* Find metallicity field and set flag. */
 
-  Eint MetallicityField = FALSE, MetalNum;
+  int MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
@@ -92,12 +91,12 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
      grid for the projected region. */
 
   start = enzo::max(
-      Eint((ProjectedFieldLeftEdge[ProjectionDimension] - GridLeftEdge[ProjectionDimension]) /
-           CellWidth[ProjectionDimension][0]),
+      int((ProjectedFieldLeftEdge[ProjectionDimension] - GridLeftEdge[ProjectionDimension]) /
+          CellWidth[ProjectionDimension][0]),
       0);
   stop = enzo::min(
-      Eint((ProjectedFieldRightEdge[ProjectionDimension] - GridLeftEdge[ProjectionDimension]) /
-           CellWidth[ProjectionDimension][0]),
+      int((ProjectedFieldRightEdge[ProjectionDimension] - GridLeftEdge[ProjectionDimension]) /
+          CellWidth[ProjectionDimension][0]),
       GridEndIndex[ProjectionDimension] - GridStartIndex[ProjectionDimension]);
 
   LeftCellFraction = enzo::min(
@@ -150,12 +149,12 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* Set some required numbers for the FORTRAN call. */
 
-  Eint One = 1;
+  int One = 1;
   FLOAT GridFarLeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridFarLeftEdge[dim] = CellLeftEdge[dim][0];
-  Eint adim = (ProjectionDimension == 0) ? 1 : 0;
-  Eint bdim = (ProjectionDimension == 2) ? 1 : 2;
+  int adim = (ProjectionDimension == 0) ? 1 : 0;
+  int bdim = (ProjectionDimension == 2) ? 1 : 2;
 
   /* Compute the projected field cell size. */
 
@@ -195,7 +194,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* 2) 'X-ray' luminosity */
 
-  Eint ProjType;
+  int ProjType;
   if (NumberOfBaryonFields > 0) {
     if (XrayUseLookupTable) {
       /* Compute the real X-ray emissivity.  Units will be in 10^-23 erg/cm^2/s
@@ -233,7 +232,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
     Real *temp = new Real[size];
     for (i = 0; i < size; i++)
       temp[i] = 0.0;
-    Eint Offset[MAX_DIMENSION], bfindex, dmindex;
+    int Offset[MAX_DIMENSION], bfindex, dmindex;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       Offset[dim] = -enzo::nint(
           (GridFarLeftEdge[dim] - GravitatingMassFieldParticlesLeftEdge[dim]) / CellWidth[dim][0]);
@@ -295,7 +294,7 @@ Eint grid::ProjectToPlane(FLOAT ProjectedFieldLeftEdge[], FLOAT ProjectedFieldRi
 
   /* 5) Level depth. */
 
-  Eint PFStart[MAX_DIMENSION], PFStop[MAX_DIMENSION];
+  int PFStart[MAX_DIMENSION], PFStop[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++) {
     PFStart[dim] = enzo::max(
         enzo::nint((GridLeftEdge[dim] - ProjectedFieldLeftEdge[dim]) / ProjectedFieldCellSize), 0);
@@ -397,9 +396,9 @@ StarParticleLabel:
     for (i = 0; i < NumberOfParticles; i++)
       if (ParticleAttribute[0][i] > 0) {
         for (dim = 0; dim < GridRank; dim++) {
-          Index[dim] = Eint((ParticlePosition[dim][i] - ProjectedFieldLeftEdge[dim]) /
-                                ProjectedFieldCellSize +
-                            1.0) -
+          Index[dim] = int((ParticlePosition[dim][i] - ProjectedFieldLeftEdge[dim]) /
+                               ProjectedFieldCellSize +
+                           1.0) -
                        1;
           if (Index[dim] < 0 || Index[dim] >= ProjectedFieldDims[dim])
             break;

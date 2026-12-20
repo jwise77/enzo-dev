@@ -20,12 +20,12 @@
 
 void find_subgroups(FOFData &D) {
   Real *r2list;
-  Eint *ngblist;
-  Eint i, j, k, ind;
-  Eint *listofdifferent;
-  Eint head, head_attach, head_s, head_p, ss;
-  Eint ndiff;
-  Eint deb;
+  int *ngblist;
+  int i, j, k, ind;
+  int *listofdifferent;
+  int head, head_attach, head_s, head_p, ss;
+  int ndiff;
+  int deb;
 
   /* sort densities */
   indexx(D.NumInGroup, D.Density, D.Index);

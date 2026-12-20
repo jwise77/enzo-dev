@@ -34,47 +34,47 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-Eint RadiationFieldRecomputeMetalRates = TRUE;
+int RadiationFieldRecomputeMetalRates = TRUE;
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
-Eint GadgetCalculateCooling(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Eint *in,
-                            Eint *jn, Eint *kn, Eint *iexpand, hydro_method *imethod, Eint *idual,
-                            Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
-                            Real *dt, Real *aye, Real *fh, Real *utem, Real *uxyz, Real *uaye,
-                            Real *urho, Real *utim, Real *gamma);
+int RadiationFieldCalculateRates(FLOAT Time);
+int GadgetCalculateCooling(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, int *in, int *jn,
+                           int *kn, int *iexpand, hydro_method *imethod, int *idual, int *idim,
+                           int *is, int *js, int *ks, int *ie, int *je, int *ke, Real *dt,
+                           Real *aye, Real *fh, Real *utem, Real *uxyz, Real *uaye, Real *urho,
+                           Real *utim, Real *gamma);
 
 extern "C" void FORTRAN_NAME(multi_cool)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
-    Real *HeII, Real *HeIII, Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
-    hydro_method *imethod, Eint *igammah, Eint *idual, Eint *ispecies, Eint *imetal, Eint *imcool,
-    Eint *idust, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
-    Eint *ih2co, Eint *ipiht, Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend,
-    Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
+    Real *HeII, Real *HeIII, int *in, int *jn, int *kn, int *nratec, int *iexpand,
+    hydro_method *imethod, int *igammah, int *idual, int *ispecies, int *imetal, int *imcool,
+    int *idust, int *idim, int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co,
+    int *ipiht, Real *dt, Real *aye, Real *redshift, Real *temstart, Real *temend, Real *utem,
+    Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
     Real *z_solar, Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa,
     Real *ciHeISa, Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa,
     Real *brema, Real *compa, Real *gammaha, Real *comp_xraya, Real *comp_temp, Real *piHI,
     Real *piHeI, Real *piHeII, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
     Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha, Real *rotha, Real *rotla, Real *gpldl,
     Real *gphdl, Real *HDltea, Real *HDlowa, Real *gaHIa, Real *gaH2a, Real *gaHea, Real *gaHpa,
-    Real *gaela, Real *gasgra, Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end, Real *inutot,
-    Eint *iradtype, Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp,
-    Real *avgsighep, Real *avgsighe2p, Eint *iradtrans, Real *photogamma, Eint *ih2optical,
-    Eint *iciecool, Real *ciecoa, Eint *icmbTfloor, Eint *iClHeat, Real *clEleFra, Eint *clGridRank,
-    Eint *clGridDim, Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5,
-    Eint *clDataSize, Real *clCooling, Real *clHeating);
+    Real *gaela, Real *gasgra, Real *metala, int *n_xe, Real *xe_start, Real *xe_end, Real *inutot,
+    int *iradtype, int *nfreq, int *imetalregen, int *iradshield, Real *avgsighp, Real *avgsighep,
+    Real *avgsighe2p, int *iradtrans, Real *photogamma, int *ih2optical, int *iciecool,
+    Real *ciecoa, int *icmbTfloor, int *iClHeat, Real *clEleFra, int *clGridRank, int *clGridDim,
+    Real *clPar1, Real *clPar2, Real *clPar3, Real *clPar4, Real *clPar5, int *clDataSize,
+    Real *clCooling, Real *clHeating);
 
 extern "C" void FORTRAN_NAME(solve_cool)(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w,
-                                         Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iexpand,
-                                         hydro_method *imethod, Eint *cool_method, Eint *idual,
-                                         Eint *idim, Eint *igammah, Eint *is, Eint *js, Eint *ks,
-                                         Eint *ie, Eint *je, Eint *ke, Real *dt, Real *aye,
+                                         int *in, int *jn, int *kn, int *nratec, int *iexpand,
+                                         hydro_method *imethod, int *cool_method, int *idual,
+                                         int *idim, int *igammah, int *is, int *js, int *ks,
+                                         int *ie, int *je, int *ke, Real *dt, Real *aye,
                                          Real *temstart, Real *temend, Real *fh, Real *utem,
                                          Real *uxyz, Real *urho, Real *utim, Real *eta1, Real *eta2,
                                          Real *gamma, Real *coola, Real *gammaha, Real *mu);
 
-Eint grid::SolveRadiativeCooling() {
+int grid::SolveRadiativeCooling() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -90,13 +90,13 @@ Eint grid::SolveRadiativeCooling() {
 
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
   enzo::ScratchScope scratch;
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
   Real afloat = ctx.units.afloat();
 
   /* Metal cooling codes. */
 
-  Eint MetalFieldPresent = (ctx.colours.Metal != -1 || ctx.colours.SNColour != -1) ? TRUE : FALSE;
+  int MetalFieldPresent = (ctx.colours.Metal != -1 || ctx.colours.SNColour != -1) ? TRUE : FALSE;
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling && MetalFieldPresent == FALSE) {
@@ -131,7 +131,7 @@ Eint grid::SolveRadiativeCooling() {
 
   if (MultiSpecies) {
     // Multispecies cooling
-    Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+    int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
     const bool want_ss_cool =
         !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
     const bool on_dev = enzo::target::gpu_active();
@@ -175,7 +175,7 @@ Eint grid::SolveRadiativeCooling() {
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
           MetalFieldPresent, MetalCooling, H2FormationOnDust, DualEnergyFormalism,
-          static_cast<Eint>(HydroMethod), UseMHD, addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
+          static_cast<int>(HydroMethod), UseMHD, addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
           HeIIShieldFactor, RadiativeCoolingModel);
 
       Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
@@ -241,7 +241,7 @@ Eint grid::SolveRadiativeCooling() {
     Real *velocity2 = BaryonField[ctx.hydro.Vel2];
     Real *velocity3 = BaryonField[ctx.hydro.Vel3];
 
-    Eint result = GadgetCalculateCooling(
+    int result = GadgetCalculateCooling(
         density, totalenergy, gasenergy, velocity1, velocity2, velocity3, GridDimension,
         GridDimension + 1, GridDimension + 2, &ComovingCoordinates, &HydroMethod,
         &DualEnergyFormalism, &GridRank, GridStartIndex, GridStartIndex + 1, GridStartIndex + 2,
@@ -283,8 +283,8 @@ Eint grid::SolveRadiativeCooling() {
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, 0, 0, 0, 0,
-          DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, 0, 0, 0, Real(0.0),
-          Real(0.0), Real(0.0), RadiativeCoolingModel);
+          DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, 0, 0, 0, Real(0.0), Real(0.0),
+          Real(0.0), RadiativeCoolingModel);
 
       Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
       return enzo::cooling::run_solve_cool(slab, static_cast<std::size_t>(BaryonFieldStride_), fidx,

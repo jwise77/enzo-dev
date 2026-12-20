@@ -25,7 +25,7 @@
 #include "RadiationSource.h"
 #include "phys_constants.h"
 
-Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
+int grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -33,7 +33,7 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
     return SUCCESS;
 
   Star *cstar;
-  Eint i, j, k, index, dim, size, EtaNum, nbins;
+  int i, j, k, index, dim, size, EtaNum, nbins;
   Real energies[MAX_ENERGY_BINS], E_LW, TimeFraction;
   double Luminosity[MAX_ENERGY_BINS], L_LW, CellVolume;
 
@@ -82,9 +82,9 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
         E_LW = energies[3];
         L_LW = Luminosity[3];
 
-        i = Eint((cstar->pos[0] - GridLeftEdge[0]) / CellWidth[0][0]);
-        j = Eint((cstar->pos[1] - GridLeftEdge[1]) / CellWidth[1][0]);
-        k = Eint((cstar->pos[2] - GridLeftEdge[2]) / CellWidth[2][0]);
+        i = int((cstar->pos[0] - GridLeftEdge[0]) / CellWidth[0][0]);
+        j = int((cstar->pos[1] - GridLeftEdge[1]) / CellWidth[1][0]);
+        k = int((cstar->pos[2] - GridLeftEdge[2]) / CellWidth[2][0]);
         index = GRIDINDEX(i, j, k);
 
         BaryonField[EtaNum][index] += L_LW * E_LW * erg_eV / CellVolume * TimeFraction;
@@ -112,8 +112,8 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
         else
           TimeFraction = 1.0;
 
-        Eint lw_bin = -1;
-        for (Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
+        int lw_bin = -1;
+        for (int ebin = 0; ebin < RS->EnergyBins; ebin++) {
           if (RS->Energy[ebin] >= 11.2 && RS->Energy[ebin] < 13.6) {
             lw_bin = ebin;
             break;
@@ -130,9 +130,9 @@ Eint grid::CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD) {
           L_LW = RS->LWLuminosity / LConv;
         }
 
-        i = Eint((RS->Position[0] - GridLeftEdge[0]) / CellWidth[0][0]);
-        j = Eint((RS->Position[1] - GridLeftEdge[1]) / CellWidth[1][0]);
-        k = Eint((RS->Position[2] - GridLeftEdge[2]) / CellWidth[2][0]);
+        i = int((RS->Position[0] - GridLeftEdge[0]) / CellWidth[0][0]);
+        j = int((RS->Position[1] - GridLeftEdge[1]) / CellWidth[1][0]);
+        k = int((RS->Position[2] - GridLeftEdge[2]) / CellWidth[2][0]);
         index = GRIDINDEX(i, j, k);
 
         BaryonField[EtaNum][index] += L_LW * E_LW * erg_eV / CellVolume * TimeFraction;

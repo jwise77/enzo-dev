@@ -25,23 +25,6 @@
       integer, parameter :: RKIND = 8
 #endif
 
-#ifdef SMALL_INTS
-#define INTG_PREC integer(kind=4)
-#define LOGIC_PREC logical(kind=4)
-      integer, parameter :: IKIND = 4
-      integer, parameter :: LKIND = 4
-#elif defined(LARGE_INTS)
-#define INTG_PREC integer(kind=8)
-#define LOGIC_PREC logical(kind=8)
-      integer, parameter :: IKIND = 8
-      integer, parameter :: LKIND = 8
-#endif
-
-#ifdef CONFIG_PINT_4
-#define PINT_PREC integer(kind=4)
-      integer, parameter :: PINTKIND = 4
-#elif defined(CONFIG_PINT_8)
 #define PINT_PREC integer(kind=8)
       integer, parameter :: PINTKIND = 8
-#endif
 

@@ -49,8 +49,8 @@
 #include "SedovBlastGlobalData.h"
 #undef DEFINE_STORAGE
 
-Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData) {
+int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   /* parameter declarations */
 
   FLOAT SedovBlastSubgridLeft, SedovBlastSubgridRight;
@@ -59,7 +59,7 @@ Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   /* make sure this is 2D or 3D */
 
@@ -184,7 +184,7 @@ Eint SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 

@@ -23,8 +23,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGrids, Eint level,
-                             Real dt) {
+int CheckEnergyConservation(HierarchyEntry *Grids[], int grid, int NumberOfGrids, int level,
+                            Real dt) {
   /* Preserves the energy values:
       0 - baryon kinetic energy
       1 - baryon thermal energy
@@ -36,9 +36,9 @@ Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGr
 
   static Real EnergySum[MAX_DEPTH_OF_HIERARCHY][7];
   static Real EnergySumOld[MAX_DEPTH_OF_HIERARCHY][7];
-  static Eint PrintHeader = TRUE;
+  static int PrintHeader = TRUE;
 
-  Eint i, l;
+  int i, l;
 
   /* If this is the first grid, zero the Energy values for this level
      (except for the cumulative LI term). */

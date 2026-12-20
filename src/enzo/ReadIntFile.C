@@ -19,8 +19,8 @@
 
 #include "InitsReadFile.h"
 
-Eint ReadIntFile(const char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-                 Eint BufferOffset[], Eint *buffer, Eint **tempbuffer, Eint Part, Eint Npart) {
-  return enzo::ReadInitsHdf5Field<Eint, Eint>(name, "RHDF_INT", Rank, Dim, StartIndex, EndIndex,
-                                              BufferOffset, buffer, tempbuffer, Part, Npart);
+int ReadIntFile(const char *name, int Rank, int Dim[], int StartIndex[], int EndIndex[],
+                int BufferOffset[], int *buffer, int **tempbuffer, int Part, int Npart) {
+  return enzo::ReadInitsHdf5Field<int, int>(name, "RHDF_INT", Rank, Dim, StartIndex, EndIndex,
+                                            BufferOffset, buffer, tempbuffer, Part, Npart);
 }

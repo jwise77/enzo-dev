@@ -24,10 +24,10 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real RampWidth, Real rhol,
-                                   Real rhou, Real vxl, Real vxu, Real vyl, Real vyu, Real pl,
-                                   Real pu, Real Bxl, Real Bxu, Real Byl, Real Byu,
-                                   Eint SetBaryonFields) {
+int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real RampWidth, Real rhol,
+                                  Real rhou, Real vxl, Real vxu, Real vyl, Real vyu, Real pl,
+                                  Real pu, Real Bxl, Real Bxu, Real Byl, Real Byu,
+                                  int SetBaryonFields) {
   /* create fields */
 
   enzo::init::HydroRKSchemaOptions schema_opts;
@@ -37,7 +37,7 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   schema_opts.include_sn_colour = (UseColour != 0);
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
-  const Eint iZ = schema.find_or_zero(SNColour);
+  const int iZ = schema.find_or_zero(SNColour);
 
   /* Return if this doesn't concern us. */
 
@@ -65,7 +65,7 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     return FAIL;
   }
 
-  Eint igrid, igrid2, field;
+  int igrid, igrid2, field;
   FLOAT x, y;
 
   /* MHD2DProblemType == 0: Rayleigh-Taylor problem */
@@ -73,8 +73,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 0) {
     Real pres, eintl, eintu, h, cs, dpdrho, dpde;
     Real delx = 0.00005;  // range in y over which to apply the ramp
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
 
@@ -179,8 +179,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     //  float rho0 = 10.0, rho1 = 1.0, pres = 1.0, v0 = 2.0, Bx0 = 5.;
     Real rho0 = 10.0, rho1 = 1.0, pres = 1.0, v0 = 2.0, Bx0 = 5. / sqrt(4. * M_PI);
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -299,8 +299,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
       Bx0 = By0 = 0.;
     }
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -363,8 +363,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     srand(1564);
 
     Real eps1, eps2;
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
@@ -464,8 +464,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     srand(1564);
 
     Real eps1, eps2;
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
@@ -572,9 +572,9 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     Real v0 = Ms * cs;
 
     FLOAT x, y, r, xc = 0.2, yc = 0.5, xs = 0.4;
-    Eint igrid;
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    int igrid;
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -691,10 +691,10 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     Real P1 = 1e-5;
     Real eint, h, cs, dpdrho, dpde;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
       FLOAT y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - 0.5;
-      for (Eint i = 0; i < GridDimension[0]; i++) {
-        Eint igrid = i + j * GridDimension[0];
+      for (int i = 0; i < GridDimension[0]; i++) {
+        int igrid = i + j * GridDimension[0];
         FLOAT x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - 0.5;
         FLOAT r = sqrt(x * x + y * y);
 
@@ -759,10 +759,10 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     Real P1 = 1e-5;
     Real eint, h, cs, dpdrho, dpde;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
       FLOAT y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - 0.5;
-      for (Eint i = 0; i < GridDimension[0]; i++) {
-        Eint igrid = i + j * GridDimension[0];
+      for (int i = 0; i < GridDimension[0]; i++) {
+        int igrid = i + j * GridDimension[0];
         FLOAT x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - 0.5;
         FLOAT r = sqrt(x * x + y * y);
 
@@ -827,10 +827,10 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     eint1 = eint0;  // isothermal so same specific energy
 
     FLOAT x, y, xs = 0.6, delx = 0.001;
-    Eint igrid;
+    int igrid;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -884,8 +884,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     Real ramp, eint;
     Real delx = 0.05;  // range in y over which to apply the ramp
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         /* Compute position */
@@ -938,8 +938,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 10) {
     Real pres, eintl, eintu, h, cs, dpdrho, dpde;
     Real delx = 0.05;  // range in y over which to apply the ramp
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
 
@@ -1035,8 +1035,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 11) {
     Real pres, eintl, h, cs, dpdrho, dpde;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
 
@@ -1088,8 +1088,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   /* Domain goes from 0 0 to 1 1 */
   if (MHD2DProblemType == 12) {
     Real pres, eintl, h, cs, dpdrho, dpde;
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
 
@@ -1150,8 +1150,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 13) {
     Real pres, eintl, h, cs, dpdrho, dpde, ramp;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
 
@@ -1206,8 +1206,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 14) {
     Real pres, eintl, h, cs, dpdrho, dpde, ramp, bx, by;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -1267,8 +1267,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
   if (MHD2DProblemType == 15) {
     Real pres, eintl, h, cs, dpdrho, dpde, bx, by;
 
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = i + j * GridDimension[0];
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
@@ -1341,8 +1341,8 @@ Eint grid::MHD2DTestInitializeGrid(Eint MHD2DProblemType, Eint UseColour, Real R
     Real a = RampWidth;
     Real sigma2 = 0.2 * 0.2;
     Real dpde, dpdrho, h, cs;
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         igrid = i + j * GridDimension[0];
 
         /* Compute position */

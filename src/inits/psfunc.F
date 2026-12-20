@@ -40,7 +40,7 @@
 !     Arguments
 
         R_PREC :: k
-        INTG_PREC :: ispectrum
+        integer(kind=4) :: ispectrum
         R_PREC :: omega0, hub, omega_nu, omega_lam, psindex,
      &          omegab0, z, gamma
         R_PREC :: psnorm, growth_factor, kcutoff
@@ -60,13 +60,13 @@
 
 !     4) Read a spectrum declarations
 
-        INTG_PREC, parameter :: max_points=400
-        INTG_PREC :: i, npoints
-        LOGIC_PREC :: found, first_call
+        integer(kind=4), parameter :: max_points=400
+        integer(kind=4) :: i, npoints
+        logical(kind=4) :: found, first_call
         R_PREC :: kvalue(max_points), power(max_points), dummy
         character (len = 80) :: filename, line
 
-        data first_call /.true._LKIND/
+        data first_call /.true./
         save npoints, kvalue, power, first_call
 
 
@@ -174,18 +174,18 @@
 
             close(1)
 
-            first_call = .false._LKIND
+            first_call = .false.
 
           endif
 
 !        Search for given k value in spectrum
 
-          found = .false._LKIND
+          found = .false.
           i = 0
 
           do while (.not. found .and. i .lt. npoints)
             i = i + 1
-            if (k .lt. kvalue(i)) found = .true._LKIND
+            if (k .lt. kvalue(i)) found = .true.
           enddo
 
 !        Linearly interpolate or set power to zero if outside spectrum

@@ -36,20 +36,20 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-FLOAT FindCrossSection(Eint type, Real energy);
+FLOAT FindCrossSection(int type, Real energy);
 
-Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode) {
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode) {
   if (mode < 0 || mode > 3) {
     ENZO_FAIL("ReturnValuesFromSpectrumTable: mode unrecognized\n");
   }
 
-  Eint index_in, index_out;
+  int index_in, index_out;
   Real frac_in = 0.0, frac_out = 0.0, photon_fraction = 0.0, mean_energy;
   Real change, tau;
   Real logC_start, logC_end, logC_step, logC_in, logC_out;
   FLOAT pseudo_CrossSection;
 
-  Eint nbins = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
+  int nbins = RadiativeTransferSpectrumTable.NumberOfColumnDensityBins;
   logC_start = log(RadiativeTransferSpectrumTable.columndensity_table[0]);
   logC_end = log(RadiativeTransferSpectrumTable.columndensity_table[nbins - 1]);
   logC_step = (logC_end - logC_start) / (nbins - 1);
@@ -59,8 +59,8 @@ Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint
   logC_in = log(ColumnDensity);
   logC_out = log(ColumnDensity + dColumnDensity);
 
-  index_in = enzo::min(nbins - 1, enzo::max(1, Eint((logC_in - logC_start) / logC_step) + 1));
-  index_out = enzo::min(nbins - 1, enzo::max(1, Eint((logC_out - logC_start) / logC_step) + 1));
+  index_in = enzo::min(nbins - 1, enzo::max(1, int((logC_in - logC_start) / logC_step) + 1));
+  index_out = enzo::min(nbins - 1, enzo::max(1, int((logC_out - logC_start) / logC_step) + 1));
 
   /* find mean energy */
 

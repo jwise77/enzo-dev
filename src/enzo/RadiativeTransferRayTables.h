@@ -92,7 +92,7 @@ ENZO_RT_INLINE constexpr enzo::Real RealEps() noexcept {
 
 // Single-source Verner et al. (1996) photo-ionization cross-section [cm^2],
 // callable on both CPU and GPU OpenMP target devices.
-ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(enzo::Int type, enzo::Real energy) noexcept {
+ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) noexcept {
   using R = enzo::Real;
   R e0 = R(0.0), sigma0 = R(0.0), ya = R(0.0), P = R(0.0), yw = R(0.0), y0 = R(0.0), y1 = R(0.0);
   switch (type) {
@@ -312,32 +312,31 @@ struct RayDirData {
   enzo::Coord u[3];
   enzo::Coord inv_u[3];
   enzo::Coord abs_inv_u[3];
-  enzo::Int dir[3];
+  int dir[3];
   double omega;
   double dtheta;
 };
 
 struct AmanatidesWooState {
-  enzo::Int gidx[3];
-  enzo::Int cindex;
+  int gidx[3];
+  int cindex;
   enzo::Coord s_curr;
   enzo::Coord cell_center[3];
   enzo::Coord t_max[3];
   enzo::Coord t_delta[3];
   enzo::Coord step_dx[3];
-  enzo::Int step_cindex[3];
+  int step_cindex[3];
   enzo::Coord eps_tie;
 };
 
 // Map a 3D world position into grid cell indices (including ghost zones).
 // Returns true iff all 3 indices lie within [0, grid_dim[d]).
 ENZO_RT_INLINE bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord left_edge[3],
-                                   const enzo::Coord inv_dx[3], const enzo::Int start_idx[3],
-                                   const enzo::Int grid_dim[3], enzo::Int gidx_out[3]) noexcept {
+                                   const enzo::Coord inv_dx[3], const int start_idx[3],
+                                   const int grid_dim[3], int gidx_out[3]) noexcept {
   bool in_bounds = true;
   for (int d = 0; d < 3; d++) {
-    gidx_out[d] =
-        start_idx[d] + static_cast<enzo::Int>(std::floor((pos[d] - left_edge[d]) * inv_dx[d]));
+    gidx_out[d] = start_idx[d] + static_cast<int>(std::floor((pos[d] - left_edge[d]) * inv_dx[d]));
     if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
       in_bounds = false;
   }
@@ -350,13 +349,13 @@ ENZO_RT_INLINE bool LocateGridCell(const enzo::Coord pos[3], const enzo::Coord l
 ENZO_RT_INLINE bool LocateInitialDDACell(const enzo::Coord s0[3], const RayDirData &rd,
                                          enzo::Coord radius, const enzo::Coord left_edge[3],
                                          const enzo::Coord dx[3], const enzo::Coord inv_dx[3],
-                                         const enzo::Int start_idx[3], const enzo::Int grid_dim[3],
-                                         enzo::Coord r_out[3], enzo::Int gidx_out[3],
+                                         const int start_idx[3], const int grid_dim[3],
+                                         enzo::Coord r_out[3], int gidx_out[3],
                                          enzo::Coord cell_left_out[3]) noexcept {
   for (int d = 0; d < 3; d++) {
     r_out[d] = s0[d] + radius * rd.u[d];
     gidx_out[d] =
-        start_idx[d] + static_cast<enzo::Int>(std::floor((r_out[d] - left_edge[d]) * inv_dx[d]));
+        start_idx[d] + static_cast<int>(std::floor((r_out[d] - left_edge[d]) * inv_dx[d]));
     if (gidx_out[d] < 0 || gidx_out[d] >= grid_dim[d])
       return false;
     cell_left_out[d] = left_edge[d] + static_cast<enzo::Coord>(gidx_out[d] - start_idx[d]) * dx[d];
@@ -388,8 +387,8 @@ ENZO_RT_INLINE enzo::Coord PeriodicDomainWrapDelta(enzo::Coord coord, enzo::Coor
 
 ENZO_RT_INLINE void InitAmanatidesWooState(const enzo::Coord s0[3], const RayDirData &rd,
                                            const enzo::Coord s_entry, const enzo::Coord dx[3],
-                                           const enzo::Coord dxhalf[3], const enzo::Int offset[3],
-                                           const enzo::Int gidx_init[3],
+                                           const enzo::Coord dxhalf[3], const int offset[3],
+                                           const int gidx_init[3],
                                            const enzo::Coord cell_left_init[3],
                                            AmanatidesWooState &st) noexcept {
   st.s_curr = s_entry;
@@ -493,7 +492,7 @@ ENZO_RT_INLINE RayDirData ComputeRayDirFromVecVal(const double dir_vec[3], doubl
     out.u[d] = ud;
     std::int8_t dir_s = 0;
     ClassifyRayAxis(ud, out.inv_u[d], dir_s);
-    out.dir[d] = static_cast<enzo::Int>(dir_s);
+    out.dir[d] = static_cast<int>(dir_s);
     out.abs_inv_u[d] = (dir_s > 0) ? out.inv_u[d] : ((dir_s < 0) ? -out.inv_u[d] : huge);
   }
   return out;
@@ -511,7 +510,7 @@ ENZO_RT_INLINE RayDirData LookupRayDirDevice(const HealpixRayTableDeviceView &tb
       out.dir_vec[d] = e.dir_vec[d];
       out.u[d] = static_cast<enzo::Coord>(e.dir_vec[d]);
       out.inv_u[d] = e.inv_u[d];
-      out.dir[d] = static_cast<enzo::Int>(e.dir[d]);
+      out.dir[d] = static_cast<int>(e.dir[d]);
       out.abs_inv_u[d] = (e.dir[d] > 0) ? e.inv_u[d] : ((e.dir[d] < 0) ? -e.inv_u[d] : huge);
     }
     return out;
@@ -542,7 +541,7 @@ class HealpixRayTable {
         out.dir_vec[d] = e.dir_vec[d];
         out.u[d] = static_cast<enzo::Coord>(e.dir_vec[d]);
         out.inv_u[d] = e.inv_u[d];
-        out.dir[d] = static_cast<enzo::Int>(e.dir[d]);
+        out.dir[d] = static_cast<int>(e.dir[d]);
         out.abs_inv_u[d] = (e.dir[d] > 0) ? e.inv_u[d] : ((e.dir[d] < 0) ? -e.inv_u[d] : huge);
       }
       return;
@@ -561,7 +560,7 @@ class HealpixRayTable {
       out.u[d] = ud;
       std::int8_t dir_s = 0;
       ClassifyRayAxis(ud, out.inv_u[d], dir_s);
-      out.dir[d] = static_cast<enzo::Int>(dir_s);
+      out.dir[d] = static_cast<int>(dir_s);
       out.abs_inv_u[d] = (dir_s > 0) ? out.inv_u[d] : ((dir_s < 0) ? -out.inv_u[d] : huge);
     }
   }

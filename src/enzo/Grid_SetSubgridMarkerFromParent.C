@@ -34,7 +34,7 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
+int grid::SetSubgridMarkerFromParent(grid *Parent, int level) {
   /* Return if this grid is not on this processor. */
 
   if (this->CommunicationMethodShouldExit(Parent))
@@ -42,11 +42,11 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
 
   /* declarations */
 
-  Eint i, j, k, dim, index, pindex;
-  Eint pi, pj, pk;
-  Eint GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
-  Eint ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
-  Eint Refinement[MAX_DIMENSION];
+  int i, j, k, dim, index, pindex;
+  int pi, pj, pk;
+  int GZStart[MAX_DIMENSION], GZEnd[MAX_DIMENSION];
+  int ParentStart[MAX_DIMENSION], CellOffset[MAX_DIMENSION];
+  int Refinement[MAX_DIMENSION];
 
   /* check if the field has been allocated.  It should have been
      earlier! */
@@ -64,7 +64,7 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
   Parent->ComputeRefinementFactors(this, Refinement);
   for (dim = 0; dim < GridRank; dim++) {
     ParentStart[dim] =
-        Eint((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) / Parent->CellWidth[dim][0]);
+        int((CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][0]) / Parent->CellWidth[dim][0]);
     CellOffset[dim] = enzo::nint(
         (CellLeftEdge[dim][0] - Parent->CellLeftEdge[dim][ParentStart[dim]]) / CellWidth[dim][0]);
   }
@@ -123,13 +123,13 @@ Eint grid::SetSubgridMarkerFromParent(grid *Parent, Eint level) {
 #ifdef USE_MPI
   // Different processors
   else {
-    Eint gzsize, buffer_index, marker_level, MarkerRefinement;
+    int gzsize, buffer_index, marker_level, MarkerRefinement;
     std::int32_t *buffer = NULL;
     grid *marker = NULL;
 
     // Calculate sizes of the ghost zones including overlap next to
     // the edges
-    Eint dim1, dim2;
+    int dim1, dim2;
     for (dim = 0, gzsize = 0; dim < GridRank; dim++) {
       dim1 = (dim + 1) % 3;
       dim2 = (dim + 2) % 3;

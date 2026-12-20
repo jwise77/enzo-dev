@@ -164,7 +164,7 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
                                         bool on_device);
 
 // 2. Count active normal star particles eligible for star_feedback2 (4-byte scalar D2H).
-std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const enzo::Int *d_ptype,
+std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const int *d_ptype,
                                           const enzo::Real *d_pattr0, const enzo::Real *d_pattr1,
                                           std::int32_t npart, enzo::Coord time,
                                           std::int32_t star_type, bool on_device);
@@ -175,7 +175,7 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
                                        const enzo::Coord *ppos0, const enzo::Coord *ppos1,
                                        const enzo::Coord *ppos2, const enzo::Real *pvel0,
                                        const enzo::Real *pvel1, const enzo::Real *pvel2,
-                                       enzo::Real *pmass, const enzo::Int *ptype,
+                                       enzo::Real *pmass, const int *ptype,
                                        const enzo::Real *pattr0, const enzo::Real *pattr1,
                                        const enzo::Real *pattr2, std::int32_t npart,
                                        const NormalStarFeedbackParams &prm, bool on_device);

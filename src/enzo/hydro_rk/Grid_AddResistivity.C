@@ -31,7 +31,7 @@
 #include "EOS.h"
 #include "phys_constants.h"
 
-Eint grid::AddResistivity() {
+int grid::AddResistivity() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -41,20 +41,20 @@ Eint grid::AddResistivity() {
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
-  Eint activesize = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int activesize = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
   enzo::ScratchScope scratch;
   const std::size_t n_active = static_cast<std::size_t>(activesize);
   double *d2Bx[3], *d2By[3], *d2Bz[3];
-  for (Eint dim = 0; dim < 3; dim++) {
+  for (int dim = 0; dim < 3; dim++) {
     d2Bx[dim] = scratch.alloc_zeroed<double>(n_active);
     d2By[dim] = scratch.alloc_zeroed<double>(n_active);
     d2Bz[dim] = scratch.alloc_zeroed<double>(n_active);
@@ -72,7 +72,7 @@ Eint grid::AddResistivity() {
   const Real dx[3] = {Real(CellWidth[0][0]), (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
                       (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
   Real dx_min = dx[0];
-  for (Eint dim = 1; dim < GridRank; dim++) {
+  for (int dim = 1; dim < GridRank; dim++) {
     dx_min = enzo::min(dx_min, dx[dim]);
   }
   const Real inv_dx2[3] = {Real(1.0) / (dx[0] * dx[0]),
@@ -80,7 +80,7 @@ Eint grid::AddResistivity() {
                            (GridRank > 2) ? (Real(1.0) / (dx[2] * dx[2])) : Real(0.0)};
 
   FLOAT dt_res = dtFixed, dt1;
-  for (Eint i = 0; i < activesize; i++) {
+  for (int i = 0; i < activesize; i++) {
     if (resistivity[i] > Real(0.0)) {
       dt1 = 0.3 * dx_min / resistivity[i] * dx_min;
       if (dt1 < dt_res)
@@ -93,15 +93,15 @@ Eint grid::AddResistivity() {
   while (dt_total < dtFixed) {
     /* Calculate the 2nd derivatives and current density J = curl(B) */
 
-    Eint n = 0, igrid;
+    int n = 0, igrid;
 
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-          Eint ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
-          Eint im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
+          int ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
+          int im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
           d2Bx[0][n] = (BaryonField[B1Num][ip1] - 2.0 * BaryonField[B1Num][igrid] +
                         BaryonField[B1Num][im1]) *
                        inv_dx2[0];
@@ -119,8 +119,8 @@ Eint grid::AddResistivity() {
           Real dBxdy = Real(0.0), dBzdy = Real(0.0), dBxdz = Real(0.0), dBydz = Real(0.0);
 
           if (GridRank > 1) {
-            Eint jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
-            Eint jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
+            int jp1 = i + (j + 1 + k * GridDimension[1]) * GridDimension[0];
+            int jm1 = i + (j - 1 + k * GridDimension[1]) * GridDimension[0];
             d2Bx[1][n] = (BaryonField[B1Num][jp1] - 2.0 * BaryonField[B1Num][igrid] +
                           BaryonField[B1Num][jm1]) *
                          inv_dx2[1];
@@ -135,8 +135,8 @@ Eint grid::AddResistivity() {
           }
 
           if (GridRank > 2) {
-            Eint kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
-            Eint km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
+            int kp1 = i + (j + (k + 1) * GridDimension[1]) * GridDimension[0];
+            int km1 = i + (j + (k - 1) * GridDimension[1]) * GridDimension[0];
             d2Bx[2][n] = (BaryonField[B1Num][kp1] - 2.0 * BaryonField[B1Num][igrid] +
                           BaryonField[B1Num][km1]) *
                          inv_dx2[2];
@@ -161,9 +161,9 @@ Eint grid::AddResistivity() {
     /* Update Magnetic Field and Energy (Ohmic heating + magnetic energy delta) */
 
     n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
           const Real rho = BaryonField[DensNum][igrid];
@@ -198,12 +198,12 @@ Eint grid::AddResistivity() {
   return SUCCESS;
 }
 
-Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum) {
+int grid::ComputeResistivity(Real *resistivity, int DensNum) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  Eint d_idx = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+  int d_idx = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
   this->IdentifyPhysicalQuantities(d_idx, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
   const bool is_mhd = enzo::eos::is_mhd_active();
@@ -214,13 +214,13 @@ Eint grid::ComputeResistivity(Real *resistivity, Eint DensNum) {
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   double ResistivityUnits = pow(LengthUnits, 2) / TimeUnits;
 
-  Eint n = 0, igrid;
+  int n = 0, igrid;
   Real rho = 0.0, p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0, T = 0.0,
        nH2 = 0.0;
   double mp = enzo::phys::mh;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
         /* Calculate molecular number density */

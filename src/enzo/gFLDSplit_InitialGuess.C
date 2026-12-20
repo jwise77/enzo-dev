@@ -25,7 +25,7 @@
 #ifdef TRANSFER
 #include "gFLDSplit.h"
 
-Eint gFLDSplit::InitialGuess(EnzoVector *uvec) {
+int gFLDSplit::InitialGuess(EnzoVector *uvec) {
   // set initial guess depending on user choice
   switch (initial_guess) {
     case 0:  // previous time step

@@ -41,7 +41,7 @@ c
 c
 c     Arguments
 c
-        INTG_PREC isize, idual, imethod, rank
+        integer(kind=4) isize, idual, imethod, rank
         R_PREC    gamma, coef, rho
         R_PREC    d(isize), p(isize), e(isize), ge(isize),
      &          u(isize), v(isize), w(isize), pdual(isize),
@@ -52,7 +52,7 @@ c
 c
 c     Locals
 c
-        INTG_PREC i
+        integer(kind=4) i
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////////
 c=======================================================================

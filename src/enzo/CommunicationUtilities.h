@@ -12,23 +12,23 @@ T CommunicationMinValue(T Value);
 template <typename T>
 T CommunicationMaxValue(T Value);
 template <typename T>
-Eint CommunicationSumValues(T *Values, Eint Number);
+int CommunicationSumValues(T *Values, int Number);
 template <typename T>
-Eint CommunicationAllSumValues(T *Values, Eint Number);
+int CommunicationAllSumValues(T *Values, int Number);
 
 #ifdef USE_MPI
 template <typename T>
-Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation);
+int CommunicationReduceValues(T *Values, int Number, MPI_Op ReduceOperation);
 template <typename T>
-Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation);
+int CommunicationAllReduceValues(T *Values, int Number, MPI_Op ReduceOperation);
 #endif /* USE_MPI */
 
 template <typename T>
-Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor);
+int CommunicationBroadcastValue(T *Value, int BroadcastProcessor);
 template <typename T>
-Eint CommunicationBroadcastValues(T *Values, Eint Number, Eint BroadcastProcessor);
+int CommunicationBroadcastValues(T *Values, int Number, int BroadcastProcessor);
 
-Eint CommunicationBarrier();
-Eint CommunicationShouldExit(Eint FromProc, Eint ToProc);
+int CommunicationBarrier();
+int CommunicationShouldExit(int FromProc, int ToProc);
 
 #endif

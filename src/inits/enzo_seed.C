@@ -7,7 +7,7 @@
 
 #include "macros_and_parameters.h"
 
-extern "C" void FORTRAN_NAME(ran1)(Eint *idim);
+extern "C" void FORTRAN_NAME(ran1)(int *idim);
 
 /*
   amd    trailing underscore_            nec    trailing underscore_
@@ -23,11 +23,11 @@ extern "C" void FORTRAN_NAME(ran1)(Eint *idim);
 
 #if defined(IRIS4) || defined(SUN) || defined(COMPAQ) || defined(IA64) || defined(LINUX) || \
     defined(NEC) || defined(CRAYX1) || defined(XT3)
-extern "C" void enzo_seed_(Eint *seed, Eint *irangen)
+extern "C" void enzo_seed_(int *seed, int *irangen)
 #endif
 
 #if defined(SP2) || defined(HP)
-    extern "C" void enzo_seed(Eint *seed, Eint *irangen)
+    extern "C" void enzo_seed(int *seed, int *irangen)
 #endif
 
 {

@@ -40,7 +40,7 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint grid::InterpolateParticlesToGrid(FOFData *D) {
+int grid::InterpolateParticlesToGrid(FOFData *D) {
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
       CommunicationDirection == COMMUNICATION_RECEIVE)
     if (NumberOfProcessors == 1 || MyProcessorNumber != ProcessorNumber)
@@ -49,13 +49,13 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
   if (CommunicationDirection == COMMUNICATION_SEND && D == NULL)
     ENZO_FAIL("D (FOFData) cannot be null in send-mode!");
 
-  Eint ActiveDim[MAX_DIMENSION];
-  Eint min_slab, max_slab, NumberOfFields = 0;
-  Eint i, j, k, n, field, dim, size;
-  Eint DensNum, VrmsNum, Vel1Num, Vel3Num;
+  int ActiveDim[MAX_DIMENSION];
+  int min_slab, max_slab, NumberOfFields = 0;
+  int i, j, k, n, field, dim, size;
+  int DensNum, VrmsNum, Vel1Num, Vel3Num;
 
 #ifdef USE_MPI
-  Eint proc;
+  int proc;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
   int Count;
   int Source;
@@ -69,10 +69,10 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
     min_slab = 0;
     max_slab = 0;
   } else {
-    min_slab = (Eint)(NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
-                      (DomainRightEdge[0] - DomainLeftEdge[0]));
-    max_slab = (Eint)(NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
-                      (DomainRightEdge[0] - DomainLeftEdge[0]));
+    min_slab = (int)(NumberOfProcessors * (GridLeftEdge[0] - DomainLeftEdge[0]) /
+                     (DomainRightEdge[0] - DomainLeftEdge[0]));
+    max_slab = (int)(NumberOfProcessors * (GridRightEdge[0] - DomainLeftEdge[0]) /
+                     (DomainRightEdge[0] - DomainLeftEdge[0]));
     min_slab = enzo::max(min_slab, 0);
     max_slab = enzo::min(max_slab, NumberOfProcessors - 1);
   }
@@ -142,9 +142,9 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
 
   if (CommunicationDirection == COMMUNICATION_SEND) {
     Real *r2list = NULL;
-    Eint *ngblist = NULL;
+    int *ngblist = NULL;
 
-    Eint slab, ind, ik, SlabStartIndex, SlabEndIndex, index;
+    int slab, ind, ik, SlabStartIndex, SlabEndIndex, index;
     FLOAT SlabLeftEdge, SlabRightEdge;
     double CellPos[MAX_DIMENSION];
     double r, h, h2, hinv, hinv3, u, delv, weight;
@@ -187,10 +187,10 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
     SlabLeftEdge = slab * (DomainRightEdge[0] - DomainLeftEdge[0]) / NumberOfProcessors;
     SlabRightEdge = (slab + 1) * (DomainRightEdge[0] - DomainLeftEdge[0]) / NumberOfProcessors;
 
-    SlabStartIndex = (Eint)((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
+    SlabStartIndex = (int)((SlabLeftEdge - GridLeftEdge[0]) / CellWidth[0][0]);
     SlabStartIndex = enzo::max(SlabStartIndex, 0);
 
-    SlabEndIndex = (Eint)((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
+    SlabEndIndex = (int)((SlabRightEdge - GridLeftEdge[0]) / CellWidth[0][0]) - 1;
     SlabEndIndex = enzo::min(SlabEndIndex, ActiveDim[0] - 1);
 
     // Allocate and zero memory
@@ -223,7 +223,7 @@ Eint grid::InterpolateParticlesToGrid(FOFData *D) {
             ind = ngblist[n];
             if (r < h) {
               u = r * hinv;
-              ik = (Eint)(u * KERNEL_TABLE);
+              ik = (int)(u * KERNEL_TABLE);
               wk[n] = D->P[ind].Mass * (D->Kernel[ik] + (D->Kernel[ik + 1] - D->Kernel[ik]) *
                                                             (u - D->KernelRad[ik]) * KERNEL_TABLE);
               weight += D->P[ind].Mass;

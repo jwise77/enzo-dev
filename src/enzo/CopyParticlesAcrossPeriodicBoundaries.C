@@ -29,14 +29,14 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-void sm_copy_left(FOFData &D, Eint dim, double Edge, bool *&flag);
-void sm_copy_right(FOFData &D, Eint dim, double Edge, bool *flag);
+void sm_copy_left(FOFData &D, int dim, double Edge, bool *&flag);
+void sm_copy_right(FOFData &D, int dim, double Edge, bool *flag);
 
-Eint CopyParticlesAcrossPeriodicBoundaries(FOFData &D, Eint TopGridResolution) {
-  Eint i, dim;
+int CopyParticlesAcrossPeriodicBoundaries(FOFData &D, int TopGridResolution) {
+  int i, dim;
   Real sr;
   double Edge;
-  Eint nflag = 3 * D.Nlocal;
+  int nflag = 3 * D.Nlocal;
   bool *flag = new bool[nflag];
 
   sr = D.LinkLength * D.BoxSize / TopGridResolution;
@@ -105,9 +105,9 @@ Eint CopyParticlesAcrossPeriodicBoundaries(FOFData &D, Eint TopGridResolution) {
   return SUCCESS;
 }
 
-void sm_copy_left(FOFData &D, Eint dim, double Edge, bool *&flag) {
+void sm_copy_left(FOFData &D, int dim, double Edge, bool *&flag) {
   FOF_particle_data *Pnew;
-  Eint i, j, ncopy;
+  int i, j, ncopy;
 
   ncopy = 0;
   for (i = 1; i <= D.Nlocal; i++)
@@ -150,9 +150,9 @@ void sm_copy_left(FOFData &D, Eint dim, double Edge, bool *&flag) {
   return;
 }
 
-void sm_copy_right(FOFData &D, Eint dim, double Edge, bool *flag) {
+void sm_copy_right(FOFData &D, int dim, double Edge, bool *flag) {
   FOF_particle_data *Pnew;
-  Eint i, j, ncopy;
+  int i, j, ncopy;
 
   ncopy = 0;
   for (i = 1; i <= D.Nlocal; i++)

@@ -26,10 +26,10 @@
 #include "EnzoGridContext.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::FlagCellsToBeRefinedByShocks() {
+int grid::FlagCellsToBeRefinedByShocks() {
   /* declarations */
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   Real DelPressure, DelVelocity;
   Real EnergyThisCell, EnergyRatio, Energy1, Energy2, Energy3;
 
@@ -48,10 +48,10 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, false));
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int TENum = ctx.hydro.TE;
+  const int Vel1Num = ctx.hydro.Vel1;
 
   /* Compute the pressure. */
 
@@ -61,7 +61,7 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
 
   /* loop over active dimensions */
 
-  Eint Offset = 1;
+  int Offset = 1;
   for (dim = 0; dim < GridRank; dim++)
     if (GridDimension[dim] > 1) {
       /* For shock: (p(j+1) - p(j-1))/min(p(j+1),p(j-1)) > parameter1,
@@ -106,7 +106,7 @@ Eint grid::FlagCellsToBeRefinedByShocks() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
 

@@ -25,10 +25,10 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
-Eint grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
+int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
   /* declarations */
 
-  Eint index, i, j, k, i1, j1, k1, dim, istart[] = {0, 0, 0}, iend[] = {0, 0, 0};
+  int index, i, j, k, i1, j1, k1, dim, istart[] = {0, 0, 0}, iend[] = {0, 0, 0};
   FLOAT Left, Right;
   ChainingMeshLink *new_link;
 
@@ -39,7 +39,7 @@ Eint grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
 
   /* Compute start and end indices of. */
 
-  Eint OutsideMesh = FALSE, InsideMesh = TRUE;
+  int OutsideMesh = FALSE, InsideMesh = TRUE;
   for (dim = 0; dim < GridRank; dim++) {
     /* Compute Left and Right edge of this grid.
        Use the GravitatingMassFieldLeftEdge and RightEdge because

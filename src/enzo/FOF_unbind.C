@@ -18,11 +18,11 @@
 
 /************************************************************************/
 
-static Eint groupid;
+static int groupid;
 
 void walk_tree_and_unbind(FOFData &D) {
-  Eint i, j, len, start;
-  Eint *saveptr;
+  int i, j, len, start;
+  int *saveptr;
 
   force_treeallocate(D, 2 * D.NumInGroup + 200);
 
@@ -109,7 +109,7 @@ void walk_tree_and_unbind(FOFData &D) {
   force_treefree();
 }
 
-void unbind_node(FOFData &D, Eint k) {
+void unbind_node(FOFData &D, int k) {
   while (k >= 1) {
     if (D.GroupTree[k].leftlen < D.GroupTree[k].rightlen)
       unbind(D, D.GroupTree[k].lefthead, D.GroupTree[k].leftlen);
@@ -124,8 +124,8 @@ void unbind_node(FOFData &D, Eint k) {
   }  // ENDWHILE k >= 1
 }
 
-Eint number_of_unbound(FOFData &D, Eint head, Eint len) {
-  Eint i, p, count;
+int number_of_unbound(FOFData &D, int head, int len) {
+  int i, p, count;
 
   for (i = 0, p = head, count = 0; i < len; i++, p = D.Next[p])
     if (D.NewHead[p] == 1)
@@ -134,16 +134,16 @@ Eint number_of_unbound(FOFData &D, Eint head, Eint len) {
   return count;
 }
 
-Eint unbind(FOFData &D, Eint head, Eint len) {
-  Eint i, j, p;
-  Eint first, last, num;
+int unbind(FOFData &D, int head, int len) {
+  int i, j, p;
+  int first, last, num;
   double s[3], dx[3], v[3], dv[3];
   double minpot;
-  Eint minindex;
-  Eint max_remove_per_step;
-  Eint flag, newnum;
+  int minindex;
+  int max_remove_per_step;
+  int flag, newnum;
   Real sqa, H_of_a;
-  void sort2_flt_int(unsigned long n, Real arr[], Eint brr[]);
+  void sort2_flt_int(unsigned long n, Real arr[], int brr[]);
   Real frac;
 
   sqa = sqrt(D.Time);

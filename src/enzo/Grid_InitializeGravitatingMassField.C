@@ -37,7 +37,7 @@
 
 /* function prototypes */
 
-Eint grid::InitializeGravitatingMassField(Eint RefinementFactor) {
+int grid::InitializeGravitatingMassField(int RefinementFactor) {
   /* Error check */
 
   if (RefinementFactor < 1 || RefinementFactor > RefineBy) {
@@ -49,7 +49,7 @@ Eint grid::InitializeGravitatingMassField(Eint RefinementFactor) {
   if (GravitatingMassFieldCellSize != FLOAT_UNDEFINED)
     return SUCCESS;
 
-  Eint dim, GravityBufferSize = GRAVITY_BUFFER_SIZE, DimTemp, BufferSize;
+  int dim, GravityBufferSize = GRAVITY_BUFFER_SIZE, DimTemp, BufferSize;
 
   if (!SelfGravity)
     GravityBufferSize = 0;

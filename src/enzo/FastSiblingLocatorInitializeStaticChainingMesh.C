@@ -29,11 +29,11 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
-Eint FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, Eint Rank,
-                                                    Eint TopGridDims[]) {
+int FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, int Rank,
+                                                   int TopGridDims[]) {
   /* Fill out structure. */
 
-  Eint dim, i, size = 1;
+  int dim, i, size = 1;
   for (dim = 0; dim < Rank; dim++) {
     Mesh->Rank = Rank;
     //    Mesh->Dimension[dim] = 64;  // this should be tuned

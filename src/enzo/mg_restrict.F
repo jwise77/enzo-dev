@@ -34,19 +34,19 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim
+        integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim
         R_PREC    source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3)
 c
 c  locals
 c
-        INTG_PREC i, j, k, i1, j1, k1, nthreads
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i, j, k, i1, j1, k1, nthreads
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC  fact1, fact2, fact3, x, y, z, dxm, dym, dzm, dx0, dy0,
      &          dz0, dxp, dyp, dzp, coef1, coef3
 
-        nthreads = 1_IKIND
-        if (ndim .eq. 3 .and. ddim1*ddim2*ddim3 .ge. 16384_IKIND) then
+        nthreads = 1
+        if (ndim .eq. 3 .and. ddim1*ddim2*ddim3 .ge. 16384) then
 !$        nthreads = enzo_omp_inner_threads()
         endif
 c
@@ -70,7 +70,7 @@ c
         if (ndim .eq. 1) then
           do i=2, ddim1-1
             x = REAL(i-1,RKIND)*fact1 + 0.5_RKIND
-            i1 = int(x,IKIND) + 1
+            i1 = int(x,4) + 1
             dxm = 0.5_RKIND*(   -x+REAL(i1,RKIND))
             dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))
             dx0 = 1._RKIND - dxp - dxm
@@ -88,13 +88,13 @@ c
         if (ndim .eq. 2) then
           do j=2, ddim2-1
             y = REAL(j-1,RKIND)*fact2 + 0.5_RKIND
-            j1 = int(y,IKIND) + 1
+            j1 = int(y,4) + 1
             dym = 0.5_RKIND*(   -y+REAL(j1,RKIND))
             dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))
             dy0 = 1._RKIND - dyp - dym
             do i=2, ddim1-1
               x = REAL(i-1,RKIND)*fact1 + 0.5_RKIND
-              i1 = int(x,IKIND) + 1
+              i1 = int(x,4) + 1
               dxm = 0.5_RKIND*(   -x+REAL(i1,RKIND))
               dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))
               dx0 = 1._RKIND - dxp - dxm
@@ -112,7 +112,7 @@ c
             dest(ddim1,j,1) = source(sdim1,j1,1)
           enddo
           do i=1, ddim1
-            i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,IKIND)+1,
+            i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,4)+1,
      &           1), sdim1)
             dest(i,    1,1) = source(i1,    1,1)
             dest(i,ddim2,1) = source(i1,sdim2,1)
@@ -122,26 +122,26 @@ c
 c     c) 3D
 c
         if (ndim .eq. 3) then
-!$omp parallel do if (nthreads .gt. 1_IKIND .and.
-!$omp& ddim1*ddim2*ddim3 .ge. 16384_IKIND) num_threads(nthreads)
+!$omp parallel do if (nthreads .gt. 1 .and.
+!$omp& ddim1*ddim2*ddim3 .ge. 16384) num_threads(nthreads)
 !$omp& default(shared) private(k, j, i, k1, j1, i1, x, y, z,
 !$omp& dxm, dx0, dxp, dym, dy0, dyp, dzm, dz0, dzp)
 !$omp& schedule(static)
           do k=2, ddim3-1
             z = REAL(k-1,RKIND)*fact3 + 0.5_RKIND
-            k1 = int(z,IKIND) + 1
+            k1 = int(z,4) + 1
             dzm = 0.5_RKIND*(   -z+REAL(k1,RKIND))**2
             dzp = 0.5_RKIND*(1._RKIND+z-REAL(k1,RKIND))**2
             dz0 = 1._RKIND - dzp - dzm
             do j=2, ddim2-1
               y = REAL(j-1,RKIND)*fact2 + 0.5_RKIND
-              j1 = int(y,IKIND) + 1
+              j1 = int(y,4) + 1
               dym = 0.5_RKIND*(   -y+REAL(j1,RKIND))**2
               dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))**2
               dy0 = 1._RKIND - dyp - dym
               do i=2, ddim1-1
                 x = REAL(i-1,RKIND)*fact1 + 0.5_RKIND
-                i1 = int(x,IKIND) + 1
+                i1 = int(x,4) + 1
                 dxm = 0.5_RKIND*(   -x+REAL(i1,RKIND))**2
                 dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
                 dx0 = 1._RKIND - dxp - dxm
@@ -180,7 +180,7 @@ c
               dest(ddim1,j,k) = source(sdim1,j1,k1)
             enddo
             do i=1, ddim1
-              i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,IKIND)
+              i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,4)
      &             + 1, 1), sdim1)
               dest(i,    1,k) = source(i1,    1,k1)
               dest(i,ddim2,k) = source(i1,sdim2,k1)
@@ -188,10 +188,10 @@ c
           enddo
 !$omp end parallel do
           do j=1, ddim2
-            j1 = min(max(int(REAL(j-1,RKIND)*fact2 + 0.5_RKIND,IKIND)+1,
+            j1 = min(max(int(REAL(j-1,RKIND)*fact2 + 0.5_RKIND,4)+1,
      &           1), sdim2)
             do i=1, ddim1
-              i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,IKIND)
+              i1 = min(max(int(REAL(i-1,RKIND)*fact1 + 0.5_RKIND,4)
      &             + 1, 1), sdim1)
               dest(i,j,    1) = source(i1,j1,    1)
               dest(i,j,ddim3) = source(i1,j1,sdim3)

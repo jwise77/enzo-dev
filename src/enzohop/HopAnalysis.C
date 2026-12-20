@@ -50,23 +50,23 @@ extern "C" {
 
 /* function prototypes */
 
-Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                 ExternalBoundary *Exterior, Real *Inititaldt);
-Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint DepositParticleMassField(HierarchyEntry *Grid, Real RequestTime = -1.0);
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                       LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CommunicationInitialize(int *argc, char **argv[]);
-Eint CommunicationFinalize();
-void my_exit(Eint status);
+int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                ExternalBoundary *Exterior, Real *Inititaldt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int DepositParticleMassField(HierarchyEntry *Grid, Real RequestTime = -1.0);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                      LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationInitialize(int *argc, char **argv[]);
+int CommunicationFinalize();
+void my_exit(int status);
 void hop_main(KD kd);
 void regroup_main(Real dens_outer);
-Eint kdInit(KD *kd, Eint nBucket);
+int kdInit(KD *kd, int nBucket);
 int hide_isdigit(int c);
 
 int main(int argc, char *argv[]) {
@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
   char *ParameterFile = NULL;
   char *myname = argv[0];
   FLOAT RegionLeft[MAX_DIMENSION], RegionRight[MAX_DIMENSION];
-  Eint level, dim, i, j, part, UseParticleType[NUM_PARTICLE_TYPES];
+  int level, dim, i, j, part, UseParticleType[NUM_PARTICLE_TYPES];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
@@ -196,7 +196,7 @@ int main(int argc, char *argv[]) {
 
   /* If none set, use dark matter only. */
 
-  Eint count = 0;
+  int count = 0;
   for (i = 0; i < NUM_PARTICLE_TYPES; i++)
     count += UseParticleType[i];
   if (count == 0)
@@ -363,7 +363,7 @@ int main(int argc, char *argv[]) {
   }
 
   KD kd;
-  Eint nBucket = 16, kdcount = 0;
+  int nBucket = 16, kdcount = 0;
   kdInit(&kd, nBucket);
   kd->nActive = 0;
   for (i = 0; i < NUM_PARTICLE_TYPES; i++)
@@ -393,7 +393,7 @@ int main(int argc, char *argv[]) {
       for (j = 0; j < FullList[i].NumberOfValues; j++)
         FullList[i].ParticleValue[j] = new Real[TotalNumberOfParticles[i]];
       if (i >= 1)
-        FullList[i].ParticleIndex = new Eint[TotalNumberOfParticles[i]];
+        FullList[i].ParticleIndex = new int[TotalNumberOfParticles[i]];
 
       /* Copy grid lists into the full list. */
 
@@ -417,7 +417,7 @@ int main(int argc, char *argv[]) {
 
         /* Copy positions into kd structure. */
 
-        Eint izero = SelfGravity - 1;  // always zero
+        int izero = SelfGravity - 1;  // always zero
         for (part = 0; part < Temp->NumberOfParticles; part++) {
           kd->p[kdcount].r[0] = Temp->ParticlePosition[0][part];
           kd->p[kdcount].r[1] = Temp->ParticlePosition[1][part];
@@ -475,14 +475,14 @@ int main(int argc, char *argv[]) {
     my_exit(EXIT_FAILURE);
   }
 
-  Eint nActive, nGroups;
+  int nActive, nGroups;
   fread(&nActive, 4, 1, fptr);
   fread(&nGroups, 4, 1, fptr);
   enzo::print("nActive = {}(={})   nGroups = {}\n", nActive, kd->nActive, nGroups);
 
   /* Allocate space and read group memberships for the particles. */
 
-  Eint *GroupID = new Eint[nActive];
+  int *GroupID = new int[nActive];
   if (fread(GroupID, 4, nActive, fptr) != nActive) {
     enzo::print(stderr, "Error reading GroupID file zregroup.hop\n");
     my_exit(EXIT_FAILURE);
@@ -515,7 +515,7 @@ int main(int argc, char *argv[]) {
 
   /* Allocate and initialize group information. */
 
-  Eint const NumberOfGroupProperties = 14;
+  int const NumberOfGroupProperties = 14;
   Real *GroupProperties[NumberOfGroupProperties];
   for (i = 0; i < NumberOfGroupProperties; i++) {
     GroupProperties[i] = new Real[nGroups];
@@ -525,9 +525,9 @@ int main(int argc, char *argv[]) {
 
   /* Loop over particles, adding to group properties. */
 
-  Eint itype, index;
+  int itype, index;
 #ifdef PARTICLE_OUTPUT
-  Eint ParticleIndex, GroupIndex, DensityValue;
+  int ParticleIndex, GroupIndex, DensityValue;
 #endif /* PARTICLE_OUTPUT */
   Real Luminosity, Mass;
   for (i = 0; i < nActive; i++)
@@ -629,7 +629,7 @@ int main(int argc, char *argv[]) {
   my_exit(EXIT_SUCCESS);
 }
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   CommunicationFinalize();
   exit(status);
 }

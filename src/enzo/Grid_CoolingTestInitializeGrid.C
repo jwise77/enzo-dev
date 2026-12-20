@@ -28,13 +28,13 @@
 
 #define DEFAULT_MU 0.6
 
-Eint grid::CoolingTestInitializeGrid() {
+int grid::CoolingTestInitializeGrid() {
   /* declarations */
 
-  Eint dim, i, j, k, size, index;
+  int dim, i, j, k, size, index;
 
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
   Real HNumberDensitySlope, metallicitySlope, temperatureSlope;
   Real mu;
@@ -43,7 +43,7 @@ Eint grid::CoolingTestInitializeGrid() {
 
   const enzo::init::FieldSchema schema = enzo::init::BuildCoolingTestFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
-  const Eint vel = schema.find_or_zero(Velocity1);
+  const int vel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);

@@ -24,8 +24,8 @@
 #include "LevelHierarchy.h"
 using namespace std;
 
-Eint ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], Eint NumberOfGrids) {
-  Eint grid;
+int ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], int NumberOfGrids) {
+  int grid;
 
   /* Compute vector components of the force field in succession. */
 
@@ -35,7 +35,7 @@ Eint ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], Ei
     Grids[grid]->GridData->Phases();
     if (debug)
       cout << "ComputeStochasticForcing: computing force field for grid " << grid << endl;
-    for (Eint dim = 0; dim < MetaData->TopGridRank; dim++)
+    for (int dim = 0; dim < MetaData->TopGridRank; dim++)
       if (Grids[grid]->GridData->FTStochasticForcing(dim) == FAIL) {
         enzo::print(stderr, "Error in grid->FTStochasticForcing\n");
         return FAIL;

@@ -37,20 +37,19 @@
 
 #ifdef SPLINE
 
-extern "C" void FORTRAN_NAME(int_spline)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                         Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                         Eint *ddim3, Eint *start1, Eint *start2, Eint *start3,
-                                         Eint *refine1, Eint *refine2, Eint *refine3, Real *temp1,
-                                         Real *temp2);
+extern "C" void FORTRAN_NAME(int_spline)(Real *source, Real *dest, int *ndim, int *sdim1,
+                                         int *sdim2, int *sdim3, int *ddim1, int *ddim2, int *ddim3,
+                                         int *start1, int *start2, int *start3, int *refine1,
+                                         int *refine2, int *refine3, Real *temp1, Real *temp2);
 #else  /* SPLINE */
 
-extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                      Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                      Eint *ddim3, Eint *start1, Eint *start2, Eint *start3,
-                                      Eint *refine1, Eint *refine2, Eint *refine3);
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim, int *sdim1, int *sdim2,
+                                      int *sdim3, int *ddim1, int *ddim2, int *ddim3, int *start1,
+                                      int *start2, int *start3, int *refine1, int *refine2,
+                                      int *refine3);
 #endif /* SPLINE */
 
-Eint grid::PreparePotentialField(grid *ParentGrid) {
+int grid::PreparePotentialField(grid *ParentGrid) {
   if (ParentGrid == NULL)
     ENZO_FAIL("Undefined ParentGrid!\n");
 
@@ -66,7 +65,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
   /* Allocate space for potential field. */
 
-  Eint dim, size = 1;
+  int dim, size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
 
@@ -81,7 +80,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
   /* Declarations. */
 
-  Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
+  int ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
       Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION];
 
   /* Compute refinement factors. */
@@ -159,10 +158,10 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 
 #ifdef SPLINE
 
-  Eint size1 =
+  int size1 =
       GravitatingMassFieldDimension[0] * (GravitatingMassFieldDimension[1] / Refinement[1] + 2);
-  Eint size2 = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
-               (GravitatingMassFieldDimension[2] / Refinement[2] + 2);
+  int size2 = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+              (GravitatingMassFieldDimension[2] / Refinement[2] + 2);
   Real *Temp1 = new Real[size1];
   Real *Temp2 = new Real[size2];
 
@@ -201,14 +200,14 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
       d_src = ParentGrid->GetDevicePotentialField();
     }
 
-    const Eint ddim1 = GravitatingMassFieldDimension[0];
-    const Eint ddim2 = GravitatingMassFieldDimension[1];
-    const Eint sdim1 = ParentDim[0];
-    const Eint sdim2 = ParentDim[1];
-    const Eint sdim3 = ParentDim[2];
-    const Eint start1 = ParentOffset[0];
-    const Eint start2 = ParentOffset[1];
-    const Eint start3 = ParentOffset[2];
+    const int ddim1 = GravitatingMassFieldDimension[0];
+    const int ddim2 = GravitatingMassFieldDimension[1];
+    const int sdim1 = ParentDim[0];
+    const int sdim2 = ParentDim[1];
+    const int sdim3 = ParentDim[2];
+    const int start1 = ParentOffset[0];
+    const int start2 = ParentOffset[1];
+    const int start3 = ParentOffset[2];
     const Real fact1 = Real(1.0) / Real(Refinement[0]);
     const Real fact2 = Real(1.0) / Real(Refinement[1]);
     const Real fact3 = Real(1.0) / Real(Refinement[2]);
@@ -216,29 +215,29 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
     const Real edge1 = Real(sdim1) - half;
     const Real edge2 = Real(sdim2) - half;
     const Real edge3 = Real(sdim3) - half;
-    const Eint sstride = sdim1 * sdim2;
-    const Eint dplane = ddim1 * ddim2;
+    const int sstride = sdim1 * sdim2;
+    const int dplane = ddim1 * ddim2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(size, pol, [=](Eint idx) {
-      const Eint k0 = idx / dplane;
-      const Eint rem = idx - k0 * dplane;
-      const Eint j0 = rem / ddim1;
-      const Eint i0 = rem - j0 * ddim1;
-      const Eint k = k0 + 1, j = j0 + 1, i = i0 + 1;
+    enzo::exec::parallel_for_1d(size, pol, [=](int idx) {
+      const int k0 = idx / dplane;
+      const int rem = idx - k0 * dplane;
+      const int j0 = rem / ddim1;
+      const int i0 = rem - j0 * ddim1;
+      const int k = k0 + 1, j = j0 + 1, i = i0 + 1;
 
       const Real z = enzo::min(enzo::max((Real(k + start3) - Real(0.5)) * fact3, half), edge3);
-      const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+      const int k1 = static_cast<int>(z + Real(0.5)) - 1;
       const Real dz = Real(k1 + 1) + Real(0.5) - z;
       const Real om_dz = Real(1.0) - dz;
 
       const Real y = enzo::min(enzo::max((Real(j + start2) - Real(0.5)) * fact2, half), edge2);
-      const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+      const int j1 = static_cast<int>(y + Real(0.5)) - 1;
       const Real dy = Real(j1 + 1) + Real(0.5) - y;
       const Real om_dy = Real(1.0) - dy;
 
       const Real x = enzo::min(enzo::max((Real(i + start1) - Real(0.5)) * fact1, half), edge1);
-      const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+      const int i1 = static_cast<int>(x + Real(0.5)) - 1;
       const Real dx = Real(i1 + 1) + Real(0.5) - x;
       const Real om_dx = Real(1.0) - dx;
 
@@ -260,15 +259,15 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
       enzo::device_pool::free_device_slab(d_tmp_parent, tmp_bytes);
     }
   } else if (GridRank == 3) {
-    const Eint ddim1 = GravitatingMassFieldDimension[0];
-    const Eint ddim2 = GravitatingMassFieldDimension[1];
-    const Eint ddim3 = GravitatingMassFieldDimension[2];
-    const Eint sdim1 = ParentDim[0];
-    const Eint sdim2 = ParentDim[1];
-    const Eint sdim3 = ParentDim[2];
-    const Eint start1 = ParentOffset[0];
-    const Eint start2 = ParentOffset[1];
-    const Eint start3 = ParentOffset[2];
+    const int ddim1 = GravitatingMassFieldDimension[0];
+    const int ddim2 = GravitatingMassFieldDimension[1];
+    const int ddim3 = GravitatingMassFieldDimension[2];
+    const int sdim1 = ParentDim[0];
+    const int sdim2 = ParentDim[1];
+    const int sdim3 = ParentDim[2];
+    const int start1 = ParentOffset[0];
+    const int start2 = ParentOffset[1];
+    const int start3 = ParentOffset[2];
     const Real fact1 = Real(1.0) / Real(Refinement[0]);
     const Real fact2 = Real(1.0) / Real(Refinement[1]);
     const Real fact3 = Real(1.0) / Real(Refinement[2]);
@@ -276,19 +275,19 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
     const Real edge1 = Real(sdim1) - half;
     const Real edge2 = Real(sdim2) - half;
     const Real edge3 = Real(sdim3) - half;
-    const Eint sstride = sdim1 * sdim2;
+    const int sstride = sdim1 * sdim2;
 #ifdef _OPENMP
 #pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
     schedule(static)
 #endif
-    for (Eint k = 1; k <= ddim3; k++) {
-      for (Eint j = 1; j <= ddim2; j++) {
+    for (int k = 1; k <= ddim3; k++) {
+      for (int j = 1; j <= ddim2; j++) {
         Real z = (Real(k + start3) - Real(0.5)) * fact3;
         if (z < half)
           z = half;
         if (z > edge3)
           z = edge3;
-        const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+        const int k1 = static_cast<int>(z + Real(0.5)) - 1;
         const Real dz = Real(k1 + 1) + Real(0.5) - z;
         const Real om_dz = Real(1.0) - dz;
 
@@ -297,7 +296,7 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
           y = half;
         if (y > edge2)
           y = edge2;
-        const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+        const int j1 = static_cast<int>(y + Real(0.5)) - 1;
         const Real dy = Real(j1 + 1) + Real(0.5) - y;
         const Real om_dy = Real(1.0) - dy;
 
@@ -312,13 +311,13 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
         const Real *s11 = s10 + sdim1;
         Real *dst = PotentialField + ((k - 1) * ddim2 + (j - 1)) * ddim1;
 
-        for (Eint i = 1; i <= ddim1; i++) {
+        for (int i = 1; i <= ddim1; i++) {
           Real x = (Real(i + start1) - Real(0.5)) * fact1;
           if (x < half)
             x = half;
           if (x > edge1)
             x = edge1;
-          const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+          const int i1 = static_cast<int>(x + Real(0.5)) - 1;
           const Real dx = Real(i1 + 1) + Real(0.5) - x;
           const Real om_dx = Real(1.0) - dx;
           dst[i - 1] = (s00[i1] * dx + s00[i1 + 1] * om_dx) * w00 +
@@ -339,14 +338,14 @@ Eint grid::PreparePotentialField(grid *ParentGrid) {
 #endif /* SPLINE */
 
 #ifdef POTENTIALDEBUGOUTPUT
-  for (Eint i = 0; i < GridDimension[0] + 6; i++) {
-    Eint igrid = GRIDINDEX_NOGHOST(i, (6 + GridDimension[0]) / 2, (6 + GridDimension[0]) / 2);
-    Eint igrid2 = (18 * (*(ParentDim + 1)) + 18) * (*ParentDim) + i;
+  for (int i = 0; i < GridDimension[0] + 6; i++) {
+    int igrid = GRIDINDEX_NOGHOST(i, (6 + GridDimension[0]) / 2, (6 + GridDimension[0]) / 2);
+    int igrid2 = (18 * (*(ParentDim + 1)) + 18) * (*ParentDim) + i;
     enzo::print("i: {} \tParent {:g}  \t Sub {:g}\n", i, ParentPot[igrid2], PotentialField[igrid]);
   }
 
   Real maxPot = -1e30, minPot = 1e30;
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     maxPot = enzo::max(maxPot, PotentialField[i]);
     minPot = enzo::min(minPot, PotentialField[i]);
   }

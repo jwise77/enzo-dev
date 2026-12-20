@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint ExternalBoundary::AppendForcingToBaryonFields() {
+int ExternalBoundary::AppendForcingToBaryonFields() {
   /* BaryonFields. */
 
   BoundaryFieldType[NumberOfBaryonFields++] = Velocity1;

@@ -25,18 +25,18 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint grid::FreeExpansionInitializeGrid(Eint FreeExpansionFullBox, Real FreeExpansionDensity,
-                                       double FreeExpansionEnergy, Real FreeExpansionMaxVelocity,
-                                       Real FreeExpansionMass, Real FreeExpansionRadius,
-                                       Real DensityUnits, Real VelocityUnits, Real LengthUnits,
-                                       Real TimeUnits) {
+int grid::FreeExpansionInitializeGrid(int FreeExpansionFullBox, Real FreeExpansionDensity,
+                                      double FreeExpansionEnergy, Real FreeExpansionMaxVelocity,
+                                      Real FreeExpansionMass, Real FreeExpansionRadius,
+                                      Real DensityUnits, Real VelocityUnits, Real LengthUnits,
+                                      Real TimeUnits) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   const Real DensitySlope = 9.0;  // density decreases as (v/vcore)^n
                                   // outside the core.
 
-  Eint i, j, k, dim, index;
+  int i, j, k, dim, index;
   Real delx, dely, delz, r2, radius, router2, speed, density = FreeExpansionDensity;
   FLOAT Center[] = {0, 0, 0};
 

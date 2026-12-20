@@ -35,7 +35,7 @@
 
 /* function prototypes */
 
-Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *MustRefineIDs) {
+int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs, long *MustRefineIDs) {
   if (ParticleSplitterIterations == 0)
     return SUCCESS;
 
@@ -50,8 +50,8 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 
   /* Initialize */
 
-  Eint dim, i, j;
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
+  int dim, i, j;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num;
 
   LCAPERF_START("grid_ParticleSplitter");
 
@@ -65,9 +65,9 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 
   /* Find metallicity field and set flag. */
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
       MetalIINum;
-  Eint MetallicityField = FALSE;
+  int MetallicityField = FALSE;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
@@ -100,12 +100,12 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 
   /* Allocate space for new particles. */
 
-  Eint ChildrenPerParent =
+  int ChildrenPerParent =
       CHILDRENPERPARENT;  //12+1 = 13 will be the final number of particles per parent
-  Eint MaximumNumberOfNewParticles = ChildrenPerParent * NumberOfParticles + 1;
+  int MaximumNumberOfNewParticles = ChildrenPerParent * NumberOfParticles + 1;
   tg->AllocateNewParticles(MaximumNumberOfNewParticles);
 
-  Eint NumberOfNewParticles = 0;
+  int NumberOfNewParticles = 0;
 
   /* ------------------------------------------------------------------- */
   /*                       NOW SPLIT THE PARTICLES                       */
@@ -123,11 +123,11 @@ Eint grid::ParticleSplitter(Eint level, Eint iteration, Eint NumberOfIDs, long *
 #define NO_PARTICLE_IN_GRID_CHECK
 
 #ifdef PARTICLE_IN_GRID_CHECK
-    Eint xindex, yindex, zindex;
+    int xindex, yindex, zindex;
     for (i = 0; i < NumberOfParticles; i++) {
-      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
-      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
+      xindex = (int)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
+      yindex = (int)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
+      zindex = (int)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
 
       if (xindex < 0 || xindex >= GridDimension[0] || yindex < 0 || yindex >= GridDimension[1] ||
           zindex < 0 || zindex >= GridDimension[2])

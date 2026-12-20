@@ -35,11 +35,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION] = {0};
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION] = {0};
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
   /* The setup & parameters:

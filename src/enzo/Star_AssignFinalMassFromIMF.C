@@ -30,17 +30,17 @@
 
 std::uint64_t mt_random(void);
 
-Eint Star::AssignFinalMassFromIMF(Real TimeUnits) {
+int Star::AssignFinalMassFromIMF(Real TimeUnits) {
   std::uint64_t random_int = mt_random();
-  const Eint max_random = (1 << 16);
+  const int max_random = (1 << 16);
   Real x = (Real)(random_int % max_random) / (Real)(max_random);
   Real dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / (Real)(IMF_TABLE_ENTRIES - 1);
 
   /* (binary) search for the mass bin corresponding to the random
      number */
 
-  Eint width = IMF_TABLE_ENTRIES / 2;
-  Eint bin_number = IMF_TABLE_ENTRIES / 2;
+  int width = IMF_TABLE_ENTRIES / 2;
+  int bin_number = IMF_TABLE_ENTRIES / 2;
 
   while (width > 1) {
     width /= 2;

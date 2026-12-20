@@ -26,7 +26,7 @@
 #include "performance.h"
 #include "InexactNewton.h"
 
-Eint InexactNewtonSolver::InexactNewtonForce() {
+int InexactNewtonSolver::InexactNewtonForce() {
   //   if (debug)
   //     printf("Entering InexactNewtonSolver::InexactNewtonForce routine\n");
 

@@ -41,18 +41,18 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint NumberOfGrids,
-                                   TopGridData *MetaData) {
+int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
+                                  TopGridData *MetaData) {
   if (!StoreDomainBoundaryMassFlux)
     return SUCCESS;
 
   if (level != 0)
     return SUCCESS;  // only do for root grid
 
-  Eint grid1;
+  int grid1;
 
   Real allgrid_BoundaryMassFluxContainer[MAX_NUMBER_OF_BARYON_FIELDS];
-  for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
+  for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
     allgrid_BoundaryMassFluxContainer[i] = 0.0;
 
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -74,7 +74,7 @@ Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint Num
         ENZO_VFAIL("Error opening file {}\n", BoundaryMassFluxFilename);
       }
       enzo::print(fptr, "Cycle_Number Time ");
-      for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+      for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
         if (BoundaryMassFluxFieldNumbers[i] < 0)
           break;
         enzo::print(fptr, " {} ", DataLabel[BoundaryMassFluxFieldNumbers[i]]);
@@ -84,7 +84,7 @@ Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint Num
     }
 
     /* now add to the cumulative boundary mass flux container */
-    for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
       BoundaryMassFluxContainer[i] += enzo::max(allgrid_BoundaryMassFluxContainer[i], 0.0);
     }
 
@@ -94,7 +94,7 @@ Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint Num
     }
 
     enzo::print(fptr, "{} {} ", MetaData->CycleNumber, enzo::full_prec(MetaData->Time));
-    for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
       if (BoundaryMassFluxFieldNumbers[i] < 0)
         break;
       enzo::print(fptr, "{:g} ", allgrid_BoundaryMassFluxContainer[i]);

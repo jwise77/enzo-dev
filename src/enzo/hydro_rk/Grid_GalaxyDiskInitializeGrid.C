@@ -31,23 +31,23 @@ double BESSI1(double X);
 double BESSK0(double X);
 double BESSK1(double X);
 
-static Eint CollapseTestParticleCount = 0;
+static int CollapseTestParticleCount = 0;
 
-Eint grid::GalaxyDiskInitializeGrid(
-    Eint NumberOfHalos, FLOAT HaloRadius[MAX_SPHERES], FLOAT HaloCoreRadius[MAX_SPHERES],
+int grid::GalaxyDiskInitializeGrid(
+    int NumberOfHalos, FLOAT HaloRadius[MAX_SPHERES], FLOAT HaloCoreRadius[MAX_SPHERES],
     Real HaloDensity[MAX_SPHERES], Real HaloTemperature[MAX_SPHERES],
     FLOAT HaloPosition[MAX_SPHERES][MAX_DIMENSION], Real HaloSpin[MAX_SPHERES],
     Real HaloVelocity[MAX_SPHERES][MAX_DIMENSION], Real HaloAngVel[MAX_SPHERES],
     Real HaloMagneticField, FLOAT DiskRadius[MAX_SPHERES], FLOAT DiskHeight[MAX_SPHERES],
     Real DiskDensity[MAX_SPHERES], Real DiskTemperature[MAX_SPHERES],
     Real DiskMassFraction[MAX_SPHERES], Real DiskFlaringParameter[MAX_SPHERES],
-    Eint GalaxyType[MAX_SPHERES], Eint UseParticles, Eint UseGas,
-    Real UniformVelocity[MAX_DIMENSION], Real MediumTemperature, Real MediumDensity, Eint level) {
+    int GalaxyType[MAX_SPHERES], int UseParticles, int UseGas, Real UniformVelocity[MAX_DIMENSION],
+    Real MediumTemperature, Real MediumDensity, int level) {
   /* declarations */
 
-  Eint dim, i, j, k, m, sphere;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  int dim, i, j, k, m, sphere;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
 
   /* create fields */
 
@@ -59,7 +59,7 @@ Eint grid::GalaxyDiskInitializeGrid(
   schema_opts.include_rt = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
-  const Eint ivel = schema.find_or_zero(Velocity1);
+  const int ivel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);
@@ -109,7 +109,7 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   double g_c = 0, dx = c / 1000.0;
   double xi;
-  for (Eint i = 0; i < 1000; i++) {
+  for (int i = 0; i < 1000; i++) {
     xi = (i + 0.5) * dx;
     g_c += sqrt(log(1.0 + xi) - xi / (1.0 + xi)) * pow(xi, 1.5) / pow(1.0 + xi, 2);
   }
@@ -122,7 +122,7 @@ Eint grid::GalaxyDiskInitializeGrid(
   double dpdr = 0, dpdr_old;
   double r_vir = 0;
   double mean_overdensity;
-  Eint i_vir = 0;
+  int i_vir = 0;
   sphere = 0;
   m200 = 0;
   //NFWPressure[0] = MediumDensity * DensityUnits * kboltz * MediumTemperature / (mu * mh);
@@ -174,14 +174,14 @@ Eint grid::GalaxyDiskInitializeGrid(
 
   /* Renormalize velocity using virial relation */
   double Ek = 0.0;
-  for (Eint i = 1; i < NFW_POINTS; i++) {
+  for (int i = 1; i < NFW_POINTS; i++) {
     Ek += 2.0 * M_PI * NFWDensity[i] * pow(NFWSigma[i], 2) * pow(NFWRadius[i], 2) *
           (NFWRadius[i - 1] - NFWRadius[i]) * pow(LengthUnits, 3);
   }
 
   double vfac = sqrt(0.5 * GravConst * NFWMass[0] * NFWMass[0] * f_c / r_vir / Ek);
   //double vfac = sqrt(GravConst*m200*SolarMass/r_vir)/NFWSigma[0];
-  for (Eint i = 0; i < NFW_POINTS; i++) {
+  for (int i = 0; i < NFW_POINTS; i++) {
     NFWSigma[i] *= vfac;
   }
   double T_vir = 0.5 * mh / kboltz * GravConst * m200 * SolarMass / r_vir;
@@ -199,8 +199,8 @@ Eint grid::GalaxyDiskInitializeGrid(
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  Eint SetupLoopCount, npart = 0;
-  Eint UseBH = 0;  //= (level == 0) ? 1 : 0;
+  int SetupLoopCount, npart = 0;
+  int UseBH = 0;  //= (level == 0) ? 1 : 0;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(UseParticles + UseBH, 1);
        SetupLoopCount++) {
     /* Set densities */
@@ -242,7 +242,7 @@ Eint grid::GalaxyDiskInitializeGrid(
 
     Real density, Velocity[MAX_DIMENSION], temperature, sigma;
     FLOAT r, x, y = 0, z = 0;
-    Eint n = 0;
+    int n = 0;
     Real f_b = 1.0 / 10.0;
     Real RotVelocity[3] = {0.0, 0.0, 0.0};
     FLOAT xpos, ypos, zpos, cosphi, sinphi, sintheta;

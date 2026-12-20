@@ -41,23 +41,23 @@ std::int32_t compare_hkey(const void *a, const void *b);
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
 
-Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Eint NumberOfGrids,
-                                      Eint *&RootProcessors) {
+int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int NumberOfGrids,
+                                     int *&RootProcessors) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
 
-  RootProcessors = new Eint[NumberOfGrids];
-  Eint *GridWork = new Eint[NumberOfGrids];
+  RootProcessors = new int[NumberOfGrids];
+  int *GridWork = new int[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
-  Eint *BlockDivisions = new Eint[NumberOfProcessors];
-  Eint *ProcessorWork = new Eint[NumberOfProcessors];
+  int *BlockDivisions = new int[NumberOfProcessors];
+  int *ProcessorWork = new int[NumberOfProcessors];
 
   FLOAT ThisCenter[MAX_DIMENSION];
-  Eint TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
-  Eint i, dim, grid_num, block_num;
-  Eint iter;
+  int TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
+  int i, dim, grid_num, block_num;
+  int iter;
 
   /* Compute the position of each grid on a Hilbert curve */
   // TODO: PARALLELIZE
@@ -87,7 +87,7 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
   grid_num = 0;
   WorkLeft = TotalWork;
   for (i = 0; i < NumberOfProcessors - 1; i++) {
-    const Eint start_grid_num = grid_num;
+    const int start_grid_num = grid_num;
     WorkThisProcessor = 0;
     WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
     while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
@@ -134,8 +134,8 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
   double div_hkey, min_hkey, max_hkey;
   double hkey_boundary;
   char direction;
-  Eint LoadedBlock, UnloadedBlock, WorkDifference;
-  Eint MinWork, MaxWork;
+  int LoadedBlock, UnloadedBlock, WorkDifference;
+  int MinWork, MaxWork;
   Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
@@ -150,8 +150,8 @@ Eint LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], Eint *CellCount, Ein
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
-      const Eint prev_div = (i == 0) ? 0 : enzo::max<Eint>(BlockDivisions[i - 1], 0);
-      const Eint next_div = enzo::min<Eint>(BlockDivisions[i + 1], NumberOfGrids - 1);
+      const int prev_div = (i == 0) ? 0 : enzo::max<int>(BlockDivisions[i - 1], 0);
+      const int next_div = enzo::min<int>(BlockDivisions[i + 1], NumberOfGrids - 1);
       min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
       max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
 

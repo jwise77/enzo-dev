@@ -26,17 +26,17 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint StarParticlePopIII_IMFInitialize(void);
-Eint StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-Eint StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-Eint StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+int StarParticlePopIII_IMFInitialize(void);
+int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
-void RecordTotalStarParticleCount(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                  Eint TotalStarParticleCountPrevious[]);
+void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
+                                  int TotalStarParticleCountPrevious[]);
 
-Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                            LevelHierarchyEntry *LevelArray[], Eint ThisLevel, Star *&AllStars,
-                            Eint TotalStarParticleCountPrevious[]) {
+int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           int TotalStarParticleCountPrevious[]) {
   /* Return if this does not concern us */
   if (!(StarParticleCreation || StarParticleFeedback))
     return SUCCESS;
@@ -57,7 +57,7 @@ Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
   if (PopIIIInitialMassFunction)
     StarParticlePopIII_IMFInitialize();
 
-  Eint level;
+  int level;
   Star *cstar;
   LevelHierarchyEntry *Temp;
   FLOAT TimeNow = LevelArray[ThisLevel]->GridData->ReturnTime();

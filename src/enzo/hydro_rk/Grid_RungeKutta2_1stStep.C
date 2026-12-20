@@ -24,11 +24,11 @@
 #include "HydroMHDRK2Common.h"
 
 double ReturnWallTime();
-Eint HydroTimeUpdate_CUDA(Real **Prim, Eint GridDimension[], Eint GridStartIndex[],
-                          Eint GridEndIndex[], Eint GridRank, Real dtdx, Real dt);
+int HydroTimeUpdate_CUDA(Real **Prim, int GridDimension[], int GridStartIndex[], int GridEndIndex[],
+                         int GridRank, Real dtdx, Real dt);
 
-Eint grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level,
-                               ExternalBoundary * /*Exterior*/) {
+int grid::RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
+                              ExternalBoundary * /*Exterior*/) {
   if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
     return SUCCESS;
   }

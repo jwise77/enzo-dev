@@ -27,19 +27,18 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint CommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions, region *ToRegion,
-                            Eint NumberOfToRegions, Eint TransposeOrder);
-Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                          Eint direction, Eint type);
+int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                           int NumberOfToRegions, int TransposeOrder);
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                         int direction, int type);
 void PrintMemoryUsage(const char *str);
 
 namespace {
 
-inline Eint RunSliceRealToComplexFFT(region &local_strip, Eint Rank, Eint LastIndex,
-                                     Eint direction) {
-  Eint TempInts[] = {1, 1, 1};
-  Eint slice_size = 1;
-  for (Eint k = 0; k < Rank; ++k) {
+inline int RunSliceRealToComplexFFT(region &local_strip, int Rank, int LastIndex, int direction) {
+  int TempInts[] = {1, 1, 1};
+  int slice_size = 1;
+  for (int k = 0; k < Rank; ++k) {
     TempInts[k] = local_strip.RegionDim[k] - ((k == 0) ? 2 : 0);
     if (k != LastIndex) {
       slice_size *= local_strip.RegionDim[k];
@@ -47,12 +46,12 @@ inline Eint RunSliceRealToComplexFFT(region &local_strip, Eint Rank, Eint LastIn
   }
 
   if (local_strip.Data != NULL) {
-    const Eint n_slices = local_strip.RegionDim[LastIndex];
-    Eint fft_failed = FALSE;
+    const int n_slices = local_strip.RegionDim[LastIndex];
+    int fft_failed = FALSE;
 #if defined(_OPENMP) && !defined(XT3) && !defined(MKL)
 #pragma omp parallel for if (n_slices > 1) schedule(static)
 #endif
-    for (Eint i = 0; i < n_slices; ++i) {
+    for (int i = 0; i < n_slices; ++i) {
       if (FastFourierTransform(local_strip.Data + i * slice_size, LastIndex, local_strip.RegionDim,
                                TempInts, direction, REAL_TO_COMPLEX) == FAIL) {
 #if defined(_OPENMP) && !defined(XT3) && !defined(MKL)
@@ -68,21 +67,21 @@ inline Eint RunSliceRealToComplexFFT(region &local_strip, Eint Rank, Eint LastIn
   return SUCCESS;
 }
 
-inline Eint RunPencilComplexFFT(region &local_strip, Eint Rank, Eint LastIndex, Eint direction) {
-  Eint nffts = 1;
-  Eint fft_size = local_strip.RegionDim[LastIndex];
-  for (Eint j = 0; j < Rank - 1; ++j) {
+inline int RunPencilComplexFFT(region &local_strip, int Rank, int LastIndex, int direction) {
+  int nffts = 1;
+  int fft_size = local_strip.RegionDim[LastIndex];
+  for (int j = 0; j < Rank - 1; ++j) {
     nffts *= local_strip.RegionDim[j];
   }
   nffts /= 2;  // complex FFTs
 
   if (local_strip.Data != NULL) {
-    Eint fft_failed = FALSE;
+    int fft_failed = FALSE;
 #if defined(_OPENMP) && !defined(XT3) && !defined(MKL)
 #pragma omp parallel for if (nffts > 1) schedule(static)
 #endif
-    for (Eint j = 0; j < nffts; ++j) {
-      Eint local_fft_size = fft_size;
+    for (int j = 0; j < nffts; ++j) {
+      int local_fft_size = fft_size;
       if (FastFourierTransform(local_strip.Data + j * local_fft_size * 2, 1, &local_fft_size,
                                &local_fft_size, direction, COMPLEX_TO_COMPLEX) == FAIL) {
 #if defined(_OPENMP) && !defined(XT3) && !defined(MKL)
@@ -100,12 +99,12 @@ inline Eint RunPencilComplexFFT(region &local_strip, Eint Rank, Eint LastIndex, 
 
 }  // namespace
 
-Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region **OutRegion,
-                              Eint *NumberOfOutRegions, Eint DomainDim[], Eint Rank, Eint direction,
-                              Eint TransposeOnCompletion) {
+int CommunicationParallelFFT(region *InRegion, int NumberOfInRegions, region **OutRegion,
+                             int *NumberOfOutRegions, int DomainDim[], int Rank, int direction,
+                             int TransposeOnCompletion) {
   /* Definitions. */
 
-  Eint i, dim;
+  int i, dim;
   Real x, DomainCellSize[MAX_DIMENSION];
 
   PrintMemoryUsage("Enter FFT");
@@ -134,7 +133,7 @@ Eint CommunicationParallelFFT(region *InRegion, Eint NumberOfInRegions, region *
   /* Create regions striped along last dim. */
 
   region *strip1 = new region[NumberOfProcessors];
-  Eint LastIndex = enzo::max(Rank - 1, 1);
+  int LastIndex = enzo::max(Rank - 1, 1);
   for (i = 0, x = 0; i < NumberOfProcessors; i++) {
     strip1[i].StartIndex[LastIndex] = enzo::nint(x / DomainCellSize[LastIndex]);
     x += (DomainRightEdge[LastIndex] - DomainLeftEdge[LastIndex]) / Real(NumberOfProcessors);

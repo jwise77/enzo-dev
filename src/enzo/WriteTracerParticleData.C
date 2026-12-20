@@ -35,11 +35,11 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
-Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntry *LevelArray[],
-                             TopGridData *MetaData, FLOAT WriteTime) {
+int WriteTracerParticleData(char *basename, int dumpnumber, LevelHierarchyEntry *LevelArray[],
+                            TopGridData *MetaData, FLOAT WriteTime) {
   /* Exit if tracer particles not turned on. */
 
   if (TracerParticleOn == FALSE)
@@ -49,7 +49,7 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntr
 
   char id[7], name[MAX_LINE_LENGTH];
   FILE *fptr = NULL;
-  Eint level, Zero = 0;
+  int level, Zero = 0;
 
   /* Compute redshift and units. */
 
@@ -99,7 +99,7 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntr
   fwrite((void *)&DensityUnits, sizeof(Real), 1, fptr);
   fwrite((void *)&VelocityUnits, sizeof(Real), 1, fptr);
 
-  Eint int_temp;
+  int int_temp;
 
   int_temp = 2 + MetaData->TopGridRank;  // 2 fields we're tracking plus TopGridRank position fields
 
@@ -108,7 +108,7 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntr
 
   // printf("tracer particle: writing %" ISYM " fields and sizeof(int) is %" ISYM "\n",int_temp,sizeof(int));
 
-  fwrite((void *)&int_temp, sizeof(Eint), 1, fptr);  // write number of fields
+  fwrite((void *)&int_temp, sizeof(int), 1, fptr);  // write number of fields
 
   /* --------------------------------------------------------------- */
   /* Loop over grids and write grid data to files. */
@@ -134,7 +134,7 @@ Eint WriteTracerParticleData(char *basename, Eint dumpnumber, LevelHierarchyEntr
 
   /* Write a 0 to indicate no more data at this time. */
 
-  fwrite((void *)&Zero, sizeof(Eint), 1, fptr);
+  fwrite((void *)&Zero, sizeof(int), 1, fptr);
 
   /* close file. */
 

@@ -24,9 +24,9 @@
 
 //variables  for RandomForcing
 
-Eint CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, Eint GridNum,
-                                 Real *norm, Real TopGridTimeStep, Eint level,
-                                 Eint LevelCycleCount[]) {
+int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
+                                Real *norm, Real TopGridTimeStep, int level,
+                                int LevelCycleCount[]) {
   /* Add RandomForcing fields to velocities after the copying of current
      fields to old. I also update the total energy accordingly here.
      It makes no sense to force on the very first time step. */

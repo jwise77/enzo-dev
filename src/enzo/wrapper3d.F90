@@ -13,15 +13,15 @@
 
 !     Arguments
 
-        INTG_PREC, intent(in) :: rank, n1, n2, n3, dir
+        integer(kind=4), intent(in) :: rank, n1, n2, n3, dir
         CMPLX_PREC, intent(inout) :: x(n1, n2, n3)
         external :: method
 
 !     Locals
 
         CMPLX_PREC, allocatable :: y(:, :, :), z(:, :, :)
-        INTG_PREC :: n(3)
-        INTG_PREC :: i, j, k
+        integer(kind=4) :: n(3)
+        integer(kind=4) :: i, j, k
 
         if (rank /= 3) then
           write (error_unit, *) "3D wrapper rank != 3"
@@ -94,8 +94,8 @@
 #include "fortran_types.def"
 
         CMPLX_PREC, intent(inout) :: a(*)
-        INTG_PREC, intent(in) :: n(3)
-        INTG_PREC, intent(in) :: dir
+        integer(kind=4), intent(in) :: n(3)
+        integer(kind=4), intent(in) :: dir
         external :: method
 
         call method(a, n(1), dir)

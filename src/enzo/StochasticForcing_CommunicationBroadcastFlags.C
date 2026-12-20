@@ -22,7 +22,7 @@
 
 /* function prototypes */
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 void StochasticForcing::CommunicationBroadcastFlags(void) {
   if (NumberOfProcessors == 1)
@@ -37,7 +37,7 @@ void StochasticForcing::CommunicationBroadcastFlags(void) {
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
   int stat;
 
   stat = MPI_Bcast(mask, NumModes, DataTypeInt, ROOT_PROCESSOR, MPI_COMM_WORLD);

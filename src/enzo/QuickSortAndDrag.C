@@ -23,10 +23,10 @@
 
 // List = 32-bit int, DragList3 = 32-bit int
 
-void QuickSortAndDrag(std::int32_t List[], Eint left, Eint right, Eint NumberToDrag1,
-                      Real *DragList1[], Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void QuickSortAndDrag(std::int32_t List[], int left, int right, int NumberToDrag1,
+                      Real *DragList1[], int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int32_t *DragList3[]) {
-  Eint i, n, last, leftright2;
+  int i, n, last, leftright2;
   std::int32_t temp1;
   Real temp2;
   FLOAT temp3;
@@ -75,10 +75,10 @@ void QuickSortAndDrag(std::int32_t List[], Eint left, Eint right, Eint NumberToD
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 32-bit int
 
-void QuickSortAndDrag(std::int64_t List[], Eint left, Eint right, Eint NumberToDrag1,
-                      Real *DragList1[], Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void QuickSortAndDrag(std::int64_t List[], int left, int right, int NumberToDrag1,
+                      Real *DragList1[], int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int32_t *DragList3[]) {
-  Eint i, n, last, leftright2;
+  int i, n, last, leftright2;
   std::int32_t temp1_32;
   std::int64_t temp1_64;
   Real temp2;
@@ -128,10 +128,10 @@ void QuickSortAndDrag(std::int64_t List[], Eint left, Eint right, Eint NumberToD
 //----------------------------------------------------------------------
 // List = 32-bit int, DragList3 = 64-bit int
 
-void QuickSortAndDrag(std::int32_t List[], Eint left, Eint right, Eint NumberToDrag1,
-                      Real *DragList1[], Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void QuickSortAndDrag(std::int32_t List[], int left, int right, int NumberToDrag1,
+                      Real *DragList1[], int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int64_t *DragList3[]) {
-  Eint i, n, last, leftright2;
+  int i, n, last, leftright2;
   std::int32_t temp1_32;
   std::int64_t temp1_64;
   Real temp2;
@@ -181,10 +181,10 @@ void QuickSortAndDrag(std::int32_t List[], Eint left, Eint right, Eint NumberToD
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 64-bit int
 
-void QuickSortAndDrag(std::int64_t List[], Eint left, Eint right, Eint NumberToDrag1,
-                      Real *DragList1[], Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void QuickSortAndDrag(std::int64_t List[], int left, int right, int NumberToDrag1,
+                      Real *DragList1[], int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int64_t *DragList3[]) {
-  Eint i, n, last, leftright2;
+  int i, n, last, leftright2;
   std::int64_t temp1;
   Real temp2;
   FLOAT temp3;
@@ -232,9 +232,8 @@ void QuickSortAndDrag(std::int64_t List[], Eint left, Eint right, Eint NumberToD
 
 /* Float version of the above w/o FLOAT (should just have one version). */
 
-void QuickSortAndDragFloat(Real List[], Eint left, Eint right, Eint NumberToDrag,
-                           Real *DragList[]) {
-  Eint i, n, last, leftright2;
+void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag, Real *DragList[]) {
+  int i, n, last, leftright2;
   Real temp;
 
   if (left >= right)

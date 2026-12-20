@@ -38,22 +38,22 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                 ExternalBoundary *Exterior, Real *Initialdt);
-Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RadiativeTransferReadParameters(FILE *fptr);
-Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                ExternalBoundary *Exterior, Real *Initialdt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int RadiativeTransferReadParameters(FILE *fptr);
+int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
 
-Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, ExternalBoundary &Exterior) {
+int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, ExternalBoundary &Exterior) {
   enzo::print("       PhotonTestRestart STARTED\n");
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint level, ret;
+  int level, ret;
   Real dummyf;
 
   char *PhotonTestRestartName = NULL;
@@ -153,7 +153,7 @@ Eint PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
      if necessary. */
 
   LevelHierarchyEntry *Temp, *Temp2;
-  Eint NumberOfCellsSet = 0;
+  int NumberOfCellsSet = 0;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
 

@@ -25,11 +25,11 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
-void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2) {
+void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
   if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
     return;
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-  Eint n, abstype;
+  int n, abstype;
   for (n = 0; n < NumberOfParticles; n++)
     if (ParticleNumber[n] == INT_UNDEFINED) {
       abstype = enzo::abs(ParticleType[n]);
@@ -47,7 +47,7 @@ void grid::SetNewParticleIndex(Eint &NumberCount1, PINT &NumberCount2) {
 #define NO_DEBUG
 
 void grid::SetNewActiveParticleIndex(PINT &next_id) {
-  Eint n;
+  int n;
 
   for (n = 0; n < NumberOfActiveParticles; n++)
     if (ActiveParticles[n]->Identifier == INT_UNDEFINED) {

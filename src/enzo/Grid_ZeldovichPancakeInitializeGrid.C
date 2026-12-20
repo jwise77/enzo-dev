@@ -30,15 +30,15 @@
 
 /* function prototypes */
 
-Eint grid::ZeldovichPancakeInitializeGrid(
-    Eint ZeldovichPancakeDirection, Real ZeldovichPancakeCentralOffset,
+int grid::ZeldovichPancakeInitializeGrid(
+    int ZeldovichPancakeDirection, Real ZeldovichPancakeCentralOffset,
     Real ZeldovichPancakeOmegaBaryonNow, Real ZeldovichPancakeOmegaCDMNow,
     Real ZeldovichPancakeCollapseRedshift, Real ZeldovichPancakeInitialTemperature,
     Real ZeldovichPancakeInitialGasVelocity, Real ZeldovichPancakeInitialUniformBField[]) {
   /* declarations */
 
   Real Amplitude, AmplitudeVel, kx, xLagrange, xEulerian, xEulerianOld;
-  Eint dim, field, i, j, k, index;
+  int dim, field, i, j, k, index;
 
   /* error check */
 
@@ -50,8 +50,8 @@ Eint grid::ZeldovichPancakeInitializeGrid(
 
   const enzo::init::FieldSchema schema = enzo::init::BuildZeldovichPancakeFieldSchema();
   this->ApplyFieldSchema(schema);
-  const Eint vel = schema.find_or_zero(Velocity1);
-  const Eint iTE = schema.find_or_zero(TotalEnergy);
+  const int vel = schema.find_or_zero(Velocity1);
+  const int iTE = schema.find_or_zero(TotalEnergy);
 
   /* Return if this doesn't concern us. */
 
@@ -69,7 +69,7 @@ Eint grid::ZeldovichPancakeInitializeGrid(
 
   /* Determine the size of the fields. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -80,11 +80,11 @@ Eint grid::ZeldovichPancakeInitializeGrid(
 
   /* Find the stride between zones along the pancake direction. */
 
-  Eint Divisor = 1;
+  int Divisor = 1;
   for (dim = 0; dim < ZeldovichPancakeDirection; dim++)
     Divisor *= GridDimension[dim];
 
-  Eint NumberOfZones =
+  int NumberOfZones =
       GridEndIndex[ZeldovichPancakeDirection] - GridStartIndex[ZeldovichPancakeDirection] + 1;
 
   /* Set up particles */
@@ -187,7 +187,7 @@ Eint grid::ZeldovichPancakeInitializeGrid(
   /* Set up particles if needed */
 
   if (ZeldovichPancakeOmegaCDMNow > 0) {
-    Eint ipart = 0;
+    int ipart = 0;
     FLOAT pos0[MAX_DIMENSION], dr[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       dr[dim] = (dim < GridRank) ? CellWidth[dim][0] : DomainRightEdge[dim] - DomainLeftEdge[dim];

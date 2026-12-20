@@ -98,8 +98,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, npart, level, imetal
-        INTG_PREC imethod, procnum, ctype, option, imetalSNIa
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, npart, level, imetal
+        integer(kind=4) imethod, procnum, ctype, option, imetalSNIa
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz), metal(nx,ny,nz)
@@ -112,7 +112,7 @@ c
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
         R_PREC    odthresh, masseff, smthresh, mintdyn
         P_PREC xpold(npart), ypold(npart), zpold(npart)
-        INTG_PREC typeold(npart)
+        integer(kind=4) typeold(npart)
 c
         R_PREC   sformsum
         save   sformsum
@@ -121,7 +121,7 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, n, i_c, j_c, k_c, make_star
+        integer(kind=4)  i, j, k, ii, n, i_c, j_c, k_c, make_star
         R_PREC   div, tdyn, dvx, dvy, dvz
         R_PREC   starfraction, bmass, jeanmass
 c
@@ -137,9 +137,9 @@ c
         if (option .eq. 1) then
           do n=1, npart
             if (typeold(n) .eq. ctype) then
-              i_c = int((xpold(n) - xstart)/dx,IKIND) + 1
-              j_c = int((ypold(n) - ystart)/dx,IKIND) + 1
-              k_c = int((zpold(n) - zstart)/dx,IKIND) + 1
+              i_c = int((xpold(n) - xstart)/dx,4) + 1
+              j_c = int((ypold(n) - ystart)/dx,4) + 1
+              k_c = int((zpold(n) - zstart)/dx,4) + 1
             endif
           enddo
         endif
@@ -193,7 +193,7 @@ c
               starfraction = min(masseff, 0.9_RKIND)
               tdyn = max(tdyn, mintdyn*yr_s/t1)
 c
-              call sm_star_fraction_threshold(bmass, smthresh, 0_IKIND,
+              call sm_star_fraction_threshold(bmass, smthresh, 0,
      &             starfraction, sformsum, make_star)
               if (make_star .eq. 0) goto 10
 c
@@ -313,7 +313,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod, level
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod, level
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), metal(nx,ny,nz), ge(nx,ny,nz)
@@ -323,20 +323,20 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
-        INTG_PREC ctype
+        integer(kind=4) type(npart)
+        integer(kind=4) ctype
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, active, in_bounds
+        integer(kind=4) i, j, k, n, active, in_bounds
         R_PREC mform, energy, sn_param, m_eject, yield, minitial,
      &       dm_cell, delta_metal
 c
 #define NO_KINETIC_FEEDBACK
 #ifdef KINETIC_FEEDBACK
-        INTG_PREC nn
-        INTG_PREC ind_x(7), ind_y(7), ind_z(7)
+        integer(kind=4) nn
+        integer(kind=4) ind_x(7), ind_y(7), ind_z(7)
         data ind_x/0, 1, 0, 0,-1, 0, 0/
         data ind_y/0, 0, 1, 0, 0,-1, 0/
         data ind_z/0, 0, 0, 1, 0, 0,-1/
@@ -373,7 +373,7 @@ c          way.
 c        Calculate mass formed during dt using the Cen & Ostriker integral.
 c
             call sf_cen_ostriker_mform(t, dt, tcp(n), tdp(n), mp(n),
-     &           m_eject, 1_IKIND, minitial, mform, active)
+     &           m_eject, 1, minitial, mform, active)
             if (active .eq. 0) goto 10
 c
 c         Compute index of the cell that the star particle resides in.

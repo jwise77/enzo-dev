@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-Eint grid::DeletePhotonPackages(Eint DeleteHeadPointer) {
+int grid::DeletePhotonPackages(int DeleteHeadPointer) {
   if (DeleteHeadPointer) {
     PhotonPackages.free_arrays();
     FinishedPhotonPackages.free_arrays();

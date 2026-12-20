@@ -39,14 +39,14 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                      Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                      Eint *ddim3, Eint *start1, Eint *start2, Eint *start3,
-                                      Eint *refine1, Eint *refine2, Eint *refine3);
+extern "C" void FORTRAN_NAME(prolong)(Real *source, Real *dest, int *ndim, int *sdim1, int *sdim2,
+                                      int *sdim3, int *ddim1, int *ddim2, int *ddim3, int *start1,
+                                      int *start2, int *start3, int *refine1, int *refine2,
+                                      int *refine3);
 
 /* InterpolateBoundaryFromParent function */
 
-Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
+int grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
   //  return SUCCESS;
   /* If this doesn't concern us, return. */
 
@@ -60,9 +60,9 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
   /* Declarations. */
 
-  Eint ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
+  int ParentOffset[MAX_DIMENSION], ParentStartIndex[MAX_DIMENSION], ParentTempDim[MAX_DIMENSION],
       Refinement[MAX_DIMENSION], ParentDim[MAX_DIMENSION], SubGridExtra[MAX_DIMENSION], dim;
-  [[maybe_unused]] Eint size = 1;
+  [[maybe_unused]] int size = 1;
 
   /* Compute refinement factors. */
 
@@ -162,17 +162,17 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
     ENZO_FAIL("NO GMF in PARENT");
 
   /* Fused nearest-neighbor boundary fill, comoving +1.0 offset, and interior zeroing. */
-  const Eint gdim0 = GravitatingMassFieldDimension[0];
-  const Eint gdim1 = GravitatingMassFieldDimension[1];
-  const Eint gdim2 = GravitatingMassFieldDimension[2];
-  const Eint pdim0 = ParentDim[0];
-  const Eint pdim1 = ParentDim[1];
-  const Eint ex0 = SubGridExtra[0];
-  const Eint ex1 = SubGridExtra[1];
-  const Eint ex2 = SubGridExtra[2];
-  const Eint ex0_hi = gdim0 - ex0;
-  const Eint ex1_hi = gdim1 - ex1;
-  const Eint ex2_hi = gdim2 - ex2;
+  const int gdim0 = GravitatingMassFieldDimension[0];
+  const int gdim1 = GravitatingMassFieldDimension[1];
+  const int gdim2 = GravitatingMassFieldDimension[2];
+  const int pdim0 = ParentDim[0];
+  const int pdim1 = ParentDim[1];
+  const int ex0 = SubGridExtra[0];
+  const int ex1 = SubGridExtra[1];
+  const int ex2 = SubGridExtra[2];
+  const int ex0_hi = gdim0 - ex0;
+  const int ex1_hi = gdim1 - ex1;
+  const int ex2_hi = gdim2 - ex2;
   const Real comov_off = ComovingCoordinates ? Real(1.0) : Real(0.0);
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
@@ -197,27 +197,27 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
       ParentGrid->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       d_src = ParentGrid->GetDeviceGravitatingMassField();
     }
-    const Eint po0 = ParentOffset[0];
-    const Eint po1 = ParentOffset[1];
-    const Eint po2 = ParentOffset[2];
-    const Eint r0 = (GridRank > 0) ? Refinement[0] : 1;
-    const Eint r1 = (GridRank > 1) ? Refinement[1] : 1;
-    const Eint r2 = (GridRank > 2) ? Refinement[2] : 1;
-    const Eint gplane = gdim0 * gdim1;
-    const Eint total = gplane * gdim2;
+    const int po0 = ParentOffset[0];
+    const int po1 = ParentOffset[1];
+    const int po2 = ParentOffset[2];
+    const int r0 = (GridRank > 0) ? Refinement[0] : 1;
+    const int r1 = (GridRank > 1) ? Refinement[1] : 1;
+    const int r2 = (GridRank > 2) ? Refinement[2] : 1;
+    const int gplane = gdim0 * gdim1;
+    const int total = gplane * gdim2;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-      const Eint k = idx / gplane;
-      const Eint rem = idx - k * gplane;
-      const Eint j = rem / gdim0;
-      const Eint i = rem - j * gdim0;
+    enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+      const int k = idx / gplane;
+      const int rem = idx - k * gplane;
+      const int j = rem / gdim0;
+      const int i = rem - j * gdim0;
       if (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi && i >= ex0 && i < ex0_hi) {
         d_dst[idx] = Real(0.0);
       } else {
-        const Eint kp = (k + po2) / r2;
-        const Eint jp = (j + po1) / r1;
-        const Eint ip = (i + po0) / r0;
+        const int kp = (k + po2) / r2;
+        const int jp = (j + po1) / r1;
+        const int ip = (i + po0) / r0;
         const std::size_t pidx =
             (static_cast<std::size_t>(kp) * pdim1 + static_cast<std::size_t>(jp)) * pdim0 +
             static_cast<std::size_t>(ip);
@@ -232,28 +232,28 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 #pragma omp parallel for collapse(2) if (inner_nt > 1 && size >= 32768) num_threads(inner_nt) \
     schedule(static)
 #endif
-    for (Eint k = 0; k < gdim2; k++) {
-      for (Eint j = 0; j < gdim1; j++) {
-        const Eint kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
-        const Eint jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
-        const Eint parentindex = (kparent * pdim1 + jparent) * pdim0;
-        const Eint gbase = (k * gdim1 + j) * gdim0;
+    for (int k = 0; k < gdim2; k++) {
+      for (int j = 0; j < gdim1; j++) {
+        const int kparent = enzo::nint((k + ParentOffset[2]) / Refinement[2]);
+        const int jparent = enzo::nint((j + ParentOffset[1]) / Refinement[1]);
+        const int parentindex = (kparent * pdim1 + jparent) * pdim0;
+        const int gbase = (k * gdim1 + j) * gdim0;
         const bool interior_kj = (k >= ex2 && k < ex2_hi && j >= ex1 && j < ex1_hi);
         if (!interior_kj) {
-          for (Eint i = 0; i < gdim0; i++) {
-            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          for (int i = 0; i < gdim0; i++) {
+            const int iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
             GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
           }
         } else {
-          for (Eint i = 0; i < ex0; i++) {
-            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          for (int i = 0; i < ex0; i++) {
+            const int iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
             GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
           }
-          for (Eint i = ex0; i < ex0_hi; i++) {
+          for (int i = ex0; i < ex0_hi; i++) {
             GravitatingMassField[gbase + i] = Real(0.0);
           }
-          for (Eint i = ex0_hi; i < gdim0; i++) {
-            const Eint iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
+          for (int i = ex0_hi; i < gdim0; i++) {
+            const int iparent = enzo::nint((i + ParentOffset[0]) / Refinement[0]);
             GravitatingMassField[gbase + i] = ParentGMF[parentindex + iparent] + comov_off;
           }
         }
@@ -274,15 +274,15 @@ Eint grid::CopyParentToGravitatingFieldBoundary(grid *ParentGrid) {
 
 #ifdef INTERPOLATE_LINEAR
   if (ComovingCoordinates)
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       GravitatingMassField[i] += 1.0;
 
-  for (Eint k = SubGridExtra[2]; k < GravitatingMassFieldDimension[2] - SubGridExtra[2]; k++)
-    for (Eint j = SubGridExtra[1]; j < GravitatingMassFieldDimension[1] - SubGridExtra[1]; j++) {
-      Eint gravityindex =
+  for (int k = SubGridExtra[2]; k < GravitatingMassFieldDimension[2] - SubGridExtra[2]; k++)
+    for (int j = SubGridExtra[1]; j < GravitatingMassFieldDimension[1] - SubGridExtra[1]; j++) {
+      int gravityindex =
           (k * GravitatingMassFieldDimension[1] + j) * GravitatingMassFieldDimension[0] +
           SubGridExtra[0];
-      for (Eint i = SubGridExtra[0]; i < GravitatingMassFieldDimension[0] - SubGridExtra[0];
+      for (int i = SubGridExtra[0]; i < GravitatingMassFieldDimension[0] - SubGridExtra[0];
            i++, gravityindex++)
         GravitatingMassField[gravityindex] = 0;
     }

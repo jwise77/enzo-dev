@@ -31,18 +31,18 @@
 
 /* function prototypes */
 
-Eint grid::ComputeGammaField(Real *GammaField) {
+int grid::ComputeGammaField(Real *GammaField) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  const Eint size = this->GetGridSize();
+  const int size = this->GetGridSize();
 
   if (MultiSpecies < 2)
 
     /* If molecular hydrogen is not being used, just use monotonic.
        (this should not really be called, but provide it just in case). */
 
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       GammaField[i] = Gamma;
 
   else {
@@ -61,7 +61,7 @@ Eint grid::ComputeGammaField(Real *GammaField) {
     /* Compute Gamma with molecular Hydrogen formula from Omukai & Nishi
        astro-ph/9811308 via centralized enzo::eos::compute_h2_gamma_eff. */
 
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       const Real number_density =
           Real(0.25) * (BaryonField[sp_ctx.species.HeI][i] + BaryonField[sp_ctx.species.HeII][i] +
                         BaryonField[sp_ctx.species.HeIII][i]) +

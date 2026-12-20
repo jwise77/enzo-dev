@@ -33,33 +33,33 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
 std::int32_t compare_star_grid(const void *a, const void *b);
-Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims);
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
+int Enzo_Dims_create(int nnodes, int ndims, int *dims);
+int search_lower_bound(int *arr, int value, int low, int high, int total);
 
 // Remove define.  This method will always be used.
 //#define KEEP_PARTICLES_LOCAL
 
-Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[]) {
+int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]) {
   if (NumberOfGrids == 1)
     return SUCCESS;
 
-  Eint i, j, jstart, jend, dim, grid, proc, DisplacementCount, ThisCount;
+  int i, j, jstart, jend, dim, grid, proc, DisplacementCount, ThisCount;
   Real ExactDims, ExactCount;
 
   /* Assume that the grid was split by Enzo_Dims_create, and create a
      map from grid number to an index that is determined from (i,j,k)
      of the grid partitions. */
 
-  Eint *GridMap = new Eint[NumberOfGrids];
-  Eint *StartIndex[MAX_DIMENSION];
-  Eint Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
-  Eint Rank, grid_num, CenterIndex;
-  Eint GridPosition[MAX_DIMENSION], Dims[MAX_DIMENSION];
+  int *GridMap = new int[NumberOfGrids];
+  int *StartIndex[MAX_DIMENSION];
+  int Layout[MAX_DIMENSION], LayoutTemp[MAX_DIMENSION];
+  int Rank, grid_num, CenterIndex;
+  int GridPosition[MAX_DIMENSION], Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -81,7 +81,7 @@ Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint To
      them. */
 
   for (dim = 0; dim < Rank; dim++) {
-    StartIndex[dim] = new Eint[Layout[dim] + 1];
+    StartIndex[dim] = new int[Layout[dim] + 1];
     ExactDims = Real(TopGridDims[dim]) / Real(Layout[dim]);
     ExactCount = 0.0;
     DisplacementCount = 0;
@@ -107,8 +107,8 @@ Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint To
         GridPosition[dim] = 0;
       } else {
         CenterIndex =
-            Eint(TopGridDims[dim] * (0.5 * (Right[dim] + Left[dim]) - DomainLeftEdge[dim]) /
-                 (DomainRightEdge[dim] - DomainLeftEdge[dim]));
+            int(TopGridDims[dim] * (0.5 * (Right[dim] + Left[dim]) - DomainLeftEdge[dim]) /
+                (DomainRightEdge[dim] - DomainLeftEdge[dim]));
 
         GridPosition[dim] =
             search_lower_bound(StartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
@@ -120,7 +120,7 @@ Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint To
     GridMap[grid_num] = grid;
   }  // ENDFOR grids
 
-  Eint *NumberToMove = new Eint[NumberOfProcessors];
+  int *NumberToMove = new int[NumberOfProcessors];
   star_data *SendList = NULL;
   star_data *SharedList = NULL;
 
@@ -136,17 +136,17 @@ Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint To
 
   /* Generate the list of star moves. */
 
-  Eint Zero = 0;
+  int Zero = 0;
   for (grid = 0; grid < NumberOfGrids; grid++)
     GridPointer[grid]->CommunicationTransferStars(GridPointer, NumberOfGrids, grid, TopGridDims,
                                                   NumberToMove, Zero, Zero, SendList, Layout,
                                                   StartIndex, GridMap, COPY_OUT);
 
-  Eint TotalNumberToMove = 0;
+  int TotalNumberToMove = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
 
-  Eint NumberOfReceives = 0;
+  int NumberOfReceives = 0;
 
   /* Sort by grid number.  We no longer share with other processors
      because the stars are stored locally until
@@ -183,7 +183,7 @@ Eint CommunicationTransferStars(grid *GridPointer[], Eint NumberOfGrids, Eint To
 
 #ifdef UNUSED
   if (NumberOfProcessors > 1) {
-    Eint *AllNumberOfStars = new Eint[NumberOfGrids];
+    int *AllNumberOfStars = new int[NumberOfGrids];
     for (j = 0; j < NumberOfGrids; j++)
       if (GridPointer[j]->ReturnProcessorNumber() == MyProcessorNumber)
         AllNumberOfStars[j] = GridPointer[j]->ReturnNumberOfStars();

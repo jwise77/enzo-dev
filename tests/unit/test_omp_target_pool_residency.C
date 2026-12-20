@@ -60,9 +60,9 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
+int SetDefaultGlobalValues(TopGridData &MetaData);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -82,7 +82,7 @@ struct ScaleAndShiftKernel {
   Real shift;
 
   ENZO_BEGIN_DECLARE_TARGET
-  inline void operator()(enzo::Int i) const noexcept {
+  inline void operator()(int i) const noexcept {
     const Real v = data[i];
     data[i] = enzo::max(Real(0.0), enzo::abs(v) * scale + shift);
   }
@@ -93,7 +93,7 @@ struct MinValueKernel {
   const Real *data;
 
   ENZO_BEGIN_DECLARE_TARGET
-  inline Real operator()(enzo::Int i) const noexcept { return data[i]; }
+  inline Real operator()(int i) const noexcept { return data[i]; }
   ENZO_END_DECLARE_TARGET
 };
 
@@ -101,7 +101,7 @@ struct SumValueKernel {
   const Real *data;
 
   ENZO_BEGIN_DECLARE_TARGET
-  inline double operator()(enzo::Int i) const noexcept { return static_cast<double>(data[i]); }
+  inline double operator()(int i) const noexcept { return static_cast<double>(data[i]); }
   ENZO_END_DECLARE_TARGET
 };
 
@@ -111,9 +111,9 @@ struct TileScratch {
 
 struct BrickAccumKernel {
   Real *slab;
-  enzo::Int stride;
-  enzo::Int nx;
-  enzo::Int ny;
+  int stride;
+  int nx;
+  int ny;
   Real factor;
 
   ENZO_BEGIN_DECLARE_TARGET
@@ -123,14 +123,14 @@ struct BrickAccumKernel {
       enzo::exec::latch_device_error(err_flag, 1);
       return;
     }
-    const enzo::Int f_off = b.patch_id * stride;
-    for (enzo::Int k = b.k0; k < b.k0 + b.nk; ++k) {
-      for (enzo::Int j = b.j0; j < b.j0 + b.nj; ++j) {
-        const enzo::Int row_base = f_off + (k * ny + j) * nx + b.i0;
-        for (enzo::Int ii = 0; ii < b.ni; ++ii) {
+    const int f_off = b.patch_id * stride;
+    for (int k = b.k0; k < b.k0 + b.nk; ++k) {
+      for (int j = b.j0; j < b.j0 + b.nj; ++j) {
+        const int row_base = f_off + (k * ny + j) * nx + b.i0;
+        for (int ii = 0; ii < b.ni; ++ii) {
           scratch.buf[ii] = slab[row_base + ii] * factor + Real(1.0);
         }
-        for (enzo::Int ii = 0; ii < b.ni; ++ii) {
+        for (int ii = 0; ii < b.ni; ++ii) {
           slab[row_base + ii] = scratch.buf[ii];
         }
       }
@@ -153,9 +153,9 @@ struct BrickAccumKernel {
 // to expose consumer GPU FP64 (1:32) vs FP32 throughput differences directly.
 struct BrickComputeDenseKernel {
   Real *slab;
-  enzo::Int stride;
-  enzo::Int nx;
-  enzo::Int ny;
+  int stride;
+  int nx;
+  int ny;
 
   ENZO_BEGIN_DECLARE_TARGET
   inline void exec_cell_range(const enzo::exec::BrickDescriptor &b, TileScratch &scratch,
@@ -167,11 +167,11 @@ struct BrickComputeDenseKernel {
     const Real gamma_m1 = Real(0.6666667);
     const Real exp_adiab = Real(0.2);
     const Real floor_val = Real(1e-6);
-    const enzo::Int f_off = b.patch_id * stride;
-    for (enzo::Int k = b.k0; k < b.k0 + b.nk; ++k) {
-      for (enzo::Int j = b.j0; j < b.j0 + b.nj; ++j) {
-        const enzo::Int row_base = f_off + (k * ny + j) * nx + b.i0;
-        for (enzo::Int ii = 0; ii < b.ni; ++ii) {
+    const int f_off = b.patch_id * stride;
+    for (int k = b.k0; k < b.k0 + b.nk; ++k) {
+      for (int j = b.j0; j < b.j0 + b.nj; ++j) {
+        const int row_base = f_off + (k * ny + j) * nx + b.i0;
+        for (int ii = 0; ii < b.ni; ++ii) {
           Real v = enzo::max(floor_val, slab[row_base + ii]);
           for (int r = 0; r < 12; ++r) {
             const Real cs = enzo::sqrt(gamma_m1 * v + Real(1.0));
@@ -180,7 +180,7 @@ struct BrickComputeDenseKernel {
           }
           scratch.buf[ii] = v;
         }
-        for (enzo::Int ii = 0; ii < b.ni; ++ii) {
+        for (int ii = 0; ii < b.ni; ++ii) {
           slab[row_base + ii] = scratch.buf[ii];
         }
       }
@@ -239,11 +239,11 @@ void TestAlignmentAndHostPool() {
 
 void TestGridContiguousSlabsAndSafeOps() {
   // Odd AMR dimension (16 active + 6 ghost = 22 -> 10648 elements, not 128B aligned).
-  Eint dims[3] = {22, 22, 22};
+  int dims[3] = {22, 22, 22};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
-  const Eint size = dims[0] * dims[1] * dims[2];
-  const Eint expected_stride = grid::ComputePaddedFieldStride(size);
+  const int size = dims[0] * dims[1] * dims[2];
+  const int expected_stride = grid::ComputePaddedFieldStride(size);
   REQUIRE((static_cast<std::size_t>(expected_stride) * sizeof(Real)) %
               enzo::target::kSlabAlignBytes ==
           0);
@@ -259,8 +259,8 @@ void TestGridContiguousSlabsAndSafeOps() {
   grid g;
   g.PrepareGrid(3, dims, left, right, 0);
 
-  Eint init_types[8] = {Density,   TotalEnergy, Velocity1, Velocity2,
-                        Velocity3, Bfield1,     Bfield2,   Bfield3};
+  int init_types[8] = {Density,   TotalEnergy, Velocity1, Velocity2,
+                       Velocity3, Bfield1,     Bfield2,   Bfield3};
   REQUIRE(g.AddFields(init_types, 8) == SUCCESS);
 
   // Also test AllocateGrids() path (allocates both BaryonSlab and MHDFieldSlab).
@@ -286,7 +286,7 @@ void TestGridContiguousSlabsAndSafeOps() {
 
   // Initialize field values for parity checks across CopyToOld, AddFields, DeleteObsoleteFields,
   // and MHDCT in-place energy toggle.
-  for (Eint i = 0; i < size; ++i) {
+  for (int i = 0; i < size; ++i) {
     dens[i] = Real(2.0);
     te[i] = Real(10.0) + Real(i % 17);
     vx[i] = Real(0.25);
@@ -315,7 +315,7 @@ void TestGridContiguousSlabsAndSafeOps() {
   REQUIRE(g.GetOldBaryonSlabHost()[expected_stride + 5] == Real(15.0));
 
   // Test AddFields dynamically grows BaryonSlab while preserving existing data and alignment.
-  Eint extra_types[2] = {Metallicity, ExtraType0};
+  int extra_types[2] = {Metallicity, ExtraType0};
   REQUIRE(g.AddFields(extra_types, 2) == SUCCESS);
   REQUIRE(g.ReturnNumberOfBaryonFields() == 10);
   REQUIRE(g.AccessDensity() == g.GetBaryonSlabHost());
@@ -326,7 +326,7 @@ void TestGridContiguousSlabsAndSafeOps() {
   REQUIRE(std::fabs(static_cast<double>(g.AccessTotalEnergy()[5] - Real(15.0))) < 1e-5);
 
   // Test DeleteObsoleteFields frees safely without heap corruption and repacks contiguously.
-  Eint obs[1] = {Metallicity};
+  int obs[1] = {Metallicity};
   REQUIRE(g.DeleteObsoleteFields(obs, 1) == SUCCESS);
   REQUIRE(g.ReturnNumberOfBaryonFields() == 9);
   REQUIRE(g.AccessDensity() == g.GetBaryonSlabHost());
@@ -348,11 +348,11 @@ void TestGridContiguousSlabsAndSafeOps() {
 }
 
 void TestResidencyAndDualExec() {
-  Eint dims[3] = {22, 14, 14};
+  int dims[3] = {22, 14, 14};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
-  const Eint size = dims[0] * dims[1] * dims[2];
-  const Eint stride = grid::ComputePaddedFieldStride(size);
+  const int size = dims[0] * dims[1] * dims[2];
+  const int stride = grid::ComputePaddedFieldStride(size);
 
   HydroMethod = PPM_DirectEuler;
   UseMHDCT = FALSE;
@@ -366,11 +366,11 @@ void TestResidencyAndDualExec() {
   {
     grid g_cpu;
     g_cpu.PrepareGrid(3, dims, left, right, 0);
-    Eint ftypes[2] = {Density, TotalEnergy};
+    int ftypes[2] = {Density, TotalEnergy};
     REQUIRE(g_cpu.AddFields(ftypes, 2) == SUCCESS);
 
     Real *h_slab = g_cpu.GetBaryonSlabHost();
-    for (Eint i = 0; i < size; ++i) {
+    for (int i = 0; i < size; ++i) {
       h_slab[i] = Real(-1.0) * Real(1 + (i % 7));
       h_slab[stride + i] = Real(2.0) + Real(i % 5);
     }
@@ -390,8 +390,8 @@ void TestResidencyAndDualExec() {
     REQUIRE(std::fabs(static_cast<double>(min_v - Real(2.5))) < 1e-5);
 
     std::vector<enzo::exec::BrickDescriptor> bricks;
-    for (Eint k = 0; k < dims[2]; k += 7) {
-      for (Eint j = 0; j < dims[1]; j += 7) {
+    for (int k = 0; k < dims[2]; k += 7) {
+      for (int j = 0; j < dims[1]; j += 7) {
         bricks.push_back(enzo::exec::BrickDescriptor{1, 0, j, k, dims[0], 7, 7});
       }
     }
@@ -399,7 +399,7 @@ void TestResidencyAndDualExec() {
     enzo::exec::BrickView bv;
     bv.h_bricks = bricks.data();
     bv.d_bricks = nullptr;
-    bv.num_bricks = static_cast<enzo::Int>(bricks.size());
+    bv.num_bricks = static_cast<int>(bricks.size());
     bv.total_cells = size;
     bv.h_err_flag = &h_err;
     bv.d_err_flag = nullptr;
@@ -410,7 +410,7 @@ void TestResidencyAndDualExec() {
     const double cpu_sum =
         enzo::exec::parallel_reduce_sum(size, 0.0, pol, SumValueKernel{h_slab + stride});
     double expected_sum = 0.0;
-    for (Eint i = 0; i < size; ++i) {
+    for (int i = 0; i < size; ++i) {
       expected_sum += static_cast<double>(Real(3.0) * (Real(2.0) + Real(i % 5)) + Real(1.0));
     }
     REQUIRE(std::fabs(cpu_sum - expected_sum) < 1e-3 * expected_sum);
@@ -450,11 +450,11 @@ void TestResidencyAndDualExec() {
     {
       grid g_dev;
       g_dev.PrepareGrid(3, dims, left, right, 0);
-      Eint ftypes[2] = {Density, TotalEnergy};
+      int ftypes[2] = {Density, TotalEnergy};
       REQUIRE(g_dev.AddFields(ftypes, 2) == SUCCESS);
 
       Real *h_slab = g_dev.GetBaryonSlabHost();
-      for (Eint i = 0; i < size; ++i) {
+      for (int i = 0; i < size; ++i) {
         h_slab[i] = Real(-1.0) * Real(1 + (i % 7));
         h_slab[stride + i] = Real(2.0) + Real(i % 5);
         ref_sum += static_cast<double>(Real(3.0) * (Real(2.0) + Real(i % 5)) + Real(1.0));
@@ -506,8 +506,8 @@ void TestResidencyAndDualExec() {
       REQUIRE(std::fabs(static_cast<double>(dev_min - Real(2.5))) < 1e-5);
 
       std::vector<enzo::exec::BrickDescriptor> bricks;
-      for (Eint k = 0; k < dims[2]; k += 7) {
-        for (Eint j = 0; j < dims[1]; j += 7) {
+      for (int k = 0; k < dims[2]; k += 7) {
+        for (int j = 0; j < dims[1]; j += 7) {
           bricks.push_back(enzo::exec::BrickDescriptor{1, 0, j, k, dims[0], 7, 7});
         }
       }
@@ -530,7 +530,7 @@ void TestResidencyAndDualExec() {
       enzo::exec::BrickView bv;
       bv.h_bricks = bricks.data();
       bv.d_bricks = d_bricks;
-      bv.num_bricks = static_cast<enzo::Int>(bricks.size());
+      bv.num_bricks = static_cast<int>(bricks.size());
       bv.total_cells = size;
       bv.h_err_flag = &h_err;
       bv.d_err_flag = d_err;
@@ -583,7 +583,7 @@ void TestResidencyAndDualExec() {
       const enzo::device_pool::PoolStats before_reuse = enzo::device_pool::stats();
       grid g_reuse;
       g_reuse.PrepareGrid(3, dims, left, right, 0);
-      Eint ftypes[2] = {Density, TotalEnergy};
+      int ftypes[2] = {Density, TotalEnergy};
       REQUIRE(g_reuse.AddFields(ftypes, 2) == SUCCESS);
       g_reuse.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
       const enzo::device_pool::PoolStats after_reuse = enzo::device_pool::stats();
@@ -595,12 +595,12 @@ void TestResidencyAndDualExec() {
 
 void RunPhase0Benchmark() {
   // Realistic single AMR patch: 64^3 active + 3 ghost zones per face = 70^3 cells x 6 fields.
-  Eint dims[3] = {70, 70, 70};
+  int dims[3] = {70, 70, 70};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
-  const Eint size = dims[0] * dims[1] * dims[2];
-  const Eint nfields = 6;
-  const Eint stride = grid::ComputePaddedFieldStride(size);
+  const int size = dims[0] * dims[1] * dims[2];
+  const int nfields = 6;
+  const int stride = grid::ComputePaddedFieldStride(size);
   const std::size_t slab_bytes =
       static_cast<std::size_t>(nfields) * static_cast<std::size_t>(stride) * sizeof(Real);
   const int n_iters = 20;
@@ -611,23 +611,23 @@ void RunPhase0Benchmark() {
 
   grid g;
   g.PrepareGrid(3, dims, left, right, 0);
-  Eint ftypes[6] = {Density, TotalEnergy, InternalEnergy, Velocity1, Velocity2, Velocity3};
+  int ftypes[6] = {Density, TotalEnergy, InternalEnergy, Velocity1, Velocity2, Velocity3};
   REQUIRE(g.AddFields(ftypes, nfields) == SUCCESS);
 
   Real *h_slab = g.GetBaryonSlabHost();
-  for (Eint f = 0; f < nfields; ++f) {
+  for (int f = 0; f < nfields; ++f) {
     Real *ptr = h_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
-    for (Eint i = 0; i < size; ++i) {
+    for (int i = 0; i < size; ++i) {
       ptr[i] = Real(1.0) + Real((i + f) % 13) * Real(0.01);
     }
   }
 
   // Partition all 6 fields into uniform bricks of size (35 x 7 x 7) <= 64 cells in x.
   std::vector<enzo::exec::BrickDescriptor> bricks;
-  for (Eint f = 0; f < nfields; ++f) {
-    for (Eint k = 0; k < dims[2]; k += 7) {
-      for (Eint j = 0; j < dims[1]; j += 7) {
-        for (Eint i = 0; i < dims[0]; i += 35) {
+  for (int f = 0; f < nfields; ++f) {
+    for (int k = 0; k < dims[2]; k += 7) {
+      for (int j = 0; j < dims[1]; j += 7) {
+        for (int i = 0; i < dims[0]; i += 35) {
           bricks.push_back(enzo::exec::BrickDescriptor{f, i, j, k, 35, 7, 7});
         }
       }
@@ -675,7 +675,7 @@ void RunPhase0Benchmark() {
   enzo::exec::BrickView bv;
   bv.h_bricks = bricks.data();
   bv.d_bricks = d_bricks;
-  bv.num_bricks = static_cast<enzo::Int>(bricks.size());
+  bv.num_bricks = static_cast<int>(bricks.size());
   bv.total_cells = size * nfields;
   bv.h_err_flag = &h_err;
   bv.d_err_flag = d_err;
@@ -865,16 +865,16 @@ void TestClampedD2HAndConcurrentReadOnly() {
 
   // Concurrent OpenMP RequireOnHost(..., kReadOnly) thread-safety test.
   grid g;
-  Eint dims[3] = {8, 8, 8};
+  int dims[3] = {8, 8, 8};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
   g.PrepareGrid(3, dims, left, right, 0);
   g.SetProcessorNumber(0);
-  Eint ftypes[1] = {Density};
+  int ftypes[1] = {Density};
   g.AddFields(ftypes, 1);
   Real *dens = g.AccessDensity();
-  const Eint ncells = dims[0] * dims[1] * dims[2];
-  for (Eint i = 0; i < ncells; ++i) {
+  const int ncells = dims[0] * dims[1] * dims[2];
+  for (int i = 0; i < ncells; ++i) {
     dens[i] = Real(1.0) + static_cast<Real>(i);
   }
   g.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -886,7 +886,7 @@ void TestClampedD2HAndConcurrentReadOnly() {
   for (int t = 0; t < 16; ++t) {
     g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const Real *d_host = g.AccessDensity();
-    for (Eint i = 0; i < ncells; ++i) {
+    for (int i = 0; i < ncells; ++i) {
       if (d_host[i] != Real(1.0) + static_cast<Real>(i)) {
         err += 1;
         break;
@@ -995,23 +995,23 @@ void TestSlabCapacityGrowthTailResidency() {
 
   // Verify grid slab growth via EnsureBaryonSlabCapacity preserves fields & clears new slots.
   grid g;
-  Eint dims[3] = {8, 8, 8};
+  int dims[3] = {8, 8, 8};
   FLOAT left[3] = {0.0, 0.0, 0.0};
   FLOAT right[3] = {1.0, 1.0, 1.0};
   g.PrepareGrid(3, dims, left, right, 0);
   g.SetProcessorNumber(0);
-  Eint ftypes[1] = {Density};
+  int ftypes[1] = {Density};
   g.AddFields(ftypes, 1);
   Real *dens = g.AccessDensity();
-  const Eint ncells = dims[0] * dims[1] * dims[2];
-  for (Eint i = 0; i < ncells; ++i) {
+  const int ncells = dims[0] * dims[1] * dims[2];
+  for (int i = 0; i < ncells; ++i) {
     dens[i] = Real(2.5);
   }
   g.EnsureBaryonSlabCapacity(3, ncells, 1);
   dens = g.AccessDensity();
   const Real *slab = g.GetBaryonSlabHost();
-  const Eint stride = g.GetBaryonFieldStride();
-  for (Eint i = 0; i < ncells; ++i) {
+  const int stride = g.GetBaryonFieldStride();
+  for (int i = 0; i < ncells; ++i) {
     if (dens[i] != Real(2.5) || slab[stride + i] != Real(0.0) ||
         slab[2 * stride + i] != Real(0.0)) {
       std::fprintf(stderr, "FAIL: EnsureBaryonSlabCapacity growth corrupted slot values\n");

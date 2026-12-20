@@ -57,7 +57,7 @@
 #include "EnzoTarget.h"
 #include "star/StarFeedbackKernels.h"
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(status);
 }
 
@@ -227,7 +227,7 @@ int main(int argc, char **argv) {
     std::vector<enzo::Coord> px(npart), py(npart), pz(npart);
     std::vector<enzo::Real> vx(npart), vy(npart), vz(npart), pm_cpu(npart), a0(npart), a1(npart),
         a2(npart);
-    std::vector<enzo::Int> pt(npart);
+    std::vector<int> pt(npart);
     const enzo::Coord dx = enzo::Coord(1.0) / static_cast<enzo::Coord>(N);
     for (int p = 0; p < npart; p++) {
       px[p] = enzo::Coord(0.25) + enzo::Coord(0.5) * (static_cast<enzo::Coord>(p % 8) / 8.0);
@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
       void *d_sl = acq(slab_bytes);
       const std::size_t cb = npart * sizeof(enzo::Coord);
       const std::size_t rb = npart * sizeof(enzo::Real);
-      const std::size_t ib = npart * sizeof(enzo::Int);
+      const std::size_t ib = npart * sizeof(int);
       void *d_px = acq(cb), *d_py = acq(cb), *d_pz = acq(cb);
       void *d_vx = acq(rb), *d_vy = acq(rb), *d_vz = acq(rb);
       void *d_pm = acq(rb), *d_pt = acq(ib), *d_a0 = acq(rb), *d_a1 = acq(rb), *d_a2 = acq(rb);
@@ -331,7 +331,7 @@ int main(int argc, char **argv) {
                                     enzo::target::FieldGroupIndex::kParticles);
 
       act_gpu = enzo::star::CountActiveNormalStarsDevice(
-          static_cast<const enzo::Real *>(d_pm), static_cast<const enzo::Int *>(d_pt),
+          static_cast<const enzo::Real *>(d_pm), static_cast<const int *>(d_pt),
           static_cast<const enzo::Real *>(d_a0), static_cast<const enzo::Real *>(d_a1), npart,
           fb.time, fb.star_type, true);
       jb_gpu = enzo::star::RunNormalStarFeedbackDevice(
@@ -339,7 +339,7 @@ int main(int argc, char **argv) {
           static_cast<const enzo::Coord *>(d_py), static_cast<const enzo::Coord *>(d_pz),
           static_cast<const enzo::Real *>(d_vx), static_cast<const enzo::Real *>(d_vy),
           static_cast<const enzo::Real *>(d_vz), static_cast<enzo::Real *>(d_pm),
-          static_cast<const enzo::Int *>(d_pt), static_cast<const enzo::Real *>(d_a0),
+          static_cast<const int *>(d_pt), static_cast<const enzo::Real *>(d_a0),
           static_cast<const enzo::Real *>(d_a1), static_cast<const enzo::Real *>(d_a2), npart, fb,
           true);
 

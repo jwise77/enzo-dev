@@ -37,10 +37,10 @@
 #define MIN_TEMP 1.0    // minimum temperature [K]
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local) {
+int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RHIonizationSteepInitialize routine\n");
@@ -63,7 +63,7 @@ Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   Real RadHydroInitialFractionHII = 0.0;
   Real RadHydroInitialFractionHeII = 0.0;
   Real RadHydroInitialFractionHeIII = 0.0;
-  Eint RadHydroChemistry = 1;
+  int RadHydroChemistry = 1;
 
   // overwrite input from RadHydroParamFile file, if it exists
   if (MetaData.RadHydroParameterFname != NULL) {

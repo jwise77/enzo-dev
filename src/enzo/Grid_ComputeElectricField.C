@@ -136,20 +136,20 @@ inline void SSSe(Real *BsL, Real *BsR, Real WindDirection) {
   }
 }
 
-Eint grid::ComputeElectricField(Real dT, Real **Fluxes) {
+int grid::ComputeElectricField(Real dT, Real **Fluxes) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kMhdCt,
                         enzo::target::AccessMode::kReadWrite);
   }
   //loop variables.
-  Eint i, j, k, dimX, dimY, dimZ, flag;
-  Eint EndX = 1, EndY = 1, EndZ = 1;
+  int i, j, k, dimX, dimY, dimZ, flag;
+  int EndX = 1, EndY = 1, EndZ = 1;
 
   //Permutation variables.
-  Eint C1, C2, C3, C4;  // Cell centered fields.
-  Eint B1, B2, B3, B4;  // Face centered Mag. Field.
-  Eint F1, F2, F3, F4;  // Face centered flux.
-  Eint Edex;            // Corner centered field being updated.
+  int C1, C2, C3, C4;  // Cell centered fields.
+  int B1, B2, B3, B4;  // Face centered Mag. Field.
+  int F1, F2, F3, F4;  // Face centered flux.
+  int Edex;            // Corner centered field being updated.
 
   //inverse timestep.
   Real dTi = 1.0 / dT;
@@ -166,14 +166,14 @@ Eint grid::ComputeElectricField(Real dT, Real **Fluxes) {
   }
 
   // Cell Centered Offsets.  Used for cell centered quantities as well as fluxes.
-  Eint Dc[3][2] = {{GridDimension[0], GridDimension[0] * GridDimension[1]},
-                   {GridDimension[0] * GridDimension[1], 1},
-                   {1, GridDimension[0]}};
+  int Dc[3][2] = {{GridDimension[0], GridDimension[0] * GridDimension[1]},
+                  {GridDimension[0] * GridDimension[1], 1},
+                  {1, GridDimension[0]}};
 
   // Face centered offsets.  Used for the face centered magnetic field
-  Eint Db[3][2] = {{GridDimension[0], GridDimension[0] * (GridDimension[1] + 1)},
-                   {(GridDimension[0] + 1) * GridDimension[1], 1},
-                   {1, GridDimension[0] + 1}};
+  int Db[3][2] = {{GridDimension[0], GridDimension[0] * (GridDimension[1] + 1)},
+                  {(GridDimension[0] + 1) * GridDimension[1], 1},
+                  {1, GridDimension[0] + 1}};
 
   // size of CellCentered (BaryonField) array.
   // and PPML_B indicies.  These are cyclicly permuted, just like the
@@ -184,21 +184,21 @@ Eint grid::ComputeElectricField(Real dT, Real **Fluxes) {
   //
   // Li_B indicies are the relevant elements in the flux array.
 
-  Eint Li_B[3][2] = {{1, 1}, {1, 0}, {0, 0}};
+  int Li_B[3][2] = {{1, 1}, {1, 0}, {0, 0}};
   //Pointers (and one macro) for brevity.
 
-  Eint ElectricStart[MAX_DIMENSION], ElectricEnd[MAX_DIMENSION];
+  int ElectricStart[MAX_DIMENSION], ElectricEnd[MAX_DIMENSION];
 
-  for (Eint dim = GridRank; dim < MAX_DIMENSION; dim++) {
+  for (int dim = GridRank; dim < MAX_DIMENSION; dim++) {
     ElectricStart[dim] = GridStartIndex[dim];
     ElectricEnd[dim] = GridEndIndex[dim];
   }
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     ElectricStart[dim] = 1;
     ElectricEnd[dim] = GridDimension[dim] - 2;
   }
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num);
 
   Real *Bc[3] = {BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num]};

@@ -13,7 +13,7 @@
 ! zfft1d( r, n, isign, wsave )
 
 ! r(n)  CMPLX_PREC / double CMPLX_PREC
-! n     INTG_PREC must be power of 2
+! n     integer(kind=4) must be power of 2
 ! wsave CMPLX_PREC / double CMPLX_PREC  array((3*n)/2)
 
 #ifdef MKL
@@ -26,10 +26,10 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
-        INTG_PREC :: power_of_2
+        integer(kind=4) :: power_of_2
 
         real*4 :: factor
         real*4 :: scale
@@ -65,10 +65,10 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
-        INTG_PREC :: power_of_2
+        integer(kind=4) :: power_of_2
 
         real(kind=real64) :: factor
         real(kind=real64) :: scale
@@ -104,7 +104,7 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: n1, idir
+        integer(kind=4), intent(in) :: n1, idir
         CMPLX_PREC, intent(inout) :: x(n1)
 
         write (error_unit, '("MKL stride 1 FFT error")')

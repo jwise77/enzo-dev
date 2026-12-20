@@ -27,7 +27,7 @@
 
 #define INCLUDE_GHOST_ZONES
 
-Eint grid::AddBaryonsToGravitatingMassField() {
+int grid::AddBaryonsToGravitatingMassField() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kGravMass | enzo::target::kBaryons,
                         enzo::target::AccessMode::kReadWrite);
@@ -38,11 +38,11 @@ Eint grid::AddBaryonsToGravitatingMassField() {
   if (NumberOfBaryonFields == 0 || MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint dim, i, j, k;
+  int dim, i, j, k;
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
   }
@@ -55,7 +55,7 @@ Eint grid::AddBaryonsToGravitatingMassField() {
 
   /* Compute Offset between baryon field and GravitatingMassField. */
 
-  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
+  int Offset[MAX_DIMENSION] = {0, 0, 0};
   for (dim = 0; dim < GridRank; dim++) {
     Offset[dim] =
         enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldLeftEdge[dim]) / CellWidth[dim][0]);
@@ -64,14 +64,14 @@ Eint grid::AddBaryonsToGravitatingMassField() {
     }
   }
   /* Quantum: Check whether FDM is turned on */
-  Eint FDMDensNum = 0;
+  int FDMDensNum = 0;
   if (QuantumPressure == 1) {
     FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
   }
 
   /* Loop over mesh, adding to field. */
 
-  Eint gmfindex, index = 0;
+  int gmfindex, index = 0;
 
 #ifdef INCLUDE_GHOST_ZONES
 

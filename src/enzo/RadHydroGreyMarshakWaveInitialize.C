@@ -31,10 +31,10 @@
 #include "EnzoTableBroadcast.h"
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                       TopGridData &MetaData, Eint local) {
+int RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                      TopGridData &MetaData, int local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RadHydroGreyMarshakWaveInitialize routine\n");
@@ -47,7 +47,7 @@ Eint RadHydroGreyMarshakWaveInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry
   Real RadHydroDensity = 1.0;
   Real RadHydroGasEnergy = 1.0;
   Real RadHydroRadEnergy = 1.0;
-  Eint GreyMarshDir = 0;
+  int GreyMarshDir = 0;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];

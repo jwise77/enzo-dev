@@ -23,7 +23,7 @@ Real ActiveParticleType_Kravtsov::DensityThreshold = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::StarFormationTimeConstant = FLOAT_UNDEFINED;
 Real ActiveParticleType_Kravtsov::MinimumStarMass = FLOAT_UNDEFINED;
 
-Eint ActiveParticleType_Kravtsov::InitializeParticleType(void) {
+int ActiveParticleType_Kravtsov::InitializeParticleType(void) {
   DensityThreshold = StarMakerOverDensityThreshold;
   StarFormationTimeConstant = StarMakerMinimumDynamicalTime;
   MinimumStarMass = StarMakerMinimumMass;
@@ -44,8 +44,8 @@ Eint ActiveParticleType_Kravtsov::InitializeParticleType(void) {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
-                                                    ActiveParticleFormationData &supp_data) {
+int ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
+                                                   ActiveParticleFormationData &supp_data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -63,10 +63,10 @@ Eint ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
 
   bool HasMetalField = (supp_data.MetalNum != -1 || supp_data.ColourNum != -1);
 
-  Eint GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
+  int GridDimension[3] = {tg->GridDimension[0], tg->GridDimension[1], tg->GridDimension[2]};
 
   Real gasfrac, starmass, densthresh, timeconstant;
-  Eint i, j, k, index;
+  int i, j, k, index;
 
   // calculate density threshold.  odthresh is in proper particles per
   // cc and (d1/mproton) gives the mean density of the universe in

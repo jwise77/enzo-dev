@@ -23,8 +23,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                       LevelHierarchyEntry *LevelArray[], Eint level) {
+int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                      LevelHierarchyEntry *LevelArray[], int level) {
   /* Loop over all grids in list (including self). */
 
   LevelHierarchyEntry *Temp = LevelArray[level];

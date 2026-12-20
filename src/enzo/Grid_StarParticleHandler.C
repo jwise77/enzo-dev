@@ -50,25 +50,24 @@ std::uint64_t mt_random();
 
 namespace {
 
-inline void pop3_color_maker_host(Eint nx, Eint ny, Eint nz, const Real *d, const Real *u,
+inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const Real *u,
                                   const Real *v, const Real *w, const Real *r, Real dx, FLOAT t,
-                                  Real d1, [[maybe_unused]] Real x1, Eint nmax, FLOAT xstart,
-                                  FLOAT ystart, FLOAT zstart, Eint ibuff, hydro_method imethod,
-                                  Real odthresh, Eint &np, FLOAT *xp, FLOAT *yp, FLOAT *zp,
-                                  Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Eint *type,
-                                  Eint ctype) {
-  auto idx = [nx, ny](Eint i, Eint j, Eint k) -> Eint { return (k * ny + j) * nx + i; };
+                                  Real d1, [[maybe_unused]] Real x1, int nmax, FLOAT xstart,
+                                  FLOAT ystart, FLOAT zstart, int ibuff, hydro_method imethod,
+                                  Real odthresh, int &np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                                  Real *vp, Real *wp, Real *mp, Real *tcp, int *type, int ctype) {
+  auto idx = [nx, ny](int i, int j, int k) -> int { return (k * ny + j) * nx + i; };
   [[maybe_unused]] const double m1 = static_cast<double>(x1 * dx) * static_cast<double>(x1 * dx) *
                                      static_cast<double>(x1 * dx) * static_cast<double>(d1) /
                                      enzo::phys::SolarMass;
-  Eint ii = np;
+  int ii = np;
   const bool is_zeus = (imethod == Zeus_Hydro);
   const FLOAT fdx = static_cast<FLOAT>(dx);
 
-  for (Eint k = ibuff; k < nz - ibuff; k++) {
-    for (Eint j = ibuff; j < ny - ibuff; j++) {
-      for (Eint i = ibuff; i < nx - ibuff; i++) {
-        const Eint c = idx(i, j, k);
+  for (int k = ibuff; k < nz - ibuff; k++) {
+    for (int j = ibuff; j < ny - ibuff; j++) {
+      for (int i = ibuff; i < nx - ibuff; i++) {
+        const int c = idx(i, j, k);
         if (r[c] != Real(0))
           continue;
         if (d[c] * d1 < odthresh)
@@ -84,9 +83,9 @@ inline void pop3_color_maker_host(Eint nx, Eint ny, Eint nz, const Real *d, cons
         yp[ii] = ystart + (static_cast<FLOAT>(j) + static_cast<FLOAT>(0.5)) * fdx;
         zp[ii] = zstart + (static_cast<FLOAT>(k) + static_cast<FLOAT>(0.5)) * fdx;
 
-        const Eint xm = idx(i - 1, j, k), xp1 = idx(i + 1, j, k);
-        const Eint ym = idx(i, j - 1, k), yp1 = idx(i, j + 1, k);
-        const Eint zm = idx(i, j, k - 1), zp1 = idx(i, j, k + 1);
+        const int xm = idx(i - 1, j, k), xp1 = idx(i + 1, j, k);
+        const int ym = idx(i, j - 1, k), yp1 = idx(i, j + 1, k);
+        const int zm = idx(i, j, k - 1), zp1 = idx(i, j, k + 1);
         const Real dsum = d[c] + d[xm] + d[xp1] + d[ym] + d[yp1] + d[zm] + d[zp1];
 
         if (is_zeus) {
@@ -139,252 +138,250 @@ inline void pop3_color_maker_host(Eint nx, Eint ny, Eint nz, const Real *d, cons
 }  // namespace
 
 extern "C" void FORTRAN_NAME(star_maker2)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *h2, Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z,
-    Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart,
-    FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod, Eint *tindsf, Real *mintdyn,
-    Eint *veldivcrit, Eint *selfboundcrit, Eint *thermalcrit, Eint *usejeans, Eint *h2crit,
-    Real *odthresh, Real *masseff, Real *smthresh, Real *tempthresh, Eint *level, Eint *np,
-    FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *imetalSNIa, Real *metalSNIa, Real *metalfSNIa);
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w, Real *h2,
+    Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, int *procnum,
+    Real *d1, Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
+    int *ibuff, int *imetal, hydro_method *imethod, int *tindsf, Real *mintdyn, int *veldivcrit,
+    int *selfboundcrit, int *thermalcrit, int *usejeans, int *h2crit, Real *odthresh, Real *masseff,
+    Real *smthresh, Real *tempthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp,
+    Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *imetalSNIa,
+    Real *metalSNIa, Real *metalfSNIa);
 
 extern "C" void FORTRAN_NAME(star_maker3mom)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
     Real *cooltime, Real *dt, Real *r, Real *metal, Real *zfield1, Real *zfield2, Real *dx,
-    FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod,
-    Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, Eint *level, Eint *np, FLOAT *xp,
+    FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal, hydro_method *imethod,
+    Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, int *level, int *np, FLOAT *xp,
     FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *imetalSNIa, Real *metalSNIa, Real *metalfSNIa, Real *exptime);
+    Real *metalf, int *imetalSNIa, Real *metalSNIa, Real *metalfSNIa, Real *exptime);
 
 extern "C" void FORTRAN_NAME(star_maker3)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
     Real *cooltime, Real *dt, Real *r, Real *metal, Real *zfield1, Real *zfield2, Real *dx,
-    FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod,
-    Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, Eint *level, Eint *np, FLOAT *xp,
+    FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal, hydro_method *imethod,
+    Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, int *level, int *np, FLOAT *xp,
     FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *imetalSNIa, Real *metalSNIa, Real *metalfSNIa);
+    Real *metalf, int *imetalSNIa, Real *metalSNIa, Real *metalfSNIa);
 
 extern "C" void FORTRAN_NAME(star_maker4)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1,
-    Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal,
-    hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *smthresh, Eint *level, Eint *np,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w, Real *dt,
+    Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1,
+    int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal,
+    hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *smthresh, int *level, int *np,
     FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *imetalSNIa, Real *metalSNIa, Real *metalfSNIa);
+    Real *metalf, int *imetalSNIa, Real *metalSNIa, Real *metalfSNIa);
 
 extern "C" void FORTRAN_NAME(star_maker7)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Eint *procnum,
-    Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-    Eint *ibuff, Eint *imetal, hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *massff,
-    Real *smthresh, Eint *level, Eint *np, Eint *npart, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
+    Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, int *procnum,
+    Real *d1, Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
+    int *ibuff, int *imetal, hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *massff,
+    Real *smthresh, int *level, int *np, int *npart, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
     Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, FLOAT *xpold, FLOAT *ypold,
-    FLOAT *zpold, Eint *type, Eint *ctype, Eint *option, Eint *imetalSNIa, Real *metalSNIa,
+    FLOAT *zpold, int *type, int *ctype, int *option, int *imetalSNIa, Real *metalSNIa,
     Real *metalfSNIa);
 
 extern "C" void FORTRAN_NAME(star_maker5)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *coolrate, Real *u, Real *v,
-    Real *w, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1,
-    Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-    Eint *ibuff, Eint *imetal, hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *shdens,
-    Real *smthresh, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *coolrate, Real *u, Real *v,
+    Real *w, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1,
+    Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
+    int *ibuff, int *imetal, hydro_method *imethod, Real *mintdyn, Real *odthresh, Real *shdens,
+    Real *smthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
     Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, FLOAT *rr_left0, FLOAT *rr_left1,
-    FLOAT *rr_left2, FLOAT *rr_right0, FLOAT *rr_right1, FLOAT *rr_right2, Eint *imetalSNIa,
+    FLOAT *rr_left2, FLOAT *rr_right0, FLOAT *rr_right1, FLOAT *rr_right2, int *imetalSNIa,
     Real *metalSNIa, Real *metalfSNIa);
 
-Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, Real *u,
-                 Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx,
-                 FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1,
-                 Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-                 Eint *imethod, Eint *idual, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                 FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                 Real *dm, Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold,
-                 Real *upold, Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
-                 Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, Eint *typeold, PINT *idold,
-                 Eint *ctype, Real *jlrefine, Real *temp, Real *gamma, Real *mu, Eint *nproc,
-                 Eint *nstar);
+int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
+                Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
+                Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+                FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imethod, int *idual,
+                Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type, int *npold,
+                FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+                Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
+                Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
+                Real *gamma, Real *mu, int *nproc, int *nstar);
 
-Eint star_maker9(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, Real *u,
-                 Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx,
-                 FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1,
-                 Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-                 Eint *imethod, Eint *idual, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                 FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                 Real *dm, Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold,
-                 Real *upold, Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
-                 Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, Eint *typeold, PINT *idold,
-                 Eint *ctype, Real *jlrefine, Real *temp, Real *gamma, Real *mu, Eint *nproc,
-                 Eint *nstar);
+int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
+                Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
+                Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+                FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imethod, int *idual,
+                Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type, int *npold,
+                FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+                Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
+                Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
+                Real *gamma, Real *mu, int *nproc, int *nstar);
 
 extern "C" void FORTRAN_NAME(star_maker_ssn)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1,
-    Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-    Eint *imetal, hydro_method *imethod, Eint *tindsf, Real *odthresh, Eint *useodthresh,
-    Real *massff, Real *smthresh, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
-    Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Eint *imetalSNIa,
-    Real *metalSNIa, Real *metalfSNIa, Eint *imetalSNII, Real *metalSNII, Real *metalfSNII,
-    Real *mfcell);
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w, Real *dt,
+    Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1,
+    Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal,
+    hydro_method *imethod, int *tindsf, Real *odthresh, int *useodthresh, Real *massff,
+    Real *smthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *imetalSNIa, Real *metalSNIa,
+    Real *metalfSNIa, int *imetalSNII, Real *metalSNII, Real *metalfSNII, Real *mfcell);
 
 extern "C" void FORTRAN_NAME(star_maker_h2reg)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1,
-    Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-    Eint *imetal, hydro_method *imethod, Real *StarFormationEfficiency,
-    Real *StarFormationNumberDensityThreshold, Real *StarFormationMinimumMass,
-    Real *MinimumH2FractionForStarFormation, Eint *StochasticStarFormation, Eint *UseSobolevColumn,
-    Real *SigmaOverR, Eint *AssumeColdWarmPressureBalance, Real *H2DissociationFlux_MW,
-    Real *H2FloorInColdGas, Real *ColdGasTemperature, Eint *ran1_init, Eint *level, Eint *grid_id,
-    Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp,
-    Real *tcp, Real *metalf);
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w, Real *dt,
+    Real *r, Real *metal, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1,
+    Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal,
+    hydro_method *imethod, Real *StarFormationEfficiency, Real *StarFormationNumberDensityThreshold,
+    Real *StarFormationMinimumMass, Real *MinimumH2FractionForStarFormation,
+    int *StochasticStarFormation, int *UseSobolevColumn, Real *SigmaOverR,
+    int *AssumeColdWarmPressureBalance, Real *H2DissociationFlux_MW, Real *H2FloorInColdGas,
+    Real *ColdGasTemperature, int *ran1_init, int *level, int *grid_id, int *np, FLOAT *xp,
+    FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
+    Real *metalf);
 
 /* adding distributed starmaker and feedback (from Norman+ 2014 and
    So+ 2014) */
 
-extern "C" void FORTRAN_NAME(star_maker10)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w,
-    Real *cooltime, Real *dt, Real *r, Real *metal, Real *zfield1, Real *zfield2, Real *dx,
-    FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod,
-    Real *mintdyn, Real *odthresh, Real *massff, Real *smthresh, Eint *level, Eint *np, FLOAT *xp,
-    FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf);
+extern "C" void FORTRAN_NAME(star_maker10)(int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp,
+                                           Real *u, Real *v, Real *w, Real *cooltime, Real *dt,
+                                           Real *r, Real *metal, Real *zfield1, Real *zfield2,
+                                           Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1,
+                                           Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart,
+                                           FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal,
+                                           hydro_method *imethod, Real *mintdyn, Real *odthresh,
+                                           Real *massff, Real *smthresh, int *level, int *np,
+                                           FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+                                           Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf);
 
 extern "C" void FORTRAN_NAME(star_feedback2)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
     FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *sn_param, Real *m_eject,
-    Real *yield, Eint *distrad, Eint *diststep, Eint *distcells, Eint *nmax, FLOAT *xstart,
-    FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
-    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Eint *type, Real *justburn,
-    Eint *crmodel, Real *crfeedback, Real *cr);
+    Real *yield, int *distrad, int *diststep, int *distcells, int *nmax, FLOAT *xstart,
+    FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *type, Real *justburn, int *crmodel,
+    Real *crfeedback, Real *cr);
 
 extern "C" void FORTRAN_NAME(star_feedback3mom)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *mu, Real *dm, Real *te, Real *ge, Real *u, Real *v,
-    Real *w, Real *metal, Real *zfield1, Real *zfield2, Eint *idual, Eint *imetal,
-    Eint *imulti_metals, hydro_method *imethod, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z,
-    Real *d1, Real *x1, Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp,
-    Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Eint *type,
-    Real *justburn, Real *kinf, Real *exptime);
+    int *nx, int *ny, int *nz, Real *d, Real *mu, Real *dm, Real *te, Real *ge, Real *u, Real *v,
+    Real *w, Real *metal, Real *zfield1, Real *zfield2, int *idual, int *imetal, int *imulti_metals,
+    hydro_method *imethod, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1,
+    Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, int *nmax, FLOAT *xstart,
+    FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *type, Real *justburn, Real *kinf,
+    Real *exptime);
 
 extern "C" void FORTRAN_NAME(star_feedback3)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Real *zfield1, Real *zfield2, Eint *idual, Eint *imetal, Eint *imulti_metals,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, Real *zfield1, Real *zfield2, int *idual, int *imetal, int *imulti_metals,
     hydro_method *imethod, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1,
-    Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, Eint *distrad, Eint *diststep,
-    Eint *distcells, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-    FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *type, Real *justburn, Eint *crmodel, Real *crfeedback, Real *cr);
+    Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, int *distrad, int *diststep,
+    int *distcells, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp,
+    FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
+    Real *metalf, int *type, Real *justburn, int *crmodel, Real *crfeedback, Real *cr);
 
 extern "C" void FORTRAN_NAME(star_feedback5)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
-    FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *yield, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp,
-    Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Eint *type);
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *yield, int *nmax,
+    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp,
+    Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *type);
 
 extern "C" void FORTRAN_NAME(star_feedback4)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
     FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *sn_param, Real *m_eject,
-    Real *yield, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp,
+    Real *yield, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp,
     FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *type);
+    Real *metalf, int *type);
 
 extern "C" void FORTRAN_NAME(star_feedback_ssn)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
-    FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *yield, Eint *nmax,
-    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *level, FLOAT *xp, FLOAT *yp,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *yield, int *nmax,
+    FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *level, FLOAT *xp, FLOAT *yp,
     FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf,
-    Eint *type, Eint *explosionFlag, Real *smthresh, Eint *willExplode, Real *soonestExplosion,
-    Real *mu, Real *te1, Real *metalIIfield, Real *metalIIfrac, Eint *imetalII, Real *s49_tot,
-    Eint *maxlevel, Eint *distrad, Eint *diststep, Eint *distcells);
+    int *type, int *explosionFlag, Real *smthresh, int *willExplode, Real *soonestExplosion,
+    Real *mu, Real *te1, Real *metalIIfield, Real *metalIIfrac, int *imetalII, Real *s49_tot,
+    int *maxlevel, int *distrad, int *diststep, int *distcells);
 
 extern "C" void FORTRAN_NAME(star_feedback7)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
     FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *sn_param, Real *m_eject,
-    Real *yield, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *level,
+    Real *yield, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *level,
     FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *type, Real *justburn, Eint *ctype, Real *mbhradius);
+    Real *metalf, int *type, Real *justburn, int *ctype, Real *mbhradius);
 
 /* adding distributed starmaker and feedback (from Norman+ 2014 and
    So+ 2014) */
 
 extern "C" void FORTRAN_NAME(star_feedback10)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Real *zfield1, Real *zfield2, Eint *idual, Eint *imetal, Eint *imulti_metals,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, Real *zfield1, Real *zfield2, int *idual, int *imetal, int *imulti_metals,
     hydro_method *imethod, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1,
-    Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, Eint *distrad, Eint *diststep,
-    Eint *distcells, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-    FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *type, Real *justburn);
+    Real *v1, Real *t1, Real *sn_param, Real *m_eject, Real *yield, int *distrad, int *diststep,
+    int *distcells, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp,
+    FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
+    Real *metalf, int *type, Real *justburn);
 
 extern "C" void FORTRAN_NAME(star_feedback_pn_snia)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt, Real *r, Real *dx,
     FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1, Real *sn_param, Real *m_eject,
-    Real *yield, Eint *distrad, Eint *diststep, Eint *distcells, Eint *nmax, FLOAT *xstart,
-    FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
-    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Eint *type, Real *justburn, Eint *iPN,
-    Eint *imetalSNIa, Real *metalSNIa);
+    Real *yield, int *distrad, int *diststep, int *distcells, int *nmax, FLOAT *xstart,
+    FLOAT *ystart, FLOAT *zstart, int *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+    Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, int *type, Real *justburn, int *iPN,
+    int *imetalSNIa, Real *metalSNIa);
 
 extern "C" void FORTRAN_NAME(pop3_maker)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *h2d, Real *h2diss, Real *kph, Real *temp,
+    int *nx, int *ny, int *nz, Real *d, Real *dm, Real *h2d, Real *h2diss, Real *kph, Real *temp,
     Real *u, Real *v, Real *w, Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t,
-    Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart,
-    FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod, Real *h2crit,
-    Real *metalcrit, Real *odthresh, Real *starmass, Eint *level, Eint *np, FLOAT *xp, FLOAT *yp,
+    Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart,
+    FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal, hydro_method *imethod, Real *h2crit,
+    Real *metalcrit, Real *odthresh, Real *starmass, int *level, int *np, FLOAT *xp, FLOAT *yp,
     FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf,
-    Eint *type, Eint *ctype, Real *justburn, Eint *iradtrans);
+    int *type, int *ctype, Real *justburn, int *iradtrans);
 
 extern "C" void FORTRAN_NAME(cluster_maker)(
-    Eint *nx, Eint *ny, Eint *nz, Real *formleft, Real *formright, Real *d, Real *dm, Real *temp,
+    int *nx, int *ny, int *nz, Real *formleft, Real *formright, Real *d, Real *dm, Real *temp,
     Real *u, Real *v, Real *w, Real *cooltime, Real *dt, Real *r, Real *metal, Real *dx, FLOAT *t,
-    Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart,
-    FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *imetal, hydro_method *imethod, Eint *imulti,
-    Real *efficiency, Real *metalcrit, Real *odthresh, Real *lifetime, Eint *level, Eint *np,
+    Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart,
+    FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imetal, hydro_method *imethod, int *imulti,
+    Real *efficiency, Real *metalcrit, Real *odthresh, Real *lifetime, int *level, int *np,
     FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp,
-    Real *metalf, Eint *type, Eint *ctype, Real *justburn, Eint *iradtrans, Eint *imetalSNIa,
+    Real *metalf, int *type, int *ctype, Real *justburn, int *iradtrans, int *imetalSNIa,
     Real *metalSNIa, Real *metalfSNIa);
 
-Eint sink_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real *v, Real *w,
-                Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1,
-                Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-                Eint *ibuff, Eint *imethod, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold,
-                Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Eint *typeold,
-                Eint *ctype, Real *jlrefine, Real *temp, Real *JRCT);
+int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
+               Real *r, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1,
+               Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff,
+               int *imethod, Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp,
+               Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, int *type, int *npold,
+               FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+               Real *mpold, Real *tcpold, Real *tdpold, int *typeold, int *ctype, Real *jlrefine,
+               Real *temp, Real *JRCT);
 
-Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real *v, Real *w,
-               Real *dt, Real *r, Real *dx, FLOAT *t, Real *d1, Real *x1, Real *v1, Real *t1,
-               Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *level,
-               Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp,
-               Real *tcp, Real *tdp, Eint *type, Eint *ctype);
+int mbh_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
+              Real *r, Real *dx, FLOAT *t, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+              FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *level, int *np,
+              FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp,
+              Real *tdp, int *type, int *ctype);
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dststart3);
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
 // declaring Geoffrey's Emissivity field prototype
 #ifdef EMISSIVITY
-Eint CalcEmiss(Eint *nx, Eint *ny, Eint *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u,
-               Real *v, Real *w, Real *metal, Eint *idual, Eint *imetal, hydro_method *imethod,
-               Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1,
-               Real *t1, Real *sn_param, Real *m_eject, Real *yield, Eint *nmax, FLOAT *xstart,
-               FLOAT *ystart, FLOAT *zstart, Eint *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
-               Real *vp, Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Real *justburn,
-               Real *EmissivityArray, Real dtLevelAbove);
+int CalcEmiss(int *nx, int *ny, int *nz, Real *d, Real *dm, Real *te, Real *ge, Real *u, Real *v,
+              Real *w, Real *metal, int *idual, int *imetal, hydro_method *imethod, Real *dt,
+              Real *r, Real *dx, FLOAT *t, Real *z, Real *d1, Real *x1, Real *v1, Real *t1,
+              Real *sn_param, Real *m_eject, Real *yield, int *nmax, FLOAT *xstart, FLOAT *ystart,
+              FLOAT *zstart, int *ibuff, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp,
+              Real *wp, Real *mp, Real *tdp, Real *tcp, Real *metalf, Real *justburn,
+              Real *EmissivityArray, Real dtLevelAbove);
 #endif
 
-Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real dtLevelAbove,
-                               Real TopGridTimeStep) {
+int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dtLevelAbove,
+                              Real TopGridTimeStep) {
   if (!StarParticleCreation && !StarParticleFeedback)
     return SUCCESS;
 
@@ -409,14 +406,14 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 #endif
   if (gpu_normal_star_only) {
     LCAPERF_START("grid_StarParticleHandler");
-    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
     }
-    Eint SNColourNum = -1, MetalNum = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
-         Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+    int SNColourNum = -1, MetalNum = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+        Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
     if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
                                    Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
@@ -432,8 +429,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         if (sg == NULL)
           continue;
         bool overlap = true;
-        Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-        for (Eint d = 0; d < 3; d++) {
+        int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+        for (int d = 0; d < 3; d++) {
           if (sg->GridRightEdge[d] <= GridLeftEdge[d] || sg->GridLeftEdge[d] >= GridRightEdge[d]) {
             overlap = false;
             break;
@@ -545,7 +542,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         fb_prm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
         fb_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
         fb_prm.use_mhd = UseMHD ? 1 : 0;
-        const Eint active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
+        const int active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
         fb_prm.imetal = (active_metal != -1) ? 1 : 0;
         fb_prm.crmodel = static_cast<std::int32_t>(CRModel);
         fb_prm.star_type = PARTICLE_TYPE_STAR;
@@ -562,11 +559,11 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         }
         fb_prm.f_metal = static_cast<std::int16_t>(active_metal);
         if (CRModel) {
-          const Eint crn = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+          const int crn = FindField(CRDensity, FieldType, NumberOfBaryonFields);
           fb_prm.f_cr = static_cast<std::int16_t>(crn);
         }
         std::int32_t nsc = 0;
-        for (Eint f = 0; f < NumberOfBaryonFields && nsc < 20; f++) {
+        for (int f = 0; f < NumberOfBaryonFields && nsc < 20; f++) {
           if (f == active_metal)
             continue;
           if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
@@ -606,7 +603,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
      an unrefined cell with dens >= OverDensityThreshold and div(v) < 0.
      When 0 candidate cells exist (99.9%+ of grids), return immediately with
      0 B kBaryons / kParticles D2H. */
-  const Eint pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
   bool gpu_pop3_cluster_only = enzo::target::gpu_active() && (GridRank == 3) &&
                                (StarParticleCreation != 0) &&
                                ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
@@ -619,7 +616,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   if (gpu_pop3_cluster_only) {
     LCAPERF_START("grid_StarParticleHandler");
     if (StarParticleCreation == (1 << STAR_CLUSTER)) {
-      for (Eint d = 0; d < MAX_DIMENSION; d++) {
+      for (int d = 0; d < MAX_DIMENSION; d++) {
         if (StarClusterRegionLeftEdge[d] >= GridRightEdge[d] ||
             StarClusterRegionRightEdge[d] <= GridLeftEdge[d]) {
           LCAPERF_STOP("grid_StarParticleHandler");
@@ -630,8 +627,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     std::int32_t cand_count = 0;
     if (this->MakeStars || !StarFormationOncePerRootGridTimeStep) {
-      Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+      int B1Num = 0, B2Num = 0, B3Num = 0;
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                            B2Num, B3Num) == FAIL) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -660,8 +657,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         if (sg == NULL)
           continue;
         bool overlap = true;
-        Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-        for (Eint d = 0; d < 3; d++) {
+        int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+        for (int d = 0; d < 3; d++) {
           if (sg->GridRightEdge[d] <= GridLeftEdge[d] || sg->GridLeftEdge[d] >= GridRightEdge[d]) {
             overlap = false;
             break;
@@ -727,13 +724,13 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* initialize */
 
-  Eint dim, i, j, k, index, size, GhostZones = NumberOfGhostZones;
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
-  Eint CRNum = 0;
+  int dim, i, j, k, index, size, GhostZones = NumberOfGhostZones;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
+  int CRNum = 0;
 
   /* Find Multi-species fields. */
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum;
   if (STARMAKE_METHOD(H2REG_STAR))
     if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
@@ -795,7 +792,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   bool mhd_energy_stripped = false;
   auto strip_mhd_energy = [&]() {
     if (is_mhd && !mhd_energy_stripped) {
-      for (Eint n = 0; n < size; n++) {
+      for (int n = 0; n < size; n++) {
         BaryonField[TENum][n] -=
             enzo::eos::magnetic_specific(BaryonField[DensNum][n], BaryonField[B1Num][n],
                                          BaryonField[B2Num][n], BaryonField[B3Num][n], true);
@@ -815,19 +812,19 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* Find metallicity field and set flag. */
 
-  Eint MetalNum = ctx.colours.Metal;
-  Eint MetalIaNum = ctx.colours.MetalIa;
-  Eint MetalIINum = ctx.colours.MetalII;
+  int MetalNum = ctx.colours.Metal;
+  int MetalIaNum = ctx.colours.MetalIa;
+  int MetalIINum = ctx.colours.MetalII;
 
   /* Set variables to type defines to pass to FORTRAN routines */
 
-  Eint NormalStarType = PARTICLE_TYPE_STAR;
-  Eint SinkParticleType = PARTICLE_TYPE_MUST_REFINE;
-  Eint SingleStarType = PARTICLE_TYPE_SINGLE_STAR;
-  Eint StarClusterType = PARTICLE_TYPE_CLUSTER;
-  Eint MBHParticleType = PARTICLE_TYPE_MBH;
-  Eint ColorStar = PARTICLE_TYPE_COLOR_STAR;
-  Eint SimpleSource = PARTICLE_TYPE_SIMPLE_SOURCE;
+  int NormalStarType = PARTICLE_TYPE_STAR;
+  int SinkParticleType = PARTICLE_TYPE_MUST_REFINE;
+  int SingleStarType = PARTICLE_TYPE_SINGLE_STAR;
+  int StarClusterType = PARTICLE_TYPE_CLUSTER;
+  int MBHParticleType = PARTICLE_TYPE_MBH;
+  int ColorStar = PARTICLE_TYPE_COLOR_STAR;
+  int SimpleSource = PARTICLE_TYPE_SIMPLE_SOURCE;
 
   /* Compute the redshift. */
 
@@ -873,11 +870,11 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       if (STARFEED_METHOD(NORMAL_STAR) && NumberOfParticles > 0) {
         [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
         if (inner_nt > 1 && NumberOfParticles >= 2048) {
-          Eint active_cnt = 0;
+          int active_cnt = 0;
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(inner_nt) schedule(static) reduction(+ : active_cnt)
 #endif
-          for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+          for (int pidx = 0; pidx < NumberOfParticles; pidx++) {
             if (ParticleType[pidx] == PARTICLE_TYPE_STAR && ParticleMass[pidx] > 0.0 &&
                 ParticleAttribute[0][pidx] > 0.0 &&
                 (Time - ParticleAttribute[0][pidx]) <= 12.0 * ParticleAttribute[1][pidx]) {
@@ -929,7 +926,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   /* If creating primordial stars, make a total H2 density field */
 
   Real *h2field = NULL;
-  Eint kdissH2INum = 0, kphHINum = 0;
+  int kdissH2INum = 0, kphHINum = 0;
   if (STARMAKE_METHOD(POP3_STAR)) {
     h2field = scratch.alloc<Real>(static_cast<std::size_t>(size));
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
@@ -946,7 +943,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
   /* If both metal fields exist, make a total metal field */
 
-  Eint MetallicityField = FALSE;
+  int MetallicityField = FALSE;
   Real *MetalPointer = this->ResolveTotalMetalField(size, ctx.colours, scratch, MetallicityField);
 
   /* Set the units. */
@@ -987,7 +984,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     /* Allocate space for new particles. */
 
-    Eint MaximumNumberOfNewParticles = Eint(0.25 * Real(size)) + 5;
+    int MaximumNumberOfNewParticles = int(0.25 * Real(size)) + 5;
     tg->AllocateNewParticles(MaximumNumberOfNewParticles);
 
     /* Compute the cooling time before stripping magnetic energy. */
@@ -999,8 +996,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     /* Call FORTRAN routine to do the actual work. */
 
-    Eint NumberOfNewParticlesSoFar = 0;
-    Eint NumberOfNewParticles = 0;
+    int NumberOfNewParticlesSoFar = 0;
+    int NumberOfNewParticles = 0;
 
     if (STARMAKE_METHOD(NORMAL_STAR) &&
         (this->MakeStars || !StarFormationOncePerRootGridTimeStep)) {
@@ -1226,7 +1223,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       if (level == MaximumRefinementLevel) {
         // Call fortran star maker routine
 
-        Eint metalII = 3 + StarMakerTypeIaSNe;
+        int metalII = 3 + StarMakerTypeIaSNe;
 
         FORTRAN_NAME(star_maker_ssn)(
             GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
@@ -1289,7 +1286,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       enzo::ScratchScope sh_scratch;
       Real *coolingrate = sh_scratch.alloc<Real>(static_cast<std::size_t>(size));
-      for (Eint coolindex = 0; coolindex < size; coolindex++) {
+      for (int coolindex = 0; coolindex < size; coolindex++) {
         Real cgsdensity = BaryonField[DensNum][coolindex] * DensityUnits;
         Real *electronguessptr;
         Real electronguess = 0.01;
@@ -1403,10 +1400,10 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
       /* Set the density threshold by using the mass in a cell which
 	 would have caused another refinement. */
 
-      Eint ihydro = (Eint)HydroMethod;
+      int ihydro = (int)HydroMethod;
       Real SinkParticleMassThreshold = huge_number;
       Real JeansLengthRefinement = FLOAT_UNDEFINED;
-      for (Eint method = 0; method < MAX_FLAGGING_METHODS; method++) {
+      for (int method = 0; method < MAX_FLAGGING_METHODS; method++) {
         if (CellFlaggingMethod[method] == 2)
           SinkParticleMassThreshold =
               MinimumMassForRefinement[method] *
@@ -1504,7 +1501,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
       /* Delete any merged particles (Mass == FLOAT_UNDEFINED) */
 
-      for (Eint n = 0; n < NumberOfParticles; n++)
+      for (int n = 0; n < NumberOfParticles; n++)
         if (ParticleType[n] == SinkParticleType && ParticleMass[n] == FLOAT_UNDEFINED) {
 #ifdef _OPENMP
 #pragma omp atomic
@@ -1518,7 +1515,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     /* If not set in the above routine, then set the metal fraction to zero. */
 
-    Eint NoMetallicityAttribute = STARMAKE_METHOD(SINK_PARTICLE);
+    int NoMetallicityAttribute = STARMAKE_METHOD(SINK_PARTICLE);
     if ((MetallicityField == FALSE || NoMetallicityAttribute) && NumberOfParticleAttributes > 2)
       for (i = 0; i < NumberOfNewParticles; i++)
         tg->ParticleAttribute[2][i] = 0.0;
@@ -1560,7 +1557,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   if (StarMakerEmissivityField > 0) {
     /* where values of the emissivity field is calculated */
 
-    Eint EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields);
+    int EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields);
     if (EtaNum >= 0) {
       CalcEmiss(GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
                 BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
@@ -1702,11 +1699,11 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 #define NO_PARTICLE_IN_GRID_CHECK
 
 #ifdef PARTICLE_IN_GRID_CHECK
-    Eint xindex, yindex, zindex;
+    int xindex, yindex, zindex;
     for (i = 0; i < NumberOfParticles; i++) {
-      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
-      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
+      xindex = (int)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
+      yindex = (int)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
+      zindex = (int)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
 
       if (xindex < 0 || xindex > GridDimension[0] || yindex < 0 || yindex > GridDimension[1] ||
           zindex < 0 || zindex > GridDimension[2])
@@ -1720,8 +1717,8 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 
     enzo::ScratchScope ssn_scratch;
     const std::size_t npart_s = static_cast<std::size_t>(NumberOfParticles);
-    Eint *explosionFlag = ssn_scratch.alloc_zeroed<Eint>(npart_s);
-    Eint *willExplode = ssn_scratch.alloc_zeroed<Eint>(npart_s);
+    int *explosionFlag = ssn_scratch.alloc_zeroed<int>(npart_s);
+    int *willExplode = ssn_scratch.alloc_zeroed<int>(npart_s);
     Real *soonestExplosion = ssn_scratch.alloc_zeroed<Real>(npart_s);
     Real *s49_tot = ssn_scratch.alloc_zeroed<Real>(npart_s);
     std::uint64_t rand_int;
@@ -1769,7 +1766,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
             // This is the Knuth algorithm for drawing from a Poisson Distribution.
             // See: http://goo.gl/sgLPcj
             Real L = exp(-lambda);
-            Eint k = 0;
+            int k = 0;
             Real p = 1.0;
             while (p > L) {
               ++k;
@@ -1778,7 +1775,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
               p *= u;
             }
             // Now k-1 ~ Pois(lambda)
-            Eint number_of_sn = k - 1;
+            int number_of_sn = k - 1;
 
             // If there are no SN in this particle, go on to the
             // next one.
@@ -1791,7 +1788,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
               // timestep.
 
               // Loop over expected SN.
-              for (Eint kk = 0; kk < number_of_sn; ++kk) {
+              for (int kk = 0; kk < number_of_sn; ++kk) {
                 // Draw the delay time for this SN event.
                 rand_int = mt_random();
                 Real x = Real(rand_int % 32768) / 32768.0;
@@ -1845,7 +1842,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
         }
     }
 
-    Eint metalII = 3 + StarMakerTypeIaSNe;
+    int metalII = 3 + StarMakerTypeIaSNe;
 
     FORTRAN_NAME(star_feedback_ssn)(
         GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
@@ -1870,11 +1867,11 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
 #define NO_PARTICLE_IN_GRID_CHECK
 
 #ifdef PARTICLE_IN_GRID_CHECK
-    Eint xindex, yindex, zindex;
+    int xindex, yindex, zindex;
     for (i = 0; i < NumberOfParticles; i++) {
-      xindex = (Eint)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
-      yindex = (Eint)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
-      zindex = (Eint)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
+      xindex = (int)((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidthTemp);
+      yindex = (int)((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidthTemp);
+      zindex = (int)((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidthTemp);
 
       if (xindex < 0 || xindex > GridDimension[0] || yindex < 0 || yindex > GridDimension[1] ||
           zindex < 0 || zindex > GridDimension[2])
@@ -1963,7 +1960,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   /* Restore magnetic energy to total energy using the post-creation/feedback density
      so volumetric magnetic energy 0.5*B^2 remains invariant under gas mass changes. */
   if (mhd_energy_stripped) {
-    for (Eint n = 0; n < size; n++) {
+    for (int n = 0; n < size; n++) {
       BaryonField[TENum][n] +=
           enzo::eos::magnetic_specific(BaryonField[DensNum][n], BaryonField[B1Num][n],
                                        BaryonField[B2Num][n], BaryonField[B3Num][n], true);
@@ -1984,7 +1981,7 @@ Eint grid::StarParticleHandler(HierarchyEntry *SubgridPointer, Eint level, Real 
   return SUCCESS;
 }
 
-bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
+bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                                    std::vector<std::uint8_t> &skip_star_out) {
   skip_star_out.assign(static_cast<std::size_t>(NumberOfGrids > 0 ? NumberOfGrids : 0), 0);
   if (!enzo::target::gpu_active() || NumberOfGrids <= 0 || Grids == NULL)
@@ -1992,7 +1989,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
   if (StarFormationOncePerRootGridTimeStep)
     return false;
 
-  const Eint pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
   bool ok = (StarParticleCreation != 0) && ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
             ((StarParticleFeedback & ~pop3_cluster_mask) == 0) && (StarMakerTypeIaSNe == 0) &&
             (StarMakerPlanetaryNebulae == 0);
@@ -2004,7 +2001,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
     return false;
 
   std::vector<enzo::star::StarCandidateBatchGrid> batch_grids;
-  std::vector<Eint> batch_gidx;
+  std::vector<int> batch_gidx;
   std::vector<enzo::star::SubgridBox> all_subs;
   batch_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
   batch_gidx.reserve(static_cast<std::size_t>(NumberOfGrids));
@@ -2013,15 +2010,15 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
   FLOAT units_time = FLOAT(0.0);
   Real OverDensityThreshold = PopIIIOverDensityThreshold;
 
-  for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL)
       continue;
     grid *g = Grids[g1]->GridData;
     if (g->ReturnProcessorNumber() != MyProcessorNumber || g->ReturnNumberOfBaryonFields() == 0)
       continue;
 
-    Eint rank = 0;
-    Eint dims[MAX_DIMENSION] = {1, 1, 1};
+    int rank = 0;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
     FLOAT left[MAX_DIMENSION] = {0, 0, 0};
     FLOAT right[MAX_DIMENSION] = {0, 0, 0};
     g->ReturnGridInfo(&rank, dims, left, right);
@@ -2047,8 +2044,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
       have_units = true;
     }
 
-    Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
     if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                       B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -2059,9 +2056,9 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
     if (d_slab == nullptr)
       continue;
 
-    const Eint gs[3] = {NumberOfGhostZones, NumberOfGhostZones, NumberOfGhostZones};
-    const Eint ge[3] = {dims[0] - NumberOfGhostZones - 1, dims[1] - NumberOfGhostZones - 1,
-                        dims[2] - NumberOfGhostZones - 1};
+    const int gs[3] = {NumberOfGhostZones, NumberOfGhostZones, NumberOfGhostZones};
+    const int ge[3] = {dims[0] - NumberOfGhostZones - 1, dims[1] - NumberOfGhostZones - 1,
+                       dims[2] - NumberOfGhostZones - 1};
     const FLOAT dx[3] = {(right[0] - left[0]) / FLOAT(ge[0] - gs[0] + 1),
                          (right[1] - left[1]) / FLOAT(ge[1] - gs[1] + 1),
                          (right[2] - left[2]) / FLOAT(ge[2] - gs[2] + 1)};
@@ -2072,14 +2069,14 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], Eint NumberOfGrids,
       grid *sg = Subgrid->GridData;
       if (sg == NULL)
         continue;
-      Eint srank = 0;
-      Eint sdims[MAX_DIMENSION] = {1, 1, 1};
+      int srank = 0;
+      int sdims[MAX_DIMENSION] = {1, 1, 1};
       FLOAT sleft[MAX_DIMENSION] = {0, 0, 0};
       FLOAT sright[MAX_DIMENSION] = {0, 0, 0};
       sg->ReturnGridInfo(&srank, sdims, sleft, sright);
       bool overlap = true;
-      Eint ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-      for (Eint d = 0; d < 3; d++) {
+      int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+      for (int d = 0; d < 3; d++) {
         if (sright[d] <= left[d] || sleft[d] >= right[d]) {
           overlap = false;
           break;

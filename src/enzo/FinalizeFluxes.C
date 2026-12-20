@@ -24,9 +24,9 @@
 #include "CommunicationUtilities.h"
 
 void DeleteFluxes(fluxes *Fluxes);
-Eint FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
-                    Eint NumberOfSubgrids[]) {
-  Eint grid1, subgrid;
+int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                   int NumberOfSubgrids[]) {
+  int grid1, subgrid;
   const bool batched_add =
       FluxCorrection && enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);

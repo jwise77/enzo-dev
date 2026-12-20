@@ -29,13 +29,12 @@
 
 /* function prototypes */
 
-Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
-                             Eint *ParticleType, Eint NumberOfParticles,
-                             FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-                             Eint Dimension[MAX_DIMENSION], Eint Rank, Real *Fields[],
-                             Eint NumberOfFieldsToInterpolate, Eint FillMode);
+int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
+                            int *ParticleType, int NumberOfParticles, FLOAT LeftEdge[MAX_DIMENSION],
+                            Real CellSize, int Dimension[MAX_DIMENSION], int Rank, Real *Fields[],
+                            int NumberOfFieldsToInterpolate, int FillMode);
 
-Eint grid::TracerParticleSetVelocity() {
+int grid::TracerParticleSetVelocity() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                         enzo::target::AccessMode::kReadOnly);
@@ -45,7 +44,7 @@ Eint grid::TracerParticleSetVelocity() {
 
   /* Set the left edge of the field and the cellsize. */
 
-  Eint dim;
+  int dim;
   FLOAT LeftEdge[MAX_DIMENSION];
   for (dim = 0; dim < GridRank; dim++)
     LeftEdge[dim] = CellLeftEdge[dim][0];
@@ -53,7 +52,7 @@ Eint grid::TracerParticleSetVelocity() {
 
   /* Set the fields to interpolate (Baryon Velocity) */
 
-  Eint Vel1Num;
+  int Vel1Num;
   Real *VelocityFields[MAX_DIMENSION];
   if ((Vel1Num = FindField(Velocity1, FieldType, NumberOfBaryonFields)) < 0) {
     ENZO_FAIL("Could not find baryon velocity.\n");
@@ -90,14 +89,13 @@ Eint grid::TracerParticleSetVelocity() {
       FillMode - This integer flag (0 or 1) indicates how InterpolateValue
                  array is filled (see above). */
 
-Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
-                             Eint *ParticleType, Eint NumberOfParticles,
-                             FLOAT LeftEdge[MAX_DIMENSION], Real CellSize,
-                             Eint Dimension[MAX_DIMENSION], Eint Rank, Real *Field[],
-                             Eint NumberOfFieldsToInterpolate, Eint FillMode) {
+int InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedValue[],
+                            int *ParticleType, int NumberOfParticles, FLOAT LeftEdge[MAX_DIMENSION],
+                            Real CellSize, int Dimension[MAX_DIMENSION], int Rank, Real *Field[],
+                            int NumberOfFieldsToInterpolate, int FillMode) {
   /* Local declarations */
 
-  Eint i1, j1, k1, field, n, fillindex = 0;
+  int i1, j1, k1, field, n, fillindex = 0;
   Real xpos, ypos, zpos, dx, dy, dz, fact, value;
   FLOAT edge1, edge2, edge3;
   const Real half = 0.50001;  // a bit more than 0.5 to ensure correct rounding
@@ -126,7 +124,7 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
 
         /* Convert this into an integer index */
 
-        i1 = Eint(xpos - 0.5);
+        i1 = int(xpos - 0.5);
 
         /* Compute the weights */
 
@@ -166,8 +164,8 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
 
         /* Convert this into an integer index */
 
-        i1 = Eint(xpos - 0.5);
-        j1 = Eint(ypos - 0.5);
+        i1 = int(xpos - 0.5);
+        j1 = int(ypos - 0.5);
 
         /* Compute the weights */
 
@@ -183,7 +181,7 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
 
         /* Interpolate from field into InterpolatedValue */
 
-        Eint index1 = j1 * Dimension[0] + i1, index2 = (j1 + 1) * Dimension[0] + i1;
+        int index1 = j1 * Dimension[0] + i1, index2 = (j1 + 1) * Dimension[0] + i1;
 
         for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
           value = Field[field][index1] * dx * dy + Field[field][index1 + 1] * (1.0 - dx) * dy +
@@ -214,9 +212,9 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
 
         /* Convert this into an integer index */
 
-        i1 = Eint(xpos - 0.5);
-        j1 = Eint(ypos - 0.5);
-        k1 = Eint(zpos - 0.5);
+        i1 = int(xpos - 0.5);
+        j1 = int(ypos - 0.5);
+        k1 = int(zpos - 0.5);
 
         /* Compute the weights */
 
@@ -234,10 +232,10 @@ Eint InterpolateTracerValues(FLOAT *Position[MAX_DIMENSION], Real *InterpolatedV
 
         /* Interpolate from field into InterpolatedValue */
 
-        Eint index1 = (k1 * Dimension[1] + j1) * Dimension[0] + i1,
-             index2 = (k1 * Dimension[1] + j1 + 1) * Dimension[0] + i1,
-             index3 = ((k1 + 1) * Dimension[1] + j1) * Dimension[0] + i1,
-             index4 = ((k1 + 1) * Dimension[1] + j1 + 1) * Dimension[0] + i1;
+        int index1 = (k1 * Dimension[1] + j1) * Dimension[0] + i1,
+            index2 = (k1 * Dimension[1] + j1 + 1) * Dimension[0] + i1,
+            index3 = ((k1 + 1) * Dimension[1] + j1) * Dimension[0] + i1,
+            index4 = ((k1 + 1) * Dimension[1] + j1 + 1) * Dimension[0] + i1;
 
         for (field = 0; field < NumberOfFieldsToInterpolate; field++) {
           value = Field[field][index1] * dx * dy * dz +

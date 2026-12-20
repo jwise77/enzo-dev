@@ -28,15 +28,14 @@
 #include "ActiveParticle.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrids,
-                                          Eint *&NumberToMove, Eint StartIndex, Eint EndIndex,
-                                          ActiveParticleList<ActiveParticleType> &List,
-                                          bool KeepLocal, bool ParticlesAreLocal,
-                                          Eint CopyDirection, Eint IncludeGhostZones,
-                                          Eint CountOnly) {
-  Eint APCounter = 0;
+int grid::TransferSubgridActiveParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
+                                         int StartIndex, int EndIndex,
+                                         ActiveParticleList<ActiveParticleType> &List,
+                                         bool KeepLocal, bool ParticlesAreLocal, int CopyDirection,
+                                         int IncludeGhostZones, int CountOnly) {
+  int APCounter = 0;
   if (CopyDirection == COPY_OUT && CountOnly == FALSE) {
-    for (Eint i = 0; i < NumberOfProcessors; i++)
+    for (int i = 0; i < NumberOfProcessors; i++)
       APCounter += NumberToMove[i];
   }
   return this->TransferSubgridActiveParticles(
@@ -44,14 +43,15 @@ Eint grid::TransferSubgridActiveParticles(grid *Subgrids[], Eint NumberOfSubgrid
       ParticlesAreLocal, CopyDirection, IncludeGhostZones, CountOnly);
 }
 
-Eint grid::TransferSubgridActiveParticles(
-    grid *Subgrids[], Eint NumberOfSubgrids, Eint *&NumberToMove, Eint &APCounter, Eint StartIndex,
-    Eint EndIndex, ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
-    bool ParticlesAreLocal, Eint CopyDirection, Eint IncludeGhostZones, Eint CountOnly) {
+int grid::TransferSubgridActiveParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
+                                         int &APCounter, int StartIndex, int EndIndex,
+                                         ActiveParticleList<ActiveParticleType> &List,
+                                         bool KeepLocal, bool ParticlesAreLocal, int CopyDirection,
+                                         int IncludeGhostZones, int CountOnly) {
   /* Declarations. */
 
-  Eint i, index, dim, n1, proc;
-  Eint i0 = 0, j0 = 0, k0 = 0;
+  int i, index, dim, n1, proc;
+  int i0 = 0, j0 = 0, k0 = 0;
 
   /* ----------------------------------------------------------------- */
   /* Copy stars out of grid. */
@@ -74,7 +74,7 @@ Eint grid::TransferSubgridActiveParticles(
 
     /* Set boundaries (with and without ghost zones) */
 
-    Eint StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
+    int StartIndex[] = {1, 1, 1}, EndIndex[] = {1, 1, 1};
     if (IncludeGhostZones)
       for (dim = 0; dim < GridRank; dim++) {
         StartIndex[dim] = 0;
@@ -88,24 +88,24 @@ Eint grid::TransferSubgridActiveParticles(
 
     /* Count the number of stars already moved */
 
-    Eint PreviousTotalToMove = 0;
+    int PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count stars to move */
 
     enzo::ScratchScope subgrid_scratch;
-    Eint *subgrid =
-        subgrid_scratch.alloc_zeroed<Eint>(static_cast<std::size_t>(NumberOfActiveParticles));
+    int *subgrid =
+        subgrid_scratch.alloc_zeroed<int>(static_cast<std::size_t>(NumberOfActiveParticles));
 
     for (i = 0; i < NumberOfActiveParticles; i++) {
       /* Compute index of star position. */
 
-      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
+      i0 = int((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+        j0 = int((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+        k0 = int((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(EndIndex[0], i0), StartIndex[0]);
       j0 = enzo::max(enzo::min(EndIndex[1], j0), StartIndex[1]);
@@ -136,8 +136,8 @@ Eint grid::TransferSubgridActiveParticles(
 
     /* Allocate space. */
 
-    Eint ParticlesLeft, NumberToMoveThisGrid;
-    Eint TotalToMove = 0;
+    int ParticlesLeft, NumberToMoveThisGrid;
+    int TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
@@ -194,7 +194,7 @@ Eint grid::TransferSubgridActiveParticles(
   else {
     /* Count up total number. */
 
-    Eint NumberOfNewActiveParticles = EndIndex - StartIndex;
+    int NumberOfNewActiveParticles = EndIndex - StartIndex;
 
     /* Copy stars from buffer into linked list */
 

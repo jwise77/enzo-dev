@@ -28,16 +28,16 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemType) {
+int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType) {
   this->ApplyFieldSchema(enzo::init::BuildLightBosonFieldSchema());
 
-  Eint size = 1, index, dim;
+  int size = 1, index, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  Eint UseParticles = 1;
+  int UseParticles = 1;
   FLOAT ParticleMeanDensity = .1;
-  static Eint CollapseTestParticleCount = 0;
-  Eint ParticleCount = 0;
+  static int CollapseTestParticleCount = 0;
+  int ParticleCount = 0;
 
   /* Return if this doesn't concern us. */
 
@@ -59,7 +59,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
     ENZO_FAIL("Error in GetUnits.");
   }
 
-  Eint RePsiNum, ImPsiNum, FDMDensNum;
+  int RePsiNum, ImPsiNum, FDMDensNum;
   RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
@@ -77,7 +77,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
   Real expa, expb;
   Real k1 = 2 * pi;
 
-  Eint i, j, k;
+  int i, j, k;
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++) {
@@ -179,7 +179,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
 
   // set particles
 
-  Eint SetupLoopCount, npart = 0;
+  int SetupLoopCount, npart = 0;
   enzo::print(stderr, "initialize particles \n");
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(UseParticles, 1); SetupLoopCount++) {
     /* Set particles. */
@@ -220,7 +220,7 @@ Eint grid::LightBosonInitializeGrid(Real CenterPosition, Eint LightBosonProblemT
           if (UseParticles)
             if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
                 j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
-              ParticleCount += Eint(BaryonField[FDMDensNum][index] / ParticleMeanDensity * 0.1);
+              ParticleCount += int(BaryonField[FDMDensNum][index] / ParticleMeanDensity * 0.1);
               while (ParticleCount >= 1) {
                 if (SetupLoopCount > 0) {
                   ParticleMass[npart] = ParticleMeanDensity;

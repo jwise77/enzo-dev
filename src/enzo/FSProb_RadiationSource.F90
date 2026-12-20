@@ -53,11 +53,11 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: ProbType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: ProbType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   real(kind=real64), intent(in) :: NGammaDot
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, EtaRadius
@@ -70,7 +70,7 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
 ! locals
   integer, allocatable :: seed(:)
   integer :: is
-  INTG_PREC :: i, j, k, l, nsrc
+  integer(kind=4) :: i, j, k, l, nsrc
   R_PREC :: h_nu0, etaconst
   R_PREC :: rnums(10)
   R_PREC :: dx, dy, dz, cellXl, cellXr, cellYl, cellYr, cellZl, cellZr
@@ -96,9 +96,9 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
   if (ProbType == 450) then
 
     ! get the number of sources from EtaRadius
-    nsrc = EtaRadius  ! cast to an INTG_PREC
+    nsrc = EtaRadius  ! cast to an integer(kind=4)
 
-    ! set the seed by casting the time to an INTG_PREC
+    ! set the seed by casting the time to an integer(kind=4)
     call random_seed(size=is)
     allocate (seed(is))
     seed(1) = 5.0_RKIND*time/tUn + x0L/dx + x1L/dy + x2L/dz
@@ -114,9 +114,9 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
 
       ! get 4 random numbers for each source (3 location, 1 strength)
       call random_number(rnums)
-      i = max(min(int(rnums(4)*Nx, IKIND), Nx - 1), 2)
-      j = max(min(int(rnums(6)*Ny, IKIND), Ny - 1), 2)
-      k = max(min(int(rnums(8)*Nz, IKIND), Nz - 1), 2)
+      i = max(min(int(rnums(4)*Nx, 4), Nx - 1), 2)
+      j = max(min(int(rnums(6)*Ny, 4), Ny - 1), 2)
+      k = max(min(int(rnums(8)*Nz, 4), Nz - 1), 2)
 !        eta(i,j,k) = rnums(10)*h_nu0*REAL(NGammaDot/dV,RKIND)
       eta(i, j, k) = rnums(10)*h_nu0*NGammaDot/dV
 !        print '(A,3(i2,1x),A,es9.2)', '   setting source at ',i,j,k,' with strength ',eta(i,j,k)
@@ -203,7 +203,7 @@ subroutine FSProb_RadiationSource(eta, time, a, ProbType, NGammaDot, &
     etaconst = h_nu0*NGammaDot/dV
 
     ! place ionization source in center of subdomain
-    eta(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
+    eta(int(Nx/2, 4), int(Ny/2, 4), int(Nz/2, 4)) = etaconst
 
     !   homogeneous emissivity field w/ strength h_nu0*NGammaDot/dV
   else if (ProbType == 462) then

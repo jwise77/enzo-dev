@@ -1,6 +1,6 @@
 #define MAX_SOURCES 100000
 // Photons
-Eint NumberOfPhotonPackages;
+int NumberOfPhotonPackages;
 
 // Contiguous 64B-aligned, pointer-free Structure of Arrays of photon packages
 PhotonPackageSoA PhotonPackages;
@@ -13,15 +13,15 @@ PhotonPackageSoA PausedPhotonPackages;
 
 // Sources
 grid **SubgridMarker;  // pointers to subgrids/siblings/parents for each cell
-Eint HasRadiation;
-Eint RTFieldsDirty;
-Eint kdissH2IDirty;
-Eint kdissH2IActiveNonZero;
-Eint RTGridFlatID;
+int HasRadiation;
+int RTFieldsDirty;
+int kdissH2IDirty;
+int kdissH2IActiveNonZero;
+int RTGridFlatID;
 
 // For adaptive timestep control while restricting the change in HII
 // to 50%, we record the maximum kph for which a ray passes through
 // with a cumulative optical depth > 0.1.
 Real MaximumkphIfront;
-Eint IndexOfMaximumkph;
-Eint OriginalProcessorNumber;
+int IndexOfMaximumkph;
+int OriginalProcessorNumber;

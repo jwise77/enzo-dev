@@ -14,10 +14,10 @@
 #define M 7
 #define NSTACK 50
 
-void iindexx(Eint n, Eint arr[], Eint indx[]) {
-  Eint i, indxt, ir = n, itemp, j, k, l = 1;
-  Eint jstack = 0, *istack;
-  Eint a;
+void iindexx(int n, int arr[], int indx[]) {
+  int i, indxt, ir = n, itemp, j, k, l = 1;
+  int jstack = 0, *istack;
+  int a;
 
   istack = ivector(1, NSTACK);
   for (j = 1; j <= n; j++)

@@ -33,7 +33,7 @@
 
 namespace {
 
-inline void ValidatePhotonPacketTime(int phase, Eint from_proc, Eint to_proc, Eint idx, Eint total,
+inline void ValidatePhotonPacketTime(int phase, int from_proc, int to_proc, int idx, int total,
                                      FLOAT current_time) {
   if (current_time < FLOAT(0) || current_time > FLOAT(1e10)) {
     ENZO_VFAIL("CTPhotons[{}][P{}->P{}]: ({} of {}) Bad photon time {}\n", phase, from_proc,
@@ -43,8 +43,8 @@ inline void ValidatePhotonPacketTime(int phase, Eint from_proc, Eint to_proc, Ei
 
 }  // namespace
 
-Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint ToNumber,
-                                           Eint FromNumber) {
+int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToNumber,
+                                          int FromNumber) {
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
@@ -61,9 +61,9 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
 
   if (MyProcessorNumber == ProcessorNumber) {
     const PhotonSoAConstView v = PhotonPackages.const_view();
-    const Eint n_avail = static_cast<Eint>(PhotonPackages.size());
-    const Eint n_pack = enzo::min(n_avail, FromNumber);
-    for (Eint idx = 0; idx < n_pack; idx++) {
+    const int n_avail = static_cast<int>(PhotonPackages.size());
+    const int n_pack = enzo::min(n_avail, FromNumber);
+    for (int idx = 0; idx < n_pack; idx++) {
       buffer[idx].pack_from(v, static_cast<std::size_t>(idx));
       ValidatePhotonPacketTime(0, ProcessorNumber, ToProcessor, idx, NumberOfPhotonPackages,
                                v.CurrentTime[idx]);
@@ -127,7 +127,7 @@ Eint grid::CommunicationSendPhotonPackages(grid *ToGrid, Eint ToProcessor, Eint 
     dst_soa.resize_uninit(base_off + static_cast<std::size_t>(FromNumber));
     const PhotonSoAView dv = dst_soa.view();
     const bool keep_ss = (RadiativeTransferSourceClustering != FALSE);
-    for (Eint idx = 0; idx < FromNumber; idx++) {
+    for (int idx = 0; idx < FromNumber; idx++) {
       const std::size_t out = base_off + static_cast<std::size_t>(idx);
       buffer[idx].unpack_to(dv, out, keep_ss, -1);
       ValidatePhotonPacketTime(1, ProcessorNumber, ToProcessor, idx, FromNumber,

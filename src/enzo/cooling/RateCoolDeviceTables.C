@@ -48,11 +48,11 @@ bool &legacy_cool_flag() noexcept {
 }
 
 struct TableFingerprint {
-  Eint nratec = 0;
-  Eint ndratec = 0;
-  Eint n_xe = 0;
-  Eint cl_rank = 0;
-  Eint cl_size = 0;
+  int nratec = 0;
+  int ndratec = 0;
+  int n_xe = 0;
+  int cl_rank = 0;
+  int cl_size = 0;
   const Real *p_k1 = nullptr;
   const Real *p_k7 = nullptr;
   const Real *p_k50 = nullptr;
@@ -79,8 +79,8 @@ struct TableFingerprint {
 
 TableFingerprint capture_fingerprint() noexcept {
   TableFingerprint fp{};
-  const Eint nr = (CoolData.NumberOfTemperatureBins > 0) ? CoolData.NumberOfTemperatureBins
-                                                         : RateData.NumberOfTemperatureBins;
+  const int nr = (CoolData.NumberOfTemperatureBins > 0) ? CoolData.NumberOfTemperatureBins
+                                                        : RateData.NumberOfTemperatureBins;
   fp.nratec = nr;
   fp.ndratec = RateData.NumberOfDustTemperatureBins;
   fp.n_xe = CoolData.NumberOfElectronFracBins;
@@ -192,7 +192,7 @@ RateCoolTableView build_host_view() noexcept {
   tv.cl_heating = CloudyCoolingData.CloudyHeating;
   if (tv.cl_rank > 0 && CloudyCoolingData.CloudyCoolingGridDimension != nullptr &&
       CloudyCoolingData.CloudyCoolingGridParameters != nullptr) {
-    for (Eint d = 0; d < tv.cl_rank && d < 5; ++d) {
+    for (int d = 0; d < tv.cl_rank && d < 5; ++d) {
       tv.cl_dim[d] = CloudyCoolingData.CloudyCoolingGridDimension[d];
       tv.cl_par[d] = CloudyCoolingData.CloudyCoolingGridParameters[d];
       if (tv.cl_par[d] != nullptr && tv.cl_dim[d] > 1) {
@@ -212,13 +212,13 @@ struct RateCoolDeviceArgs {
   RateCoolFieldIdx fidx;
 };
 
-inline Real rc_load_field(const Real *bslab, std::size_t fstride, Eint fidx,
+inline Real rc_load_field(const Real *bslab, std::size_t fstride, int fidx,
                           std::size_t cell) noexcept {
   return (fidx >= 0) ? bslab[static_cast<std::size_t>(fidx) * fstride + cell] : Real(0.0);
 }
 
 inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                               Eint rank, std::size_t cell) noexcept {
+                               int rank, std::size_t cell) noexcept {
   const Real vx = rc_load_field(bslab, fstride, fidx.vel1, cell);
   Real v2 = vx * vx;
   if (rank > 1 && fidx.vel2 >= 0) {
@@ -233,7 +233,7 @@ inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const Rat
 }
 
 inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
-                                const RateCoolFieldIdx &fidx, Eint use_mhd, Real d_raw,
+                                const RateCoolFieldIdx &fidx, int use_mhd, Real d_raw,
                                 std::size_t cell) noexcept {
   if (use_mhd == 0 || fidx.b1 < 0 || fidx.b2 < 0 || fidx.b3 < 0) {
     return Real(0.0);
@@ -245,7 +245,7 @@ inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
 }
 
 inline void rc_load_cell_state(const Real *bslab, std::size_t fstride, const RateCoolFieldIdx &fidx,
-                               const RateCoolParams &p, std::size_t cell, Eint ix, Eint iy, Eint iz,
+                               const RateCoolParams &p, std::size_t cell, int ix, int iy, int iz,
                                bool apply_ceiling, StiffCellWorkItem &st) noexcept {
   st = StiffCellWorkItem{};
   st.cell = cell;
@@ -366,7 +366,7 @@ inline void rc_store_species_only(Real *bslab, std::size_t fstride, const RateCo
   rc_store_species_fields(bslab, fstride, fidx, p, st, false);
 }
 
-inline std::size_t rc_active_dims(const RateCoolParams &p, Eint &ax, Eint &ay, Eint &az) noexcept {
+inline std::size_t rc_active_dims(const RateCoolParams &p, int &ax, int &ay, int &az) noexcept {
   ax = p.end[0] - p.start[0] + 1;
   ay = p.end[1] - p.start[1] + 1;
   az = p.end[2] - p.start[2] + 1;
@@ -376,15 +376,15 @@ inline std::size_t rc_active_dims(const RateCoolParams &p, Eint &ax, Eint &ay, E
   return static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) * static_cast<std::size_t>(az);
 }
 
-inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, Eint ax,
-                                         Eint ay, Eint &ix, Eint &iy, Eint &iz) noexcept {
+inline std::size_t rc_active_cell_coords(std::size_t aidx, const RateCoolParams &p, int ax, int ay,
+                                         int &ix, int &iy, int &iz) noexcept {
   const std::size_t uax = static_cast<std::size_t>(ax);
   const std::size_t uay = static_cast<std::size_t>(ay);
   const std::size_t rem_y = aidx / uax;
-  ix = p.start[0] + static_cast<Eint>(aidx - rem_y * uax);
+  ix = p.start[0] + static_cast<int>(aidx - rem_y * uax);
   const std::size_t uiz = rem_y / uay;
-  iy = p.start[1] + static_cast<Eint>(rem_y - uiz * uay);
-  iz = p.start[2] + static_cast<Eint>(uiz);
+  iy = p.start[1] + static_cast<int>(rem_y - uiz * uay);
+  iz = p.start[2] + static_cast<int>(uiz);
   return (static_cast<std::size_t>(iz) * static_cast<std::size_t>(p.dims[1]) +
           static_cast<std::size_t>(iy)) *
              static_cast<std::size_t>(p.dims[0]) +
@@ -468,8 +468,8 @@ inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
 
 inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                   const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
-                                  StiffCellWorkItem &st, bool load_initial, Eint iter_start,
-                                  Eint iter_end) noexcept {
+                                  StiffCellWorkItem &st, bool load_initial, int iter_start,
+                                  int iter_end) noexcept {
   const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, true);
   if (rt.skip) {
     return true;
@@ -494,8 +494,8 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
 
 inline bool rc_run_multi_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
-                                   StiffCellWorkItem &st, bool load_initial, Eint iter_start,
-                                   Eint iter_end) noexcept {
+                                   StiffCellWorkItem &st, bool load_initial, int iter_start,
+                                   int iter_end) noexcept {
   const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
                                 ? rc_load_field(bslab, fstride, fidx.photogamma, st.cell)
                                 : Real(0.0);
@@ -513,8 +513,8 @@ inline bool rc_run_multi_cool_cell(const RateCoolTableView &tv, const RateCoolPa
 
 inline bool rc_run_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
-                                   StiffCellWorkItem &st, bool load_initial, Eint iter_start,
-                                   Eint iter_end) noexcept {
+                                   StiffCellWorkItem &st, bool load_initial, int iter_start,
+                                   int iter_end) noexcept {
   if (load_initial) {
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, false, st);
   }
@@ -529,7 +529,7 @@ inline bool rc_run_solve_cool_cell(const RateCoolTableView &tv, const RateCoolPa
 inline bool rc_run_solve_rate_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                    const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                    const Real *tgas_field, StiffCellWorkItem &st, bool load_initial,
-                                   Eint iter_start, Eint iter_end) noexcept {
+                                   int iter_start, int iter_end) noexcept {
   const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, false);
   if (load_initial) {
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, false, st);
@@ -668,7 +668,7 @@ RateCoolTableView get_table_view(bool for_device) {
   std::size_t o_clpar[5] = {static_cast<std::size_t>(-1), static_cast<std::size_t>(-1),
                             static_cast<std::size_t>(-1), static_cast<std::size_t>(-1),
                             static_cast<std::size_t>(-1)};
-  for (Eint d = 0; d < hv.cl_rank && d < 5; ++d) {
+  for (int d = 0; d < hv.cl_rank && d < 5; ++d) {
     o_clpar[d] = register_table(hv.cl_par[d], static_cast<std::size_t>(hv.cl_dim[d]));
   }
   const std::size_t o_clcool =
@@ -758,7 +758,7 @@ RateCoolTableView get_table_view(bool for_device) {
   dv.cl_data_size = hv.cl_data_size;
   dv.cl_cooling = ptr_at(o_clcool);
   dv.cl_heating = ptr_at(o_clheat);
-  for (Eint d = 0; d < 5; ++d) {
+  for (int d = 0; d < 5; ++d) {
     dv.cl_dim[d] = hv.cl_dim[d];
     dv.cl_dpar[d] = hv.cl_dpar[d];
     dv.cl_par[d] = ptr_at(o_clpar[d]);
@@ -794,12 +794,12 @@ struct TwoRegimeDeviceBuffers {
                                   enzo::target::FieldGroupIndex::kCount);
   }
 
-  std::int32_t download_stiff_count(Eint *stiff_count_out) const {
+  std::int32_t download_stiff_count(int *stiff_count_out) const {
     std::int32_t n_stiff = 0;
     enzo::device_pool::memcpy_d2h(&n_stiff, d_stiff_cnt, sizeof(std::int32_t), 0,
                                   enzo::target::FieldGroupIndex::kCount);
     if (stiff_count_out != nullptr) {
-      *stiff_count_out = static_cast<Eint>(n_stiff);
+      *stiff_count_out = static_cast<int>(n_stiff);
     }
     return n_stiff;
   }
@@ -813,9 +813,9 @@ struct TwoRegimeDeviceBuffers {
 
 }  // namespace
 
-Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
-                         RateCoolParams params, bool on_device, Eint *stiff_count_out) {
-  Eint ax = 0, ay = 0, az = 0;
+int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
+                        RateCoolParams params, bool on_device, int *stiff_count_out) {
+  int ax = 0, ay = 0, az = 0;
   const std::size_t n_active = rc_active_dims(params, ax, ay, az);
   if (n_active == 0) {
     if (stiff_count_out != nullptr)
@@ -831,7 +831,7 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
 #endif
     constexpr std::size_t kSeg = 64;
     const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
-    Eint stiff_total = 0;
+    int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
     reduction(+ : stiff_total)
@@ -896,9 +896,9 @@ Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx
   return SUCCESS;
 }
 
-Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
-                    bool on_device, Eint *stiff_count_out) {
-  Eint ax = 0, ay = 0, az = 0;
+int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
+                   bool on_device, int *stiff_count_out) {
+  int ax = 0, ay = 0, az = 0;
   const std::size_t n_active = rc_active_dims(params, ax, ay, az);
   if (n_active == 0) {
     if (stiff_count_out != nullptr)
@@ -914,7 +914,7 @@ Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
 #endif
     constexpr std::size_t kSeg = 64;
     const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
-    Eint stiff_total = 0;
+    int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
     reduction(+ : stiff_total)
@@ -975,9 +975,9 @@ Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
   return SUCCESS;
 }
 
-Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
-                    bool on_device, Eint *stiff_count_out) {
-  Eint ax = 0, ay = 0, az = 0;
+int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
+                   bool on_device, int *stiff_count_out) {
+  int ax = 0, ay = 0, az = 0;
   const std::size_t n_active = rc_active_dims(params, ax, ay, az);
   if (n_active == 0) {
     if (stiff_count_out != nullptr)
@@ -993,7 +993,7 @@ Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
 #endif
     constexpr std::size_t kSeg = 64;
     const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
-    Eint stiff_total = 0;
+    int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
     reduction(+ : stiff_total)
@@ -1054,9 +1054,9 @@ Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rat
   return SUCCESS;
 }
 
-Eint run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, RateCoolFieldIdx fidx,
-                    RateCoolParams params, bool on_device, Eint *stiff_count_out) {
-  Eint ax = 0, ay = 0, az = 0;
+int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, RateCoolFieldIdx fidx,
+                   RateCoolParams params, bool on_device, int *stiff_count_out) {
+  int ax = 0, ay = 0, az = 0;
   const std::size_t n_active = rc_active_dims(params, ax, ay, az);
   if (n_active == 0) {
     if (stiff_count_out != nullptr)
@@ -1072,7 +1072,7 @@ Eint run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Ra
 #endif
     constexpr std::size_t kSeg = 64;
     const std::size_t nsegs = (n_active + kSeg - 1) / kSeg;
-    Eint stiff_total = 0;
+    int stiff_total = 0;
 #ifdef _OPENMP
 #pragma omp parallel for if (nt > 1 && nsegs >= 4) num_threads(nt) schedule(dynamic, 1) \
     reduction(+ : stiff_total)
@@ -1135,15 +1135,15 @@ Eint run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, Ra
   return SUCCESS;
 }
 
-RateCoolParams build_rate_cool_params(const Eint dims[3], const Eint start[3], const Eint end[3],
-                                      Eint rank, Real dt, Real dx_code, Real aye, Real a_units,
+RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], const int end[3],
+                                      int rank, Real dt, Real dx_code, Real aye, Real a_units,
                                       Real dens_units, Real len_units, Real temp_units,
-                                      Real time_units, Eint ispecies, Eint imetal, Eint imcool,
-                                      Eint idust, Eint idual, Eint imethod, Eint use_mhd,
-                                      Eint add_rt, Eint rt_coupled, Eint rt_step, Real hi_shield,
-                                      Real hei_shield, Real heii_shield, Eint cool_method) {
+                                      Real time_units, int ispecies, int imetal, int imcool,
+                                      int idust, int idual, int imethod, int use_mhd, int add_rt,
+                                      int rt_coupled, int rt_step, Real hi_shield, Real hei_shield,
+                                      Real heii_shield, int cool_method) {
   RateCoolParams p{};
-  for (Eint d = 0; d < 3; ++d) {
+  for (int d = 0; d < 3; ++d) {
     p.dims[d] = (d < rank) ? dims[d] : 1;
     p.start[d] = (d < rank) ? start[d] : 0;
     p.end[d] = (d < rank) ? end[d] : 0;
@@ -1257,7 +1257,7 @@ RateCoolParams build_rate_cool_params(const Eint dims[3], const Eint start[3], c
     p.dlogxea = (p.logxe1 - p.logxe0) / static_cast<Real>(p.n_xe - 1);
     p.logtcmb =
         enzo::min(enzo::max(enzo::log(enzo::max(p.comp2, tiny_number)), p.logtem0), p.logtem9);
-    Eint tidx = static_cast<Eint>((p.logtcmb - p.logtem0) / p.dlogtem);
+    int tidx = static_cast<int>((p.logtcmb - p.logtem0) / p.dlogtem);
     if (tidx < 0)
       tidx = 0;
     if (tidx > p.nratec - 2)
@@ -1310,7 +1310,7 @@ void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real
                             ? bslab[static_cast<std::size_t>(df.ge) * fstride + cell]
                             : Real(0.0);
     Real pres = dp.tiny_val;
-    if (dp.imethod == static_cast<Eint>(Zeus_Hydro)) {
+    if (dp.imethod == static_cast<int>(Zeus_Hydro)) {
       pres = (dp.gamma - Real(1.0)) * d_raw * e_val;
     } else if (dp.idual == 1) {
       pres = (dp.gamma - Real(1.0)) * d_raw * ge_val;
@@ -1364,8 +1364,7 @@ struct StiffBatchWorkItem {
 
 }  // namespace
 
-Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items,
-                               bool on_device) {
+int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device) {
   if (n_items == 0 || items == nullptr)
     return SUCCESS;
 
@@ -1393,9 +1392,9 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
     std::size_t chunk_active = 0;
     while (end_item < n_items) {
       const RateCoolParams &p = items[end_item].params;
-      const Eint ax = p.end[0] - p.start[0] + 1;
-      const Eint ay = p.end[1] - p.start[1] + 1;
-      const Eint az = p.end[2] - p.start[2] + 1;
+      const int ax = p.end[0] - p.start[0] + 1;
+      const int ay = p.end[1] - p.start[1] + 1;
+      const int az = p.end[2] - p.start[2] + 1;
       const std::size_t na = (ax > 0 && ay > 0 && az > 0)
                                  ? (static_cast<std::size_t>(ax) * static_cast<std::size_t>(ay) *
                                     static_cast<std::size_t>(az))
@@ -1416,9 +1415,9 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
         chunk_n,
         [&](std::size_t li) -> std::int32_t {
           const RateCoolParams &p = items[start_item + li].params;
-          const Eint ax = p.end[0] - p.start[0] + 1;
-          const Eint ay = p.end[1] - p.start[1] + 1;
-          const Eint az = p.end[2] - p.start[2] + 1;
+          const int ax = p.end[0] - p.start[0] + 1;
+          const int ay = p.end[1] - p.start[1] + 1;
+          const int az = p.end[2] - p.start[2] + 1;
           if (ax <= 0 || ay <= 0 || az <= 0) {
             return 0;
           }
@@ -1459,7 +1458,7 @@ Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_ite
         [d_tv, d_items, d_queue, d_stiff_cnt](std::int32_t li, std::int32_t aidx_i32) noexcept {
           const RateCoolBatchItem &it = d_items[li];
           const RateCoolParams &dp = it.params;
-          Eint ax = 0, ay = 0, az = 0;
+          int ax = 0, ay = 0, az = 0;
           const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
           if (aidx_i32 < 0 || static_cast<std::size_t>(aidx_i32) >= n_act) {
             return;

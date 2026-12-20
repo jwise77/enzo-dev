@@ -26,7 +26,7 @@
 
 /* function prototypes */
 
-Eint grid::IdentifyRadiationPressureFields(Eint &RPresNum1, Eint &RPresNum2, Eint &RPresNum3) {
+int grid::IdentifyRadiationPressureFields(int &RPresNum1, int &RPresNum2, int &RPresNum3) {
   RPresNum1 = RPresNum2 = RPresNum3 = 0;
 
   if (RadiativeTransfer && RadiationPressure) {

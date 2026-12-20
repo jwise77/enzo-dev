@@ -5,8 +5,8 @@
 ***********************************************************************/
 
 struct RateDataType {
-  Eint NumberOfTemperatureBins;
-  Eint CaseBRecombination;
+  int NumberOfTemperatureBins;
+  int CaseBRecombination;
   Real TemperatureStart;  // range of temperature in K
   Real TemperatureEnd;
 
@@ -68,7 +68,7 @@ struct RateDataType {
 
   /* H2 formation on dust. */
 
-  Eint NumberOfDustTemperatureBins;
+  int NumberOfDustTemperatureBins;
   Real DustTemperatureStart;  // range of temperature in K
   Real DustTemperatureEnd;
   Real *h2dust;  // function of Tgas and Tdust
@@ -80,7 +80,7 @@ struct RateDataType {
   Real *n_cr_d2;
 
   /* Haardt and Madau 2012 photorates */
-  Eint HM12NumberOfRedshiftBins;
+  int HM12NumberOfRedshiftBins;
   Real HM12RedshiftLo;
   Real HM12RedshiftHi;
 

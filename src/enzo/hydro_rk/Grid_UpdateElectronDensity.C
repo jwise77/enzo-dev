@@ -21,7 +21,7 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-Eint grid::UpdateElectronDensity(void) {
+int grid::UpdateElectronDensity(void) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -32,8 +32,8 @@ Eint grid::UpdateElectronDensity(void) {
   if (MultiSpecies == 0)
     return SUCCESS;
 
-  Eint i, dim, size;
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+  int i, dim, size;
+  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum;
 
   this->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,

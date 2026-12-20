@@ -39,18 +39,18 @@
 
 #define MAX_TEMPERATURE 1e8
 
-Eint RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
-                                         Eint level, Real &Radius, double &EjectaDensity,
-                                         double &EjectaMetalDensity, double &EjectaThermalEnergy);
-Eint RemoveParticles(LevelHierarchyEntry *LevelArray[], Eint level, Eint ID);
-FLOAT FindCrossSection(Eint type, Real energy);
+int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
+                                        int level, Real &Radius, double &EjectaDensity,
+                                        double &EjectaMetalDensity, double &EjectaThermalEnergy);
+int RemoveParticles(LevelHierarchyEntry *LevelArray[], int level, int ID);
+FLOAT FindCrossSection(int type, Real energy);
 
-Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                             Star *&AllStars, bool *&AddedFeedback) {
+int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            Star *&AllStars, bool *&AddedFeedback) {
   Star *cstar;
   bool MarkedSubgrids = false;
   bool SphereCheck;
-  Eint l, SkipMassRemoval = FALSE, SphereContained, SphereContainedNextLevel, dummy, count;
+  int l, SkipMassRemoval = FALSE, SphereContained, SphereContainedNextLevel, dummy, count;
   Real influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
   double EjectaThermalEnergy, EjectaDensity, EjectaMetalDensity;
   FLOAT Time;
@@ -177,7 +177,7 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
        While walking through the hierarchy, look for particle to
        change their properties to post-feedback values. */
 
-    Eint CellsModified = 0;
+    int CellsModified = 0;
 
     if (SkipMassRemoval == FALSE) {
       /* Determine the H-ionizing photon luminosity to calculate the
@@ -187,7 +187,7 @@ Eint StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
       double Q_HI, sigma;
       Real deltaE;
 #ifdef TRANSFER
-      Eint nbins;
+      int nbins;
       double Q[MAX_ENERGY_BINS];
       Real energies[MAX_ENERGY_BINS];
       if (RadiativeTransfer) {

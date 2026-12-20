@@ -37,22 +37,20 @@
 
 /* function prototypes */
 
-Eint MultigridSolver(Real *RHS, Real *Solution, Eint Rank, Eint TopDims[], Real &norm, Real &mean,
-                     Eint start_depth, Real tolerance, Eint max_iter);
-Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const Sol_in[],
-                          const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                          Eint max_iter);
-Eint MultigridSolverBatchDevice(Eint num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
-                                const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                                Eint max_iter, Real *out_norms = nullptr,
-                                Real *out_means = nullptr);
-extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                      Eint *sdim2, Eint *sdim3);
+int MultigridSolver(Real *RHS, Real *Solution, int Rank, int TopDims[], Real &norm, Real &mean,
+                    int start_depth, Real tolerance, int max_iter);
+int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
+                         const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter);
+int MultigridSolverBatchDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+                               const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                               int max_iter, Real *out_norms = nullptr, Real *out_means = nullptr);
+extern "C" void FORTRAN_NAME(smooth2)(Real *source, Real *dest, int *ndim, int *sdim1, int *sdim2,
+                                      int *sdim3);
 
 #define TOLERANCE 2.0e-6
 #define MAX_ITERATION 20
 
-Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
+int grid::SolveForPotential(int level, FLOAT PotentialTime) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -66,7 +64,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 
   /* declarations */
 
-  Eint dim, size = 1, i;
+  int dim, size = 1, i;
   Real tol_dim = TOLERANCE * enzo::pow(0.1, 3 - GridRank);
   //  if (GridRank == 3)
   //    tol_dim = 1.0e-5;
@@ -109,14 +107,14 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
     const std::size_t rhs_bytes = static_cast<std::size_t>(size) * sizeof(Real);
     Real *d_rhs = static_cast<Real *>(enzo::device_pool::alloc_device_slab(rhs_bytes));
 
-    Eint dims_arr[1][MAX_DIMENSION] = {{GravitatingMassFieldDimension[0],
-                                        GravitatingMassFieldDimension[1],
-                                        GravitatingMassFieldDimension[2]}};
+    int dims_arr[1][MAX_DIMENSION] = {{GravitatingMassFieldDimension[0],
+                                       GravitatingMassFieldDimension[1],
+                                       GravitatingMassFieldDimension[2]}};
     Real *rhs_arr[1] = {d_rhs};
     Real *sol_arr[1] = {d_pot};
     Real tol_arr[1] = {tol_dim};
     Real mg_norm = huge_number, mg_mean = huge_number;
-    Eint ret = SUCCESS;
+    int ret = SUCCESS;
     if (enzo::grav::QueryPersistentMultigridTeams() > 0) {
       const enzo::grav::MGRhsScaleDesc scale_desc = {d_gmf, d_rhs, Constant, size};
       ret = enzo::grav::MultigridSolverPersistentDevice(1, rhs_arr, sol_arr, dims_arr, tol_arr,
@@ -125,7 +123,7 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
     } else {
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
-      enzo::exec::parallel_for_1d(size, pol, [=](Eint idx) { d_rhs[idx] = d_gmf[idx] * Constant; });
+      enzo::exec::parallel_for_1d(size, pol, [=](int idx) { d_rhs[idx] = d_gmf[idx] * Constant; });
       ret = MultigridSolverBatchDevice(1, rhs_arr, sol_arr, dims_arr, tol_arr, MAX_ITERATION,
                                        &mg_norm, &mg_mean);
     }
@@ -165,14 +163,14 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 
   /* Restrict fields to lower resolution if desired. */
 
-  Eint GravitySmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
+  int GravitySmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
   GravitySmooth = 0;
 
   /* Iterate with multigrid. */
 
   Real norm = huge_number, mean = norm;
 #ifdef UNUSED
-  Eint iteration = 0;
+  int iteration = 0;
 #endif /* UNUSED */
 
   if (MultigridSolver(rhs, PotentialField, GridRank, GravitatingMassFieldDimension, norm, mean,
@@ -197,14 +195,14 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
 
 #define NO_POTENTIALDEBUGOUTPUT
 #ifdef POTENTIALDEBUGOUTPUT
-  for (Eint i = 0; i < GridDimension[0]; i++) {
-    Eint igrid = GRIDINDEX_NOGHOST(i, (GridEndIndex[0] + GridStartIndex[0]) / 2,
-                                   (GridEndIndex[0] + GridStartIndex[0]) / 2);
+  for (int i = 0; i < GridDimension[0]; i++) {
+    int igrid = GRIDINDEX_NOGHOST(i, (GridEndIndex[0] + GridStartIndex[0]) / 2,
+                                  (GridEndIndex[0] + GridStartIndex[0]) / 2);
     enzo::print("i: {} \t SolvedSub {:g}\n", i, PotentialField[igrid]);
   }
   Real maxPot = -1e30, minPot = 1e30;
   Real maxGM = -1e30, minGM = 1e30;
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     maxPot = enzo::max(maxPot, PotentialField[i]);
     minPot = enzo::min(minPot, PotentialField[i]);
     maxGM = enzo::max(maxGM, GravitatingMassField[i]);
@@ -222,20 +220,20 @@ Eint grid::SolveForPotential(Eint level, FLOAT PotentialTime) {
   return SUCCESS;
 }
 
-Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
-                                           FLOAT PotentialTime, [[maybe_unused]] Eint NumIterations,
-                                           [[maybe_unused]] const void *pot_dests,
-                                           [[maybe_unused]] Eint num_pot_dests,
-                                           [[maybe_unused]] const void *pot_overlaps,
-                                           [[maybe_unused]] Eint num_pot_overlaps,
-                                           [[maybe_unused]] Eint max_pot_shell) {
+int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int level,
+                                          FLOAT PotentialTime, [[maybe_unused]] int NumIterations,
+                                          [[maybe_unused]] const void *pot_dests,
+                                          [[maybe_unused]] int num_pot_dests,
+                                          [[maybe_unused]] const void *pot_overlaps,
+                                          [[maybe_unused]] int num_pot_overlaps,
+                                          [[maybe_unused]] int max_pot_shell) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && NumberOfGrids >= 1 && NumIterations >= 1) {
     thread_local std::vector<grid *> active_grids;
-    thread_local std::vector<Eint> sizes;
+    thread_local std::vector<int> sizes;
     thread_local std::vector<Real> constants;
     thread_local std::vector<Real> tols;
-    thread_local std::vector<std::array<Eint, MAX_DIMENSION>> dims_vec;
+    thread_local std::vector<std::array<int, MAX_DIMENSION>> dims_vec;
     active_grids.clear();
     sizes.clear();
     constants.clear();
@@ -248,12 +246,12 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
     dims_vec.reserve(static_cast<std::size_t>(NumberOfGrids));
 
     std::size_t total_rhs_elems = 0;
-    for (Eint g = 0; g < NumberOfGrids; g++) {
+    for (int g = 0; g < NumberOfGrids; g++) {
       grid *cur = Grids[g];
       if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
         continue;
       if (cur->GridRank != 3) {
-        for (Eint gg = 0; gg < NumberOfGrids; gg++)
+        for (int gg = 0; gg < NumberOfGrids; gg++)
           if (Grids[gg]->SolveForPotential(level, PotentialTime) == FAIL)
             return FAIL;
         return SUCCESS;
@@ -265,10 +263,10 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
           ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
         }
       }
-      Eint sz = 1;
+      int sz = 1;
       Real inv_vol = 1;
-      std::array<Eint, MAX_DIMENSION> gd{};
-      for (Eint d = 0; d < 3; d++) {
+      std::array<int, MAX_DIMENSION> gd{};
+      for (int d = 0; d < 3; d++) {
         gd[static_cast<std::size_t>(d)] = cur->GravitatingMassFieldDimension[d];
         sz *= gd[static_cast<std::size_t>(d)];
         inv_vol *= (gd[static_cast<std::size_t>(d)] - 1);
@@ -284,7 +282,7 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
           enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
-    const Eint nb = static_cast<Eint>(active_grids.size());
+    const int nb = static_cast<int>(active_grids.size());
     if (nb == 0)
       return SUCCESS;
 
@@ -302,17 +300,17 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
     thread_local std::vector<enzo::grav::MGRhsScaleDesc> scale_slots;
     thread_local std::vector<Real *> d_rhs_ptrs;
     thread_local std::vector<Real *> d_sol_ptrs;
-    thread_local std::vector<Eint> raw_dims;
+    thread_local std::vector<int> raw_dims;
     scale_slots.resize(static_cast<std::size_t>(nb));
     d_rhs_ptrs.resize(static_cast<std::size_t>(nb));
     d_sol_ptrs.resize(static_cast<std::size_t>(nb));
     raw_dims.resize(static_cast<std::size_t>(nb) * MAX_DIMENSION);
     std::size_t off = 0;
-    Eint max_sz = 0;
+    int max_sz = 0;
 
-    for (Eint b = 0; b < nb; ++b) {
+    for (int b = 0; b < nb; ++b) {
       grid *cur = active_grids[static_cast<std::size_t>(b)];
-      const Eint sz = sizes[static_cast<std::size_t>(b)];
+      const int sz = sizes[static_cast<std::size_t>(b)];
       if (sz > max_sz)
         max_sz = sz;
       cur->EnsurePotentialSlab(sz, false);
@@ -323,18 +321,18 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
                                                   constants[static_cast<std::size_t>(b)], sz};
       d_rhs_ptrs[static_cast<std::size_t>(b)] = d_rhs;
       d_sol_ptrs[static_cast<std::size_t>(b)] = cur->GetDevicePotentialField();
-      for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
         raw_dims[static_cast<std::size_t>(b) * MAX_DIMENSION + d] =
             dims_vec[static_cast<std::size_t>(b)][static_cast<std::size_t>(d)];
       }
       off += enzo::target::align_up_elements(static_cast<std::size_t>(sz), sizeof(Real));
     }
 
-    Eint ret = SUCCESS;
+    int ret = SUCCESS;
     if (use_persistent) {
       ret = enzo::grav::MultigridSolverPersistentDevice(
           nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
-          reinterpret_cast<const Eint(*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
+          reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
           MAX_ITERATION, NumIterations, scale_slots.data(),
           static_cast<const enzo::grav::PotDestDesc *>(pot_dests), num_pot_dests,
           static_cast<const enzo::grav::PotOverlapDesc *>(pot_overlaps), num_pot_overlaps,
@@ -350,9 +348,9 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
         }
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(nb * max_sz, pol, [=](Eint idx) {
-          const Eint s = idx / max_sz;
-          const Eint cell = idx - s * max_sz;
+        enzo::exec::parallel_for_1d(nb * max_sz, pol, [=](int idx) {
+          const int s = idx / max_sz;
+          const int cell = idx - s * max_sz;
           const enzo::grav::MGRhsScaleDesc sl = d_slots[s];
           if (cell < sl.sz) {
             sl.rhs[cell] = sl.gmf[cell] * sl.c;
@@ -361,7 +359,7 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
       }
       ret = MultigridSolverBatchDevice(
           nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),
-          reinterpret_cast<const Eint(*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
+          reinterpret_cast<const int (*)[MAX_DIMENSION]>(raw_dims.data()), tols.data(),
           MAX_ITERATION);
     }
     enzo::device_pool::free_device_slab(d_slab_raw, total_slab_bytes);
@@ -374,8 +372,7 @@ Eint grid::SolveForPotentialIterativeBatch(grid *Grids[], Eint NumberOfGrids, Ei
   return grid::SolveForPotentialBatch(Grids, NumberOfGrids, level, PotentialTime);
 }
 
-Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
-                                  FLOAT PotentialTime) {
+int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FLOAT PotentialTime) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && NumberOfGrids >= 1) {
     return grid::SolveForPotentialIterativeBatch(Grids, NumberOfGrids, level, PotentialTime, 1,
@@ -383,29 +380,29 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
   }
 #endif
 
-  static constexpr Eint kMaxBatch = 16;
+  static constexpr int kMaxBatch = 16;
   if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
-    for (Eint g = 0; g < NumberOfGrids; g++) {
+    for (int g = 0; g < NumberOfGrids; g++) {
       if (Grids[g]->SolveForPotential(level, PotentialTime) == FAIL)
         return FAIL;
     }
     return SUCCESS;
   }
 
-  Eint nb = 0;
+  int nb = 0;
   grid *active_grids[kMaxBatch];
-  Eint sizes[kMaxBatch];
+  int sizes[kMaxBatch];
   Real constants[kMaxBatch];
   Real tols[kMaxBatch];
-  Eint dims[kMaxBatch][MAX_DIMENSION];
+  int dims[kMaxBatch][MAX_DIMENSION];
   std::size_t total_rhs = 0;
 
-  for (Eint g = 0; g < NumberOfGrids; g++) {
+  for (int g = 0; g < NumberOfGrids; g++) {
     grid *cur = Grids[g];
     if (MyProcessorNumber != cur->ProcessorNumber || cur->GravitatingMassField == NULL)
       continue;
     if (cur->GridRank != 3) {
-      for (Eint gg = 0; gg < NumberOfGrids; gg++)
+      for (int gg = 0; gg < NumberOfGrids; gg++)
         if (Grids[gg]->SolveForPotential(level, PotentialTime) == FAIL)
           return FAIL;
       return SUCCESS;
@@ -417,9 +414,9 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
         ENZO_FAIL("Error in CosmologyComputeExpansionFactor.\n");
       }
     }
-    Eint sz = 1;
+    int sz = 1;
     Real inv_vol = 1;
-    for (Eint d = 0; d < 3; d++) {
+    for (int d = 0; d < 3; d++) {
       dims[nb][d] = cur->GravitatingMassFieldDimension[d];
       sz *= dims[nb][d];
       inv_vol *= (dims[nb][d] - 1);
@@ -446,7 +443,7 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
   Real *rhs_ptrs[kMaxBatch];
   Real *sol_ptrs[kMaxBatch];
   std::size_t off = 0;
-  for (Eint b = 0; b < nb; b++) {
+  for (int b = 0; b < nb; b++) {
     if (enzo::target::gpu_active()) {
       active_grids[b]->RequireOnHost(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
       active_grids[b]->RequireOnHost(enzo::target::kPotential,
@@ -462,15 +459,15 @@ Eint grid::SolveForPotentialBatch(grid *Grids[], Eint NumberOfGrids, Eint level,
 #pragma omp parallel if (max_t > 1 && total_rhs >= 4096)
 #endif
   {
-    for (Eint b = 0; b < nb; b++) {
+    for (int b = 0; b < nb; b++) {
       const Real *gmf = active_grids[b]->GravitatingMassField;
       Real *rhs = rhs_ptrs[b];
       const Real c = constants[b];
-      const Eint sz = sizes[b];
+      const int sz = sizes[b];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint ii = 0; ii < sz; ii++)
+      for (int ii = 0; ii < sz; ii++)
         rhs[ii] = gmf[ii] * c;
     }
   }

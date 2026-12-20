@@ -38,14 +38,14 @@ c
 
 #define IDX(a, b, c) (((c) * jn + (b)) * in + (a))
 
-Eint rk4(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn, Eint rank, Real dt, Real dx[],
-         Real dy[], Real dz[], double hmcoef)
+int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Real dx[], Real dy[],
+        Real dz[], double hmcoef)
 
 {
   /* Local declarations */
 
-  Eint i, j, k;
-  Eint size = in * jn * kn;
+  int i, j, k;
+  int size = in * jn * kn;
 
   Real *r1 = new Real[size];
   Real *i1 = new Real[size];

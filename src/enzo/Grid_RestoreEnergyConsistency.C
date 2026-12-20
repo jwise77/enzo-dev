@@ -33,7 +33,7 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 
-Eint grid::RestoreEnergyConsistency(Eint Region) {
+int grid::RestoreEnergyConsistency(int Region) {
   if (Region != ENTIRE_REGION && Region != ONLY_BOUNDARY) {
     ENZO_VFAIL("Region type {} unknown.\n", Region)
   }
@@ -44,8 +44,8 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
     return SUCCESS;
 
   /* Find fields: density, total energy, velocity1-3, magnetic fields. */
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     enzo::print(stderr, "\n");
@@ -54,7 +54,7 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
 
   const bool use_gpu = enzo::target::gpu_active();
   Real *slab = nullptr;
-  Eint field_stride = 0;
+  int field_stride = 0;
   if (use_gpu) {
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     slab = this->GetDeviceBaryonSlab();
@@ -64,18 +64,18 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
     field_stride = this->GetBaryonFieldStride();
   }
 
-  const Eint d0 = GridDimension[0];
-  const Eint d1 = GridDimension[1];
-  const Eint d2 = GridDimension[2];
-  const Eint s0 = GridStartIndex[0];
-  const Eint s1 = GridStartIndex[1];
-  const Eint s2 = GridStartIndex[2];
-  const Eint e0 = GridEndIndex[0];
-  const Eint e1 = GridEndIndex[1];
-  const Eint e2 = GridEndIndex[2];
-  const Eint rank = GridRank;
+  const int d0 = GridDimension[0];
+  const int d1 = GridDimension[1];
+  const int d2 = GridDimension[2];
+  const int s0 = GridStartIndex[0];
+  const int s1 = GridStartIndex[1];
+  const int s2 = GridStartIndex[2];
+  const int e0 = GridEndIndex[0];
+  const int e1 = GridEndIndex[1];
+  const int e2 = GridEndIndex[2];
+  const int rank = GridRank;
   const bool is_mhd = enzo::eos::is_mhd_active();
-  const Eint total = d0 * d1 * d2;
+  const int total = d0 * d1 * d2;
 
   if (slab != nullptr && field_stride > 0) {
     enzo::exec::ExecPolicy pol;
@@ -93,13 +93,13 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
     Real *te_p = slab + static_cast<std::size_t>(TENum) * field_stride;
 
     const bool boundary_only = (Region == ONLY_BOUNDARY);
-    const Eint plane = d0 * d1;
-    enzo::exec::parallel_for_1d(total, pol, [=](Eint n) {
+    const int plane = d0 * d1;
+    enzo::exec::parallel_for_1d(total, pol, [=](int n) {
       if (boundary_only) {
-        const Eint k = n / plane;
-        const Eint rem = n - k * plane;
-        const Eint j = rem / d0;
-        const Eint i = rem - j * d0;
+        const int k = n / plane;
+        const int rem = n - k * plane;
+        const int j = rem / d0;
+        const int i = rem - j * d0;
         if (i >= s0 && i <= e0 && j >= s1 && j <= e1 && k >= s2 && k <= e2)
           return;
       }
@@ -115,7 +115,7 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
   }
 
   /* Fallback for non-slab legacy host grids */
-  auto restore_cell = [&](Eint idx) {
+  auto restore_cell = [&](int idx) {
     const Real vx = BaryonField[Vel1Num][idx];
     const Real vy = (MaxVelocityIndex > 1) ? BaryonField[Vel2Num][idx] : Real(0);
     const Real vz = (MaxVelocityIndex > 2) ? BaryonField[Vel3Num][idx] : Real(0);
@@ -127,13 +127,13 @@ Eint grid::RestoreEnergyConsistency(Eint Region) {
   };
 
   if (Region == ENTIRE_REGION) {
-    for (Eint idx = 0; idx < total; idx++) {
+    for (int idx = 0; idx < total; idx++) {
       restore_cell(idx);
     }
   } else if (Region == ONLY_BOUNDARY) {
-    for (Eint kk = 0; kk < d2; kk++)
-      for (Eint jj = 0; jj < d1; jj++)
-        for (Eint ii = 0; ii < d0; ii++)
+    for (int kk = 0; kk < d2; kk++)
+      for (int jj = 0; jj < d1; jj++)
+        for (int ii = 0; ii < d0; ii++)
           if (ii < s0 || ii > e0 || jj < s1 || jj > e1 || kk < s2 || kk > e2) {
             restore_cell(kk * d0 * d1 + jj * d0 + ii);
           }

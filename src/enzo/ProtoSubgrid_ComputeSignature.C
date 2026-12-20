@@ -22,10 +22,10 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(project)(Eint *rank, Eint *i1, Eint *i2, Eint *i3, Eint *iline,
-                                      Eint *pdim, Eint *field, Eint *line);
+extern "C" void FORTRAN_NAME(project)(int *rank, int *i1, int *i2, int *i3, int *iline, int *pdim,
+                                      int *field, int *line);
 
-Eint ProtoSubgrid::ComputeSignature(Eint dim) {
+int ProtoSubgrid::ComputeSignature(int dim) {
   /* Error check. */
 
   if (dim >= GridRank) {
@@ -39,15 +39,15 @@ Eint ProtoSubgrid::ComputeSignature(Eint dim) {
 
   /* Allocate space. */
 
-  Signature[dim] = new Eint[GridDimension[dim]];
-  for (Eint i = 0; i < GridDimension[dim]; i++)
+  Signature[dim] = new int[GridDimension[dim]];
+  for (int i = 0; i < GridDimension[dim]; i++)
     Signature[dim][i] = 0;
 
   /* Perform projection (and clear line)
      For 1D grids, no projection necessary, just copy. */
 
   if (GridRank == 1)
-    for (Eint i = 0; i < GridDimension[dim]; i++)
+    for (int i = 0; i < GridDimension[dim]; i++)
       Signature[dim][i] += (GridFlaggingField[i]) ? 1 : 0;
   else
     FORTRAN_NAME(project)(&GridRank, GridDimension, GridDimension + 1, GridDimension + 2,

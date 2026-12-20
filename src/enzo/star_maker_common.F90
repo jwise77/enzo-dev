@@ -14,11 +14,11 @@ subroutine sm_vel_div(nx, ny, nz, u, v, w, i, j, k, imethod, dvx, dvy, dvz, div)
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC, intent(in) :: nx, ny, nz, i, j, k, imethod
+  integer(kind=4), intent(in) :: nx, ny, nz, i, j, k, imethod
   R_PREC, intent(in) :: u(nx, ny, nz), v(nx, ny, nz), w(nx, ny, nz)
   R_PREC, intent(out) :: dvx, dvy, dvz, div
 
-  if (imethod .eq. 2_IKIND) then
+  if (imethod .eq. 2) then
     dvx = u(i + 1, j, k) - u(i, j, k)
     dvy = v(i, j + 1, k) - v(i, j, k)
     dvz = w(i, j, k + 1) - w(i, j, k)
@@ -38,13 +38,13 @@ subroutine sm_hopkins_selfbound(dvx, dvy, dvz, div, rho_cell, d1, x1, v1, dx, im
 #include "fortran_types.def"
 
   R_PREC, intent(in) :: dvx, dvy, dvz, div, rho_cell, d1, x1, v1, dx
-  INTG_PREC, intent(in) :: imethod
+  integer(kind=4), intent(in) :: imethod
   R_PREC, intent(out) :: alpha
 
   R_PREC, parameter :: betaprime = 0.5_RKIND
   R_PREC :: gradscale, divvel2, curlvel2
 
-  if (imethod .eq. 2_IKIND) then
+  if (imethod .eq. 2) then
     gradscale = (v1/(x1*dx))**2
   else
     gradscale = 0.25_RKIND*(v1/(x1*dx))**2
@@ -84,22 +84,22 @@ subroutine sm_star_fraction_threshold(bmass, smthresh, use_stochastic, &
 #include "fortran_types.def"
 
   R_PREC, intent(in) :: bmass, smthresh
-  INTG_PREC, intent(in) :: use_stochastic
+  integer(kind=4), intent(in) :: use_stochastic
   R_PREC, intent(inout) :: starfraction, sformsum
-  INTG_PREC, intent(out) :: make_star
+  integer(kind=4), intent(out) :: make_star
 
-  make_star = 1_IKIND
+  make_star = 1
   if (starfraction*bmass .lt. smthresh) then
-    if (use_stochastic .eq. 1_IKIND) then
+    if (use_stochastic .eq. 1) then
       sformsum = sformsum + starfraction*bmass
       if (sformsum .lt. smthresh) then
-        make_star = 0_IKIND
+        make_star = 0
       else
         starfraction = min(smthresh/bmass, 0.5_RKIND)
         sformsum = sformsum - starfraction*bmass
       end if
     else
-      make_star = 0_IKIND
+      make_star = 0
     end if
   end if
 end subroutine sm_star_fraction_threshold
@@ -114,7 +114,7 @@ subroutine sm_populate_new_star(nx, ny, nz, d, u, v, w, metal, i, j, k, &
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC, intent(in) :: nx, ny, nz, i, j, k, imetal, imethod
+  integer(kind=4), intent(in) :: nx, ny, nz, i, j, k, imetal, imethod
   R_PREC, intent(inout) :: d(nx, ny, nz)
   R_PREC, intent(in) :: u(nx, ny, nz), v(nx, ny, nz), w(nx, ny, nz), metal(nx, ny, nz)
   R_PREC, intent(in) :: dx, starfraction, mass_scale, tdyn
@@ -128,7 +128,7 @@ subroutine sm_populate_new_star(nx, ny, nz, d, u, v, w, metal, i, j, k, &
   xp_out = xstart + (real(i, kind=RKIND) - 0.5_RKIND)*dx
   yp_out = ystart + (real(j, kind=RKIND) - 0.5_RKIND)*dx
   zp_out = zstart + (real(k, kind=RKIND) - 0.5_RKIND)*dx
-  if (imethod .eq. 2_IKIND) then
+  if (imethod .eq. 2) then
     up_out = 0.5_RKIND*(u(i, j, k) + u(i + 1, j, k))
     vp_out = 0.5_RKIND*(v(i, j, k) + v(i, j + 1, k))
     wp_out = 0.5_RKIND*(w(i, j, k) + w(i, j, k + 1))
@@ -137,7 +137,7 @@ subroutine sm_populate_new_star(nx, ny, nz, d, u, v, w, metal, i, j, k, &
     vp_out = v(i, j, k)
     wp_out = w(i, j, k)
   end if
-  if (imetal .eq. 1_IKIND) then
+  if (imetal .eq. 1) then
     metalf_out = metal(i, j, k)
   else
     metalf_out = 0.0_RKIND
@@ -152,7 +152,7 @@ subroutine sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w, i, j, k, imethod, &
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC, intent(in) :: nx, ny, nz, i, j, k, imethod
+  integer(kind=4), intent(in) :: nx, ny, nz, i, j, k, imethod
   R_PREC, intent(in) :: d(nx, ny, nz), u(nx, ny, nz), v(nx, ny, nz), w(nx, ny, nz)
   R_PREC, intent(out) :: up_out, vp_out, wp_out
 
@@ -162,7 +162,7 @@ subroutine sm_avg_neighbor_vel(nx, ny, nz, d, u, v, w, i, j, k, imethod, &
          d(i, j - 1, k) + d(i, j + 1, k) + &
          d(i, j, k - 1) + d(i, j, k + 1)
 
-  if (imethod .eq. 2_IKIND) then
+  if (imethod .eq. 2) then
     up_out = (0.5_RKIND*(u(i, j, k) + u(i + 1, j, k))*d(i, j, k) + &
               0.5_RKIND*(u(i - 1, j, k) + u(i, j, k))*d(i - 1, j, k) + &
               0.5_RKIND*(u(i + 1, j, k) + u(i + 2, j, k))*d(i + 1, j, k) + &
@@ -213,9 +213,9 @@ subroutine sf_cen_ostriker_mform(t, dt, tcp_val, tdp_val, mp_val, m_eject, &
 
   P_PREC, intent(in) :: t
   R_PREC, intent(in) :: dt, tcp_val, tdp_val, mp_val, m_eject
-  INTG_PREC, intent(in) :: clamp_zero
+  integer(kind=4), intent(in) :: clamp_zero
   R_PREC, intent(out) :: minitial, mform
-  INTG_PREC, intent(out) :: active
+  integer(kind=4), intent(out) :: active
 
   R_PREC :: xv1, xv2
 
@@ -223,7 +223,7 @@ subroutine sf_cen_ostriker_mform(t, dt, tcp_val, tdp_val, mp_val, m_eject, &
   if (xv1 .gt. 12.0_RKIND) then
     minitial = 0.0_RKIND
     mform = 0.0_RKIND
-    active = 0_IKIND
+    active = 0
     return
   end if
   xv2 = real((t + dt - tcp_val)/tdp_val, kind=RKIND)
@@ -231,12 +231,12 @@ subroutine sf_cen_ostriker_mform(t, dt, tcp_val, tdp_val, mp_val, m_eject, &
              (1.0_RKIND - m_eject*(1.0_RKIND - (1.0_RKIND + xv1)*exp(-xv1)))
   mform = minitial*((1.0_RKIND + xv1)*exp(-xv1) - &
                     (1.0_RKIND + xv2)*exp(-xv2))
-  if (clamp_zero .eq. 1_IKIND) then
+  if (clamp_zero .eq. 1) then
     mform = max(min(mform, mp_val), 0.0_RKIND)
   else
     mform = min(mform, mp_val)
   end if
-  active = 1_IKIND
+  active = 1
 end subroutine sf_cen_ostriker_mform
 
 !-----------------------------------------------------------------------
@@ -248,18 +248,18 @@ subroutine sf_locate_host_cell(xp_val, yp_val, zp_val, xstart, ystart, zstart, &
 
   P_PREC, intent(in) :: xp_val, yp_val, zp_val, xstart, ystart, zstart
   R_PREC, intent(in) :: dx
-  INTG_PREC, intent(in) :: nx, ny, nz
-  INTG_PREC, intent(out) :: i, j, k, in_bounds
+  integer(kind=4), intent(in) :: nx, ny, nz
+  integer(kind=4), intent(out) :: i, j, k, in_bounds
 
-  i = int((xp_val - xstart)/dx, kind=IKIND) + 1_IKIND
-  j = int((yp_val - ystart)/dx, kind=IKIND) + 1_IKIND
-  k = int((zp_val - zstart)/dx, kind=IKIND) + 1_IKIND
+  i = int((xp_val - xstart)/dx, kind=4) + 1
+  j = int((yp_val - ystart)/dx, kind=4) + 1
+  k = int((zp_val - zstart)/dx, kind=4) + 1
 
-  if (i .lt. 1_IKIND .or. i .gt. nx .or. j .lt. 1_IKIND .or. j .gt. ny &
-      .or. k .lt. 1_IKIND .or. k .gt. nz) then
-    in_bounds = 0_IKIND
+  if (i .lt. 1 .or. i .gt. nx .or. j .lt. 1 .or. j .gt. ny &
+      .or. k .lt. 1 .or. k .gt. nz) then
+    in_bounds = 0
   else
-    in_bounds = 1_IKIND
+    in_bounds = 1
   end if
 end subroutine sf_locate_host_cell
 
@@ -269,13 +269,13 @@ subroutine sf_clamp_dist_center(i, j, k, nx, ny, nz, ibuff, distrad)
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC, intent(inout) :: i, j, k
-  INTG_PREC, intent(in) :: nx, ny, nz, ibuff, distrad
+  integer(kind=4), intent(inout) :: i, j, k
+  integer(kind=4), intent(in) :: nx, ny, nz, ibuff, distrad
 
-  if (distrad .gt. 0_IKIND) then
-    i = max(1_IKIND + ibuff + distrad, min(nx - ibuff - distrad, i))
-    j = max(1_IKIND + ibuff + distrad, min(ny - ibuff - distrad, j))
-    k = max(1_IKIND + ibuff + distrad, min(nz - ibuff - distrad, k))
+  if (distrad .gt. 0) then
+    i = max(1 + ibuff + distrad, min(nx - ibuff - distrad, i))
+    j = max(1 + ibuff + distrad, min(ny - ibuff - distrad, j))
+    k = max(1 + ibuff + distrad, min(nz - ibuff - distrad, k))
   end if
 end subroutine sf_clamp_dist_center
 
@@ -288,7 +288,7 @@ subroutine sf_deposit_momentum_and_te(d_cell, u_cell, v_cell, w_cell, te_cell, g
 
   R_PREC, intent(inout) :: d_cell, u_cell, v_cell, w_cell, te_cell
   R_PREC, intent(in) :: ge_cell, dm_cell, up_val, vp_val, wp_val
-  INTG_PREC, intent(in) :: idual, imethod
+  integer(kind=4), intent(in) :: idual, imethod
 
   u_cell = u_cell*d_cell + dm_cell*up_val
   v_cell = v_cell*d_cell + dm_cell*vp_val
@@ -299,7 +299,7 @@ subroutine sf_deposit_momentum_and_te(d_cell, u_cell, v_cell, w_cell, te_cell, g
   w_cell = w_cell/d_cell
 
   ! Note: hydro-only (no B field in signature); if UseMHD != 0, preserve 0.5*B^2/rho separately.
-  if (imethod .ne. 2_IKIND .and. idual .eq. 1_IKIND) then
+  if (imethod .ne. 2 .and. idual .eq. 1) then
     te_cell = 0.5_RKIND*(u_cell**2 + v_cell**2 + w_cell**2) + ge_cell
   end if
 end subroutine sf_deposit_momentum_and_te
@@ -314,16 +314,16 @@ subroutine sf_deposit_cell_feedback(d_cell, u_cell, v_cell, w_cell, te_cell, ge_
 
   R_PREC, intent(inout) :: d_cell, u_cell, v_cell, w_cell, te_cell, ge_cell, metal_cell
   R_PREC, intent(in) :: dm_cell, energy_spec, delta_metal, up_val, vp_val, wp_val
-  INTG_PREC, intent(in) :: idual, imetal, imethod
+  integer(kind=4), intent(in) :: idual, imetal, imethod
 
   R_PREC :: dratio
 
   dratio = d_cell/(d_cell + dm_cell)
   te_cell = te_cell*dratio + energy_spec
-  if (idual .eq. 1_IKIND) then
+  if (idual .eq. 1) then
     ge_cell = ge_cell*dratio + energy_spec
   end if
-  if (imetal .eq. 1_IKIND) then
+  if (imetal .eq. 1) then
     metal_cell = (metal_cell*d_cell + delta_metal)/(d_cell + dm_cell)
   end if
   call sf_deposit_momentum_and_te(d_cell, u_cell, v_cell, w_cell, te_cell, ge_cell, &
@@ -344,28 +344,28 @@ subroutine sf_deposit_dist_cell(d_cell, te_cell, ge_cell, u_cell, v_cell, w_cell
   R_PREC, intent(inout) :: metal_cell, z1_cell, z2_cell, snia_cell, cr_cell
   R_PREC, intent(in) :: distmass, energy, delta_metal, delta_metal_snia
   R_PREC, intent(in) :: up_val, vp_val, wp_val, crfeedback
-  INTG_PREC, intent(in) :: idual, imetal, imulti_metals, imetalSNIa, imethod, crmodel
+  integer(kind=4), intent(in) :: idual, imetal, imulti_metals, imetalSNIa, imethod, crmodel
 
   R_PREC :: dratio, thermal_energy
 
   dratio = 1.0_RKIND/(d_cell + distmass)
-  if (crmodel .gt. 0_IKIND) then
+  if (crmodel .gt. 0) then
     thermal_energy = energy*(1.0_RKIND - crfeedback)
     cr_cell = cr_cell + energy*crfeedback
   else
     thermal_energy = energy
   end if
   te_cell = ((te_cell*d_cell) + thermal_energy)*dratio
-  if (idual .eq. 1_IKIND) then
+  if (idual .eq. 1) then
     ge_cell = ((ge_cell*d_cell) + thermal_energy)*dratio
   end if
 
-  if (imetalSNIa .eq. 1_IKIND) then
+  if (imetalSNIa .eq. 1) then
     snia_cell = (snia_cell*d_cell + delta_metal_snia)*dratio
   end if
-  if (imetal .eq. 1_IKIND) then
+  if (imetal .eq. 1) then
     metal_cell = (metal_cell*d_cell + delta_metal)*dratio
-    if (imulti_metals .eq. 1_IKIND) then
+    if (imulti_metals .eq. 1) then
       z1_cell = metal_cell
       z2_cell = metal_cell
     end if
@@ -387,8 +387,8 @@ subroutine sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge, u, v, w, &
   implicit none
 #include "fortran_types.def"
 
-  INTG_PREC, intent(in) :: nx, ny, nz, i, j, k, distrad, diststep
-  INTG_PREC, intent(in) :: idual, imetal, imulti_metals, imetalSNIa, imethod, crmodel
+  integer(kind=4), intent(in) :: nx, ny, nz, i, j, k, distrad, diststep
+  integer(kind=4), intent(in) :: idual, imetal, imulti_metals, imetalSNIa, imethod, crmodel
   R_PREC, intent(inout) :: d(nx, ny, nz), te(nx, ny, nz), ge(nx, ny, nz)
   R_PREC, intent(inout) :: u(nx, ny, nz), v(nx, ny, nz), w(nx, ny, nz)
   R_PREC, intent(inout) :: metal(nx, ny, nz), zfield1(nx, ny, nz), zfield2(nx, ny, nz)
@@ -396,7 +396,7 @@ subroutine sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge, u, v, w, &
   R_PREC, intent(in) :: distmass, energy, delta_metal, delta_metal_snia
   R_PREC, intent(in) :: up_val, vp_val, wp_val, crfeedback
 
-  INTG_PREC :: ic, jc, kc, stepk, stepj, cellstep
+  integer(kind=4) :: ic, jc, kc, stepk, stepj, cellstep
 
   do kc = k - distrad, k + distrad
     stepk = abs(kc - k)

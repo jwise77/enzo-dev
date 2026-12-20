@@ -20,8 +20,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSION * 2][2],
-                                       Real CriticalRatio) {
+int ProtoSubgrid::LargeAxisRatioCheck(int &SplitDim, int GridEnds[MAX_DIMENSION * 2][2],
+                                      Real CriticalRatio) {
   SplitDim = -1;
 
   if (GridRank == 1)
@@ -29,15 +29,15 @@ Eint ProtoSubgrid::LargeAxisRatioCheck(Eint &SplitDim, Eint GridEnds[MAX_DIMENSI
 
   /* Find longest and shortest dimension. */
 
-  Eint DimLong = this->ReturnNthLongestDimension(0);
-  Eint DimShort = this->ReturnNthLongestDimension(GridRank - 1);
+  int DimLong = this->ReturnNthLongestDimension(0);
+  int DimShort = this->ReturnNthLongestDimension(GridRank - 1);
 
   /* If ratio of longest to shortest is above a critical value, then split grid
      in half along longest dimension. */
 
   if (Real(GridDimension[DimLong]) / Real(GridDimension[DimShort]) > CriticalRatio) {
     SplitDim = DimLong;
-    Eint Center = (GridDimension[SplitDim] - 1) / 2;
+    int Center = (GridDimension[SplitDim] - 1) / 2;
     //printf("GridDims are %" ISYM ",\n",Center,SplitDim);
     GridEnds[SplitDim * 2][0] = StartIndex[SplitDim];
     GridEnds[SplitDim * 2][1] = StartIndex[SplitDim] + Center;

@@ -10,18 +10,18 @@
 class grid;
 struct HierarchyEntry;
 struct TopGridData;
-Eint InitializeMustRefineParticlesFlaggingList();
+int InitializeMustRefineParticlesFlaggingList();
 #endif
 
 namespace enzo {
 namespace cosmo_init {
 
-static constexpr Eint kMaxCosmologyInitialGrids = 10;
+static constexpr int kMaxCosmologyInitialGrids = 10;
 
 // Pure-core filename resolver for single-grid vs multi-grid cosmology ICs.
 // When multi_grid_suffix is true and base_name is non-NULL, formats "<base_name>.<gridnum>"
 // into stack buffer buf and returns buf; otherwise returns base_name unchanged.
-inline char *ResolveCosmologyGridFileName(char *base_name, Eint gridnum, bool multi_grid_suffix,
+inline char *ResolveCosmologyGridFileName(char *base_name, int gridnum, bool multi_grid_suffix,
                                           char (&buf)[MAX_LINE_LENGTH]) {
   if (base_name == NULL) {
     return NULL;
@@ -33,7 +33,7 @@ inline char *ResolveCosmologyGridFileName(char *base_name, Eint gridnum, bool mu
   return buf;
 }
 
-inline const char *ResolveCosmologyGridFileName(const char *base_name, Eint gridnum,
+inline const char *ResolveCosmologyGridFileName(const char *base_name, int gridnum,
                                                 bool multi_grid_suffix,
                                                 char (&buf)[MAX_LINE_LENGTH]) {
   if (base_name == NULL) {
@@ -75,7 +75,7 @@ struct CosmologyGridFileNames {
   char particle_disp_comp_buf[MAX_DIMENSION][MAX_LINE_LENGTH] = {};
 
   template <typename ConfigT>
-  void resolve(const ConfigT &cfg, Eint gridnum, bool multi_grid_suffix, Eint rank) {
+  void resolve(const ConfigT &cfg, int gridnum, bool multi_grid_suffix, int rank) {
     DensityName =
         ResolveCosmologyGridFileName(cfg.DensityName, gridnum, multi_grid_suffix, density_buf);
     TotalEnergyName = ResolveCosmologyGridFileName(cfg.TotalEnergyName, gridnum, multi_grid_suffix,
@@ -92,7 +92,7 @@ struct CosmologyGridFileNames {
                                                     multi_grid_suffix, particle_mass_buf);
     ParticleTypeName = ResolveCosmologyGridFileName(cfg.ParticleTypeName, gridnum,
                                                     multi_grid_suffix, particle_type_buf);
-    for (Eint dim = 0; dim < MAX_DIMENSION; ++dim) {
+    for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
       if (dim < rank) {
         VelocityNames[dim] = ResolveCosmologyGridFileName(cfg.VelocityNames[dim], gridnum,
                                                           multi_grid_suffix, velocity_buf[dim]);
@@ -133,7 +133,7 @@ struct CosmologySimulationConfig {
   char *ParticlePositionNames[MAX_DIMENSION] = {NULL, NULL, NULL};
   char *ParticleDisplacementNames[MAX_DIMENSION] = {NULL, NULL, NULL};
 
-  Eint SubgridsAreStatic = TRUE;
+  int SubgridsAreStatic = TRUE;
 
   Real InitialFractionHII = 1.2e-5;
   Real InitialFractionHeII = 1.0e-14;
@@ -143,12 +143,12 @@ struct CosmologySimulationConfig {
   Real InitialFractionH2II = 3.0e-14;
   Real InitialFractionMetal = 1.0e-10;
   Real InitialFractionMetalIa = 1.0e-12;
-  Eint UseMetallicityField = FALSE;
+  int UseMetallicityField = FALSE;
 
-  Eint ManuallySetParticleMassRatio = FALSE;
+  int ManuallySetParticleMassRatio = FALSE;
   Real ManualParticleMassRatio = 1.0;
 
-  Eint CalculatePositions = FALSE;
+  int CalculatePositions = FALSE;
 
   Real InitialUniformBField[MAX_DIMENSION] = {0.0, 0.0, 0.0};
 
@@ -156,18 +156,18 @@ struct CosmologySimulationConfig {
   Real RadHydroInitialRadiationEnergy = 1.0e-32;
 #endif
 
-  Eint GridDimension[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
-  Eint GridLevel[kMaxCosmologyInitialGrids] = {};
+  int GridDimension[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
+  int GridLevel[kMaxCosmologyInitialGrids] = {};
   FLOAT GridLeftEdge[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
   FLOAT GridRightEdge[kMaxCosmologyInitialGrids][MAX_DIMENSION] = {};
 };
 
-Eint CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
-                                       FILE *Outfptr, HierarchyEntry &TopGrid,
-                                       TopGridData &MetaData);
+int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig &cfg, FILE *fptr,
+                                      FILE *Outfptr, HierarchyEntry &TopGrid,
+                                      TopGridData &MetaData);
 
-Eint CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
-                                         HierarchyEntry *TopGrid, TopGridData &MetaData);
+int CosmologySimulationReInitializeImpl(bool is_nested, const CosmologySimulationConfig &cfg,
+                                        HierarchyEntry *TopGrid, TopGridData &MetaData);
 
 void RecursivelySetCosmologyParticleCount(HierarchyEntry *GridPoint, PINT *Count,
                                           bool broadcast_count);

@@ -30,17 +30,17 @@
 #include "CommunicationUtilities.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData, Eint SetBaryonFields) {
+int MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, int SetBaryonFields) {
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = TRUE;
-  Eint RandomSeed = 1;
+  int RefineAtStart = TRUE;
+  int RandomSeed = 1;
   Real rho_medium = 1.0, cs = 1.0, mach = 1.0, Bnaught = 0.0;
 
   /* read input from file */
@@ -142,7 +142,7 @@ Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     if (RefineAtStart) {
       if (enzo::init::RefineHierarchyAtStart(
               MetaData, TopGrid,
-              [&](grid *g, Eint child_level) {
+              [&](grid *g, int child_level) {
                 if (g->MHDTurbulenceInitializeGrid(rho_medium, cs, fac, Bnaught, RandomSeed,
                                                    child_level - 1, SetBaryonFields) == FAIL) {
                   enzo::print(stderr, "Error in MHDTurbulenceInitializeGrid.\n");
@@ -154,7 +154,7 @@ Eint MHDTurbulenceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
               [&](LevelHierarchyEntry *level_array[]) {
                 v_rms = sqrt(v_rms / Volume);  // actual v_rms
                 fac = cs * mach / v_rms;
-                for (Eint lev = MaximumRefinementLevel; lev > 0; --lev) {
+                for (int lev = MaximumRefinementLevel; lev > 0; --lev) {
                   LevelHierarchyEntry *Temp = level_array[lev];
                   while (Temp != NULL) {
                     if (Temp->GridData->NormalizeVelocities(fac) == FAIL) {

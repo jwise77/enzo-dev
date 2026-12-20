@@ -30,13 +30,13 @@
 
 /* function prototypes */
 
-Eint grid::FlagCellsToBeRefinedByJeansLength() {
+int grid::FlagCellsToBeRefinedByJeansLength() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
   /* declarations */
 
-  Eint i;
+  int i;
 
   /* error check */
 
@@ -47,16 +47,16 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, true));
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
-  const Eint B1Num = ctx.mhd.B1;
-  const Eint B2Num = ctx.mhd.B2;
-  const Eint B3Num = ctx.mhd.B3;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
+  const int B1Num = ctx.mhd.B1;
+  const int B2Num = ctx.mhd.B2;
+  const int B3Num = ctx.mhd.B3;
   const Real DensityUnits = ctx.units.DensityUnits;
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real VelocityUnits = ctx.units.VelocityUnits;
@@ -114,7 +114,7 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
   /* Loop over grid. */
 
 #ifdef UNUSED
-  Eint j, k, index;
+  int j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
       index = (j + k * GridDimension[1]) * GridDimension[0];
@@ -160,7 +160,7 @@ Eint grid::FlagCellsToBeRefinedByJeansLength() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1) ? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];

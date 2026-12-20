@@ -26,34 +26,33 @@
 
 // Function prototypes
 
-extern "C" FLOAT FORTRAN_NAME(psfunc)(FLOAT *k, Eint *ispectrum, FLOAT *omega0, FLOAT *hub,
+extern "C" FLOAT FORTRAN_NAME(psfunc)(FLOAT *k, int *ispectrum, FLOAT *omega0, FLOAT *hub,
                                       FLOAT *omega_nu, FLOAT *omega_lam, FLOAT *psindex,
                                       FLOAT *omegab0, FLOAT *z, FLOAT *gamma, FLOAT *psnorm,
                                       FLOAT *growth_factor, FLOAT *kcutoff);
-extern "C" void FORTRAN_NAME(spline)(FLOAT *x, FLOAT *y, Eint *n, FLOAT *yp1, FLOAT *ypn,
-                                     FLOAT *y2);
-extern "C" void FORTRAN_NAME(splint)(FLOAT *xa, FLOAT *ya, FLOAT *y2a, Eint *n, FLOAT *x, FLOAT *y);
+extern "C" void FORTRAN_NAME(spline)(FLOAT *x, FLOAT *y, int *n, FLOAT *yp1, FLOAT *ypn, FLOAT *y2);
+extern "C" void FORTRAN_NAME(splint)(FLOAT *xa, FLOAT *ya, FLOAT *y2a, int *n, FLOAT *x, FLOAT *y);
 
-static Eint CMBFastAlreadyInput = {0};
-static Eint CMBFastNumberOfPoints[2];
+static int CMBFastAlreadyInput = {0};
+static int CMBFastNumberOfPoints[2];
 static FLOAT *CMBFastWaveNumber[2];
 static FLOAT *CMBFastTransferFunction[2][MAX_SPECIES];
 static FLOAT *CMBFastTransferSpline[2][MAX_SPECIES];
 
 // Prototypes for Eisenstein & Hu fitting functions
 
-Eint TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm, Eint degen_hdm,
-                    FLOAT omega_lambda, FLOAT hubble, FLOAT redshift);
+int TFmdm_set_cosm(FLOAT omega_matter, FLOAT omega_baryon, FLOAT omega_hdm, int degen_hdm,
+                   FLOAT omega_lambda, FLOAT hubble, FLOAT redshift);
 FLOAT TFmdm_onek_mpc(FLOAT kk);
 FLOAT TF98_onek_mpc(FLOAT kk);
 
-FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species) {
+FLOAT EvaluatePowerSpectrum(FLOAT k, int Species) {
   /* Species indicates which p.s. to use:
      0 - total (mean) p.s.
      1 - CDM
      2 - baryon */
 
-  Eint i, j, Table, n1;
+  int i, j, Table, n1;
   FLOAT psval, dummy, x0, x1, y0, y1;
   FILE *fptr;
 
@@ -80,7 +79,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species) {
 
     // Initialize cosmology
 
-    Eint NumberOfNeutrinoSpecies = PowerSpectrumType - 10;
+    int NumberOfNeutrinoSpecies = PowerSpectrumType - 10;
 
     if (TFmdm_set_cosm(OmegaMatterNow, OmegaBaryonNow, OmegaHDMNow, NumberOfNeutrinoSpecies,
                        OmegaLambdaNow, HubbleConstantNow, Redshift) != 0) {
@@ -112,7 +111,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species) {
 
     /* Initialize cosmology. */
 
-    Eint NumberOfNeutrinoSpecies = 1;
+    int NumberOfNeutrinoSpecies = 1;
     if (TFmdm_set_cosm(OmegaMatterNow, OmegaBaryonNow, OmegaHDMNow, NumberOfNeutrinoSpecies,
                        OmegaLambdaNow, HubbleConstantNow, Redshift) != 0) {
       enzo::print(stderr, "Error in TFmdm_set_cosm.\n");
@@ -141,7 +140,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species) {
      ----------------------------------------------------------------- */
 
   else if (PowerSpectrumType == 14) {
-    Eint WDMPSType = 1;  // corresponds to power spec. type #1
+    int WDMPSType = 1;  // corresponds to power spec. type #1
 
     psval = FORTRAN_NAME(psfunc)(&k, &WDMPSType, &OmegaMatterNow, &HubbleConstantNow, &OmegaHDMNow,
                                  &OmegaLambdaNow, &PrimordialIndex, &OmegaBaryonNow, &Redshift,
@@ -169,7 +168,7 @@ FLOAT EvaluatePowerSpectrum(FLOAT k, Eint Species) {
 
     // Initialize cosmology
 
-    Eint NumberOfNeutrinoSpecies = 1;
+    int NumberOfNeutrinoSpecies = 1;
 
     if (TFmdm_set_cosm(OmegaMatterNow, OmegaBaryonNow, OmegaHDMNow, NumberOfNeutrinoSpecies,
                        OmegaLambdaNow, HubbleConstantNow, Redshift) != 0) {

@@ -30,17 +30,17 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLocal) {
+int grid::MoveSubgridActiveParticles(int NumberOfSubgrids, grid *ToGrids[], int AllLocal) {
   /* If there are no stars to move, we're done. */
 
   if ((NumberOfActiveParticles == 0 && AllLocal == TRUE) || NumberOfSubgrids == 0)
     return SUCCESS;
 
-  Eint i, dim, index;
+  int i, dim, index;
 
   /* Initialize. */
 
-  Eint *NumberToMove = new Eint[NumberOfSubgrids];
+  int *NumberToMove = new int[NumberOfSubgrids];
   for (i = 0; i < NumberOfSubgrids; i++)
     NumberToMove[i] = 0;
 
@@ -51,26 +51,26 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
     ENZO_FAIL("Subgrid field not present.\n");
   }
 
-  Eint *subgrid = NULL;
+  int *subgrid = NULL;
   std::vector<ActiveParticleList<ActiveParticleType>> remote_lists(
       static_cast<std::size_t>(NumberOfSubgrids));
 
   /* Loop over particles and count the number in each subgrid. */
 
-  Eint i0 = 0, j0 = 0, k0 = 0;
+  int i0 = 0, j0 = 0, k0 = 0;
   ActiveParticleType *np = NULL;
 
   if (MyProcessorNumber == ProcessorNumber && NumberOfActiveParticles > 0) {
-    subgrid = new Eint[NumberOfActiveParticles];
+    subgrid = new int[NumberOfActiveParticles];
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     for (i = 0; i < NumberOfActiveParticles; i++) {
       /* Compute index of particle position. */
 
-      i0 = Eint((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
+      i0 = int((this->ActiveParticles[i]->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = Eint((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+        j0 = int((this->ActiveParticles[i]->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = Eint((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+        k0 = int((this->ActiveParticles[i]->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
       j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
@@ -96,7 +96,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
 
     for (i = NumberOfActiveParticles - 1; i >= 0; i--) {
       if (subgrid[i] >= 0) {
-        const Eint sg = subgrid[i];
+        const int sg = subgrid[i];
         np = this->ActiveParticles[i]->clone();
         this->ActiveParticles.erase(i);
         this->NumberOfActiveParticles--;
@@ -129,7 +129,7 @@ Eint grid::MoveSubgridActiveParticles(Eint NumberOfSubgrids, grid *ToGrids[], Ei
 
   /* Transfer active particles to remote subgrid processors cleanly without premature erasure. */
 
-  for (Eint sg = 0; sg < NumberOfSubgrids; sg++) {
+  for (int sg = 0; sg < NumberOfSubgrids; sg++) {
     if ((MyProcessorNumber == ProcessorNumber ||
          MyProcessorNumber == ToGrids[sg]->ProcessorNumber) &&
         ProcessorNumber != ToGrids[sg]->ProcessorNumber && NumberToMove[sg] > 0) {

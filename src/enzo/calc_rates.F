@@ -161,7 +161,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC nratec, iradtype, casebrates, threebody, ndratec
+        integer(kind=4) nratec, iradtype, casebrates, threebody, ndratec
         R_PREC  aye, temstart, temend, alpha0, f3, dtemstart, dtemend,
      &          utem, uxyz, uaye, urho, utim
         R_PREC  ceHIa(nratec), ceHeIa(nratec), ceHeIIa(nratec),
@@ -184,16 +184,16 @@ c
      &          k30, k31,
      &          k22a(nratec), k50a(nratec), k51a(nratec), k52a(nratec),
      &          k53a(nratec), k54a(nratec), k55a(nratec), k56a(nratec)
-        INTG_PREC ioutput
+        integer(kind=4) ioutput
         R_PREC  k13dda(nratec, 7), hdcool(nratec, 5),
      &          h2dusta(nratec, ndratec),
      &          ncrna(nratec), ncrd1a(nratec), ncrd2a(nratec)
 c
 c  Parameters
 c
-        INTG_PREC nnu
+        integer(kind=4) nnu
         parameter (nnu = 400)
-        INTG_PREC ireco, ibrco, icico, iceco, iphoto_mol
+        integer(kind=4) ireco, ibrco, icico, iceco, iphoto_mol
         parameter (ireco = 1, ibrco = 1, icico = 1, iceco = 1,
      &             iphoto_mol = 0)
 
@@ -224,7 +224,7 @@ c
 
 c  Locals
 c
-        INTG_PREC i,j,n
+        integer(kind=4) i,j,n
         real*8 nu, delnu, hnu, logttt, ttt, tev, logtev,
      &                   xx, dum, tbase1, xbase1, kunit, coolunit,
      &                   dbase1, dlogtem, kunit_3bdy, x, y, cierate,

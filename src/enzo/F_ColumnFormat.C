@@ -3,10 +3,10 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-void fpcol(float *x, Eint n, Eint m, FILE *log_fptr) {
-  Eint nrow, mrow;
-  Eint i, j;
-  Eint io_log = 1;
+void fpcol(float *x, int n, int m, FILE *log_fptr) {
+  int nrow, mrow;
+  int i, j;
+  int io_log = 1;
 
   if (io_log) {
     nrow = n / m;
@@ -26,10 +26,10 @@ void fpcol(float *x, Eint n, Eint m, FILE *log_fptr) {
   }
 }
 
-void fpcol(double *x, Eint n, Eint m, FILE *log_fptr) {
-  Eint nrow, mrow;
-  Eint i, j;
-  Eint io_log = 1;
+void fpcol(double *x, int n, int m, FILE *log_fptr) {
+  int nrow, mrow;
+  int i, j;
+  int io_log = 1;
 
   if (io_log) {
     nrow = n / m;

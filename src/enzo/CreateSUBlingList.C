@@ -50,19 +50,19 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
 #ifdef FAST_SIB
-Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList)
+int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                      SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList)
 #else
-Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                       LevelHierarchyEntry ***SUBlingList)
+int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                      LevelHierarchyEntry ***SUBlingList)
 #endif
 {
 
-  Eint i, grid1, grid2, othergrid_id, count;
-  Eint NumberOfGrids, NumberOfChildGrids, LocalNumberOfSUBlings, TotalNumberOfSUBlings = 0;
+  int i, grid1, grid2, othergrid_id, count;
+  int NumberOfGrids, NumberOfChildGrids, LocalNumberOfSUBlings, TotalNumberOfSUBlings = 0;
   LevelHierarchyEntry *NextEntry, *LastEntry;
   HierarchyEntry *NextGrid, *OtherGrid;
   HierarchyEntry **Grids, **ChildGrids;
@@ -87,12 +87,12 @@ Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
      needed.  Array of coarse and SUBling grid IDs (packed together).
      We use NumberOfSUBlings[] for the displacements. */
 
-  const Eint SUBlingArrayIncr = 2 * NumberOfChildGrids;
-  Eint SUBlingArraySize = SUBlingArrayIncr;
-  Eint *SUBlingIDs = new Eint[SUBlingArraySize];
+  const int SUBlingArrayIncr = 2 * NumberOfChildGrids;
+  int SUBlingArraySize = SUBlingArrayIncr;
+  int *SUBlingIDs = new int[SUBlingArraySize];
 
-  Eint *GlobalSUBlingIDs = NULL;  // Complete list after MPI_Allgatherv
-  Eint *NewList = NULL;           // Temporary list when reallocating
+  int *GlobalSUBlingIDs = NULL;  // Complete list after MPI_Allgatherv
+  int *NewList = NULL;           // Temporary list when reallocating
 
   count = 0;
   LocalNumberOfSUBlings = 0;
@@ -125,8 +125,8 @@ Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                 // more memory
                 if (count >= SUBlingArraySize) {
                   SUBlingArraySize += SUBlingArrayIncr;
-                  NewList = new Eint[SUBlingArraySize];
-                  memcpy(NewList, SUBlingIDs, count * sizeof(Eint));
+                  NewList = new int[SUBlingArraySize];
+                  memcpy(NewList, SUBlingIDs, count * sizeof(int));
                   delete[] SUBlingIDs;
                   SUBlingIDs = NewList;
                 }  // ENDIF gridcount >= SUBlingArraySize
@@ -160,15 +160,15 @@ Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
     /* First gather the number of SUBlings on each processor to all
        processors. */
 
-    Eint *SharedListCount = new Eint[NumberOfProcessors];
+    int *SharedListCount = new int[NumberOfProcessors];
     int *MPI_SharedListCount = new int[NumberOfProcessors];
     int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
     int SendCount, RecvCount;
 
     SendCount = 1;
     RecvCount = 1;
-    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<Eint>(), SharedListCount,
-                  RecvCount, enzo::mpi_type<Eint>(), MPI_COMM_WORLD);
+    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<int>(), SharedListCount,
+                  RecvCount, enzo::mpi_type<int>(), MPI_COMM_WORLD);
 
     /* Create a global displacement array and get all SUBling IDs across
      processors.  Remember that we're passing 2 integers (coarse grid ID
@@ -181,11 +181,11 @@ Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
       MPI_SharedListCount[i] = 2 * SharedListCount[i];
     }
 
-    GlobalSUBlingIDs = new Eint[2 * TotalNumberOfSUBlings];
+    GlobalSUBlingIDs = new int[2 * TotalNumberOfSUBlings];
     SendCount = 2 * LocalNumberOfSUBlings;
 
-    MPI_Allgatherv(SUBlingIDs, SendCount, enzo::mpi_type<Eint>(), GlobalSUBlingIDs,
-                   MPI_SharedListCount, MPI_SharedListDisplacements, enzo::mpi_type<Eint>(),
+    MPI_Allgatherv(SUBlingIDs, SendCount, enzo::mpi_type<int>(), GlobalSUBlingIDs,
+                   MPI_SharedListCount, MPI_SharedListDisplacements, enzo::mpi_type<int>(),
                    MPI_COMM_WORLD);
 
     /* Cleanup */
@@ -201,7 +201,7 @@ Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
   /* Create the SUBlingList now that we have all of the SUBlingIDs */
   /*****************************************************************/
 
-  Eint CoarseGrid, SUBling;
+  int CoarseGrid, SUBling;
   //*SUBlingList = new LevelHierarchyEntry*[NumberOfGrids];
   NextEntry = NULL;
   LastEntry = NULL;

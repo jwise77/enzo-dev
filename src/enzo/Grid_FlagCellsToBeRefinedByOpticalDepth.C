@@ -31,13 +31,13 @@
 
 #define MAX_TAU 1
 
-Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
+int grid::FlagCellsToBeRefinedByOpticalDepth() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
   /* declarations */
 
-  Eint i, j, k;
+  int i, j, k;
 
   /* error check */
 
@@ -51,9 +51,9 @@ Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
   opts.include_rt = true;
   opts.include_units = true;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
-  const Eint HINum = ctx.species.HI;
-  const Eint kphHINum = ctx.rt.kphHI;
+  const int size = ctx.size;
+  const int HINum = ctx.species.HI;
+  const int kphHINum = ctx.rt.kphHI;
 
   /* Calculate conversion factor to optical depth */
 
@@ -65,8 +65,8 @@ Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
 
   /* Loop over grid. */
 
-  Eint NumberOfFlaggedCells_TAU = 0;
-  Eint index;
+  int NumberOfFlaggedCells_TAU = 0;
+  int index;
   Real avgTau = 0, avg_kph = 0;
   Real minTau = 1e20, maxTau = -1e20;
   Real minkph = 1e20, maxkph = -1e20;
@@ -116,7 +116,7 @@ Eint grid::FlagCellsToBeRefinedByOpticalDepth() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

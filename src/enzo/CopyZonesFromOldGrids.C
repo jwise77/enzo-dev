@@ -42,15 +42,15 @@
 #define GRIDS_PER_LOOP 100000
 #define CELLS_PER_LOOP 100000000
 
-Eint CommunicationBufferPurge(void);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int CommunicationBufferPurge(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
-Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
-                           ChainingMeshStructure ChainingMesh) {
-  Eint i, dim, size, NumberOfGrids, gridcount, totalcount, Rank, ncells;
-  Eint EndGrid, Dims[MAX_DIMENSION];
+int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
+                          ChainingMeshStructure ChainingMesh) {
+  int i, dim, size, NumberOfGrids, gridcount, totalcount, Rank, ncells;
+  int EndGrid, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   FLOAT ZeroVector[] = {0, 0, 0};
   LevelHierarchyEntry *Temp, *FirstGrid;
@@ -120,7 +120,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid > 1) schedule(dynamic, 1)
 #endif
-      for (Eint og = 0; og < EndGrid; og++) {
+      for (int og = 0; og < EndGrid; og++) {
         old_grids[og]->FastSiblingLocatorFindSiblings(&ChainingMesh, &sib_lists[og],
                                                       MetaData->LeftFaceBoundaryCondition,
                                                       MetaData->RightFaceBoundaryCondition);
@@ -134,11 +134,11 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       local_by_dest.reserve(EndGrid * 2);
       std::vector<grid *> dest_list;
       dest_list.reserve(EndGrid * 2);
-      for (Eint og = 0; og < EndGrid; og++) {
-        const Eint src_proc = old_grids[og]->ReturnProcessorNumber();
+      for (int og = 0; og < EndGrid; og++) {
+        const int src_proc = old_grids[og]->ReturnProcessorNumber();
         for (i = 0; i < sib_lists[og].NumberOfSiblings; i++) {
           grid *dst = sib_lists[og].GridList[i];
-          const Eint dst_proc = dst->ReturnProcessorNumber();
+          const int dst_proc = dst->ReturnProcessorNumber();
           if (src_proc == MyProcessorNumber && dst_proc == MyProcessorNumber) {
             auto &srcs = local_by_dest[dst];
             if (srcs.empty())
@@ -154,8 +154,8 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
       struct CopyTask {
         grid *dst;
         const std::vector<grid *> *srcs;
-        Eint f_start;
-        Eint f_end;
+        int f_start;
+        int f_end;
         std::int64_t work;
       };
       const bool use_gpu = enzo::target::gpu_active();
@@ -170,21 +170,21 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
         if (!gpu_pairs.empty()) {
           grid::CopyZonesFromOldGridsBatchDevice(gpu_pairs.data(),
-                                                 static_cast<Eint>(gpu_pairs.size()));
+                                                 static_cast<int>(gpu_pairs.size()));
         }
       } else {
         std::vector<CopyTask> tasks;
         tasks.reserve(dest_list.size() * 4);
         for (grid *dst : dest_list) {
           const auto &srcs = local_by_dest[dst];
-          const Eint nbf = dst->ReturnNumberOfBaryonFields();
-          const Eint gsz = dst->GetGridSize();
+          const int nbf = dst->ReturnNumberOfBaryonFields();
+          const int gsz = dst->GetGridSize();
           if (nbf <= 0)
             continue;
           if (gsz >= 16384 && nbf > 2) {
-            const Eint chunk = (gsz >= 65536) ? 2 : 5;
-            for (Eint fs = 0; fs < nbf; fs += chunk) {
-              const Eint fe = enzo::min(fs + chunk, nbf);
+            const int chunk = (gsz >= 65536) ? 2 : 5;
+            for (int fs = 0; fs < nbf; fs += chunk) {
+              const int fe = enzo::min(fs + chunk, nbf);
               tasks.push_back(
                   {dst, &srcs, fs, fe,
                    static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
@@ -194,7 +194,7 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                              static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
           }
         }
-        const Eint ntasks = static_cast<Eint>(tasks.size());
+        const int ntasks = static_cast<int>(tasks.size());
         if (ntasks > 1) {
           std::sort(tasks.begin(), tasks.end(),
                     [](const CopyTask &a, const CopyTask &b) { return a.work > b.work; });
@@ -203,12 +203,12 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 #ifdef _OPENMP
 #pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
 #endif
-        for (Eint ti = 0; ti < ntasks; ti++) {
-          copy_exc.run([&]() -> Eint {
+        for (int ti = 0; ti < ntasks; ti++) {
+          copy_exc.run([&]() -> int {
             grid *dst = tasks[ti].dst;
             const auto &srcs = *(tasks[ti].srcs);
-            const Eint fs = tasks[ti].f_start;
-            const Eint fe = tasks[ti].f_end;
+            const int fs = tasks[ti].f_start;
+            const int fe = tasks[ti].f_end;
             FLOAT LocalZero[] = {0, 0, 0};
             for (grid *src : srcs) {
               if (dst->CopyZonesFromGridFields(src, LocalZero, fs, fe) == FAIL) {
@@ -227,8 +227,8 @@ Eint CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 #ifdef _OPENMP
 #pragma omp parallel for if (EndGrid > 1 && !use_gpu) schedule(dynamic, 1)
 #endif
-      for (Eint og = 0; og < EndGrid; og++) {
-        del_exc.run([&]() -> Eint {
+      for (int og = 0; og < EndGrid; og++) {
+        del_exc.run([&]() -> int {
           if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
             old_grids[og]->DeleteAllFields();
           return SUCCESS;

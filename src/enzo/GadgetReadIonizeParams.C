@@ -42,7 +42,7 @@
 #include "Gadget.h"
 
 void GadgetReadIonizeParams(const char *fname) {
-  Eint i;
+  int i;
   std::string table_text;
   if (!enzo::read_text_file_rank0_bcast(fname, table_text)) {
     ENZO_VFAIL("Cannot read ionization table in file `{}'\n", fname);

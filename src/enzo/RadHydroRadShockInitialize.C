@@ -34,10 +34,10 @@
 #define DEF_MU 0.5  // fully ionized hydrogen gas
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
+int InitializeRateData(FLOAT Time);
 
-Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Eint local) {
+int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, int local) {
 #ifdef TRANSFER
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print(stdout, "Entering RadHydroRadShockInitialize routine\n");
@@ -57,8 +57,8 @@ Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   Real GasTempConstant = 1.0;
   Real RadTempConstant = 1.0;
   Real VelocityConstant = 1.0;
-  Eint ShockDir = 0;
-  Eint CGSType = 1;
+  int ShockDir = 0;
+  int CGSType = 1;
 
   // overwrite parameters from RadHydroParamFile file, if it exists
   char line[MAX_LINE_LENGTH];

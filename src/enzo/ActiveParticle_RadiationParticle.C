@@ -37,9 +37,9 @@ class RadiationParticleGrid : private grid {
 };
 
 //Initialize static variables
-Eint ActiveParticleType_RadiationParticle::RadiationNumSources = INT_UNDEFINED;
+int ActiveParticleType_RadiationParticle::RadiationNumSources = INT_UNDEFINED;
 InitData *ActiveParticleType_RadiationParticle::Root = NULL;
-Eint ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
+int ActiveParticleType_RadiationParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
 Real *ActiveParticleType_RadiationParticle::RadiationEnergyBins = NULL;
 Real *ActiveParticleType_RadiationParticle::RadiationSED = NULL;
 Real ActiveParticleType_RadiationParticle::RadiationLifetime = FLOAT_UNDEFINED;
@@ -48,12 +48,12 @@ bool ActiveParticleType_RadiationParticle::FixedInSpace = TRUE;
 //Redshift
 Real CR = 0.0;
 
-Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
+int ActiveParticleType_RadiationParticle::InitializeParticleType() {
   RadiationNumSources = NumberOfRadiationParticles;
   RadiationSEDNumberOfBins = NumberOfEnergyBins;
   RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
   RadiationSED = new Real[RadiationSEDNumberOfBins];
-  for (Eint i = 0; i < RadiationSEDNumberOfBins; i++) {
+  for (int i = 0; i < RadiationSEDNumberOfBins; i++) {
     RadiationEnergyBins[i] = RadiationEnergyInBin[i];
     RadiationSED[i] = RadiationBinSED[i];
   }
@@ -93,10 +93,10 @@ Eint ActiveParticleType_RadiationParticle::InitializeParticleType() {
 }
 
 template <class active_particle_class>
-Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
-    HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel, bool CallEvolvePhotons,
-    Eint TotalStarParticleCountPrevious[], Eint RadiationParticleID) {
+int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
+    HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel, bool CallEvolvePhotons,
+    int TotalStarParticleCountPrevious[], int RadiationParticleID) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
@@ -105,7 +105,7 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
   FLOAT a = 0.0, dadt = 0.0;
   InitData *node = Root;
   ActiveParticleList<ActiveParticleType> RadiationParticleList;
-  Eint nParticles = 0, ipart = 0;
+  int nParticles = 0, ipart = 0;
   CosmologyComputeExpansionFactor(Time, &a, &dadt);
   current_redshift = (1 + InitialRedshift) / a - 1;
   CR = current_redshift;
@@ -170,7 +170,7 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
         source->SED = new Real[RadiationSEDNumberOfBins];
         source->Type = Isotropic;  //Can be Isotropic, Beamed or Episodic
         source->IsActiveParticle = true;
-        for (Eint j = 0; j < RadiationSEDNumberOfBins; j++) {
+        for (int j = 0; j < RadiationSEDNumberOfBins; j++) {
           source->Energy[j] = RadiationEnergyBins[j];
           source->SED[j] = RadiationSED[j];
         }
@@ -196,8 +196,8 @@ Eint ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
   return SUCCESS;
 }
 
-Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
-                                                             ActiveParticleFormationData &data) {
+int ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig,
+                                                            ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -205,15 +205,15 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
   if (CheckForParticleAction(Root) == false)
     return SUCCESS;  //No particle to form yet
   RadiationParticleGrid *thisGrid = static_cast<RadiationParticleGrid *>(thisgrid_orig);
-  Eint i = 0;
-  Eint GhostZones = thisGrid->GridStartIndex[0];
-  Eint mindex = 0;
-  Eint GridIndices[3] = {0, 0, 0};
+  int i = 0;
+  int GhostZones = thisGrid->GridStartIndex[0];
+  int mindex = 0;
+  int GridIndices[3] = {0, 0, 0};
   FLOAT edge[3], cellwidth = 0.0;
   InitData *node = Root, *curnode = NULL;
   FLOAT ppos[3];
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
 
   /* Covenience local */
   edge[0] = thisGrid->CellLeftEdge[0][0];
@@ -314,7 +314,7 @@ Eint ActiveParticleType_RadiationParticle::EvaluateFormation(grid *thisgrid_orig
 /* 
  * Reset the acceleration here if the particle is going to be fixed in space
  */
-Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticleAcceleration) {
+int ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticleAcceleration) {
   if (FixedInSpace == TRUE) {
     *ActiveParticleAcceleration = 0.0;
   }
@@ -326,10 +326,10 @@ Eint ActiveParticleType_RadiationParticle::ResetAcceleration(Real *ActiveParticl
  */
 void ActiveParticleType_RadiationParticle::GetGridIndices(const FLOAT *position,
                                                           const FLOAT *GridLeftEdge, Real CellWidth,
-                                                          Eint out_indices[3]) {
-  out_indices[0] = (Eint)((position[0] - GridLeftEdge[0]) / CellWidth);
-  out_indices[1] = (Eint)((position[1] - GridLeftEdge[1]) / CellWidth);
-  out_indices[2] = (Eint)((position[2] - GridLeftEdge[2]) / CellWidth);
+                                                          int out_indices[3]) {
+  out_indices[0] = (int)((position[0] - GridLeftEdge[0]) / CellWidth);
+  out_indices[1] = (int)((position[1] - GridLeftEdge[1]) / CellWidth);
+  out_indices[2] = (int)((position[2] - GridLeftEdge[2]) / CellWidth);
 }
 
 void ActiveParticleType_RadiationParticle::SetRadiationDefaults() {
@@ -364,8 +364,8 @@ bool ActiveParticleType_RadiationParticle::IsARadiationSource(FLOAT Time) {
   return true;
 }
 
-Eint ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
-  Eint i = 0;
+int ActiveParticleType_RadiationParticle::ReadRadiationParameterFile() {
+  int i = 0;
   char line[MAX_LINE_LENGTH];
 
   InitData *node = NULL, *pnode = NULL, *cnode = NULL;

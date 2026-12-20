@@ -26,23 +26,23 @@
 
 Real gasdev();
 
-Eint grid::ClusterInitializeGrid(
-    Eint NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
+int grid::ClusterInitializeGrid(
+    int NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
     FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
-    Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Eint SphereType[MAX_SPHERES],
-    Eint SphereUseParticles, Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour,
-    Real InitialTemperature, Real ClusterInitialSpinParameter, Eint level) {
+    Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], int SphereType[MAX_SPHERES],
+    int SphereUseParticles, Real UniformVelocity[MAX_DIMENSION], int SphereUseColour,
+    Real InitialTemperature, Real ClusterInitialSpinParameter, int level) {
   /* declarations */
 
-  Eint dim, i, j, k, m, sphere;
+  int dim, i, j, k, m, sphere;
 
   /* create fields */
 
   const enzo::init::FieldSchema schema =
       enzo::init::BuildSphereCollapseFieldSchema(GridRank, false, SphereUseColour != 0, "colour");
   this->ApplyFieldSchema(schema);
-  const Eint ivel = schema.find_or_zero(Velocity1);
+  const int ivel = schema.find_or_zero(Velocity1);
 
   /* Set various units. */
 
@@ -184,7 +184,7 @@ Eint grid::ClusterInitializeGrid(
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  Eint SetupLoopCount;
+  int SetupLoopCount;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
     if (SetupLoopCount == 0)
@@ -194,7 +194,7 @@ Eint grid::ClusterInitializeGrid(
 
     Real density, dens1, Velocity[MAX_DIMENSION], temperature, temp1, gas_density, gas_dens1;
     FLOAT r, x, y = 0, z = 0;
-    Eint n = 0;
+    int n = 0;
 
     for (k = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)

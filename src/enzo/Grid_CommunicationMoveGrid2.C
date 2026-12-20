@@ -31,7 +31,7 @@
 #include "Grid.h"
 #include "communication.h"
 
-Eint grid::CommunicationMoveGrid2(Eint ToProcessor, Eint MoveParticles) {
+int grid::CommunicationMoveGrid2(int ToProcessor, int MoveParticles) {
   if ((MyProcessorNumber == ProcessorNumber || MyProcessorNumber == ToProcessor) &&
       ProcessorNumber != ToProcessor) {
     /* Copy particles. */

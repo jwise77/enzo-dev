@@ -31,7 +31,7 @@
 
 #include "EnzoVector.h"
 
-Eint EnzoVector::test() {
+int EnzoVector::test() {
   enzo::print(stdout, "p{}: Entering EnzoVector::test routine\n", MyProcessorNumber);
 
   // output vector size diagnostics
@@ -178,7 +178,7 @@ Eint EnzoVector::test() {
 
   // test the communication routine
   Real *xdata = x->GetData(0);
-  Eint i, j, k, idx;
+  int i, j, k, idx;
   for (k = 0; k < Nx2 + Ng2l + Ng2r; k++)
     for (j = 0; j < Nx1 + Ng1l + Ng1r; j++)
       for (i = 0; i < Nx0 + Ng0l + Ng0r; i++) {

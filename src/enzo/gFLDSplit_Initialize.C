@@ -37,34 +37,34 @@
 EXTERN char outfilename[];
 
 // function prototypes
-Eint InitializeRateData(FLOAT Time);
-Eint FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
+int InitializeRateData(FLOAT Time);
+int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid);
 
 // Function prototypes
-Eint CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData, Eint local);
-Eint RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                  TopGridData &MetaData, Eint local);
-Eint RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Eint local);
-Eint RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, Eint local);
-Eint RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
-Eint RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, Eint local);
+int CosmoIonizationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData, int local);
+int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                 TopGridData &MetaData, int local);
+int RadHydroRadShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, int local);
+int RadHydroPulseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RHIonizationTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, int local);
+int RHIonizationSteepInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
+int RHIonizationClumpInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                TopGridData &MetaData, int local);
 
-Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   if (debug)
     enzo::print("Entering gFLDSplit::Initialize routine\n");
 
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
-  Eint i, dim, face, foundgrid = 0;
+  int i, dim, face, foundgrid = 0;
   for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
     if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
       ThisGrid = ThisGrid->NextGridThisLevel;
@@ -87,8 +87,8 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
 
 #ifndef MPI_INT
   // in case MPI is not included
-  Eint MPI_PROC_NULL = -3;
-  Eint MPI_COMM_WORLD = 0;
+  int MPI_PROC_NULL = -3;
+  int MPI_COMM_WORLD = 0;
 #endif
 
   // set rank of self-gravity problem to 3
@@ -122,7 +122,7 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   ErScale = 1.0;                      // no radiation equation scaling
   ecScale = 1.0;                      // no energy equation scaling
   NiScale = 1.0;                      // no chemistry equation scaling
-  Eint autoscale = 1;                 // enable automatic variable scaling
+  int autoscale = 1;                  // enable automatic variable scaling
   for (dim = 0; dim < rank; dim++)    // set default radiation boundaries to
     for (face = 0; face < 2; face++)  //   periodic in each direction
       BdryType[dim][face] = 0;
@@ -514,14 +514,14 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   //   if (debug)  printf("  Initialize: setting up EnzoVectors\n");
 
   // set up vector container for previous time step (empty data)
-  Eint xghosts = NumberOfGhostZones, yghosts = 0, zghosts = 0;
+  int xghosts = NumberOfGhostZones, yghosts = 0, zghosts = 0;
   if (rank > 1) {
     yghosts = NumberOfGhostZones;
     if (rank > 2) {
       zghosts = NumberOfGhostZones;
     }
   }
-  Eint empty = 1;
+  int empty = 1;
   U0 = new EnzoVector(LocDims[0], LocDims[1], LocDims[2], xghosts, xghosts, yghosts, yghosts,
                       zghosts, zghosts, 2 + Nchem, NBors[0][0], NBors[0][1], NBors[1][0],
                       NBors[1][1], NBors[2][0], NBors[2][1], empty);
@@ -666,9 +666,9 @@ Eint gFLDSplit::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   //   if (debug)  printf("     HYPRE_Struct{Matrix/Vector}*\n");
 
   //   allocate temporary arrays
-  Eint Nx = (SolvIndices[0][1] - SolvIndices[0][0] + 1);
-  Eint Ny = (SolvIndices[1][1] - SolvIndices[1][0] + 1);
-  Eint Nz = (SolvIndices[2][1] - SolvIndices[2][0] + 1);
+  int Nx = (SolvIndices[0][1] - SolvIndices[0][0] + 1);
+  int Ny = (SolvIndices[1][1] - SolvIndices[1][0] + 1);
+  int Nz = (SolvIndices[2][1] - SolvIndices[2][0] + 1);
   matentries = new double[stSize * Nx * Ny * Nz];
   rhsentries = new double[Nx * Ny * Nz];
   HYPREbuff = new double[Nx];

@@ -25,7 +25,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u) {
+int gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDProblem::nlresid routine\n");
 
@@ -75,7 +75,7 @@ Eint gFLDProblem::nlresid(EnzoVector *fu, EnzoVector *u) {
 
   // if using the analytical chemistry solver, call it now
   // (overwrites fu components with analytical residual)
-  Eint i;
+  int i;
   if (AnalyticChem == 1) {
     for (i = 1; i < Nchem + 2; i++)
       fu->scale_component(i, 0.0);

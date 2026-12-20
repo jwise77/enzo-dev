@@ -26,10 +26,10 @@
 
 /* function prototypes */
 
-Eint grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
+int grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
   /* declarations */
 
-  Eint dim, field, i, index, j, k;
+  int dim, field, i, index, j, k;
   Real density, density_old, pressure;
 
   /* error check */
@@ -39,7 +39,7 @@ Eint grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
   const enzo::init::FieldSchema schema =
       enzo::init::BuildBasicHydroFieldSchema(GridRank, DualEnergyFormalism != 0);
   this->ApplyFieldSchema(schema);
-  const Eint vel = schema.find_or_zero(Velocity1);
+  const int vel = schema.find_or_zero(Velocity1);
 
   /* Return if this doesn't concern us. */
 
@@ -48,7 +48,7 @@ Eint grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
 
   /* Determine the size of the fields. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 

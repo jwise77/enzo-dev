@@ -15,13 +15,13 @@
 
 Real gasdev();
 
-Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint DiskType,
-                                 Real DiskDensity, Real DiskTemperature, FLOAT DiskRadius,
-                                 FLOAT DiskHeight, Eint UseGas, Eint level) {
+int grid::AGNDiskInitializeGrid(Real BlackHoleMass, int BlackHoleType, int DiskType,
+                                Real DiskDensity, Real DiskTemperature, FLOAT DiskRadius,
+                                FLOAT DiskHeight, int UseGas, int level) {
   /* declarations */
 
-  Eint dim, i, j, k;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
+  int dim, i, j, k;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
   /* create fields */
 
@@ -33,7 +33,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   schema_opts.include_grav_potential = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
-  const Eint ivel = schema.find_or_zero(Velocity1);
+  const int ivel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);
@@ -70,7 +70,7 @@ Eint grid::AGNDiskInitializeGrid(Real BlackHoleMass, Eint BlackHoleType, Eint Di
   if (UseGas) {
     Real density, Velocity[MAX_DIMENSION], temperature;
     FLOAT x, y = 0, z = 0;
-    Eint n = 0;
+    int n = 0;
     FLOAT xpos, ypos, cosphi, sinphi, R, Z;
     double vrot;
 

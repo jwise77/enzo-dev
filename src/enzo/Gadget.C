@@ -37,6 +37,6 @@ Real DoCool_u_old_input, DoCool_rho_input, DoCool_dt_input, DoCool_ne_guess_inpu
 Real inlogz[TABLESIZE];
 Real gH0[TABLESIZE], gHe[TABLESIZE], gHep[TABLESIZE];
 Real eH0[TABLESIZE], eHe[TABLESIZE], eHep[TABLESIZE];
-Eint nheattab; /* length of table */
-Real ethmin;   /* minimum internal energy for neutral gas */
-Real mhboltz;  /* hydrogen mass over Boltzmann constant */
+int nheattab; /* length of table */
+Real ethmin;  /* minimum internal energy for neutral gas */
+Real mhboltz; /* hydrogen mass over Boltzmann constant */

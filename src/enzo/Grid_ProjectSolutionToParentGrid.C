@@ -39,16 +39,15 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dstart3);
-extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                    Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
-                                    Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
-                                    Eint *dstart3, Eint *rstart1, Eint *rstart2, Eint *rstart3,
-                                    Eint *rend1, Eint *rend2, Eint *rend3);
-Eint MakeFieldConservative(field_type field);
+extern "C" void FORTRAN_NAME(mult3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dstart3);
+extern "C" void FORTRAN_NAME(div3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                    int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                    int *sstart3, int *dstart1, int *dstart2, int *dstart3,
+                                    int *rstart1, int *rstart2, int *rstart3, int *rend1,
+                                    int *rend2, int *rend3);
+int MakeFieldConservative(field_type field);
 
 namespace {
 
@@ -66,52 +65,52 @@ struct ProjFieldMeta {
 struct ProjPairDesc {
   const Real *d_child = nullptr;
   Real *d_parent = nullptr;
-  Eint c_stride = 0;
-  Eint p_stride = 0;
-  Eint gd0 = 1;
-  Eint gd1 = 1;
-  Eint gs0 = 0;
-  Eint gs1 = 0;
-  Eint gs2 = 0;
-  Eint pd0 = 1;
-  Eint pd1 = 1;
-  Eint ps0 = 0;
-  Eint ps1 = 0;
-  Eint ps2 = 0;
-  Eint pnx = 0;
-  Eint pny = 0;
-  Eint pnz = 0;
-  Eint pplane = 0;
-  Eint pbox = 0;
-  Eint r0 = 1;
-  Eint r1 = 1;
-  Eint r2 = 1;
-  Eint nbf = 0;
-  Eint dens_f = -1;
-  Eint ge_f = -1;
-  Eint te_f = -1;
-  Eint v1_f = -1;
-  Eint v2_f = -1;
-  Eint v3_f = -1;
-  Eint b1_f = -1;
-  Eint b2_f = -1;
-  Eint b3_f = -1;
-  Eint rank = 3;
-  Eint dual_energy = 0;
-  Eint use_mhd = 0;
-  Eint meta_off = 0;
+  int c_stride = 0;
+  int p_stride = 0;
+  int gd0 = 1;
+  int gd1 = 1;
+  int gs0 = 0;
+  int gs1 = 0;
+  int gs2 = 0;
+  int pd0 = 1;
+  int pd1 = 1;
+  int ps0 = 0;
+  int ps1 = 0;
+  int ps2 = 0;
+  int pnx = 0;
+  int pny = 0;
+  int pnz = 0;
+  int pplane = 0;
+  int pbox = 0;
+  int r0 = 1;
+  int r1 = 1;
+  int r2 = 1;
+  int nbf = 0;
+  int dens_f = -1;
+  int ge_f = -1;
+  int te_f = -1;
+  int v1_f = -1;
+  int v2_f = -1;
+  int v3_f = -1;
+  int b1_f = -1;
+  int b2_f = -1;
+  int b3_f = -1;
+  int rank = 3;
+  int dual_energy = 0;
+  int use_mhd = 0;
+  int meta_off = 0;
   Real rel_vol = Real(1.0);
 };
 
 }  // namespace
 
-Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
-                                            Eint npairs) {
+int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Subgrids,
+                                           int npairs) {
   if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
     return SUCCESS;
   }
   if (!enzo::target::gpu_active() || UseMHDCT) {
-    for (Eint i = 0; i < npairs; ++i) {
+    for (int i = 0; i < npairs; ++i) {
       if (Subgrids[i]->ProjectSolutionToParentGrid(*Parents[i]) == FAIL) {
         return FAIL;
       }
@@ -123,10 +122,10 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
   std::vector<ProjFieldMeta> h_metas;
   h_pairs.reserve(static_cast<std::size_t>(npairs));
 
-  Eint max_nbf_pbox = 0;
-  Eint max_pbox = 0;
+  int max_nbf_pbox = 0;
+  int max_pbox = 0;
 
-  for (Eint idx = 0; idx < npairs; ++idx) {
+  for (int idx = 0; idx < npairs; ++idx) {
     grid *sub = Subgrids[idx];
     grid *par = Parents[idx];
     if (par == NULL || sub == NULL) {
@@ -144,20 +143,20 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
 
     sub->DebugCheck("ProjectSolutionToParentGrid (before)");
 
-    Eint ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
-    Eint ParentEndIndex[MAX_DIMENSION] = {0, 0, 0};
-    Eint ParentDim[MAX_DIMENSION] = {1, 1, 1};
-    Eint Refinement[MAX_DIMENSION] = {1, 1, 1};
-    Eint Dim[MAX_DIMENSION] = {1, 1, 1};
+    int ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
+    int ParentEndIndex[MAX_DIMENSION] = {0, 0, 0};
+    int ParentDim[MAX_DIMENSION] = {1, 1, 1};
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
+    int Dim[MAX_DIMENSION] = {1, 1, 1};
 
-    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+    for (int dim = 0; dim < sub->GridRank; ++dim) {
       ParentDim[dim] = par->GridDimension[dim];
       Dim[dim] = sub->GridEndIndex[dim] - sub->GridStartIndex[dim] + 1;
     }
     par->ComputeRefinementFactors(sub, Refinement);
 
     bool overlap = true;
-    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+    for (int dim = 0; dim < sub->GridRank; ++dim) {
       if (sub->GridLeftEdge[dim] >= par->GridRightEdge[dim] ||
           sub->GridRightEdge[dim] <= par->GridLeftEdge[dim]) {
         overlap = false;
@@ -172,15 +171,15 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
       continue;
     }
 
-    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-    Eint B1Num = 0, B2Num = 0, B3Num = 0;
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0;
     if (sub->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                         B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
     }
 
     Real RelativeVolume = Real(1.0);
-    for (Eint dim = 0; dim < sub->GridRank; ++dim) {
+    for (int dim = 0; dim < sub->GridRank; ++dim) {
       RelativeVolume /= Real(Refinement[dim]);
     }
 
@@ -223,10 +222,10 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
     pd.rank = sub->GridRank;
     pd.dual_energy = DualEnergyFormalism ? 1 : 0;
     pd.use_mhd = (UseMHD != 0) ? 1 : 0;
-    pd.meta_off = static_cast<Eint>(h_metas.size());
+    pd.meta_off = static_cast<int>(h_metas.size());
     pd.rel_vol = RelativeVolume;
 
-    for (Eint field = 0; field < sub->NumberOfBaryonFields; ++field) {
+    for (int field = 0; field < sub->NumberOfBaryonFields; ++field) {
       ProjFieldMeta fm{};
       fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
       fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
@@ -240,7 +239,7 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
       h_metas.push_back(fm);
     }
 
-    const Eint nbf_pbox = pd.nbf * pd.pbox;
+    const int nbf_pbox = pd.nbf * pd.pbox;
     if (nbf_pbox > max_nbf_pbox) {
       max_nbf_pbox = nbf_pbox;
     }
@@ -257,7 +256,7 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
 #endif
   }
 
-  const Eint nb = static_cast<Eint>(h_pairs.size());
+  const int nb = static_cast<int>(h_pairs.size());
   if (nb == 0 || max_pbox <= 0 || max_nbf_pbox <= 0) {
     return SUCCESS;
   }
@@ -290,23 +289,23 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
   pol.allow_gpu = true;
 
   /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 pure-SPMD pass. */
-  enzo::exec::parallel_for_1d(nb * max_nbf_pbox, pol, [=](Eint w) {
-    const Eint p = w / max_nbf_pbox;
+  enzo::exec::parallel_for_1d(nb * max_nbf_pbox, pol, [=](int w) {
+    const int p = w / max_nbf_pbox;
     const ProjPairDesc &pd = d_pairs[p];
-    const Eint idx = w - p * max_nbf_pbox;
+    const int idx = w - p * max_nbf_pbox;
     if (idx >= pd.nbf * pd.pbox) {
       return;
     }
-    const Eint f = idx / pd.pbox;
+    const int f = idx / pd.pbox;
     const ProjFieldMeta fm = d_metas[pd.meta_off + f];
     if (fm.no_interp && !fm.is_ray_seg) {
       return;
     }
-    const Eint rem = idx - f * pd.pbox;
-    const Eint pk = rem / pd.pplane;
-    const Eint rem2 = rem - pk * pd.pplane;
-    const Eint pj = rem2 / pd.pnx;
-    const Eint p_i = rem2 - pj * pd.pnx;
+    const int rem = idx - f * pd.pbox;
+    const int pk = rem / pd.pplane;
+    const int rem2 = rem - pk * pd.pplane;
+    const int pj = rem2 / pd.pnx;
+    const int p_i = rem2 - pj * pd.pnx;
     const std::size_t pidx =
         static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.p_stride) +
         (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
@@ -317,23 +316,23 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
       pd.d_parent[pidx] = Real(0.0);
       return;
     }
-    const Eint sx = static_cast<Eint>(fm.skip_x);
-    const Eint sy = static_cast<Eint>(fm.skip_y);
-    const Eint sz = static_cast<Eint>(fm.skip_z);
+    const int sx = static_cast<int>(fm.skip_x);
+    const int sy = static_cast<int>(fm.skip_y);
+    const int sz = static_cast<int>(fm.skip_z);
     const Real wgt = pd.rel_vol * static_cast<Real>(sx * sy * sz);
     const bool is_cons = (fm.is_conservative != 0);
     const std::size_t cbase = static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.c_stride);
     const std::size_t rbase =
         static_cast<std::size_t>(pd.dens_f) * static_cast<std::size_t>(pd.c_stride);
     Real acc = Real(0.0);
-    for (Eint kk = 0; kk < pd.r2; kk += sz) {
-      const Eint ck = pd.gs2 + pk * pd.r2 + kk;
-      for (Eint jj = 0; jj < pd.r1; jj += sy) {
-        const Eint cj = pd.gs1 + pj * pd.r1 + jj;
+    for (int kk = 0; kk < pd.r2; kk += sz) {
+      const int ck = pd.gs2 + pk * pd.r2 + kk;
+      for (int jj = 0; jj < pd.r1; jj += sy) {
+        const int cj = pd.gs1 + pj * pd.r1 + jj;
         const std::size_t crow = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
                                   static_cast<std::size_t>(cj)) *
                                  static_cast<std::size_t>(pd.gd0);
-        for (Eint ii = 0; ii < pd.r0; ii += sx) {
+        for (int ii = 0; ii < pd.r0; ii += sx) {
           const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
           const Real val = pd.d_child[cbase + ci];
           acc += is_cons ? (val * pd.d_child[rbase + ci] * wgt) : (val * wgt);
@@ -344,17 +343,17 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
   });
 
   /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
-  enzo::exec::parallel_for_1d(nb * max_pbox, pol, [=](Eint w) {
-    const Eint p = w / max_pbox;
+  enzo::exec::parallel_for_1d(nb * max_pbox, pol, [=](int w) {
+    const int p = w / max_pbox;
     const ProjPairDesc &pd = d_pairs[p];
-    const Eint rem = w - p * max_pbox;
+    const int rem = w - p * max_pbox;
     if (rem >= pd.pbox) {
       return;
     }
-    const Eint pk = rem / pd.pplane;
-    const Eint rem2 = rem - pk * pd.pplane;
-    const Eint pj = rem2 / pd.pnx;
-    const Eint pi = rem2 - pj * pd.pnx;
+    const int pk = rem / pd.pplane;
+    const int rem2 = rem - pk * pd.pplane;
+    const int pj = rem2 / pd.pnx;
+    const int pi = rem2 - pj * pd.pnx;
     const std::size_t cell =
         (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
          static_cast<std::size_t>(pj + pd.ps1)) *
@@ -362,7 +361,7 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
         static_cast<std::size_t>(pi + pd.ps0);
     const std::size_t p_stride = static_cast<std::size_t>(pd.p_stride);
     const Real rho_c = pd.d_parent[static_cast<std::size_t>(pd.dens_f) * p_stride + cell];
-    for (Eint f = 0; f < pd.nbf; ++f) {
+    for (int f = 0; f < pd.nbf; ++f) {
       if (d_metas[pd.meta_off + f].is_conservative) {
         pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
       }
@@ -392,7 +391,7 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
     enzo::device_pool::free_device_slab(d_slab, slab_bytes);
   }
 
-  for (Eint idx = 0; idx < npairs; ++idx) {
+  for (int idx = 0; idx < npairs; ++idx) {
     if (Parents[idx] != NULL && Subgrids[idx] != NULL &&
         Subgrids[idx]->ProcessorNumber == MyProcessorNumber &&
         Parents[idx]->ProcessorNumber == MyProcessorNumber) {
@@ -402,7 +401,7 @@ Eint grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *S
   return SUCCESS;
 }
 
-Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
+int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   /* Return if this doesn't involve us. */
 
   if (ParentGrid.CommunicationMethodShouldExit(this) || NumberOfBaryonFields == 0)
@@ -412,13 +411,13 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   /* declarations */
 
-  Eint i, j, k, dim, field, One = 1, Zero = 0, skipi, skipj, skipk;
-  Eint ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION], ParentEndIndex[MAX_DIMENSION];
-  Eint Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int i, j, k, dim, field, One = 1, Zero = 0, skipi, skipj, skipk;
+  int ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION], ParentEndIndex[MAX_DIMENSION];
+  int Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
 
   /* compute size of current grid fields */
 
-  Eint Size = 1;
+  int Size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Size *= GridDimension[dim];
     ParentDim[dim] = ParentGrid.GridDimension[dim];
@@ -453,7 +452,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
@@ -503,7 +502,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   /* Allocate Parent temps if it is in another processor. */
 
   if (ParentGrid.ProcessorNumber != MyProcessorNumber) {
-    Eint ParentSize = 1;
+    int ParentSize = 1;
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       ParentStartIndex[dim] = 0;
       ParentDim[dim] = Dim[dim] / Refinement[dim];
@@ -518,7 +517,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   /* For each field, zero the appropriate parental zones. */
 
-  Eint i1, j1, k1, pindex, gindex;
+  int i1, j1, k1, pindex, gindex;
   if (ProcessorNumber == MyProcessorNumber)
     for (field = 0; field < NumberOfBaryonFields; field++) {
       // Do not zero out fields that won't be projected to parent.
@@ -572,7 +571,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
     if (UseMHDCT == TRUE) {
       if (MHD_ProjectE == TRUE) {
-        Eint MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
+        int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
         Real RefineInv;
         for (field = 0; field < 3; field++) {
           for (dim = 0; dim < 3; dim++) {
@@ -640,7 +639,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       if (MHD_ProjectB == TRUE) {
         enzo::print(stderr, "PROJB my proc {} parent proc {}\n", MyProcessorNumber,
                     ParentGrid.ReturnProcessorNumber());
-        Eint MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1};
+        int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1};
 
         for (field = 0; field < 3; field++) {
           for (dim = 0; dim < 3; dim++) {
@@ -709,7 +708,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
 
   if (ProcessorNumber != ParentGrid.ProcessorNumber) {
     /* If posting a receive, then record details of call. */
-    Eint FieldToSend = JUST_BARYONS;
+    int FieldToSend = JUST_BARYONS;
 
     if (UseMHDCT == TRUE) {
       if (MHD_ProjectB == TRUE) {
@@ -728,7 +727,7 @@ Eint grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     }
 #endif /* USE_MPI */
 
-    Eint ParentRegionDim[MAX_DIMENSION];
+    int ParentRegionDim[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       ParentRegionDim[dim] = ParentEndIndex[dim] - ParentStartIndex[dim] + 1;
     ParentGrid.CommunicationReceiveRegion(&ParentGrid, ProcessorNumber, FieldToSend, NEW_ONLY,

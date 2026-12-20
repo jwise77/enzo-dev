@@ -33,7 +33,7 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 
-Eint Star::SubtractAccretedMassFromCell(void) {
+int Star::SubtractAccretedMassFromCell(void) {
   /* Check if the star type is correct */
 
   if ((this->type != BlackHole) || (this->CurrentGrid == NULL) ||
@@ -42,7 +42,7 @@ Eint Star::SubtractAccretedMassFromCell(void) {
 
   CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  Eint dim, igrid[MAX_DIMENSION], index;
+  int dim, igrid[MAX_DIMENSION], index;
   FLOAT time = CurrentGrid->Time;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
@@ -50,8 +50,8 @@ Eint Star::SubtractAccretedMassFromCell(void) {
 
   /* Find fields: density, total energy, velocity1-3, and MHD fields. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num = -1, B2Num = -1, B3Num = -1;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num = -1, B2Num = -1, B3Num = -1;
   if (CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
                                               B1Num, B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -59,7 +59,7 @@ Eint Star::SubtractAccretedMassFromCell(void) {
 
   /* Find Multi-species fields. */
 
-  Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
       HDINum;
   if (MultiSpecies)
     if (CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum,
@@ -69,7 +69,7 @@ Eint Star::SubtractAccretedMassFromCell(void) {
 
   /* Find Metallicity or SNColour field and set flag. */
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
       MetalIINum;
 
   if (CurrentGrid->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
@@ -81,9 +81,9 @@ Eint Star::SubtractAccretedMassFromCell(void) {
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     if (dim < CurrentGrid->GridRank) {
       igrid[dim] =
-          (Eint)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[dim][0]);
-      const Eint max_act = CurrentGrid->GridEndIndex[dim] - CurrentGrid->GridStartIndex[dim];
-      igrid[dim] = enzo::max(Eint(0), enzo::min(max_act, igrid[dim]));
+          (int)((pos[dim] - CurrentGrid->GridLeftEdge[dim]) / CurrentGrid->CellWidth[dim][0]);
+      const int max_act = CurrentGrid->GridEndIndex[dim] - CurrentGrid->GridStartIndex[dim];
+      igrid[dim] = enzo::max(int(0), enzo::min(max_act, igrid[dim]));
     } else {
       igrid[dim] = 0;
     }

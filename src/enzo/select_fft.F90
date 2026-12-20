@@ -6,10 +6,10 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: rank, dim1, dim2, dim3, dir
+        integer(kind=4), intent(in) :: rank, dim1, dim2, dim3, dir
         CMPLX_PREC, intent(inout) :: x(dim1, dim2, dim3)
 
-        INTG_PREC :: method
+        integer(kind=4) :: method
 
         character(len=8) :: choice
 

@@ -27,8 +27,8 @@
 #include "fortran.def"
 
 /* function prototypes */
-Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondition[],
-                           boundary_type RightFaceBoundaryCondition[]) {
+int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondition[],
+                          boundary_type RightFaceBoundaryCondition[]) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
@@ -68,15 +68,15 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
   //Variables
   //
 
-  Eint i, j, k, dim, field, skipi, skipj, skipk;
-  Eint SkipShift = FALSE, ThisIsAFaceProjection;
-  Eint shift[3];
-  Eint SendField = INT_UNDEFINED;
-  Eint ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION], ParentEndIndex[MAX_DIMENSION];
-  Eint Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
-  Eint SubgridStartIndex[MAX_DIMENSION];
-  Eint i1, j1, k1, pindex, gindex;
-  Eint ParentRegionDim[MAX_DIMENSION];
+  int i, j, k, dim, field, skipi, skipj, skipk;
+  int SkipShift = FALSE, ThisIsAFaceProjection;
+  int shift[3];
+  int SendField = INT_UNDEFINED;
+  int ParentStartIndex[MAX_DIMENSION], ParentDim[MAX_DIMENSION], ParentEndIndex[MAX_DIMENSION];
+  int Refinement[MAX_DIMENSION], Dim[MAX_DIMENSION];
+  int SubgridStartIndex[MAX_DIMENSION];
+  int i1, j1, k1, pindex, gindex;
+  int ParentRegionDim[MAX_DIMENSION];
   Real RelativeVolume = 1.0;
 
   FLOAT MovedSubRight[3], MovedSubLeft[3], OverlapLeft, OverlapRight;
@@ -261,7 +261,7 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
         //More than one face-plane alignment means an edge.
         //We only have elctric fields on edges.
         if (MHD_ProjectB == TRUE) {
-          Eint numberoffaces = 0;
+          int numberoffaces = 0;
           for (dim = 0; dim < 3; dim++)
             if (MHD_ProjectThisFace[dim] == TRUE)
               numberoffaces++;
@@ -293,8 +293,8 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
 
         if (ProcessorNumber == MyProcessorNumber) {
           if (MHD_ProjectE == TRUE) {
-            Eint MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
-            Eint MHDeParentEndIndex[3][3];
+            int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
+            int MHDeParentEndIndex[3][3];
             Real RefineInv;
 
             for (field = 0; field < 3; field++) {
@@ -402,8 +402,8 @@ Eint grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondi
           //This should be installed, for generality.
 
           if (MHD_ProjectB == TRUE) {
-            Eint MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1},
-                                                   MHDParentEndIndex[3][3];
+            int MHDDim[3][3], MHDParentDim[3][3], MHDParentSize[3] = {1, 1, 1},
+                                                  MHDParentEndIndex[3][3];
 
             for (field = 0; field < 3; field++) {
               //If this is a face projection, I ONLY want the field centered there.

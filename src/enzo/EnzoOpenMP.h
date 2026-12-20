@@ -60,13 +60,13 @@ inline int inner_threads() {
 // When only 1 local grid exists, or when a single dominant grid (or 2 large
 // grids on >=4 threads) exceeds min_inner_work, select inner-grid parallelism
 // so all threads collaborate inside the heavy grid kernels.
-inline void choose_grid_threads([[maybe_unused]] Eint local_grids, [[maybe_unused]] double max_work,
+inline void choose_grid_threads([[maybe_unused]] int local_grids, [[maybe_unused]] double max_work,
                                 [[maybe_unused]] double total_work,
-                                [[maybe_unused]] double min_inner_work, Eint &outer_threads,
-                                Eint &inner_threads,
+                                [[maybe_unused]] double min_inner_work, int &outer_threads,
+                                int &inner_threads,
                                 [[maybe_unused]] bool allow_two_grid_inner = true) {
 #ifdef _OPENMP
-  const Eint max_t = static_cast<Eint>(omp_get_max_threads());
+  const int max_t = static_cast<int>(omp_get_max_threads());
   if (max_t <= 1 || local_grids <= 1) {
     outer_threads = 1;
     inner_threads = max_t;
@@ -89,7 +89,7 @@ inline void choose_grid_threads([[maybe_unused]] Eint local_grids, [[maybe_unuse
 // RAII guard configuring g_inner_threads for flat 1-level OpenMP dispatch.
 class ScopedNestedGuard {
  public:
-  ScopedNestedGuard([[maybe_unused]] Eint outer_threads, [[maybe_unused]] Eint inner_threads) {
+  ScopedNestedGuard([[maybe_unused]] int outer_threads, [[maybe_unused]] int inner_threads) {
 #ifdef _OPENMP
     prev_inner_ = g_inner_threads;
     g_inner_threads = static_cast<int>(inner_threads);
@@ -158,15 +158,14 @@ enum ProfSection {
 
 bool profile_enabled();
 double profile_wtime();
-void profile_add(ProfSection sec, Eint level, double dt);
+void profile_add(ProfSection sec, int level, double dt);
 void profile_add_bytes(ProfSection sec, std::size_t bytes);
 std::size_t profile_bytes(ProfSection sec);
 void profile_report();
 
 class ScopedProfile {
  public:
-  ScopedProfile(ProfSection sec, Eint level)
-      : sec_(sec), level_(level), active_(profile_enabled()) {
+  ScopedProfile(ProfSection sec, int level) : sec_(sec), level_(level), active_(profile_enabled()) {
     if (active_) {
       t0_ = profile_wtime();
     }
@@ -181,7 +180,7 @@ class ScopedProfile {
 
  private:
   ProfSection sec_;
-  Eint level_;
+  int level_;
   bool active_;
   double t0_ = 0.0;
 };
@@ -193,12 +192,12 @@ class ScopedProfile {
 class ParallelExceptionGuard {
  public:
   template <typename Fn>
-  Eint run(Fn &&fn) noexcept {
+  int run(Fn &&fn) noexcept {
     if (failed_.load(std::memory_order_relaxed)) {
       return FAIL;
     }
     try {
-      const Eint rc = fn();
+      const int rc = fn();
       if (rc == FAIL) {
         record_fail();
       }
@@ -233,7 +232,7 @@ class ParallelExceptionGuard {
 
   bool failed() const noexcept { return failed_.load(std::memory_order_acquire); }
 
-  Eint check_or_rethrow() const {
+  int check_or_rethrow() const {
     if (captured_.has_value()) {
       throw *captured_;
     }

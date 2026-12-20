@@ -26,17 +26,17 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::AddStellarWind() {
+int grid::AddStellarWind() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
       FAIL)  ///this or thisgrid
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
 
-  Eint i, j, k;
+  int i, j, k;
   Mu = 0.6;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,

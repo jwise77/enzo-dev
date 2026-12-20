@@ -70,9 +70,9 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC imetalSNIa, procnum, tindsf, useodthresh
-        INTG_PREC imetalSNII
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) imetalSNIa, procnum, tindsf, useodthresh
+        integer(kind=4) imetalSNII
         R_PREC    metalSNII(nx,ny,nz)
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
@@ -94,8 +94,8 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii
-        INTG_PREC, save :: ran1_init = 0
+        integer(kind=4)  i, j, k, ii
+        integer(kind=4), save :: ran1_init = 0
         R_PREC   div, tdyn, dtot
         R_PREC   isosndsp2, starmass, starfraction, bmass, jeanmass
         R_PREC   random, pstar
@@ -322,7 +322,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod, level
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod, level
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    metal(nx,ny,nz), ge(nx,ny,nz)
@@ -335,21 +335,21 @@ c
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
         R_PREC    metalfSNII(npart)
-        INTG_PREC type(npart)
-        INTG_PREC explosionFlag(npart)
-        INTG_PREC willExplode(npart)
-        INTG_PREC imetalSNII
+        integer(kind=4) type(npart)
+        integer(kind=4) explosionFlag(npart)
+        integer(kind=4) willExplode(npart)
+        integer(kind=4) imetalSNII
         R_PREC soonestExplosion(npart)
         R_PREC s49_tot(npart)
         R_PREC r(nx,ny,nz)
-        INTG_PREC maxlevel
-        INTG_PREC distrad
-        INTG_PREC diststep
-        INTG_PREC distcells
+        integer(kind=4) maxlevel
+        integer(kind=4) distrad
+        integer(kind=4) diststep
+        integer(kind=4) distcells
 c
 c  Locals
 c
-        INTG_PREC i, j, k, n, coldWind, stepk, stepj, cellstep, ic, jc, kc
+        integer(kind=4) i, j, k, n, coldWind, stepk, stepj, cellstep, ic, jc, kc
         R_PREC mform, tfactor, energy,
      &       m_eject, yield, minitial, xv1, xv2, dEject, ZSN,
      &       m_ejSN, dSN, td7, td7p2, td7p4, ionized, theDiff,
@@ -375,9 +375,9 @@ c
 c         Compute index of the cell that the star particle
 c           resides in.
 c
-            i = int((xp(n) - xstart)/dx,IKIND) + 1
-            j = int((yp(n) - ystart)/dx,IKIND) + 1
-            k = int((zp(n) - zstart)/dx,IKIND) + 1
+            i = int((xp(n) - xstart)/dx,4) + 1
+            j = int((yp(n) - ystart)/dx,4) + 1
+            k = int((zp(n) - zstart)/dx,4) + 1
 c
 c         check bounds - if star particle is outside of this grid
 c         then something is very wrong and we should crash

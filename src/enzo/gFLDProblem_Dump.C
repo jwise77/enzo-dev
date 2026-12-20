@@ -24,7 +24,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::Dump(EnzoVector *ucur) {
+int gFLDProblem::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "\n\nDumping gFLDProblem:\n");
 
@@ -64,7 +64,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   }
 
   Real rmstmp, inftmp;
-  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
+  for (int ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = U0->rmsnorm_component(ns);
     inftmp = U0->infnorm_component(ns);
     if (debug)
@@ -85,7 +85,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
     if (debug)
       enzo::print(stderr, "  rhs({}): rms = {:g}, max = {:g}\n", ns, rmstmp, inftmp);
 
-    for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
+    for (int ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       rmstmp = (L[ns])->rmsnorm_component(ns2);
       inftmp = (L[ns])->infnorm_component(ns2);
       if (debug)
@@ -96,7 +96,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   char ofile[160];
   char tmp_str[64];
   char tmp_str2[64];
-  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
+  for (int ns = 0; ns <= Nchem + 1; ns++) {
     enzo::format_to_buf(tmp_str, "{}", ns);
 
     enzo::format_to_buf(ofile, "u0_{}.vec", tmp_str);
@@ -119,7 +119,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
       enzo::print(stderr, "  writing rhs({}) to {}\n", ns, ofile);
     rhs->writeall(ofile, ns);
 
-    for (Eint ns2 = 0; ns2 <= Nchem + 1; ns2++) {
+    for (int ns2 = 0; ns2 <= Nchem + 1; ns2++) {
       enzo::format_to_buf(tmp_str2, "{}", ns2);
       enzo::copy_str(ofile, "Lblock_");
       enzo::append_str(ofile, tmp_str);
@@ -132,7 +132,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
   }
 
   // output opacities (create temporary vector to do output)
-  Eint empty = 1;
+  int empty = 1;
   EnzoVector Opacities =
       EnzoVector(LocDims[0], LocDims[1], LocDims[2], GhDims[0][0], GhDims[0][1], GhDims[1][0],
                  GhDims[1][1], GhDims[2][0], GhDims[2][1], 3, NBors[0][0], NBors[0][1], NBors[1][0],
@@ -161,7 +161,7 @@ Eint gFLDProblem::Dump(EnzoVector *ucur) {
 
   // output current residual (store in tmp3)
   this->nlresid(tmp3, ucur);
-  for (Eint ns = 0; ns <= Nchem + 1; ns++) {
+  for (int ns = 0; ns <= Nchem + 1; ns++) {
     rmstmp = tmp3->rmsnorm_component(ns);
     inftmp = tmp3->infnorm_component(ns);
     if (debug)

@@ -34,19 +34,19 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(mg_restrict)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                          Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                          Eint *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                         Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                         Eint *ddim3);
-extern "C" void FORTRAN_NAME(mg_prolong2)(Real *source, Real *dest, Eint *ndim, Eint *sdim1,
-                                          Eint *sdim2, Eint *sdim3, Eint *ddim1, Eint *ddim2,
-                                          Eint *ddim3);
-extern "C" void FORTRAN_NAME(mg_calc_defect)(Real *solution, Real *rhs, Real *defect, Eint *ndim,
-                                             Eint *sdim1, Eint *sdim2, Eint *sdim3, Real *norm);
-extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, Eint *ndim, Eint *sdim1,
-                                       Eint *sdim2, Eint *sdim3);
+extern "C" void FORTRAN_NAME(mg_restrict)(Real *source, Real *dest, int *ndim, int *sdim1,
+                                          int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                          int *ddim3);
+extern "C" void FORTRAN_NAME(mg_prolong)(Real *source, Real *dest, int *ndim, int *sdim1,
+                                         int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                         int *ddim3);
+extern "C" void FORTRAN_NAME(mg_prolong2)(Real *source, Real *dest, int *ndim, int *sdim1,
+                                          int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                          int *ddim3);
+extern "C" void FORTRAN_NAME(mg_calc_defect)(Real *solution, Real *rhs, Real *defect, int *ndim,
+                                             int *sdim1, int *sdim2, int *sdim3, Real *norm);
+extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, int *ndim, int *sdim1, int *sdim2,
+                                       int *sdim3);
 
 #define MAX_DEPTH 100
 #define PRE_SMOOTH 2
@@ -55,7 +55,7 @@ extern "C" void FORTRAN_NAME(mg_relax)(Real *solution, Real *rhs, Eint *ndim, Ei
 
 namespace {
 
-inline constexpr Eint kMaxGpuMGDepth = 16;
+inline constexpr int kMaxGpuMGDepth = 16;
 
 struct MGFastDiv {
   std::uint32_t m = 0;
@@ -63,14 +63,14 @@ struct MGFastDiv {
 };
 
 struct MGDevicePatchDesc {
-  Eint bottom = 0;
-  Eint fine_bottom = 0;
-  Eint active = 1;
-  Eint has_shell_overlap = 0;
+  int bottom = 0;
+  int fine_bottom = 0;
+  int active = 1;
+  int has_shell_overlap = 0;
   Real tol = Real(0.0);
   Real inv_size0 = Real(0.0);
-  Eint dims[kMaxGpuMGDepth][3];
-  Eint size[kMaxGpuMGDepth];
+  int dims[kMaxGpuMGDepth][3];
+  int size[kMaxGpuMGDepth];
   int nint[kMaxGpuMGDepth];
   int nhalf[kMaxGpuMGDepth];
   int sdk_i[kMaxGpuMGDepth];
@@ -333,38 +333,38 @@ ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && !defined(GRAVITY_4S) && \
     !defined(GRAVITY_6S)
 
-ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
-                                                     Eint ipass, Eint c, Real coef3) noexcept {
-  const Eint d1 = pd.dims[dep][0];
-  const Eint d2 = pd.dims[dep][1];
-  const Eint d3 = pd.dims[dep][2];
-  const Eint nx = d1 - 2;
-  const Eint ny = d2 - 2;
-  const Eint nz = d3 - 2;
-  const Eint hx = (nx + 1) / 2;
-  const Eint nhalf = hx * ny * nz;
+ENZO_MG_ALWAYS_INLINE void mg_relax_rbgs_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
+                                                     int ipass, int c, Real coef3) noexcept {
+  const int d1 = pd.dims[dep][0];
+  const int d2 = pd.dims[dep][1];
+  const int d3 = pd.dims[dep][2];
+  const int nx = d1 - 2;
+  const int ny = d2 - 2;
+  const int nz = d3 - 2;
+  const int hx = (nx + 1) / 2;
+  const int nhalf = hx * ny * nz;
   if (c >= nhalf) {
     return;
   }
-  Eint ih = 0, jj = 0, kk = 0;
+  int ih = 0, jj = 0, kk = 0;
   enzo::geo::unflatten_3d_plane(c, hx, hx * ny, ih, jj, kk);
-  const Eint k = kk + 1;
-  const Eint j = jj + 1;
-  const Eint i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
+  const int k = kk + 1;
+  const int j = jj + 1;
+  const int i = 1 + (((1 + j + k) ^ ipass) & 1) + 2 * ih;
   if (i < d1 - 1) {
-    const Eint plane = d1 * d2;
+    const int plane = d1 * d2;
     mg_rbgs_cell_3d(pd.sol[dep], pd.rhs[dep], static_cast<int>(k * plane + j * d1 + i),
                     static_cast<int>(d1), static_cast<int>(plane), pd.h3[dep], coef3);
   }
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
-                                                 Eint idx) noexcept {
-  const Eint d1 = pd.dims[dep][0];
-  const Eint d2 = pd.dims[dep][1];
-  const Eint d3 = pd.dims[dep][2];
-  const Eint plane = d1 * d2;
-  Eint i = 0, j = 0, k = 0;
+ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
+                                                 int idx) noexcept {
+  const int d1 = pd.dims[dep][0];
+  const int d2 = pd.dims[dep][1];
+  const int d3 = pd.dims[dep][2];
+  const int plane = d1 * d2;
+  int i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
   pd.def[dep][idx] =
       (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1)
@@ -373,13 +373,13 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_cell_div_3d(const MGDevicePatchDesc &pd, Ei
           : Real(0.0);
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
-                                                   Eint c) noexcept {
-  const Eint dd1 = pd.dims[dep + 1][0];
-  const Eint dd2 = pd.dims[dep + 1][1];
-  const Eint dd3 = pd.dims[dep + 1][2];
-  const Eint dplane = dd1 * dd2;
-  Eint i = 0, j = 0, k = 0;
+ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
+                                                   int c) noexcept {
+  const int dd1 = pd.dims[dep + 1][0];
+  const int dd2 = pd.dims[dep + 1][1];
+  const int dd3 = pd.dims[dep + 1][2];
+  const int dplane = dd1 * dd2;
+  int i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
   pd.rhs[dep + 1][c] = mg_restrict_point_3d(
       pd.def[dep], static_cast<int>(pd.dims[dep][0]), static_cast<int>(pd.dims[dep][1]),
@@ -389,12 +389,12 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_cell_div_3d(const MGDevicePatchDesc &pd, 
   pd.sol[dep + 1][c] = Real(0.0);
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &pd, Eint dep,
-                                                      Eint c) noexcept {
-  const Eint dd1 = pd.dims[dep][0];
-  const Eint dd2 = pd.dims[dep][1];
-  const Eint dplane = dd1 * dd2;
-  Eint i = 0, j = 0, k = 0;
+ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &pd, int dep,
+                                                      int c) noexcept {
+  const int dd1 = pd.dims[dep][0];
+  const int dd2 = pd.dims[dep][1];
+  const int dplane = dd1 * dd2;
+  int i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(c, dd1, dplane, i, j, k);
   pd.sol[dep][c] += mg_prolong_point_3d(
       pd.sol[dep + 1], static_cast<int>(pd.dims[dep + 1][0]), static_cast<int>(pd.dims[dep + 1][1]),
@@ -402,16 +402,16 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_div_3d(const MGDevicePatchDesc &p
       static_cast<int>(j), static_cast<int>(k));
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, Eint idx,
+ENZO_MG_ALWAYS_INLINE void mg_norm_accum_cell_div_3d(const MGDevicePatchDesc &pd, int idx,
                                                      Real &lsq, Real &lmn) noexcept {
-  const Eint d1 = pd.dims[0][0];
-  const Eint d2 = pd.dims[0][1];
-  const Eint d3 = pd.dims[0][2];
-  const Eint plane = d1 * d2;
+  const int d1 = pd.dims[0][0];
+  const int d2 = pd.dims[0][1];
+  const int d3 = pd.dims[0][2];
+  const int plane = d1 * d2;
   const Real *sol = pd.sol[0];
   const Real *rhs = pd.rhs[0];
   lmn += enzo::abs(sol[idx]);
-  Eint i = 0, j = 0, k = 0;
+  int i = 0, j = 0, k = 0;
   enzo::geo::unflatten_3d_plane(idx, d1, plane, i, j, k);
   if (i > 0 && i < d1 - 1 && j > 0 && j < d2 - 1 && k > 0 && k < d3 - 1) {
     const Real dv = mg_defect_cell_3d(sol, rhs, static_cast<int>(idx), static_cast<int>(d1),
@@ -818,9 +818,9 @@ ENZO_END_DECLARE_TARGET
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
 inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Real *d_sol0,
-                                         const Eint top_dims[MAX_DIMENSION], Real tol,
+                                         const int top_dims[MAX_DIMENSION], Real tol,
                                          std::size_t &total_ws_elems,
-                                         Eint &max_fine_bottom) noexcept {
+                                         int &max_fine_bottom) noexcept {
   pd.active = 1;
   pd.tol = tol;
   pd.dims[0][0] = top_dims[0];
@@ -831,11 +831,11 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
   pd.sol[0] = d_sol0;
   pd.rhs[0] = d_rhs0;
 
-  Eint dep = 0;
+  int dep = 0;
   for (dep = 0; dep < kMaxGpuMGDepth - 1; ++dep) {
-    Eint min_d = pd.dims[dep][0];
-    Eint sz = 1;
-    for (Eint d = 0; d < 3; ++d) {
+    int min_d = pd.dims[dep][0];
+    int sz = 1;
+    for (int d = 0; d < 3; ++d) {
       pd.dims[dep + 1][d] = (pd.dims[dep][d] + 1) / 2;
       if (pd.dims[dep + 1][d] < min_d) {
         min_d = pd.dims[dep + 1][d];
@@ -851,7 +851,7 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
 
   /* Only run all-SM fine kernels at depths with > 32,768 cells; coarser depths run
      inside ONE fused coarse sub-V-cycle launch instead of many fine launches. */
-  Eint fb = 0;
+  int fb = 0;
   while (fb < pd.bottom) {
     if (pd.size[fb] <= 32768) {
       break;
@@ -863,15 +863,15 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
     max_fine_bottom = fb;
   }
 
-  for (Eint d = 0; d <= pd.bottom; ++d) {
+  for (int d = 0; d <= pd.bottom; ++d) {
     const Real denom = static_cast<Real>(pd.dims[d][0] - 1) * static_cast<Real>(pd.dims[d][1] - 1) *
                        static_cast<Real>(pd.dims[d][2] - 1);
     pd.h3[d] = (denom > Real(0.0)) ? (Real(1.0) / denom) : Real(0.0);
     pd.h3_neg[d] = -denom;
   }
 
-  for (Eint d = 0; d < pd.bottom; ++d) {
-    for (Eint a = 0; a < 3; ++a) {
+  for (int d = 0; d < pd.bottom; ++d) {
+    for (int a = 0; a < 3; ++a) {
       pd.fact_r[d][a] =
           static_cast<Real>(pd.dims[d][a] - 1) / static_cast<Real>(pd.dims[d + 1][a] - 1);
       pd.fact_p[d][a] =
@@ -886,7 +886,7 @@ inline void init_mg_device_patch_pyramid(MGDevicePatchDesc &pd, Real *d_rhs0, Re
 
 inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
                                         std::size_t &off) noexcept {
-  for (Eint d = 0; d < pd.bottom; ++d) {
+  for (int d = 0; d < pd.bottom; ++d) {
     const std::size_t s_cur =
         enzo::target::align_up_elements(static_cast<std::size_t>(pd.size[d]), sizeof(Real));
     const std::size_t s_nxt =
@@ -903,28 +903,28 @@ inline void bind_mg_device_pyramid_ptrs(MGDevicePatchDesc &pd, Real *d_pyr,
 #endif
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-inline void zero_3d_boundary_faces(Real *def, Eint d1, Eint d2, Eint d3) noexcept {
-  const Eint plane = d1 * d2;
-  for (Eint j = 0; j < d2; j++) {
-    for (Eint ii = 0; ii < d1; ii++) {
+inline void zero_3d_boundary_faces(Real *def, int d1, int d2, int d3) noexcept {
+  const int plane = d1 * d2;
+  for (int j = 0; j < d2; j++) {
+    for (int ii = 0; ii < d1; ii++) {
       def[j * d1 + ii] = Real(0.0);
       def[(d3 - 1) * plane + j * d1 + ii] = Real(0.0);
     }
   }
-  for (Eint k = 1; k < d3 - 1; k++) {
-    for (Eint ii = 0; ii < d1; ii++) {
+  for (int k = 1; k < d3 - 1; k++) {
+    for (int ii = 0; ii < d1; ii++) {
       def[k * plane + ii] = Real(0.0);
       def[k * plane + (d2 - 1) * d1 + ii] = Real(0.0);
     }
-    for (Eint j = 1; j < d2 - 1; j++) {
+    for (int j = 1; j < d2 - 1; j++) {
       def[k * plane + j * d1] = Real(0.0);
       def[k * plane + j * d1 + d1 - 1] = Real(0.0);
     }
   }
 }
 
-inline Real mg_restrict_plane_row_host(const Real *src, Eint sk, Eint sjm, Eint sj0, Eint sjp,
-                                       Eint i1, Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
+inline Real mg_restrict_plane_row_host(const Real *src, int sk, int sjm, int sj0, int sjp, int i1,
+                                       Real dxm, Real dx0, Real dxp, Real dym, Real dy0,
                                        Real dyp) noexcept {
   const Real ym =
       src[sk + sjm + i1 - 1] * dxm + src[sk + sjm + i1] * dx0 + src[sk + sjm + i1 + 1] * dxp;
@@ -935,12 +935,12 @@ inline Real mg_restrict_plane_row_host(const Real *src, Eint sk, Eint sjm, Eint 
   return ym * dym + y0 * dy0 + yp * dyp;
 }
 
-inline void mg_restrict_interior_row_host(const Real *src, Real *dst, Eint sd1, Eint splane,
-                                          Eint dd1, Eint dplane, Eint k, Eint j, Real fact1,
-                                          Real fact2, Real fact3) noexcept {
+inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, int splane, int dd1,
+                                          int dplane, int k, int j, Real fact1, Real fact2,
+                                          Real fact3) noexcept {
   const Real r_coef3 = Real(0.52);
   const Real z = Real(k) * fact3 + Real(0.5);
-  const Eint k1 = static_cast<Eint>(z);
+  const int k1 = static_cast<int>(z);
   const Real tmz = Real(k1 + 1) - z;
   const Real tpz = z - Real(k1);
   const Real dzm = Real(0.5) * tmz * tmz;
@@ -948,24 +948,24 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, Eint sd1, 
   const Real dz0 = Real(1.0) - dzp - dzm;
 
   const Real y = Real(j) * fact2 + Real(0.5);
-  const Eint j1 = static_cast<Eint>(y);
+  const int j1 = static_cast<int>(y);
   const Real tmy = Real(j1 + 1) - y;
   const Real tpy = y - Real(j1);
   const Real dym = Real(0.5) * tmy * tmy;
   const Real dyp = Real(0.5) * tpy * tpy;
   const Real dy0 = Real(1.0) - dyp - dym;
 
-  const Eint dbase = k * dplane + j * dd1;
-  const Eint skm = (k1 - 1) * splane;
-  const Eint sk0 = k1 * splane;
-  const Eint skp = (k1 + 1) * splane;
-  const Eint sjm = (j1 - 1) * sd1;
-  const Eint sj0 = j1 * sd1;
-  const Eint sjp = (j1 + 1) * sd1;
+  const int dbase = k * dplane + j * dd1;
+  const int skm = (k1 - 1) * splane;
+  const int sk0 = k1 * splane;
+  const int skp = (k1 + 1) * splane;
+  const int sjm = (j1 - 1) * sd1;
+  const int sj0 = j1 * sd1;
+  const int sjp = (j1 + 1) * sd1;
 
-  for (Eint ii = 1; ii < dd1 - 1; ii++) {
+  for (int ii = 1; ii < dd1 - 1; ii++) {
     const Real x = Real(ii) * fact1 + Real(0.5);
-    const Eint i1 = static_cast<Eint>(x);
+    const int i1 = static_cast<int>(x);
     const Real tmx = Real(i1 + 1) - x;
     const Real tpx = x - Real(i1);
     const Real dxm = Real(0.5) * tmx * tmx;
@@ -984,15 +984,15 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, Eint sd1, 
   dst[dbase + dd1 - 1] = src[sk0 + sj0 + sd1 - 1];
 }
 
-inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint splane,
-                                      Eint dd1, Eint dd2, Eint dplane, Eint k, Real fact1,
+inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, int sd1, int sd2, int splane,
+                                      int dd1, int dd2, int dplane, int k, Real fact1,
                                       Real fact3) noexcept {
-  const Eint k1 = static_cast<Eint>(Real(k) * fact3 + Real(0.5));
-  const Eint sk0 = k1 * splane;
-  const Eint dbase0 = k * dplane;
-  const Eint dbase1 = dbase0 + (dd2 - 1) * dd1;
-  for (Eint ii = 0; ii < dd1; ii++) {
-    Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+  const int k1 = static_cast<int>(Real(k) * fact3 + Real(0.5));
+  const int sk0 = k1 * splane;
+  const int dbase0 = k * dplane;
+  const int dbase1 = dbase0 + (dd2 - 1) * dd1;
+  for (int ii = 0; ii < dd1; ii++) {
+    int i1 = static_cast<int>(Real(ii) * fact1 + Real(0.5));
     if (i1 < 0)
       i1 = 0;
     if (i1 >= sd1)
@@ -1002,18 +1002,18 @@ inline void mg_restrict_y_faces_k_row(const Real *src, Real *dst, Eint sd1, Eint
   }
 }
 
-inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint sd3,
-                                      Eint splane, Eint dd1, Eint dd3, Eint dplane, Eint j,
-                                      Real fact1, Real fact2) noexcept {
-  Eint j1 = static_cast<Eint>(Real(j) * fact2 + Real(0.5));
+inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, int sd1, int sd2, int sd3,
+                                      int splane, int dd1, int dd3, int dplane, int j, Real fact1,
+                                      Real fact2) noexcept {
+  int j1 = static_cast<int>(Real(j) * fact2 + Real(0.5));
   if (j1 < 0)
     j1 = 0;
   if (j1 >= sd2)
     j1 = sd2 - 1;
-  const Eint dbase0 = j * dd1;
-  const Eint dbase1 = (dd3 - 1) * dplane + dbase0;
-  for (Eint ii = 0; ii < dd1; ii++) {
-    Eint i1 = static_cast<Eint>(Real(ii) * fact1 + Real(0.5));
+  const int dbase0 = j * dd1;
+  const int dbase1 = (dd3 - 1) * dplane + dbase0;
+  for (int ii = 0; ii < dd1; ii++) {
+    int i1 = static_cast<int>(Real(ii) * fact1 + Real(0.5));
     if (i1 < 0)
       i1 = 0;
     if (i1 >= sd1)
@@ -1023,37 +1023,37 @@ inline void mg_restrict_z_faces_j_row(const Real *src, Real *dst, Eint sd1, Eint
   }
 }
 
-inline void mg_prolong_add_row_host(const Real *src, Real *dst, Eint sd1, Eint sd2, Eint sd3,
-                                    Eint dd1, Eint dplane, Eint k, Eint j, Real fact1, Real fact2,
+inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2, int sd3, int dd1,
+                                    int dplane, int k, int j, Real fact1, Real fact2,
                                     Real fact3) noexcept {
   const Real p_half = Real(0.5001);
   const Real edge1 = Real(sd1) - p_half;
   const Real edge2 = Real(sd2) - p_half;
   const Real edge3 = Real(sd3) - p_half;
-  const Eint splane = sd1 * sd2;
+  const int splane = sd1 * sd2;
 
   const Real z = enzo::min(enzo::max(Real(k) * fact3 + Real(0.5), p_half), edge3);
-  const Eint k1 = static_cast<Eint>(z + Real(0.5)) - 1;
+  const int k1 = static_cast<int>(z + Real(0.5)) - 1;
   const Real dz = Real(k1 + 1) + Real(0.5) - z;
   const Real om_dz = Real(1.0) - dz;
 
   const Real y = enzo::min(enzo::max(Real(j) * fact2 + Real(0.5), p_half), edge2);
-  const Eint j1 = static_cast<Eint>(y + Real(0.5)) - 1;
+  const int j1 = static_cast<int>(y + Real(0.5)) - 1;
   const Real dy = Real(j1 + 1) + Real(0.5) - y;
   const Real om_dy = Real(1.0) - dy;
 
-  const Eint dbase = k * dplane + j * dd1;
-  const Eint s00 = k1 * splane + j1 * sd1;
-  const Eint s01 = s00 + sd1;
-  const Eint s10 = s00 + splane;
-  const Eint s11 = s01 + splane;
+  const int dbase = k * dplane + j * dd1;
+  const int s00 = k1 * splane + j1 * sd1;
+  const int s01 = s00 + sd1;
+  const int s10 = s00 + splane;
+  const int s11 = s01 + splane;
 
-  for (Eint ii = 0; ii < dd1; ii++) {
+  for (int ii = 0; ii < dd1; ii++) {
     const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
-    const Eint i1 = static_cast<Eint>(x + Real(0.5)) - 1;
+    const int i1 = static_cast<int>(x + Real(0.5)) - 1;
     const Real dx = Real(i1 + 1) + Real(0.5) - x;
     const Real om_dx = Real(1.0) - dx;
-    dst[dbase + ii] += mg_trilinear_interp_3d<false, Eint>(
+    dst[dbase + ii] += mg_trilinear_interp_3d<false, int>(
         src, s00 + i1, s01 + i1, s10 + i1, s11 + i1, dx, om_dx, dy, om_dy, dz, om_dz);
   }
 }
@@ -1146,15 +1146,14 @@ int QueryPersistentMultigridTeams() noexcept {
 #endif
 }
 
-Eint MultigridSolverPersistentDevice(
-    [[maybe_unused]] Eint num_patches, [[maybe_unused]] Real *const d_RHS_in[],
-    [[maybe_unused]] Real *const d_Sol_in[],
-    [[maybe_unused]] const Eint TopDims_in[][MAX_DIMENSION], [[maybe_unused]] const Real tol_in[],
-    [[maybe_unused]] Eint max_iter, [[maybe_unused]] Eint num_pot_iters,
-    [[maybe_unused]] const MGRhsScaleDesc *h_rhs_scales,
-    [[maybe_unused]] const PotDestDesc *h_pot_dests, [[maybe_unused]] Eint num_pot_dests,
-    [[maybe_unused]] const PotOverlapDesc *h_pot_overlaps, [[maybe_unused]] Eint num_pot_overlaps,
-    [[maybe_unused]] Eint max_pot_shell, [[maybe_unused]] Real *out_norms,
+int MultigridSolverPersistentDevice(
+    [[maybe_unused]] int num_patches, [[maybe_unused]] Real *const d_RHS_in[],
+    [[maybe_unused]] Real *const d_Sol_in[], [[maybe_unused]] const int TopDims_in[][MAX_DIMENSION],
+    [[maybe_unused]] const Real tol_in[], [[maybe_unused]] int max_iter,
+    [[maybe_unused]] int num_pot_iters, [[maybe_unused]] const MGRhsScaleDesc *h_rhs_scales,
+    [[maybe_unused]] const PotDestDesc *h_pot_dests, [[maybe_unused]] int num_pot_dests,
+    [[maybe_unused]] const PotOverlapDesc *h_pot_overlaps, [[maybe_unused]] int num_pot_overlaps,
+    [[maybe_unused]] int max_pot_shell, [[maybe_unused]] Real *out_norms,
     [[maybe_unused]] Real *out_means) {
   if (num_patches <= 0 || num_pot_iters <= 0) {
     return SUCCESS;
@@ -1189,8 +1188,8 @@ Eint MultigridSolverPersistentDevice(
   h_ctrl.max_pot_shell = static_cast<int>(max_pot_shell);
 
   std::size_t total_ws_elems = 0;
-  Eint max_fine_bottom = 0;
-  for (Eint p = 0; p < num_patches; ++p) {
+  int max_fine_bottom = 0;
+  for (int p = 0; p < num_patches; ++p) {
     MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
     init_mg_device_patch_pyramid(pd, d_RHS_in[p], d_Sol_in[p], TopDims_in[p], tol_in[p],
                                  total_ws_elems, max_fine_bottom);
@@ -1200,7 +1199,7 @@ Eint MultigridSolverPersistentDevice(
     if (dep > h_ctrl.max_bottom)
       h_ctrl.max_bottom = dep;
 
-    for (Eint d = 0; d <= pd.bottom; ++d) {
+    for (int d = 0; d <= pd.bottom; ++d) {
       const int dd1 = static_cast<int>(pd.dims[d][0]);
       const int dd2 = static_cast<int>(pd.dims[d][1]);
       const int dd3 = static_cast<int>(pd.dims[d][2]);
@@ -1219,7 +1218,7 @@ Eint MultigridSolverPersistentDevice(
       pd.fd_nxy[d] = make_mg_fdiv(nx * ny);
       pd.fd_hx[d] = make_mg_fdiv(hx);
       pd.fd_hxy[d] = make_mg_fdiv(hx * ny);
-      const Eint yz = enzo::max(pd.dims[d][1] - 2, Eint(0)) * enzo::max(pd.dims[d][2] - 2, Eint(0));
+      const int yz = enzo::max(pd.dims[d][1] - 2, int(0)) * enzo::max(pd.dims[d][2] - 2, int(0));
       if (yz > h_ctrl.max_yz[d])
         h_ctrl.max_yz[d] = static_cast<int>(yz);
       if (pd.size[d] > h_ctrl.max_cells[d])
@@ -1233,22 +1232,22 @@ Eint MultigridSolverPersistentDevice(
   /* Mark patches whose potential boundary is actually modified by sibling CopyPotentialField,
      and build compact tiled dispatch descriptors for launch_copy_pot_shell. */
   struct PotShellTile {
-    Eint dest_idx;
-    Eint start_sh;
+    int dest_idx;
+    int start_sh;
   };
-  constexpr Eint kShellTile = 256;
+  constexpr int kShellTile = 256;
   std::vector<PotShellTile> h_shell_tiles;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
     h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
-    for (Eint d = 0; d < num_pot_dests; ++d) {
-      const Eint nsh = h_pot_dests[d].n_shell;
+    for (int d = 0; d < num_pot_dests; ++d) {
+      const int nsh = h_pot_dests[d].n_shell;
       if (nsh > 0 && h_pot_dests[d].ov_cnt > 0) {
-        for (Eint sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
+        for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
           h_shell_tiles.push_back({d, sh0});
         }
         const Real *dst_ptr = h_pot_dests[d].d_dst;
-        for (Eint p = 0; p < num_patches; ++p) {
+        for (int p = 0; p < num_patches; ++p) {
           if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
             h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
             break;
@@ -1265,15 +1264,15 @@ Eint MultigridSolverPersistentDevice(
        tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle + GPU-side convergence
        check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
        stalling 79 SMs on a single SM! */
-  constexpr Eint kHeavyCellThreshold = 32768;
+  constexpr int kHeavyCellThreshold = 32768;
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;
   thread_local std::vector<int> h_heavy_patches;
   h_light_patches.clear();
   h_heavy_patches.clear();
-  Eint max_heavy_fine_bottom = 0;
-  for (Eint p = 0; p < num_patches; ++p) {
+  int max_heavy_fine_bottom = 0;
+  for (int p = 0; p < num_patches; ++p) {
     MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
     if (pd.size[0] > kHeavyCellThreshold && pd.fine_bottom > 0) {
       h_heavy_patches.push_back(static_cast<int>(p));
@@ -1307,7 +1306,7 @@ Eint MultigridSolverPersistentDevice(
   thread_local std::vector<MGWorkTile> h_cell_tiles[kMaxGpuMGDepth];
   thread_local std::vector<MGWorkTile> h_restrict_tiles[kMaxGpuMGDepth];
   h_heavy_rhs_tiles.clear();
-  for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+  for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
     h_relax_tiles[dep].clear();
     h_cell_tiles[dep].clear();
     h_restrict_tiles[dep].clear();
@@ -1322,7 +1321,7 @@ Eint MultigridSolverPersistentDevice(
           h_heavy_rhs_tiles.push_back({p, s});
         }
       }
-      for (Eint dep = 0; dep < pd.fine_bottom; ++dep) {
+      for (int dep = 0; dep < pd.fine_bottom; ++dep) {
         const int nh = pd.nhalf[dep];
         for (int s = 0; s < nh; s += kWorkTile) {
           h_relax_tiles[dep].push_back({p, s});
@@ -1393,7 +1392,7 @@ Eint MultigridSolverPersistentDevice(
       static_cast<std::size_t>(max_heavy_fine_bottom));
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_restrict_tiles(
       static_cast<std::size_t>(max_heavy_fine_bottom));
-  for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+  for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
     sl_relax_tiles[dep] = meta_pack.reserve(h_relax_tiles[dep]);
     sl_cell_tiles[dep] = meta_pack.reserve(h_cell_tiles[dep]);
     sl_restrict_tiles[dep] = meta_pack.reserve(h_restrict_tiles[dep]);
@@ -1416,7 +1415,7 @@ Eint MultigridSolverPersistentDevice(
   meta_pack.allocate();
 
   std::size_t off = 0;
-  for (Eint p = 0; p < num_patches; ++p) {
+  for (int p = 0; p < num_patches; ++p) {
     bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_pyr, off);
   }
 
@@ -1436,7 +1435,7 @@ Eint MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_heavy, h_heavy_patches);
   if (!sl_active.empty()) {
     int *h_act_init = meta_pack.host_ptr(sl_active);
-    for (Eint p = 0; p < num_patches; ++p) {
+    for (int p = 0; p < num_patches; ++p) {
       h_act_init[p] = 1;
     }
   }
@@ -1449,7 +1448,7 @@ Eint MultigridSolverPersistentDevice(
   MGWorkTile *d_relax_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_cell_tiles[kMaxGpuMGDepth] = {};
   MGWorkTile *d_restrict_tiles[kMaxGpuMGDepth] = {};
-  for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+  for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
     meta_pack.copy_in(sl_relax_tiles[dep], h_relax_tiles[dep]);
     d_relax_tiles[dep] = meta_pack.device_ptr(sl_relax_tiles[dep]);
     meta_pack.copy_in(sl_cell_tiles[dep], h_cell_tiles[dep]);
@@ -1490,10 +1489,10 @@ Eint MultigridSolverPersistentDevice(
     firstprivate(do_avg_i, total_shell, reset_heavy)
       for (std::size_t w = 0; w < total_shell; ++w) {
         const std::size_t bid = w >> 8;
-        const Eint tid = static_cast<Eint>(w & 255u);
+        const int tid = static_cast<int>(w & 255u);
         const PotShellTile tile = d_shell_tiles[bid];
         const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
-        const Eint sh = tile.start_sh + tid;
+        const int sh = tile.start_sh + tid;
         if (sh < dd.n_shell) {
           apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
         }
@@ -1510,10 +1509,10 @@ Eint MultigridSolverPersistentDevice(
     nowait depend(inout : light_dep_tok)
       for (std::size_t w = 0; w < total_shell; ++w) {
         const std::size_t bid = w >> 8;
-        const Eint tid = static_cast<Eint>(w & 255u);
+        const int tid = static_cast<int>(w & 255u);
         const PotShellTile tile = d_shell_tiles[bid];
         const PotDestDesc &dd = d_pot_dests[tile.dest_idx];
-        const Eint sh = tile.start_sh + tid;
+        const int sh = tile.start_sh + tid;
         if (sh < dd.n_shell) {
           apply_pot_boundary_shell_cell<false>(dd, d_pot_overlaps, sh, true, do_avg_i != 0);
         }
@@ -1617,7 +1616,7 @@ Eint MultigridSolverPersistentDevice(
     }
   };
 
-  auto launch_heavy_fine_relax = [&](Eint dep) {
+  auto launch_heavy_fine_relax = [&](int dep) {
     MGWorkTile *d_tiles = d_relax_tiles[dep];
     if (d_tiles == nullptr || h_relax_tiles[dep].empty()) {
       return;
@@ -1643,7 +1642,7 @@ Eint MultigridSolverPersistentDevice(
     }
   };
 
-  auto launch_heavy_fine_defect = [&](Eint dep) {
+  auto launch_heavy_fine_defect = [&](int dep) {
     MGWorkTile *d_tiles = d_cell_tiles[dep];
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
       return;
@@ -1666,7 +1665,7 @@ Eint MultigridSolverPersistentDevice(
     }
   };
 
-  auto launch_heavy_fine_restrict_and_zero = [&](Eint dep) {
+  auto launch_heavy_fine_restrict_and_zero = [&](int dep) {
     MGWorkTile *d_tiles = d_restrict_tiles[dep];
     if (d_tiles == nullptr || h_restrict_tiles[dep].empty()) {
       return;
@@ -1690,7 +1689,7 @@ Eint MultigridSolverPersistentDevice(
     }
   };
 
-  auto launch_heavy_fine_prolong_add = [&](Eint dep) {
+  auto launch_heavy_fine_prolong_add = [&](int dep) {
     MGWorkTile *d_tiles = d_cell_tiles[dep];
     if (d_tiles == nullptr || h_cell_tiles[dep].empty()) {
       return;
@@ -1855,16 +1854,16 @@ Eint MultigridSolverPersistentDevice(
     if (num_heavy > 0 && (outer_it == 0 || any_heavy_has_shell)) {
       bool any_act = true;
       for (int iter = 0; iter < static_cast<int>(max_iter) && any_act; ++iter) {
-        for (Eint dep = 0; dep < max_heavy_fine_bottom; ++dep) {
-          for (Eint sm = 0; sm < PRE_SMOOTH; ++sm)
+        for (int dep = 0; dep < max_heavy_fine_bottom; ++dep) {
+          for (int sm = 0; sm < PRE_SMOOTH; ++sm)
             launch_heavy_fine_relax(dep);
           launch_heavy_fine_defect(dep);
           launch_heavy_fine_restrict_and_zero(dep);
         }
         launch_heavy_coarse_sub_vcycle();
-        for (Eint dep = max_heavy_fine_bottom - 1; dep >= 0; --dep) {
+        for (int dep = max_heavy_fine_bottom - 1; dep >= 0; --dep) {
           launch_heavy_fine_prolong_add(dep);
-          for (Eint sm = 0; sm < POST_SMOOTH; ++sm)
+          for (int sm = 0; sm < POST_SMOOTH; ++sm)
             launch_heavy_fine_relax(dep);
         }
         any_act = eval_heavy_norm_and_active();
@@ -1921,7 +1920,7 @@ Eint MultigridSolverPersistentDevice(
   enzo::device_pool::free_device_slab(d_slab, total_slab_bytes);
 
   if (out_norms != nullptr || out_means != nullptr) {
-    for (Eint p = 0; p < num_patches; ++p) {
+    for (int p = 0; p < num_patches; ++p) {
       const Real inv_sz =
           Real(1.0) / static_cast<Real>(h_descs[static_cast<std::size_t>(p)].size[0]);
       if (out_norms != nullptr)
@@ -1944,23 +1943,21 @@ Eint MultigridSolverPersistentDevice(
 
 }  // namespace enzo::grav
 
-Eint MultigridSolverBatchDevice(Eint num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
-                                const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                                Eint max_iter, Real *out_norms = nullptr,
-                                Real *out_means = nullptr);
+int MultigridSolverBatchDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+                               const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                               int max_iter, Real *out_norms = nullptr, Real *out_means = nullptr);
 
-Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d_RHS_in[],
-                                [[maybe_unused]] Real *const d_Sol_in[],
-                                [[maybe_unused]] const Eint TopDims_in[][MAX_DIMENSION],
-                                [[maybe_unused]] const Real tol_in[],
-                                [[maybe_unused]] Eint max_iter, [[maybe_unused]] Real *out_norms,
-                                [[maybe_unused]] Real *out_means) {
+int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_RHS_in[],
+                               [[maybe_unused]] Real *const d_Sol_in[],
+                               [[maybe_unused]] const int TopDims_in[][MAX_DIMENSION],
+                               [[maybe_unused]] const Real tol_in[], [[maybe_unused]] int max_iter,
+                               [[maybe_unused]] Real *out_norms, [[maybe_unused]] Real *out_means) {
   if (num_patches <= 0) {
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::grav::QueryPersistentMultigridTeams() > 0) {
-    const Eint pret = enzo::grav::MultigridSolverPersistentDevice(
+    const int pret = enzo::grav::MultigridSolverPersistentDevice(
         num_patches, d_RHS_in, d_Sol_in, TopDims_in, tol_in, max_iter, 1, nullptr, nullptr, 0,
         nullptr, 0, 0, out_norms, out_means);
     if (pret == SUCCESS) {
@@ -1970,14 +1967,14 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
   const int dev = enzo::target::target_device();
   std::vector<MGDevicePatchDesc> h_descs(static_cast<std::size_t>(num_patches));
   std::size_t total_ws_elems = 0;
-  Eint max_fine_bottom = 0;
+  int max_fine_bottom = 0;
 
-  for (Eint p = 0; p < num_patches; ++p) {
+  for (int p = 0; p < num_patches; ++p) {
     init_mg_device_patch_pyramid(h_descs[static_cast<std::size_t>(p)], d_RHS_in[p], d_Sol_in[p],
                                  TopDims_in[p], tol_in[p], total_ws_elems, max_fine_bottom);
   }
 
-  constexpr Eint kNormThreadsPerPatch = 256;
+  constexpr int kNormThreadsPerPatch = 256;
   const std::size_t nm_part_elems =
       (num_patches > 1)
           ? enzo::target::align_up_elements(
@@ -1992,7 +1989,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
                               : nullptr;
 
   std::size_t off = 0;
-  for (Eint p = 0; p < num_patches; ++p) {
+  for (int p = 0; p < num_patches; ++p) {
     bind_mg_device_pyramid_ptrs(h_descs[static_cast<std::size_t>(p)], d_ws, off);
   }
 
@@ -2014,19 +2011,19 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
   }
 
   /* Per-depth max interior / full cell count across patches for uniform 2D launch. */
-  Eint max_cells_at_depth[kMaxGpuMGDepth] = {};
-  Eint max_int_at_depth[kMaxGpuMGDepth] = {};
-  for (Eint d = 0; d < kMaxGpuMGDepth; ++d) {
-    Eint mc = 0, mi = 0;
-    for (Eint p = 0; p < num_patches; ++p) {
+  int max_cells_at_depth[kMaxGpuMGDepth] = {};
+  int max_int_at_depth[kMaxGpuMGDepth] = {};
+  for (int d = 0; d < kMaxGpuMGDepth; ++d) {
+    int mc = 0, mi = 0;
+    for (int p = 0; p < num_patches; ++p) {
       const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
       if (d <= pd.bottom) {
         if (pd.size[d] > mc)
           mc = pd.size[d];
-        const Eint nx = enzo::max(pd.dims[d][0] - 2, Eint(0));
-        const Eint ny = enzo::max(pd.dims[d][1] - 2, Eint(0));
-        const Eint nz = enzo::max(pd.dims[d][2] - 2, Eint(0));
-        const Eint ic = ((nx + 1) / 2) * ny * nz;
+        const int nx = enzo::max(pd.dims[d][0] - 2, int(0));
+        const int ny = enzo::max(pd.dims[d][1] - 2, int(0));
+        const int nz = enzo::max(pd.dims[d][2] - 2, int(0));
+        const int ic = ((nx + 1) / 2) * ny * nz;
         if (ic > mi)
           mi = ic;
       }
@@ -2035,17 +2032,17 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
     max_int_at_depth[d] = mi;
   }
 
-  auto launch_fine_relax = [&](Eint dep) {
-    const Eint half_mi = max_int_at_depth[dep];
+  auto launch_fine_relax = [&](int dep) {
+    const int half_mi = max_int_at_depth[dep];
     if (half_mi <= 0)
       return;
     const Real coef3 = Real(1.0) / Real(6.0);
-    for (Eint ipass = 0; ipass < 2; ++ipass) {
-      const Eint total_work = num_patches * half_mi;
+    for (int ipass = 0; ipass < 2; ++ipass) {
+      const int total_work = num_patches * half_mi;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) firstprivate(num_patches, half_mi, dep, ipass, coef3, total_work)
-      for (Eint w = 0; w < total_work; ++w) {
-        const Eint p = w / half_mi;
+      for (int w = 0; w < total_work; ++w) {
+        const int p = w / half_mi;
         const MGDevicePatchDesc &pd = d_descs[p];
         if (!pd.active || dep >= pd.fine_bottom)
           continue;
@@ -2054,57 +2051,57 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
     }
   };
 
-  auto launch_fine_defect = [&](Eint dep) {
-    const Eint mc = max_cells_at_depth[dep];
+  auto launch_fine_defect = [&](int dep) {
+    const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
       return;
-    const Eint total_work = num_patches * mc;
+    const int total_work = num_patches * mc;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
-    for (Eint w = 0; w < total_work; ++w) {
-      const Eint p = w / mc;
+    for (int w = 0; w < total_work; ++w) {
+      const int p = w / mc;
       const MGDevicePatchDesc &pd = d_descs[p];
       if (!pd.active || dep >= pd.fine_bottom)
         continue;
-      const Eint idx = w - p * mc;
+      const int idx = w - p * mc;
       if (idx >= pd.size[dep])
         continue;
       mg_defect_cell_div_3d(pd, dep, idx);
     }
   };
 
-  auto launch_fine_restrict_and_zero = [&](Eint dep) {
-    const Eint mc = max_cells_at_depth[dep + 1];
+  auto launch_fine_restrict_and_zero = [&](int dep) {
+    const int mc = max_cells_at_depth[dep + 1];
     if (mc <= 0)
       return;
-    const Eint total_work = num_patches * mc;
+    const int total_work = num_patches * mc;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
-    for (Eint w = 0; w < total_work; ++w) {
-      const Eint p = w / mc;
+    for (int w = 0; w < total_work; ++w) {
+      const int p = w / mc;
       const MGDevicePatchDesc &pd = d_descs[p];
       if (!pd.active || dep >= pd.fine_bottom || dep >= pd.bottom)
         continue;
-      const Eint c = w - p * mc;
+      const int c = w - p * mc;
       if (c >= pd.size[dep + 1])
         continue;
       mg_restrict_cell_div_3d(pd, dep, c);
     }
   };
 
-  auto launch_fine_prolong_add = [&](Eint dep) {
-    const Eint mc = max_cells_at_depth[dep];
+  auto launch_fine_prolong_add = [&](int dep) {
+    const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
       return;
-    const Eint total_work = num_patches * mc;
+    const int total_work = num_patches * mc;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
-    for (Eint w = 0; w < total_work; ++w) {
-      const Eint p = w / mc;
+    for (int w = 0; w < total_work; ++w) {
+      const int p = w / mc;
       const MGDevicePatchDesc &pd = d_descs[p];
       if (!pd.active || dep >= pd.fine_bottom || dep >= pd.bottom)
         continue;
-      const Eint c = w - p * mc;
+      const int c = w - p * mc;
       if (c >= pd.size[dep])
         continue;
       mg_prolong_add_cell_div_3d(pd, dep, c);
@@ -2116,50 +2113,50 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
     const Real coef3 = Real(1.0) / Real(6.0);
 #pragma omp target teams distribute thread_limit(128) device(dev) is_device_ptr(d_descs) \
     firstprivate(num_patches, coef3)
-    for (Eint p = 0; p < num_patches; ++p) {
+    for (int p = 0; p < num_patches; ++p) {
       const MGDevicePatchDesc &pd = d_descs[p];
       if (!pd.active)
         continue;
-      const Eint fb = pd.fine_bottom;
-      const Eint bot = pd.bottom;
+      const int fb = pd.fine_bottom;
+      const int bot = pd.bottom;
 #pragma omp parallel
       {
-        auto calc_nhalf = [&](Eint dep) -> Eint {
-          const Eint nx = pd.dims[dep][0] - 2;
-          const Eint ny = pd.dims[dep][1] - 2;
-          const Eint nz = pd.dims[dep][2] - 2;
+        auto calc_nhalf = [&](int dep) -> int {
+          const int nx = pd.dims[dep][0] - 2;
+          const int ny = pd.dims[dep][1] - 2;
+          const int nz = pd.dims[dep][2] - 2;
           return ((nx + 1) / 2) * ny * nz;
         };
         /* Coarse down-sweep: fb .. bot - 1 */
-        for (Eint dep = fb; dep < bot; ++dep) {
-          const Eint nhalf = calc_nhalf(dep);
-          for (Eint sm = 0; sm < PRE_SMOOTH; ++sm) {
-            for (Eint ipass = 0; ipass < 2; ++ipass) {
+        for (int dep = fb; dep < bot; ++dep) {
+          const int nhalf = calc_nhalf(dep);
+          for (int sm = 0; sm < PRE_SMOOTH; ++sm) {
+            for (int ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
-              for (Eint c = 0; c < nhalf; ++c) {
+              for (int c = 0; c < nhalf; ++c) {
                 mg_relax_rbgs_cell_div_3d(pd, dep, ipass, c, coef3);
               }
             }
           }
 #pragma omp for schedule(static)
-          for (Eint idx = 0; idx < pd.size[dep]; ++idx) {
+          for (int idx = 0; idx < pd.size[dep]; ++idx) {
             mg_defect_cell_div_3d(pd, dep, idx);
           }
 
-          const Eint dsz = pd.size[dep + 1];
+          const int dsz = pd.size[dep + 1];
 #pragma omp for schedule(static)
-          for (Eint c = 0; c < dsz; ++c) {
+          for (int c = 0; c < dsz; ++c) {
             mg_restrict_cell_div_3d(pd, dep, c);
           }
         }
 
         /* Bottom solve */
         {
-          const Eint nhalf = calc_nhalf(bot);
-          for (Eint sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
-            for (Eint ipass = 0; ipass < 2; ++ipass) {
+          const int nhalf = calc_nhalf(bot);
+          for (int sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
+            for (int ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
-              for (Eint c = 0; c < nhalf; ++c) {
+              for (int c = 0; c < nhalf; ++c) {
                 mg_relax_rbgs_cell_div_3d(pd, bot, ipass, c, coef3);
               }
             }
@@ -2167,18 +2164,18 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         }
 
         /* Coarse up-sweep: bot - 1 .. fb */
-        for (Eint dep = bot - 1; dep >= fb; --dep) {
-          const Eint sz = pd.size[dep];
+        for (int dep = bot - 1; dep >= fb; --dep) {
+          const int sz = pd.size[dep];
 #pragma omp for schedule(static)
-          for (Eint c = 0; c < sz; ++c) {
+          for (int c = 0; c < sz; ++c) {
             mg_prolong_add_cell_div_3d(pd, dep, c);
           }
 
-          const Eint nhalf = calc_nhalf(dep);
-          for (Eint sm = 0; sm < POST_SMOOTH; ++sm) {
-            for (Eint ipass = 0; ipass < 2; ++ipass) {
+          const int nhalf = calc_nhalf(dep);
+          for (int sm = 0; sm < POST_SMOOTH; ++sm) {
+            for (int ipass = 0; ipass < 2; ++ipass) {
 #pragma omp for schedule(static)
-              for (Eint c = 0; c < nhalf; ++c) {
+              for (int c = 0; c < nhalf; ++c) {
                 mg_relax_rbgs_cell_div_3d(pd, dep, ipass, c, coef3);
               }
             }
@@ -2191,18 +2188,18 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
   auto launch_norm_and_mean = [&]() -> bool {
     if (num_patches == 1) {
       if (h_descs[0].active) {
-        const Eint sz0 = h_descs[0].size[0];
-        constexpr Eint kMaxSingleWorkers = 8192;
-        const Eint nw = (sz0 < kMaxSingleWorkers) ? sz0 : kMaxSingleWorkers;
+        const int sz0 = h_descs[0].size[0];
+        constexpr int kMaxSingleWorkers = 8192;
+        const int nw = (sz0 < kMaxSingleWorkers) ? sz0 : kMaxSingleWorkers;
         Real lsq = Real(0.0);
         Real lmn = Real(0.0);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) reduction(+ : lsq, lmn) firstprivate(sz0, nw)
-        for (Eint wid = 0; wid < nw; ++wid) {
+        for (int wid = 0; wid < nw; ++wid) {
           const MGDevicePatchDesc &pd = d_descs[0];
           Real loc_sq = Real(0.0);
           Real loc_mn = Real(0.0);
-          for (Eint idx = wid; idx < sz0; idx += nw) {
+          for (int idx = wid; idx < sz0; idx += nw) {
             mg_norm_accum_cell_div_3d(pd, idx, loc_sq, loc_mn);
           }
           lsq += loc_sq;
@@ -2212,18 +2209,18 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         h_nm[1] = lmn;
       }
     } else {
-      const Eint total_workers = num_patches * kNormThreadsPerPatch;
+      const int total_workers = num_patches * kNormThreadsPerPatch;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs, d_nm_part) firstprivate(num_patches, total_workers)
-      for (Eint w = 0; w < total_workers; ++w) {
-        const Eint p = w / kNormThreadsPerPatch;
-        const Eint tid = w - p * kNormThreadsPerPatch;
+      for (int w = 0; w < total_workers; ++w) {
+        const int p = w / kNormThreadsPerPatch;
+        const int tid = w - p * kNormThreadsPerPatch;
         const MGDevicePatchDesc &pd = d_descs[p];
         Real lsq = Real(0.0);
         Real lmn = Real(0.0);
         if (pd.active) {
-          const Eint sz = pd.size[0];
-          for (Eint idx = tid; idx < sz; idx += kNormThreadsPerPatch) {
+          const int sz = pd.size[0];
+          for (int idx = tid; idx < sz; idx += kNormThreadsPerPatch) {
             mg_norm_accum_cell_div_3d(pd, idx, lsq, lmn);
           }
         }
@@ -2231,13 +2228,13 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
         d_nm_part[(2 * p + 1) * kNormThreadsPerPatch + tid] = lmn;
       }
 
-      const Eint num_q = 2 * num_patches;
+      const int num_q = 2 * num_patches;
 #pragma omp target teams distribute parallel for device(dev) is_device_ptr(d_nm_part, d_nm) \
     firstprivate(num_q)
-      for (Eint q = 0; q < num_q; ++q) {
+      for (int q = 0; q < num_q; ++q) {
         const Real *base = d_nm_part + q * kNormThreadsPerPatch;
         Real sum = Real(0.0);
-        for (Eint t = 0; t < kNormThreadsPerPatch; ++t) {
+        for (int t = 0; t < kNormThreadsPerPatch; ++t) {
           sum += base[t];
         }
         d_nm[q] = sum;
@@ -2251,7 +2248,7 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 
     bool any_active = false;
     bool active_changed = false;
-    for (Eint p = 0; p < num_patches; ++p) {
+    for (int p = 0; p < num_patches; ++p) {
       MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
       if (!pd.active)
         continue;
@@ -2280,20 +2277,20 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 
   /* Main V-cycle iteration loop (multi-launch fallback path) */
   bool any_active = true;
-  Eint iter = 0;
-  Eint repeat = 0;
+  int iter = 0;
+  int repeat = 0;
   while (iter < max_iter && any_active) {
-    for (Eint cyc = 0; cyc < NUM_CYCLES; ++cyc) {
-      for (Eint dep = 0; dep < max_fine_bottom; ++dep) {
-        for (Eint sm = 0; sm < PRE_SMOOTH; ++sm)
+    for (int cyc = 0; cyc < NUM_CYCLES; ++cyc) {
+      for (int dep = 0; dep < max_fine_bottom; ++dep) {
+        for (int sm = 0; sm < PRE_SMOOTH; ++sm)
           launch_fine_relax(dep);
         launch_fine_defect(dep);
         launch_fine_restrict_and_zero(dep);
       }
       launch_coarse_sub_vcycle();
-      for (Eint dep = max_fine_bottom - 1; dep >= 0; --dep) {
+      for (int dep = max_fine_bottom - 1; dep >= 0; --dep) {
         launch_fine_prolong_add(dep);
-        for (Eint sm = 0; sm < POST_SMOOTH; ++sm)
+        for (int sm = 0; sm < POST_SMOOTH; ++sm)
           launch_fine_relax(dep);
       }
     }
@@ -2303,14 +2300,14 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 
   /* Post-V-cycle top-level RB-GS polish for any remaining active patches */
   while (repeat < 200 && any_active) {
-    const Eint half_mi = max_int_at_depth[0];
+    const int half_mi = max_int_at_depth[0];
     const Real coef3 = Real(1.0) / Real(6.0);
-    for (Eint ipass = 0; ipass < 2; ++ipass) {
-      const Eint total_work = num_patches * half_mi;
+    for (int ipass = 0; ipass < 2; ++ipass) {
+      const int total_work = num_patches * half_mi;
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_descs) firstprivate(num_patches, half_mi, ipass, coef3, total_work)
-      for (Eint w = 0; w < total_work; ++w) {
-        const Eint p = w / half_mi;
+      for (int w = 0; w < total_work; ++w) {
+        const int p = w / half_mi;
         const MGDevicePatchDesc &pd = d_descs[p];
         if (!pd.active)
           continue;
@@ -2338,11 +2335,11 @@ Eint MultigridSolverBatchDevice(Eint num_patches, [[maybe_unused]] Real *const d
 #endif
 }
 
-Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[], Real &norm,
-                     Real &mean, Eint start_depth, Real tolerance, Eint max_iter) {
+int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Real &norm,
+                    Real &mean, int start_depth, Real tolerance, int max_iter) {
   /* declarations. */
 
-  Eint i, dim, MinDim, bottom, cycle, smooth, Dims[MAX_DIMENSION][MAX_DEPTH], Size[MAX_DEPTH];
+  int i, dim, MinDim, bottom, cycle, smooth, Dims[MAX_DIMENSION][MAX_DEPTH], Size[MAX_DEPTH];
   Real *Solution[MAX_DEPTH], *RHS[MAX_DEPTH], *defect[MAX_DEPTH];
   double lmean = 0.0;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
@@ -2371,11 +2368,11 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       enzo::device_pool::memcpy_h2d(d_sol, TopSolution, bytes, 0,
                                     enzo::target::FieldGroupIndex::kPotential);
     }
-    Eint dims_arr[1][MAX_DIMENSION] = {{TopDims[0], TopDims[1], TopDims[2]}};
+    int dims_arr[1][MAX_DIMENSION] = {{TopDims[0], TopDims[1], TopDims[2]}};
     Real *rhs_arr[1] = {d_rhs};
     Real *sol_arr[1] = {d_sol};
     Real tol_arr[1] = {tolerance};
-    const Eint ret =
+    const int ret =
         MultigridSolverBatchDevice(1, rhs_arr, sol_arr, dims_arr, tol_arr, max_iter, &norm, &mean);
     if (!enzo::target::unified_memory_compiled()) {
       enzo::device_pool::memcpy_d2h(TopSolution, d_sol, bytes, 0,
@@ -2389,7 +2386,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
   /* Compute dimensions and depth of V-cycle. */
 
-  Eint depth = 0;
+  int depth = 0;
   for (depth = 0; depth < MAX_DEPTH; depth++) {
     /* Reduce size of dimensions. */
 
@@ -2464,20 +2461,20 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
   /* Iterate to convergence */
 
-  Eint iter = 0;
+  int iter = 0;
   Real tol_check = 2 * tolerance;
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (Rank == 3 && inner_nt > 1 && Size[0] >= 2048) {
     const Real coef3 = Real(1.0) / Real(6.0);
-    const Eint par_thresh = 2048;
+    const int par_thresh = 2048;
     // Pre-zero all defect boundaries once (interior is overwritten each defect call).
-    for (Eint dep = 0; dep < bottom; dep++) {
+    for (int dep = 0; dep < bottom; dep++) {
       zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
     }
 
     // Find deepest level that runs in parallel; everything below runs in ONE single block.
-    Eint par_bottom = 0;
+    int par_bottom = 0;
     while (par_bottom < bottom && Size[par_bottom] >= par_thresh) {
       par_bottom++;
     }
@@ -2503,87 +2500,87 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       const int tid = 0;
       const int nt = 1;
 #endif
-      Eint loc_iter = 0;
-      Eint loc_repeat = 0;
+      int loc_iter = 0;
+      int loc_repeat = 0;
       Real loc_tol = 2 * tolerance;
-      auto relax_3d = [&](Eint dep) {
-        const Eint d1 = Dims[0][dep];
-        const Eint d2 = Dims[1][dep];
-        const Eint d3 = Dims[2][dep];
+      auto relax_3d = [&](int dep) {
+        const int d1 = Dims[0][dep];
+        const int d2 = Dims[1][dep];
+        const int d3 = Dims[2][dep];
         Real *__restrict__ sol = Solution[dep];
         const Real *__restrict__ rhs = RHS[dep];
         const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
-        const Eint plane = d1 * d2;
-        for (Eint ipass = 0; ipass < 2; ipass++) {
+        const int plane = d1 * d2;
+        for (int ipass = 0; ipass < 2; ipass++) {
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static)
 #endif
-          for (Eint k = 1; k < d3 - 1; k++) {
-            for (Eint j = 1; j < d2 - 1; j++) {
-              const Eint base = (k * d2 + j) * d1;
-              const Eint istart = 1 + ((k + j + ipass) & 1);
+          for (int k = 1; k < d3 - 1; k++) {
+            for (int j = 1; j < d2 - 1; j++) {
+              const int base = (k * d2 + j) * d1;
+              const int istart = 1 + ((k + j + ipass) & 1);
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-              for (Eint ii = istart; ii < d1 - 1; ii += 2) {
-                mg_rbgs_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3, coef3);
+              for (int ii = istart; ii < d1 - 1; ii += 2) {
+                mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
               }
             }
           }
         }
       };
 
-      auto calc_defect_3d = [&](Eint dep) {
-        const Eint d1 = Dims[0][dep];
-        const Eint d2 = Dims[1][dep];
-        const Eint d3 = Dims[2][dep];
+      auto calc_defect_3d = [&](int dep) {
+        const int d1 = Dims[0][dep];
+        const int d2 = Dims[1][dep];
+        const int d3 = Dims[2][dep];
         const Real *__restrict__ sol = Solution[dep];
         const Real *__restrict__ rhs = RHS[dep];
         Real *__restrict__ def = defect[dep];
         const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
-        const Eint plane = d1 * d2;
+        const int plane = d1 * d2;
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static)
 #endif
-        for (Eint k = 1; k < d3 - 1; k++) {
-          for (Eint j = 1; j < d2 - 1; j++) {
-            const Eint base = (k * d2 + j) * d1;
+        for (int k = 1; k < d3 - 1; k++) {
+          for (int j = 1; j < d2 - 1; j++) {
+            const int base = (k * d2 + j) * d1;
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-            for (Eint ii = 1; ii < d1 - 1; ii++) {
-              def[base + ii] = mg_defect_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3);
+            for (int ii = 1; ii < d1 - 1; ii++) {
+              def[base + ii] = mg_defect_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3);
             }
           }
         }
       };
 
       auto calc_norm_and_mean_0 = [&](bool inc_iter, bool inc_repeat) {
-        const Eint d1 = Dims[0][0], d2 = Dims[1][0], d3 = Dims[2][0];
+        const int d1 = Dims[0][0], d2 = Dims[1][0], d3 = Dims[2][0];
         const Real *sol = Solution[0];
         const Real *rhs = RHS[0];
         const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
-        const Eint plane = d1 * d2;
+        const int plane = d1 * d2;
         double lsq = 0.0;
         double lmn = 0.0;
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint k = 0; k < d3; k++) {
+        for (int k = 0; k < d3; k++) {
           const bool k_in = (k > 0 && k < d3 - 1);
-          for (Eint j = 0; j < d2; j++) {
+          for (int j = 0; j < d2; j++) {
             const bool kj_in = k_in && (j > 0 && j < d2 - 1);
-            const Eint base = (k * d2 + j) * d1;
+            const int base = (k * d2 + j) * d1;
             if (kj_in) {
               lmn += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
-              for (Eint ii = 1; ii < d1 - 1; ii++) {
-                const Eint idx = base + ii;
+              for (int ii = 1; ii < d1 - 1; ii++) {
+                const int idx = base + ii;
                 lmn += fabs(sol[idx]);
-                const Real dv = mg_defect_cell_3d<false, Eint>(sol, rhs, idx, d1, plane, h3);
+                const Real dv = mg_defect_cell_3d<false, int>(sol, rhs, idx, d1, plane, h3);
                 lsq += static_cast<double>(dv) * static_cast<double>(dv);
               }
             } else {
-              for (Eint ii = 0; ii < d1; ii++) {
+              for (int ii = 0; ii < d1; ii++) {
                 lmn += fabs(sol[base + ii]);
               }
             }
@@ -2614,22 +2611,22 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
       };
 
-      auto restrict_3d = [&](Eint dep, bool do_edges_and_zero) {
-        const Eint sd1 = Dims[0][dep], sd2 = Dims[1][dep], sd3 = Dims[2][dep];
-        const Eint dd1 = Dims[0][dep + 1], dd2 = Dims[1][dep + 1], dd3 = Dims[2][dep + 1];
+      auto restrict_3d = [&](int dep, bool do_edges_and_zero) {
+        const int sd1 = Dims[0][dep], sd2 = Dims[1][dep], sd3 = Dims[2][dep];
+        const int dd1 = Dims[0][dep + 1], dd2 = Dims[1][dep + 1], dd3 = Dims[2][dep + 1];
         const Real *src = defect[dep];
         Real *dst = RHS[dep + 1];
         const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
         const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
         const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-        const Eint splane = sd1 * sd2;
-        const Eint dplane = dd1 * dd2;
+        const int splane = sd1 * sd2;
+        const int dplane = dd1 * dd2;
         if (do_edges_and_zero) {
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static) nowait
 #endif
-          for (Eint k = 1; k < dd3 - 1; k++) {
-            for (Eint j = 1; j < dd2 - 1; j++) {
+          for (int k = 1; k < dd3 - 1; k++) {
+            for (int j = 1; j < dd2 - 1; j++) {
               mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
                                             fact3);
             }
@@ -2637,28 +2634,28 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-          for (Eint k = 1; k < dd3 - 1; k++) {
+          for (int k = 1; k < dd3 - 1; k++) {
             mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
                                       fact3);
           }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-          for (Eint j = 0; j < dd2; j++) {
+          for (int j = 0; j < dd2; j++) {
             mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1,
                                       fact2);
           }
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-          for (Eint ii = 0; ii < Size[dep + 1]; ii++)
+          for (int ii = 0; ii < Size[dep + 1]; ii++)
             Solution[dep + 1][ii] = 0;
         } else {
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static)
 #endif
-          for (Eint k = 1; k < dd3 - 1; k++) {
-            for (Eint j = 1; j < dd2 - 1; j++) {
+          for (int k = 1; k < dd3 - 1; k++) {
+            for (int j = 1; j < dd2 - 1; j++) {
               mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
                                             fact3);
             }
@@ -2666,20 +2663,20 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
         }
       };
 
-      auto prolong_add_3d = [&](Eint dep) {
-        const Eint sd1 = Dims[0][dep + 1], sd2 = Dims[1][dep + 1], sd3 = Dims[2][dep + 1];
-        const Eint dd1 = Dims[0][dep], dd2 = Dims[1][dep], dd3 = Dims[2][dep];
+      auto prolong_add_3d = [&](int dep) {
+        const int sd1 = Dims[0][dep + 1], sd2 = Dims[1][dep + 1], sd3 = Dims[2][dep + 1];
+        const int dd1 = Dims[0][dep], dd2 = Dims[1][dep], dd3 = Dims[2][dep];
         const Real *src = Solution[dep + 1];
         Real *dst = Solution[dep];
         const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
         const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
         const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-        const Eint dplane = dd1 * dd2;
+        const int dplane = dd1 * dd2;
 #ifdef _OPENMP
 #pragma omp for collapse(2) schedule(static)
 #endif
-        for (Eint k = 0; k < dd3; k++) {
-          for (Eint j = 0; j < dd2; j++) {
+        for (int k = 0; k < dd3; k++) {
+          for (int j = 0; j < dd2; j++) {
             mg_prolong_add_row_host(src, dst, sd1, sd2, sd3, dd1, dplane, k, j, fact1, fact2,
                                     fact3);
           }
@@ -2687,10 +2684,10 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
       };
 
       while (loc_iter < max_iter && loc_tol > tolerance) {
-        for (Eint cyc = 0; cyc < NUM_CYCLES; cyc++) {
+        for (int cyc = 0; cyc < NUM_CYCLES; cyc++) {
           // Parallel down-sweep including restriction into par_bottom!
-          for (Eint dep = 0; dep < par_bottom; dep++) {
-            for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+          for (int dep = 0; dep < par_bottom; dep++) {
+            for (int sm = 0; sm < PRE_SMOOTH; sm++)
               relax_3d(dep);
             calc_defect_3d(dep);
             if (dep < bottom) {
@@ -2705,30 +2702,30 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 #endif
           {
             if (par_bottom > 0 && par_bottom <= bottom) {
-              const Eint dep0 = par_bottom - 1;
-              const Eint sd1 = Dims[0][dep0], sd2 = Dims[1][dep0], sd3 = Dims[2][dep0];
-              const Eint dd1 = Dims[0][par_bottom], dd2 = Dims[1][par_bottom],
-                         dd3 = Dims[2][par_bottom];
+              const int dep0 = par_bottom - 1;
+              const int sd1 = Dims[0][dep0], sd2 = Dims[1][dep0], sd3 = Dims[2][dep0];
+              const int dd1 = Dims[0][par_bottom], dd2 = Dims[1][par_bottom],
+                        dd3 = Dims[2][par_bottom];
               const Real *src = defect[dep0];
               Real *dst = RHS[par_bottom];
               const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
               const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
               const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-              const Eint splane = sd1 * sd2;
-              const Eint dplane = dd1 * dd2;
-              for (Eint k = 1; k < dd3 - 1; k++) {
+              const int splane = sd1 * sd2;
+              const int dplane = dd1 * dd2;
+              for (int k = 1; k < dd3 - 1; k++) {
                 mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
                                           fact3);
               }
-              for (Eint j = 0; j < dd2; j++) {
+              for (int j = 0; j < dd2; j++) {
                 mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j,
                                           fact1, fact2);
               }
-              for (Eint ii = 0; ii < Size[par_bottom]; ii++)
+              for (int ii = 0; ii < Size[par_bottom]; ii++)
                 Solution[par_bottom][ii] = 0;
             }
-            for (Eint dep = par_bottom; dep < bottom; dep++) {
-              for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+            for (int dep = par_bottom; dep < bottom; dep++) {
+              for (int sm = 0; sm < PRE_SMOOTH; sm++)
                 FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep], &Dims[1][dep],
                                        &Dims[2][dep]);
               Real dummy_norm = 0.0;
@@ -2738,28 +2735,28 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
               FORTRAN_NAME(mg_restrict)(defect[dep], RHS[dep + 1], &Rank, &Dims[0][dep],
                                         &Dims[1][dep], &Dims[2][dep], &Dims[0][dep + 1],
                                         &Dims[1][dep + 1], &Dims[2][dep + 1]);
-              for (Eint ii = 0; ii < Size[dep + 1]; ii++)
+              for (int ii = 0; ii < Size[dep + 1]; ii++)
                 Solution[dep + 1][ii] = 0;
             }
-            for (Eint sm = 0; sm < 3 * PRE_SMOOTH; sm++)
+            for (int sm = 0; sm < 3 * PRE_SMOOTH; sm++)
               FORTRAN_NAME(mg_relax)(Solution[bottom], RHS[bottom], &Rank, &Dims[0][bottom],
                                      &Dims[1][bottom], &Dims[2][bottom]);
-            for (Eint dep = bottom - 1; dep >= par_bottom; dep--) {
+            for (int dep = bottom - 1; dep >= par_bottom; dep--) {
               FORTRAN_NAME(mg_prolong)(Solution[dep + 1], defect[dep], &Rank, &Dims[0][dep + 1],
                                        &Dims[1][dep + 1], &Dims[2][dep + 1], &Dims[0][dep],
                                        &Dims[1][dep], &Dims[2][dep]);
-              for (Eint ii = 0; ii < Size[dep]; ii++)
+              for (int ii = 0; ii < Size[dep]; ii++)
                 Solution[dep][ii] += defect[dep][ii];
-              for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+              for (int sm = 0; sm < POST_SMOOTH; sm++)
                 FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep], &Dims[1][dep],
                                        &Dims[2][dep]);
             }
           }
 
           // Parallel up-sweep from par_bottom - 1 down to 0
-          for (Eint dep = par_bottom - 1; dep >= 0; dep--) {
+          for (int dep = par_bottom - 1; dep >= 0; dep--) {
             prolong_add_3d(dep);
-            for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+            for (int sm = 0; sm < POST_SMOOTH; sm++)
               relax_3d(dep);
           }
         }
@@ -2874,7 +2871,7 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
 
   }  // end: iteration loop
 
-  Eint repeat = 0;
+  int repeat = 0;
   while (repeat < 200 && tol_check > tolerance) {
     FORTRAN_NAME(mg_relax)(Solution[0], RHS[0], &Rank, &Dims[0][0], &Dims[1][0], &Dims[2][0]);
     FORTRAN_NAME(mg_calc_defect)(Solution[0], RHS[0], defect[0], &Rank, &Dims[0][0], &Dims[1][0],
@@ -2897,15 +2894,14 @@ Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[],
   return SUCCESS;
 }
 
-Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const Sol_in[],
-                          const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                          Eint max_iter) {
+int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
+                         const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
   if (enzo::target::gpu_active() && num_patches >= 1) {
     std::vector<Real *> d_rhs(static_cast<std::size_t>(num_patches), nullptr);
     std::vector<Real *> d_sol(static_cast<std::size_t>(num_patches), nullptr);
     std::vector<std::size_t> bytes(static_cast<std::size_t>(num_patches), 0);
-    for (Eint p = 0; p < num_patches; ++p) {
+    for (int p = 0; p < num_patches; ++p) {
       const std::size_t sz = static_cast<std::size_t>(TopDims_in[p][0]) *
                              static_cast<std::size_t>(TopDims_in[p][1]) *
                              static_cast<std::size_t>(TopDims_in[p][2]);
@@ -2924,10 +2920,10 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
                                       enzo::target::FieldGroupIndex::kPotential);
       }
     }
-    const Eint ret = MultigridSolverBatchDevice(num_patches, d_rhs.data(), d_sol.data(), TopDims_in,
-                                                tol_in, max_iter);
+    const int ret = MultigridSolverBatchDevice(num_patches, d_rhs.data(), d_sol.data(), TopDims_in,
+                                               tol_in, max_iter);
     if (!enzo::target::unified_memory_compiled()) {
-      for (Eint p = 0; p < num_patches; ++p) {
+      for (int p = 0; p < num_patches; ++p) {
         enzo::device_pool::memcpy_d2h(Sol_in[p], d_sol[p], bytes[p], 0,
                                       enzo::target::FieldGroupIndex::kPotential);
         enzo::device_pool::free_device_slab(d_rhs[p], bytes[p]);
@@ -2938,12 +2934,12 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
   }
 #endif
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  static constexpr Eint kMaxBatch = 16;
+  static constexpr int kMaxBatch = 16;
   const int max_t = enzo_omp::max_threads();
   if (max_t <= 1 || num_patches < 2 || num_patches > kMaxBatch) {
-    Eint Rank = 3;
-    for (Eint b = 0; b < num_patches; b++) {
-      Eint td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
+    int Rank = 3;
+    for (int b = 0; b < num_patches; b++) {
+      int td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
       Real norm = Real(1.0e20), mean = norm;
       if (MultigridSolver(RHS_in[b], Sol_in[b], Rank, td, norm, mean, 0, tol_in[b], max_iter) ==
           FAIL)
@@ -2952,26 +2948,26 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     return SUCCESS;
   }
 
-  Eint Dims[kMaxBatch][MAX_DIMENSION][MAX_DEPTH];
-  Eint Size[kMaxBatch][MAX_DEPTH];
-  Eint Bottom[kMaxBatch];
+  int Dims[kMaxBatch][MAX_DIMENSION][MAX_DEPTH];
+  int Size[kMaxBatch][MAX_DEPTH];
+  int Bottom[kMaxBatch];
   Real *RHS[kMaxBatch][MAX_DEPTH];
   Real *Solution[kMaxBatch][MAX_DEPTH];
   Real *defect[kMaxBatch][MAX_DEPTH];
 
   std::size_t total_ws = 0;
-  for (Eint b = 0; b < num_patches; b++) {
+  for (int b = 0; b < num_patches; b++) {
     Size[b][0] = 1;
-    for (Eint d = 0; d < 3; d++) {
+    for (int d = 0; d < 3; d++) {
       Dims[b][d][0] = TopDims_in[b][d];
       Size[b][0] *= Dims[b][d][0];
     }
     RHS[b][0] = RHS_in[b];
     Solution[b][0] = Sol_in[b];
-    Eint dep = 0;
+    int dep = 0;
     while (dep + 1 < MAX_DEPTH) {
-      Eint min_dim = 1000000;
-      for (Eint d = 0; d < 3; d++) {
+      int min_dim = 1000000;
+      for (int d = 0; d < 3; d++) {
         Dims[b][d][dep + 1] = (Dims[b][d][dep] + 1) / 2;
         if (Dims[b][d][dep + 1] < min_dim)
           min_dim = Dims[b][d][dep + 1];
@@ -2984,9 +2980,9 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     Bottom[b] = dep;
     if (Bottom[b] < 1) {
       // Fallback if any patch is too small for multigrid coarsening.
-      Eint Rank = 3;
-      for (Eint bb = 0; bb < num_patches; bb++) {
-        Eint td[MAX_DIMENSION] = {TopDims_in[bb][0], TopDims_in[bb][1], TopDims_in[bb][2]};
+      int Rank = 3;
+      for (int bb = 0; bb < num_patches; bb++) {
+        int td[MAX_DIMENSION] = {TopDims_in[bb][0], TopDims_in[bb][1], TopDims_in[bb][2]};
         Real norm = Real(1.0e20), mean = norm;
         if (MultigridSolver(RHS_in[bb], Sol_in[bb], Rank, td, norm, mean, 0, tol_in[bb],
                             max_iter) == FAIL)
@@ -2994,7 +2990,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
       }
       return SUCCESS;
     }
-    for (Eint d = 0; d < Bottom[b]; d++) {
+    for (int d = 0; d < Bottom[b]; d++) {
       total_ws +=
           static_cast<std::size_t>(Size[b][d]) + 2 * static_cast<std::size_t>(Size[b][d + 1]);
     }
@@ -3004,8 +3000,8 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
   if (mg_batch_ws.size() < total_ws)
     mg_batch_ws.resize(total_ws);
   Real *ws_ptr = mg_batch_ws.data();
-  for (Eint b = 0; b < num_patches; b++) {
-    for (Eint d = 0; d < Bottom[b]; d++) {
+  for (int b = 0; b < num_patches; b++) {
+    for (int d = 0; d < Bottom[b]; d++) {
       defect[b][d] = ws_ptr;
       ws_ptr += Size[b][d];
       RHS[b][d + 1] = ws_ptr;
@@ -3018,15 +3014,15 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
   }
 
   struct BatchLine {
-    Eint b;
-    Eint k;
-    Eint j;
+    int b;
+    int k;
+    int j;
   };
   std::vector<BatchLine> fine_int_lines;
   std::vector<BatchLine> fine_all_lines;
   std::vector<BatchLine> coarse_int_lines;
   std::size_t n_fi = 0, n_fa = 0, n_ci = 0;
-  for (Eint b = 0; b < num_patches; b++) {
+  for (int b = 0; b < num_patches; b++) {
     n_fi += static_cast<std::size_t>(Dims[b][2][0] - 2) * (Dims[b][1][0] - 2);
     n_fa += static_cast<std::size_t>(Dims[b][2][0]) * Dims[b][1][0];
     n_ci += static_cast<std::size_t>(Dims[b][2][1] - 2) * (Dims[b][1][1] - 2);
@@ -3034,35 +3030,35 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
   fine_int_lines.reserve(n_fi);
   fine_all_lines.reserve(n_fa);
   coarse_int_lines.reserve(n_ci);
-  for (Eint b = 0; b < num_patches; b++) {
-    const Eint d2 = Dims[b][1][0], d3 = Dims[b][2][0];
-    for (Eint k = 1; k < d3 - 1; k++)
-      for (Eint j = 1; j < d2 - 1; j++)
+  for (int b = 0; b < num_patches; b++) {
+    const int d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+    for (int k = 1; k < d3 - 1; k++)
+      for (int j = 1; j < d2 - 1; j++)
         fine_int_lines.push_back({b, k, j});
-    for (Eint k = 0; k < d3; k++)
-      for (Eint j = 0; j < d2; j++)
+    for (int k = 0; k < d3; k++)
+      for (int j = 0; j < d2; j++)
         fine_all_lines.push_back({b, k, j});
-    const Eint cd2 = Dims[b][1][1], cd3 = Dims[b][2][1];
-    for (Eint k = 1; k < cd3 - 1; k++)
-      for (Eint j = 1; j < cd2 - 1; j++)
+    const int cd2 = Dims[b][1][1], cd3 = Dims[b][2][1];
+    for (int k = 1; k < cd3 - 1; k++)
+      for (int j = 1; j < cd2 - 1; j++)
         coarse_int_lines.push_back({b, k, j});
   }
-  Eint n_fine_int = static_cast<Eint>(fine_int_lines.size());
-  Eint n_fine_all = static_cast<Eint>(fine_all_lines.size());
-  Eint n_coarse_int = static_cast<Eint>(coarse_int_lines.size());
+  int n_fine_int = static_cast<int>(fine_int_lines.size());
+  int n_fine_all = static_cast<int>(fine_all_lines.size());
+  int n_coarse_int = static_cast<int>(coarse_int_lines.size());
 
   const Real coef3 = Real(1.0) / Real(6.0);
-  Eint Rank = 3;
+  int Rank = 3;
 
   Real tol_check[kMaxBatch];
   bool active[kMaxBatch];
-  for (Eint b = 0; b < num_patches; b++) {
+  for (int b = 0; b < num_patches; b++) {
     tol_check[b] = 2 * tol_in[b];
     active[b] = true;
   }
   bool any_active = true;
-  Eint iter = 0;
-  Eint repeat = 0;
+  int iter = 0;
+  int repeat = 0;
 
   struct BatchAccum {
     double sq[kMaxBatch];
@@ -3084,28 +3080,28 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     const int nt = 1;
 #endif
     auto relax_batch_0 = [&]() {
-      for (Eint ipass = 0; ipass < 2; ipass++) {
+      for (int ipass = 0; ipass < 2; ipass++) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint li = 0; li < n_fine_int; li++) {
-          const Eint b = fine_int_lines[li].b;
+        for (int li = 0; li < n_fine_int; li++) {
+          const int b = fine_int_lines[li].b;
           if (!active[b])
             continue;
-          const Eint k = fine_int_lines[li].k;
-          const Eint j = fine_int_lines[li].j;
-          const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
-          const Eint plane = d1 * d2;
+          const int k = fine_int_lines[li].k;
+          const int j = fine_int_lines[li].j;
+          const int d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+          const int plane = d1 * d2;
           const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
           Real *__restrict__ sol = Solution[b][0];
           const Real *__restrict__ rhs = RHS[b][0];
-          const Eint base = (k * d2 + j) * d1;
-          const Eint istart = 1 + ((k + j + ipass) & 1);
+          const int base = (k * d2 + j) * d1;
+          const int istart = 1 + ((k + j + ipass) & 1);
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-          for (Eint ii = istart; ii < d1 - 1; ii += 2) {
-            mg_rbgs_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3, coef3);
+          for (int ii = istart; ii < d1 - 1; ii += 2) {
+            mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
           }
         }
       }
@@ -3113,40 +3109,40 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 
     auto norm_batch_0 = [&](bool inc_iter, bool inc_repeat) {
       double lsq[kMaxBatch], lmn[kMaxBatch];
-      for (Eint b = 0; b < num_patches; b++) {
+      for (int b = 0; b < num_patches; b++) {
         lsq[b] = 0.0;
         lmn[b] = 0.0;
       }
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint li = 0; li < n_fine_all; li++) {
-        const Eint b = fine_all_lines[li].b;
+      for (int li = 0; li < n_fine_all; li++) {
+        const int b = fine_all_lines[li].b;
         if (!active[b])
           continue;
-        const Eint k = fine_all_lines[li].k;
-        const Eint j = fine_all_lines[li].j;
-        const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
-        const Eint plane = d1 * d2;
+        const int k = fine_all_lines[li].k;
+        const int j = fine_all_lines[li].j;
+        const int d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+        const int plane = d1 * d2;
         const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
         const Real *sol = Solution[b][0];
         const Real *rhs = RHS[b][0];
-        const Eint base = (k * d2 + j) * d1;
+        const int base = (k * d2 + j) * d1;
         const bool kj_in = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1);
         if (kj_in) {
           lmn[b] += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
-          for (Eint ii = 1; ii < d1 - 1; ii++) {
-            const Eint idx = base + ii;
+          for (int ii = 1; ii < d1 - 1; ii++) {
+            const int idx = base + ii;
             lmn[b] += fabs(sol[idx]);
-            const Real dv = mg_defect_cell_3d<false, Eint>(sol, rhs, idx, d1, plane, h3);
+            const Real dv = mg_defect_cell_3d<false, int>(sol, rhs, idx, d1, plane, h3);
             lsq[b] += static_cast<double>(dv) * static_cast<double>(dv);
           }
         } else {
-          for (Eint ii = 0; ii < d1; ii++)
+          for (int ii = 0; ii < d1; ii++)
             lmn[b] += fabs(sol[base + ii]);
         }
       }
-      for (Eint b = 0; b < num_patches; b++) {
+      for (int b = 0; b < num_patches; b++) {
         tacc[tid].sq[b] = lsq[b];
         tacc[tid].mean[b] = lmn[b];
       }
@@ -3157,7 +3153,7 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
       {
         bool any = false;
         bool changed = false;
-        for (Eint b = 0; b < num_patches; b++) {
+        for (int b = 0; b < num_patches; b++) {
           if (!active[b])
             continue;
           double ssq = 0.0, smn = 0.0;
@@ -3176,18 +3172,18 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
             any = true;
         }
         if (changed && any) {
-          Eint w_fi = 0;
-          for (Eint li = 0; li < n_fine_int; li++)
+          int w_fi = 0;
+          for (int li = 0; li < n_fine_int; li++)
             if (active[fine_int_lines[li].b])
               fine_int_lines[w_fi++] = fine_int_lines[li];
           n_fine_int = w_fi;
-          Eint w_fa = 0;
-          for (Eint li = 0; li < n_fine_all; li++)
+          int w_fa = 0;
+          for (int li = 0; li < n_fine_all; li++)
             if (active[fine_all_lines[li].b])
               fine_all_lines[w_fa++] = fine_all_lines[li];
           n_fine_all = w_fa;
-          Eint w_ci = 0;
-          for (Eint li = 0; li < n_coarse_int; li++)
+          int w_ci = 0;
+          for (int li = 0; li < n_coarse_int; li++)
             if (active[coarse_int_lines[li].b])
               coarse_int_lines[w_ci++] = coarse_int_lines[li];
           n_coarse_int = w_ci;
@@ -3201,29 +3197,29 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     };
 
     while (iter < max_iter && any_active) {
-      for (Eint cyc = 0; cyc < NUM_CYCLES; cyc++) {
-        for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+      for (int cyc = 0; cyc < NUM_CYCLES; cyc++) {
+        for (int sm = 0; sm < PRE_SMOOTH; sm++)
           relax_batch_0();
 
         // Calc defect[b][0] across all active patches
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint li = 0; li < n_fine_int; li++) {
-          const Eint b = fine_int_lines[li].b;
+        for (int li = 0; li < n_fine_int; li++) {
+          const int b = fine_int_lines[li].b;
           if (!active[b])
             continue;
-          const Eint k = fine_int_lines[li].k;
-          const Eint j = fine_int_lines[li].j;
-          const Eint d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
-          const Eint plane = d1 * d2;
+          const int k = fine_int_lines[li].k;
+          const int j = fine_int_lines[li].j;
+          const int d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
+          const int plane = d1 * d2;
           const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
           const Real *sol = Solution[b][0];
           const Real *rhs = RHS[b][0];
           Real *def = defect[b][0];
-          const Eint base = (k * d2 + j) * d1;
-          for (Eint ii = 1; ii < d1 - 1; ii++) {
-            def[base + ii] = mg_defect_cell_3d<false, Eint>(sol, rhs, base + ii, d1, plane, h3);
+          const int base = (k * d2 + j) * d1;
+          for (int ii = 1; ii < d1 - 1; ii++) {
+            def[base + ii] = mg_defect_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3);
           }
         }
 
@@ -3231,21 +3227,21 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint li = 0; li < n_coarse_int; li++) {
-          const Eint b = coarse_int_lines[li].b;
+        for (int li = 0; li < n_coarse_int; li++) {
+          const int b = coarse_int_lines[li].b;
           if (!active[b])
             continue;
-          const Eint k = coarse_int_lines[li].k;
-          const Eint j = coarse_int_lines[li].j;
-          const Eint sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
-          const Eint dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
+          const int k = coarse_int_lines[li].k;
+          const int j = coarse_int_lines[li].j;
+          const int sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
+          const int dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
           const Real *src = defect[b][0];
           Real *dst = RHS[b][1];
           const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
           const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
           const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-          const Eint splane = sd1 * sd2;
-          const Eint dplane = dd1 * dd2;
+          const int splane = sd1 * sd2;
+          const int dplane = dd1 * dd2;
           mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2,
                                         fact3);
         }
@@ -3255,32 +3251,32 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-        for (Eint b = 0; b < num_patches; b++) {
+        for (int b = 0; b < num_patches; b++) {
           if (!active[b])
             continue;
-          const Eint sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
-          const Eint dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
+          const int sd1 = Dims[b][0][0], sd2 = Dims[b][1][0], sd3 = Dims[b][2][0];
+          const int dd1 = Dims[b][0][1], dd2 = Dims[b][1][1], dd3 = Dims[b][2][1];
           const Real *src = defect[b][0];
           Real *dst = RHS[b][1];
           const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
           const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
           const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-          const Eint splane = sd1 * sd2;
-          const Eint dplane = dd1 * dd2;
-          for (Eint k = 1; k < dd3 - 1; k++) {
+          const int splane = sd1 * sd2;
+          const int dplane = dd1 * dd2;
+          for (int k = 1; k < dd3 - 1; k++) {
             mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1,
                                       fact3);
           }
-          for (Eint j = 0; j < dd2; j++) {
+          for (int j = 0; j < dd2; j++) {
             mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1,
                                       fact2);
           }
-          for (Eint ii = 0; ii < Size[b][1]; ii++)
+          for (int ii = 0; ii < Size[b][1]; ii++)
             Solution[b][1][ii] = 0;
 
-          const Eint bot = Bottom[b];
-          for (Eint dep = 1; dep < bot; dep++) {
-            for (Eint sm = 0; sm < PRE_SMOOTH; sm++)
+          const int bot = Bottom[b];
+          for (int dep = 1; dep < bot; dep++) {
+            for (int sm = 0; sm < PRE_SMOOTH; sm++)
               FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
                                      &Dims[b][1][dep], &Dims[b][2][dep]);
             Real dummy_norm = 0.0;
@@ -3290,20 +3286,20 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
             FORTRAN_NAME(mg_restrict)(defect[b][dep], RHS[b][dep + 1], &Rank, &Dims[b][0][dep],
                                       &Dims[b][1][dep], &Dims[b][2][dep], &Dims[b][0][dep + 1],
                                       &Dims[b][1][dep + 1], &Dims[b][2][dep + 1]);
-            for (Eint ii = 0; ii < Size[b][dep + 1]; ii++)
+            for (int ii = 0; ii < Size[b][dep + 1]; ii++)
               Solution[b][dep + 1][ii] = 0;
           }
-          for (Eint sm = 0; sm < 3 * PRE_SMOOTH; sm++)
+          for (int sm = 0; sm < 3 * PRE_SMOOTH; sm++)
             FORTRAN_NAME(mg_relax)(Solution[b][bot], RHS[b][bot], &Rank, &Dims[b][0][bot],
                                    &Dims[b][1][bot], &Dims[b][2][bot]);
-          for (Eint dep = bot - 1; dep >= 1; dep--) {
+          for (int dep = bot - 1; dep >= 1; dep--) {
             FORTRAN_NAME(mg_prolong)(Solution[b][dep + 1], defect[b][dep], &Rank,
                                      &Dims[b][0][dep + 1], &Dims[b][1][dep + 1],
                                      &Dims[b][2][dep + 1], &Dims[b][0][dep], &Dims[b][1][dep],
                                      &Dims[b][2][dep]);
-            for (Eint ii = 0; ii < Size[b][dep]; ii++)
+            for (int ii = 0; ii < Size[b][dep]; ii++)
               Solution[b][dep][ii] += defect[b][dep][ii];
-            for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+            for (int sm = 0; sm < POST_SMOOTH; sm++)
               FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
                                      &Dims[b][1][dep], &Dims[b][2][dep]);
           }
@@ -3313,24 +3309,24 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint li = 0; li < n_fine_all; li++) {
-          const Eint b = fine_all_lines[li].b;
+        for (int li = 0; li < n_fine_all; li++) {
+          const int b = fine_all_lines[li].b;
           if (!active[b])
             continue;
-          const Eint k = fine_all_lines[li].k;
-          const Eint j = fine_all_lines[li].j;
-          const Eint sd1 = Dims[b][0][1], sd2 = Dims[b][1][1], sd3 = Dims[b][2][1];
-          const Eint dd1 = Dims[b][0][0], dd2 = Dims[b][1][0], dd3 = Dims[b][2][0];
+          const int k = fine_all_lines[li].k;
+          const int j = fine_all_lines[li].j;
+          const int sd1 = Dims[b][0][1], sd2 = Dims[b][1][1], sd3 = Dims[b][2][1];
+          const int dd1 = Dims[b][0][0], dd2 = Dims[b][1][0], dd3 = Dims[b][2][0];
           const Real *src = Solution[b][1];
           Real *dst = Solution[b][0];
           const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
           const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
           const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
-          const Eint dplane = dd1 * dd2;
+          const int dplane = dd1 * dd2;
           mg_prolong_add_row_host(src, dst, sd1, sd2, sd3, dd1, dplane, k, j, fact1, fact2, fact3);
         }
 
-        for (Eint sm = 0; sm < POST_SMOOTH; sm++)
+        for (int sm = 0; sm < POST_SMOOTH; sm++)
           relax_batch_0();
       }
 
@@ -3343,16 +3339,16 @@ Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const So
     }
   }
 
-  for (Eint b = 0; b < num_patches; b++) {
+  for (int b = 0; b < num_patches; b++) {
     if (tol_check[b] > tol_in[b]) {
       ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tol_in[b], tol_check[b])
     }
   }
   return SUCCESS;
 #else
-  Eint Rank = 3;
-  for (Eint b = 0; b < num_patches; b++) {
-    Eint td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
+  int Rank = 3;
+  for (int b = 0; b < num_patches; b++) {
+    int td[MAX_DIMENSION] = {TopDims_in[b][0], TopDims_in[b][1], TopDims_in[b][2]};
     Real norm = Real(1.0e20), mean = norm;
     if (MultigridSolver(RHS_in[b], Sol_in[b], Rank, td, norm, mean, 0, tol_in[b], max_iter) == FAIL)
       return FAIL;

@@ -22,11 +22,11 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex, Eint &EndIndex,
-                            particle_data *&List, Eint CopyDirection) {
+int grid::CollectParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
+                           particle_data *&List, int CopyDirection) {
   /* Declarations. */
 
-  Eint i, j, dim, n1;
+  int i, j, dim, n1;
 
   /* ----------------------------------------------------------------- */
   /* Copy particle out of grid. */
@@ -88,8 +88,8 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
 
     /* Count up total number. */
 
-    Eint TotalNumberOfParticles;
-    Eint NumberOfNewParticles = EndIndex - StartIndex;
+    int TotalNumberOfParticles;
+    int NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
     //    for (i = 0; i < NumberOfParticles; i++)
@@ -101,13 +101,13 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
     FLOAT *Position[MAX_DIMENSION] = {NULL};
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
          *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
-    Eint *Type = NULL;
+    int *Type = NULL;
     PINT *Number = NULL;
 
     if (TotalNumberOfParticles > 0) {
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
-      Type = new Eint[TotalNumberOfParticles];
+      Type = new int[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
         Position[dim] = new FLOAT[TotalNumberOfParticles];
         Velocity[dim] = new Real[TotalNumberOfParticles];
@@ -121,7 +121,7 @@ Eint grid::CollectParticles(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex,
 
       /* Copy this grid's particles to the new space. */
 
-      Eint n;
+      int n;
 
 #ifdef _OPENMP
 #pragma omp parallel private(dim, j)

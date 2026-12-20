@@ -32,9 +32,9 @@
 #include "ppm/PpmTypes.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
-                       Real *CellWidthTemp[], std::int64_t GridGlobalStart[], Eint GravityOn,
-                       Eint NumberOfColours, Eint colnum[], Real MinimumSupportEnergyCoefficient) {
+int grid::SolvePPM_DE(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
+                      Real *CellWidthTemp[], std::int64_t GridGlobalStart[], int GravityOn,
+                      int NumberOfColours, int colnum[], Real MinimumSupportEnergyCoefficient) {
   if (ReconstructionMethod == PPM && !enzo::ppm::ForceLegacyFortranPPM()) {
     return this->SolvePPM_DE_SingleSource(CycleNumber, NumberOfSubgrids, SubgridFluxes,
                                           CellWidthTemp, GridGlobalStart, GravityOn,
@@ -44,7 +44,7 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
   }
-  Eint nxz, nyz, nzz, ixyz;
+  int nxz, nyz, nzz, ixyz;
   nxz = GridEndIndex[0] - GridStartIndex[0] + 1;
   nyz = GridEndIndex[1] - GridStartIndex[1] + 1;
   nzz = GridEndIndex[2] - GridStartIndex[2] + 1;
@@ -52,8 +52,8 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   ixyz = CycleNumber % GridRank;
 
   // compute pressure
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   enzo::ScratchScope scratch;
@@ -63,10 +63,10 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
   }
 
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  [[maybe_unused]] const Eint max_sweep_dim =
+  [[maybe_unused]] const int max_sweep_dim =
       enzo::max(GridDimension[0], enzo::max(GridDimension[1], GridDimension[2]));
-  Eint failed_dir = -1;
-  Eint failed_slice = -1;
+  int failed_dir = -1;
+  int failed_slice = -1;
   enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && max_sweep_dim >= 4) num_threads(inner_nt)               \
@@ -75,14 +75,14 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
                exc_guard) default(none)
 #endif
   {
-    for (Eint n = ixyz; n < ixyz + GridRank; n++) {
+    for (int n = ixyz; n < ixyz + GridRank; n++) {
       // Update in x-direction
       if ((n % GridRank == 0) && nxz > 1) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint k = 0; k < GridDimension[2]; k++) {
-          const Eint rc = exc_guard.run([&]() -> Eint {
+        for (int k = 0; k < GridDimension[2]; k++) {
+          const int rc = exc_guard.run([&]() -> int {
             if (this->xEulerSweep(k, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
                                   CellWidthTemp, GravityOn, NumberOfColours, colnum,
                                   Pressure) == FAIL) {
@@ -109,8 +109,8 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint i = 0; i < GridDimension[0]; i++) {
-          const Eint rc = exc_guard.run([&]() -> Eint {
+        for (int i = 0; i < GridDimension[0]; i++) {
+          const int rc = exc_guard.run([&]() -> int {
             if (this->yEulerSweep(i, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
                                   CellWidthTemp, GravityOn, NumberOfColours, colnum,
                                   Pressure) == FAIL) {
@@ -137,8 +137,8 @@ Eint grid::SolvePPM_DE(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridF
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (Eint j = 0; j < GridDimension[1]; j++) {
-          const Eint rc = exc_guard.run([&]() -> Eint {
+        for (int j = 0; j < GridDimension[1]; j++) {
+          const int rc = exc_guard.run([&]() -> int {
             if (this->zEulerSweep(j, NumberOfSubgrids, SubgridFluxes, GridGlobalStart,
                                   CellWidthTemp, GravityOn, NumberOfColours, colnum,
                                   Pressure) == FAIL) {

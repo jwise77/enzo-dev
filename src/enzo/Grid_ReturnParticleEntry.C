@@ -22,19 +22,19 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ReturnParticleEntry(ParticleEntry *List) {
+int grid::ReturnParticleEntry(ParticleEntry *List) {
   if (NumberOfParticles > 0) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   }
-  for (Eint i = 0; i < NumberOfParticles; i++) {
+  for (int i = 0; i < NumberOfParticles; i++) {
     List->Number = ParticleNumber[i];
     List->Type = ParticleType[i];
     List->Mass = ParticleMass[i] * pow(CellWidth[0][0], 3);
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       List->Position[dim] = ParticlePosition[dim][i];
       List->Velocity[dim] = ParticleVelocity[dim][i];
     }
-    for (Eint n = 0; n < NumberOfParticleAttributes; n++)
+    for (int n = 0; n < NumberOfParticleAttributes; n++)
       List->Attribute[n] = ParticleAttribute[n][i];
     List++;
   }
@@ -42,15 +42,15 @@ Eint grid::ReturnParticleEntry(ParticleEntry *List) {
   return NumberOfParticles;
 }
 
-void grid::RemoveMergedParticles(ParticleEntry *List, const Eint &Size, Eint *Flag) {
+void grid::RemoveMergedParticles(ParticleEntry *List, const int &Size, int *Flag) {
   if (NumberOfParticles > 0) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
-  for (Eint i = 0; i < NumberOfParticles; i++) {
+  for (int i = 0; i < NumberOfParticles; i++) {
     /* for every particle, check the global list whether it will be merged */
 
-    Eint id = ParticleNumber[i];
-    for (Eint j = 0; j < Size; j++) {
+    int id = ParticleNumber[i];
+    for (int j = 0; j < Size; j++) {
       if (id == List[j].Number) {
         if (Flag[j] >= 0) {
           if (ParticleType[i] == PARTICLE_TYPE_MUST_REFINE)

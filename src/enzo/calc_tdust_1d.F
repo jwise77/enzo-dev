@@ -43,14 +43,14 @@
 
 !  Arguments
 
-        INTG_PREC in, is, ie, j, k
+        integer(kind=4) in, is, ie, j, k
 
         R_PREC tdust(in), tgas(in), nh(in), gasgr(in)
         R_PREC trad
 
 !  Iteration mask
 
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !  Parameters
 
@@ -60,12 +60,12 @@
         R_PREC tol, bi_tol, minpert
         parameter(tol = 1.e-5_RKIND, bi_tol = 1.e-3_RKIND,
      &       minpert = 1.e-10_RKIND)
-        INTG_PREC itmax, bi_itmax
+        integer(kind=4) itmax, bi_itmax
         parameter(itmax = 50, bi_itmax = 30)
 
 !  Locals
 
-        INTG_PREC i, iter, c_done, c_total, nm_done
+        integer(kind=4) i, iter, c_done, c_total, nm_done
 
         real*8 pert_i, trad4
 
@@ -74,7 +74,7 @@
         real*8 kgr(in), kgrplus(in), sol(in), solplus(in),
      &       slope(in), tdplus(in), tdustnow(in), tdustold(in), pert(in),
      &       bi_t_mid(in), bi_t_high(in)
-        LOGIC_PREC nm_itmask(in), bi_itmask(in)
+        logical(kind=4) nm_itmask(in), bi_itmask(in)
 
         real*8 sola, solb, solpa, solpb
 
@@ -333,13 +333,13 @@
 
 !  Arguments
 
-        INTG_PREC in, is, ie
+        integer(kind=4) in, is, ie
         R_PREC t_subl
         real*8 tdust(in)
 
 !  Iteration mask
 
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !  Parameters
 
@@ -348,7 +348,7 @@
 
 !  Locals
 
-        INTG_PREC i
+        integer(kind=4) i
 
 !  Slice Locals
 

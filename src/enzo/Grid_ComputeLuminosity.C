@@ -32,28 +32,28 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-extern Eint RadiationFieldRecomputeMetalRates;
+extern int RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
+int RadiationFieldCalculateRates(FLOAT Time);
 extern "C" void FORTRAN_NAME(cool_multi_lum)(
     Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *de, Real *HI, Real *HII, Real *HeI,
-    Real *HeII, Real *HeIII, Real *lum, Eint *nlum, Real *dx, Eint *in, Eint *jn, Eint *kn,
-    Eint *nratec, Eint *iexpand, hydro_method *imethod, Eint *idual, Eint *ispecies, Eint *imetal,
-    Eint *imcool, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie, Eint *je, Eint *ke,
-    Eint *ih2co, Eint *ipiht, Real *dt, Real *aye, Real *temstart, Real *temend, Real *utem,
-    Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma,
-    Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa,
-    Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema,
-    Real *compa, Real *comp_xraya, Real *comp_temp, Real *piHI, Real *piHeI, Real *piHeII, Real *HM,
-    Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a,
-    Real *vibha, Real *rotha, Real *rotla, Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa,
-    Real *metala, Eint *n_xe, Real *xe_start, Real *xe_end, Real *inutot, Eint *iradfield,
-    Eint *nfreq, Eint *imetalregen, Eint *iradshield, Real *avgsighp, Real *avgsighep,
-    Real *avgsighe2p, Eint *iradtrans, Real *photogamma);
+    Real *HeII, Real *HeIII, Real *lum, int *nlum, Real *dx, int *in, int *jn, int *kn, int *nratec,
+    int *iexpand, hydro_method *imethod, int *idual, int *ispecies, int *imetal, int *imcool,
+    int *idim, int *is, int *js, int *ks, int *ie, int *je, int *ke, int *ih2co, int *ipiht,
+    Real *dt, Real *aye, Real *temstart, Real *temend, Real *utem, Real *uxyz, Real *uaye,
+    Real *urho, Real *utim, Real *eta1, Real *eta2, Real *gamma, Real *ceHIa, Real *ceHeIa,
+    Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa, Real *ciHeIIa, Real *reHIIa,
+    Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema, Real *compa, Real *comp_xraya,
+    Real *comp_temp, Real *piHI, Real *piHeI, Real *piHeII, Real *HM, Real *H2I, Real *H2II,
+    Real *DI, Real *DII, Real *HDI, Real *metal, Real *hyd01ka, Real *h2k01a, Real *vibha,
+    Real *rotha, Real *rotla, Real *gpldl, Real *gphdl, Real *HDltea, Real *HDlowa, Real *metala,
+    int *n_xe, Real *xe_start, Real *xe_end, Real *inutot, int *iradfield, int *nfreq,
+    int *imetalregen, int *iradshield, Real *avgsighp, Real *avgsighep, Real *avgsighe2p,
+    int *iradtrans, Real *photogamma);
 
-Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
+int grid::ComputeLuminosity(Real *luminosity, int NumberOfLuminosityFields) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -75,9 +75,9 @@ Eint grid::ComputeLuminosity(Real *luminosity, Eint NumberOfLuminosityFields) {
 
   /* Metal cooling codes. */
 
-  Eint MetalCoolingType = FALSE;
-  Eint MetalNum = ctx.colours.primary_metal();
-  Eint MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
+  int MetalCoolingType = FALSE;
+  int MetalNum = ctx.colours.primary_metal();
+  int MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
 
   // Double check if there's a metal field when we have metal cooling
   if (MetalCooling == JHW_METAL_COOLING) {

@@ -23,9 +23,9 @@
 #include "EnzoGridContext.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::GetGridSize() const {
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+int grid::GetGridSize() const {
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
   return size;
@@ -115,15 +115,15 @@ enzo::ctx::GridPhysicsContext grid::BuildPhysicsContext(
   return ctx;
 }
 
-Real *grid::ResolveTotalMetalField(Eint size, const enzo::ctx::ColourFieldIndices &colours,
-                                   enzo::ScratchScope &scratch, Eint &MetalFieldPresent) const {
+Real *grid::ResolveTotalMetalField(int size, const enzo::ctx::ColourFieldIndices &colours,
+                                   enzo::ScratchScope &scratch, int &MetalFieldPresent) const {
   MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
 
   if (colours.Metal != -1 && colours.SNColour != -1) {
     Real *total_metals = scratch.alloc<Real>(static_cast<std::size_t>(size));
     const Real *metal = BaryonField[colours.Metal];
     const Real *sn_colour = BaryonField[colours.SNColour];
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       total_metals[i] = metal[i] + sn_colour[i];
     }
     return total_metals;
@@ -137,7 +137,7 @@ Real *grid::ResolveTotalMetalField(Eint size, const enzo::ctx::ColourFieldIndice
   return NULL;
 }
 
-Real *grid::PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroFieldIndices &h,
+Real *grid::PrepareMHDStrippedTotalEnergy(int size, const enzo::ctx::HydroFieldIndices &h,
                                           const enzo::ctx::MHDFieldIndices &m,
                                           enzo::ScratchScope &scratch) const {
   if (!m.active || enzo::eos::is_zeus_hydro()) {
@@ -149,13 +149,13 @@ Real *grid::PrepareMHDStrippedTotalEnergy(Eint size, const enzo::ctx::HydroField
   const Real *bx = BaryonField[m.B1];
   const Real *by = BaryonField[m.B2];
   const Real *bz = BaryonField[m.B3];
-  for (Eint n = 0; n < size; n++) {
+  for (int n = 0; n < size; n++) {
     stripped_te[n] = te[n] - enzo::eos::magnetic_specific(rho[n], bx[n], by[n], bz[n], true);
   }
   return stripped_te;
 }
 
-void grid::RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFieldIndices &h,
+void grid::RestoreMHDTotalEnergyAfterCooling(int size, const enzo::ctx::HydroFieldIndices &h,
                                              const enzo::ctx::MHDFieldIndices &m,
                                              const Real *stripped_te) {
   if (MyProcessorNumber == ProcessorNumber) {
@@ -175,12 +175,12 @@ void grid::RestoreMHDTotalEnergyAfterCooling(Eint size, const enzo::ctx::HydroFi
     const Real *vx = BaryonField[h.Vel1];
     const Real *vy = BaryonField[h.Vel2];
     const Real *vz = BaryonField[h.Vel3];
-    for (Eint n = 0; n < size; n++) {
+    for (int n = 0; n < size; n++) {
       te[n] = enzo::eos::compose_total_energy(ge[n], rho[n], vx[n], vy[n], vz[n], bx[n], by[n],
                                               bz[n], true);
     }
   } else {
-    for (Eint n = 0; n < size; n++) {
+    for (int n = 0; n < size; n++) {
       te[n] = stripped_te[n] + enzo::eos::magnetic_specific(rho[n], bx[n], by[n], bz[n], true);
     }
   }

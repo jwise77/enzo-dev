@@ -39,15 +39,15 @@
 
 //  Vector Boundary Communication Routine
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_end() {
+int EnzoVector::exchange_end() {
 #ifdef USE_MPI
 
   // some local variables
-  Eint i, j, k, l, idx;
+  int i, j, k, l, idx;
   int myrank;
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
@@ -205,15 +205,15 @@ Eint EnzoVector::exchange_end() {
 
 //  Vector Boundary Communication Routine (single component)
 //  (may be used for parallelism, or even for single-proc. periodic BCs)
-Eint EnzoVector::exchange_end_component(Eint ivar) {
+int EnzoVector::exchange_end_component(int ivar) {
 #ifdef USE_MPI
 
   // some local variables
-  Eint i, j, k, idx;
+  int i, j, k, idx;
   int myrank;
-  Eint x0len = Nx0 + Ng0l + Ng0r;
-  Eint x1len = Nx1 + Ng1l + Ng1r;
-  Eint x2len = Nx2 + Ng2l + Ng2r;
+  int x0len = Nx0 + Ng0l + Ng0r;
+  int x1len = Nx1 + Ng1l + Ng1r;
+  int x2len = Nx2 + Ng2l + Ng2r;
 
   // Get MPI processor rank
   MPI_Comm_rank(MPI_COMM_WORLD, &myrank);

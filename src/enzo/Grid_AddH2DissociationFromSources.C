@@ -77,22 +77,21 @@ ENZO_END_DECLARE_TARGET
 
 template <bool Overwrite>
 inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, const FLOAT *ddr2_y,
-                                    const FLOAT *ddr2_z, Eint nx_act, Eint ny_act, Eint nz_act,
-                                    Eint gs0, Eint gs1, Eint gs2, Eint gdim0, Eint gdim1,
-                                    double kdr2_d, double dil_r2_d,
-                                    [[maybe_unused]] bool par_k) noexcept {
+                                    const FLOAT *ddr2_z, int nx_act, int ny_act, int nz_act,
+                                    int gs0, int gs1, int gs2, int gdim0, int gdim1, double kdr2_d,
+                                    double dil_r2_d, [[maybe_unused]] bool par_k) noexcept {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_k) schedule(static)
 #endif
-  for (Eint kk = 0; kk < nz_act; kk++) {
+  for (int kk = 0; kk < nz_act; kk++) {
     const double z2 = static_cast<double>(ddr2_z[kk]);
-    for (Eint jj = 0; jj < ny_act; jj++) {
+    for (int jj = 0; jj < ny_act; jj++) {
       const double r2_yz = static_cast<double>(ddr2_y[jj]) + z2;
       const std::size_t base = enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
 #ifdef _OPENMP
 #pragma omp simd
 #endif
-      for (Eint ii = 0; ii < nx_act; ii++) {
+      for (int ii = 0; ii < nx_act; ii++) {
         const double r2 = r2_yz + static_cast<double>(ddr2_x[ii]);
         const Real contrib = lw_inv_r2_contrib(kdr2_d, r2, dil_r2_d);
         if constexpr (Overwrite) {
@@ -106,14 +105,14 @@ inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, cons
 }
 
 }  // namespace
-Eint grid::AddH2DissociationFromSources(Star *AllStars) {
+int grid::AddH2DissociationFromSources(Star *AllStars) {
   Star *cstar;
   FLOAT DomainWidth[MAX_DIMENSION];
   FLOAT *ddr2[MAX_DIMENSION];
   double Luminosity[MAX_ENERGY_BINS];
   Real energies[MAX_ENERGY_BINS], kdiss_r2;
-  Eint dim, i, j, k, index, nbins;
-  Eint ActiveDims[MAX_DIMENSION];
+  int dim, i, j, k, index, nbins;
+  int ActiveDims[MAX_DIMENSION];
 
   double l_char = 0.0, N_H2 = 0.0;
   double H2ISigma = 3.71e-18;
@@ -139,11 +138,11 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
   if (AllStars == NULL && ProblemType != 50 && EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint H2INum = ctx.species.H2I;
-  const Eint kdissH2INum = ctx.rt.kdissH2I;
-  const Eint kphHMNum = ctx.rt.kphHM;
-  const Eint kdissH2IINum = ctx.rt.kdissH2II;
+  const int DensNum = ctx.hydro.Dens;
+  const int H2INum = ctx.species.H2I;
+  const int kdissH2INum = ctx.rt.kdissH2I;
+  const int kphHMNum = ctx.rt.kphHM;
+  const int kdissH2IINum = ctx.rt.kdissH2II;
   const Real DensityUnits = ctx.units.DensityUnits;
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real TimeUnits = ctx.units.TimeUnits;
@@ -175,7 +174,7 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
     for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
       if (PhotonTime < RS->CreationTime || PhotonTime > RS->CreationTime + RS->LifeTime)
         continue;
-      for (Eint ebin = 0; ebin < RS->EnergyBins; ebin++) {
+      for (int ebin = 0; ebin < RS->EnergyBins; ebin++) {
         Real IRSED = 0.0, LWSED = 0.0;
         double LWLuminosity = 0.0, IRLuminosity = 0.0, H2IILuminosity = 0.0;
         double HMSigma = 0.0, H2IISigma = 0.0;
@@ -220,7 +219,7 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
         double shield = 1.0, b = 0.0, b5 = 0.0, XN = 0.0;
         double H2mass = mh * 2.0, alpha = 1.1;
         double kph_hm = 0.0, kdiss_H2II = 0.0;
-        Eint TemperatureField = 0;
+        int TemperatureField = 0;
         /* Pre-compute some quantities to speed things up */
         if (RadiativeTransferH2ShieldType > 0) {
           TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
@@ -301,19 +300,19 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
     }
 
     const int lw_inner_nt = enzo_omp::inner_threads();
-    const Eint active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
+    const int active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
     [[maybe_unused]] const bool par_k =
         (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
     Real *kdiss_field = BaryonField[kdissH2INum];
     const double dil_r2_d = static_cast<double>(dilRadius2);
-    const Eint nx_act = ActiveDims[0];
-    const Eint ny_act = ActiveDims[1];
-    const Eint nz_act = ActiveDims[2];
-    const Eint gdim0 = GridDimension[0];
-    const Eint gdim1 = GridDimension[1];
-    const Eint gs0 = GridStartIndex[0];
-    const Eint gs1 = GridStartIndex[1];
-    const Eint gs2 = GridStartIndex[2];
+    const int nx_act = ActiveDims[0];
+    const int ny_act = ActiveDims[1];
+    const int nz_act = ActiveDims[2];
+    const int gdim0 = GridDimension[0];
+    const int gdim1 = GridDimension[1];
+    const int gs0 = GridStartIndex[0];
+    const int gs1 = GridStartIndex[1];
+    const int gs2 = GridStartIndex[2];
 
     const bool can_overwrite_first =
         (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
@@ -323,11 +322,11 @@ Eint grid::AddH2DissociationFromSources(Star *AllStars) {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_k) schedule(static)
 #endif
-        for (Eint kk = 0; kk < nz_act; kk++) {
-          for (Eint jj = 0; jj < ny_act; jj++) {
+        for (int kk = 0; kk < nz_act; kk++) {
+          for (int jj = 0; jj < ny_act; jj++) {
             const std::size_t base =
                 enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
-            for (Eint ii = 0; ii < nx_act; ii++)
+            for (int ii = 0; ii < nx_act; ii++)
               kdiss_field[base + static_cast<std::size_t>(ii)] = Real(0.0);
           }
         }
@@ -417,21 +416,21 @@ struct LWGridDesc {
   FLOAT cw0;
   FLOAT cw1;
   FLOAT cw2;
-  Eint gs0;
-  Eint gs1;
-  Eint gs2;
-  Eint nx;
-  Eint ny;
-  Eint nz;
-  Eint gd0;
-  Eint gd1;
-  Eint overwrite;
+  int gs0;
+  int gs1;
+  int gs2;
+  int nx;
+  int ny;
+  int nz;
+  int gd0;
+  int gd1;
+  int overwrite;
 };
 
 }  // namespace
 
-Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllStars,
-                                  Eint NumberOfSources) {
+int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars,
+                                 int NumberOfSources) {
   if (NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
@@ -440,7 +439,7 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   if (!enzo::target::gpu_active() || use_tree || ProblemType == 50 ||
       EnabledActiveParticlesCount > 0 || RadiativeTransferH2ShieldType > 0 ||
       RadiativeTransferH2IIDiss == TRUE) {
-    for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+    for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL)
         Grids[gi]->AddH2Dissociation(AllStars, NumberOfSources);
     }
@@ -450,11 +449,11 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   /* Verify all local grids are 3D before taking the batched GPU path.
      Note: do not return early when AllStars == NULL because grids with
      kdissH2IActiveNonZero == TRUE still need stale kdissH2I cleared. */
-  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g != NULL && g->ProcessorNumber == MyProcessorNumber && g->NumberOfBaryonFields > 0 &&
         g->GridRank != 3) {
-      for (Eint gj = 0; gj < NumberOfGrids; ++gj) {
+      for (int gj = 0; gj < NumberOfGrids; ++gj) {
         if (Grids[gj] != NULL)
           Grids[gj]->AddH2Dissociation(AllStars, NumberOfSources);
       }
@@ -477,7 +476,7 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   std::vector<LWStarDesc> h_stars;
   double Luminosity[MAX_ENERGY_BINS];
   Real energies[MAX_ENERGY_BINS];
-  Eint nbins = 0;
+  int nbins = 0;
   for (Star *cstar = AllStars; cstar != NULL; cstar = cstar->NextStar) {
     if (!(cstar->FeedbackFlag == NO_FEEDBACK || cstar->FeedbackFlag == CONT_SUPERNOVA))
       continue;
@@ -499,13 +498,13 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 
-  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0)
       continue;
 
-    Eint kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
-         kphHMNum = -1, kdissH2IINum = -1;
+    int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+        kphHMNum = -1, kdissH2IINum = -1;
     g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
     if (kdissH2INum < 0)
@@ -545,10 +544,10 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
     gd.c2 = g->CellLeftEdge[2][gd.gs2] + FLOAT(0.5) * gd.cw2;
     gd.overwrite = can_overwrite ? 1 : 0;
 
-    const Eint nact = gd.nx * gd.ny * gd.nz;
+    const int nact = gd.nx * gd.ny * gd.nz;
     if (nact <= 0)
       continue;
-    const Eint local_idx = static_cast<Eint>(h_grids.size());
+    const int local_idx = static_cast<int>(h_grids.size());
     h_grids.push_back(gd);
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
                                     static_cast<std::int32_t>(nact));
@@ -557,7 +556,7 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   if (h_tiles.empty())
     return SUCCESS;
 
-  const Eint nstars = static_cast<Eint>(h_stars.size());
+  const int nstars = static_cast<int>(h_stars.size());
 
   enzo::staging::StagingPack pack;
   const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
@@ -583,10 +582,10 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
         const LWGridDesc gd = d_grids[grid_idx];
-        const Eint aidx = static_cast<Eint>(aidx_i32);
-        const Eint nact = gd.nx * gd.ny * gd.nz;
+        const int aidx = static_cast<int>(aidx_i32);
+        const int nact = gd.nx * gd.ny * gd.nz;
         if (aidx < nact) {
-          Eint ii = 0, jj = 0, kk = 0;
+          int ii = 0, jj = 0, kk = 0;
           enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
           const std::size_t cell =
               enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
@@ -597,7 +596,7 @@ Eint grid::AddH2DissociationBatch(grid **Grids, Eint NumberOfGrids, Star *AllSta
             const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
             const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
             Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
-            for (Eint si = 0; si < nstars; ++si) {
+            for (int si = 0; si < nstars; ++si) {
               const LWStarDesc st = d_stars[si];
               const double r2 =
                   periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2, p0, p1, p2);

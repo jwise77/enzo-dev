@@ -29,7 +29,7 @@
 
 /* function prototypes */
 
-Eint grid::AddExternalAcceleration() {
+int grid::AddExternalAcceleration() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
   }
@@ -40,7 +40,7 @@ Eint grid::AddExternalAcceleration() {
   if (ProblemType == 24) {
     Real accel;
     FLOAT a = 1, dadt, rcubed, xpos, ypos = 0, zpos = 0;
-    Eint i, j, k, n = 0;
+    int i, j, k, n = 0;
 
     if (SphericalInfallFixedAcceleration) {
       /* Compute adot/a at time = t+1/2dt (time-centered). */

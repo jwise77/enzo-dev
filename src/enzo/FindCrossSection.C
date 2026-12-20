@@ -31,6 +31,6 @@
 #include "CosmologyParameters.h"
 #include "RadiativeTransferRayTables.h"
 
-FLOAT FindCrossSection(Eint type, Real energy) {
+FLOAT FindCrossSection(int type, Real energy) {
   return enzo_rt::FindCrossSectionInline(type, energy);
 }

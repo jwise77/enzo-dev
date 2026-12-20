@@ -28,9 +28,9 @@
 
 /* function prototypes */
 
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
 
-Eint ExternalBoundary::Prepare(grid *TopGrid) {
+int ExternalBoundary::Prepare(grid *TopGrid) {
   BoundaryRank = TopGrid->GridRank;
   NumberOfBaryonFields = TopGrid->NumberOfBaryonFields;
   if (ParallelRootGridIO == TRUE)
@@ -43,14 +43,14 @@ Eint ExternalBoundary::Prepare(grid *TopGrid) {
     enzo::print("ExtBndry: NumberOfBaryonFields = {}\n", NumberOfBaryonFields);
   }
 
-  Eint size = 1;
-  for (Eint i = 0; i < BoundaryRank; i++)
+  int size = 1;
+  for (int i = 0; i < BoundaryRank; i++)
     size = size * TopGrid->GridDimension[i];
 
-  for (Eint dim = 0; dim < BoundaryRank; dim++) {
+  for (int dim = 0; dim < BoundaryRank; dim++) {
     BoundaryDimension[dim] = TopGrid->GridDimension[dim];
     if (BoundaryDimension[dim] != 1)
-      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+      for (int field = 0; field < NumberOfBaryonFields; field++) {
         BoundaryFieldType[field] = TopGrid->FieldType[field];
         BoundaryType[field][dim][0] = NULL;
         BoundaryType[field][dim][1] = NULL;
@@ -60,16 +60,16 @@ Eint ExternalBoundary::Prepare(grid *TopGrid) {
   }
 
   if (UseMHDCT) {
-    for (Eint field = 0; field < 3; field++)
-      for (Eint dim = 0; dim < 3; dim++) {
+    for (int field = 0; field < 3; field++)
+      for (int dim = 0; dim < 3; dim++) {
         MagneticBoundaryDims[field][dim] = TopGrid->GridDimension[dim];
 
         if (field == dim)
           MagneticBoundaryDims[field][dim]++;
       }
 
-    for (Eint dim = 0; dim < 3; dim++)
-      for (Eint field = 0; field < 3; field++) {
+    for (int dim = 0; dim < 3; dim++)
+      for (int field = 0; field < 3; field++) {
         MagneticBoundaryValue[field][dim][0] = NULL;
         MagneticBoundaryValue[field][dim][1] = NULL;
       }

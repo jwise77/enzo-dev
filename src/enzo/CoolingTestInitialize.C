@@ -32,14 +32,14 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData) {
+int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                          TopGridData &MetaData) {
   enzo::print(stderr, "Initializing cooling test.\n");
 
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
+  int dim, ret;
 
   MaximumRefinementLevel = 0;
 
@@ -50,7 +50,7 @@ Eint CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* read input from file */
 
-  Eint comment_count = 0;
+  int comment_count = 0;
 
   while ((fgets(line, MAX_LINE_LENGTH, fptr) != NULL) && (comment_count < 2)) {
     ret = 0;

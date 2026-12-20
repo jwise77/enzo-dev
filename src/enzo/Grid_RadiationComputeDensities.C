@@ -30,7 +30,7 @@
 
 /* function prototypes */
 
-Eint grid::RadiationComputeDensities(Eint level) {
+int grid::RadiationComputeDensities(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -40,7 +40,7 @@ Eint grid::RadiationComputeDensities(Eint level) {
 
   /* Initialize. */
 
-  Eint dim, i, j, k, index, itemp;
+  int dim, i, j, k, index, itemp;
   Real ne, nZni, nHI, nHII, nHeI, nHeII, nHeIII, Volume = 1;
   for (dim = 0; dim < GridRank; dim++) {
     Volume *= CellWidth[dim][0];
@@ -51,14 +51,14 @@ Eint grid::RadiationComputeDensities(Eint level) {
   opts.require_species = true;
   opts.include_units = true;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint HeINum = ctx.species.HeI;
-  const Eint HeIINum = ctx.species.HeII;
-  const Eint HeIIINum = ctx.species.HeIII;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int HeINum = ctx.species.HeI;
+  const int HeIINum = ctx.species.HeII;
+  const int HeIIINum = ctx.species.HeIII;
 
   /* Compute temperature field. */
 
@@ -91,8 +91,8 @@ Eint grid::RadiationComputeDensities(Eint level) {
 
           /* Compute temperature bin for this cell. */
 
-          itemp = Eint((log10(temperature[index]) - RadiationData.TemperatureBinMinimum) /
-                       RadiationData.TemperatureBinWidth);
+          itemp = int((log10(temperature[index]) - RadiationData.TemperatureBinMinimum) /
+                      RadiationData.TemperatureBinWidth);
           itemp = enzo::max(enzo::min(itemp, RadiationData.NumberOfTemperatureBins - 1), 0);
 
           /* Add density into appropriate bin. The densities are in number

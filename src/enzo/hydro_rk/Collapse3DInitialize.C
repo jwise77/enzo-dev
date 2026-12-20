@@ -16,28 +16,28 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData) {
+int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, sphere;
+  int dim, sphere;
 
   /* set default parameters */
 
-  Eint n_sphere = 1;
-  Eint RefineAtStart = TRUE;
-  Eint UseParticles = FALSE;
+  int n_sphere = 1;
+  int RefineAtStart = TRUE;
+  int UseParticles = FALSE;
   Real MediumDensity = 1.0, MediumPressure = 1.0;
-  Eint SphereType[MAX_SPHERES];
+  int SphereType[MAX_SPHERES];
   Real SphereDensity[MAX_SPHERES], SpherePressure[MAX_SPHERES], SphereSoundVelocity[MAX_SPHERES],
       SphereVelocity[MAX_SPHERES][MAX_DIMENSION], UniformVelocity[MAX_DIMENSION],
       SphereAngVel[MAX_SPHERES], SphereTurbulence[MAX_SPHERES], SphereCutOff[MAX_SPHERES],
       SphereAng1[MAX_SPHERES], SphereAng2[MAX_SPHERES];
-  Eint SphereNumShells[MAX_SPHERES];
+  int SphereNumShells[MAX_SPHERES];
   FLOAT SphereRadius[MAX_SPHERES], SphereCoreRadius[MAX_SPHERES],
       SpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
@@ -128,7 +128,7 @@ Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   //printf("t=%" GSYM"\n", MediumPressure/MediumDensity*tempu);
 
-  for (Eint i = 0; i < n_sphere; i++) {
+  for (int i = 0; i < n_sphere; i++) {
     SphereDensity[i] /= rhou;
     SpherePressure[i] /= presu;
     SphereSoundVelocity[i] /= velu;
@@ -153,7 +153,7 @@ Eint Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
           if (g->Collapse3DInitializeGrid(n_sphere, SphereRadius, SphereCoreRadius, SphereDensity,
                                           SpherePressure, SphereSoundVelocity, SpherePosition,
                                           SphereAngVel, SphereType, MediumDensity, MediumPressure,

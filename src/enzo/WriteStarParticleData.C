@@ -28,7 +28,7 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 
-Eint WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
+int WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
   if (StarParticleCreation == FALSE && EnabledActiveParticlesCount == 0)
     return SUCCESS;
 

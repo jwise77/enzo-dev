@@ -30,13 +30,13 @@
 
 static enzo::cosmo_init::CosmologySimulationConfig s_nested_cosmo_cfg;
 
-Eint NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData) {
+int NestedCosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData) {
   return enzo::cosmo_init::CosmologySimulationInitializeImpl(true, s_nested_cosmo_cfg, fptr,
                                                              Outfptr, TopGrid, MetaData);
 }
 
-Eint NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
+int NestedCosmologySimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   return enzo::cosmo_init::CosmologySimulationReInitializeImpl(true, s_nested_cosmo_cfg, TopGrid,
                                                                MetaData);
 }

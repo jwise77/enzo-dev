@@ -27,18 +27,18 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 extern "C" std::int64_t FreeRealMem(char *name);
 
-Eint GetNodeFreeMemory(void) {
-  Eint i, j, k, l, m, n;
-  Eint err;
+int GetNodeFreeMemory(void) {
+  int i, j, k, l, m, n;
+  int err;
 
   std::int64_t free;
 
-  Eint *actual_node;
-  Eint *node_input;
+  int *actual_node;
+  int *node_input;
   std::int64_t *free_input;
   std::int64_t *actual_free;
   double *freemem;
@@ -50,7 +50,7 @@ Eint GetNodeFreeMemory(void) {
   int nn;
   int lname;
   int node_number;
-  MPI_Datatype DataTypeEint = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeEint = enzo::mpi_type<int>();
   MPI_Datatype DataTypeI64 = enzo::mpi_type<std::int64_t>();
 
   err = MPI_Comm_size(MPI_COMM_WORLD, &nt);
@@ -86,8 +86,8 @@ Eint GetNodeFreeMemory(void) {
   MPI_Barrier(MPI_COMM_WORLD);
 
   freemem = new double[MAX_NUMBER_OF_NODES];
-  actual_node = new Eint[MAX_NUMBER_OF_NODES];
-  node_input = new Eint[MAX_NUMBER_OF_NODES];
+  actual_node = new int[MAX_NUMBER_OF_NODES];
+  node_input = new int[MAX_NUMBER_OF_NODES];
   actual_free = new std::int64_t[MAX_NUMBER_OF_NODES];
   free_input = new std::int64_t[MAX_NUMBER_OF_NODES];
 

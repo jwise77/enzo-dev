@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::NormalizeVelocities(Real fac) {
+int grid::NormalizeVelocities(Real fac) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -37,14 +37,14 @@ Eint grid::NormalizeVelocities(Real fac) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   enzo::print(stderr, "Grid_NormalizeVelocities: \n");
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "GPRFN: Error in IdentifyPhysicalQuantities.\n");
     ENZO_FAIL("");
   }
 
-  Eint i, j, k, index, dim;
+  int i, j, k, index, dim;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
@@ -53,7 +53,7 @@ Eint grid::NormalizeVelocities(Real fac) {
             0.5 * (pow(BaryonField[Vel1Num][index], 2) + pow(BaryonField[Vel2Num][index], 2) +
                    pow(BaryonField[Vel3Num][index], 2));
         for (dim = 0; dim < GridRank; dim++) {
-          Eint vel = Vel1Num + dim;
+          int vel = Vel1Num + dim;
           BaryonField[vel][index] *= fac;
         }
         BaryonField[TENum][index] +=

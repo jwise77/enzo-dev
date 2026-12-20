@@ -38,22 +38,22 @@
 #include "Grid_WriteGridCommon.h"
 #include "ActiveParticle.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
 // function prototypes
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
+int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
 #ifdef NEW_GRID_IO
-Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file_id,
-                           Eint WriteEverything) {
-  Eint i, j, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
+int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_id,
+                          int WriteEverything) {
+  int i, j, dim, field, size, active_size, ActiveDim[MAX_DIMENSION];
 
-  Eint WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
+  int WriteStartIndex[MAX_DIMENSION], WriteEndIndex[MAX_DIMENSION];
 
   Real *temp;
   Real *temperature = NULL, *dust_temperature = NULL, *cooling_time = NULL;
@@ -75,7 +75,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
   char node_name[255];
 
-  Eint CopyOnlyActive = TRUE;
+  int CopyOnlyActive = TRUE;
   if ((WriteEverything == TRUE) || (WriteGhostZones == TRUE))
     CopyOnlyActive = FALSE;
 
@@ -196,7 +196,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
     enzo::print(fptr, "PresentParticleTypes = ");
     if (NumberOfParticles)
       enzo::print(fptr, "DarkMatter ");
-    for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+    for (int i = 0; i < EnabledActiveParticlesCount; i++) {
       if (ActiveParticleTypeCount[i] > 0) {
         enzo::print(fptr, "{} ", EnabledActiveParticles[i]->particle_name.c_str());
       }
@@ -206,7 +206,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
     enzo::print(fptr, "ParticleTypeCounts = ");
     if (NumberOfParticles)
       enzo::print(fptr, "{} ", NumberOfParticles);
-    for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+    for (int i = 0; i < EnabledActiveParticlesCount; i++) {
       if (ActiveParticleTypeCount[i] > 0) {
         enzo::print(fptr, "{} ", ActiveParticleTypeCount[i]);
       }
@@ -249,7 +249,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
   if (ShockMethod) {
     // Update the shock fields.
     // If FindShocksOnlyOnOutput > 1, don't update shock fields.
-    Eint temp_shocks_var = FindShocksOnlyOnOutput;
+    int temp_shocks_var = FindShocksOnlyOnOutput;
     if (FindShocksOnlyOnOutput <= 1) {
       // Set FindShocksOnlyOnOutput temporarily to 0 so that shocks
       // are found in the ShockHandler routine.
@@ -457,9 +457,9 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
     if (UseMHDCT) {
       hsize_t MHDOutDims[3];
-      Eint MHDActive[3];
-      Eint MHDWriteStartIndex[3], MHDWriteEndIndex[3];
-      Eint BiggieSize = (GridDimension[0] + 1) * (GridDimension[1] + 1) * (GridDimension[2] + 1);
+      int MHDActive[3];
+      int MHDWriteStartIndex[3], MHDWriteEndIndex[3];
+      int BiggieSize = (GridDimension[0] + 1) * (GridDimension[1] + 1) * (GridDimension[2] + 1);
       Real *MHDtmp = new Real[BiggieSize];
 
       for (field = 0; field < nBfields; field++) {
@@ -603,7 +603,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
         this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
         /* Set dimensions. */
 
-        Eint StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
+        int StartIndex[] = {0, 0, 0}, EndIndex[] = {0, 0, 0};
 
         /* Copy active part of field into grid */
 
@@ -670,7 +670,7 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 
     temp = new Real[active_size];
 
-    Eint NumberOfDMFields = 0;
+    int NumberOfDMFields = 0;
     switch (OutputSmoothedDarkMatter) {
       case 1:
         NumberOfDMFields = 1;
@@ -759,13 +759,13 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
         ENZO_FAIL("Can't create particle_type dataspace");
       }
 
-      dset_id = H5Dcreate(group_id, "particle_type", enzo::hdf5_file_type<Eint>(), file_dsp_id,
+      dset_id = H5Dcreate(group_id, "particle_type", enzo::hdf5_file_type<int>(), file_dsp_id,
                           H5P_DEFAULT);
       if (dset_id == h5_error) {
         ENZO_FAIL("Can't create particle_type dataset");
       }
 
-      h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+      h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                            (void *)ParticleType);
       if (h5_status == h5_error) {
         ENZO_FAIL("Can't write particle_type");
@@ -838,14 +838,14 @@ Eint grid::Group_WriteGrid(FILE *fptr, char *base_name, Eint grid_id, hid_t file
 }
 #endif
 
-Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
-                         void *data, Eint active_only, Real *temp, Eint *grid_start_index,
-                         Eint *grid_end_index, Eint *grid_active_dim, Eint *data_dims) {
+int grid::write_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
+                        void *data, int active_only, Real *temp, int *grid_start_index,
+                        int *grid_end_index, int *grid_active_dim, int *data_dims) {
   hid_t file_dsp_id;
   hid_t dset_id;
   hid_t h5_status;
   herr_t h5_error = -1;
-  Eint i, j, k, dim, ActiveDim[MAX_DIMENSION];
+  int i, j, k, dim, ActiveDim[MAX_DIMENSION];
 
   // Populate optional arguments.
   if (grid_start_index == NULL) {
@@ -902,10 +902,10 @@ Eint grid::write_dataset(Eint ndims, hsize_t *dims, const char *name, hid_t grou
   return SUCCESS;
 }
 
-Eint grid::WriteAllFluxes(hid_t grid_node) {
+int grid::WriteAllFluxes(hid_t grid_node) {
   /* We have to set up the group pointer here */
 
-  Eint i;
+  int i;
 
   hid_t h5_error = -1;
   hid_t subgrid_group = h5_error;
@@ -917,7 +917,7 @@ Eint grid::WriteAllFluxes(hid_t grid_node) {
 
   char name[255];
 
-  writeScalarAttribute(grid_node, enzo::hdf5_mem_type<Eint>(), "NumberOfSubgrids",
+  writeScalarAttribute(grid_node, enzo::hdf5_mem_type<int>(), "NumberOfSubgrids",
                        &this->NumberOfSubgrids);
 
   for (i = 0; i < this->NumberOfSubgrids; i++) {
@@ -945,12 +945,12 @@ Eint grid::WriteAllFluxes(hid_t grid_node) {
   return SUCCESS;
 }
 
-Eint grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup) {
+int grid::WriteFluxGroup(hid_t top_group, fluxes *fluxgroup) {
   RequireFluxesOnHost(fluxgroup, enzo::target::AccessMode::kReadOnly);
   hid_t h5_error = -1;
   hid_t axis_group = h5_error;
   hid_t left_group, right_group;
-  Eint j, field, dim;
+  int j, field, dim;
   hsize_t size;
 
   char name[255];

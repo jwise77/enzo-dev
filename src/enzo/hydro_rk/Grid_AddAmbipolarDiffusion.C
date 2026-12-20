@@ -29,7 +29,7 @@
 #include "EnzoScratchPool.h"
 #include "EOS.h"
 
-Eint grid::AddAmbipolarDiffusion() {
+int grid::AddAmbipolarDiffusion() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -39,8 +39,8 @@ Eint grid::AddAmbipolarDiffusion() {
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -51,8 +51,8 @@ Eint grid::AddAmbipolarDiffusion() {
   double A = 1.4 / (3.5e13 * 3e-16);
   A = A / (TimeUnits * sqrt(DensityUnits));
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
@@ -61,7 +61,7 @@ Eint grid::AddAmbipolarDiffusion() {
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
   double *D[3];
-  for (Eint dim = 0; dim < 3; dim++) {
+  for (int dim = 0; dim < 3; dim++) {
     D[dim] = scratch.alloc_zeroed<double>(n_cells);
   }
   double *jcrossb2 = scratch.alloc_zeroed<double>(n_cells);
@@ -71,19 +71,19 @@ Eint grid::AddAmbipolarDiffusion() {
   const Real dx[3] = {Real(CellWidth[0][0]), (GridRank > 1) ? Real(CellWidth[1][0]) : Real(1.0),
                       (GridRank > 2) ? Real(CellWidth[2][0]) : Real(1.0)};
   Real dx_min = dx[0];
-  for (Eint dim = 1; dim < GridRank; dim++) {
+  for (int dim = 1; dim < GridRank; dim++) {
     dx_min = enzo::min(dx_min, dx[dim]);
   }
 
   FLOAT dt_ad = dtFixed, dt1;
   double rho, Bx, By, Bz, B2;
-  const Eint nx = GridDimension[0];
-  const Eint ny = (GridRank > 1) ? GridDimension[1] : 1;
-  Eint igrid;
-  Eint kmp = (GridRank > 2) ? 1 : 0, jmp = (GridRank > 1) ? 1 : 0;
-  for (Eint k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
-    for (Eint j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
-      for (Eint i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
+  const int nx = GridDimension[0];
+  const int ny = (GridRank > 1) ? GridDimension[1] : 1;
+  int igrid;
+  int kmp = (GridRank > 2) ? 1 : 0, jmp = (GridRank > 1) ? 1 : 0;
+  for (int k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
+    for (int j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
+      for (int i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
         igrid = i + (j + k * ny) * nx;
 
         rho = BaryonField[DensNum][igrid];
@@ -107,9 +107,9 @@ Eint grid::AddAmbipolarDiffusion() {
   while (dt_total < dtFixed) {
     /* First calculate D */
 
-    for (Eint k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
-      for (Eint j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
-        for (Eint i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
+    for (int k = GridStartIndex[2] - kmp; k <= GridEndIndex[2] + kmp; k++) {
+      for (int j = GridStartIndex[1] - jmp; j <= GridEndIndex[1] + jmp; j++) {
+        for (int i = GridStartIndex[0] - 1; i <= GridEndIndex[0] + 1; i++) {
           igrid = i + (j + k * ny) * nx;
 
           rho = BaryonField[DensNum][igrid];
@@ -170,9 +170,9 @@ Eint grid::AddAmbipolarDiffusion() {
     /* Then calculate the AD term and update B field and energy */
 
     double AD[3];
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
           igrid = i + (j + k * ny) * nx;
 
           const double dD2dy =

@@ -27,9 +27,9 @@
 #include "CosmologyParameters.h"
 #include "StarParticleData.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint SetStellarMassThreshold(FLOAT time) {
+int SetStellarMassThreshold(FLOAT time) {
   FLOAT a, dadt, redshift = 0.0;
   Real early_mass, late_mass, current_mass, float_time = 0.0, float_redshift = 0.0;
 

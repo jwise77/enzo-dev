@@ -41,13 +41,13 @@
 #include "flowdefs.h"
 #include "error.h"
 #include "InitsReadFile.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
 #endif
 
-Eint grid::TurbulenceSimulationInitializeGrid(
+int grid::TurbulenceSimulationInitializeGrid(
     Real TurbulenceSimulationInitialDensity,
     Real TurbulenceSimulationInitialDensityPerturbationAmplitude,
     Real TurbulenceSimulationInitialTemperature, Real TurbulenceSimulationInitialPressure,
@@ -55,19 +55,19 @@ Eint grid::TurbulenceSimulationInitializeGrid(
     char *TurbulenceSimulationDensityName, char *TurbulenceSimulationTotalEnergyName,
     char *TurbulenceSimulationGasPressureName, char *TurbulenceSimulationGasEnergyName,
     char *TurbulenceSimulationVelocityNames[], char *TurbulenceSimulationRandomForcingNames[],
-    Eint TurbulenceSimulationSubgridsAreStatic, Eint TotalRefinement) {
+    int TurbulenceSimulationSubgridsAreStatic, int TotalRefinement) {
   /* declarations */
 
-  Eint dim, i, vel;
+  int dim, i, vel;
 
   Real *tempbuffer = NULL;
 
   FILE *log_fptr;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   /*
@@ -95,7 +95,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
 
   /* Determine if the data should be loaded in or not. */
 
-  Eint ReadData = TRUE, Offset[] = {0, 0, 0};
+  int ReadData = TRUE, Offset[] = {0, 0, 0};
 
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
@@ -128,14 +128,14 @@ Eint grid::TurbulenceSimulationInitializeGrid(
     /* Skip following if NumberOfBaryonFields == 0. */
 
     if (NumberOfBaryonFields > 0) {
-      Eint DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
-           B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
+      int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
+          B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
       IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                  B3Num, PhiNum);
 
       /* Determine the size of the fields. */
 
-      Eint size = 1;
+      int size = 1;
 
       for (dim = 0; dim < GridRank; dim++)
         size *= GridDimension[dim];
@@ -149,7 +149,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
       /* If set, allocate space for RandomForcing fields. */
 
       if (RandomForcing == TRUE && ReadData == TRUE)
-        for (Eint dim = 0; dim < GridRank; dim++)
+        for (int dim = 0; dim < GridRank; dim++)
           if (RandomForcingField[dim] == NULL)
             RandomForcingField[dim] = new Real[size];
 
@@ -187,7 +187,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
 
       /* Read the velocity fields. */
 
-      Eint part = 0, npart = 0;
+      int part = 0, npart = 0;
       if (TurbulenceSimulationVelocityNames[0] != NULL && ReadData)
         for (dim = 0; dim < GridRank; dim++) {
           if (strcmp(TurbulenceSimulationVelocityNames[0], TurbulenceSimulationVelocityNames[1]) ==
@@ -299,7 +299,7 @@ Eint grid::TurbulenceSimulationInitializeGrid(
               this->AllocateMHDSlab(true);
             }
           }
-          for (Eint field = 0; field < 3; field++) {
+          for (int field = 0; field < 3; field++) {
             for (i = 0; i < MagneticSize[field]; i++)
               MagneticField[field][i] = TurbulenceSimulationInitialMagneticField[field];
           }  //field

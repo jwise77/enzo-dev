@@ -68,9 +68,9 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
+int SetDefaultGlobalValues(TopGridData &MetaData);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -90,18 +90,18 @@ struct LinearFieldLoader {
   Real ax;
   Real ay;
   Real az;
-  inline Real operator()(Eint i, Eint j, Eint k) const noexcept {
+  inline Real operator()(int i, int j, int k) const noexcept {
     return a0 + ax * static_cast<Real>(i) + ay * static_cast<Real>(j) + az * static_cast<Real>(k);
   }
 };
 
 struct SpikeFieldLoader {
-  Eint ci;
-  Eint cj;
-  Eint ck;
+  int ci;
+  int cj;
+  int ck;
   Real base;
   Real peak;
-  inline Real operator()(Eint i, Eint j, Eint k) const noexcept {
+  inline Real operator()(int i, int j, int k) const noexcept {
     return (i == ci && j == cj && k == ck) ? peak : base;
   }
 };
@@ -132,9 +132,8 @@ int test_staging_and_persistent_buffer() {
   std::int32_t *d_out = pack.device_ptr(s_out);
   std::int32_t *d_sum = pack.device_ptr(s_sum);
 
-  enzo::exec::parallel_for_1d(static_cast<enzo::Int>(h_in.size()),
-                              enzo::exec::ExecPolicy{true, 1, 0},
-                              [d_in, d_out, d_sum](enzo::Int i) noexcept {
+  enzo::exec::parallel_for_1d(static_cast<int>(h_in.size()), enzo::exec::ExecPolicy{true, 1, 0},
+                              [d_in, d_out, d_sum](int i) noexcept {
                                 const std::int32_t v = d_in[i] * 2;
                                 d_out[i] = v;
 #ifdef _OPENMP
@@ -193,27 +192,26 @@ int test_particle_slab_layout() {
   pack.zero_in(s_dst);
 
   auto *h_src = pack.host_ptr(s_src);
-  for (Eint d = 0; d < 3; ++d) {
+  for (int d = 0; d < 3; ++d) {
     reinterpret_cast<FLOAT *>(h_src + lay.pos_off[d])[2] = static_cast<FLOAT>(1.25 + 0.5 * d);
     reinterpret_cast<Real *>(h_src + lay.vel_off[d])[2] = static_cast<Real>(-2.0 + d);
   }
   reinterpret_cast<Real *>(h_src + lay.mass_off)[2] = Real(3.5);
   reinterpret_cast<PINT *>(h_src + lay.num_off)[2] = PINT(42);
-  reinterpret_cast<Eint *>(h_src + lay.type_off)[2] = Eint(2);
+  reinterpret_cast<int *>(h_src + lay.type_off)[2] = int(2);
   reinterpret_cast<Real *>(h_src + lay.attr_off[0])[2] = Real(7.25);
   reinterpret_cast<Real *>(h_src + lay.attr_off[1])[2] = Real(9.5);
   pack.upload();
 
   const std::uint8_t *d_src = pack.device_ptr(s_src);
   std::uint8_t *d_dst = pack.device_ptr(s_dst);
-  enzo::exec::parallel_for_1d(
-      1, enzo::exec::ExecPolicy{true, 1, 0}, [d_src, d_dst](enzo::Int) noexcept {
-        enzo::slab::copy_one_particle_3d(d_src, 4, 2, d_dst, 4, 1, 2, Real(2.0), true);
-      });
+  enzo::exec::parallel_for_1d(1, enzo::exec::ExecPolicy{true, 1, 0}, [d_src, d_dst](int) noexcept {
+    enzo::slab::copy_one_particle_3d(d_src, 4, 2, d_dst, 4, 1, 2, Real(2.0), true);
+  });
 
   pack.download_slice(s_dst);
   const auto *h_dst = pack.host_ptr(s_dst);
-  for (Eint d = 0; d < 3; ++d) {
+  for (int d = 0; d < 3; ++d) {
     REQUIRE(reinterpret_cast<const FLOAT *>(h_dst + lay.pos_off[d])[1] ==
             static_cast<FLOAT>(1.25 + 0.5 * d));
     REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.vel_off[d])[1] ==
@@ -221,7 +219,7 @@ int test_particle_slab_layout() {
   }
   REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.mass_off)[1] == Real(7.0));
   REQUIRE(reinterpret_cast<const PINT *>(h_dst + lay.num_off)[1] == PINT(42));
-  REQUIRE(reinterpret_cast<const Eint *>(h_dst + lay.type_off)[1] == Eint(2));
+  REQUIRE(reinterpret_cast<const int *>(h_dst + lay.type_off)[1] == int(2));
   REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.attr_off[0])[1] == Real(7.25));
   REQUIRE(reinterpret_cast<const Real *>(h_dst + lay.attr_off[1])[1] == Real(9.5));
   return 0;
@@ -229,16 +227,16 @@ int test_particle_slab_layout() {
 
 int test_exec_and_batch_primitives() {
   // 1. Reductions (min, max, sum)
-  const enzo::Int n = 1024;
+  const int n = 1024;
   const enzo::exec::ExecPolicy pol{true, 64, 0};
   const Real rmin = enzo::exec::parallel_reduce_min<Real>(
       n, Real(1.0e9), pol,
-      [](enzo::Int i) noexcept -> Real { return static_cast<Real>((i - 300) * (i - 300) + 5); });
+      [](int i) noexcept -> Real { return static_cast<Real>((i - 300) * (i - 300) + 5); });
   const Real rmax = enzo::exec::parallel_reduce_max<Real>(
-      n, Real(-1.0e9), pol, [](enzo::Int i) noexcept -> Real { return static_cast<Real>(i); });
+      n, Real(-1.0e9), pol, [](int i) noexcept -> Real { return static_cast<Real>(i); });
   const std::int64_t rsum = enzo::exec::parallel_reduce_sum<std::int64_t>(
       n, std::int64_t(0), pol,
-      [](enzo::Int i) noexcept -> std::int64_t { return static_cast<std::int64_t>(i + 1); });
+      [](int i) noexcept -> std::int64_t { return static_cast<std::int64_t>(i + 1); });
   REQUIRE(rmin == Real(5));
   REQUIRE(rmax == Real(n - 1));
   REQUIRE(rsum == static_cast<std::int64_t>(n) * (n + 1) / 2);
@@ -333,9 +331,9 @@ int test_exec_and_batch_primitives() {
 
 int test_box_geometry_prolongation_and_eos() {
   // 1. 3D unflatten + grid_offset roundtrip
-  const Eint nx = 5, ny = 7, nz = 4;
-  for (Eint flat = 0; flat < nx * ny * nz; ++flat) {
-    Eint i = -1, j = -1, k = -1;
+  const int nx = 5, ny = 7, nz = 4;
+  for (int flat = 0; flat < nx * ny * nz; ++flat) {
+    int i = -1, j = -1, k = -1;
     enzo::geo::unflatten_3d(flat, nx, ny, i, j, k);
     REQUIRE(enzo::geo::grid_offset_3d(i, j, k, nx, ny) == static_cast<std::size_t>(flat));
   }
@@ -366,7 +364,7 @@ int test_box_geometry_prolongation_and_eos() {
   const Real eps_v = static_cast<Real>(1.0e-35);
 
   enzo::exec::parallel_for_1d(
-      1, enzo::exec::ExecPolicy{true, 1, 0}, [d_res, d_err, tiny_v, eps_v](enzo::Int) noexcept {
+      1, enzo::exec::ExecPolicy{true, 1, 0}, [d_res, d_err, tiny_v, eps_v](int) noexcept {
         // Exact linear field f = 2 + 3*i - 4*j + 5*k -> slopes must reproduce (3, -4, 5)
         LinearFieldLoader lin{Real(2.0), Real(3.0), Real(-4.0), Real(5.0)};
         Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);

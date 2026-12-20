@@ -21,13 +21,12 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CosmologyReadParticles3D(char *CosmologySimulationParticleVelocityName,
-                                    char *CosmologySimulationParticleMassName,
-                                    char *CosmologySimulationParticleTypeName,
-                                    char *CosmologySimulationParticlePositionNames[],
-                                    char *CosmologySimulationParticleVelocityNames[],
-                                    Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
-                                    Eint level) {
+int grid::CosmologyReadParticles3D(char *CosmologySimulationParticleVelocityName,
+                                   char *CosmologySimulationParticleMassName,
+                                   char *CosmologySimulationParticleTypeName,
+                                   char *CosmologySimulationParticlePositionNames[],
+                                   char *CosmologySimulationParticleVelocityNames[],
+                                   Real CosmologySimulationOmegaBaryonNow, int *Offset, int level) {
   return this->CosmologyReadGridParticlesImpl(
       false, CosmologySimulationParticleVelocityName, NULL, CosmologySimulationParticleMassName,
       CosmologySimulationParticleTypeName, CosmologySimulationParticlePositionNames,

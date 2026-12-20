@@ -64,11 +64,11 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ProbType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nchem, Model, ProbType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, HFrac
   R_PREC, intent(in) :: aUnits, DenUnits, VelUnits, LenUnits, TimeUnits, &
@@ -82,7 +82,7 @@ subroutine gFLDProblem_GasEnergySource(ecsrc, time, Era, eca, nHIa, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
 
 !=======================================================================
 

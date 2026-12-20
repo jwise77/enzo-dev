@@ -46,15 +46,15 @@ class SmartStarGrid : private grid {
  *      static_cast<SmartStarGrid *>(thisgrid_orig); */
 Real ActiveParticleType_SmartStar::EjectedMassThreshold = FLOAT_UNDEFINED;
 double ActiveParticleType_SmartStar::LuminosityPerSolarMass = FLOAT_UNDEFINED;
-Eint ActiveParticleType_SmartStar::RadiationSEDNumberOfBins = INT_UNDEFINED;
+int ActiveParticleType_SmartStar::RadiationSEDNumberOfBins = INT_UNDEFINED;
 Real *ActiveParticleType_SmartStar::RadiationEnergyBins = NULL;
 Real *ActiveParticleType_SmartStar::RadiationSED = NULL;
-Eint ActiveParticleType_SmartStar::FeedbackDistRadius = INT_UNDEFINED;
-Eint ActiveParticleType_SmartStar::FeedbackDistTotalCells = INT_UNDEFINED;
-Eint ActiveParticleType_SmartStar::FeedbackDistCellStep = INT_UNDEFINED;
+int ActiveParticleType_SmartStar::FeedbackDistRadius = INT_UNDEFINED;
+int ActiveParticleType_SmartStar::FeedbackDistTotalCells = INT_UNDEFINED;
+int ActiveParticleType_SmartStar::FeedbackDistCellStep = INT_UNDEFINED;
 Real GetStellarRadius(Real cmass, Real accrate);
-Eint SmartStarPopIII_IMFInitialize(void);
-Eint ActiveParticleType_SmartStar::InitializeParticleType() {
+int SmartStarPopIII_IMFInitialize(void);
+int ActiveParticleType_SmartStar::InitializeParticleType() {
   EjectedMassThreshold = 1.0;
   RadiationSEDNumberOfBins = NUMRADIATIONBINS;
   RadiationEnergyBins = new Real[RadiationSEDNumberOfBins];
@@ -75,7 +75,7 @@ Eint ActiveParticleType_SmartStar::InitializeParticleType() {
   ActiveParticleType::SetupBaseParticleAttributes(ah);
 
   ah.push_back(new Handler<ap, FLOAT, &ap::AccretionRadius>("AccretionRadius"));
-  ah.push_back(new Handler<ap, Eint, &ap::ParticleClass>("ParticleClass"));
+  ah.push_back(new Handler<ap, int, &ap::ParticleClass>("ParticleClass"));
   ah.push_back(new Handler<ap, double, &ap::RadiationLifetime>("RadiationLifetime"));
   ah.push_back(new Handler<ap, double, &ap::StellarAge>("StellarAge"));
   ah.push_back(new Handler<ap, Real, &ap::NotEjectedMass>("NotEjectedMass"));
@@ -89,7 +89,7 @@ Eint ActiveParticleType_SmartStar::InitializeParticleType() {
       new ArrayHandler<ap, Real, MAX_DIMENSION, &ap::Accreted_angmom>("Accreted_angmom", 0));
   ah.push_back(new VectorHandler<ap, Real, &ap::AccretionRate>("AccretionRate", 0));
   ah.push_back(new VectorHandler<ap, Real, &ap::AccretionRateTime>("AccretionRateTime", 0));
-  ah.push_back(new Handler<ap, Eint, &ap::TimeIndex>("TimeIndex"));
+  ah.push_back(new Handler<ap, int, &ap::TimeIndex>("TimeIndex"));
   ah.push_back(new Handler<ap, Real, &ap::oldmass>("oldmass"));
 
   if (PopIIIInitialMassFunction)
@@ -102,8 +102,8 @@ Eint ActiveParticleType_SmartStar::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
-                                                     ActiveParticleFormationData &data) {
+int ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
+                                                    ActiveParticleFormationData &data) {
   // No need to do the rest if we're not on the maximum refinement level.
   if (data.level != MaximumRefinementLevel)
     return SUCCESS;
@@ -111,7 +111,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
   SmartStarGrid *thisGrid = static_cast<SmartStarGrid *>(thisgrid_orig);
   thisGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
-  Eint i, j, k, index, method;
+  int i, j, k, index, method;
 
   Real *density = thisGrid->BaryonField[data.DensNum];
 
@@ -126,8 +126,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
       ActiveParticleDensityThreshold * mh / data.DensityUnits;  // in code density
   Real ExtraDensity = 0;
   Real TotalMass = 0.0;
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
   Real ConverttoSolar = data.DensityUnits * enzo::pow(data.LengthUnits, 3.0) / SolarMass;
   FLOAT dx = thisGrid->CellWidth[0][0];
   const FLOAT dx_pc = dx * data.LengthUnits / pc_cm;  // in pc
@@ -145,7 +145,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
   }
 #endif
 
-  const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   // determine refinement criteria
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -170,7 +170,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
         if (JeansRefinement) {
           CellTemperature = (JeansRefinementColdTemperature > 0) ? JeansRefinementColdTemperature
                                                                  : data.Temperature[index];
-          const Eint JeansFactor = JEANS_FACTOR;
+          const int JeansFactor = JEANS_FACTOR;
           JeansDensity = JeansDensityUnitConversion * 1.01 * CellTemperature /
                          enzo::pow(data.LengthUnits * dx * JeansFactor, 2);
 
@@ -226,7 +226,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
 #endif
 #if MINIMUMPOTENTIAL
         if (CalculatePotential || PotentialField == NULL) {
-          const Eint size = thisGrid->GetGridSize();
+          const int size = thisGrid->GetGridSize();
           PotentialField = pot_scratch.alloc_zeroed<Real>(static_cast<std::size_t>(size));
           thisGrid->CalculatePotentialField(PotentialField, data.DensNum, data.DensityUnits,
                                             data.TimeUnits, data.LengthUnits);
@@ -269,7 +269,7 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
             data.DensNum, data.Vel1Num, dx * ACCRETIONRADIUS, centralpos, cellvel, -1, -1, -1);
 
         /* Classify candidate star particle: POPII, SMS, or POPIII. */
-        Eint stellar_type = -99999;
+        int stellar_type = -99999;
         if (HasMetalField && data.TotalMetals[index] > PopIIIMetalCriticalFraction) {
           stellar_type = POPII;
         } else if ((accrate * yr_s * ConverttoSolar / data.TimeUnits >
@@ -343,8 +343,8 @@ Eint ActiveParticleType_SmartStar::EvaluateFormation(grid *thisgrid_orig,
  * calculated in SmartStarParticleFeedback and called from AfterEvolveLevel
  * The radiative feedback is called from BeforeEvolveLevel
  */
-Eint ActiveParticleType_SmartStar::EvaluateFeedback(grid * /*thisgrid_orig*/,
-                                                    ActiveParticleFormationData & /*data*/) {
+int ActiveParticleType_SmartStar::EvaluateFeedback(grid * /*thisgrid_orig*/,
+                                                   ActiveParticleFormationData & /*data*/) {
   /* Thermal, supernova, and BH feedback are applied in SmartStarParticleFeedback. */
   return SUCCESS;
 }
@@ -367,16 +367,16 @@ void ActiveParticleType_SmartStar::DescribeSupplementalData(
  * Do feedback before evolving the level forward 
  */
 template <class active_particle_class>
-Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                                     Eint NumberOfGrids,
-                                                     LevelHierarchyEntry *LevelArray[],
-                                                     Eint ThisLevel, bool CallEvolvePhotons,
-                                                     Eint TotalStarParticleCountPrevious[],
-                                                     Eint SmartStarID) {
+int ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                                    int NumberOfGrids,
+                                                    LevelHierarchyEntry *LevelArray[],
+                                                    int ThisLevel, bool CallEvolvePhotons,
+                                                    int TotalStarParticleCountPrevious[],
+                                                    int SmartStarID) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-  Eint nParticles = 0;
+  int nParticles = 0;
   ActiveParticleList<ActiveParticleType> SmartStarList;
   if (SmartStarFeedback == FALSE)
     return SUCCESS;
@@ -387,7 +387,7 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
 
 #ifdef TRANSFER
   if (CallEvolvePhotons) {
-    Eint j, ipart;
+    int j, ipart;
     RadiationSourceEntry *source;
     double dx;
     double MassConversion;
@@ -464,15 +464,15 @@ Eint ActiveParticleType_SmartStar::BeforeEvolveLevel(HierarchyEntry *Grids[], To
   return SUCCESS;
 }
 
-grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadius, FLOAT dx,
-                            HierarchyEntry **Grids, Eint NumberOfGrids, Eint SendField);
+grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
+                            HierarchyEntry **Grids, int NumberOfGrids, int SendField);
 
-Eint DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, Eint NumberOfGrids,
-                            Eint SendField);
+int DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, int NumberOfGrids,
+                           int SendField);
 
-Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   const FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
@@ -482,11 +482,11 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   const Real tdyn_code = StarClusterMinDynamicalTime / (TimeUnits / yr_s);
 
   /* Identify newly formed particles identically on all ranks, ordered SMS -> POPIII -> POPII. */
-  std::vector<Eint> ordered_new_stars;
+  std::vector<int> ordered_new_stars;
   ordered_new_stars.reserve(static_cast<std::size_t>(nParticles));
-  constexpr Eint kClassOrder[3] = {SMS, POPIII, POPII};
-  for (Eint c = 0; c < 3; c++) {
-    for (Eint i = 0; i < nParticles; i++) {
+  constexpr int kClassOrder[3] = {SMS, POPIII, POPII};
+  for (int c = 0; c < 3; c++) {
+    for (int i = 0; i < nParticles; i++) {
       ActiveParticleType_SmartStar *SS =
           static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
       const bool is_new = (SS->BirthTime == FLOAT_UNDEFINED);
@@ -501,7 +501,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   }
 
   bool JeansRefinement = false;
-  for (Eint method = 0; method < MAX_FLAGGING_METHODS; method++) {
+  for (int method = 0; method < MAX_FLAGGING_METHODS; method++) {
     if (CellFlaggingMethod[method] == 6)
       JeansRefinement = true;
   }
@@ -509,21 +509,21 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool use_dual = (DualEnergyFormalism != 0);
 
-  for (Eint pindex : ordered_new_stars) {
+  for (int pindex : ordered_new_stars) {
     ActiveParticleType_SmartStar *SS =
         static_cast<ActiveParticleType_SmartStar *>(ParticleList[pindex]);
     SmartStarGrid *APGrid = static_cast<SmartStarGrid *>(SS->ReturnCurrentGrid());
-    const Eint owner_proc = APGrid->ReturnProcessorNumber();
+    const int owner_proc = APGrid->ReturnProcessorNumber();
     const bool is_owner = (MyProcessorNumber == owner_proc);
 
     /* State flag broadcast from owner: 0 = needs low-res sphere, 1 = handled high-res, 2 = delete */
-    Eint status_flag = 0;
+    int status_flag = 0;
     double imf_vals[2] = {0.0, 0.0};  // [mass_msun, radiation_lifetime_code]
 
     if (is_owner) {
       APGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+      int B1Num = 0, B2Num = 0, B3Num = 0;
       if (APGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
                                              B1Num, B2Num, B3Num) == FAIL) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -535,35 +535,35 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
         }
       }
-      Eint SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
-           Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+      int SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+          Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
       if (APGrid->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
                                        Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
         ENZO_FAIL("Error in grid->IdentifyColourFields.");
       }
-      const Eint colour_fields[7] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
-                                     MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+      const int colour_fields[7] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
+                                    MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
       Real *density = APGrid->BaryonField[DensNum];
-      Eint cellindex_x =
-          static_cast<Eint>((SS->pos[0] - APGrid->CellLeftEdge[0][0]) / APGrid->CellWidth[0][0]);
-      Eint cellindex_y =
-          static_cast<Eint>((SS->pos[1] - APGrid->CellLeftEdge[1][0]) / APGrid->CellWidth[1][0]);
-      Eint cellindex_z =
-          static_cast<Eint>((SS->pos[2] - APGrid->CellLeftEdge[2][0]) / APGrid->CellWidth[2][0]);
+      int cellindex_x =
+          static_cast<int>((SS->pos[0] - APGrid->CellLeftEdge[0][0]) / APGrid->CellWidth[0][0]);
+      int cellindex_y =
+          static_cast<int>((SS->pos[1] - APGrid->CellLeftEdge[1][0]) / APGrid->CellWidth[1][0]);
+      int cellindex_z =
+          static_cast<int>((SS->pos[2] - APGrid->CellLeftEdge[2][0]) / APGrid->CellWidth[2][0]);
       cellindex_x =
           enzo::min(enzo::max(cellindex_x, APGrid->GridStartIndex[0]), APGrid->GridEndIndex[0]);
       cellindex_y =
           enzo::min(enzo::max(cellindex_y, APGrid->GridStartIndex[1]), APGrid->GridEndIndex[1]);
       cellindex_z =
           enzo::min(enzo::max(cellindex_z, APGrid->GridStartIndex[2]), APGrid->GridEndIndex[2]);
-      const Eint cellindex = APGrid->GetIndex(cellindex_x, cellindex_y, cellindex_z);
+      const int cellindex = APGrid->GetIndex(cellindex_x, cellindex_y, cellindex_z);
       Real DensityThreshold = ActiveParticleDensityThreshold * mh / DensityUnits;
 
 #if JEANSREFINEMENT
       if (JeansRefinement) {
         enzo::ScratchScope temp_scratch;
-        const Eint gsize = APGrid->GetGridSize();
+        const int gsize = APGrid->GetGridSize();
         Real *Temperature = temp_scratch.alloc_zeroed<Real>(static_cast<std::size_t>(gsize));
         APGrid->ComputeTemperatureField(Temperature);
         const Real CellTemperature = (JeansRefinementColdTemperature > 0)
@@ -584,8 +584,8 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       const Real newcelldensity = old_cell_rho - ParticleDensity;
 
       auto update_cell_after_mass_drain = [&](Real target_rho) {
-        const Eint offset[3] = {1, APGrid->GridDimension[0],
-                                APGrid->GridDimension[0] * APGrid->GridDimension[1]};
+        const int offset[3] = {1, APGrid->GridDimension[0],
+                               APGrid->GridDimension[0] * APGrid->GridDimension[1]};
         Real vgas[3] = {0, 0, 0};
         enzo::subgrid::ExtractCellCenteredGasVelocity(HydroMethod, APGrid->BaryonField, Vel1Num,
                                                       Vel2Num, Vel3Num, cellindex, offset, vgas);
@@ -602,7 +602,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           enzo::subgrid::ScaleMultiSpeciesAtCell(APGrid->BaryonField, cellindex, MultiSpecies, sp,
                                                  scale);
         }
-        for (Eint cf = 0; cf < 7; cf++) {
+        for (int cf = 0; cf < 7; cf++) {
           if (colour_fields[cf] >= 0) {
             APGrid->BaryonField[colour_fields[cf]][cellindex] =
                 static_cast<Real>(APGrid->BaryonField[colour_fields[cf]][cellindex] * scale);
@@ -656,8 +656,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     }
 
 #ifdef USE_MPI
-    MPI_Bcast(&status_flag, 1, enzo::mpi_type<Eint>(), static_cast<int>(owner_proc),
-              MPI_COMM_WORLD);
+    MPI_Bcast(&status_flag, 1, enzo::mpi_type<int>(), static_cast<int>(owner_proc), MPI_COMM_WORLD);
     if (status_flag == 0 && POPIII == SS->ParticleClass) {
       MPI_Bcast(imf_vals, 2, MPI_DOUBLE, static_cast<int>(owner_proc), MPI_COMM_WORLD);
     }
@@ -717,7 +716,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       }
       Metallicity2 = (Metallicity2 * prev_mass + ShellMetallicity2) / MassEnclosed;
       Metallicity3 = (Metallicity3 * prev_mass + ShellMetallicity3) / MassEnclosed;
-      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+      for (int dim = 0; dim < MAX_DIMENSION; dim++) {
         AvgVelocity[dim] = (AvgVelocity[dim] * prev_mass + ShellVelocity[dim]) / MassEnclosed;
       }
 
@@ -771,7 +770,7 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
 
     /* Update all local grids on ThisLevel overlapping the evacuation sphere. */
     FLOAT DomainWidth[MAX_DIMENSION];
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
       DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     }
     const FLOAT r_inf2 = Radius * Radius;
@@ -781,8 +780,8 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
       if (MyProcessorNumber != g->ReturnProcessorNumber())
         continue;
       g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-      Eint B1Num = 0, B2Num = 0, B3Num = 0;
+      int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+      int B1Num = 0, B2Num = 0, B3Num = 0;
       if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                         B2Num, B3Num) == FAIL) {
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -794,29 +793,29 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           ENZO_FAIL("Error in grid->IdentifySpeciesFields.");
         }
       }
-      Eint SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
-           Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
+      int SNColourNum = -1, Metal2Num = -1, MBHColourNum = -1, Galaxy1ColourNum = -1,
+          Galaxy2ColourNum = -1, MetalIaNum = -1, MetalIINum = -1;
       if (g->IdentifyColourFields(SNColourNum, Metal2Num, MetalIaNum, MetalIINum, MBHColourNum,
                                   Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
         ENZO_FAIL("Error in grid->IdentifyColourFields.");
       }
-      const Eint MetalNum = enzo::max(Metal2Num, SNColourNum);
+      const int MetalNum = enzo::max(Metal2Num, SNColourNum);
       const bool MetallicityField = (MetalNum >= 0);
-      const Eint offset[3] = {1, g->GridDimension[0], g->GridDimension[0] * g->GridDimension[1]};
+      const int offset[3] = {1, g->GridDimension[0], g->GridDimension[0] * g->GridDimension[1]};
 
-      Eint index = 0;
+      int index = 0;
       const bool periodic_z = IsDomainPeriodicAxis(2);
       const bool periodic_y = IsDomainPeriodicAxis(1);
       const bool periodic_x = IsDomainPeriodicAxis(0);
-      for (Eint kk = 0; kk < g->GridDimension[2]; kk++) {
+      for (int kk = 0; kk < g->GridDimension[2]; kk++) {
         FLOAT delz = std::fabs(g->CellLeftEdge[2][kk] + 0.5 * g->CellWidth[2][kk] - SS->pos[2]);
         if (periodic_z)
           delz = enzo::min(delz, DomainWidth[2] - delz);
-        for (Eint jj = 0; jj < g->GridDimension[1]; jj++) {
+        for (int jj = 0; jj < g->GridDimension[1]; jj++) {
           FLOAT dely = std::fabs(g->CellLeftEdge[1][jj] + 0.5 * g->CellWidth[1][jj] - SS->pos[1]);
           if (periodic_y)
             dely = enzo::min(dely, DomainWidth[1] - dely);
-          for (Eint ii = 0; ii < g->GridDimension[0]; ii++, index++) {
+          for (int ii = 0; ii < g->GridDimension[0]; ii++, index++) {
             FLOAT delx = std::fabs(g->CellLeftEdge[0][ii] + 0.5 * g->CellWidth[0][ii] - SS->pos[0]);
             if (periodic_x)
               delx = enzo::min(delx, DomainWidth[0] - delx);
@@ -893,17 +892,17 @@ Eint ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
   return SUCCESS;
 }
 
-Eint ActiveParticleType_SmartStar::Accrete(Eint nParticles,
-                                           ActiveParticleList<ActiveParticleType> &ParticleList,
-                                           FLOAT AccretionRadius, FLOAT dx,
-                                           LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_SmartStar::Accrete(int nParticles,
+                                          ActiveParticleList<ActiveParticleType> &ParticleList,
+                                          FLOAT AccretionRadius, FLOAT dx,
+                                          LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   if (ThisLevel < MaximumRefinementLevel)
     return SUCCESS;
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  Eint i, NumberOfGrids;
+  int i, NumberOfGrids;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
@@ -914,7 +913,7 @@ Eint ActiveParticleType_SmartStar::Accrete(Eint nParticles,
   for (i = 0; i < nParticles; i++) {
     ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
     AccretionRadius = SS->AccretionRadius;
-    const Eint pclass = SS->ParticleClass;
+    const int pclass = SS->ParticleClass;
     const Real Stellar_Age = static_cast<Real>(SS->StellarAge);
     const Real p_age = ctime - SS->BirthTime;
 
@@ -931,7 +930,7 @@ Eint ActiveParticleType_SmartStar::Accrete(Eint nParticles,
       continue;
     }
 
-    grid *FeedbackZone = ConstructFeedbackZone(ParticleList[i], Eint(AccretionRadius / dx), dx,
+    grid *FeedbackZone = ConstructFeedbackZone(ParticleList[i], int(AccretionRadius / dx), dx,
                                                Grids, NumberOfGrids, ALL_FIELDS);
     if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
       Real AccretionRate = 0;
@@ -952,10 +951,10 @@ Eint ActiveParticleType_SmartStar::Accrete(Eint nParticles,
   return SUCCESS;
 }
 
-Eint ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                                    Eint TopGridDims[], Eint SmartStarID) {
+int ActiveParticleType_SmartStar::SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level,
+                                                   int TopGridDims[], int SmartStarID) {
   /* Generate a list of all sink particles in the simulation box */
-  Eint i, nParticles;
+  int i, nParticles;
   FLOAT *pos = NULL;
   ActiveParticleList<ActiveParticleType> SmartStarList;
   LevelHierarchyEntry *Temp = NULL;
@@ -997,9 +996,9 @@ FLOAT ActiveParticleType_SmartStar::ComputeFeedbackRadius(FLOAT Time, FLOAT dx, 
   return radius;
 }
 
-Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_SmartStar::SmartStarParticleFeedback(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   /* Skip if we're not on the maximum refinement level. 
      This should only ever happen right after creation and then
      only in pathological cases where creation is happening at 
@@ -1018,22 +1017,22 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
   /* For each particle, loop over all of the grids and do feedback 
      if the grid overlaps with the feedback zone                   */
 
-  Eint i, NumberOfGrids;
+  int i, NumberOfGrids;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
 
   for (i = 0; i < nParticles; i++) {
     ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
-    const Eint owner = SS->ReturnCurrentGrid()->ReturnProcessorNumber();
-    Eint sync_info[2] = {0, 0};  // [too_small_or_delete, fb_half_width_cells]
+    const int owner = SS->ReturnCurrentGrid()->ReturnProcessorNumber();
+    int sync_info[2] = {0, 0};  // [too_small_or_delete, fb_half_width_cells]
     if (MyProcessorNumber == owner) {
       if (SS->ReturnMass() < Real(1e-10) || SS->ShouldDelete()) {
         sync_info[0] = 1;
       } else {
         FLOAT fb_radius = SS->ComputeFeedbackRadius(Time, dx, LengthUnits, TimeUnits);
         FLOAT dist_to_boundary = huge_number;
-        for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (int dim = 0; dim < MAX_DIMENSION; dim++) {
           dist_to_boundary = enzo::min(
               dist_to_boundary,
               enzo::min(DomainRightEdge[dim] - SS->pos[dim], SS->pos[dim] - DomainLeftEdge[dim]));
@@ -1041,14 +1040,14 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
         if (dist_to_boundary > FLOAT(0.0)) {
           fb_radius = enzo::min(fb_radius, dist_to_boundary);
         }
-        Eint fb_half_width =
-            static_cast<Eint>(std::ceil(static_cast<double>(FLOAT(1.2) * fb_radius / dx))) + 1;
-        const Eint min_half_width = enzo::max(static_cast<Eint>(SS->AccretionRadius / dx), Eint(2));
+        int fb_half_width =
+            static_cast<int>(std::ceil(static_cast<double>(FLOAT(1.2) * fb_radius / dx))) + 1;
+        const int min_half_width = enzo::max(static_cast<int>(SS->AccretionRadius / dx), int(2));
         sync_info[1] = enzo::max(fb_half_width, min_half_width);
       }
     }
 #ifdef USE_MPI
-    MPI_Bcast(sync_info, 2, enzo::mpi_type<Eint>(), static_cast<int>(owner), MPI_COMM_WORLD);
+    MPI_Bcast(sync_info, 2, enzo::mpi_type<int>(), static_cast<int>(owner), MPI_COMM_WORLD);
 #endif
     if (sync_info[0]) {
       SS->WillDelete = TRUE;
@@ -1058,8 +1057,8 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
 
     grid *FeedbackZone =
         ConstructFeedbackZone(ParticleList[i], sync_info[1], dx, Grids, NumberOfGrids, ALL_FIELDS);
-    const Eint fb_owner = FeedbackZone->ReturnProcessorNumber();
-    Eint should_delete = 0;
+    const int fb_owner = FeedbackZone->ReturnProcessorNumber();
+    int should_delete = 0;
     if (MyProcessorNumber == fb_owner) {
       if (FeedbackZone->ApplySmartStarParticleFeedback(&ParticleList[i]) == FAIL) {
         delete FeedbackZone;
@@ -1071,8 +1070,7 @@ Eint ActiveParticleType_SmartStar::SmartStarParticleFeedback(
       }
     }
 #ifdef USE_MPI
-    MPI_Bcast(&should_delete, 1, enzo::mpi_type<Eint>(), static_cast<int>(fb_owner),
-              MPI_COMM_WORLD);
+    MPI_Bcast(&should_delete, 1, enzo::mpi_type<int>(), static_cast<int>(fb_owner), MPI_COMM_WORLD);
 #endif
     if (should_delete) {
       SS->WillDelete = TRUE;
@@ -1099,9 +1097,9 @@ bool ActiveParticleType_SmartStar::IsARadiationSource(FLOAT Time) {
   return false;
 }
 
-Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_SmartStar::UpdateAccretionRateStats(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   double MassUnits;
@@ -1111,7 +1109,7 @@ Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
   MassConversion = MassConversion / SolarMass;
   Real ctime = LevelArray[ThisLevel]->GridData->ReturnTime();
   const FLOAT dx_pc = dx * LengthUnits / pc_cm;
-  for (Eint i = 0; i < nParticles; i++) {
+  for (int i = 0; i < nParticles; i++) {
     grid *APGrid = ParticleList[i]->ReturnCurrentGrid();
 
     if (MyProcessorNumber == APGrid->ReturnProcessorNumber()) {
@@ -1120,7 +1118,7 @@ Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
       const Real prev_time = SS->CurrentAccretionRateTime();
 #if SSDEBUG
       enzo::print("{}: deltatime = {:f} years\t TIMEGAP = {} timesteps\n", __FUNCTION__,
-                  (ctime - prev_time) * TimeUnits / yr_s, static_cast<Eint>(TIMEGAP));
+                  (ctime - prev_time) * TimeUnits / yr_s, static_cast<int>(TIMEGAP));
 #endif
       // Update when the time between stored rates exceeds TIMEGAP timesteps (or first sample)
       if ((ctime - prev_time > (TIMEGAP * APGrid->ReturnTimeStep())) || SS->TimeIndex <= 0) {
@@ -1188,16 +1186,16 @@ Eint ActiveParticleType_SmartStar::UpdateAccretionRateStats(
 /*
  * Update stellar lifetimes at each step to account for accretion and mergers
  */
-Eint ActiveParticleType_SmartStar::UpdateRadiationLifetimes(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_SmartStar::UpdateRadiationLifetimes(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
   const double MassUnits = DensityUnits * enzo::pow(LengthUnits, 3);
   const double MassConversion = static_cast<double>(dx * dx * dx) * MassUnits / SolarMass;
 
-  for (Eint i = 0; i < nParticles; i++) {
+  for (int i = 0; i < nParticles; i++) {
     grid *APGrid = ParticleList[i]->ReturnCurrentGrid();
     if (MyProcessorNumber == APGrid->ReturnProcessorNumber()) {
       ActiveParticleType_SmartStar *SS =

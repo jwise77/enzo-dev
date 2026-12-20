@@ -33,25 +33,25 @@
 
 /* function prototypes */
 
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void my_exit(Eint status);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void my_exit(int status);
 
 /* Information for creating graphical grid structure. */
 
-Eint NumberOfLinks[3] = {2, 5, 16};
-Eint LinkSide[16][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 0}, {0, 0, 1},
-                        {1, 0, 1}, {1, 1, 1}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}, {1, 0, 0},
-                        {1, 1, 0}, {1, 1, 1}, {1, 0, 1}, {1, 0, 0}};
+int NumberOfLinks[3] = {2, 5, 16};
+int LinkSide[16][3] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}, {0, 0, 0}, {0, 0, 1},
+                       {1, 0, 1}, {1, 1, 1}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}, {1, 0, 0},
+                       {1, 1, 0}, {1, 1, 1}, {1, 0, 1}, {1, 0, 0}};
 char ExtractOutputName[] = "amr_extract";
 
 void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
                     LevelHierarchyEntry *LevelArray[], ExternalBoundary *Exterior,
-                    Eint ExtractStart[], Eint ExtractEnd[], FLOAT ExtractStartCoordinate[],
-                    FLOAT ExtractEndCoordinate[], Eint ExtractLevel) {
-  Eint i, dim, level, TotalRefineBy = 1;
-  Eint ExtractDims[MAX_DIMENSION], SetTopGridBoundary = TRUE;
+                    int ExtractStart[], int ExtractEnd[], FLOAT ExtractStartCoordinate[],
+                    FLOAT ExtractEndCoordinate[], int ExtractLevel) {
+  int i, dim, level, TotalRefineBy = 1;
+  int ExtractDims[MAX_DIMENSION], SetTopGridBoundary = TRUE;
   FLOAT LeftPosition[MAX_DIMENSION], RightPosition[MAX_DIMENSION], TempCellWidth;
   LevelHierarchyEntry *Temp;
 
@@ -152,8 +152,8 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       /* Make sure the indexes are on a parental boundary. */
 
       if (level > 0) {
-        ExtractStart[dim] = Eint(ExtractStart[dim] / RefineBy) * RefineBy;
-        ExtractEnd[dim] = (Eint(ExtractEnd[dim] / RefineBy) + 1) * RefineBy - 1;
+        ExtractStart[dim] = int(ExtractStart[dim] / RefineBy) * RefineBy;
+        ExtractEnd[dim] = (int(ExtractEnd[dim] / RefineBy) + 1) * RefineBy - 1;
       }
 
       /* Compute corresponding positions and compute dims. */
@@ -226,8 +226,8 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   // Count maximum number of particles at this level
 
-  Eint RHC = 0;
-  Eint RHN = 0;
+  int RHC = 0;
+  int RHN = 0;
 
   Temp = LevelArray[0];
 
@@ -245,11 +245,11 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   Real *Mass;
   PINT *Number;
-  Eint *Type;
+  int *Type;
 
   Mass = new Real[RHC];
   Number = new PINT[RHC];
-  Type = new Eint[RHC];
+  Type = new int[RHC];
 
   for (dim = 0; dim < MetaData.TopGridRank; dim++) {
     Position[dim] = new FLOAT[RHC];
@@ -261,7 +261,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   //
 
-  Eint RHP = 0;  // global counter
+  int RHP = 0;  // global counter
 
   //
 
@@ -322,10 +322,10 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   if (StarParticleCreation)
     StarFile = fopen("extract.stars", "wb");
   if (StarFile != NULL) {
-    if (fwrite((void *)&NumberOfStarParticles, sizeof(Eint), 1, StarFile) != 1)
+    if (fwrite((void *)&NumberOfStarParticles, sizeof(int), 1, StarFile) != 1)
       perror("error in fwrite1");
-    Eint tempint = NumberOfParticleAttributes + 4;
-    fwrite((void *)&tempint, sizeof(Eint), 1, StarFile);
+    int tempint = NumberOfParticleAttributes + 4;
+    fwrite((void *)&tempint, sizeof(int), 1, StarFile);
     Grids[ExtractLevel]->OutputStarParticleInformation(StarFile);
     fclose(StarFile);
   }
@@ -340,7 +340,7 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   /* Loop over all levels. */
 
-  Eint Level, grid, Rank, Dims[MAX_DIMENSION];
+  int Level, grid, Rank, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
 
   for (Level = 0; Level < MAX_DEPTH_OF_HIERARCHY; Level++) {

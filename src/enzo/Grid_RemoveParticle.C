@@ -24,8 +24,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint grid::RemoveParticle(Eint ID, bool disable) {
-  Eint i, found = FALSE;
+int grid::RemoveParticle(int ID, bool disable) {
+  int i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
     return found;

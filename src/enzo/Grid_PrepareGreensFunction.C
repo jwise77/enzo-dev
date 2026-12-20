@@ -25,14 +25,14 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::PrepareGreensFunction() {
+int grid::PrepareGreensFunction() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kPotential | enzo::target::kGravMass,
                         enzo::target::AccessMode::kReadWrite);
   }
   /* Declarations. */
 
-  Eint i, j, k, dim;
+  int i, j, k, dim;
 
   /* Error check. */
 
@@ -46,7 +46,7 @@ Eint grid::PrepareGreensFunction() {
 
   /* Compute size and allocate field with size of GravitatingMassField. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GravitatingMassFieldDimension[dim];
 
@@ -64,7 +64,7 @@ Eint grid::PrepareGreensFunction() {
 
   /* Set Greens' function. */
 
-  Eint n = 0;
+  int n = 0;
   Real xpos, ypos, zpos, r;
   for (k = 0; k < GravitatingMassFieldDimension[2]; k++) {
     zpos = GravitatingMassFieldLeftEdge[2] + Real(k) * GravitatingMassFieldCellSize;

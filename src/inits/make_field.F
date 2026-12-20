@@ -43,20 +43,20 @@
 
 !     Arguments
 
-        INTG_PREC :: in, jn, kn, nx, ny, nz, nxmax, nymax, nzmax,
+        integer(kind=4) :: in, jn, kn, nx, ny, nz, nxmax, nymax, nzmax,
      &             itype, iseed, kfcutoff, irangen, irank
         R_PREC ::    field(in, jn, kn), box,
      &             PSMin, PSPart, PSStep, PSTable(*)
 
 !     Locals
 
-        INTG_PREC :: i, ii, j, jj, k, kk, index, nxmid, nymid, nzmid
+        integer(kind=4) :: i, ii, j, jj, k, kk, index, nxmid, nymid, nzmid
         R_PREC ::    ang, amp, d3k, dummy, kmodsq, kx, ky, kz, kdir,
      &             klog, psval, twopi, kcutoffsq, dkx, dky, dkz
         CMPLX_PREC :: z
 
         R_PREC ::    ranf_min
-        INTG_PREC :: long_seed
+        integer(kind=4) :: long_seed
 
 !     External function
 
@@ -65,7 +65,7 @@
 !  Define table lookup function
 
         R_PREC ::    Table1, Table2, Step, Min, Tablex, TableLookUp
-        INTG_PREC :: Tablei
+        integer(kind=4) :: Tablei
 
         TableLookUp(Table1, Table2, Step, Min, Tablei, Tablex) =
      &              Table1 + (Tablex - REAL(Tablei-1,RKIND)*Step - Min)
@@ -92,9 +92,9 @@
 
 !     Set maximum wavenumbers in the positive direction
 
-        nxmid  = max(nx/2_IKIND + 1_IKIND, 1_IKIND)
-        nymid  = max(ny/2_IKIND + 1_IKIND, 1_IKIND)
-        nzmid  = max(nz/2_IKIND + 1_IKIND, 1_IKIND)
+        nxmid  = max(nx/2 + 1, 1)
+        nymid  = max(ny/2 + 1, 1)
+        nzmid  = max(nz/2 + 1, 1)
 
 !     Loop over k
 
@@ -140,7 +140,7 @@
               kmodsq  = (kx**2 + ky**2 + kz**2)
               if (kmodsq .eq. 0) kmodsq = 1.0_RKIND
               klog   = 0.5_RKIND*log(kmodsq)
-              index = int((klog - PSMin)/PSStep,IKIND)
+              index = int((klog - PSMin)/PSStep,4)
               psval = TableLookUp(PSTable(index), PSTable(index+1),
      &                            PSStep, PSMin, index, klog)
               psval = psval * d3k

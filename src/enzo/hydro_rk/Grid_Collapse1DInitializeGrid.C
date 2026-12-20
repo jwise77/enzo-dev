@@ -14,12 +14,12 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
-                                    Real cs_sphere, Real omega_sphere, Eint sphere_type,
-                                    Real rho_medium, Real p_medium) {
+int grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
+                                   Real cs_sphere, Real omega_sphere, int sphere_type,
+                                   Real rho_medium, Real p_medium) {
   /* declarations */
 
-  Eint dim, i;
+  int dim, i;
 
   this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(enzo::init::HydroRKSchemaOptions{}));
 
@@ -38,7 +38,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  constexpr Eint kBeBins = 6401;
+  constexpr int kBeBins = 6401;
   Real radius[kBeBins];
   Real rho_be[kBeBins];
 
@@ -48,7 +48,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
       ENZO_VFAIL("Grid_Collapse1DInitializeGrid: cannot open {}\n", filename);
     }
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < kBeBins; i++) {
+    for (int i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -88,7 +88,7 @@ Eint grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sp
         FLOAT r_be = r * ksi_e / r_sphere;
         // find the position of r_be in rho_be
         FLOAT dis_old = 1e10, dis;
-        Eint n;
+        int n;
         for (n = 0; n < kBeBins; n++) {
           dis = fabs(radius[n] - r_be);
           if (dis > dis_old) {

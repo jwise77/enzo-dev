@@ -110,9 +110,9 @@ class ScopedBatchZero {
   bool active_ = false;
 };
 
-void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, Eint level = 0,
+void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
-void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, Eint level = 0,
+void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2d(void *d_dst, const void *d_src, std::size_t bytes);
 
@@ -133,15 +133,15 @@ class ScopedStagingBuffer {
   std::uint8_t *device() const noexcept { return device_; }
   std::size_t capacity() const noexcept { return capacity_; }
 
-  void upload(std::size_t bytes, Eint level = 0,
+  void upload(std::size_t bytes, int level = 0,
               enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
-  void download(std::size_t bytes, Eint level = 0,
+  void download(std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void upload_slice(
-      std::size_t offset, std::size_t bytes, Eint level = 0,
+      std::size_t offset, std::size_t bytes, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
   void download_slice(
-      std::size_t offset, std::size_t bytes, Eint level = 0,
+      std::size_t offset, std::size_t bytes, int level = 0,
       enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const;
 
  private:

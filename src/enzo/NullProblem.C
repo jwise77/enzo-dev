@@ -27,16 +27,16 @@ NullProblem::NullProblem() {}
 NullProblem::~NullProblem() {}
 
 // Problem Initializer
-Eint NullProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int NullProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   return SUCCESS;
 }
 
 // Problem setup/solver
-Eint NullProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
+int NullProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   return SUCCESS;
 }
 
 // Write module parameters to file
-Eint NullProblem::WriteParameters(FILE *fptr) {
+int NullProblem::WriteParameters(FILE *fptr) {
   return SUCCESS;
 }

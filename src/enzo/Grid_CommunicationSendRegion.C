@@ -33,16 +33,15 @@
 
 // function prototypes
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dststart3);
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dststart3);
 
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendField, Eint NewOrOld,
-                                   Eint RegionStart[], Eint RegionDim[]) {
+int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, int NewOrOld,
+                                  int RegionStart[], int RegionDim[]) {
 #ifdef USE_MPI
   MPI_Status Status;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
@@ -56,18 +55,18 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
   //      MyProcessorNumber != ToProcessor)
   //    return SUCCESS;
 
-  Eint i, index, field, dim, Zero[] = {0, 0, 0};
+  int i, index, field, dim, Zero[] = {0, 0, 0};
 
   // Compute size of region to transfer
 
-  Eint NumberOfFields =
+  int NumberOfFields =
       ((SendField == ALL_FIELDS) ? NumberOfBaryonFields : 1) * ((NewOrOld == NEW_AND_OLD) ? 2 : 1);
 
   if (SendField == ACCELERATION_FIELDS)
     NumberOfFields = GridRank;
 
-  Eint RegionSize = RegionDim[0] * RegionDim[1] * RegionDim[2];
-  Eint TransferSize = RegionSize * NumberOfFields;
+  int RegionSize = RegionDim[0] * RegionDim[1] * RegionDim[2];
+  int TransferSize = RegionSize * NumberOfFields;
 
   // add for the observed performance cost
   if (SendField == ALL_FIELDS && NewOrOld == NEW_ONLY)
@@ -75,8 +74,8 @@ Eint grid::CommunicationSendRegion(grid *ToGrid, Eint ToProcessor, Eint SendFiel
 
   /* MHD Dimension stuff */
 
-  Eint MHDRegionDim[3][3], MHDRegionSize[3] = {1, 1, 1};
-  Eint MHDeRegionDim[3][3], MHDeRegionSize[3] = {1, 1, 1};
+  int MHDRegionDim[3][3], MHDRegionSize[3] = {1, 1, 1};
+  int MHDeRegionDim[3][3], MHDeRegionSize[3] = {1, 1, 1};
 
   if (UseMHDCT) {
     //Account for face centered field.  Note that I don't want to communicate the OldCenteredField

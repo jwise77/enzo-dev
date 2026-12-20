@@ -23,7 +23,7 @@
 
 Real PreviousEnergy;
 
-Eint grid::MHD_Diagnose(const char *label, Real *&DivB) {
+int grid::MHD_Diagnose(const char *label, Real *&DivB) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -32,9 +32,9 @@ Eint grid::MHD_Diagnose(const char *label, Real *&DivB) {
       enzo::target::AccessMode::
           kReadWrite);  // if Crash is true, MHD_Diagnose returns FAIL, and halts the function
   // of enzo on large divergences. If false, it only prints the warning.
-  Eint Crash = FALSE;
+  int Crash = FALSE;
 
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real AbsDivB = 0;
   Real TotalDivB = 0;
   Real divergence;
@@ -49,9 +49,9 @@ Eint grid::MHD_Diagnose(const char *label, Real *&DivB) {
       dz = CellWidth[2][0];
   }
 
-  Eint i, j, k, index;
+  int i, j, k, index;
 
-  Eint max[3] = {-1, -1, -1}, min[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
+  int max[3] = {-1, -1, -1}, min[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
   Real MaxTolerance = 1e-8;
 
   if (DivB == NULL) {

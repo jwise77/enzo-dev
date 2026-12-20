@@ -24,16 +24,16 @@ class AccretingParticleGrid : private grid {
  *      static_cast<AccretingParticleGrid *>(thisgrid_orig); */
 
 Real ActiveParticleType_AccretingParticle::OverflowFactor = FLOAT_UNDEFINED;
-Eint ActiveParticleType_AccretingParticle::AccretionRadius = INT_UNDEFINED;
-Eint ActiveParticleType_AccretingParticle::LinkingLength = INT_UNDEFINED;
-Eint ActiveParticleType_AccretingParticle::RadiationParticle = INT_UNDEFINED;
+int ActiveParticleType_AccretingParticle::AccretionRadius = INT_UNDEFINED;
+int ActiveParticleType_AccretingParticle::LinkingLength = INT_UNDEFINED;
+int ActiveParticleType_AccretingParticle::RadiationParticle = INT_UNDEFINED;
 double ActiveParticleType_AccretingParticle::LuminosityPerSolarMass = FLOAT_UNDEFINED;
-Eint ActiveParticleType_AccretingParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
+int ActiveParticleType_AccretingParticle::RadiationSEDNumberOfBins = INT_UNDEFINED;
 Real *ActiveParticleType_AccretingParticle::RadiationEnergyBins = NULL;
 Real *ActiveParticleType_AccretingParticle::RadiationSED = NULL;
 Real ActiveParticleType_AccretingParticle::RadiationLifetime = FLOAT_UNDEFINED;
 
-Eint ActiveParticleType_AccretingParticle::InitializeParticleType() {
+int ActiveParticleType_AccretingParticle::InitializeParticleType() {
   // Leaving these defaults hardcoded for testing. NJG
 
   OverflowFactor = 1.01;
@@ -70,8 +70,8 @@ Eint ActiveParticleType_AccretingParticle::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig,
-                                                             ActiveParticleFormationData &data) {
+int ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig,
+                                                            ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -82,7 +82,7 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
 
   AccretingParticleGrid *thisGrid = static_cast<AccretingParticleGrid *>(thisgrid_orig);
 
-  Eint i, j, k, index, method;
+  int i, j, k, index, method;
 
   Real *density = thisGrid->BaryonField[data.DensNum];
 
@@ -96,15 +96,15 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
   Real DensityThreshold = huge_number;
   Real ExtraDensity = 0;
 
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
 
   FLOAT dx = thisGrid->CellWidth[0][0];
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
   bool JeansRefinement = false;
 
-  const Eint offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  const int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   // determine refinement criteria
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
@@ -192,17 +192,17 @@ Eint ActiveParticleType_AccretingParticle::EvaluateFormation(grid *thisgrid_orig
   return SUCCESS;
 }
 
-Eint ActiveParticleType_AccretingParticle::EvaluateFeedback(grid *thisgrid_orig,
-                                                            ActiveParticleFormationData &data) {
+int ActiveParticleType_AccretingParticle::EvaluateFeedback(grid *thisgrid_orig,
+                                                           ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
   }
   AccretingParticleGrid *thisGrid = static_cast<AccretingParticleGrid *>(thisgrid_orig);
 
-  Eint npart = thisGrid->NumberOfActiveParticles;
+  int npart = thisGrid->NumberOfActiveParticles;
 
-  for (Eint n = 0; n < npart; n++) {
+  for (int n = 0; n < npart; n++) {
     ActiveParticleType_AccretingParticle *ThisParticle =
         static_cast<ActiveParticleType_AccretingParticle *>(thisGrid->ActiveParticles[n]);
 
@@ -220,15 +220,15 @@ void ActiveParticleType_AccretingParticle::DescribeSupplementalData(
 }
 
 template <class active_particle_class>
-Eint ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
-    HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-    LevelHierarchyEntry *LevelArray[], Eint ThisLevel, bool CallEvolvePhotons,
-    Eint TotalStarParticleCountPrevious[], Eint AccretingParticleID) {
+int ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
+    HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+    LevelHierarchyEntry *LevelArray[], int ThisLevel, bool CallEvolvePhotons,
+    int TotalStarParticleCountPrevious[], int AccretingParticleID) {
   FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  Eint nParticles = 0;
+  int nParticles = 0;
   ActiveParticleList<ActiveParticleType> AccretingParticleList;
   if (CallEvolvePhotons)
     ActiveParticleFindAll(LevelArray, &nParticles, AccretingParticleID, AccretingParticleList);
@@ -239,7 +239,7 @@ Eint ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
 
 #ifdef TRANSFER
   if (CallEvolvePhotons) {
-    Eint j, ipart;
+    int j, ipart;
     RadiationSourceEntry *source;
     double dx;
     Real MassConversion;
@@ -277,15 +277,15 @@ Eint ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
   return SUCCESS;
 }
 
-grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, Eint FeedbackRadius, FLOAT dx,
-                            HierarchyEntry **Grids, Eint NumberOfGrids, Eint SendField);
+grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
+                            HierarchyEntry **Grids, int NumberOfGrids, int SendField);
 
-Eint DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, Eint NumberOfGrids,
-                            Eint SendField);
+int DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, int NumberOfGrids,
+                           int SendField);
 
-Eint ActiveParticleType_AccretingParticle::Accrete(
-    Eint nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, Eint AccretionRadius,
-    FLOAT dx, LevelHierarchyEntry *LevelArray[], Eint ThisLevel) {
+int ActiveParticleType_AccretingParticle::Accrete(
+    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, int AccretionRadius,
+    FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel) {
   /* Skip accretion if we're not on the maximum refinement level.
      This should only ever happen right after creation and then
      only in pathological cases where sink creation is happening at
@@ -297,7 +297,7 @@ Eint ActiveParticleType_AccretingParticle::Accrete(
   /* For each particle, loop over all of the grids and do accretion
      if the grid overlaps with the accretion zone                   */
 
-  Eint i, NumberOfGrids;
+  int i, NumberOfGrids;
   HierarchyEntry **Grids = NULL;
 
   NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
@@ -335,11 +335,11 @@ Eint ActiveParticleType_AccretingParticle::Accrete(
   return SUCCESS;
 }
 
-Eint ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                            Eint level, Eint TopGridDims[],
-                                                            Eint AccretingParticleID) {
+int ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
+                                                           int level, int TopGridDims[],
+                                                           int AccretingParticleID) {
   /* Generate a list of all sink particles in the simulation box */
-  Eint i, nParticles;
+  int i, nParticles;
   FLOAT *pos = NULL, dx = 0;
   ActiveParticleList<ActiveParticleType> AccretingParticleList;
   LevelHierarchyEntry *Temp = NULL;

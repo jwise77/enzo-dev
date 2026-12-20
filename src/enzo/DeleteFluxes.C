@@ -26,8 +26,8 @@ void DeleteFluxes(fluxes *Fluxes) {
   auto in_slab = [&](const Real *p) -> bool {
     return slab_begin != nullptr && p >= slab_begin && p < slab_end;
   };
-  for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+    for (int dim = 0; dim < MAX_DIMENSION; dim++) {
       if (Fluxes->LeftFluxes[field][dim] != NULL && !in_slab(Fluxes->LeftFluxes[field][dim])) {
         delete[] Fluxes->LeftFluxes[field][dim];
       }

@@ -62,20 +62,22 @@
 
 /* function prototypes */
 
-static Eint star_maker8_impl(
-    Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
-    Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z,
-    Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart,
-    FLOAT *zstart, Eint *ibuff, Eint *imethod, Eint *idual, Real *massthresh, Eint *level, Eint *np,
-    FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-    Real *dm, Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold,
-    Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet,
-    Real *ny_jet, Real *nz_jet, Eint *typeold, PINT *idold, Eint *ctype, Real *jlrefine, Real *temp,
-    Real *gamma, Real *mu, Eint *nproc, Eint *nstar, bool big_star_mode) {
-  Eint i, j, k, index, ii, n, bb, cc, nsinks;
-  Eint xo, yo, zo;
+static int star_maker8_impl(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge,
+                            Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt,
+                            Real *r, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1,
+                            Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart,
+                            FLOAT *zstart, int *ibuff, int *imethod, int *idual, Real *massthresh,
+                            int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                            Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type,
+                            int *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold,
+                            Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
+                            Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, int *typeold,
+                            PINT *idold, int *ctype, Real *jlrefine, Real *temp, Real *gamma,
+                            Real *mu, int *nproc, int *nstar, bool big_star_mode) {
+  int i, j, k, index, ii, n, bb, cc, nsinks;
+  int xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
-  Eint n_cell, ind_cell[MAX_SUPERCELL_NUMBER];
+  int n_cell, ind_cell[MAX_SUPERCELL_NUMBER];
   Real densthresh, maxdens, adddens, ugrid, vgrid, wgrid, m_cell;
   double jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, total_density, nearestdx2;
   FLOAT xpos, ypos, zpos, delx, dely, delz;
@@ -109,7 +111,7 @@ static Eint star_maker8_impl(
       nsinks++;
 
   enzo::ScratchScope scratch;
-  Eint *sink_index = (nsinks > 0) ? scratch.alloc<Eint>(nsinks) : nullptr;
+  int *sink_index = (nsinks > 0) ? scratch.alloc<int>(nsinks) : nullptr;
 
   nsinks = 0;
   for (n = 0; n < *npold; n++) {
@@ -183,13 +185,13 @@ static Eint star_maker8_impl(
         vgridc = 0.0;
         wgridc = 0.0;
         /* Caclualte the weights and weighted mean mass */
-        for (Eint kk = -4; kk <= 4; kk++) {
+        for (int kk = -4; kk <= 4; kk++) {
           if (k + kk < 0 || k + kk >= *nz)
             continue;
-          for (Eint jj = -4; jj <= 4; jj++) {
+          for (int jj = -4; jj <= 4; jj++) {
             if (j + jj < 0 || j + jj >= *ny)
               continue;
-            for (Eint ii = -4; ii <= 4; ii++) {
+            for (int ii = -4; ii <= 4; ii++) {
               if (i + ii < 0 || i + ii >= *nx)
                 continue;
               x_cell = ii * (*dx), y_cell = jj * (*dx), z_cell = kk * (*dx);
@@ -229,7 +231,7 @@ static Eint star_maker8_impl(
         // printf("averaged gas velocity = %g, %g, %g cgs, vrelc2 = %g , vrel2 = %g \n", ugridc*(*v1), vgridc*(*v1),  wgridc*(*v1), vrelc2, vrel2 );
 
         /* Loop for finding correct vrel */
-        Eint nloops = 0;
+        int nloops = 0;
         while (nloops < 32 && vrel2 > 0.0 && vrelc2 > 0.0 &&
                (vrelc2 / vrel2 < 0.5 || vrel2 / vrelc2 < 0.5)) {
           vreld2 = vrel2;
@@ -254,13 +256,13 @@ static Eint star_maker8_impl(
           vgridc = 0.0;
           wgridc = 0.0;
           /* Caclualte the weights and weighted mean mass */
-          for (Eint kk = -4; kk <= 4; kk++) {
+          for (int kk = -4; kk <= 4; kk++) {
             if (k + kk < 0 || k + kk >= *nz)
               continue;
-            for (Eint jj = -4; jj <= 4; jj++) {
+            for (int jj = -4; jj <= 4; jj++) {
               if (j + jj < 0 || j + jj >= *ny)
                 continue;
-              for (Eint ii = -4; ii <= 4; ii++) {
+              for (int ii = -4; ii <= 4; ii++) {
                 if (i + ii < 0 || i + ii >= *nx)
                   continue;
                 x_cell = ii * (*dx), y_cell = jj * (*dx), z_cell = kk * (*dx);
@@ -320,7 +322,7 @@ static Eint star_maker8_impl(
         DensityFloor = 1.e-34 / (*d1);
         dens_sum = 0.0;
         if (weight_total > 0.0) {
-          for (Eint ic = 0; ic < n_cell; ic++) {
+          for (int ic = 0; ic < n_cell; ic++) {
             const Real w_frac = weight_cell[ic] / weight_total;
             del_rho = enzo::min(w_frac * drho, enzo::max(d[ind_cell[ic]] - DensityFloor, Real(0)));
             d[ind_cell[ic]] = enzo::max(DensityFloor, d[ind_cell[ic]] - del_rho);
@@ -424,7 +426,7 @@ static Eint star_maker8_impl(
           enzo::print("Feedback 1 running.........\n");
         }
 
-        Eint first = (dmold[bb] > 0.99 * mpold[bb] * enzo::pow(*dx, 3)) ? 1 : 0;
+        int first = (dmold[bb] > 0.99 * mpold[bb] * enzo::pow(*dx, 3)) ? 1 : 0;
 
         /* Decide whether the current grid contains the whole supercell */
 
@@ -478,7 +480,7 @@ static Eint star_maker8_impl(
         if (n_cell <= 0)
           continue;
         m_cell = 0;
-        for (Eint ic = 0; ic < n_cell; ic++) {
+        for (int ic = 0; ic < n_cell; ic++) {
           m_cell += d[jet_edges[ic].index] * enzo::pow(*dx, 3);
         }
 
@@ -502,11 +504,11 @@ static Eint star_maker8_impl(
           return FAIL;
 
         /* Do the parallel jet feedback */
-        for (Eint ic = 0; ic < n_cell; ic++) {
-          const Eint cidx = jet_edges[ic].index;
+        for (int ic = 0; ic < n_cell; ic++) {
+          const int cidx = jet_edges[ic].index;
           d[cidx] = rho_wind;
-          Eint dir_sign = enzo::sign(jet_edges[ic].nx * nx_b + jet_edges[ic].ny * ny_b +
-                                     jet_edges[ic].nz * nz_b);
+          int dir_sign = enzo::sign(jet_edges[ic].nx * nx_b + jet_edges[ic].ny * ny_b +
+                                    jet_edges[ic].nz * nz_b);
           const Real u_new = dir_sign * nx_b * v_wind;
           const Real v_new = dir_sign * ny_b * v_wind;
           const Real w_new = dir_sign * nz_b * v_wind;
@@ -588,9 +590,9 @@ static Eint star_maker8_impl(
         m_cell = 0;
 
         /* Caclualte the total mass of the supercell */
-        for (Eint kk = -3; kk <= 3; kk++) {
-          for (Eint jj = -3; jj <= 3; jj++) {
-            for (Eint ii = -3; ii <= 3; ii++) {
+        for (int kk = -3; kk <= 3; kk++) {
+          for (int jj = -3; jj <= 3; jj++) {
+            for (int ii = -3; ii <= 3; ii++) {
               if (ii == 0 && jj == 0 && kk == 0)
                 continue;
               if (enzo::abs(ii) != 3 && enzo::abs(jj) != 3 && enzo::abs(kk) != 3)
@@ -620,7 +622,7 @@ static Eint star_maker8_impl(
 
         //printf("n_cell = %" ISYM " \n", n_cell);
         Real m_wind = 0.0;
-        for (Eint ic = 0; ic < n_cell; ic++) {
+        for (int ic = 0; ic < n_cell; ic++) {
           //v_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*rho_wind);
           //rho_wind = mdot_wind/(4.0*pi*POW(radius_cell[ic],2)*v_wind);
           // m_wind += rho_wind*POW(*dx,3);;
@@ -803,17 +805,16 @@ static Eint star_maker8_impl(
   return SUCCESS;
 }
 
-Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, Real *u,
-                 Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx,
-                 FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1,
-                 Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-                 Eint *imethod, Eint *idual, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                 FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                 Real *dm, Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold,
-                 Real *upold, Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
-                 Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, Eint *typeold, PINT *idold,
-                 Eint *ctype, Real *jlrefine, Real *temp, Real *gamma, Real *mu, Eint *nproc,
-                 Eint *nstar) {
+int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
+                Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
+                Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+                FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imethod, int *idual,
+                Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type, int *npold,
+                FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+                Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
+                Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
+                Real *gamma, Real *mu, int *nproc, int *nstar) {
   return star_maker8_impl(nx, ny, nz, size, d, te, ge, u, v, w, bx, by, bz, dt, r, dx, t, z,
                           procnum, d1, x1, v1, t1, nmax, xstart, ystart, zstart, ibuff, imethod,
                           idual, massthresh, level, np, xp, yp, zp, up, vp, wp, mp, tcp, tdp, dm,
@@ -822,17 +823,16 @@ Eint star_maker8(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Re
                           temp, gamma, mu, nproc, nstar, /*big_star_mode=*/false);
 }
 
-Eint star_maker9(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *te, Real *ge, Real *u,
-                 Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx,
-                 FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1, Real *v1, Real *t1,
-                 Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff,
-                 Eint *imethod, Eint *idual, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                 FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                 Real *dm, Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold,
-                 Real *upold, Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
-                 Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, Eint *typeold, PINT *idold,
-                 Eint *ctype, Real *jlrefine, Real *temp, Real *gamma, Real *mu, Eint *nproc,
-                 Eint *nstar) {
+int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
+                Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
+                Real *z, int *procnum, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+                FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *imethod, int *idual,
+                Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
+                Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type, int *npold,
+                FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+                Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
+                Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
+                Real *gamma, Real *mu, int *nproc, int *nstar) {
   return star_maker8_impl(nx, ny, nz, size, d, te, ge, u, v, w, bx, by, bz, dt, r, dx, t, z,
                           procnum, d1, x1, v1, t1, nmax, xstart, ystart, zstart, ibuff, imethod,
                           idual, massthresh, level, np, xp, yp, zp, up, vp, wp, mp, tcp, tdp, dm,

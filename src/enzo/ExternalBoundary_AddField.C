@@ -27,15 +27,15 @@
 
 /* function prototypes */
 
-Eint READ_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-             Eint BoundaryDimension[], Eint BoundaryRank, Eint Nfields);
-Eint WRITE_BT(boundary_type *bt_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-              Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields);
+int READ_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize,
+            int BoundaryDimension[], int BoundaryRank, int Nfields);
+int WRITE_BT(boundary_type *bt_buffer, int field, int dim, int face, int slabsize,
+             int BoundaryDimension[], int BoundaryRank, int NumberOfBaryonFields);
 
-Eint ExternalBoundary::AddField(Eint FieldType) {
-  Eint i, j, dim, ifield, size;
+int ExternalBoundary::AddField(int FieldType) {
+  int i, j, dim, ifield, size;
 #ifdef OOC_BOUNDARY
-  Eint slabsize;
+  int slabsize;
   boundary_type *bt_buffer0, *bt_buffer1;
 #endif
 
@@ -80,7 +80,7 @@ Eint ExternalBoundary::AddField(Eint FieldType) {
               NumberOfBaryonFields);
 
       // Overwrite the boundary type file with the added field
-      for (Eint field = 0; field < NumberOfBaryonFields + 1; field++) {
+      for (int field = 0; field < NumberOfBaryonFields + 1; field++) {
         WRITE_BT(bt_buffer0, field, dim, 0, slabsize, BoundaryDimension, BoundaryRank,
                  NumberOfBaryonFields + 1);
         WRITE_BT(bt_buffer1, field, dim, 1, slabsize, BoundaryDimension, BoundaryRank,

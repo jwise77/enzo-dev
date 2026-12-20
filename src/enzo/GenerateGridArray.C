@@ -23,10 +23,10 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]) {
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]) {
   /* Count the number of grids on this level. */
 
-  Eint NumberOfGrids = 0, counter = 0;
+  int NumberOfGrids = 0, counter = 0;
   LevelHierarchyEntry *Temp = LevelArray[level];
   while (Temp != NULL) {
     NumberOfGrids++;

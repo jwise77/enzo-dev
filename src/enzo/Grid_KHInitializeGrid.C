@@ -36,16 +36,16 @@ void mt_init(unsigned int seed);
 
 std::uint64_t mt_random();
 
-Eint grid::KHInitializeGrid(Real KHInnerDensity, Real KHInnerInternalEnergy,
-                            Real KHOuterInternalEnergy, Real KHPerturbationAmplitude,
-                            Real KHInnerVx, Real KHOuterVx, Real KHInnerPressure,
-                            Real KHOuterPressure, Eint KHRandomSeed) {
+int grid::KHInitializeGrid(Real KHInnerDensity, Real KHInnerInternalEnergy,
+                           Real KHOuterInternalEnergy, Real KHPerturbationAmplitude, Real KHInnerVx,
+                           Real KHOuterVx, Real KHInnerPressure, Real KHOuterPressure,
+                           int KHRandomSeed) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   /* declarations */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   Real rand_x, rand_y;
 
   /* initialize random number generator from seed */
@@ -63,7 +63,7 @@ Eint grid::KHInitializeGrid(Real KHInnerDensity, Real KHInnerInternalEnergy,
 
   /* set fields in "inner" region: .25 < y < .75 */
 
-  Eint index, jndex, i;
+  int index, jndex, i;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
     jndex = (i - index) / GridDimension[0];

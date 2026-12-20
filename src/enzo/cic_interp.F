@@ -42,15 +42,15 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        integer(kind=4) dim1, dim2, dim3, npositions, ndim
         P_PREC posx(npositions), posy(npositions), posz(npositions),
      &          leftedge(3), cellsize
         R_PREC    sumfield(npositions), field(dim1, dim2, dim3)
 c
 c  locals
 c
-        INTG_PREC i1, j1, k1, n, nthreads
-!$      INTG_PREC enzo_omp_inner_threads
+        integer(kind=4) i1, j1, k1, n, nthreads
+!$      integer(kind=4) enzo_omp_inner_threads
 !$      external enzo_omp_inner_threads
         R_PREC    dx, dy, dz
         P_PREC    xpos, ypos, zpos
@@ -79,10 +79,10 @@ c           Compute the position of the central cell
 c
             xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
 c
-c           Convert this into an INTG_PREC index
+c           Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
+            i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &               max(1, dim1 - 1))
 c
 c           Compute the weights
 c
@@ -111,12 +111,12 @@ c
             xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
             ypos = min(max((posy(n) - leftedge(2))*fact, half), edge2)
 c
-c           Convert this into an INTG_PREC index
+c           Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
-            j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim2 - 1_IKIND))
+            i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &               max(1, dim1 - 1))
+            j1 = min(max(int(ypos + 0.5_PKIND, 4), 1),
+     &               max(1, dim2 - 1))
 c
 c           Compute the weights
 c
@@ -143,11 +143,11 @@ c     3D
 c
         if (ndim .eq. 3) then
 c
-          nthreads = 1_IKIND
-          if (npositions .ge. 4096_IKIND) then
+          nthreads = 1
+          if (npositions .ge. 4096) then
 !$          nthreads = enzo_omp_inner_threads()
           endif
-!$omp parallel do if (nthreads .gt. 1_IKIND) num_threads(nthreads)
+!$omp parallel do if (nthreads .gt. 1) num_threads(nthreads)
 !$omp& default(shared) private(n, xpos, ypos, zpos, i1, j1, k1,
 !$omp& dx, dy, dz) schedule(static)
           do n=1, npositions
@@ -158,14 +158,14 @@ c
             ypos = min(max((posy(n) - leftedge(2))*fact, half), edge2)
             zpos = min(max((posz(n) - leftedge(3))*fact, half), edge3)
 c
-c           Convert this into an INTG_PREC index
+c           Convert this into an integer(kind=4) index
 c
-            i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim1 - 1_IKIND))
-            j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim2 - 1_IKIND))
-            k1 = min(max(int(zpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &               max(1_IKIND, dim3 - 1_IKIND))
+            i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &               max(1, dim1 - 1))
+            j1 = min(max(int(ypos + 0.5_PKIND, 4), 1),
+     &               max(1, dim2 - 1))
+            k1 = min(max(int(zpos + 0.5_PKIND, 4), 1),
+     &               max(1, dim3 - 1))
 c
 c           Compute the weights
 c

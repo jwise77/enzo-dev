@@ -126,10 +126,10 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: rank, ESpectrum
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
+  integer(kind=4), intent(in) :: rank, ESpectrum
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: dt, theta, dx, dy, dz
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -137,7 +137,7 @@ subroutine gFLDSplit_SetupSystem(matentries, rhsentries, rhsnorm, E0, &
   real(kind=real64), intent(out) :: matentries(*)
   real(kind=real64), intent(out) :: rhsentries(*)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !=======================================================================
 
@@ -192,10 +192,10 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: ESpectrum
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
+  integer(kind=4), intent(in) :: ESpectrum
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: dt, theta, dx, dy, dz
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -204,11 +204,11 @@ subroutine gFLDSplit_SetupSystem3D(matentries, rhsentries, rhsnorm, E0, &
   real(kind=real64), intent(out) :: matentries(7, x0s:x0e, x1s:x1e, x2s:x2e)
   real(kind=real64), intent(out) :: rhsentries(x0s:x0e, x1s:x1e, x2s:x2e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: dxi, dxi0, dyi, dyi0, dzi, dzi0
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
   real(kind=real64) :: dxfac, dyfac, dzfac, dxfac0, dyfac0, dzfac0
@@ -505,9 +505,9 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: ESpectrum
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: ESpectrum
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: dt, theta, dx, dy
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -516,11 +516,11 @@ subroutine gFLDSplit_SetupSystem2D(matentries, rhsentries, rhsnorm, E0, &
   real(kind=real64), intent(out) :: matentries(5, x0s:x0e, x1s:x1e)
   real(kind=real64), intent(out) :: rhsentries(x0s:x0e, x1s:x1e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i, j
+  integer(kind=4) :: i, j
   R_PREC :: dxi, dxi0, dyi, dyi0
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
   real(kind=real64) :: dxfac, dyfac, dxfac0, dyfac0
@@ -724,8 +724,8 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: ESpectrum
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: ESpectrum
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: dt, theta, dx
   R_PREC, intent(in) :: aUn, lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -733,11 +733,11 @@ subroutine gFLDSplit_SetupSystem1D(matentries, rhsentries, rhsnorm, E0, &
   real(kind=real64), intent(out) :: matentries(3, x0s:x0e)
   real(kind=real64), intent(out) :: rhsentries(x0s:x0e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i
+  integer(kind=4) :: i
   R_PREC :: dxi, dxi0
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eta, eta0, StBz, afac, afac0
   real(kind=real64) :: dxfac, dxfac0

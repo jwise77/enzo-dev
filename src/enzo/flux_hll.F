@@ -21,7 +21,7 @@ c-----------------------------------------------------------------------
      &     )
         implicit NONE
 #include "fortran_types.def"
-        INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
+        integer(kind=4) i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
      $       ifallback
         R_PREC gamma, dt, eta1
         R_PREC dx(idim)
@@ -37,8 +37,8 @@ c-----------------------------------------------------------------------
         R_PREC df(idim,jdim), ef(idim,jdim), gef(idim,jdim),
      $       ges(idim,jdim), uf(idim,jdim), vf(idim,jdim),
      $       wf(idim,jdim), colf(idim,jdim,ncolor)
-        INTG_PREC ihllc
-        ihllc = 0_IKIND
+        integer(kind=4) ihllc
+        ihllc = 0
         call flux_hll_common(
      &       dslice, eslice, geslice, uslice, vslice, wslice, dx,
      &       diffcoef, idim, jdim, i1, i2, j1, j2, dt, gamma,
@@ -60,7 +60,7 @@ c=======================================================================
      &     )
         implicit NONE
 #include "fortran_types.def"
-        INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
+        integer(kind=4) i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
      $       ifallback
         R_PREC gamma, dt, eta1
         R_PREC dx(idim)
@@ -76,8 +76,8 @@ c=======================================================================
         R_PREC df(idim,jdim), ef(idim,jdim), gef(idim,jdim),
      $       ges(idim,jdim), uf(idim,jdim), vf(idim,jdim),
      $       wf(idim,jdim), colf(idim,jdim,ncolor)
-        INTG_PREC ihllc
-        ihllc = 1_IKIND
+        integer(kind=4) ihllc
+        ihllc = 1
         call flux_hll_common(
      &       dslice, eslice, geslice, uslice, vslice, wslice, dx,
      &       diffcoef, idim, jdim, i1, i2, j1, j2, dt, gamma,
@@ -100,12 +100,12 @@ c=======================================================================
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC ijkn
+        integer(kind=4) ijkn
         parameter (ijkn=MAX_ANY_SINGLE_DIRECTION)
 c
 c  argument declarations
 c
-        INTG_PREC i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
+        integer(kind=4) i1, i2, j1, j2, idim, jdim, ncolor, idiff, idual,
      $       ifallback, ihllc
         R_PREC gamma, dt, eta1
         R_PREC dx(idim)
@@ -124,7 +124,7 @@ c
 c
 c  local declarations
 c
-        INTG_PREC i, j, n
+        integer(kind=4) i, j, n
         R_PREC sqrtdl, sqrtdr, gamma1, isdlpdr, vroe1, vroe2, vroe3, v2,
      $       hroe, tl, tr, dl, dr, q1, qc, gamma1i, csl0, csr0
         R_PREC cs(ijkn), char1(ijkn), char2(ijkn), csl(ijkn), csr(ijkn),

@@ -21,7 +21,7 @@
 
 /* function prototypes */
 
-Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime) {
+int CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime) {
   FLOAT a, dadt, CurrentRedshift;
   /* Compute the current redshift (for information only). */
 
@@ -30,7 +30,7 @@ Eint CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime) {
 
   /* write output to file */
 
-  for (Eint i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
+  for (int i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
     if (CosmologyOutputRedshift[i] != -1) {
       enzo::write_param_indexed_full(fptr, "CosmologyOutputRedshift", i,
                                      CosmologyOutputRedshift[i]);

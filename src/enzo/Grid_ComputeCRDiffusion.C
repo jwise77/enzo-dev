@@ -29,7 +29,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::ComputeCRDiffusion() {
+int grid::ComputeCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -38,7 +38,7 @@ Eint grid::ComputeCRDiffusion() {
     return SUCCESS;
 
   // Some locals
-  Eint idx, i, j, k, Nsub = 0;
+  int idx, i, j, k, Nsub = 0;
   Real *cr = NULL, crOld = 0.0;
   Real dtSubcycle, dtSoFar;
 
@@ -48,8 +48,8 @@ Eint grid::ComputeCRDiffusion() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, true, true));
-  const Eint size = ctx.size;
-  const Eint CRNum = ctx.hydro.CR;
+  const int size = ctx.size;
+  const int CRNum = ctx.hydro.CR;
 
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
@@ -88,11 +88,11 @@ Eint grid::ComputeCRDiffusion() {
 
     // compute dCR/dt for each cell.
 
-    Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+    int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
     /* Set up start and end indexes to cover all of grid except outermost cells. */
 
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       GridStart[dim] = 1;
       GridEnd[dim] = GridDimension[dim] - 1;
     }
@@ -114,7 +114,7 @@ Eint grid::ComputeCRDiffusion() {
     /* Trim GridEnd so that we don't apply fluxes to cells that don't have
        them computed on both faces. */
 
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       GridEnd[dim]--;
     }
 

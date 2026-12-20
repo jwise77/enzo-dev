@@ -9,7 +9,7 @@
 
 class AnalysisBaseClass {
  public:
-  AnalysisBaseClass(TopGridData *metadata, HierarchyEntry *topgrid, Eint level = -1,
+  AnalysisBaseClass(TopGridData *metadata, HierarchyEntry *topgrid, int level = -1,
                     FLOAT *Left = NULL, FLOAT *Right = NULL);
 
   ~AnalysisBaseClass();
@@ -17,9 +17,9 @@ class AnalysisBaseClass {
   void PrintParameters();
   void PrintGridInfo(grid *Grid);
   void SetAnalysisRegion(FLOAT Left[MAX_DIMENSION], FLOAT Right[MAX_DIMENSION]);
-  Eint NumberOfGridsInVolume();
+  int NumberOfGridsInVolume();
   void InitializeFastFind();
-  Eint IndexGrids();
+  int IndexGrids();
   void IndexGridsByProcessor();
   void BuildMyGridArray();
   void CountGridsPerProcessor();
@@ -29,18 +29,18 @@ class AnalysisBaseClass {
  protected:
   TopGridData *MetaData;
   HierarchyEntry *TopGrid;
-  Eint MaximumAnalysisLevel;
+  int MaximumAnalysisLevel;
   FLOAT AnalysisRegionLeftEdge[MAX_DIMENSION];
   FLOAT AnalysisRegionRightEdge[MAX_DIMENSION];
   FLOAT DomainDelta[MAX_DIMENSION];
 
   void PrintTrueFalse(FILE *buffer, bool testvalue, const char *fmt = "%s\n");
 
-  void LoopNumberOfGrids(HierarchyEntry *Grid, Eint current_level);
-  void LoopIndexGrids(HierarchyEntry *Grid, Eint current_level, Eint *current_index);
-  void LoopIndexGridsByProcessor(HierarchyEntry *Grid, Eint current_level, Eint *current_indexes);
-  void LoopCountGridsPerProcessor(HierarchyEntry *Grid, Eint current_level);
-  void LoopBuildMyGridArray(HierarchyEntry *Grid, Eint current_level, Eint *current_index);
+  void LoopNumberOfGrids(HierarchyEntry *Grid, int current_level);
+  void LoopIndexGrids(HierarchyEntry *Grid, int current_level, int *current_index);
+  void LoopIndexGridsByProcessor(HierarchyEntry *Grid, int current_level, int *current_indexes);
+  void LoopCountGridsPerProcessor(HierarchyEntry *Grid, int current_level);
+  void LoopBuildMyGridArray(HierarchyEntry *Grid, int current_level, int *current_index);
 
   void FlagGridCells(HierarchyEntry *Grid);
 
@@ -52,9 +52,9 @@ class AnalysisBaseClass {
   hid_t HDF5CreateGroup(hid_t file_id, char *name);
   hid_t HDF5OpenGroup(hid_t file_id, char *name);
   void HDF5CloseGroup(hid_t group_id);
-  void HDF5MakeDataset(hid_t loc_id, char *dset_name, Eint rank, hsize_t dims[], Real *data,
+  void HDF5MakeDataset(hid_t loc_id, char *dset_name, int rank, hsize_t dims[], Real *data,
                        char *units = NULL);
-  void HDF5MakeDataset(hid_t group_id, char *dset_name, Eint rank, hsize_t dims[], Eint *data,
+  void HDF5MakeDataset(hid_t group_id, char *dset_name, int rank, hsize_t dims[], int *data,
                        char *units = NULL);
 
   void HDF5ReadDataset(hid_t group_id, char *dset_name, Real *data);
@@ -64,19 +64,19 @@ class AnalysisBaseClass {
   HierarchyEntry *ContainingGrid(HierarchyEntry *Grid, Real *point);
 
   HierarchyEntry **FastFindGridArray;
-  Eint *FastFindDeltaN;
+  int *FastFindDeltaN;
   Real *FastFindCellWidth;
 
   HierarchyEntry **MyGridArray;
 
-  Eint NumberOfGrids;
+  int NumberOfGrids;
   std::int32_t *GridsPerProcessor;
 
  public:
   inline Real ReturnCurrentRedshift(void) { return CurrentRedshift; };
-  inline Eint ReturnMaximumAnalysisLevel(void) { return MaximumAnalysisLevel; };
-  inline void SetMaximumAnalysisLevel(Eint max_level) { MaximumAnalysisLevel = max_level; };
-  inline std::int32_t ReturnGridsPerProcessor(Eint proc_id) { return GridsPerProcessor[proc_id]; };
+  inline int ReturnMaximumAnalysisLevel(void) { return MaximumAnalysisLevel; };
+  inline void SetMaximumAnalysisLevel(int max_level) { MaximumAnalysisLevel = max_level; };
+  inline std::int32_t ReturnGridsPerProcessor(int proc_id) { return GridsPerProcessor[proc_id]; };
 };
 
 #endif

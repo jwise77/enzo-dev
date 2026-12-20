@@ -4,17 +4,17 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC n1,n2
+        integer(kind=4) n1,n2
         CMPLX_PREC x(n1,n2), y(n2,n1)
 
-        INTG_PREC i,j
-        INTG_PREC ii,jj
-        INTG_PREC ib,jb
-        INTG_PREC bs
+        integer(kind=4) i,j
+        integer(kind=4) ii,jj
+        integer(kind=4) ib,jb
+        integer(kind=4) bs
 
         bs = 64
-        ib = n1/max(n1/bs,1_IKIND)
-        jb = n2/max(n2/bs,1_IKIND)
+        ib = n1/max(n1/bs,1)
+        jb = n2/max(n2/bs,1)
 
 !     do i=1,n1
 !     do j=1,n2

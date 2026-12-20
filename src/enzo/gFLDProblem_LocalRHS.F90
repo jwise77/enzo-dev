@@ -96,11 +96,11 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, ESpectrum, NTempBins, AnalyticChem
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, ESpectrum, NTempBins, AnalyticChem
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: time, dx, dy, dz, gamma, HFrac
   R_PREC, intent(in) :: CompA, Comp_xray, Comp_temp
@@ -122,7 +122,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, Tidx, Tidxp
   R_PREC :: lTempS, lTempE, dlTemp, lTemp, Tl, Tr, Tfac
   R_PREC :: k1, k2, k3, k4, k5, k6
   R_PREC :: aval, afac, grey, c, hp, mp, zr, gam_1, StBz, pi
@@ -411,7 +411,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! look up rates
             lTemp = min(max(log(T), lTempS), lTempE)
-            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
             Tidxp = Tidx + 1
             Tl = lTempS + (Tidx - 1)*dlTemp
             Tr = lTempS + Tidx*dlTemp
@@ -533,7 +533,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! look up rates
             lTemp = min(max(log(T), lTempS), lTempE)
-            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
             Tidxp = Tidx + 1
             Tl = lTempS + (Tidx - 1)*dlTemp
             Tr = lTempS + Tidx*dlTemp
@@ -612,7 +612,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
             ! look up rates
             lTemp = min(max(log(T), lTempS), lTempE)
-            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+            Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
             Tidxp = Tidx + 1
             Tl = lTempS + (Tidx - 1)*dlTemp
             Tr = lTempS + Tidx*dlTemp
@@ -753,7 +753,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
               ! look up rates
               lTemp = min(max(log(T), lTempS), lTempE)
-              Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+              Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
               Tidxp = Tidx + 1
               Tl = lTempS + (Tidx - 1)*dlTemp
               Tr = lTempS + Tidx*dlTemp
@@ -872,7 +872,7 @@ subroutine gFLDProblem_LocalRHS(rhs_Er, rhs_ec, rhs_HI, rhs_HeI, &
 
               ! look up rates
               lTemp = min(max(log(T), lTempS), lTempE)
-              Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+              Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
               Tidxp = Tidx + 1
               Tl = lTempS + (Tidx - 1)*dlTemp
               Tr = lTempS + Tidx*dlTemp

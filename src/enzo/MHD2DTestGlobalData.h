@@ -35,4 +35,4 @@ MHD2DEXTERN Real LowerBx;
 MHD2DEXTERN Real UpperBx;
 MHD2DEXTERN Real LowerBy;
 MHD2DEXTERN Real UpperBy;
-MHD2DEXTERN Eint UseColour;
+MHD2DEXTERN int UseColour;

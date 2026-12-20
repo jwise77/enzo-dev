@@ -24,11 +24,11 @@
 
 /* function prototypes */
 
-extern "C" void FORTRAN_NAME(turboinit)(Eint *rank, Eint *nbox, Real *u, Real *v, Real *w, Eint *in,
-                                        Eint *jn, Eint *kn, Eint *ig, Eint *jg, Eint *kg,
+extern "C" void FORTRAN_NAME(turboinit)(int *rank, int *nbox, Real *u, Real *v, Real *w, int *in,
+                                        int *jn, int *kn, int *ig, int *jg, int *kg,
                                         FLOAT *RandomMachNumber);
 
-Eint grid::ComputeRandomForcingFields(Eint mode) {
+int grid::ComputeRandomForcingFields(int mode) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -40,9 +40,9 @@ Eint grid::ComputeRandomForcingFields(Eint mode) {
 
   /* initialize */
 
-  Eint dim, i, size, nbox;
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
+  int dim, i, size, nbox;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int Offset[MAX_DIMENSION] = {0, 0, 0};
 
   /* Compute size (in floats) of the current grid. */
 

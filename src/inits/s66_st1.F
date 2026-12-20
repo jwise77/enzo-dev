@@ -3,17 +3,17 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n, dir
+        integer(kind=4) :: n, dir
         R_PREC :: a(2*n)
-        INTG_PREC :: i
+        integer(kind=4) :: i
 
         if( dir == -1 ) then
-          call fft66(a(1),a(2),n,n,n,-2_IKIND)
+          call fft66(a(1),a(2),n,n,n,-2)
 !       do i = 1,2*n
 !       a(i) = a(i) * sqrt(REAL(n,RKIND))
 !       end do
         else
-          call fft66(a(1),a(2),n,n,n,2_IKIND)
+          call fft66(a(1),a(2),n,n,n,2)
           do i = 1,2*n
             a(i) = a(i) / REAL(n,RKIND)
           end do

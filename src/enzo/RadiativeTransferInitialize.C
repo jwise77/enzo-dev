@@ -36,15 +36,14 @@
 #include "NullProblem.h"
 #include "EnzoTableBroadcast.h"
 
-Eint RadiativeTransferReadParameters(FILE *fptr);
-Eint ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
-Eint DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
-Eint InitializeRadiativeTransferSpectrumTable(FLOAT Time);
+int RadiativeTransferReadParameters(FILE *fptr);
+int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
+int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
+int InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
-Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, ExternalBoundary &Exterior,
-                                 ImplicitProblemABC *&ImplicitSolver,
-                                 LevelHierarchyEntry *LevelArray[]) {
+int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                                ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
+                                LevelHierarchyEntry *LevelArray[]) {
   const char *kphHIName = "HI_kph";
   const char *gammaName = "PhotoGamma";
   const char *kphHeIName = "HeI_kph";
@@ -64,11 +63,11 @@ Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
   const char *Rad2Name = "Radiation2";
   const char *Rad3Name = "Radiation3";
 
-  Eint i, j, k, level;
+  int i, j, k, level;
   FILE *fptr;
   LevelHierarchyEntry *Temp;
-  Eint NumberOfObsoleteFields;
-  Eint ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
+  int NumberOfObsoleteFields;
+  int ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
 
   if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0) {
     /* Check for radiation fields and delete them */
@@ -173,9 +172,9 @@ Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
      grid routine. */
 
   bool AddedMetallicity = false;
-  Eint OldNumberOfBaryonFields = 0, FieldsToAdd = 0;
-  Eint TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  int OldNumberOfBaryonFields = 0, FieldsToAdd = 0;
+  int TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
+  int ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
 
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
     ExistingTypes[i] = FieldUndefined;

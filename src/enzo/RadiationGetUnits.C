@@ -23,7 +23,7 @@
 
 /* function prototypes */
 
-Eint RadiationGetUnits(Real *RadiationUnits, FLOAT Time)
+int RadiationGetUnits(Real *RadiationUnits, FLOAT Time)
 
 {
   double MassUnits = 1.0;

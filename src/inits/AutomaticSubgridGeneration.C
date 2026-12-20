@@ -20,13 +20,13 @@
 
 /* function prototypes */
 
-Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
-Eint intpow(Eint base, Eint exponent);
+int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
+int intpow(int base, int exponent);
 
-Eint AutomaticSubgridGeneration(parmstruct *Parameters) {
+int AutomaticSubgridGeneration(parmstruct *Parameters) {
   /* locals */
 
-  Eint level, dim, StartIndex[3], EndIndex[3], LevelDims[3];
+  int level, dim, StartIndex[3], EndIndex[3], LevelDims[3];
   parmstruct LevelParms[MAX_LEVELS];
   FLOAT FinalLeftEdge[3], FinalRightEdge[3];
 
@@ -63,10 +63,10 @@ Eint AutomaticSubgridGeneration(parmstruct *Parameters) {
         /* Compute the start and end indices in the coarse level grid.   This is the
 	   bit of code which actually sets the size of the regions. */
 
-        StartIndex[dim] = enzo::max(Eint(LevelDims[dim] * Parameters->RefineRegionLeftEdge[dim]) -
+        StartIndex[dim] = enzo::max(int(LevelDims[dim] * Parameters->RefineRegionLeftEdge[dim]) -
                                         Parameters->AutomaticSubgridBuffer,
                                     0);
-        EndIndex[dim] = Eint(LevelDims[dim] * Parameters->RefineRegionRightEdge[dim]) +
+        EndIndex[dim] = int(LevelDims[dim] * Parameters->RefineRegionRightEdge[dim]) +
                         Parameters->AutomaticSubgridBuffer;
 
         /* Convert to the most refined level for start index. */
@@ -216,9 +216,9 @@ Eint AutomaticSubgridGeneration(parmstruct *Parameters) {
 
 /* Integer power, this isn't efficient but it keeps things integer. */
 
-Eint intpow(Eint base, Eint exponent) {
-  Eint ret = 1;
-  for (Eint i = 0; i < exponent; i++)
+int intpow(int base, int exponent) {
+  int ret = 1;
+  for (int i = 0; i < exponent; i++)
     ret *= base;
 
   return ret;

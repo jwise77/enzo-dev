@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum) {
+int grid::PrepareRandomForcingNormalization(Real *GlobVal, int GlobNum) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -34,14 +34,14 @@ Eint grid::PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum) {
       enzo::target::kBaryons,
       enzo::target::AccessMode::kReadWrite); /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("GPRFN: Error in IdentifyPhysicalQuantities.\n");
   }
 
   /* Allocate field and compute temperature (it is actually c^2) */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -56,18 +56,18 @@ Eint grid::PrepareRandomForcingNormalization(Real *GlobVal, Eint GlobNum) {
      (mass and volume weighted) for the level 0 grid(s) (only!!).
      Also note: temperature is actually c^2. */
 
-  for (Eint num = 0; num < GlobNum; num++)
+  for (int num = 0; num < GlobNum; num++)
     GlobVal[num] = 0.0;
 
   GlobVal[7] = huge_number;  // will be used for min density
 
-  Eint i, j, k, index;
+  int i, j, k, index;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
       for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
         index = i + j * GridDimension[0] + k * GridDimension[0] * GridDimension[1];
         for (dim = 0; dim < GridRank; dim++) {
-          Eint vel = Vel1Num + dim;
+          int vel = Vel1Num + dim;
           GlobVal[0] += BaryonField[vel][index] * RandomForcingField[dim][index] *
                         BaryonField[DensNum][index];
           GlobVal[1] += RandomForcingField[dim][index] * RandomForcingField[dim][index] *

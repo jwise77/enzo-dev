@@ -13,9 +13,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint ProcMapper(LevelHierarchyEntry *LevelArray[]) {
-  Eint proc;
-  Eint level;
+int ProcMapper(LevelHierarchyEntry *LevelArray[]) {
+  int proc;
+  int level;
 
   // Walk the grids
 

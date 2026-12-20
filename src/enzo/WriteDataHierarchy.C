@@ -28,9 +28,9 @@
 
 /* function prototypes */
 
-Eint WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid, char *base_name,
-                        Eint &GridID, FLOAT WriteTime) {
-  Eint OriginalID, NextGridThisLevelID, NextGridNextLevelID;
+int WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid, char *base_name,
+                       int &GridID, FLOAT WriteTime) {
+  int OriginalID, NextGridThisLevelID, NextGridNextLevelID;
 
   /* Write out header info for this grid */
 
@@ -52,7 +52,7 @@ Eint WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
 
   // Write movie data if the last output of the run
 
-  Eint Zero = 0;
+  int Zero = 0;
   if ((WriteTime == -666) && (MovieSkipTimestep != INT_UNDEFINED))
     Grid->GridData->WriteNewMovieData(MetaData.NewMovieLeftEdge, MetaData.NewMovieRightEdge,
                                       MetaData.TopGridDims[0], MetaData.StopTime,

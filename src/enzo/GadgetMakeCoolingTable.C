@@ -41,7 +41,7 @@
 #include "Gadget.h"
 
 void GadgetMakeCoolingTable(void) {
-  Eint i;
+  int i;
   Real Tfact;
   Real T;
 

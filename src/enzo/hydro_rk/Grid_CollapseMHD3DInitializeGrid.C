@@ -26,25 +26,24 @@
 #include "EOS.h"
 
 double Gaussian(double cs);
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES],
-                                       FLOAT rc_sphere[MAX_SPHERES], Real rho_sphere[MAX_SPHERES],
-                                       Real p_sphere[MAX_SPHERES], Real cs_sphere[MAX_SPHERES],
-                                       FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
-                                       Real omega_sphere[MAX_SPHERES],
-                                       Real turb_sphere[MAX_SPHERES], Real Bnaught, Real theta_B,
-                                       Eint Bdirection, Eint sphere_type[MAX_SPHERES],
-                                       Real rho_medium, Real p_medium, Eint level,
-                                       Eint SetBaryonFields) {
+int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
+                                      FLOAT rc_sphere[MAX_SPHERES], Real rho_sphere[MAX_SPHERES],
+                                      Real p_sphere[MAX_SPHERES], Real cs_sphere[MAX_SPHERES],
+                                      FLOAT sphere_position[MAX_SPHERES][MAX_DIMENSION],
+                                      Real omega_sphere[MAX_SPHERES], Real turb_sphere[MAX_SPHERES],
+                                      Real Bnaught, Real theta_B, int Bdirection,
+                                      int sphere_type[MAX_SPHERES], Real rho_medium, Real p_medium,
+                                      int level, int SetBaryonFields) {
   const Real HIIFraction = 1.2e-5;
   const Real HeIIFraction = 1.0e-14;
   const Real HeIIIFraction = 1.0e-17;
   const Real HMFraction = 2.0e-9;
   const Real H2IFraction = 2.0e-4;
   const Real H2IIFraction = 3.0e-14;
-  Eint TurbulenceSeed = 191105;
+  int TurbulenceSeed = 191105;
   Real *TurbulenceVelocity[3];
   Real HIFraction, HeIFraction, eFraction;
   HIFraction = CoolData.HydrogenFractionByMass - HIIFraction;
@@ -57,7 +56,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   /* declarations */
 
-  Eint dim, i, j, k, sphere, activesize;
+  int dim, i, j, k, sphere, activesize;
 
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
@@ -68,18 +67,18 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
 
-  const Eint DeNum = schema.find_or_zero(ElectronDensity);
-  const Eint HINum = schema.find_or_zero(HIDensity);
-  const Eint HIINum = schema.find_or_zero(HIIDensity);
-  const Eint HeINum = schema.find_or_zero(HeIDensity);
-  const Eint HeIINum = schema.find_or_zero(HeIIDensity);
-  const Eint HeIIINum = schema.find_or_zero(HeIIIDensity);
-  const Eint HMNum = schema.find_or_zero(HMDensity);
-  const Eint H2INum = schema.find_or_zero(H2IDensity);
-  const Eint H2IINum = schema.find_or_zero(H2IIDensity);
-  const Eint DINum = schema.find_or_zero(DIDensity);
-  const Eint DIINum = schema.find_or_zero(DIIDensity);
-  const Eint HDINum = schema.find_or_zero(HDIDensity);
+  const int DeNum = schema.find_or_zero(ElectronDensity);
+  const int HINum = schema.find_or_zero(HIDensity);
+  const int HIINum = schema.find_or_zero(HIIDensity);
+  const int HeINum = schema.find_or_zero(HeIDensity);
+  const int HeIINum = schema.find_or_zero(HeIIDensity);
+  const int HeIIINum = schema.find_or_zero(HeIIIDensity);
+  const int HMNum = schema.find_or_zero(HMDensity);
+  const int H2INum = schema.find_or_zero(H2IDensity);
+  const int H2IINum = schema.find_or_zero(H2IIDensity);
+  const int DINum = schema.find_or_zero(DIDensity);
+  const int DIINum = schema.find_or_zero(DIIDensity);
+  const int HDINum = schema.find_or_zero(HDIDensity);
 
   /* Return if this doesn't concern us. */
 
@@ -110,7 +109,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   for (dim = 0; dim < GridRank; dim++) {
     TurbulenceVelocity[dim] = new Real[activesize];
-    for (Eint n = 0; n < activesize; n++) {
+    for (int n = 0; n < activesize; n++) {
       TurbulenceVelocity[dim][n] = 0.0;
     }
   }
@@ -125,7 +124,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
   // if use BE sphere, read in the BE sphere density profile
 
   const char *filename = "be.dat";
-  constexpr Eint kBeBins = 6401;
+  constexpr int kBeBins = 6401;
   Real radius[kBeBins];
   Real rho_be[kBeBins];
 
@@ -136,7 +135,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
       ENZO_VFAIL("Grid_CollapseMHD3DInitializeGrid: cannot open {}\n", filename);
     }
     char line[MAX_LINE_LENGTH];
-    for (Eint i = 0; i < kBeBins; i++) {
+    for (int i = 0; i < kBeBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("BE sphere data not enough\n");
         return FAIL;
@@ -149,7 +148,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   /* If use SIT, read in the SIT sphere density profile */
 
-  constexpr Eint kSitBins = 1000;
+  constexpr int kSitBins = 1000;
   Real theta_sit[kSitBins];
   Real R_sit[kSitBins], phi_sit[kSitBins], dphi_sit[kSitBins], v_sit = 0.0;
 
@@ -162,7 +161,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     char line[MAX_LINE_LENGTH];
     /* Get rid of the comment line */
     fgets(line, MAX_LINE_LENGTH, fptr);
-    for (Eint i = 0; i < kSitBins; i++) {
+    for (int i = 0; i < kSitBins; i++) {
       if (fgets(line, MAX_LINE_LENGTH, fptr) == NULL) {
         enzo::print("SIT data not enough\n");
         return FAIL;
@@ -176,7 +175,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   Real rho, vel[3], eint, h, cs, dpdrho, dpde, v2, B2, Bx, By, Bz;
   FLOAT phi, theta, x = 0., y = 0., z = 0.;
-  Eint n = 0;
+  int n = 0;
 
   for (k = 0; k < GridDimension[2]; k++) {
     for (j = 0; j < GridDimension[1]; j++) {
@@ -296,7 +295,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
               FLOAT r_be = r * ksi_e / r_sphere[sphere];
               // find the position of r_be in rho_be
               FLOAT dis_old = 1e10, dis;
-              Eint n;
+              int n;
               for (n = 0; n < kBeBins; n++) {
                 dis = fabs(radius[n] - r_be);
                 if (dis > dis_old) {
@@ -327,7 +326,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
             if (sphere_type[sphere] == 5) {
               Real Br, Btheta;
               FLOAT dis_theta_old = 1e10, dis_theta;
-              Eint ii;
+              int ii;
               Real theta1 = (theta < M_PI / 2.0) ? theta : M_PI - theta;
               for (ii = 0; ii < kSitBins; ii++) {
                 dis_theta = fabs(theta_sit[ii] - theta1);
@@ -487,7 +486,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     }
 
     /* Set turbulent velocity field */
-    Eint igrid;
+    int igrid;
     n = 0;
     /*    for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -511,7 +510,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     }
   }
 
-  Eint TestBinary = 0;
+  int TestBinary = 0;
   if (TestBinary == 1 && level == 0) {
     //NumberOfParticleAttributes = 3;
 
@@ -547,7 +546,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
     ParticleVelocity[2][1] = 0.0;
   }
 
-  Eint PutSinkParticle = 0;
+  int PutSinkParticle = 0;
   Real ppos[3];
   ppos[0] = 0.50001;
   ppos[1] = 0.50001;
@@ -587,7 +586,7 @@ Eint grid::CollapseMHD3DInitializeGrid(Eint n_sphere, FLOAT r_sphere[MAX_SPHERES
 
   /* Set uniform species fractions */
 
-  Eint index;
+  int index;
   if (MultiSpecies > 0) {
     for (k = 0, index = 0; k < GridDimension[2]; k++)
       for (j = 0; j < GridDimension[1]; j++)

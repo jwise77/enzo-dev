@@ -30,15 +30,15 @@
 #include "phys_constants.h"
 
 // Problem Initializer
-Eint ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                               TopGridData &MetaData) {
+int ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                              TopGridData &MetaData) {
   if (debug) {
     enzo::print("Entering ConductionCloudInitialize\n");
     fflush(stdout);
   }
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   Real ConductionCloudDensity = 1.0;
   Real ConductionCloudTemperature = 1.0;
@@ -46,13 +46,13 @@ Eint ConductionCloudInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   Real ConductionCloudVelocity[3] = {0.0, 0.0, 0.0};
   Real ConductionCloudInitialUniformBField[3] = {0.0, 0.0, 0.0};  // in Gauss
 
-  for (Eint i = 0; i < MetaData.TopGridRank; i++) {
+  for (int i = 0; i < MetaData.TopGridRank; i++) {
     ConductionCloudVelocity[i] = 0.0;
   }
 
   Real ConductionCloudPulseHeight = 0.0;
   FLOAT ConductionCloudPulseWidth = 0.0;
-  Eint ConductionCloudPulseType = 0;
+  int ConductionCloudPulseType = 0;
 
   TestProblemData.MultiSpecies =
       MultiSpecies;  // set this from global data (kind of a hack, but necessary)

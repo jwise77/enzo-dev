@@ -23,9 +23,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-void EnzoSetGrackleRTIntermediateStep(Eint step);
+void EnzoSetGrackleRTIntermediateStep(int step);
 
-Eint grid::MultiSpeciesHandler() {
+int grid::MultiSpeciesHandler() {
   if ((!MultiSpecies) && (!RadiativeCooling))
     return SUCCESS;
   if (GadgetEquilibriumCooling != 0)
@@ -44,7 +44,7 @@ Eint grid::MultiSpeciesHandler() {
 #endif
 
   if (MultiSpecies && RadiativeCooling) {
-    Eint RTCoupledSolverIntermediateStep = FALSE;
+    int RTCoupledSolverIntermediateStep = FALSE;
     this->SolveRateAndCoolEquations(RTCoupledSolverIntermediateStep);
   } else {
     if (MultiSpecies)

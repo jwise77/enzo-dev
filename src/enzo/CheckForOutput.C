@@ -39,12 +39,12 @@
 
 /* function prototypes */
 //#ifdef USE_HDF5_GROUPS
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
+                       FLOAT WriteTime = -1, int RestartDump = FALSE);
 //#else
 /* 
 int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
@@ -57,18 +57,18 @@ int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 //#endif
 
 double ReturnWallTime(void);
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                    ImplicitProblemABC *ImplicitSolver,
+                   ImplicitProblemABC *ImplicitSolver,
 #endif
-                    Eint Restart) {
+                   int Restart) {
 
   /* Declarations. */
 
   char *Name;
-  Eint i, Number;
+  int i, Number;
   MetaData.WroteData = FALSE;
   double SavedCPUTime;
 

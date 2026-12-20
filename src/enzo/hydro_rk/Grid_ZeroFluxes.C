@@ -24,20 +24,20 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-void grid::ZeroFluxes(fluxes *SubgridFluxes[], Eint NumberOfSubgrids) {
+void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
   if (ProcessorNumber != MyProcessorNumber)
     return;
 
-  Eint fluxsize;
-  for (Eint subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-    for (Eint flux = 0; flux < GridRank; flux++) {
+  int fluxsize;
+  for (int subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
+    for (int flux = 0; flux < GridRank; flux++) {
       fluxsize = 1;
-      for (Eint j = 0; j < GridRank; j++) {
+      for (int j = 0; j < GridRank; j++) {
         fluxsize *= SubgridFluxes[subgrid]->LeftFluxEndGlobalIndex[flux][j] -
                     SubgridFluxes[subgrid]->LeftFluxStartGlobalIndex[flux][j] + 1;
       }
-      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
-        for (Eint n = 0; n < fluxsize; n++) {
+      for (int field = 0; field < NumberOfBaryonFields; field++) {
+        for (int n = 0; n < fluxsize; n++) {
           SubgridFluxes[subgrid]->LeftFluxes[field][flux][n] = 0.0;
           SubgridFluxes[subgrid]->RightFluxes[field][flux][n] = 0.0;
         }

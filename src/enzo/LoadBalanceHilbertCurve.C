@@ -39,12 +39,12 @@
 
 double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
-Eint CommunicationBufferPurge(void);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int CommunicationBufferPurge(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
-void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
+void fpcol(Real *x, int n, int m, FILE *fptr);
 
 #define ALPHA_FADE 0.1
 #define FUZZY_BOUNDARY 0.1
@@ -52,24 +52,24 @@ void fpcol(Real *x, Eint n, Eint m, FILE *fptr);
 #define NO_SYNC_TIMING
 #define GRIDS_PER_LOOP 10000
 
-Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids,
-                             Eint MoveParticles) {
+int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
+                            int MoveParticles) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
 
   Real *GridWork = new Real[NumberOfGrids];
-  Eint *NewProcessorNumber = new Eint[NumberOfGrids];
+  int *NewProcessorNumber = new int[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
 
   Real TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
-  Eint i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
+  int i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
   Real ObservedCost, EstimatedCost, NewEstimatedCost;
-  Eint iter;
+  int iter;
 
   double tt0, tt1;
 #ifdef SYNC_TIMING
@@ -151,7 +151,7 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
   CommunicationSumValues(GridWork, NumberOfGrids);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    Eint *BlockDivisions = new Eint[NumberOfProcessors];
+    int *BlockDivisions = new int[NumberOfProcessors];
     Real *ProcessorWork = new Real[NumberOfProcessors];
 
     TotalWork = 0;
@@ -165,7 +165,7 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
     for (i = 0; i < NumberOfProcessors - 1; i++) {
       WorkThisProcessor = 0;
       WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
-      Eint start_grid_num = grid_num;
+      int start_grid_num = grid_num;
       while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
         WorkThisProcessor += GridWork[grid_num];
         grid_num++;
@@ -210,7 +210,7 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
     double div_hkey, min_hkey, max_hkey;
     double hkey_boundary;
     char direction;
-    Eint LoadedBlock, UnloadedBlock;
+    int LoadedBlock, UnloadedBlock;
     Real WorkDifference, MinWork, MaxWork, WorkImbalance;
 
     for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
@@ -225,8 +225,8 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
         /* Hilbert key for the division and boundaries of the curve
            segment that we will move grids */
         div_hkey = HilbertData[BlockDivisions[i]].hkey;
-        Eint prev_div = (i == 0 || BlockDivisions[i - 1] < 0) ? 0 : BlockDivisions[i - 1];
-        Eint next_div = enzo::min(enzo::max<Eint>(BlockDivisions[i + 1], 0), NumberOfGrids - 1);
+        int prev_div = (i == 0 || BlockDivisions[i - 1] < 0) ? 0 : BlockDivisions[i - 1];
+        int next_div = enzo::min(enzo::max<int>(BlockDivisions[i + 1], 0), NumberOfGrids - 1);
         min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
         max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
 
@@ -301,9 +301,9 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
 
   /* Now we know where the grids are going, move them! */
 
-  Eint GridsMoved = 0;
-  Eint StartGrid = 0, EndGrid = 1;
-  Eint nGrids;
+  int GridsMoved = 0;
+  int StartGrid = 0, EndGrid = 1;
+  int nGrids;
 
   while (StartGrid < NumberOfGrids) {
     nGrids = 0;
@@ -432,26 +432,26 @@ Eint LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], Eint Number
    them.  Used in CommunicationPartitionGrid
 ************************************************************************/
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&NewProcessorNumber) {
+int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewProcessorNumber) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
   /* Initialize */
 
-  NewProcessorNumber = new Eint[NumberOfGrids];
-  Eint *GridWork = new Eint[NumberOfGrids];
+  NewProcessorNumber = new int[NumberOfGrids];
+  int *GridWork = new int[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
-  Eint *BlockDivisions = new Eint[NumberOfProcessors];
-  Eint *ProcessorWork = new Eint[NumberOfProcessors];
+  int *BlockDivisions = new int[NumberOfProcessors];
+  int *ProcessorWork = new int[NumberOfProcessors];
 
-  Eint TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
-  Eint i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
+  int TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
+  int i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
   Real GridVolume, AxialRatio;
-  Eint GridMemory, NumberOfCells, CellsTotal, NumberOfParticles;
-  Eint iter;
+  int GridMemory, NumberOfCells, CellsTotal, NumberOfParticles;
+  int iter;
 
   CommunicationBarrier();
 
@@ -508,7 +508,7 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&Ne
   grid_num = 0;
   WorkLeft = TotalWork;
   for (i = 0; i < NumberOfProcessors - 1; i++) {
-    const Eint start_grid_num = grid_num;
+    const int start_grid_num = grid_num;
     WorkThisProcessor = 0;
     WorkPerProcessor = WorkLeft / (NumberOfProcessors - i);
     while (WorkThisProcessor < WorkPerProcessor && grid_num < NumberOfGrids - 1) {
@@ -562,8 +562,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&Ne
   double div_hkey, min_hkey, max_hkey;
   double hkey_boundary;
   char direction;
-  Eint LoadedBlock, UnloadedBlock, WorkDifference;
-  Eint MinWork, MaxWork;
+  int LoadedBlock, UnloadedBlock, WorkDifference;
+  int MinWork, MaxWork;
   Real WorkImbalance;
 
   for (iter = 0; iter < FUZZY_ITERATIONS; iter++) {
@@ -578,8 +578,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&Ne
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
-      const Eint prev_div = (i == 0) ? 0 : enzo::max<Eint>(BlockDivisions[i - 1], 0);
-      const Eint next_div = enzo::min<Eint>(BlockDivisions[i + 1], NumberOfGrids - 1);
+      const int prev_div = (i == 0) ? 0 : enzo::max<int>(BlockDivisions[i - 1], 0);
+      const int next_div = enzo::min<int>(BlockDivisions[i + 1], NumberOfGrids - 1);
       min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
       max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
 
@@ -654,8 +654,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Eint *&Ne
    CommunicationLoadBalancePhotonGrids.
 ************************************************************************/
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *InputGridWork,
-                             Eint *NewProcessorNumber) {
+int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, Real *InputGridWork,
+                            int *NewProcessorNumber) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
@@ -663,16 +663,16 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *Inp
 
   Real *GridWork = new Real[NumberOfGrids];
   hilbert_data *HilbertData = new hilbert_data[NumberOfGrids];
-  Eint *BlockDivisions = new Eint[NumberOfProcessors];
+  int *BlockDivisions = new int[NumberOfProcessors];
   Real *ProcessorWork = new Real[NumberOfProcessors];
 
-  Eint GridsLeft;
-  Eint i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
+  int GridsLeft;
+  int i, dim, grid_num, Rank, block_num, Dims[MAX_DIMENSION];
   FLOAT GridCenter[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT BoundingBox[2][MAX_DIMENSION];
   Real TotalWork, WorkThisProcessor, WorkPerProcessor, WorkLeft;
-  Eint GridsThisProcessor;
+  int GridsThisProcessor;
 
   /* Find the bounding box of the grids */
 
@@ -806,8 +806,8 @@ Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *Inp
       /* Hilbert key for the division and boundaries of the curve
 	 segment that we will move grids */
       div_hkey = HilbertData[BlockDivisions[i]].hkey;
-      const Eint prev_div = (i == 0) ? 0 : enzo::max<Eint>(BlockDivisions[i - 1], 0);
-      const Eint next_div = enzo::min<Eint>(BlockDivisions[i + 1], NumberOfGrids - 1);
+      const int prev_div = (i == 0) ? 0 : enzo::max<int>(BlockDivisions[i - 1], 0);
+      const int next_div = enzo::min<int>(BlockDivisions[i + 1], NumberOfGrids - 1);
       min_hkey = div_hkey - FUZZY_BOUNDARY * (div_hkey - HilbertData[prev_div].hkey);
       max_hkey = div_hkey + FUZZY_BOUNDARY * (HilbertData[next_div].hkey - div_hkey);
 

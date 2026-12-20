@@ -31,7 +31,7 @@
 
 #ifdef USE_LCAPERF
 
-void lcaperfInitialize(Eint max_level) {
+void lcaperfInitialize(int max_level) {
   // Initialize lcaperf
 
   // Define lcaperf attributes
@@ -51,7 +51,7 @@ void lcaperfInitialize(Eint max_level) {
   lcaperf.new_counter("fp-ops", LCAPERF_COUNTER_TYPE_PAPI);
 #endif
 
-  for (Eint level = 0; level <= max_level; level++) {
+  for (int level = 0; level <= max_level; level++) {
     char lcaperf_counter_name[30];
 
     enzo::format_to_buf(lcaperf_counter_name, "count-zones-local-{}", level);

@@ -3,9 +3,9 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-void icol(Eint *x, Eint n, Eint m, FILE *log_fptr) {
-  Eint nrow, mrow;
-  Eint i, j;
+void icol(int *x, int n, int m, FILE *log_fptr) {
+  int nrow, mrow;
+  int i, j;
 
   //if (io_log)
   //{

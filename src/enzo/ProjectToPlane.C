@@ -31,29 +31,29 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "EnzoTableBroadcast.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
 // function prototypes
 
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-Eint DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                       LevelHierarchyEntry *LevelArray[], Eint level);
+int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+int DepositParticleMassField(HierarchyEntry *Grid, FLOAT Time = -1.0);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
+                                      LevelHierarchyEntry *LevelArray[], int level);
 
 #define NUMBER_OF_PROJECTED_FIELDS 9
 
-Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-                    Eint ProjectStartTemp[], Eint ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
-                    FLOAT ProjectEndCoordinate[], Eint ProjectLevel, Eint ProjectionDimension,
-                    const char *ProjectionFileName, Eint ProjectionSmooth,
-                    ExternalBoundary *Exterior) {
-  Eint i, j, dim, field, level, size = 1;
-  Eint ProjectDim[MAX_DIMENSION];
+int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int ProjectStartTemp[],
+                   int ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
+                   FLOAT ProjectEndCoordinate[], int ProjectLevel, int ProjectionDimension,
+                   const char *ProjectionFileName, int ProjectionSmooth,
+                   ExternalBoundary *Exterior) {
+  int i, j, dim, field, level, size = 1;
+  int ProjectDim[MAX_DIMENSION];
   Real *ProjectedField[NUMBER_OF_PROJECTED_FIELDS], TempCellWidth;
   FLOAT ProjectLeft[MAX_DIMENSION], ProjectRight[MAX_DIMENSION];
 
@@ -71,9 +71,9 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
   herr_t h5_status;
   herr_t h5_error = -1;
 
-  Eint io_log = 1;
+  int io_log = 1;
 
-  Eint ii = sizeof(float);
+  int ii = sizeof(float);
 
   switch (ii) {
     case 4:
@@ -91,7 +91,7 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
       file_type_id = enzo::hdf5_file_type<float>();
   }
 
-  Eint jj = sizeof(FLOAT);
+  int jj = sizeof(FLOAT);
 
   switch (jj) {
     case 4:
@@ -189,7 +189,7 @@ Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
 
   char line[MAX_LINE_LENGTH], XrayTableFileName[MAX_LINE_LENGTH] = "lookup_metal0.3.data";
   Real XrayLowerCutoffkeV = 0.5, XrayUpperCutoffkeV = 2.5;
-  Eint XrayUseLookupTable = FALSE;
+  int XrayUseLookupTable = FALSE;
 
   if (enzo::file_exists_rank0_bcast("ProjectionParameters")) {
     std::string param_text;

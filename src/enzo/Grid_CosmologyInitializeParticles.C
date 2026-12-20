@@ -35,14 +35,14 @@
 
 //#define ICPART_SHIFT8
 
-Eint grid::CosmologyReadGridParticlesImpl(
+int grid::CosmologyReadGridParticlesImpl(
     bool calculate_positions, char *CosmologySimulationParticleVelocityName,
     char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
     char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticlePositionNames[],
     char *CosmologySimulationParticleVelocityNames[],
     char *CosmologySimulationParticleDisplacementNames[], Real CosmologySimulationOmegaBaryonNow,
-    Eint *Offset, Eint level) {
-  Eint dim, i, j, k, index;
+    int *Offset, int level) {
+  int dim, i, j, k, index;
   bool OneComponentPerFile = true;
 
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
@@ -66,9 +66,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
 
   /* Create a mask omitting particles covered by static subgrids. */
 
-  Eint count, region, size = 1;
-  Eint StartRegion[MAX_DIMENSION], EndRegion[MAX_DIMENSION];
-  Eint ActiveDim[MAX_DIMENSION];
+  int count, region, size = 1;
+  int StartRegion[MAX_DIMENSION], EndRegion[MAX_DIMENSION];
+  int ActiveDim[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
     ActiveDim[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
@@ -91,9 +91,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
       if (skip)
         continue;
       for (dim = 0; dim < GridRank; dim++) {
-        StartRegion[dim] = (Eint)enzo::nint(
+        StartRegion[dim] = (int)enzo::nint(
             (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
-        EndRegion[dim] = (Eint)enzo::nint(
+        EndRegion[dim] = (int)enzo::nint(
             (StaticRefineRegionRightEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
         StartRegion[dim] = enzo::max(StartRegion[dim], 0);
         EndRegion[dim] = enzo::min(EndRegion[dim], ActiveDim[dim]);
@@ -145,9 +145,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
   Real *temp_vel[MAX_DIMENSION] = {NULL, NULL, NULL};
   FLOAT *temp_pos[MAX_DIMENSION] = {NULL, NULL, NULL};
   Real *mass = NULL;
-  Eint *types = NULL;
+  int *types = NULL;
   Real *tempbuffer = NULL;
-  Eint *int_tempbuffer = NULL;
+  int *int_tempbuffer = NULL;
 
   for (dim = 0; dim < GridRank; dim++) {
     if (!calculate_positions) {
@@ -197,9 +197,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
                     GridEndIndex, Offset, NULL, &int_tempbuffer, 0, 1) == FAIL) {
       ENZO_FAIL("Error reading particle types.\n");
     }
-    types = new Eint[size];
+    types = new int[size];
     for (i = 0; i < size; i++)
-      types[i] = (Eint)int_tempbuffer[i];
+      types[i] = (int)int_tempbuffer[i];
     delete[] int_tempbuffer;
     int_tempbuffer = NULL;
   }
@@ -297,7 +297,7 @@ Eint grid::CosmologyReadGridParticlesImpl(
 
   /* If provided, store particle types (with optional MRP promotion when calculating positions). */
 
-  Eint num_flip = 0;
+  int num_flip = 0;
   if (types != NULL) {
     count = 0;
     for (k = 0; k < ActiveDim[2]; k++)
@@ -327,11 +327,11 @@ Eint grid::CosmologyReadGridParticlesImpl(
   /* Shift particles adjacent to static grid boundaries by 1/8th of a cell inwards. */
 
   FLOAT shift;
-  Eint dim2, dim3, index1, index2;
+  int dim2, dim3, index1, index2;
   bool inside1[MAX_DIMENSION], inside2[MAX_DIMENSION];
 
   count = 0;
-  Eint *index_arr = new Eint[size];
+  int *index_arr = new int[size];
   for (k = 0; k < ActiveDim[2]; k++)
     for (j = 0; j < ActiveDim[1]; j++) {
       index = (k * ActiveDim[1] + j) * ActiveDim[0];
@@ -350,9 +350,9 @@ Eint grid::CosmologyReadGridParticlesImpl(
     for (region = 0; region < MAX_STATIC_REGIONS; region++) {
       if (StaticRefineRegionLevel[region] == level) {
         for (dim = 0; dim < MAX_DIMENSION; dim++) {
-          StartRegion[dim] = (Eint)enzo::nint(
+          StartRegion[dim] = (int)enzo::nint(
               (StaticRefineRegionLeftEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
-          EndRegion[dim] = (Eint)enzo::nint(
+          EndRegion[dim] = (int)enzo::nint(
               (StaticRefineRegionRightEdge[region][dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
 
           inside1[dim] = StartRegion[dim] - 1 >= 0 && StartRegion[dim] - 1 < ActiveDim[dim];
@@ -406,14 +406,14 @@ Eint grid::CosmologyReadGridParticlesImpl(
   return SUCCESS;
 }
 
-Eint grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocityName,
-                                        char *CosmologySimulationParticleDisplacementName,
-                                        char *CosmologySimulationParticleMassName,
-                                        char *CosmologySimulationParticleTypeName,
-                                        char *CosmologySimulationParticleVelocityNames[],
-                                        char *CosmologySimulationParticleDisplacementNames[],
-                                        Real CosmologySimulationOmegaBaryonNow, Eint *Offset,
-                                        Eint level) {
+int grid::CosmologyInitializeParticles(char *CosmologySimulationParticleVelocityName,
+                                       char *CosmologySimulationParticleDisplacementName,
+                                       char *CosmologySimulationParticleMassName,
+                                       char *CosmologySimulationParticleTypeName,
+                                       char *CosmologySimulationParticleVelocityNames[],
+                                       char *CosmologySimulationParticleDisplacementNames[],
+                                       Real CosmologySimulationOmegaBaryonNow, int *Offset,
+                                       int level) {
   return this->CosmologyReadGridParticlesImpl(
       true, CosmologySimulationParticleVelocityName, CosmologySimulationParticleDisplacementName,
       CosmologySimulationParticleMassName, CosmologySimulationParticleTypeName, NULL,

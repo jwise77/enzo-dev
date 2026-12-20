@@ -21,8 +21,8 @@
 #include "TopGridData.h"
 #include "Grid.h"
 
-Eint grid::SetNumberOfColours(void) {
-  Eint _nc = NColor;  // alter only a local variable and return it.
+int grid::SetNumberOfColours(void) {
+  int _nc = NColor;  // alter only a local variable and return it.
 
   if (_nc != INT_UNDEFINED)  // If already counted, return.
     return SUCCESS;
@@ -34,7 +34,7 @@ Eint grid::SetNumberOfColours(void) {
 
   /* Count colours */
 
-  Eint SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
+  int SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum, Galaxy1ColourNum,
       Galaxy2ColourNum;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,

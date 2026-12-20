@@ -31,13 +31,12 @@ AMRHDF5Writer::AMRHDF5Writer()
 
       };
 
-void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefinement,
+void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const int *relativeRefinement,
                                   const hid_t dataType, const staggering stag,
-                                  const fieldtype field_type, const Eint cycle, const double time,
-                                  const double redshift, const Real root_dx, const Eint overwrite,
-                                  const Eint writeTimeFile, const Eint nFields,
-                                  const Eint ParticlesOn, const Eint nParticleAttr,
-                                  char **FieldNames, bool &error) {
+                                  const fieldtype field_type, const int cycle, const double time,
+                                  const double redshift, const Real root_dx, const int overwrite,
+                                  const int writeTimeFile, const int nFields, const int ParticlesOn,
+                                  const int nParticleAttr, char **FieldNames, bool &error) {
   error = false;
   h5DataType = dataType;
   staggerType = stag;
@@ -57,7 +56,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
                                           "typeia_fraction"};
 #endif
 
-  Eint i;
+  int i;
 
   for (i = 0; i < 3; i++) {
     rootDelta[i] = -1.0;
@@ -89,9 +88,9 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
 
   /* Create a string array that has the field names */
 
-  Eint NumberOfParticleFields = (ParticlesOn == TRUE) ? 9 + nParticleAttr : 0;
-  Eint NumberOfAllFields = nFields + NumberOfParticleFields;
-  Eint iField = 0;
+  int NumberOfParticleFields = (ParticlesOn == TRUE) ? 9 + nParticleAttr : 0;
+  int NumberOfAllFields = nFields + NumberOfParticleFields;
+  int iField = 0;
   char **HDF5_FieldNames = new char *[NumberOfAllFields];
   for (i = 0; i < NumberOfAllFields; i++)
     HDF5_FieldNames[i] = new char[64]();
@@ -116,9 +115,9 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   hid_t atype;
   enzo::copy_str(str, "/Parameters and Global Attributes");
   checkErr(groupId = H5Gcreate(fileId, str, 0), str);
-  writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "staggering", &stag);
-  writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "NumberOfFields", &nFields);
-  writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "NumberOfParticleFields",
+  writeScalarAttribute(groupId, enzo::hdf5_mem_type<int>(), "staggering", &stag);
+  writeScalarAttribute(groupId, enzo::hdf5_mem_type<int>(), "NumberOfFields", &nFields);
+  writeScalarAttribute(groupId, enzo::hdf5_mem_type<int>(), "NumberOfParticleFields",
                        &NumberOfParticleFields);
 
   atype = H5Tcopy(H5T_C_S1);
@@ -126,7 +125,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   writeArrayAttribute(groupId, atype, NumberOfAllFields, "FieldNames", HDF5_FieldNames);
   H5Tclose(atype);
 
-  //  err |= writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "ParticlesPresent",
+  //  err |= writeScalarAttribute(groupId, enzo::hdf5_mem_type<int>(), "ParticlesPresent",
   //			      &ParticlesOn);
 
   H5Gclose(groupId);
@@ -151,7 +150,7 @@ void AMRHDF5Writer::AMRHDF5Create(const char *fileName, const Eint *relativeRefi
   // all other grids.
   char nFields8bit = (char)NumberOfAllFields;
   char stag8bit = (char)stag;
-  Eint field;
+  int field;
   double test_pi = pi;
   fwrite(&test_pi, sizeof(double), 1, index_file);
   fwrite(&root_dx, sizeof(Real), 1, index_file);
@@ -192,14 +191,14 @@ AMRHDF5Writer::~AMRHDF5Writer() {
 
 };
 
-herr_t AMRHDF5Writer::WriteTextures(const Eint timeStep, const double physicalTime,
-                                    const Eint levelIndex, const double *delta,
+herr_t AMRHDF5Writer::WriteTextures(const int timeStep, const double physicalTime,
+                                    const int levelIndex, const double *delta,
 
                                     const double *physicalOrigin, const double *gridCenter,
                                     const std::int64_t *integerOrigin,
 
-                                    const Eint *dims, const Eint dim, const Eint nFields,
-                                    char **names, void **dataPtr)
+                                    const int *dims, const int dim, const int nFields, char **names,
+                                    void **dataPtr)
 
 /* Write a file with a flat, continuous structure (i.e. not grouped) */
 
@@ -209,8 +208,8 @@ herr_t AMRHDF5Writer::WriteTextures(const Eint timeStep, const double physicalTi
 
   hid_t gridGrp, dataspace, dataset;
   hsize_t hdims[2] = {(hsize_t)dims[0], (hsize_t)dims[1]};
-  Eint err = 0;
-  Eint i;
+  int err = 0;
+  int i;
 
   /* Write index entry */
 
@@ -218,7 +217,7 @@ herr_t AMRHDF5Writer::WriteTextures(const Eint timeStep, const double physicalTi
   short shortdims[3] = {(short)dims[0], (short)dims[1], (short)dims[2]};
 
   if (dim == 0) {
-    fwrite(&gridId, sizeof(Eint), 1, index_file);
+    fwrite(&gridId, sizeof(int), 1, index_file);
     fwrite(&physicalTime, sizeof(double), 1, index_file);
     fwrite(&level8bit, sizeof(char), 1, index_file);
     fwrite(integerOrigin, sizeof(std::int64_t), 3, index_file);
@@ -233,9 +232,9 @@ herr_t AMRHDF5Writer::WriteTextures(const Eint timeStep, const double physicalTi
 
     /* Write attributes */
 
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "level", &levelIndex);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "level", &levelIndex);
 
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "timestep", &timeStep);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "timestep", &timeStep);
 
     err |= writeScalarAttribute(gridGrp, H5T_NATIVE_DOUBLE, "time", &physicalTime);
 
@@ -283,20 +282,20 @@ void AMRHDF5Writer::AMRHDF5Close() {
   //  H5Tclose (h5DataType);
 
   // Number of total grids
-  fwrite(&gridId, sizeof(Eint), 1, index_file);
+  fwrite(&gridId, sizeof(int), 1, index_file);
   fclose(index_file);
 
   H5Fclose(fileId);
 };
 
-herr_t AMRHDF5Writer::WriteFlat(const Eint timeStep, const double physicalTime,
-                                const double redshift, const Eint levelIndex, const double *delta,
+herr_t AMRHDF5Writer::WriteFlat(const int timeStep, const double physicalTime,
+                                const double redshift, const int levelIndex, const double *delta,
 
                                 const double *physicalOrigin, const std::int64_t *integerOrigin,
-                                const Eint *bboxflags, const Eint *nghostzones,
+                                const int *bboxflags, const int *nghostzones,
 
-                                const Eint *dims, const Eint fieldNum, const Eint nFields,
-                                const Eint nParticles, const char *name, const void *dataPtr)
+                                const int *dims, const int fieldNum, const int nFields,
+                                const int nParticles, const char *name, const void *dataPtr)
 
 /* Write a file with a flat, continuous structure (i.e. not grouped) */
 
@@ -307,21 +306,21 @@ herr_t AMRHDF5Writer::WriteFlat(const Eint timeStep, const double physicalTime,
 
   hid_t gridGrp, dataspace, dataset;
   hsize_t hdims[3] = {(hsize_t)dims[2], (hsize_t)dims[1], (hsize_t)dims[0]};
-  Eint err = 0;
+  int err = 0;
   char level8bit = (char)levelIndex;
   short shortdims[3] = {(short)dims[0], (short)dims[1], (short)dims[2]};
 
   /* Write index entry */
 
   if (fieldNum == 0) {
-    fwrite(&gridId, sizeof(Eint), 1, index_file);
+    fwrite(&gridId, sizeof(int), 1, index_file);
     fwrite(&physicalTime, sizeof(double), 1, index_file);
-    fwrite(&timeStep, sizeof(Eint), 1, index_file);
+    fwrite(&timeStep, sizeof(int), 1, index_file);
     fwrite(&redshift, sizeof(double), 1, index_file);
     fwrite(&level8bit, sizeof(char), 1, index_file);
     fwrite(integerOrigin, sizeof(std::int64_t), 3, index_file);
     fwrite(shortdims, sizeof(short), 3, index_file);
-    fwrite(&nParticles, sizeof(Eint), 1, index_file);
+    fwrite(&nParticles, sizeof(int), 1, index_file);
   }
 
   if (nFields == 0)
@@ -335,17 +334,17 @@ herr_t AMRHDF5Writer::WriteFlat(const Eint timeStep, const double physicalTime,
 
     /* Write attributes */
 
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "level", &levelIndex);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "level", &levelIndex);
 
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "timestep", &timeStep);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "timestep", &timeStep);
 
     err |= writeScalarAttribute(gridGrp, H5T_NATIVE_DOUBLE, "time", &physicalTime);
 
     err |= writeScalarAttribute(gridGrp, H5T_NATIVE_DOUBLE, "redshift", &redshift);
 
-    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), 6, "cctk_bbox", bboxflags);
+    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<int>(), 6, "cctk_bbox", bboxflags);
 
-    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), 3, "cctk_nghostzones",
+    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<int>(), 3, "cctk_nghostzones",
                                nghostzones);
 
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_DOUBLE, 3, "delta", delta);
@@ -378,11 +377,11 @@ herr_t AMRHDF5Writer::WriteFlat(const Eint timeStep, const double physicalTime,
 
 /***********************************************************************/
 
-herr_t AMRHDF5Writer::writeParticles(const Eint nPart, const Eint nAttributes,
-                                     const Eint nBaryonFields, const Eint Rank, void **pos,
+herr_t AMRHDF5Writer::writeParticles(const int nPart, const int nAttributes,
+                                     const int nBaryonFields, const int Rank, void **pos,
                                      void **vel, void *type, void *ID, void *mass, void **attr) {
-  Eint dim, i;
-  Eint err = 0;
+  int dim, i;
+  int err = 0;
   hid_t gridGrp, dataspace, dataset, PositionDatatype;
   hsize_t hdims = nPart;
   char gridDataName[100];
@@ -406,7 +405,7 @@ herr_t AMRHDF5Writer::writeParticles(const Eint nPart, const Eint nAttributes,
   else
     gridGrp = H5Gcreate(fileId, gridDataName, 0);
 
-  err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "NumberOfParticles", &nPart);
+  err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "NumberOfParticles", &nPart);
   assert(err == 0);
   if (err != 0) {
     if (gridGrp >= 0)
@@ -420,7 +419,7 @@ herr_t AMRHDF5Writer::writeParticles(const Eint nPart, const Eint nAttributes,
 
   /* Write particle data */
 
-  Eint FLOAT_Size = sizeof(FLOAT);
+  int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
       PositionDatatype = H5T_NATIVE_FLOAT;
@@ -457,8 +456,8 @@ herr_t AMRHDF5Writer::writeParticles(const Eint nPart, const Eint nAttributes,
   // Type
   dataspace = H5Screate_simple(1, &hdims, &hdims);
   dataset =
-      H5Dcreate(gridGrp, "particle_type", enzo::hdf5_file_type<Eint>(), dataspace, H5P_DEFAULT);
-  H5Dwrite(dataset, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
+      H5Dcreate(gridGrp, "particle_type", enzo::hdf5_file_type<int>(), dataspace, H5P_DEFAULT);
+  H5Dwrite(dataset, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
   H5Dclose(dataset);
   H5Sclose(dataspace);
 
@@ -510,17 +509,17 @@ void AMRHDF5Writer::IncreaseParticleGridCount() {
 /***********************************************************************/
 
 herr_t AMRHDF5Writer::writeParticles2(
-    const Eint nPart, const Eint nAttributes, const Eint nBaryonFields, const Eint Rank, void **pos,
-    void **vel, void *type, void *ID, void *mass, void **attr, Eint &alreadyopenedentry,
-    Eint &NumberOfStarParticlesOnProcOnLvlEntry,
+    const int nPart, const int nAttributes, const int nBaryonFields, const int Rank, void **pos,
+    void **vel, void *type, void *ID, void *mass, void **attr, int &alreadyopenedentry,
+    int &NumberOfStarParticlesOnProcOnLvlEntry,
 
-    const Eint timeStep, const double physicalTime, const double redshift, const Eint levelIndex,
+    const int timeStep, const double physicalTime, const double redshift, const int levelIndex,
     const double *delta,
 
-    const double *physicalOrigin, const std::int64_t *integerOrigin, const Eint *bboxflags,
-    const Eint *nghostzones) {
-  Eint dim, i, nPart_recorded_here, nPart_recorded_here_new;
-  Eint err = 0;
+    const double *physicalOrigin, const std::int64_t *integerOrigin, const int *bboxflags,
+    const int *nghostzones) {
+  int dim, i, nPart_recorded_here, nPart_recorded_here_new;
+  int err = 0;
   hid_t gridGrp, dataspace, dataspace2, dataset, PositionDatatype, attrname;
   hsize_t hdims, hdims2;
   char gridDataName[100];
@@ -553,32 +552,31 @@ herr_t AMRHDF5Writer::writeParticles2(
   if (alreadyopenedentry == FALSE) {
     gridGrp = H5Gcreate(fileId_particle, gridDataName, 0);
 
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "level", &levelIndex);
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "timestep", &timeStep);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "level", &levelIndex);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "timestep", &timeStep);
     err |= writeScalarAttribute(gridGrp, H5T_NATIVE_DOUBLE, "time", &physicalTime);
     err |= writeScalarAttribute(gridGrp, H5T_NATIVE_DOUBLE, "redshift", &redshift);
-    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), 6, "cctk_bbox", bboxflags);
-    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), 3, "cctk_nghostzones",
+    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<int>(), 6, "cctk_bbox", bboxflags);
+    err |= writeArrayAttribute(gridGrp, enzo::hdf5_mem_type<int>(), 3, "cctk_nghostzones",
                                nghostzones);
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_DOUBLE, 3, "delta", delta);
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_DOUBLE, 3, "origin", physicalOrigin);
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_LLONG, 3, "iorigin", integerOrigin);
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "NumberOfStarParticles",
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "NumberOfStarParticles",
                                 &NumberOfStarParticles);
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(),
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(),
                                 "NumberOfStarParticlesOnProcOnLvlEntry",
                                 &NumberOfStarParticlesOnProcOnLvlEntry);
-    err |=
-        writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<Eint>(), "nPart_recorded_here", &nPart);
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "nPart_recorded_here", &nPart);
   } else {
     gridGrp = H5Gopen(fileId_particle, gridDataName);
 
     attrname = H5Aopen_name(gridGrp, "nPart_recorded_here");
-    H5Aread(attrname, enzo::hdf5_mem_type<Eint>(), &nPart_recorded_here);
+    H5Aread(attrname, enzo::hdf5_mem_type<int>(), &nPart_recorded_here);
 
     // increase the recorded number of star particles
     nPart_recorded_here_new = nPart_recorded_here + nPart;
-    H5Awrite(attrname, enzo::hdf5_mem_type<Eint>(), &nPart_recorded_here_new);
+    H5Awrite(attrname, enzo::hdf5_mem_type<int>(), &nPart_recorded_here_new);
     H5Aclose(attrname);
 
     enzo::print(stdout, "nPart_recorded_here was {}, is now {} \n", nPart_recorded_here,
@@ -598,7 +596,7 @@ herr_t AMRHDF5Writer::writeParticles2(
 
   /* Write particle data */
 
-  Eint FLOAT_Size = sizeof(FLOAT);
+  int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
       PositionDatatype = H5T_NATIVE_FLOAT;
@@ -638,8 +636,8 @@ herr_t AMRHDF5Writer::writeParticles2(
 
     // Type
     dataset =
-        H5Dcreate(gridGrp, "particle_type", enzo::hdf5_file_type<Eint>(), dataspace, H5P_DEFAULT);
-    H5Dwrite(dataset, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
+        H5Dcreate(gridGrp, "particle_type", enzo::hdf5_file_type<int>(), dataspace, H5P_DEFAULT);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
     H5Dclose(dataset);
 
     // ID
@@ -695,7 +693,7 @@ herr_t AMRHDF5Writer::writeParticles2(
 
     // Type
     dataset = H5Dopen(gridGrp, "particle_type");
-    H5Dwrite(dataset, enzo::hdf5_mem_type<Eint>(), dataspace2, dataspace, H5P_DEFAULT, type);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<int>(), dataspace2, dataspace, H5P_DEFAULT, type);
     H5Dclose(dataset);
 
     // ID
@@ -743,8 +741,8 @@ void AMRHDF5Writer::AMRHDF5CloseSeparateParticles() {
 
 /***********************************************************************/
 
-void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const Eint ParticlesOn,
-                                                   const Eint nParticleAttr, bool &error) {
+void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const int ParticlesOn,
+                                                   const int nParticleAttr, bool &error) {
   error = false;
 
   const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
@@ -761,7 +759,7 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
                                           "typeia_fraction"};
 #endif
 
-  Eint i;
+  int i;
 
   fileId_particle = H5Fcreate(fileName, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
 
@@ -782,8 +780,8 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
 
   /* Create a string array that has the field names */
 
-  Eint NumberOfParticleFields = (ParticlesOn == TRUE) ? 9 + nParticleAttr : 0;
-  Eint iField = 0;
+  int NumberOfParticleFields = (ParticlesOn == TRUE) ? 9 + nParticleAttr : 0;
+  int iField = 0;
   char **HDF5_FieldNames = new char *[NumberOfParticleFields];
   for (i = 0; i < NumberOfParticleFields; i++)
     HDF5_FieldNames[i] = new char[64];
@@ -812,7 +810,7 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
     delete[] HDF5_FieldNames;
     return;
   }
-  writeScalarAttribute(groupId, enzo::hdf5_mem_type<Eint>(), "NumberOfParticleFields",
+  writeScalarAttribute(groupId, enzo::hdf5_mem_type<int>(), "NumberOfParticleFields",
                        &NumberOfParticleFields);
 
   atype = H5Tcopy(H5T_C_S1);
@@ -830,13 +828,13 @@ void AMRHDF5Writer::AMRHDF5CreateSeparateParticles(const char *fileName, const E
 
 /***********************************************************************/
 
-herr_t AMRHDF5Writer::writeSeparateParticles(const Eint nPart, const Eint nAttributes,
-                                             const Eint Rank, void **pos, void **vel, void *type,
-                                             void *ID, void *mass, void **attr, double physicalTime,
-                                             double redshift, Eint &alreadyopenedentry,
-                                             Eint &NumberOfStarParticlesOnProcEntry) {
-  Eint dim, i, nPart_recorded_here, nPart_recorded_here_new;
-  Eint err = 0;
+herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttributes, const int Rank,
+                                             void **pos, void **vel, void *type, void *ID,
+                                             void *mass, void **attr, double physicalTime,
+                                             double redshift, int &alreadyopenedentry,
+                                             int &NumberOfStarParticlesOnProcEntry) {
+  int dim, i, nPart_recorded_here, nPart_recorded_here_new;
+  int err = 0;
   hsize_t hdims, hdims2;
 
   hid_t partGrp, dataspace, dataspace2, dataset, PositionDatatype, attrname;
@@ -865,24 +863,23 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const Eint nPart, const Eint nAttri
 
   if (alreadyopenedentry == FALSE) {
     partGrp = H5Gcreate(fileId_particle, partDataName, 0);
-    err |= writeScalarAttribute(partGrp, enzo::hdf5_mem_type<Eint>(), "NumberOfStarParticles",
+    err |= writeScalarAttribute(partGrp, enzo::hdf5_mem_type<int>(), "NumberOfStarParticles",
                                 &NumberOfStarParticles);
     err |=
-        writeScalarAttribute(partGrp, enzo::hdf5_mem_type<Eint>(),
+        writeScalarAttribute(partGrp, enzo::hdf5_mem_type<int>(),
                              "NumberOfStarParticlesOnProcEntry", &NumberOfStarParticlesOnProcEntry);
-    err |=
-        writeScalarAttribute(partGrp, enzo::hdf5_mem_type<Eint>(), "nPart_recorded_here", &nPart);
+    err |= writeScalarAttribute(partGrp, enzo::hdf5_mem_type<int>(), "nPart_recorded_here", &nPart);
     err |= writeScalarAttribute(partGrp, H5T_NATIVE_DOUBLE, "time", &physicalTime);
     err |= writeScalarAttribute(partGrp, H5T_NATIVE_DOUBLE, "redshift", &redshift);
   } else {
     partGrp = H5Gopen(fileId_particle, partDataName);
 
     attrname = H5Aopen_name(partGrp, "nPart_recorded_here");
-    H5Aread(attrname, enzo::hdf5_mem_type<Eint>(), &nPart_recorded_here);
+    H5Aread(attrname, enzo::hdf5_mem_type<int>(), &nPart_recorded_here);
 
     // increase the recorded number of star particles
     nPart_recorded_here_new = nPart_recorded_here + nPart;
-    H5Awrite(attrname, enzo::hdf5_mem_type<Eint>(), &nPart_recorded_here_new);
+    H5Awrite(attrname, enzo::hdf5_mem_type<int>(), &nPart_recorded_here_new);
     H5Aclose(attrname);
 
     //  fprintf(stdout, "AMRH5writer: nPart = %" ISYM ", alreadyopenedentry = %" ISYM ", partDataName = %s\n"
@@ -900,7 +897,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const Eint nPart, const Eint nAttri
 
   /* Write particle data */
 
-  Eint FLOAT_Size = sizeof(FLOAT);
+  int FLOAT_Size = sizeof(FLOAT);
   switch (FLOAT_Size) {
     case 4:
       PositionDatatype = H5T_NATIVE_FLOAT;
@@ -940,8 +937,8 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const Eint nPart, const Eint nAttri
 
     // Type
     dataset =
-        H5Dcreate(partGrp, "particle_type", enzo::hdf5_file_type<Eint>(), dataspace, H5P_DEFAULT);
-    H5Dwrite(dataset, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
+        H5Dcreate(partGrp, "particle_type", enzo::hdf5_file_type<int>(), dataspace, H5P_DEFAULT);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, type);
     H5Dclose(dataset);
 
     // ID
@@ -997,7 +994,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const Eint nPart, const Eint nAttri
 
     // Type
     dataset = H5Dopen(partGrp, "particle_type");
-    H5Dwrite(dataset, enzo::hdf5_mem_type<Eint>(), dataspace2, dataspace, H5P_DEFAULT, type);
+    H5Dwrite(dataset, enzo::hdf5_mem_type<int>(), dataspace2, dataspace, H5P_DEFAULT, type);
     H5Dclose(dataset);
 
     // ID

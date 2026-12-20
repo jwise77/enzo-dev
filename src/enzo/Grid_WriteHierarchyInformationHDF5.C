@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 // from HDF5 1.8.7+  (H5_VERSION_GE, H5_VERSION_LE)
 /* macros for comparing the version */
@@ -41,42 +41,40 @@ void my_exit(Eint status);
 
 //#define IO_LOG
 
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, float Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, double Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, long double Attribute,
-                         FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint *Attribute,
-                         Eint NumberOfElements, FILE *log_fptr);
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attribute,
-                         FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t Attribute,
+                        FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t Attribute,
+                        FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, float Attribute, FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, double Attribute,
+                        FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, long double Attribute,
+                        FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, int *Attribute,
+                        int NumberOfElements, FILE *log_fptr);
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attribute, FILE *log_fptr);
 
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint Dataset, FILE *log_fptr);
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
-                       Eint NumberOfElements, FILE *log_fptr);
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, FLOAT *Dataset,
-                       Eint NumberOfElements, FILE *log_fptr);
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int Dataset, FILE *log_fptr);
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int *Dataset, int NumberOfElements,
+                      FILE *log_fptr);
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, FLOAT *Dataset, int NumberOfElements,
+                      FILE *log_fptr);
 
-Eint grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, Eint level,
-                                         Eint ParentGridIDs[], Eint NumberOfDaughterGrids,
-                                         Eint DaughterGridIDs[], Eint NextGridThisLevelID,
-                                         Eint NextGridNextLevelID, FILE *log_fptr) {
+int grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, int level,
+                                        int ParentGridIDs[], int NumberOfDaughterGrids,
+                                        int DaughterGridIDs[], int NextGridThisLevelID,
+                                        int NextGridNextLevelID, FILE *log_fptr) {
   char GroupName[MAX_LINE_LENGTH];
   char BaryonFileName[MAX_LINE_LENGTH], *ParticleFileName = BaryonFileName;
   char LinkName[MAX_LINE_LENGTH], TargetName[MAX_LINE_LENGTH];
 
-  Eint GridGlobalPosition[MAX_DIMENSION];
+  int GridGlobalPosition[MAX_DIMENSION];
 
   hid_t group_id, subgroup_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -177,8 +175,8 @@ Eint grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, 
   // re-calculating positions in long double precision (which is not
   // universally supported by HDF5) at runtime.
 
-  for (Eint i = 0; i < GridRank; i++)
-    GridGlobalPosition[i] = (Eint)((GridLeftEdge[i] - DomainLeftEdge[i]) / CellWidth[i][0]);
+  for (int i = 0; i < GridRank; i++)
+    GridGlobalPosition[i] = (int)((GridLeftEdge[i] - DomainLeftEdge[i]) / CellWidth[i][0]);
 
   HDF5_WriteDataset(group_id, "GridGlobalPosition", GridGlobalPosition, GridRank, log_fptr);
 
@@ -221,7 +219,7 @@ Eint grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, 
 
 #ifdef WITH_HDF5_LINKS
     // create soft links to daughter grids
-    for (Eint i = 0; i < NumberOfDaughterGrids; i++) {
+    for (int i = 0; i < NumberOfDaughterGrids; i++) {
       enzo::format_to_buf(LinkName, "DaughterGrid{:04d}", i);
       enzo::format_to_buf(TargetName, "/Level{}/Grid{:08d}", level + 1, DaughterGridIDs[i]);
 
@@ -257,7 +255,7 @@ Eint grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, 
     if (io_log)
       enzo::print(log_fptr, "H5Gcreate: subgroup_id = {}\n", subgroup_id);
 
-    for (Eint i = 0; i < level; i++) {
+    for (int i = 0; i < level; i++) {
       enzo::format_to_buf(LinkName, "ParentGrid_Level{}", i);
       enzo::format_to_buf(TargetName, "/Level{}/Grid{:08d}", i, ParentGridIDs[level - 1 - i]);
 
@@ -294,13 +292,13 @@ Eint grid::WriteHierarchyInformationHDF5(char *base_name, hid_t level_group_id, 
 // HDF5 utility routines (to write attributes and datasets)
 
 // int
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -309,12 +307,11 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t
   if (io_log)
     enzo::print(log_fptr, "H5Screate: dspace_id = {}\n", dspace_id);
 
-  attr_id =
-      H5Acreate(group_id, AttributeName, enzo::hdf5_file_type<Eint>(), dspace_id, H5P_DEFAULT);
+  attr_id = H5Acreate(group_id, AttributeName, enzo::hdf5_file_type<int>(), dspace_id, H5P_DEFAULT);
   if (io_log)
     enzo::print(log_fptr, "H5Acreate: attr_id = {}\n", attr_id);
 
-  h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), &Attribute);
+  h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), &Attribute);
   if (io_log)
     enzo::print(log_fptr, "H5Awrite: status = {}\n", h5_status);
 
@@ -329,13 +326,13 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int32_t
   return SUCCESS;
 }
 
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -365,13 +362,13 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, std::int64_t
 }
 
 // 32-bit float (Eflt32)
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, float Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, float Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -401,13 +398,13 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, float Attrib
 }
 
 // 64-bit float (Eflt64)
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, double Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, double Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -437,13 +434,13 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, double Attri
 }
 
 // 128-bit float (Eflt128)
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, long double Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, long double Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -473,15 +470,15 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, long double 
 }
 
 // int vector
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint *Attribute,
-                         Eint NumberOfElements, FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, int *Attribute,
+                        int NumberOfElements, FILE *log_fptr) {
   hid_t dspace_id, attr_id;
 
   hsize_t OutDims[MAX_DIMENSION];
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -491,12 +488,11 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint *Attrib
   if (io_log)
     enzo::print(log_fptr, "H5Screate_simple: dspace_id = {}\n", dspace_id);
 
-  attr_id =
-      H5Acreate(group_id, AttributeName, enzo::hdf5_file_type<Eint>(), dspace_id, H5P_DEFAULT);
+  attr_id = H5Acreate(group_id, AttributeName, enzo::hdf5_file_type<int>(), dspace_id, H5P_DEFAULT);
   if (io_log)
     enzo::print(log_fptr, "H5Acreate: attr_id = {}\n", attr_id);
 
-  h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<Eint>(), Attribute);
+  h5_status = H5Awrite(attr_id, enzo::hdf5_mem_type<int>(), Attribute);
   if (io_log)
     enzo::print(log_fptr, "H5Awrite: status = {}\n", h5_status);
 
@@ -512,15 +508,15 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, Eint *Attrib
 }
 
 // string (char vector)
-Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attribute,
-                         FILE *log_fptr) {
+int HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attribute,
+                        FILE *log_fptr) {
   hid_t dspace_id, attr_id, string_type_id;
 
   hsize_t string_size;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -557,12 +553,12 @@ Eint HDF5_WriteAttribute(hid_t group_id, const char *AttributeName, char *Attrib
 }
 
 // int
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint Dataset, FILE *log_fptr) {
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int Dataset, FILE *log_fptr) {
   hid_t dspace_id, dset_id;
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -571,11 +567,11 @@ Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint Dataset, FI
   if (io_log)
     enzo::print(log_fptr, "H5Screate: dspace_id = {}\n", dspace_id);
 
-  dset_id = H5Dcreate(group_id, DatasetName, enzo::hdf5_file_type<Eint>(), dspace_id, H5P_DEFAULT);
+  dset_id = H5Dcreate(group_id, DatasetName, enzo::hdf5_file_type<int>(), dspace_id, H5P_DEFAULT);
   if (io_log)
     enzo::print(log_fptr, "H5Dcreate: dset_id = {}\n", dset_id);
 
-  h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+  h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                        (void *)(&Dataset));
   if (io_log)
     enzo::print(log_fptr, "H5Dwrite: status = {}\n", h5_status);
@@ -592,15 +588,15 @@ Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint Dataset, FI
 }
 
 // int vector
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
-                       Eint NumberOfElements, FILE *log_fptr) {
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, int *Dataset, int NumberOfElements,
+                      FILE *log_fptr) {
   hid_t dspace_id, dset_id;
 
   hsize_t OutDims[MAX_DIMENSION];
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif
@@ -610,12 +606,12 @@ Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
   if (io_log)
     enzo::print(log_fptr, "H5Screate_simple: dspace_id = {}\n", dspace_id);
 
-  dset_id = H5Dcreate(group_id, DatasetName, enzo::hdf5_file_type<Eint>(), dspace_id, H5P_DEFAULT);
+  dset_id = H5Dcreate(group_id, DatasetName, enzo::hdf5_file_type<int>(), dspace_id, H5P_DEFAULT);
   if (io_log)
     enzo::print(log_fptr, "H5Dcreate: dset_id = {}\n", dset_id);
 
-  h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)Dataset);
+  h5_status =
+      H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)Dataset);
   if (io_log)
     enzo::print(log_fptr, "H5Dwrite: status = {}\n", h5_status);
 
@@ -631,15 +627,15 @@ Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, Eint *Dataset,
 }
 
 // FLOAT vector
-Eint HDF5_WriteDataset(hid_t group_id, const char *DatasetName, FLOAT *Dataset,
-                       Eint NumberOfElements, FILE *log_fptr) {
+int HDF5_WriteDataset(hid_t group_id, const char *DatasetName, FLOAT *Dataset, int NumberOfElements,
+                      FILE *log_fptr) {
   hid_t dspace_id, dset_id;
 
   hsize_t OutDims[MAX_DIMENSION];
 
   herr_t h5_status;
 
-  Eint io_log = 0;
+  int io_log = 0;
 #ifdef IO_LOG
   io_log = 1;
 #endif

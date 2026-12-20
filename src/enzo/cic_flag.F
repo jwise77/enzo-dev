@@ -42,18 +42,18 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC dim1, dim2, dim3, npositions, ndim
-        INTG_PREC buffersize
-        INTG_PREC irefflag(npositions)
+        integer(kind=4) dim1, dim2, dim3, npositions, ndim
+        integer(kind=4) buffersize
+        integer(kind=4) irefflag(npositions)
         P_PREC posx(npositions), posy(npositions), posz(npositions),
      &       leftedge(3)
         P_PREC cellsize
-        INTG_PREC ffield(dim1, dim2, dim3)
+        integer(kind=4) ffield(dim1, dim2, dim3)
 c
 c  locals
 c
-        INTG_PREC i1, j1, k1, n, ii, jj, kk
-        INTG_PREC istart, iend, jstart, jend, kstart, kend
+        integer(kind=4) i1, j1, k1, n, ii, jj, kk
+        integer(kind=4) istart, iend, jstart, jend, kstart, kend
         P_PREC    xpos, ypos, zpos
         P_PREC edge1, edge2, edge3, half, fact
         parameter (half = 0.5001_PKIND)
@@ -80,10 +80,10 @@ c             Compute the position of the central cell
 c
               xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
 c
-c             Convert this into an INTG_PREC index
+c             Convert this into an integer(kind=4) index
 c
-              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim1 - 1_IKIND))
+              i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim1 - 1))
 c
 c             set flagging field
 c
@@ -120,12 +120,12 @@ c
               xpos = min(max((posx(n) - leftedge(1))*fact, half), edge1)
               ypos = min(max((posy(n) - leftedge(2))*fact, half), edge2)
 c
-c             Convert this into an INTG_PREC index
+c             Convert this into an integer(kind=4) index
 c
-              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim1 - 1_IKIND))
-              j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim2 - 1_IKIND))
+              i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim1 - 1))
+              j1 = min(max(int(ypos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim2 - 1))
 c
 c             Interpolate from field into sumfield
 c
@@ -169,14 +169,14 @@ c
               ypos = min(max((posy(n) - leftedge(2))*fact, half), edge2)
               zpos = min(max((posz(n) - leftedge(3))*fact, half), edge3)
 c
-c             Convert this into an INTG_PREC index
+c             Convert this into an integer(kind=4) index
 c
-              i1 = min(max(int(xpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim1 - 1_IKIND))
-              j1 = min(max(int(ypos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim2 - 1_IKIND))
-              k1 = min(max(int(zpos + 0.5_PKIND, IKIND), 1_IKIND),
-     &                 max(1_IKIND, dim3 - 1_IKIND))
+              i1 = min(max(int(xpos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim1 - 1))
+              j1 = min(max(int(ypos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim2 - 1))
+              k1 = min(max(int(zpos + 0.5_PKIND, 4), 1),
+     &                 max(1, dim3 - 1))
 c
 c             Set flagging field
 c

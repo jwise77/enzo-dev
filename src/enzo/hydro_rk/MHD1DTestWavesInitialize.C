@@ -27,21 +27,21 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior, FLOAT WriteTime);
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior, FLOAT WriteTime);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData) {
+int MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* set default parameters */
 
-  Eint RefineAtStart = FALSE;
+  int RefineAtStart = FALSE;
   Real DensityPert = 1.0e-6, VelocityXPert = 0, VelocityYPert = 0, VelocityZPert = 0,
        EtotPert = 1.0, BxPert = 0.0, ByPert = 0.0, BzPert = 0.0;
 
@@ -110,7 +110,7 @@ Eint MHD1DTestWavesInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int /*child_level*/) {
           if (g->MHD1DTestWavesInitializeGrid(DensityPert, VelocityXPert, VelocityYPert,
                                               VelocityZPert, EtotPert, BxPert, ByPert,
                                               BzPert) == FAIL) {

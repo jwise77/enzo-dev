@@ -25,10 +25,10 @@
 #include "PhotonPackage.h"
 #include "phys_constants.h"
 
-Eint grid::PhotonTestRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
+int grid::PhotonTestRestartInitialize(int level, int *NumberOfCellsSet) {
   /* declarations */
 
-  Eint dim;
+  int dim;
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -42,7 +42,7 @@ Eint grid::PhotonTestRestartInitialize(Eint level, Eint *NumberOfCellsSet) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }

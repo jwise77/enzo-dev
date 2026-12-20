@@ -6,10 +6,10 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC, intent(in) :: rank, n1, n2, n3, dir
+        integer(kind=4), intent(in) :: rank, n1, n2, n3, dir
         CMPLX_PREC, intent(inout) :: x(n1, n2, n3)
 
-        INTG_PREC :: n(3)
+        integer(kind=4) :: n(3)
         R_PREC :: factor
 
 !     write(*,*) 'NR_3D ',rank,n1,n2,n3,dir

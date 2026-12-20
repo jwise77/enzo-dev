@@ -26,14 +26,14 @@
 #include "LevelHierarchy.h"
 #include "Star.h"
 
-Eint RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                      Real dtLevelAbove, Eint level);
-Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars);
-Eint RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                    Star *AllStars);
+int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                     Real dtLevelAbove, int level);
+int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level, Star *AllStars);
+int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                   Star *AllStars);
 
-Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                              Star *&AllStars, Real dtLevelAbove) {
+int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                             Star *&AllStars, Real dtLevelAbove) {
   /* Return if this does not concern us */
   if (!RadiativeTransfer)
     return SUCCESS;

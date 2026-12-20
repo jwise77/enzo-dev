@@ -39,21 +39,21 @@
 
 /* function prototypes */
 
-Eint LoadBalanceHilbertCurve(grid *GridPointers[], Eint NumberOfGrids, Real *InputGridWork,
-                             Eint *NewProcessorNumber);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, Real *InputGridWork,
+                            int *NewProcessorNumber);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 double ReturnWallTime(void);
-void fpcol(float *x, Eint n, Eint m, FILE *log_fptr);
-void icol(Eint *x, Eint n, Eint m, FILE *log_fptr);
+void fpcol(float *x, int n, int m, FILE *log_fptr);
+void icol(int *x, int n, int m, FILE *log_fptr);
 
 std::int32_t _compare(const void *a, const void *b) {
   return (*(Real *)a - *(Real *)b);
 }
 
-Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberOfGrids,
-                                         Eint FirstTimeAfterRestart) {
+int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
+                                        int FirstTimeAfterRestart) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -70,12 +70,12 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
   /* Initialize */
 
   Real *NonZeroComputeTime, *ComputeTime;
-  Eint *NewProcessorNumber, *NonZeroList;
+  int *NewProcessorNumber, *NonZeroList;
   grid **NonZeroGrids;
 
-  Eint i, index, index2, lvl, proc, GridsMoved, TotalNumberOfGrids;
-  Eint NumberOfBaryonFields, Nonzero;
-  Eint FieldTypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  int i, index, index2, lvl, proc, GridsMoved, TotalNumberOfGrids;
+  int NumberOfBaryonFields, Nonzero;
+  int FieldTypes[MAX_NUMBER_OF_BARYON_FIELDS];
 
   GridsMoved = 0;
 
@@ -86,7 +86,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
   /* Allocate memory */
 
   ComputeTime = new Real[TotalNumberOfGrids];
-  NewProcessorNumber = new Eint[TotalNumberOfGrids];
+  NewProcessorNumber = new int[TotalNumberOfGrids];
 
   for (i = 0; i < TotalNumberOfGrids; i++)
     ComputeTime[i] = 0.0;
@@ -95,7 +95,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 
   NumberOfBaryonFields = Grids[0][0]->GridData->ReturnNumberOfBaryonFields();
   Grids[0][0]->GridData->ReturnFieldType(FieldTypes);
-  Eint RaySegNum = FindField(RaySegments, FieldTypes, NumberOfBaryonFields);
+  int RaySegNum = FindField(RaySegments, FieldTypes, NumberOfBaryonFields);
 
   index = 0;
   Nonzero = 0;
@@ -136,7 +136,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
      those grids.  Construct a contiguous grid list with work. */
 
     NonZeroComputeTime = new Real[Nonzero];
-    NonZeroList = new Eint[Nonzero];
+    NonZeroList = new int[Nonzero];
     for (i = 0, index = 0; i < TotalNumberOfGrids; i++)
       if (ComputeTime[i] > 0) {
         NonZeroComputeTime[index] = ComputeTime[i];
@@ -153,7 +153,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 
     /* Transfer grids from heavily-loaded processors. */
 
-    Eint *NonZeroProcs = new Eint[Nonzero];
+    int *NonZeroProcs = new int[Nonzero];
     LoadBalanceHilbertCurve(NonZeroGrids, Nonzero, NonZeroComputeTime, NonZeroProcs);
 
     // Change processor number in list.
@@ -170,7 +170,7 @@ Eint CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], Eint *NumberO
 #ifdef USE_MPI
   int Root = ROOT_PROCESSOR;
   int Count = TotalNumberOfGrids;
-  MPI_Bcast((void *)NewProcessorNumber, Count, enzo::mpi_type<Eint>(), Root, MPI_COMM_WORLD);
+  MPI_Bcast((void *)NewProcessorNumber, Count, enzo::mpi_type<int>(), Root, MPI_COMM_WORLD);
 #endif
 
   /* Now we know where the grids are going, transfer them. */

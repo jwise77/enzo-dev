@@ -31,14 +31,14 @@
 namespace {
 
 struct ExtBCFaceTable {
-  Eint btype[MAX_NUMBER_OF_BARYON_FIELDS];
+  int btype[MAX_NUMBER_OF_BARYON_FIELDS];
   Real sign[MAX_NUMBER_OF_BARYON_FIELDS];
 };
 
 }  // namespace
 
-Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
-  Eint dim, field;
+int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
+  int dim, field;
 
   /* Return if this doesn't concern us. */
 
@@ -91,7 +91,7 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   /* Compute offset from corner of domain. */
 
-  Eint GridOffset[MAX_DIMENSION];
+  int GridOffset[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     if (dim < GridRank)
       GridOffset[dim] = enzo::nint((GridLeftEdge[dim] - DomainLeftEdge[dim]) / CellWidth[dim][0]);
@@ -121,15 +121,15 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
       const bool touch_right =
           (Exterior->BoundaryDimension[dim] > 1 &&
            Exterior->BoundaryDimension[dim] - GridDimension[dim] == GridOffset[dim]);
-      const Eint vel_ft = (dim == 0) ? Velocity1 : ((dim == 1) ? Velocity2 : Velocity3);
-      for (Eint face = 0; face < 2 && can_run_gpu; face++) {
+      const int vel_ft = (dim == 0) ? Velocity1 : ((dim == 1) ? Velocity2 : Velocity3);
+      for (int face = 0; face < 2 && can_run_gpu; face++) {
         const bool touches = (face == 0) ? touch_left : touch_right;
         for (field = 0; field < NumberOfBaryonFields && can_run_gpu; field++) {
-          face_tbl[dim][face].btype[field] = static_cast<Eint>(periodic);
+          face_tbl[dim][face].btype[field] = static_cast<int>(periodic);
           face_tbl[dim][face].sign[field] = (FieldType[field] == vel_ft) ? Real(-1.0) : Real(1.0);
           if (!touches)
             continue;
-          const Eint bf = Exterior->ReturnFieldNum(FieldType[field]);
+          const int bf = Exterior->ReturnFieldNum(FieldType[field]);
           if (bf < 0 || bf >= Exterior->NumberOfBaryonFields) {
             can_run_gpu = false;
             break;
@@ -146,9 +146,9 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
           boundary_type first_bt = BoundaryUndefined;
           bool uniform = true;
           if (dim == 0) {
-            for (Eint k = 0; k < GridDimension[2] && uniform; k++) {
-              for (Eint j = 0; j < GridDimension[1] && uniform; j++) {
-                const Eint bidx =
+            for (int k = 0; k < GridDimension[2] && uniform; k++) {
+              for (int j = 0; j < GridDimension[1] && uniform; j++) {
+                const int bidx =
                     j + GridOffset[1] + (k + GridOffset[2]) * Exterior->BoundaryDimension[1];
                 const boundary_type bt = bt_arr[bidx];
                 if (first_bt == BoundaryUndefined)
@@ -158,9 +158,9 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
               }
             }
           } else if (dim == 1) {
-            for (Eint k = 0; k < GridDimension[2] && uniform; k++) {
-              for (Eint i = 0; i < GridDimension[0] && uniform; i++) {
-                const Eint bidx =
+            for (int k = 0; k < GridDimension[2] && uniform; k++) {
+              for (int i = 0; i < GridDimension[0] && uniform; i++) {
+                const int bidx =
                     i + GridOffset[0] + (k + GridOffset[2]) * Exterior->BoundaryDimension[0];
                 const boundary_type bt = bt_arr[bidx];
                 if (first_bt == BoundaryUndefined)
@@ -170,9 +170,9 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
               }
             }
           } else {
-            for (Eint j = 0; j < GridDimension[1] && uniform; j++) {
-              for (Eint i = 0; i < GridDimension[0] && uniform; i++) {
-                const Eint bidx =
+            for (int j = 0; j < GridDimension[1] && uniform; j++) {
+              for (int i = 0; i < GridDimension[0] && uniform; i++) {
+                const int bidx =
                     i + GridOffset[0] + (j + GridOffset[1]) * Exterior->BoundaryDimension[0];
                 const boundary_type bt = bt_arr[bidx];
                 if (first_bt == BoundaryUndefined)
@@ -187,7 +187,7 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
             can_run_gpu = false;
             break;
           }
-          face_tbl[dim][face].btype[field] = static_cast<Eint>(first_bt);
+          face_tbl[dim][face].btype[field] = static_cast<int>(first_bt);
           if (first_bt == outflow || first_bt == reflecting) {
             any_non_periodic = true;
           }
@@ -199,19 +199,19 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
       if (any_non_periodic) {
         this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         Real *slab = this->GetDeviceBaryonSlab();
-        const Eint fstride = this->GetBaryonFieldStride();
-        const Eint d0 = GridDimension[0];
-        const Eint d1 = GridDimension[1];
-        const Eint d2 = GridDimension[2];
-        const Eint s0 = GridStartIndex[0];
-        const Eint s1 = GridStartIndex[1];
-        const Eint s2 = GridStartIndex[2];
-        const Eint e0 = GridEndIndex[0];
-        const Eint e1 = GridEndIndex[1];
-        const Eint e2 = GridEndIndex[2];
-        const Eint nbf = NumberOfBaryonFields;
-        const Eint bt_reflect = static_cast<Eint>(reflecting);
-        const Eint bt_outflow = static_cast<Eint>(outflow);
+        const int fstride = this->GetBaryonFieldStride();
+        const int d0 = GridDimension[0];
+        const int d1 = GridDimension[1];
+        const int d2 = GridDimension[2];
+        const int s0 = GridStartIndex[0];
+        const int s1 = GridStartIndex[1];
+        const int s2 = GridStartIndex[2];
+        const int e0 = GridEndIndex[0];
+        const int e1 = GridEndIndex[1];
+        const int e2 = GridEndIndex[2];
+        const int nbf = NumberOfBaryonFields;
+        const int bt_reflect = static_cast<int>(reflecting);
+        const int bt_outflow = static_cast<int>(outflow);
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
 
@@ -223,26 +223,26 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
           if (touch_left) {
             const ExtBCFaceTable tbl = face_tbl[dim][0];
-            const Eint ng = GridStartIndex[dim];
+            const int ng = GridStartIndex[dim];
             if (ng > 0) {
-              const Eint nface =
+              const int nface =
                   (dim == 0) ? (ng * d1 * d2) : ((dim == 1) ? (d0 * ng * d2) : (d0 * d1 * ng));
-              const Eint total = nface * nbf;
-              enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-                const Eint f = idx / nface;
-                const Eint bt = tbl.btype[f];
+              const int total = nface * nbf;
+              enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+                const int f = idx / nface;
+                const int bt = tbl.btype[f];
                 if (bt != bt_reflect && bt != bt_outflow)
                   return;
                 const Real sgn = (bt == bt_reflect) ? tbl.sign[f] : Real(1.0);
-                const Eint rem = idx - f * nface;
+                const int rem = idx - f * nface;
                 const std::size_t fbase =
                     static_cast<std::size_t>(f) * static_cast<std::size_t>(fstride);
                 if (dim == 0) {
-                  const Eint k = rem / (ng * d1);
-                  const Eint rem2 = rem - k * ng * d1;
-                  const Eint j = rem2 / ng;
-                  const Eint i = rem2 - j * ng;
-                  const Eint si = (bt == bt_reflect) ? (2 * s0 - 1 - i) : s0;
+                  const int k = rem / (ng * d1);
+                  const int rem2 = rem - k * ng * d1;
+                  const int j = rem2 / ng;
+                  const int i = rem2 - j * ng;
+                  const int si = (bt == bt_reflect) ? (2 * s0 - 1 - i) : s0;
                   const std::size_t dst = fbase + static_cast<std::size_t>(i) +
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
@@ -251,11 +251,11 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
                 } else if (dim == 1) {
-                  const Eint k = rem / (d0 * ng);
-                  const Eint rem2 = rem - k * d0 * ng;
-                  const Eint j = rem2 / d0;
-                  const Eint i = rem2 - j * d0;
-                  const Eint sj = (bt == bt_reflect) ? (2 * s1 - 1 - j) : s1;
+                  const int k = rem / (d0 * ng);
+                  const int rem2 = rem - k * d0 * ng;
+                  const int j = rem2 / d0;
+                  const int i = rem2 - j * d0;
+                  const int sj = (bt == bt_reflect) ? (2 * s1 - 1 - j) : s1;
                   const std::size_t dst = fbase + static_cast<std::size_t>(i) +
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
@@ -264,11 +264,11 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
                 } else {
-                  const Eint k = rem / (d0 * d1);
-                  const Eint rem2 = rem - k * d0 * d1;
-                  const Eint j = rem2 / d0;
-                  const Eint i = rem2 - j * d0;
-                  const Eint sk = (bt == bt_reflect) ? (2 * s2 - 1 - k) : s2;
+                  const int k = rem / (d0 * d1);
+                  const int rem2 = rem - k * d0 * d1;
+                  const int j = rem2 / d0;
+                  const int i = rem2 - j * d0;
+                  const int sk = (bt == bt_reflect) ? (2 * s2 - 1 - k) : s2;
                   const std::size_t dst = fbase + static_cast<std::size_t>(i) +
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
@@ -283,27 +283,27 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
           if (touch_right) {
             const ExtBCFaceTable tbl = face_tbl[dim][1];
-            const Eint ng = GridDimension[dim] - GridEndIndex[dim] - 1;
+            const int ng = GridDimension[dim] - GridEndIndex[dim] - 1;
             if (ng > 0) {
-              const Eint nface =
+              const int nface =
                   (dim == 0) ? (ng * d1 * d2) : ((dim == 1) ? (d0 * ng * d2) : (d0 * d1 * ng));
-              const Eint total = nface * nbf;
-              enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-                const Eint f = idx / nface;
-                const Eint bt = tbl.btype[f];
+              const int total = nface * nbf;
+              enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+                const int f = idx / nface;
+                const int bt = tbl.btype[f];
                 if (bt != bt_reflect && bt != bt_outflow)
                   return;
                 const Real sgn = (bt == bt_reflect) ? tbl.sign[f] : Real(1.0);
-                const Eint rem = idx - f * nface;
+                const int rem = idx - f * nface;
                 const std::size_t fbase =
                     static_cast<std::size_t>(f) * static_cast<std::size_t>(fstride);
                 if (dim == 0) {
-                  const Eint k = rem / (ng * d1);
-                  const Eint rem2 = rem - k * ng * d1;
-                  const Eint j = rem2 / ng;
-                  const Eint ii = rem2 - j * ng;
-                  const Eint c = e0 + 1 + ii;
-                  const Eint si = (bt == bt_reflect) ? (e0 - ii) : e0;
+                  const int k = rem / (ng * d1);
+                  const int rem2 = rem - k * ng * d1;
+                  const int j = rem2 / ng;
+                  const int ii = rem2 - j * ng;
+                  const int c = e0 + 1 + ii;
+                  const int si = (bt == bt_reflect) ? (e0 - ii) : e0;
                   const std::size_t dst = fbase + static_cast<std::size_t>(c) +
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
@@ -312,12 +312,12 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
                 } else if (dim == 1) {
-                  const Eint k = rem / (d0 * ng);
-                  const Eint rem2 = rem - k * d0 * ng;
-                  const Eint jj = rem2 / d0;
-                  const Eint i = rem2 - jj * d0;
-                  const Eint c = e1 + 1 + jj;
-                  const Eint sj = (bt == bt_reflect) ? (e1 - jj) : e1;
+                  const int k = rem / (d0 * ng);
+                  const int rem2 = rem - k * d0 * ng;
+                  const int jj = rem2 / d0;
+                  const int i = rem2 - jj * d0;
+                  const int c = e1 + 1 + jj;
+                  const int sj = (bt == bt_reflect) ? (e1 - jj) : e1;
                   const std::size_t dst = fbase + static_cast<std::size_t>(i) +
                                           static_cast<std::size_t>(c) * d0 +
                                           static_cast<std::size_t>(k) * d0 * d1;
@@ -326,12 +326,12 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
                                           static_cast<std::size_t>(k) * d0 * d1;
                   slab[dst] = sgn * slab[src];
                 } else {
-                  const Eint k = rem / (d0 * d1);
-                  const Eint rem2 = rem - k * d0 * d1;
-                  const Eint j = rem2 / d0;
-                  const Eint i = rem2 - j * d0;
-                  const Eint c = e2 + 1 + k;
-                  const Eint sk = (bt == bt_reflect) ? (e2 - k) : e2;
+                  const int k = rem / (d0 * d1);
+                  const int rem2 = rem - k * d0 * d1;
+                  const int j = rem2 / d0;
+                  const int i = rem2 - j * d0;
+                  const int c = e2 + 1 + k;
+                  const int sk = (bt == bt_reflect) ? (e2 - k) : e2;
                   const std::size_t dst = fbase + static_cast<std::size_t>(i) +
                                           static_cast<std::size_t>(j) * d0 +
                                           static_cast<std::size_t>(c) * d0 * d1;
@@ -357,7 +357,7 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
       this->RequireOnHost(grp, enzo::target::AccessMode::kReadWrite);
     }
 
-    Eint ext_bc_failed = FALSE;
+    int ext_bc_failed = FALSE;
     enzo_omp::ParallelExceptionGuard exc_guard;
 #ifndef OOC_BOUNDARY
     [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
@@ -366,7 +366,7 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 #endif
 #endif
     for (field = 0; field < NumberOfBaryonFields; field++) {
-      if (exc_guard.run([&]() -> Eint {
+      if (exc_guard.run([&]() -> int {
 #ifdef OOC_BOUNDARY
             ExternalBoundaryField = field;
 #endif
@@ -424,10 +424,10 @@ Eint grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
         const FLOAT dr1 = DomainRightEdge[1];
         const FLOAT dl2 = DomainLeftEdge[2];
         const FLOAT dr2 = DomainRightEdge[2];
-        const Eint rank = GridRank;
+        const int rank = GridRank;
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint p) {
+        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int p) {
           if (dx[p] < dl0)
             dx[p] += (dr0 - dl0);
           if (dx[p] > dr0)

@@ -28,18 +28,18 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
-                  Eint NumberOfSubgrids[]) {
+int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                 int NumberOfSubgrids[]) {
   /* For each grid, create the subgrid list. */
 
   LCAPERF_START("CreateFluxes");  // create subgrid list
-  Eint grid1, counter, subgrid;
+  int grid1, counter, subgrid;
   HierarchyEntry *NextGrid;
-  Eint RefinementFactors[MAX_DIMENSION];
+  int RefinementFactors[MAX_DIMENSION];
 
   /* For each grid, compute the number of it's subgrids. */
 
-  Eint too_many_subgrids = 0;
+  int too_many_subgrids = 0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) private(NextGrid, counter)
 #endif

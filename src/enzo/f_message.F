@@ -24,7 +24,7 @@ c=======================================================================
 #include "fortran_types.def"
 
         CHARACTER sourcefile*(*)
-        INTG_PREC linenumber
+        integer(kind=4) linenumber
 
         CALL fc_error (sourcefile // char(0), linenumber)
 
@@ -44,7 +44,7 @@ c=======================================================================
 #include "fortran_types.def"
 
         CHARACTER sourcefile*(*)
-        INTG_PREC linenumber
+        integer(kind=4) linenumber
 
         CALL fc_warning (sourcefile // char(0), linenumber)
         return

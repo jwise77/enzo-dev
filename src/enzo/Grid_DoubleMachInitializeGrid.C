@@ -24,10 +24,10 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0) {
+int grid::DoubleMachInitializeGrid(Real d0, Real e0, Real u0, Real v0, Real w0) {
   /* declarations */
 
-  Eint index, i, j, k;
+  int index, i, j, k;
   Real xx;
 
   /* error check */

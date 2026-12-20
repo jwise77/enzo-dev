@@ -26,11 +26,10 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-Eint ActiveParticleType::DisableParticle(LevelHierarchyEntry *LevelArray[],
-                                         Eint NewProcessorNumber) {
-  Eint i, ID, NumberOfGrids, foundAP = FALSE;
+int ActiveParticleType::DisableParticle(LevelHierarchyEntry *LevelArray[], int NewProcessorNumber) {
+  int i, ID, NumberOfGrids, foundAP = FALSE;
   HierarchyEntry **Grids;
 
   NumberOfGrids = GenerateGridArray(LevelArray, this->level, &Grids);

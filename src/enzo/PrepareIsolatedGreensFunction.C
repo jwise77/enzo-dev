@@ -26,11 +26,11 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, Eint DomainDim[],
-                                   TopGridData *MetaData) {
+int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, int DomainDim[],
+                                  TopGridData *MetaData) {
   /* Declarations. */
 
-  Eint i, j, k, dim, GridRank = MetaData->TopGridRank;
+  int i, j, k, dim, GridRank = MetaData->TopGridRank;
   Real x, DomainCellSize;
 
   /* Create DomainDim and double it. */
@@ -71,7 +71,7 @@ Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, Eint Domai
 
   /* Compute size and allocate field with size of GravitatingMassField. */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GreensFunction->RegionDim[dim];
 
@@ -99,7 +99,7 @@ Eint PrepareIsolatedGreensFunction(region *GreensFunction, Eint proc, Eint Domai
 
   /* Set Greens' function. */
 
-  Eint n = 0, i1, j1, k1;
+  int n = 0, i1, j1, k1;
   Real xpos, ypos, zpos, r;
   for (k = 0; k < GreensFunction->RegionDim[2]; k++) {
     k1 = k + GreensFunction->StartIndex[2];

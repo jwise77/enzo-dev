@@ -23,13 +23,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::DetachForcingFromBaryonFields() {
+int grid::DetachForcingFromBaryonFields() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
   /* Detach RandomForcingFields from BaryonFields. */
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     BaryonField[NumberOfBaryonFields - dim - 1] = NULL;
     FieldType[NumberOfBaryonFields - dim - 1] = FieldUndefined;
   }

@@ -39,18 +39,18 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, double floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, double floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint ReadEquilibriumTable(char *name, FLOAT Time);
+int ReadEquilibriumTable(char *name, FLOAT Time);
 
-Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData, ExternalBoundary &Exterior) {
+int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData, ExternalBoundary &Exterior) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, i;
+  int dim, ret, i;
 
   /* make sure it is 3D */
 
@@ -71,14 +71,14 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
       GalaxySimulationDiskScaleHeightR, GalaxySimulationTruncationRadius,
       GalaxySimulationDiskDensityCap;
 
-  Eint GalaxySimulationDiskPressureBalance;
+  int GalaxySimulationDiskPressureBalance;
 
   double GalaxySimulationInitialTemperature, GalaxySimulationDarkMatterConcentrationParameter,
       GalaxySimulationInflowDensity;
 
   FLOAT GalaxySimulationInflowTime;
 
-  Eint GalaxySimulationGasHalo;
+  int GalaxySimulationGasHalo;
   double GalaxySimulationGasHaloScaleRadius, GalaxySimulationGasHaloDensity,
       GalaxySimulationGasHaloDensity2, GalaxySimulationGasHaloTemperature,
       GalaxySimulationGasHaloAlpha, GalaxySimulationGasHaloZeta, GalaxySimulationGasHaloZeta2,
@@ -86,11 +86,11 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
       GalaxySimulationGasHaloMetallicity, GalaxySimulationDiskMetallicityEnhancementFactor;
   char GalaxySimulationEquilibriumFile[MAX_LINE_LENGTH] = "equilibrium_table_50_027-Zsun.h5";
 
-  Eint GalaxySimulationGasHaloRotation;
+  int GalaxySimulationGasHaloRotation;
   double GalaxySimulationGasHaloRotationScaleVelocity, GalaxySimulationGasHaloRotationScaleRadius,
       GalaxySimulationGasHaloRotationIndex;
 
-  Eint GalaxySimulationRefineAtStart, GalaxySimulationUseMetallicityField;
+  int GalaxySimulationRefineAtStart, GalaxySimulationUseMetallicityField;
 
   /* Default Values */
 
@@ -286,7 +286,7 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   /* If requested, refine the grid to the desired level. */
 
   if (GalaxySimulationRefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, int child_level) {
           if (subgrid->GalaxySimulationInitializeGrid(
                   GalaxySimulationDiskRadius, GalaxySimulationGalaxyMass, GalaxySimulationGasMass,
                   GalaxySimulationDiskPosition, GalaxySimulationDiskScaleHeightz,
@@ -320,7 +320,7 @@ Eint GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   if (GalaxySimulationRPSWind > 0) {
     Exterior.Prepare(TopGrid.GridData);
 
-    const Eint MAX_BNDRY_VARS = 6;
+    const int MAX_BNDRY_VARS = 6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     InflowValue[0] = GalaxySimulationRPSWindDensity;
     const Real wind_etherm =

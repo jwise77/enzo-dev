@@ -19,7 +19,7 @@
 #include "EnzoParamIO.h"
 #include "units.h"
 
-Eint WriteUnits(FILE *fptr) {
+int WriteUnits(FILE *fptr) {
   /* write output to file */
 
   enzo::write_param_full(fptr, "MassUnits", GlobalMassUnits);

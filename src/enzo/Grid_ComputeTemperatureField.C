@@ -41,7 +41,7 @@
 
 /* function prototypes */
 
-Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
+int grid::ComputeTemperatureField(Real *temperature, int IncludeCRs) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -70,11 +70,11 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
     return FAIL;
   }
 
-  const Eint size = this->GetGridSize();
+  const int size = this->GetGridSize();
 
   /* Find Density, if possible. */
 
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
   if (DensNum < 0) {
     if (enzo_omp::in_parallel()) {
       enzo::print(stderr, "Cannot find density.\n");
@@ -85,14 +85,14 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   /* Find metal field */
 
-  Eint MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+  int MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
   if (MetalNum == -1)
     MetalNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
   const bool MetalFieldPresent = (MetalNum != -1);
   const Real inv_metal_mol = Real(1.0) / Real(MU_METAL);
 
   if (ProblemType == 60 || ProblemType == 61) {  //AK
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       if (BaryonField[DensNum][i] <= 0.0)
         temperature[i] = 1.0;
       else
@@ -116,7 +116,7 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
   if (ProblemType == 31 &&
       this->_GalaxySimulationInitialization == 1) {  // hardcode mu=0.6 for ICs only
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       temperature[i] =
           enzo::eos::apply_floor(TemperatureUnits * temperature[i] * Real(0.6) /
                                      enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
@@ -131,7 +131,7 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
     /* If the multi-species flag is not set,
        Compute temperature T = p/d and assume mu = Mu (global data). */
 
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       temperature[i] =
           enzo::eos::apply_floor(TemperatureUnits * temperature[i] * mol_weight /
                                      enzo::eos::apply_floor(BaryonField[DensNum][i], tiny_number),
@@ -147,7 +147,7 @@ Eint grid::ComputeTemperatureField(Real *temperature, Eint IncludeCRs) {
 
     /* Compute temperature with mu calculated directly. */
 
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       Real number_density =
           0.25 * (BaryonField[sp_ctx.species.HeI][i] + BaryonField[sp_ctx.species.HeII][i] +
                   BaryonField[sp_ctx.species.HeIII][i]) +

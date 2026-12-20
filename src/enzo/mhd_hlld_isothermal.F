@@ -13,7 +13,7 @@ c     --- dcc
 c     --- /dcc
         R_PREC U(7),F(7),UL(7),UR(7)
 
-        INTG_PREC i
+        integer(kind=4) i
         R_PREC Uhll(7),Fhll(7)
         R_PREC FL(7),FR(7)
         R_PREC SL,SR,SL_rot,SR_rot
@@ -28,8 +28,8 @@ c     --- /dcc
         R_PREC f2,f3,X,g3,g4,g5,g6
         R_PREC S1L, S1R, S2L, S2R
 
-        INTG_PREC test_flag
-        INTG_PREC m
+        integer(kind=4) test_flag
+        integer(kind=4) m
 
         a=a1
 

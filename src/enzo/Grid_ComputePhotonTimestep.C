@@ -37,7 +37,7 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
 Real grid::ComputePhotonTimestep() {
   /* Return if this doesn't concern us. */
@@ -55,7 +55,7 @@ Real grid::ComputePhotonTimestep() {
   Real dtParticles = huge_number;
   Real dtExpansion = huge_number;
   Real dtAcceleration = huge_number;
-  Eint dim, i, result;
+  int dim, i, result;
 
   const auto units = this->BuildUnitContext();
   const Real VelocityUnits = units.VelocityUnits;
@@ -64,7 +64,7 @@ Real grid::ComputePhotonTimestep() {
 
   /* Compute the field size. */
 
-  const Eint size = this->GetGridSize();
+  const int size = this->GetGridSize();
   enzo::ScratchScope scratch;
 
   /* GPU-resident fast path: reuse GPU ComputeTimeStep() when hydro is active
@@ -98,7 +98,7 @@ Real grid::ComputePhotonTimestep() {
   if (NumberOfBaryonFields > 0) {
     /* Find fields: density, total energy, velocity1-3. */
 
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
         FAIL) {
       enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
@@ -116,7 +116,7 @@ Real grid::ComputePhotonTimestep() {
     }
 
 #ifdef UNUSED
-    Eint Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
+    int Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
     for (dim = 0; dim < GridRank; dim++)
       TempInt[dim] = GridDimension[dim] - 1;
 #endif /* UNUSED */
@@ -126,10 +126,10 @@ Real grid::ComputePhotonTimestep() {
     enzo::hydro::calc_dt_host(
         GridRank, GridDimension[0], GridDimension[1], GridDimension[2], GridStartIndex[0],
         GridEndIndex[0], GridStartIndex[1], GridEndIndex[1], GridStartIndex[2], GridEndIndex[2],
-        static_cast<Eint>(HydroMethod), ZEUSQuadraticArtificialViscosity, CellWidth[0],
-        CellWidth[1], CellWidth[2], GridVelocity[0], GridVelocity[1], GridVelocity[2], Gamma,
-        PressureFree, afloat, BaryonField[DensNum], pressure_field, BaryonField[Vel1Num],
-        BaryonField[Vel2Num], BaryonField[Vel3Num], dtBaryons, dtViscous);
+        static_cast<int>(HydroMethod), ZEUSQuadraticArtificialViscosity, CellWidth[0], CellWidth[1],
+        CellWidth[2], GridVelocity[0], GridVelocity[1], GridVelocity[2], Gamma, PressureFree,
+        afloat, BaryonField[DensNum], pressure_field, BaryonField[Vel1Num], BaryonField[Vel2Num],
+        BaryonField[Vel3Num], dtBaryons, dtViscous);
 
     /* Multiply resulting dt by CourantSafetyNumber (for extra safety!). */
 
@@ -186,7 +186,7 @@ Real grid::ComputePhotonTimestep() {
 
 #ifdef UNUSED
   Real mindtNOstars;  // Myr
-  const Eint NumberOfStepsInLifetime = 5;
+  const int NumberOfStepsInLifetime = 5;
   Real dtStar = huge_number;
 
   if (STARFEED_METHOD(POP3_STAR))
@@ -210,14 +210,14 @@ Real grid::ComputePhotonTimestep() {
   Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
-    Eint RPresNum1, RPresNum2, RPresNum3;
+    int RPresNum1, RPresNum2, RPresNum3;
     if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) == FAIL) {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.\n");
     }
 
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        Eint idx = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        int idx = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
         for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, idx++)
           for (dim = 0; dim < GridRank; dim++) {
             dtTemp =

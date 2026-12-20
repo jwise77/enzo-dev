@@ -31,11 +31,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData)
+int ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData)
 
 {
   //Lets Assume the shear is in the y direction and the x direction is radial
@@ -51,8 +51,8 @@ Eint ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   Real ThermalMagneticRatio = 400;
   Real FluctuationAmplitudeFraction = 0.1;
   Real ShearingGeometry = 2.0;
-  Eint InitialMagneticFieldConfiguration = 0;
-  Eint RefineAtStart = 1;
+  int InitialMagneticFieldConfiguration = 0;
+  int RefineAtStart = 1;
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
     /* read parameters */
@@ -74,7 +74,7 @@ Eint ShearingBox2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     opts.project_to_parent = false;
     if (enzo::init::RefineHierarchyAtStart(
             MetaData, TopGrid,
-            [&](grid *subgrid, Eint /*child_level*/) {
+            [&](grid *subgrid, int /*child_level*/) {
               if (subgrid->ShearingBox2DInitializeGrid(
                       ThermalMagneticRatio, FluctuationAmplitudeFraction, ShearingGeometry,
                       InitialMagneticFieldConfiguration) == FAIL) {

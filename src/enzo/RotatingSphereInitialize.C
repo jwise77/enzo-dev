@@ -31,8 +31,8 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData) {
+int RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData) {
   if (debug) {
     enzo::print("Entering RotatingSphereInitialize\n");
     fflush(stdout);
@@ -56,13 +56,13 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   Real RotatingSphereExternalTemperature;
   Real RotatingSphereSpinParameter;
   Real RotatingSphereAngularMomentumExponent;
-  Eint RotatingSphereUseTurbulence;
+  int RotatingSphereUseTurbulence;
   Real RotatingSphereTurbulenceRMS;
   Real RotatingSphereRedshift;
 
   // Local variable declarations
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   // Initialize parameters to default values
   RotatingSphereNFWMass = 1.0e7;
@@ -249,11 +249,11 @@ Eint RotatingSphereInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   }
 
   // If desired, refine the grid during initialization
-  Eint RotatingSphereRefineAtStart = 1;
+  int RotatingSphereRefineAtStart = 1;
 
   if (RotatingSphereRefineAtStart) {
     if (enzo::init::RefineHierarchyAtStart(
-            MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+            MetaData, TopGrid, [&](grid *subgrid, int /*child_level*/) {
               subgrid->RotatingSphereInitializeGrid(
                   RotatingSphereNFWMass, RotatingSphereNFWConcentration, RotatingSphereCoreRadius,
                   RotatingSphereCentralDensity, RotatingSphereCoreDensityExponent,

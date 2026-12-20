@@ -37,7 +37,7 @@
 #include "fortran_types.def"
 !  Arguments
 
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke, nratec,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke, nratec,
      &          iexpand, ispecies, idim
         R_PREC    aye, temstart, temend,
      &          utem, uxyz, uaye, urho, utim
@@ -55,19 +55,19 @@
 
 !  Locals
 
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
         R_PREC trad, zr, logtem0, logtem9, dlogtem
         real*8 coolunit, dbase1, tbase1, xbase1
 
 !  Slice locals
 
-        INTG_PREC indixe(in)
+        integer(kind=4) indixe(in)
         R_PREC t1(in), t2(in), logtem(in), tdef(in),
      &       tgas(in), tdust(in), nh(in), gasgr(in)
 
 !  Iteration mask for multi_cool
 
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -126,7 +126,7 @@
 !     Compute index into the table and precompute parts of linear interp
 
               indixe(i) = min(nratec-1,
-     &             max(1,int((logtem(i)-logtem0)/dlogtem,IKIND)+1))
+     &             max(1,int((logtem(i)-logtem0)/dlogtem,4)+1))
               t1(i) = (logtem0 + (indixe(i) - 1)*dlogtem)
               t2(i) = (logtem0 + (indixe(i)    )*dlogtem)
               tdef(i) = (logtem(i) - t1(i)) / (t2(i) - t1(i))

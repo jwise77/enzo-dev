@@ -28,7 +28,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 
-void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID, Eint level,
+void grid::ConvertToNumpy(int GridID, PyArrayObject *container[], int ParentID, int level,
                           FLOAT WriteTime) {
   const char *ParticlePositionLabel[] = {"particle_position_x", "particle_position_y",
                                          "particle_position_z"};
@@ -53,10 +53,10 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
 
   if (ProcessorNumber == MyProcessorNumber) {
     this->RequireOnHost(enzo::target::kAllFields, enzo::target::AccessMode::kReadWrite);
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    Eint DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
+    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
         HDINum;
-    Eint field, dim;
+    int field, dim;
     FLOAT a = 1.0, dadt;
 
     /* Find fields: density, total energy, velocity1-3. */
@@ -79,7 +79,7 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
     grid_data = PyDict_New();
     old_grid_data = PyDict_New();
     PyArrayObject *dataset;
-    Eint nd = 3;
+    int nd = 3;
     npy_intp dims[3];
     dims[0] = GridDimension[2];
     dims[1] = GridDimension[1];
@@ -146,7 +146,7 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
       /* Star particle attributes */
       if (StarParticleCreation > 0) {
         /* Type */
-        dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<Eint>(),
+        dataset = (PyArrayObject *)PyArray_SimpleNewFromData(1, dims, enzo::numpy_type<int>(),
                                                              ParticleType);
         PyDict_SetItemString(grid_data, "particle_type", (PyObject *)dataset);
         Py_DECREF(dataset);
@@ -185,34 +185,34 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
     Py_DECREF(old_grid_data);
     Py_DECREF(grid_id); /* Decref our grid_id */
   }
-  Eint j = 0;
+  int j = 0;
   /* Fill our hierarchy information */
-  for (Eint i = 0; i < 3; i++) {
-    *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, i) = (Eint)this->GridDimension[i];
+  for (int i = 0; i < 3; i++) {
+    *(int *)PyArray_GETPTR2(container[j], GridID - 1, i) = (int)this->GridDimension[i];
   }
   j++;
 
-  for (Eint i = 0; i < 3; i++) {
-    *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, i) = (Eint)this->GridStartIndex[i];
+  for (int i = 0; i < 3; i++) {
+    *(int *)PyArray_GETPTR2(container[j], GridID - 1, i) = (int)this->GridStartIndex[i];
   }
   j++;
 
-  for (Eint i = 0; i < 3; i++) {
-    *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, i) = (Eint)this->GridEndIndex[i];
+  for (int i = 0; i < 3; i++) {
+    *(int *)PyArray_GETPTR2(container[j], GridID - 1, i) = (int)this->GridEndIndex[i];
   }
   j++;
 
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     *(Coord *)PyArray_GETPTR2(container[j], GridID - 1, i) = (Coord)this->GridLeftEdge[i];
   }
   j++;
 
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     *(Coord *)PyArray_GETPTR2(container[j], GridID - 1, i) = (Coord)this->GridRightEdge[i];
   }
   j++;
 
-  *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Eint)level;
+  *(int *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (int)level;
   j++;
 
   *(Coord *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Coord)this->Time;
@@ -221,13 +221,13 @@ void grid::ConvertToNumpy(Eint GridID, PyArrayObject *container[], Eint ParentID
   *(Coord *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Coord)this->OldTime;
   j++;
 
-  *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Eint)this->ProcessorNumber;
+  *(int *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (int)this->ProcessorNumber;
   j++;
 
-  *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Eint)this->ReturnNumberOfParticles();
+  *(int *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (int)this->ReturnNumberOfParticles();
   j++;
 
-  *(Eint *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (Eint)ParentID;
+  *(int *)PyArray_GETPTR2(container[j], GridID - 1, 0) = (int)ParentID;
   j++;
 }
 #endif

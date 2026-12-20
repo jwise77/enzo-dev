@@ -31,13 +31,13 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                           TopGridData &MetaData, ExternalBoundary &Exterior) {
+int ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                          ExternalBoundary &Exterior) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION],
-                 ShockInABoxDirection;
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION],
+                ShockInABoxDirection;
   Real ShockInABoxDensity[2], ShockInABoxPressure[2], ShockInABoxVelocity[2];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 
@@ -148,17 +148,17 @@ Eint ShockInABoxInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   const enzo::init::FieldSchema schema =
       enzo::init::BuildHydroShockTubesFieldSchema(TopGrid.GridData->GetGridRank());
   enzo::init::RegisterGlobalFieldSchema(schema, false);
-  const Eint labelCounter = schema.count();
-  const Eint DensNum = schema.find_or_zero(Density);
-  const Eint Vel1Num = schema.find_or_zero(Velocity1);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
+  const int labelCounter = schema.count();
+  const int DensNum = schema.find_or_zero(Density);
+  const int Vel1Num = schema.find_or_zero(Velocity1);
+  const int TENum = schema.find_or_zero(TotalEnergy);
 
   /* Initialize the exterior. */
 
   Exterior.Prepare(TopGrid.GridData);
 
   Real InflowValue[MAX_NUMBER_OF_BARYON_FIELDS], Dummy[MAX_NUMBER_OF_BARYON_FIELDS];
-  for (Eint j = 0; j < labelCounter; j++) {
+  for (int j = 0; j < labelCounter; j++) {
     InflowValue[j] = 0.0;
     Dummy[j] = 0.0;
   }

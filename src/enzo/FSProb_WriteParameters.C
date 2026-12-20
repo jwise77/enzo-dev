@@ -21,7 +21,7 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-Eint FSProb::WriteParameters(FILE *fptr) {
+int FSProb::WriteParameters(FILE *fptr) {
   //   if (debug)  printf("Entering FSProb::WriteParameters routine\n");
 
   // set restart initial time step to current time step

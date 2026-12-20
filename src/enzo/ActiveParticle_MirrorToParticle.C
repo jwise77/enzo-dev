@@ -29,7 +29,7 @@ void ActiveParticleType::MirrorToParticle(void) {
   CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   const double Msun = enzo::phys::SolarMass;
-  Eint i, dim, place = -1;
+  int i, dim, place = -1;
   Real MassConversion;
 
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;

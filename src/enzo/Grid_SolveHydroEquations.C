@@ -39,18 +39,18 @@
 
 #ifdef PPM_LR
 extern "C" void FORTRAN_NAME(ppm_lr)(
-    Real *d, Real *E, Real *u, Real *v, Real *w, Real *ge, Eint *grav, Real *gr_ax, Real *gr_ay,
-    Real *gr_az, Real *gamma, Real *dt, Eint *cycle_number, Real dx[], Real dy[], Real dz[],
-    Eint *rank, Eint *in, Eint *jn, Eint *kn, Eint is[], Eint ie[], Real gridvel[], Eint *flatten,
-    Eint *ipresfree, Eint *diff, Eint *steepen, Eint *idual, Real *eta1, Real *eta2,
-    Eint *num_subgrids, Eint leftface[], Eint rightface[], Eint istart[], Eint iend[],
-    Eint jstart[], Eint jend[], Real *standard, Eint dindex[], Eint Eindex[], Eint uindex[],
-    Eint vindex[], Eint windex[], Eint geindex[], Real *temp, Eint *ncolour, Real *colourpt,
-    Eint *coloff, Eint colindex[], Eint *ifloat_size);
+    Real *d, Real *E, Real *u, Real *v, Real *w, Real *ge, int *grav, Real *gr_ax, Real *gr_ay,
+    Real *gr_az, Real *gamma, Real *dt, int *cycle_number, Real dx[], Real dy[], Real dz[],
+    int *rank, int *in, int *jn, int *kn, int is[], int ie[], Real gridvel[], int *flatten,
+    int *ipresfree, int *diff, int *steepen, int *idual, Real *eta1, Real *eta2, int *num_subgrids,
+    int leftface[], int rightface[], int istart[], int iend[], int jstart[], int jend[],
+    Real *standard, int dindex[], int Eindex[], int uindex[], int vindex[], int windex[],
+    int geindex[], Real *temp, int *ncolour, Real *colourpt, int *coloff, int colindex[],
+    int *ifloat_size);
 #endif /* PPM_LR */
 
-Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
-                               Eint level) {
+int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],
+                              int level) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber || !UseHydro)
@@ -73,7 +73,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* initialize */
 
     // MAX_COLOR is defined in fortran.def
-    Eint dim, i, field, size, colnum[MAX_COLOR];
+    int dim, i, field, size, colnum[MAX_COLOR];
     std::int64_t GridGlobalStart[MAX_DIMENSION];
     FLOAT a = 1, dadt;
 
@@ -85,7 +85,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* If multi-species being used, then treat them as colour variables
        (note: the solver has been modified to treat these as density vars). */
 
-    Eint NumberOfColours = 0, ColourNum;
+    int NumberOfColours = 0, ColourNum;
 
     // use different color fields for RadiativeTransferFLD problems
     //   first, the standard Enzo color field advection
@@ -155,7 +155,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Add "real" colour fields (metallicity, etc.) as colour variables. */
 
-    Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+    int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
         MetalIINum;
 
     if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
@@ -187,12 +187,12 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     if (TestProblemData.GloverChemistryModel) {
       // Declarations for Simon Glover's cooling.
-      Eint HINum, HIINum, HeINum, HeIINum, HeIIINum, H2INum, DINum, DIINum, HDINum;
+      int HINum, HIINum, HeINum, HeIINum, HeIIINum, H2INum, DINum, DIINum, HDINum;
 
-      Eint CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, CH3IINum,
+      int CINum, CIINum, OINum, OIINum, SiINum, SiIINum, SiIIINum, CHINum, CH2INum, CH3IINum,
           C2INum, COINum, HCOIINum, OHINum, H2OINum, O2INum;
 
-      Eint GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
+      int GCM = TestProblemData.GloverChemistryModel;  // purely for convenience
 
       if (IdentifyGloverSpeciesFields(HIINum, HINum, H2INum, DINum, DIINum, HDINum, HeINum, HeIINum,
                                       HeIIINum, CINum, CIINum, OINum, OIINum, SiINum, SiIINum,
@@ -246,7 +246,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Add Cosmic Ray Energy Density as a colour variable. */
     if (CRModel) {
-      Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+      int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
                                            CRNum) == FAIL)
         ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -256,7 +256,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     /* Add shock variables as a colour variable. */
 
     if (ShockMethod) {
-      Eint MachNum, PSTempNum, PSDenNum;
+      int MachNum, PSTempNum, PSDenNum;
 
       if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
         ENZO_FAIL("Error in IdentifyShockSpeciesFields.")
@@ -270,7 +270,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
     }
     /* Determine if Gamma should be a scalar or a field. */
 
-    Eint UseGammaField = FALSE;
+    int UseGammaField = FALSE;
     Real *GammaField = NULL;
     if (HydroMethod == Zeus_Hydro && MultiSpecies > 1) {
       UseGammaField = TRUE;
@@ -285,7 +285,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Set lowest level flag (used on Zeus hydro). */
 
-    Eint LowestLevel = (level > MaximumRefinementLevel - 1) ? TRUE : FALSE;
+    int LowestLevel = (level > MaximumRefinementLevel - 1) ? TRUE : FALSE;
 
     /* Set minimum support (used natively in zeus hydro). */
 
@@ -345,7 +345,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     /* Prepare Gravity. */
 
-    Eint GravityOn = 0;
+    int GravityOn = 0;
     if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity)
       GravityOn = 1;
 #ifdef TRANSFER
@@ -477,8 +477,8 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
 
     if (use_gpu_ppm && (OutputOnDensity == 1 || StopFirstTimeAtDensity > 0. ||
                         StopFirstTimeAtMetalEnrichedDensity > 0.)) {
-      Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
-      Eint MetalNum = -1, SNColourNum = -1;
+      int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+      int MetalNum = -1, SNColourNum = -1;
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
         MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
         SNColourNum = FindField(SNColour, FieldType, NumberOfBaryonFields);
@@ -494,7 +494,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
       pol.allow_gpu = true;
       const Real max_d = enzo::exec::parallel_reduce_max<Real>(
           size, CurrentMaximumDensity, pol,
-          [=](Eint i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
+          [=](int i_cell) noexcept -> Real { return d_dens[static_cast<std::size_t>(i_cell)]; });
       CurrentMaximumDensity = enzo::max(CurrentMaximumDensity, max_d);
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
         const Real *d_m1 =
@@ -504,7 +504,7 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
                                : nullptr;
         const Real thresh = EnrichedMetalFraction;
         const Real max_md = enzo::exec::parallel_reduce_max<Real>(
-            size, CurrentMaximumMetalEnrichedDensity, pol, [=](Eint i_cell) noexcept -> Real {
+            size, CurrentMaximumMetalEnrichedDensity, pol, [=](int i_cell) noexcept -> Real {
               const std::size_t idx = static_cast<std::size_t>(i_cell);
               const Real d = d_dens[idx];
               const Real m = ((d_m1 != nullptr) ? d_m1[idx] : Real(0.0)) +
@@ -527,19 +527,19 @@ Eint grid::SolveHydroEquations(Eint CycleNumber, Eint NumberOfSubgrids, fluxes *
   return SUCCESS;
 }
 
-Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[], Eint level,
-                                 std::int64_t GridGlobalStart[MAX_DIMENSION],
-                                 Real *CellWidthTemp[MAX_DIMENSION], Eint &GravityOn,
-                                 Eint &NumberOfColours, Eint colnum[],
-                                 Real &MinimumSupportEnergyCoefficient) {
+int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], int level,
+                                std::int64_t GridGlobalStart[MAX_DIMENSION],
+                                Real *CellWidthTemp[MAX_DIMENSION], int &GravityOn,
+                                int &NumberOfColours, int colnum[],
+                                Real &MinimumSupportEnergyCoefficient) {
   if (ProcessorNumber != MyProcessorNumber || !UseHydro || NumberOfBaryonFields == 0)
     return SUCCESS;
 
-  Eint dim, i, j;
+  int dim, i, j;
   FLOAT a = 1, dadt;
 
   NumberOfColours = 0;
-  Eint ColourNum;
+  int ColourNum;
 
   if (MultiSpecies > 0 && RadiativeTransferFLD != 2) {
     NumberOfColours = 6 + 3 * (MultiSpecies - 1);
@@ -562,7 +562,7 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     NumberOfColours++;
   }
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
       MetalIINum;
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
@@ -588,7 +588,7 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
     colnum[NumberOfColours++] = Galaxy2ColourNum;
 
   if (CRModel) {
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
         FAIL)
       return FAIL;
@@ -596,7 +596,7 @@ Eint grid::PreparePPM_DE_Context(Eint NumberOfSubgrids, fluxes *SubgridFluxes[],
   }
 
   if (ShockMethod) {
-    Eint MachNum, PSTempNum, PSDenNum;
+    int MachNum, PSTempNum, PSDenNum;
     if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL)
       return FAIL;
     colnum[NumberOfColours++] = MachNum;

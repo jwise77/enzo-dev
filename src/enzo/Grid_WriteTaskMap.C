@@ -24,11 +24,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-Eint grid::WriteTaskMap(FILE *fptr, char *base_name, Eint grid_id) {
+int grid::WriteTaskMap(FILE *fptr, char *base_name, int grid_id) {
   /*
   int crap1 = MyProcessorNumber;
   int crap2 = this->ProcessorNumber;

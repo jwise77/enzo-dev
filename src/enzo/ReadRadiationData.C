@@ -25,13 +25,13 @@
 /* function prototypes */
 
 extern "C" void FORTRAN_NAME(calc_photo_rates)(
-    Eint *NFREQ, Real *FREQDEL, Eint *iradshield, Real *aye, Real *SIGH, Real *SIGHE, Real *SIGHE2,
+    int *NFREQ, Real *FREQDEL, int *iradshield, Real *aye, Real *SIGH, Real *SIGHE, Real *SIGHE2,
     Real *INUTOT, Real *PHTH, Real *PHTHE, Real *PHTHE2, Real *EXRY, Real *TXRY, Real *PHTLAMH,
     Real *PHTLAMHE, Real *PHTLAMHE2, Real *AVGSIGH, Real *AVGSIGHE, Real *AVGSIGHE2, Real *AVGSIGHP,
     Real *AVGSIGHEP, Real *AVGSIGHE2P, Real *utim, Real *uxyz, Real *urho, Real *uaye);
 
-Eint ReadRadiationData(FILE *fptr) {
-  Eint i;
+int ReadRadiationData(FILE *fptr) {
+  int i;
 
   /* read in scalar data. */
 

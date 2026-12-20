@@ -15,10 +15,10 @@
   (a) = (b);        \
   (b) = tempi;
 
-Real selectb(unsigned long k, unsigned long n, Real arr[], Eint ind[]) {
+Real selectb(unsigned long k, unsigned long n, Real arr[], int ind[]) {
   unsigned long i, ir, j, l, mid;
   Real a, temp;
-  Eint ai, tempi;
+  int ai, tempi;
 
   l = 1;
   ir = n;

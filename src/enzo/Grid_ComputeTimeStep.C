@@ -46,13 +46,12 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion);
 
 extern "C" void FORTRAN_NAME(mhd_dt)(Real *bxc, Real *byc, Real *bzc, Real *vx, Real *vy, Real *vz,
                                      Real *d, Real *p, Real *gamma, Real *dt, FLOAT *dx, FLOAT *dy,
-                                     FLOAT *dz, Eint *idim, Eint *jdim, Eint *kdim, Eint *rank,
-                                     Eint *i1, Eint *i2, Eint *j1, Eint *j2, Eint *k1, Eint *k2,
-                                     Real *eng);
+                                     FLOAT *dz, int *idim, int *jdim, int *kdim, int *rank, int *i1,
+                                     int *i2, int *j1, int *j2, int *k1, int *k2, Real *eng);
 
 namespace {
 
@@ -69,7 +68,7 @@ bool can_use_fast_cfl_path() noexcept {
   return true;
 }
 
-enzo::eos::EOSParams make_cfl_eos_params(Eint rank, Real TempUnits, Real VelUnits, Real DensUnits) {
+enzo::eos::EOSParams make_cfl_eos_params(int rank, Real TempUnits, Real VelUnits, Real DensUnits) {
   return enzo::eos::make_cell_eos_params_with_units(rank, static_cast<double>(DensUnits),
                                                     static_cast<double>(VelUnits), TempUnits);
 }
@@ -81,9 +80,9 @@ inline Real mhd_fast_speed(Real bcomp, Real rho, Real cs2, Real temp1) noexcept 
   return enzo::sqrt(Real(0.5) * (temp1 + enzo::sqrt(disc)));
 }
 
-inline Real compute_cell_cfl_dt(const Real *bslab, Eint fstride, std::size_t cell, Eint d0, Eint d1,
-                                Eint i, Eint j, Eint k, Eint e0, Eint e1, Eint e2, FLOAT dx,
-                                FLOAT dy, FLOAT dz, Real afloat, Real vgx, Real vgy, Real vgz,
+inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell, int d0, int d1,
+                                int i, int j, int k, int e0, int e1, int e2, FLOAT dx, FLOAT dy,
+                                FLOAT dz, Real afloat, Real vgx, Real vgy, Real vgz,
                                 Real cfl_safety, Real zeus_c2, Real huge_v,
                                 enzo::eos::FieldIndexBundle fb, enzo::eos::EOSParams ep) noexcept {
   const Real tiny_v = ep.tiny_val;
@@ -246,7 +245,7 @@ Real grid::ComputeTimeStep() {
   Real dtCR = huge_number;
   Real dtGasDrag = huge_number;
   Real dtCooling = huge_number;
-  Eint dim, i, j, k, index;
+  int dim, i, j, k, index;
   Real dtQuantum = huge_number;  //FDM
 
   const auto units = this->BuildUnitContext();
@@ -257,7 +256,7 @@ Real grid::ComputeTimeStep() {
 
   /* Compute the field size. */
 
-  const Eint size = this->GetGridSize();
+  const int size = this->GetGridSize();
   enzo::ScratchScope scratch;
 
   /* Fast single-source device CFL path (0 B bulk D2H, scalar min reduction only). */
@@ -270,10 +269,10 @@ Real grid::ComputeTimeStep() {
     if (NumberOfBaryonFields > 0) {
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const Real *d_bslab = this->GetDeviceBaryonSlab();
-      const Eint fstride = this->GetBaryonFieldStride();
+      const int fstride = this->GetBaryonFieldStride();
       enzo::eos::FieldIndexBundle fb{};
-      Eint d_num = 0, ge_num = 0, v1_num = 0, v2_num = 0, v3_num = 0, te_num = 0;
-      Eint b1_num = 0, b2_num = 0, b3_num = 0, phi_num = 0;
+      int d_num = 0, ge_num = 0, v1_num = 0, v2_num = 0, v3_num = 0, te_num = 0;
+      int b1_num = 0, b2_num = 0, b3_num = 0, phi_num = 0;
       this->IdentifyPhysicalQuantities(d_num, ge_num, v1_num, v2_num, v3_num, te_num, b1_num,
                                        b2_num, b3_num, phi_num);
       fb.dens = d_num;
@@ -286,13 +285,13 @@ Real grid::ComputeTimeStep() {
       fb.b2 = b2_num;
       fb.b3 = b3_num;
       if (CRModel) {
-        Eint cr_num = 0;
+        int cr_num = 0;
         this->IdentifyPhysicalQuantities(d_num, ge_num, v1_num, v2_num, v3_num, te_num, cr_num);
         fb.cr = cr_num;
       }
       if (MultiSpecies > 1) {
-        Eint de = 0, hi = 0, hii = 0, hei = 0, heii = 0, heiii = 0;
-        Eint hm = 0, h2i = 0, h2ii = 0, di = 0, dii = 0, hdi = 0;
+        int de = 0, hi = 0, hii = 0, hei = 0, heii = 0, heiii = 0;
+        int hm = 0, h2i = 0, h2ii = 0, di = 0, dii = 0, hdi = 0;
         this->IdentifySpeciesFields(de, hi, hii, hei, heii, heiii, hm, h2i, h2ii, di, dii, hdi);
         fb.de = de;
         fb.hi = hi;
@@ -305,21 +304,21 @@ Real grid::ComputeTimeStep() {
       }
       const enzo::eos::EOSParams ep = make_cfl_eos_params(GridRank, units.TemperatureUnits,
                                                           units.VelocityUnits, units.DensityUnits);
-      const Eint d0 = GridDimension[0];
-      const Eint d1 = GridDimension[1];
-      const Eint d2 = GridDimension[2];
+      const int d0 = GridDimension[0];
+      const int d1 = GridDimension[1];
+      const int d2 = GridDimension[2];
       const bool full_grid = (HydroMethod == HD_RK || HydroMethod == MHD_RK);
-      const Eint s0 = full_grid ? 0 : GridStartIndex[0];
-      const Eint s1 = full_grid ? 0 : GridStartIndex[1];
-      const Eint s2 = full_grid ? 0 : GridStartIndex[2];
-      const Eint e0 = full_grid ? (d0 - 1) : GridEndIndex[0];
-      const Eint e1 = full_grid ? (d1 - 1) : GridEndIndex[1];
-      const Eint e2 = full_grid ? (d2 - 1) : GridEndIndex[2];
-      const Eint nx = e0 - s0 + 1;
-      const Eint ny = e1 - s1 + 1;
-      const Eint nz = e2 - s2 + 1;
-      const Eint plane = nx * ny;
-      const Eint total = plane * nz;
+      const int s0 = full_grid ? 0 : GridStartIndex[0];
+      const int s1 = full_grid ? 0 : GridStartIndex[1];
+      const int s2 = full_grid ? 0 : GridStartIndex[2];
+      const int e0 = full_grid ? (d0 - 1) : GridEndIndex[0];
+      const int e1 = full_grid ? (d1 - 1) : GridEndIndex[1];
+      const int e2 = full_grid ? (d2 - 1) : GridEndIndex[2];
+      const int nx = e0 - s0 + 1;
+      const int ny = e1 - s1 + 1;
+      const int nz = e2 - s2 + 1;
+      const int plane = nx * ny;
+      const int total = plane * nz;
       const FLOAT dx = CellWidth[0][0];
       const FLOAT dy = (GridRank > 1) ? CellWidth[1][0] : FLOAT(1.0);
       const FLOAT dz = (GridRank > 2) ? CellWidth[2][0] : FLOAT(1.0);
@@ -329,23 +328,21 @@ Real grid::ComputeTimeStep() {
       const Real cfl = CourantSafetyNumber;
       const Real zc2 = ZEUSQuadraticArtificialViscosity;
       if (d_bslab != nullptr && total > 0) {
-        dtBaryons =
-            enzo::exec::parallel_reduce_min<Real>(total, huge_v, pol, [=](Eint idx) -> Real {
-              const Eint kk = idx / plane;
-              const Eint rem = idx - kk * plane;
-              const Eint jj = rem / nx;
-              const Eint ii = rem - jj * nx;
-              const Eint i_ = s0 + ii;
-              const Eint j_ = s1 + jj;
-              const Eint k_ = s2 + kk;
-              const std::size_t cell =
-                  (static_cast<std::size_t>(k_) * static_cast<std::size_t>(d1) +
-                   static_cast<std::size_t>(j_)) *
-                      static_cast<std::size_t>(d0) +
-                  static_cast<std::size_t>(i_);
-              return compute_cell_cfl_dt(d_bslab, fstride, cell, d0, d1, i_, j_, k_, e0, e1, e2, dx,
-                                         dy, dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v, fb, ep);
-            });
+        dtBaryons = enzo::exec::parallel_reduce_min<Real>(total, huge_v, pol, [=](int idx) -> Real {
+          const int kk = idx / plane;
+          const int rem = idx - kk * plane;
+          const int jj = rem / nx;
+          const int ii = rem - jj * nx;
+          const int i_ = s0 + ii;
+          const int j_ = s1 + jj;
+          const int k_ = s2 + kk;
+          const std::size_t cell = (static_cast<std::size_t>(k_) * static_cast<std::size_t>(d1) +
+                                    static_cast<std::size_t>(j_)) *
+                                       static_cast<std::size_t>(d0) +
+                                   static_cast<std::size_t>(i_);
+          return compute_cell_cfl_dt(d_bslab, fstride, cell, d0, d1, i_, j_, k_, e0, e1, e2, dx, dy,
+                                     dz, afloat, vgx, vgy, vgz, cfl, zc2, huge_v, fb, ep);
+        });
       }
     }
 
@@ -358,10 +355,10 @@ Real grid::ComputeTimeStep() {
         const Real dc0 = static_cast<Real>(CellWidth[0][0] * a);
         const Real dc1 = (GridRank > 1) ? static_cast<Real>(CellWidth[1][0] * a) : Real(1.0);
         const Real dc2 = (GridRank > 2) ? static_cast<Real>(CellWidth[2][0] * a) : Real(1.0);
-        const Eint rank = GridRank;
+        const int rank = GridRank;
         if (pv0 != nullptr) {
           dtParticles = enzo::exec::parallel_reduce_min<Real>(
-              NumberOfParticles, huge_v, pol, [=](Eint pidx) -> Real {
+              NumberOfParticles, huge_v, pol, [=](int pidx) -> Real {
                 Real dtp = dc0 / enzo::max(enzo::abs(pv0[pidx]), tiny_v);
                 if (rank > 1 && pv1 != nullptr) {
                   const Real dty = dc1 / enzo::max(enzo::abs(pv1[pidx]), tiny_v);
@@ -397,7 +394,7 @@ Real grid::ComputeTimeStep() {
     if (SelfGravity && AccelerationField[0] != NULL) {
       this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
       const Real *d_acc = this->GetDeviceAccelSlab();
-      const Eint astride = this->GetAccelFieldStride();
+      const int astride = this->GetAccelFieldStride();
       const Real dx0 = static_cast<Real>(CellWidth[0][0]);
       const Real dx1 = (GridRank > 1) ? static_cast<Real>(CellWidth[1][0]) : Real(1.0);
       const Real dx2 = (GridRank > 2) ? static_cast<Real>(CellWidth[2][0]) : Real(1.0);
@@ -405,7 +402,7 @@ Real grid::ComputeTimeStep() {
       const bool has_a2 = (GridRank > 2 && AccelerationField[2] != NULL);
       if (d_acc != nullptr && astride > 0) {
         dtAcceleration =
-            enzo::exec::parallel_reduce_min<Real>(size, huge_v, pol, [=](Eint idx) -> Real {
+            enzo::exec::parallel_reduce_min<Real>(size, huge_v, pol, [=](int idx) -> Real {
               Real dta = enzo::sqrt(dx0 / (enzo::abs(d_acc[idx]) + tiny_v));
               if (has_a1) {
                 const Real dty = enzo::sqrt(
@@ -466,7 +463,7 @@ Real grid::ComputeTimeStep() {
   if (NumberOfBaryonFields > 0 && (HydroMethod != HD_RK) && (HydroMethod != MHD_RK)) {
     /* Find fields: density, total energy, velocity1-3. */
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                      B3Num, PhiNum);
 
@@ -504,7 +501,7 @@ Real grid::ComputeTimeStep() {
                           1);  // Note: Force use of CRs to get sound speed correct
 
 #ifdef UNUSED
-    Eint Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
+    int Zero[3] = {0, 0, 0}, TempInt[3] = {0, 0, 0};
     for (dim = 0; dim < GridRank; dim++)
       TempInt[dim] = GridDimension[dim] - 1;
 #endif /* UNUSED */
@@ -515,7 +512,7 @@ Real grid::ComputeTimeStep() {
       enzo::hydro::calc_dt_host(
           GridRank, GridDimension[0], GridDimension[1], GridDimension[2], GridStartIndex[0],
           GridEndIndex[0], GridStartIndex[1], GridEndIndex[1], GridStartIndex[2], GridEndIndex[2],
-          static_cast<Eint>(HydroMethod), ZEUSQuadraticArtificialViscosity, CellWidth[0],
+          static_cast<int>(HydroMethod), ZEUSQuadraticArtificialViscosity, CellWidth[0],
           CellWidth[1], CellWidth[2], GridVelocity[0], GridVelocity[1], GridVelocity[2], Gamma,
           PressureFree, afloat, BaryonField[DensNum], pressure_field, BaryonField[Vel1Num],
           BaryonField[Vel2Num], BaryonField[Vel3Num], dtBaryons, dtViscous);
@@ -527,7 +524,7 @@ Real grid::ComputeTimeStep() {
       FLOAT dummy_dy = 1.0, dummy_dz = 1.0;
       FLOAT *dy_ptr = (CellWidth[1] != NULL) ? CellWidth[1] : &dummy_dy;
       FLOAT *dz_ptr = (CellWidth[2] != NULL) ? CellWidth[2] : &dummy_dz;
-      Eint Rank_Hack = 3;  //MHD needs a 3d timestep always.
+      int Rank_Hack = 3;  //MHD needs a 3d timestep always.
       FORTRAN_NAME(mhd_dt)(
           BaryonField[B1Num], BaryonField[B2Num], BaryonField[B3Num], BaryonField[Vel1Num],
           BaryonField[Vel2Num], BaryonField[Vel3Num], BaryonField[DensNum], pressure_field, &Gamma,
@@ -545,7 +542,7 @@ Real grid::ComputeTimeStep() {
   }
 
   if (NumberOfBaryonFields > 0 && (HydroMethod == HD_RK)) {
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
         FAIL) {
       enzo::print(stderr, "ComputeTimeStep: IdentifyPhysicalQuantities error.\n");
@@ -560,7 +557,7 @@ Real grid::ComputeTimeStep() {
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
     Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, dpdrho = 0, dpde = 0, v_signal_x, v_signal_y,
               v_signal_z;
-    Eint n = 0;
+    int n = 0;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
         for (i = 0; i < GridDimension[0]; i++, n++) {
@@ -602,7 +599,7 @@ Real grid::ComputeTimeStep() {
 
   // MHD
   if (NumberOfBaryonFields > 0 && HydroMethod == MHD_RK) {
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, CRNum = 0;
+    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum, CRNum = 0;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num, PhiNum) == FAIL)
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -620,7 +617,7 @@ Real grid::ComputeTimeStep() {
     Real dt_temp = 1.e-20, dt_ltemp, dt_x, dt_y, dt_z;
     Real rho, p = 0, vx, vy, vz, eint, h = 0, cs = 0, cs2, dpdrho = 0, dpde = 0, v_signal_x,
               v_signal_y, v_signal_z, cf, cf2, temp1, Bx, By, Bz, B2, ca2, Pcr = 0.0;
-    Eint n = 0;
+    int n = 0;
     Real v_dt;
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
@@ -708,7 +705,7 @@ Real grid::ComputeTimeStep() {
 #pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 16384) num_threads(inner_nt) \
     schedule(static) reduction(max : max_vel)
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+      for (int pidx = 0; pidx < NumberOfParticles; pidx++) {
         Real av = fabs(pvel[pidx]);
         if (av > max_vel)
           max_vel = av;
@@ -821,10 +818,10 @@ Real grid::ComputeTimeStep() {
     dtQuantum *= CourantSafetyNumber;
 
     if (SelfGravity && (PotentialField != NULL)) {
-      Eint gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
-                   GravitatingMassFieldDimension[2];
+      int gsize = GravitatingMassFieldDimension[0] * GravitatingMassFieldDimension[1] *
+                  GravitatingMassFieldDimension[2];
 
-      for (Eint i = 0; i < gsize; ++i) {
+      for (int i = 0; i < gsize; ++i) {
         dtQuantum = enzo::min(dtQuantum, fabs(hmcoef * 1. / (PotentialField[i])));
       }
     }
@@ -850,7 +847,7 @@ Real grid::ComputeTimeStep() {
   Real dtRadPressure = huge_number;
 
   if (RadiationPressure && RadiativeTransfer) {
-    Eint RPresNum1, RPresNum2, RPresNum3;
+    int RPresNum1, RPresNum2, RPresNum3;
     if (IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3) == FAIL) {
       ENZO_FAIL("Error in IdentifyRadiationPressureFields.");
     }
@@ -924,8 +921,8 @@ Real grid::ComputeTimeStep() {
   return dt;
 }
 
-Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                  [[maybe_unused]] Eint level) {
+Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
+                                  [[maybe_unused]] int level) {
   Real dtMin = static_cast<Real>(huge_number);
   if (Grids == NULL || NumberOfGrids <= 0) {
     return dtMin;
@@ -937,7 +934,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
 #pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(dynamic, 1) \
     reduction(min : dtMin)
 #endif
-    for (Eint g = 0; g < NumberOfGrids; ++g) {
+    for (int g = 0; g < NumberOfGrids; ++g) {
       if (Grids[g] == NULL || Grids[g]->GridData == NULL)
         continue;
       const Real dtg = Grids[g]->GridData->ComputeTimeStep();
@@ -948,7 +945,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
   }
 
   grid *first_local = NULL;
-  for (Eint g = 0; g < NumberOfGrids; ++g) {
+  for (int g = 0; g < NumberOfGrids; ++g) {
     if (Grids[g] != NULL && Grids[g]->GridData != NULL &&
         Grids[g]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       first_local = Grids[g]->GridData;
@@ -988,7 +985,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
   const Real zc2 = ZEUSQuadraticArtificialViscosity;
   const bool check_accel = (SelfGravity != 0);
   bool check_rpres = false;
-  Eint rp0 = -1, rp1 = -1, rp2 = -1;
+  int rp0 = -1, rp1 = -1, rp2 = -1;
 #ifdef TRANSFER
   if (RadiationPressure && RadiativeTransfer) {
     if (first_local->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
@@ -1013,15 +1010,15 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
     if (ideal_hydro_fast) {
       const bool is_hd_rk = (ep.hydro_method == HD_RK);
       const bool use_de = (ep.dual_energy != 0);
-      const Eint max_vi = ep.max_vel_index;
+      const int max_vi = ep.max_vel_index;
       const Real gamma_v = ep.gamma;
       const Real gm1_v = gamma_v - Real(1.0);
       const Real gm1_rk = enzo::max(gm1_v, tiny_v);
       dt_mesh = batch.reduce_cells_min<Real>(
-          huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, Eint i, Eint j, Eint k) -> Real {
+          huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, int i, int j, int k) -> Real {
             Real local_dt = huge_v;
-            const Eint d0 = pd.dims[0];
-            const Eint d1 = pd.dims[1];
+            const int d0 = pd.dims[0];
+            const int d1 = pd.dims[1];
             const Real dx = static_cast<Real>(pd.cell_width[0]);
             const Real dy = static_cast<Real>(pd.cell_width[1]);
             const Real dz = static_cast<Real>(pd.cell_width[2]);
@@ -1136,13 +1133,13 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
           });
     } else {
       dt_mesh = batch.reduce_cells_min<Real>(
-          huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, Eint i, Eint j, Eint k) -> Real {
+          huge_v, pol, [=](const enzo::amr::PatchDescriptor &pd, int i, int j, int k) -> Real {
             Real local_dt = huge_v;
-            const Eint d0 = pd.dims[0];
-            const Eint d1 = pd.dims[1];
-            const Eint e0 = pd.end[0];
-            const Eint e1 = pd.end[1];
-            const Eint e2 = pd.end[2];
+            const int d0 = pd.dims[0];
+            const int d1 = pd.dims[1];
+            const int e0 = pd.end[0];
+            const int e1 = pd.end[1];
+            const int e2 = pd.end[2];
             const FLOAT dx = pd.cell_width[0];
             const FLOAT dy = pd.cell_width[1];
             const FLOAT dz = pd.cell_width[2];
@@ -1226,15 +1223,15 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
     Real dc0 = Real(1.0);
     Real dc1 = Real(1.0);
     Real dc2 = Real(1.0);
-    Eint npart = 0;
-    Eint rank = 1;
+    int npart = 0;
+    int rank = 1;
   };
   std::vector<PartCflSlot> gpu_part_slots;
   if (use_gpu) {
     gpu_part_slots.reserve(static_cast<std::size_t>(NumberOfGrids));
   }
 
-  for (Eint g = 0; g < NumberOfGrids; ++g) {
+  for (int g = 0; g < NumberOfGrids; ++g) {
     if (Grids[g] == NULL || Grids[g]->GridData == NULL)
       continue;
     grid *gd = Grids[g]->GridData;
@@ -1242,7 +1239,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
       continue;
     if (gd->NumberOfParticles > 0 || gd->NumberOfActiveParticles > 0) {
       Real dtp = huge_v;
-      const Eint rank = gd->GridRank;
+      const int rank = gd->GridRank;
       if (gd->NumberOfParticles > 0) {
         const Real dc0 = static_cast<Real>(gd->CellWidth[0][0] * a);
         const Real dc1 = (rank > 1) ? static_cast<Real>(gd->CellWidth[1][0] * a) : Real(1.0);
@@ -1267,7 +1264,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
           const Real *pv2 = (rank > 2) ? gd->ParticleVelocity[2] : nullptr;
           if (pv0 != nullptr) {
             dtp = enzo::exec::parallel_reduce_min<Real>(
-                gd->NumberOfParticles, huge_v, pol, [=](Eint pidx) -> Real {
+                gd->NumberOfParticles, huge_v, pol, [=](int pidx) -> Real {
                   Real v = dc0 / enzo::max(enzo::abs(pv0[pidx]), tiny_v);
                   if (rank > 1 && pv1 != nullptr) {
                     const Real vy = dc1 / enzo::max(enzo::abs(pv1[pidx]), tiny_v);
@@ -1284,9 +1281,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
           }
         }
       }
-      for (Eint dim = 0; dim < rank; ++dim) {
+      for (int dim = 0; dim < rank; ++dim) {
         const Real dCell = static_cast<Real>(gd->CellWidth[dim][0] * a);
-        for (Eint i = 0; i < gd->NumberOfActiveParticles; ++i) {
+        for (int i = 0; i < gd->NumberOfActiveParticles; ++i) {
           const Real dt_ap =
               dCell / enzo::max(fabs(gd->ActiveParticles[i]->ReturnVelocity()[dim]), tiny_number);
           if (dt_ap < dtp)
@@ -1313,9 +1310,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
   }
 
   if (!gpu_part_slots.empty()) {
-    const Eint nslots_i = static_cast<Eint>(gpu_part_slots.size());
-    Eint max_np = 0;
-    for (Eint s = 0; s < nslots_i; ++s) {
+    const int nslots_i = static_cast<int>(gpu_part_slots.size());
+    int max_np = 0;
+    for (int s = 0; s < nslots_i; ++s) {
       if (gpu_part_slots[static_cast<std::size_t>(s)].npart > max_np)
         max_np = gpu_part_slots[static_cast<std::size_t>(s)].npart;
     }
@@ -1327,9 +1324,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], Eint NumberOfGrids,
       slot_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
       const PartCflSlot *d_slots = slot_pack.device_ptr(s_slots);
       Real dtp_gpu = enzo::exec::parallel_reduce_min<Real>(
-          nslots_i * max_np, huge_v, pol, [=](Eint idx) -> Real {
-            const Eint s = idx / max_np;
-            const Eint pidx = idx - s * max_np;
+          nslots_i * max_np, huge_v, pol, [=](int idx) -> Real {
+            const int s = idx / max_np;
+            const int pidx = idx - s * max_np;
             const PartCflSlot sl = d_slots[s];
             if (pidx >= sl.npart)
               return huge_v;

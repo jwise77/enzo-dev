@@ -28,7 +28,7 @@
 
 /* function prototypes */
 
-Eint grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient) {
+int grid::SetMinimumSupport(Real &MinimumSupportEnergyCoefficient) {
   if (NumberOfBaryonFields > 0) {
     const auto units = this->BuildUnitContext();
 

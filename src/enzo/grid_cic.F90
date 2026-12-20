@@ -53,9 +53,9 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !
 !  argument declarations
 !
-  INTG_PREC, intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, ihydro, &
-    refine1, refine2, refine3, sstart1, sstart2, sstart3, &
-    send1, send2, send3
+  integer(kind=4), intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, ihydro, &
+                                 refine1, refine2, refine3, sstart1, sstart2, sstart3, &
+                                 send1, send2, send3
   R_PREC, intent(in) :: source(sdim1, sdim2, sdim3)
   R_PREC, intent(out) :: dest(ddim1, ddim2, ddim3)
   R_PREC, intent(in) :: rfield(sdim1, sdim2, sdim3)
@@ -65,7 +65,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !
 !  locals
 !
-  INTG_PREC :: i, j, k, i1, j1, k1
+  integer(kind=4) :: i, j, k, i1, j1, k1
   R_PREC :: fact1, fact2, fact3, x, y, z, dx, dy, dz, weight, mass, &
     coef1, coef2, coef3, shift1, shift2, shift3, &
     start1, start2, start3, edge1, edge2, edge3, temp1
@@ -122,7 +122,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !
     do i = sstart1 + 1, send1 + 1
       x = min(max((start1 + i)*fact1, half), edge1)
-      i1 = int(x + 0.5_RKIND, IKIND)
+      i1 = int(x + 0.5_RKIND, 4)
       dx = real(i1, RKIND) + 0.5_RKIND - x
       mass = (1.0_RKIND - rfield(i, 1, 1))*weight*source(i, 1, 1)
 
@@ -145,7 +145,7 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
     do i = 1, ddim1
       shift1 = temp(i, 1, 1, 2)/max(temp(i, 1, 1, 1), tiny)*coef1
       x = min(max((i - 0.5_RKIND + shift1), half), edge1)
-      i1 = int(x + 0.5_RKIND, IKIND)
+      i1 = int(x + 0.5_RKIND, 4)
       dx = real(i1, RKIND) + 0.5_RKIND - x
       mass = temp(i, 1, 1, 1)
       dest(i1, 1, 1) = dest(i1, 1, 1) + mass*dx
@@ -162,11 +162,11 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !
     do j = sstart2 + 1, send2 + 1
       y = min(max((start2 + j)*fact2, half), edge2)
-      j1 = int(y + 0.5_RKIND, IKIND)
+      j1 = int(y + 0.5_RKIND, 4)
       dy = real(j1, RKIND) + 0.5_RKIND - y
       do i = sstart1 + 1, send1 + 1
         x = min(max((start1 + i)*fact1, half), edge1)
-        i1 = int(x + 0.5_RKIND, IKIND)
+        i1 = int(x + 0.5_RKIND, 4)
         dx = real(i1, RKIND) + 0.5_RKIND - x
         mass = (1.0_RKIND - rfield(i, j, 1))*weight*source(i, j, 1)
 !
@@ -213,12 +213,12 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
         shift2 = temp(i, j, 1, 3)/ &
                  max(temp(i, j, 1, 1), tiny)*coef2
         y = min(max((j - 0.5_RKIND + shift2), half), edge2)
-        j1 = int(y + 0.5_RKIND, IKIND)
+        j1 = int(y + 0.5_RKIND, 4)
         dy = real(j1, RKIND) + 0.5_RKIND - y
         shift1 = temp(i, j, 1, 2)/ &
                  max(temp(i, j, 1, 1), tiny)*coef1
         x = min(max((i - 0.5_RKIND + shift1), half), edge1)
-        i1 = int(x + 0.5_RKIND, IKIND)
+        i1 = int(x + 0.5_RKIND, 4)
         dx = real(i1, RKIND) + 0.5_RKIND - x
         mass = temp(i, j, 1, 1)
         dest(i1, j1, 1) = dest(i1, j1, 1) + &
@@ -254,15 +254,15 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
 !!!!$omp reduction(+:temp)
     do k = sstart3 + 1, send3 + 1
       z = min(max((start3 + k)*fact3, half), edge3)
-      k1 = int(z + 0.5_RKIND, IKIND)
+      k1 = int(z + 0.5_RKIND, 4)
       dz = real(k1, RKIND) + 0.5_RKIND - z
       do j = sstart2 + 1, send2 + 1
         y = min(max((start2 + j)*fact2, half), edge2)
-        j1 = int(y + 0.5_RKIND, IKIND)
+        j1 = int(y + 0.5_RKIND, 4)
         dy = real(j1, RKIND) + 0.5_RKIND - y
         do i = sstart1 + 1, send1 + 1
           x = min(max((start1 + i)*fact1, half), edge1)
-          i1 = int(x + 0.5_RKIND, IKIND)
+          i1 = int(x + 0.5_RKIND, 4)
           dx = real(i1, RKIND) + 0.5_RKIND - x
           mass = (1.0_RKIND - rfield(i, j, k))*weight*source(i, j, k)
           !
@@ -363,19 +363,19 @@ subroutine dep_grid_cic(source, dest, velx, vely, velz, &
           shift3 = temp(i, j, k, 4)/ &
                    max(temp(i, j, k, 1), tiny)*coef3
           z = min(max((k - 0.5_RKIND + shift3), half), edge3)
-          k1 = int(z + 0.5_RKIND, IKIND)
+          k1 = int(z + 0.5_RKIND, 4)
           dz = real(k1, RKIND) + 0.5_RKIND - z
 
           shift2 = temp(i, j, k, 3)/ &
                    max(temp(i, j, k, 1), tiny)*coef2
           y = min(max((j - 0.5_RKIND + shift2), half), edge2)
-          j1 = int(y + 0.5_RKIND, IKIND)
+          j1 = int(y + 0.5_RKIND, 4)
           dy = real(j1, RKIND) + 0.5_RKIND - y
 
           shift1 = temp(i, j, k, 2)/ &
                    max(temp(i, j, k, 1), tiny)*coef1
           x = min(max((i - 0.5_RKIND + shift1), half), edge1)
-          i1 = int(x + 0.5_RKIND, IKIND)
+          i1 = int(x + 0.5_RKIND, 4)
           dx = real(i1, RKIND) + 0.5_RKIND - x
 !
 !             if (i1 .lt. 1 .or. i1 .ge. ddim1 .or.
@@ -457,15 +457,15 @@ subroutine int_grid_cic(source, dest, ndim, &
 !
 !  argument declarations
 !
-  INTG_PREC, intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, &
-    refine1, refine2, refine3
+  integer(kind=4), intent(in) :: ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim, &
+                                 refine1, refine2, refine3
   R_PREC, intent(in) :: source(sdim1, sdim2, sdim3)
   R_PREC, intent(out) :: dest(ddim1, ddim2, ddim3)
   R_PREC, intent(in) :: start1, start2, start3
 !
 !  locals
 !
-  INTG_PREC :: i, j, k, i1, j1, k1
+  integer(kind=4) :: i, j, k, i1, j1, k1
   R_PREC :: fact1, fact2, fact3, x, y, z, dx, dy, dz
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -482,7 +482,7 @@ subroutine int_grid_cic(source, dest, ndim, &
   if (ndim .eq. 1) then
     do i = 1, ddim1
       x = (start1 + i - 0.5_RKIND)*fact1
-      i1 = int(x + 0.5_RKIND, IKIND)
+      i1 = int(x + 0.5_RKIND, 4)
       dx = real(i1, RKIND) + 0.5_RKIND - x
       dest(i, 1, 1) = source(i1, 1, 1)*dx + &
                       source(i1 + 1, 1, 1)*(1.0_RKIND - dx)
@@ -494,11 +494,11 @@ subroutine int_grid_cic(source, dest, ndim, &
   if (ndim .eq. 2) then
     do j = 1, ddim2
       y = (start2 + j - 0.5_RKIND)*fact2
-      j1 = int(y + 0.5_RKIND, IKIND)
+      j1 = int(y + 0.5_RKIND, 4)
       dy = real(j1, RKIND) + 0.5_RKIND - y
       do i = 1, ddim1
         x = (start1 + i - 0.5_RKIND)*fact1
-        i1 = int(x + 0.5_RKIND, IKIND)
+        i1 = int(x + 0.5_RKIND, 4)
         dx = real(i1, RKIND) + 0.5_RKIND - x
         dest(i, j, 1) = source(i1, j1, 1)*dx*dy + &
                         source(i1 + 1, j1, 1)*(1.0_RKIND - dx)*dy + &
@@ -513,15 +513,15 @@ subroutine int_grid_cic(source, dest, ndim, &
   if (ndim .eq. 3) then
     do k = 1, ddim3
       z = (start3 + k - 0.5_RKIND)*fact3
-      k1 = int(z + 0.5_RKIND, IKIND)
+      k1 = int(z + 0.5_RKIND, 4)
       dz = real(k1, RKIND) + 0.5_RKIND - z
       do j = 1, ddim2
         y = (start2 + j - 0.5_RKIND)*fact2
-        j1 = int(y + 0.5_RKIND, IKIND)
+        j1 = int(y + 0.5_RKIND, 4)
         dy = real(j1, RKIND) + 0.5_RKIND - y
         do i = 1, ddim1
           x = (start1 + i - 0.5_RKIND)*fact1
-          i1 = int(x + 0.5_RKIND, IKIND)
+          i1 = int(x + 0.5_RKIND, 4)
           dx = real(i1, RKIND) + 0.5_RKIND - x
           dest(i, j, k) = &
             source(i1, j1, k1)*dx*dy*dz + &

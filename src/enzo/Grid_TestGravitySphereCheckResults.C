@@ -25,9 +25,9 @@
 #include "Grid.h"
 #include "TestGravitySphereGlobalData.h"
 
-Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank);
+Real TestGravitySphereComputeRadialForce(Real r, int GridRank);
 
-Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
+int grid::TestGravitySphereCheckResults(FILE *fptr) {
   const char *TGSTangName = "TangentialForce";
   const char *TGSRadialName = "RadialForce";
   const char *TGSAnalyticName = "AnalyticForce";
@@ -38,7 +38,7 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
   this->RequireOnHost(enzo::target::kParticles | enzo::target::kBaryons,
                       enzo::target::AccessMode::kReadWrite); /* declarations */
 
-  Eint dim, i;
+  int dim, i;
   Real dist[MAX_DIMENSION], Middle[MAX_DIMENSION];
   Real r, fanalytic, fradial, ftang;
 
@@ -91,7 +91,7 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
   if (NumberOfBaryonFields > 0) {
     /* Create new fields to hold radial, tangential and analytic forces. */
 
-    Eint size = 1;
+    int size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
 
@@ -107,13 +107,13 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
     DataLabel[NumberOfBaryonFields - 1] = TGSAnalyticName;
 
     Real r, GridPos[MAX_DIMENSION];
-    Eint n = 0;
+    int n = 0;
 
     /* Loop over grid. */
 
-    for (Eint k = 0; k < GridDimension[2]; k++)
-      for (Eint j = 0; j < GridDimension[1]; j++)
-        for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+    for (int k = 0; k < GridDimension[2]; k++)
+      for (int j = 0; j < GridDimension[1]; j++)
+        for (int i = 0; i < GridDimension[0]; i++, n++) {
           /* Compute position */
 
           GridPos[0] = *(CellLeftEdge[0] + i) + 0.5 * (*(CellWidth[0] + i));
@@ -163,7 +163,7 @@ Eint grid::TestGravitySphereCheckResults(FILE *fptr) {
 /* This function compute the correct radial force given the radius and
    sphere type (and other parameters). */
 
-Real TestGravitySphereComputeRadialForce(Real r, Eint GridRank) {
+Real TestGravitySphereComputeRadialForce(Real r, int GridRank) {
   Real fanalytic = 0;
 
   if (GridRank == 3) {

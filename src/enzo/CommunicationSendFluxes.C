@@ -35,14 +35,14 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
-Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields, Eint Rank) {
+int CommunicationSendFluxes(fluxes *Fluxes, int ToProc, int NumberOfFields, int Rank) {
   RequireFluxesOnHost(Fluxes, enzo::target::AccessMode::kReadOnly);
 
   /* Count space and Allocate buffer. */
 
-  Eint dim1, dim2, field, i, TotalSize = 0, Sizes[MAX_DIMENSION], TempDim;
+  int dim1, dim2, field, i, TotalSize = 0, Sizes[MAX_DIMENSION], TempDim;
   for (dim1 = 0; dim1 < Rank; dim1++) {
-    Eint size = 1;
+    int size = 1;
     for (dim2 = 0; dim2 < Rank; dim2++) {
       TempDim = (Fluxes->LeftFluxEndGlobalIndex[dim1][dim2] -
                  Fluxes->LeftFluxStartGlobalIndex[dim1][dim2]) +
@@ -60,7 +60,7 @@ Eint CommunicationSendFluxes(fluxes *Fluxes, Eint ToProc, Eint NumberOfFields, E
 
   /* Pack buffer. */
 
-  Eint index = 0;
+  int index = 0;
   for (dim1 = 0; dim1 < Rank; dim1++)
     for (field = 0; field < NumberOfFields; field++) {
       for (i = 0; i < Sizes[dim1]; i++)

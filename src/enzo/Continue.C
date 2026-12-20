@@ -29,11 +29,11 @@
 #include "CosmologyParameters.h"
 #include "version.def"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 void ContinueExecution(void) {
   FILE *con;
-  Eint flag, zero;
+  int flag, zero;
 
   zero = 0;
   flag = 1;

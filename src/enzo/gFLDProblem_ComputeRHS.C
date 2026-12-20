@@ -27,11 +27,11 @@
 #include "gFLDProblem.h"
 #include "CosmologyParameters.h"
 
-Eint gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) {
+int gFLDProblem::ComputeRHS(EnzoVector *rhsvec, Real time, EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::ComputeRHS routine\n");
 
   // get local mesh description and check input vector sizes
-  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0])
     ENZO_FAIL("ComputeRHS error: x0 vector dims do not match");

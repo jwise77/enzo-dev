@@ -29,26 +29,26 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum);
 
-Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                       ExternalBoundary &Exterior) {
+int ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                      ExternalBoundary &Exterior) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, sphere;
+  int dim, ret, sphere;
 
   /* set default parameters */
 
-  Eint ClusterNumberOfSpheres = 1;
-  Eint ClusterRefineAtStart = TRUE;
-  Eint ClusterUseParticles = FALSE;
-  Eint ClusterUseColour = FALSE;
+  int ClusterNumberOfSpheres = 1;
+  int ClusterRefineAtStart = TRUE;
+  int ClusterUseParticles = FALSE;
+  int ClusterUseColour = FALSE;
   Real ClusterInitialTemperature = 1000;
   Real ClusterInitialSpinParameter = 0.05;
-  Eint ClusterSphereType[MAX_SPHERES];
+  int ClusterSphereType[MAX_SPHERES];
   Real ClusterSphereDensity[MAX_SPHERES], ClusterSphereTemperature[MAX_SPHERES],
       ClusterSphereVelocity[MAX_SPHERES][MAX_DIMENSION], ClusterUniformVelocity[MAX_DIMENSION];
   FLOAT ClusterSphereRadius[MAX_SPHERES], ClusterSphereCoreRadius[MAX_SPHERES],
@@ -133,7 +133,7 @@ Eint ClusterInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   /* If requested, refine the grid to the desired level. */
 
   if (ClusterRefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *subgrid, int child_level) {
           if (subgrid->ClusterInitializeGrid(
                   ClusterNumberOfSpheres, ClusterSphereRadius, ClusterSphereCoreRadius,
                   ClusterSphereDensity, ClusterSphereTemperature, ClusterSpherePosition,

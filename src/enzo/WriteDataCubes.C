@@ -28,8 +28,8 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
-                    FLOAT WriteTime) {
+int WriteDataCubes(HierarchyEntry *Grid, int TGdims[], char *base_name, int &GridID,
+                   FLOAT WriteTime) {
   if (Grid == NULL) {
     return SUCCESS;
   }
@@ -41,28 +41,28 @@ Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &
   for (HierarchyEntry *cur = Grid; cur != NULL; cur = cur->NextGridThisLevel) {
     level_grids.push_back(cur);
   }
-  const Eint num_grids = static_cast<Eint>(level_grids.size());
-  std::vector<Eint> local_counts(static_cast<std::size_t>(num_grids), 0);
-  for (Eint gi = 0; gi < num_grids; ++gi) {
+  const int num_grids = static_cast<int>(level_grids.size());
+  std::vector<int> local_counts(static_cast<std::size_t>(num_grids), 0);
+  for (int gi = 0; gi < num_grids; ++gi) {
     grid *g = level_grids[static_cast<std::size_t>(gi)]->GridData;
     if (MyProcessorNumber == g->ReturnProcessorNumber()) {
       local_counts[static_cast<std::size_t>(gi)] = g->ReturnNumberOfParticles();
     }
   }
-  std::vector<Eint> global_counts(static_cast<std::size_t>(num_grids), 0);
+  std::vector<int> global_counts(static_cast<std::size_t>(num_grids), 0);
 #ifdef USE_MPI
   MPI_Allreduce(local_counts.data(), global_counts.data(), enzo::mpi_count(num_grids),
-                enzo::mpi_type<Eint>(), MPI_SUM, MPI_COMM_WORLD);
+                enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
 #else
   global_counts = local_counts;
 #endif
-  Eint total_level_particles = 0;
-  for (Eint count : global_counts) {
+  int total_level_particles = 0;
+  for (int count : global_counts) {
     total_level_particles += count;
   }
 
-  Eint running_offset = 0;
-  for (Eint gi = 0; gi < num_grids; ++gi) {
+  int running_offset = 0;
+  for (int gi = 0; gi < num_grids; ++gi) {
     HierarchyEntry *cur = level_grids[static_cast<std::size_t>(gi)];
     /* Write out grid data for this grid (if WriteTime is < 0 then output
        at the grid's time, otherwise interpolate to WriteTime and output). */

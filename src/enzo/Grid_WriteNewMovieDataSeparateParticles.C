@@ -27,16 +27,16 @@
 #include "CosmologyParameters.h"
 #include "AMRH5writer.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
-                                              FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
-                                              Eint lastMovieStep, Eint WriteMe, FLOAT WriteTime,
-                                              Eint alreadyopened[],
-                                              Eint NumberOfStarParticlesOnProc[]) {
+int grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
+                                             FLOAT StopTime, AMRHDF5Writer &AmiraGrid,
+                                             int lastMovieStep, int WriteMe, FLOAT WriteTime,
+                                             int alreadyopened[],
+                                             int NumberOfStarParticlesOnProc[]) {
   /* Declarations */
-  Eint i, j, dim;
-  Eint dataWritten;
+  int i, j, dim;
+  int dataWritten;
   FLOAT CurrentRedshift, Left[MAX_DIMENSION], Right[MAX_DIMENSION], a = 1, dadt;
 
   double doubleTime, doubleRedshift;
@@ -91,14 +91,14 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
        element.  We don't store the data first because we need the
        particle number first. */
 
-    Eint *NonDMParticleIndices = new Eint[NumberOfParticles];
-    Eint NumberOfNonDMParticles = 0;
-    Eint iattr;
+    int *NonDMParticleIndices = new int[NumberOfParticles];
+    int NumberOfNonDMParticles = 0;
+    int iattr;
 
     FLOAT *TempPosition[3] = {NULL, NULL, NULL};
     Real *TempVelocity[3] = {NULL, NULL, NULL}, *TempMass = NULL;
     Real *TempAttr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-    Eint *TempType = NULL;
+    int *TempType = NULL;
     PINT *TempNumber = NULL;
 
     for (i = 0; i < NumberOfParticles; i++)
@@ -117,7 +117,7 @@ Eint grid::WriteNewMovieDataSeparateParticles(FLOAT RegionLeftEdge[], FLOAT Regi
       TempMass = new Real[NumberOfNonDMParticles];
       for (i = 0; i < NumberOfParticleAttributes; i++)
         TempAttr[i] = new Real[NumberOfNonDMParticles];
-      TempType = new Eint[NumberOfNonDMParticles];
+      TempType = new int[NumberOfNonDMParticles];
       TempNumber = new PINT[NumberOfNonDMParticles];
     }  // ENDIF non-DM particles > 0
 

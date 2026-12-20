@@ -27,7 +27,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ClearAvgElectricField() {
+int grid::ClearAvgElectricField() {
   //Also clear and allocate the Average Electric Field.
   //This has a similar function the Fluxes, but not the limited spatial extent that
   //the Fluxes object does.
@@ -57,12 +57,12 @@ Eint grid::ClearAvgElectricField() {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
 
-  for (Eint field = 0; field < 3; field++) {
+  for (int field = 0; field < 3; field++) {
     if (AvgElectricField[field] == NULL) {
       AvgElectricField[field] = new Real[ElectricSize[field]];
     }
 
-    for (Eint i = 0; i < ElectricSize[field]; i++)
+    for (int i = 0; i < ElectricSize[field]; i++)
       AvgElectricField[field][i] = 0.0;
   }
 

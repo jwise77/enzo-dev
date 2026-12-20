@@ -94,7 +94,7 @@ T CommunicationMaxValue(T Value) {
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationSumValues(T *Values, Eint Number) {
+int CommunicationSumValues(T *Values, int Number) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -103,7 +103,7 @@ Eint CommunicationSumValues(T *Values, Eint Number) {
   int Count = enzo::mpi_count(Number);
 
   T *buffer = new T[Number];
-  for (Eint i = 0; i < Number; i++)
+  for (int i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
@@ -121,7 +121,7 @@ Eint CommunicationSumValues(T *Values, Eint Number) {
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationAllSumValues(T *Values, Eint Number) {
+int CommunicationAllSumValues(T *Values, int Number) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -130,7 +130,7 @@ Eint CommunicationAllSumValues(T *Values, Eint Number) {
   int Count = enzo::mpi_count(Number);
 
   T *buffer = new T[Number];
-  for (Eint i = 0; i < Number; i++)
+  for (int i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
@@ -149,7 +149,7 @@ Eint CommunicationAllSumValues(T *Values, Eint Number) {
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
+int CommunicationReduceValues(T *Values, int Number, MPI_Op ReduceOperation) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -157,7 +157,7 @@ Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
   int Count = enzo::mpi_count(Number);
 
   T *buffer = new T[Number];
-  for (Eint i = 0; i < Number; i++)
+  for (int i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
@@ -174,7 +174,7 @@ Eint CommunicationReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
 ************************************************************************/
 
 template <typename T>
-Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation) {
+int CommunicationAllReduceValues(T *Values, int Number, MPI_Op ReduceOperation) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -182,7 +182,7 @@ Eint CommunicationAllReduceValues(T *Values, Eint Number, MPI_Op ReduceOperation
   int Count = enzo::mpi_count(Number);
 
   T *buffer = new T[Number];
-  for (Eint i = 0; i < Number; i++)
+  for (int i = 0; i < Number; i++)
     buffer[i] = Values[i];
 
   START_TIMING;
@@ -208,37 +208,37 @@ template long double CommunicationMaxValue<long double>(long double);
 template std::int32_t CommunicationMaxValue<std::int32_t>(std::int32_t);
 template std::int64_t CommunicationMaxValue<std::int64_t>(std::int64_t);
 
-template Eint CommunicationSumValues<float>(float *, Eint);
-template Eint CommunicationSumValues<double>(double *, Eint);
-template Eint CommunicationSumValues<long double>(long double *, Eint);
-template Eint CommunicationSumValues<std::int32_t>(std::int32_t *, Eint);
-template Eint CommunicationSumValues<std::int64_t>(std::int64_t *, Eint);
+template int CommunicationSumValues<float>(float *, int);
+template int CommunicationSumValues<double>(double *, int);
+template int CommunicationSumValues<long double>(long double *, int);
+template int CommunicationSumValues<std::int32_t>(std::int32_t *, int);
+template int CommunicationSumValues<std::int64_t>(std::int64_t *, int);
 
-template Eint CommunicationAllSumValues<float>(float *, Eint);
-template Eint CommunicationAllSumValues<double>(double *, Eint);
-template Eint CommunicationAllSumValues<long double>(long double *, Eint);
-template Eint CommunicationAllSumValues<std::int32_t>(std::int32_t *, Eint);
-template Eint CommunicationAllSumValues<std::int64_t>(std::int64_t *, Eint);
+template int CommunicationAllSumValues<float>(float *, int);
+template int CommunicationAllSumValues<double>(double *, int);
+template int CommunicationAllSumValues<long double>(long double *, int);
+template int CommunicationAllSumValues<std::int32_t>(std::int32_t *, int);
+template int CommunicationAllSumValues<std::int64_t>(std::int64_t *, int);
 
 #ifdef USE_MPI
-template Eint CommunicationReduceValues<float>(float *, Eint, MPI_Op);
-template Eint CommunicationReduceValues<double>(double *, Eint, MPI_Op);
-template Eint CommunicationReduceValues<long double>(long double *, Eint, MPI_Op);
-template Eint CommunicationReduceValues<std::int32_t>(std::int32_t *, Eint, MPI_Op);
-template Eint CommunicationReduceValues<std::int64_t>(std::int64_t *, Eint, MPI_Op);
+template int CommunicationReduceValues<float>(float *, int, MPI_Op);
+template int CommunicationReduceValues<double>(double *, int, MPI_Op);
+template int CommunicationReduceValues<long double>(long double *, int, MPI_Op);
+template int CommunicationReduceValues<std::int32_t>(std::int32_t *, int, MPI_Op);
+template int CommunicationReduceValues<std::int64_t>(std::int64_t *, int, MPI_Op);
 
-template Eint CommunicationAllReduceValues<float>(float *, Eint, MPI_Op);
-template Eint CommunicationAllReduceValues<double>(double *, Eint, MPI_Op);
-template Eint CommunicationAllReduceValues<long double>(long double *, Eint, MPI_Op);
-template Eint CommunicationAllReduceValues<std::int32_t>(std::int32_t *, Eint, MPI_Op);
-template Eint CommunicationAllReduceValues<std::int64_t>(std::int64_t *, Eint, MPI_Op);
+template int CommunicationAllReduceValues<float>(float *, int, MPI_Op);
+template int CommunicationAllReduceValues<double>(double *, int, MPI_Op);
+template int CommunicationAllReduceValues<long double>(long double *, int, MPI_Op);
+template int CommunicationAllReduceValues<std::int32_t>(std::int32_t *, int, MPI_Op);
+template int CommunicationAllReduceValues<std::int64_t>(std::int64_t *, int, MPI_Op);
 #endif /* USE_MPI */
 
 /***********************************************************************
                                BARRIER
 ************************************************************************/
 
-Eint CommunicationBarrier() {
+int CommunicationBarrier() {
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
 #endif /* USE_MPI */
@@ -250,7 +250,7 @@ Eint CommunicationBarrier() {
   any processor numbers
 ************************************************************************/
 
-Eint CommunicationShouldExit(Eint FromProc, Eint ToProc) {
+int CommunicationShouldExit(int FromProc, int ToProc) {
   /* Return if neither grid lives on this processor. */
 
   if (MyProcessorNumber != ToProc && MyProcessorNumber != FromProc)

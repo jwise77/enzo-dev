@@ -37,13 +37,13 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
+        integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
      &          start1, start2, start3, refine1, refine2, refine3
         R_PREC    source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3)
 c
 c  locals
 c
-        INTG_PREC i, j, k, i1, j1, k1
+        integer(kind=4) i, j, k, i1, j1, k1
         R_PREC    fact1, fact2, fact3, x, y, z, dx, dy, dz,
      &          edge1, edge2, edge3, half
         parameter (half = 0.5001_RKIND)
@@ -70,7 +70,7 @@ c
           do i=1, ddim1
             x = min(max((REAL(i+start1,RKIND)-0.5_RKIND)*fact1, half),
      &              edge1)
-            i1 = int(x + 0.5_RKIND,IKIND)
+            i1 = int(x + 0.5_RKIND,4)
             dx = REAL(i1,RKIND) + 0.5_RKIND - x
             dest(i,1,1) = source(i1,1,1)*dx +
      &           source(i1+1,1,1)*(1._RKIND-dx)
@@ -83,12 +83,12 @@ c
           do j=1, ddim2
             y = min(max((REAL(j+start2,RKIND)-0.5_RKIND)*fact2, half),
      &              edge2)
-            j1 = int(y + 0.5_RKIND,IKIND)
+            j1 = int(y + 0.5_RKIND,4)
             dy = REAL(j1,RKIND) + 0.5_RKIND - y
             do i=1, ddim1
               x = min(max((REAL(i+start1,RKIND)-0.5_RKIND)*fact1,half),
      &                edge1)
-              i1 = int(x + 0.5_RKIND,IKIND)
+              i1 = int(x + 0.5_RKIND,4)
               dx = REAL(i1,RKIND) + 0.5_RKIND - x
               dest(i,j,1) = source(i1,j1,1)*dx*dy +
      &             source(i1+1,j1  ,1)*(1._RKIND-dx)*     dy  +
@@ -104,17 +104,17 @@ c
           do k=1, ddim3
             z = min(max((REAL(k+start3,RKIND)-0.5_RKIND)*fact3, half),
      &              edge3)
-            k1 = int(z + 0.5_RKIND,IKIND)
+            k1 = int(z + 0.5_RKIND,4)
             dz = REAL(k1,RKIND) + 0.5_RKIND - z
             do j=1, ddim2
               y = min(max((REAL(j+start2,RKIND)-0.5_RKIND)*fact2,half),
      &                edge2)
-              j1 = int(y + 0.5_RKIND,IKIND)
+              j1 = int(y + 0.5_RKIND,4)
               dy = REAL(j1,RKIND) + 0.5_RKIND - y
               do i=1, ddim1
                 x = min(max((REAL(i+start1,RKIND)-0.5_RKIND)*fact1,
      &                      half), edge1)
-                i1 = int(x + 0.5_RKIND,IKIND)
+                i1 = int(x + 0.5_RKIND,4)
                 dx = REAL(i1,RKIND) + 0.5_RKIND - x
                 dest(i,j,k) =
      &               source(i1  ,j1  ,k1  )

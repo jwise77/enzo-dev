@@ -25,7 +25,7 @@
 
 #define APDEBUG 0
 
-Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
+int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kParticleAccel,
                         enzo::target::AccessMode::kReadWrite);
@@ -33,9 +33,9 @@ Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
 
   /* Loop over all active dimensions */
 
-  Eint dim1;
+  int dim1;
 
-  for (Eint dim = 0; dim < GridRank + ComputePotential; dim++) {
+  for (int dim = 0; dim < GridRank + ComputePotential; dim++) {
     /* Adjust the grid position if the acceleration is face-centered. */
 
     const FLOAT offset = (DifferenceType == DIFFERENCE_TYPE_STAGGERED && dim != GridRank)
@@ -69,7 +69,7 @@ Eint grid::InterpolateParticlePositions(grid *FromGrid, Eint DifferenceType) {
     }
 
     if (ProblemType == 29) {
-      for (Eint i = 0; i < NumberOfParticles; i++)
+      for (int i = 0; i < NumberOfParticles; i++)
         enzo::print("{}  particle accelerations:  {:e} {:e} {:e}\n", ParticleNumber[i],
                     ParticleAcceleration[0][i], ParticleAcceleration[1][i],
                     ParticleAcceleration[2][i]);

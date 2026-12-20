@@ -6,11 +6,11 @@
 
 struct RadiationFieldDataType {
   FLOAT TimeFieldLastUpdated;
-  Eint RadiationShield;
+  int RadiationShield;
 
   /* Frequency dependant information (constant). */
 
-  Eint NumberOfFrequencyBins;
+  int NumberOfFrequencyBins;
   Real FrequencyBinWidth;  // in log10(eV)
 
   Real *HICrossSection;
@@ -28,7 +28,7 @@ struct RadiationFieldDataType {
 
   /* Temperature dependant information. */
 
-  Eint NumberOfTemperatureBins;
+  int NumberOfTemperatureBins;
   Real TemperatureBinWidth;
   Real TemperatureBinMinimum;
 
@@ -56,7 +56,7 @@ struct RadiationFieldDataType {
   Real IntegratedStarFormation;
 
   /* tabulated LW background vs. redshift */
-  Eint NumberOfLWRedshiftBins;
+  int NumberOfLWRedshiftBins;
   Real *LymanWerner_J21;
   Real *LymanWerner_redshift;
 };

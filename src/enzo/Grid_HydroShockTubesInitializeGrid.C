@@ -12,25 +12,25 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
-Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr,
-                                         Real vyl, Real vyr, Real vzl, Real vzr, Real pl, Real pr) {
+int grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl, Real vxr, Real vyl,
+                                        Real vyr, Real vzl, Real vzr, Real pl, Real pr) {
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
-  const Eint DensNum = schema.find(Density);
-  const Eint Vel1Num = schema.find(Velocity1);
-  const Eint Vel2Num = schema.find(Velocity2);
-  const Eint Vel3Num = schema.find(Velocity3);
-  const Eint TENum = schema.find(TotalEnergy);
-  const Eint IENum = schema.find(InternalEnergy);
-  const Eint MachNum = schema.find(Mach);
-  const Eint PSTempNum = schema.find(PreShockTemperature);
-  const Eint PSDenNum = schema.find(PreShockDensity);
+  const int DensNum = schema.find(Density);
+  const int Vel1Num = schema.find(Velocity1);
+  const int Vel2Num = schema.find(Velocity2);
+  const int Vel3Num = schema.find(Velocity3);
+  const int TENum = schema.find(TotalEnergy);
+  const int IENum = schema.find(InternalEnergy);
+  const int MachNum = schema.find(Mach);
+  const int PSTempNum = schema.find(PreShockTemperature);
+  const int PSDenNum = schema.find(PreShockDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint index;
+  int index;
   this->AllocateGrids();
 
   /* transform pressure to total energy */
@@ -42,9 +42,9 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl
   etotr = pr / ((Gamma - 1.0) * rhor) + 0.5 * v2;
 
   FLOAT x;
-  Eint i;
-  for (Eint k = 0; k < GridDimension[2]; k++) {
-    for (Eint j = 0; j < GridDimension[1]; j++) {
+  int i;
+  for (int k = 0; k < GridDimension[2]; k++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++) {
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         index = GRIDINDEX_NOGHOST(i, j, k);
@@ -94,26 +94,26 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real rhol, Real rhor, Real vxl
 
 /* Version to specify three regions */
 
-Eint grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc,
-                                         Real vxl, Real vxr, Real vxc, Real vyl, Real vyr, Real vyc,
-                                         Real vzl, Real vzr, Real vzc, Real pl, Real pr, Real pc) {
+int grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Real rhoc, Real vxl,
+                                        Real vxr, Real vxc, Real vyl, Real vyr, Real vyc, Real vzl,
+                                        Real vzr, Real vzc, Real pl, Real pr, Real pc) {
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroShockTubesFieldSchema(GridRank);
   this->ApplyFieldSchema(schema);
-  const Eint DensNum = schema.find(Density);
-  const Eint Vel1Num = schema.find(Velocity1);
-  const Eint Vel2Num = schema.find(Velocity2);
-  const Eint Vel3Num = schema.find(Velocity3);
-  const Eint TENum = schema.find(TotalEnergy);
-  const Eint IENum = schema.find(InternalEnergy);
-  const Eint MachNum = schema.find(Mach);
-  const Eint PSTempNum = schema.find(PreShockTemperature);
-  const Eint PSDenNum = schema.find(PreShockDensity);
+  const int DensNum = schema.find(Density);
+  const int Vel1Num = schema.find(Velocity1);
+  const int Vel2Num = schema.find(Velocity2);
+  const int Vel3Num = schema.find(Velocity3);
+  const int TENum = schema.find(TotalEnergy);
+  const int IENum = schema.find(InternalEnergy);
+  const int MachNum = schema.find(Mach);
+  const int PSTempNum = schema.find(PreShockTemperature);
+  const int PSDenNum = schema.find(PreShockDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint index;
+  int index;
   this->AllocateGrids();
 
   /* transform pressure to total energy */
@@ -128,9 +128,9 @@ Eint grid::HydroShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor,
   etotc = pc / ((Gamma - 1.0) * rhoc) + 0.5 * v2;
 
   FLOAT x;
-  Eint i;
-  for (Eint k = 0; k < GridDimension[2]; k++) {
-    for (Eint j = 0; j < GridDimension[1]; j++) {
+  int i;
+  for (int k = 0; k < GridDimension[2]; k++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
       for (i = 0; i < GridDimension[0]; i++) {
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         index = GRIDINDEX_NOGHOST(i, j, k);

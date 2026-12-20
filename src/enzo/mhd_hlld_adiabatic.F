@@ -18,14 +18,14 @@ c top
 #include "fortran_types.def"
         R_PREC ql(8),qr(8),f(8),qlz(8),qrz(8),qzz(8),fl(8),fr(8)
         R_PREC pl(8), pr(8) !dc
-        INTG_PREC cn ! number of colours [BH]
+        integer(kind=4) cn ! number of colours [BH]
         R_PREC cl(cn),cr(cn),cf(cn) ! colour left and right value and flux (output) [BH]
         R_PREC ul, ur, gamma
 
         R_PREC ptl, ptr, ptz, cfl, cfr
         R_PREC sl, sr, slu , sru, smu, sm
         R_PREC rlz, slz, rrz, srz
-        INTG_PREC m
+        integer(kind=4) m
         R_PREC f0 ![BH]
 
         call cons1(pl,ql,gamma) !dcc
@@ -107,7 +107,7 @@ c top
 
           call flux(ql,fl,gamma)
 
-          call quzz(1_IKIND,sm,qlz,qrz,qzz,gamma)
+          call quzz(1,sm,qlz,qrz,qzz,gamma)
 
           do m=1,8
             f(m) = fl(m) + slz*qzz(m) - (slz - sl)*qlz(m) - sl*ql(m)
@@ -122,7 +122,7 @@ c top
 
           call flux(qr,fr,gamma)
 
-          call quzz(2_IKIND,sm,qlz,qrz,qzz,gamma)
+          call quzz(2,sm,qlz,qrz,qzz,gamma)
 
           do m=1,8
             f(m) = fr(m) + srz*qzz(m) - (srz - sr)*qrz(m) - sr*qr(m)
@@ -168,11 +168,11 @@ c top
       subroutine colorflux(q,f,cq,cf,cn) ![BH]
         IMPLICIT NONE ![BH]
 #include "fortran_types.def"
-        INTG_PREC cn ! number of colours [BH]
+        integer(kind=4) cn ! number of colours [BH]
         R_PREC q(8),f(8) ![BH]
         R_PREC cq(cn),cf(cn) ! colour density and colour flux [BH]
 
-        INTG_PREC ci ! colour index [BH]
+        integer(kind=4) ci ! colour index [BH]
         R_PREC f0 ![BH]
 
         f0 = f(1)/q(1) ![BH]
@@ -271,7 +271,7 @@ c top
 #include "fortran_types.def"
 
         R_PREC ql(8),qr(8),q(8),qlm(8),qrm(8)
-        INTG_PREC nt
+        integer(kind=4) nt
         R_PREC  sm
         R_PREC sl, sr, xs, xt, r1, r5, vm, r8x, sa, sn, tm,vz
         R_PREC gamma

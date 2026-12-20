@@ -30,7 +30,7 @@
 #include "phys_constants.h"
 extern Real ClusterSMBHColdGasMass;
 
-Eint grid::ClusterSMBHFeedback(Eint level) {
+int grid::ClusterSMBHFeedback(int level) {
   /* Only use Zeus, not PPM*/
   if (HydroMethod != Zeus_Hydro)
     ENZO_FAIL("Error in HydroMethod. Please use Zeus.");
@@ -46,8 +46,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   if (ClusterSMBHCalculateGasMass != 0 && ClusterSMBHFeedbackSwitch == FALSE)
     return SUCCESS;
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL)  ///this or thisgrid
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -55,7 +55,7 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   const bool is_zeus = enzo::eos::is_zeus_hydro();
   const bool is_mhd = enzo::eos::is_mhd_active();
   const bool use_dual = (DualEnergyFormalism != 0);
-  auto update_jet_cell_energy = [&](Eint idx, Real rho_new, Real ratio, Real e_add) {
+  auto update_jet_cell_energy = [&](int idx, Real rho_new, Real ratio, Real e_add) {
     const Real ge_new = BaryonField[TENum][idx] * (Real(1.0) - ratio) + e_add / rho_new;
     const Real bx = is_mhd ? BaryonField[B1Num][idx] : Real(0);
     const Real by = is_mhd ? BaryonField[B2Num][idx] : Real(0);
@@ -90,8 +90,8 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  Eint i, j, k, dim = 0;
-  Eint jet_dim;  // z-axis (should make parameter?)
+  int i, j, k, dim = 0;
+  int jet_dim;  // z-axis (should make parameter?)
   jet_dim = ClusterSMBHJetDim % 3;
   Real JetScaleRadius;  // cellwidths
   Real
@@ -120,9 +120,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
 
   /* Compute indices of jet launch region. */
 
-  Eint JetStartIndex[MAX_DIMENSION], JetEndIndex[MAX_DIMENSION];
+  int JetStartIndex[MAX_DIMENSION], JetEndIndex[MAX_DIMENSION];
   bool JetOnGrid = true, DiskOnGrid = true;
-  Eint DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
+  int DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
     /* Compute start and end indices of jet */
@@ -163,14 +163,14 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
             (MassUnits / TimeUnits);  // from M_sun/yr to code units
   if (JetOnGrid == true) {
     const enzo::subgrid::ClusterSMBHJetAxes ax = enzo::subgrid::GetClusterSMBHJetAxes(jet_dim);
-    const Eint vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
-    const Eint a_out = ax.norm_outer;
-    const Eint a_in = ax.norm_inner;
+    const int vel_num[3] = {Vel1Num, Vel2Num, Vel3Num};
+    const int a_out = ax.norm_outer;
+    const int a_in = ax.norm_inner;
 
     Real JetNormalization = 0.0, density_normalization, radius, Tramp;
-    for (Eint o = JetStartIndex[a_out]; o <= JetEndIndex[a_out]; o++) {
-      for (Eint n = JetStartIndex[a_in]; n <= JetEndIndex[a_in]; n++) {
-        Eint coord[3] = {0, 0, 0};
+    for (int o = JetStartIndex[a_out]; o <= JetEndIndex[a_out]; o++) {
+      for (int n = JetStartIndex[a_in]; n <= JetEndIndex[a_in]; n++) {
+        int coord[3] = {0, 0, 0};
         coord[a_out] = o;
         coord[a_in] = n;
         const FLOAT d0 =
@@ -200,11 +200,11 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
       }
     }
 
-    const Eint io_dim = ax.inj_outer;
-    const Eint ii_dim = ax.inj_inner;
-    for (Eint o = JetStartIndex[io_dim]; o <= JetEndIndex[io_dim]; o++) {
-      for (Eint n = JetStartIndex[ii_dim]; n <= JetEndIndex[ii_dim]; n++) {
-        Eint idx[3] = {0, 0, 0};
+    const int io_dim = ax.inj_outer;
+    const int ii_dim = ax.inj_inner;
+    for (int o = JetStartIndex[io_dim]; o <= JetEndIndex[io_dim]; o++) {
+      for (int n = JetStartIndex[ii_dim]; n <= JetEndIndex[ii_dim]; n++) {
+        int idx[3] = {0, 0, 0};
         idx[io_dim] = o;
         idx[ii_dim] = n;
 
@@ -240,7 +240,7 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
         /* Bottom jet */
         if (JetStartIndex[jet_dim] >= 0) {
           idx[jet_dim] = JetStartIndex[jet_dim];
-          const Eint cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
+          const int cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
           BaryonField[DensNum][cidx] += density_add;
           const Real density_ratio = density_add / BaryonField[DensNum][cidx];
           BaryonField[vel_num[ax.t0]][cidx] =
@@ -255,9 +255,9 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
 
           if (HydroMethod == Zeus_Hydro) {
             if (idx[jet_dim] + 1 <= GridDimension[jet_dim] - 1) {
-              Eint idx_shift[3] = {idx[0], idx[1], idx[2]};
+              int idx_shift[3] = {idx[0], idx[1], idx[2]};
               idx_shift[jet_dim] += 1;
-              const Eint sidx = GRIDINDEX_NOGHOST(idx_shift[0], idx_shift[1], idx_shift[2]);
+              const int sidx = GRIDINDEX_NOGHOST(idx_shift[0], idx_shift[1], idx_shift[2]);
               BaryonField[vel_num[jet_dim]][sidx] =
                   -density_ratio * v_axial +
                   (1.0 - density_ratio) * BaryonField[vel_num[jet_dim]][sidx];
@@ -272,7 +272,7 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
         /* Top jet */
         if (JetEndIndex[jet_dim] <= GridDimension[jet_dim] - 1) {
           idx[jet_dim] = JetEndIndex[jet_dim];
-          const Eint cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
+          const int cidx = GRIDINDEX_NOGHOST(idx[0], idx[1], idx[2]);
           BaryonField[DensNum][cidx] += density_add;
           const Real density_ratio = density_add / BaryonField[DensNum][cidx];
           BaryonField[vel_num[ax.t0]][cidx] =
@@ -299,7 +299,7 @@ Eint grid::ClusterSMBHFeedback(Eint level) {
   if (DiskOnGrid == true && ClusterSMBHCalculateGasMass != 0) {
     Real AccretionRate =
         JetMdot * 2.0;  // in codeunit  *2 because Mdot is Mdot of one jet. There are two jets!
-    Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
     Real ColdGasTemperature = 3.0e4;  //in K--parameter?
     if (ClusterSMBHCalculateGasMass == 4) {
       ColdGasTemperature = 3.0e8;  //basically whatever--everything gets accreted

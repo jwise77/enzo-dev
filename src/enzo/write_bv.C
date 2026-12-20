@@ -8,14 +8,14 @@
 
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-Eint WRITE_BV(Real *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
-              Eint BoundaryDimension[], Eint BoundaryRank, Eint NumberOfBaryonFields) {
-  Eint io_log = 1;
-  Eint i;
+int WRITE_BV(Real *bv_buffer, int field, int dim, int face, int slabsize, int BoundaryDimension[],
+             int BoundaryRank, int NumberOfBaryonFields) {
+  int io_log = 1;
+  int i;
 
   const char *Name = "BoundaryValue";
 
@@ -41,12 +41,12 @@ Eint WRITE_BV(Real *bv_buffer, Eint field, Eint dim, Eint face, Eint slabsize,
 */
 
   bsize = slabsize;
-  Eint cubesize = 1;
-  Eint facesize = 1;
+  int cubesize = 1;
+  int facesize = 1;
   for (i = 0; i < BoundaryRank; i++) {
     cubesize = cubesize * BoundaryDimension[i];
   }
-  Eint MaxFaceSize = 1;
+  int MaxFaceSize = 1;
   for (i = 0; i < BoundaryRank; i++) {
     MaxFaceSize = enzo::max(MaxFaceSize, cubesize / BoundaryDimension[i]);
   }

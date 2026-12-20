@@ -23,7 +23,7 @@
 #ifdef TRANSFER
 #include "gFLDProblem.h"
 
-Eint gFLDProblem::WriteParameters(FILE *fptr) {
+int gFLDProblem::WriteParameters(FILE *fptr) {
   //   if (debug)  printf("Entering gFLDProblem::WriteParameters routine\n");
 
   enzo::print(fptr, "RadHydroESpectrum = {}\n", ESpectrum);

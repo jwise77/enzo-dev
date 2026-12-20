@@ -34,22 +34,21 @@
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
+int RadiationFieldCalculateRates(FLOAT Time);
 extern "C" void FORTRAN_NAME(solve_rate)(
     Real *de, Real *HI, Real *HII, Real *HeI, Real *HeII, Real *HeIII, Real *tgas, Real *dens,
-    Eint *in, Eint *jn, Eint *kn, Eint *nratec, Eint *iuse_hm, Eint *is, Eint *js, Eint *ks,
-    Eint *ie, Eint *je, Eint *ke, Real *dt, Real *aye, Real *temstart, Real *temend, Real *uaye,
-    Real *utim, Real *urho, Real *uxyz, Real *fh, Real *dtoh, Real *k1a, Real *k2a, Real *k3a,
-    Real *k4a, Real *k5a, Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a, Real *k11a,
-    Real *k12a, Real *k13a, Real *k13dda, Real *k14a, Real *k15a, Real *k16a, Real *k17a,
-    Real *k18a, Real *k19a, Real *k22a, Real *k24, Real *k25, Real *k26, Real *k27, Real *k28,
-    Real *k29, Real *k30, Real *k31, Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a,
-    Real *k55a, Real *k56a, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI,
-    Eint *iradshield, Real *avgsigh, Real *avgsighe, Real *avgsighe2, Eint *iradfield, Real *piHI,
-    Real *piHeI, Eint *iradtrans, Eint *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII,
-    Real *kdissH2I);
+    int *in, int *jn, int *kn, int *nratec, int *iuse_hm, int *is, int *js, int *ks, int *ie,
+    int *je, int *ke, Real *dt, Real *aye, Real *temstart, Real *temend, Real *uaye, Real *utim,
+    Real *urho, Real *uxyz, Real *fh, Real *dtoh, Real *k1a, Real *k2a, Real *k3a, Real *k4a,
+    Real *k5a, Real *k6a, Real *k7a, Real *k8a, Real *k9a, Real *k10a, Real *k11a, Real *k12a,
+    Real *k13a, Real *k13dda, Real *k14a, Real *k15a, Real *k16a, Real *k17a, Real *k18a,
+    Real *k19a, Real *k22a, Real *k24, Real *k25, Real *k26, Real *k27, Real *k28, Real *k29,
+    Real *k30, Real *k31, Real *k50a, Real *k51a, Real *k52a, Real *k53a, Real *k54a, Real *k55a,
+    Real *k56a, Real *HM, Real *H2I, Real *H2II, Real *DI, Real *DII, Real *HDI, int *iradshield,
+    Real *avgsigh, Real *avgsighe, Real *avgsighe2, int *iradfield, Real *piHI, Real *piHeI,
+    int *iradtrans, int *irt_honly, Real *kphHI, Real *kphHeI, Real *kphHeII, Real *kdissH2I);
 
-Eint grid::SolveRateEquations() {
+int grid::SolveRateEquations() {
   /* Return if this doesn't concern us. */
   /* We should be calling SolveRateAndCoolingEquations if both are true */
 
@@ -76,7 +75,7 @@ Eint grid::SolveRateEquations() {
 
   /* Find the density field. */
 
-  Eint DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
+  int DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
   Real afloat = ctx.units.afloat();
 
   /* Calculate the rates due to the radiation field. */
@@ -102,7 +101,7 @@ Eint grid::SolveRateEquations() {
                           double(ctx.units.LengthUnits) * CellWidth[0][0] * ToCGS;
 
   /* Call the single-source C++ / Two-Regime GPU solver when enabled. */
-  Eint addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+  int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
   const bool want_ss_rate = !enzo::cooling::ForceLegacyFortranCooling();
   const bool on_dev = enzo::target::gpu_active();
   if (want_ss_rate) {
@@ -114,8 +113,8 @@ Eint grid::SolveRateEquations() {
   }
   const bool use_ss_rate = want_ss_rate && BaryonSlab_ != NULL && BaryonFieldStride_ > 0;
   if (use_ss_rate) {
-    Eint DensN2 = -1, GENum = -1, TENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1;
-    Eint B1Num = -1, B2Num = -1, B3Num = -1;
+    int DensN2 = -1, GENum = -1, TENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1;
+    int B1Num = -1, B2Num = -1, B3Num = -1;
     if (this->IdentifyPhysicalQuantities(DensN2, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num) == FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -148,12 +147,12 @@ Eint grid::SolveRateEquations() {
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? ctx.rt.kphHeII : -1;
     fidx.kdissH2I = (addRT && MultiSpecies > 1) ? ctx.rt.kdissH2I : -1;
 
-    const Eint imetal_flag = (ctx.colours.Metal != -1) ? 1 : 0;
+    const int imetal_flag = (ctx.colours.Metal != -1) ? 1 : 0;
     const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
         static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
         ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
-        imetal_flag, 0, 0, DualEnergyFormalism, static_cast<Eint>(HydroMethod), UseMHD, addRT, 0, 0,
+        imetal_flag, 0, 0, DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT, 0, 0,
         HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
 
     if (on_dev) {
@@ -164,13 +163,13 @@ Eint grid::SolveRateEquations() {
       Real *d_slab = this->GetDeviceBaryonSlab();
       enzo::cooling::run_compute_temperature_device(
           d_slab, static_cast<std::size_t>(BaryonFieldStride_), d_tgas, fidx, rcp);
-      const Eint rc = enzo::cooling::run_solve_rate(
+      const int rc = enzo::cooling::run_solve_rate(
           d_slab, static_cast<std::size_t>(BaryonFieldStride_), d_tgas, fidx, rcp, true);
       enzo::device_pool::free_device_slab(d_tgas, tbytes);
       return rc;
     }
 
-    const Eint sz = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    const int sz = GridDimension[0] * GridDimension[1] * GridDimension[2];
     Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(sz));
     if (this->ComputeTemperatureField(temperature) == FAIL) {
       ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");
@@ -183,7 +182,7 @@ Eint grid::SolveRateEquations() {
 
   /* Allocate space for the temperature and compute it. */
 
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeTemperatureField(temperature) == FAIL) {
     ENZO_FAIL("Error in grid->ComputeTemperatureField.\n");

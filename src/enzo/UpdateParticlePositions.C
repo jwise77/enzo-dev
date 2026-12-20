@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Eint UpdateParticlePositions(grid *Grid) {
+int UpdateParticlePositions(grid *Grid) {
   Real dt = Grid->ReturnTimeStep();
 
   LCAPERF_START("UpdateParticlePositions");

@@ -142,8 +142,8 @@ module singleton
   public :: fft, fftn, fftkind, fftintk, fftlogk
 
   integer, parameter :: fftkind = RKIND  !--- adjust here for other precisions
-  integer, parameter :: fftintk = IKIND  !--- adjust here for other precisions
-  integer, parameter :: fftlogk = LKIND  !--- adjust here for other precisions
+  integer, parameter :: fftintk = 4  !--- adjust here for other precisions
+  integer, parameter :: fftlogk = 4  !--- adjust here for other precisions
 
   real(fftkind), parameter :: sin60 = 0.86602540378443865_fftkind
   real(fftkind), parameter :: cos72 = 0.30901699437494742_fftkind

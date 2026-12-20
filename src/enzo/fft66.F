@@ -55,7 +55,7 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i, ii, inc, isn, j, jc, jf, jj, k, k1, k2, k3, k4, kk,
+        integer(kind=4) i, ii, inc, isn, j, jc, jf, jj, k, k1, k2, k3, k4, kk,
      &            ks, kspan, kspnn, kt, m, maxf, maxp, n, nfac, nn, np,
      &            nspan, nt, ntot
         R_PREC    a, aa, aj, ajm, ajp, ak, akm, akp, at, b, bb, bj, bjm,

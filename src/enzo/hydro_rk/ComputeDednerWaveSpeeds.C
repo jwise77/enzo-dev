@@ -28,8 +28,8 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                             FLOAT dt0) {
+int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            FLOAT dt0) {
   /* Count the number of grids on this level. */
 
   if (HydroMethod != MHD_RK)
@@ -38,7 +38,7 @@ Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelAr
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, 1.0);
 
-  Eint lmax;
+  int lmax;
   LevelHierarchyEntry *Temp;
   // Determine current maximum level
   for (lmax = MAX_DEPTH_OF_HIERARCHY - 1; lmax >= 0; lmax--) {

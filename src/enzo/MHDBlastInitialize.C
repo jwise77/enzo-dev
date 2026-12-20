@@ -96,18 +96,18 @@ Code flow:
 
 //in MHD_ObliqueRoutines.C
 void RotateVector(Real *Vector, Real *Normal);
-Eint SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData &MetaData);
+int SetupNormal(Real Normal[], Real MHDBlastCenter[3], TopGridData &MetaData);
 
-Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                        ExternalBoundary &Exterior) {
+int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                       ExternalBoundary &Exterior) {
   // General control variable
-  Eint dim;
+  int dim;
 
   // Parameters and their defaults.
   char line[MAX_LINE_LENGTH];
-  Eint GasFlag = 0, Pflag = 0, TotalFlag = 0;
-  Eint RefineOnStartup = FALSE;
-  Eint UseMetal = FALSE, metal_ret = 0;
+  int GasFlag = 0, Pflag = 0, TotalFlag = 0;
+  int RefineOnStartup = FALSE;
+  int UseMetal = FALSE, metal_ret = 0;
   Real MetalOffsetInX = 0;
 
   Real DensityA = 1.0666, DensityB = 1.0, GasEnergyA = 3.666, GasEnergyB = 1000.666,
@@ -119,7 +119,7 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   Real BA[3] = {0.5, 0.0, 0.0};
   Real BB[3] = {0.5, 0.0, 0.0};
   Real Radius = 4.0;
-  Eint InitStyle = 0, PerturbMethod = -1;
+  int InitStyle = 0, PerturbMethod = -1;
   Real MHDBlastCenter[3] = {0.5, 0.5, 0.5};
   Real PerturbAmplitude = 0.0;
   Real PerturbWavelength[3] = {0.0, 0.0, 0.0};
@@ -187,8 +187,8 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   //Re scale the subgrid edges to line up with the parent grid.
   // nCellsL and nCellsR are the number of cells from the domain left edge.
 
-  Eint nCellsL[3], nCellsR[3];
-  Eint nCells[3] = {0, 0, 0};
+  int nCellsL[3], nCellsR[3];
+  int nCells[3] = {0, 0, 0};
   for (dim = 0; dim < 3; dim++) {
     nCellsL[dim] =
         enzo::nint((MHDBlastSubgridLeft[dim] - DomainLeftEdge[dim]) /
@@ -222,7 +222,7 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
   // We want the axis, though, so figure out which is the longest edge (in Grid Units)
   // then figure out which one it is.  A more elegant solution would be welcomed.
 
-  Eint LongDimension = 0;
+  int LongDimension = 0;
   LongDimension = (nCells[0] > nCells[1]) ? nCells[0] : nCells[1];
   LongDimension = (LongDimension > nCells[2]) ? LongDimension : nCells[2];
   for (dim = 0; dim < 3; dim++)
@@ -282,8 +282,8 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     //Create new HierarchyEntries.  Note that 'lev' loops are only for the SUBGRIDS.
     //
 
-    Eint lev;
-    Eint NumberOfSubgridZones[3], SubgridDims[3];
+    int lev;
+    int NumberOfSubgridZones[3], SubgridDims[3];
 
     for (lev = 0; lev < MaximumRefinementLevel; lev++)
       Subgrid[lev] = new HierarchyEntry;
@@ -342,8 +342,8 @@ Eint MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
     // This projection juggle is to ensure that, regardless of how the hierarchy is evolved, the field gets projected
     // properly here.
 
-    Eint MHD_ProjectEtmp = MHD_ProjectE;
-    Eint MHD_ProjectBtmp = MHD_ProjectB;
+    int MHD_ProjectEtmp = MHD_ProjectE;
+    int MHD_ProjectBtmp = MHD_ProjectB;
     MHD_ProjectE = FALSE;
     MHD_ProjectB = TRUE;
 

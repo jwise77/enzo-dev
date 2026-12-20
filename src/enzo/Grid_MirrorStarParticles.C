@@ -21,12 +21,12 @@
 #include "Star.h"
 #include "phys_constants.h"
 
-Eint grid::MirrorStarParticles(void) {
+int grid::MirrorStarParticles(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-  Eint i, dim, place = -1;
+  int i, dim, place = -1;
   Real MassConversion;
   Star *cstar;
 

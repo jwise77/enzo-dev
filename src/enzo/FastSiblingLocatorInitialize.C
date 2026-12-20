@@ -28,17 +28,17 @@
 #include "Grid.h"
 #include "FastSiblingLocator.h"
 
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]) {
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]) {
   /* Fill out structure. */
 
-  Eint dim, i, size = 1;
+  int dim, i, size = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Mesh->Dimension[dim] = 1;
   }
   for (dim = 0; dim < Rank; dim++) {
     Mesh->Rank = Rank;
     //Mesh->Dimension[dim] = 128;  // this should be tuned
-    Mesh->Dimension[dim] = enzo::max(Eint(1), enzo::min(TopGridDims[dim] / 4, Eint(128)));
+    Mesh->Dimension[dim] = enzo::max(int(1), enzo::min(TopGridDims[dim] / 4, int(128)));
 
     /* Set the chaining mesh size to be the same as the entire domain. */
 

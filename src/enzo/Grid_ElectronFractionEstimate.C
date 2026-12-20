@@ -29,7 +29,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint grid::ElectronFractionEstimate(Real dt) {
+int grid::ElectronFractionEstimate(Real dt) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -45,11 +45,11 @@ Eint grid::ElectronFractionEstimate(Real dt) {
   opts.include_units = true;
   const auto ctx = this->BuildPhysicsContext(opts);
 
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint kphHINum = ctx.rt.kphHI;
+  const int DensNum = ctx.hydro.Dens;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int kphHINum = ctx.rt.kphHI;
 
   /* For cells with photo-ionization rates and low e-fractions (shell
      of HII regions), estimate e-fraction. */
@@ -57,7 +57,7 @@ Eint grid::ElectronFractionEstimate(Real dt) {
   Real alpha_recombination = 2.59e-13;  // Assume T = 1e4 K
   alpha_recombination *= (ctx.units.TimeUnits * (ctx.units.DensityUnits / mh));
 
-  Eint i, j, k, index;
+  int i, j, k, index;
   Real efrac, x_eq;
   Real total, total_h, new_hii;
 

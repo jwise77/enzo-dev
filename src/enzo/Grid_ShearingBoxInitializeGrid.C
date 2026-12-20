@@ -31,9 +31,8 @@
 
 double Gaussian(double cs);
 
-Eint grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction,
-                                     Real ShearingGeometry,
-                                     Eint InitialMagneticFieldConfiguration) {
+int grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, Real ShearingGeometry,
+                                    int InitialMagneticFieldConfiguration) {
   /* declarations */
   const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox3DFieldSchema();
   this->ApplyFieldSchema(schema);
@@ -56,7 +55,7 @@ Eint grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction,
     return SUCCESS;
   }
 
-  Eint iB[3] = {-1, -1, -1};
+  int iB[3] = {-1, -1, -1};
   if (UseMHD) {
     iB[0] = iBx;
     iB[1] = iBy;
@@ -69,8 +68,8 @@ Eint grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction,
 
   srand(110182 * ProcessorNumber);
 
-  Eint i, j, k;
-  Eint n = 0;
+  int i, j, k;
+  int n = 0;
   Real eint, v2;
 
   Real rhou, lenu, tempu, tu, velu;

@@ -21,7 +21,7 @@
 #include "Grid.h"
 
 ProtoSubgrid::ProtoSubgrid() {
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     GridDimension[dim] = 1;
     StartIndex[dim] = 0;
     EndIndex[dim] = 0;
@@ -34,7 +34,7 @@ ProtoSubgrid::ProtoSubgrid() {
 }
 
 ProtoSubgrid::~ProtoSubgrid() {
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+  for (int dim = 0; dim < MAX_DIMENSION; dim++)
     delete[] Signature[dim];
 
   delete[] GridFlaggingField;

@@ -20,7 +20,7 @@
 
 /* Function prototypes */
 
-Eint CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion) {
+int CosmologyComputeExpansionTimestep(FLOAT time, Real *dtExpansion) {
   /* Error check. */
 
   if (InitialTimeInCodeUnits == 0) {

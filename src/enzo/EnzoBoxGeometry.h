@@ -53,7 +53,7 @@ ENZO_END_DECLARE_TARGET
 // along periodic axes. Invokes `cb(const FLOAT offset[MAX_DIMENSION])` for each
 // active shift (and for zero shift first when `include_zero_shift == true`).
 template <typename CallbackT>
-inline void enumerate_periodic_images_3d(Eint rank, const FLOAT dst_left[], const FLOAT dst_right[],
+inline void enumerate_periodic_images_3d(int rank, const FLOAT dst_left[], const FLOAT dst_right[],
                                          const boundary_type left_bc[],
                                          const boundary_type right_bc[], const FLOAT dom_left[],
                                          const FLOAT dom_right[], bool include_zero_shift,
@@ -65,26 +65,26 @@ inline void enumerate_periodic_images_3d(Eint rank, const FLOAT dst_left[], cons
 
   bool bcheck[2 * MAX_DIMENSION];
   FLOAT domain_w[MAX_DIMENSION];
-  for (Eint dim = 0; dim < rank; ++dim) {
+  for (int dim = 0; dim < rank; ++dim) {
     bcheck[2 * dim] = (left_bc[dim] == periodic && dst_left[dim] < dom_left[dim]);
     bcheck[2 * dim + 1] = (right_bc[dim] == periodic && dst_right[dim] > dom_right[dim]);
     domain_w[dim] = dom_right[dim] - dom_left[dim];
   }
-  for (Eint dim = rank; dim < MAX_DIMENSION; ++dim) {
+  for (int dim = rank; dim < MAX_DIMENSION; ++dim) {
     bcheck[2 * dim] = true;
     bcheck[2 * dim + 1] = true;
     domain_w[dim] = FLOAT(0.0);
   }
 
-  const Eint kdim = (rank > 2) ? 1 : 0;
-  const Eint jdim = (rank > 1) ? 1 : 0;
-  for (Eint k = -kdim; k <= kdim; ++k) {
+  const int kdim = (rank > 2) ? 1 : 0;
+  const int jdim = (rank > 1) ? 1 : 0;
+  for (int k = -kdim; k <= kdim; ++k) {
     offset[2] = FLOAT(k) * domain_w[2];
     const bool zcheck = (k != 1 || bcheck[4]) && (k != -1 || bcheck[5]);
-    for (Eint j = -jdim; j <= jdim; ++j) {
+    for (int j = -jdim; j <= jdim; ++j) {
       offset[1] = FLOAT(j) * domain_w[1];
       const bool ycheck = (j != 1 || bcheck[2]) && (j != -1 || bcheck[3]);
-      for (Eint i = -1; i <= 1; ++i) {
+      for (int i = -1; i <= 1; ++i) {
         if (i == 0 && j == 0 && k == 0) {
           continue;
         }

@@ -29,21 +29,21 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
-                                                   FLOAT TestStarParticleStarVelocity[],
-                                                   FLOAT TestStarParticleStarPosition[],
-                                                   Real TestStarParticleDensity,
-                                                   Real TestStarParticleEnergy,
-                                                   Real TestStarParticleVelocity[]) {
+int grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, Real *Initialdt,
+                                                  FLOAT TestStarParticleStarVelocity[],
+                                                  FLOAT TestStarParticleStarPosition[],
+                                                  Real TestStarParticleDensity,
+                                                  Real TestStarParticleEnergy,
+                                                  Real TestStarParticleVelocity[]) {
   /* declarations */
 
   Real CentralMass = 1.0;
-  Eint dim, i, size;
+  int dim, i, size;
 
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
 
-  Eint kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0;
+  int kdissH2INum = 0, kdissH2IINum = 0, kphHMNum = 0;
 
   Real *density_field = NULL, *HII_field = NULL, *HeII_field = NULL, *HeIII_field = NULL,
        *Temperature_field = NULL;
@@ -57,7 +57,7 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
   const enzo::init::FieldSchema schema = enzo::init::BuildPhotonTestFieldSchema(
       GridRank, TestProblemData.UseMetallicityField != 0, "Metal_Density");
   this->ApplyFieldSchema(schema);
-  const Eint vel = schema.find_or_zero(Velocity1);
+  const int vel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);
@@ -101,7 +101,7 @@ Eint grid::TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass
 
   NumberOfParticles = 1;
   this->AllocateNewParticles(NumberOfParticles);
-  for (Eint attr = 0; attr < NumberOfParticleAttributes; attr++)
+  for (int attr = 0; attr < NumberOfParticleAttributes; attr++)
     ParticleAttribute[attr][0] = 0.0;
   enzo::print("Allocated {} particles\n", NumberOfParticles);
 

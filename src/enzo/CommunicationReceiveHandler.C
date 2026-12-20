@@ -39,25 +39,25 @@ static MPI_Status ListOfStatuses[MAX_RECEIVE_BUFFERS];
 
 namespace {
 
-bool IsParallelSafeReceiveType(Eint call_type) {
+bool IsParallelSafeReceiveType(int call_type) {
   return (call_type >= 1 && call_type <= 13) || call_type == 16 || call_type == 21;
 }
 
-Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint NumberOfSubgrids[],
-                          TopGridData *MetaData) {
-  const Eint Zero[] = {0, 0, 0};
-  Eint GridDimension[MAX_DIMENSION];
+int ProcessSingleReceive(int index, fluxes **SubgridFluxesEstimate[], int NumberOfSubgrids[],
+                         TopGridData *MetaData) {
+  const int Zero[] = {0, 0, 0};
+  int GridDimension[MAX_DIMENSION];
   FLOAT EdgeOffset[MAX_DIMENSION];
   grid *grid_one = CommunicationReceiveGridOne[index];
   grid *grid_two = CommunicationReceiveGridTwo[index];
   CommunicationReceiveIndex = index;
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     EdgeOffset[dim] = CommunicationReceiveArgument[dim][index];
   }
 
-  Eint errcode = SUCCESS;
-  const Eint call_type = CommunicationReceiveCallType[index];
+  int errcode = SUCCESS;
+  const int call_type = CommunicationReceiveCallType[index];
   switch (call_type) {
     case 1:
       errcode = grid_one->InterpolateBoundaryFromParent(grid_two);
@@ -107,9 +107,9 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
         DeleteFluxes(&LocalFluxRefined);
         return FAIL;
       }
-      const Eint igrid = CommunicationReceiveArgumentInt[0][index];
-      const Eint isubgrid = CommunicationReceiveArgumentInt[1][index];
-      const Eint subling = CommunicationReceiveArgumentInt[2][index];
+      const int igrid = CommunicationReceiveArgumentInt[0][index];
+      const int isubgrid = CommunicationReceiveArgumentInt[1][index];
+      const int subling = CommunicationReceiveArgumentInt[2][index];
       errcode = grid_two->CorrectForRefinedFluxes(
           SubgridFluxesEstimate[igrid][isubgrid], &LocalFluxRefined,
           SubgridFluxesEstimate[igrid][NumberOfSubgrids[igrid] - 1], subling, MetaData);
@@ -126,9 +126,9 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
       break;
 
     case 14: {
-      const Eint FromStart = CommunicationReceiveArgumentInt[0][index];
-      const Eint FromNumber = CommunicationReceiveArgumentInt[1][index];
-      const Eint ToStart = CommunicationReceiveArgumentInt[2][index];
+      const int FromStart = CommunicationReceiveArgumentInt[0][index];
+      const int FromNumber = CommunicationReceiveArgumentInt[1][index];
+      const int ToStart = CommunicationReceiveArgumentInt[2][index];
       errcode = grid_one->CommunicationSendParticles(grid_two, MyProcessorNumber, FromStart,
                                                      FromNumber, ToStart);
       break;
@@ -136,8 +136,8 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
 
 #ifdef TRANSFER
     case 15: {
-      const Eint ToNumber = CommunicationReceiveArgumentInt[0][index];
-      const Eint FromNumber = CommunicationReceiveArgumentInt[1][index];
+      const int ToNumber = CommunicationReceiveArgumentInt[0][index];
+      const int FromNumber = CommunicationReceiveArgumentInt[1][index];
       errcode = grid_one->CommunicationSendPhotonPackages(grid_two, MyProcessorNumber, ToNumber,
                                                           FromNumber);
       break;
@@ -145,11 +145,11 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
 #endif /* TRANSFER */
 
     case 16:
-      for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+      for (int dim = 0; dim < MAX_DIMENSION; dim++) {
         GridDimension[dim] = CommunicationReceiveArgumentInt[dim][index];
       }
       errcode = grid_one->CommunicationSendRegion(grid_two, MyProcessorNumber, ALL_FIELDS, NEW_ONLY,
-                                                  const_cast<Eint *>(Zero), GridDimension);
+                                                  const_cast<int *>(Zero), GridDimension);
       break;
 
     case 17:
@@ -162,7 +162,7 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
 
 #ifdef TRANSFER
     case 19: {
-      const Eint level = CommunicationReceiveArgumentInt[0][index];
+      const int level = CommunicationReceiveArgumentInt[0][index];
       errcode = grid_one->SetSubgridMarkerFromParent(grid_two, level);
       break;
     }
@@ -173,7 +173,7 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
 #endif
 
     case 21: {
-      const Eint SendField = CommunicationReceiveArgumentInt[0][index];
+      const int SendField = CommunicationReceiveArgumentInt[0][index];
       errcode = grid_one->CopyActiveZonesFromGrid(grid_two, EdgeOffset, SendField);
       break;
     }
@@ -194,23 +194,23 @@ Eint ProcessSingleReceive(Eint index, fluxes **SubgridFluxesEstimate[], Eint Num
 
 double ReturnWallTime(void);
 
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOfSubgrids[],
-                                 [[maybe_unused]] Eint FluxFlag, TopGridData *MetaData) {
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], int NumberOfSubgrids[],
+                                [[maybe_unused]] int FluxFlag, TopGridData *MetaData) {
 #ifdef USE_MPI
 
-  Eint NoErrorSoFar = TRUE;
+  int NoErrorSoFar = TRUE;
 
   /* Set the communication mode. */
 
   CommunicationDirection = COMMUNICATION_RECEIVE;
 
   int NumberOfCompleteRequests, TotalReceives;
-  Eint ReceivesCompletedToDate = 0, index;
+  int ReceivesCompletedToDate = 0, index;
   TotalReceives = CommunicationReceiveIndex;
 
-  std::vector<Eint> ready_parallel;
-  std::vector<Eint> wave;
-  std::vector<Eint> next_ready;
+  std::vector<int> ready_parallel;
+  std::vector<int> wave;
+  std::vector<int> next_ready;
   std::unordered_set<const void *> locked_targets;
 
   while (ReceivesCompletedToDate < TotalReceives) {
@@ -259,7 +259,7 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
           continue;
         }
 
-        const Eint call_type = CommunicationReceiveCallType[index];
+        const int call_type = CommunicationReceiveCallType[index];
         if (!IsParallelSafeReceiveType(call_type) || enzo_omp::max_threads() <= 1 ||
             enzo::target::gpu_active()) {
           /* Flush any queued parallel receives before executing a serial receive. */
@@ -287,8 +287,8 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
         next_ready.clear();
         locked_targets.clear();
 
-        for (Eint ridx : ready_parallel) {
-          const Eint rtype = CommunicationReceiveCallType[ridx];
+        for (int ridx : ready_parallel) {
+          const int rtype = CommunicationReceiveCallType[ridx];
           const void *g1 = static_cast<const void *>(CommunicationReceiveGridOne[ridx]);
           /* For receives that unpack directly from their own receive buffer without
              mutating grid_two (cases 1 [!UseMHDCT], 2 [!UseMHDCT && non-shearing], 4, and 7),
@@ -323,9 +323,9 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
           }
         }
 
-        const Eint nwave = static_cast<Eint>(wave.size());
+        const int nwave = static_cast<int>(wave.size());
         if (nwave == 1) {
-          const Eint ridx = wave[0];
+          const int ridx = wave[0];
           if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
               FAIL) {
             ENZO_VFAIL("Error in CommunicationReceiveHandler, method {}\n",
@@ -334,15 +334,15 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
           CommunicationReceiveGridOne[ridx] = NULL;
           ReceivesCompletedToDate++;
         } else if (nwave > 1) {
-          Eint failed_idx = -1;
+          int failed_idx = -1;
           enzo_omp::ScopedNestedGuard recv_guard(nwave, 1);
           enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 1)
 #endif
-          for (Eint wi = 0; wi < nwave; wi++) {
-            const Eint ridx = wave[wi];
-            exc_guard.run([&]() -> Eint {
+          for (int wi = 0; wi < nwave; wi++) {
+            const int ridx = wave[wi];
+            exc_guard.run([&]() -> int {
               if (ProcessSingleReceive(ridx, SubgridFluxesEstimate, NumberOfSubgrids, MetaData) ==
                   FAIL) {
 #ifdef _OPENMP
@@ -365,7 +365,7 @@ Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[], Eint NumberOf
             }
             ENZO_FAIL("Error in CommunicationReceiveHandler parallel receive wave.\n");
           }
-          for (Eint wi = 0; wi < nwave; wi++) {
+          for (int wi = 0; wi < nwave; wi++) {
             CommunicationReceiveGridOne[wave[wi]] = NULL;
           }
           ReceivesCompletedToDate += nwave;

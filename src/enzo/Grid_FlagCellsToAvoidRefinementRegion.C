@@ -24,11 +24,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FlagCellsToAvoidRefinementRegion(Eint level) {
+int grid::FlagCellsToAvoidRefinementRegion(int level) {
   /* declarations */
 
-  Eint i, j, k, index, dim, size, region, NumberOfFlaggedCells = 0;
-  Eint NumberOfRegions = 0;
+  int i, j, k, index, dim, size, region, NumberOfFlaggedCells = 0;
+  int NumberOfRegions = 0;
   FLOAT xpos, ypos, zpos;
 
   /* Return if this grid is not on this processor. */

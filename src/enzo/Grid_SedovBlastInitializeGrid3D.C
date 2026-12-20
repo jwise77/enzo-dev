@@ -30,7 +30,7 @@
 #include "EnzoTableBroadcast.h"
 #include "SedovBlastGlobalData.h"
 
-Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
+int grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
   if (GridRank != 3)
     ENZO_FAIL("GridRank != 3!\n");
 
@@ -46,12 +46,12 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
 
   /* declarations */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   enzo::MemoryLineReader reader(file_text);
-  Eint nl = 0, nlines = 0;
+  int nl = 0, nlines = 0;
   char line[MAX_LINE_LENGTH];
   if (!reader.getline(line, sizeof(line)))
     ERROR_MESSAGE;
@@ -65,7 +65,7 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
   Real *pre = new Real[nlines];
   Real *vel = new Real[nlines];
   Real dummy;
-  Eint idummy;
+  int idummy;
   while (reader.getline(line, sizeof(line))) {
     if (nl >= nlines)
       ERROR_MESSAGE;
@@ -100,7 +100,7 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
     ENZO_FAIL("Error in IdentifyGridHydroMHDFields.\n");
   }
 
-  Eint index, jndex, kndex, i;
+  int index, jndex, kndex, i;
   Real zonex, zoney, zonez, radius;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
@@ -117,7 +117,7 @@ Eint grid::SedovBlastInitializeGrid3D(const char *SedovBlastFileName) {
     }
     radius = sqrt(zonex * zonex + zoney * zoney + zonez * zonez);
 
-    Eint num = enzo::nint((radius - r0) / dr);
+    int num = enzo::nint((radius - r0) / dr);
     if (num >= 0 && num < nlines) {
       const Real inv_r = (radius > Real(0)) ? (Real(1) / radius) : Real(0);
       const Real e_int = pre[num] / den[num] / (Gamma - Real(1.0));

@@ -25,9 +25,9 @@
 
 /* function prototypes */
 
-Eint grid::IdentifyRadiativeTransferFields(Eint &kphHINum, Eint &gammaNum, Eint &kphHeINum,
-                                           Eint &kphHeIINum, Eint &kdissH2INum, Eint &kphHMNum,
-                                           Eint &kdissH2IINum) {
+int grid::IdentifyRadiativeTransferFields(int &kphHINum, int &gammaNum, int &kphHeINum,
+                                          int &kphHeIINum, int &kdissH2INum, int &kphHMNum,
+                                          int &kdissH2IINum) {
   kphHINum = gammaNum = kphHeINum = kphHeIINum = kdissH2INum = kphHMNum = kdissH2IINum = 0;
 
   if ((RadiativeTransfer) || (RadiativeTransferFLD)) {

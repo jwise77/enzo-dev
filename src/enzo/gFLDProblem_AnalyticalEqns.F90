@@ -100,11 +100,11 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, DualEnergy
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, DualEnergy
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: CompA, Comp_xray, Comp_temp
@@ -125,7 +125,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, l, sweeps, sweeps2, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, l, sweeps, sweeps2, Tidx, Tidxp
   real(kind=real64) :: zr, Comp1, Comp2, CompX, CompT, KEconst, eint, gam
   real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
   real(kind=real64) :: TStart, TEnd, aUn, dUn, vUn, lUn, tUn, rUn, eUn, nUn
@@ -220,7 +220,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
     lTempE = log(TempEnd)
     dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
     lTemp = min(max(log(T), lTempS), lTempE)
-    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
     Tidxp = Tidx + 1
     Tl = lTempS + (Tidx - 1)*dlTemp
     Tr = lTempS + Tidx*dlTemp
@@ -248,7 +248,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
 
           ! call the local residual routine
           call gFLDProblem_AnalyticLocResid4(res_Er, res_HI, Ernew, HInew, &
-                              Erold, HIold, deltat, rhoval, 0.0e0_real64, HIsrc, HydFrac, 0_IKIND, &
+                                    Erold, HIold, deltat, rhoval, 0.0e0_real64, HIsrc, HydFrac, 0, &
                                            aval, dadt, int1, int2, int3, k1, k2, dUn, rUn, nUn, ier)
 
           ! check the error flag
@@ -292,7 +292,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
                                res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
                           Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                        eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                                 Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -323,7 +323,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
                                res_HeI, res_HeII, Ernew, ecnew, HInew, 0.0e0_real64, 0.0e0_real64, &
                           Erold, ecold, HIold, 0.0e0_real64, 0.0e0_real64, deltat, deltax, rhoval, &
                        eint, 0.0e0_real64, ecsrc, HIsrc, 0.0e0_real64, 0.0e0_real64, gam, HydFrac, &
-                                           Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, CompT, &
+                                                 Model, 0, aval, dadt, Comp1, Comp2, CompX, CompT, &
                                               int1, int2, int3, int4, int5, int6, int7, NTempBins, &
                                          TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, k6Tb, ceHITb, &
                                            ceHeITb, ceHeIITb, ciHITb, ciHeITb, ciHeISTb, ciHeIITb, &
@@ -388,7 +388,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
                                    rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
-                                         HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
+                                               HydFrac, Model, 0, aval, dadt, Comp1, Comp2, CompX, &
                                                  CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
                                                  k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, &
@@ -424,7 +424,7 @@ subroutine gFLDProblem_AnalyticResid(ecres, HIres, HeIres, HeIIres, Er, &
                                           res_HeI, res_HeII, Ernew, ecnew, HInew, HeInew, HeIInew, &
                                              Erold, ecold, HIold, HeIold, HeIIold, deltat, deltax, &
                                    rhoval, eint, 0.0e0_real64, ecsrc, HIsrc, HeIsrc, HeIIsrc, gam, &
-                                         HydFrac, Model, 0_IKIND, aval, dadt, Comp1, Comp2, CompX, &
+                                               HydFrac, Model, 0, aval, dadt, Comp1, Comp2, CompX, &
                                                   CompT, int1, int2, int3, int4, int5, int6, int7, &
                                             NTempBins, TStart, TEnd, k1Tb, k2Tb, k3Tb, k4Tb, k5Tb, &
                                                  k6Tb, ceHITb, ceHeITb, ceHeIITb, ciHITb, ciHeITb, &
@@ -551,11 +551,11 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, DualEnergy, ESpectrum
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, DualEnergy, ESpectrum
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a, adot
   R_PREC, intent(in) :: dt, dx, dy, dz, gamma, HFrac, TempStart, TempEnd
   R_PREC, intent(in) :: CompA, Comp_xray, Comp_temp
@@ -580,7 +580,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k, l, l2, sweeps, sweeps2, lmax, lmin, lsum, Tidx, Tidxp
+  integer(kind=4) :: i, j, k, l, l2, sweeps, sweeps2, lmax, lmin, lsum, Tidx, Tidxp
   real(kind=real64) :: chmin, chmax, chsum, eint, gam
   real(kind=real64) :: FPtol, lam, lam2, change, zr, Comp1, Comp2, CompX, CompT, KEconst
   real(kind=real64) :: HydFrac, deltat, deltax, int1, int2, int3, int4, int5, int6, int7
@@ -668,7 +668,7 @@ subroutine gFLDProblem_AnalyticInitGuess(Er, ec, HI, HeI, HeII, dt, vx, &
     lTempE = log(TempEnd)
     dlTemp = (lTempE - lTempS)/(1.0e0_real64*NTempBins - 1.0e0_real64)
     lTemp = min(max(log(T), lTempS), lTempE)
-    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
     Tidxp = Tidx + 1
     Tl = lTempS + (Tidx - 1)*dlTemp
     Tr = lTempS + Tidx*dlTemp
@@ -1055,8 +1055,8 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: Model, Nchem, NTempBins, ESpectrum
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Model, Nchem, NTempBins, ESpectrum
+  integer(kind=4), intent(out) :: ier
   real(kind=real64), intent(in) :: a, adot
   real(kind=real64), intent(in) :: dt, dx, gamma, HFrac, TempStart, TempEnd
   real(kind=real64), intent(in) :: Comp1, Comp2, Comp_xray, Comp_temp
@@ -1074,7 +1074,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 
   !--------------
   ! locals
-  INTG_PREC :: Tidx, Tidxp
+  integer(kind=4) :: Tidx, Tidxp
   real(kind=real64) :: afac, c, hp, kb, mp, lTempS, lTempE, dlTemp
   real(kind=real64) :: nu0_HI, nu0_HeI, nu0_HeII, HIconst, HeIconst, HeIIconst
   real(kind=real64) :: min_temp, min_ni, min_rad
@@ -1160,7 +1160,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
     T = max(T, min_temp)
     lamT = 3.15614e5_RKIND/T
     lTemp = min(max(log(T), lTempS), lTempE)
-    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
     Tidxp = Tidx + 1
     Tl = lTempS + (Tidx - 1)*dlTemp
     Tr = lTempS + Tidx*dlTemp
@@ -1216,14 +1216,14 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 !!$        ! evaluate the Green's function integrand at tau values,
 !!$        ! and combine to form the time-integral
 !!$        vals = dx_sc/sqrt(cond*taus)
-!!$        call erf_vec(fvals, vals, 7_IKIND)
+!!$        call erf_vec(fvals, vals, 7)
 !!$        ival = sum(wts * exp(-P1*taus) * fvals**3)
 !!$
 !!$        ! compute contribution due to sources
 !!$        Eranal = ival*Q1
 !!$!!$     else
 !!$!!$        vals(1) = dx_sc/sqrt(cond*dt)
-!!$!!$        call erf_vec(fvals, vals, 1_IKIND)
+!!$!!$        call erf_vec(fvals, vals, 1)
 !!$     end if
 !!$     !    compute contribution due to previous time solution
 !!$!!$     !    (re-use fvals since it was last called with tau=0)
@@ -1373,7 +1373,7 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
     T = max(T, min_temp)
     lamT = 3.15614e5_real64/T
     lTemp = min(max(log(T), lTempS), lTempE)
-    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, IKIND) + 1))
+    Tidx = min(NTempBins - 1, max(1, int((lTemp - lTempS)/dlTemp, 4) + 1))
     Tidxp = Tidx + 1
     Tl = lTempS + (Tidx - 1)*dlTemp
     Tr = lTempS + Tidx*dlTemp
@@ -1447,14 +1447,14 @@ subroutine gFLDProblem_AnalyticLocResid1(Erres, ecres, HIres, HeIres, &
 !!$        ! evaluate the Green's function integrand at tau values,
 !!$        ! and combine to form the time-integral
 !!$        vals = dx_sc/sqrt(cond*taus)
-!!$        call erf_vec(fvals, vals, 7_IKIND)
+!!$        call erf_vec(fvals, vals, 7)
 !!$        ival = sum(wts * exp(-P1*taus) * fvals**3)
 !!$
 !!$        ! compute contribution due to sources
 !!$        Eranal = ival*Q1
 !!$!!$     else
 !!$!!$        vals(1) = dx_sc/sqrt(cond*dt)
-!!$!!$        call erf_vec(fvals, vals, 1_IKIND)
+!!$!!$        call erf_vec(fvals, vals, 1)
 !!$     end if
 !!$     !    compute contribution due to previous time solution
 !!$!!$     !    (re-use fvals since it was last called with tau=0)
@@ -1780,8 +1780,8 @@ subroutine gFLDProblem_AnalyticLocResid4(Erres, HIres, Er, HI, Er0, HI0, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: ESpectrum
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: ESpectrum
+  integer(kind=4), intent(out) :: ier
   real(kind=real64), intent(in) :: a, adot, dt, HFrac, DenUnits, ErUnits, NiUnits
   real(kind=real64), intent(in) :: IsE, IsEsHI, IsEsHInu, k1, k2
   real(kind=real64), intent(in) :: Er, HI, Er0, HI0, rho, src_Er, src_HI

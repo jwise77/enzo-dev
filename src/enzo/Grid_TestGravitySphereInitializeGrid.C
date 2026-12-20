@@ -26,12 +26,12 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity, Real SphereExteriorDensity,
-                                           Real SphereRadius, Eint SphereType, Eint UseBaryons,
-                                           FLOAT SphereCenter[]) {
+int grid::TestGravitySphereInitializeGrid(Real SphereInteriorDensity, Real SphereExteriorDensity,
+                                          Real SphereRadius, int SphereType, int UseBaryons,
+                                          FLOAT SphereCenter[]) {
   /* declarations */
 
-  Eint dim, i, j, k, size, vel = 0;
+  int dim, i, j, k, size, vel = 0;
   Real phi, r, theta;
 
   if (UseBaryons) {

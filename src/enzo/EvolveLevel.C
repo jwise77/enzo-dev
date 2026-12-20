@@ -122,114 +122,113 @@ void RunEventHooks(const char *, HierarchyEntry *Grid[], TopGridData &MetaData) 
 
 #define EXTRA_OUTPUT_MACRO(A, B) \
   ExtraOutput(A, LevelArray, MetaData, level, Exterior IMPLICIT_MACRO, B);
-Eint ExtraOutput(Eint output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                 Eint level, ExternalBoundary *Exterior
+int ExtraOutput(int output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                int level, ExternalBoundary *Exterior
 #ifdef TRANSFER
-                 ,
-                 ImplicitProblemABC *ImplicitSolver
+                ,
+                ImplicitProblemABC *ImplicitSolver
 #endif
-                 ,
-                 const char *output_string);
+                ,
+                const char *output_string);
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                      Eint UpdateReplicatedGridsOnly);
-Eint UpdateParticlePositions(grid *Grid);
-Eint CheckEnergyConservation(HierarchyEntry *Grids[], Eint grid, Eint NumberOfGrids, Eint level,
-                             Real dt);
-Eint ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                             FLOAT dt0);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint ReportMemoryUsage(const char *header = NULL);
-Eint WriteStreamData(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                     Eint *CycleCount, Eint open = FALSE);
-Eint CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, Eint GridNum,
-                                 Real *norm, Real TopGridTimeStep, Eint level,
-                                 Eint LevelCycleCount[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                     int UpdateReplicatedGridsOnly);
+int UpdateParticlePositions(grid *Grid);
+int CheckEnergyConservation(HierarchyEntry *Grids[], int grid, int NumberOfGrids, int level,
+                            Real dt);
+int ComputeDednerWaveSpeeds(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                            FLOAT dt0);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
+int ReportMemoryUsage(const char *header = NULL);
+int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                    int *CycleCount, int open = FALSE);
+int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
+                                Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
 
 #ifdef FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                         FLOAT When, SiblingGridList **SiblingGridListStorage);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When, SiblingGridList **SiblingGridListStorage);
 #else   // !FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                         FLOAT When);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When);
 #endif  // end FAST_SIB
 
 #ifdef FAST_SIB
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
-                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
+                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                           TopGridData *MetaData, ExternalBoundary *Exterior,
-                           LevelHierarchyEntry *Level);
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                          TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
 #endif
 
 #ifdef SAB
 #ifdef FAST_SIB
-Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                             SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
-                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                             Eint CycleNumber);
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
+                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                            int CycleNumber);
 #else
-Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                             TopGridData *MetaData, ExternalBoundary *Exterior,
-                             LevelHierarchyEntry *Level, Eint CycleNumber);
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                            TopGridData *MetaData, ExternalBoundary *Exterior,
+                            LevelHierarchyEntry *Level, int CycleNumber);
 #endif
 #endif
 
 namespace {
 #ifdef FAST_SIB
-inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                        SiblingGridList SiblingList[], Eint level,
-                                        TopGridData *MetaData, ExternalBoundary *Exterior,
-                                        LevelHierarchyEntry *Level) {
+inline int InvokeSetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
+                                       SiblingGridList SiblingList[], int level,
+                                       TopGridData *MetaData, ExternalBoundary *Exterior,
+                                       LevelHierarchyEntry *Level) {
   return SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, Level);
 }
 
-inline Eint InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                      TopGridData *MetaData, FLOAT When,
-                                      SiblingGridList **SiblingGridListStorage) {
+inline int InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], int level,
+                                     TopGridData *MetaData, FLOAT When,
+                                     SiblingGridList **SiblingGridListStorage) {
   return PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
 }
 #else
-inline Eint InvokeSetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                        SiblingGridList *, Eint level, TopGridData *MetaData,
-                                        ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
+inline int InvokeSetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
+                                       SiblingGridList *, int level, TopGridData *MetaData,
+                                       ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
   return SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level);
 }
 
-inline Eint InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level,
-                                      TopGridData *MetaData, FLOAT When, SiblingGridList **) {
+inline int InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], int level,
+                                     TopGridData *MetaData, FLOAT When, SiblingGridList **) {
   return PrepareDensityField(LevelArray, level, MetaData, When);
 }
 #endif
 
 #ifdef SAB
 #ifdef FAST_SIB
-inline Eint InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                          SiblingGridList SiblingList[], Eint level,
-                                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                                          LevelHierarchyEntry *Level, Eint CycleNumber) {
+inline int InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+                                         SiblingGridList SiblingList[], int level,
+                                         TopGridData *MetaData, ExternalBoundary *Exterior,
+                                         LevelHierarchyEntry *Level, int CycleNumber) {
   return SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                  Level, CycleNumber);
 }
 #else
-inline Eint InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                                          SiblingGridList *, Eint level, TopGridData *MetaData,
-                                          ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                                          Eint CycleNumber) {
+inline int InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+                                         SiblingGridList *, int level, TopGridData *MetaData,
+                                         ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                                         int CycleNumber) {
   return SetAccelerationBoundary(Grids, NumberOfGrids, level, MetaData, Exterior, Level,
                                  CycleNumber);
 }
 #endif
 #endif
 
-inline bool IsRungeKuttaHydro(Eint method) noexcept {
+inline bool IsRungeKuttaHydro(int method) noexcept {
   return method == HD_RK || method == MHD_RK;
 }
 
-inline void ComputeGridAccelerations(grid *this_grid, Eint level, bool copy_potential_to_baryon) {
+inline void ComputeGridAccelerations(grid *this_grid, int level, bool copy_potential_to_baryon) {
   if (SelfGravity && level <= MaximumGravityRefinementLevel) {
     if (level > 0) {
       this_grid->SolveForPotential(level);
@@ -245,8 +244,8 @@ inline void ComputeGridAccelerations(grid *this_grid, Eint level, bool copy_pote
 #endif /* TRANSFER */
 }
 
-inline void AdvanceGridHydroStage(grid *this_grid, Eint stage, Eint cycle_number,
-                                  fluxes *subgrid_fluxes[], Eint num_subgrids, Eint level,
+inline void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
+                                  fluxes *subgrid_fluxes[], int num_subgrids, int level,
                                   ExternalBoundary *Exterior) {
   if (!UseHydro) {
     return;
@@ -282,92 +281,92 @@ inline void AdvanceGridHydroStage(grid *this_grid, Eint stage, Eint cycle_number
 
 #ifdef SAB
 #ifdef FAST_SIB
-Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                             SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
-                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                             Eint CycleNumber);
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
+                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                            int CycleNumber);
 #else
-Eint SetAccelerationBoundary(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                             TopGridData *MetaData, ExternalBoundary *Exterior,
-                             LevelHierarchyEntry *Level, Eint CycleNumber);
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                            TopGridData *MetaData, ExternalBoundary *Exterior,
+                            LevelHierarchyEntry *Level, int CycleNumber);
 #endif
 #endif
 
-Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrids,
-                          Eint NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
-                          LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
+int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
+                         int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                         LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
 
-Eint CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
-                  Eint NumberOfSubgrids[]);
-Eint FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], Eint NumberOfGrids,
-                    Eint NumberOfSubgrids[]);
-Eint RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData);
-Eint RadiationFieldCalculateRates(FLOAT Time);
+int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                 int NumberOfSubgrids[]);
+int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
+                   int NumberOfSubgrids[]);
+int RadiationFieldUpdate(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData);
+int RadiationFieldCalculateRates(FLOAT Time);
 
-Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                           ExternalBoundary *Exterior, Eint OutputNow
+int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                          ExternalBoundary *Exterior, int OutputNow
 #ifdef TRANSFER
-                           ,
-                           ImplicitProblemABC *ImplicitSolver
+                          ,
+                          ImplicitProblemABC *ImplicitSolver
 #endif
 );
 
-Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], Eint level,
-                                       TopGridData *MetaData, Real *norm, Real *pTopGridTimeStep);
+int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], int level,
+                                      TopGridData *MetaData, Real *norm, Real *pTopGridTimeStep);
 
-Eint ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], Eint NumberOfGrids);
+int ComputeStochasticForcing(TopGridData *MetaData, HierarchyEntry *Grids[], int NumberOfGrids);
 
-Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level);
-Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
-                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
+int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 
 #ifdef FAST_SIB
-Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList);
+int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                      SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList);
 #else
-Eint CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                       LevelHierarchyEntry ***SUBlingList);
+int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                      LevelHierarchyEntry ***SUBlingList);
 #endif /* FAST_SIB */
-Eint DeleteSUBlingList(Eint NumberOfGrids, LevelHierarchyEntry **SUBlingList);
+int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList);
 
-Eint ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                              LevelHierarchyEntry *LevelArray[], Eint ThisLevel);
-Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                            LevelHierarchyEntry *LevelArray[], Eint level,
-                            Eint NumberOfNewActiveParticles[]);
-Eint StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                            LevelHierarchyEntry *LevelArray[], Eint ThisLevel, Star *&AllStars,
-                            Eint TotalStarParticleCountPrevious[]);
-Eint StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                          LevelHierarchyEntry *LevelArray[], Eint level, Star *&AllStars,
-                          Eint TotalStarParticleCountPrevious[], Eint &OutputNow);
-Eint AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint EL_level);
-Eint AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, Eint EL_level);
+int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                             LevelHierarchyEntry *LevelArray[], int ThisLevel);
+int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                           LevelHierarchyEntry *LevelArray[], int level,
+                           int NumberOfNewActiveParticles[]);
+int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           int TotalStarParticleCountPrevious[]);
+int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                         LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars,
+                         int TotalStarParticleCountPrevious[], int &OutputNow);
+int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int EL_level);
+int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level);
 
 #ifdef TRANSFER
-Eint EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
-                   FLOAT GridTime, Eint level, Eint LoopTime = TRUE);
-Eint RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                              Star *&AllStars, Real dtLevelAbove);
-Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                              Star *AllStars, ImplicitProblemABC *ImplicitSolver);
+int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                  FLOAT GridTime, int level, int LoopTime = TRUE);
+int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                             Star *&AllStars, Real dtLevelAbove);
+int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                             Star *AllStars, ImplicitProblemABC *ImplicitSolver);
 #endif
 
-Eint ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], Eint level, Eint NumberOfGrids,
-                                   TopGridData *MetaData);
+int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
+                                  TopGridData *MetaData);
 
-Eint SetLevelTimeStep(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                      Real *dtThisLevelSoFar, Real *dtThisLevel, Real dtLevelAbove);
+int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real *dtThisLevelSoFar,
+                     Real *dtThisLevel, Real dtLevelAbove);
 
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                Eint from_topgrid);
+int CallPython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+               int from_topgrid);
 //int CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 //               int level, int from_topgrid);
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                     Eint from_topgrid);
-Eint MovieCycleCount[MAX_DEPTH_OF_HIERARCHY];
+int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                    int from_topgrid);
+int MovieCycleCount[MAX_DEPTH_OF_HIERARCHY];
 double LevelWallTime[MAX_DEPTH_OF_HIERARCHY];
 double LevelZoneCycleCount[MAX_DEPTH_OF_HIERARCHY];
 double LevelZoneCycleCountPerProc[MAX_DEPTH_OF_HIERARCHY];
@@ -375,16 +374,16 @@ double LevelZoneCycleCountPerProc[MAX_DEPTH_OF_HIERARCHY];
 static Real norm = 0.0;             //AK
 static Real TopGridTimeStep = 0.0;  //AK
 #ifdef STATIC_SIBLING_LIST
-static Eint StaticLevelZero = 1;
+static int StaticLevelZero = 1;
 #else
-static Eint StaticLevelZero = 0;
+static int StaticLevelZero = 0;
 #endif
 
-extern Eint RK2SecondStepBaryonDeposit;
+extern int RK2SecondStepBaryonDeposit;
 
 /* Evict inactive OldBaryonField / OldAccel device slabs for a level to free GPU VRAM
    while keeping host mirrors lossless (or discarding when the level's subcycle loop ends). */
-static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], Eint target_level,
+static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int target_level,
                                         bool discard_device, std::size_t min_level_bytes) {
   if (target_level < 0 || target_level >= MAX_DEPTH_OF_HIERARCHY ||
       LevelArray[target_level] == NULL || !enzo::target::gpu_active() ||
@@ -440,9 +439,9 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], Eint 
 
 /* Returns true if some coarser ancestor a < level will trigger RebuildHierarchy(a)
    immediately after EvolveLevel(level) returns (rebuilding level and all finer levels). */
-static bool AncestorWillRebuildHierarchy(Eint level) {
-  for (Eint a = level - 1; a >= 0; a--) {
-    const Eint skip = (RebuildHierarchyCycleSkip[a] > 1) ? RebuildHierarchyCycleSkip[a] : 1;
+static bool AncestorWillRebuildHierarchy(int level) {
+  for (int a = level - 1; a >= 0; a--) {
+    const int skip = (RebuildHierarchyCycleSkip[a] > 1) ? RebuildHierarchyCycleSkip[a] : 1;
     if (StepsSinceRebuildHierarchy[a] + 1 >= skip) {
       return true;
     }
@@ -453,23 +452,23 @@ static bool AncestorWillRebuildHierarchy(Eint level) {
   return false;
 }
 
-Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level,
-                 Real dtLevelAbove, ExternalBoundary *Exterior
+int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                Real dtLevelAbove, ExternalBoundary *Exterior
 #ifdef TRANSFER
-                 ,
-                 ImplicitProblemABC *ImplicitSolver
+                ,
+                ImplicitProblemABC *ImplicitSolver
 #endif
-                 ,
-                 FLOAT dt0, SiblingGridList *SiblingGridListStorage[]) {
+                ,
+                FLOAT dt0, SiblingGridList *SiblingGridListStorage[]) {
   /* Declarations */
 
-  Eint dbx = 0;
+  int dbx = 0;
 
   FLOAT When;
   //float dtThisLevelSoFar = 0.0, dtThisLevel, dtGrid, dtActual, dtLimit;
   //float dtThisLevelSoFar = 0.0, dtThisLevel;
-  Eint cycle = 0, grid1;
-  Eint OutputNow = FALSE;
+  int cycle = 0, grid1;
+  int OutputNow = FALSE;
 
   char level_name[MAX_LINE_LENGTH];
   enzo::format_to_buf(level_name, "Level_{:02d}", level);
@@ -482,18 +481,18 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
   /* Create an array (Grids) of all the grids. */
 
   HierarchyEntry **Grids;
-  Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-  Eint *NumberOfNewActiveParticles = new Eint[NumberOfGrids]();
-  Eint *NumberOfSubgrids = new Eint[NumberOfGrids];
+  int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  int *NumberOfNewActiveParticles = new int[NumberOfGrids]();
+  int *NumberOfSubgrids = new int[NumberOfGrids];
   fluxes ***SubgridFluxesEstimate = new fluxes **[NumberOfGrids];
-  Eint *TotalStarParticleCountPrevious = new Eint[NumberOfGrids];
+  int *TotalStarParticleCountPrevious = new int[NumberOfGrids];
   RunEventHooks("EvolveLevelTop", Grids, *MetaData);
 
   [[maybe_unused]] bool thread_grid_loop = false;
-  Eint local_grids = 0;
+  int local_grids = 0;
   double hydro_max_work = 0.0;
   double hydro_total_work = 0.0;
-  std::vector<Eint> HydroGridOrder(NumberOfGrids);
+  std::vector<int> HydroGridOrder(NumberOfGrids);
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     HydroGridOrder[grid1] = grid1;
     if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -505,7 +504,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
     }
   }
   if (local_grids > 0 && NumberOfGrids > 1) {
-    std::sort(HydroGridOrder.begin(), HydroGridOrder.end(), [&](Eint a, Eint b) {
+    std::sort(HydroGridOrder.begin(), HydroGridOrder.end(), [&](int a, int b) {
       const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
       const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
       if (la != lb)
@@ -515,8 +514,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
     });
   }
-  Eint hydro_outer_threads = 1;
-  Eint hydro_inner_threads = 1;
+  int hydro_outer_threads = 1;
+  int hydro_inner_threads = 1;
   enzo_omp::choose_grid_threads(local_grids, hydro_max_work, hydro_total_work, 4096.0,
                                 hydro_outer_threads, hydro_inner_threads);
 #ifdef _OPENMP
@@ -580,7 +579,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 #pragma omp parallel for if (thread_grid_loop) schedule(dynamic)
 #endif
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      exc_guard.run([&]() -> Eint {
+      exc_guard.run([&]() -> int {
         if (Grids[grid1]->GridData->FillFluxesFromStorage(&NumberOfSubgrids[grid1],
                                                           &SubgridFluxesEstimate[grid1]) != -1) {
           /*fprintf(stderr, "Level: %" ISYM" Grid: %" ISYM" NS: %" ISYM"\n",
@@ -642,7 +641,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
          Individual star maker routines will need to check
          whether or not each cell is the highest refined. */
         LevelHierarchyEntry *Temp;
-        for (Eint i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+        for (int i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
           Temp = LevelArray[i];
           while (Temp != NULL) {
             Temp->GridData->SetMakeStars();
@@ -725,8 +724,8 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
       /* ------------------------------------------------------- */
       /* Unified Euler (1-stage) and Runge-Kutta (2-stage) hydro evolution. */
 
-      const Eint num_hydro_stages = IsRungeKuttaHydro(HydroMethod) ? 2 : 1;
-      for (Eint stage = 0; stage < num_hydro_stages; ++stage) {
+      const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod) ? 2 : 1;
+      for (int stage = 0; stage < num_hydro_stages; ++stage) {
         if (stage == 0) {
           enzo::level::LevelPipeline::ComputeLevelGravity(Grids, HydroGridOrder, NumberOfGrids,
                                                           local_grids, level, MetaData, &norm,
@@ -742,13 +741,13 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
           {
             enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
-            std::vector<Eint> rem_ppm_grids;
+            std::vector<int> rem_ppm_grids;
             const bool solved_all_ppm = enzo::level::LevelPipeline::AdvanceLevelFlatPPM(
                 Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
                 NumberOfSubgrids, SubgridFluxesEstimate, MetaData, rem_ppm_grids);
             if (!solved_all_ppm) {
-              const Eint n_rem =
-                  rem_ppm_grids.empty() ? NumberOfGrids : static_cast<Eint>(rem_ppm_grids.size());
+              const int n_rem =
+                  rem_ppm_grids.empty() ? NumberOfGrids : static_cast<int>(rem_ppm_grids.size());
               enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
               enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
@@ -756,9 +755,9 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 #pragma omp parallel for if (hydro_outer_threads > 1 && n_rem > 1 && !use_gpu_ppm) \
     schedule(dynamic, 1)
 #endif
-              for (Eint idx = 0; idx < n_rem; idx++) {
-                exc_guard.run([&]() -> Eint {
-                  Eint g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
+              for (int idx = 0; idx < n_rem; idx++) {
+                exc_guard.run([&]() -> int {
+                  int g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
                   START_LOAD_TIMER;
                   Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
 
@@ -824,12 +823,12 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* Order grids by descending work (cells + weighted particles) so star-rich
          grids start first and dominant-grid levels switch to inner-loop threads. */
-      std::vector<Eint> PhysicsGridOrder(NumberOfGrids);
+      std::vector<int> PhysicsGridOrder(NumberOfGrids);
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         PhysicsGridOrder[grid1] = grid1;
       }
       if (local_grids > 0 && NumberOfGrids > 1) {
-        std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](Eint a, Eint b) {
+        std::sort(PhysicsGridOrder.begin(), PhysicsGridOrder.end(), [&](int a, int b) {
           const bool la = (Grids[a]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
           const bool lb = (Grids[b]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
           if (la != lb)
@@ -848,7 +847,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
       /* Solve the cooling and species rate equations. */
 
-      Eint loop_status = SUCCESS;
+      int loop_status = SUCCESS;
       {
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
 
@@ -859,7 +858,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
                                              enzo::level::LevelPipeline::DeviceOffloadActive() &&
                                              EOSType == 0;
 
-        auto run_phys_grid = [&](Eint g1) {
+        auto run_phys_grid = [&](int g1) {
           if (loop_status == FAIL)
             return;
 
@@ -995,7 +994,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
           Grids[grid1]->GridData->PoissonSolver(level, &grid_cleaned);
           local_cleaned = local_cleaned || grid_cleaned;
         }
-        Eint any_cleaned = local_cleaned ? 1 : 0;
+        int any_cleaned = local_cleaned ? 1 : 0;
         CommunicationAllSumValues(&any_cleaned, 1);
         EXTRA_OUTPUT_MACRO(25, "After SBC")
         if (any_cleaned > 0) {
@@ -1016,7 +1015,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 #pragma omp parallel for if (thread_grid_loop) schedule(static)
 #endif
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        exc_guard.run([&]() -> Eint {
+        exc_guard.run([&]() -> int {
           Grids[grid1]->GridData->DeleteGravitatingMassFieldParticles();
           return SUCCESS;
         });
@@ -1187,7 +1186,7 @@ Eint EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint 
 
     /* Count up number of grids on this level. */
 
-    Eint GridMemory, NumberOfCells, CellsTotal, Particles;
+    int GridMemory, NumberOfCells, CellsTotal, Particles;
     Real AxialRatio, GridVolume;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       Grids[grid1]->GridData->CollectGridInformation(GridMemory, GridVolume, NumberOfCells,

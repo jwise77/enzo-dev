@@ -36,7 +36,7 @@
    touch the time-dependent external boundary, so this function will not
    operate on AMR subgrids. */
 
-Eint grid::ComputeExternalNohBoundary() {
+int grid::ComputeExternalNohBoundary() {
   Real d0 = 1.0, p0 = 1.0e-6, u0 = -1.0;
 
   /* Return if this doesn't involve us. */
@@ -48,7 +48,7 @@ Eint grid::ComputeExternalNohBoundary() {
   if (NumberOfBaryonFields > 0) {
     /* Compute offsets from right and left domain edges. */
 
-    Eint dim, GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
+    int dim, GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       if (dim < GridRank) {
         GridOffsetLeft[dim] =
@@ -68,9 +68,9 @@ Eint grid::ComputeExternalNohBoundary() {
        of those domain corners.
     */
 
-    Eint ishift = GridStartIndex[0];
-    Eint jshift = GridStartIndex[1];
-    Eint kshift = GridStartIndex[2];
+    int ishift = GridStartIndex[0];
+    int jshift = GridStartIndex[1];
+    int kshift = GridStartIndex[2];
 
     if (NohProblemFullBox == 1) {
       if (GridDimension[0] % 2 != 0 || (GridDimension[1] % 2 != 0 && GridRank > 1) ||
@@ -82,7 +82,7 @@ Eint grid::ComputeExternalNohBoundary() {
         kshift += enzo::nint((DomainRightEdge[2] - DomainLeftEdge[2]) / CellWidth[2][0]) / 2;
     }
 
-    Eint istart = 0, jstart = 0, kstart = 0;
+    int istart = 0, jstart = 0, kstart = 0;
     if (GridOffsetLeft[0] == 0 && NohProblemFullBox == 0)
       istart = GridStartIndex[0];
     else
@@ -102,7 +102,7 @@ Eint grid::ComputeExternalNohBoundary() {
 
     /* k-sweeps, LEFT boundary. */
 
-    Eint i, j, k, index;
+    int i, j, k, index;
     Real radius, xx, yy, zz = 0.0;
     Real time = Time;
 

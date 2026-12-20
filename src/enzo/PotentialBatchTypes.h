@@ -23,35 +23,35 @@ namespace enzo::grav {
 
 struct PotOverlapDesc {
   Real *d_src = nullptr;  // Non-const to avoid non-coherent ld.global.nc across in-kernel barriers.
-  Eint s0 = 0;
-  Eint s1 = 0;
-  Eint s2 = 0;
-  Eint d0 = 0;
-  Eint d1 = 0;
-  Eint d2 = 0;
-  Eint so0 = 0;
-  Eint so1 = 0;
-  Eint so2 = 0;
-  Eint odim0 = 1;
-  Eint odim1 = 1;
-  Eint do_avg = 0;
+  int s0 = 0;
+  int s1 = 0;
+  int s2 = 0;
+  int d0 = 0;
+  int d1 = 0;
+  int d2 = 0;
+  int so0 = 0;
+  int so1 = 0;
+  int so2 = 0;
+  int odim0 = 1;
+  int odim1 = 1;
+  int do_avg = 0;
 };
 
 struct PotDestDesc {
   Real *d_dst = nullptr;
-  Eint gdim0 = 1;
-  Eint gdim1 = 1;
-  Eint gdim2 = 1;
-  Eint n_shell = 0;
-  Eint ov_off = 0;
-  Eint ov_cnt = 0;
+  int gdim0 = 1;
+  int gdim1 = 1;
+  int gdim2 = 1;
+  int n_shell = 0;
+  int ov_off = 0;
+  int ov_cnt = 0;
 };
 
 struct MGRhsScaleDesc {
   Real *gmf = nullptr;
   Real *rhs = nullptr;
   Real c = Real(0.0);
-  Eint sz = 0;
+  int sz = 0;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -106,7 +106,7 @@ template <bool CoherentL2 = false>
 [[gnu::always_inline]]
 #endif
 inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverlapDesc *d_overlaps,
-                                          Eint idx_in, bool override_do_avg,
+                                          int idx_in, bool override_do_avg,
                                           bool do_avg_override) noexcept {
   const int idx = static_cast<int>(idx_in);
   const int g0 = static_cast<int>(dd.gdim0);
@@ -182,18 +182,18 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
 ENZO_END_DECLARE_TARGET
 
 void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
-                               std::vector<PotOverlapDesc> &out_overlaps, Eint &out_max_n_shell);
+                               std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell);
 
 int QueryPersistentMultigridTeams() noexcept;
 
-Eint MultigridSolverPersistentDevice(Eint num_patches, Real *const d_RHS_in[],
-                                     Real *const d_Sol_in[], const Eint TopDims_in[][MAX_DIMENSION],
-                                     const Real tol_in[], Eint max_iter, Eint num_pot_iters,
-                                     const MGRhsScaleDesc *h_rhs_scales,
-                                     const PotDestDesc *h_pot_dests, Eint num_pot_dests,
-                                     const PotOverlapDesc *h_pot_overlaps, Eint num_pot_overlaps,
-                                     Eint max_pot_shell, Real *out_norms = nullptr,
-                                     Real *out_means = nullptr);
+int MultigridSolverPersistentDevice(int num_patches, Real *const d_RHS_in[], Real *const d_Sol_in[],
+                                    const int TopDims_in[][MAX_DIMENSION], const Real tol_in[],
+                                    int max_iter, int num_pot_iters,
+                                    const MGRhsScaleDesc *h_rhs_scales,
+                                    const PotDestDesc *h_pot_dests, int num_pot_dests,
+                                    const PotOverlapDesc *h_pot_overlaps, int num_pot_overlaps,
+                                    int max_pot_shell, Real *out_norms = nullptr,
+                                    Real *out_means = nullptr);
 
 }  // namespace enzo::grav
 

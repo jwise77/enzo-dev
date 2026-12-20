@@ -22,7 +22,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place) {
+int grid::AddOneParticleFromList(ParticleEntry *List, const int place) {
   /* Return if this doesn't involve us. */
 
   if (MyProcessorNumber != ProcessorNumber) {
@@ -39,16 +39,16 @@ Eint grid::AddOneParticleFromList(ParticleEntry *List, const Eint place) {
   /* Copy the old and new ones to a new list and
      get rid of the old one. */
 
-  Eint i, n, dim;
+  int i, n, dim;
   PINT *Number;
-  Eint *Type;
+  int *Type;
   FLOAT *Position[MAX_DIMENSION];
   Real *Velocity[MAX_DIMENSION];
   Real *Mass;
   Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
 
   Number = new PINT[NumberOfParticles];
-  Type = new Eint[NumberOfParticles];
+  Type = new int[NumberOfParticles];
   Mass = new Real[NumberOfParticles];
   for (dim = 0; dim < GridRank; dim++) {
     Position[dim] = new FLOAT[NumberOfParticles];

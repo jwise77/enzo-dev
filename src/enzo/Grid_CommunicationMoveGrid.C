@@ -31,12 +31,12 @@
 
 /* function prototypes */
 
-Eint grid::CommunicationMoveGrid(Eint ToProcessor, Eint MoveParticles, Eint DeleteAllFields,
-                                 Eint MoveSubgridMarker) {
+int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAllFields,
+                                int MoveSubgridMarker) {
 #ifdef USE_MPI
-  Eint dim;
+  int dim;
 #endif
-  Eint Zero[] = {0, 0, 0};
+  int Zero[] = {0, 0, 0};
 
   //CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 

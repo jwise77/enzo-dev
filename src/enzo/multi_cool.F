@@ -57,7 +57,7 @@
 
 !  Arguments
 
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
      &          idual, iexpand, ih2co, ipiht, ispecies, imetal, idim,
      &          iradtype, nfreq, imetalregen, iradshield, n_xe, iradtrans,
      &          imcool, idust, igammah
@@ -72,7 +72,7 @@
      &          DI(in,jn,kn),  DII(in,jn,kn), HDI(in,jn,kn),
      &          metal(in,jn,kn)
         R_PREC    photogamma(in,jn,kn)
-        INTG_PREC ih2optical, iciecool
+        integer(kind=4) ih2optical, iciecool
         R_PREC    hyd01ka(nratec), h2k01a(nratec), vibha(nratec),
      &          rotha(nratec), rotla(nratec), gpldla(nratec),
      &          gphdla(nratec), hdltea(nratec), hdlowa(nratec)
@@ -90,8 +90,8 @@
 
 !  Cloudy cooling data
 
-        INTG_PREC icmbTfloor, iClHeat, clGridRank, clDataSize
-        INTG_PREC clGridDim(clGridRank)
+        integer(kind=4) icmbTfloor, iClHeat, clGridRank, clDataSize
+        integer(kind=4) clGridDim(clGridRank)
         R_PREC clEleFra
         R_PREC clPar1(clGridDim(1)), clPar2(clGridDim(2)),
      &       clPar3(clGridDim(3)), clPar4(clGridDim(4)),
@@ -100,7 +100,7 @@
 
 !  Parameters
 
-        INTG_PREC itmax, ijk
+        integer(kind=4) itmax, ijk
         parameter (itmax = 10000, ijk = MAX_ANY_SINGLE_DIRECTION)
 
 #ifdef CONFIG_BFLOAT_4
@@ -118,13 +118,13 @@
 
 !  Locals
 
-        INTG_PREC i, j, k, n, iter
+        integer(kind=4) i, j, k, n, iter
         R_PREC dom, energy
         R_PREC dt2, ttmin, comp1, comp2
 
 !  Row locals
 
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk), p2d(ijk),
      &       dtit(ijk), ttot(ijk), tgas(ijk), tgasold(ijk),
      &       tdust(ijk), metallicity(ijk), rhoH(ijk)
@@ -141,7 +141,7 @@
 
 !  Iteration mask
 
-        LOGIC_PREC itmask(ijk)
+        logical(kind=4) itmask(ijk)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================

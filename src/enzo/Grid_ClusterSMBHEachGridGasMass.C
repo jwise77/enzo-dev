@@ -29,7 +29,7 @@
 //define global variable here
 extern Real ClusterSMBHColdGasMass;
 
-Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
+int grid::ClusterSMBHEachGridGasMass(int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -40,7 +40,7 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
   if (level != MaximumRefinementLevel)
     return SUCCESS;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
       FAIL)  ///this or thisgrid
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -59,7 +59,7 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
     return FAIL;
   }
 
-  Eint dim = 0;
+  int dim = 0;
   Real DiskRadius;  //ClusterSMBHDiskRadius = 0.5;  ClusterSMBHDiskRadiu now a parameter.
   DiskRadius = ClusterSMBHDiskRadius * kpc_cm / LengthUnits;  //from kpc to codeunits
   for (dim = 0; dim < GridRank; dim++) {
@@ -69,7 +69,7 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
 
   /* Compute indices of disk region. */
 
-  Eint DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
+  int DiskStartIndex[MAX_DIMENSION], DiskEndIndex[MAX_DIMENSION];
 
   for (dim = 0; dim < GridRank; dim++) {
     /* Compute start and end indices of jet */
@@ -88,7 +88,7 @@ Eint grid::ClusterSMBHEachGridGasMass(Eint level) {
 
   }  // end: loop over dim
 
-  Eint i, j, k, size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int i, j, k, size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real ColdGasTemperature = 3.0e4;  //in K--parameter?
   if (ClusterSMBHCalculateGasMass == 4) {
     ColdGasTemperature = 3.0e8;  //basically whatever--everything gets accreted

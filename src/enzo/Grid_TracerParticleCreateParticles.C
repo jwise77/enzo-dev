@@ -35,11 +35,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLOAT Spacing,
-                                         PINT &TotalParticleCount) {
-  Eint i, j, k, dim, NumberOfTracerParticles = 1, Dims[] = {1, 1, 1};
-  Eint NumberToAllocate = 1, ActiveDims[] = {1, 1, 1};
-  Eint count;
+int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLOAT Spacing,
+                                        PINT &TotalParticleCount) {
+  int i, j, k, dim, NumberOfTracerParticles = 1, Dims[] = {1, 1, 1};
+  int NumberToAllocate = 1, ActiveDims[] = {1, 1, 1};
+  int count;
 
   // Compute the (maximum) number of new particles to create
 
@@ -86,7 +86,7 @@ Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FL
     this->EnsureParticleSlabCapacity(NumberOfParticles + NumberToAllocate, false);
 
     // Fill out tracer particle information
-    Eint index = NumberOfParticles;
+    int index = NumberOfParticles;
 
     count = 0;
 
@@ -143,7 +143,7 @@ Eint grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FL
                 }
 
                 // Set Particle attributes to FLOAT_UNDEFINED
-                for (Eint atr = 0; atr < NumberOfParticleAttributes; atr++)
+                for (int atr = 0; atr < NumberOfParticleAttributes; atr++)
                   ParticleAttribute[atr][index] = FLOAT_UNDEFINED;
 
                 // Update particle count index

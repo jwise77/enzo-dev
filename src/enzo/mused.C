@@ -22,7 +22,7 @@ std::int64_t mused(void) {
 #else
   std::int64_t bytes = 1024;
 #endif
-  Eint result;
+  int result;
 
   result = getrusage(RUSAGE_SELF, &temp);
   if (result == 0) {
@@ -49,13 +49,13 @@ std::int64_t mused(void) {
 #include "global_data.h"
 #include "CommunicationUtilities.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 std::int64_t mused(void) {
 
 #ifdef MEM_TRACE
   pid_t this_pid = getpid();
-  Eint ps = getpagesize();
+  int ps = getpagesize();
 
   char procname[120];
   std::int64_t kb, res;

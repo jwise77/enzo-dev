@@ -20,7 +20,7 @@
 
 static force_t _TopData;
 
-void force_treeallocate(FOFData &D, Eint maxnodes) {
+void force_treeallocate(FOFData &D, int maxnodes) {
   D.MaxNodes = maxnodes;
 
   _TopData.nodes = new FNODE[D.MaxNodes];
@@ -36,8 +36,8 @@ void force_treefree(void) {
   delete[] _TopData.nodes;
 }
 
-void add_particle_props_to_node(FOFData &D, FNODE *no, Eint p) {
-  Eint i;
+void add_particle_props_to_node(FOFData &D, FNODE *no, int p) {
+  int i;
 
   for (i = 0; i < 3; i++)
     no->s[i] += D.P[p].Mass * (D.P[p].Pos[i] - no->center[i]);
@@ -47,9 +47,9 @@ void add_particle_props_to_node(FOFData &D, FNODE *no, Eint p) {
 
 /* packs the particles of group 'gr' into into BH-trees */
 
-Eint force_treebuild(FOFData &D, Eint first, Eint len, Real thetamax) {
-  Eint i, j, ip;
-  Eint subp, subi, p, subnode, fak;
+int force_treebuild(FOFData &D, int first, int len, Real thetamax) {
+  int i, j, ip;
+  int subp, subi, p, subnode, fak;
   Real length;
   Real dx, dy, dz;
   FNODE *nfree, *th, *nn, *ff;
@@ -270,7 +270,7 @@ Eint force_treebuild(FOFData &D, Eint first, Eint len, Real thetamax) {
 }
 
 void force_setupnonrecursive(FNODE *no) {
-  Eint i;
+  int i;
   FNODE *nn;
 
   if (_TopData.last)
@@ -285,7 +285,7 @@ void force_setupnonrecursive(FNODE *no) {
 
 void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
   FNODE *no;
-  Eint p, ii;
+  int p, ii;
   Real r2, dx, dy, dz, r, u, h, ff;
   Real wp;
   Real r_inv;
@@ -313,7 +313,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
       if (u >= 1) {
         *pot -= no->mass / r;
       } else {
-        ii = (Eint)(u * KERNEL_TABLE);
+        ii = (int)(u * KERNEL_TABLE);
         if (ii < 0) {
           wp = _TopData.knlpot[0];
         } else if (ii >= KERNEL_TABLE) {
@@ -340,7 +340,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
           *pot += -no->mass * r_inv;
 
         } else { /* softened monopole moment */
-          ii = (Eint)(u * KERNEL_TABLE);
+          ii = (int)(u * KERNEL_TABLE);
           if (ii < 0) {
             wp = _TopData.knlpot[0];
           } else if (ii >= KERNEL_TABLE) {
@@ -359,7 +359,7 @@ void force_treeevaluate_potential(double *pos, Real *pot, Real epsilon) {
 }
 
 void force_setkernel(void) {
-  Eint i;
+  int i;
   Real u;
 
   for (i = 0; i <= KERNEL_TABLE; i++) {

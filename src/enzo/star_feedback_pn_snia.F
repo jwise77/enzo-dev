@@ -89,7 +89,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal, imethod,
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal, imethod,
      &        distrad, diststep, distcells, imetalSNIa, iPN
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
@@ -100,14 +100,14 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
+        integer(kind=4) type(npart)
         R_PREC    metalSNIa(nx,ny,nz)
 
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, in_bounds, apply_metal
+        integer(kind=4) i, j, k, n, in_bounds, apply_metal
         R_PREC mform, energy, sn_param, m_eject, yield, minitial,
      &       distmass, delta_z, delta_z_pn, delta_metal
 c     TSK variables for stellar feedback fitting formula
@@ -244,9 +244,9 @@ c
             delta_metal = delta_z_pn + delta_z
             if (imetal .eq. 1 .and.
      &          (iPN .eq. 1 .or. imetalSNIa .eq. 1)) then
-              apply_metal = 1_IKIND
+              apply_metal = 1
             else
-              apply_metal = 0_IKIND
+              apply_metal = 0
             endif
 c
             call sf_deposit_distributed_feedback(nx, ny, nz, d, te, ge,
@@ -254,7 +254,7 @@ c
      &           i, j, k, distrad, diststep,
      &           distmass, energy, delta_metal, delta_z,
      &           up(n), vp(n), wp(n), idual, apply_metal,
-     &           0_IKIND, imetalSNIa, imethod, 0_IKIND, 0._RKIND)
+     &           0, imetalSNIa, imethod, 0, 0._RKIND)
 c
    10       continue
           endif

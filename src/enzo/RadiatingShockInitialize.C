@@ -48,8 +48,8 @@
 #undef DEFINE_STORAGE
 #include "phys_constants.h"
 
-Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                              TopGridData &MetaData) {
+int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                             TopGridData &MetaData) {
   /* parameter declarations */
 
   FLOAT RadiatingShockSubgridLeft, RadiatingShockSubgridRight;
@@ -60,7 +60,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
+  int i, dim, ret, NumberOfSubgridZones[MAX_DIMENSION], SubgridDims[MAX_DIMENSION];
 
   /* make sure it is 2D or 3D */
 
@@ -74,7 +74,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 				 rho_1.
      Set their default values */
 
-  Eint RadiatingShockRandomSeedInitialize = 0;
+  int RadiatingShockRandomSeedInitialize = 0;
 
   for (i = 0; i < MAX_DIMENSION; i++)
     RadiatingShockCenterPosition[i] = 0.5;  // right in the middle of the box
@@ -84,11 +84,11 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
   Real RadiatingShockInnerDensity = 1.0;
   Real RadiatingShockOuterDensity = 1.0;
   Real RadiatingShockEnergy = 1.0;
-  Eint RadiatingShockUseDensityFluctuations = 0;
-  Eint RadiatingShockRandomSeed = 123456789;
+  int RadiatingShockUseDensityFluctuations = 0;
+  int RadiatingShockRandomSeed = 123456789;
   Real RadiatingShockDensityFluctuationLevel = 0.1;
-  Eint RadiatingShockInitializeWithKE = 0;
-  Eint RadiatingShockUseSedovProfile = 0;
+  int RadiatingShockInitializeWithKE = 0;
+  int RadiatingShockUseSedovProfile = 0;
   FLOAT RadiatingShockSedovBlastRadius = 0.05;
   Real RadiatingShockKineticEnergyFraction = 0.0;
 
@@ -350,7 +350,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
   /* Create new HierarchyEntries. */
 
-  Eint lev;
+  int lev;
   for (lev = 0; lev < MaximumRefinementLevel; lev++)
     Subgrid[lev] = new HierarchyEntry;
 
@@ -360,7 +360,7 @@ Eint RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
           enzo::nint(
               (RadiatingShockSubgridRight - RadiatingShockSubgridLeft) /
               ((DomainRightEdge[dim] - DomainLeftEdge[dim]) / Real(MetaData.TopGridDims[dim]))) *
-          Eint(enzo::pow(RefineBy, lev + 1));
+          int(enzo::pow(RefineBy, lev + 1));
 
     if (debug)
       enzo::print("RadiatingShock:: Level[{}]: NumberOfSubgridZones[0] = {}\n", lev + 1,

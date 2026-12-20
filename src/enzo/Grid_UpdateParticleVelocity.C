@@ -30,7 +30,7 @@
 
 #define VELOCITY_METHOD3
 
-Eint grid::UpdateParticleVelocity(Real TimeStep) {
+int grid::UpdateParticleVelocity(Real TimeStep) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -43,7 +43,7 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
 #if defined(VELOCITY_METHOD1) || defined(VELOCITY_METHOD2)
   Real VelocityMidStep;
 #endif
-  Eint i, dim;
+  int i, dim;
 
   FLOAT coef = 0.0, coef1 = 1.0, coef2 = 1.0;
 
@@ -56,7 +56,7 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
 
   /* Loop over dimensions. */
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  for (Eint d = 0; d < GridRank; d++) {
+  for (int d = 0; d < GridRank; d++) {
     if (ParticleAcceleration[d] == NULL) {
       ENZO_FAIL("No ParticleAcceleration present.");
     }
@@ -75,7 +75,7 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
     const Real *ax = this->GetDeviceParticleAcceleration(0);
     const Real *ay = (GridRank > 1) ? this->GetDeviceParticleAcceleration(1) : nullptr;
     const Real *az = (GridRank > 2) ? this->GetDeviceParticleAcceleration(2) : nullptr;
-    const Eint rank = GridRank;
+    const int rank = GridRank;
     const bool comov = (ComovingCoordinates != 0);
 #if defined(VELOCITY_METHOD1) || defined(VELOCITY_METHOD2)
     const FLOAT a_val = a;
@@ -83,7 +83,7 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
 #endif
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int pidx) {
       auto step_v = [&](Real &v, Real acc_v) {
         if (comov) {
 #ifdef VELOCITY_METHOD1
@@ -113,14 +113,14 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
 #endif
-    for (Eint d = 0; d < GridRank; d++) {
+    for (int d = 0; d < GridRank; d++) {
       Real *vel = ParticleVelocity[d];
       const Real *acc = ParticleAcceleration[d];
       if (ComovingCoordinates) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+        for (int pidx = 0; pidx < NumberOfParticles; pidx++) {
 #ifdef VELOCITY_METHOD1
           Real VelocityMidStep = vel[pidx] + acc[pidx] * 0.5 * TimeStep;
           vel[pidx] += (-VelocityMidStep * dadt / a + acc[pidx]) * TimeStep;
@@ -137,7 +137,7 @@ Eint grid::UpdateParticleVelocity(Real TimeStep) {
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        for (int pidx = 0; pidx < NumberOfParticles; pidx++)
           vel[pidx] += acc[pidx] * TimeStep;
       }
     }

@@ -48,7 +48,7 @@
 */
 void grid::Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess) {
   Real neold, nenew;
-  Eint j, niter;
+  int j, niter;
   Real flow, fhi, t;
   Real necgs;
   Real logT_input, rho_input, ne_input;
@@ -89,7 +89,7 @@ void grid::Gadgetfind_abundances_and_rates(Real logT, Real rho, Real *ne_guess) 
   //if(debug) printf("In Gadget_find_abundances_and_rates:5\n");
   //if(debug) printf("logT:  %lf  Tmin: %lf  deltaT:  %lf\n",logT,Tmin,deltaT);
   t = (logT - Tmin) / deltaT;
-  j = (Eint)t;
+  j = (int)t;
   //if(debug) printf("t:  %lf   j: %" ISYM "\n",t,j);
   fhi = t - j;
   flow = 1 - fhi;

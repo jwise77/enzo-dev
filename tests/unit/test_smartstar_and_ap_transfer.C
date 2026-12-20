@@ -68,14 +68,14 @@
 #include "StarTypeDescriptors.h"
 #include "phys_constants.h"
 
-Eint CommunicationBufferPurge(void);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
-Eint WriteDataCubes(HierarchyEntry *Grid, Eint TGdims[], char *base_name, Eint &GridID,
-                    FLOAT WriteTime);
+int CommunicationBufferPurge(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+int WriteDataCubes(HierarchyEntry *Grid, int TGdims[], char *base_name, int &GridID,
+                   FLOAT WriteTime);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(status);
 }
 
@@ -106,11 +106,11 @@ void InitMinimalEnzoGlobals() {
   SmartStarSpin = static_cast<Real>(0.674351);
   PopIIIInitialMassFunction = 0;
   PopIIISupernovaRadius = static_cast<Real>(10.0);
-  for (Eint d = 0; d < MAX_DIMENSION; d++) {
+  for (int d = 0; d < MAX_DIMENSION; d++) {
     DomainLeftEdge[d] = FLOAT(0.0);
     DomainRightEdge[d] = FLOAT(1.0);
   }
-  for (Eint i = 0; i < MAX_FLAGGING_METHODS; i++) {
+  for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
     CellFlaggingMethod[i] = INT_UNDEFINED;
   }
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
@@ -150,8 +150,8 @@ void TestConvergentMassFlowGauss() {
   const double rel_tol = (sizeof(Real) == 4) ? 5.0e-4 : 1.0e-10;
 
   // Non-cubic 16x16x16 active grid with distinct cell widths along x, y, z.
-  Eint dims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
-                  16 + 2 * NumberOfGhostZones};
+  int dims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                 16 + 2 * NumberOfGhostZones};
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(0.8), FLOAT(0.6)};
 
@@ -162,7 +162,7 @@ void TestConvergentMassFlowGauss() {
   Real uniform_b[3] = {Real(0.0), Real(0.0), Real(0.0)};
   REQUIRE(g.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uniform_vel, uniform_b) != FAIL);
 
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   REQUIRE(g.IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) != FAIL);
 
   Real *rho = g.AccessDensity();
@@ -185,14 +185,14 @@ void TestConvergentMassFlowGauss() {
 
   // Case A: Exact linear radial inflow on non-cubic grid (PPM cell-centered) with non-zero vstar.
   HydroMethod = PPM_DirectEuler;
-  Eint n_inside = 0;
-  for (Eint k = 0; k < dims[2]; k++) {
+  int n_inside = 0;
+  for (int k = 0; k < dims[2]; k++) {
     const FLOAT zc = left[2] + (FLOAT(k - NumberOfGhostZones) + FLOAT(0.5)) * dz;
-    for (Eint j = 0; j < dims[1]; j++) {
+    for (int j = 0; j < dims[1]; j++) {
       const FLOAT yc = left[1] + (FLOAT(j - NumberOfGhostZones) + FLOAT(0.5)) * dy;
-      for (Eint i = 0; i < dims[0]; i++) {
+      for (int i = 0; i < dims[0]; i++) {
         const FLOAT xc = left[0] + (FLOAT(i - NumberOfGhostZones) + FLOAT(0.5)) * dx;
-        const Eint idx = i + (j + k * dims[1]) * dims[0];
+        const int idx = i + (j + k * dims[1]) * dims[0];
         rho[idx] = rho0;
         vx[idx] = vstar[0] - alpha * static_cast<Real>(xc - pos[0]);
         vy[idx] = vstar[1] - alpha * static_cast<Real>(yc - pos[1]);
@@ -218,13 +218,13 @@ void TestConvergentMassFlowGauss() {
 
   // Case B: Zeus face-centered velocity stencil on the same non-cubic grid.
   HydroMethod = Zeus_Hydro;
-  for (Eint k = 0; k < dims[2]; k++) {
+  for (int k = 0; k < dims[2]; k++) {
     const FLOAT zf = left[2] + FLOAT(k - NumberOfGhostZones) * dz;
-    for (Eint j = 0; j < dims[1]; j++) {
+    for (int j = 0; j < dims[1]; j++) {
       const FLOAT yf = left[1] + FLOAT(j - NumberOfGhostZones) * dy;
-      for (Eint i = 0; i < dims[0]; i++) {
+      for (int i = 0; i < dims[0]; i++) {
         const FLOAT xf = left[0] + FLOAT(i - NumberOfGhostZones) * dx;
-        const Eint idx = i + (j + k * dims[1]) * dims[0];
+        const int idx = i + (j + k * dims[1]) * dims[0];
         rho[idx] = rho0;
         vx[idx] = vstar[0] - alpha * static_cast<Real>(xf - pos[0]);
         vy[idx] = vstar[1] - alpha * static_cast<Real>(yf - pos[1]);
@@ -241,13 +241,13 @@ void TestConvergentMassFlowGauss() {
   const double mdot_exact = 4.0 * pi * 0.25;  // exact flux across any sphere enclosing r_core
   const double r_core = 0.08;
   const double v_core = (4.0 / 3.0) * pi * r_core * r_core * r_core;
-  for (Eint k = 0; k < dims[2]; k++) {
+  for (int k = 0; k < dims[2]; k++) {
     const FLOAT zc = left[2] + (FLOAT(k - NumberOfGhostZones) + FLOAT(0.5)) * dz;
-    for (Eint j = 0; j < dims[1]; j++) {
+    for (int j = 0; j < dims[1]; j++) {
       const FLOAT yc = left[1] + (FLOAT(j - NumberOfGhostZones) + FLOAT(0.5)) * dy;
-      for (Eint i = 0; i < dims[0]; i++) {
+      for (int i = 0; i < dims[0]; i++) {
         const FLOAT xc = left[0] + (FLOAT(i - NumberOfGhostZones) + FLOAT(0.5)) * dx;
-        const Eint idx = i + (j + k * dims[1]) * dims[0];
+        const int idx = i + (j + k * dims[1]) * dims[0];
         const double rx = static_cast<double>(xc - pos[0]);
         const double ry = static_cast<double>(yc - pos[1]);
         const double rz = static_cast<double>(zc - pos[2]);
@@ -272,7 +272,7 @@ void TestConvergentMassFlowGauss() {
 
 struct SmartStarInitAccessor : public ActiveParticleType_SmartStar {
   static void InitFields(ActiveParticleType_SmartStar *ss, PINT id, Real mass, FLOAT birth_time,
-                         Eint pclass, const std::vector<Real> &rates,
+                         int pclass, const std::vector<Real> &rates,
                          const std::vector<Real> &times) {
     auto *acc = static_cast<SmartStarInitAccessor *>(ss);
     acc->type = ss->GetEnabledParticleID();
@@ -295,11 +295,11 @@ struct SmartStarInitAccessor : public ActiveParticleType_SmartStar {
     acc->StellarAge = 2.0;
     acc->AccretionRate = rates;
     acc->AccretionRateTime = times;
-    acc->TimeIndex = static_cast<Eint>(rates.size()) - 1;
+    acc->TimeIndex = static_cast<int>(rates.size()) - 1;
   }
 };
 
-ActiveParticleType_SmartStar *MakeSampleSmartStar(PINT id, Real mass, FLOAT birth_time, Eint pclass,
+ActiveParticleType_SmartStar *MakeSampleSmartStar(PINT id, Real mass, FLOAT birth_time, int pclass,
                                                   const std::vector<Real> &rates,
                                                   const std::vector<Real> &times) {
   ActiveParticleType_SmartStar *ss = new ActiveParticleType_SmartStar();
@@ -332,7 +332,7 @@ void TestHDF5VectorHandlerRoundTrip() {
   hid_t file_id = H5Fcreate(fname.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
   REQUIRE(file_id >= 0);
 
-  const Eint ss_id = write_list[0]->GetEnabledParticleID();
+  const int ss_id = write_list[0]->GetEnabledParticleID();
   ActiveParticleHelpers::WriteParticles<ActiveParticleType_SmartStar>(
       write_list, ss_id, write_list.size(), "SmartStar", file_id);
   H5Fclose(file_id);
@@ -341,8 +341,8 @@ void TestHDF5VectorHandlerRoundTrip() {
   hid_t read_file_id = H5Fopen(fname.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
   REQUIRE(read_file_id >= 0);
   ActiveParticleList<ActiveParticleType> read_list;
-  Eint offset = 0;
-  const Eint nread = ActiveParticleHelpers::ReadParticles<ActiveParticleType_SmartStar>(
+  int offset = 0;
+  const int nread = ActiveParticleHelpers::ReadParticles<ActiveParticleType_SmartStar>(
       read_list, offset, "SmartStar", read_file_id);
   H5Fclose(read_file_id);
   std::remove(fname.c_str());
@@ -352,7 +352,7 @@ void TestHDF5VectorHandlerRoundTrip() {
   REQUIRE(read_list.size() == 3);
 
   const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     auto *src = static_cast<ActiveParticleType_SmartStar *>(write_list[i]);
     auto *dst = static_cast<ActiveParticleType_SmartStar *>(read_list[i]);
     REQUIRE(dst->ReturnID() == src->ReturnID());
@@ -371,9 +371,9 @@ void TestHDF5VectorHandlerRoundTrip() {
   // Verify M5: VectorHandler::SetAttribute rejects negative lengths with EnzoFatalException.
   VectorHandler<ActiveParticleType_SmartStar, Real, &ActiveParticleType_SmartStar::AccretionRate>
       vh("AccretionRate");
-  Eint bad_len = -5;
-  char raw[sizeof(Eint)];
-  std::memcpy(raw, &bad_len, sizeof(Eint));
+  int bad_len = -5;
+  char raw[sizeof(int)];
+  std::memcpy(raw, &bad_len, sizeof(int));
   char *ptr = raw;
   bool threw = false;
   try {
@@ -386,7 +386,7 @@ void TestHDF5VectorHandlerRoundTrip() {
 #endif
 
 void TestCommunicationSendActiveParticles() {
-  Eint dims[3] = {10, 10, 10};
+  int dims[3] = {10, 10, 10};
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
 
@@ -485,7 +485,7 @@ void TestCommunicationSendActiveParticles() {
         REQUIRE(dst.ReturnNumberOfActiveParticles() == 5);
         REQUIRE(dst.ReturnActiveParticles().size() == 5);
         std::size_t total_vec_elems = 0;
-        for (Eint i = 0; i < 5; i++) {
+        for (int i = 0; i < 5; i++) {
           const auto *p =
               static_cast<const ActiveParticleType_SmartStar *>(dst.ReturnActiveParticles()[i]);
           total_vec_elems += p->AccretionRate.size();
@@ -609,7 +609,7 @@ void TestStarAccreteCompactionAndSolarMass() {
   GlobalMassUnits = 1.0;
 
   grid g;
-  Eint dims[3] = {4, 4, 4};
+  int dims[3] = {4, 4, 4};
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
   g.SetProcessorNumber(MyProcessorNumber);
@@ -717,14 +717,14 @@ void TestUnalignedParticleAttributeHandler() {
 }
 
 void TestMoveSubgridActiveParticles() {
-  const Eint src_proc = 0;
-  const Eint dst_proc = (NumberOfProcessors >= 2) ? 1 : 0;
+  const int src_proc = 0;
+  const int dst_proc = (NumberOfProcessors >= 2) ? 1 : 0;
 
   grid parent, child;
-  Eint pdims[3] = {10, 10, 10};
+  int pdims[3] = {10, 10, 10};
   FLOAT pleft[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT pright[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
-  Eint cdims[3] = {10, 10, 10};
+  int cdims[3] = {10, 10, 10};
   FLOAT cleft[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
   FLOAT cright[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
 
@@ -735,7 +735,7 @@ void TestMoveSubgridActiveParticles() {
   parent.PrepareGrid(3, pdims, pleft, pright, 0);
   child.PrepareGrid(3, cdims, cleft, cright, 0);
 
-  Eint ftypes[1] = {Density};
+  int ftypes[1] = {Density};
   REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
 
   if (MyProcessorNumber == src_proc) {
@@ -790,19 +790,19 @@ void TestMoveSubgridActiveParticles() {
 
 #ifndef ENZO_NO_HDF5
 void TestWriteDataCubesMultiRank() {
-  const Eint proc0 = 0;
-  const Eint proc1 = (NumberOfProcessors > 1) ? 1 : 0;
+  const int proc0 = 0;
+  const int proc1 = (NumberOfProcessors > 1) ? 1 : 0;
 
   NumberOfParticleAttributes = 0;
   ComovingCoordinates = 0;
-  for (Eint ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
+  for (int ci = 0; ci < MAX_CUBE_DUMPS; ++ci) {
     CubeDumps[ci] = nullptr;
   }
   CubeDumps[0] = const_cast<char *>("particle_position_x");
   DataLabel[0] = const_cast<char *>("Density");
   DataUnits[0] = nullptr;
 
-  Eint dims[3] = {4, 4, 4};
+  int dims[3] = {4, 4, 4};
   FLOAT left0[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right0[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
   FLOAT left1[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
@@ -820,7 +820,7 @@ void TestWriteDataCubesMultiRank() {
     g0.AllocateNewParticles(2);
     g0.SetNumberOfParticles(2);
     const FLOAT x0_vals[2] = {FLOAT(0.1), FLOAT(0.25)};
-    for (Eint i = 0; i < 2; ++i) {
+    for (int i = 0; i < 2; ++i) {
       g0.GetParticlePositionHost(0)[i] = x0_vals[i];
       g0.GetParticlePositionHost(1)[i] = FLOAT(0.5);
       g0.GetParticlePositionHost(2)[i] = FLOAT(0.5);
@@ -831,7 +831,7 @@ void TestWriteDataCubesMultiRank() {
     g1.AllocateNewParticles(3);
     g1.SetNumberOfParticles(3);
     const FLOAT x1_vals[3] = {FLOAT(0.6), FLOAT(0.7), FLOAT(0.85)};
-    for (Eint i = 0; i < 3; ++i) {
+    for (int i = 0; i < 3; ++i) {
       g1.GetParticlePositionHost(0)[i] = x1_vals[i];
       g1.GetParticlePositionHost(1)[i] = FLOAT(0.5);
       g1.GetParticlePositionHost(2)[i] = FLOAT(0.5);
@@ -859,8 +859,8 @@ void TestWriteDataCubesMultiRank() {
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
 
-  Eint tg_dims[3] = {4, 4, 4};
-  Eint grid_id = 0;
+  int tg_dims[3] = {4, 4, 4};
+  int grid_id = 0;
   REQUIRE(WriteDataCubes(&h0, tg_dims, base_path, grid_id, FLOAT(-1.0)) == SUCCESS);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -893,8 +893,8 @@ void TestWriteDataCubesMultiRank() {
 #endif
 
 void TestMoveSubgridStarsMultiRank() {
-  const Eint src_proc = 0;
-  const Eint dst_proc = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+  const int src_proc = 0;
+  const int dst_proc = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
 
   grid parent, child;
   parent.SetProcessorNumber(src_proc);
@@ -902,8 +902,8 @@ void TestMoveSubgridStarsMultiRank() {
   parent.SetGridID(10);
   child.SetGridID(20);
 
-  Eint pdims[3] = {10, 10, 10};
-  Eint cdims[3] = {10, 10, 10};
+  int pdims[3] = {10, 10, 10};
+  int cdims[3] = {10, 10, 10};
   FLOAT pleft[3] = {0.0, 0.0, 0.0};
   FLOAT pright[3] = {1.0, 1.0, 1.0};
   FLOAT cleft[3] = {0.5, 0.0, 0.0};
@@ -911,7 +911,7 @@ void TestMoveSubgridStarsMultiRank() {
   parent.PrepareGrid(3, pdims, pleft, pright, 0);
   child.PrepareGrid(3, cdims, cleft, cright, 0);
 
-  Eint ftypes[1] = {Density};
+  int ftypes[1] = {Density};
   REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
 
   if (MyProcessorNumber == src_proc) {
@@ -994,7 +994,7 @@ void TestMoveSubgridStarsMultiRank() {
   // Non-owner rank 1 must update both parent and child NumberOfStars and stay deadlock-free.
   if (NumberOfProcessors >= 2) {
     grid p_same, c_same;
-    Eint dims_same[3] = {10, 10, 10};
+    int dims_same[3] = {10, 10, 10};
     FLOAT left_same[3] = {0.0, 0.0, 0.0};
     FLOAT right_same[3] = {1.0, 1.0, 1.0};
     FLOAT cleft_same[3] = {0.5, 0.0, 0.0};
@@ -1003,10 +1003,10 @@ void TestMoveSubgridStarsMultiRank() {
     c_same.SetProcessorNumber(0);
     p_same.PrepareGrid(3, dims_same, left_same, right_same, 0);
     c_same.PrepareGrid(3, dims_same, cleft_same, cright_same, 0);
-    Eint ftype = Density;
+    int ftype = Density;
     REQUIRE(p_same.AddFields(&ftype, 1) != FAIL);
     if (MyProcessorNumber == 0) {
-      const Eint gsize = dims_same[0] * dims_same[1] * dims_same[2];
+      const int gsize = dims_same[0] * dims_same[1] * dims_same[2];
       std::fill_n(p_same.AccessBaryonField(0), gsize, Real(1.0));
       StarBuffer sb_mv{};
       sb_mv.pos[0] = FLOAT(0.75);
@@ -1058,8 +1058,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   int rank = 0, nprocs = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank);
   MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-  MyProcessorNumber = static_cast<Eint>(rank);
-  NumberOfProcessors = static_cast<Eint>(nprocs);
+  MyProcessorNumber = static_cast<int>(rank);
+  NumberOfProcessors = static_cast<int>(nprocs);
 #else
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;

@@ -30,7 +30,7 @@
 
 /* function prototypes */
 
-Eint grid::MagneticFieldResetter(Eint level) {
+int grid::MagneticFieldResetter(int level) {
   if (ResetMagneticField == FALSE)
     return SUCCESS;
 
@@ -43,9 +43,9 @@ Eint grid::MagneticFieldResetter(Eint level) {
 
   /* initialize */
 
-  Eint dim, size;
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-  Eint B1Num, B2Num, B3Num, PhiNum;
+  int dim, size;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int B1Num, B2Num, B3Num, PhiNum;
 
   /* Compute size (in floats) of the current grid. */
 
@@ -82,7 +82,7 @@ Eint grid::MagneticFieldResetter(Eint level) {
 
   /* Reset the magnetic field values, update the total energy */
 
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     BaryonField[TENum][i] -= 0.5 *
                              (BaryonField[B1Num][i] * BaryonField[B1Num][i] +
                               BaryonField[B2Num][i] * BaryonField[B2Num][i] +

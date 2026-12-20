@@ -27,18 +27,18 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, Eint Rank,
-                                                    Eint TopGridDims[]);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int FastSiblingLocatorInitializeStaticChainingMesh(ChainingMeshStructure *Mesh, int Rank,
+                                                   int TopGridDims[]);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 #ifdef STATIC_SIBLING_LIST
-static Eint StaticSiblingListInitialized = 0;
+static int StaticSiblingListInitialized = 0;
 static SiblingGridList StaticSiblingList[MAX_NUMBER_OF_SUBGRIDS];
 #endif
 //SetUpSiblingList(Grids, NumberOfGrids,
-Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
-                       Eint StaticLevelZero, TopGridData *MetaData, Eint level) {
-  Eint grid1;
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level) {
+  int grid1;
 
   if (NumberOfGrids == 0)
     return SUCCESS;
@@ -102,7 +102,7 @@ Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridLi
 
     /* For each grid, get a list of possible siblings from the chaining mesh. */
 
-    Eint sib_failed = FALSE;
+    int sib_failed = FALSE;
 #ifdef _OPENMP
 #pragma omp parallel for if (NumberOfGrids > 1) schedule(dynamic, 1)
 #endif

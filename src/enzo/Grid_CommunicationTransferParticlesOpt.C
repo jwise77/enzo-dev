@@ -32,18 +32,18 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 
-Eint search_lower_bound(Eint *arr, Eint value, Eint low, Eint high, Eint total);
+int search_lower_bound(int *arr, int value, int low, int high, int total);
 
 namespace {
 
 ENZO_BEGIN_DECLARE_TARGET
-inline Eint device_search_lower_bound(const Eint *arr, Eint value, Eint total) noexcept {
+inline int device_search_lower_bound(const int *arr, int value, int total) noexcept {
   if (total <= 1)
     return 0;
-  Eint low = 0;
-  Eint high = total - 1;
+  int low = 0;
+  int high = total - 1;
   while (low < high) {
-    const Eint mid = (low + high + 1) / 2;
+    const int mid = (low + high + 1) / 2;
     if (arr[mid] <= value) {
       low = mid;
     } else {
@@ -56,22 +56,22 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
-Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
-                                               Eint TopGridDims[], Eint *&NumberToMove,
-                                               particle_data *&List, Eint *Layout,
-                                               Eint *GStartIndex[], Eint *GridMap) {
+int grid::CompactAndExtractMigratingParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
+                                              int TopGridDims[], int *&NumberToMove,
+                                              particle_data *&List, int *Layout, int *GStartIndex[],
+                                              int *GridMap) {
   if (NumberOfParticles == 0) {
     return SUCCESS;
   }
 
-  Eint PreviousTotalToMove = 0;
-  for (Eint p = 0; p < NumberOfProcessors; ++p) {
+  int PreviousTotalToMove = 0;
+  for (int p = 0; p < NumberOfProcessors; ++p) {
     PreviousTotalToMove += NumberToMove[p];
   }
 
-  const Eint rank = GridRank;
-  const Eint npart = NumberOfParticles;
-  const Eint nattr = NumberOfParticleAttributes;
+  const int rank = GridRank;
+  const int npart = NumberOfParticles;
+  const int nattr = NumberOfParticleAttributes;
   const FLOAT dl0 = DomainLeftEdge[0], dr0 = DomainRightEdge[0];
   const FLOAT dl1 = (rank > 1) ? DomainLeftEdge[1] : FLOAT(0.0);
   const FLOAT dr1 = (rank > 1) ? DomainRightEdge[1] : FLOAT(1.0);
@@ -81,12 +81,12 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
   const FLOAT inv_dw0 = FLOAT(1.0) / dw0;
   const FLOAT inv_dw1 = (rank > 1) ? (FLOAT(1.0) / dw1) : FLOAT(0.0);
   const FLOAT inv_dw2 = (rank > 2) ? (FLOAT(1.0) / dw2) : FLOAT(0.0);
-  const Eint lay0 = Layout[0];
-  const Eint lay1 = (rank > 1) ? Layout[1] : 1;
-  const Eint lay2 = (rank > 2) ? Layout[2] : 1;
-  const Eint tg0 = TopGridDims[0];
-  const Eint tg1 = (rank > 1) ? TopGridDims[1] : 1;
-  const Eint tg2 = (rank > 2) ? TopGridDims[2] : 1;
+  const int lay0 = Layout[0];
+  const int lay1 = (rank > 1) ? Layout[1] : 1;
+  const int lay2 = (rank > 2) ? Layout[2] : 1;
+  const int tg0 = TopGridDims[0];
+  const int tg1 = (rank > 1) ? TopGridDims[1] : 1;
+  const int tg2 = (rank > 2) ? TopGridDims[2] : 1;
 
   if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
@@ -98,48 +98,48 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     Real *d_vz = (rank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
     Real *d_pm = this->GetDeviceParticleMass();
     PINT *d_pn = this->GetDeviceParticleNumber();
-    Eint *d_pt = this->GetDeviceParticleType();
+    int *d_pt = this->GetDeviceParticleType();
 
     /* Pack compact layout metadata (GStartIndex + GridMap) into one tiny slab. */
-    const Eint map_size = lay0 * lay1 * lay2;
-    const Eint meta_ints = lay0 + lay1 + lay2 + map_size;
-    std::vector<Eint> h_meta(static_cast<std::size_t>(meta_ints), 0);
-    for (Eint i = 0; i < lay0; ++i)
+    const int map_size = lay0 * lay1 * lay2;
+    const int meta_ints = lay0 + lay1 + lay2 + map_size;
+    std::vector<int> h_meta(static_cast<std::size_t>(meta_ints), 0);
+    for (int i = 0; i < lay0; ++i)
       h_meta[static_cast<std::size_t>(i)] = (GStartIndex[0] != nullptr) ? GStartIndex[0][i] : 0;
-    for (Eint i = 0; i < lay1; ++i)
+    for (int i = 0; i < lay1; ++i)
       h_meta[static_cast<std::size_t>(lay0 + i)] =
           (rank > 1 && GStartIndex[1] != nullptr) ? GStartIndex[1][i] : 0;
-    for (Eint i = 0; i < lay2; ++i)
+    for (int i = 0; i < lay2; ++i)
       h_meta[static_cast<std::size_t>(lay0 + lay1 + i)] =
           (rank > 2 && GStartIndex[2] != nullptr) ? GStartIndex[2][i] : 0;
-    for (Eint i = 0; i < map_size; ++i)
+    for (int i = 0; i < map_size; ++i)
       h_meta[static_cast<std::size_t>(lay0 + lay1 + lay2 + i)] = GridMap[i];
 
-    const std::size_t meta_bytes = static_cast<std::size_t>(meta_ints) * sizeof(Eint);
-    const std::size_t to_grid_bytes = static_cast<std::size_t>(npart) * sizeof(Eint);
-    const std::size_t cnt_bytes = sizeof(Eint);
-    Eint *d_meta = nullptr;
-    Eint *d_to_grid = static_cast<Eint *>(enzo::device_pool::alloc_device_slab(to_grid_bytes));
-    Eint *d_mig_cnt = static_cast<Eint *>(enzo::device_pool::alloc_device_slab(cnt_bytes));
+    const std::size_t meta_bytes = static_cast<std::size_t>(meta_ints) * sizeof(int);
+    const std::size_t to_grid_bytes = static_cast<std::size_t>(npart) * sizeof(int);
+    const std::size_t cnt_bytes = sizeof(int);
+    int *d_meta = nullptr;
+    int *d_to_grid = static_cast<int *>(enzo::device_pool::alloc_device_slab(to_grid_bytes));
+    int *d_mig_cnt = static_cast<int *>(enzo::device_pool::alloc_device_slab(cnt_bytes));
     enzo::device_pool::zero_device_slab(d_mig_cnt, cnt_bytes);
     if (enzo::target::unified_memory_compiled()) {
       d_meta = h_meta.data();
     } else {
-      d_meta = static_cast<Eint *>(enzo::device_pool::alloc_device_slab(meta_bytes));
+      d_meta = static_cast<int *>(enzo::device_pool::alloc_device_slab(meta_bytes));
       enzo::device_pool::memcpy_h2d(d_meta, h_meta.data(), meta_bytes, 0,
                                     enzo::target::FieldGroupIndex::kCount);
     }
 
-    const Eint *d_gs0 = d_meta;
-    const Eint *d_gs1 = d_meta + lay0;
-    const Eint *d_gs2 = d_meta + lay0 + lay1;
-    const Eint *d_gmap = d_meta + lay0 + lay1 + lay2;
+    const int *d_gs0 = d_meta;
+    const int *d_gs1 = d_meta + lay0;
+    const int *d_gs2 = d_meta + lay0 + lay1;
+    const int *d_gmap = d_meta + lay0 + lay1 + lay2;
 
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
     /* Pass 1: periodic wrap + destination lookup + atomic count of migrating particles. */
-    enzo::exec::parallel_for_1d(npart, pol, [=](Eint i) {
+    enzo::exec::parallel_for_1d(npart, pol, [=](int i) {
       FLOAT x = d_px[i];
       if (x > dr0)
         x -= dw0;
@@ -147,13 +147,13 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
         x += dw0;
       d_px[i] = x;
 
-      Eint gp0 = 0;
+      int gp0 = 0;
       if (lay0 > 1) {
-        const Eint c0 = static_cast<Eint>(static_cast<FLOAT>(tg0) * (x - dl0) * inv_dw0);
+        const int c0 = static_cast<int>(static_cast<FLOAT>(tg0) * (x - dl0) * inv_dw0);
         gp0 = enzo::min(device_search_lower_bound(d_gs0, c0, lay0), lay0 - 1);
       }
 
-      Eint gp1 = 0;
+      int gp1 = 0;
       if (rank > 1 && d_py != nullptr) {
         FLOAT y = d_py[i];
         if (y > dr1)
@@ -162,12 +162,12 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
           y += dw1;
         d_py[i] = y;
         if (lay1 > 1) {
-          const Eint c1 = static_cast<Eint>(static_cast<FLOAT>(tg1) * (y - dl1) * inv_dw1);
+          const int c1 = static_cast<int>(static_cast<FLOAT>(tg1) * (y - dl1) * inv_dw1);
           gp1 = enzo::min(device_search_lower_bound(d_gs1, c1, lay1), lay1 - 1);
         }
       }
 
-      Eint gp2 = 0;
+      int gp2 = 0;
       if (rank > 2 && d_pz != nullptr) {
         FLOAT z = d_pz[i];
         if (z > dr2)
@@ -176,13 +176,13 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
           z += dw2;
         d_pz[i] = z;
         if (lay2 > 1) {
-          const Eint c2 = static_cast<Eint>(static_cast<FLOAT>(tg2) * (z - dl2) * inv_dw2);
+          const int c2 = static_cast<int>(static_cast<FLOAT>(tg2) * (z - dl2) * inv_dw2);
           gp2 = enzo::min(device_search_lower_bound(d_gs2, c2, lay2), lay2 - 1);
         }
       }
 
-      const Eint gnum = gp0 + lay0 * (gp1 + lay1 * gp2);
-      const Eint dst_g = d_gmap[gnum];
+      const int gnum = gp0 + lay0 * (gp1 + lay1 * gp2);
+      const int dst_g = d_gmap[gnum];
       d_to_grid[i] = dst_g;
       if (dst_g != ThisGridNum) {
 #ifdef _OPENMP
@@ -193,7 +193,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     });
 
     /* Read ONLY 4 bytes (migrating count) D2H! */
-    Eint h_mig_cnt = 0;
+    int h_mig_cnt = 0;
     if (enzo::target::unified_memory_compiled()) {
       h_mig_cnt = d_mig_cnt[0];
     } else {
@@ -212,20 +212,20 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     }
 
     /* 2-pass block-prefix extraction (migrating) + compaction (staying) on device. */
-    constexpr Eint kBlock = 256;
-    const Eint nblocks = (npart + kBlock - 1) / kBlock;
-    const std::size_t blk_bytes = static_cast<std::size_t>(2 * nblocks) * sizeof(Eint);
-    std::vector<Eint> h_blk(static_cast<std::size_t>(2 * nblocks), 0);
-    Eint *d_blk = enzo::target::unified_memory_compiled()
-                      ? h_blk.data()
-                      : static_cast<Eint *>(enzo::device_pool::alloc_device_slab(blk_bytes));
+    constexpr int kBlock = 256;
+    const int nblocks = (npart + kBlock - 1) / kBlock;
+    const std::size_t blk_bytes = static_cast<std::size_t>(2 * nblocks) * sizeof(int);
+    std::vector<int> h_blk(static_cast<std::size_t>(2 * nblocks), 0);
+    int *d_blk = enzo::target::unified_memory_compiled()
+                     ? h_blk.data()
+                     : static_cast<int *>(enzo::device_pool::alloc_device_slab(blk_bytes));
 
-    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
-      const Eint s = b * kBlock;
-      const Eint e = enzo::min(s + kBlock, npart);
-      Eint stay_c = 0;
-      Eint mig_c = 0;
-      for (Eint i = s; i < e; ++i) {
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](int b) {
+      const int s = b * kBlock;
+      const int e = enzo::min(s + kBlock, npart);
+      int stay_c = 0;
+      int mig_c = 0;
+      for (int i = s; i < e; ++i) {
         if (d_to_grid[i] == ThisGridNum)
           stay_c++;
         else
@@ -240,17 +240,17 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
                                     enzo::target::FieldGroupIndex::kCount);
     }
 
-    Eint stay_off = 0;
-    Eint mig_off = 0;
-    for (Eint b = 0; b < nblocks; ++b) {
-      const Eint sc = h_blk[static_cast<std::size_t>(b)];
-      const Eint mc = h_blk[static_cast<std::size_t>(nblocks + b)];
+    int stay_off = 0;
+    int mig_off = 0;
+    for (int b = 0; b < nblocks; ++b) {
+      const int sc = h_blk[static_cast<std::size_t>(b)];
+      const int mc = h_blk[static_cast<std::size_t>(nblocks + b)];
       h_blk[static_cast<std::size_t>(b)] = stay_off;
       h_blk[static_cast<std::size_t>(nblocks + b)] = mig_off;
       stay_off += sc;
       mig_off += mc;
     }
-    const Eint n_stay = stay_off;
+    const int n_stay = stay_off;
 
     if (!enzo::target::unified_memory_compiled()) {
       enzo::device_pool::memcpy_h2d(d_blk, h_blk.data(), blk_bytes, 0,
@@ -266,17 +266,17 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
       Real *p[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     };
     AttrPtrs d_attr{};
-    for (Eint a = 0; a < nattr; ++a) {
+    for (int a = 0; a < nattr; ++a) {
       d_attr.p[a] = this->GetDeviceParticleAttribute(a);
     }
-    const Eint my_proc = MyProcessorNumber;
+    const int my_proc = MyProcessorNumber;
 
-    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
-      const Eint s = b * kBlock;
-      const Eint e = enzo::min(s + kBlock, npart);
-      Eint dst = d_blk[nblocks + b];
-      for (Eint i = s; i < e; ++i) {
-        const Eint g = d_to_grid[i];
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](int b) {
+      const int s = b * kBlock;
+      const int e = enzo::min(s + kBlock, npart);
+      int dst = d_blk[nblocks + b];
+      for (int i = s; i < e; ++i) {
+        const int g = d_to_grid[i];
         if (g != ThisGridNum) {
           particle_data pd{};
           pd.pos[0] = d_px[i];
@@ -292,7 +292,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
           pd.mass = d_pm[i];
           pd.id = d_pn[i];
           pd.type = d_pt[i];
-          for (Eint a = 0; a < nattr; ++a) {
+          for (int a = 0; a < nattr; ++a) {
             pd.attribute[a] = (d_attr.p[a] != nullptr) ? d_attr.p[a][i] : Real(0.0);
           }
           pd.grid = g;
@@ -303,7 +303,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     });
 
     /* Grow host List and copy ONLY migrating particles D2H. */
-    const Eint TotalToMove = PreviousTotalToMove + h_mig_cnt;
+    const int TotalToMove = PreviousTotalToMove + h_mig_cnt;
     particle_data *NewList = new particle_data[TotalToMove];
     if (PreviousTotalToMove > 0 && List != NULL) {
       memcpy(NewList, List, static_cast<std::size_t>(PreviousTotalToMove) * sizeof(particle_data));
@@ -319,10 +319,10 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     }
     enzo::device_pool::free_device_slab(d_mig, mig_bytes);
 
-    for (Eint k = 0; k < h_mig_cnt; ++k) {
-      const Eint dst_g = List[PreviousTotalToMove + k].grid;
+    for (int k = 0; k < h_mig_cnt; ++k) {
+      const int dst_g = List[PreviousTotalToMove + k].grid;
       if (dst_g >= 0 && dst_g < NumberOfGrids && Grids[dst_g] != NULL) {
-        const Eint proc = Grids[dst_g]->ReturnProcessorNumber();
+        const int proc = Grids[dst_g]->ReturnProcessorNumber();
         NumberToMove[proc]++;
       }
     }
@@ -353,17 +353,17 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
         (rank > 2) ? reinterpret_cast<Real *>(d_new_slab + ParticleVelOffsetBytes_[2]) : nullptr;
     Real *npm = reinterpret_cast<Real *>(d_new_slab + ParticleMassOffsetBytes_);
     PINT *npn = reinterpret_cast<PINT *>(d_new_slab + ParticleNumberOffsetBytes_);
-    Eint *npt = reinterpret_cast<Eint *>(d_new_slab + ParticleTypeOffsetBytes_);
+    int *npt = reinterpret_cast<int *>(d_new_slab + ParticleTypeOffsetBytes_);
     AttrPtrs n_attr{};
-    for (Eint a = 0; a < nattr; ++a) {
+    for (int a = 0; a < nattr; ++a) {
       n_attr.p[a] = reinterpret_cast<Real *>(d_new_slab + ParticleAttrOffsetBytes_[a]);
     }
 
-    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
-      const Eint s = b * kBlock;
-      const Eint e = enzo::min(s + kBlock, npart);
-      Eint dst = d_blk[b];
-      for (Eint i = s; i < e; ++i) {
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](int b) {
+      const int s = b * kBlock;
+      const int e = enzo::min(s + kBlock, npart);
+      int dst = d_blk[b];
+      for (int i = s; i < e; ++i) {
         if (d_to_grid[i] == ThisGridNum) {
           npx[dst] = d_px[i];
           nvx[dst] = d_vx[i];
@@ -378,7 +378,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
           npm[dst] = d_pm[i];
           npn[dst] = d_pn[i];
           npt[dst] = d_pt[i];
-          for (Eint a = 0; a < nattr; ++a) {
+          for (int a = 0; a < nattr; ++a) {
             if (n_attr.p[a] != nullptr && d_attr.p[a] != nullptr)
               n_attr.p[a][dst] = d_attr.p[a][i];
           }
@@ -404,25 +404,25 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
   }
 
   /* CPU path: periodic wrap, deterministic count/extract, and in-place compaction. */
-  std::vector<Eint> to_grid(static_cast<std::size_t>(npart), ThisGridNum);
-  Eint h_mig_cnt = 0;
-  for (Eint i = 0; i < npart; ++i) {
-    Eint gp[MAX_DIMENSION] = {0, 0, 0};
-    for (Eint dim = 0; dim < rank; ++dim) {
+  std::vector<int> to_grid(static_cast<std::size_t>(npart), ThisGridNum);
+  int h_mig_cnt = 0;
+  for (int i = 0; i < npart; ++i) {
+    int gp[MAX_DIMENSION] = {0, 0, 0};
+    for (int dim = 0; dim < rank; ++dim) {
       const FLOAT dw = DomainRightEdge[dim] - DomainLeftEdge[dim];
       if (ParticlePosition[dim][i] > DomainRightEdge[dim])
         ParticlePosition[dim][i] -= dw;
       else if (ParticlePosition[dim][i] < DomainLeftEdge[dim])
         ParticlePosition[dim][i] += dw;
       if (Layout[dim] > 1) {
-        const Eint ci = static_cast<Eint>(TopGridDims[dim] *
-                                          (ParticlePosition[dim][i] - DomainLeftEdge[dim]) / dw);
+        const int ci = static_cast<int>(TopGridDims[dim] *
+                                        (ParticlePosition[dim][i] - DomainLeftEdge[dim]) / dw);
         gp[dim] = enzo::min(device_search_lower_bound(GStartIndex[dim], ci, Layout[dim]),
                             Layout[dim] - 1);
       }
     }
-    const Eint gnum = gp[0] + Layout[0] * (gp[1] + Layout[1] * gp[2]);
-    const Eint dst_g = GridMap[gnum];
+    const int gnum = gp[0] + Layout[0] * (gp[1] + Layout[1] * gp[2]);
+    const int dst_g = GridMap[gnum];
     to_grid[static_cast<std::size_t>(i)] = dst_g;
     if (dst_g != ThisGridNum) {
       NumberToMove[Grids[dst_g]->ReturnProcessorNumber()]++;
@@ -434,7 +434,7 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
     return SUCCESS;
   }
 
-  const Eint TotalToMove = PreviousTotalToMove + h_mig_cnt;
+  const int TotalToMove = PreviousTotalToMove + h_mig_cnt;
   particle_data *NewList = new particle_data[TotalToMove];
   if (PreviousTotalToMove > 0 && List != NULL) {
     memcpy(NewList, List, static_cast<std::size_t>(PreviousTotalToMove) * sizeof(particle_data));
@@ -442,19 +442,19 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
   delete[] List;
   List = NewList;
 
-  Eint dst_mig = PreviousTotalToMove;
-  Eint dst_stay = 0;
-  for (Eint i = 0; i < npart; ++i) {
-    const Eint g = to_grid[static_cast<std::size_t>(i)];
+  int dst_mig = PreviousTotalToMove;
+  int dst_stay = 0;
+  for (int i = 0; i < npart; ++i) {
+    const int g = to_grid[static_cast<std::size_t>(i)];
     if (g != ThisGridNum) {
-      for (Eint dim = 0; dim < rank; ++dim) {
+      for (int dim = 0; dim < rank; ++dim) {
         List[dst_mig].pos[dim] = ParticlePosition[dim][i];
         List[dst_mig].vel[dim] = ParticleVelocity[dim][i];
       }
       List[dst_mig].mass = ParticleMass[i];
       List[dst_mig].id = ParticleNumber[i];
       List[dst_mig].type = ParticleType[i];
-      for (Eint a = 0; a < nattr; ++a)
+      for (int a = 0; a < nattr; ++a)
         List[dst_mig].attribute[a] = ParticleAttribute[a][i];
       List[dst_mig].grid = g;
       List[dst_mig].proc = MyProcessorNumber;
@@ -464,11 +464,11 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
         ParticleMass[dst_stay] = ParticleMass[i];
         ParticleNumber[dst_stay] = ParticleNumber[i];
         ParticleType[dst_stay] = ParticleType[i];
-        for (Eint dim = 0; dim < rank; ++dim) {
+        for (int dim = 0; dim < rank; ++dim) {
           ParticlePosition[dim][dst_stay] = ParticlePosition[dim][i];
           ParticleVelocity[dim][dst_stay] = ParticleVelocity[dim][i];
         }
-        for (Eint a = 0; a < nattr; ++a)
+        for (int a = 0; a < nattr; ++a)
           ParticleAttribute[a][dst_stay] = ParticleAttribute[a][i];
       }
       dst_stay++;
@@ -481,15 +481,15 @@ Eint grid::CompactAndExtractMigratingParticles(grid *Grids[], Eint NumberOfGrids
   return SUCCESS;
 }
 
-Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Eint ThisGridNum,
-                                          Eint TopGridDims[], Eint *&NumberToMove, Eint StartIndex,
-                                          Eint EndIndex, particle_data *&List, Eint *Layout,
-                                          Eint *GStartIndex[], Eint *GridMap, Eint CopyDirection) {
+int grid::CommunicationTransferParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
+                                         int TopGridDims[], int *&NumberToMove, int StartIndex,
+                                         int EndIndex, particle_data *&List, int *Layout,
+                                         int *GStartIndex[], int *GridMap, int CopyDirection) {
   /* Declarations. */
 
-  Eint i, j, dim, grid, proc, grid_num, CenterIndex;
-  Eint GridPosition[MAX_DIMENSION];
-  Eint *ToGrid;
+  int i, j, dim, grid, proc, grid_num, CenterIndex;
+  int GridPosition[MAX_DIMENSION];
+  int *ToGrid;
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     GridPosition[dim] = 0;
@@ -514,14 +514,14 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
 
     /* Count the number of particles already moved */
 
-    Eint PreviousTotalToMove = 0;
+    int PreviousTotalToMove = 0;
     for (i = 0; i < NumberOfProcessors; i++)
       PreviousTotalToMove += NumberToMove[i];
 
     /* Count particles to move.  Apply perioidic wrap to the
        particles. */
 
-    ToGrid = new Eint[NumberOfParticles];
+    ToGrid = new int[NumberOfParticles];
 
     Real DomainWidth[MAX_DIMENSION], DomainWidthInv[MAX_DIMENSION];
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -543,8 +543,8 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
         if (Layout[dim] == 1) {
           GridPosition[dim] = 0;
         } else {
-          CenterIndex = (Eint)(TopGridDims[dim] * (ParticlePosition[dim][i] - DomainLeftEdge[dim]) *
-                               DomainWidthInv[dim]);
+          CenterIndex = (int)(TopGridDims[dim] * (ParticlePosition[dim][i] - DomainLeftEdge[dim]) *
+                              DomainWidthInv[dim]);
 
           GridPosition[dim] =
               search_lower_bound(GStartIndex[dim], CenterIndex, 0, Layout[dim], Layout[dim]);
@@ -571,7 +571,7 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
 
     /* Allocate space. */
 
-    Eint TotalToMove = 0;
+    int TotalToMove = 0;
     for (proc = 0; proc < NumberOfProcessors; proc++)
       TotalToMove += NumberToMove[proc];
 
@@ -591,7 +591,7 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
 
       /* Move particles (mark those moved by setting mass = FLOAT_UNDEFINED). */
 
-      Eint n1 = PreviousTotalToMove;
+      int n1 = PreviousTotalToMove;
 
       for (i = 0; i < NumberOfParticles; i++) {
         grid = ToGrid[i];
@@ -629,10 +629,10 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
        RequireOnDevice() is a no-op for remote grids, so keep remote proxy grids
        on the host path (avoiding NULL device pointers and pointless H2D/D2H). */
     if (enzo::target::gpu_active() && ProcessorNumber == MyProcessorNumber) {
-      const Eint NumberOfNewParticles = EndIndex - StartIndex;
-      const Eint n_stay =
+      const int NumberOfNewParticles = EndIndex - StartIndex;
+      const int n_stay =
           NumberOfParticles;  // COPY_OUT already compacted staying particles on device
-      const Eint TotalNumberOfParticles = n_stay + NumberOfNewParticles;
+      const int TotalNumberOfParticles = n_stay + NumberOfNewParticles;
       if (NumberOfNewParticles == 0) {
         if (TotalNumberOfParticles == 0) {
           this->DeleteParticles();
@@ -664,8 +664,8 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
           d_in = d_tmp_in;
         }
 
-        const Eint rank = GridRank;
-        const Eint nattr = NumberOfParticleAttributes;
+        const int rank = GridRank;
+        const int nattr = NumberOfParticleAttributes;
         FLOAT *d_px = this->GetDeviceParticlePosition(0);
         FLOAT *d_py = (rank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
         FLOAT *d_pz = (rank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
@@ -674,19 +674,19 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
         Real *d_vz = (rank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
         Real *d_pm = this->GetDeviceParticleMass();
         PINT *d_pn = this->GetDeviceParticleNumber();
-        Eint *d_pt = this->GetDeviceParticleType();
+        int *d_pt = this->GetDeviceParticleType();
         struct InAttrPtrs {
           Real *p[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
         };
         InAttrPtrs d_attr{};
-        for (Eint a = 0; a < nattr; ++a) {
+        for (int a = 0; a < nattr; ++a) {
           d_attr.p[a] = this->GetDeviceParticleAttribute(a);
         }
 
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(NumberOfNewParticles, pol, [=](Eint k) {
-          const Eint dst = n_stay + k;
+        enzo::exec::parallel_for_1d(NumberOfNewParticles, pol, [=](int k) {
+          const int dst = n_stay + k;
           const particle_data &pd = d_in[k];
           d_px[dst] = pd.pos[0];
           d_vx[dst] = pd.vel[0];
@@ -701,7 +701,7 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
           d_pm[dst] = pd.mass;
           d_pn[dst] = pd.id;
           d_pt[dst] = pd.type;
-          for (Eint a = 0; a < nattr; ++a) {
+          for (int a = 0; a < nattr; ++a) {
             if (d_attr.p[a] != nullptr)
               d_attr.p[a][dst] = pd.attribute[a];
           }
@@ -724,8 +724,8 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
 
     /* Count up total number. */
 
-    Eint TotalNumberOfParticles;
-    Eint NumberOfNewParticles = EndIndex - StartIndex;
+    int TotalNumberOfParticles;
+    int NumberOfNewParticles = EndIndex - StartIndex;
 
     TotalNumberOfParticles = NumberOfParticles + NumberOfNewParticles;
     for (i = 0; i < NumberOfParticles; i++)
@@ -742,12 +742,12 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
     Real *Velocity[MAX_DIMENSION] = {NULL}, *Mass = NULL,
          *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     PINT *Number = NULL;
-    Eint *Type = NULL;
+    int *Type = NULL;
 
     if (TotalNumberOfParticles > 0) {
       Mass = new Real[TotalNumberOfParticles];
       Number = new PINT[TotalNumberOfParticles];
-      Type = new Eint[TotalNumberOfParticles];
+      Type = new int[TotalNumberOfParticles];
       for (dim = 0; dim < GridRank; dim++) {
         Position[dim] = new FLOAT[TotalNumberOfParticles];
         Velocity[dim] = new Real[TotalNumberOfParticles];
@@ -765,7 +765,7 @@ Eint grid::CommunicationTransferParticles(grid *Grids[], Eint NumberOfGrids, Ein
 
       /* Copy this grid's particles to the new space. */
 
-      Eint n = 0;
+      int n = 0;
 
       for (i = 0; i < NumberOfParticles; i++)
         if (ParticleMass[i] >= 0) {

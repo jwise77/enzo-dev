@@ -34,14 +34,14 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
 
-Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                TopGridData &MetaData) {
+int ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                               TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 
@@ -56,7 +56,7 @@ Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
 
   /* set default parameters */
 
-  Eint ZeldovichPancakeDirection = 0;                        // along the x-axis
+  int ZeldovichPancakeDirection = 0;                         // along the x-axis
   Real ZeldovichPancakeCentralOffset = 0.0;                  // no offset
   Real ZeldovichPancakeOmegaBaryonNow = 1.0;                 // standard
   Real ZeldovichPancakeOmegaCDMNow = 0.0;                    // no dark matter
@@ -65,7 +65,7 @@ Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   Real ZeldovichPancakeInitialGasVelocity = 0.0;             // km/s
   Real ZeldovichPancakeInitialUniformBField[MAX_DIMENSION];  // in Gauss
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     ZeldovichPancakeInitialUniformBField[dim] = 0.0;
   }
 
@@ -106,7 +106,7 @@ Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   PressureUnits = DensityUnits * (LengthUnits / TimeUnits) * (LengthUnits / TimeUnits);
   MagneticUnits = sqrt(PressureUnits * 4.0 * pi);
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+  for (int dim = 0; dim < MAX_DIMENSION; dim++)
     ZeldovichPancakeInitialUniformBField[dim] /= MagneticUnits;
 
   /* set up grid */
@@ -140,7 +140,7 @@ Eint ZeldovichPancakeInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
     enzo::print(Outfptr, "ZeldovichPancakeInitialGasVelocity = {:f}\n",
                 ZeldovichPancakeInitialGasVelocity);
 
-    for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
+    for (int dim = 0; dim < MAX_DIMENSION; dim++)
       ZeldovichPancakeInitialUniformBField[dim] *= MagneticUnits;
     enzo::print(Outfptr, "ZeldovichPancakeInitialUniformBField = ");
     WriteListOfFloats(Outfptr, 3, ZeldovichPancakeInitialUniformBField);

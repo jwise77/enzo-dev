@@ -26,10 +26,10 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level) {
+int grid::FlagCellsToBeRefinedByShockwaves(int level) {
   /* declarations */
 
-  Eint i, dim, NumberOfFlaggedCells = 0;
+  int i, dim, NumberOfFlaggedCells = 0;
 
   /* Return if this grid is not on this processor. */
   if (MyProcessorNumber != ProcessorNumber)
@@ -43,13 +43,13 @@ Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level) {
   }
 
   /* Find fields: density, total energy, velocity1-3. */
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return -1;
   }
 
-  Eint MachNum;
+  int MachNum;
   if ((MachNum = FindField(Mach, FieldType, NumberOfBaryonFields)) != -1) {
   } else {
     enzo::print(stderr, "FlagCellsToBeRefinedByShockwaves: no Mach field!\n");
@@ -69,7 +69,7 @@ Eint grid::FlagCellsToBeRefinedByShockwaves(Eint level) {
     ;
 
   /* compute size */
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 

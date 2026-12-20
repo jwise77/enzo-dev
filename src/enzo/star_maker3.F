@@ -83,8 +83,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC procnum, imetalSNIa
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) procnum, imetalSNIa
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz)
@@ -105,7 +105,7 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, make_star
+        integer(kind=4)  i, j, k, ii, make_star
         R_PREC   div, tdyn, dvx, dvy, dvz
         R_PREC   starfraction, bmass, jeanmass
 c
@@ -153,7 +153,7 @@ c
               starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
               tdyn = max(tdyn, mintdyn*yr_s/t1)
 
-              call sm_star_fraction_threshold(bmass, smthresh, 1_IKIND,
+              call sm_star_fraction_threshold(bmass, smthresh, 1,
      &             starfraction, sformsum, make_star)
               if (make_star .eq. 0) goto 10
 c
@@ -279,7 +279,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal,
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal,
      &        imulti_metals, imethod,
      &        distrad, diststep, distcells
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
@@ -293,15 +293,15 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
-        INTG_PREC crmodel
+        integer(kind=4) type(npart)
+        integer(kind=4) crmodel
         R_PREC cr(nx,ny,nz)
         R_PREC crfeedback
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC i, j, k, n, active, in_bounds
+        integer(kind=4) i, j, k, n, active, in_bounds
         R_PREC mform, energy, sn_param, m_eject, yield, minitial,
      &       distmass, delta_metal
 c
@@ -315,7 +315,7 @@ c
 c        Calculate mass formed during dt using the Cen & Ostriker integral.
 c
             call sf_cen_ostriker_mform(t, dt, tcp(n), tdp(n), mp(n),
-     &           m_eject, 1_IKIND, minitial, mform, active)
+     &           m_eject, 1, minitial, mform, active)
             if (active .eq. 0) goto 10
 c
 c         Compute index of the cell that the star particle resides in.
@@ -360,7 +360,7 @@ c
      &           i, j, k, distrad, diststep,
      &           distmass, energy, delta_metal, 0._RKIND,
      &           up(n), vp(n), wp(n), idual, imetal,
-     &           imulti_metals, 0_IKIND, imethod, crmodel, crfeedback)
+     &           imulti_metals, 0, imethod, crmodel, crfeedback)
 c
    10       continue
           endif

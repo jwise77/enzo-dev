@@ -15,19 +15,19 @@
 #include "EOS.h"
 #include "HydroMHDRiemannCommon.h"
 
-Eint hll(Real **FluxLine, Real **priml, Real **primr, Eint ActiveSize) {
+int hll(Real **FluxLine, Real **priml, Real **primr, int ActiveSize) {
   Real Ul[MAX_NUMBER_OF_BARYON_FIELDS], Ur[MAX_NUMBER_OF_BARYON_FIELDS],
       Fl[MAX_NUMBER_OF_BARYON_FIELDS], Fr[MAX_NUMBER_OF_BARYON_FIELDS];
   const Real Zero = 0.0;
 
-  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+  for (int n = 0; n < ActiveSize + 1; ++n) {
     const auto sl = enzo::rk::BuildHydroSideState(priml, n, Ul, Fl);
     const auto sr = enzo::rk::BuildHydroSideState(primr, n, Ur, Fr);
 
     const Real ap = Max(Zero, sl.lp, sr.lp);
     const Real am = Max(Zero, -sl.lm, -sr.lm);
 
-    for (Eint field = 0; field < NEQ_HYDRO; ++field) {
+    for (int field = 0; field < NEQ_HYDRO; ++field) {
       FluxLine[field][n] =
           (ap * Fl[field] + am * Fr[field] - ap * am * (Ur[field] - Ul[field])) / (ap + am);
     }

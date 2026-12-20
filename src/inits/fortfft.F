@@ -9,17 +9,17 @@
 
 !     Arguments
 
-        INTG_PREC :: rank, dim1, dim2, dim3, dir
+        integer(kind=4) :: rank, dim1, dim2, dim3, dir
         CMPLX_PREC :: x(dim1,dim2,dim3)
 
 !     Locals
 
-        INTG_PREC :: method
-        INTG_PREC :: powers(3)
+        integer(kind=4) :: method
+        integer(kind=4) :: powers(3)
 
 !     External function
 
-        INTG_PREC :: power_of_2
+        integer(kind=4) :: power_of_2
 
 
         method = 4

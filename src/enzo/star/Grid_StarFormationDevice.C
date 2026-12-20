@@ -130,7 +130,7 @@ inline bool sf_eval_star_candidate(const enzo::Real *bslab, std::int64_t fs,
   return true;
 }
 
-inline bool sf_is_active_normal_star(enzo::Int ptype, enzo::Real pmass, enzo::Real pattr0,
+inline bool sf_is_active_normal_star(int ptype, enzo::Real pmass, enzo::Real pattr0,
                                      enzo::Real pattr1, enzo::Coord time,
                                      std::int32_t star_type) noexcept {
   return ptype == star_type && pmass > enzo::Real(0) && pattr0 > enzo::Real(0) &&
@@ -154,7 +154,7 @@ template <bool UseAtomic>
 inline double sf_deposit_normal_star_particle(
     std::int32_t p, enzo::Real *delta, std::int64_t ds, const enzo::Coord *ppos0,
     const enzo::Coord *ppos1, const enzo::Coord *ppos2, const enzo::Real *pvel0,
-    const enzo::Real *pvel1, const enzo::Real *pvel2, enzo::Real *pmass, const enzo::Int *ptype,
+    const enzo::Real *pvel1, const enzo::Real *pvel2, enzo::Real *pmass, const int *ptype,
     const enzo::Real *pattr0, const enzo::Real *pattr1, const enzo::Real *pattr2,
     const enzo::Real *f_dens, const NormalStarFeedbackParams &prm, enzo::Real inv_distcells,
     enzo::Real energy_coeff, enzo::Real dx3) noexcept {
@@ -391,7 +391,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
 
     enzo::Real *const f_te = bslab + static_cast<std::int64_t>(prm.f_te) * fs;
     enzo::Real ke = enzo::Real(0.0);
-    if (prm.hydro_method != static_cast<Eint>(Zeus_Hydro)) {
+    if (prm.hydro_method != static_cast<int>(Zeus_Hydro)) {
       const enzo::Real vx = bslab[static_cast<std::int64_t>(prm.f_vx) * fs + idx];
       const enzo::Real vy = (prm.f_vy >= 0 && prm.f_vy != prm.f_dens)
                                 ? bslab[static_cast<std::int64_t>(prm.f_vy) * fs + idx]
@@ -405,7 +405,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(enzo::Real *bslab, std::int64_
       enzo::Real *const f_ge = bslab + static_cast<std::int64_t>(prm.f_ge) * fs;
       const enzo::Real new_ge = enzo::min((old_rho * f_ge[idx] + dE_vol) / new_rho, prm.max_ge);
       f_ge[idx] = new_ge;
-      if (prm.hydro_method != static_cast<Eint>(Zeus_Hydro)) {
+      if (prm.hydro_method != static_cast<int>(Zeus_Hydro)) {
         f_te[idx] = new_ge + ke + b2_half / new_rho;
       } else {
         f_te[idx] = new_ge;
@@ -648,7 +648,7 @@ std::int32_t FilterStarCandidatesDevice(const enzo::Real *bslab, std::size_t fst
   return h_count;
 }
 
-std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const enzo::Int *d_ptype,
+std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const int *d_ptype,
                                           const enzo::Real *d_pattr0, const enzo::Real *d_pattr1,
                                           std::int32_t npart, enzo::Coord time,
                                           std::int32_t star_type, bool on_device) {
@@ -670,8 +670,8 @@ std::int32_t CountActiveNormalStarsDevice(const enzo::Real *d_pmass, const enzo:
 
   constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
   return enzo::exec::parallel_reduce_sum(
-      static_cast<enzo::Int>(npart), std::int32_t(0), kPolicy,
-      [d_pmass, d_ptype, d_pattr0, d_pattr1, time, star_type](enzo::Int p_in) noexcept {
+      static_cast<int>(npart), std::int32_t(0), kPolicy,
+      [d_pmass, d_ptype, d_pattr0, d_pattr1, time, star_type](int p_in) noexcept {
         const std::int32_t p = static_cast<std::int32_t>(p_in);
         return sf_is_active_normal_star(d_ptype[p], d_pmass[p], d_pattr0[p], d_pattr1[p], time,
                                         star_type)
@@ -684,7 +684,7 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
                                        const enzo::Coord *ppos0, const enzo::Coord *ppos1,
                                        const enzo::Coord *ppos2, const enzo::Real *pvel0,
                                        const enzo::Real *pvel1, const enzo::Real *pvel2,
-                                       enzo::Real *pmass, const enzo::Int *ptype,
+                                       enzo::Real *pmass, const int *ptype,
                                        const enzo::Real *pattr0, const enzo::Real *pattr1,
                                        const enzo::Real *pattr2, std::int32_t npart,
                                        const NormalStarFeedbackParams &prm, bool on_device) {
@@ -735,9 +735,9 @@ enzo::Real RunNormalStarFeedbackDevice(enzo::Real *bslab, std::size_t fstride,
   if (on_device) {
     constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
     justburn_sum = enzo::exec::parallel_reduce_sum(
-        static_cast<enzo::Int>(npart), 0.0, kPolicy,
+        static_cast<int>(npart), 0.0, kPolicy,
         [delta, ppos0, ppos1, ppos2, pvel0, pvel1, pvel2, pmass, ptype, pattr0, pattr1, pattr2,
-         f_dens, prm, inv_distcells, energy_coeff, dx3, ds](enzo::Int p_in) noexcept {
+         f_dens, prm, inv_distcells, energy_coeff, dx3, ds](int p_in) noexcept {
           return sf_deposit_normal_star_particle<true>(
               static_cast<std::int32_t>(p_in), delta, ds, ppos0, ppos1, ppos2, pvel0, pvel1, pvel2,
               pmass, ptype, pattr0, pattr1, pattr2, f_dens, prm, inv_distcells, energy_coeff, dx3);
@@ -804,9 +804,9 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   if (on_device) {
     constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
     cells_modified = enzo::exec::parallel_reduce_sum(
-        static_cast<enzo::Int>(size), std::int32_t(0), kPolicy,
+        static_cast<int>(size), std::int32_t(0), kPolicy,
         [bslab, d_cfields, prm, fs, dim01, outer_r2, metal_r2,
-         stroem_coef](enzo::Int idx_in) noexcept -> std::int32_t {
+         stroem_coef](int idx_in) noexcept -> std::int32_t {
           return sf_apply_feedback_sphere_cell(bslab, fs, prm, d_cfields,
                                                static_cast<std::int32_t>(idx_in), dim01, outer_r2,
                                                metal_r2, stroem_coef);

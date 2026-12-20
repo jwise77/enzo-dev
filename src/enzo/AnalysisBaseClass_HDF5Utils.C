@@ -16,7 +16,7 @@
 
 #include "AnalysisBaseClass.h"
 
-void my_exit(Eint exit_status);
+void my_exit(int exit_status);
 
 void AnalysisBaseClass::HDF5CreateFile(char *name) {
   hid_t file_id;
@@ -139,7 +139,7 @@ void AnalysisBaseClass::HDF5ReadDataset(hid_t group_id, char *dset_name, Real *d
   }
 }
 
-void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, Eint rank, hsize_t dims[],
+void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int rank, hsize_t dims[],
                                         Real *data, char *units) {
   herr_t h5_status;
   herr_t h5_error = -1;
@@ -149,9 +149,9 @@ void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, Eint ra
   hid_t float_type_id = enzo::hdf5_mem_type<float>();
   hid_t file_type_id = enzo::hdf5_file_type<float>();
 
-  Eint i, size = 1;
+  int i, size = 1;
   for (i = 0; i < rank; i++)
-    size *= Eint(dims[i]);
+    size *= int(dims[i]);
 
   float *buffer = new float[size];
 
@@ -201,8 +201,8 @@ void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, Eint ra
   delete[] buffer;
 }
 
-void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, Eint rank, hsize_t dims[],
-                                        Eint *data, char *units) {
+void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, int rank, hsize_t dims[],
+                                        int *data, char *units) {
   herr_t h5_status;
   herr_t h5_error = -1;
 
@@ -211,9 +211,9 @@ void AnalysisBaseClass::HDF5MakeDataset(hid_t group_id, char *dset_name, Eint ra
   hid_t float_type_id = enzo::hdf5_mem_type<std::int32_t>();
   hid_t file_type_id = enzo::hdf5_file_type<std::int32_t>();
 
-  Eint i, size = 1;
+  int i, size = 1;
   for (i = 0; i < rank; i++)
-    size *= Eint(dims[i]);
+    size *= int(dims[i]);
 
   std::int32_t *buffer = new std::int32_t[size];
 

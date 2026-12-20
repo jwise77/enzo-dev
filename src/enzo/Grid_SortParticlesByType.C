@@ -26,9 +26,8 @@
 
 /* function prototypes */
 
-void ShellSortAndDrag(Eint List[], Eint N, Eint NumberToDrag1, Real *DragList1[],
-                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
-                      PINT *DragList3[]);
+void ShellSortAndDrag(int List[], int N, int NumberToDrag1, Real *DragList1[], int NumberToDrag2,
+                      FLOAT *DragList2[], int NumberToDrag3, PINT *DragList3[]);
 
 void grid::SortParticlesByType() {
   /* Return if this doesn't concern us. */
@@ -38,7 +37,7 @@ void grid::SortParticlesByType() {
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
-  Eint dim, j;
+  int dim, j;
 
   /* Allocate arrays of pointer, one for float type and one for FLOAT type,
      and file them up with pointers to the particle data. */

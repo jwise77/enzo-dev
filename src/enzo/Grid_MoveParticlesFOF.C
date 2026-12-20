@@ -26,12 +26,12 @@
 
 #include "FOF_allvars.h"
 
-Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFData AllVars,
-                            Real VelocityUnits, double MassUnits, Eint CopyDirection) {
+int grid::MoveParticlesFOF(int level, FOF_particle_data *&P, int &Index, FOFData AllVars,
+                           Real VelocityUnits, double MassUnits, int CopyDirection) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint i, j, dim, Index0;
+  int i, j, dim, Index0;
   double VelocityConv, MassConv;
   double VelConvInv, MassConvInv;
   double BoxSizeInv;
@@ -65,8 +65,8 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
 
     Index = Index0;
     for (i = 0; i < NumberOfParticles; i++, Index++) {
-      const Eint raw_slab = static_cast<Eint>(ParticlePosition[0][i] * NumberOfProcessors);
-      P[Index].slab = enzo::min(enzo::max(raw_slab, Eint(0)), NumberOfProcessors - 1);
+      const int raw_slab = static_cast<int>(ParticlePosition[0][i] * NumberOfProcessors);
+      P[Index].slab = enzo::min(enzo::max(raw_slab, int(0)), NumberOfProcessors - 1);
 
       P[Index].Mass = ParticleMass[i] * MassConv;
 
@@ -88,7 +88,7 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
        periodic boundaries.  Don't copy back these duplicated
        particles. */
 
-    Eint npart = AllVars.Nlocal;  //slab[MyProcessorNumber];
+    int npart = AllVars.Nlocal;  //slab[MyProcessorNumber];
     for (i = 0; i < AllVars.Nlocal; i++)
       if (P[i].PartID < 0 || P[i].slab != MyProcessorNumber)
         npart--;
@@ -100,7 +100,7 @@ Eint grid::MoveParticlesFOF(Eint level, FOF_particle_data *&P, Eint &Index, FOFD
     }
     this->AllocateNewParticles(npart);
 
-    Eint ip = 0;
+    int ip = 0;
     for (i = 0; i < AllVars.Nlocal; i++) {
       if (P[i].slab == MyProcessorNumber && P[i].PartID >= 0) {
         for (dim = 0; dim < GridRank; dim++) {

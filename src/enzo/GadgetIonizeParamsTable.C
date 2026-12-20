@@ -38,7 +38,7 @@
 #include "Gadget.h"
 
 void GadgetIonizeParamsTable(Real redshift) {
-  Eint i, ilow;
+  int i, ilow;
   Real logz, dzlow, dzhi;
 
   J_UV = gJH0 = gJHep = gJHe0 = epsH0 = epsHep = epsHe0 = 0.;

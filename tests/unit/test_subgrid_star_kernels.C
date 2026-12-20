@@ -13,51 +13,51 @@
 
 using FortranCoord = Coord;
 
-extern "C" void FORTRAN_NAME(sm_vel_div)(Eint *nx, Eint *ny, Eint *nz, Real *u, Real *v, Real *w,
-                                         Eint *i, Eint *j, Eint *k, Eint *imethod, Real *dvx,
-                                         Real *dvy, Real *dvz, Real *div);
+extern "C" void FORTRAN_NAME(sm_vel_div)(int *nx, int *ny, int *nz, Real *u, Real *v, Real *w,
+                                         int *i, int *j, int *k, int *imethod, Real *dvx, Real *dvy,
+                                         Real *dvz, Real *div);
 
 extern "C" void FORTRAN_NAME(sm_hopkins_selfbound)(Real *dvx, Real *dvy, Real *dvz, Real *div,
                                                    Real *rho_cell, Real *d1, Real *x1, Real *v1,
-                                                   Real *dx, Eint *imethod, Real *alpha);
+                                                   Real *dx, int *imethod, Real *alpha);
 
 extern "C" void FORTRAN_NAME(sm_tdyn_and_jeans)(Real *rho_b, Real *rho_dm, Real *temp_cell,
                                                 Real *dx, Real *d1, Real *x1, Real *t1, Real *tdyn,
                                                 Real *bmass, Real *jeanmass);
 
 extern "C" void FORTRAN_NAME(sm_star_fraction_threshold)(Real *bmass, Real *smthresh,
-                                                         Eint *use_stochastic, Real *starfraction,
-                                                         Real *sformsum, Eint *make_star);
+                                                         int *use_stochastic, Real *starfraction,
+                                                         Real *sformsum, int *make_star);
 
-extern "C" void FORTRAN_NAME(sm_avg_neighbor_vel)(Eint *nx, Eint *ny, Eint *nz, Real *d, Real *u,
-                                                  Real *v, Real *w, Eint *i, Eint *j, Eint *k,
-                                                  Eint *imethod, Real *up_out, Real *vp_out,
+extern "C" void FORTRAN_NAME(sm_avg_neighbor_vel)(int *nx, int *ny, int *nz, Real *d, Real *u,
+                                                  Real *v, Real *w, int *i, int *j, int *k,
+                                                  int *imethod, Real *up_out, Real *vp_out,
                                                   Real *wp_out);
 
 extern "C" void FORTRAN_NAME(sf_cen_ostriker_mform)(FortranCoord *t, Real *dt, Real *tcp_val,
                                                     Real *tdp_val, Real *mp_val, Real *m_eject,
-                                                    Eint *clamp_zero, Real *minitial, Real *mform,
-                                                    Eint *active);
+                                                    int *clamp_zero, Real *minitial, Real *mform,
+                                                    int *active);
 
 extern "C" void FORTRAN_NAME(sf_locate_host_cell)(FortranCoord *xp_val, FortranCoord *yp_val,
                                                   FortranCoord *zp_val, FortranCoord *xstart,
                                                   FortranCoord *ystart, FortranCoord *zstart,
-                                                  Real *dx, Eint *nx, Eint *ny, Eint *nz, Eint *i,
-                                                  Eint *j, Eint *k, Eint *in_bounds);
+                                                  Real *dx, int *nx, int *ny, int *nz, int *i,
+                                                  int *j, int *k, int *in_bounds);
 
-extern "C" void FORTRAN_NAME(sf_clamp_dist_center)(Eint *i, Eint *j, Eint *k, Eint *nx, Eint *ny,
-                                                   Eint *nz, Eint *ibuff, Eint *distrad);
+extern "C" void FORTRAN_NAME(sf_clamp_dist_center)(int *i, int *j, int *k, int *nx, int *ny,
+                                                   int *nz, int *ibuff, int *distrad);
 
 extern "C" void FORTRAN_NAME(sf_deposit_distributed_feedback)(
-    Eint *nx, Eint *ny, Eint *nz, Real *d, Real *te, Real *ge, Real *u, Real *v, Real *w,
-    Real *metal, Real *zfield1, Real *zfield2, Real *metalSNIa, Real *cr, Eint *i, Eint *j, Eint *k,
-    Eint *distrad, Eint *diststep, Real *distmass, Real *energy, Real *delta_metal,
-    Real *delta_metal_snia, Real *up_val, Real *vp_val, Real *wp_val, Eint *idual, Eint *imetal,
-    Eint *imulti_metals, Eint *imetalSNIa, Eint *imethod, Eint *crmodel, Real *crfeedback);
+    int *nx, int *ny, int *nz, Real *d, Real *te, Real *ge, Real *u, Real *v, Real *w, Real *metal,
+    Real *zfield1, Real *zfield2, Real *metalSNIa, Real *cr, int *i, int *j, int *k, int *distrad,
+    int *diststep, Real *distmass, Real *energy, Real *delta_metal, Real *delta_metal_snia,
+    Real *up_val, Real *vp_val, Real *wp_val, int *idual, int *imetal, int *imulti_metals,
+    int *imetalSNIa, int *imethod, int *crmodel, Real *crfeedback);
 
 namespace {
 
-inline std::size_t Idx3D(Eint i, Eint j, Eint k, Eint nx, Eint ny) {
+inline std::size_t Idx3D(int i, int j, int k, int nx, int ny) {
   return static_cast<std::size_t>(i + (j + k * ny) * nx);
 }
 
@@ -65,16 +65,16 @@ void TestFortranStarMakerHelpers() {
   const double rel_tol = (sizeof(Real) == 4) ? 1e-4 : 1e-11;
 
   // 1. sm_vel_div: linear velocity field u = 2*x, v = -3*y, w = 5*z on 5x5x5 grid.
-  Eint nx = 5;
-  Eint ny = 5;
-  Eint nz = 5;
+  int nx = 5;
+  int ny = 5;
+  int nz = 5;
   const std::size_t ntot = static_cast<std::size_t>(nx * ny * nz);
   std::vector<Real> u(ntot, static_cast<Real>(0.0));
   std::vector<Real> v(ntot, static_cast<Real>(0.0));
   std::vector<Real> w(ntot, static_cast<Real>(0.0));
-  for (Eint k = 0; k < nz; ++k) {
-    for (Eint j = 0; j < ny; ++j) {
-      for (Eint i = 0; i < nx; ++i) {
+  for (int k = 0; k < nz; ++k) {
+    for (int j = 0; j < ny; ++j) {
+      for (int i = 0; i < nx; ++i) {
         const std::size_t idx = Idx3D(i, j, k, nx, ny);
         u[idx] = static_cast<Real>(2.0 * static_cast<double>(i));
         v[idx] = static_cast<Real>(-3.0 * static_cast<double>(j));
@@ -83,11 +83,11 @@ void TestFortranStarMakerHelpers() {
     }
   }
 
-  Eint ic = 3;
-  Eint jc = 3;
-  Eint kc = 3;
-  Eint imethod_ppm = 0;
-  Eint imethod_zeus = 2;
+  int ic = 3;
+  int jc = 3;
+  int kc = 3;
+  int imethod_ppm = 0;
+  int imethod_zeus = 2;
   Real dvx = 0.0;
   Real dvy = 0.0;
   Real dvz = 0.0;
@@ -155,11 +155,11 @@ void TestFortranStarMakerHelpers() {
   // 4. sm_star_fraction_threshold: deterministic rejection and stochastic accumulation.
   Real cell_bmass = static_cast<Real>(100.0);
   Real smthresh = static_cast<Real>(25.0);
-  Eint non_stoch = 0;
-  Eint stoch = 1;
+  int non_stoch = 0;
+  int stoch = 1;
   Real sf = static_cast<Real>(0.1);
   Real sformsum = static_cast<Real>(0.0);
-  Eint make_star = -1;
+  int make_star = -1;
   FORTRAN_NAME(sm_star_fraction_threshold)
   (&cell_bmass, &smthresh, &non_stoch, &sf, &sformsum, &make_star);
   ENZO_TEST_REQUIRE(make_star == 0);
@@ -180,7 +180,7 @@ void TestFortranStarMakerHelpers() {
 
   // 5. sm_avg_neighbor_vel: verify 7-cell mass-weighted average for PPM and ZEUS (x/y/z stagger).
   {
-    Eint n6 = 6;
+    int n6 = 6;
     const std::size_t n6tot = static_cast<std::size_t>(n6 * n6 * n6);
     std::vector<Real> d6(n6tot, static_cast<Real>(1.0));
     std::vector<Real> u6(n6tot, static_cast<Real>(1.25));
@@ -215,9 +215,9 @@ void TestFortranStarMakerHelpers() {
     // Symmetric density stencil + 3D linear velocity field verifies distinct x/y/z ZEUS staggering.
     std::fill(d6.begin(), d6.end(), static_cast<Real>(1.0));
     d6[Idx3D(2, 2, 2, n6, n6)] = static_cast<Real>(4.0);
-    for (Eint k = 0; k < n6; ++k) {
-      for (Eint j = 0; j < n6; ++j) {
-        for (Eint i = 0; i < n6; ++i) {
+    for (int k = 0; k < n6; ++k) {
+      for (int j = 0; j < n6; ++j) {
+        for (int i = 0; i < n6; ++i) {
           const std::size_t idx = Idx3D(i, j, k, n6, n6);
           u6[idx] = static_cast<Real>(2.0 * i - 1.0 * j + 0.5 * k);
           v6[idx] = static_cast<Real>(-1.0 * i + 3.0 * j + 1.0 * k);
@@ -250,7 +250,7 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
   Real tcp = static_cast<Real>(1.0);
   Real tdp = static_cast<Real>(0.5);
   Real m_eject = static_cast<Real>(0.25);
-  Eint clamp_zero = 1;
+  int clamp_zero = 1;
   const int nsteps = 120;
   Real dt = static_cast<Real>(12.0 * static_cast<double>(tdp) / static_cast<double>(nsteps));
   double total_mform = 0.0;
@@ -260,7 +260,7 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
                                                static_cast<double>(s) * static_cast<double>(dt));
     Real minitial = 0.0;
     Real mform = 0.0;
-    Eint active = 0;
+    int active = 0;
     FORTRAN_NAME(sf_cen_ostriker_mform)
     (&t, &dt, &tcp, &tdp, &mp, &m_eject, &clamp_zero, &minitial, &mform, &active);
     ENZO_TEST_REQUIRE(active == 1);
@@ -282,16 +282,16 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
       static_cast<FortranCoord>(static_cast<double>(tcp) + 12.5 * static_cast<double>(tdp));
   Real minit_late = static_cast<Real>(1.0);
   Real mform_late = static_cast<Real>(1.0);
-  Eint active_late = 1;
+  int active_late = 1;
   FORTRAN_NAME(sf_cen_ostriker_mform)
   (&t_late, &dt, &tcp, &tdp, &mp, &m_eject, &clamp_zero, &minit_late, &mform_late, &active_late);
   ENZO_TEST_REQUIRE(active_late == 0);
   ENZO_TEST_REQUIRE(mform_late == static_cast<Real>(0.0));
 
   // 2. Host cell location and distributed-feedback clamping.
-  Eint nx = 7;
-  Eint ny = 7;
-  Eint nz = 7;
+  int nx = 7;
+  int ny = 7;
+  int nz = 7;
   FortranCoord xstart = static_cast<FortranCoord>(0.0);
   FortranCoord ystart = static_cast<FortranCoord>(0.0);
   FortranCoord zstart = static_cast<FortranCoord>(0.0);
@@ -299,20 +299,20 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
   FortranCoord xp = static_cast<FortranCoord>(0.80);
   FortranCoord yp = static_cast<FortranCoord>(0.80);
   FortranCoord zp = static_cast<FortranCoord>(0.80);
-  Eint hi = 0;
-  Eint hj = 0;
-  Eint hk = 0;
-  Eint in_bounds = 0;
+  int hi = 0;
+  int hj = 0;
+  int hk = 0;
+  int in_bounds = 0;
   FORTRAN_NAME(sf_locate_host_cell)
   (&xp, &yp, &zp, &xstart, &ystart, &zstart, &dx, &nx, &ny, &nz, &hi, &hj, &hk, &in_bounds);
   ENZO_TEST_REQUIRE(in_bounds == 1);
   ENZO_TEST_REQUIRE(hi == 4 && hj == 4 && hk == 4);
 
-  Eint ci = 1;
-  Eint cj = 7;
-  Eint ck = 4;
-  Eint ibuff = 1;
-  Eint distrad = 1;
+  int ci = 1;
+  int cj = 7;
+  int ck = 4;
+  int ibuff = 1;
+  int distrad = 1;
   FORTRAN_NAME(sf_clamp_dist_center)(&ci, &cj, &ck, &nx, &ny, &nz, &ibuff, &distrad);
   ENZO_TEST_REQUIRE(ci == 3 && cj == 5 && ck == 4);
 
@@ -346,7 +346,7 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
     thermal_before += static_cast<double>(d[n]) * static_cast<double>(ge[n]);
   }
 
-  Eint diststep = 2;
+  int diststep = 2;
   Real distmass = static_cast<Real>(0.05);
   Real energy = static_cast<Real>(0.4);
   Real delta_metal = static_cast<Real>(0.003);
@@ -354,12 +354,12 @@ void TestFortranCenOstrikerAndDistributedFeedback() {
   Real up_val = static_cast<Real>(2.0);
   Real vp_val = static_cast<Real>(-1.0);
   Real wp_val = static_cast<Real>(0.5);
-  Eint idual = 1;
-  Eint imetal = 1;
-  Eint imulti_metals = 1;
-  Eint imetalSNIa = 1;
-  Eint imethod = 0;
-  Eint crmodel = 1;
+  int idual = 1;
+  int imetal = 1;
+  int imulti_metals = 1;
+  int imetalSNIa = 1;
+  int imethod = 0;
+  int crmodel = 1;
   Real crfeedback = static_cast<Real>(0.25);
 
   FORTRAN_NAME(sf_deposit_distributed_feedback)
@@ -432,9 +432,9 @@ void TestCppSubgridKernels() {
   ENZO_TEST_REQUIRE(std::fabs(mdot_edd - expected_edd) <= 1e-12 * expected_edd);
 
   // 2. AccumulateGaussianAccretionSphere on a uniform 5x5x5 cube centered at (0.5, 0.5, 0.5).
-  const Eint gstart[3] = {0, 0, 0};
-  const Eint gend[3] = {4, 4, 4};
-  const Eint gdim[3] = {5, 5, 5};
+  const int gstart[3] = {0, 0, 0};
+  const int gend[3] = {4, 4, 4};
+  const int gdim[3] = {5, 5, 5};
   FLOAT edge[5] = {static_cast<FLOAT>(0.0), static_cast<FLOAT>(0.2), static_cast<FLOAT>(0.4),
                    static_cast<FLOAT>(0.6), static_cast<FLOAT>(0.8)};
   FLOAT width[5] = {static_cast<FLOAT>(0.2), static_cast<FLOAT>(0.2), static_cast<FLOAT>(0.2),
@@ -534,14 +534,14 @@ void TestCppSubgridKernels() {
 
   // 5. CollectSupercellJetEdges: r=2 -> n_inside == 3^3 == 27; axis along z -> symmetric +/-z pairs.
   enzo::subgrid::SupercellJetEdge edges[128];
-  Eint n_inside = 0;
-  const Eint n_edge = enzo::subgrid::CollectSupercellJetEdges(
+  int n_inside = 0;
+  const int n_edge = enzo::subgrid::CollectSupercellJetEdges(
       4, 4, 4, 9, 9, 2, static_cast<Real>(0.0), static_cast<Real>(0.0), static_cast<Real>(1.0),
       static_cast<Real>(0.85), 128, edges, &n_inside);
   ENZO_TEST_REQUIRE(n_inside == 27);
   ENZO_TEST_REQUIRE(n_edge > 0 && (n_edge % 2) == 0);
   double sum_nz = 0.0;
-  for (Eint e = 0; e < n_edge; ++e) {
+  for (int e = 0; e < n_edge; ++e) {
     sum_nz += static_cast<double>(edges[e].nz);
     const double nrm =
         std::sqrt(static_cast<double>(edges[e].nx) * static_cast<double>(edges[e].nx) +
@@ -552,7 +552,7 @@ void TestCppSubgridKernels() {
   ENZO_TEST_REQUIRE(std::fabs(sum_nz) < rel_tol);
 
   // 6. GetClusterSMBHJetAxes for jet_dim = 0, 1, 2.
-  for (Eint jet_dim = 0; jet_dim < 3; ++jet_dim) {
+  for (int jet_dim = 0; jet_dim < 3; ++jet_dim) {
     const auto ax = enzo::subgrid::GetClusterSMBHJetAxes(jet_dim);
     ENZO_TEST_REQUIRE(ax.t0 != jet_dim && ax.t1 != jet_dim && ax.t0 != ax.t1);
     ENZO_TEST_REQUIRE(ax.norm_outer != jet_dim && ax.norm_inner != jet_dim &&
@@ -569,7 +569,7 @@ void TestCppSubgridKernels() {
   Real vz[4] = {static_cast<Real>(4.0), static_cast<Real>(0.0), static_cast<Real>(0.0),
                 static_cast<Real>(8.0)};
   Real *vel_bf[3] = {vx, vy, vz};
-  const Eint offset[3] = {1, 2, 3};
+  const int offset[3] = {1, 2, 3};
   Real vout[3] = {0.0, 0.0, 0.0};
 
   ENZO_TEST_REQUIRE(enzo::subgrid::ExtractCellCenteredGasVelocity(PPM_DirectEuler, vel_bf, 0, 1, 2,

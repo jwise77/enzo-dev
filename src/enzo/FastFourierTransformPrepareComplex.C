@@ -26,16 +26,15 @@
 
 // Function prototypes
 
-extern "C" void FORTRAN_NAME(prefort)(Real *data, Real *work, Eint *dim1, Eint *dim2, Eint *dim3,
-                                      Eint *rdim1, Eint *rdim2, Eint *rdim3, Eint *rank,
-                                      Eint *isign);
+extern "C" void FORTRAN_NAME(prefort)(Real *data, Real *work, int *dim1, int *dim2, int *dim3,
+                                      int *rdim1, int *rdim2, int *rdim3, int *rank, int *isign);
 
-extern "C" void FORTRAN_NAME(fortfft)(Real *data, Eint *ndim, Eint *dim1, Eint *dim2, Eint *dim3,
-                                      Eint *isign);
+extern "C" void FORTRAN_NAME(fortfft)(Real *data, int *ndim, int *dim1, int *dim2, int *dim3,
+                                      int *isign);
 
-Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionReal[],
-                                        Eint Dimension[], Eint direction, Eint type) {
-  Eint dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];
+int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                       int direction, int type) {
+  int dim, Dim[MAX_DIMENSION], DimReal[MAX_DIMENSION];
 
   // Error check.
 
@@ -57,7 +56,7 @@ Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionR
 
   // Compute size of required temporary buffer.
 
-  Eint size = 1;
+  int size = 1;
 
   for (dim = 0; dim < Rank; dim++)
     size *= Dimension[dim];
@@ -74,7 +73,7 @@ Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionR
     }
 
     // Prepare and carry out transform.
-    Eint dir_inv = -direction;
+    int dir_inv = -direction;
     FORTRAN_NAME(prefort)(buffer, tempbuffer.data(), &Dim[0], &Dim[1], &Dim[2], &DimReal[0],
                           &DimReal[1], &DimReal[2], &Rank, &dir_inv);
   }
@@ -82,7 +81,7 @@ Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionR
   /* b) complex-to-complex.  Just pass the data to fortfft */
 
   if (type == COMPLEX_TO_COMPLEX) {
-    Eint dir_inv = -direction;
+    int dir_inv = -direction;
     FORTRAN_NAME(fortfft)(buffer, &Rank, &Dim[0], &Dim[1], &Dim[2], &dir_inv);
   }
 

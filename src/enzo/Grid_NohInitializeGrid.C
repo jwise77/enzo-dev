@@ -24,10 +24,10 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
+int grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
   /* declarations */
 
-  Eint index, i, j, k;
+  int index, i, j, k;
 
   /* error check */
 
@@ -49,8 +49,8 @@ Eint grid::NohInitializeGrid(Real d0, Real p0, Real u0) {
   /* set fields */
 
   Real radius, xx, yy, zz = 0.0;
-  Eint ishift = GridStartIndex[0], jshift = GridStartIndex[1];
-  Eint kshift = GridStartIndex[2];
+  int ishift = GridStartIndex[0], jshift = GridStartIndex[1];
+  int kshift = GridStartIndex[2];
 
   if (NohProblemFullBox == 1) {
     if (GridDimension[0] % 2 != 0 || GridDimension[1] % 2 != 0)

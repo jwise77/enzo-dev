@@ -59,169 +59,163 @@
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
 #ifdef USE_PYTHON
-Eint InitializePythonInterface(Eint argc, char **argv);
-Eint FinalizePythonInterface();
+int InitializePythonInterface(int argc, char **argv);
+int FinalizePythonInterface();
 #endif
 #ifdef USE_LIBYT
-Eint InitializeLibytInterface(int argc, char **argv);
-Eint FinalizeLibytInterface();
+int InitializeLibytInterface(int argc, char **argv);
+int FinalizeLibytInterface();
 #endif
 
 // Function prototypes
 
-Eint InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &tgd,
-                   ExternalBoundary &Exterior, Real *Initialdt);
-Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
+int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &tgd,
+                  ExternalBoundary &Exterior, Real *Initialdt);
+int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid);
 
-Eint InitializeLocal(Eint restart, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int InitializeLocal(int restart, HierarchyEntry &TopGrid, TopGridData &MetaData);
 
-Eint ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                 ExternalBoundary *Exterior, Real *Inititaldt);
-Eint Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
-                       ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
+int ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                ExternalBoundary *Exterior, Real *Inititaldt);
+int Group_ReadAllData(char *filename, HierarchyEntry *TopGrid, TopGridData &tgd,
+                      ExternalBoundary *Exterior, Real *Initialdt, bool ReadParticlesOnly = false);
 
-Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
-                        LevelHierarchyEntry *LevelArray[]);
+int MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                       LevelHierarchyEntry *LevelArray[]);
 
-Eint EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd, ExternalBoundary *Exterior,
+int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &tgd, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                     ImplicitProblemABC *ImplicitSolver,
+                    ImplicitProblemABC *ImplicitSolver,
 #endif
-                     LevelHierarchyEntry *Array[], Real Initialdt);
+                    LevelHierarchyEntry *Array[], Real Initialdt);
 
 void ExtractSection(HierarchyEntry &TopGrid, TopGridData &tgd, LevelHierarchyEntry *Array[],
-                    ExternalBoundary *Exterior, Eint ExtractStart[], Eint ExtractEnd[],
+                    ExternalBoundary *Exterior, int ExtractStart[], int ExtractEnd[],
                     FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
-                    Eint ExtractLevel);
-Eint OutputLevelInformation(FILE *fptr, TopGridData &tgd, LevelHierarchyEntry *Array[]);
-Eint ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], Eint ProjectStart[],
-                    Eint ProjectEnd[], FLOAT ProjectStartCoordinates[],
-                    FLOAT ProjectEndCoordinates[], Eint ProjectLevel, Eint ProjectionDimension,
-                    const char *ProjectionFileName, Eint ProjectionSmooth,
+                    int ExtractLevel);
+int OutputLevelInformation(FILE *fptr, TopGridData &tgd, LevelHierarchyEntry *Array[]);
+int ProjectToPlane(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int ProjectStart[],
+                   int ProjectEnd[], FLOAT ProjectStartCoordinates[], FLOAT ProjectEndCoordinates[],
+                   int ProjectLevel, int ProjectionDimension, const char *ProjectionFileName,
+                   int ProjectionSmooth, ExternalBoundary *Exterior);
+int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                    LevelHierarchyEntry *LevelArray[], int ProjectStartTemp[], int ProjectEndTemp[],
+                    FLOAT ProjectStartCoordinate[], FLOAT ProjectEndCoordinate[], int ProjectLevel,
+                    int ProjectionDimension, const char *ProjectionFileName, int ProjectionSmooth,
+#ifdef TRANSFER
+                    ImplicitProblemABC *ImplicitSolver,
+#endif
                     ExternalBoundary *Exterior);
-Eint ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                     LevelHierarchyEntry *LevelArray[], Eint ProjectStartTemp[],
-                     Eint ProjectEndTemp[], FLOAT ProjectStartCoordinate[],
-                     FLOAT ProjectEndCoordinate[], Eint ProjectLevel, Eint ProjectionDimension,
-                     const char *ProjectionFileName, Eint ProjectionSmooth,
-#ifdef TRANSFER
-                     ImplicitProblemABC *ImplicitSolver,
-#endif
-                     ExternalBoundary *Exterior);
-Eint OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
-                          Eint RegionStart[], Eint RegionEnd[], FLOAT RegionStartCoordinates[],
-                          FLOAT RegionEndCoordinates[], Eint RegionLevel,
-                          const char *OutputFileName);
-Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, Eint &restart, Eint &debug,
-                          Eint &extract, Eint &InformationOutput, Eint &OutputAsParticleDataFlag,
-                          Eint &project, Eint &ProjectionDimension, Eint &ProjectionSmooth,
-                          Eint &velanyl, char *ParameterFile[], Eint RegionStart[],
-                          Eint RegionEnd[], FLOAT RegionStartCoordinates[],
-                          FLOAT RegionEndCoordinates[], Eint &Level, Eint &HaloFinderOnly,
-                          Eint &WritePotentialOnly, Eint &SmoothedDarkMatterOnly,
-                          Eint &WriteCoolingTimeOnly, Eint &WriteDustTemperatureOnly,
-                          Eint MyProcessorNumber);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
+int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
+                         int RegionStart[], int RegionEnd[], FLOAT RegionStartCoordinates[],
+                         FLOAT RegionEndCoordinates[], int RegionLevel, const char *OutputFileName);
+int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int &debug,
+                         int &extract, int &InformationOutput, int &OutputAsParticleDataFlag,
+                         int &project, int &ProjectionDimension, int &ProjectionSmooth,
+                         int &velanyl, char *ParameterFile[], int RegionStart[], int RegionEnd[],
+                         FLOAT RegionStartCoordinates[], FLOAT RegionEndCoordinates[], int &Level,
+                         int &HaloFinderOnly, int &WritePotentialOnly, int &SmoothedDarkMatterOnly,
+                         int &WriteCoolingTimeOnly, int &WriteDustTemperatureOnly,
+                         int MyProcessorNumber);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int SetDefaultGlobalValues(TopGridData &MetaData);
 
-Eint WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
-                  ExternalBoundary *Exterior,
+int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGridData &MetaData,
+                 ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                  ImplicitProblemABC *ImplicitSolver,
+                 ImplicitProblemABC *ImplicitSolver,
 #endif
-                  FLOAT WriteTime = -1);
+                 FLOAT WriteTime = -1);
 
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint RestartDump = FALSE);
+                       FLOAT WriteTime = -1, int RestartDump = FALSE);
 
 #ifdef FAST_SIB
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids,
-                           SiblingGridList SiblingList[], Eint level, TopGridData *MetaData,
-                           ExternalBoundary *Exterior, LevelHierarchyEntry *Level);
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
+                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
 #else
-Eint SetBoundaryConditions(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level,
-                           TopGridData *MetaData, ExternalBoundary *Exterior,
-                           LevelHierarchyEntry *Level);
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                          TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
 #endif
 
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
-                          LevelHierarchyEntry *LevelArray[], Eint level);
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
-Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
-                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
+int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
+                         LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-Eint CommunicationInitialize(int *argc, char **argv[]);
-Eint CommunicationFinalize();
+int CommunicationInitialize(int *argc, char **argv[]);
+int CommunicationFinalize();
 
-Eint CommunicationPartitionGrid(HierarchyEntry *Grid, Eint gridnum);
-Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
-                               FLOAT WriteTime);
+int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum);
+int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                              FLOAT WriteTime);
 void DeleteGridHierarchy(HierarchyEntry *GridEntry);
-Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                             HierarchyEntry *TopGrid, TopGridData &MetaData,
+                             ExternalBoundary &Exterior,
+#ifdef TRANSFER
+                             ImplicitProblemABC *ImplicitSolver,
+#endif
+                             int OutputDM);
+int OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                                 HierarchyEntry *TopGrid, TopGridData &MetaData,
+                                 ExternalBoundary &Exterior
+#ifdef TRANSFER
+                                 ,
+                                 ImplicitProblemABC *ImplicitSolver
+#endif
+);
+int OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                          HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBoundary &Exterior
+#ifdef TRANSFER
+                          ,
+                          ImplicitProblemABC *ImplicitSolver
+#endif
+);
+int OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                               HierarchyEntry *TopGrid, TopGridData &MetaData,
-                              ExternalBoundary &Exterior,
+                              ExternalBoundary &Exterior
 #ifdef TRANSFER
-                              ImplicitProblemABC *ImplicitSolver,
-#endif
-                              Eint OutputDM);
-Eint OutputSmoothedDarkMatterOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
-                                  HierarchyEntry *TopGrid, TopGridData &MetaData,
-                                  ExternalBoundary &Exterior
-#ifdef TRANSFER
-                                  ,
-                                  ImplicitProblemABC *ImplicitSolver
-#endif
-);
-Eint OutputCoolingTimeOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
-                           HierarchyEntry *TopGrid, TopGridData &MetaData,
-                           ExternalBoundary &Exterior
-#ifdef TRANSFER
-                           ,
-                           ImplicitProblemABC *ImplicitSolver
-#endif
-);
-Eint OutputDustTemperatureOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
-                               HierarchyEntry *TopGrid, TopGridData &MetaData,
-                               ExternalBoundary &Exterior
-#ifdef TRANSFER
-                               ,
-                               ImplicitProblemABC *ImplicitSolver
+                              ,
+                              ImplicitProblemABC *ImplicitSolver
 #endif
 );
 
-void CommunicationAbort(Eint);
+void CommunicationAbort(int);
 void WriteConfigure(FILE *fp);
-Eint FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint WroteData = 1,
-         Eint FOFOnly = FALSE);
+int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int WroteData = 1,
+        int FOFOnly = FALSE);
 
 #ifdef TASKMAP
-Eint GetNodeFreeMemory(void);
+int GetNodeFreeMemory(void);
 #endif
 
 #ifdef TRANSFER
-Eint RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid,
-                                 TopGridData &MetaData, ExternalBoundary &Exterior,
-                                 ImplicitProblemABC *&ImplicitSolver,
-                                 LevelHierarchyEntry *LevelArray[]);
+int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                                ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
+                                LevelHierarchyEntry *LevelArray[]);
 #endif
 
 #ifdef USE_LCAPERF
-void lcaperfInitialize(Eint max_level);
+void lcaperfInitialize(int max_level);
 #endif
 
-void my_exit(Eint status);
+void my_exit(int status);
 void PrintMemoryUsage(const char *str);
 
 //  ENZO Main Program
@@ -233,7 +227,7 @@ void PrintMemoryUsage(const char *str);
 #endif
 
 int MAIN_NAME(int argc, char *argv[]) {
-  Eint i;
+  int i;
 
   // Initialize Communications
 
@@ -242,7 +236,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   //#define DEBUG_MPI
 #ifdef DEBUG_MPI
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    Eint impi = 0;
+    int impi = 0;
     char hostname[256];
     gethostname(hostname, sizeof(hostname));
     enzo::print("PID {} on {} ready for debugger attach\n", getpid(), hostname);
@@ -258,7 +252,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   }
 #endif
 
-  Eint int_argc;
+  int int_argc;
   int_argc = argc;
 
 #ifdef USE_MPI
@@ -337,17 +331,17 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // Initialize
 
-  Eint restart = FALSE, OutputAsParticleDataFlag = FALSE, InformationOutput = FALSE,
-       HaloFinderOnly = FALSE, WritePotentialOnly = FALSE, SmoothedDarkMatterOnly = FALSE,
-       WriteCoolingTimeOnly = FALSE, WriteDustTemperatureOnly = FALSE, project = FALSE,
-       ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
+  int restart = FALSE, OutputAsParticleDataFlag = FALSE, InformationOutput = FALSE,
+      HaloFinderOnly = FALSE, WritePotentialOnly = FALSE, SmoothedDarkMatterOnly = FALSE,
+      WriteCoolingTimeOnly = FALSE, WriteDustTemperatureOnly = FALSE, project = FALSE,
+      ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
   debug = FALSE;
   extract = FALSE;
   flow_trace_on = FALSE;
   char *ParameterFile = NULL;
   char *myname = argv[0];
 
-  Eint RegionStart[MAX_DIMENSION], RegionEnd[MAX_DIMENSION], RegionLevel;
+  int RegionStart[MAX_DIMENSION], RegionEnd[MAX_DIMENSION], RegionLevel;
   FLOAT RegionStartCoordinates[MAX_DIMENSION], RegionEndCoordinates[MAX_DIMENSION];
 
   Real Initialdt = 0;
@@ -414,7 +408,7 @@ int MAIN_NAME(int argc, char *argv[]) {
 
   // START
 
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     LevelArray[level] = NULL;
   }
 
@@ -482,7 +476,7 @@ int MAIN_NAME(int argc, char *argv[]) {
     // but write parallel root grid io for all new outputs
 
     if (restart && TopGrid.NextGridThisLevel == NULL && !HaloFinderOnly) {
-      Eint ParallelRootGridIOHold = ParallelRootGridIO;
+      int ParallelRootGridIOHold = ParallelRootGridIO;
       if (TopGrid.NextGridThisLevel == NULL && ParallelRootGridIO == TRUE)
         ParallelRootGridIO = FALSE;
       CommunicationPartitionGrid(&TopGrid, 0);  // partition top grid if necessary
@@ -536,7 +530,7 @@ int MAIN_NAME(int argc, char *argv[]) {
       my_exit(EXIT_SUCCESS);
   }
 
-  Eint dim, dim1, dim2;
+  int dim, dim1, dim2;
   char proj_name[100];
   if (project == 2) {
     dim1 = (ProjectionDimension == -1) ? 0 : ProjectionDimension;
@@ -836,7 +830,7 @@ int MAIN_NAME(int argc, char *argv[]) {
   my_exit(EXIT_SUCCESS);
 }
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   // Exit gracefully if successful; abort on error
 #ifdef USE_PYTHON
   FinalizePythonInterface();

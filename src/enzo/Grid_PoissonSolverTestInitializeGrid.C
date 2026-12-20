@@ -15,12 +15,12 @@
 
 double Gaussian(double cs);
 
-Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl) {
+int grid::PoissonSolverTestInitializeGrid(int TestType, Real GeometryControl) {
   /* declarations */
 
-  Eint i, j, k, B1, B2, B3, phip_num = 0;
+  int i, j, k, B1, B2, B3, phip_num = 0;
 
-  Eint TE;
+  int TE;
   const enzo::init::FieldSchema schema = enzo::init::BuildPoissonSolverTestFieldSchema();
   this->ApplyFieldSchema(schema);
   TE = schema.find_or_zero(TotalEnergy);
@@ -41,7 +41,7 @@ Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl) 
 
   this->AllocateGrids();
 
-  Eint p, n = 0;
+  int p, n = 0;
   double x, y, z, magnitude;
 
   Real sized[3] = {(Real)(DomainRightEdge[0] - DomainLeftEdge[0]),
@@ -149,7 +149,7 @@ Eint grid::PoissonSolverTestInitializeGrid(Eint TestType, Real GeometryControl) 
             //float Bx0= 5.0;
 
             /* Compute position */
-            Eint igrid = GetIndex(i, j, k);
+            int igrid = GetIndex(i, j, k);
 
             x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
             y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];

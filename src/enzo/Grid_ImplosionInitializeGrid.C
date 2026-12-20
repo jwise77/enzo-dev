@@ -24,13 +24,13 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionDiamondTotalEnergy) {
+int grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionDiamondTotalEnergy) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   /* declarations */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -41,7 +41,7 @@ Eint grid::ImplosionInitializeGrid(Real ImplosionDiamondDensity, Real ImplosionD
 
   /* set fields in a "diamond" region: y=0.15-x. */
 
-  Eint index, jndex, i;
+  int index, jndex, i;
   for (i = 0; i < size; i++) {
     index = i % GridDimension[0];
     jndex = (i - index) / GridDimension[0];

@@ -29,7 +29,7 @@
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::SolveOneZoneFreefall() {
+int grid::SolveOneZoneFreefall() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -42,25 +42,25 @@ Eint grid::SolveOneZoneFreefall() {
   this->DebugCheck("SolveRadiativeCooling");
 
   const auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling());
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint HeINum = ctx.species.HeI;
-  const Eint HeIINum = ctx.species.HeII;
-  const Eint HeIIINum = ctx.species.HeIII;
-  const Eint HMNum = ctx.species.HM;
-  const Eint H2INum = ctx.species.H2I;
-  const Eint H2IINum = ctx.species.H2II;
-  const Eint DINum = ctx.species.DI;
-  const Eint DIINum = ctx.species.DII;
-  const Eint HDINum = ctx.species.HDI;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int HeINum = ctx.species.HeI;
+  const int HeIINum = ctx.species.HeII;
+  const int HeIIINum = ctx.species.HeIII;
+  const int HMNum = ctx.species.HM;
+  const int H2INum = ctx.species.H2I;
+  const int H2IINum = ctx.species.H2II;
+  const int DINum = ctx.species.DI;
+  const int DIINum = ctx.species.DII;
+  const int HDINum = ctx.species.HDI;
   const Real DensityUnits = ctx.units.DensityUnits;
 
-  Eint i, j, k, t, index;
+  int i, j, k, t, index;
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
 
@@ -87,8 +87,8 @@ Eint grid::SolveOneZoneFreefall() {
 
   /* Metal cooling codes. */
 
-  const Eint MetalNum = ctx.colours.Metal;
-  const Eint MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
+  const int MetalNum = ctx.colours.Metal;
+  const int MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
 
   /* Calculate new density and energy. */
 
@@ -117,7 +117,7 @@ Eint grid::SolveOneZoneFreefall() {
     freefall_pressure[0][i] = pressure[i];
   }
 
-  Eint max_rho_index = -1;
+  int max_rho_index = -1;
   Real max_rho = -1.0;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {      // nothing
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {    // metallicity

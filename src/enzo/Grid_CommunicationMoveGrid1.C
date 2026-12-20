@@ -31,11 +31,11 @@
 #include "Grid.h"
 #include "communication.h"
 
-Eint grid::CommunicationMoveGrid1(Eint ToProcessor) {
+int grid::CommunicationMoveGrid1(int ToProcessor) {
 #ifdef USE_MPI
-  Eint dim;
+  int dim;
 #endif
-  Eint Zero[] = {0, 0, 0};
+  int Zero[] = {0, 0, 0};
 
   if ((MyProcessorNumber == ProcessorNumber || MyProcessorNumber == ToProcessor) &&
       ProcessorNumber != ToProcessor) {

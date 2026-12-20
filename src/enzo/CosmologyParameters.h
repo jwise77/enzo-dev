@@ -57,14 +57,14 @@ EXTERN FLOAT CosmologyOutputRedshiftTime[MAX_NUMBER_OF_OUTPUT_REDSHIFTS];
 
 /* Tabulated a(t). */
 
-EXTERN Eint CosmologyTableNumberOfBins;
+EXTERN int CosmologyTableNumberOfBins;
 EXTERN FLOAT CosmologyTableLogaInitial;
 EXTERN FLOAT CosmologyTableLogaFinal;
 EXTERN FLOAT *CosmologyTableLoga;
 EXTERN FLOAT *CosmologyTableLogt;
-EXTERN Eint CosmologyTableLogtIndex;
+EXTERN int CosmologyTableLogtIndex;
 
 #if defined(__cplusplus) && !defined(ENZO_COSMOLOGY_PROTOS_DEFINED_)
 #define ENZO_COSMOLOGY_PROTOS_DEFINED_
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 #endif

@@ -30,16 +30,16 @@
 
 /* function prototypes */
 
-void QuickSortAndDragFloat(Real List[], Eint left, Eint right, Eint NumberToDrag, Real *DragList[]);
+void QuickSortAndDragFloat(Real List[], int left, int right, int NumberToDrag, Real *DragList[]);
 
 #define NUMBER_OF_BINS 18
 
-Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                         Eint NumberOfGridPoints, Eint NumberOfParticles,
-                                         FLOAT SphereCenter[], Real SphereRadius, char *Name) {
+int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                        int NumberOfGridPoints, int NumberOfParticles,
+                                        FLOAT SphereCenter[], Real SphereRadius, char *Name) {
   /* Declarations */
 
-  Eint i, j, level;
+  int i, j, level;
   char ClumpingName[MAX_LINE_LENGTH];
   const Real pi = 3.14159;
 
@@ -56,7 +56,7 @@ Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopG
   /* First, allocate space. */
 
   Real *ParticleRadius, *ParticleDensity, *ParticleVolume;
-  Eint TotalNumber = NumberOfGridPoints + NumberOfParticles;
+  int TotalNumber = NumberOfGridPoints + NumberOfParticles;
 
   ParticleRadius = new Real[TotalNumber];
   ParticleDensity = new Real[TotalNumber];
@@ -69,7 +69,7 @@ Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopG
   /* Next, loop through hierarchy and collect particles & grid points. */
 
   LevelHierarchyEntry *Temp;
-  Eint ParticleCount = 0;
+  int ParticleCount = 0;
   if (debug)
     enzo::print("->computing special clumping factor\n");
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
@@ -118,7 +118,7 @@ Eint AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopG
 
   Real BinDelta[NUMBER_OF_BINS], BinRadius[NUMBER_OF_BINS], BinDensity[NUMBER_OF_BINS],
       BinDensity2[NUMBER_OF_BINS], BinVolume[NUMBER_OF_BINS];
-  Eint BinNumber[NUMBER_OF_BINS];
+  int BinNumber[NUMBER_OF_BINS];
   for (j = 0; j < NUMBER_OF_BINS; j++) {
     BinDelta[j] = pow(10.0, 4.3 - Real(j) * 0.2);
     BinNumber[j] = 0;

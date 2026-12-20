@@ -25,7 +25,7 @@
 #include "GridList.h"
 #include "Grid.h"
 
-Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
+int grid::InitializeTemporaryTemperatureField(int slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -40,10 +40,10 @@ Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
     this->FreeBaryonFieldSlot(slot);
   }
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  const Eint req_fields = (slot + 1 > NumberOfBaryonFields) ? (slot + 1) : NumberOfBaryonFields;
+  const int req_fields = (slot + 1 > NumberOfBaryonFields) ? (slot + 1) : NumberOfBaryonFields;
   this->EnsureBaryonSlabCapacity(req_fields, size, NumberOfBaryonFields);
   if (BaryonField[slot] == NULL) {
     BaryonField[slot] = new Real[size];
@@ -58,7 +58,7 @@ Eint grid::InitializeTemporaryTemperatureField(Eint slot) {
   return SUCCESS;
 }
 
-Eint grid::FinalizeTemporaryTemperatureField(Eint slot) {
+int grid::FinalizeTemporaryTemperatureField(int slot) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -69,7 +69,7 @@ Eint grid::FinalizeTemporaryTemperatureField(Eint slot) {
   return SUCCESS;
 }
 
-Eint grid::InitializeTemperatureFieldForComptonHeating() {
+int grid::InitializeTemperatureFieldForComptonHeating() {
   if (RadiationXRayComptonHeating == FALSE)
     return SUCCESS;
 
@@ -77,7 +77,7 @@ Eint grid::InitializeTemperatureFieldForComptonHeating() {
       this->GetTemperatureFieldNumberForComptonHeating());
 }
 
-Eint grid::FinalizeTemperatureFieldForComptonHeating() {
+int grid::FinalizeTemperatureFieldForComptonHeating() {
   if (RadiationXRayComptonHeating == FALSE)
     return SUCCESS;
 
@@ -85,6 +85,6 @@ Eint grid::FinalizeTemperatureFieldForComptonHeating() {
       this->GetTemperatureFieldNumberForComptonHeating());
 }
 
-Eint grid::GetTemperatureFieldNumberForComptonHeating() {
+int grid::GetTemperatureFieldNumberForComptonHeating() {
   return (NumberOfBaryonFields < MAX_NUMBER_OF_BARYON_FIELDS) ? NumberOfBaryonFields : -1;
 }

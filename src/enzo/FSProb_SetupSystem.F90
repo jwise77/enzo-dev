@@ -61,7 +61,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 !                  BCs may move these to 0:Nx, 1:Nx+1, etc.
 !     Nx,Ny,Nz   - active mesh size in each direction
 !     NG*l/NG*r  - left/right ghost cells in each direction
-!     *{l,r}face - INTG_PREC flag denoting whether direction/face
+!     *{l,r}face - integer(kind=4) flag denoting whether direction/face
 !                  is external to the domain (0->int, 1->ext)
 !
 !     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
@@ -89,10 +89,10 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: rank, kappa_h2on
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
+  integer(kind=4), intent(in) :: rank, kappa_h2on
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: kappa_c, dt, theta, dx, dy, dz
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -100,7 +100,7 @@ subroutine FSProb_SetupSystem(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   real(kind=real64), intent(out) :: mat(*)
   real(kind=real64), intent(out) :: rhs(*)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !=======================================================================
 
@@ -154,10 +154,10 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: kappa_h2on
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
-  INTG_PREC, intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
+  integer(kind=4), intent(in) :: kappa_h2on
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: BCZl, BCZr, x2s, x2e, Nz, NGzl, NGzr, zlface, zrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: kappa_c, dt, theta, dx, dy, dz
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -166,11 +166,11 @@ subroutine FSProb_SetupSystem3D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   real(kind=real64), intent(out) :: mat(7, x0s:x0e, x1s:x1e, x2s:x2e)
   real(kind=real64), intent(out) :: rhs(x0s:x0e, x1s:x1e, x2s:x2e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
   real(kind=real64) :: c, dxi, dxi0, dyi, dyi0, dzi, dzi0
   real(kind=real64) :: afac, afac0, Emax, delta_nU
@@ -467,9 +467,9 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: kappa_h2on
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
-  INTG_PREC, intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
+  integer(kind=4), intent(in) :: kappa_h2on
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: BCYl, BCYr, x1s, x1e, Ny, NGyl, NGyr, ylface, yrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: kappa_c, dt, theta, dx, dy
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -477,11 +477,11 @@ subroutine FSProb_SetupSystem2D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   real(kind=real64), intent(out) :: mat(5, x0s:x0e, x1s:x1e)
   real(kind=real64), intent(out) :: rhs(x0s:x0e, x1s:x1e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i, j
+  integer(kind=4) :: i, j
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
   real(kind=real64) :: c, dxi, dxi0, dyi, dyi0
   real(kind=real64) :: afac, afac0, Emax, delta_nU
@@ -687,8 +687,8 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
 
   !--------------
   ! argument declarations
-  INTG_PREC, intent(in) :: kappa_h2on
-  INTG_PREC, intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
+  integer(kind=4), intent(in) :: kappa_h2on
+  integer(kind=4), intent(in) :: BCXl, BCXr, x0s, x0e, Nx, NGxl, NGxr, xlface, xrface
   P_PREC, intent(in) :: a, a0, adot, adot0
   R_PREC, intent(in) :: kappa_c, dt, theta, dx
   R_PREC, intent(in) :: lUn, lUn0, rUn, rUn0, nUn, nUn0
@@ -696,11 +696,11 @@ subroutine FSProb_SetupSystem1D(mat, rhs, rhsnorm, E, E0, kappa_h2on, &
   real(kind=real64), intent(out) :: mat(3, x0s:x0e)
   real(kind=real64), intent(out) :: rhs(x0s:x0e)
   R_PREC, intent(out) :: rhsnorm
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
   !--------------
   ! locals
-  INTG_PREC :: i
+  integer(kind=4) :: i
   real(kind=real64) :: dtfac, dtfac0, kap, kap0, eps, mu
   real(kind=real64) :: c, dxi, dxi0
   real(kind=real64) :: afac, afac0, Edir, delta_nU, ONE

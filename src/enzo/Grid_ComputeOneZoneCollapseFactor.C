@@ -28,7 +28,7 @@
 
 /* function prototypes */
 
-Eint grid::ComputeOneZoneCollapseFactor(Real *force_factor) {
+int grid::ComputeOneZoneCollapseFactor(Real *force_factor) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -36,8 +36,8 @@ Eint grid::ComputeOneZoneCollapseFactor(Real *force_factor) {
 
   /* Compute the size of the fields. */
 
-  Eint i, j, k, der, index, size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int i, j, k, der, index, size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Initialize values. */
@@ -59,7 +59,7 @@ Eint grid::ComputeOneZoneCollapseFactor(Real *force_factor) {
 
   /* Find Density, if possible. */
 
-  Eint DensNum;
+  int DensNum;
   if ((DensNum = FindField(Density, FieldType, NumberOfBaryonFields)) < 0)
     ENZO_FAIL("Cannot find density.");
 

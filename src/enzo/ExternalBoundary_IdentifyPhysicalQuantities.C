@@ -25,8 +25,8 @@
 
 /* function prototypes */
 
-Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
-                                                  Eint &Vel2Num, Eint &Vel3Num, Eint &TENum) {
+int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
+                                                 int &Vel2Num, int &Vel3Num, int &TENum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
 
   /* Find Density, if possible. */
@@ -71,9 +71,9 @@ Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Ei
   return SUCCESS;
 }
 
-Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
-                                                  Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
-                                                  Eint &CRNum) {
+int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
+                                                 int &Vel2Num, int &Vel3Num, int &TENum,
+                                                 int &CRNum) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   CRNum = 0;
@@ -88,10 +88,9 @@ Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Ei
   return SUCCESS;
 }
 
-Eint ExternalBoundary::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
-                                                  Eint &Vel2Num, Eint &Vel3Num, Eint &TENum,
-                                                  Eint &B1Num, Eint &B2Num, Eint &B3Num,
-                                                  Eint &PhiNum) {
+int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num,
+                                                 int &Vel2Num, int &Vel3Num, int &TENum, int &B1Num,
+                                                 int &B2Num, int &B3Num, int &PhiNum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = B1Num = B2Num = B3Num = PhiNum = 0;
 
   /* Find Density, if possible. */

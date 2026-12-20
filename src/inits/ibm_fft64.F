@@ -9,7 +9,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1)
 
         REAL*4 :: factor
@@ -79,7 +79,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1,n2)
 
         REAL*4 :: factor
@@ -112,7 +112,7 @@
         if( max(n1,n2) < 252 ) then
           naux2 = 20000
         else
-          naux2 = 20000+(max(n1,n2)+256)*(min(64_IKIND,n1,n2)+1.14_RKIND)
+          naux2 = 20000+(max(n1,n2)+256)*(min(64,n1,n2)+1.14_RKIND)
         end if
 
         factor = 1._RKIND/(REAL(n1,RKIND)*REAL(n2,RKIND))
@@ -145,7 +145,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1,n2,n3)
 
         REAL*4 :: factor
@@ -228,7 +228,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1)
 
         REAL*8 :: factor
@@ -295,7 +295,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1,n2)
 
         REAL*8 :: factor
@@ -361,7 +361,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, idir
+        integer(kind=4) :: rank, n1, n2, n3, idir
         CMPLX_PREC :: x(n1,n2,n3)
 
         REAL*8 :: factor
@@ -444,7 +444,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC rank, n1, n2, n3, idir
+        integer(kind=4) rank, n1, n2, n3, idir
         CMPLX_PREC x(n1)
 
         write(0,'("Dummy IBM 1D FFT - error")')
@@ -458,7 +458,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC rank, n1, n2, n3, idir
+        integer(kind=4) rank, n1, n2, n3, idir
         CMPLX_PREC x(n1,n2)
 
         write(0,'("Dummy IBM 2D FFT - error")')
@@ -472,7 +472,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC rank, n1, n2, n3, idir
+        integer(kind=4) rank, n1, n2, n3, idir
         CMPLX_PREC x(n1,n2,n3)
 
         write(0,'("Dummy IBM 3D FFT - error")')

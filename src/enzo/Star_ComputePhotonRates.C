@@ -31,12 +31,12 @@
 #include "phys_constants.h"
 #include "StarTypeDescriptors.h"
 
-Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, Eint mode);
-Real CalculateRotationalPhotonRates(Real Mass, Real age, Eint species);
-Real CalculateNonRotationalPhotonRates(Real Mass, Real age, Eint species);
+Real ReturnValuesFromSpectrumTable(Real ColumnDensity, Real dColumnDensity, int mode);
+Real CalculateRotationalPhotonRates(Real Mass, Real age, int species);
+Real CalculateNonRotationalPhotonRates(Real Mass, Real age, int species);
 
-Eint Star::ComputePhotonRates(const Real TimeUnits, Eint &nbins, Real E[], double Q[]) {
-  Eint i;
+int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]) {
+  int i;
   double _mass, _age;
   Real x, x2, EnergyFractionLW, MeanEnergy, XrayLuminosityFraction;
   Real EnergyFractionHeI, EnergyFractionHeII;

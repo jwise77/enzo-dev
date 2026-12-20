@@ -31,10 +31,10 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 template <typename T>
-Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor) {
+int CommunicationBroadcastValue(T *Value, int BroadcastProcessor) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -64,7 +64,7 @@ Eint CommunicationBroadcastValue(T *Value, Eint BroadcastProcessor) {
 }
 
 template <typename T>
-Eint CommunicationBroadcastValues(T *Values, Eint Number, Eint BroadcastProcessor) {
+int CommunicationBroadcastValues(T *Values, int Number, int BroadcastProcessor) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
@@ -94,14 +94,14 @@ Eint CommunicationBroadcastValues(T *Values, Eint Number, Eint BroadcastProcesso
 }
 
 // Explicit instantiations for supported precision configurations
-template Eint CommunicationBroadcastValue<std::int32_t>(std::int32_t *, Eint);
-template Eint CommunicationBroadcastValue<std::int64_t>(std::int64_t *, Eint);
-template Eint CommunicationBroadcastValue<float>(float *, Eint);
-template Eint CommunicationBroadcastValue<double>(double *, Eint);
-template Eint CommunicationBroadcastValue<long double>(long double *, Eint);
+template int CommunicationBroadcastValue<std::int32_t>(std::int32_t *, int);
+template int CommunicationBroadcastValue<std::int64_t>(std::int64_t *, int);
+template int CommunicationBroadcastValue<float>(float *, int);
+template int CommunicationBroadcastValue<double>(double *, int);
+template int CommunicationBroadcastValue<long double>(long double *, int);
 
-template Eint CommunicationBroadcastValues<std::int32_t>(std::int32_t *, Eint, Eint);
-template Eint CommunicationBroadcastValues<std::int64_t>(std::int64_t *, Eint, Eint);
-template Eint CommunicationBroadcastValues<float>(float *, Eint, Eint);
-template Eint CommunicationBroadcastValues<double>(double *, Eint, Eint);
-template Eint CommunicationBroadcastValues<long double>(long double *, Eint, Eint);
+template int CommunicationBroadcastValues<std::int32_t>(std::int32_t *, int, int);
+template int CommunicationBroadcastValues<std::int64_t>(std::int64_t *, int, int);
+template int CommunicationBroadcastValues<float>(float *, int, int);
+template int CommunicationBroadcastValues<double>(double *, int, int);
+template int CommunicationBroadcastValues<long double>(long double *, int, int);

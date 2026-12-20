@@ -23,7 +23,7 @@
 
 /* function prototypes */
 
-Eint RadiativeTransferWriteParameters(FILE *fptr) {
+int RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::write_param_full(fptr, "dtPhoton", dtPhoton);
   enzo::write_param(fptr, "RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
   enzo::write_param(fptr, "RadiativeTransferRadiationPressure", RadiationPressure);

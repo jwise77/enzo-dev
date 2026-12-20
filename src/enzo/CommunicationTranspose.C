@@ -30,44 +30,41 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                     Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                     Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                     Eint *dstart2, Eint *dststart3);
-extern "C" void FORTRAN_NAME(copy3dft)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                       Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                       Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                       Eint *dstart2, Eint *dststart3);
-extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest, Eint *sdim1, Eint *sdim2,
-                                       Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                       Eint *sstart1, Eint *sstart2, Eint *sstart3, Eint *dstart1,
-                                       Eint *dstart2, Eint *dststart3);
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dststart3);
+extern "C" void FORTRAN_NAME(copy3dft)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                       int *ddim1, int *ddim2, int *ddim3, int *sstart1,
+                                       int *sstart2, int *sstart3, int *dstart1, int *dstart2,
+                                       int *dststart3);
+extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                       int *ddim1, int *ddim2, int *ddim3, int *sstart1,
+                                       int *sstart2, int *sstart3, int *dstart1, int *dstart2,
+                                       int *dststart3);
 
 #ifdef USE_MPI
-Eint CommunicationBufferPurge(void);
+int CommunicationBufferPurge(void);
 #endif
 
-Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j, region *Sends,
-                            region *Receives, Eint &nrecv, Eint &nsend, Eint &SendSize,
-                            Eint &ReceiveSize);
+int TransposeRegionOverlap(region *FromRegion, region *ToRegion, int i, int j, region *Sends,
+                           region *Receives, int &nrecv, int &nsend, int &SendSize,
+                           int &ReceiveSize);
 
-Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                      region *ToRegion, Eint NumberOfToRegions,
-                                      Eint TransposeOrder);
-Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                            region *ToRegion, Eint NumberOfToRegions,
-                                            Eint TransposeOrder);
-Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                       region *ToRegion, Eint NumberOfToRegions,
-                                       Eint TransposeOrder);
+int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                                     int NumberOfToRegions, int TransposeOrder);
+int OptimizedUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
+                                           region *ToRegion, int NumberOfToRegions,
+                                           int TransposeOrder);
+int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                                      int NumberOfToRegions, int TransposeOrder);
 
 #define DEBUG_NONBLOCKCT_OFF
 commSndRcv *cSndRcv; /* Used in optimized transpose */
 
-Eint CommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions, region *ToRegion,
-                            Eint NumberOfToRegions, Eint TransposeOrder) {
+int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                           int NumberOfToRegions, int TransposeOrder) {
   TIMER_START("CommunicationTranspose");
-  Eint retval;
+  int retval;
   switch (UnigridTranspose) {
     case 0:
       retval = NonUnigridCommunicationTranspose(FromRegion, NumberOfFromRegions, ToRegion,
@@ -88,18 +85,17 @@ Eint CommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions, region
   return retval;
 }
 
-Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                      region *ToRegion, Eint NumberOfToRegions,
-                                      Eint TransposeOrder) {
+int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                                     int NumberOfToRegions, int TransposeOrder) {
   /* Declarations. */
 
-  Eint n, i, j, index, Zero[] = {0, 0, 0};
+  int n, i, j, index, Zero[] = {0, 0, 0};
   Real *ReceiveBuffer, *SendBuffer;
 
   //  fprintf(stderr, "CT(%" ISYM"): start From=%" ISYM"  To=%" ISYM"\n", MyProcessorNumber,
   //	  NumberOfFromRegions, NumberOfToRegions);
 
-  Eint local_from = 0, local_to = 0;
+  int local_from = 0, local_to = 0;
   for (j = 0; j < NumberOfFromRegions; j++) {
     if (MyProcessorNumber == FromRegion[j].Processor) {
       local_from++;
@@ -110,8 +106,8 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
       local_to++;
     }
   }
-  Eint MaxSends = enzo::max<Eint>(1, local_from) * enzo::max<Eint>(1, NumberOfToRegions);
-  Eint MaxReceives = enzo::max<Eint>(1, local_to) * enzo::max<Eint>(1, NumberOfFromRegions);
+  int MaxSends = enzo::max<int>(1, local_from) * enzo::max<int>(1, NumberOfToRegions);
+  int MaxReceives = enzo::max<int>(1, local_to) * enzo::max<int>(1, NumberOfFromRegions);
   region *Sends = new region[MaxSends];
   region *Receives = new region[MaxReceives];
 
@@ -123,8 +119,8 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
     /* Copy regions into communication buffer (or just set buffer
        if there is only one FromRegion per processor). */
 
-    Eint sends = 0, receives = 0;
-    Eint SendSize = 0, ReceiveSize = 0;
+    int sends = 0, receives = 0;
+    int SendSize = 0, ReceiveSize = 0;
 
     for (j = 0; j < NumberOfFromRegions; j++)
       for (i = 0; i < NumberOfToRegions; i++)
@@ -151,8 +147,8 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
     for (i = 0; i < sends; i++) {
       j = Sends[i].Processor;
       if (FromRegion[j].Data == NULL) {
-        Eint ijk, rsize = FromRegion[j].RegionDim[0] * FromRegion[j].RegionDim[1] *
-                          FromRegion[j].RegionDim[2];
+        int ijk, rsize = FromRegion[j].RegionDim[0] * FromRegion[j].RegionDim[1] *
+                         FromRegion[j].RegionDim[2];
         FromRegion[j].Data = new Real[rsize];  // allocate FROM field if not already done
         for (ijk = 0; ijk < rsize; ijk++)
           FromRegion[j].Data[ijk] = 0;
@@ -187,8 +183,8 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
       int Source;
       int Dest;
 
-      Eint ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      Eint FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
+      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
+      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
 
 #ifdef MPI_INSTRUMENTATION
       starttime = MPI_Wtime();
@@ -239,7 +235,7 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
       j = Receives[i].Processor;
 
       if (ToRegion[j].Data == NULL) {
-        Eint ijk,
+        int ijk,
             rsize = ToRegion[j].RegionDim[0] * ToRegion[j].RegionDim[1] * ToRegion[j].RegionDim[2];
         ToRegion[j].Data = new Real[rsize];
         for (ijk = 0; ijk < rsize; ijk++)
@@ -289,19 +285,19 @@ Eint NonUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegio
 
 // #endif
 
-Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                            region *ToRegion, Eint NumberOfToRegions,
-                                            Eint TransposeOrder) {
-  Eint n, i, j, index, Zero[] = {0, 0, 0};
+int OptimizedUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
+                                           region *ToRegion, int NumberOfToRegions,
+                                           int TransposeOrder) {
+  int n, i, j, index, Zero[] = {0, 0, 0};
   Real *ReceiveBuffer, *SendBuffer;
 
-  Eint sends, receives;
-  Eint SendSize, ReceiveSize;
+  int sends, receives;
+  int SendSize, ReceiveSize;
 
   // Declarations for static unigrid book-keeping
 
   struct region *Sends, *Receives;
-  Eint oSet;
+  int oSet;
 
   // Offset for each call - there are 6 axes
 
@@ -320,13 +316,13 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
 
     // Loop over processor jumps (number of processors ahead to send)
 
-    Eint *jtrue = new Eint[NumberOfFromRegions];
-    Eint *itrue = new Eint[NumberOfToRegions];
+    int *jtrue = new int[NumberOfFromRegions];
+    int *itrue = new int[NumberOfToRegions];
 
-    Eint *jfalse = new Eint[NumberOfFromRegions];
-    Eint *ifalse = new Eint[NumberOfToRegions];
+    int *jfalse = new int[NumberOfFromRegions];
+    int *ifalse = new int[NumberOfToRegions];
 
-    Eint local_from = 0, local_to = 0;
+    int local_from = 0, local_to = 0;
     for (j = 0; j < NumberOfFromRegions; j++) {
       if (MyProcessorNumber == FromRegion[j].Processor) {
         local_from++;
@@ -337,8 +333,8 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
         local_to++;
       }
     }
-    Eint MaxSends = enzo::max<Eint>(1, local_from) * enzo::max<Eint>(1, NumberOfToRegions);
-    Eint MaxReceives = enzo::max<Eint>(1, local_to) * enzo::max<Eint>(1, NumberOfFromRegions);
+    int MaxSends = enzo::max<int>(1, local_from) * enzo::max<int>(1, NumberOfToRegions);
+    int MaxReceives = enzo::max<int>(1, local_to) * enzo::max<int>(1, NumberOfFromRegions);
 
     for (n = 0; n < NumberOfProcessors; n++) {
       cSndRcv[oSet + n].Sends = new region[MaxSends];
@@ -374,8 +370,8 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
       sends = 0, receives = 0;
       SendSize = 0, ReceiveSize = 0;
 
-      Eint jct = 0;
-      Eint jcf = 0;
+      int jct = 0;
+      int jcf = 0;
 
       for (j = 0; j < NumberOfFromRegions; j++) {
         if (MyProcessorNumber == FromRegion[j].Processor) {
@@ -387,8 +383,8 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
         }
       }
 
-      Eint ict = 0;
-      Eint icf = 0;
+      int ict = 0;
+      int icf = 0;
       for (i = 0; i < NumberOfToRegions; i++) {
         if (MyProcessorNumber == ToRegion[i].Processor) {
           itrue[ict] = i;
@@ -411,7 +407,7 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
              MyProcessorNumber ==   ToRegion[i].Processor)) {
 */
 
-      Eint ii, ji;
+      int ii, ji;
 
       for (ji = 0; ji < jct; ji++) {
         j = jtrue[ji];
@@ -493,7 +489,7 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
   // This completes the collection and storage of the communication pattern
   // after the first 6 calls on the first pass through the FFT
 
-  Eint m, l;
+  int m, l;
 
   if (MyProcessorNumber == -4)
     if (First_Pass == 5) {
@@ -616,8 +612,8 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
       int Source;
       int Dest;
 
-      Eint ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      Eint FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
+      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
+      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
 
 #ifdef MPI_INSTRUMENTATION
       starttime = MPI_Wtime();
@@ -716,18 +712,17 @@ Eint OptimizedUnigridCommunicationTranspose(region *FromRegion, Eint NumberOfFro
    received data every PROCS_PER_LOOP cycles. */
 
 #define PROCS_PER_LOOP 128
-Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegions,
-                                       region *ToRegion, Eint NumberOfToRegions,
-                                       Eint TransposeOrder) {
+int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                                      int NumberOfToRegions, int TransposeOrder) {
 #ifdef USE_MPI
   /* Declarations. */
 
-  Eint n, ni, i, ii, j, jj, index, Zero[] = {0, 0, 0};
+  int n, ni, i, ii, j, jj, index, Zero[] = {0, 0, 0};
   Real *ReceiveBuffer[PROCS_PER_LOOP], *SendBuffer[PROCS_PER_LOOP];
   bool ReceiveMode;
-  Eint sends, receives, request;
-  Eint SendSize, ReceiveSize;
-  Eint NumberOfRequests = 0;
+  int sends, receives, request;
+  int SendSize, ReceiveSize;
+  int NumberOfRequests = 0;
 
   MPI_Request RequestHandle[PROCS_PER_LOOP];
   MPI_Status ListOfStatuses[PROCS_PER_LOOP];
@@ -750,11 +745,11 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
 
   /* Store which From/To Regions this processor will process */
 
-  Eint jct = 0, jcf = 0, ict = 0, icf = 0;
-  Eint *jtrue = new Eint[NumberOfFromRegions];
-  Eint *itrue = new Eint[NumberOfToRegions];
-  Eint *jfalse = new Eint[NumberOfFromRegions];
-  Eint *ifalse = new Eint[NumberOfToRegions];
+  int jct = 0, jcf = 0, ict = 0, icf = 0;
+  int *jtrue = new int[NumberOfFromRegions];
+  int *itrue = new int[NumberOfToRegions];
+  int *jfalse = new int[NumberOfFromRegions];
+  int *ifalse = new int[NumberOfToRegions];
 
   for (j = 0; j < NumberOfFromRegions; j++)
     if (MyProcessorNumber == FromRegion[j].Processor)
@@ -767,8 +762,8 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
     else
       ifalse[icf++] = i;
 
-  Eint MaxSends = enzo::max<Eint>(1, jct) * enzo::max<Eint>(1, NumberOfToRegions);
-  Eint MaxReceives = enzo::max<Eint>(1, ict) * enzo::max<Eint>(1, NumberOfFromRegions);
+  int MaxSends = enzo::max<int>(1, jct) * enzo::max<int>(1, NumberOfToRegions);
+  int MaxReceives = enzo::max<int>(1, ict) * enzo::max<int>(1, NumberOfFromRegions);
   for (i = 0; i < PROCS_PER_LOOP; i++) {
     commNB[i].Sends = new region[MaxSends];
     commNB[i].Receives = new region[MaxReceives];
@@ -857,7 +852,7 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
     for (i = 0; i < sends; i++) {
       j = Sends[i].Processor;
       if (FromRegion[j].Data == NULL) {
-        Eint ijk, rsize;
+        int ijk, rsize;
         rsize =
             FromRegion[j].RegionDim[0] * FromRegion[j].RegionDim[1] * FromRegion[j].RegionDim[2];
 
@@ -886,8 +881,8 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
     if (n > 0) {
       ReceiveBuffer[ni] = new Real[ReceiveSize];
 
-      Eint ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      Eint FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
+      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
+      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
 
 #ifdef MPI_INSTRUMENTATION
       starttime = MPI_Wtime();
@@ -986,7 +981,7 @@ Eint NonBlockingCommunicationTranspose(region *FromRegion, Eint NumberOfFromRegi
               j = Receives[i].Processor;
 
               if (ToRegion[j].Data == NULL) {
-                Eint ijk, rsize;
+                int ijk, rsize;
                 rsize =
                     ToRegion[j].RegionDim[0] * ToRegion[j].RegionDim[1] * ToRegion[j].RegionDim[2];
                 ToRegion[j].Data = new Real[rsize];

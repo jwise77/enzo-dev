@@ -35,23 +35,23 @@ struct TopGridData;
 namespace enzo::amr {
 
 struct BrickShape {
-  Eint bx = 64;
-  Eint by = 4;
-  Eint bz = 4;
+  int bx = 64;
+  int by = 4;
+  int bz = 4;
 };
 
 struct PatchDescriptor {
-  Eint grid_index = 0;
-  Eint rank = 3;
-  Eint dims[3] = {1, 1, 1};
-  Eint start[3] = {0, 0, 0};
-  Eint end[3] = {0, 0, 0};
-  Eint gmf_dims[3] = {1, 1, 1};
-  Eint gmf_offset[3] = {0, 0, 0};
-  Eint num_fields = 0;
-  Eint field_stride = 0;
-  Eint old_field_stride = 0;
-  Eint accel_stride = 0;
+  int grid_index = 0;
+  int rank = 3;
+  int dims[3] = {1, 1, 1};
+  int start[3] = {0, 0, 0};
+  int end[3] = {0, 0, 0};
+  int gmf_dims[3] = {1, 1, 1};
+  int gmf_offset[3] = {0, 0, 0};
+  int num_fields = 0;
+  int field_stride = 0;
+  int old_field_stride = 0;
+  int accel_stride = 0;
   FLOAT left_edge[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT cell_width[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
   FLOAT gmf_cell_size = FLOAT(1.0);
@@ -60,7 +60,7 @@ struct PatchDescriptor {
   Real *accel_slab = nullptr;
   Real *potential_field = nullptr;
   Real *grav_mass_field = nullptr;
-  Eint *flagging_field = nullptr;
+  int *flagging_field = nullptr;
   enzo::eos::FieldIndexBundle fields{};
 };
 
@@ -77,12 +77,12 @@ class BrickBatch {
   // Partition local grids in `grids[0..num_grids-1]` into uniform virtual bricks
   // over active interior cells `[GridStartIndex, GridEndIndex]` (or full `[0, dims-1]`
   // when `include_ghosts == true`).
-  void build_from_grids(grid *const *grids, Eint num_grids, std::uint32_t read_mask,
+  void build_from_grids(grid *const *grids, int num_grids, std::uint32_t read_mask,
                         std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                         BrickShape shape = {}, bool allow_gpu = true, bool include_ghosts = false);
 
   // Build directly from a HierarchyEntry list (e.g. Grids[] in EvolveLevel / SetLevelTimeStep).
-  void build_from_hierarchy(HierarchyEntry *const *entries, Eint num_grids, std::uint32_t read_mask,
+  void build_from_hierarchy(HierarchyEntry *const *entries, int num_grids, std::uint32_t read_mask,
                             std::uint32_t write_mask, enzo::target::AccessMode write_mode,
                             BrickShape shape = {}, bool allow_gpu = true,
                             bool include_ghosts = false);
@@ -103,10 +103,10 @@ class BrickBatch {
   }
   const PatchDescriptor *host_patches() const noexcept { return h_patches_; }
   const enzo::exec::BrickDescriptor *host_bricks() const noexcept { return h_bricks_; }
-  Eint num_patches() const noexcept { return num_patches_; }
-  Eint num_bricks() const noexcept { return num_bricks_; }
-  Eint max_brick_cells() const noexcept { return max_brick_cells_; }
-  Eint total_cells() const noexcept { return total_cells_; }
+  int num_patches() const noexcept { return num_patches_; }
+  int num_bricks() const noexcept { return num_bricks_; }
+  int max_brick_cells() const noexcept { return max_brick_cells_; }
+  int total_cells() const noexcept { return total_cells_; }
   bool on_device() const noexcept { return on_device_; }
 
   std::int32_t fetch_error() const;
@@ -128,15 +128,15 @@ class BrickBatch {
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
-      const Eint nb = num_bricks_;
-      constexpr Eint kMaxWorkers = 8192;
-      const Eint nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
+      const int nb = num_bricks_;
+      constexpr int kMaxWorkers = 8192;
+      const int nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
       const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_bricks, d_patches) reduction(min : acc) firstprivate(fn, nb, nw, identity_val)
-      for (Eint wid = 0; wid < nw; ++wid) {
+      for (int wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
-        for (Eint b = wid; b < nb; b += nw) {
+        for (int b = wid; b < nb; b += nw) {
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
           const ScalarT v = fn.get()(bd, d_patches[bd.patch_id]);
           if (v < local) {
@@ -153,14 +153,14 @@ class BrickBatch {
 
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
-    const Eint nb = num_bricks_;
+    const int nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(dynamic, 1) reduction(min : acc)                        \
     num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
                             !omp_in_parallel())
 #endif
-    for (Eint b = 0; b < nb; ++b) {
+    for (int b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
       const ScalarT v = kernel(bd, h_patches[bd.patch_id]);
       if (v < acc) {
@@ -186,15 +186,15 @@ class BrickBatch {
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
-      const Eint nb = num_bricks_;
-      constexpr Eint kMaxWorkers = 8192;
-      const Eint nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
+      const int nb = num_bricks_;
+      constexpr int kMaxWorkers = 8192;
+      const int nw = (nb < kMaxWorkers) ? nb : kMaxWorkers;
       const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_bricks, d_patches) reduction(+ : acc) firstprivate(fn, nb, nw, identity_zero)
-      for (Eint wid = 0; wid < nw; ++wid) {
+      for (int wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_zero;
-        for (Eint b = wid; b < nb; b += nw) {
+        for (int b = wid; b < nb; b += nw) {
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
           local += fn.get()(bd, d_patches[bd.patch_id]);
         }
@@ -206,14 +206,14 @@ class BrickBatch {
 
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
-    const Eint nb = num_bricks_;
+    const int nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(dynamic, 1) reduction(+ : acc)                          \
     num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
                             !omp_in_parallel())
 #endif
-    for (Eint b = 0; b < nb; ++b) {
+    for (int b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
       acc += kernel(bd, h_patches[bd.patch_id]);
     }
@@ -233,14 +233,14 @@ class BrickBatch {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     if (on_device_ && policy.allow_gpu) {
-      const Eint max_bc = max_brick_cells_;
+      const int max_bc = max_brick_cells_;
       if (max_bc <= 0) {
         return acc;
       }
       const int dev = enzo::target::target_device();
       const enzo::exec::BrickDescriptor *d_bricks = d_bricks_;
       const PatchDescriptor *d_patches = d_patches_;
-      const Eint nb = num_bricks_;
+      const int nb = num_bricks_;
       const std::int64_t total_work =
           static_cast<std::int64_t>(nb) * static_cast<std::int64_t>(max_bc);
       constexpr std::int64_t kMaxWorkers = 8192;
@@ -252,17 +252,17 @@ class BrickBatch {
       for (std::int64_t wid = 0; wid < nw; ++wid) {
         ScalarT local = identity_val;
         for (std::int64_t w = wid; w < total_work; w += nw) {
-          const Eint b = static_cast<Eint>(w / max_bc);
-          const Eint t = static_cast<Eint>(w - static_cast<std::int64_t>(b) * max_bc);
+          const int b = static_cast<int>(w / max_bc);
+          const int t = static_cast<int>(w - static_cast<std::int64_t>(b) * max_bc);
           const enzo::exec::BrickDescriptor bd = d_bricks[b];
-          const Eint ni = bd.ni;
-          const Eint plane = ni * bd.nj;
-          const Eint ncells = plane * bd.nk;
+          const int ni = bd.ni;
+          const int plane = ni * bd.nj;
+          const int ncells = plane * bd.nk;
           if (t < ncells) {
-            const Eint kk = t / plane;
-            const Eint rem = t - kk * plane;
-            const Eint jj = rem / ni;
-            const Eint ii = rem - jj * ni;
+            const int kk = t / plane;
+            const int rem = t - kk * plane;
+            const int jj = rem / ni;
+            const int ii = rem - jj * ni;
             const ScalarT v = fn.get()(d_patches[bd.patch_id], bd.i0 + ii, bd.j0 + jj, bd.k0 + kk);
             if (v < local) {
               local = v;
@@ -279,19 +279,19 @@ class BrickBatch {
 
     const enzo::exec::BrickDescriptor *h_bricks = h_bricks_;
     const PatchDescriptor *h_patches = h_patches_;
-    const Eint nb = num_bricks_;
+    const int nb = num_bricks_;
 #ifdef _OPENMP
     const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
 #pragma omp parallel for schedule(dynamic, 1) reduction(min : acc)                        \
     num_threads(nt) if ((nb > 1 || total_cells_ >= policy.min_parallel_work) && nt > 1 && \
                             !omp_in_parallel())
 #endif
-    for (Eint b = 0; b < nb; ++b) {
+    for (int b = 0; b < nb; ++b) {
       const enzo::exec::BrickDescriptor bd = h_bricks[b];
       const PatchDescriptor &pd = h_patches[bd.patch_id];
-      for (Eint k = bd.k0; k < bd.k0 + bd.nk; ++k) {
-        for (Eint j = bd.j0; j < bd.j0 + bd.nj; ++j) {
-          for (Eint i = bd.i0; i < bd.i0 + bd.ni; ++i) {
+      for (int k = bd.k0; k < bd.k0 + bd.nk; ++k) {
+        for (int j = bd.j0; j < bd.j0 + bd.nj; ++j) {
+          for (int i = bd.i0; i < bd.i0 + bd.ni; ++i) {
             const ScalarT v = kernel(pd, i, j, k);
             if (v < acc) {
               acc = v;
@@ -316,48 +316,48 @@ class BrickBatch {
   enzo::exec::BrickDescriptor *d_bricks_ = nullptr;
   std::int32_t *h_err_flag_ = nullptr;
   std::int32_t *d_err_flag_ = nullptr;
-  Eint num_patches_ = 0;
-  Eint num_bricks_ = 0;
-  Eint max_brick_cells_ = 0;
-  Eint total_cells_ = 0;
+  int num_patches_ = 0;
+  int num_bricks_ = 0;
+  int max_brick_cells_ = 0;
+  int total_cells_ = 0;
   bool on_device_ = false;
 };
 
 struct HaloCopyBlock {
   Real *src_slab = nullptr;
   Real *dst_slab = nullptr;
-  Eint src_stride = 0;
-  Eint dst_stride = 0;
-  Eint src_dim0 = 1;
-  Eint src_dim1 = 1;
-  Eint dst_dim0 = 1;
-  Eint dst_dim1 = 1;
-  Eint src_start0 = 0;
-  Eint src_start1 = 0;
-  Eint src_start2 = 0;
-  Eint dst_start0 = 0;
-  Eint dst_start1 = 0;
-  Eint dst_start2 = 0;
-  Eint dim0 = 1;
-  Eint dim1 = 1;
-  Eint dim2 = 1;
-  Eint num_fields = 0;
+  int src_stride = 0;
+  int dst_stride = 0;
+  int src_dim0 = 1;
+  int src_dim1 = 1;
+  int dst_dim0 = 1;
+  int dst_dim1 = 1;
+  int src_start0 = 0;
+  int src_start1 = 0;
+  int src_start2 = 0;
+  int dst_start0 = 0;
+  int dst_start1 = 0;
+  int dst_start2 = 0;
+  int dim0 = 1;
+  int dim1 = 1;
+  int dim2 = 1;
+  int num_fields = 0;
   std::size_t buf_offset = 0;
   std::size_t total_elems = 0;
 };
 
 // Direct batched pack/unpack/D2D copy helpers for surface-halo blocks (also unit-tested).
-void PackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, Real *super_buf_ptr,
+void PackHaloBlocks(const HaloCopyBlock *h_blocks, int num_blocks, Real *super_buf_ptr,
                     bool on_device);
-void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, Eint num_blocks, const Real *super_buf_ptr,
+void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, int num_blocks, const Real *super_buf_ptr,
                       bool on_device);
-void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, Eint num_blocks, bool on_device);
+void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool on_device);
 
 // O(n_cell^2) rank-coalesced MPI super-buffer sibling halo exchange overlapped with
 // batched local D2D sibling copies (for non-shearing, !UseMHDCT levels).
-Eint ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], Eint StartGrid, Eint EndGrid,
-                                   SiblingGridList SiblingList[], Eint NumberOfGrids,
-                                   TopGridData *MetaData, bool use_fast_sib);
+int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                  SiblingGridList SiblingList[], int NumberOfGrids,
+                                  TopGridData *MetaData, bool use_fast_sib);
 
 }  // namespace enzo::amr
 

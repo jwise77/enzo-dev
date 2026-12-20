@@ -26,10 +26,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CopyZonesFromGridCountOnly(grid *OtherGrid, Eint &Overlap) {
+int grid::CopyZonesFromGridCountOnly(grid *OtherGrid, int &Overlap) {
   /* declarations */
 
-  Eint dim;
+  int dim;
   Overlap = FALSE;
 
   /* Compute the left and right edges of this grid (including ghost zones). */

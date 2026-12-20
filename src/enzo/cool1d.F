@@ -36,7 +36,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC in, jn, kn, is, ie, j, k,
+        integer(kind=4) in, jn, kn, is, ie, j, k,
      &          idual, nratec, idim, imethod, iter, igammah
         R_PREC  temstart, temend, fh, utem, urho, aye, gammaha,
      &          eta1, eta2, gamma, coola(nratec), mu
@@ -54,12 +54,12 @@ c
 c
 c  Locals
 c
-        INTG_PREC i
+        integer(kind=4) i
         R_PREC logtem0, logtem9, dlogtem, dom, dom_inv
 c
 c  Slice locals
 c
-        INTG_PREC indixe(in)
+        integer(kind=4) indixe(in)
         R_PREC t1(in), t2(in), logtem(in), tdef(in), p2d(in),
      &       tgas(in), tgasold(in), cool(in)
         R_PREC edot(in)
@@ -140,7 +140,7 @@ c
 c        Compute index into the table and precompute parts of linear interp
 c
           indixe(i) = min(nratec-1, max(1,
-     &         int((logtem(i)-logtem0)/dlogtem,IKIND)+1))
+     &         int((logtem(i)-logtem0)/dlogtem,4)+1))
           t1(i) = (logtem0 + (indixe(i) - 1)*dlogtem)
           t2(i) = (logtem0 + (indixe(i)    )*dlogtem)
           tdef(i) = t2(i) - t1(i)

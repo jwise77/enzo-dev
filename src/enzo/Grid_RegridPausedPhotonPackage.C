@@ -25,10 +25,9 @@
 #include "RadiativeTransferRayTables.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 
-Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
-                                     grid *ParentGrid, grid **MoveToGrid, Eint &DeltaLevel,
-                                     Eint &DeleteMe, const Real *DomainWidth,
-                                     const Real LightSpeed) {
+int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSourceTable &ss_table,
+                                    grid *ParentGrid, grid **MoveToGrid, int &DeltaLevel,
+                                    int &DeleteMe, const Real *DomainWidth, const Real LightSpeed) {
   if (!ss_table.Valid(ray.SuperSourceID)) {
     return FAIL;
   }
@@ -61,9 +60,9 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
   vec[2] *= length_inv;
 
   ray.Radius = length;
-  Eint new_lvl = static_cast<Eint>(
+  int new_lvl = static_cast<int>(
       0.5 * ln2_inv * std::log((3.0 / pi) * static_cast<double>(length * length * dx2_inv)));
-  new_lvl = enzo::min(enzo::max(new_lvl, Eint(0)), static_cast<Eint>(enzo_rt::kMaxHealpixLevel));
+  new_lvl = enzo::min(enzo::max(new_lvl, int(0)), static_cast<int>(enzo_rt::kMaxHealpixLevel));
   ray.level = static_cast<std::int32_t>(new_lvl);
 
   ray.CurrentTime = PhotonTime + length / LightSpeed;
@@ -79,12 +78,12 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
                       ray.SourcePositionY + new_rd.u[1] * ray.Radius,
                       ray.SourcePositionZ + new_rd.u[2] * ray.Radius};
   const FLOAT inv_dx_vec[3] = {dx_inv, dx_inv, dx_inv};
-  Eint int_pos[3];
+  int int_pos[3];
   if (!enzo_rt::LocateGridCell(new_pos, this->GridLeftEdge, inv_dx_vec, GridStartIndex,
                                GridDimension, int_pos)) {
     if (RadiativeTransferPeriodicBoundary == TRUE) {
       bool wrapped = false;
-      for (Eint dim = 0; dim < GridRank; dim++) {
+      for (int dim = 0; dim < GridRank; dim++) {
         const FLOAT width = DomainRightEdge[dim] - DomainLeftEdge[dim];
         const FLOAT delta = enzo_rt::PeriodicDomainWrapDelta(new_pos[dim], DomainLeftEdge[dim],
                                                              DomainRightEdge[dim], width);
@@ -113,7 +112,7 @@ Eint grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSou
     return SUCCESS;
   }
 
-  const Eint index = GRIDINDEX_NOGHOST(int_pos[0], int_pos[1], int_pos[2]);
+  const int index = GRIDINDEX_NOGHOST(int_pos[0], int_pos[1], int_pos[2]);
   if (SubgridMarker[index] != this) {
     this->FindPhotonNewGrid(index, new_pos, new_rd.u, int_pos, ray, *MoveToGrid, DeltaLevel,
                             DomainWidth, DeleteMe, ParentGrid);

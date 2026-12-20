@@ -19,7 +19,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FindMinimumParticleMass(Real &min_mass, Eint level) {
+int grid::FindMinimumParticleMass(Real &min_mass, int level) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -32,7 +32,7 @@ Eint grid::FindMinimumParticleMass(Real &min_mass, Eint level) {
 
   const Real threshold = 1e-10;
 
-  Eint i;
+  int i;
   Real MassFactor = pow(8.0, -level);
 
   if (NumberOfParticleAttributes == 0) {

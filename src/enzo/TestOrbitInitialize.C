@@ -34,12 +34,11 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                         TopGridData &MetaData) {
+int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* Error check. */
 
@@ -48,11 +47,11 @@ Eint TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* set default parameters */
 
-  Eint TestOrbitNumberOfParticles = 1;  // number of test particles
+  int TestOrbitNumberOfParticles = 1;  // number of test particles
   FLOAT TestOrbitRadius = 0.2;
   Real TestOrbitCentralMass = 1.0;
   Real TestOrbitTestMass = 1.0e-6;
-  Eint TestOrbitUseBaryons = FALSE;  // not on by default
+  int TestOrbitUseBaryons = FALSE;  // not on by default
 
   // Quantities for the baryon field if we turn it on (necessary for the potential)
   Real TestOrbitBackgroundVelocity[3] = {0.0, 0.0, 0.0};  // gas initally at rest

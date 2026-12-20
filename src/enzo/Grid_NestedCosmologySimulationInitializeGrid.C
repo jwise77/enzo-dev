@@ -23,22 +23,22 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::NestedCosmologySimulationInitializeGrid(
-    Eint InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
+int grid::NestedCosmologySimulationInitializeGrid(
+    int InitialGridNumber, Real CosmologySimulationOmegaBaryonNow,
     Real CosmologySimulationOmegaCDMNow, Real CosmologySimulationInitialTemperature,
     char *CosmologySimulationDensityName, char *CosmologySimulationTotalEnergyName,
     char *CosmologySimulationGasEnergyName, char *CosmologySimulationVelocityNames[],
     char *CosmologySimulationParticlePositionName, char *CosmologySimulationParticleVelocityName,
     char *CosmologySimulationParticleDisplacementName, char *CosmologySimulationParticleMassName,
     char *CosmologySimulationParticleTypeName, char *CosmologySimulationParticleVelocityNames[],
-    char *CosmologySimulationParticleDisplacementNames[], Eint CosmologySimulationSubgridsAreStatic,
-    Eint TotalRefinement, Real CosmologySimulationInitialFractionHII,
+    char *CosmologySimulationParticleDisplacementNames[], int CosmologySimulationSubgridsAreStatic,
+    int TotalRefinement, Real CosmologySimulationInitialFractionHII,
     Real CosmologySimulationInitialFractionHeII, Real CosmologySimulationInitialFractionHeIII,
     Real CosmologySimulationInitialFractionHM, Real CosmologySimulationInitialFractionH2I,
     Real CosmologySimulationInitialFractionH2II, Real CosmologySimulationInitialFractionMetal,
-    Real CosmologySimulationInitialFractionMetalIa, Eint UseMetallicityField,
-    PINT &CurrentParticleNumber, Eint CosmologySimulationManuallySetParticleMassRatio,
-    Real CosmologySimulationManualParticleMassRatio, Eint CosmologySimulationCalculatePositions,
+    Real CosmologySimulationInitialFractionMetalIa, int UseMetallicityField,
+    PINT &CurrentParticleNumber, int CosmologySimulationManuallySetParticleMassRatio,
+    Real CosmologySimulationManualParticleMassRatio, int CosmologySimulationCalculatePositions,
     FLOAT SubDomainLeftEdge[], FLOAT SubDomainRightEdge[],
     Real CosmologySimulationInitialUniformBField[]) {
   return this->CosmologySimulationInitializeGridImpl(

@@ -38,7 +38,7 @@
 #define KEV_PER_ERG (6.242e8)
 
 /* Internal routines */
-void setup_chem(Real density, Real temperature, Eint equilibrate, Real &DEdest, Real &HIdest,
+void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, Real &HIdest,
                 Real &HIIdest, Real &HeIdest, Real &HeIIdest, Real &HeIIIdest, Real &HMdest,
                 Real &H2Idest, Real &H2IIdest, Real &DIdest, Real &DIIdest, Real &HDIdest);
 double gasvel(FLOAT radius, double DiskDensity, FLOAT ExpansionFactor, double GalaxyMass,
@@ -57,17 +57,17 @@ double DarkMatterMassEnclosed(FLOAT R);
    numerical integration */
 struct CGMdata {
   double *n_rad, *T_rad, *rad, *press;
-  Eint nbins;
+  int nbins;
   double R_inner, R_outer, dr;
 
-  CGMdata(Eint n_bins) {
+  CGMdata(int n_bins) {
     nbins = n_bins;
 
     n_rad = new double[nbins];
     T_rad = new double[nbins];
     rad = new double[nbins];
 
-    for (Eint i = 0; i < nbins; i++)
+    for (int i = 0; i < nbins; i++)
       n_rad[i] = T_rad[i] = rad[i] = -1.0;
   }
 
@@ -93,9 +93,9 @@ double DiskGravityBulgeAccel(FLOAT rsph);
 /* Stuff for the Tonnesen & Bryan 09 ressurection */
 void DiskForceBalance(FLOAT cellwidth, FLOAT z, double density, struct CGMdata &CGM_data,
                       double &temperature, double &rotvel);
-double trapzd(double(func)(), double a, double b, Eint n);
+double trapzd(double(func)(), double a, double b, int n);
 double qromb(double (*func)(double), double a, double b);
-void polint(double xa[], double ya[], Eint n, double x, double *y, double *dy);
+void polint(double xa[], double ya[], int n, double x, double *y, double *dy);
 static FLOAT r2;
 
 static Real DensityUnits, LengthUnits, TemperatureUnits = 1, TimeUnits, VelocityUnits;
@@ -105,7 +105,7 @@ double gScaleHeightR, gScaleHeightz, densicm, MgasScale, Picm, TruncRadius, Smoo
 
 /* Global variables (within this file) for circumgalactic medium setup 
    (also used a bit for disk potential setup) */
-Eint GalaxySimulationGasHalo, EquilibrateChem;
+int GalaxySimulationGasHalo, EquilibrateChem;
 double GalaxySimulationGasHaloScaleRadius, GalaxySimulationGasHaloDensity,
     GalaxySimulationGasHaloDensity2, GalaxySimulationGasHaloTemperature,
     GalaxySimulationGasHaloAlpha, GalaxySimulationGasHaloZeta, GalaxySimulationGasHaloZeta2,
@@ -126,30 +126,30 @@ double sigmoid_halo_dP_dr(FLOAT r, double P, double log_r0, double k, double y0,
 double halo_g_of_r(FLOAT r);
 double halo_mod_g_of_r(FLOAT r);
 double halo_mod_DMmass_at_r(FLOAT r);
-void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop = -1, Eint GasHalo_override = 0);
+void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop = -1, int GasHalo_override = 0);
 
 static FLOAT rcyl;
 
-Eint grid::GalaxySimulationInitializeGrid(
+int grid::GalaxySimulationInitializeGrid(
     double DiskRadius, double GalaxyMass, double GasMass, FLOAT DiskPosition[MAX_DIMENSION],
     double ScaleHeightz, double ScaleHeightR, double GalaxyTruncationRadius, double DiskDensityCap,
-    double DMConcentration, double DiskTemperature, Eint DiskPressureBalance,
-    double InitialTemperature, double UniformDensity, Eint EquilChem, Eint GasHalo,
+    double DMConcentration, double DiskTemperature, int DiskPressureBalance,
+    double InitialTemperature, double UniformDensity, int EquilChem, int GasHalo,
     double GasHaloScaleRadius, double GasHaloDensity, double GasHaloDensity2,
     double GasHaloTemperature, double GasHaloAlpha, double GasHaloZeta, double GasHaloZeta2,
-    double GasHaloCoreEntropy, double GasHaloRatio, double GasHaloMetallicity, Eint UseHaloRotation,
+    double GasHaloCoreEntropy, double GasHaloRatio, double GasHaloMetallicity, int UseHaloRotation,
     double RotationScaleVelocity, double RotationScaleRadius, double RotationPowerLawIndex,
     double DiskMetallicityEnhancementFactor, double AngularMomentum[MAX_DIMENSION],
-    double UniformVelocity[MAX_DIMENSION], Eint UseMetallicityField,
-    FLOAT GalaxySimulationInflowTime, double GalaxySimulationInflowDensity, Eint level,
+    double UniformVelocity[MAX_DIMENSION], int UseMetallicityField,
+    FLOAT GalaxySimulationInflowTime, double GalaxySimulationInflowDensity, int level,
     double GalaxySimulationCR) {
   /* declarations */
 
-  Eint dim, i, j, k, MetalNum = 0, MetalIaNum = 0, vel = 0;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+  int dim, i, j, k, MetalNum = 0, MetalIaNum = 0, vel = 0;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
   double DiskDensity = 0.0, DiskVelocityMag = 0.0;
-  Eint CRNum = 0, DensNum = 0;
+  int CRNum = 0, DensNum = 0;
 
   /* global-scope variables for disk potential functions (would be better if not global) */
 
@@ -262,7 +262,7 @@ Eint grid::GalaxySimulationInitializeGrid(
   far_left = DomainLeftEdge[0];
   far_right = DomainRightEdge[0];
 
-  for (Eint i = 1; i < GridRank; ++i) {
+  for (int i = 1; i < GridRank; ++i) {
     if (DomainLeftEdge[i] < far_left)
       far_left = DomainLeftEdge[i];
     if (DomainRightEdge[i] > far_right)
@@ -295,7 +295,7 @@ Eint grid::GalaxySimulationInitializeGrid(
   double halo_vmag, disk_vel[MAX_DIMENSION], Velocity[MAX_DIMENSION];
   double temperature, disk_temp, init_temp, initial_metallicity = 0.0;
   FLOAT r_sph, x, y = 0, z = 0;
-  Eint n = 0;
+  int n = 0;
 
   for (k = 0; k < GridDimension[2]; k++)
     for (j = 0; j < GridDimension[1]; j++)
@@ -417,7 +417,7 @@ Eint grid::GalaxySimulationInitializeGrid(
 
             /* generate rotation matrix */
             FLOAT inv[3][3], temp;
-            Eint i, j;
+            int i, j;
 
             // matrix of basis vectors in coordinate system defined by the galaxy
             inv[0][0] = rp_hat[0];
@@ -644,7 +644,7 @@ double gauss_mass(FLOAT r, FLOAT z, FLOAT xpos, FLOAT ypos, FLOAT zpos, FLOAT in
   FLOAT yResult[5];
   Real Mass = 0;
   FLOAT xrot, yrot, zrot;
-  Eint i, j, k;
+  int i, j, k;
   FLOAT rrot;
 
   for (i = 0; i < 5; i++) {
@@ -851,8 +851,8 @@ double findZicm(FLOAT r, struct CGMdata &CGM_data) {
    */
 
   static const double X_TOL = 1e-7 * Mpc_cm / LengthUnits;  // sub pc resolution
-  static const Eint MAX_ITERS = 50;
-  Eint iters = 0;
+  static const int MAX_ITERS = 50;
+  int iters = 0;
 
   double z_lo = 0.0, z_hi = 0.01 * Mpc_cm / LengthUnits, z_new, f_lo, f_hi, f_new;
   f_hi = DiskPotentialGasDensity(r, z_hi) -
@@ -1151,10 +1151,10 @@ double PDMComp2(double zint) {
 
 #define FUNC(x) ((*func)(x))
 
-double trapzd(double (*func)(double), double a, double b, Eint n) {
+double trapzd(double (*func)(double), double a, double b, int n) {
   static double s;
-  static Eint it;
-  Eint j;
+  static int it;
+  int j;
   double del, sum, tnm, x;
 
   if (n == 1) {
@@ -1177,8 +1177,8 @@ FLOAT polint_c[kPolintOrder + 1];
 FLOAT polint_d[kPolintOrder + 1];
 
 /* also called by qromb */
-void polint(double xa[], double ya[], Eint n, double x, double *y, double *dy) {
-  Eint i, m, ns = 1;
+void polint(double xa[], double ya[], int n, double x, double *y, double *dy) {
+  int i, m, ns = 1;
   double den, dif, dift, ho, hp, w;
   void nrerror(char *);
 
@@ -1217,10 +1217,10 @@ void polint(double xa[], double ya[], Eint n, double x, double *y, double *dy) {
 double qromb(double (*func)(double), double a, double b) {
   if (a == b)
     return 0.0;
-  double ss, dss, trapzd(double (*func)(double), double a, double b, Eint n);
-  Eint j;
+  double ss, dss, trapzd(double (*func)(double), double a, double b, int n);
+  int j;
   double h[JMAXP + 1], s[JMAXP + 1];
-  void polint(double xa[], double ya[], Eint n, double x, double *y, double *dy), nrerror(char *);
+  void polint(double xa[], double ya[], int n, double x, double *y, double *dy), nrerror(char *);
 
   h[1] = 1.0;
   for (j = 1; j <= JMAX; j++) {
@@ -1251,7 +1251,7 @@ double qromb(double (*func)(double), double a, double b) {
 /* -------------------- END of Functions for thermal pressure balance in the disk -------------------- */
 
 /* --------------------Functions for initializing chemistry ------------------------------- */
-void setup_chem(Real density, Real temperature, Eint equilibrate, Real &DEdest, Real &HIdest,
+void setup_chem(Real density, Real temperature, int equilibrate, Real &DEdest, Real &HIdest,
                 Real &HIIdest, Real &HeIdest, Real &HeIIdest, Real &HeIIIdest, Real &HMdest,
                 Real &H2Idest, Real &H2IIdest, Real &DIdest, Real &DIIdest, Real &HDIdest) {
   if (equilibrate) {
@@ -1264,7 +1264,7 @@ void setup_chem(Real density, Real temperature, Eint equilibrate, Real &DEdest, 
     // Start by assuming values are larger than those in table;
     // set to dim_size-1 for highest available value
     bool interpolate = true;
-    Eint dens_indx, temp_indx, iter;
+    int dens_indx, temp_indx, iter;
     dens_indx = temp_indx = EquilibriumTable.dim_size - 1;
 
     for (iter = 0; iter < EquilibriumTable.dim_size; ++iter) {
@@ -1627,11 +1627,11 @@ double HaloGasDensity(FLOAT R, struct CGMdata &CGM_data) {
        of radius and gas is in hydrostatic equilibrium w/the NFW halo.  */
 
     double this_radius_cgs;
-    Eint index;
+    int index;
 
     this_radius_cgs = R * LengthUnits;  // radius in CGS
-    index = Eint((this_radius_cgs - CGM_data.R_inner) / CGM_data.dr +
-                 1.0e-3);  // index in array of CGM values
+    index = int((this_radius_cgs - CGM_data.R_inner) / CGM_data.dr +
+                1.0e-3);  // index in array of CGM values
     if (index < 0)
       index = 0;  // check our indices
     if (index >= CGM_data.nbins)
@@ -1698,10 +1698,10 @@ double HaloGasTemperature(FLOAT R, struct CGMdata &CGM_data) {
     /* assumes entropy is a power-law function of radius and gas is in hydrostatic equilibrium */
 
     double this_radius_cgs;
-    Eint index;
+    int index;
     this_radius_cgs = R * LengthUnits;  // radius in CGS
-    index = Eint((this_radius_cgs - CGM_data.R_inner) / CGM_data.dr +
-                 1.0e-3);  // index in array of CGM values
+    index = int((this_radius_cgs - CGM_data.R_inner) / CGM_data.dr +
+                1.0e-3);  // index in array of CGM values
     if (index < 0)
       index = 0;  // check our indices
     if (index >= CGM_data.nbins)
@@ -1740,8 +1740,8 @@ double HaloGasTemperature(FLOAT R, struct CGMdata &CGM_data) {
    with arrays of size nbins for convenience (global within this file, at least).
    Rstop is the outer boundary of the integrtation in CGS; if negative, |Rstop|*R200 is used. 
    nbins defaults to 8192. */
-void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_override) {
-  Eint halo_type = GalaxySimulationGasHalo;
+void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, int GasHalo_override) {
+  int halo_type = GalaxySimulationGasHalo;
   if (GasHalo_override)  // not 0
     halo_type = GasHalo_override;
 
@@ -1752,7 +1752,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
   double M, R200, rho_crit = 1.8788e-29 * 0.49;
   double Rstart;
 
-  Eint index;
+  int index;
 
   M = GalaxySimulationGalaxyMass * SolarMass;  // halo total mass in CGS
 
@@ -1783,7 +1783,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
     this_radius = r0;
 
     // set the bin that we start at (otherwise it doesn't get set!)
-    index = Eint((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
+    index = int((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
     CGM_data.n_rad[index] = this_n;
     CGM_data.T_rad[index] = T0;
     CGM_data.rad[index] = this_radius;
@@ -1806,7 +1806,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
       temperature = halo_S_of_r(this_radius) * enzo::pow(this_n, Gamma - 1.0);
 
       // store everything in the struct
-      index = Eint((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
+      index = int((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
       CGM_data.n_rad[index] = this_n;
       CGM_data.T_rad[index] = temperature;
       CGM_data.rad[index] = this_radius;
@@ -1832,7 +1832,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
       temperature = halo_S_of_r(this_radius) * enzo::pow(this_n, Gamma - 1.0);
 
       // store everything in the struct
-      index = Eint((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
+      index = int((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
 
       if (index >= 0) {
         CGM_data.n_rad[index] = this_n;
@@ -1861,7 +1861,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
                                       Gamma / (Gamma - 1.));
 
     // set the bin that we start at (otherwise it doesn't get set!)
-    index = Eint((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
+    index = int((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
     CGM_data.n_rad[index] =
         2 * enzo::pow(this_press / (mu_ratio * this_ent), 1. / Gamma);  // n_e ~ n_i
     CGM_data.T_rad[index] =
@@ -1882,7 +1882,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
       this_ent = halo_S_of_r(this_radius, Grid);                         // entropy @ new radius
 
       // store density and temperature in the struct
-      index = Eint((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
+      index = int((this_radius - CGM_data.R_inner) / (-1.0 * dr) + 1.0e-3);
       if (index >= 0) {
         CGM_data.n_rad[index] = 2 * enzo::pow(this_press / (mu_ratio * this_ent), 1. / Gamma);
         CGM_data.T_rad[index] =
@@ -1905,7 +1905,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
     double this_temp, this_dens;
     double deriv, r0, y0, y_offset, k;
 
-    index = Eint((this_radius - CGM_data.R_inner) / (1.0 * dr) + 1.0e-3);
+    index = int((this_radius - CGM_data.R_inner) / (1.0 * dr) + 1.0e-3);
     this_dens = 2 * enzo::pow(this_press / (mu_ratio * this_ent), 1. / Gamma);
     this_temp =
         enzo::pow(enzo::pow(this_press / mu_ratio, Gamma - 1.) * this_ent, 1. / Gamma) / kboltz;
@@ -1938,7 +1938,7 @@ void halo_init(struct CGMdata &CGM_data, grid *Grid, FLOAT Rstop, Eint GasHalo_o
       this_press = enzo::pow(10, dlP_dlr * log10(this_radius / R200) + log10(press_vir));
 
       // store everything in the struct
-      index = Eint((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
+      index = int((this_radius - CGM_data.R_inner) / dr + 1.0e-3);
       if (index < CGM_data.nbins) {
         CGM_data.n_rad[index] = this_dens;
         CGM_data.T_rad[index] = this_temp;
@@ -2012,7 +2012,7 @@ double halo_S_of_r(FLOAT r, grid *Grid) {
     Real dens = mh / DensityUnits;  // code
     Real vx = 0, vy = 0, vz = 0;
     Real hi, hii, hei, heii, heiii, de, hm, h2i, h2ii, di, dii, hdi, metal;  // species
-    Eint dim = 1;
+    int dim = 1;
 
     // setup_chem has densities in code, temperature in K
     setup_chem(dens, Tgrav, EquilibrateChem, de, hi, hii, hei, heii, heiii, hm, h2i, h2ii, di, dii,
@@ -2021,7 +2021,7 @@ double halo_S_of_r(FLOAT r, grid *Grid) {
 
     // temporarily disable UV background; makes S(r) trend downward at large r instead of upward
     // because of low Tgrav
-    Eint saved_UVB = grackle_data->UVbackground;
+    int saved_UVB = grackle_data->UVbackground;
     grackle_data->UVbackground = 0;
     Grid->GrackleCustomCoolRate(1, &dim, &Lambda, &dens, &Tgrav_therm, &vx, &vy, &vz, &hi, &hii,
                                 &hei, &heii, &heiii, &de, &hm, &h2i, &h2ii, &di, &dii, &hdi,

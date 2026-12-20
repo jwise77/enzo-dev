@@ -29,10 +29,10 @@
 #include "EnzoTableBroadcast.h"
 #include "phys_constants.h"
 
-Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
-                           Real TimeUnits, Real aye) {
+int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
+                          Real TimeUnits, Real aye) {
   char line[MAX_LINE_LENGTH];
-  Eint i, NumberOfTemperatureBins;
+  int i, NumberOfTemperatureBins;
   Real TemperatureRange[2];
 
   std::string table_text;
@@ -75,7 +75,7 @@ Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits,
         CoolData.TemperatureEnd)
   }
 
-  Eint ixe, itemp, index, nbins;
+  int ixe, itemp, index, nbins;
   nbins = CoolData.NumberOfTemperatureBins * CoolData.NumberOfElectronFracBins;
   CoolData.metals = new Real[nbins];
 

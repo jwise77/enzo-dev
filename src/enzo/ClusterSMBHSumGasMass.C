@@ -37,7 +37,7 @@
 
 Real ClusterSMBHColdGasMass;
 
-Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint level) {
+int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level) {
   /* Return if not running Cluster SMBH feedback */
   if (ProblemType != 108)
     return SUCCESS;
@@ -50,7 +50,7 @@ Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
   if (level != MaximumRefinementLevel)
     return SUCCESS;
 
-  Eint grid;
+  int grid;
 
   /* Sum over all grids on this processor. */
 
@@ -104,7 +104,7 @@ Eint ClusterSMBHSumGasMass(HierarchyEntry *Grids[], Eint NumberOfGrids, Eint lev
           FALSE;  // if there is not enough ColdGas, then do not turn jet on.
   }  // end if ClusterSMBHCalculateGasMass > 1
   if (ClusterSMBHCalculateGasMass == 1) {
-    Eint LastClusterSMBHFeedbackSwitch = ClusterSMBHFeedbackSwitch;
+    int LastClusterSMBHFeedbackSwitch = ClusterSMBHFeedbackSwitch;
     if (ColdGasMassMsun < 1.0e5)
       ClusterSMBHFeedbackSwitch = FALSE;
     else

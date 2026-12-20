@@ -11,11 +11,11 @@ c=======================================================================
 
 !     Parameters
 
-        INTG_PREC, parameter :: nmax = 1000
+        integer(kind=4), parameter :: nmax = 1000
 
 !     Arguments
 
-        INTG_PREC :: n
+        integer(kind=4) :: n
         R_PREC :: x(n), y(n), y2(n)
         R_PREC :: yp1, ypn
 
@@ -23,7 +23,7 @@ c=======================================================================
 
         R_PREC :: u(nmax)
         R_PREC :: qn, un, p, sig
-        INTG_PREC :: i, k
+        integer(kind=4) :: i, k
 
         if (yp1 .gt. 0.99e30_RKIND) then
           y2(1) = 0.0_RKIND
@@ -66,13 +66,13 @@ c=======================================================================
 
 !     Arguments
 
-        INTG_PREC :: n
+        integer(kind=4) :: n
         R_PREC :: xa(n), ya(n), y2a(n)
         R_PREC :: x, y
 
 !     Locals
 
-        INTG_PREC :: klo, khi, k
+        integer(kind=4) :: klo, khi, k
         R_PREC :: h, a, b
 
         klo = 1

@@ -28,8 +28,8 @@
 #include "TopGridData.h"
 #include "phys_constants.h"
 
-Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
-                                         TopGridData *MetaData) {
+int grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer,
+                                        TopGridData *MetaData) {
   /* Return if this doesn't concern us */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -51,8 +51,8 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
   MassUnits = DensityUnits * LengthUnits * LengthUnits * LengthUnits;  // mass unit
 
   /* Is this grid on the edge of the domain */
-  Eint GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  int GridOffsetLeft[MAX_DIMENSION], GridOffsetRight[MAX_DIMENSION];
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     if (dim < this->GridRank) {
       GridOffsetLeft[dim] =
           enzo::nint((this->GridLeftEdge[dim] - DomainLeftEdge[dim]) / this->CellWidth[dim][0]);
@@ -64,8 +64,8 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
     }
   }
 
-  Eint NumberOfBoundaryMassFields = 0;
-  for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+  int NumberOfBoundaryMassFields = 0;
+  for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     grid_BoundaryMassFluxContainer[i] = 0.0;
     if (BoundaryMassFluxFieldNumbers[i] != -1)
       NumberOfBoundaryMassFields++;
@@ -75,12 +75,12 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
   Real conversion;
 
   /* now loop over each dimension to check if at boundary - sum if we are */
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     if (GridOffsetLeft[dim] != 0 && GridOffsetRight[dim] != 0)
       continue;  // not at any domain boundary
 
-    Eint size = 1;
-    for (Eint j = 0; j < GridRank; j++)
+    int size = 1;
+    for (int j = 0; j < GridRank; j++)
       size *= BoundaryFluxes->LeftFluxEndGlobalIndex[dim][j] -
               BoundaryFluxes->LeftFluxStartGlobalIndex[dim][j] + 1;
 
@@ -89,11 +89,11 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
 
     /* if here, we are at a domain boundary */
     if (MetaData->LeftFaceBoundaryCondition[dim] == outflow) {
-      for (Eint i = 0; i < NumberOfBoundaryMassFields; i++) {
+      for (int i = 0; i < NumberOfBoundaryMassFields; i++) {
         Real left_mass = 0.0;
 
-        Eint field_num = BoundaryMassFluxFieldNumbers[i];
-        for (Eint index = 0; index < size; index++) {
+        int field_num = BoundaryMassFluxFieldNumbers[i];
+        for (int index = 0; index < size; index++) {
           if (GridOffsetLeft[dim] == 0)
             left_mass +=
                 enzo::max(-1.0 * this->BoundaryFluxes->LeftFluxes[field_num][dim][index], 0.0);
@@ -107,11 +107,11 @@ Eint grid::ComputeDomainBoundaryMassFlux(Real *allgrid_BoundaryMassFluxContainer
     }  // if left
 
     if (MetaData->RightFaceBoundaryCondition[dim] == outflow) {
-      for (Eint i = 0; i < NumberOfBoundaryMassFields; i++) {
+      for (int i = 0; i < NumberOfBoundaryMassFields; i++) {
         Real right_mass = 0.0;
 
-        Eint field_num = BoundaryMassFluxFieldNumbers[i];
-        for (Eint index = 0; index < size; index++) {
+        int field_num = BoundaryMassFluxFieldNumbers[i];
+        for (int index = 0; index < size; index++) {
           if (GridOffsetRight[dim] == 0)
             right_mass += enzo::max(this->BoundaryFluxes->RightFluxes[field_num][dim][index], 0.0);
         }

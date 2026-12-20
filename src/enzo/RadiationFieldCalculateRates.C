@@ -40,18 +40,18 @@
 
 /* function prototypes */
 
-Eint RadiationFieldLymanWernerTable(Real Redshift, Real *J21);
+int RadiationFieldLymanWernerTable(Real Redshift, Real *J21);
 
-static Eint RadiationFieldCalculateRatesImpl(FLOAT Time);
+static int RadiationFieldCalculateRatesImpl(FLOAT Time);
 
-Eint RadiationFieldCalculateRates(FLOAT Time) {
+int RadiationFieldCalculateRates(FLOAT Time) {
   if (RadiationFieldType == 0)
     return SUCCESS;
 
 #ifdef _OPENMP
   static FLOAT LastRadiationFieldTime = FLOAT_UNDEFINED;
   if (omp_in_parallel()) {
-    Eint status = SUCCESS;
+    int status = SUCCESS;
 #pragma omp critical(radfield_rates)
     {
       if (Time != LastRadiationFieldTime) {
@@ -63,7 +63,7 @@ Eint RadiationFieldCalculateRates(FLOAT Time) {
     }
     return status;
   }
-  Eint status = RadiationFieldCalculateRatesImpl(Time);
+  int status = RadiationFieldCalculateRatesImpl(Time);
   if (status == SUCCESS) {
     LastRadiationFieldTime = Time;
   }
@@ -73,7 +73,7 @@ Eint RadiationFieldCalculateRates(FLOAT Time) {
 #endif
 }
 
-static Eint RadiationFieldCalculateRatesImpl(FLOAT Time) {
+static int RadiationFieldCalculateRatesImpl(FLOAT Time) {
   /* Return if there is no radiation (rates should be all zero). */
 
   if (RadiationFieldType == 0)
@@ -498,7 +498,7 @@ static Eint RadiationFieldCalculateRatesImpl(FLOAT Time) {
 
   if (RadiationFieldType == 15) {
     double zhi, delta, frac;
-    Eint ilo, ihi;
+    int ilo, ihi;
 
     /* first find indices that bracket the input redshift */
     if (Redshift <= RateData.HM12RedshiftLo) {

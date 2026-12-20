@@ -23,9 +23,9 @@
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real vyl, Real vyr,
-                                   Real vzl, Real vzr, Real pl, Real pr, Real Bxl, Real Bxr,
-                                   Real Byl, Real Byr, Real Bzl, Real Bzr) {
+int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real vyl, Real vyr,
+                                  Real vzl, Real vzr, Real pl, Real pr, Real Bxl, Real Bxr,
+                                  Real Byl, Real Byr, Real Bzl, Real Bzr) {
   /* create fields */
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
@@ -55,7 +55,7 @@ Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Rea
   etotr = pr / ((Gamma - 1.0) * rhor) + 0.5 * v2 + 0.5 * B2 / rhor;
 
   FLOAT x;
-  Eint i;
+  int i;
 
 #ifdef NOUSE
   /* Initial condition for Gaussian profile for the resistivity test */
@@ -124,8 +124,8 @@ Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Rea
         //here we can exploit the symmetry of the problem and let
         //the boundary conditions take care of the extra zones.
         MagneticField[0][i] = Bxl;
-        for (Eint k = 0; k < 2; k++)
-          for (Eint j = 0; j < 2; j++) {
+        for (int k = 0; k < 2; k++)
+          for (int j = 0; j < 2; j++) {
             MagneticField[1][i + MagneticDims[1][0] * (j + MagneticDims[1][1] * k)] = Byl;
             MagneticField[2][i + MagneticDims[2][0] * (j + MagneticDims[2][1] * k)] = Bzl;
           }
@@ -152,8 +152,8 @@ Eint grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Rea
         //here we can exploit the symmetry of the problem and let
         //the boundary conditions take care of the extra zones.
         MagneticField[0][i] = Bxr;
-        for (Eint k = 0; k < 2; k++)
-          for (Eint j = 0; j < 2; j++) {
+        for (int k = 0; k < 2; k++)
+          for (int j = 0; j < 2; j++) {
             MagneticField[1][i + MagneticDims[1][0] * (j + MagneticDims[1][1] * k)] = Byr;
             MagneticField[2][i + MagneticDims[2][0] * (j + MagneticDims[2][1] * k)] = Bzr;
           }

@@ -32,7 +32,7 @@
 Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLocal) {
+int grid::MoveSubgridStars(int NumberOfSubgrids, grid *ToGrids[], int AllLocal) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -42,11 +42,11 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
     return SUCCESS;
 
   Star *cstar, *MoveStar;
-  Eint index, subgrid;
+  int index, subgrid;
 
   /* Initialize. */
 
-  std::vector<Eint> StarsToMove(static_cast<std::size_t>(NumberOfSubgrids), 0);
+  std::vector<int> StarsToMove(static_cast<std::size_t>(NumberOfSubgrids), 0);
   std::vector<Star *> remote_lists(static_cast<std::size_t>(NumberOfSubgrids), NULL);
 
   /* Error check. */
@@ -58,18 +58,18 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
 
   /* Loop over particles and count the number in each subgrid. */
 
-  Eint i0 = 0, j0 = 0, k0 = 0;
+  int i0 = 0, j0 = 0, k0 = 0;
   if (MyProcessorNumber == ProcessorNumber) {
     cstar = Stars;
     Stars = NULL;
     while (cstar != NULL) {
       /* Compute index of particle position. */
 
-      i0 = Eint((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
+      i0 = int((cstar->pos[0] - CellLeftEdge[0][0]) / CellWidth[0][0]);
       if (GridRank > 1)
-        j0 = Eint((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
+        j0 = int((cstar->pos[1] - CellLeftEdge[1][0]) / CellWidth[1][0]);
       if (GridRank > 2)
-        k0 = Eint((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
+        k0 = int((cstar->pos[2] - CellLeftEdge[2][0]) / CellWidth[2][0]);
 
       i0 = enzo::max(enzo::min(GridEndIndex[0], i0), GridStartIndex[0]);
       j0 = enzo::max(enzo::min(GridEndIndex[1], j0), GridStartIndex[1]);
@@ -120,7 +120,7 @@ Eint grid::MoveSubgridStars(Eint NumberOfSubgrids, grid *ToGrids[], Eint AllLoca
   /* Transfer stars to other processors (and clean up). */
 
   for (subgrid = 0; subgrid < NumberOfSubgrids; subgrid++) {
-    const Eint nmove = StarsToMove[static_cast<std::size_t>(subgrid)];
+    const int nmove = StarsToMove[static_cast<std::size_t>(subgrid)];
     if (nmove <= 0)
       continue;
     const bool same_proc = (ProcessorNumber == ToGrids[subgrid]->ProcessorNumber);

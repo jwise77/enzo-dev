@@ -46,7 +46,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
      &          idual, iexpand, ih2co, ipiht, ispecies, imetal, idim,
      &          iradtype, nfreq, imetalregen, iradshield,
      &          iradtrans, n_xe, nlum, imcool
@@ -75,19 +75,19 @@ c
 c
 c  Parameters
 c
-        INTG_PREC ijk
+        integer(kind=4) ijk
         parameter (ijk = MAX_ANY_SINGLE_DIRECTION)
 c
 c  Locals
 c
-        INTG_PREC i, j, k, n
+        integer(kind=4) i, j, k, n
         R_PREC comp1, comp2, energy
         real*8 dom, coolunit, dbase1, tbase1, xbase1, mh, ulum
         parameter (mh = mass_h)
 c
 c  Slice locals
 c
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk), p2d(ijk),
      &       dtit(ijk), ttot(ijk), tgas(ijk), tgasold(ijk)
         real*8 edot(in,nlum)
@@ -102,7 +102,7 @@ c
      &       gpldl(ijk), gphdl(ijk), hdlte(ijk), hdlow(ijk), metalc(ijk)
 
 !  Iteration mask for multi_cool
-        LOGIC_PREC itmask(ijk)
+        logical(kind=4) itmask(ijk)
 
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
@@ -170,7 +170,7 @@ c
      &                   d, e, ge, u, v, w, de, HI, HII, HeI, HeII, HeIII,
      &                   in, jn, kn, nratec, idual, imethod,
      &                   iexpand, ispecies, imetal, imcool, idim,
-     &                   is, ie, j, k, ih2co, ipiht, 1_IKIND,
+     &                   is, ie, j, k, ih2co, ipiht, 1,
      &                   aye, temstart, temend,
      &                   utem, uxyz, uaye, urho, utim,
      &                   eta1, eta2, gamma,

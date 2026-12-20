@@ -26,14 +26,14 @@
 
 /* function prototypes */
 
-Eint grid::ConvertTotalEnergyToGasEnergy() {
+int grid::ConvertTotalEnergyToGasEnergy() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  Eint dim, i, size = 1;
+  int dim, i, size = 1;
 
   /* Compute the size of the grid. */
 
@@ -42,7 +42,7 @@ Eint grid::ConvertTotalEnergyToGasEnergy() {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("CTETGE: Error in IdentifyPhysicalQuantities.\n");
   }

@@ -17,8 +17,8 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-Eint ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real), Real **Table,
-                  Real *TableStep, Real *TableMin, Real *TableMax) {
+int ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real), Real **Table,
+                 Real *TableStep, Real *TableMin, Real *TableMax) {
   /* Check if the table that has previously been constructed (if there is one)
      is applicable for the requested table.  If it is, we're done. */
 
@@ -45,14 +45,14 @@ Eint ComputeTable(Real Min, Real Max, Real Step, Real (*Function)(Real), Real **
 
   /* Allocate room for table. */
 
-  Eint Space = Eint((*TableMax - *TableMin) / (*TableStep)) + 1;
+  int Space = int((*TableMax - *TableMin) / (*TableStep)) + 1;
   if (debug)
     enzo::print("ComputeTable: building table with max = {:f}, n = {}.\n", *TableMax, Space);
   *Table = new Real[Space];
 
   /* Fill out table. */
 
-  for (Eint i = 0; i < Space; i++)
+  for (int i = 0; i < Space; i++)
     *(*Table + i) = (*Function)(Min + Real(i) * Step);
 
   /* Done. */

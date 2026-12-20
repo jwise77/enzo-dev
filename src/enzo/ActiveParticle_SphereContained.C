@@ -30,12 +30,11 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 
-Eint ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level,
-                                         Real Radius) {
+int ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Radius) {
   LevelHierarchyEntry *Temp;
-  Eint i, dim, direction, cornersContained, Rank, result;
+  int i, dim, direction, cornersContained, Rank, result;
   bool inside;
-  Eint cornerDone[8], Dims[MAX_DIMENSION];
+  int cornerDone[8], Dims[MAX_DIMENSION];
   FLOAT corners[MAX_DIMENSION][8];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
 

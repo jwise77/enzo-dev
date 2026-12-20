@@ -25,10 +25,10 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::MustRefineParticlesFlagInRegion() {
+int grid::MustRefineParticlesFlagInRegion() {
   /* Local variable declarations. */
 
-  Eint n, dim, INSIDE_REGION, NumberOfParticlesConverted = 0;
+  int n, dim, INSIDE_REGION, NumberOfParticlesConverted = 0;
 
   /* Exit if grid is not on this processor, but not before recording increase
      in the number of particles, both in this grid and in the metadata. */

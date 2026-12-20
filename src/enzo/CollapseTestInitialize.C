@@ -35,9 +35,9 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 
 static Real CollapseTestInitialFractionHII = 1.2e-5;
 static Real CollapseTestInitialFractionHeII = 1.0e-14;
@@ -46,25 +46,25 @@ static Real CollapseTestInitialFractionHM = 2.0e-9;
 static Real CollapseTestInitialFractionH2I = 2.0e-20;
 static Real CollapseTestInitialFractionH2II = 3.0e-14;
 
-Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                            TopGridData &MetaData, ExternalBoundary &Exterior) {
+int CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                           TopGridData &MetaData, ExternalBoundary &Exterior) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, sphere;
+  int dim, ret, sphere;
 
   /* set default parameters */
 
-  Eint CollapseTestNumberOfSpheres = 1;
-  Eint CollapseTestRefineAtStart = TRUE;
-  Eint CollapseTestUseParticles = FALSE;
+  int CollapseTestNumberOfSpheres = 1;
+  int CollapseTestRefineAtStart = TRUE;
+  int CollapseTestUseParticles = FALSE;
   Real CollapseTestParticleMeanDensity = FLOAT_UNDEFINED;
-  Eint CollapseTestUseColour = FALSE;
-  Eint CollapseTestUseMetals = FALSE;
-  Eint CollapseTestWind = FALSE;
+  int CollapseTestUseColour = FALSE;
+  int CollapseTestUseMetals = FALSE;
+  int CollapseTestWind = FALSE;
   Real CollapseTestInitialTemperature = 1000;
   Real CollapseTestInitialDensity = 1.0;
-  Eint CollapseTestTurbulenceType = 0;
+  int CollapseTestTurbulenceType = 0;
   Real CollapseTestSphereDensity[MAX_SPHERES], CollapseTestSphereTemperature[MAX_SPHERES],
       CollapseTestSphereVelocity[MAX_SPHERES][MAX_DIMENSION],
       CollapseTestUniformVelocity[MAX_DIMENSION], CollapseTestFracKeplerianRot[MAX_SPHERES],
@@ -74,7 +74,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       CollapseTestSphereSmoothRadius[MAX_SPHERES], CollapseTestSphereHIIFraction[MAX_SPHERES],
       CollapseTestSphereHeIIFraction[MAX_SPHERES], CollapseTestSphereHeIIIFraction[MAX_SPHERES],
       CollapseTestSphereH2IFraction[MAX_SPHERES], CollapseTestWindVelocity[MAX_DIMENSION];
-  Eint CollapseTestSphereNumShells[MAX_SPHERES], CollapseTestSphereInitialLevel[MAX_SPHERES],
+  int CollapseTestSphereNumShells[MAX_SPHERES], CollapseTestSphereInitialLevel[MAX_SPHERES],
       CollapseTestSphereType[MAX_SPHERES], CollapseTestSphereConstantPressure[MAX_SPHERES],
       CollapseTestSphereSmoothSurface[MAX_SPHERES];
   FLOAT CollapseTestSphereRadius[MAX_SPHERES], CollapseTestSphereCoreRadius[MAX_SPHERES],
@@ -215,7 +215,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   /* Convert minimum initial overdensity for refinement to mass
      (unless MinimumMass itself was actually set). */
-  for (Eint count = 0; count < MAX_FLAGGING_METHODS; count++)
+  for (int count = 0; count < MAX_FLAGGING_METHODS; count++)
     if (MinimumMassForRefinement[count] == FLOAT_UNDEFINED) {
       MinimumMassForRefinement[count] = MinimumOverDensityForRefinement[count];
       for (dim = 0; dim < MetaData.TopGridRank; dim++)
@@ -226,7 +226,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* If requested and there are no manual settings of the refinement
      of spheres, refine the grid to the desired level. */
 
-  Eint MaxInitialLevel = 0;
+  int MaxInitialLevel = 0;
   for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++)
     MaxInitialLevel = enzo::max(MaxInitialLevel, CollapseTestSphereInitialLevel[sphere]);
 
@@ -235,10 +235,10 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
        then manually create the hierarchy first. */
 
     if (MaxInitialLevel > 0) {
-      Eint lev, max_level;
+      int lev, max_level;
       Real dx;
       HierarchyEntry **Subgrid;
-      Eint NumberOfSubgridDims[MAX_DIMENSION];
+      int NumberOfSubgridDims[MAX_DIMENSION];
       FLOAT ThisLeftEdge[MAX_DIMENSION], ThisRightEdge[MAX_DIMENSION];
 
       for (sphere = 0; sphere < CollapseTestNumberOfSpheres; sphere++) {
@@ -320,7 +320,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
     if (MaxInitialLevel == 0) {
       if (enzo::init::RefineHierarchyAtStart(
-              MetaData, TopGrid, [&](grid *subgrid, Eint child_level) {
+              MetaData, TopGrid, [&](grid *subgrid, int child_level) {
                 if (subgrid->CollapseTestInitializeGrid(
                         CollapseTestNumberOfSpheres, CollapseTestSphereRadius,
                         CollapseTestSphereCoreRadius, CollapseTestSphereDensity,
@@ -362,7 +362,7 @@ Eint CollapseTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   if (CollapseTestWind) {
     Exterior.Prepare(TopGrid.GridData);
 
-    const Eint MAX_BNDRY_VARS = 6;
+    const int MAX_BNDRY_VARS = 6;
     Mu = 0.6;
     Real InflowValue[MAX_BNDRY_VARS], Dummy[MAX_BNDRY_VARS];
     Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;

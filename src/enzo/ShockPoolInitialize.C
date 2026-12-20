@@ -56,8 +56,7 @@
 #include "ShockPoolGlobalData.h"
 #undef DEFINE_STORAGE
 
-Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                         TopGridData &MetaData) {
+int ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* parameter declarations */
 
   Real ShockPoolMachNumber;
@@ -66,7 +65,7 @@ Eint ShockPoolInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
+  int dim, ret, NumberOfSubgridZones[MAX_DIMENSION] = {0}, SubgridDims[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   Real MachSquared, SoundSpeed1;
   Real ShockPoolShockVel, ShockPoolPressure, ShockPoolShockPressure;

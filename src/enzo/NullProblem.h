@@ -44,13 +44,13 @@ class NullProblem : public virtual ImplicitProblemABC {
   ~NullProblem();
 
   // Problem Initializer
-  Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
+  int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData);
 
   // Problem setup/solver
-  Eint Evolve(HierarchyEntry *ThisGrid, Real deltat);
+  int Evolve(HierarchyEntry *ThisGrid, Real deltat);
 
   // Write module parameters to file
-  Eint WriteParameters(FILE *fptr);
+  int WriteParameters(FILE *fptr);
 };
 
 #endif

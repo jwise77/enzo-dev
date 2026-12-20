@@ -59,7 +59,7 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC gdim1, gdim2, gdim3, ifield, iflag, ismooth,
+        integer(kind=4) gdim1, gdim2, gdim3, ifield, iflag, ismooth,
      &          pdim1, pdim2, projdim, npstart, npend
         R_PREC    weight, fracleft, fracright
         R_PREC    grid1(gdim1,gdim2,gdim3), grid2(gdim1,gdim2,gdim3),
@@ -69,7 +69,7 @@ c
 c
 c  locals
 c
-        INTG_PREC i, i0, j, j0, k0, n, istart(3), iend(3)
+        integer(kind=4) i, i0, j, j0, k0, n, istart(3), iend(3)
         R_PREC    sample1, sample2, dx, dy, dz, weight1
         R_PREC  xpos, ypos, zpos
 c
@@ -83,9 +83,9 @@ c      write(6,*) 'projplane: p,gcellsize,weight =',pcellsize,gcellsize,
 c     &                                             weight
         do n = 1, 3
           istart(n) = nint((max(gleft(n), pleft(n))   - pleft(n))/
-     &                pcellsize,IKIND)
+     &                pcellsize,4)
           iend(n)   = nint((min(gright(n), pright(n)) - pleft(n))/
-     &                pcellsize,IKIND)
+     &                pcellsize,4)
 c         write(6,*) 'projplane: i,istart,iend =',n,istart(n),iend(n)
 c         write(6,*) 'projplane: gleft, gright =',gleft(n),gright(n)
 c         write(6,*) 'projplane: pleft, pright =',pleft(n),pright(n)
@@ -121,8 +121,8 @@ c
 c
 c                 Compute indexes in grid (for base cell)
 c
-                  j0 = int((ypos-gfarleft(2))/gcellsize+0.5_RKIND,IKIND)
-                  k0 = int((zpos-gfarleft(3))/gcellsize+0.5_RKIND,IKIND)
+                  j0 = int((ypos-gfarleft(2))/gcellsize+0.5_RKIND,4)
+                  k0 = int((zpos-gfarleft(3))/gcellsize+0.5_RKIND,4)
 c
 c                 Compute weights for interpolation
 c
@@ -140,8 +140,8 @@ c
 c
                   if (iflag .eq. 1) then
                     if (flaggrid(n,
-     &                   int((ypos-gfarleft(2))/gcellsize,IKIND)+1,
-     &                   int((zpos-gfarleft(3))/gcellsize,IKIND)+1)
+     &                   int((ypos-gfarleft(2))/gcellsize,4)+1,
+     &                   int((zpos-gfarleft(3))/gcellsize,4)+1)
      &                  .ne. 0.0) sample1 = 0._RKIND
                   endif
 c
@@ -179,8 +179,8 @@ c
                   xpos = pleft(1) + (REAL(i,RKIND)-0.5_RKIND)*pcellsize
                   zpos = pleft(3) + (REAL(j,RKIND)-0.5_RKIND)*pcellsize
 c
-                  i0 = int((xpos-gfarleft(1))/gcellsize+0.5_RKIND,IKIND)
-                  k0 = int((zpos-gfarleft(3))/gcellsize+0.5_RKIND,IKIND)
+                  i0 = int((xpos-gfarleft(1))/gcellsize+0.5_RKIND,4)
+                  k0 = int((zpos-gfarleft(3))/gcellsize+0.5_RKIND,4)
 c
                   dx = REAL(i0,RKIND) - (xpos - gfarleft(1))/gcellsize
      &                 + 0.5_RKIND
@@ -194,8 +194,8 @@ c
 c
                   if (iflag .eq. 1) then
                     if (flaggrid(
-     &                   int((xpos-gfarleft(1))/gcellsize,IKIND)+1,n,
-     &                   int((zpos-gfarleft(3))/gcellsize,IKIND)+1)
+     &                   int((xpos-gfarleft(1))/gcellsize,4)+1,n,
+     &                   int((zpos-gfarleft(3))/gcellsize,4)+1)
      &                  .ne. 0._RKIND) sample1 = 0._RKIND
                   endif
 c
@@ -233,8 +233,8 @@ c
                   xpos = pleft(1) + (REAL(i,RKIND)-0.5)*pcellsize
                   ypos = pleft(2) + (REAL(j,RKIND)-0.5)*pcellsize
 c
-                  i0 = int((xpos-gfarleft(1))/gcellsize+0.5_RKIND,IKIND)
-                  j0 = int((ypos-gfarleft(2))/gcellsize+0.5_RKIND,IKIND)
+                  i0 = int((xpos-gfarleft(1))/gcellsize+0.5_RKIND,4)
+                  j0 = int((ypos-gfarleft(2))/gcellsize+0.5_RKIND,4)
 c
                   dx = REAL(i0,RKIND) - (xpos - gfarleft(1))/gcellsize
      &                 + 0.5_RKIND
@@ -248,8 +248,8 @@ c
 c
                   if (iflag .eq. 1) then
                     if (flaggrid(
-     &                   int((xpos-gfarleft(1))/gcellsize,IKIND)+1,
-     &                   int((ypos-gfarleft(2))/gcellsize,IKIND)+1,n)
+     &                   int((xpos-gfarleft(1))/gcellsize,4)+1,
+     &                   int((ypos-gfarleft(2))/gcellsize,4)+1,n)
      &                  .ne. 0._RKIND) sample1 = 0._RKIND
                   endif
 c
@@ -292,9 +292,9 @@ c
                 do i = istart(2)+1, iend(2)
 c
                   j0 = int((pleft(2) + (REAL(i,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(2))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(2))/gcellsize,4) + 1
                   k0 = int((pleft(3) + (REAL(j,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(3))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(3))/gcellsize,4) + 1
 c
                   sample1 = grid1(n,j0,k0)
 c
@@ -327,9 +327,9 @@ c
                 do i = istart(1)+1, iend(1)
 c
                   i0 = int((pleft(1) + (REAL(i,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(1))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(1))/gcellsize,4) + 1
                   k0 = int((pleft(3) + (REAL(j,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(3))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(3))/gcellsize,4) + 1
 c
                   sample1 = grid1(i0,n,k0)
 c
@@ -363,9 +363,9 @@ c
                 do i = istart(1)+1, iend(1)
 c
                   i0 = int((pleft(1) + (REAL(i,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(1))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(1))/gcellsize,4) + 1
                   j0 = int((pleft(2) + (REAL(j,RKIND)-0.5_RKIND)
-     &                 * pcellsize - gfarleft(2))/gcellsize,IKIND) + 1
+     &                 * pcellsize - gfarleft(2))/gcellsize,4) + 1
 c
                   sample1 = grid1(i0,j0,n)
 c

@@ -26,18 +26,18 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
-                                    Real CloudMachNumber, Real CloudAngularVelocity,
-                                    Real InitialBField, Eint SetTurbulence, Eint CloudType,
-                                    Eint TurbulenceSeed, Eint PutSink, Eint level,
-                                    Eint SetBaryonFields) {
+int grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
+                                   Real CloudMachNumber, Real CloudAngularVelocity,
+                                   Real InitialBField, int SetTurbulence, int CloudType,
+                                   int TurbulenceSeed, int PutSink, int level,
+                                   int SetBaryonFields) {
   /* declarations */
 
-  Eint dim, i, j, k, l, n, size, igrid, activesize;
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
+  int dim, i, j, k, l, n, size, igrid, activesize;
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0;
 
   if (RadiativeTransfer && (MultiSpecies < 1)) {
     enzo::print(stderr, "Grid_PhotonTestInitialize: Radiative Transfer but not MultiSpecies set");
@@ -67,9 +67,9 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     PhotonPackages.clear();
   }
 #endif
-  const Eint idrivex = schema.find_or_zero(DrivingField1);
-  const Eint idrivey = schema.find_or_zero(DrivingField2);
-  const Eint idrivez = schema.find_or_zero(DrivingField3);
+  const int idrivex = schema.find_or_zero(DrivingField1);
+  const int idrivey = schema.find_or_zero(DrivingField2);
+  const int idrivez = schema.find_or_zero(DrivingField3);
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
        VelocityUnits = 1.0;
@@ -352,8 +352,8 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     }
     if (CloudType == 1) {
       k1 = 2, k2 = 4, dk = 1;
-      k1 = Eint(1.0 / CloudRadius);
-      dk = Eint(0.5 / CloudRadius);
+      k1 = int(1.0 / CloudRadius);
+      dk = int(0.5 / CloudRadius);
       k2 = k1 + 8.0 * dk;
     }
     if (CloudType == 2) {
@@ -368,9 +368,9 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     }
     if (CloudType == 4 || CloudType == 6) {
       k1 = 2.0;
-      k2 = enzo::min(34.0, Eint(GridDimension[0] / 10));
+      k2 = enzo::min(34.0, int(GridDimension[0] / 10));
       enzo::print("                GridDimension[0] = {}\n", GridDimension[0]);
-      dk = enzo::max(1.0, Eint((k2 - k1) / 10));
+      dk = enzo::max(1.0, int((k2 - k1) / 10));
     }
     if (CloudType == 7) {
       k1 = 1.0;
@@ -744,7 +744,7 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     printf("XXX Sink Particle in, NumberOfParticles = %" ISYM" \n",NumberOfParticles);
     }*/
 
-  Eint TestMerge = 0;
+  int TestMerge = 0;
   if (TestMerge == 1 && level == 0) {
     double mass_p = 0.05 * enzo::phys::SolarMass;
     mass_p /= MassUnits;
@@ -755,11 +755,11 @@ Eint grid::TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLO
     NumberOfStars = 4;
     //    MaximumParticleNumber = 4;
     this->AllocateNewParticles(NumberOfParticles);
-    for (Eint i = 0; i < 4; i++) {
+    for (int i = 0; i < 4; i++) {
       ParticleMass[i] = den_p;
       ParticleNumber[i] = i;
       ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
-      for (Eint dim = 0; dim < 3; dim++)
+      for (int dim = 0; dim < 3; dim++)
         ParticleVelocity[dim][i] = 0.0;
       ParticleAttribute[0][i] = 0.0;
       ParticleAttribute[1][i] = 0.0;

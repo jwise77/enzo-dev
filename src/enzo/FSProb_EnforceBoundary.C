@@ -28,13 +28,13 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-Eint FSProb::EnforceBoundary(EnzoVector *u) {
+int FSProb::EnforceBoundary(EnzoVector *u) {
   //   if (debug)
   //     printf("Entering FSProb::EnforceBoundary routine\n");
 
   // get information about the vector u, and check against BC dims
-  Eint i, i2, j, j2, k, k2, idx, idx2, idxbc;
-  Eint udims[4], ugh[3][2];
+  int i, i2, j, j2, k, k2, idx, idx2, idxbc;
+  int udims[4], ugh[3][2];
   u->size(&udims[0], &udims[1], &udims[2], &udims[3], &ugh[0][0], &ugh[0][1], &ugh[1][0],
           &ugh[1][1], &ugh[2][0], &ugh[2][1]);
   if (udims[0] != LocDims[0]) {
@@ -58,8 +58,8 @@ Eint FSProb::EnforceBoundary(EnzoVector *u) {
   }
 
   // set some shortcuts for the EnzoVector dimensions, scaling
-  Eint x0len = udims[0] + ugh[0][0] + ugh[0][1];
-  Eint x1len = udims[1] + ugh[1][0] + ugh[1][1];
+  int x0len = udims[0] + ugh[0][0] + ugh[0][1];
+  int x1len = udims[1] + ugh[1][0] + ugh[1][1];
 
   Real *udata = u->GetData(0);
   Real dxa = dx[0] * LenUnits / a;

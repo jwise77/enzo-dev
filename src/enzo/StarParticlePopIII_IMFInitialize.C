@@ -37,7 +37,7 @@ bool InitializePopIIIIMFTable() {
 
   IMFData = new Real[IMF_TABLE_ENTRIES];
 
-  Eint i;
+  int i;
   Real m, m0, dm, total_fn;
 
   dm = log10(PopIIIUpperMassCutoff / PopIIILowerMassCutoff) / (Real)(IMF_TABLE_ENTRIES - 1);
@@ -59,7 +59,7 @@ bool InitializePopIIIIMFTable() {
 
 }  // namespace
 
-Eint StarParticlePopIII_IMFInitialize(void) {
+int StarParticlePopIII_IMFInitialize(void) {
   if (!InitializePopIIIIMFTable())
     return SUCCESS;
 
@@ -71,13 +71,13 @@ Eint StarParticlePopIII_IMFInitialize(void) {
     mt_init(time(NULL));  //+100*MyProcessorNumber);
   else
     mt_init(PopIIIInitialMassFunctionSeed);  //+100*MyProcessorNumber);
-  for (Eint i = 0; i < 1 + PopIIIInitialMassFunctionCalls; i++)
+  for (int i = 0; i < 1 + PopIIIInitialMassFunctionCalls; i++)
     mt_random();
 
   return SUCCESS;
 }
 
-Eint SmartStarPopIII_IMFInitialize(void) {
+int SmartStarPopIII_IMFInitialize(void) {
   if (!InitializePopIIIIMFTable())
     return SUCCESS;
 

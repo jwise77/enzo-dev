@@ -14,10 +14,10 @@
 #define M 7
 #define NSTACK 50
 
-void sort2_int(unsigned long n, Eint arr[], Eint brr[]) {
+void sort2_int(unsigned long n, int arr[], int brr[]) {
   unsigned long i, ir = n, j, k, l = 1;
-  Eint *istack, jstack = 0;
-  Eint a, b, temp;
+  int *istack, jstack = 0;
+  int a, b, temp;
 
   istack = ivector(1, NSTACK);
   for (;;) {

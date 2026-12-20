@@ -57,26 +57,26 @@ c     minsupecoef - coefficient for minimum pressure support (0 - not used)
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
-Eint rk3tvd(Real *repsi, Real *impsi, Real *repsi0, Real *impsi0, Real alpha, Real beta, Eint in,
-            Eint jn, Eint kn, Eint rank, Eint is, Eint ie, Eint js, Eint je, Eint ks, Eint ke,
-            Real dt, Real dx[], Real dy[], Real dz[], Real hmcoef, Eint gravity, double *p);
+int rk3tvd(Real *repsi, Real *impsi, Real *repsi0, Real *impsi0, Real alpha, Real beta, int in,
+           int jn, int kn, int rank, int is, int ie, int js, int je, int ks, int ke, Real dt,
+           Real dx[], Real dy[], Real dz[], Real hmcoef, int gravity, double *p);
 
-Eint rk4(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn, Eint rank, Real dt, Real dx[],
-         Real dy[], Real dz[], double hmcoef);
+int rk4(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, Real dt, Real dx[], Real dy[],
+        Real dz[], double hmcoef);
 
-Eint SchrodingerAddPotential(Real *repsi, Real *impsi, Eint in, Eint jn, Eint kn, Eint rank,
-                             Eint gin, Eint gjn, Eint gkn, Real dt, double hmcoef, Real *p,
-                             Eint start1, Eint start2, Eint start3);
+int SchrodingerAddPotential(Real *repsi, Real *impsi, int in, int jn, int kn, int rank, int gin,
+                            int gjn, int gkn, Real dt, double hmcoef, Real *p, int start1,
+                            int start2, int start3);
 
-Eint grid::SchrodingerSolver(Eint nhy) {
+int grid::SchrodingerSolver(int nhy) {
   /*  Locals */
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
                       enzo::target::AccessMode::kReadWrite);
-  Eint i, j, k;
-  Eint dim;
+  int i, j, k;
+  int dim;
 
   /* fix grid quantities so they are defined to at least 3 dims */
 
@@ -109,7 +109,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   /* Prepare Gravity. */
 
-  Eint GravityOn = 0;
+  int GravityOn = 0;
   if (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity)
     GravityOn = 1;
 #ifdef TRANSFER
@@ -127,7 +127,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   /* Allocate temporary space for Zeus_Hydro. */
 
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
 
   /*   1) Add source terms */
 
@@ -141,8 +141,8 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   // set potential offset
 
-  Eint Offset[MAX_DIMENSION] = {0, 0, 0};
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int Offset[MAX_DIMENSION] = {0, 0, 0};
+  for (int dim = 0; dim < GridRank; dim++) {
     Offset[dim] =
         enzo::nint((CellLeftEdge[dim][0] - GravitatingMassFieldLeftEdge[dim]) / CellWidth[dim][0]);
     //printf("offset %" ISYM " %" ISYM "\n", dim , GravitatingMassFieldDimension[dim]);
@@ -160,7 +160,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   //printf("hmcoef %f \n", hmcoef);
 
-  Eint RePsiNum, ImPsiNum, FDMDensNum;
+  int RePsiNum, ImPsiNum, FDMDensNum;
   RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
   ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
   FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
@@ -201,7 +201,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
     FLOAT potential, auxre, auxim, radius, rsquared, xpos, ypos = 0.0, zpos = 0.0;
     FLOAT r0squared, r0, xh, yh, rproj, worb2;
 
-    Eint n = 0;
+    int n = 0;
 
     r0squared = (PointSourceGravityPosition[0] - 0.5) * (PointSourceGravityPosition[0] - 0.5) +
                 (PointSourceGravityPosition[1] - 0.5) * (PointSourceGravityPosition[1] - 0.5) +
@@ -300,12 +300,12 @@ Eint grid::SchrodingerSolver(Eint nhy) {
   }*/
   // add a few dissipation, dens acts as absorbing layer, only work for FDMCollapse !!
   if (FDMCollapseAbsorbingBoundary) {
-    Eint DensNum;
+    int DensNum;
     Real *dens;
     DensNum = FindField(Density, FieldType, NumberOfBaryonFields);
     dens = BaryonField[DensNum];
 
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       repsi[i] = repsi[i] - repsi[i] * dtFixed * dens[i];
       impsi[i] = impsi[i] - impsi[i] * dtFixed * dens[i];
     }
@@ -313,7 +313,7 @@ Eint grid::SchrodingerSolver(Eint nhy) {
 
   // Update New Density
 
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     d[i] = repsi[i] * repsi[i] + impsi[i] * impsi[i];
   }
 

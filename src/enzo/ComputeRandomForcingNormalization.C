@@ -33,13 +33,13 @@
 /* ======================================================================= */
 /* Function prototypes. */
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
 /* This routine calculates the normalization for Random Forcing on
    level 0 (since this involves communication). */
 
-Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], Eint level,
-                                       TopGridData *MetaData, Real *norm, Real *pTopGridTimeStep) {
+int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], int level,
+                                      TopGridData *MetaData, Real *norm, Real *pTopGridTimeStep) {
   /* Return if this does not concern us */
   if (!RandomForcing)
     return SUCCESS;
@@ -57,13 +57,13 @@ Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], Eint l
   /* Create an array (Grids) of all the grids on level 0. */
 
   HierarchyEntry **Grids;
-  Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+  int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
 
   /* Loop over level 0 grids and compute sums over each of the grids. */
 
-  Eint grid, GlobNum = 9;
+  int grid, GlobNum = 9;
   Real *GlobVal = new Real[GlobNum];
-  for (Eint num = 0; num < GlobNum; num++)
+  for (int num = 0; num < GlobNum; num++)
     GlobVal[num] = 0.0;
   for (grid = 0; grid < NumberOfGrids; grid++)
     if (Grids[grid]->GridData->PrepareRandomForcingNormalization(GlobVal, GlobNum) == FAIL) {
@@ -79,8 +79,8 @@ Eint ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], Eint l
 
   /* Compute normalization. */
 
-  Eint numberOfGridZones = 1;
-  for (Eint dim = 0; dim < MetaData->TopGridRank; dim++)
+  int numberOfGridZones = 1;
+  for (int dim = 0; dim < MetaData->TopGridRank; dim++)
     numberOfGridZones *= MetaData->TopGridDims[dim];
 
   Real dt = LevelArray[level]->GridData->ReturnTimeStep();

@@ -52,8 +52,8 @@
 
 /* Start routine. */
 
-Eint FastFourierTransformSGIMATH(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                                 Eint dir, Eint type) {
+int FastFourierTransformSGIMATH(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                int dir, int type) {
 #if defined(IRIS4) && defined(SGI_MATH)
 
   /* Use SGI's routines.  Note: the direction flag is defined backwards to the

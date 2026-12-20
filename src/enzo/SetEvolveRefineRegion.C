@@ -15,10 +15,10 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint SetEvolveRefineRegion(FLOAT time) {
-  Eint timestep, staticRegion, i;
+int SetEvolveRefineRegion(FLOAT time) {
+  int timestep, staticRegion, i;
   FLOAT a = 1.0, dadt = 0.0, redshift = 0.0;
 
   /* Return if not used */
@@ -137,9 +137,9 @@ Eint SetEvolveRefineRegion(FLOAT time) {
                   RefineRegionLeftEdge[0], RefineRegionLeftEdge[1], RefineRegionLeftEdge[2],
                   RefineRegionRightEdge[0], RefineRegionRightEdge[1], RefineRegionRightEdge[2]);
 
-    for (Eint flag_method = 0; flag_method < MAX_FLAGGING_METHODS; flag_method++) {
+    for (int flag_method = 0; flag_method < MAX_FLAGGING_METHODS; flag_method++) {
       if (CellFlaggingMethod[flag_method] == 12) {
-        for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+        for (int dim = 0; dim < MAX_DIMENSION; dim++) {
           MustRefineRegionLeftEdge[dim] = EvolveRefineRegionLeftEdge[timestep][dim];
           MustRefineRegionRightEdge[dim] = EvolveRefineRegionRightEdge[timestep][dim];
         }

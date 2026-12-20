@@ -40,12 +40,12 @@ class ActiveParticleType_PopIII : public ActiveParticleType {
     return static_cast<ActiveParticleType *>(new ActiveParticleType_PopIII(this));
   }
 
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &supp_data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &supp_data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint InitializeParticleType();
+  static int InitializeParticleType();
   bool IsARadiationSource(FLOAT Time);
-  static Eint CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
-                             Eint particle_index);
+  static int CreateParticle(grid *thisgrid_orig, ActiveParticleFormationData &supp_data,
+                            int particle_index);
   ENABLED_PARTICLE_ID_ACCESSOR
   Real GetMinFormationDensityThreshold(Real /*DensityUnits*/) const { return OverDensityThreshold; }
 

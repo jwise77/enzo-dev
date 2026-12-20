@@ -25,7 +25,7 @@
 
 /* function prototypes */
 
-Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
+int grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -33,8 +33,8 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
 
   /* declarations */
 
-  Eint j, k, dim, index;
-  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  int j, k, dim, index;
+  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   /* if the field has not been allocated yet, do it here */
 
@@ -87,7 +87,7 @@ Eint grid::SetSubgridMarkerFromSubgrid(grid *Subgrid) {
 
   /* Now that there is overlap mark this grid with the subgrid pointer. */
 
-  const Eint nx_sub = SubgridEnd[0] - SubgridStart[0] + 1;
+  const int nx_sub = SubgridEnd[0] - SubgridStart[0] + 1;
   for (k = SubgridStart[2]; k <= SubgridEnd[2]; k++)
     for (j = SubgridStart[1]; j <= SubgridEnd[1]; j++) {
       index = (k * GridDimension[1] + j) * GridDimension[0] + SubgridStart[0];

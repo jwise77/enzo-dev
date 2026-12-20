@@ -15,8 +15,8 @@ struct ChainingMeshLink {
 /* This is the chaining mesh structure declarataion. */
 
 struct ChainingMeshStructure {
-  Eint Rank;
-  Eint Dimension[MAX_DIMENSION];
+  int Rank;
+  int Dimension[MAX_DIMENSION];
   FLOAT LeftEdge[MAX_DIMENSION];
   FLOAT RightEdge[MAX_DIMENSION];
   FLOAT CellSize[MAX_DIMENSION];
@@ -28,7 +28,7 @@ struct ChainingMeshStructure {
 /* This is the declaration for the list of sibling grids. */
 
 struct SiblingGridList {
-  Eint NumberOfSiblings;
+  int NumberOfSiblings;
   grid **GridList;
 };
 

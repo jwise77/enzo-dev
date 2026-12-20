@@ -37,13 +37,13 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC i1, i2, i3, iline, pdim, rank
-        INTG_PREC line(iline)
+        integer(kind=4) i1, i2, i3, iline, pdim, rank
+        integer(kind=4) line(iline)
         logical*1 field(i1, i2, i3)
 c
 c  locals
 c
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
 c=======================================================================

@@ -19,17 +19,17 @@
 #include "global_data.h"
 #include "ReconstructionRoutines.h"
 
-void ppm_quartic(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
+void ppm_quartic(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
 // Input: prim[Neq][ActiveSize+6]
 // Output: p0l,r[Neq+1][ActiveSize+3]
 // note: the first element of p0l and the last element of p0r will not be used
 // in the future.
 {
   Real dap1, da, ap1mam1, amam1, ap1ma, ap2ma, ap2map1, a, ap2, ap1, am1;
-  Eint iprim;
+  int iprim;
 
-  for (Eint field = 0; field < Neq; field++) {
-    for (Eint i = 0; i < ActiveSize + 2; i++) {
+  for (int field = 0; field < Neq; field++) {
+    for (int i = 0; i < ActiveSize + 2; i++) {
       iprim = i + 1;
 
       ap2 = prim[field][iprim + 2];
@@ -64,7 +64,7 @@ void ppm_quartic(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
   }
 }
 
-void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint Neq)
+void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, int ActiveSize, int Neq)
 // prim[Neq][ActiveSize+6]
 // p0l,r[Neq][ActiveSize+3]
 // Reference: Colella & Woodward (1984), Marti & Muller (1996)
@@ -76,9 +76,9 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint 
   Real f0, f0p1, f0m1, f, p_p3, p_m3;
   Real rho_p1, rho_m1, p_p1, p_m1, v_p1, v_m1, p_p2, p_m2, p;
 
-  Eint iprim;
-  Eint ipres = 1;
-  for (Eint i = 0; i < ActiveSize + 1; i++) {
+  int iprim;
+  int ipres = 1;
+  for (int i = 0; i < ActiveSize + 1; i++) {
     iprim = i + 2;
     rho_p1 = prim[iden][iprim + 1];
     rho_m1 = prim[iden][iprim - 1];
@@ -90,7 +90,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint 
     v_p1 = prim[ivx][iprim + 1];
     v_m1 = prim[ivx][iprim - 1];
 
-    for (Eint field = 0; field < Neq; field++) {
+    for (int field = 0; field < Neq; field++) {
       ap2 = prim[field][iprim + 2];
       ap1 = prim[field][iprim + 1];
       a = prim[field][iprim];
@@ -182,7 +182,7 @@ void ppm_dissipation(Real **prim, Real **p0l, Real **p0r, Eint ActiveSize, Eint 
   }
 }
 
-Eint ppm(Real **prim, Real **priml, Real **primr, Eint ActiveSize, Eint Neq) {
+int ppm(Real **prim, Real **priml, Real **primr, int ActiveSize, int Neq) {
   ppm_quartic(prim, priml, primr, ActiveSize, Neq);
   ppm_dissipation(prim, priml, primr, ActiveSize, Neq);
   return SUCCESS;

@@ -25,24 +25,24 @@
 #include "global_data.h"
 #include "SortCompareFunctions.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled_CSS = TRUE;
+static int FirstTimeCalled_CSS = TRUE;
 static MPI_Datatype MPI_StarMoveList;
 #endif
 
 std::int32_t compare_star_proc(const void *a, const void *b);
 std::int32_t compare_star_grid(const void *a, const void *b);
 
-Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &NumberOfReceives,
-                             star_data *&SharedList) {
-  Eint proc;
+int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &NumberOfReceives,
+                            star_data *&SharedList) {
+  int proc;
 
   // In order to call Alltoallv, we need to sort the list by
   // destination processor
 
-  Eint TotalNumberToMove = 0;
+  int TotalNumberToMove = 0;
   for (proc = 0; proc < NumberOfProcessors; proc++)
     TotalNumberToMove += NumberToMove[proc];
   //qsort(SendList, TotalNumberToMove, star_data_size, compare_star_proc);
@@ -51,7 +51,7 @@ Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &Num
   SharedList = NULL;
 
 #ifdef USE_MPI
-  MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
   MPI_Datatype DataTypeByte = MPI_BYTE;
   int Count;
   int SendCount;
@@ -62,7 +62,7 @@ Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &Num
   if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
 
-    Eint i, NumberOfSends;
+    int i, NumberOfSends;
 
     /* Generate a new MPI type corresponding to the StarMoveList data. */
 
@@ -81,11 +81,11 @@ Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &Num
     int *MPI_SendListCount = new int[NumberOfProcessors];
     int *MPI_SendListDisplacements = new int[NumberOfProcessors];
 
-    Eint *RecvListCount = new Eint[NumberOfProcessors];
+    int *RecvListCount = new int[NumberOfProcessors];
     int *MPI_RecvListCount = new int[NumberOfProcessors];
     int *MPI_RecvListDisplacements = new int[NumberOfProcessors];
 
-    Eint jjj;
+    int jjj;
 
     for (jjj = 0; jjj < NumberOfProcessors; jjj++) {
       RecvListCount[jjj] = 0;

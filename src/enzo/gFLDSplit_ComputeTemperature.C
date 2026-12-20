@@ -33,12 +33,12 @@
 /* default constants */
 #define MIN_TEMP 1.0  // minimum temperature [K]
 
-Eint gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) {
+int gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDSplit::ComputeTemperature routine\n");
 
   // get local mesh description
-  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0])
     ENZO_FAIL("Temperature error: x0 vector dims do not match");
@@ -59,8 +59,8 @@ Eint gFLDSplit::ComputeTemperature(Real *TempArr, EnzoVector *u) {
   Real *ec = u->GetData(1);
 
   // Compute the size of the fields
-  Eint size = 1;
-  Eint i, dim;
+  int size = 1;
+  int i, dim;
   for (dim = 0; dim < rank; dim++)
     size *= ArrDims[dim];
 

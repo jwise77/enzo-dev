@@ -26,17 +26,17 @@
 
 // function prototypes
 
-Eint InterpretCommandLine(Eint argc, char *argv[], char *myname, char *ParameterFile[],
-                          char *SubGridParameterFile[]);
-Eint SetParameterDefaults(parmstruct *Parameters);
-Eint ReadParameterFile(FILE *fptr, parmstruct *Parameters);
-Eint InitializePowerSpectrum();
+int InterpretCommandLine(int argc, char *argv[], char *myname, char *ParameterFile[],
+                         char *SubGridParameterFile[]);
+int SetParameterDefaults(parmstruct *Parameters);
+int ReadParameterFile(FILE *fptr, parmstruct *Parameters);
+int InitializePowerSpectrum();
 //int MakePowerSpectrumLookUpTable();
-Eint MakePowerSpectrumLookUpTable(char *);
-Eint GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
-Eint AutomaticSubgridGeneration(parmstruct *Parameters);
-Eint CosmologyReadParameters(FILE *fptr);
-Eint ReadPowerSpectrumParameters(FILE *fptr);
+int MakePowerSpectrumLookUpTable(char *);
+int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters);
+int AutomaticSubgridGeneration(parmstruct *Parameters);
+int CosmologyReadParameters(FILE *fptr);
+int ReadPowerSpectrumParameters(FILE *fptr);
 
 int main(int argc, char *argv[]) {
   // Initialize
@@ -48,7 +48,7 @@ int main(int argc, char *argv[]) {
   char *ParameterFile = NULL, *SubGridParameterFile = NULL;
   FILE *fptr;
 
-  Eint int_argc;
+  int int_argc;
   int_argc = argc;
 
   // Interpret command-line arguments
@@ -128,13 +128,13 @@ int main(int argc, char *argv[]) {
   //      call to MakePowerSpectrumLookUpTable with
   //      Redshift=InitialRedshift.
   char PowerSpectrumFilename[100];
-  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (Eint)Redshift);
+  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (int)Redshift);
   MakePowerSpectrumLookUpTable(PowerSpectrumFilename);
 
   // Generate a look-up table at the initial redshift
 
   Redshift = InitialRedshift;
-  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (Eint)Redshift);
+  enzo::format_to_buf(PowerSpectrumFilename, "PowerSpectrum_z={}.out", (int)Redshift);
   MakePowerSpectrumLookUpTable(PowerSpectrumFilename);
 
   // Generate the fields and particles

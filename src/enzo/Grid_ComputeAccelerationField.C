@@ -28,14 +28,14 @@
 /* function prototypes */
 
 extern "C" void FORTRAN_NAME(comp_accel)(Real *source, Real *dest1, Real *dest2, Real *dest3,
-                                         Eint *ndim, Eint *iflag, Eint *sdim1, Eint *sdim2,
-                                         Eint *sdim3, Eint *ddim1, Eint *ddim2, Eint *ddim3,
-                                         Eint *start1, Eint *start2, Eint *start3, Real *delx,
-                                         Real *dely, Real *delz);
-extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, Eint *ndim,
-                                     Eint *sdim1, Eint *sdim2, Eint *sdim3, Eint *nsmooth);
+                                         int *ndim, int *iflag, int *sdim1, int *sdim2, int *sdim3,
+                                         int *ddim1, int *ddim2, int *ddim3, int *start1,
+                                         int *start2, int *start3, Real *delx, Real *dely,
+                                         Real *delz);
+extern "C" void FORTRAN_NAME(smooth)(Real *source1, Real *source2, Real *source3, int *ndim,
+                                     int *sdim1, int *sdim2, int *sdim3, int *nsmooth);
 
-Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level) {
+int grid::ComputeAccelerationField(int DifferenceType, int level) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -46,7 +46,7 @@ Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level) {
 
   /* declarations */
 
-  Eint dim, size = 1, Offset[MAX_DIMENSION] = {0, 0, 0};
+  int dim, size = 1, Offset[MAX_DIMENSION] = {0, 0, 0};
   Real CellSize[MAX_DIMENSION] = {1, 1, 1};
 
   /* Compute adot/a at time = t+1/2dt (time-centered). */
@@ -78,29 +78,29 @@ Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level) {
     this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
     const Real *d_pot = this->GetDevicePotentialField();
     Real *d_acc = this->GetDeviceAccelSlab();
-    const Eint astride = this->GetAccelFieldStride();
-    const Eint ddim0 = GridDimension[0];
-    const Eint ddim1 = GridDimension[1];
-    const Eint sdim0 = GravitatingMassFieldDimension[0];
-    const Eint sdim1 = GravitatingMassFieldDimension[1];
-    const Eint st0 = Offset[0];
-    const Eint st1 = Offset[1];
-    const Eint st2 = Offset[2];
-    const Eint rank = GridRank;
-    const Eint iflag = DifferenceType;
+    const int astride = this->GetAccelFieldStride();
+    const int ddim0 = GridDimension[0];
+    const int ddim1 = GridDimension[1];
+    const int sdim0 = GravitatingMassFieldDimension[0];
+    const int sdim1 = GravitatingMassFieldDimension[1];
+    const int st0 = Offset[0];
+    const int st1 = Offset[1];
+    const int st2 = Offset[2];
+    const int rank = GridRank;
+    const int iflag = DifferenceType;
     const Real dx = CellSize[0];
     const Real dy = CellSize[1];
     const Real dz = CellSize[2];
-    const Eint dplane = ddim0 * ddim1;
+    const int dplane = ddim0 * ddim1;
     const std::size_t splane = static_cast<std::size_t>(sdim0) * static_cast<std::size_t>(sdim1);
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
-    enzo::exec::parallel_for_1d(size, pol, [=](Eint idx) {
-      const Eint k = idx / dplane;
-      const Eint rem = idx - k * dplane;
-      const Eint j = rem / ddim0;
-      const Eint i = rem - j * ddim0;
+    enzo::exec::parallel_for_1d(size, pol, [=](int idx) {
+      const int k = idx / dplane;
+      const int rem = idx - k * dplane;
+      const int j = rem / ddim0;
+      const int i = rem - j * ddim0;
       const std::size_t sidx = static_cast<std::size_t>(k + st2) * splane +
                                static_cast<std::size_t>(j + st1) * static_cast<std::size_t>(sdim0) +
                                static_cast<std::size_t>(i + st0);
@@ -169,7 +169,7 @@ Eint grid::ComputeAccelerationField(Eint DifferenceType, Eint level) {
 
 #define NO_SMOOTH_ACCEL
 #ifdef SMOOTH_ACCEL
-  Eint nsmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
+  int nsmooth = enzo::max(level - MaximumGravityRefinementLevel, 0);
   if (nsmooth > 0) {
     nsmooth = enzo::nint(0.5 * enzo::pow(RefineBy, nsmooth - 1));
     FORTRAN_NAME(smooth)(AccelerationField[0], AccelerationField[1], AccelerationField[2],

@@ -23,13 +23,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint ProtoSubgrid::ComputeSecondDerivative(Eint CheckDim, Eint &ZeroCrossStrength,
-                                           Eint GridEnds[2][2]) {
+int ProtoSubgrid::ComputeSecondDerivative(int CheckDim, int &ZeroCrossStrength,
+                                          int GridEnds[2][2]) {
   /* Initialize. */
 
   ZeroCrossStrength = 0;
-  Eint i, Strength, Center = (GridDimension[CheckDim] - 1) / 2;
-  Eint ZeroCrossPosition = Center;
+  int i, Strength, Center = (GridDimension[CheckDim] - 1) / 2;
+  int ZeroCrossPosition = Center;
   GridEnds[0][0] = StartIndex[CheckDim];
   GridEnds[1][1] = EndIndex[CheckDim];
 
@@ -48,7 +48,7 @@ Eint ProtoSubgrid::ComputeSecondDerivative(Eint CheckDim, Eint &ZeroCrossStrengt
 
   /* Allocate a new arrays to hold the derivative values. */
 
-  Eint *SecondDerivative = new Eint[GridDimension[CheckDim]];
+  int *SecondDerivative = new int[GridDimension[CheckDim]];
 
   /* Compute d2q/dx2. */
 

@@ -11,8 +11,8 @@
 extern "C" std::int32_t XXMPI_Dims_create(std::int32_t nnodes, std::int32_t ndims,
                                           std::int32_t dims[]);
 
-Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims) {
-  Eint nn, mm, i;
+int Enzo_Dims_create(int nnodes, int ndims, int *dims) {
+  int nn, mm, i;
   double xn, yn, eps, one_third;
 
   /* Check for cubes */
@@ -22,7 +22,7 @@ Eint Enzo_Dims_create(Eint nnodes, Eint ndims, Eint *dims) {
     eps = 0.1;
     xn = ((double)(nnodes)) + eps;
     yn = enzo::pow(xn, one_third);
-    nn = (Eint)(yn);
+    nn = (int)(yn);
     mm = nn * nn * nn;
 
     if (mm == nnodes) {

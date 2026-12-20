@@ -11,7 +11,7 @@
 #include "TopGridData.h"
 #include "EOS.h"
 
-Eint grid::AddSelfGravity(Real coef) {
+int grid::AddSelfGravity(Real coef) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -19,14 +19,14 @@ Eint grid::AddSelfGravity(Real coef) {
   this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons | enzo::target::kAccel,
                       enzo::target::AccessMode::kReadWrite);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
     return FAIL;
   }
 
   if (Coordinate == Cartesian) {
-    Eint i, j, k, igrid;
+    int i, j, k, igrid;
     Real temp1, temp2, gx, gy, gz;
     Real vx, vy, vz, vx_old, vy_old, vz_old;
     for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {

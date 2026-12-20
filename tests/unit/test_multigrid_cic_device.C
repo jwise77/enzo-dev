@@ -59,14 +59,13 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint MultigridSolver(Real *RHS, Real *Solution, Eint Rank, Eint TopDims[], Real &norm, Real &mean,
-                     Eint start_depth, Real tolerance, Eint max_iter);
-Eint MultigridSolverBatch(Eint num_patches, Real *const RHS_in[], Real *const Sol_in[],
-                          const Eint TopDims_in[][MAX_DIMENSION], const Real tol_in[],
-                          Eint max_iter);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int MultigridSolver(Real *RHS, Real *Solution, int Rank, int TopDims[], Real &norm, Real &mean,
+                    int start_depth, Real tolerance, int max_iter);
+int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_in[],
+                         const int TopDims_in[][MAX_DIMENSION], const Real tol_in[], int max_iter);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -86,11 +85,11 @@ double fp_tol() noexcept {
   return (sizeof(Real) == 4) ? 2.0e-3 : 1.0e-6;
 }
 
-std::unique_ptr<grid> make_hydro_grid(Eint nx, Eint ny, Eint nz, FLOAT left[3], FLOAT right[3],
-                                      Eint nfields = 6) {
+std::unique_ptr<grid> make_hydro_grid(int nx, int ny, int nz, FLOAT left[3], FLOAT right[3],
+                                      int nfields = 6) {
   auto g = std::make_unique<grid>();
-  Eint dims[MAX_DIMENSION] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
-                              nz + 2 * NumberOfGhostZones};
+  int dims[MAX_DIMENSION] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
+                             nz + 2 * NumberOfGhostZones};
   g->PrepareGrid(3, dims, left, right, 0);
   g->SetProcessorNumber(MyProcessorNumber);
   g->SetTime(FLOAT(0.0));
@@ -98,7 +97,7 @@ std::unique_ptr<grid> make_hydro_grid(Eint nx, Eint ny, Eint nz, FLOAT left[3], 
   g->SetHydroParameters(Real(0.5), 0, 0, 0);
   g->SetGravityParameters(SubGridIsolated);
 
-  Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS];
+  int field_types[MAX_NUMBER_OF_BARYON_FIELDS];
   field_types[0] = Density;
   field_types[1] = TotalEnergy;
   field_types[2] = InternalEnergy;
@@ -115,14 +114,14 @@ std::unique_ptr<grid> make_hydro_grid(Eint nx, Eint ny, Eint nz, FLOAT left[3], 
   }
   REQUIRE(g->AddFields(field_types, nfields) == SUCCESS);
 
-  const Eint d0 = g->GetGridDimension(0);
-  const Eint d1 = g->GetGridDimension(1);
-  const Eint d2 = g->GetGridDimension(2);
+  const int d0 = g->GetGridDimension(0);
+  const int d1 = g->GetGridDimension(1);
+  const int d2 = g->GetGridDimension(2);
   Real *slab = g->GetBaryonSlabHost();
-  const Eint stride = g->GetBaryonFieldStride();
-  for (Eint k = 0; k < d2; ++k) {
-    for (Eint j = 0; j < d1; ++j) {
-      for (Eint i = 0; i < d0; ++i) {
+  const int stride = g->GetBaryonFieldStride();
+  for (int k = 0; k < d2; ++k) {
+    for (int j = 0; j < d1; ++j) {
+      for (int i = 0; i < d0; ++i) {
         const std::size_t idx =
             (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
         const double x = (static_cast<double>(i) + 0.5) / static_cast<double>(d0);
@@ -159,7 +158,7 @@ std::unique_ptr<grid> make_hydro_grid(Eint nx, Eint ny, Eint nz, FLOAT left[3], 
   return g;
 }
 
-void init_particles_deterministic(grid *g, Eint npart, FLOAT left[3], FLOAT right[3],
+void init_particles_deterministic(grid *g, int npart, FLOAT left[3], FLOAT right[3],
                                   double mig_fraction) {
   g->AllocateNewParticles(npart);
   g->SetNumberOfParticles(npart);
@@ -171,7 +170,7 @@ void init_particles_deterministic(grid *g, Eint npart, FLOAT left[3], FLOAT righ
   Real *vz = g->GetParticleVelocityHost(2);
   Real *pm = g->GetParticleMassHost();
   PINT *pn = g->GetParticleNumberHost();
-  Eint *pt = g->GetParticleTypeHost();
+  int *pt = g->GetParticleTypeHost();
 
   const FLOAT dx = right[0] - left[0];
   const FLOAT dy = right[1] - left[1];
@@ -183,8 +182,8 @@ void init_particles_deterministic(grid *g, Eint npart, FLOAT left[3], FLOAT righ
     rng ^= rng >> 27;
     return static_cast<double>((rng * 2685821657736338717ULL) >> 11) * (1.0 / 9007199254740992.0);
   };
-  const Eint n_mig = static_cast<Eint>(static_cast<double>(npart) * mig_fraction);
-  for (Eint i = 0; i < npart; ++i) {
+  const int n_mig = static_cast<int>(static_cast<double>(npart) * mig_fraction);
+  for (int i = 0; i < npart; ++i) {
     if (i < n_mig) {
       /* Place outside right[0] (within domain [0,1]) to trigger migration. */
       px[i] = right[0] + static_cast<FLOAT>(0.02 + 0.15 * next_u());
@@ -223,10 +222,10 @@ void test_brick_batch() {
       Real(1e30), pol,
       [=](const enzo::exec::BrickDescriptor &bd, const enzo::amr::PatchDescriptor &pd) -> Real {
         Real m = Real(1e30);
-        const Eint d0 = pd.dims[0], d1 = pd.dims[1];
-        for (Eint k = bd.k0; k < bd.k0 + bd.nk; ++k) {
-          for (Eint j = bd.j0; j < bd.j0 + bd.nj; ++j) {
-            for (Eint i = bd.i0; i < bd.i0 + bd.ni; ++i) {
+        const int d0 = pd.dims[0], d1 = pd.dims[1];
+        for (int k = bd.k0; k < bd.k0 + bd.nk; ++k) {
+          for (int j = bd.j0; j < bd.j0 + bd.nj; ++j) {
+            for (int i = bd.i0; i < bd.i0 + bd.ni; ++i) {
               const std::size_t idx =
                   (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
               const Real v = pd.baryon_slab[idx];
@@ -241,10 +240,10 @@ void test_brick_batch() {
       0.0, pol,
       [=](const enzo::exec::BrickDescriptor &bd, const enzo::amr::PatchDescriptor &pd) -> double {
         double s = 0.0;
-        const Eint d0 = pd.dims[0], d1 = pd.dims[1];
-        for (Eint k = bd.k0; k < bd.k0 + bd.nk; ++k) {
-          for (Eint j = bd.j0; j < bd.j0 + bd.nj; ++j) {
-            for (Eint i = bd.i0; i < bd.i0 + bd.ni; ++i) {
+        const int d0 = pd.dims[0], d1 = pd.dims[1];
+        for (int k = bd.k0; k < bd.k0 + bd.nk; ++k) {
+          for (int j = bd.j0; j < bd.j0 + bd.nj; ++j) {
+            for (int i = bd.i0; i < bd.i0 + bd.ni; ++i) {
               const std::size_t idx =
                   (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
               s += static_cast<double>(pd.baryon_slab[idx]);
@@ -307,7 +306,7 @@ void test_amr_d2d_and_flagging() {
   SlopeFlaggingFields[0] = INT_UNDEFINED;
   MinimumSlopeForRefinement[0] = Real(0.05);
   sib0->ClearFlaggingField();
-  const Eint nflag_slope = sib0->FlagCellsToBeRefinedBySlope();
+  const int nflag_slope = sib0->FlagCellsToBeRefinedBySlope();
   REQUIRE(nflag_slope > 0);
   sib0->DeleteFlaggingField();
 
@@ -315,7 +314,7 @@ void test_amr_d2d_and_flagging() {
   MinimumMassForRefinement[0] = Real(0.0);
   MinimumMassForRefinementLevelExponent[0] = Real(0.0);
   sib0->ClearFlaggingField();
-  Eint nflag_mass = 0;
+  int nflag_mass = 0;
   REQUIRE(sib0->SetFlaggingField(nflag_mass, 0) == SUCCESS);
   REQUIRE(nflag_mass == sib0->GetGridSize());
   sib0->DeleteFlaggingField();
@@ -335,7 +334,7 @@ void test_batched_cfl() {
   for (int m = 0; m < 3; ++m) {
     HydroMethod = methods[m];
     UseMHD = (methods[m] == MHD_RK) ? TRUE : FALSE;
-    const Eint nf = (methods[m] == MHD_RK) ? 10 : 6;
+    const int nf = (methods[m] == MHD_RK) ? 10 : 6;
     auto g0 = make_hydro_grid(16, 16, 16, l0, r0, nf);
     auto g1 = make_hydro_grid(16, 16, 16, l1, r1, nf);
     HierarchyEntry h0{}, h1{};
@@ -365,7 +364,7 @@ void test_batched_cfl() {
   UseMHD = FALSE;
 }
 
-void fill_poisson_patch(Eint d0, Eint d1, Eint d2, std::vector<Real> &rhs, std::vector<Real> &sol,
+void fill_poisson_patch(int d0, int d1, int d2, std::vector<Real> &rhs, std::vector<Real> &sol,
                         std::vector<Real> &exact, double amp) {
   const std::size_t sz =
       static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1) * static_cast<std::size_t>(d2);
@@ -378,13 +377,13 @@ void fill_poisson_patch(Eint d0, Eint d1, Eint d2, std::vector<Real> &rhs, std::
   const double h3_inv = static_cast<double>((d0 - 1) * (d1 - 1) * (d2 - 1));
   const double lap_coeff = -kPi * kPi * (1.0 + 1.0 + 1.0);
 
-  for (Eint k = 0; k < d2; ++k) {
+  for (int k = 0; k < d2; ++k) {
     const double z = k * hz;
     const double sz_v = std::sin(kPi * z);
-    for (Eint j = 0; j < d1; ++j) {
+    for (int j = 0; j < d1; ++j) {
       const double y = j * hy;
       const double sy_v = std::sin(kPi * y);
-      for (Eint i = 0; i < d0; ++i) {
+      for (int i = 0; i < d0; ++i) {
         const double x = i * hx;
         const std::size_t idx =
             (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
@@ -406,10 +405,10 @@ void fill_poisson_patch(Eint d0, Eint d1, Eint d2, std::vector<Real> &rhs, std::
 
 void test_multigrid_single_and_20patch() {
   std::printf("[Test 4] MultigridSolver (33^3) & 20-patch MultigridSolverBatch...\n");
-  constexpr Eint kN = 33;
+  constexpr int kN = 33;
   std::vector<Real> rhs, sol, exact;
   fill_poisson_patch(kN, kN, kN, rhs, sol, exact, 1.0);
-  Eint dims[MAX_DIMENSION] = {kN, kN, kN};
+  int dims[MAX_DIMENSION] = {kN, kN, kN};
   Real mg_norm = Real(1e20), mg_mean = Real(1e20);
   const Real tol = (sizeof(Real) == 4) ? Real(2e-4) : Real(2e-6);
   REQUIRE(MultigridSolver(rhs.data(), sol.data(), 3, dims, mg_norm, mg_mean, 0, tol, 20) ==
@@ -425,13 +424,13 @@ void test_multigrid_single_and_20patch() {
   REQUIRE(rel_l2_single < 0.02);
 
   /* 20-patch batch (verifying lifted kMaxBatch > 16 on GPU & CPU!) */
-  constexpr Eint kPatches = 20;
+  constexpr int kPatches = 20;
   std::vector<std::vector<Real>> b_rhs(kPatches), b_sol(kPatches), b_exact(kPatches);
   std::vector<Real *> rhs_ptrs(kPatches), sol_ptrs(kPatches);
-  Eint b_dims[kPatches][MAX_DIMENSION];
+  int b_dims[kPatches][MAX_DIMENSION];
   Real b_tols[kPatches];
-  for (Eint p = 0; p < kPatches; ++p) {
-    const Eint n = (p % 2 == 0) ? 17 : 25;
+  for (int p = 0; p < kPatches; ++p) {
+    const int n = (p % 2 == 0) ? 17 : 25;
     fill_poisson_patch(n, n, n, b_rhs[p], b_sol[p], b_exact[p], 0.5 + 0.05 * p);
     rhs_ptrs[p] = b_rhs[p].data();
     sol_ptrs[p] = b_sol[p].data();
@@ -442,7 +441,7 @@ void test_multigrid_single_and_20patch() {
           SUCCESS);
 
   double max_rel = 0.0;
-  for (Eint p = 0; p < kPatches; ++p) {
+  for (int p = 0; p < kPatches; ++p) {
     double e2 = 0.0, r2 = 0.0;
     for (std::size_t i = 0; i < b_sol[p].size(); ++i) {
       const double d = static_cast<double>(b_sol[p][i]) - static_cast<double>(b_exact[p][i]);
@@ -469,7 +468,7 @@ void test_gravity_cic_kdk_compaction() {
   auto g0 = make_hydro_grid(16, 16, 16, left, right);
   auto g1 = make_hydro_grid(16, 16, 16, left2, right2);
 
-  constexpr Eint kNPart = 4096;
+  constexpr int kNPart = 4096;
   init_particles_deterministic(g0.get(), kNPart, left, right, 0.0);
 
   g0->InitializeGravitatingMassField(RefineBy);
@@ -484,9 +483,9 @@ void test_gravity_cic_kdk_compaction() {
   const auto st_chain0 = enzo::device_pool::stats();
 
   REQUIRE(g0->DepositParticlePositions(g0.get(), FLOAT(0.0), GRAVITATING_MASS_FIELD) == SUCCESS);
-  const Eint gmf_sz = g0->ReturnGravitatingMassFieldDimension(0) *
-                      g0->ReturnGravitatingMassFieldDimension(1) *
-                      g0->ReturnGravitatingMassFieldDimension(2);
+  const int gmf_sz = g0->ReturnGravitatingMassFieldDimension(0) *
+                     g0->ReturnGravitatingMassFieldDimension(1) *
+                     g0->ReturnGravitatingMassFieldDimension(2);
   g0->AllocatePotentialSlab(gmf_sz, true);
   REQUIRE(g0->SolveForPotential(1, FLOAT(0.0)) == SUCCESS);
   REQUIRE(g0->ComputeAccelerations(1) == SUCCESS);
@@ -494,15 +493,15 @@ void test_gravity_cic_kdk_compaction() {
 
   /* Compaction with 0 migrating particles -> 0 B particle D2H! */
   grid *all_grids[2] = {g0.get(), g1.get()};
-  Eint top_dims[3] = {32, 16, 16};
-  Eint layout[3] = {2, 1, 1};
-  Eint gs0[3] = {0, 16, 32};
-  Eint gs1[2] = {0, 16};
-  Eint gs2[2] = {0, 16};
-  Eint *gstart[3] = {gs0, gs1, gs2};
-  Eint gmap[2] = {0, 1};
-  Eint *num_to_move = new Eint[NumberOfProcessors];
-  for (Eint p = 0; p < NumberOfProcessors; ++p)
+  int top_dims[3] = {32, 16, 16};
+  int layout[3] = {2, 1, 1};
+  int gs0[3] = {0, 16, 32};
+  int gs1[2] = {0, 16};
+  int gs2[2] = {0, 16};
+  int *gstart[3] = {gs0, gs1, gs2};
+  int gmap[2] = {0, 1};
+  int *num_to_move = new int[NumberOfProcessors];
+  for (int p = 0; p < NumberOfProcessors; ++p)
     num_to_move[p] = 0;
   particle_data *mig_list = NULL;
 
@@ -536,7 +535,7 @@ void test_gravity_cic_kdk_compaction() {
   }
   REQUIRE(g0->CompactAndExtractMigratingParticles(all_grids, 2, 0, top_dims, num_to_move, mig_list,
                                                   layout, gstart, gmap) == SUCCESS);
-  const Eint nmoved = num_to_move[MyProcessorNumber];
+  const int nmoved = num_to_move[MyProcessorNumber];
   REQUIRE(nmoved > 0 && nmoved < kNPart);
   REQUIRE(g0->ReturnNumberOfParticles() == kNPart - nmoved);
   REQUIRE(g1->CommunicationTransferParticles(all_grids, 2, 1, top_dims, num_to_move, 0, nmoved,
@@ -546,9 +545,9 @@ void test_gravity_cic_kdk_compaction() {
   g0->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   g1->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   double total_mass = 0.0;
-  for (Eint i = 0; i < g0->ReturnNumberOfParticles(); ++i)
+  for (int i = 0; i < g0->ReturnNumberOfParticles(); ++i)
     total_mass += static_cast<double>(g0->GetParticleMassHost()[i]);
-  for (Eint i = 0; i < g1->ReturnNumberOfParticles(); ++i)
+  for (int i = 0; i < g1->ReturnNumberOfParticles(); ++i)
     total_mass += static_cast<double>(g1->GetParticleMassHost()[i]);
   REQUIRE(std::abs(total_mass - 1.0) < 1e-4);
 
@@ -570,18 +569,18 @@ void run_benchmark() {
   DualEnergyFormalism = TRUE;
 
   /* 8 patches of 32^3 active (GMF ~ 44^3) + 262,144 total particles (32,768 / patch). */
-  constexpr Eint kNPatches = 8;
-  constexpr Eint kN = 32;
-  constexpr Eint kPartPerPatch = 32768;
+  constexpr int kNPatches = 8;
+  constexpr int kN = 32;
+  constexpr int kPartPerPatch = 32768;
   std::vector<std::unique_ptr<grid>> owned;
   std::vector<grid *> g_ptrs(kNPatches);
   std::vector<HierarchyEntry> entries(kNPatches);
   std::vector<HierarchyEntry *> e_ptrs(kNPatches);
 
-  for (Eint p = 0; p < kNPatches; ++p) {
-    const Eint ix = p & 1;
-    const Eint iy = (p >> 1) & 1;
-    const Eint iz = (p >> 2) & 1;
+  for (int p = 0; p < kNPatches; ++p) {
+    const int ix = p & 1;
+    const int iy = (p >> 1) & 1;
+    const int iz = (p >> 2) & 1;
     FLOAT l[3] = {FLOAT(0.5 * ix), FLOAT(0.5 * iy), FLOAT(0.5 * iz)};
     FLOAT r[3] = {FLOAT(0.5 * (ix + 1)), FLOAT(0.5 * (iy + 1)), FLOAT(0.5 * (iz + 1))};
     auto g = make_hydro_grid(kN, kN, kN, l, r, 6);
@@ -590,9 +589,9 @@ void run_benchmark() {
     g->InitializeGravitatingMassFieldParticles(RefineBy);
     g->ClearGravitatingMassField();
     g->ClearGravitatingMassFieldParticles();
-    const Eint gmf_sz = g->ReturnGravitatingMassFieldDimension(0) *
-                        g->ReturnGravitatingMassFieldDimension(1) *
-                        g->ReturnGravitatingMassFieldDimension(2);
+    const int gmf_sz = g->ReturnGravitatingMassFieldDimension(0) *
+                       g->ReturnGravitatingMassFieldDimension(1) *
+                       g->ReturnGravitatingMassFieldDimension(2);
     g->AllocatePotentialSlab(gmf_sz, true);
     if (enzo::target::gpu_active()) {
       g->RequireOnDevice(enzo::target::kBaryons | enzo::target::kParticles,
@@ -604,13 +603,13 @@ void run_benchmark() {
     owned.push_back(std::move(g));
   }
 
-  Eint top_dims[3] = {64, 64, 64};
-  Eint layout[3] = {2, 2, 2};
-  Eint gs[3] = {0, 32, 64};
-  Eint *gstart[3] = {gs, gs, gs};
-  Eint gmap[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-  std::vector<Eint> nmove(static_cast<std::size_t>(NumberOfProcessors), 0);
-  Eint *num_to_move = nmove.data();
+  int top_dims[3] = {64, 64, 64};
+  int layout[3] = {2, 2, 2};
+  int gs[3] = {0, 32, 64};
+  int *gstart[3] = {gs, gs, gs};
+  int gmap[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+  std::vector<int> nmove(static_cast<std::size_t>(NumberOfProcessors), 0);
+  int *num_to_move = nmove.data();
   particle_data *mig_list = NULL;
 
   auto run_step = [&](double &t_cic, double &t_mg, double &t_acc, double &t_kdk, double &t_cmp,
@@ -621,22 +620,22 @@ void run_benchmark() {
     };
 
     auto t0 = clk::now();
-    for (Eint p = 0; p < kNPatches; ++p) {
+    for (int p = 0; p < kNPatches; ++p) {
       g_ptrs[p]->ClearGravitatingMassField();
       g_ptrs[p]->DepositParticlePositions(g_ptrs[p], FLOAT(0.0), GRAVITATING_MASS_FIELD);
     }
     auto t1 = clk::now();
     grid::SolveForPotentialBatch(g_ptrs.data(), kNPatches, 1, FLOAT(0.0));
     auto t2 = clk::now();
-    for (Eint p = 0; p < kNPatches; ++p) {
+    for (int p = 0; p < kNPatches; ++p) {
       g_ptrs[p]->ComputeAccelerations(1);
     }
     auto t3 = clk::now();
-    for (Eint p = 0; p < kNPatches; ++p) {
+    for (int p = 0; p < kNPatches; ++p) {
       g_ptrs[p]->UpdateParticlePositionsFused(Real(0.0005));
     }
     auto t4 = clk::now();
-    for (Eint p = 0; p < kNPatches; ++p) {
+    for (int p = 0; p < kNPatches; ++p) {
       std::fill(nmove.begin(), nmove.end(), 0);
       g_ptrs[p]->CompactAndExtractMigratingParticles(g_ptrs.data(), kNPatches, p, top_dims,
                                                      num_to_move, mig_list, layout, gstart, gmap);
@@ -688,8 +687,8 @@ int main(int argc, char **argv) {
   int rank_i = 0, size_i = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank_i);
   MPI_Comm_size(MPI_COMM_WORLD, &size_i);
-  MyProcessorNumber = static_cast<Eint>(rank_i);
-  NumberOfProcessors = static_cast<Eint>(size_i);
+  MyProcessorNumber = static_cast<int>(rank_i);
+  NumberOfProcessors = static_cast<int>(size_i);
 #else
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
@@ -698,7 +697,7 @@ int main(int argc, char **argv) {
   TopGridData MetaData;
   SetDefaultGlobalValues(MetaData);
   MetaData.TopGridRank = 3;
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     DomainLeftEdge[d] = FLOAT(0.0);
     DomainRightEdge[d] = FLOAT(1.0);
     MetaData.TopGridDims[d] = 32;

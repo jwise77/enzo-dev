@@ -34,12 +34,12 @@
 
 void DeleteGlobalRadiationSources(void);
 
-Eint StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], Eint level, Star *AllStars) {
+int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level, Star *AllStars) {
   /* If photon test simulation, don't change the radiation sources. */
   if (ProblemType == 50)
     return SUCCESS;
 
-  Eint j, nbins;
+  int j, nbins;
   double Q[MAX_ENERGY_BINS], QTotal;
   Real energies[MAX_ENERGY_BINS];
   Star *cstar;

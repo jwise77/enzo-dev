@@ -29,19 +29,19 @@
 
 /* function prototypes */
 
-Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
-                              FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
-                              FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
-                              FLOAT ProfileWeight[][MAX_PROFILES],
-                              const char *ProfileName[MAX_PROFILES],
-                              AnalyzeClusterParameters *parameters) {
+int grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
+                             FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfBins,
+                             FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
+                             FLOAT ProfileWeight[][MAX_PROFILES],
+                             const char *ProfileName[MAX_PROFILES],
+                             AnalyzeClusterParameters *parameters) {
   /* Return if the data is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint i, j, k, index, m, n, dim;
-  Eint ip, im, jp, jm, kp, km;
+  int i, j, k, index, m, n, dim;
+  int ip, im, jp, jm, kp, km;
   FLOAT radius2, delx, dely, delz, InertiaWeight, radial_vel, AngWeight, velx, vely, velz,
       vel[MAX_DIMENSION], mu, number_density;
   const double SolarMass = enzo::phys::SolarMass, Mpc = enzo::phys::Mpc_cm,
@@ -104,7 +104,7 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
   else
     BoxSize = LengthUnits / Mpc;
 
-  Eint size = 1;
+  int size = 1;
 
   for (dim = 0; dim < GridRank; dim++) {
     CellVolume *= CellWidth[dim][0] * BoxSize;
@@ -128,13 +128,13 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
   /* Find fields: density, total energy, velocity1-3. */
 
   if (NumberOfBaryonFields > 0) {
-    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
     /* Find Multi-species fields. */
 
-    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
     if (MultiSpecies)
       if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -170,7 +170,7 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
 
     /* Check for metallicty. */
 
-    Eint MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+    int MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields);
 
     /* Loop over grid. */
 
@@ -579,7 +579,7 @@ Eint grid::AddToRadialProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadi
   /* Loop over particles. */
 
   dely = delz = 0;
-  Eint StarParticle;
+  int StarParticle;
 
   for (i = 0; i < NumberOfParticles; i++) {
     delx = ParticlePosition[0][i] - SphereCenter[0];

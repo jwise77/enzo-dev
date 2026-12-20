@@ -35,15 +35,15 @@
 
 #ifdef USE_LIBYT
 
-Eint ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, Eint &GridID,
-                            Eint &LocalGridID, FLOAT WriteTime, Eint ParentID, Eint level,
-                            yt_grid *GridInfoArray);
-void ExposeGridHierarchy(Eint NumberOfGrids);
+int ExposeHierarchyToLibyt(TopGridData *MetaData, HierarchyEntry *Grid, int &GridID,
+                           int &LocalGridID, FLOAT WriteTime, int ParentID, int level,
+                           yt_grid *GridInfoArray);
+void ExposeGridHierarchy(int NumberOfGrids);
 void ExportParameterFile(TopGridData *MetaData, FLOAT CurrentTime, FLOAT OldTime, Real dtFixed);
 
 static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
-  if (hdf5type == enzo::hdf5_mem_type<Eint>()) {
-    return enzo::libyt_type<Eint>();
+  if (hdf5type == enzo::hdf5_mem_type<int>()) {
+    return enzo::libyt_type<int>();
   } else if (hdf5type == enzo::hdf5_mem_type<PINT>()) {
     return enzo::libyt_type<PINT>();
   } else if (hdf5type == enzo::hdf5_mem_type<Real>()) {
@@ -59,14 +59,14 @@ static yt_dtype MapHDF5TypeToYTType(hid_t hdf5type) {
 
 #endif
 
-Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                     Eint from_topgrid) {
+int CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                    int from_topgrid) {
 #ifndef USE_LIBYT
   return SUCCESS;
 #else
 
   yt_param_yt *params = (yt_param_yt *)param_yt;
-  Eint i, j;
+  int i, j;
 
   /*
     NumberOfPythonCalls++;
@@ -85,7 +85,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
 
   FLOAT CurrentTime, OldTime;
   Real dtFixed;
-  Eint num_grids, num_local_grids, start_index;
+  int num_grids, num_local_grids, start_index;
   num_grids = num_local_grids = 0;
   start_index = 1;
 
@@ -93,7 +93,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   /* Count the grids */
   /* I think there is a better idiom for this somewhere
        but I couldn't find it, and I think this works     */
-  for (Eint lc = 0; LevelArray[lc] != NULL; lc++) {
+  for (int lc = 0; LevelArray[lc] != NULL; lc++) {
     Temp2 = LevelArray[lc];
     while (Temp2 != NULL) {
       num_grids++;
@@ -169,7 +169,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   params->domain_dimensions[0] = MetaData->TopGridDims[0];
   params->domain_dimensions[1] = MetaData->TopGridDims[1];
   params->domain_dimensions[2] = MetaData->TopGridDims[2];
-  for (Eint d = 2; d > params->dimensionality - 1; d--) {
+  for (int d = 2; d > params->dimensionality - 1; d--) {
     params->domain_dimensions[d] = 1;
   }
 
@@ -203,7 +203,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   std::vector<std::vector<std::string> > active_particles_attributes;
   std::vector<std::vector<hid_t> > active_particles_attributes_hdf5type;
 
-  for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
+  for (int i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];
     active_particles_attributes.emplace_back(
         ActiveParticleTypeToEvaluate->GetParticleAttributeNames());
@@ -270,16 +270,16 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
       ""
 #endif
   };
-  const Eint known_attr_count = static_cast<Eint>(sizeof(attr_name) / sizeof(attr_name[0]));
+  const int known_attr_count = static_cast<int>(sizeof(attr_name) / sizeof(attr_name[0]));
   std::vector<std::string> extra_attr_names;
   if (particle_list[0].num_attr > known_attr_count) {
     extra_attr_names.reserve(
         static_cast<std::size_t>(particle_list[0].num_attr - known_attr_count));
-    for (Eint v = known_attr_count; v < particle_list[0].num_attr; v++) {
+    for (int v = known_attr_count; v < particle_list[0].num_attr; v++) {
       extra_attr_names.push_back(enzo::format("particle_attribute_{}", v - 9));
     }
   }
-  for (Eint v = 0; v < particle_list[0].num_attr; v++) {
+  for (int v = 0; v < particle_list[0].num_attr; v++) {
     if (v < known_attr_count) {
       particle_list[0].attr_list[v].attr_name = attr_name[v];
       particle_list[0].attr_list[v].attr_unit = attr_unit[v];
@@ -293,15 +293,15 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   }
   // Now go back and reset it for index and type
   particle_list[0].attr_list[7].attr_dtype = enzo::libyt_type<PINT>();
-  particle_list[0].attr_list[8].attr_dtype = enzo::libyt_type<Eint>();
+  particle_list[0].attr_list[8].attr_dtype = enzo::libyt_type<int>();
   particle_list[0].coor_x = attr_name[0];
   particle_list[0].coor_y = attr_name[1];
   particle_list[0].coor_z = attr_name[2];
 
   // we need to map hdf5type to yt datatype,
   // since we want to avoid storing yt data type in ParticleAttributeHandler class and causing
-  for (Eint i = 0; i < EnabledActiveParticlesCount; i++) {
-    for (Eint v = 0; v < active_particles_attributes[i].size(); v++) {
+  for (int i = 0; i < EnabledActiveParticlesCount; i++) {
+    for (int v = 0; v < active_particles_attributes[i].size(); v++) {
       particle_list[1 + i].attr_list[v].attr_name = active_particles_attributes[i][v].c_str();
       particle_list[1 + i].attr_list[v].attr_dtype =
           MapHDF5TypeToYTType(active_particles_attributes_hdf5type[i][v]);
@@ -325,7 +325,7 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   yt_field *field_list;
   yt_get_FieldsPtr(&field_list);
 
-  Eint libyt_field_i = 0;
+  int libyt_field_i = 0;
   for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
     /* This will be out of date when/if a new field is added to DataLables.
          *
@@ -422,8 +422,8 @@ Eint CallInSitulibyt(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, E
   yt_get_GridsPtr(&GridInfoArray);
 
   /* These are 1-indexed, so when we access elements we -1 them */
-  Eint GlobalGridID = 1;
-  Eint LocalGridID = 1;
+  int GlobalGridID = 1;
+  int LocalGridID = 1;
   Temp2 = LevelArray[0];
   while (Temp2->NextGridThisLevel != NULL)
     Temp2 = Temp2->NextGridThisLevel; /* ugh: find last in linked list */

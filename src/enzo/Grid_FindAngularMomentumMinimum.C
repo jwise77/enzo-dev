@@ -21,16 +21,16 @@
 #include "Hierarchy.h"
 #include "phys_constants.h"
 
-Real grid::FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, Eint DensNum, Eint Vel1Num,
-                                      Eint Vel2Num, Eint Vel3Num) {
+Real grid::FindAngularMomentumMinimum(FLOAT *cellpos, FLOAT radius, int DensNum, int Vel1Num,
+                                      int Vel2Num, int Vel3Num) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  Eint i = 0, j = 0, k = 0;
+  int i = 0, j = 0, k = 0;
   FLOAT pos[3];
   FLOAT dx = CellWidth[0][0];
   Real AngularMinimum = 1e20;
-  Eint index = 0;
+  int index = 0;
   Real *velx = BaryonField[Vel1Num];
   Real *vely = BaryonField[Vel2Num];
   Real *velz = BaryonField[Vel3Num];

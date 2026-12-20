@@ -12,11 +12,11 @@ EXTERN FLOAT sigma8;
 EXTERN FLOAT PrimordialIndex;
 EXTERN FLOAT Gamma;
 EXTERN FLOAT kcutoff;
-EXTERN Eint RandomSeed;
+EXTERN int RandomSeed;
 EXTERN FLOAT kmin;
 EXTERN FLOAT kmax;
-EXTERN Eint NumberOfkPoints;
-EXTERN Eint PowerSpectrumType;
+EXTERN int NumberOfkPoints;
+EXTERN int PowerSpectrumType;
 
 EXTERN char *PSFileName[2];
 

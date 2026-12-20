@@ -26,8 +26,8 @@
 
 /* function prototypes */
 
-Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
-                               FLOAT WriteTime, Eint RestartDump = FALSE) {
+int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                              FLOAT WriteTime, int RestartDump = FALSE) {
   /* If there is only one proc, then just point the new one at the old one. */
 
   if (NumberOfProcessors == 1 || ParallelRootGridIO == TRUE) {
@@ -40,8 +40,8 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **Ne
   HierarchyEntry *NewHierarchy = new HierarchyEntry;
   *NewHierarchyPointer = NewHierarchy;
 
-  Eint NumberOfInterpolatedFields = 0;
-  Eint Rank, dim, Dims[MAX_DIMENSION], NewDims[MAX_DIMENSION], SendOffset[MAX_DIMENSION],
+  int NumberOfInterpolatedFields = 0;
+  int Rank, dim, Dims[MAX_DIMENSION], NewDims[MAX_DIMENSION], SendOffset[MAX_DIMENSION],
       TempDims[MAX_DIMENSION], StartIndex[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION], CellSize[MAX_DIMENSION];
 
@@ -103,7 +103,7 @@ Eint CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **Ne
     }
     /* Copy grid region. */
 
-    Eint OldProc = OldGrid->ReturnProcessorNumber(), NewProc = NewGrid->ReturnProcessorNumber();
+    int OldProc = OldGrid->ReturnProcessorNumber(), NewProc = NewGrid->ReturnProcessorNumber();
     CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
     //  printf("(%" ISYM"): %" ISYM" --> %" ISYM"\n", MyProcessorNumber, OldProc, NewProc);
     if (MyProcessorNumber == NewProc || MyProcessorNumber == OldProc)

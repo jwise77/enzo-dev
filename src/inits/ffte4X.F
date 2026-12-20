@@ -19,7 +19,7 @@
 #include "../enzo/fortran_types.def"
 
       INTEGER, parameter :: fftkind = RKIND
-      INTEGER, parameter :: fftintk = IKIND
+      INTEGER, parameter :: fftintk = 4
 
 ! the maximum supported 2-d transform length is 65536.
       INTEGER(fftintk), parameter :: nda2=65536
@@ -82,19 +82,19 @@
 
       implicit none
 
-      INTG_PREC :: n, iopt
+      integer(kind=4) :: n, iopt
       CMPLX_PREC :: a(*),b(*)
 
-      INTG_PREC :: i
-      INTG_PREC :: nd
-      INTG_PREC :: n1, n2, m1, m2
-      INTG_PREC :: nw2, nw3, nw4
+      integer(kind=4) :: i
+      integer(kind=4) :: nd
+      integer(kind=4) :: n1, n2, m1, m2
+      integer(kind=4) :: nw2, nw3, nw4
       R_PREC :: dn
 
       CMPLX_PREC :: c((nda2+np)*(nblk+1)+np)
       CMPLX_PREC :: w1(nda2/2+np),w2(nda2/2+np)
       CMPLX_PREC :: ww((nda2+np)*4+np)
-      INTG_PREC :: ip(3),ip1(3),ip2(3)
+      integer(kind=4) :: ip(3),ip1(3),ip2(3)
 
       save w1,w2,ww
 
@@ -164,16 +164,16 @@
 
       implicit none
 
-      INTG_PREC :: n1, n2, m1, m2
+      integer(kind=4) :: n1, n2, m1, m2
       CMPLX_PREC :: a1(n1,*),a2(n2,*),b(n1,*),c(n2+np,*),d(*)
       CMPLX_PREC :: w1(*),w2(*)
       CMPLX_PREC :: ww1(m1,*),ww2(m1,*),ww3(m2,*),ww4(n1/m1,*)
       CMPLX_PREC :: temp
-      INTG_PREC :: ip1(*),ip2(*)
+      integer(kind=4) :: ip1(*),ip2(*)
 
-      INTG_PREC :: i, j
-      INTG_PREC :: ii, jj
-      INTG_PREC :: ij, ik, ir, is, ij0
+      integer(kind=4) :: i, j
+      integer(kind=4) :: ii, jj
+      integer(kind=4) :: ij, ik, ir, is, ij0
 
 !$omp do private(ij,ij0,ir,j,temp)
       do ii = 1,n1,nblk
@@ -241,11 +241,11 @@
 
       implicit none
 
-      INTG_PREC :: n1, n2, m1, m2
+      integer(kind=4) :: n1, n2, m1, m2
       R_PREC :: w1(2,m1,*),w2(2,m1,*),w3(2,m2,*),w4(2,n1/m1,*)
 
-      INTG_PREC :: j, k
-      INTG_PREC :: ir, is
+      integer(kind=4) :: j, k
+      integer(kind=4) :: ir, is
       R_PREC :: pi2, px
 
       pi2 = 8.0_fftkind*atan(1.0_fftkind)
@@ -322,13 +322,13 @@
 
       implicit none
 
-      INTG_PREC :: nx, ny, iopt
+      integer(kind=4) :: nx, ny, iopt
       CMPLX_PREC :: a(*)
       CMPLX_PREC :: b((nda2+np)*(nblk+1)+np)
       CMPLX_PREC :: wx(nda2/2+np),wy(nda2/2+np)
-      INTG_PREC :: lnx(3),lny(3)
+      integer(kind=4) :: lnx(3),lny(3)
 
-      INTG_PREC :: i, nc
+      integer(kind=4) :: i, nc
       R_PREC :: dn
 
       save wx,wy
@@ -370,13 +370,13 @@
 
       implicit none
 
-      INTG_PREC :: nx, ny
+      integer(kind=4) :: nx, ny
       CMPLX_PREC :: a(nx,*),b(ny+np,*),c(*)
       CMPLX_PREC :: wx(*),wy(*)
-      INTG_PREC :: lnx(*),lny(*)
+      integer(kind=4) :: lnx(*),lny(*)
 
-      INTG_PREC :: i, j
-      INTG_PREC :: ii, jj
+      integer(kind=4) :: i, j
+      integer(kind=4) :: ii, jj
 
 !$omp do
       do ii = 1,nx,nblk
@@ -444,13 +444,13 @@
 
       implicit none
 
-      INTG_PREC :: nx, ny, nz, iopt
+      integer(kind=4) :: nx, ny, nz, iopt
       CMPLX_PREC :: a(*)
       CMPLX_PREC :: b((nda3+np)*(nblk+1)+np)
       CMPLX_PREC :: wx(nda3/2+np),wy(nda3/2+np),wz(nda3/2+np)
-      INTG_PREC :: lnx(3),lny(3),lnz(3)
+      integer(kind=4) :: lnx(3),lny(3),lnz(3)
 
-      INTG_PREC :: i, nc
+      integer(kind=4) :: i, nc
       R_PREC :: dn
 
       save wx,wy,wz
@@ -495,13 +495,13 @@
 
       implicit none
 
-      INTG_PREC :: nx, ny, nz
+      integer(kind=4) :: nx, ny, nz
       CMPLX_PREC :: a(nx,ny,*),by(ny+np,*),bz(nz+np,*),c(*)
       CMPLX_PREC :: wx(*),wy(*),wz(*)
-      INTG_PREC :: lnx(*),lny(*),lnz(*)
+      integer(kind=4) :: lnx(*),lny(*),lnz(*)
 
-      INTG_PREC :: i, j, k
-      INTG_PREC :: ii, jj, kk
+      integer(kind=4) :: i, j, k
+      integer(kind=4) :: ii, jj, kk
 
 !$omp do
       do j = 1,ny
@@ -575,13 +575,13 @@
 
       implicit none
 
-      INTG_PREC :: n
-      INTG_PREC :: ip(*)
+      integer(kind=4) :: n
+      integer(kind=4) :: ip(*)
       CMPLX_PREC :: a(*),b(*),w(*)
 
-      INTG_PREC :: j, k, l, m
-      INTG_PREC :: key
-      INTG_PREC :: kp4, kp8
+      integer(kind=4) :: j, k, l, m
+      integer(kind=4) :: key
+      integer(kind=4) :: kp4, kp8
 
       if (ip(1) .ne. 1) then
         kp4 = 2-mod(ip(1)+2,3_fftintk)
@@ -693,7 +693,7 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       CMPLX_PREC :: a(*),b(*),w(*)
 
       if (m .eq. 1) then
@@ -712,7 +712,7 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       CMPLX_PREC :: a(*),b(*),w(*)
 
       if (m .eq. 1) then
@@ -731,7 +731,7 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       CMPLX_PREC :: a(*),b(*),w(*)
 
       if (m .eq. 1) then
@@ -750,7 +750,7 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       CMPLX_PREC :: a(*),b(*),w(*)
 
       if (m .eq. 1) then
@@ -769,12 +769,12 @@
 
       implicit none
 
-      INTG_PREC :: n
+      integer(kind=4) :: n
       CMPLX_PREC :: w(*)
 
-      INTG_PREC :: i, j, k, l
-      INTG_PREC :: ip(3)
-      INTG_PREC :: kp4, kp8
+      integer(kind=4) :: i, j, k, l
+      integer(kind=4) :: ip(3)
+      integer(kind=4) :: kp4, kp8
 
       call factor(n,ip)
 
@@ -791,25 +791,25 @@
 
       do 10 k = 1,kp8
         l = l/8
-        call settbl0(w(j),8_IKIND,l)
+        call settbl0(w(j),8,l)
         j = j+l
    10 continue
 
       do 20 k = 1,ip(3)
         l = l/5
-        call settbl0(w(j),5_IKIND,l)
+        call settbl0(w(j),5,l)
         j = j+l
    20 continue
 
       do 30 k = 1,kp4
         l = l/4
-        call settbl0(w(j),4_IKIND,l)
+        call settbl0(w(j),4,l)
         j = j+l
    30 continue
 
       do 40 k = 1,ip(2)
         l = l/3
-        call settbl0(w(j),3_IKIND,l)
+        call settbl0(w(j),3,l)
         j = j+l
    40 continue
 
@@ -823,9 +823,9 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       R_PREC :: w(2,*)
-      INTG_PREC :: i
+      integer(kind=4) :: i
       R_PREC :: pi2, px
 
       pi2 = 8.0_fftkind*atan(1.0_fftkind)
@@ -846,9 +846,9 @@
 
       implicit none
 
-      INTG_PREC :: n1, n2
+      integer(kind=4) :: n1, n2
       R_PREC :: w(2,n1,*)
-      INTG_PREC :: j, k
+      integer(kind=4) :: j, k
       R_PREC :: pi2, px
 
       pi2 = 8.0_fftkind*atan(1.0_fftkind)
@@ -871,8 +871,8 @@
 
       implicit none
 
-      INTG_PREC :: n, n2
-      INTG_PREC :: ip(*)
+      integer(kind=4) :: n, n2
+      integer(kind=4) :: ip(*)
 
       ip(1) = 0
       ip(2) = 0
@@ -928,10 +928,10 @@
 
       implicit none
 
-      INTG_PREC :: m
+      integer(kind=4) :: m
       R_PREC :: a(2,m,*),b(2,m,*)
 
-      INTG_PREC :: i
+      integer(kind=4) :: i
       R_PREC :: x0, y0, x1, y1
 
       do i = 1,m
@@ -955,10 +955,10 @@
 
       implicit none
 
-      INTG_PREC :: l
+      integer(kind=4) :: l
       R_PREC :: a(2,l,*),b(2,3,*),w(2,*)
 
-      INTG_PREC :: i, j
+      integer(kind=4) :: i, j
       R_PREC :: wr1, wi1, wr2, wi2
       R_PREC :: x0, y0, x1, y1, x2, y2
 
@@ -995,10 +995,10 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       R_PREC :: a(2,m,l,*),b(2,m,3,*),w(2,*)
 
-      INTG_PREC :: i, j
+      integer(kind=4) :: i, j
       R_PREC :: wr1, wi1, wr2, wi2
       R_PREC :: x0, y0, x1, y1, x2, y2
 
@@ -1052,10 +1052,10 @@
 
       implicit none
 
-      INTG_PREC :: l
+      integer(kind=4) :: l
       R_PREC :: a(2,l,*),b(2,4,*),w(2,*)
 
-      INTG_PREC :: j
+      integer(kind=4) :: j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3
 
@@ -1094,10 +1094,10 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       R_PREC :: a(2,m,l,*),b(2,m,4,*),w(2,*)
 
-      INTG_PREC :: i, j
+      integer(kind=4) :: i, j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3
 
@@ -1157,10 +1157,10 @@
 
       implicit none
 
-      INTG_PREC :: l
+      integer(kind=4) :: l
       R_PREC :: a(2,l,*),b(2,5,*),w(2,*)
 
-      INTG_PREC :: j
+      integer(kind=4) :: j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3, wr4, wi4
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3
       R_PREC :: x4, y4, x5, y5, x6, y6, x7, y7
@@ -1225,10 +1225,10 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       R_PREC :: a(2,m,l,*),b(2,m,5,*),w(2,*)
 
-      INTG_PREC :: i, j
+      integer(kind=4) :: i, j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3, wr4, wi4
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3
       R_PREC :: x4, y4, x5, y5, x6, y6, x7, y7
@@ -1330,10 +1330,10 @@
 
       implicit none
 
-      INTG_PREC :: l
+      integer(kind=4) :: l
       R_PREC :: a(2,l,*),b(2,8,*),w(2,*)
 
-      INTG_PREC :: j
+      integer(kind=4) :: j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3, wr4, wi4
       R_PREC :: wr5, wi5, wr6, wi6, wr7, wi7
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3
@@ -1421,10 +1421,10 @@
 
       implicit none
 
-      INTG_PREC :: m, l
+      integer(kind=4) :: m, l
       R_PREC :: a(2,m,l,*),b(2,m,8,*),w(2,*)
 
-      INTG_PREC :: i, j
+      integer(kind=4) :: i, j
       R_PREC :: wr1, wi1, wr2, wi2, wr3, wi3, wr4, wi4
       R_PREC :: wr5, wi5, wr6, wi6, wr7, wi7
       R_PREC :: x0, y0, x1, y1, x2, y2, x3, y3

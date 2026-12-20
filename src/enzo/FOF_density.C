@@ -14,8 +14,8 @@
 
 void density(FOFData &A) {
   Real *r2list;
-  Eint *ngblist;
-  Eint i, k, ii, ind;
+  int *ngblist;
+  int i, k, ii, ind;
   double h, h2, hinv3, wk, u, r;
 
   set_sph_kernel(A);
@@ -51,7 +51,7 @@ void density(FOFData &A) {
       ind = ngblist[k];
       if (r < h) {
         u = r / h;
-        ii = (Eint)(u * KERNEL_TABLE);
+        ii = (int)(u * KERNEL_TABLE);
         if (ii >= KERNEL_TABLE) /* may occur with pgcc for certain optimization levels */
           wk = 0;
         else
@@ -67,7 +67,7 @@ void density(FOFData &A) {
 }
 
 void set_sph_kernel(FOFData &A) {
-  Eint i;
+  int i;
 
   for (i = 0; i <= KERNEL_TABLE; i++)
     A.KernelRad[i] = ((Real)i) / KERNEL_TABLE;

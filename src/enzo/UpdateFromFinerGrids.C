@@ -49,20 +49,20 @@
 
 /* function prototypes */
 
-Eint CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
-                                 Eint NumberOfSubgrids[] = NULL, Eint FluxFlag = FALSE,
-                                 TopGridData *MetaData = NULL);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 #define GRIDS_PER_LOOP 100000
 
-Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrids,
-                          Eint NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
-                          LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData)
+int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
+                         int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                         LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData)
 
 {
   LCAPERF_START("UpdateFromFinerGrids");
 
-  Eint grid1, StartGrid, EndGrid;
+  int grid1, StartGrid, EndGrid;
   HierarchyEntry *NextGrid;
   LevelHierarchyEntry *NextSubgrid;
 
@@ -100,7 +100,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
           NextGrid = Grids[grid1]->NextGridNextLevel;
 #ifdef USE_MPI
-          Eint subgrid = 0;
+          int subgrid = 0;
 #endif
           CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
@@ -152,17 +152,17 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
       if (FluxCorrection) {
         /* Step A (master thread): issue cross-rank MPI flux sends immediately. */
-        std::vector<Eint> local_flux_grids;
+        std::vector<int> local_flux_grids;
         local_flux_grids.reserve(EndGrid - StartGrid);
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
-          const Eint parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+          const int parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
           if (parent_proc == MyProcessorNumber) {
             local_flux_grids.push_back(grid1);
           }
           if (NumberOfProcessors > 1) {
             NextGrid = Grids[grid1]->NextGridNextLevel;
             while (NextGrid != NULL) {
-              const Eint child_proc = NextGrid->GridData->ReturnProcessorNumber();
+              const int child_proc = NextGrid->GridData->ReturnProcessorNumber();
               if (child_proc != parent_proc && child_proc == MyProcessorNumber) {
                 NextGrid->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
                                                                SubgridFluxesRefined);
@@ -172,7 +172,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
             NextEntry = SUBlingList[grid1];
             while (NextEntry != NULL) {
               if (NextEntry->GridHierarchyEntry->ParentGrid != Grids[grid1]) {
-                const Eint sub_proc = NextEntry->GridData->ReturnProcessorNumber();
+                const int sub_proc = NextEntry->GridData->ReturnProcessorNumber();
                 if (sub_proc != parent_proc && sub_proc == MyProcessorNumber) {
                   NextEntry->GridData->GetProjectedBoundaryFluxes(Grids[grid1]->GridData,
                                                                   SubgridFluxesRefined);
@@ -185,7 +185,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 
         /* Step B (OpenMP parallel across local parent grids, or batched GPU level pass):
            process all local subgrids and local SUBlings concurrently while MPI fluxes are in flight. */
-        const Eint nloc_flux = static_cast<Eint>(local_flux_grids.size());
+        const int nloc_flux = static_cast<int>(local_flux_grids.size());
         const bool use_gpu_ufg = enzo::level::LevelPipeline::DeviceOffloadActive();
         bool gpu_ufg_done = false;
         if (use_gpu_ufg && nloc_flux > 0) {
@@ -197,12 +197,12 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_flux > 1 && !use_gpu_ufg) schedule(dynamic, 1)
 #endif
-          for (Eint idx = 0; idx < nloc_flux; idx++) {
-            Eint g1 = local_flux_grids[idx];
+          for (int idx = 0; idx < nloc_flux; idx++) {
+            int g1 = local_flux_grids[idx];
             fluxes LocalFluxRefined;
             InitializeFluxes(&LocalFluxRefined);
             HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
-            Eint loc_sub = 0;
+            int loc_sub = 0;
             while (LocNextGrid != NULL) {
               if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
                 LocNextGrid->GridData->GetProjectedBoundaryFluxes(Grids[g1]->GridData,
@@ -277,13 +277,13 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
       {
         /* Step A (master thread): issue cross-rank MPI parent projections immediately. */
-        std::vector<Eint> local_proj_grids;
-        std::vector<std::pair<Eint, grid *>> local_proj_pairs;
+        std::vector<int> local_proj_grids;
+        std::vector<std::pair<int, grid *>> local_proj_pairs;
         local_proj_grids.reserve(EndGrid - StartGrid);
         for (grid1 = StartGrid; grid1 < EndGrid; grid1++) {
           if (Grids[grid1]->NextGridNextLevel == NULL)
             continue;
-          const Eint parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
+          const int parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
           if (parent_proc == MyProcessorNumber) {
             local_proj_grids.push_back(grid1);
             if (!UseMHDCT) {
@@ -299,7 +299,7 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           if (NumberOfProcessors > 1) {
             NextGrid = Grids[grid1]->NextGridNextLevel;
             while (NextGrid != NULL) {
-              const Eint child_proc = NextGrid->GridData->ReturnProcessorNumber();
+              const int child_proc = NextGrid->GridData->ReturnProcessorNumber();
               if (child_proc != parent_proc && child_proc == MyProcessorNumber) {
                 NextGrid->GridData->ProjectSolutionToParentGrid(*Grids[grid1]->GridData);
               }
@@ -311,12 +311,12 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
          cell boxes when !UseMHDCT, so flatten all (parent, subgrid) pairs to saturate
          threads even on few-parent levels (e.g., Level_00 and Level_04). */
         if (!UseMHDCT) {
-          const Eint npairs = static_cast<Eint>(local_proj_pairs.size());
+          const int npairs = static_cast<int>(local_proj_pairs.size());
           const bool use_gpu_proj = enzo::level::LevelPipeline::DeviceOffloadActive();
           if (use_gpu_proj && npairs > 0) {
             std::vector<grid *> proj_parents(static_cast<std::size_t>(npairs));
             std::vector<grid *> proj_subs(static_cast<std::size_t>(npairs));
-            for (Eint idx = 0; idx < npairs; ++idx) {
+            for (int idx = 0; idx < npairs; ++idx) {
               proj_parents[static_cast<std::size_t>(idx)] =
                   Grids[local_proj_pairs[static_cast<std::size_t>(idx)].first]->GridData;
               proj_subs[static_cast<std::size_t>(idx)] =
@@ -329,28 +329,28 @@ Eint UpdateFromFinerGrids(Eint level, HierarchyEntry *Grids[], Eint NumberOfGrid
           } else {
             if (npairs > 1) {
               std::sort(local_proj_pairs.begin(), local_proj_pairs.end(),
-                        [](const std::pair<Eint, grid *> &a, const std::pair<Eint, grid *> &b) {
+                        [](const std::pair<int, grid *> &a, const std::pair<int, grid *> &b) {
                           return a.second->GetActiveSize() > b.second->GetActiveSize();
                         });
             }
 #ifdef _OPENMP
 #pragma omp parallel for if (npairs > 1) schedule(dynamic, 1)
 #endif
-            for (Eint idx = 0; idx < npairs; idx++) {
-              const Eint g1 = local_proj_pairs[idx].first;
+            for (int idx = 0; idx < npairs; idx++) {
+              const int g1 = local_proj_pairs[idx].first;
               grid *sub = local_proj_pairs[idx].second;
               sub->ProjectSolutionToParentGrid(*Grids[g1]->GridData);
             }
           }
         } else {
-          const Eint nloc_proj = static_cast<Eint>(local_proj_grids.size());
+          const int nloc_proj = static_cast<int>(local_proj_grids.size());
           [[maybe_unused]] const bool use_gpu_proj =
               enzo::level::LevelPipeline::DeviceOffloadActive();
 #ifdef _OPENMP
 #pragma omp parallel for if (nloc_proj > 1 && !use_gpu_proj) schedule(dynamic, 1)
 #endif
-          for (Eint idx = 0; idx < nloc_proj; idx++) {
-            Eint g1 = local_proj_grids[idx];
+          for (int idx = 0; idx < nloc_proj; idx++) {
+            int g1 = local_proj_grids[idx];
             HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
             while (LocNextGrid != NULL) {
               if (LocNextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {

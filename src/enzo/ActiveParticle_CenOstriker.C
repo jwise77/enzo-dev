@@ -25,9 +25,9 @@ Real ActiveParticleType_CenOstriker::MassEjectionFraction = FLOAT_UNDEFINED;
 Real ActiveParticleType_CenOstriker::EnergyToThermalFeedback = FLOAT_UNDEFINED;
 Real ActiveParticleType_CenOstriker::MetalYield = FLOAT_UNDEFINED;
 
-Eint ActiveParticleType_CenOstriker::FeedbackDistTotalCells = INT_UNDEFINED;
-Eint ActiveParticleType_CenOstriker::FeedbackDistRadius = INT_UNDEFINED;
-Eint ActiveParticleType_CenOstriker::FeedbackDistCellStep = INT_UNDEFINED;
+int ActiveParticleType_CenOstriker::FeedbackDistTotalCells = INT_UNDEFINED;
+int ActiveParticleType_CenOstriker::FeedbackDistRadius = INT_UNDEFINED;
+int ActiveParticleType_CenOstriker::FeedbackDistCellStep = INT_UNDEFINED;
 
 bool ActiveParticleType_CenOstriker::JeansMassCriterion = true;
 bool ActiveParticleType_CenOstriker::StochasticStarFormation = false;
@@ -35,7 +35,7 @@ bool ActiveParticleType_CenOstriker::UnigridVelocities = false;
 bool ActiveParticleType_CenOstriker::PhysicalOverdensity = false;
 bool ActiveParticleType_CenOstriker::dtDependence = true;
 
-Eint ActiveParticleType_CenOstriker::InitializeParticleType() {
+int ActiveParticleType_CenOstriker::InitializeParticleType() {
   OverdensityThreshold = StarMakerOverDensityThreshold;
   MassEfficiency = StarMakerMassEfficiency;
   MinimumDynamicalTime = StarMakerMinimumDynamicalTime;
@@ -56,9 +56,9 @@ Eint ActiveParticleType_CenOstriker::InitializeParticleType() {
   return SUCCESS;
 }
 
-Eint ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
-                                                    ActiveParticleFormationData &data,
-                                                    Eint particle_index) {
+int ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
+                                                   ActiveParticleFormationData &data,
+                                                   int particle_index) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadOnly);
@@ -69,8 +69,8 @@ Eint ActiveParticleType_CenOstriker::CreateParticle(grid *thisgrid_orig,
   np->PopulateFromGridParticle(thisgrid_orig, data, particle_index);
   return SUCCESS;
 }
-Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
-                                                       ActiveParticleFormationData &data) {
+int ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
+                                                      ActiveParticleFormationData &data) {
   if (thisgrid_orig != NULL) {
     thisgrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -80,7 +80,7 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
   Real BaryonMass, VelocityDivergence, TotalDensity, DynamicalTime, IsothermalSoundSpeedSquared,
       JeansMass, StarFraction;
   Real SoundSpeedConstant = enzo::phys::isothermal_sound_speed_const;
-  Eint i, j, k, index, offset_y, offset_z;
+  int i, j, k, index, offset_y, offset_z;
 
   Real *density = thisGrid->BaryonField[data.DensNum];
   Real *velx = thisGrid->BaryonField[data.Vel1Num];
@@ -91,8 +91,8 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
 
   bool HasMetalField = (data.MetalNum != -1 || data.ColourNum != -1);
 
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
 
   // Pre-calculate serialized offsets for the 3D data field.  Used for
   // the divergence.
@@ -240,8 +240,8 @@ Eint ActiveParticleType_CenOstriker::EvaluateFormation(grid *thisgrid_orig,
   return SUCCESS;
 }
 
-Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
-                                                      ActiveParticleFormationData &data) {
+int ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
+                                                     ActiveParticleFormationData &data) {
   if (thisGrid_orig != NULL) {
     thisGrid_orig->RequireOnHost(enzo::target::kBaryons | enzo::target::kParticles,
                                  enzo::target::AccessMode::kReadWrite);
@@ -260,7 +260,7 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
       !data.MagneticEnergyStripped && (!enzo::eos::is_zeus_hydro()) && enzo::eos::is_mhd_active();
   Real *bx = NULL, *by = NULL, *bz = NULL;
   if (handle_mhd_here) {
-    Eint B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
+    int B1Num = 0, B2Num = 0, B3Num = 0, PhiNum = 0;
     if (thisGrid->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum) == FAIL) {
       ENZO_FAIL("Error in IdentifyMHDQuantities.");
     }
@@ -281,15 +281,15 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
   FLOAT ystart = thisGrid->CellLeftEdge[1][0];
   FLOAT zstart = thisGrid->CellLeftEdge[2][0];
 
-  Eint npart = thisGrid->NumberOfActiveParticles;
-  Eint GridXSize = thisGrid->GridDimension[0];
-  Eint GridYSize = thisGrid->GridDimension[1];
-  Eint GridZSize = thisGrid->GridDimension[2];
-  Eint NumberOfGhostZones = thisGrid->GridStartIndex[0];
-  Eint GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
-                           thisGrid->GridDimension[2]};
+  int npart = thisGrid->NumberOfActiveParticles;
+  int GridXSize = thisGrid->GridDimension[0];
+  int GridYSize = thisGrid->GridDimension[1];
+  int GridZSize = thisGrid->GridDimension[2];
+  int NumberOfGhostZones = thisGrid->GridStartIndex[0];
+  int GridDimension[3] = {thisGrid->GridDimension[0], thisGrid->GridDimension[1],
+                          thisGrid->GridDimension[2]};
 
-  Eint n, i, j, k, ic, kc, jc, stepk, stepj, cellstep, DistIndex, index;
+  int n, i, j, k, ic, kc, jc, stepk, stepj, cellstep, DistIndex, index;
 
   for (n = 0; n < npart; n++) {
     ActiveParticleType_CenOstriker *particle =
@@ -334,9 +334,9 @@ Eint ActiveParticleType_CenOstriker::EvaluateFeedback(grid *thisGrid_orig,
 
     // Calculate 3D grid indices
 
-    i = Eint((xpos - xstart) / thisGrid->CellWidth[0][0]);
-    j = Eint((ypos - ystart) / thisGrid->CellWidth[1][0]);
-    k = Eint((zpos - zstart) / thisGrid->CellWidth[2][0]);
+    i = int((xpos - xstart) / thisGrid->CellWidth[0][0]);
+    j = int((ypos - ystart) / thisGrid->CellWidth[1][0]);
+    k = int((zpos - zstart) / thisGrid->CellWidth[2][0]);
 
     // Check bounds - if star particle is outside of this grid then give a warning and continue
 

@@ -15,12 +15,12 @@
 #include "EOS.h"
 #include "HydroMHDRiemannCommon.h"
 
-Eint llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Eint ActiveSize) {
+int llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, int ActiveSize) {
   Real Ul[MAX_NUMBER_OF_BARYON_FIELDS], Ur[MAX_NUMBER_OF_BARYON_FIELDS],
       Fl[MAX_NUMBER_OF_BARYON_FIELDS], Fr[MAX_NUMBER_OF_BARYON_FIELDS];
   const Real Zero = 0.0;
 
-  for (Eint n = 0; n < ActiveSize + 1; ++n) {
+  for (int n = 0; n < ActiveSize + 1; ++n) {
     const auto sl = enzo::rk::BuildMHDSideStateEnthalpy(priml, n, Ul, Fl);
     const auto sr = enzo::rk::BuildMHDSideStateEnthalpy(primr, n, Ur, Fr);
 
@@ -28,7 +28,7 @@ Eint llf_mhd(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/, Eint
     const Real am = Max(Zero, -sl.lm, -sr.lm);
     const Real a0 = enzo::max(ap, am);
 
-    for (Eint field = 0; field < NEQ_MHD; ++field) {
+    for (int field = 0; field < NEQ_MHD; ++field) {
       if (field == iPhi) {
         continue;
       }

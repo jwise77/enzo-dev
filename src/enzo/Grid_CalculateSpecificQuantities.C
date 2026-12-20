@@ -26,8 +26,8 @@
 #include "Grid.h"
 #include "phys_constants.h"
 #define N 8
-Eint grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Real *vgas,
-                                       Real msink, Real *vsink, Eint *numpoints) {
+int grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Real *vgas, Real msink,
+                                      Real *vsink, int *numpoints) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -42,7 +42,7 @@ Eint grid::CalculateSpecificQuantities(FLOAT *SinkParticlePos, FLOAT *CLEdge, Re
   double SpecificAngularMomentum[3][N * N * N];
   double SpecificEnergy[N * N * N];
   FLOAT xpos = 0.0, ypos = 0.0, zpos = 0.0;
-  Eint dim = 0, i = 0, j = 0, k = 0, index = 0;
+  int dim = 0, i = 0, j = 0, k = 0, index = 0;
   double Gcode = GravConst * DensityUnits * TimeUnits * TimeUnits;
   /* Set to zero. */
   for (index = 0; index < N * N * N; index++) {

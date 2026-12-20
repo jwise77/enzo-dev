@@ -21,14 +21,14 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
-void intvarC(Real *qslice, Eint in, Eint is, Eint ie, Eint j, Eint isteep, Real *steepen,
-             Eint iflatten, Real *flatten, Real *c1, Real *c2, Real *c3, Real *c4, Real *c5,
-             Real *c6, Real *char1, Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6,
-             Real *qla, Real *qra, Real *ql0, Real *qr0) {
+void intvarC(Real *qslice, int in, int is, int ie, int j, int isteep, Real *steepen, int iflatten,
+             Real *flatten, Real *c1, Real *c2, Real *c3, Real *c4, Real *c5, Real *c6, Real *char1,
+             Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6, Real *qla, Real *qra,
+             Real *ql0, Real *qr0) {
   const Real ft = Real(4.0) / Real(3.0);
-  Eint i, index;
-  const Eint indexm1 = j * in + is - 1;
-  const Eint indexm2 = indexm1 - 1;
+  int i, index;
+  const int indexm1 = j * in + is - 1;
+  const int indexm2 = indexm1 - 1;
   Real qplus, qmnus, qvanl, temp1, temp2, temp3, temp22, temp23;
 
   // Compute average linear slopes (eqn 1.7) and monotonize (eqn 1.8)

@@ -25,7 +25,7 @@
 #include "LevelHierarchy.h"
 
 void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
-  Eint StarType;
+  int StarType;
   if (this->IsUnborn()) {  // unborn
     StarType = enzo::abs(type);
     switch (StarType) {

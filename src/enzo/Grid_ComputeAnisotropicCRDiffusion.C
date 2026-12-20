@@ -33,7 +33,7 @@
 static Real minmod(Real var1, Real var2); /* minmod limiter */
 static Real mcd(Real var1, Real var2);    /* monotonized central diff. limiter */
 
-Eint grid::ComputeAnisotropicCRDiffusion() {
+int grid::ComputeAnisotropicCRDiffusion() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -42,7 +42,7 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
     return SUCCESS;
 
   // Some locals
-  Eint size = 1, idx, i, j, k;
+  int size = 1, idx, i, j, k;
   Real *cr, *Bx, *By, *Bz, B2 = 0.0, crOld, dCRdt, dCRdt_tan, kappa;
   Real dEcrdy_x = 0.0, dEcrdz_x = 0.0, dEcrdx_y = 0.0, dEcrdz_y = 0.0, dEcrdx_z = 0.0,
        dEcrdy_z = 0.0;
@@ -78,7 +78,7 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
   Real *by = scratch.alloc_zeroed<Real>(n_cells);
   Real *bz = scratch.alloc_zeroed<Real>(n_cells);
 
-  const Eint CRNum = ctx.hydro.CR;
+  const int CRNum = ctx.hydro.CR;
   cr = BaryonField[CRNum];
   Bx = BaryonField[ctx.mhd.B1];
   By = BaryonField[ctx.mhd.B2];
@@ -88,9 +88,9 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
       ((double)ctx.units.LengthUnits) * ctx.units.LengthUnits / ((double)ctx.units.TimeUnits);
   kappa = CRkappa / units;  // Constant Kappa Model
 
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
   }
@@ -184,7 +184,7 @@ Eint grid::ComputeAnisotropicCRDiffusion() {
 
       }  // end triple for
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridEnd[dim]--;
   }
 

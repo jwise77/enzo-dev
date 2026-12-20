@@ -32,35 +32,35 @@
 #endif
 #include "CosmologyParameters.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE);
+                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 #ifdef FAST_SIB
-Eint CreateSiblingList(HierarchyEntry **Grids, Eint NumberOfGrids, SiblingGridList *SiblingList,
-                       Eint StaticLevelZero, TopGridData *MetaData, Eint level);
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                         FLOAT When, SiblingGridList **SiblingGridListStorage);
+int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
+                      int StaticLevelZero, TopGridData *MetaData, int level);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When, SiblingGridList **SiblingGridListStorage);
 #else   // !FAST_SIB
-Eint PrepareDensityField(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                         FLOAT When);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When);
 #endif  // end FAST_SIB
 
-Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
-                              HierarchyEntry *TopGrid, TopGridData &MetaData,
-                              ExternalBoundary &Exterior,
+int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
+                             HierarchyEntry *TopGrid, TopGridData &MetaData,
+                             ExternalBoundary &Exterior,
 #ifdef TRANSFER
-                              ImplicitProblemABC *ImplicitSolver,
+                             ImplicitProblemABC *ImplicitSolver,
 #endif
-                              Eint OutputDM) {
+                             int OutputDM) {
 
-  Eint level;
+  int level;
   const Real When = 0.5;
   LevelHierarchyEntry *Temp;
   HierarchyEntry **Grids;
@@ -68,7 +68,7 @@ Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
   /* Determine the parameter name prefix */
 
   char *cptr;
-  Eint DumpNumber;
+  int DumpNumber;
   char DumpName[MAX_LINE_LENGTH];
   char NumberString[MAX_LINE_LENGTH];
   if ((cptr = strstr(ParameterFile, MetaData.DataDumpName))) {
@@ -94,14 +94,14 @@ Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
 
   /* Add the potential field pointer to BaryonField and field names */
 
-  Eint TypesToAdd[] = {GravPotential};
+  int TypesToAdd[] = {GravPotential};
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
       Temp->GridData->AddFields(TypesToAdd, 1);
 
   Exterior.AddField(GravPotential);
 
-  Eint n = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
+  int n = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
   DataLabel[n - 1] = "PotentialField";
 
   /* If we're not using parallel root grid I/O and we're parallel, we
@@ -112,14 +112,14 @@ Eint OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArr
 
   /* Compute the potential field on all levels */
   SiblingGridList *SiblingGridListStorage[MAX_DEPTH_OF_HIERARCHY];
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     SiblingGridListStorage[level] = NULL;
   }
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     if (LevelArray[level] != NULL) {
 #ifdef FAST_SIB
-      Eint NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
+      int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
       SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
       CreateSiblingList(Grids, NumberOfGrids, SiblingList, FALSE, &MetaData, level);
       SiblingGridListStorage[level] = SiblingList;

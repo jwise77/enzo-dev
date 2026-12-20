@@ -25,7 +25,7 @@
 #include "Grid.h"
 #include "EnzoEOS.h"
 
-Eint grid::SetFloor() {
+int grid::SetFloor() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -33,8 +33,8 @@ Eint grid::SetFloor() {
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
-  Eint B1Num = 0, B2Num = 0, B3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int B1Num = 0, B2Num = 0, B3Num = 0;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
@@ -44,10 +44,10 @@ Eint grid::SetFloor() {
   if (HydroMethod == MHD_RK) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const Real ca_min = MaximumAlvenSpeed;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-          Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+          int igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
           Real rho = BaryonField[DensNum][igrid];
           Real Bx = BaryonField[B1Num][igrid];
           Real By = BaryonField[B2Num][igrid];

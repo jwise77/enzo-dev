@@ -30,17 +30,17 @@
 #include "ActiveParticle.h"
 #include "SortCompareFunctions.h"
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumberOfActiveParticles,
-                           Eint ActiveParticleIDToFind,
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], int *GlobalNumberOfActiveParticles,
+                           int ActiveParticleIDToFind,
                            ActiveParticleList<ActiveParticleType> &GlobalList) {
-  Eint i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles,
+  int i, level, type, ap_id, GridNum, LocalNumberOfActiveParticles,
       LocalNumberOfActiveParticlesOnThisLevel, offset;
   ActiveParticleList<ActiveParticleType> LocalActiveParticlesOfThisType,
       LocalActiveParticlesOnThisLevel, ParticlesOnThisProc;
 
   HierarchyEntry **Grids = NULL;
-  Eint NumberOfGrids, *NumberOfActiveParticlesInGrids = NULL;
+  int NumberOfGrids, *NumberOfActiveParticlesInGrids = NULL;
   ActiveParticleType_info *ap_info = NULL;
 
   *GlobalNumberOfActiveParticles = 0;
@@ -61,7 +61,7 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
 
       for (level = 0; level <= MaximumRefinementLevel; level++) {
         NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-        NumberOfActiveParticlesInGrids = new Eint[NumberOfGrids];
+        NumberOfActiveParticlesInGrids = new int[NumberOfGrids];
         LocalNumberOfActiveParticlesOnThisLevel = 0;
 
         /* In a first pass, find the number of active particles on each grid */
@@ -126,14 +126,14 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
     /*                                                */
     /**************************************************/
 
-    Eint *nCount = NULL;
+    int *nCount = NULL;
 
     if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
 
-      nCount = new Eint[NumberOfProcessors];
+      nCount = new int[NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = enzo::mpi_type<Eint>();
+      MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
 
       MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, nCount, 1, DataTypeInt,
                     MPI_COMM_WORLD);
@@ -159,7 +159,7 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], Eint *GlobalNumber
       if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
         /* Construct the MPI packed buffer from the list of local particles */
-        Eint proc, count;
+        int proc, count;
         std::int32_t *displace = new std::int32_t[NumberOfProcessors];
         std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
         std::int32_t total_buffer_size = 0, local_buffer_size = 0, position = 0;

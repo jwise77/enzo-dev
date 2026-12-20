@@ -42,16 +42,16 @@
 #include "macros_and_parameters.h"
 #include "phys_constants.h"
 
-Eint sink_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real *v, Real *w,
-                Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, Eint *procnum, Real *d1, Real *x1,
-                Real *v1, Real *t1, Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
-                Eint *ibuff, Eint *imethod, Real *massthresh, Eint *level, Eint *np, FLOAT *xp,
-                FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp,
-                Eint *type, Eint *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold,
-                Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Eint *typeold,
-                Eint *ctype, Real *jlrefine, Real *temp, Real *JRCT) {
-  Eint i, j, k, index, ii, inew, n, bb, cc, nsinks, closest = 0;
-  Eint xo, yo, zo;
+int sink_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
+               Real *r, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1, Real *v1,
+               Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff,
+               int *imethod, Real *massthresh, int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp,
+               Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, int *type, int *npold,
+               FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
+               Real *mpold, Real *tcpold, Real *tdpold, int *typeold, int *ctype, Real *jlrefine,
+               Real *temp, Real *JRCT) {
+  int i, j, k, index, ii, inew, n, bb, cc, nsinks, closest = 0;
+  int xo, yo, zo;
   Real huge_number = 1e20;
   Real densthresh, maxdens, adddens, ugrid, vgrid, wgrid, my_temp;
   double jeansthresh = 0.0, jlsquared = 0.0, dx2, dist2, nearestdx2;
@@ -77,7 +77,7 @@ Eint sink_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real
   /* Look for existing sink particles */
 
   nsinks = 0;
-  Eint *sink_index = new Eint[10000];
+  int *sink_index = new int[10000];
   for (n = 0; n < *npold; n++)
     if (typeold[n] == *ctype && tcpold[n] > 0 && tdpold[n] == 0)
       sink_index[nsinks++] = n;
@@ -158,7 +158,7 @@ Eint sink_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real
 
   /* Remove deleted particle from sink particle list */
 
-  Eint nRemoved = 0;
+  int nRemoved = 0;
   for (n = 0; n < nsinks; n++) {
     if (mpold[sink_index[n]] <= 0) {
       for (bb = n + 1; bb < nsinks; bb++)

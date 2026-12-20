@@ -21,13 +21,13 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-Eint grid::MoveAllPhotonPackages(Eint NumberOfGrids, grid *FromGrid[]) {
+int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     ENZO_VFAIL("grid::MoveAllPhotonPackages: NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
   }
 
-  Eint TotalNumberOfPackages = NumberOfPhotonPackages;
-  for (Eint gridcount = 0; gridcount < NumberOfGrids; gridcount++)
+  int TotalNumberOfPackages = NumberOfPhotonPackages;
+  for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++)
     TotalNumberOfPackages += FromGrid[gridcount]->NumberOfPhotonPackages;
   if (TotalNumberOfPackages == 0)
     return SUCCESS;
@@ -39,7 +39,7 @@ Eint grid::MoveAllPhotonPackages(Eint NumberOfGrids, grid *FromGrid[]) {
     return SUCCESS;
   }
 
-  for (Eint gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
+  for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
     grid *fg = FromGrid[gridcount];
     if (fg->NumberOfPhotonPackages == 0)
       continue;
@@ -62,7 +62,7 @@ Eint grid::MoveAllPhotonPackages(Eint NumberOfGrids, grid *FromGrid[]) {
   }
 
   NumberOfPhotonPackages = TotalNumberOfPackages;
-  for (Eint gridcount = 0; gridcount < NumberOfGrids; gridcount++)
+  for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++)
     FromGrid[gridcount]->SetNumberOfPhotonPackages(0);
 
   return SUCCESS;

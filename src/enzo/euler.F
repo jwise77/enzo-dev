@@ -48,7 +48,7 @@ c    gravity - gravity flag (0 = off)
 c    grslice - acceleration in this dimension in this slice
 c    i1,i2  - starting and ending addresses for dimension 1
 c    idim   - declared leading dimension of slices
-c    idiff  - INTG_PREC flag for standard artificial diffusion (0 = off)
+c    idiff  - integer(kind=4) flag for standard artificial diffusion (0 = off)
 c    idual  - dual energy formalism flag (0 = off)
 c    j1,j2  - starting and ending addresses for dimension 2
 c    jdim   - declared second dimension of slices
@@ -78,13 +78,13 @@ c
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC ijkn
+        integer(kind=4) ijkn
         parameter (ijkn=MAX_ANY_SINGLE_DIRECTION)
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC gravity, i1, i2, idiff, idim, idual, j1, j2,
+        integer(kind=4) gravity, i1, i2, idiff, idim, idual, j1, j2,
      &         jdim, ncolor
         R_PREC    dt, eta1, eta2, gamma, dfloor
         R_PREC diffcoef(idim,jdim),  dslice(idim,jdim),      dx(idim   ),
@@ -97,7 +97,7 @@ c
 c
 c  local declarations
 c
-        INTG_PREC i, j, n
+        integer(kind=4) i, j, n
         R_PREC qa, qb, qc, frac, uadvect, eold
         R_PREC dnu(ijkn), dnuinv(ijkn), uold(ijkn), pcent(ijkn),
      &       eratio(ijkn), dadx(ijkn),  dddx(ijkn)

@@ -8,8 +8,8 @@
         include 'mpif.h'
 #endif
 
-        INTG_PREC       error_code
-        INTG_PREC       id, ierr
+        integer(kind=4)       error_code
+        integer(kind=4)       id, ierr
 
 #ifdef USE_MPI
         call mpi_comm_rank( MPI_COMM_WORLD, id, ierr )

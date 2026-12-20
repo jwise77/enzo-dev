@@ -26,10 +26,10 @@
 #include "Grid.h"
 #include "phys_constants.h"
 
-Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
-                                          FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
-                                          Real RotatingCylinderLambda,
-                                          Real RotatingCylinderOverdensity) {
+int grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
+                                         FLOAT RotatingCylinderCenterPosition[MAX_DIMENSION],
+                                         Real RotatingCylinderLambda,
+                                         Real RotatingCylinderOverdensity) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -48,13 +48,13 @@ Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   /* declarations */
 
-  Eint cellindex;
+  int cellindex;
 
   FLOAT x, y, z, radius, zdist;
 
   Real sintheta, costheta, omega;
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, MetalNum;
 
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -65,7 +65,7 @@ Eint grid::RotatingCylinderInitializeGrid(FLOAT RotatingCylinderRadius,
 
   /* set fields in the cylinder region */
 
-  Eint i, j, k;
+  int i, j, k;
   Real outside_rho = 0.0, outside_TE = 0.0, outside_GE = 0.0;
 
   outside_rho = BaryonField[DensNum][0];

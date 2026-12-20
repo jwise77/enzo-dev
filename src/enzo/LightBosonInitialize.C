@@ -31,17 +31,17 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData) {
+int LightBosonInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
 
   /* set default parameters */
 
   FLOAT LightBosonCenter = 0.5;  //
-  Eint LightBosonProblemType = 1;
+  int LightBosonProblemType = 1;
 
   /* read input from file */
 

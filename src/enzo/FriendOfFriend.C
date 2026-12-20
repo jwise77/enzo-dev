@@ -15,11 +15,11 @@
 #include <math.h>
 #include "macros_and_parameters.h"
 
-Eint fofi(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l, const Eint &ip, Eint *group,
-          Eint &ng) {
+int fofi(FLOAT *x, FLOAT *y, FLOAT *z, const int &np, const FLOAT &l, const int &ip, int *group,
+         int &ng) {
   FLOAT l2 = l * l;
 
-  for (Eint i = 0; i < np; i++) {
+  for (int i = 0; i < np; i++) {
     if (i == ip || group[i] >= 0)
       continue;
     FLOAT r2 = pow(x[i] - x[ip], 2) + pow(y[i] - y[ip], 2) + pow(z[i] - z[ip], 2);
@@ -32,14 +32,14 @@ Eint fofi(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l, const Ei
   return SUCCESS;
 }
 
-Eint fof(FLOAT *x, FLOAT *y, FLOAT *z, const Eint &np, const FLOAT &l, Eint *group, Eint &ng) {
+int fof(FLOAT *x, FLOAT *y, FLOAT *z, const int &np, const FLOAT &l, int *group, int &ng) {
   if (np <= 1)
     return 1;
 
-  for (Eint i = 0; i < np; i++)
+  for (int i = 0; i < np; i++)
     group[i] = -1;
 
-  for (Eint i = 0; i < np; i++) {
+  for (int i = 0; i < np; i++) {
     if (group[i] >= 0)
       continue;
     group[i] = ng;

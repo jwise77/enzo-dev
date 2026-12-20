@@ -39,15 +39,15 @@
 
 #define NO_DEBUG_ASSIGN
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
 
-Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
-                                  Eint nParticles, LevelHierarchyEntry *LevelArray[]) {
-  Eint LevelMax, SavedGrid, NumberOfGrids = -1, i, level, NumberOfLevelGrids = -1, gridnum;
-  Eint dim;
+int AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
+                                 int nParticles, LevelHierarchyEntry *LevelArray[]) {
+  int LevelMax, SavedGrid, NumberOfGrids = -1, i, level, NumberOfLevelGrids = -1, gridnum;
+  int dim;
 #ifdef USE_MPI
-  Eint GlobalLevelMax = -1, SavedGridOffProc = -1;
+  int GlobalLevelMax = -1, SavedGridOffProc = -1;
 #endif
   HierarchyEntry **LevelGrids = NULL;
   FLOAT *pos, pos1[3];
@@ -107,7 +107,7 @@ Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &Partic
             ParticleList[i]->ReturnID(), pos1[0], pos1[1], pos1[2], LevelMax, SavedGrid)
       }
       grid *OldGrid = ParticleList[i]->ReturnCurrentGrid();
-      Eint ID = ParticleList[i]->ReturnID();
+      int ID = ParticleList[i]->ReturnID();
       NumberOfGrids = GenerateGridArray(LevelArray, LevelMax, &LevelGrids);
 
       OldGrid->RemoveActiveParticle(ID, LevelGrids[SavedGrid]->GridData->ReturnProcessorNumber());
@@ -128,7 +128,7 @@ Eint AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &Partic
       ParticleList[i]->SetPositionPeriod(period);
       // Below this effectively removes the particle from the sending proc.
       grid *OldGrid = ParticleList[i]->ReturnCurrentGrid();
-      Eint ID = ParticleList[i]->ReturnID();
+      int ID = ParticleList[i]->ReturnID();
       OldGrid->RemoveActiveParticle(
           ID, LevelGrids[SavedGridOffProc]->GridData->ReturnProcessorNumber());
       // if this is the receiving proc, add it.

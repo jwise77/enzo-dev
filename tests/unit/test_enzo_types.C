@@ -43,12 +43,12 @@ int main() {
 #endif
 
 #if defined(SMALL_INTS)
-  static_assert(std::is_same_v<enzo::Int, std::int32_t>);
-  static_assert(std::is_same_v<enzo::UInt, std::uint32_t>);
+  static_assert(std::is_same_v<int, std::int32_t>);
+  static_assert(std::is_same_v<unsigned int, std::uint32_t>);
   static_assert(enzo::int_bits == 32);
 #elif defined(LARGE_INTS)
-  static_assert(sizeof(enzo::Int) == 8);
-  static_assert(sizeof(enzo::UInt) == 8);
+  static_assert(sizeof(int) == 8);
+  static_assert(sizeof(unsigned int) == 8);
   static_assert(enzo::int_bits == 64);
 #endif
 
@@ -95,7 +95,7 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::mpi_type<long long>() == MPI_LONG_LONG_INT);
   ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::Real>() != MPI_DATATYPE_NULL);
   ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::Coord>() != MPI_DATATYPE_NULL);
-  ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::Int>() != MPI_DATATYPE_NULL);
+  ENZO_TEST_REQUIRE(enzo::mpi_type<int>() != MPI_DATATYPE_NULL);
   ENZO_TEST_REQUIRE(enzo::mpi_type<enzo::ParticleID>() != MPI_DATATYPE_NULL);
   ENZO_TEST_REQUIRE(enzo::mpi_count(42) == 42);
 #endif
@@ -109,7 +109,7 @@ int main() {
   ENZO_TEST_REQUIRE(enzo::hdf5_file_type<double>() == H5T_IEEE_F64BE);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::Real>() >= 0);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::Coord>() >= 0);
-  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::Int>() >= 0);
+  ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<int>() >= 0);
   ENZO_TEST_REQUIRE(enzo::hdf5_mem_type<enzo::ParticleID>() >= 0);
 #if defined(CONFIG_BFLOAT_4) && !defined(COMPACT_IO)
   ENZO_TEST_REQUIRE(enzo::hdf5_file_real_type() == H5T_IEEE_F64BE);

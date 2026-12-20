@@ -22,8 +22,8 @@
 
 void RecursivelySetParticleCount(HierarchyEntry *GridPoint, PINT *Count);
 
-Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
-                                      TopGridData *MetaData) {
+int TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
+                                     TopGridData *MetaData) {
   if (TracerParticlesAddToRestart == FALSE)
     return SUCCESS;
 
@@ -37,7 +37,7 @@ Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
   //TracerParticleCreationRightEdge= 1 1 1
 
   char line[MAX_LINE_LENGTH];
-  Eint dim;
+  int dim;
 
   // Set default values for parameters
 
@@ -98,7 +98,7 @@ Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
   }
   // Get the global particle count
 
-  Eint LocalNumberOfParticles;
+  int LocalNumberOfParticles;
 
   Temp = TopGrid;
   while (Temp != NULL) {
@@ -139,9 +139,9 @@ Eint TracerParticlesAddToRestart_DoIt(char *filename, HierarchyEntry *TopGrid,
 // 3.5) invert array dimensions
 // 4.) create dataspace, set
 // 5.) close file,space,set.
-void WriteSingleCube(Real *array, Eint Dims[], char *string, Eint dNum, Eint gNum, char *label) {
+void WriteSingleCube(Real *array, int Dims[], char *string, int dNum, int gNum, char *label) {
   hid_t file_id, dataset_id, dataspace_id, float_type_id;
-  constexpr Eint FieldRankOut = 3;
+  constexpr int FieldRankOut = 3;
   hsize_t DimsInv[FieldRankOut];
 
   char filename[64];
@@ -158,7 +158,7 @@ void WriteSingleCube(Real *array, Eint Dims[], char *string, Eint dNum, Eint gNu
     enzo::print(stderr, "ERROR IN ERROR: ignore previous warning.  Opening hdf5 file.\n");
     file_id = H5Fopen(filename, H5F_ACC_RDWR, H5P_DEFAULT);
   }
-  for (Eint moo = 0; moo < FieldRankOut; moo++)
+  for (int moo = 0; moo < FieldRankOut; moo++)
     DimsInv[moo] = Dims[FieldRankOut - moo - 1];
 
   //Create Dataspace

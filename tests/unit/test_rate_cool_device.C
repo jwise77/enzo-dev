@@ -59,12 +59,12 @@
 #include "cooling/RateCoolKernels.h"
 #include "phys_constants.h"
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData);
-Eint InitializeRateData(FLOAT Time);
-Eint GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
-              Real *VelocityUnits, FLOAT Time);
+int SetDefaultGlobalValues(TopGridData &MetaData);
+int InitializeRateData(FLOAT Time);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-void my_exit(Eint status) {
+void my_exit(int status) {
   std::exit(static_cast<int>(status));
 }
 
@@ -82,7 +82,7 @@ double cool_rel_tol() noexcept {
   return (sizeof(Real) == 4) ? 5.0e-4 : 1.0e-8;
 }
 
-void setup_units_and_rates(Eint ms) {
+void setup_units_and_rates(int ms) {
   MultiSpecies = ms;
   RadiativeCooling = 1;
   ComovingCoordinates = 0;
@@ -117,25 +117,25 @@ void setup_units_and_rates(Eint ms) {
 
 struct CoolGridBundle {
   std::unique_ptr<grid> g;
-  Eint nfields = 0;
+  int nfields = 0;
 };
 
-CoolGridBundle build_cool_grid(Eint nx, Eint ny, Eint nz, Eint ms, Real dt_code, bool bimodal_stiff,
+CoolGridBundle build_cool_grid(int nx, int ny, int nz, int ms, Real dt_code, bool bimodal_stiff,
                                bool row_uniform = false) {
   CoolGridBundle b;
   b.g = std::make_unique<grid>();
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
-  Eint dims[3] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
-                  nz + 2 * NumberOfGhostZones};
+  int dims[3] = {nx + 2 * NumberOfGhostZones, ny + 2 * NumberOfGhostZones,
+                 nz + 2 * NumberOfGhostZones};
   b.g->PrepareGrid(3, dims, left, right, 0);
   b.g->SetProcessorNumber(MyProcessorNumber);
   b.g->SetTime(FLOAT(0.0));
   b.g->SetTimeStep(dt_code);
   b.g->SetHydroParameters(Real(0.5), 0, 0, 0);
 
-  Eint ftypes[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint nf = 0;
+  int ftypes[MAX_NUMBER_OF_BARYON_FIELDS];
+  int nf = 0;
   ftypes[nf++] = Density;
   ftypes[nf++] = TotalEnergy;
   ftypes[nf++] = InternalEnergy;
@@ -166,15 +166,15 @@ CoolGridBundle build_cool_grid(Eint nx, Eint ny, Eint nz, Eint ms, Real dt_code,
   Real DU = 1, LU = 1, TU = 1, TimeU = 1, VU = 1;
   REQUIRE(GetUnits(&DU, &LU, &TU, &TimeU, &VU, FLOAT(0.0)) == SUCCESS);
 
-  const Eint d0 = b.g->GetGridDimension(0);
-  const Eint d1 = b.g->GetGridDimension(1);
-  const Eint d2 = b.g->GetGridDimension(2);
+  const int d0 = b.g->GetGridDimension(0);
+  const int d1 = b.g->GetGridDimension(1);
+  const int d2 = b.g->GetGridDimension(2);
   Real *slab = b.g->GetBaryonSlabHost();
-  const Eint stride = b.g->GetBaryonFieldStride();
+  const int stride = b.g->GetBaryonFieldStride();
 
-  for (Eint k = 0; k < d2; ++k) {
-    for (Eint j = 0; j < d1; ++j) {
-      for (Eint i = 0; i < d0; ++i) {
+  for (int k = 0; k < d2; ++k) {
+    for (int j = 0; j < d1; ++j) {
+      for (int i = 0; i < d0; ++i) {
         const std::size_t idx =
             (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
         double n_cgs = 1.0;
@@ -187,8 +187,8 @@ CoolGridBundle build_cool_grid(Eint nx, Eint ny, Eint nz, Eint ms, Real dt_code,
           temp_k = stiff ? 8.0e4 : 3.0e3;
         } else {
           /* Wide sweep across T in [10, 1e8] K and n in [1e-5, 1e11] cm^-3 */
-          const double fx = static_cast<double>(i) / std::max(d0 - 1, Eint(1));
-          const double fy = static_cast<double>(j) / std::max(d1 - 1, Eint(1));
+          const double fx = static_cast<double>(i) / std::max(d0 - 1, int(1));
+          const double fy = static_cast<double>(j) / std::max(d1 - 1, int(1));
           const double log_t = 1.0 + 7.0 * fx; /* 10 .. 1e8 K */
           const double log_n =
               -5.0 + 16.0 * fy; /* 1e-5 .. 1e11 cm^-3 (capped below in rate-only) */
@@ -254,20 +254,20 @@ CoolGridBundle build_cool_grid(Eint nx, Eint ny, Eint nz, Eint ms, Real dt_code,
   return b;
 }
 
-double max_rel_diff_active(grid *a, grid *b, Eint nfields) {
+double max_rel_diff_active(grid *a, grid *b, int nfields) {
   a->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   b->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   const Real *sa = a->GetBaryonSlabHost();
   const Real *sb = b->GetBaryonSlabHost();
-  const Eint stra = a->GetBaryonFieldStride();
-  const Eint strb = b->GetBaryonFieldStride();
-  const Eint d0 = a->GetGridDimension(0);
-  const Eint d1 = a->GetGridDimension(1);
+  const int stra = a->GetBaryonFieldStride();
+  const int strb = b->GetBaryonFieldStride();
+  const int d0 = a->GetGridDimension(0);
+  const int d1 = a->GetGridDimension(1);
   double max_rel = 0.0;
-  for (Eint f = 0; f < nfields; ++f) {
-    for (Eint k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
-      for (Eint j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
-        for (Eint i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
+  for (int f = 0; f < nfields; ++f) {
+    for (int k = a->GetGridStartIndex(2); k <= a->GetGridEndIndex(2); ++k) {
+      for (int j = a->GetGridStartIndex(1); j <= a->GetGridEndIndex(1); ++j) {
+        for (int i = a->GetGridStartIndex(0); i <= a->GetGridEndIndex(0); ++i) {
           const std::size_t idx =
               (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
           const double va = static_cast<double>(sa[static_cast<std::size_t>(f) * stra + idx]);
@@ -283,7 +283,7 @@ double max_rel_diff_active(grid *a, grid *b, Eint nfields) {
 }
 
 void test_case1_rate_cool_6_9_12() {
-  for (Eint ms = 1; ms <= 3; ++ms) {
+  for (int ms = 1; ms <= 3; ++ms) {
     setup_units_and_rates(ms);
     auto g_ref = build_cool_grid(8, 8, 4, ms, Real(1.0e-4), false);
     auto g_ss = build_cool_grid(8, 8, 4, ms, Real(1.0e-4), false);
@@ -321,9 +321,9 @@ void test_case2_split_cool_and_rate() {
 
   /* 2b: equilibrium solve_cool (cool_method = 1 synthetic table & cool_method = 3 Koyama) */
   setup_units_and_rates(0);
-  const Eint nr = CoolData.NumberOfTemperatureBins;
+  const int nr = CoolData.NumberOfTemperatureBins;
   std::vector<Real> eq_tab(nr);
-  for (Eint i = 0; i < nr; ++i) {
+  for (int i = 0; i < nr; ++i) {
     const double logT = std::log10(static_cast<double>(CoolData.TemperatureStart)) +
                         (std::log10(static_cast<double>(CoolData.TemperatureEnd)) -
                          std::log10(static_cast<double>(CoolData.TemperatureStart))) *
@@ -332,8 +332,8 @@ void test_case2_split_cool_and_rate() {
   }
   CoolData.EquilibriumRate = eq_tab.data();
 
-  const Eint methods[2] = {1, 3};
-  for (Eint cm : methods) {
+  const int methods[2] = {1, 3};
+  for (int cm : methods) {
     RadiativeCoolingModel = cm;
     auto g_ref = build_cool_grid(8, 8, 4, 0, Real(1.0e-3), true);
     auto g_ss = build_cool_grid(8, 8, 4, 0, Real(1.0e-3), true);
@@ -395,7 +395,7 @@ void test_case4_persistent_table_residency() {
   const std::uint64_t ups0 = enzo::cooling::table_upload_count();
   const auto st0 = enzo::device_pool::stats();
 
-  for (Eint step = 0; step < 5; ++step) {
+  for (int step = 0; step < 5; ++step) {
     REQUIRE(g.g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
   }
 
@@ -422,7 +422,7 @@ void test_case5_dirty_subset_staging() {
 
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
     std::printf("[CASE 5] Dirty-subset staging (CPU/USM mode no-op check): PASS\n");
-    Eint sub[3] = {0, 1, 2};
+    int sub[3] = {0, 1, 2};
     g.g->StageBaryonSubsetToHost(sub, 3);
     g.g->CommitBaryonSubsetFromHost(sub, 2);
     return;
@@ -439,7 +439,7 @@ void test_case5_dirty_subset_staging() {
 
   const auto st0 = enzo::device_pool::stats();
   /* Stage ONLY 3 fields (0=Density, 1=TotalEnergy, 2=InternalEnergy) out of 15 */
-  const Eint stage_f[3] = {0, 1, 2};
+  const int stage_f[3] = {0, 1, 2};
   g.g->StageBaryonSubsetToHost(stage_f, 3);
   const auto st1 = enzo::device_pool::stats();
 
@@ -449,7 +449,7 @@ void test_case5_dirty_subset_staging() {
 
   /* Mutate field 1 on host and commit ONLY 2 fields (1, 2) back to device */
   hslab[1 * stride + 0] = orig_e0 + Real(1.25);
-  const Eint commit_f[2] = {1, 2};
+  const int commit_f[2] = {1, 2};
   g.g->CommitBaryonSubsetFromHost(commit_f, 2);
   const auto st2 = enzo::device_pool::stats();
 
@@ -474,19 +474,19 @@ void run_benchmark() {
   setup_units_and_rates(2);
   enzo::cooling::SetForceLegacyFortranCooling(false);
 
-  constexpr Eint kNGrids = 8;
-  constexpr Eint kN = 32;
-  constexpr Eint kWarmup = 5;
-  constexpr Eint kTimed = 10;
+  constexpr int kNGrids = 8;
+  constexpr int kN = 32;
+  constexpr int kWarmup = 5;
+  constexpr int kTimed = 10;
 
   std::vector<CoolGridBundle> grids;
   grids.reserve(kNGrids);
-  for (Eint g = 0; g < kNGrids; ++g) {
+  for (int g = 0; g < kNGrids; ++g) {
     grids.push_back(build_cool_grid(kN, kN, kN, 2, Real(5.0e-3), true));
   }
 
-  for (Eint w = 0; w < kWarmup; ++w) {
-    for (Eint g = 0; g < kNGrids; ++g) {
+  for (int w = 0; w < kWarmup; ++w) {
+    for (int g = 0; g < kNGrids; ++g) {
       REQUIRE(grids[g].g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
     }
   }
@@ -494,8 +494,8 @@ void run_benchmark() {
   const auto st0 = enzo::device_pool::stats();
   const auto ups0 = enzo::cooling::table_upload_count();
   const auto t0 = std::chrono::steady_clock::now();
-  for (Eint s = 0; s < kTimed; ++s) {
-    for (Eint g = 0; g < kNGrids; ++g) {
+  for (int s = 0; s < kTimed; ++s) {
+    for (int g = 0; g < kNGrids; ++g) {
       REQUIRE(grids[g].g->SolveRateAndCoolEquations(FALSE) == SUCCESS);
     }
   }
@@ -527,8 +527,8 @@ int main(int argc, char *argv[]) {
   int rank_i = 0, size_i = 1;
   MPI_Comm_rank(MPI_COMM_WORLD, &rank_i);
   MPI_Comm_size(MPI_COMM_WORLD, &size_i);
-  MyProcessorNumber = static_cast<Eint>(rank_i);
-  NumberOfProcessors = static_cast<Eint>(size_i);
+  MyProcessorNumber = static_cast<int>(rank_i);
+  NumberOfProcessors = static_cast<int>(size_i);
 #else
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
@@ -543,7 +543,7 @@ int main(int argc, char *argv[]) {
   TopGridData MetaData;
   SetDefaultGlobalValues(MetaData);
   NumberOfGhostZones = 3;
-  for (Eint d = 0; d < MAX_DIMENSION; ++d) {
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
     DomainLeftEdge[d] = FLOAT(0.0);
     DomainRightEdge[d] = FLOAT(1.0);
   }

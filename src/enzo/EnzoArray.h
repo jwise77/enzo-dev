@@ -4,10 +4,10 @@
 template <typename T>
 class EnzoArray {
  public:
-  EnzoArray(Eint rank, Eint *dims, Eint *start, Eint *end, FLOAT *cell_size = NULL,
-            Eint derived = FALSE) {
+  EnzoArray(int rank, int *dims, int *start, int *end, FLOAT *cell_size = NULL,
+            int derived = FALSE) {
     this->DerivedType = derived;
-    Eint i;
+    int i;
     this->Rank = rank;
 
     for (i = 0; i < MAX_DIMENSION; i++) {
@@ -41,7 +41,7 @@ class EnzoArray {
         delete[] this->Array;
       }
 
-      for (Eint i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++) {
+      for (int i = 0; i < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; i++) {
         if (this->Vector) {
           delete[] this->Vector[i];
         }
@@ -49,12 +49,12 @@ class EnzoArray {
     }
   };
 
-  Eint Rank;                       // number of dimensions
-  Eint Dimension[MAX_DIMENSION];   // total dimensions of all grids
-  Eint StartIndex[MAX_DIMENSION];  // starting index of the active region
-                                   //   (zero based)
-  Eint EndIndex[MAX_DIMENSION];    // stoping index of the active region
-                                   //   (zero based)
+  int Rank;                       // number of dimensions
+  int Dimension[MAX_DIMENSION];   // total dimensions of all grids
+  int StartIndex[MAX_DIMENSION];  // starting index of the active region
+                                  //   (zero based)
+  int EndIndex[MAX_DIMENSION];    // stoping index of the active region
+                                  //   (zero based)
   FLOAT CellWidth[MAX_DIMENSION];
 
   T *Array;
@@ -65,13 +65,13 @@ class EnzoArray {
  private:
   // Super scary variable. If this is true, the destructor will delete
   // the Array and Vector fields.
-  Eint DerivedType;
+  int DerivedType;
 };
 
 #ifndef EnzoArrayFLOAT
 #define EnzoArrayFLOAT EnzoArray<FLOAT>
 #define EnzoArrayFloat EnzoArray<Real>
-#define EnzoArrayInt EnzoArray<Eint>
+#define EnzoArrayInt EnzoArray<int>
 #define EnzoArrayPINT EnzoArray<PINT>
 #define EnzoArrayBool EnzoArray<bool>
 #endif

@@ -39,7 +39,7 @@ void GadgetMakeCoolingTable(void);
 void GadgetReadIonizeParams(const char *fname);
 void GadgetIonizeParamsTable(Real redshift);
 
-Eint InitializeGadgetEquilibriumCoolData(FLOAT Time) {
+int InitializeGadgetEquilibriumCoolData(FLOAT Time) {
   if (debug)
     enzo::print(stderr, "in InitializeGadgetEquilibriumCoolData\n");
 

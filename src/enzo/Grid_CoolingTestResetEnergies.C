@@ -27,7 +27,7 @@
 
 #define DEFAULT_MU 0.6
 
-Eint grid::CoolingTestResetEnergies() {
+int grid::CoolingTestResetEnergies() {
   /* Return if this doesn't concern us. */
 
   if ((ProblemType != 62) || !(TestProblemData.ResetEnergies)) {
@@ -46,7 +46,7 @@ Eint grid::CoolingTestResetEnergies() {
 
   /* declarations */
 
-  Eint i, j, k, index;
+  int i, j, k, index;
   Real temperatureSlope;
   Real mu;
 
@@ -57,21 +57,21 @@ Eint grid::CoolingTestResetEnergies() {
   const auto ctx = this->BuildPhysicsContext(opts);
 
   const Real TemperatureUnits = ctx.units.TemperatureUnits;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint DeNum = ctx.species.De;
-  const Eint HINum = ctx.species.HI;
-  const Eint HIINum = ctx.species.HII;
-  const Eint HeINum = ctx.species.HeI;
-  const Eint HeIINum = ctx.species.HeII;
-  const Eint HeIIINum = ctx.species.HeIII;
-  const Eint HMNum = ctx.species.HM;
-  const Eint H2INum = ctx.species.H2I;
-  const Eint H2IINum = ctx.species.H2II;
-  const Eint DINum = ctx.species.DI;
-  const Eint DIINum = ctx.species.DII;
-  const Eint HDINum = ctx.species.HDI;
+  const int DensNum = ctx.hydro.Dens;
+  const int GENum = ctx.hydro.GE;
+  const int TENum = ctx.hydro.TE;
+  const int DeNum = ctx.species.De;
+  const int HINum = ctx.species.HI;
+  const int HIINum = ctx.species.HII;
+  const int HeINum = ctx.species.HeI;
+  const int HeIINum = ctx.species.HeII;
+  const int HeIIINum = ctx.species.HeIII;
+  const int HMNum = ctx.species.HM;
+  const int H2INum = ctx.species.H2I;
+  const int H2IINum = ctx.species.H2II;
+  const int DINum = ctx.species.DI;
+  const int DIINum = ctx.species.DII;
+  const int HDINum = ctx.species.HDI;
 
   temperatureSlope =
       log10(TestProblemData.MaximumTemperature / TestProblemData.MinimumTemperature) /

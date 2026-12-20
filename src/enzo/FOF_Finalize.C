@@ -40,11 +40,11 @@
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
 
-Eint CommunicationTransferParticles(grid *GridPointer[], Eint NumberOfGrids, Eint TopGridDims[]);
-Eint CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], Eint level,
-                                   bool ParticlesAreLocal, bool SyncNumberOfParticles,
-                                   bool MoveStars, Eint CollectMode);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
+int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
+int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
+                                  bool ParticlesAreLocal, bool SyncNumberOfParticles,
+                                  bool MoveStars, int CollectMode);
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
 
 /* 
    Move all particles on this processor (slab) to the first root grid
@@ -53,7 +53,7 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], 
 */
 
 void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                  Eint FOFOnly) {
+                  int FOFOnly) {
   /* Get enzo units */
 
   Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
@@ -71,7 +71,7 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
 
   MassUnits = (double)DensityUnits * pow(LengthUnits, 3.0) / TopGridDims3;
 
-  Eint dummy, Zero = 0;
+  int dummy, Zero = 0;
   LevelHierarchyEntry *Temp;
 
   for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
@@ -91,7 +91,7 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
     /* Move the particles into their correct grids.  Just like
      RebuildHierarchy. */
 
-    Eint level, n, ngrids = 0;
+    int level, n, ngrids = 0;
 
     for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
       ngrids++;

@@ -22,11 +22,11 @@
 
 #define MT_LEN 624
 
-Eint mt_index;
+int mt_index;
 std::uint64_t mt_buffer[MT_LEN];
 
 void mt_init(unsigned int seed) {
-  Eint i;
+  int i;
 
   srand(seed);
 
@@ -35,7 +35,7 @@ void mt_init(unsigned int seed) {
   mt_index = 0;
 }
 
-Eint mt_save(char *fname) {
+int mt_save(char *fname) {
   FILE *fptr;
 
   if ((fptr = fopen(fname, "w")) == NULL)
@@ -43,7 +43,7 @@ Eint mt_save(char *fname) {
 
   enzo::print(fptr, "{}\n", mt_index);
 
-  for (Eint i = 0; i < MT_LEN; i++)
+  for (int i = 0; i < MT_LEN; i++)
     enzo::print(fptr, "{}\n", mt_buffer[i]);
 
   fclose(fptr);
@@ -51,7 +51,7 @@ Eint mt_save(char *fname) {
   return SUCCESS;
 }
 
-Eint mt_read(char *fname) {
+int mt_read(char *fname) {
   FILE *fptr;
 
   if ((fptr = fopen(fname, "r")) == NULL)
@@ -62,7 +62,7 @@ Eint mt_read(char *fname) {
   fgets(line, MAX_LINE_LENGTH, fptr);
   enzo::scan_values(line, mt_index);
 
-  for (Eint i = 0; i < MT_LEN; i++) {
+  for (int i = 0; i < MT_LEN; i++) {
     fgets(line, MAX_LINE_LENGTH, fptr);
     enzo::scan_values(line, mt_buffer[i]);
   }
@@ -82,9 +82,9 @@ Eint mt_read(char *fname) {
 
 std::uint64_t mt_random() {
   std::uint64_t *b = mt_buffer;
-  Eint idx = mt_index;
+  int idx = mt_index;
   std::uint64_t s;
-  Eint i;
+  int i;
 
   if (idx == MT_LEN * sizeof(std::uint64_t)) {
     idx = 0;

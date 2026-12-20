@@ -22,23 +22,23 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-void fcol(Real *x, Eint n, Eint m, FILE *log_fptr);
+void fcol(Real *x, int n, int m, FILE *log_fptr);
 
 // HDF5 function prototypes
 
-Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint EndIndex[],
-                  Eint BufferOffset[], Real *buffer, Real **tempbuffer, Eint Part, Eint Npart) {
+int ReadGridFile(char *name, int Rank, int Dim[], int StartIndex[], int EndIndex[],
+                 int BufferOffset[], Real *buffer, Real **tempbuffer, int Part, int Npart) {
   hid_t file_id, dset_id, attr_id;
   hid_t file_dsp_id, mem_dsp_id, attr_dsp_id;
   hid_t mem_type_id;
 
   hsize_t xfer_size;
   hsize_t Slab_Dims[4];
-  Eint Slab_Rank;
+  int Slab_Rank;
   hsize_t mem_stride, mem_count;
   hsize_t file_stride[4], file_count[4];
   hsize_t attr_count;
@@ -49,22 +49,22 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   herr_t h5_status;
   herr_t h5_error = -1;
 
-  Eint component_rank_attr;
-  Eint component_size_attr;
-  Eint field_rank_attr;
-  Eint field_dims_attr[3];
+  int component_rank_attr;
+  int component_size_attr;
+  int field_rank_attr;
+  int field_dims_attr[3];
 
-  Eint dim, i, j, k;
+  int dim, i, j, k;
 
-  Eint TempInt;
-  Eint TempIntArray[MAX_DIMENSION];
+  int TempInt;
+  int TempIntArray[MAX_DIMENSION];
 
   FILE *log_fptr;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   char pid[MAX_TASK_TAG_SIZE];
@@ -94,7 +94,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
 
   // Allocate space using Real precision (matches inits/Enzo build precision)
 
-  Eint ii = sizeof(Real);
+  int ii = sizeof(Real);
 
   if (io_log)
     enzo::print(log_fptr, "GR size of inits_type is {}\n", ii);
@@ -136,7 +136,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
     my_exit(EXIT_FAILURE);
   }
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), &component_rank_attr);
   if (io_log)
     enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
   if (h5_status == h5_error) {
@@ -163,7 +163,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
     my_exit(EXIT_FAILURE);
   }
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &component_size_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), &component_size_attr);
   if (io_log)
     enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
   if (h5_status == h5_error) {
@@ -190,7 +190,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
     my_exit(EXIT_FAILURE);
   }
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), &field_rank_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), &field_rank_attr);
   if (io_log)
     enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
   if (h5_status == h5_error) {
@@ -226,7 +226,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
     my_exit(EXIT_FAILURE);
   }
 
-  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<Eint>(), field_dims_attr);
+  h5_status = H5Aread(attr_id, enzo::hdf5_mem_type<int>(), field_dims_attr);
   if (io_log)
     enzo::print(log_fptr, "H5Aread: {}\n", h5_status);
   if (h5_status == h5_error) {
@@ -242,7 +242,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
 
   for (dim = 0; dim < field_rank_attr; dim++) {
     if (io_log)
-      enzo::print(log_fptr, "DIMS {}:  {}\n", dim, (Eint)field_dims_attr[dim]);
+      enzo::print(log_fptr, "DIMS {}:  {}\n", dim, (int)field_dims_attr[dim]);
   }
 
   xfer_size = 1;
@@ -252,7 +252,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   }
 
   if (io_log)
-    enzo::print(log_fptr, "  Grid Elements {}\n", (Eint)xfer_size);
+    enzo::print(log_fptr, "  Grid Elements {}\n", (int)xfer_size);
 
   // Size of ENTIRE array (should be the same)
 
@@ -271,10 +271,10 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   }
 
   if (io_log)
-    enzo::print(log_fptr, "  Extended Rank {}\n", (Eint)Slab_Rank);
+    enzo::print(log_fptr, "  Extended Rank {}\n", (int)Slab_Rank);
   for (dim = 0; dim < Slab_Rank; dim++) {
     if (io_log)
-      enzo::print(log_fptr, "    {}:  {}\n", dim, (Eint)Slab_Dims[dim]);
+      enzo::print(log_fptr, "    {}:  {}\n", dim, (int)Slab_Dims[dim]);
   }
 
   // Error check
@@ -293,7 +293,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
 
   // Compute size of the expected HDF5 field
 
-  Eint size = 1;
+  int size = 1;
 
   for (dim = 0; dim < Rank; dim++)
     size *= (EndIndex[dim] - StartIndex[dim] + 1);
@@ -408,7 +408,7 @@ Eint ReadGridFile(char *name, Eint Rank, Eint Dim[], Eint StartIndex[], Eint End
   }
 
   if (io_log)
-    enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (Eint)xfer_size);
+    enzo::print(log_fptr, "Dump *tempbuffer xfer_size = {}\n", (int)xfer_size);
 
   // If buffer is not defined, then just return w/o clearing (*tempbuffer)
 

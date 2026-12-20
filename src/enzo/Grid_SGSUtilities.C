@@ -42,28 +42,28 @@
  * Sagaut and Grohens (1999) Journal for Num. Meth. in Fluids 31, 1195
  * 
  */
-Eint grid::SGSUtil_FilterFields() {
+int grid::SGSUtil_FilterFields() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
-  Eint size = 1;
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int size = 1;
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= GridDimension[dim];
 
     /* we need the filtered fields in the second ghost zone as well
          * as we need derivatives in first ghost zone */
     if (dim < GridRank) {
-      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 2);
+      StartIndex[dim] = enzo::max(int(0), GridStartIndex[dim] - 2);
       EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 2);
     } else {
       StartIndex[dim] = 0;
@@ -71,40 +71,40 @@ Eint grid::SGSUtil_FilterFields() {
     }
   }
 
-  Eint NumFilteredFields;
+  int NumFilteredFields;
   if (UseMHD)
     NumFilteredFields = 7;
   else
     NumFilteredFields = 4;
 
-  for (Eint m = 0; m < NumFilteredFields; m++)
+  for (int m = 0; m < NumFilteredFields; m++)
     if (FilteredFields[m] == NULL) {
       FilteredFields[m] = new Real[size];
-      for (Eint o = 0; o < size; o++)
+      for (int o = 0; o < size; o++)
         FilteredFields[m][o] = 0.;
     }
 
-  Eint N[MAX_DIMENSION] = {0, 0, 0};
-  const Eint req_half = SGSFilterStencil / 2;
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    const Eint max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
-    N[dim] = enzo::max(Eint(0), enzo::min(req_half, max_half));
+  int N[MAX_DIMENSION] = {0, 0, 0};
+  const int req_half = SGSFilterStencil / 2;
+  for (int dim = 0; dim < GridRank; dim++) {
+    const int max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
+    N[dim] = enzo::max(int(0), enzo::min(req_half, max_half));
   }
-  Eint igrid, ifilter;
+  int igrid, ifilter;
   Real totalWeight;
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        for (Eint l = 0; l < NumFilteredFields; l++)
+        for (int l = 0; l < NumFilteredFields; l++)
           FilteredFields[l][igrid] = 0.;
 
         Real weightSum = 0.;
-        for (Eint l = -N[0]; l <= N[0]; l++) {
-          for (Eint m = -N[1]; m <= N[1]; m++) {
-            for (Eint n = -N[2]; n <= N[2]; n++) {
+        for (int l = -N[0]; l <= N[0]; l++) {
+          for (int m = -N[1]; m <= N[1]; m++) {
+            for (int n = -N[2]; n <= N[2]; n++) {
               ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
               const Real wy = (GridRank > 1) ? SGSFilterWeights[enzo::abs(m)] : Real(1.0);
               const Real wz = (GridRank > 2) ? SGSFilterWeights[enzo::abs(n)] : Real(1.0);
@@ -156,23 +156,23 @@ Eint grid::SGSUtil_FilterFields() {
  * field (components given by field1, field2, and field3).
  * The result is stored in the Jac array.
  */
-Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Real *field2,
-                                   Real *field3) {
+int grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Real *field2,
+                                  Real *field3) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint size = 1;
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int size = 1;
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= GridDimension[dim];
 
     /* we need the Jacobians in the first ghost zone as well
          * as we'll take another derivative later on */
     if (dim < GridRank) {
-      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 1);
+      StartIndex[dim] = enzo::max(int(0), GridStartIndex[dim] - 1);
       EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 1);
     } else {
       StartIndex[dim] = 0;
@@ -180,23 +180,23 @@ Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Rea
     }
   }
 
-  for (Eint m = 0; m < MAX_DIMENSION; m++)
-    for (Eint n = 0; n < MAX_DIMENSION; n++) {
+  for (int m = 0; m < MAX_DIMENSION; m++)
+    for (int n = 0; n < MAX_DIMENSION; n++) {
       if (Jac[m][n] == NULL) {
         Jac[m][n] = new Real[size];
-        for (Eint o = 0; o < size; o++)
+        for (int o = 0; o < size; o++)
           Jac[m][n][o] = 0.;
       }
     }
 
-  Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
+  int igrid, ip1, im1, jp1, jm1, kp1, km1;
   Real facX = 1. / (2. * CellWidth[0][0]);
   Real facY = (GridRank > 1) ? (1. / (2. * CellWidth[1][0])) : Real(0.0);
   Real facZ = (GridRank > 2) ? (1. / (2. * CellWidth[2][0])) : Real(0.0);
 
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++)
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++)
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++)
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++)
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         ip1 = i + 1 + (j + k * GridDimension[1]) * GridDimension[0];
         im1 = i - 1 + (j + k * GridDimension[1]) * GridDimension[0];
@@ -239,28 +239,28 @@ Eint grid::SGSUtil_ComputeJacobian(Real *Jac[][MAX_DIMENSION], Real *field1, Rea
  * flt(rho u_i u_j), which are required by the scale-similarity SGS model.
  * The same general comments as for SGSUtil_FilterFields (see above) apply.
  */
-Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
+int grid::SGSUtil_ComputeMixedFilteredQuantities() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num, B1Num, B2Num, B3Num, PhiNum;
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
-  Eint size = 1;
-  Eint StartIndex[MAX_DIMENSION];
-  Eint EndIndex[MAX_DIMENSION];
+  int size = 1;
+  int StartIndex[MAX_DIMENSION];
+  int EndIndex[MAX_DIMENSION];
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     size *= GridDimension[dim];
 
     /* we need the mixed terms in the first ghost zone as well
          * as we'll take another derivative later on */
     if (dim < GridRank) {
-      StartIndex[dim] = enzo::max(Eint(0), GridStartIndex[dim] - 1);
+      StartIndex[dim] = enzo::max(int(0), GridStartIndex[dim] - 1);
       EndIndex[dim] = enzo::min(GridDimension[dim] - 1, GridEndIndex[dim] + 1);
     } else {
       StartIndex[dim] = 0;
@@ -268,62 +268,62 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
     }
   }
 
-  for (Eint m = 0; m < 6; m++) {
+  for (int m = 0; m < 6; m++) {
     if (FltrhoUU[m] == NULL) {
       FltrhoUU[m] = new Real[size];
-      for (Eint o = 0; o < size; o++)
+      for (int o = 0; o < size; o++)
         FltrhoUU[m][o] = 0.;
     }
   }
 
   if (UseMHD) {
-    for (Eint m = 0; m < 6; m++) {
+    for (int m = 0; m < 6; m++) {
       if (FltBB[m] == NULL) {
         FltBB[m] = new Real[size];
-        for (Eint o = 0; o < size; o++)
+        for (int o = 0; o < size; o++)
           FltBB[m][o] = 0.;
       }
     }
-    for (Eint m = 0; m < 3; m++) {
+    for (int m = 0; m < 3; m++) {
       if (FltUB[m] == NULL) {
         FltUB[m] = new Real[size];
-        for (Eint o = 0; o < size; o++)
+        for (int o = 0; o < size; o++)
           FltUB[m][o] = 0.;
       }
     }
   }
 
-  Eint N[MAX_DIMENSION] = {0, 0, 0};
-  const Eint req_half = SGSFilterStencil / 2;
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    const Eint max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
-    N[dim] = enzo::max(Eint(0), enzo::min(req_half, max_half));
+  int N[MAX_DIMENSION] = {0, 0, 0};
+  const int req_half = SGSFilterStencil / 2;
+  for (int dim = 0; dim < GridRank; dim++) {
+    const int max_half = enzo::min(StartIndex[dim], GridDimension[dim] - 1 - EndIndex[dim]);
+    N[dim] = enzo::max(int(0), enzo::min(req_half, max_half));
   }
-  Eint igrid, ifilter;
+  int igrid, ifilter;
   Real totalWeight;
 
   /* this is !highly! inefficient, just making sure it's working */
-  for (Eint k = StartIndex[2]; k <= EndIndex[2]; k++) {
-    for (Eint j = StartIndex[1]; j <= EndIndex[1]; j++) {
-      for (Eint i = StartIndex[0]; i <= EndIndex[0]; i++) {
+  for (int k = StartIndex[2]; k <= EndIndex[2]; k++) {
+    for (int j = StartIndex[1]; j <= EndIndex[1]; j++) {
+      for (int i = StartIndex[0]; i <= EndIndex[0]; i++) {
         igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
-        for (Eint l = 0; l < 6; l++) {
+        for (int l = 0; l < 6; l++) {
           FltrhoUU[l][igrid] = 0.;
         }
         if (UseMHD) {
-          for (Eint l = 0; l < 6; l++) {
+          for (int l = 0; l < 6; l++) {
             FltBB[l][igrid] = 0.;
           }
-          for (Eint l = 0; l < 3; l++) {
+          for (int l = 0; l < 3; l++) {
             FltUB[l][igrid] = 0.;
           }
         }
 
         Real weightSum = 0.;
-        for (Eint l = -N[0]; l <= N[0]; l++) {
-          for (Eint m = -N[1]; m <= N[1]; m++) {
-            for (Eint n = -N[2]; n <= N[2]; n++) {
+        for (int l = -N[0]; l <= N[0]; l++) {
+          for (int m = -N[1]; m <= N[1]; m++) {
+            for (int n = -N[2]; n <= N[2]; n++) {
               ifilter = i + l + (j + m + (k + n) * GridDimension[1]) * GridDimension[0];
               const Real wy = (GridRank > 1) ? SGSFilterWeights[enzo::abs(m)] : Real(1.0);
               const Real wz = (GridRank > 2) ? SGSFilterWeights[enzo::abs(n)] : Real(1.0);
@@ -379,14 +379,14 @@ Eint grid::SGSUtil_ComputeMixedFilteredQuantities() {
         }  // end of inner triple for
 
         if (weightSum > Real(0.0)) {
-          for (Eint l = 0; l < 6; l++) {
+          for (int l = 0; l < 6; l++) {
             FltrhoUU[l][igrid] /= weightSum;
           }
           if (UseMHD) {
-            for (Eint l = 0; l < 6; l++) {
+            for (int l = 0; l < 6; l++) {
               FltBB[l][igrid] /= weightSum;
             }
-            for (Eint l = 0; l < 3; l++) {
+            for (int l = 0; l < 3; l++) {
               FltUB[l][igrid] /= weightSum;
             }
           }

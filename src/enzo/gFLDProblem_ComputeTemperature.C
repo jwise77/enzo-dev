@@ -38,12 +38,12 @@
 /* default constants */
 #define MIN_TEMP 1.0  // minimum temperature [K]
 
-Eint gFLDProblem::ComputeTemperature(Real *TempArr, Real time, FLOAT a, EnzoVector *u) {
+int gFLDProblem::ComputeTemperature(Real *TempArr, Real time, FLOAT a, EnzoVector *u) {
   //   if (debug)
   //     printf("Entering gFLDProblem::ComputeTemperature routine\n");
 
   // get local mesh description
-  Eint usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
+  int usz[4], ghXl, ghXr, ghYl, ghYr, ghZl, ghZr;
   u->size(&usz[0], &usz[1], &usz[2], &usz[3], &ghXl, &ghXr, &ghYl, &ghYr, &ghZl, &ghZr);
   if (usz[0] != LocDims[0])
     ENZO_FAIL("Temperature error: x0 vector dims do not match");
@@ -68,8 +68,8 @@ Eint gFLDProblem::ComputeTemperature(Real *TempArr, Real time, FLOAT a, EnzoVect
   Real *ec = u->GetData(1);
 
   // Compute the size of the fields
-  Eint size = 1;
-  Eint i, dim;
+  int size = 1;
+  int i, dim;
   for (dim = 0; dim < rank; dim++)
     size *= ArrDims[dim];
 
@@ -137,7 +137,7 @@ Eint gFLDProblem::ComputeTemperature(Real *TempArr, Real time, FLOAT a, EnzoVect
     Real mu, num_density, ne, nHI, nHII, nHeI, nHeII, nHeIII;
     // extract chemistry arrays
     Real **ni = new Real *[Nchem];
-    for (Eint i = 1; i <= Nchem; i++)
+    for (int i = 1; i <= Nchem; i++)
       ni[i - 1] = u->GetData(1 + i);
 
     //   If performing Ionization test 0 or 1, decouple the gas energy from

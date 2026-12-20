@@ -33,7 +33,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CleanUpMovedParticles() {
+int grid::CleanUpMovedParticles() {
   /* If there are no particles to clean up, we're done. */
 
   if (NumberOfParticles == 0)
@@ -52,14 +52,14 @@ Eint grid::CleanUpMovedParticles() {
       particles_only_on_device && !in_host_omp) {
     this->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     const Real *d_pm = this->GetDeviceParticleMass();
-    const Eint npart = NumberOfParticles;
+    const int npart = NumberOfParticles;
     const Real undef_v = static_cast<Real>(FLOAT_UNDEFINED);
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
-    const Eint n_stay = enzo::exec::parallel_reduce_sum<Eint>(
-        npart, Eint(0), pol,
-        [=](Eint idx) -> Eint { return (d_pm[idx] != undef_v) ? Eint(1) : Eint(0); });
+    const int n_stay = enzo::exec::parallel_reduce_sum<int>(
+        npart, int(0), pol,
+        [=](int idx) -> int { return (d_pm[idx] != undef_v) ? int(1) : int(0); });
 
     if (n_stay == npart) {
       return SUCCESS;
@@ -70,19 +70,19 @@ Eint grid::CleanUpMovedParticles() {
       return SUCCESS;
     }
 
-    constexpr Eint kBlock = 256;
-    const Eint nblocks = (npart + kBlock - 1) / kBlock;
-    const std::size_t blk_bytes = static_cast<std::size_t>(nblocks) * sizeof(Eint);
-    std::vector<Eint> h_blk(static_cast<std::size_t>(nblocks), 0);
-    Eint *d_blk = enzo::target::unified_memory_compiled()
-                      ? h_blk.data()
-                      : static_cast<Eint *>(enzo::device_pool::alloc_device_slab(blk_bytes));
+    constexpr int kBlock = 256;
+    const int nblocks = (npart + kBlock - 1) / kBlock;
+    const std::size_t blk_bytes = static_cast<std::size_t>(nblocks) * sizeof(int);
+    std::vector<int> h_blk(static_cast<std::size_t>(nblocks), 0);
+    int *d_blk = enzo::target::unified_memory_compiled()
+                     ? h_blk.data()
+                     : static_cast<int *>(enzo::device_pool::alloc_device_slab(blk_bytes));
 
-    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
-      const Eint s = b * kBlock;
-      const Eint e = enzo::min(s + kBlock, npart);
-      Eint c = 0;
-      for (Eint idx = s; idx < e; ++idx) {
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](int b) {
+      const int s = b * kBlock;
+      const int e = enzo::min(s + kBlock, npart);
+      int c = 0;
+      for (int idx = s; idx < e; ++idx) {
         if (d_pm[idx] != undef_v)
           c++;
       }
@@ -93,9 +93,9 @@ Eint grid::CleanUpMovedParticles() {
       enzo::device_pool::memcpy_d2h(h_blk.data(), d_blk, blk_bytes, 0,
                                     enzo::target::FieldGroupIndex::kCount);
     }
-    Eint off = 0;
-    for (Eint b = 0; b < nblocks; ++b) {
-      const Eint c = h_blk[static_cast<std::size_t>(b)];
+    int off = 0;
+    for (int b = 0; b < nblocks; ++b) {
+      const int c = h_blk[static_cast<std::size_t>(b)];
       h_blk[static_cast<std::size_t>(b)] = off;
       off += c;
     }
@@ -104,8 +104,8 @@ Eint grid::CleanUpMovedParticles() {
                                     enzo::target::FieldGroupIndex::kCount);
     }
 
-    const Eint rank = GridRank;
-    const Eint nattr = NumberOfParticleAttributes;
+    const int rank = GridRank;
+    const int nattr = NumberOfParticleAttributes;
     const FLOAT *d_px = this->GetDeviceParticlePosition(0);
     const FLOAT *d_py = (rank > 1) ? this->GetDeviceParticlePosition(1) : nullptr;
     const FLOAT *d_pz = (rank > 2) ? this->GetDeviceParticlePosition(2) : nullptr;
@@ -113,12 +113,12 @@ Eint grid::CleanUpMovedParticles() {
     const Real *d_vy = (rank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
     const Real *d_vz = (rank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
     const PINT *d_pn = this->GetDeviceParticleNumber();
-    const Eint *d_pt = this->GetDeviceParticleType();
+    const int *d_pt = this->GetDeviceParticleType();
     struct ClnAttrPtrs {
       Real *p[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
     };
     ClnAttrPtrs old_a{}, new_a{};
-    for (Eint a = 0; a < nattr; ++a)
+    for (int a = 0; a < nattr; ++a)
       old_a.p[a] = this->GetDeviceParticleAttribute(a);
 
     const std::size_t cap_bytes = ParticleSlabBytes_;
@@ -136,15 +136,15 @@ Eint grid::CleanUpMovedParticles() {
         (rank > 2) ? reinterpret_cast<Real *>(d_new_slab + ParticleVelOffsetBytes_[2]) : nullptr;
     Real *npm = reinterpret_cast<Real *>(d_new_slab + ParticleMassOffsetBytes_);
     PINT *npn = reinterpret_cast<PINT *>(d_new_slab + ParticleNumberOffsetBytes_);
-    Eint *npt = reinterpret_cast<Eint *>(d_new_slab + ParticleTypeOffsetBytes_);
-    for (Eint a = 0; a < nattr; ++a)
+    int *npt = reinterpret_cast<int *>(d_new_slab + ParticleTypeOffsetBytes_);
+    for (int a = 0; a < nattr; ++a)
       new_a.p[a] = reinterpret_cast<Real *>(d_new_slab + ParticleAttrOffsetBytes_[a]);
 
-    enzo::exec::parallel_for_1d(nblocks, pol, [=](Eint b) {
-      const Eint s = b * kBlock;
-      const Eint e = enzo::min(s + kBlock, npart);
-      Eint dst = d_blk[b];
-      for (Eint idx = s; idx < e; ++idx) {
+    enzo::exec::parallel_for_1d(nblocks, pol, [=](int b) {
+      const int s = b * kBlock;
+      const int e = enzo::min(s + kBlock, npart);
+      int dst = d_blk[b];
+      for (int idx = s; idx < e; ++idx) {
         if (d_pm[idx] != undef_v) {
           npx[dst] = d_px[idx];
           nvx[dst] = d_vx[idx];
@@ -159,7 +159,7 @@ Eint grid::CleanUpMovedParticles() {
           npm[dst] = d_pm[idx];
           npn[dst] = d_pn[idx];
           npt[dst] = d_pt[idx];
-          for (Eint a = 0; a < nattr; ++a) {
+          for (int a = 0; a < nattr; ++a) {
             if (new_a.p[a] != nullptr && old_a.p[a] != nullptr)
               new_a.p[a][dst] = old_a.p[a][idx];
           }
@@ -184,7 +184,7 @@ Eint grid::CleanUpMovedParticles() {
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
-  Eint i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles, *Type;
+  int i, j, n, dim, NumberOfParticlesRemaining = NumberOfParticles, *Type;
   PINT *Number;
   FLOAT *Position[MAX_DIMENSION];
   Real *Velocity[MAX_DIMENSION], *Mass, *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
@@ -228,7 +228,7 @@ Eint grid::CleanUpMovedParticles() {
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
-      Type = new Eint[NumberOfParticlesRemaining];
+      Type = new int[NumberOfParticlesRemaining];
       for (dim = 0; dim < GridRank; dim++) {
         Position[dim] = new FLOAT[NumberOfParticlesRemaining];
         Velocity[dim] = new Real[NumberOfParticlesRemaining];
@@ -255,7 +255,7 @@ Eint grid::CleanUpMovedParticles() {
       this->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
     }
   } else {
-    std::vector<Eint> chunk_keep(static_cast<std::size_t>(inner_nt) + 1, 0);
+    std::vector<int> chunk_keep(static_cast<std::size_t>(inner_nt) + 1, 0);
 #ifdef _OPENMP
 #pragma omp parallel
 #endif
@@ -267,12 +267,12 @@ Eint grid::CleanUpMovedParticles() {
       const int tid = 0;
       const int nt = 1;
 #endif
-      const Eint istart =
-          static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
-      const Eint iend =
-          static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
-      Eint keep = 0;
-      for (Eint pi = istart; pi < iend; pi++)
+      const int istart =
+          static_cast<int>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+      const int iend =
+          static_cast<int>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
+      int keep = 0;
+      for (int pi = istart; pi < iend; pi++)
         if (ParticleMass[pi] != FLOAT_UNDEFINED)
           keep++;
       chunk_keep[tid + 1] = keep;
@@ -309,7 +309,7 @@ Eint grid::CleanUpMovedParticles() {
     } else {
       Mass = new Real[NumberOfParticlesRemaining];
       Number = new PINT[NumberOfParticlesRemaining];
-      Type = new Eint[NumberOfParticlesRemaining];
+      Type = new int[NumberOfParticlesRemaining];
       for (dim = 0; dim < GridRank; dim++) {
         Position[dim] = new FLOAT[NumberOfParticlesRemaining];
         Velocity[dim] = new Real[NumberOfParticlesRemaining];
@@ -328,21 +328,21 @@ Eint grid::CleanUpMovedParticles() {
         const int tid = 0;
         const int nt = 1;
 #endif
-        const Eint istart =
-            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
-        const Eint iend =
-            static_cast<Eint>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
-        Eint dst = chunk_keep[tid];
-        for (Eint pi = istart; pi < iend; pi++) {
+        const int istart =
+            static_cast<int>((static_cast<std::int64_t>(NumberOfParticles) * tid) / nt);
+        const int iend =
+            static_cast<int>((static_cast<std::int64_t>(NumberOfParticles) * (tid + 1)) / nt);
+        int dst = chunk_keep[tid];
+        for (int pi = istart; pi < iend; pi++) {
           if (ParticleMass[pi] != FLOAT_UNDEFINED) {
             Mass[dst] = ParticleMass[pi];
             Number[dst] = ParticleNumber[pi];
             Type[dst] = ParticleType[pi];
-            for (Eint d = 0; d < GridRank; d++) {
+            for (int d = 0; d < GridRank; d++) {
               Position[d][dst] = ParticlePosition[d][pi];
               Velocity[d][dst] = ParticleVelocity[d][pi];
             }
-            for (Eint a = 0; a < NumberOfParticleAttributes; a++)
+            for (int a = 0; a < NumberOfParticleAttributes; a++)
               Attribute[a][dst] = ParticleAttribute[a][pi];
             dst++;
           }

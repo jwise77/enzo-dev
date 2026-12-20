@@ -32,7 +32,7 @@
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 
-Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
+int grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -40,8 +40,8 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   this->RequireOnHost(enzo::target::kBaryons | enzo::target::kAccel | enzo::target::kOldBaryons,
                       enzo::target::AccessMode::kReadOnly);
 
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
-       B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, B1Num = 0,
+      B2Num = 0, B3Num = 0, PhiNum = 0, CRNum = 0;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum, CRNum);
@@ -63,7 +63,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if (CRModel) {
-    Eint igrid, ip1, im1, jp1, jm1, kp1, km1;
+    int igrid, ip1, im1, jp1, jm1, kp1, km1;
     Real coef = 0.5;
     Real dtdx = coef * dtFixed / CellWidth[0][0] / a;
     Real dtdy = (GridRank > 1) ? coef * dtFixed / CellWidth[1][0] / a : 0.0;
@@ -71,11 +71,11 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
 
     FLOAT divVdt, dtdEcrdx, dtdEcrdy, dtdEcrdz, dHeatCR, rho, inv_sqrt_rho;
     FLOAT va_x, va_y, va_z;
-    Eint n = 0;
+    int n = 0;
 
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           ip1 = igrid + 1;
           im1 = igrid - 1;
@@ -130,10 +130,10 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   if (Coordinate == Cylindrical) {
     Real rho, eint, vx, vy, vz, h, cs, p, dpdrho, dpde, Bx, By, Bz;
     FLOAT x, dtxinv;
-    Eint n = 0, igrid;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    int n = 0, igrid;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
 
@@ -160,13 +160,13 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if (UseConstantAcceleration) {
-    Eint igrid;
+    int igrid;
     Real rho, gx, gy, gz;
     Real vx, vy, vz;
-    Eint n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    int n = 0;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           rho = BaryonField[DensNum][igrid];
 
@@ -187,13 +187,13 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if ((UseGasDrag != 0) && (GasDragCoefficient != 0.)) {
-    Eint igrid;
+    int igrid;
     Real rho;
     Real vx, vy, vz;
-    Eint n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    int n = 0;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           rho = BaryonField[DensNum][igrid];
 
@@ -220,13 +220,13 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
 
   if (ComovingCoordinates == 1) {  // add some B related cosmological expansion terms here
 
-    Eint igrid;
+    int igrid;
     Real coef = 0.;
-    Eint n = 0;
+    int n = 0;
     coef = -0.5 * dadt / a;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
           //	  rho = 0.5*(BaryonField[DensNum][igrid]+OldBaryonField[DensNum][igrid]);
 
@@ -248,7 +248,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   /* Apply external driving force */
 
   if (UseDrivingField) {
-    Eint Drive1Num, Drive2Num, Drive3Num;
+    int Drive1Num, Drive2Num, Drive3Num;
     if (IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::MHDSourceTerms: cannot identify driving fields.\n");
       return FAIL;
@@ -275,7 +275,7 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
   }
 
   if (UseMagneticSupernovaFeedback) {
-    Eint n, active_x, active_y, center_i, center_j, center_k, num_sn_cells_x, num_sn_cells_y,
+    int n, active_x, active_y, center_i, center_j, center_k, num_sn_cells_x, num_sn_cells_y,
         num_sn_cells_z;
     snsf_source_terms S;
     Real dx, dy, dz;
@@ -295,27 +295,27 @@ Eint grid::MHDSourceTerms(Real **dU, Real min_coeff) {
 
     // the number of additional cells that receive magnetic supernova feedback.
     // assuming the supernova is in the center of one cell
-    num_sn_cells_x = (Eint)((sn_radius - 0.5 * CellWidth[0][0]) / CellWidth[0][0]);
+    num_sn_cells_x = (int)((sn_radius - 0.5 * CellWidth[0][0]) / CellWidth[0][0]);
     num_sn_cells_y =
-        (GridRank > 1) ? (Eint)((sn_radius - 0.5 * CellWidth[1][0]) / CellWidth[1][0]) : 0;
+        (GridRank > 1) ? (int)((sn_radius - 0.5 * CellWidth[1][0]) / CellWidth[1][0]) : 0;
     num_sn_cells_z =
-        (GridRank > 2) ? (Eint)((sn_radius - 0.5 * CellWidth[2][0]) / CellWidth[2][0]) : 0;
+        (GridRank > 2) ? (int)((sn_radius - 0.5 * CellWidth[2][0]) / CellWidth[2][0]) : 0;
 
     for (std::vector<SuperNova>::iterator current_sn = this->MagneticSupernovaList.begin();
          current_sn != this->MagneticSupernovaList.end(); current_sn++) {
       // find index of the cell nearest to the supernova center
       // assuming that supernova in the center of that cell
-      center_i = (Eint)((current_sn->getPosition()[0] - GridLeftEdge[0]) / CellWidth[0][0]);
+      center_i = (int)((current_sn->getPosition()[0] - GridLeftEdge[0]) / CellWidth[0][0]);
       center_j = (GridRank > 1)
-                     ? (Eint)((current_sn->getPosition()[1] - GridLeftEdge[1]) / CellWidth[1][0])
+                     ? (int)((current_sn->getPosition()[1] - GridLeftEdge[1]) / CellWidth[1][0])
                      : GridStartIndex[1];
       center_k = (GridRank > 2)
-                     ? (Eint)((current_sn->getPosition()[2] - GridLeftEdge[2]) / CellWidth[2][0])
+                     ? (int)((current_sn->getPosition()[2] - GridLeftEdge[2]) / CellWidth[2][0])
                      : GridStartIndex[2];
 
-      for (Eint k = center_k - num_sn_cells_z; k <= center_k + num_sn_cells_z; k++) {
-        for (Eint j = center_j - num_sn_cells_y; j <= center_j + num_sn_cells_y; j++) {
-          for (Eint i = center_i - num_sn_cells_x; i <= center_i + num_sn_cells_x; i++) {
+      for (int k = center_k - num_sn_cells_z; k <= center_k + num_sn_cells_z; k++) {
+        for (int j = center_j - num_sn_cells_y; j <= center_j + num_sn_cells_y; j++) {
+          for (int i = center_i - num_sn_cells_x; i <= center_i + num_sn_cells_x; i++) {
             // only add magnetic feedback on the active grid cells
             if ((k >= GridStartIndex[2]) && (k <= GridEndIndex[2]) && (j >= GridStartIndex[1]) &&
                 (j <= GridEndIndex[1]) && (i >= GridStartIndex[0]) && (i <= GridEndIndex[0])) {

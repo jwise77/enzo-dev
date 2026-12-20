@@ -47,10 +47,10 @@
 
 /* function prototypes */
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
-void WriteListOfInts(FILE *fptr, Eint N, Eint nums[]);
-Eint CommunicationAllSumIntegerValues(Eint *Values, Eint Number);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
+void WriteListOfInts(FILE *fptr, int N, int nums[]);
+int CommunicationAllSumIntegerValues(int *Values, int Number);
 
 /* Turbulence Parameters (that need to be shared) */
 
@@ -67,17 +67,17 @@ static char *TurbulenceSimulationGasEnergyName = NULL;
 static char *TurbulenceSimulationVelocityNames[MAX_DIMENSION];
 static char *TurbulenceSimulationRandomForcingNames[MAX_DIMENSION];
 static char *TurbulenceSimulationMagneticNames[MAX_DIMENSION];
-static Eint TurbulenceSimulationSubgridsAreStatic = TRUE;
-static Eint TurbulenceSimulationNumberOfInitialGrids = 1;
+static int TurbulenceSimulationSubgridsAreStatic = TRUE;
+static int TurbulenceSimulationNumberOfInitialGrids = 1;
 
 #define MAX_INITIAL_GRIDS 10
 
-Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData) {
+int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint i, dim, gridnum = 0, ret;
+  int i, dim, gridnum = 0, ret;
 
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasPressureName = NULL, *GasEnergyName = NULL,
        *VelocityNames[MAX_DIMENSION], *RandomForcingNames[MAX_DIMENSION],
@@ -93,8 +93,8 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     TurbulenceSimulationVelocityNames[dim] = NULL;
 
-  Eint TurbulenceSimulationGridDimension[MAX_INITIAL_GRIDS][MAX_DIMENSION];
-  Eint TurbulenceSimulationGridLevel[MAX_INITIAL_GRIDS];
+  int TurbulenceSimulationGridDimension[MAX_INITIAL_GRIDS][MAX_DIMENSION];
+  int TurbulenceSimulationGridLevel[MAX_INITIAL_GRIDS];
   FLOAT TurbulenceSimulationGridLeftEdge[MAX_INITIAL_GRIDS][MAX_DIMENSION];
   FLOAT TurbulenceSimulationGridRightEdge[MAX_INITIAL_GRIDS][MAX_DIMENSION];
   for (i = 0; i < MAX_INITIAL_GRIDS; i++)
@@ -105,7 +105,7 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     TurbulenceSimulationGridDimension[0][dim] = MetaData.TopGridDims[dim];
   }
 
-  Eint InitialMagneticFieldDefined = FALSE;
+  int InitialMagneticFieldDefined = FALSE;
   TurbulenceSimulationGridLevel[0] = 0;
 
   Real TurbulenceSimulationSoundSpeed = 1.0;
@@ -294,7 +294,7 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
 
   /* Initialize the root grid by reading in data. */
 
-  Eint TotalRefinement =
+  int TotalRefinement =
       enzo::nint(enzo::pow(FLOAT(RefineBy), TurbulenceSimulationGridLevel[gridnum]));
   if (GridsList->GridData->TurbulenceSimulationInitializeGrid(
           TurbulenceSimulationInitialDensity,
@@ -369,10 +369,10 @@ Eint TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
    Re-call the initializer on level zero grids.  Used in case of
    ParallelRootGridIO. */
 
-Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
+int TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   /* Declarations. */
 
-  Eint dim, gridnum = 0;
+  int dim, gridnum = 0;
   char *DensityName = NULL, *TotalEnergyName = NULL, *GasPressureName = NULL, *GasEnergyName = NULL,
        *VelocityNames[MAX_DIMENSION], *RandomForcingNames[MAX_DIMENSION],
        *MagneticNames[MAX_DIMENSION];
@@ -436,7 +436,7 @@ Eint TurbulenceSimulationReInitialize(HierarchyEntry *TopGrid, TopGridData &Meta
 
   /* Call grid initializer.  Use TotalRefinement = -1 to flag real read. */
 
-  Eint TotalRefinement = -1;
+  int TotalRefinement = -1;
 
   /* Loop over level zero grid. */
 

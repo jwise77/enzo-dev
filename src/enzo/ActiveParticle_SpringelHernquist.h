@@ -37,9 +37,9 @@ class ActiveParticleType_SpringelHernquist : public ActiveParticleType {
   };
 
   // Static members
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
   static void DescribeSupplementalData(ActiveParticleFormationDataFlags &flags);
-  static Eint InitializeParticleType(void);
+  static int InitializeParticleType(void);
   static std::vector<ParticleAttributeHandler *> AttributeHandlers;
   ENABLED_PARTICLE_ID_ACCESSOR
   static Real OverDensityThreshold, PhysicalDensityThreshold, MinimumDynamicalTime, MinimumMass;

@@ -46,7 +46,7 @@ c
 c
 c  Arguments
 c
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke, nratec, ispecies,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke, nratec, ispecies,
      &          iradshield, iradtype, iradtrans, irt_honly
         R_PREC    dt, aye, temstart, temend, utim, uaye, urho, uxyz,
      &          fh, dtoh
@@ -70,7 +70,7 @@ c
 c
 c  Parameters
 c
-        INTG_PREC itmax, ijk
+        integer(kind=4) itmax, ijk
         parameter (itmax = 5000, ijk = MAX_ANY_SINGLE_DIRECTION)
 
 #ifdef CONFIG_BFLOAT_4
@@ -88,7 +88,7 @@ c
 c
 c  Locals
 c
-        INTG_PREC i, j, k, n, iter, n1
+        integer(kind=4) i, j, k, n, iter, n1
         R_PREC qq, vibl, logtem0, logtem9, dlogtem
         R_PREC ttmin, comp1, comp2, c2, scoef, acoef, nh, dom, factor, x
         R_PREC HIp(ijk), HIIp(ijk), HeIp(ijk), HeIIp(ijk), HeIIIp(ijk),
@@ -103,7 +103,7 @@ c
 c
 c  Slice temporaries (passed in)
 c
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk),
      &       dtit(ijk), ttot(ijk)
 c
@@ -185,7 +185,7 @@ c
 c           Find index into tble and precompute interpolation values
 c
               indixe(i) = min(nratec-1, max(1,
-     &             int((logtem(i)-logtem0)/dlogtem,IKIND)+1))
+     &             int((logtem(i)-logtem0)/dlogtem,4)+1))
               t1(i) = (logtem0 + (indixe(i) - 1)*dlogtem)
               t2(i) = (logtem0 + (indixe(i)    )*dlogtem)
               tdef(i) = t2(i) - t1(i)

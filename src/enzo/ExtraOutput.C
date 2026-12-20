@@ -45,33 +45,33 @@
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE);
-Eint *output_number = NULL;
-Eint ExtraOutput(Eint output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                 Eint level, ExternalBoundary *Exterior
+                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
+int *output_number = NULL;
+int ExtraOutput(int output_flag, LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                int level, ExternalBoundary *Exterior
 #ifdef TRANSFER
-                 ,
-                 ImplicitProblemABC *ImplicitSolver
+                ,
+                ImplicitProblemABC *ImplicitSolver
 #endif
-                 ,
-                 const char *message) {
+                ,
+                const char *message) {
   //initialize output_number array.
-  Eint n_outputs = 100;
+  int n_outputs = 100;
   if (output_number == NULL) {
-    output_number = new Eint[n_outputs];
-    for (Eint nout = 0; nout < n_outputs; nout++) {
+    output_number = new int[n_outputs];
+    for (int nout = 0; nout < n_outputs; nout++) {
       output_number[nout] = 0;
     }
   }
 
   //Check for ouptut
-  Eint WriteOut = FALSE;
-  for (Eint i = 0; i < MAX_EXTRA_OUTPUTS; i++) {
+  int WriteOut = FALSE;
+  for (int i = 0; i < MAX_EXTRA_OUTPUTS; i++) {
     if (output_flag == ExtraOutputs[i]) {
       WriteOut = TRUE;
       break;

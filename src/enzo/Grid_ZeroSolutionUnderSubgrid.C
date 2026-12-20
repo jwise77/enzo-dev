@@ -25,8 +25,8 @@
 
 /* function prototypes */
 
-Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value,
-                                    Eint AllProcessors, Eint IncludeGhostZones) {
+int grid::ZeroSolutionUnderSubgrid(grid *Subgrid, int FieldsToZero, Real Value, int AllProcessors,
+                                   int IncludeGhostZones) {
   /* Return if this grid is not on this processor. */
   //  printf("Valeu:%f\n", Value);
   if (AllProcessors == FALSE)
@@ -35,8 +35,8 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
 
   /* declarations */
 
-  Eint i, j, k, dim, field, index;
-  Eint SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
+  int i, j, k, dim, field, index;
+  int SubgridStart[MAX_DIMENSION], SubgridEnd[MAX_DIMENSION];
 
   /* If FieldsToZero is ZERO_UNDER_SUBGRID_FIELD, and Subgrid is NULL,
      initialize the under subgrid fields (which is the next unused
@@ -45,13 +45,13 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
   if (FieldsToZero == ZERO_UNDER_SUBGRID_FIELD && Subgrid == NULL) {
     //    printf("ZeroSUS - ZERO_UNDER_SUBGRID_FIELD && Subgrid == NULL\n");
 
-    Eint size = 1;
+    int size = 1;
     for (dim = 0; dim < MAX_DIMENSION; dim++)
       size *= GridDimension[dim];
 
     this->FreeBaryonFieldSlot(NumberOfBaryonFields);
 
-    const Eint slab_size = size;
+    const int slab_size = size;
     if ((Unigrid == 1) &&
         ((ProblemType == 30) || (ProblemType == 60) || (ProblemType >= 400)))  //AK
     {
@@ -59,7 +59,7 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
       enzo::print("ZeroSUS - Unigrid: {}\n", Unigrid);
       enzo::print("ZeroSUS - ProblemType: {}\n", ProblemType);
       enzo::print("ZeroSUS - NumberOfBaryonFields: {}\n", NumberOfBaryonFields);
-      enzo::print("ZeroSUS - Zero field size: {}\n", (Eint)(size * sizeof(Real)));
+      enzo::print("ZeroSUS - Zero field size: {}\n", (int)(size * sizeof(Real)));
       enzo::print("ZeroSUS - CAUTION - allocating bogus BaryonField size = 1\n");
       size = 1;
     }
@@ -87,7 +87,7 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
      within this grid (and check to make sure subgrid is within this grid). */
 
   FLOAT Left, Right;
-  Eint NumberOfGhostZones;
+  int NumberOfGhostZones;
 
   for (dim = 0; dim < GridRank; dim++) {
     if (IncludeGhostZones == FALSE) {
@@ -144,25 +144,25 @@ Eint grid::ZeroSolutionUnderSubgrid(grid *Subgrid, Eint FieldsToZero, Real Value
     if (enzo::target::gpu_active() && NumberOfBaryonFields > 0) {
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       Real *d_slab = this->GetDeviceBaryonSlab();
-      const Eint fstride = this->GetBaryonFieldStride();
-      const Eint gd0 = GridDimension[0], gd1 = GridDimension[1];
-      const Eint s0 = SubgridStart[0], s1 = SubgridStart[1], s2 = SubgridStart[2];
-      const Eint nx = SubgridEnd[0] - s0 + 1;
-      const Eint ny = SubgridEnd[1] - s1 + 1;
-      const Eint nz = SubgridEnd[2] - s2 + 1;
-      const Eint plane = nx * ny;
-      const Eint box = plane * nz;
-      const Eint total = box * NumberOfBaryonFields;
+      const int fstride = this->GetBaryonFieldStride();
+      const int gd0 = GridDimension[0], gd1 = GridDimension[1];
+      const int s0 = SubgridStart[0], s1 = SubgridStart[1], s2 = SubgridStart[2];
+      const int nx = SubgridEnd[0] - s0 + 1;
+      const int ny = SubgridEnd[1] - s1 + 1;
+      const int nz = SubgridEnd[2] - s2 + 1;
+      const int plane = nx * ny;
+      const int box = plane * nz;
+      const int total = box * NumberOfBaryonFields;
       if (total > 0 && d_slab != nullptr) {
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(total, pol, [=](Eint idx) {
-          const Eint f = idx / box;
-          const Eint rem = idx - f * box;
-          const Eint kk = rem / plane;
-          const Eint rem2 = rem - kk * plane;
-          const Eint jj = rem2 / nx;
-          const Eint ii = rem2 - jj * nx;
+        enzo::exec::parallel_for_1d(total, pol, [=](int idx) {
+          const int f = idx / box;
+          const int rem = idx - f * box;
+          const int kk = rem / plane;
+          const int rem2 = rem - kk * plane;
+          const int jj = rem2 / nx;
+          const int ii = rem2 - jj * nx;
           const std::size_t cell =
               (static_cast<std::size_t>(s2 + kk) * gd1 + static_cast<std::size_t>(s1 + jj)) * gd0 +
               static_cast<std::size_t>(s0 + ii);

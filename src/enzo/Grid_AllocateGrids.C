@@ -29,8 +29,8 @@
 void grid::AllocateGrids() {
   /* Compute grid size. */
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Allocate contiguous 128-byte-padded baryon slab and zero-initialize it. */
@@ -39,7 +39,7 @@ void grid::AllocateGrids() {
 
   if (UseMHDCT) {
     this->AllocateMHDSlab(true);
-    for (Eint field = 0; field < 3; field++) {
+    for (int field = 0; field < 3; field++) {
       MHDParentTemp[field] = NULL;
     }
 

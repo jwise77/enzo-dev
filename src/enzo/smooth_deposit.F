@@ -44,7 +44,7 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC dim1, dim2, dim3, npositions, ndim
+        integer(kind=4) dim1, dim2, dim3, npositions, ndim
         P_PREC posx(npositions), posy(npositions), posz(npositions),
      &          leftedge(3)
         R_PREC    mass(npositions), field(dim1, dim2, dim3)
@@ -52,7 +52,7 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k, n
+        integer(kind=4) i, j, k, n
         P_PREC xpos, ypos, zpos, rsmsqr, rsqr
         R_PREC    coef
 c

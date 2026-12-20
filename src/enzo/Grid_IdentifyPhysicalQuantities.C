@@ -24,8 +24,8 @@
 
 /* function prototypes */
 
-Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                      Eint &Vel3Num, Eint &TENum) {
+int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
+                                     int &Vel3Num, int &TENum) {
   DensNum = GENum = Vel1Num = Vel2Num = Vel3Num = TENum = 0;
 
   /* Find Density, if possible. */
@@ -71,7 +71,7 @@ Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
   return SUCCESS;
 }
 
-Eint grid::IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num) {
+int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num) {
   B1Num = B2Num = B3Num = 0;
 
   if (!UseMHD && HydroMethod != MHD_RK) {
@@ -95,7 +95,7 @@ Eint grid::IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num) {
   return SUCCESS;
 }
 
-Eint grid::IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &PhiNum) {
+int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num, int &PhiNum) {
   PhiNum = 0;
   this->IdentifyMHDQuantities(B1Num, B2Num, B3Num);
 
@@ -112,8 +112,8 @@ Eint grid::IdentifyMHDQuantities(Eint &B1Num, Eint &B2Num, Eint &B3Num, Eint &Ph
   return SUCCESS;
 }
 
-Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                      Eint &Vel3Num, Eint &TENum, Eint &CRNum) {
+int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
+                                     int &Vel3Num, int &TENum, int &CRNum) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   /* Find Cosmic Rays, if possible */
@@ -127,23 +127,22 @@ Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
   return SUCCESS;
 }
 
-Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                      Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num,
-                                      Eint &B3Num) {
+int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
+                                     int &Vel3Num, int &TENum, int &B1Num, int &B2Num, int &B3Num) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
   return this->IdentifyMHDQuantities(B1Num, B2Num, B3Num);
 }
 
-Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                      Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num,
-                                      Eint &B3Num, Eint &PhiNum) {
+int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
+                                     int &Vel3Num, int &TENum, int &B1Num, int &B2Num, int &B3Num,
+                                     int &PhiNum) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
   return this->IdentifyMHDQuantities(B1Num, B2Num, B3Num, PhiNum);
 }
 
-Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num, Eint &Vel2Num,
-                                      Eint &Vel3Num, Eint &TENum, Eint &B1Num, Eint &B2Num,
-                                      Eint &B3Num, Eint &PhiNum, Eint &CRNum) {
+int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int &Vel2Num,
+                                     int &Vel3Num, int &TENum, int &B1Num, int &B2Num, int &B3Num,
+                                     int &PhiNum, int &CRNum) {
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                    B3Num, PhiNum);
 
@@ -155,7 +154,7 @@ Eint grid::IdentifyPhysicalQuantities(Eint &DensNum, Eint &GENum, Eint &Vel1Num,
   return SUCCESS;
 }
 
-Eint grid::IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3Num) {
+int grid::IdentifyDrivingFields(int &Drive1Num, int &Drive2Num, int &Drive3Num) {
   Drive1Num = Drive2Num = Drive3Num = 0;
 
   if ((Drive1Num = FindField(DrivingField1, FieldType, NumberOfBaryonFields)) < 0) {
@@ -173,7 +172,7 @@ Eint grid::IdentifyDrivingFields(Eint &Drive1Num, Eint &Drive2Num, Eint &Drive3N
   return SUCCESS;
 }
 
-Eint grid::IdentifyPotentialField(Eint &PotenNum, Eint &Acce1Num, Eint &Acce2Num, Eint &Acce3Num) {
+int grid::IdentifyPotentialField(int &PotenNum, int &Acce1Num, int &Acce2Num, int &Acce3Num) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kPotential | enzo::target::kAccel,
                         enzo::target::AccessMode::kReadOnly);
@@ -199,7 +198,7 @@ Eint grid::IdentifyPotentialField(Eint &PotenNum, Eint &Acce1Num, Eint &Acce2Num
   return SUCCESS;
 }
 
-Eint grid::IdentifyPotentialField(Eint &PotenNum) {
+int grid::IdentifyPotentialField(int &PotenNum) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
   }

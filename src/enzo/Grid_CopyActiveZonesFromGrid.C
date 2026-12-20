@@ -35,18 +35,16 @@
 #include "Grid.h"
 #include "communication.h"
 
-extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, Eint *dim1, Eint *dim2,
-                                        Eint *dim3, Eint *sdim1, Eint *sdim2, Eint *sdim3,
-                                        Eint *ddim1, Eint *ddim2, Eint *ddim3, Eint *sstart1,
-                                        Eint *sstart2, Eint *sstart3, Eint *dstart1, Eint *dstart2,
-                                        Eint *dstart3);
+extern "C" void FORTRAN_NAME(copy3drel)(Real *source, Real *dest, int *dim1, int *dim2, int *dim3,
+                                        int *sdim1, int *sdim2, int *sdim3, int *ddim1, int *ddim2,
+                                        int *ddim3, int *sstart1, int *sstart2, int *sstart3,
+                                        int *dstart1, int *dstart2, int *dstart3);
 
-Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
-                   FLOAT t[MAX_DIMENSION], Eint dims, FLOAT period[MAX_DIMENSION], Eint *shift,
-                   Eint skipto);
+int check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
+                  FLOAT t[MAX_DIMENSION], int dims, FLOAT period[MAX_DIMENSION], int *shift,
+                  int skipto);
 
-Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
-                                   Eint SendField) {
+int grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION], int SendField) {
   /* Return if this doesn't involve us. */
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
@@ -71,13 +69,13 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
   FLOAT ActiveLeft[MAX_DIMENSION];
   FLOAT ActiveRight[MAX_DIMENSION];
   FLOAT period[MAX_DIMENSION];
-  Eint *shift;
+  int *shift;
 
-  Eint adjust;
+  int adjust;
 
-  shift = new Eint[MAX_DIMENSION];
+  shift = new int[MAX_DIMENSION];
 
-  Eint dim;
+  int dim;
 
   for (dim = 0; dim < GridRank; dim++) {
     period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -88,7 +86,7 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
      shift vector, so we need to keep checking until we've got them all.
      The loop breaks when check_overlap returns -1.
    */
-  Eint overlap = 0;
+  int overlap = 0;
   while (true) {
     for (dim = 0; dim < GridRank; dim++) {
       ActiveLeft[dim] = GridLeftEdge[dim] + EdgeOffset[dim];
@@ -115,9 +113,9 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
 
     FLOAT Left[MAX_DIMENSION];
     FLOAT Right[MAX_DIMENSION];
-    Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
-    Eint StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
-    Eint OtherDim[MAX_DIMENSION];
+    int Start[MAX_DIMENSION], End[MAX_DIMENSION];
+    int StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+    int OtherDim[MAX_DIMENSION];
 
     /* compute start and stop indicies of overlapping region for both this
          grid and the Other grid. */
@@ -223,7 +221,7 @@ Eint grid::CopyActiveZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
     }
 
     if (SendField == ALL_FIELDS) {
-      for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+      for (int field = 0; field < NumberOfBaryonFields; field++) {
         FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
                                 Dim + 2, OtherDim, OtherDim + 1, OtherDim + 2, GridDimension,
                                 GridDimension + 1, GridDimension + 2, StartOther, StartOther + 1,

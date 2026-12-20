@@ -16,16 +16,16 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                 ExternalBoundary &Exterior) {
+int MHDLoopInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                ExternalBoundary &Exterior) {
   Real Density = 25.0 / (36 * pi);
   Real Pressure = 5.0 / (12 * pi);
   Real Vx = 0.0, Vy = 0.0, Vz = 0.0;
   Real B0 = 1e-3;
   FLOAT R0 = 0.3;
   FLOAT Center[3];
-  Eint CurrentAxis = 2;
-  for (Eint dim = 0; dim < 3; dim++)
+  int CurrentAxis = 2;
+  for (int dim = 0; dim < 3; dim++)
     Center[dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
 
   enzo::init::RegisterGlobalFieldSchema(enzo::init::BuildMHDBlastLoopFieldSchema(false, false));

@@ -13,17 +13,17 @@
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
 
-Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, Real rho, Real vx, Real vy,
-                                         Real vz, Real pg, Real ecr, Real bx, Real by, Real bz) {
+int grid::CRTransportTestInitializeGrid(int test_type, Real center, Real rho, Real vx, Real vy,
+                                        Real vz, Real pg, Real ecr, Real bx, Real by, Real bz) {
   const enzo::init::FieldSchema schema = enzo::init::BuildCRTestFieldSchema();
   this->ApplyFieldSchema(schema);
-  const Eint iCRD = schema.find(CRDensity);
+  const int iCRD = schema.find(CRDensity);
 
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -39,10 +39,10 @@ Eint grid::CRTransportTestInitializeGrid(Eint test_type, Real center, Real rho, 
 
   FLOAT x, y, z;
   Real D = 0.05;
-  Eint igrid;
-  for (Eint k = 0; k < GridDimension[2]; k++) {
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++) {
+  int igrid;
+  for (int k = 0; k < GridDimension[2]; k++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++) {
         /* Compute position */
         igrid = (k * GridDimension[1] + j) * GridDimension[0] + i;
 

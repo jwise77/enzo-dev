@@ -27,9 +27,9 @@
 
 gFLDProblem::gFLDProblem() {
   //   if (debug)  printf("\nEntering gFLDProblem::constructor routine\n");
-  Eint dim, face;
+  int dim, face;
 #ifndef MPI_INT
-  Eint MPI_PROC_NULL = -3;
+  int MPI_PROC_NULL = -3;
 #endif
 
   // initialize prepared flag to false

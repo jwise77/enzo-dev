@@ -24,20 +24,20 @@
 #include "EnzoProblemInitHelpers.h"
 #include "EOS.h"
 
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed);
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed);
 
-Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, Real Bnaught,
-                                       Eint seed, Eint level, Eint SetBaryonFields) {
+int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach, Real Bnaught,
+                                      int seed, int level, int SetBaryonFields) {
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.include_driving = true;
   schema_opts.driving_requires_rk = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
-  const Eint idrivex = schema.find_or_zero(DrivingField1);
-  const Eint idrivey = schema.find_or_zero(DrivingField2);
-  const Eint idrivez = schema.find_or_zero(DrivingField3);
+  const int idrivex = schema.find_or_zero(DrivingField1);
+  const int idrivey = schema.find_or_zero(DrivingField2);
+  const int idrivez = schema.find_or_zero(DrivingField3);
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
@@ -51,7 +51,7 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
 
   this->AllocateGrids();
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     if (UseDrivingField && (HydroMethod < 3) && RandomForcingField[dim] == NULL) {
       enzo::print(stderr, "Driving turbulence only implemented for Hydromethod > 2 !\n");
       enzo::print(stderr, "Or turn UseDrivingField off to study decaying turbulence \n");
@@ -60,13 +60,13 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
       //      RandomForcingField[dim] = new float[size];
     }
 
-  Eint activesize = 1, n = 0;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int activesize = 1, n = 0;
+  for (int dim = 0; dim < GridRank; dim++) {
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
 
   Real *TurbulenceVelocity[3] = {NULL, NULL, NULL}, *DrivingField[3] = {NULL, NULL, NULL};
-  for (Eint dim = 0; dim < 3; dim++) {
+  for (int dim = 0; dim < 3; dim++) {
     TurbulenceVelocity[dim] = new Real[activesize];
     if (UseDrivingField)
       DrivingField[dim] = new Real[activesize];
@@ -94,7 +94,7 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
   if (level > 0)
     VelocityNormalization = mach;
 
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     for (n = 0; n < activesize; n++) {
       TurbulenceVelocity[i][n] *= VelocityNormalization;
     }
@@ -110,9 +110,9 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
   FLOAT xc = 0.5, yc = 0.5, zc = 0.5, x, y, z, r;
   FLOAT rs = 1.;  // 0.3;
   n = 0;
-  for (Eint k = 0; k < GridDimension[2]; k++) {
-    for (Eint j = 0; j < GridDimension[1]; j++) {
-      for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+  for (int k = 0; k < GridDimension[2]; k++) {
+    for (int j = 0; j < GridDimension[1]; j++) {
+      for (int i = 0; i < GridDimension[0]; i++, n++) {
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
         z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
@@ -164,11 +164,11 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
 
   // Set the turbulent velocity field
 
-  Eint igrid;
+  int igrid;
   n = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
         igrid = i + GridDimension[0] * (j + k * GridDimension[1]);
         x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
@@ -188,7 +188,7 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
     }
   }
 
-  for (Eint i = 0; i < 3; i++) {
+  for (int i = 0; i < 3; i++) {
     delete[] TurbulenceVelocity[i];
   }
 
@@ -226,9 +226,9 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
     }
 
     n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, n++) {
           igrid = i + GridDimension[0] * (j + k * GridDimension[1]);
           if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
             BaryonField[idrivex][igrid] = DrivingField[0][n];
@@ -244,7 +244,7 @@ Eint grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mac
       }
     }
 
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       delete[] DrivingField[dim];
     }
   }

@@ -68,8 +68,8 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC procnum, imetalSNIa
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) procnum, imetalSNIa
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), cooltime(nx,ny,nz)
@@ -90,7 +90,7 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, ii, make_star
+        integer(kind=4)  i, j, k, ii, make_star
         R_PREC   div, tdyn, dvx, dvy, dvz
         R_PREC   starfraction, bmass, jeanmass
 c
@@ -138,7 +138,7 @@ c
               starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
               tdyn = max(tdyn, mintdyn*yr_s/t1)
 
-              call sm_star_fraction_threshold(bmass, smthresh, 1_IKIND,
+              call sm_star_fraction_threshold(bmass, smthresh, 1,
      &             starfraction, sformsum, make_star)
               if (make_star .eq. 0) goto 10
 c
@@ -272,7 +272,7 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, npart, idual, imetal,
+        integer(kind=4) nx, ny, nz, ibuff, npart, idual, imetal,
      &        imulti_metals, imethod,
      &        distrad, diststep, distcells
         R_PREC    d(nx,ny,nz), dm(nx,ny,nz), te(nx,ny,nz)
@@ -287,13 +287,13 @@ c
         P_PREC xp(npart), yp(npart), zp(npart)
         R_PREC    up(npart), vp(npart), wp(npart)
         R_PREC    mp(npart), tdp(npart), tcp(npart), metalf(npart)
-        INTG_PREC type(npart)
+        integer(kind=4) type(npart)
         R_PREC    kinf,kinf_in,exptime_in,exptime
 c
 c  Locals
 c    (msolar_e51 is one solar rest mass energy divided by 10^51 erg)
 c
-        INTG_PREC n, ic, jc, kc, ip, jp, kp,
+        integer(kind=4) n, ic, jc, kc, ip, jp, kp,
      &       iface, jface, kface, i, j, k
         R_PREC mform, energy, sn_param, msolar_e51,
      &       m_eject, yield, minitial, xv1, xv2,
@@ -320,9 +320,9 @@ c
 c     Loop over particles
 c
 c      write(6,*) 'star_feedback3: start',npart
-        do n=1_IKIND, npart
+        do n=1, npart
           if (tcp(n) .gt. 0._RKIND .and. mp(n) .gt. 0._RKIND .and.
-     &         type(n) .eq. 2_IKIND) then
+     &         type(n) .eq. 2) then
 c
 c        The star particle creation algorithm partnered with this
 c        feedback algorithm creates a star particle instantaneously.
@@ -380,14 +380,14 @@ c
 c     Compute index of the cell that the star particle
 c     resides in.
 c
-    5       ip = int((xp(n) - xstart)/dx) + 1_IKIND
-            jp = int((yp(n) - ystart)/dx) + 1_IKIND
-            kp = int((zp(n) - zstart)/dx) + 1_IKIND
+    5       ip = int((xp(n) - xstart)/dx) + 1
+            jp = int((yp(n) - ystart)/dx) + 1
+            kp = int((zp(n) - zstart)/dx) + 1
 c
 c     Assuming 3x3x3 cube, calculate cell distribution
 c
-            distrad = 3_IKIND
-            dist_mass_cells = distrad**3_IKIND
+            distrad = 3
+            dist_mass_cells = distrad**3
 c
 c          skip if very little mass is formed.
 c
@@ -401,7 +401,7 @@ c
 c
 c     Record amount of star formation in this grid.
 c
-            justburn = justburn + mform * dt * dx**3_IKIND
+            justburn = justburn + mform * dt * dx**3
 c
 c           Calculate mass per cell ejected
 c
@@ -410,7 +410,7 @@ c
 c           Calculate how much of the star formation in this
 c           timestep would have gone into supernova energy.
 c
-            energy = sn_param * mform * (c_light/vunits)**2_IKIND
+            energy = sn_param * mform * (c_light/vunits)**2
             energy_per_cell = energy / dist_mass_cells
 
             if (xp(n) .lt. xstart .or. xp(n) .gt. xstart+dx*nx .or.
@@ -518,11 +518,11 @@ c     Compute average density and metallcity around cell containing
 c     particle
 c
 c               write(6,*) 'averaging over patch'
-              do k = -1_IKIND,1_IKIND
-                do j = -1_IKIND,1_IKIND
-                  do i = -1_IKIND,1_IKIND
+              do k = -1,1
+                do j = -1,1
+                  do i = -1,1
                     mu_cell = mu(ic+i,jc+j,kc+k)
-                    if (imetal .eq. 1_IKIND) then
+                    if (imetal .eq. 1) then
                       Zsol = Zsol +
      &                     metal(ic+i,jc+j,kc+k)/0.02_RKIND
                     endif
@@ -606,9 +606,9 @@ c     Inject energy, mass & metals
 c
 c     Zero local dummy field and kinetic energy field
 c
-            do k = 1_IKIND, 4_IKIND
-              do j = 1_IKIND, 4_IKIND
-                do i = 1_IKIND, 4_IKIND
+            do k = 1, 4
+              do j = 1, 4
+                do i = 1, 4
                   u1(i,j,k) = 0._RKIND
                   v1(i,j,k) = 0._RKIND
                   w1(i,j,k) = 0._RKIND
@@ -625,15 +625,15 @@ c     before momentum is added (except for ZEUS).  This
 c     is needed at the end of the calculation to update the
 c     total energy (te) field.
 c
-            if (imethod .ne. 2_IKIND) then
-              do k = -1_IKIND, +2_IKIND
-                do j = -1_IKIND, +2_IKIND
-                  do i = -1_IKIND, +2_IKIND
+            if (imethod .ne. 2) then
+              do k = -1, +2
+                do j = -1, +2
+                  do i = -1, +2
                     ke_before(i+2, j+2, k+2) =
      &                   0.5_RKIND*d(ic+i, jc+j, kc+k)*
-     &                            (u(ic+i ,jc+j ,kc+k)**2_IKIND +
-     &                             v(ic+i ,jc+j ,kc+k)**2_IKIND +
-     &                             w(ic+i ,jc+j ,kc+k)**2_IKIND)
+     &                            (u(ic+i ,jc+j ,kc+k)**2 +
+     &                             v(ic+i ,jc+j ,kc+k)**2 +
+     &                             w(ic+i ,jc+j ,kc+k)**2)
                   enddo
                 enddo
               enddo
@@ -645,7 +645,7 @@ c
             call momentum(u, v, w, d, metal, up(n), vp(n), wp(n),
      &                    nx, ny, nz, ic, jc, kc,
      &                    iface, jface, kface, imethod, imetal,
-     &                    +1_IKIND)
+     &                    +1)
 c
 c           Sum mass and energy before
 c
@@ -657,10 +657,10 @@ c
 c           Now add mass and momentum terms (normalization 1.0) to
 c              local dummy fields
 c
-            call add_feedback(u1, v1, w1, d1, ge1, te1, metal1, 4_IKIND,
-     &                        4_IKIND, 4_IKIND,
-     &                        2_IKIND, 2_IKIND, 2_IKIND, 2_IKIND,
-     &                        2_IKIND, 2_IKIND,
+            call add_feedback(u1, v1, w1, d1, ge1, te1, metal1, 4,
+     &                        4, 4,
+     &                        2, 2, 2, 2,
+     &                        2, 2,
      &                        dxf, dyf, dzf, dxc, dyc, dzc,
      &                        imethod, imetal, imulti_metals, idual,
      &                        m_eject, yield, metalf(n),
@@ -690,7 +690,7 @@ c
 c           Calculate momentum contribution
 c
               mom_per_cell = (-bsum +
-     &             sqrt(bsum**2_IKIND - 4._RKIND*asum*csum))/
+     &             sqrt(bsum**2 - 4._RKIND*asum*csum))/
      &             (2._RKIND*csum)
             else
 c
@@ -780,22 +780,22 @@ c
             call momentum(u, v, w, d, metal, up(n), vp(n), wp(n),
      &                    nx, ny, nz, ic, jc, kc,
      &                    iface, jface, kface, imethod, imetal,
-     &                    -1_IKIND)
+     &                    -1)
 c
 c           Add the increase in the kinetic energy to the total energy field
 c             (unless we're using Zeus).  If using dual energy formalism, we
 c             might want to enforce consistency.
 c
-            if (imethod .ne. 2_IKIND) then
+            if (imethod .ne. 2) then
               ke_injected = 0._RKIND
-              do k = -1_IKIND, +2_IKIND
-                do j = -1_IKIND, +2_IKIND
-                  do i = -1_IKIND, +2_IKIND
+              do k = -1, +2
+                do j = -1, +2
+                  do i = -1, +2
                     ke_after = 0.5_RKIND*
      &                    d(ic+i, jc+j, kc+k) *
-     &                   (u(ic+i ,jc+j ,kc+k)**2_IKIND +
-     &                    v(ic+i ,jc+j ,kc+k)**2_IKIND +
-     &                    w(ic+i ,jc+j ,kc+k)**2_IKIND)
+     &                   (u(ic+i ,jc+j ,kc+k)**2 +
+     &                    v(ic+i ,jc+j ,kc+k)**2 +
+     &                    w(ic+i ,jc+j ,kc+k)**2)
                     delta_ke = ke_after - ke_before(i+2,j+2,k+2)
                     te(ic+i ,jc+j ,kc+k) =
      &                   te(ic+i ,jc+j ,kc+k) +
@@ -830,19 +830,19 @@ c
 c
 c     Arguments
 c
-        INTG_PREC nx, ny, nz, ic, jc, kc
-        INTG_PREC iface, jface, kface, imethod, imetal, idir
+        integer(kind=4) nx, ny, nz, ic, jc, kc
+        integer(kind=4) iface, jface, kface, imethod, imetal, idir
         R_PREC    d(nx, ny, nz), metal(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    up, vp, wp
 c
 c     Locals
 c
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
 c
 c     Error check
 c
-        if (idir .ne. -1_IKIND .and. idir .ne. 1_IKIND) then
+        if (idir .ne. -1 .and. idir .ne. 1) then
           write(6,*) 'incorrect idir value in momentum call'
           ERROR_MESSAGE
         endif
@@ -850,26 +850,26 @@ c
 c     Loop over velocities, multiplying by densities (or dividing if
 c       converting back)
 c
-        do k = -1_IKIND, +2_IKIND
-          do j = -1_IKIND, +2_IKIND
-            do i = -1_IKIND, +2_IKIND
+        do k = -1, +2
+          do j = -1, +2
+            do i = -1, +2
 c
 c              idir = +1: convert vel -> mom
 c
-              if (idir. eq. +1_IKIND) then
-                if (imethod .eq. 2_IKIND) then
+              if (idir. eq. +1) then
+                if (imethod .eq. 2) then
                   u(iface+i ,jc+j ,kc+k) =
      &                 (u(iface+i ,jc+j ,kc+k) - up)
      &                 * 0.5_RKIND * (d(iface+i  , jc+j, kc+k) +
-     &                 d(iface+i+1_IKIND, jc+j, kc+k))
+     &                 d(iface+i+1, jc+j, kc+k))
                   v(ic+i ,jface+j ,kc+k) =
      &                 (v(ic+i ,jface+j ,kc+k) - vp)
      &                 * 0.5_RKIND * (d(ic+i, jface+j  , kc+k) +
-     &                 d(ic+i, jface+j+1_IKIND, kc+k))
+     &                 d(ic+i, jface+j+1, kc+k))
                   w(ic+i ,jc+j ,kface+k) =
      &                 (w(ic+i ,jc+j ,kface+k) - wp)
      &                 * 0.5_RKIND * (d(ic+i, jc+j, kface+k  ) +
-     &                 d(ic+i, jc+j, kface+k+1_IKIND))
+     &                 d(ic+i, jc+j, kface+k+1))
                 else
                   u(ic+i ,jc+j ,kc+k) = (u(ic+i ,jc+j ,kc+k)-up) *
      &                                   d(ic+i, jc+j, kc+k)
@@ -878,7 +878,7 @@ c
                   w(ic+i ,jc+j ,kc+k) = (w(ic+i ,jc+j ,kc+k)-wp) *
      &                                   d(ic+i, jc+j, kc+k)
                 endif
-                if (imetal .eq. 1_IKIND) then
+                if (imetal .eq. 1) then
                   metal(ic+i,jc+j,kc+k) = metal(ic+i,jc+j,kc+k) *
      &                 d(ic+i,jc+j,kc+k)
                 endif
@@ -886,16 +886,16 @@ c
 c              if idir = -1: convert mom -> vel
 c
               else
-                if (imethod .eq. 2_IKIND) then
+                if (imethod .eq. 2) then
                   u(iface+i ,jc+j ,kc+k) = u(iface+i ,jc+j ,kc+k)
      &                 /( 0.5_RKIND * (d(iface+i  , jc+j, kc+k) +
-     &                          d(iface+i+1_IKIND, jc+j, kc+k))) + up
+     &                          d(iface+i+1, jc+j, kc+k))) + up
                   v(ic+i ,jface+j ,kc+k) = v(ic+i ,jface+j ,kc+k)
      &                 /( 0.5_RKIND * (d(ic+i, jface+j  , kc+k) +
-     &                          d(ic+i, jface+j+1_IKIND, kc+k))) + vp
+     &                          d(ic+i, jface+j+1, kc+k))) + vp
                   w(ic+i ,jc+j ,kface+k) = w(ic+i ,jc+j ,kface+k)
      &                 /( 0.5_RKIND * (d(ic+i, jc+j, kface+k  ) +
-     &                          d(ic+i, jc+j, kface+k+1_IKIND))) + wp
+     &                          d(ic+i, jc+j, kface+k+1))) + wp
                 else
                   u(ic+i ,jc+j ,kc+k) = u(ic+i ,jc+j ,kc+k) /
      &                                  d(ic+i, jc+j, kc+k) + up
@@ -904,7 +904,7 @@ c
                   w(ic+i ,jc+j ,kc+k) = w(ic+i ,jc+j ,kc+k) /
      &                                  d(ic+i, jc+j, kc+k) + wp
                 endif
-                if (imetal .eq. 1_IKIND) then
+                if (imetal .eq. 1) then
                   metal(ic+i,jc+j,kc+k) = metal(ic+i,jc+j,kc+k) /
      &                 d(ic+i,jc+j,kc+k)
                 endif
@@ -933,15 +933,15 @@ c
 c
 c     Arguments
 c
-        INTG_PREC nx, ny, nz, iface, jface, kface, ic, jc, kc, idual
-        INTG_PREC imethod
+        integer(kind=4) nx, ny, nz, iface, jface, kface, ic, jc, kc, idual
+        integer(kind=4) imethod
         R_PREC    pu(nx,ny,nz), pv(nx,ny,nz), pw(nx,ny,nz)
         R_PREC    d(nx,ny,nz), ge(nx,ny,nz), te(nx,ny,nz)
         R_PREC    mass_sum, kin_energy_sum
 c
 c     Locals
 c
-        INTG_PREC i, j, k
+        integer(kind=4) i, j, k
         R_PREC    mass_term, mom_term, kin_energy
 c
         mass_sum = 0._RKIND
@@ -949,13 +949,13 @@ c
 c
 c     Sum mass and energy
 c
-        do k = -1_IKIND, +2_IKIND
-          do j = -1_IKIND, +2_IKIND
-            do i = -1_IKIND, +2_IKIND
+        do k = -1, +2
+          do j = -1, +2
+            do i = -1, +2
               mass_term = d(ic   +i ,jc   +j ,kc   +k)
-              mom_term = pu(iface+i ,jc   +j, kc   +k)**2_IKIND +
-     &                   pv(ic   +i ,jface+j, kc   +k)**2_IKIND +
-     &                   pw(ic   +i ,jc   +j, kface+k)**2_IKIND
+              mom_term = pu(iface+i ,jc   +j, kc   +k)**2 +
+     &                   pv(ic   +i ,jface+j, kc   +k)**2 +
+     &                   pw(ic   +i ,jc   +j, kface+k)**2
 c
 c              Compute total mass and energy
 c
@@ -983,7 +983,7 @@ c
 c
 c     Arguments
 c
-        INTG_PREC nx, ny, nz, iface, jface, kface, ic, jc, kc
+        integer(kind=4) nx, ny, nz, iface, jface, kface, ic, jc, kc
         R_PREC    pu(nx,ny,nz), pv(nx,ny,nz), pw(nx,ny,nz)
         R_PREC    d(nx,ny,nz), ge(nx,ny,nz)
         R_PREC    pu1(4,4,4), pv1(4,4,4), pw1(4,4,4), d1(4,4,4)
@@ -991,7 +991,7 @@ c
 c
 c     Locals
 c
-        INTG_PREC i, j, k, istart, jstart, kstart
+        integer(kind=4) i, j, k, istart, jstart, kstart
         R_PREC    mass_term, mom_term, aterm, bterm, cterm
         R_PREC    mass_sum, energy_sum
 c
@@ -1001,19 +1001,19 @@ c
         mass_sum = 0._RKIND
         energy_sum = 0._RKIND
 c
-        istart = 2_IKIND
-        jstart = 2_IKIND
-        kstart = 2_IKIND
+        istart = 2
+        jstart = 2
+        kstart = 2
 c
 c     Loop over all affected cells
 c
-        do k = -1_IKIND, +2_IKIND
-          do j = -1_IKIND, +2_IKIND
-            do i = -1_IKIND, +2_IKIND
+        do k = -1, +2
+          do j = -1, +2
+            do i = -1, +2
               mass_term = d(ic   +i ,jc   +j ,kc+k)
-              mom_term = pu(iface+i ,jc   +j, kc+k   )**2_IKIND +
-     &                   pv(ic   +i ,jface+j, kc+k   )**2_IKIND +
-     &                   pw(ic   +i ,jc   +j, kface+k)**2_IKIND
+              mom_term = pu(iface+i ,jc   +j, kc+k   )**2 +
+     &                   pv(ic   +i ,jface+j, kc+k   )**2 +
+     &                   pw(ic   +i ,jc   +j, kface+k)**2
 
               mass_term = mass_term + d1(istart+i,jstart+j,kstart+k)
               asum = asum + mom_term/(2._RKIND * mass_term)
@@ -1023,9 +1023,9 @@ c
      &          pw(ic+i,jc+j,kface+k)*pw1(istart+i,jstart+j,kstart+k)
               bsum = bsum + bterm/mass_term ! factors of 2 cancel
               cterm =
-     &          pu1(istart+i,jstart+j,kstart+k)**2_IKIND +
-     &          pv1(istart+i,jstart+j,kstart+k)**2_IKIND +
-     &          pw1(istart+i,jstart+j,kstart+k)**2_IKIND
+     &          pu1(istart+i,jstart+j,kstart+k)**2 +
+     &          pv1(istart+i,jstart+j,kstart+k)**2 +
+     &          pw1(istart+i,jstart+j,kstart+k)**2
 c
               csum = csum + cterm/(2._RKIND*mass_term)
             enddo
@@ -1055,8 +1055,8 @@ c
 c
 c     Arguments
 c
-        INTG_PREC nx, ny, nz, ic, jc, kc, idual
-        INTG_PREC iface, jface, kface, imethod, imetal, imulti_metals
+        integer(kind=4) nx, ny, nz, ic, jc, kc, idual
+        integer(kind=4) iface, jface, kface, imethod, imetal, imulti_metals
         R_PREC    d(nx, ny, nz), metal(nx,ny,nz), ge(nx,ny,nz)
         R_PREC    pu(nx,ny,nz), pv(nx,ny,nz), pw(nx,ny,nz), te(nx,ny,nz)
         R_PREC    mass_per_cell, mom_per_cell, therm_per_cell
@@ -1066,13 +1066,13 @@ c
 c
 c     Locals
 c
-        INTG_PREC i, j, k, i1, j1, k1
+        integer(kind=4) i, j, k, i1, j1, k1
         R_PREC    delta_mass, delta_pu, delta_pv, delta_pw, delta_therm,
      &       dratio, tot_mass
 c
 c     Error check
 c
-        if (imulti_metals .eq. 1_IKIND) then
+        if (imulti_metals .eq. 1) then
           write(6,*) "momentum: not supported"
           ERROR_MESSAGE
         endif
@@ -1081,28 +1081,28 @@ c     Loop "cells" in particle-frame
 c
         tot_mass = 0._RKIND
 c
-        do k = -1_IKIND, +1_IKIND
-          do j = -1_IKIND, +1_IKIND
-            do i = -1_IKIND, +1_IKIND
+        do k = -1, +1
+          do j = -1, +1
+            do i = -1, +1
 c
 c     For each particle "cell", do CIC-like deposit
 c     compute zone and face centered weight factors
 c
-              do i1 = i, i+1_IKIND
+              do i1 = i, i+1
                 dxf1 = dxf
                 dxc1 = dxc
-                if (i1 .eq. i+1_IKIND) dxf1 = 1._RKIND - dxf
-                if (i1 .eq. i+1_IKIND) dxc1 = 1._RKIND - dxc
-                do j1 = j, j+1_IKIND
+                if (i1 .eq. i+1) dxf1 = 1._RKIND - dxf
+                if (i1 .eq. i+1) dxc1 = 1._RKIND - dxc
+                do j1 = j, j+1
                   dyf1 = dyf
                   dyc1 = dyc
-                  if (j1 .eq. j+1_IKIND) dyf1 = 1._RKIND - dyf
-                  if (j1 .eq. j+1_IKIND) dyc1 = 1._RKIND - dyc
-                  do k1 = k, k+1_IKIND
+                  if (j1 .eq. j+1) dyf1 = 1._RKIND - dyf
+                  if (j1 .eq. j+1) dyc1 = 1._RKIND - dyc
+                  do k1 = k, k+1
                     dzf1 = dzf
                     dzc1 = dzc
-                    if (k1 .eq. k+1_IKIND) dzf1 = 1._RKIND - dzf
-                    if (k1 .eq. k+1_IKIND) dzc1 = 1._RKIND - dzc
+                    if (k1 .eq. k+1) dzf1 = 1._RKIND - dzf
+                    if (k1 .eq. k+1) dzc1 = 1._RKIND - dzc
 
                     delta_mass =   mass_per_cell*dxc1*dyc1*dzc1
                     delta_pu   =  i*mom_per_cell*dxf1*dyc1*dzc1
@@ -1132,7 +1132,7 @@ c
      &                   te(ic+i1 ,jc+j1 ,kc+k1)*dratio +
      &                   delta_therm / d(ic+i1, jc+j1, kc+k1)
 c
-                    if (idual .eq. 1_IKIND)
+                    if (idual .eq. 1)
      &                   ge(ic+i1 ,jc+j1 ,kc+k1) =
      &                   ge(ic+i1, jc+j1, kc+k1)*dratio +
      &                   delta_therm / d(ic+i1, jc+j1, kc+k1)
@@ -1142,7 +1142,7 @@ c     Metal feedback (note that in this function gas metal is
 c     a fraction (rho_metal/rho_gas) rather than a density.
 c     The conversion has been done in the handling routine)
 c
-                    if (imetal .eq. 1_IKIND) then
+                    if (imetal .eq. 1) then
 c
 c     "Cen method".  This takes into account gas recycling.
 c     (metal is not a fraction here)

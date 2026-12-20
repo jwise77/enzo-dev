@@ -27,11 +27,11 @@ void DeleteStarList(Star *&Node);
 Star *StarBufferToList(StarBuffer buffer);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 
-Eint grid::CollectStars(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex, Eint &EndIndex,
-                        star_data *&List, Eint CopyDirection) {
+int grid::CollectStars(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
+                       star_data *&List, int CopyDirection) {
   /* Declarations. */
 
-  Eint i, n1;
+  int i, n1;
   Star *MoveStar;
 
   /* ----------------------------------------------------------------- */
@@ -83,8 +83,8 @@ Eint grid::CollectStars(Eint GridNum, Eint *&NumberToMove, Eint &StartIndex, Ein
 
     /* Count up total number. */
 
-    Eint TotalNumberOfStars;
-    Eint NumberOfNewStars = EndIndex - StartIndex;
+    int TotalNumberOfStars;
+    int NumberOfNewStars = EndIndex - StartIndex;
 
     TotalNumberOfStars = NumberOfStars + NumberOfNewStars;
 

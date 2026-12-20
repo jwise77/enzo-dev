@@ -4,45 +4,45 @@
         implicit none
 #include "fortran_types.def"
 
-        INTG_PREC power_of_2
-        INTG_PREC in, n, m
+        integer(kind=4) power_of_2
+        integer(kind=4) in, n, m
 
-        if( in .lt. 1_IKIND ) then
-          power_of_2 = -1_IKIND
+        if( in .lt. 1 ) then
+          power_of_2 = -1
           return
         end if
 
-        if( in .eq. 1_IKIND ) then
-          power_of_2 = 0_IKIND
+        if( in .eq. 1 ) then
+          power_of_2 = 0
           return
         end if
 
-        if( in .eq. 2_IKIND ) then
-          power_of_2 = 0_IKIND
+        if( in .eq. 2 ) then
+          power_of_2 = 0
           return
         end if
 
-        if( in .gt. 2_IKIND ) then
+        if( in .gt. 2 ) then
 
-          power_of_2 = -1_IKIND
+          power_of_2 = -1
           n = in
 
           do while (.true.)
 
-            if( n .gt. 2_IKIND ) then
+            if( n .gt. 2 ) then
 
-              m = mod(n, 2_IKIND)
+              m = mod(n, 2)
 
-              if ( m .ne. 0_IKIND ) then
-                power_of_2 = 1_IKIND
+              if ( m .ne. 0 ) then
+                power_of_2 = 1
                 return
               end if
 
-              n = n/2_IKIND
+              n = n/2
 
             else
 
-              power_of_2 = 0_IKIND
+              power_of_2 = 0
               return
 
             end if

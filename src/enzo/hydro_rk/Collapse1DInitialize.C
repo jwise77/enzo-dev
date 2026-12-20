@@ -16,21 +16,21 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                          TopGridData &MetaData) {
+int Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                         TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = TRUE;
-  Eint UseParticles = FALSE;
+  int RefineAtStart = TRUE;
+  int UseParticles = FALSE;
   Real MediumDensity = 1.0, MediumPressure = 1.0;
-  Eint SphereType;
+  int SphereType;
   Real SphereDensity, SpherePressure, SphereSoundVelocity, SphereAngVel;
   FLOAT SphereRadius, SphereCoreRadius;
 
@@ -120,7 +120,7 @@ Eint Collapse1DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint /*child_level*/) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int /*child_level*/) {
           if (g->Collapse1DInitializeGrid(SphereRadius, SphereCoreRadius, SphereDensity,
                                           SpherePressure, SphereSoundVelocity, SphereAngVel,
                                           SphereType, MediumDensity, MediumPressure) == FAIL) {

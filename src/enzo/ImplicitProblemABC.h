@@ -45,15 +45,15 @@ class ImplicitProblemABC {
   virtual ~ImplicitProblemABC() = default;
 
   // Problem initializer
-  virtual Eint Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) = 0;
+  virtual int Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) = 0;
 
   // Problem-specific Linear system setup function, sets up the
   //   linear Newton system matrix J(u) given an updated state u.
-  virtual Eint WriteParameters(FILE *fptr) = 0;
+  virtual int WriteParameters(FILE *fptr) = 0;
 
   // Problem-specific Linear solver function
   //   solves ||J(u)*s - b|| to tolerance delta
-  virtual Eint Evolve(HierarchyEntry *ThisGrid, Real deltat) = 0;
+  virtual int Evolve(HierarchyEntry *ThisGrid, Real deltat) = 0;
 };
 
 #endif

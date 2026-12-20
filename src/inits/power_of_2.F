@@ -9,45 +9,45 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC power_of_2
-        INTG_PREC in, n, m
+        integer(kind=4) power_of_2
+        integer(kind=4) in, n, m
 
-        if( in < 1_IKIND ) then
-          power_of_2 = -1_IKIND
+        if( in < 1 ) then
+          power_of_2 = -1
           return
         end if
 
-        if( in == 1_IKIND ) then
-          power_of_2 = 0_IKIND
+        if( in == 1 ) then
+          power_of_2 = 0
           return
         end if
 
-        if( in == 2_IKIND ) then
-          power_of_2 = 0_IKIND
+        if( in == 2 ) then
+          power_of_2 = 0
           return
         end if
 
-        if( in > 2_IKIND ) then
+        if( in > 2 ) then
 
-          power_of_2 = -1_IKIND
+          power_of_2 = -1
           n = in
 
           do
 
-            if( n > 2_IKIND ) then
+            if( n > 2 ) then
 
-              m = mod(n, 2_IKIND)
+              m = mod(n, 2)
 
-              if ( m .ne. 0_IKIND ) then
-                power_of_2 = 1_IKIND
+              if ( m .ne. 0 ) then
+                power_of_2 = 1
                 return
               end if
 
-              n = n/2_IKIND
+              n = n/2
 
             else
 
-              power_of_2 = 0_IKIND
+              power_of_2 = 0
               return
 
             end if

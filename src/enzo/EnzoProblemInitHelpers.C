@@ -13,8 +13,8 @@
 #include "EnzoEOS.h"
 #include "EnzoProblemInitHelpers.h"
 
-void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, Eint level);
-Eint RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Eint level);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 void MHDCTSetupFieldLabels(void);
 
 void grid::ApplyFieldSchema(const enzo::init::FieldSchema &schema) {
@@ -24,7 +24,7 @@ void grid::ApplyFieldSchema(const enzo::init::FieldSchema &schema) {
 namespace enzo {
 namespace init {
 
-FieldSchema BuildUniformGridFieldSchema(Eint rank) {
+FieldSchema BuildUniformGridFieldSchema(int rank) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, HydroMethod > 2,
                    DualEnergyFormalism != 0);
@@ -39,7 +39,7 @@ FieldSchema BuildUniformGridFieldSchema(Eint rank) {
   return schema;
 }
 
-FieldSchema BuildCoolingTestFieldSchema(Eint rank) {
+FieldSchema BuildCoolingTestFieldSchema(int rank) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
   schema.add_species(TestProblemData.MultiSpecies);
@@ -48,7 +48,7 @@ FieldSchema BuildCoolingTestFieldSchema(Eint rank) {
   return schema;
 }
 
-FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_potential,
+FieldSchema BuildBasicHydroFieldSchema(int rank, bool dual_energy, bool write_potential,
                                        const char *pot_label) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, dual_energy);
@@ -56,7 +56,7 @@ FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_p
   return schema;
 }
 
-FieldSchema BuildHydroShockTubesFieldSchema(Eint rank) {
+FieldSchema BuildHydroShockTubesFieldSchema(int rank) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::VelocityFirst, rank, HydroMethod > 2, DualEnergyFormalism != 0);
   schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
@@ -70,7 +70,7 @@ FieldSchema BuildPoissonSolverTestFieldSchema() {
   return schema;
 }
 
-FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_colour,
+FieldSchema BuildSphereCollapseFieldSchema(int rank, bool use_metals, bool use_colour,
                                            const char *colour_label) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
@@ -81,7 +81,7 @@ FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_
   return schema;
 }
 
-FieldSchema BuildGalaxySimulationFieldSchema(Eint rank, bool use_metallicity) {
+FieldSchema BuildGalaxySimulationFieldSchema(int rank, bool use_metallicity) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
   schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, UsePoissonDivergenceCleaning != 0);
@@ -161,7 +161,7 @@ FieldSchema BuildShearingBox2DFieldSchema() {
   return schema;
 }
 
-FieldSchema BuildTurbulenceSimulationFieldSchema(Eint rank) {
+FieldSchema BuildTurbulenceSimulationFieldSchema(int rank) {
   FieldSchema schema;
   HydroFieldsOptions opts;
   opts.order = HydroFieldOrder::TotalEnergyFirst;
@@ -205,7 +205,7 @@ FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity) {
   return schema;
 }
 
-FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryons,
+FieldSchema BuildNestedCosmologySimulationFieldSchema(int rank, bool has_baryons,
                                                       bool use_metallicity) {
   FieldSchema schema;
   if (has_baryons) {
@@ -232,7 +232,7 @@ FieldSchema BuildZeldovichPancakeFieldSchema() {
   return schema;
 }
 
-FieldSchema BuildFDMCollapseFieldSchema(Eint rank) {
+FieldSchema BuildFDMCollapseFieldSchema(int rank) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, false);
   schema.add_fdm(true, true, true);
@@ -247,7 +247,7 @@ FieldSchema BuildLightBosonFieldSchema() {
   return schema;
 }
 
-FieldSchema BuildPhotonTestFieldSchema(Eint rank, bool use_metal_or_colour,
+FieldSchema BuildPhotonTestFieldSchema(int rank, bool use_metal_or_colour,
                                        const char *metal_label) {
   FieldSchema schema;
   schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
@@ -328,11 +328,11 @@ void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_label
   }
 }
 
-void RegisterUniformGridDataLabels(Eint rank, bool setup_mhdct_labels) {
+void RegisterUniformGridDataLabels(int rank, bool setup_mhdct_labels) {
   RegisterGlobalFieldSchema(BuildUniformGridFieldSchema(rank), setup_mhdct_labels);
 }
 
-void SetDefaultMinMassForRefinement(const TopGridData &meta, Eint method_slot, Eint power) {
+void SetDefaultMinMassForRefinement(const TopGridData &meta, int method_slot, int power) {
   if (MinimumMassForRefinement[method_slot] == FLOAT_UNDEFINED) {
     MinimumMassForRefinement[method_slot] = ComputeDefaultMinMassForRefinement(
         MinimumOverDensityForRefinement[method_slot], meta.TopGridRank, DomainLeftEdge,
@@ -342,7 +342,7 @@ void SetDefaultMinMassForRefinement(const TopGridData &meta, Eint method_slot, E
 
 void SetDefaultCosmoMinMassForRefinement(const TopGridData &meta, Real omega_baryon_now,
                                          Real omega_cdm_now, Real omega_matter_now) {
-  for (Eint i = 0; i < MAX_FLAGGING_METHODS; ++i) {
+  for (int i = 0; i < MAX_FLAGGING_METHODS; ++i) {
     if (MinimumMassForRefinement[i] == FLOAT_UNDEFINED) {
       const Real omega_frac =
           ((CellFlaggingMethod[i] == 4) ? omega_cdm_now : omega_baryon_now) / omega_matter_now;
@@ -354,14 +354,14 @@ void SetDefaultCosmoMinMassForRefinement(const TopGridData &meta, Real omega_bar
 }
 
 void ClearLevelArray(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY]) {
-  for (Eint level = 0; level < MAX_DEPTH_OF_HIERARCHY; ++level) {
+  for (int level = 0; level < MAX_DEPTH_OF_HIERARCHY; ++level) {
     level_array[level] = NULL;
   }
 }
 
-Eint ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],
-                               Eint max_level) {
-  for (Eint level = max_level; level > 0; --level) {
+int ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],
+                              int max_level) {
+  for (int level = max_level; level > 0; --level) {
     LevelHierarchyEntry *temp = level_array[level];
     while (temp != NULL) {
       if (temp->GridData->ProjectSolutionToParentGrid(
@@ -375,16 +375,16 @@ Eint ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIE
   return SUCCESS;
 }
 
-Eint RefineHierarchyAtStart(TopGridData &meta, HierarchyEntry &top_grid,
-                            const std::function<Eint(grid *, Eint)> &init_subgrid_fn,
-                            const RefineAtStartOptions &opts,
-                            const std::function<Eint(LevelHierarchyEntry *[])> &pre_project_fn) {
-  const Eint max_level = (opts.max_level < 0) ? MaximumRefinementLevel : opts.max_level;
+int RefineHierarchyAtStart(TopGridData &meta, HierarchyEntry &top_grid,
+                           const std::function<int(grid *, int)> &init_subgrid_fn,
+                           const RefineAtStartOptions &opts,
+                           const std::function<int(LevelHierarchyEntry *[])> &pre_project_fn) {
+  const int max_level = (opts.max_level < 0) ? MaximumRefinementLevel : opts.max_level;
   LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY];
   ClearLevelArray(level_array);
   AddLevel(level_array, &top_grid, 0);
 
-  for (Eint level = 0; level < max_level; ++level) {
+  for (int level = 0; level < max_level; ++level) {
     if (RebuildHierarchy(&meta, level_array, level) == FAIL) {
       enzo::print(stderr, "Error in RebuildHierarchy.\n");
       return FAIL;
@@ -413,8 +413,8 @@ Eint RefineHierarchyAtStart(TopGridData &meta, HierarchyEntry &top_grid,
   return SUCCESS;
 }
 
-Eint ReadTestProblemChemistryParam(const char *line, bool include_inner, bool include_glover) {
-  Eint ret = 0;
+int ReadTestProblemChemistryParam(const char *line, bool include_inner, bool include_glover) {
+  int ret = 0;
   ret += enzo::read_param(line, "TestProblemHydrogenFractionByMass",
                           TestProblemData.HydrogenFractionByMass);
   ret += enzo::read_param(line, "TestProblemDeuteriumToHydrogenRatio",
@@ -528,7 +528,7 @@ Eint ReadTestProblemChemistryParam(const char *line, bool include_inner, bool in
   return ret;
 }
 
-Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
+int IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
   out = GridHydroMHDFieldIndices{};
   if (g.IdentifyPhysicalQuantities(out.DensNum, out.GENum, out.Vel1Num, out.Vel2Num, out.Vel3Num,
                                    out.TENum) == FAIL) {
@@ -540,8 +540,8 @@ Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
       return FAIL;
     }
   }
-  Eint field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  const Eint nfields = g.ReturnNumberOfBaryonFields();
+  int field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  const int nfields = g.ReturnNumberOfBaryonFields();
   g.ReturnFieldType(field_types);
   NormalizeOptionalFieldIndex(out.GENum, field_types, nfields, InternalEnergy);
   NormalizeOptionalFieldIndex(out.TENum, field_types, nfields, TotalEnergy);
@@ -556,7 +556,7 @@ Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
   return SUCCESS;
 }
 
-void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx, Real rho,
+void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, int idx, Real rho,
                             Real e_internal, Real vx, Real vy, Real vz) {
   g.AccessBaryonField(f.DensNum)[idx] = rho;
   g.AccessBaryonField(f.Vel1Num)[idx] = vx;

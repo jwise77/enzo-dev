@@ -29,7 +29,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::ComputeCRStreaming() {
+int grid::ComputeCRStreaming() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -38,7 +38,7 @@ Eint grid::ComputeCRStreaming() {
     return SUCCESS;
 
   // Some locals
-  Eint idx, i, j, k;
+  int idx, i, j, k;
   Real *cr, *Bx, *By, *Bz, rho, inv_sqrt_rho;
   Real dCRdt, dCRdx, dCRdy, dCRdz, va_x, va_y, va_z, ecr;
 
@@ -53,9 +53,9 @@ Eint grid::ComputeCRStreaming() {
   opts.include_cr = true;
   opts.include_units = true;
   const auto ctx = this->BuildPhysicsContext(opts);
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint CRNum = ctx.hydro.CR;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int CRNum = ctx.hydro.CR;
   if (ctx.mhd.B1 < 0 || ctx.mhd.B2 < 0 || ctx.mhd.B3 < 0) {
     ENZO_FAIL("ComputeCRStreaming requires MHD magnetic fields.");
   }
@@ -74,9 +74,9 @@ Eint grid::ComputeCRStreaming() {
   const Real stab_y = CRStreamStabilityFactor * dx[1];
   const Real stab_z = CRStreamStabilityFactor * dx[2];
 
-  Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+  int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
   /* Set up start and end indexes to cover all of grid except outermost cells. */
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim] = GridStartIndex[dim] - 1;
     GridEnd[dim] = GridEndIndex[dim] + 1;
   }
@@ -110,7 +110,7 @@ Eint grid::ComputeCRStreaming() {
   /* Trim GridStart and GridEnd so that central differences only read
      faces computed on both sides and only update active cells. */
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  for (int dim = 0; dim < GridRank; dim++) {
     GridStart[dim]++;
     GridEnd[dim]--;
   }

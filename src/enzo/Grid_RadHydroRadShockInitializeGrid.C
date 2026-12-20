@@ -28,14 +28,14 @@
 
 // function prototypes
 
-Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, Real REConstant,
-                                          Real VelocityConstant, Eint ShockDir, Eint local) {
+int grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant, Real REConstant,
+                                         Real VelocityConstant, int ShockDir, int local) {
 #ifdef TRANSFER
   //   if (MyProcessorNumber == ROOT_PROCESSOR)
   //     fprintf(stdout,"Entering grid::RadHydroRadShockInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  Eint NewData = TRUE;
+  int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -47,13 +47,13 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant,
   const enzo::init::FieldSchema schema =
       enzo::init::BuildRadHydroFLDFieldSchema(false, false, false, false);
   this->ApplyFieldSchema(schema);
-  const Eint RhoNum = schema.find_or_zero(Density);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint IENum = schema.find_or_zero(InternalEnergy);
-  const Eint V0Num = schema.find_or_zero(Velocity1);
-  const Eint V1Num = schema.find_or_zero(Velocity2);
-  const Eint V2Num = schema.find_or_zero(Velocity3);
-  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
+  const int RhoNum = schema.find_or_zero(Density);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int IENum = schema.find_or_zero(InternalEnergy);
+  const int V0Num = schema.find_or_zero(Velocity1);
+  const int V1Num = schema.find_or_zero(Velocity2);
+  const int V2Num = schema.find_or_zero(Velocity3);
+  const int EgNum = schema.find_or_zero(RadiationFreq0);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
@@ -78,8 +78,8 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant,
   }
 
   // compute size of fields
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   // allocate fields
@@ -88,7 +88,7 @@ Eint grid::RadHydroRadShockInitializeGrid(Real DensityConstant, Real TEConstant,
 
     // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy
-    Eint i;
+    int i;
     Real IEConstant = TEConstant - 0.5 * VelocityConstant * VelocityConstant;
     Real eUnits = VelocityUnits * VelocityUnits;
     Real EUnits = DensityUnits * eUnits;

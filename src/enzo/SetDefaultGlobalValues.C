@@ -44,10 +44,10 @@ char DefaultTracerParticleDir[] = "TD";
 char DefaultExtraName[] = "ExtraDumpXX";
 char DefaultExtraDir[] = "ED00";
 
-Eint SetDefaultGlobalValues(TopGridData &MetaData) {
+int SetDefaultGlobalValues(TopGridData &MetaData) {
   /* declarations */
 
-  Eint dim, i, j;
+  int dim, i, j;
 
   huge_number = 1.0e+20;
   tiny_number = 1.0e-20;
@@ -977,7 +977,7 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   hierarchy_information = PyDict_New();
   yt_parameter_file = PyDict_New();
   conversion_factors = PyDict_New();
-  my_processor = PyLong_FromLong((Eint)MyProcessorNumber);
+  my_processor = PyLong_FromLong((int)MyProcessorNumber);
 #endif
 
 #ifdef USE_LIBYT
@@ -1032,7 +1032,7 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
     MHDeLabel[i] = NULL;
     MHDeUnits[i] = NULL;
   }
-  for (Eint dccdbg = 0; dccdbg < MAX_EXTRA_OUTPUTS; dccdbg++)
+  for (int dccdbg = 0; dccdbg < MAX_EXTRA_OUTPUTS; dccdbg++)
     ExtraOutputs[dccdbg] = INT_UNDEFINED;
   WriteAcceleration = FALSE;
 
@@ -1049,13 +1049,13 @@ Eint SetDefaultGlobalValues(TopGridData &MetaData) {
   ParticleSplitterMustRefine = FALSE;
   ParticleSplitterMustRefineIDFile = NULL;
   ParticleSplitterMustRefineOnly = FALSE;
-  for (Eint d = 0; d < MAX_DIMENSION; d++) {
-    for (Eint i = 0; i < MAX_SPLIT_ITERATIONS; i++) {
+  for (int d = 0; d < MAX_DIMENSION; d++) {
+    for (int i = 0; i < MAX_SPLIT_ITERATIONS; i++) {
       ParticleSplitterFraction[d][i] = 1.0;
       ParticleSplitterCenterRegion[d][i] = -1.0;
     }
   }
-  for (Eint i = 0; i < MAX_DIMENSION; i++)
+  for (int i = 0; i < MAX_DIMENSION; i++)
     ParticleSplitterCenter[i] = -1.0;
 
   /* Magnetic Field Resetter */

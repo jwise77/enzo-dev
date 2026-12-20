@@ -22,12 +22,12 @@
 #include "phys_constants.h"
 
 #define TAKEAVERAGE 1
-Real grid::CalculateJeansMass(Eint DensNum, Real *T, Real DensityUnits) {
+Real grid::CalculateJeansMass(int DensNum, Real *T, Real DensityUnits) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
-  Eint i = 0, j = 0, k = 0;
-  Eint index = 0, count = 0;
+  int i = 0, j = 0, k = 0;
+  int index = 0, count = 0;
   Real avgdensity = -1, JeansMass = 0.0;
   Real *density = BaryonField[DensNum], avgtemp = -1, maxdensity = -1;
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {

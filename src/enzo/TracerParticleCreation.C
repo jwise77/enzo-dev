@@ -38,9 +38,9 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int TracerParticleCreation(FILE *fptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   char line[MAX_LINE_LENGTH];
-  Eint dim;
+  int dim;
 
   // Set default values for parameters
 

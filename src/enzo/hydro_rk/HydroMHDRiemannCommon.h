@@ -23,7 +23,7 @@ struct HydroSideState {
   Real lm;
 };
 
-inline HydroSideState BuildHydroSideState(Real **prim, Eint n, Real U[], Real F[]) {
+inline HydroSideState BuildHydroSideState(Real **prim, int n, Real U[], Real F[]) {
   HydroSideState s{};
   s.rho = prim[0][n];
   s.vx = prim[2][n];
@@ -89,7 +89,7 @@ struct MHDSideState {
 
 // Builds conserved state U[], physical flux F[], and fast magnetosonic wave speeds
 // for HLL/LLF MHD solvers (using EOS enthalpy h and specific total energy rho*etot).
-inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, Eint n, Real U[], Real F[]) {
+inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, int n, Real U[], Real F[]) {
   MHDSideState s{};
   s.rho = prim[0][n];
   s.vx = prim[2][n];
@@ -166,7 +166,7 @@ inline MHDSideState BuildMHDSideStateEnthalpy(Real **prim, Eint n, Real U[], Rea
 
 // Builds conserved state U[], physical flux F[], total pressure pt, and fast speed cf
 // for HLLD MHD (matching Miyoshi & Kusano 2005 total-energy form rho*(eint+0.5*v^2)+0.5*B^2).
-inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[], Real F[]) {
+inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, int n, Real U[], Real F[]) {
   MHDSideState s{};
   s.rho = prim[0][n];
   s.vx = prim[2][n];
@@ -238,7 +238,7 @@ inline MHDSideState BuildMHDSideStateTotalPressure(Real **prim, Eint n, Real U[]
   return s;
 }
 
-inline void ApplyDednerGLMFlux(Real **FluxLine, Eint n, const Real Ul[], const Real Ur[],
+inline void ApplyDednerGLMFlux(Real **FluxLine, int n, const Real Ul[], const Real Ur[],
                                bool accumulate_bx) {
   const Real bx_glm = Ul[iPhi] + 0.5 * (Ur[iPhi] - Ul[iPhi]) - 0.5 * C_h * (Ur[iBx] - Ul[iBx]);
   if (accumulate_bx) {

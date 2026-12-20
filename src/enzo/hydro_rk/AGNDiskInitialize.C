@@ -16,21 +16,21 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
 
   /* set default parameters */
 
-  Eint RefineAtStart = 0;
-  Eint DiskType = 1, BlackHoleType = 0;
+  int RefineAtStart = 0;
+  int DiskType = 1, BlackHoleType = 0;
   Real DiskDensity = 1.0, DiskTemperature = 1.0, BlackHoleMass = 0.0;
   FLOAT DiskRadius = 1.0, DiskHeight = 1.0;
-  Eint UseGas = 1;
+  int UseGas = 1;
 
   /* read input from file */
 
@@ -85,7 +85,7 @@ Eint AGNDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGr
   /* If requested, refine the grid to the desired level. */
 
   if (RefineAtStart) {
-    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+    if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
           if (g->AGNDiskInitializeGrid(BlackHoleMass, BlackHoleType, DiskType, DiskDensity,
                                        DiskTemperature, DiskRadius, DiskHeight, UseGas,
                                        child_level) == FAIL) {

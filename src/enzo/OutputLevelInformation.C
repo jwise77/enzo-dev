@@ -33,7 +33,7 @@
 #include <malloc.h>
 #endif /* MALLOC_IRIS4 */
 
-Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]) {
+int OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]) {
   // NOTE: DON'T immediately return if this isn't the root
   //       processor, since lcaperf computes grid/zone-related
   //       counts here
@@ -42,10 +42,10 @@ Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEnt
 
   /* Declarations */
 
-  Eint level, maxdepth = 0, GridMemory, Cells, TotalCells, NumParticles;
+  int level, maxdepth = 0, GridMemory, Cells, TotalCells, NumParticles;
   Real AxialRatio, GridVolume;
-  Eint Grids[MAX_DEPTH_OF_HIERARCHY];
-  Eint LocalGrids[MAX_DEPTH_OF_HIERARCHY];
+  int Grids[MAX_DEPTH_OF_HIERARCHY];
+  int LocalGrids[MAX_DEPTH_OF_HIERARCHY];
 
   long long Particles[MAX_DEPTH_OF_HIERARCHY];
   long long LocalParticles[MAX_DEPTH_OF_HIERARCHY];
@@ -62,7 +62,7 @@ Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEnt
 
   /* Zero Hierarchy sums. */
 
-  Eint HierarchyGrids = 0;
+  int HierarchyGrids = 0;
   Real HierarchyAxialRatio = 0, HierarchyMemory = 0;
 
   /* Loop over levels, counting grids & approx memory used. */
@@ -112,7 +112,7 @@ Eint OutputLevelInformation(FILE *fptr, TopGridData &MetaData, LevelHierarchyEnt
       /* Get the actual number of flagged cells. */
 
 #ifdef UNUSED
-      Eint dummy;
+      int dummy;
       if (MetaData->StaticHierarchy == FALSE) {
         Temp->GridData->ClearFlaggingField();
         if (Temp->GridData->SetFlaggingField(dummy, level - 1) == FAIL) {

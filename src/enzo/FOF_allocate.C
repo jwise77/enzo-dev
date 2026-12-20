@@ -16,7 +16,7 @@
 #include "FOF_proto.h"
 
 void allocate_memory(FOFData &AllVars) {
-  Eint n;
+  int n;
 
   n = AllVars.Nslab[MyProcessorNumber] + AllVars.Nshadow[MyProcessorNumber] + 1;
 

@@ -32,7 +32,7 @@
 namespace {
 
 struct ShockWorkspace {
-  Eint size = 0;
+  int size = 0;
   Real *density = NULL;
   Real *velocity1 = NULL;
   Real *velocity2 = NULL;
@@ -54,7 +54,7 @@ ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
       g.BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, true));
   ws.size = ctx.size;
 
-  Eint MachNum = 0, PSTempNum = 0, PSDenNum = 0;
+  int MachNum = 0, PSTempNum = 0, PSDenNum = 0;
   if (g.IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL) {
     ENZO_FAIL("Error in IdentifyShockSpeciesFields.");
   }
@@ -79,7 +79,7 @@ ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
 
   ws.VelocityUnits = ctx.units.VelocityUnits;
 
-  for (Eint i = 0; i < ws.size; i++) {
+  for (int i = 0; i < ws.size; i++) {
     ws.tempgrad_dot_entropygrad[i] = 0.0;
     ws.flowdivergence[i] = 0.0;
     ws.entropy[i] = ws.temperature[i] / (pow(ws.density[i], (Gamma - 1.0)));
@@ -95,7 +95,7 @@ ShockWorkspace PrepareShockWorkspace(grid &g, Real *const *BaryonField,
 }  // namespace
 
 //Use Unsplit Temperature Jump Identification
-Eint grid::FindShocks() {
+int grid::FindShocks() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -111,14 +111,14 @@ Eint grid::FindShocks() {
   Real inv2dx = 1. / (2. * CellWidth[0][0]);
   Real inv2dx2 = invdx * invdx;
 
-  Eint is = GridStartIndex[0];
-  Eint js = GridStartIndex[1];
-  Eint ks = GridStartIndex[2];
-  Eint ie = GridEndIndex[0];
-  Eint je = GridEndIndex[1];
-  Eint ke = GridEndIndex[2];
+  int is = GridStartIndex[0];
+  int js = GridStartIndex[1];
+  int ks = GridStartIndex[2];
+  int ie = GridEndIndex[0];
+  int je = GridEndIndex[1];
+  int ke = GridEndIndex[2];
 
-  Eint i, j, k, index, tempi = 0, posti = 0, prei = 0;
+  int i, j, k, index, tempi = 0, posti = 0, prei = 0;
   Real preT, postT, tempjumpmag, gradtx, gradty, gradtz, maxdiv, temprat, tempmach;
   Real num;
 
@@ -139,10 +139,10 @@ Eint grid::FindShocks() {
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  Eint kstart = 1;
-  Eint kend = GridDimension[2] - 1;
-  Eint jstart = 1;
-  Eint jend = GridDimension[1] - 1;
+  int kstart = 1;
+  int kend = GridDimension[2] - 1;
+  int jstart = 1;
+  int jend = GridDimension[1] - 1;
   if (GridRank < 3) {
     kstart = 0;
     kend = 1;
@@ -269,22 +269,22 @@ Eint grid::FindShocks() {
         while (true) {
           //Find next post-cell along temperature gradient
           //Make sure you are still in the grid
-          if (((i + (Eint)(num * gradtx)) > (GridDimension[0] - 1)) ||
-              ((i + (Eint)(num * gradtx)) < 0))
+          if (((i + (int)(num * gradtx)) > (GridDimension[0] - 1)) ||
+              ((i + (int)(num * gradtx)) < 0))
             break;
-          posti = index + (Eint)(num * gradtx);
+          posti = index + (int)(num * gradtx);
 
           if (GridRank > 1) {
-            if (((j + (Eint)(num * gradty)) > (GridDimension[1] - 1)) ||
-                ((j + (Eint)(num * gradty)) < 0))
+            if (((j + (int)(num * gradty)) > (GridDimension[1] - 1)) ||
+                ((j + (int)(num * gradty)) < 0))
               break;
-            posti += ((Eint)(num * gradty)) * GridDimension[0];
+            posti += ((int)(num * gradty)) * GridDimension[0];
           }
           if (GridRank > 2) {
-            if (((k + (Eint)(num * gradtz)) > (GridDimension[2] - 1)) ||
-                ((k + (Eint)(num * gradtz)) < 0))
+            if (((k + (int)(num * gradtz)) > (GridDimension[2] - 1)) ||
+                ((k + (int)(num * gradtz)) < 0))
               break;
-            posti += ((Eint)(num * gradtz)) * GridDimension[0] * GridDimension[1];
+            posti += ((int)(num * gradtz)) * GridDimension[0] * GridDimension[1];
           }
 
           //If we haven't gone anywhere, increment num.
@@ -332,22 +332,22 @@ Eint grid::FindShocks() {
         while (true) {
           //Find next pre-cell along max(ShockTemperatureFloor,temperature gradient
           //Make sure you are still in the grid
-          if (((i - (Eint)(num * gradtx)) > (GridDimension[0] - 1)) ||
-              ((i - (Eint)(num * gradtx)) < 0))
+          if (((i - (int)(num * gradtx)) > (GridDimension[0] - 1)) ||
+              ((i - (int)(num * gradtx)) < 0))
             break;
-          prei = index - (Eint)(num * gradtx);
+          prei = index - (int)(num * gradtx);
 
           if (GridRank > 1) {
-            if (((j - (Eint)(num * gradty)) > (GridDimension[1] - 1)) ||
-                ((j - (Eint)(num * gradty)) < 0))
+            if (((j - (int)(num * gradty)) > (GridDimension[1] - 1)) ||
+                ((j - (int)(num * gradty)) < 0))
               break;
-            prei -= ((Eint)(num * gradty)) * GridDimension[0];
+            prei -= ((int)(num * gradty)) * GridDimension[0];
           }
           if (GridRank > 2) {
-            if (((k - (Eint)(num * gradtz)) > (GridDimension[2] - 1)) ||
-                ((k - (Eint)(num * gradtz)) < 0))
+            if (((k - (int)(num * gradtz)) > (GridDimension[2] - 1)) ||
+                ((k - (int)(num * gradtz)) < 0))
               break;
-            prei -= ((Eint)(num * gradtz)) * GridDimension[0] * GridDimension[1];
+            prei -= ((int)(num * gradtz)) * GridDimension[0] * GridDimension[1];
           }
 
           //If we haven't gone anywhere, increment num.
@@ -420,7 +420,7 @@ Eint grid::FindShocks() {
 }
 
 //Use Unsplit Velocity Jump Identification
-Eint grid::FindVelShocks() {
+int grid::FindVelShocks() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -434,14 +434,14 @@ Eint grid::FindVelShocks() {
 
   Real inv2dx = 1. / (2. * CellWidth[0][0]);
 
-  Eint is = GridStartIndex[0];
-  Eint js = GridStartIndex[1];
-  Eint ks = GridStartIndex[2];
-  Eint ie = GridEndIndex[0];
-  Eint je = GridEndIndex[1];
-  Eint ke = GridEndIndex[2];
+  int is = GridStartIndex[0];
+  int js = GridStartIndex[1];
+  int ks = GridStartIndex[2];
+  int ie = GridEndIndex[0];
+  int je = GridEndIndex[1];
+  int ke = GridEndIndex[2];
 
-  Eint i, j, k, index, tempi = 0, posti = 0, prei = 0;
+  int i, j, k, index, tempi = 0, posti = 0, prei = 0;
   Real Csound, centervelx, centervely, centervelz, veljumpmag, v1jump, v2jump, v3jump, gradvx,
       gradvy, gradvz, maxdiv, thisjump, oldjump, velmach;
   Real num;
@@ -465,10 +465,10 @@ Eint grid::FindVelShocks() {
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  Eint kstart = 1;
-  Eint kend = GridDimension[2] - 1;
-  Eint jstart = 1;
-  Eint jend = GridDimension[1] - 1;
+  int kstart = 1;
+  int kend = GridDimension[2] - 1;
+  int jstart = 1;
+  int jend = GridDimension[1] - 1;
   if (GridRank < 3) {
     kstart = 0;
     kend = 1;
@@ -583,22 +583,22 @@ Eint grid::FindVelShocks() {
         while (true) {
           //Find next post-cell along velocity gradient
           //Make sure you are still in the grid
-          if (((i + (Eint)(num * gradvx)) > (GridDimension[0] - 1)) ||
-              ((i + (Eint)(num * gradvx)) < 0))
+          if (((i + (int)(num * gradvx)) > (GridDimension[0] - 1)) ||
+              ((i + (int)(num * gradvx)) < 0))
             break;
-          posti = index + (Eint)(num * gradvx);
+          posti = index + (int)(num * gradvx);
 
           if (GridRank > 1) {
-            if (((j + (Eint)(num * gradvy)) > (GridDimension[1] - 1)) ||
-                ((j + (Eint)(num * gradvy)) < 0))
+            if (((j + (int)(num * gradvy)) > (GridDimension[1] - 1)) ||
+                ((j + (int)(num * gradvy)) < 0))
               break;
-            posti += ((Eint)(num * gradvy)) * GridDimension[0];
+            posti += ((int)(num * gradvy)) * GridDimension[0];
           }
           if (GridRank > 2) {
-            if (((k + (Eint)(num * gradvz)) > (GridDimension[2] - 1)) ||
-                ((k + (Eint)(num * gradvz)) < 0))
+            if (((k + (int)(num * gradvz)) > (GridDimension[2] - 1)) ||
+                ((k + (int)(num * gradvz)) < 0))
               break;
-            posti += ((Eint)(num * gradvz)) * GridDimension[0] * GridDimension[1];
+            posti += ((int)(num * gradvz)) * GridDimension[0] * GridDimension[1];
           }
 
           //If we haven't gone anywhere, increment num.
@@ -666,22 +666,22 @@ Eint grid::FindVelShocks() {
         while (true) {
           //Find next pre-cell along max(ShockTemperatureFloor,temperature gradient
           //Make sure you are still in the grid
-          if (((i - (Eint)(num * gradvx)) > (GridDimension[0] - 1)) ||
-              ((i - (Eint)(num * gradvx)) < 0))
+          if (((i - (int)(num * gradvx)) > (GridDimension[0] - 1)) ||
+              ((i - (int)(num * gradvx)) < 0))
             break;
-          prei = index - (Eint)(num * gradvx);
+          prei = index - (int)(num * gradvx);
 
           if (GridRank > 1) {
-            if (((j - (Eint)(num * gradvy)) > (GridDimension[1] - 1)) ||
-                ((j - (Eint)(num * gradvy)) < 0))
+            if (((j - (int)(num * gradvy)) > (GridDimension[1] - 1)) ||
+                ((j - (int)(num * gradvy)) < 0))
               break;
-            prei -= ((Eint)(num * gradvy)) * GridDimension[0];
+            prei -= ((int)(num * gradvy)) * GridDimension[0];
           }
           if (GridRank > 2) {
-            if (((k - (Eint)(num * gradvz)) > (GridDimension[2] - 1)) ||
-                ((k - (Eint)(num * gradvz)) < 0))
+            if (((k - (int)(num * gradvz)) > (GridDimension[2] - 1)) ||
+                ((k - (int)(num * gradvz)) < 0))
               break;
-            prei -= ((Eint)(num * gradvz)) * GridDimension[0] * GridDimension[1];
+            prei -= ((int)(num * gradvz)) * GridDimension[0] * GridDimension[1];
           }
 
           //If we haven't gone anywhere, increment num.
@@ -790,7 +790,7 @@ Eint grid::FindVelShocks() {
 }
 
 //Use Split Velocity Jump Identification
-Eint grid::FindVelSplitShocks() {
+int grid::FindVelSplitShocks() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -804,14 +804,14 @@ Eint grid::FindVelSplitShocks() {
 
   Real inv2dx = 1. / (2. * CellWidth[0][0]);
 
-  Eint is = GridStartIndex[0];
-  Eint js = GridStartIndex[1];
-  Eint ks = GridStartIndex[2];
-  Eint ie = GridEndIndex[0];
-  Eint je = GridEndIndex[1];
-  Eint ke = GridEndIndex[2];
+  int is = GridStartIndex[0];
+  int js = GridStartIndex[1];
+  int ks = GridStartIndex[2];
+  int ie = GridEndIndex[0];
+  int je = GridEndIndex[1];
+  int ke = GridEndIndex[2];
 
-  Eint i, j, k, index, prei;
+  int i, j, k, index, prei;
   Real v1jump, v2jump, v3jump, Csound;
 
   enzo::ScratchScope scratch;
@@ -832,10 +832,10 @@ Eint grid::FindVelSplitShocks() {
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  Eint kstart = 1;
-  Eint kend = GridDimension[2] - 1;
-  Eint jstart = 1;
-  Eint jend = GridDimension[1] - 1;
+  int kstart = 1;
+  int kend = GridDimension[2] - 1;
+  int jstart = 1;
+  int jend = GridDimension[1] - 1;
   if (GridRank < 3) {
     kstart = 0;
     kend = 1;
@@ -962,7 +962,7 @@ Eint grid::FindVelSplitShocks() {
 }
 
 //Use Split Temperature Jump Identification
-Eint grid::FindTempSplitShocks() {
+int grid::FindTempSplitShocks() {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -978,19 +978,19 @@ Eint grid::FindTempSplitShocks() {
   Real inv2dx = 1. / (2. * CellWidth[0][0]);
   Real inv2dx2 = invdx * invdx;
 
-  Eint is = GridStartIndex[0];
-  Eint js = GridStartIndex[1];
-  Eint ks = GridStartIndex[2];
-  Eint ie = GridEndIndex[0];
-  Eint je = GridEndIndex[1];
-  Eint ke = GridEndIndex[2];
+  int is = GridStartIndex[0];
+  int js = GridStartIndex[1];
+  int ks = GridStartIndex[2];
+  int ie = GridEndIndex[0];
+  int je = GridEndIndex[1];
+  int ke = GridEndIndex[2];
 
-  Eint i, j, k, index, posti, prei;
+  int i, j, k, index, posti, prei;
   Real maxdiv;
 
   //Specific for Split Temperature:
   Real tempden, temptemp, mach1, postT, preT, temprat;
-  Eint centerfound;
+  int centerfound;
 
   enzo::ScratchScope scratch;
   const ShockWorkspace ws = PrepareShockWorkspace(*this, BaryonField, scratch);
@@ -1009,10 +1009,10 @@ Eint grid::FindTempSplitShocks() {
   //Calculate temperature gradient dotted with entropy gradient
   //Calculate the flow divergence.
   //Do this for all cells except last ghost zone.
-  Eint kstart = 1;
-  Eint kend = GridDimension[2] - 1;
-  Eint jstart = 1;
-  Eint jend = GridDimension[1] - 1;
+  int kstart = 1;
+  int kend = GridDimension[2] - 1;
+  int jstart = 1;
+  int jend = GridDimension[1] - 1;
   if (GridRank < 3) {
     kstart = 0;
     kend = 1;

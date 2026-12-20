@@ -21,26 +21,26 @@
 
 namespace {
 
-inline Eint HydroHLLAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
-                            Eint ActiveSize) {
+inline int HydroHLLAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
+                           int ActiveSize) {
   return hll(FluxLine, priml, primr, ActiveSize);
 }
 
-inline Eint HydroHLLCAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
-                             Eint ActiveSize) {
+inline int HydroHLLCAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
+                            int ActiveSize) {
   return hllc(FluxLine, priml, primr, ActiveSize);
 }
 
-inline Eint HydroLLFAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
-                            Eint ActiveSize) {
+inline int HydroLLFAdapter(Real **FluxLine, Real **priml, Real **primr, Real ** /*prim*/,
+                           int ActiveSize) {
   return llf(FluxLine, priml, primr, ActiveSize);
 }
 
 }  // namespace
 
-Eint HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
-               Real **FluxLine, Eint ActiveSize, Real /*dtdx*/, char direc, Eint /*ij*/,
-               Eint /*ik*/, Eint fallback) {
+int HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
+              Real **FluxLine, int ActiveSize, Real /*dtdx*/, char direc, int /*ij*/, int /*ik*/,
+              int fallback) {
   using enzo::rk::ReconKind;
   using enzo::rk::ReconstructAndSolveLine;
 
@@ -90,9 +90,8 @@ Eint HydroLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **c
   return SUCCESS;
 }
 
-Eint MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors,
-             Real **FluxLine, Eint ActiveSize, Real /*dtdx*/, char direc, Eint /*jj*/, Eint /*kk*/,
-             Eint fallback) {
+int MHDLine(Real **Prim, Real **priml, Real **primr, Real **species, Real **colors, Real **FluxLine,
+            int ActiveSize, Real /*dtdx*/, char direc, int /*jj*/, int /*kk*/, int fallback) {
   using enzo::rk::ReconKind;
   using enzo::rk::ReconstructAndSolveLine;
 

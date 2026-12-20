@@ -30,7 +30,7 @@
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();
 
-Eint grid::AddMagneticSupernovaeToList() {
+int grid::AddMagneticSupernovaeToList() {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -77,7 +77,7 @@ Eint grid::AddMagneticSupernovaeToList() {
   // Converting energy from ergs to internal units
   sn_energy = MagneticSupernovaEnergy / (MassUnits * VelocityUnits * VelocityUnits);
 
-  for (Eint star_id = 0; star_id < this->NumberOfParticles; star_id++) {
+  for (int star_id = 0; star_id < this->NumberOfParticles; star_id++) {
     if (this->ParticleType[star_id] == PARTICLE_TYPE_STAR) {
       star_birthtime = this->ParticleAttribute[0][star_id];
       star_lifetime = this->ParticleAttribute[1][star_id];

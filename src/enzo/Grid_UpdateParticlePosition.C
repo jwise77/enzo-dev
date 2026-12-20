@@ -55,10 +55,10 @@ struct UppGridDesc {
   const Real *ax;
   const Real *ay;
   const Real *az;
-  Eint npart;
-  Eint rank;
-  Eint has_accel;
-  Eint comoving;
+  int npart;
+  int rank;
+  int has_accel;
+  int comoving;
   Real half_dt;
   Real pos_coef;
   FLOAT coef1;
@@ -67,12 +67,12 @@ struct UppGridDesc {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-inline void drift_particle_axis(FLOAT *pos, const Real *vel, Eint pidx, Real pos_coef) noexcept {
+inline void drift_particle_axis(FLOAT *pos, const Real *vel, int pidx, Real pos_coef) noexcept {
   pos[pidx] += pos_coef * vel[pidx];
 }
 
 inline void drift_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, const Real *vx, const Real *vy,
-                                const Real *vz, Eint pidx, Eint rank, Real pos_coef) noexcept {
+                                const Real *vz, int pidx, int rank, Real pos_coef) noexcept {
   drift_particle_axis(px, vx, pidx, pos_coef);
   if (rank > 1 && py != nullptr && vy != nullptr) {
     drift_particle_axis(py, vy, pidx, pos_coef);
@@ -82,7 +82,7 @@ inline void drift_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, const Real *vx,
   }
 }
 
-inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, Eint pidx, bool has_accel,
+inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, int pidx, bool has_accel,
                                   bool comoving, Real half_dt, Real pos_coef, FLOAT coef1,
                                   FLOAT coef2) noexcept {
   if (!has_accel) {
@@ -102,8 +102,8 @@ inline void advance_particle_axis(FLOAT *pos, Real *vel, const Real *acc, Eint p
 }
 
 inline void advance_particle_axes(FLOAT *px, FLOAT *py, FLOAT *pz, Real *vx, Real *vy, Real *vz,
-                                  const Real *ax, const Real *ay, const Real *az, Eint pidx,
-                                  Eint rank, bool has_accel, bool comoving, Real half_dt,
+                                  const Real *ax, const Real *ay, const Real *az, int pidx,
+                                  int rank, bool has_accel, bool comoving, Real half_dt,
                                   Real pos_coef, FLOAT coef1, FLOAT coef2) noexcept {
   advance_particle_axis(px, vx, ax, pidx, has_accel, comoving, half_dt, pos_coef, coef1, coef2);
   if (rank > 1 && py != nullptr && vy != nullptr && (!has_accel || ay != nullptr)) {
@@ -118,7 +118,7 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
-Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
+int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
   /* Return if this doesn't concern us. */
   /* OffProcessorUpdate defaults to FALSE */
   if (ProcessorNumber != MyProcessorNumber && OffProcessorUpdate == FALSE)
@@ -128,7 +128,7 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
     return SUCCESS;
 
   FLOAT a = 1.0, dadt;
-  Eint i, dim;
+  int i, dim;
 
   //  if (debug)
   //    printf("UpdateParticlePosition: moving %" ISYM" particles forward by %" FSYM".\n",
@@ -161,10 +161,10 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
       const Real *vx = this->GetDeviceParticleVelocity(0);
       const Real *vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
       const Real *vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
-      const Eint rank = GridRank;
+      const int rank = GridRank;
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
-      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int pidx) {
         drift_particle_axes(px, py, pz, vx, vy, vz, pidx, rank, Coefficient);
       });
     } else {
@@ -172,13 +172,13 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
 #ifdef _OPENMP
 #pragma omp parallel if (inner_nt > 1 && NumberOfParticles >= 32768) num_threads(inner_nt)
 #endif
-      for (Eint d = 0; d < GridRank; d++) {
+      for (int d = 0; d < GridRank; d++) {
         FLOAT *pos = ParticlePosition[d];
         const Real *vel = ParticleVelocity[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-        for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+        for (int pidx = 0; pidx < NumberOfParticles; pidx++)
           drift_particle_axis(pos, vel, pidx, Coefficient);
       }
     }
@@ -200,7 +200,7 @@ Eint grid::UpdateParticlePosition(Real TimeStep, Eint OffProcessorUpdate) {
   return SUCCESS;
 }
 
-Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
+int grid::UpdateParticlePositionsFused(Real TimeStep) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -216,7 +216,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
   }
 
   const Real pos_coef = TimeStep / a;
-  for (Eint d = 0; d < GridRank; d++) {
+  for (int d = 0; d < GridRank; d++) {
     if (ParticleVelocity[d] == NULL) {
       ENZO_FAIL("No ParticleVelocity present.");
     }
@@ -230,18 +230,18 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
     Real *vx = this->GetDeviceParticleVelocity(0);
     Real *vy = (GridRank > 1) ? this->GetDeviceParticleVelocity(1) : nullptr;
     Real *vz = (GridRank > 2) ? this->GetDeviceParticleVelocity(2) : nullptr;
-    const Eint rank = GridRank;
+    const int rank = GridRank;
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
 
     if (ParticleAcceleration[0] == NULL) {
-      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+      enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int pidx) {
         drift_particle_axes(px, py, pz, vx, vy, vz, pidx, rank, pos_coef);
       });
       return SUCCESS;
     }
 
-    for (Eint d = 0; d < GridRank; d++) {
+    for (int d = 0; d < GridRank; d++) {
       if (ParticleAcceleration[d] == NULL) {
         ENZO_FAIL("No ParticleAcceleration present.");
       }
@@ -259,7 +259,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
       coef1 = FLOAT(1.0) - coef;
       coef2 = FLOAT(1.0) / (FLOAT(1.0) + coef);
     }
-    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint pidx) {
+    enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int pidx) {
       advance_particle_axes(px, py, pz, vx, vy, vz, ax, ay, az, pidx, rank, true, comoving, half_dt,
                             pos_coef, coef1, coef2);
     });
@@ -274,19 +274,19 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #ifdef _OPENMP
 #pragma omp parallel if (use_omp)
 #endif
-    for (Eint d = 0; d < GridRank; d++) {
+    for (int d = 0; d < GridRank; d++) {
       FLOAT *__restrict__ pos = ParticlePosition[d];
       const Real *__restrict__ vel = ParticleVelocity[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++)
+      for (int pidx = 0; pidx < NumberOfParticles; pidx++)
         drift_particle_axis(pos, vel, pidx, pos_coef);
     }
     return SUCCESS;
   }
 
-  for (Eint d = 0; d < GridRank; d++) {
+  for (int d = 0; d < GridRank; d++) {
     if (ParticleAcceleration[d] == NULL) {
       ENZO_FAIL("No ParticleAcceleration present.");
     }
@@ -299,14 +299,14 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #ifdef _OPENMP
 #pragma omp parallel if (use_omp)
 #endif
-    for (Eint d = 0; d < GridRank; d++) {
+    for (int d = 0; d < GridRank; d++) {
       FLOAT *__restrict__ pos = ParticlePosition[d];
       Real *__restrict__ vel = ParticleVelocity[d];
       const Real *__restrict__ acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+      for (int pidx = 0; pidx < NumberOfParticles; pidx++) {
         advance_particle_axis(pos, vel, acc, pidx, true, true, half_dt, pos_coef, coef1, coef2);
       }
     }
@@ -314,14 +314,14 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 #ifdef _OPENMP
 #pragma omp parallel if (use_omp)
 #endif
-    for (Eint d = 0; d < GridRank; d++) {
+    for (int d = 0; d < GridRank; d++) {
       FLOAT *__restrict__ pos = ParticlePosition[d];
       Real *__restrict__ vel = ParticleVelocity[d];
       const Real *__restrict__ acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
-      for (Eint pidx = 0; pidx < NumberOfParticles; pidx++) {
+      for (int pidx = 0; pidx < NumberOfParticles; pidx++) {
         advance_particle_axis(pos, vel, acc, pidx, true, false, half_dt, pos_coef, FLOAT(1.0),
                               FLOAT(1.0));
       }
@@ -332,7 +332,7 @@ Eint grid::UpdateParticlePositionsFused(Real TimeStep) {
 }
 
 bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[],
-                                                                    Eint NumberOfGrids) {
+                                                                    int NumberOfGrids) {
   if (!enzo::target::gpu_active() || TracerParticleOn || ProblemType == 23 || ProblemType == 29) {
     return false;
   }
@@ -345,7 +345,7 @@ bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEnt
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
 
-  for (Eint g1 = 0; g1 < NumberOfGrids; ++g1) {
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *g = Grids[g1]->GridData;
     if (g == nullptr || g->ProcessorNumber != MyProcessorNumber) {
       continue;
@@ -357,14 +357,14 @@ bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEnt
     if (g->NumberOfParticles <= 0) {
       continue;
     }
-    for (Eint d = 0; d < g->GridRank; ++d) {
+    for (int d = 0; d < g->GridRank; ++d) {
       if (g->ParticleVelocity[d] == NULL) {
         ENZO_FAIL("No ParticleVelocity present.");
       }
     }
     const bool has_accel = (g->ParticleAcceleration[0] != NULL);
     if (has_accel) {
-      for (Eint d = 0; d < g->GridRank; ++d) {
+      for (int d = 0; d < g->GridRank; ++d) {
         if (g->ParticleAcceleration[d] == NULL) {
           ENZO_FAIL("No ParticleAcceleration present.");
         }
@@ -432,7 +432,7 @@ bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEnt
   enzo::batch::for_each_tiled_batch<kTile>(
       d_tiles, h_tiles.size(), [d_descs](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
         const UppGridDesc gd = d_descs[desc_idx];
-        const Eint pidx = static_cast<Eint>(pidx_i32);
+        const int pidx = static_cast<int>(pidx_i32);
         if (pidx < gd.npart) {
           advance_particle_axes(gd.px, gd.py, gd.pz, gd.vx, gd.vy, gd.vz, gd.ax, gd.ay, gd.az, pidx,
                                 gd.rank, gd.has_accel != 0, gd.comoving != 0, gd.half_dt,

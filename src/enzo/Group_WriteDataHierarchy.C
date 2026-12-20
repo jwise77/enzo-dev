@@ -31,10 +31,10 @@
 
 /* function prototypes */
 
-Eint Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
-                              char *base_name, Eint &GridID, FLOAT WriteTime, hid_t file_id,
-                              Eint CheckpointDump = FALSE) {
-  Eint OriginalID, NextGridThisLevelID, NextGridNextLevelID;
+int Group_WriteDataHierarchy(FILE *fptr, TopGridData &MetaData, HierarchyEntry *Grid,
+                             char *base_name, int &GridID, FLOAT WriteTime, hid_t file_id,
+                             int CheckpointDump = FALSE) {
+  int OriginalID, NextGridThisLevelID, NextGridNextLevelID;
 
   /* Write out header info for this grid */
 

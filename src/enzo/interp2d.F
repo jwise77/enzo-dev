@@ -46,14 +46,14 @@ c-----------------------------------------------------------------------
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC MAX_REFINE
+        integer(kind=4) MAX_REFINE
         parameter (MAX_REFINE = 32)
 c
 c-----------------------------------------------------------------------
 c
 c  arguments
 c
-        INTG_PREC dim1, dim2, start1, start2,
+        integer(kind=4) dim1, dim2, start1, start2,
      &          end1, end2, refine1, refine2,
      &          gdim1, gdim2, gstart1, gstart2,
      &          wdim1, wdim2
@@ -62,7 +62,7 @@ c
 c
 c  locals
 c
-        INTG_PREC i, i1, j, j1, pstart1, pstart2, pdim1, pdim2
+        integer(kind=4) i, i1, j, j1, pstart1, pstart2, pdim1, pdim2
         R_PREC    delf0, delf1, fbar, fx, fy, one
         parameter (one=1._RKIND)
 c

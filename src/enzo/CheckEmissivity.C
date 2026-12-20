@@ -28,11 +28,11 @@
 #include "fortran.def"
 
 #ifdef EMISSIVITY
-Eint grid::CheckEmissivity() {
+int grid::CheckEmissivity() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
   //int size = GridDimension[0]*GridDimension[1]*GridDimension[2];
-  Eint EtaNum;
+  int EtaNum;
 
   // Copying what's done in Grid_IdentifyPhysicalQuantities to check
   if ((EtaNum = FindField(Emissivity0, FieldType, NumberOfBaryonFields)) < 0) {
@@ -40,10 +40,10 @@ Eint grid::CheckEmissivity() {
     return FAIL;
   }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-  Eint emis_index = 0;
-  for (Eint emis_z = 0; emis_z < GridDimension[2]; emis_z++)
-    for (Eint emis_y = 0; emis_y < GridDimension[1]; emis_y++)
-      for (Eint emis_x = 0; emis_x < GridDimension[0]; emis_x++) {
+  int emis_index = 0;
+  for (int emis_z = 0; emis_z < GridDimension[2]; emis_z++)
+    for (int emis_y = 0; emis_y < GridDimension[1]; emis_y++)
+      for (int emis_x = 0; emis_x < GridDimension[0]; emis_x++) {
         emis_index = emis_x + GridDimension[0] * (emis_y + GridDimension[1] * emis_z);
         if (BaryonField[EtaNum][emis_index] != 0) {
           enzo::print("Check Emiss {:0.12g} at {} {} {}\n", BaryonField[EtaNum][emis_index], emis_x,

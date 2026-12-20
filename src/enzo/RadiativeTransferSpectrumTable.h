@@ -5,7 +5,7 @@
 ***********************************************************************/
 
 struct RadiativeTransferSpectrumTableType {
-  Eint NumberOfColumnDensityBins;
+  int NumberOfColumnDensityBins;
 
   Real *columndensity_table;
   Real *fractionphotons_table[3];

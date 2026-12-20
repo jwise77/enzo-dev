@@ -23,7 +23,7 @@
 #include "Grid.h"
 #include "EnzoGridContext.h"
 
-Eint grid::FlagCellsToBeRefinedByResistiveLength() {
+int grid::FlagCellsToBeRefinedByResistiveLength() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
@@ -37,20 +37,20 @@ Eint grid::FlagCellsToBeRefinedByResistiveLength() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, false));
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
-  Eint igrid;
+  int igrid;
 
   Real l_res, curlBx, curlBy, curlBz, absB2, curlB2;
-  Eint xmo, xpo, ymo, ypo, zmo, zpo;
+  int xmo, xpo, ymo, ypo, zmo, zpo;
 
   Real *Bx = BaryonField[ctx.mhd.B1];
   Real *By = BaryonField[ctx.mhd.B2];
   Real *Bz = BaryonField[ctx.mhd.B3];
 
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
         igrid = (j + k * GridDimension[1]) * GridDimension[0] + i;
         xpo = (j + k * GridDimension[1]) * GridDimension[0] + (i + 1);
         xmo = (j + k * GridDimension[1]) * GridDimension[0] + (i - 1);
@@ -77,8 +77,8 @@ Eint grid::FlagCellsToBeRefinedByResistiveLength() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
-  for (Eint i = 0; i < size; i++) {
+  int NumberOfFlaggedCells = 0;
+  for (int i = 0; i < size; i++) {
     FlaggingField[i] = (FlaggingField[i] >= 1) ? 1 : 0;
     NumberOfFlaggedCells += FlaggingField[i];
   }

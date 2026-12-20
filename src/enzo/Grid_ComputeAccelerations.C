@@ -36,17 +36,17 @@
 
 /* function prototypes */
 
-Eint CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
+int CosmologyComputeExpansionFactor(FLOAT time, FLOAT *a, FLOAT *dadt);
 
 /* EvolveHierarchy function */
 
-Eint grid::ComputeAccelerations(Eint level) {
+int grid::ComputeAccelerations(int level) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint DiffType;
+  int DiffType;
   bool accel_reusable = false;
 
   if (NumberOfParticles > 0 || NumberOfActiveParticles > 0) {
@@ -88,9 +88,9 @@ Eint grid::ComputeAccelerations(Eint level) {
       const FLOAT le1 = CellLeftEdge[1][0];
       const FLOAT le2 = CellLeftEdge[2][0];
       const FLOAT fact = FLOAT(1.0) / GravitatingMassFieldCellSize;
-      const Eint dim0 = GridDimension[0];
-      const Eint dim1 = GridDimension[1];
-      const Eint dim2 = GridDimension[2];
+      const int dim0 = GridDimension[0];
+      const int dim1 = GridDimension[1];
+      const int dim2 = GridDimension[2];
 
       if (enzo::target::gpu_active()) {
         this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
@@ -111,7 +111,7 @@ Eint grid::ComputeAccelerations(Eint level) {
         Real *paz = this->GetDeviceParticleAcceleration(2);
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
-        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](Eint p) {
+        enzo::exec::parallel_for_1d(NumberOfParticles, pol, [=](int p) {
           enzo::cic::gather_cic_3d_vec3(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef, le0,
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
@@ -134,7 +134,7 @@ Eint grid::ComputeAccelerations(Eint level) {
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && NumberOfParticles >= 2048) schedule(static)
 #endif
-        for (Eint p = 0; p < NumberOfParticles; p++) {
+        for (int p = 0; p < NumberOfParticles; p++) {
           enzo::cic::gather_cic_3d_vec3(px[p], py[p], pz[p], vx[p], vy[p], vz[p], half_coef, le0,
                                         le1, le2, fact, dim0, dim1, dim2, ax_f, ay_f, az_f, pax[p],
                                         pay[p], paz[p]);
@@ -193,9 +193,9 @@ struct GravPotAccelGridDesc {
   const Real *d_pot;
   Real *d_acc;
   std::size_t astride;
-  Eint ddim0, ddim1, ddim2;
-  Eint sdim0, sdim1;
-  Eint st0, st1, st2;
+  int ddim0, ddim1, ddim2;
+  int sdim0, sdim1;
+  int st0, st1, st2;
   Real dx, dy, dz;
 };
 
@@ -206,8 +206,8 @@ struct GravPartGatherGridDesc {
   Real *pax, *pay, *paz;
   FLOAT le0, le1, le2, fact;
   Real half_coef;
-  Eint dim0, dim1, dim2;
-  Eint npart;
+  int dim0, dim1, dim2;
+  int npart;
 };
 
 struct GravRadPresGridDesc {
@@ -215,10 +215,10 @@ struct GravRadPresGridDesc {
   const Real *d_baryon;
   std::size_t astride;
   std::size_t bstride;
-  Eint dim0, dim1;
-  Eint gs0, gs1, gs2;
-  Eint nx, ny, nz;
-  Eint rp0, rp1, rp2;
+  int dim0, dim1;
+  int gs0, gs1, gs2;
+  int nx, ny, nz;
+  int rp0, rp1, rp2;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
@@ -249,8 +249,8 @@ inline void compute_potential_gradient_cell(const Real *d_pot, Real *d_acc, std:
 }
 
 inline void add_radiation_pressure_accel_cell(Real *d_acc, const Real *d_baryon, std::size_t idx,
-                                              std::size_t astride, std::size_t bstride, Eint rp0,
-                                              Eint rp1, Eint rp2) noexcept {
+                                              std::size_t astride, std::size_t bstride, int rp0,
+                                              int rp1, int rp2) noexcept {
   d_acc[idx] += d_baryon[static_cast<std::size_t>(rp0) * bstride + idx];
   d_acc[astride + idx] += d_baryon[static_cast<std::size_t>(rp1) * bstride + idx];
   d_acc[2 * astride + idx] += d_baryon[static_cast<std::size_t>(rp2) * bstride + idx];
@@ -260,7 +260,7 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace
 
-bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint level) {
+bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int level) {
   if (!enzo::target::gpu_active() || !SelfGravity || NumberOfGrids <= 0 || Grids == NULL)
     return false;
   if (level > MaximumGravityRefinementLevel || HydroMethod == Zeus_Hydro || ComputePotential ||
@@ -273,7 +273,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 #endif
 
   /* Validate all local grids are 3D and have no active particles. */
-  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
       continue;
@@ -307,37 +307,37 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
   Real exp_dt = Real(0.0);
   FLOAT a_full = 1.0, a_half = 1.0;
 
-  for (Eint gi = 0; gi < NumberOfGrids; ++gi) {
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
       continue;
 
-    const Eint npart = g->ReturnNumberOfParticles();
-    const Eint nbary = g->ReturnNumberOfBaryonFields();
+    const int npart = g->ReturnNumberOfParticles();
+    const int nbary = g->ReturnNumberOfBaryonFields();
     if (npart == 0 && nbary == 0 && !do_rpres)
       continue;
 
-    Eint rank = 0;
-    Eint dims[MAX_DIMENSION] = {1, 1, 1};
+    int rank = 0;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
     FLOAT left[MAX_DIMENSION] = {0, 0, 0};
     FLOAT right[MAX_DIMENSION] = {0, 0, 0};
     g->ReturnGridInfo(&rank, dims, left, right);
-    const Eint gs0 = g->GetGridStartIndex(0);
-    const Eint gs1 = g->GetGridStartIndex(1);
-    const Eint gs2 = g->GetGridStartIndex(2);
-    const Eint ge0 = g->GetGridEndIndex(0);
-    const Eint ge1 = g->GetGridEndIndex(1);
-    const Eint ge2 = g->GetGridEndIndex(2);
-    const Eint nx = ge0 - gs0 + 1;
-    const Eint ny = ge1 - gs1 + 1;
-    const Eint nz = ge2 - gs2 + 1;
+    const int gs0 = g->GetGridStartIndex(0);
+    const int gs1 = g->GetGridStartIndex(1);
+    const int gs2 = g->GetGridStartIndex(2);
+    const int ge0 = g->GetGridEndIndex(0);
+    const int ge1 = g->GetGridEndIndex(1);
+    const int ge2 = g->GetGridEndIndex(2);
+    const int nx = ge0 - gs0 + 1;
+    const int ny = ge1 - gs1 + 1;
+    const int nz = ge2 - gs2 + 1;
     const FLOAT cw0 = (right[0] - left[0]) / FLOAT(nx);
     const FLOAT cw1 = (right[1] - left[1]) / FLOAT(ny);
     const FLOAT cw2 = (right[2] - left[2]) / FLOAT(nz);
     const FLOAT cle0 = left[0] - FLOAT(gs0) * cw0;
     const FLOAT cle1 = left[1] - FLOAT(gs1) * cw1;
     const FLOAT cle2 = left[2] - FLOAT(gs2) * cw2;
-    const Eint size = dims[0] * dims[1] * dims[2];
+    const int size = dims[0] * dims[1] * dims[2];
 
     const FLOAT gtime = g->ReturnTime();
     const Real gdt = g->ReturnTimeStep();
@@ -384,7 +384,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
       pd.dy = pd.dx;
       pd.dz = pd.dx;
 
-      const Eint pgi = static_cast<Eint>(h_pot_grids.size());
+      const int pgi = static_cast<int>(h_pot_grids.size());
       h_pot_grids.push_back(pd);
       enzo::batch::append_batch_tiles(h_pot_tiles, static_cast<std::int32_t>(pgi),
                                       static_cast<std::int32_t>(size));
@@ -418,7 +418,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
         gd.dim2 = dims[2];
         gd.npart = npart;
 
-        const Eint kgi = static_cast<Eint>(h_part_grids.size());
+        const int kgi = static_cast<int>(h_part_grids.size());
         h_part_grids.push_back(gd);
         enzo::batch::append_batch_tiles(h_part_tiles, static_cast<std::int32_t>(kgi),
                                         static_cast<std::int32_t>(npart));
@@ -427,7 +427,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
 
 #ifdef TRANSFER
     if (do_rpres && nbary > 0) {
-      Eint rp0 = -1, rp1 = -1, rp2 = -1;
+      int rp0 = -1, rp1 = -1, rp2 = -1;
       if (g->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
         ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: IdentifyRadiationPressureFields failed.");
       }
@@ -449,9 +449,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
       rpd.rp0 = rp0;
       rpd.rp1 = rp1;
       rpd.rp2 = rp2;
-      const Eint nact = nx * ny * nz;
+      const int nact = nx * ny * nz;
       if (rpd.d_acc != nullptr && rpd.d_baryon != nullptr && nact > 0) {
-        const Eint rgi = static_cast<Eint>(h_rp_grids.size());
+        const int rgi = static_cast<int>(h_rp_grids.size());
         h_rp_grids.push_back(rpd);
         enzo::batch::append_batch_tiles(h_rp_tiles, static_cast<std::int32_t>(rgi),
                                         static_cast<std::int32_t>(nact));
@@ -492,10 +492,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
     enzo::batch::for_each_tiled_batch<256>(
         d_pt, h_pot_tiles.size(), [d_pg](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
           const GravPotAccelGridDesc pd = d_pg[grid_idx];
-          const Eint idx = static_cast<Eint>(idx_i32);
-          const Eint size = pd.ddim0 * pd.ddim1 * pd.ddim2;
+          const int idx = static_cast<int>(idx_i32);
+          const int size = pd.ddim0 * pd.ddim1 * pd.ddim2;
           if (idx < size) {
-            Eint i = 0, j = 0, k = 0;
+            int i = 0, j = 0, k = 0;
             enzo::geo::unflatten_3d_plane(idx, pd.ddim0, pd.ddim0 * pd.ddim1, i, j, k);
             const std::size_t sy = static_cast<std::size_t>(pd.sdim0);
             const std::size_t sz = sy * static_cast<std::size_t>(pd.sdim1);
@@ -512,7 +512,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
     enzo::batch::for_each_tiled_batch<256>(
         d_kt, h_part_tiles.size(), [d_kg](std::int32_t grid_idx, std::int32_t p_i32) noexcept {
           const GravPartGatherGridDesc gd = d_kg[grid_idx];
-          const Eint p = static_cast<Eint>(p_i32);
+          const int p = static_cast<int>(p_i32);
           if (p < gd.npart) {
             enzo::cic::gather_cic_3d_vec3(gd.px[p], gd.py[p], gd.pz[p], gd.vx[p], gd.vy[p],
                                           gd.vz[p], gd.half_coef, gd.le0, gd.le1, gd.le2, gd.fact,
@@ -527,10 +527,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, Eint NumberOfGrids, Eint le
     enzo::batch::for_each_tiled_batch<256>(
         d_rt, h_rp_tiles.size(), [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
           const GravRadPresGridDesc rpd = d_rg[grid_idx];
-          const Eint c = static_cast<Eint>(c_i32);
-          const Eint nact = rpd.nx * rpd.ny * rpd.nz;
+          const int c = static_cast<int>(c_i32);
+          const int nact = rpd.nx * rpd.ny * rpd.nz;
           if (c < nact) {
-            Eint ii = 0, jj = 0, kk = 0;
+            int ii = 0, jj = 0, kk = 0;
             enzo::geo::unflatten_3d_plane(c, rpd.nx, rpd.nx * rpd.ny, ii, jj, kk);
             const std::size_t idx = enzo::geo::grid_offset_3d(ii + rpd.gs0, jj + rpd.gs1,
                                                               kk + rpd.gs2, rpd.dim0, rpd.dim1);

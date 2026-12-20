@@ -30,18 +30,18 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "communication.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
-Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc, Eint NumberOfFields, Eint Rank) {
+int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields, int Rank) {
   /* Count space and allocate buffer. */
 
-  Eint dim1, dim2, field, i, Sizes[MAX_DIMENSION], TempDim;
+  int dim1, dim2, field, i, Sizes[MAX_DIMENSION], TempDim;
 #ifdef USE_MPI
-  Eint TotalSize = 0;
+  int TotalSize = 0;
 #endif
   Real *buffer = NULL;
   for (dim1 = 0; dim1 < Rank; dim1++) {
-    Eint size = 1;
+    int size = 1;
     for (dim2 = 0; dim2 < Rank; dim2++) {
       TempDim = (Fluxes->LeftFluxEndGlobalIndex[dim1][dim2] -
                  Fluxes->LeftFluxStartGlobalIndex[dim1][dim2]) +
@@ -110,7 +110,7 @@ Eint CommunicationReceiveFluxes(fluxes *Fluxes, Eint FromProc, Eint NumberOfFiel
 
   RequireFluxesOnHost(Fluxes, enzo::target::AccessMode::kWriteOverwrite);
 
-  Eint index = 0;
+  int index = 0;
   for (dim1 = 0; dim1 < Rank; dim1++)
     for (field = 0; field < NumberOfFields; field++) {
       for (i = 0; i < Sizes[dim1]; i++)

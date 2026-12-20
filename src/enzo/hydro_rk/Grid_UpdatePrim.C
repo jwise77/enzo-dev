@@ -26,7 +26,7 @@
 #include "EOS.h"
 #include "HydroMHDRK2Common.h"
 
-Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
+int grid::UpdatePrim(Real **dU, Real c1, Real c2) {
   if (ProcessorNumber != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -34,7 +34,7 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
   this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
                       enzo::target::AccessMode::kReadWrite);
 
-  Eint i, j, k, n, dim, igrid, size, activesize;
+  int i, j, k, n, dim, igrid, size, activesize;
   for (dim = 0, size = 1; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
@@ -53,7 +53,7 @@ Eint grid::UpdatePrim(Real **dU, Real c1, Real c2) {
                                         GridStartIndex, GridEndIndex, c1, c2, scratch);
 
   // update conserved variables
-  Eint DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
 
   this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 

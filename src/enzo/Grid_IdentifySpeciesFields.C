@@ -25,9 +25,9 @@
 
 /* function prototypes */
 
-Eint grid::IdentifySpeciesFields(Eint &DeNum, Eint &HINum, Eint &HIINum, Eint &HeINum,
-                                 Eint &HeIINum, Eint &HeIIINum, Eint &HMNum, Eint &H2INum,
-                                 Eint &H2IINum, Eint &DINum, Eint &DIINum, Eint &HDINum) {
+int grid::IdentifySpeciesFields(int &DeNum, int &HINum, int &HIINum, int &HeINum, int &HeIINum,
+                                int &HeIIINum, int &HMNum, int &H2INum, int &H2IINum, int &DINum,
+                                int &DIINum, int &HDINum) {
   DeNum = HINum = HIINum = HeINum = HeIINum = HeIIINum = 0;
   HMNum = H2INum = H2IINum = DINum = DIINum = HDINum = 0;
 

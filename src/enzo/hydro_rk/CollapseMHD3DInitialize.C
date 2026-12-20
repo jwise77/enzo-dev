@@ -31,35 +31,35 @@
 #include "EnzoPhysConstants.h"
 #include "EnzoProblemInitHelpers.h"
 
-void WriteListOfFloats(FILE *fptr, Eint N, Real floats[]);
-void WriteListOfFloats(FILE *fptr, Eint N, FLOAT floats[]);
+void WriteListOfFloats(FILE *fptr, int N, Real floats[]);
+void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
-Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                             TopGridData &MetaData, Eint SetBaryonFields) {
+int CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                            TopGridData &MetaData, int SetBaryonFields) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, sphere;
+  int dim, sphere;
 
   /* set default parameters */
 
-  Eint n_sphere = 1;
-  Eint RefineAtStart = TRUE;
-  Eint UseParticles = FALSE;
+  int n_sphere = 1;
+  int RefineAtStart = TRUE;
+  int UseParticles = FALSE;
   Real MediumDensity = 1.0, MediumPressure = 1.0;
   Real MediumTemperature = FLOAT_UNDEFINED;
-  Eint SphereType[MAX_SPHERES];
+  int SphereType[MAX_SPHERES];
   Real SphereDensity[MAX_SPHERES], SpherePressure[MAX_SPHERES], SphereSoundVelocity[MAX_SPHERES],
       SphereVelocity[MAX_SPHERES][MAX_DIMENSION], UniformVelocity[MAX_DIMENSION],
       SphereAngVel[MAX_SPHERES], SphereTurbulence[MAX_SPHERES], SphereCutOff[MAX_SPHERES],
       SphereAng1[MAX_SPHERES], SphereAng2[MAX_SPHERES];
 
-  Eint SphereNumShells[MAX_SPHERES];
+  int SphereNumShells[MAX_SPHERES];
   FLOAT SphereRadius[MAX_SPHERES], SphereCoreRadius[MAX_SPHERES],
       SpherePosition[MAX_SPHERES][MAX_DIMENSION];
   Real Bnaught = 0.0;
   Real theta_B = 0.0;
-  Eint Bdirection = 2;
+  int Bdirection = 2;
 
   for (sphere = 0; sphere < MAX_SPHERES; sphere++) {
     SphereRadius[sphere] = 1.0;
@@ -167,7 +167,7 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   //printf("t=%" GSYM"\n", MediumPressure/MediumDensity*tempu);
 
-  for (Eint i = 0; i < n_sphere; i++) {
+  for (int i = 0; i < n_sphere; i++) {
     SphereDensity[i] /= rhou;
     SpherePressure[i] /= presu;
     SphereSoundVelocity[i] /= velu;
@@ -178,7 +178,7 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 
   HierarchyEntry *CurrentGrid;  // all level 0 grids on this processor first
   CurrentGrid = &TopGrid;
-  Eint count = 0;
+  int count = 0;
   while (CurrentGrid != NULL) {
     enzo::print("count {} {}\n", count++, MyProcessorNumber);
     if (CurrentGrid->GridData->CollapseMHD3DInitializeGrid(
@@ -237,7 +237,7 @@ Eint CollapseMHD3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     /* If requested, refine the grid to the desired level. */
 
     if (RefineAtStart) {
-      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, Eint child_level) {
+      if (enzo::init::RefineHierarchyAtStart(MetaData, TopGrid, [&](grid *g, int child_level) {
             if (g->CollapseMHD3DInitializeGrid(
                     n_sphere, SphereRadius, SphereCoreRadius, SphereDensity, SpherePressure,
                     SphereSoundVelocity, SpherePosition, SphereAngVel, SphereTurbulence, Bnaught,

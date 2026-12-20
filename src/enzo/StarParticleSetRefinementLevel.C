@@ -32,7 +32,7 @@
 
 double CalculateBlastWaveRadius(double Mass, double n0, double Time);
 
-Eint StarParticleSetRefinementLevel(Star *AllStars) {
+int StarParticleSetRefinementLevel(Star *AllStars) {
   if (PopIIISupernovaMustRefine == FALSE)
     return SUCCESS;
 
@@ -41,7 +41,7 @@ Eint StarParticleSetRefinementLevel(Star *AllStars) {
   const Real AmbientDensity = 1.0;
 
   FLOAT GridTime;
-  Eint RefinementLevel = -1;
+  int RefinementLevel = -1;
   Real factor, Diameter, DesiredResolution;
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
   Star *cstar;

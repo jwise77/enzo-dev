@@ -23,7 +23,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
 
-Eint InitializeLymanWernerTable() {
+int InitializeLymanWernerTable() {
   /* Open input file for data. */
 
   std::string table_text;
@@ -34,7 +34,7 @@ Eint InitializeLymanWernerTable() {
   /* Read rate data, skipping over comments (count first). */
 
   enzo::MemoryLineReader reader(table_text);
-  Eint index = 0;
+  int index = 0;
   char line[MAX_LINE_LENGTH];
   RadiationData.NumberOfLWRedshiftBins = 0;
   while (reader.getline(line, MAX_LINE_LENGTH))

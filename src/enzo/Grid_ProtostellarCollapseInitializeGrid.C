@@ -23,16 +23,16 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensity,
-                                              Real ProtostellarCollapseCoreEnergy,
-                                              Real ProtostellarCollapseCoreRadius,
-                                              Real ProtostellarCollapseAnguarVelocity) {
+int grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensity,
+                                             Real ProtostellarCollapseCoreEnergy,
+                                             Real ProtostellarCollapseCoreRadius,
+                                             Real ProtostellarCollapseAnguarVelocity) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   /* declarations */
 
-  Eint size = 1, dim;
+  int size = 1, dim;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -43,7 +43,7 @@ Eint grid::ProtostellarCollapseInitializeGrid(Real ProtostellarCollapseCoreDensi
 
   /* set fields in the rotating core region: x^2+y^2+z^2 < dr^2. */
 
-  Eint index, jndex, kndex, i;
+  int index, jndex, kndex, i;
   Real zonex, zoney, zonez;
   Real r2 = ProtostellarCollapseCoreRadius * ProtostellarCollapseCoreRadius;
   Real xcenter = (DomainRightEdge[0] - DomainLeftEdge[0]) / 2.0;

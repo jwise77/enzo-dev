@@ -52,10 +52,10 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
-Eint dbg = FALSE;
+int dbg = FALSE;
 
-Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
-                        LevelHierarchyEntry *LevelArray[]) {
+int MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoundary *Exterior,
+                       LevelHierarchyEntry *LevelArray[]) {
   //Converts the TotalEnergy field from specific to conserved.
   //This is a stopgap to ensure the code can be used while dcollins tracks down a problem
   //in a solver.
@@ -64,7 +64,7 @@ Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, External
     return SUCCESS;
   LevelHierarchyEntry *Temp;
   MHDCTUseSpecificEnergy = TRUE;  //just this once...
-  for (Eint i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
+  for (int i = 0; i < MAX_DEPTH_OF_HIERARCHY; i++) {
     Temp = LevelArray[i];
     while (Temp != NULL) {
       Temp->GridData->MHDCT_ConvertEnergyToConservedS();
@@ -75,7 +75,7 @@ Eint MHDCT_EnergyToggle(HierarchyEntry &TopGrid, TopGridData &MetaData, External
   return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToConservedS() {
+int grid::MHDCT_ConvertEnergyToConservedS() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -83,22 +83,22 @@ Eint grid::MHDCT_ConvertEnergyToConservedS() {
       MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     BaryonField[TENum][i] *= BaryonField[DensNum][i];
   }
 
   return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToConservedC() {
+int grid::MHDCT_ConvertEnergyToConservedC() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -106,18 +106,18 @@ Eint grid::MHDCT_ConvertEnergyToConservedC() {
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   // Restore conserved total energy in place so BaryonField[TENum] stays slab-owned.
   if (MHDCT_temp_conserved_energy != NULL) {
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i];
     delete[] MHDCT_temp_conserved_energy;
     MHDCT_temp_conserved_energy = NULL;
@@ -126,7 +126,7 @@ Eint grid::MHDCT_ConvertEnergyToConservedC() {
   return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToSpecificC() {
+int grid::MHDCT_ConvertEnergyToSpecificC() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -137,19 +137,19 @@ Eint grid::MHDCT_ConvertEnergyToSpecificC() {
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL)
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   if (MHDCT_temp_conserved_energy != NULL) {
     delete[] MHDCT_temp_conserved_energy;
   }
   MHDCT_temp_conserved_energy = new Real[size];
-  for (Eint i = 0; i < size; i++) {
+  for (int i = 0; i < size; i++) {
     MHDCT_temp_conserved_energy[i] = BaryonField[TENum][i];
     BaryonField[TENum][i] = MHDCT_temp_conserved_energy[i] / BaryonField[DensNum][i];
   }
@@ -157,7 +157,7 @@ Eint grid::MHDCT_ConvertEnergyToSpecificC() {
   return SUCCESS;
 }
 
-Eint grid::MHDCT_ConvertEnergyToSpecificS() {
+int grid::MHDCT_ConvertEnergyToSpecificS() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
@@ -168,15 +168,15 @@ Eint grid::MHDCT_ConvertEnergyToSpecificS() {
       MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, size = 1;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                        B2Num, B3Num) == FAIL)
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
 
-  for (Eint dim = 0; dim < GridRank; dim++)
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  for (Eint i = 0; i < size; i++)
+  for (int i = 0; i < size; i++)
     BaryonField[TENum][i] /= BaryonField[DensNum][i];
 
   return SUCCESS;

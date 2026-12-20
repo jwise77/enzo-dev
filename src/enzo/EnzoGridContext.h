@@ -33,60 +33,60 @@ inline constexpr enzo::Coord compute_eval_time(TimeEvalPolicy policy, enzo::Coor
 }
 
 struct HydroFieldIndices {
-  enzo::Int Dens = 0;
-  enzo::Int GE = 0;
-  enzo::Int Vel1 = 0;
-  enzo::Int Vel2 = 0;
-  enzo::Int Vel3 = 0;
-  enzo::Int TE = 0;
-  enzo::Int CR = 0;
+  int Dens = 0;
+  int GE = 0;
+  int Vel1 = 0;
+  int Vel2 = 0;
+  int Vel3 = 0;
+  int TE = 0;
+  int CR = 0;
 };
 
 struct MHDFieldIndices {
-  enzo::Int B1 = 0;
-  enzo::Int B2 = 0;
-  enzo::Int B3 = 0;
-  enzo::Int Phi = 0;
+  int B1 = 0;
+  int B2 = 0;
+  int B3 = 0;
+  int Phi = 0;
   bool active = false;
 };
 
 struct SpeciesFieldIndices {
-  enzo::Int De = 0;
-  enzo::Int HI = 0;
-  enzo::Int HII = 0;
-  enzo::Int HeI = 0;
-  enzo::Int HeII = 0;
-  enzo::Int HeIII = 0;
-  enzo::Int HM = 0;
-  enzo::Int H2I = 0;
-  enzo::Int H2II = 0;
-  enzo::Int DI = 0;
-  enzo::Int DII = 0;
-  enzo::Int HDI = 0;
+  int De = 0;
+  int HI = 0;
+  int HII = 0;
+  int HeI = 0;
+  int HeII = 0;
+  int HeIII = 0;
+  int HM = 0;
+  int H2I = 0;
+  int H2II = 0;
+  int DI = 0;
+  int DII = 0;
+  int HDI = 0;
 };
 
 struct ColourFieldIndices {
-  enzo::Int SNColour = -1;
-  enzo::Int Metal = -1;
-  enzo::Int MetalIa = -1;
-  enzo::Int MetalII = -1;
-  enzo::Int MBHColour = -1;
-  enzo::Int Galaxy1Colour = -1;
-  enzo::Int Galaxy2Colour = -1;
+  int SNColour = -1;
+  int Metal = -1;
+  int MetalIa = -1;
+  int MetalII = -1;
+  int MBHColour = -1;
+  int Galaxy1Colour = -1;
+  int Galaxy2Colour = -1;
 
   constexpr bool has_metals() const noexcept { return (Metal != -1) || (SNColour != -1); }
 
-  constexpr enzo::Int primary_metal() const noexcept { return (Metal != -1) ? Metal : SNColour; }
+  constexpr int primary_metal() const noexcept { return (Metal != -1) ? Metal : SNColour; }
 };
 
 struct RTFieldIndices {
-  enzo::Int kphHI = 0;
-  enzo::Int gamma = 0;
-  enzo::Int kphHeI = 0;
-  enzo::Int kphHeII = 0;
-  enzo::Int kdissH2I = 0;
-  enzo::Int kphHM = 0;
-  enzo::Int kdissH2II = 0;
+  int kphHI = 0;
+  int gamma = 0;
+  int kphHeI = 0;
+  int kphHeII = 0;
+  int kdissH2I = 0;
+  int kphHM = 0;
+  int kdissH2II = 0;
 };
 
 struct CosmoUnitContext {
@@ -172,7 +172,7 @@ struct PhysicsContextOptions {
 };
 
 struct GridPhysicsContext {
-  enzo::Int size = 1;
+  int size = 1;
   HydroFieldIndices hydro;
   MHDFieldIndices mhd;
   SpeciesFieldIndices species;

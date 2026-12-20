@@ -27,9 +27,8 @@
 #include "ListOfParticles.h"
 #include "phys_constants.h"
 
-Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
-                                ListOfParticles *ParticleList[NUM_PARTICLE_TYPES],
-                                Real BaseRadius) {
+int grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
+                               ListOfParticles *ParticleList[NUM_PARTICLE_TYPES], Real BaseRadius) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(
         enzo::target::kBaryons | enzo::target::kParticles | enzo::target::kGravMassParticles,
@@ -41,7 +40,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Declarations */
 
-  Eint i, j, k, n, dim, field, findex, start[] = {0, 0, 0}, stop[] = {0, 0, 0};
+  int i, j, k, n, dim, field, findex, start[] = {0, 0, 0}, stop[] = {0, 0, 0};
 
   /* Set the Conversion factor for velocity. */
 
@@ -79,7 +78,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   Real BoxSize = 1, CellVolume = 1;
   if (ComovingCoordinates)
     BoxSize = ComovingBoxSize / HubbleConstantNow * a / (1 + InitialRedshift);
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     if (GridLeftEdge[dim] > RegionRightEdge[dim] || GridRightEdge[dim] < RegionLeftEdge[dim])
       return SUCCESS;
@@ -93,7 +92,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   if (NumberOfBaryonFields > 0) {
     /* Find fields: density, total energy, velocity1-3. */
 
-    Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
         FAIL) {
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
@@ -111,9 +110,9 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
     for (dim = 0; dim < GridRank; dim++) {
       start[dim] =
-          enzo::max(Eint((RegionLeftEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]), 0) +
+          enzo::max(int((RegionLeftEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]), 0) +
           GridStartIndex[dim];
-      stop[dim] = enzo::min(Eint((RegionRightEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]),
+      stop[dim] = enzo::min(int((RegionRightEdge[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]),
                             GridEndIndex[dim] - GridStartIndex[dim]) +
                   GridStartIndex[dim];
     }
@@ -141,7 +140,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
     /* Create particles. */
 
-    Eint index = 0;
+    int index = 0;
     for (k = start[2]; k <= stop[2]; k++)
       for (j = start[1]; j <= stop[1]; j++) {
         findex = (j + k * GridDimension[1]) * GridDimension[0] + start[0];
@@ -195,7 +194,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
   for (n = 0; n < NumberOfParticles; n++) {
     /* Check to see if particle is inside region. */
 
-    Eint ParticleInVolume = TRUE;
+    int ParticleInVolume = TRUE;
     for (dim = 0; dim < GridRank; dim++)
       if (ParticlePosition[dim][n] > RegionRightEdge[dim] ||
           ParticlePosition[dim][n] < RegionLeftEdge[dim])
@@ -207,7 +206,7 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Allocate space for particles. */
 
-  Eint ntype, ParticleCount[NUM_PARTICLE_TYPES];
+  int ntype, ParticleCount[NUM_PARTICLE_TYPES];
   for (ntype = 1; ntype < NUM_PARTICLE_TYPES; ntype++) {
     size = ParticleList[ntype]->NumberOfParticles;
     ParticleCount[ntype] = 0;
@@ -228,12 +227,12 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
   /* Create Particles. */
 
-  Eint FieldPosition[MAX_DIMENSION], index, count, itype;
+  int FieldPosition[MAX_DIMENSION], index, count, itype;
   Real density;
   for (n = 0; n < NumberOfParticles; n++) {
     /* Check to see if particle is inside region. */
 
-    Eint ParticleInVolume = TRUE;
+    int ParticleInVolume = TRUE;
     for (dim = 0; dim < GridRank; dim++)
       if (ParticlePosition[dim][n] > RegionRightEdge[dim] ||
           ParticlePosition[dim][n] < RegionLeftEdge[dim])
@@ -244,8 +243,8 @@ Eint grid::OutputAsParticleData(FLOAT RegionLeftEdge[], FLOAT RegionRightEdge[],
 
       for (dim = 0; dim < GridRank; dim++)
         FieldPosition[dim] =
-            Eint((ParticlePosition[dim][n] - GravitatingMassFieldParticlesLeftEdge[dim]) /
-                 GravitatingMassFieldParticlesCellSize);
+            int((ParticlePosition[dim][n] - GravitatingMassFieldParticlesLeftEdge[dim]) /
+                GravitatingMassFieldParticlesCellSize);
 
       index = (FieldPosition[1] + FieldPosition[2] * GravitatingMassFieldParticlesDimension[1]) *
                   GravitatingMassFieldParticlesDimension[0] +

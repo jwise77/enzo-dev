@@ -35,7 +35,7 @@
 
 /* function prototypes */
 
-Eint grid::ComputeAccelerationFieldExternal() {
+int grid::ComputeAccelerationFieldExternal() {
   /* Return if this does not concern us */
   if (!(UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity))
     return SUCCESS;
@@ -45,7 +45,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint dim, i, j, k, size = 1;
+  int dim, i, j, k, size = 1;
 
   LCAPERF_START("grid_ComputeAccelerationFieldExternal");
 
@@ -113,7 +113,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
     /* Loop over grid, adding acceleration to field. */
 
     for (dim = 0; dim < GridRank; dim++) {
-      Eint n = 0;
+      int n = 0;
 
       for (k = 0; k < GridDimension[2]; k++) {
         if (GridRank > 2)
@@ -434,7 +434,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
 
     /* Loop over grid, adding acceleration to field. */
     for (dim = 0; dim < GridRank; dim++) {
-      Eint n = 0;
+      int n = 0;
 
       for (k = 0; k < GridDimension[2]; k++) {
         if (GridRank > 2)
@@ -536,7 +536,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
     }
 
     if (NumberOfParticles > 0 && ParticleAcceleration[0] != NULL) {
-      for (Eint i = 0; i < NumberOfParticles; i++) {
+      for (int i = 0; i < NumberOfParticles; i++) {
         // re-center coordinates relative to disk center, advancing vector by 1/2 timestep
         // these are actual (subgrid) positions
         // currently does not consider if mapping to grid cell pos is needed
@@ -635,11 +635,11 @@ Eint grid::ComputeAccelerationFieldExternal() {
       enzo::print("rhoc={:g}, rvir={:g}, Mvir={:g}\n", rhoc, rvir, Mvir / SolarMass);
 
       FLOAT x, y, z, xpos, ypos, zpos, r;
-      Eint n = 0;
+      int n = 0;
       double x1, M, g;
       for (dim = 0; dim < GridRank; dim++) {
         n = 0;
-        for (Eint k = 0; k < GridDimension[2]; k++) {
+        for (int k = 0; k < GridDimension[2]; k++) {
           if (GridRank > 2) {
             z = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k];
             zpos = z - zc;
@@ -649,7 +649,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
             zpos = 0.0;
           }
 
-          for (Eint j = 0; j < GridDimension[1]; j++) {
+          for (int j = 0; j < GridDimension[1]; j++) {
             if (GridRank > 1) {
               y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
               ypos = y - yc;
@@ -659,7 +659,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
               ypos = 0.0;
             }
 
-            for (Eint i = 0; i < GridDimension[0]; i++, n++) {
+            for (int i = 0; i < GridDimension[0]; i++, n++) {
               x = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i];
               xpos = x - xc;
 
@@ -692,7 +692,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
       }
 
       if (ParticleAcceleration[0] != NULL) {
-        for (Eint i = 0; i < NumberOfParticles; i++) {
+        for (int i = 0; i < NumberOfParticles; i++) {
           x = ParticlePosition[0][i];
           y = (GridRank > 1) ? ParticlePosition[1][i] : FLOAT(0.0);
           z = (GridRank > 2) ? ParticlePosition[2][i] : FLOAT(0.0);
@@ -732,7 +732,7 @@ Eint grid::ComputeAccelerationFieldExternal() {
 
     else if (ExternalGravity > 9) {
       /* Potential field size */
-      Eint size1 = 1;
+      int size1 = 1;
       for (dim = 0; dim < GridRank; dim++)
         size1 *= GravitatingMassFieldDimension[dim];
 

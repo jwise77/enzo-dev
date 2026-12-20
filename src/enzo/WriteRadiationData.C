@@ -20,8 +20,8 @@
 #include "typedefs.h"
 #include "global_data.h"
 
-Eint WriteRadiationData(FILE *fptr) {
-  Eint i;
+int WriteRadiationData(FILE *fptr) {
+  int i;
 
   /* write scalar data. */
 

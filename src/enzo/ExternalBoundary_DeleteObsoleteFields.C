@@ -27,9 +27,9 @@
 
 /* function prototypes */
 
-Eint ExternalBoundary::DeleteObsoleteFields(Eint *ObsoleteFields, Eint NumberOfObsoleteFields) {
-  Eint i, j, k, dim, field;
-  Eint NumberOfDeletions = 0;
+int ExternalBoundary::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) {
+  int i, j, k, dim, field;
+  int NumberOfDeletions = 0;
 
   for (field = 0; field < NumberOfObsoleteFields; field++)
     for (i = 0; i < NumberOfBaryonFields - NumberOfDeletions; i++)

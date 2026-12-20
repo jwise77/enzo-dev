@@ -43,27 +43,27 @@
 
 // function prototypes
 
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
-Eint FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, Eint Rank, Eint TopGridDims[]);
-Eint FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
-Eint CommunicationShareParticles(Eint *NumberToMove, particle_data *&SendList,
-                                 Eint &NumberOfReceives, particle_data *&SharedList);
-Eint CommunicationShareStars(Eint *NumberToMove, star_data *&SendList, Eint &NumberOfReceives,
-                             star_data *&SharedList);
-Eint CommunicationShareActiveParticles(Eint *NumberToMove,
-                                       ActiveParticleList<ActiveParticleType> &SendList,
-                                       Eint &NumberOfReceives,
-                                       ActiveParticleList<ActiveParticleType> &SharedList);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
+int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
+int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
+int CommunicationShareParticles(int *NumberToMove, particle_data *&SendList, int &NumberOfReceives,
+                                particle_data *&SharedList);
+int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &NumberOfReceives,
+                            star_data *&SharedList);
+int CommunicationShareActiveParticles(int *NumberToMove,
+                                      ActiveParticleList<ActiveParticleType> &SendList,
+                                      int &NumberOfReceives,
+                                      ActiveParticleList<ActiveParticleType> &SharedList);
 
-Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                           Eint level) {
-  Eint i, j, k, TotalNumber, TotalStars;
-  Eint Zero = 0;
+int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                          int level) {
+  int i, j, k, TotalNumber, TotalStars;
+  int Zero = 0;
 
   HierarchyEntry **Grids;
   grid **GridPointers;
-  Eint grid1, grid2, NumberOfGrids, ID;
+  int grid1, grid2, NumberOfGrids, ID;
   ChainingMeshStructure ChainingMesh;
   SiblingGridList SiblingList;
 
@@ -76,10 +76,10 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   ActiveParticleList<ActiveParticleType> APSendList;
   ActiveParticleList<ActiveParticleType> APSharedList;
 
-  Eint NumberOfReceives = 0, StarNumberOfReceives = 0, APNumberOfReceives = 0;
-  Eint *NumberToMove = new Eint[NumberOfProcessors];
-  Eint *StarsToMove = new Eint[NumberOfProcessors];
-  Eint *APNumberToMove = new Eint[NumberOfProcessors];
+  int NumberOfReceives = 0, StarNumberOfReceives = 0, APNumberOfReceives = 0;
+  int *NumberToMove = new int[NumberOfProcessors];
+  int *StarsToMove = new int[NumberOfProcessors];
+  int *APNumberToMove = new int[NumberOfProcessors];
 
   // Needed for TransferSubgridParticles.  This means that the
   // particles can be transferred to grids on other processors.
@@ -157,10 +157,10 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
      sibling grids.  In the next step, we will allocate the memory and
      transfer them. */
 
-  Eint ParticleCounter1 = 0;
-  Eint ParticleCounter2 = 0;
-  Eint StarCounter = 0;
-  Eint APCounter = 0;
+  int ParticleCounter1 = 0;
+  int ParticleCounter2 = 0;
+  int StarCounter = 0;
+  int APCounter = 0;
   enzo_omp::ParallelExceptionGuard copy_out_guard;
 #ifdef _OPENMP
 #pragma omp parallel
@@ -173,7 +173,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
       if (!grid_needs_scan[static_cast<std::size_t>(grid1)] || copy_out_guard.failed()) {
         continue;
       }
-      copy_out_guard.run([&]() -> Eint {
+      copy_out_guard.run([&]() -> int {
         /* Get a list of possible siblings from the chaining mesh */
 
         Grids[grid1]->GridData->FastSiblingLocatorFindSiblings(
@@ -246,7 +246,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
       if (!grid_needs_scan[static_cast<std::size_t>(grid1)] || copy_out_guard.failed()) {
         continue;
       }
-      copy_out_guard.run([&]() -> Eint {
+      copy_out_guard.run([&]() -> int {
         Grids[grid1]->GridData->TransferSubgridStars(
             GridPointers, NumberOfGrids, StarsToMove, StarCounter, Zero, Zero, StarSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, TRUE, FALSE);
@@ -282,7 +282,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
   CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList);
 
-  Eint TotalReceives[3] = {NumberOfReceives, StarNumberOfReceives, APNumberOfReceives};
+  int TotalReceives[3] = {NumberOfReceives, StarNumberOfReceives, APNumberOfReceives};
   CommunicationSumValues(TotalReceives, 3);
   if (debug) {
     enzo::print(
@@ -294,9 +294,9 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /****************** Copy particles back to grids. ******************/
   /*******************************************************************/
 
-  std::vector<Eint> jstart(NumberOfGrids + 1, 0);
-  std::vector<Eint> jend(NumberOfGrids + 1, 0);
-  Eint ParticleIterations = 0;
+  std::vector<int> jstart(NumberOfGrids + 1, 0);
+  std::vector<int> jend(NumberOfGrids + 1, 0);
+  int ParticleIterations = 0;
 
   // Copy shared particles to grids, if any
   if (NumberOfReceives > 0) {
@@ -311,9 +311,9 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
     }
   }
 
-  std::vector<Eint> kstart(NumberOfGrids + 1, 0);
-  std::vector<Eint> kend(NumberOfGrids + 1, 0);
-  Eint StarParticleIterations = 0;
+  std::vector<int> kstart(NumberOfGrids + 1, 0);
+  std::vector<int> kend(NumberOfGrids + 1, 0);
+  int StarParticleIterations = 0;
 
   // Copy shared stars to grids, if any
   if (StarNumberOfReceives > 0) {
@@ -345,7 +345,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
 #endif
     for (j = 0; j < ParticleIterations; j++) {
       if (jend[j] > jstart[j] && !copy_in_guard.failed()) {
-        copy_in_guard.run([&]() -> Eint {
+        copy_in_guard.run([&]() -> int {
           return GridPointers[j]->TransferSubgridParticles(
               GridPointers, NumberOfGrids, NumberToMove, ParticleCounter1, jstart[j], jend[j],
               SharedList, KeepLocal, ParticlesAreLocal, COPY_IN, TRUE);
@@ -364,7 +364,7 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
 #endif
     for (k = 0; k < StarParticleIterations; k++) {
       if (!copy_in_guard.failed()) {
-        copy_in_guard.run([&]() -> Eint {
+        copy_in_guard.run([&]() -> int {
           return GridPointers[k]->TransferSubgridStars(GridPointers, NumberOfGrids, StarsToMove,
                                                        kstart[k], kend[k], StarSharedList,
                                                        KeepLocal, ParticlesAreLocal, COPY_IN, TRUE);
@@ -382,8 +382,8 @@ Eint CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], To
   /************** Copy Active Particles back to grids. ***************/
   /*******************************************************************/
 
-  Eint ap_start = 0;
-  Eint ap_end = 0;
+  int ap_start = 0;
+  int ap_end = 0;
 
   // Copy shared active particles to grids, if any
 

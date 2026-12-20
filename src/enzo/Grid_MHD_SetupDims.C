@@ -26,11 +26,11 @@ void grid::MHD_SetupDims(void) {
   if (!UseMHDCT)
     return;
 
-  for (Eint field = 0; field < 3; field++) {
+  for (int field = 0; field < 3; field++) {
     this->MagneticSize[field] = 1;
     this->ElectricSize[field] = 1;
 
-    for (Eint dim = 0; dim < 3; dim++) {
+    for (int dim = 0; dim < 3; dim++) {
       this->MagneticDims[field][dim] = this->GridDimension[dim];
       this->ElectricDims[field][dim] = this->GridDimension[dim] + 1;
 

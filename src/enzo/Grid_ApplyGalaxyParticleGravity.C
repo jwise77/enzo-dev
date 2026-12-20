@@ -27,7 +27,7 @@
 
 #define NO_DEBUG
 
-Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
+int grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
   /* Return if this doesn't involve us */
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
@@ -48,13 +48,13 @@ Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
       (GridRightEdge[2] < ParticlePosition[2] - rad))
     return SUCCESS;
 
-  Eint i, j, k, index;
+  int i, j, k, index;
   Real rad2dx, dist2;
   Real dx = Real(this->CellWidth[0][0]);
   Real max_gmf = 0.;
   FLOAT xx, yy, zz;
 
-  Eint SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
       MetalIINum;
 
   if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
@@ -62,7 +62,7 @@ Eint grid::ApplyGalaxyParticleGravity(ActiveParticleType **ThisParticle) {
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
   }
 
-  Eint DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
+  int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }

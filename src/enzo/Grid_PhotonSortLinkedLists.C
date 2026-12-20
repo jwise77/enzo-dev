@@ -20,7 +20,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 
-Eint grid::PhotonSortLinkedLists(void) {
+int grid::PhotonSortLinkedLists(void) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 

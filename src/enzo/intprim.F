@@ -57,7 +57,7 @@ c
 c
 c  argument declarations
 c
-        INTG_PREC idim, i1, i2, iflatten, isteep, iposrec
+        integer(kind=4) idim, i1, i2, iflatten, isteep, iposrec
         R_PREC gamma
         R_PREC c1(idim), c2(idim), c3(idim), c4(idim), c5(idim), c6(idim),
      &       char1(idim), char2(idim), c0(idim)
@@ -78,7 +78,7 @@ c
 c
 c  local declarations (arrays passed as temps)
 c
-        INTG_PREC i, m, n
+        integer(kind=4) i, m, n
         R_PREC temp1, temp2, dxdt, gamma1, pc, rhoc, du2, dplim,
      $         limit, one
         R_PREC qplus(idim,5), qmnus(idim,5), qcent(idim,5), qvanl(idim,5),
@@ -184,11 +184,11 @@ c
 c
 c     Project monotonized slopes back to the primitive variables
 c
-        call char2prim(1_IKIND, dqc, rem, i1, i2, idim, dd)
-        call char2prim(2_IKIND, dqc, rem, i1, i2, idim, du)
-        call char2prim(3_IKIND, dqc, rem, i1, i2, idim, dv)
-        call char2prim(4_IKIND, dqc, rem, i1, i2, idim, dw)
-        call char2prim(5_IKIND, dqc, rem, i1, i2, idim, dp)
+        call char2prim(1, dqc, rem, i1, i2, idim, dd)
+        call char2prim(2, dqc, rem, i1, i2, idim, du)
+        call char2prim(3, dqc, rem, i1, i2, idim, dv)
+        call char2prim(4, dqc, rem, i1, i2, idim, dw)
+        call char2prim(5, dqc, rem, i1, i2, idim, dp)
 c
 c     Construct left and right values (eqn 1.6)
 c
@@ -241,11 +241,11 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i1, i2, idim
+        integer(kind=4) i1, i2, idim
         R_PREC qslice(idim), qplus(idim), qmnus(idim), qcent(idim),
      $       qvanl(idim), c1(idim), c2(idim)
 
-        INTG_PREC i
+        integer(kind=4) i
 
         do i = i1-2, i2+2
           qplus(i) = qslice(i+1)-qslice(i  )
@@ -267,10 +267,10 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC n, i1, i2, idim
+        integer(kind=4) n, i1, i2, idim
         R_PREC dqc(idim,5), dq(idim), rem(idim,5,5)
 
-        INTG_PREC i, m
+        integer(kind=4) i, m
 
         do i = i1-2, i2+2
           dq(i) = dqc(i,1) * rem(i,1,n)
@@ -289,11 +289,11 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i1, i2, idim
+        integer(kind=4) i1, i2, idim
         R_PREC qslice(idim), c3(idim), c4(idim), c5(idim), c6(idim)
         R_PREC dq(idim), ql(idim), qr(idim)
 
-        INTG_PREC i
+        integer(kind=4) i
 
         do i = i1-1, i2+2
           ql(i) = c3(i)*qslice(i-1) + c4(i)*qslice(i) +
@@ -311,10 +311,10 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i1, i2, idim, iflatten
+        integer(kind=4) i1, i2, idim, iflatten
         R_PREC qslice(idim), ql(idim), qr(idim), flatten(idim)
 
-        INTG_PREC i
+        integer(kind=4) i
         R_PREC temp1, temp2, temp3, temp22, temp23
 c
 c     Monotonize again (eqn 1.10)
@@ -367,12 +367,12 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i1, i2, idim
+        integer(kind=4) i1, i2, idim
         R_PREC qslice(idim), ql(idim), qr(idim), char1(idim), char2(idim),
      $       c0(idim), dq(idim), q6(idim), qla(idim), qra(idim),
      $       ql0(idim), qr0(idim)
 
-        INTG_PREC i
+        integer(kind=4) i
         R_PREC ft
         parameter(ft = 4._RKIND/3._RKIND)
 

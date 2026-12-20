@@ -27,13 +27,13 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint TransposeRegionOverlap(region *FromRegion, region *ToRegion, Eint i, Eint j, region *Sends,
-                            region *Receives, Eint &nrecv, Eint &nsend, Eint &SendSize,
-                            Eint &ReceiveSize)
+int TransposeRegionOverlap(region *FromRegion, region *ToRegion, int i, int j, region *Sends,
+                           region *Receives, int &nrecv, int &nsend, int &SendSize,
+                           int &ReceiveSize)
 
 {
-  Eint dim, size;
-  Eint LeftIndex[MAX_DIMENSION], RightIndex[MAX_DIMENSION];
+  int dim, size;
+  int LeftIndex[MAX_DIMENSION], RightIndex[MAX_DIMENSION];
 
   /* Determine if there is an overlap. */
 

@@ -17,10 +17,10 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 
-Eint one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
-                 FLOAT t[MAX_DIMENSION], Eint dims) {
-  Eint dim;
-  Eint overlap = SUCCESS;
+int one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
+                FLOAT t[MAX_DIMENSION], int dims) {
+  int dim;
+  int overlap = SUCCESS;
   for (dim = 0; dim < dims; dim++) {
     if ((a[dim] >= t[dim]) || (b[dim] <= s[dim])) {
       overlap = FAIL;
@@ -34,15 +34,15 @@ Eint one_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIM
   }
 }
 
-Eint check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
-                   FLOAT t[MAX_DIMENSION], Eint dims, FLOAT period[MAX_DIMENSION], Eint *shift,
-                   Eint skipto) {
+int check_overlap(FLOAT a[MAX_DIMENSION], FLOAT b[MAX_DIMENSION], FLOAT s[MAX_DIMENSION],
+                  FLOAT t[MAX_DIMENSION], int dims, FLOAT period[MAX_DIMENSION], int *shift,
+                  int skipto) {
   // a (left), b (right) - corners of box 1
   // s, t - corners of box 2
   // skipto - where to start the loops below.
   FLOAT a_temp[MAX_DIMENSION], b_temp[MAX_DIMENSION];
-  Eint this_shift[MAX_DIMENSION];
-  Eint shift0, shift1, shift2, dim, overlap, max1, max2, i1, i2, count = -1;
+  int this_shift[MAX_DIMENSION];
+  int shift0, shift1, shift2, dim, overlap, max1, max2, i1, i2, count = -1;
   // Test the simplest case, where they already overlap.
   //overlap = one_overlap(a, b, s, t, dims);
   //if (overlap) return SUCCESS;

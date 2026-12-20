@@ -26,7 +26,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-Eint grid::ComputeCellCenteredField(Eint Num) {
+int grid::ComputeCellCenteredField(int Num) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -39,9 +39,9 @@ Eint grid::ComputeCellCenteredField(Eint Num) {
 
   /* declarations */
 
-  Eint i, j, k, index, dim, size = 1;
+  int i, j, k, index, dim, size = 1;
 #ifdef TRANSFER
-  Eint vc_index, vi[8];
+  int vc_index, vi[8];
   Real weight;
 #endif
 

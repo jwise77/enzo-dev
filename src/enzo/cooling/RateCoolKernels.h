@@ -40,10 +40,10 @@ namespace enzo::cooling {
 /* Compact per-cell state persisted between Regime 1 and Regime 2 on GPU for stiff cells. */
 struct StiffCellWorkItem {
   std::size_t cell = 0;
-  Eint ix = 0;
-  Eint iy = 0;
-  Eint iz = 0;
-  Eint iter = 0;
+  int ix = 0;
+  int iy = 0;
+  int iz = 0;
+  int iter = 0;
   Real ttot = Real(0.0);
   Real tgasold = Real(0.0);
   Real dtit = Real(0.0);
@@ -78,12 +78,12 @@ struct CoolStepOut {
   Real t1;
   Real t2;
   Real tdef;
-  Eint idx;
+  int idx;
 };
 
 ENZO_BEGIN_DECLARE_TARGET
 
-inline Real rc_interp1d(const Real *tab, Eint idx, Real tdef) noexcept {
+inline Real rc_interp1d(const Real *tab, int idx, Real tdef) noexcept {
   return tab[idx] + tdef * (tab[idx + 1] - tab[idx]);
 }
 
@@ -92,13 +92,13 @@ struct LogTempBin {
   Real t1;
   Real t2;
   Real tdef;
-  Eint idx;
+  int idx;
 };
 
-inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem, Eint nbins,
+inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dlogtem, int nbins,
                                   bool exact_span = false) noexcept {
   const Real logtem = enzo::min(enzo::max(enzo::log(temp), logtem0), logtem9);
-  Eint idx = static_cast<Eint>((logtem - logtem0) / dlogtem);
+  int idx = static_cast<int>((logtem - logtem0) / dlogtem);
   if (idx < 0) {
     idx = 0;
   }
@@ -112,7 +112,7 @@ inline LogTempBin rc_log_temp_bin(Real temp, Real logtem0, Real logtem9, Real dl
 }
 
 inline Real interp_log_temp_rate(const Real *tab, Real temp, Real logtem0, Real logtem9,
-                                 Real dlogtem, Eint nbins) noexcept {
+                                 Real dlogtem, int nbins) noexcept {
   const LogTempBin bin = rc_log_temp_bin(temp, logtem0, logtem9, dlogtem, nbins, false);
   return rc_interp1d(tab, bin.idx, bin.tdef);
 }
@@ -155,7 +155,7 @@ inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_
 
   if (tgas <= t_subl) {
     double pert = 1.0e-3;
-    for (Eint it = 0; it < 50; ++it) {
+    for (int it = 0; it < 50; ++it) {
       const double tdplus = ((1.0 + pert) * tdustnow > 1.0e-3) ? ((1.0 + pert) * tdustnow) : 1.0e-3;
       const double kgr = rc_kappa_gr(tdustnow, t_subl, tiny_v);
       const double kgrplus = rc_kappa_gr(tdplus, t_subl, tiny_v);
@@ -184,7 +184,7 @@ inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_
   if (!converged) {
     tdustnow = trad;
     double t_high = tgas;
-    for (Eint it = 0; it < 30; ++it) {
+    for (int it = 0; it < 30; ++it) {
       double t_mid = 0.5 * (tdustnow + t_high);
       if (it == 0 && t_mid > t_subl) {
         t_mid = t_subl;
@@ -207,7 +207,7 @@ inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_
 }
 
 /* Scalar helper for a single uniform Cloudy table axis (zero local arrays) */
-inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint &idx_out,
+inline void rc_cloudy_axis(Real val, const Real *par, int dim, Real dpar, int &idx_out,
                            Real &w_out) noexcept {
   if (dim < 2) {
     idx_out = 0;
@@ -220,7 +220,7 @@ inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint 
   if (clamped > hi) {
     clamped = hi;
   }
-  Eint ii = static_cast<Eint>((clamped - lo) / dpar);
+  int ii = static_cast<int>((clamped - lo) / dpar);
   if (ii < 0) {
     ii = 0;
   }
@@ -232,18 +232,18 @@ inline void rc_cloudy_axis(Real val, const Real *par, Eint dim, Real dpar, Eint 
 }
 
 /* Bisection helper for non-uniform Cloudy axis 4 (redshift) matching cool1d_cloudy.F */
-inline void rc_cloudy_axis_bisect(Real val, const Real *par, Eint dim, Eint &idx_out,
+inline void rc_cloudy_axis_bisect(Real val, const Real *par, int dim, int &idx_out,
                                   Real &w_out) noexcept {
-  Eint ii = 0;
+  int ii = 0;
   if (val <= par[0]) {
     ii = 0;
   } else if (val >= par[dim - 2]) {
     ii = dim - 2;
   } else {
-    Eint lo = 0;
-    Eint hi = dim - 1;
+    int lo = 0;
+    int hi = dim - 1;
     while ((hi - lo) > 1) {
-      const Eint mid = (lo + hi) / 2;
+      const int mid = (lo + hi) / 2;
       if (val >= par[mid]) {
         lo = mid;
       } else {
@@ -259,8 +259,8 @@ inline void rc_cloudy_axis_bisect(Real val, const Real *par, Eint dim, Eint &idx
 /* Unified 1D..5D multilinear Cloudy table interpolator (C-order flat index, register-only) */
 inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, Real x0, Real x1,
                                 Real x2, Real x3, Real x4) noexcept {
-  const Eint rank = tv.cl_rank;
-  Eint i0 = 0, i1 = 0, i2 = 0, i3 = 0, i4 = 0;
+  const int rank = tv.cl_rank;
+  int i0 = 0, i1 = 0, i2 = 0, i3 = 0, i4 = 0;
   Real w0 = Real(0.0), w1 = Real(0.0), w2 = Real(0.0), w3 = Real(0.0), w4 = Real(0.0);
   if (rank >= 1)
     rc_cloudy_axis(x0, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
@@ -275,33 +275,33 @@ inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, R
     rc_cloudy_axis(x4, tv.cl_par[4], tv.cl_dim[4], tv.cl_dpar[4], i4, w4);
   }
 
-  const Eint ncorners = 1 << rank;
+  const int ncorners = 1 << rank;
   Real val = Real(0.0);
-  for (Eint mask = 0; mask < ncorners; ++mask) {
+  for (int mask = 0; mask < ncorners; ++mask) {
     std::size_t flat = 0;
     Real wt = Real(1.0);
     if (rank >= 1) {
-      const Eint b0 = mask & 1;
+      const int b0 = mask & 1;
       flat = static_cast<std::size_t>(i0 + b0);
       wt *= (b0 != 0) ? w0 : (Real(1.0) - w0);
     }
     if (rank >= 2) {
-      const Eint b1 = (mask >> 1) & 1;
+      const int b1 = (mask >> 1) & 1;
       flat = flat * static_cast<std::size_t>(tv.cl_dim[1]) + static_cast<std::size_t>(i1 + b1);
       wt *= (b1 != 0) ? w1 : (Real(1.0) - w1);
     }
     if (rank >= 3) {
-      const Eint b2 = (mask >> 2) & 1;
+      const int b2 = (mask >> 2) & 1;
       flat = flat * static_cast<std::size_t>(tv.cl_dim[2]) + static_cast<std::size_t>(i2 + b2);
       wt *= (b2 != 0) ? w2 : (Real(1.0) - w2);
     }
     if (rank >= 4) {
-      const Eint b3 = (mask >> 3) & 1;
+      const int b3 = (mask >> 3) & 1;
       flat = flat * static_cast<std::size_t>(tv.cl_dim[3]) + static_cast<std::size_t>(i3 + b3);
       wt *= (b3 != 0) ? w3 : (Real(1.0) - w3);
     }
     if (rank >= 5) {
-      const Eint b4 = (mask >> 4) & 1;
+      const int b4 = (mask >> 4) & 1;
       flat = flat * static_cast<std::size_t>(tv.cl_dim[4]) + static_cast<std::size_t>(i4 + b4);
       wt *= (b4 != 0) ? w4 : (Real(1.0) - w4);
     }
@@ -456,10 +456,10 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real e, Real ge, Real ke_spec,
     Real de, Real HI, Real HII, Real HeI, Real HeII, Real HeIII, Real HM, Real H2I, Real H2II,
     Real HDI, Real metal, Real photogamma_val, double edot_rt_he_val, Real tgasold_in,
-    Eint iter) noexcept {
+    int iter) noexcept {
   CoolStepOut out{};
   Real p2d = p.tiny_val;
-  if (p.imethod == static_cast<Eint>(Zeus_Hydro)) {
+  if (p.imethod == static_cast<int>(Zeus_Hydro)) {
     p2d = (p.gamma - Real(1.0)) * d * e;
   } else if (p.idual == 1) {
     p2d = (p.gamma - Real(1.0)) * d * ge;
@@ -495,7 +495,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   const LogTempBin bin = rc_log_temp_bin(Real(0.5) * (tgas + tgasold), p.logtem0, p.logtem9,
                                          p.dlogtem, p.nratec, true);
   const Real logtem = bin.logtem;
-  const Eint idx = bin.idx;
+  const int idx = bin.idx;
   const Real t1 = bin.t1;
   const Real t2 = bin.t2;
   const Real tdef = bin.tdef;
@@ -631,7 +631,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
       const Real xe_max = enzo::max(Real(5.0) * (logtem - Real(9.7859)), Real(-9.21));
       log_xe = enzo::min(log_xe, xe_max);
     }
-    Eint xe_idx = static_cast<Eint>((log_xe - p.logxe0) / p.dlogxea);
+    int xe_idx = static_cast<int>((log_xe - p.logxe0) / p.dlogxea);
     if (xe_idx < 0) {
       xe_idx = 0;
     }
@@ -674,8 +674,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   return out;
 }
 
-inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, Eint x, Eint y,
-                              Eint z) noexcept {
+inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x, int y,
+                              int z) noexcept {
   const std::size_t c = (static_cast<std::size_t>(z) * static_cast<std::size_t>(p.dims[1]) +
                          static_cast<std::size_t>(y)) *
                             static_cast<std::size_t>(p.dims[0]) +
@@ -683,11 +683,11 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, Eint x
   return d_arr[c] * p.inv_a3;
 }
 
-inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, Eint ix, Eint iy, Eint iz,
+inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix, int iy, int iz,
                               Real d_center) noexcept {
-  const Eint nx = p.dims[0];
-  const Eint ny = p.dims[1];
-  const Eint nz = p.dims[2];
+  const int nx = p.dims[0];
+  const int ny = p.dims[1];
+  const int nz = p.dims[2];
   Real divrho = p.tiny_val;
   if (ix + 1 < nx) {
     const Real dr = rc_fetch_proper_d(d_arr, p, ix + 1, iy, iz) - d_center;
@@ -727,13 +727,13 @@ inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, Eint i
 ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
     Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
-    double edot_rt_he_v, Real divrho_sobolev, Eint iter_start, Eint iter_end) noexcept {
+    double edot_rt_he_v, Real divrho_sobolev, int iter_start, int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
   bool converged = false;
 
-  for (Eint iter = iter_start; iter <= iter_end; ++iter) {
+  for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
@@ -743,7 +743,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     /* lookup_cool_rates1d (at tgas, NOT 0.5*(tgas+tgasold)) */
     const LogTempBin r_bin =
         rc_log_temp_bin(cs.tgas, p.logtem0, p.logtem9, p.dlogtem, p.nratec, true);
-    const Eint r_idx = r_bin.idx;
+    const int r_idx = r_bin.idx;
     const Real r_t1 = r_bin.t1;
     const Real r_t2 = r_bin.t2;
     const Real r_tdef = r_bin.tdef;
@@ -1248,14 +1248,14 @@ inline void rc_make_consistent_rate(const RateCoolParams &p, StiffCellWorkItem &
 ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &tv,
                                                       const RateCoolParams &p,
                                                       StiffCellWorkItem &st, Real ke_spec,
-                                                      Real photogamma_v, Eint iter_start,
-                                                      Eint iter_end) noexcept {
+                                                      Real photogamma_v, int iter_start,
+                                                      int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
   bool converged = false;
   const Real dt2 = Real(0.5) * p.dt;
-  for (Eint iter = iter_start; iter <= iter_end; ++iter) {
+  for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
@@ -1294,17 +1294,17 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_multi_cool_cell(const RateCoolTableView &t
 
 /* Single-cell equilibrium cooling advance in-place (solve_cool.F: cool_method = 1 or 3 Koyama) */
 inline bool rc_advance_solve_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
-                                       StiffCellWorkItem &st, Real ke_spec, Eint iter_start,
-                                       Eint iter_end) noexcept {
+                                       StiffCellWorkItem &st, Real ke_spec, int iter_start,
+                                       int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
   bool converged = false;
   const Real dt2 = Real(0.5) * p.dt;
-  for (Eint iter = iter_start; iter <= iter_end; ++iter) {
+  for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     Real p2d = p.tiny_val;
-    if (p.imethod == static_cast<Eint>(Zeus_Hydro)) {
+    if (p.imethod == static_cast<int>(Zeus_Hydro)) {
       p2d = (p.gamma - Real(1.0)) * st.d * st.e;
     } else if (p.idual == 1) {
       p2d = (p.gamma - Real(1.0)) * st.d * st.ge;
@@ -1364,8 +1364,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
                                                       const RateCoolParams &p,
                                                       StiffCellWorkItem &st, Real tgas_fixed,
                                                       Real kphHI_v, Real kphHeI_v, Real kphHeII_v,
-                                                      Real kdissH2I_v, Eint iter_start,
-                                                      Eint iter_end) noexcept {
+                                                      Real kdissH2I_v, int iter_start,
+                                                      int iter_end) noexcept {
   if (!(p.dt > Real(0.0))) {
     return true;
   }
@@ -1373,7 +1373,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
 
   const LogTempBin r_bin =
       rc_log_temp_bin(tgas_fixed, p.logtem0, p.logtem9, p.dlogtem, p.nratec, false);
-  const Eint r_idx = r_bin.idx;
+  const int r_idx = r_bin.idx;
   const Real r_tdef = r_bin.tdef;
 
   const Real k1 = rc_interp1d(tv.k1, r_idx, r_tdef);
@@ -1404,7 +1404,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
     k19 = rc_interp1d(tv.k19, r_idx, r_tdef);
     k22 = rc_interp1d(tv.k22, r_idx, r_tdef);
     if (tv.k13dd != nullptr) {
-      const Eint nr = p.nratec;
+      const int nr = p.nratec;
       k13d1 = rc_interp1d(tv.k13dd + 0 * nr, r_idx, r_tdef);
       k13d2 = rc_interp1d(tv.k13dd + 1 * nr, r_idx, r_tdef);
       k13d3 = rc_interp1d(tv.k13dd + 2 * nr, r_idx, r_tdef);
@@ -1443,7 +1443,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   }
   const Real k31s = (p.iradtrans == 1) ? (p.k31 + kdissH2I_v) : p.k31;
 
-  for (Eint iter = iter_start; iter <= iter_end; ++iter) {
+  for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     /* solve_rate.F unconditionally enables USE_DENSITY_DEPENDENT_H2_DISSOCIATION_RATE */
     if (p.ispecies > 1 && tv.k13dd != nullptr) {

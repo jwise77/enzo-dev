@@ -22,7 +22,7 @@
 #ifdef TRANSFER
 #include "FSProb.h"
 
-Eint FSProb::Dump(EnzoVector *ucur) {
+int FSProb::Dump(EnzoVector *ucur) {
   if (debug)
     enzo::print(stderr, "\n\nDumping FSProb:\n");
 

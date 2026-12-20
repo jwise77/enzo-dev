@@ -102,7 +102,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
   // simulations.
 
   Real StaticRegionCellWidth[MAX_STATIC_REGIONS + 1];
-  Eint i, level, FinestStaticLevel = 0;
+  int i, level, FinestStaticLevel = 0;
   LevelHierarchyEntry *Temp;
 
   D.NumPart = 0;
@@ -138,8 +138,8 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
   /****************** MOVE PARTICLES TO P-GROUPFINDER ******************/
 
   bool inside;
-  Eint dim, j, proc, slab, region;
-  Eint Index, NumberOfLocalParticles, ptype_size;
+  int dim, j, proc, slab, region;
+  int Index, NumberOfLocalParticles, ptype_size;
   double sr;
   FOF_particle_data *Plocal;
   PINT *Nslab_local, *NtoLeft_local, *NtoRight_local;
@@ -204,7 +204,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
     }
 
     for (i = 0; i < NumberOfLocalParticles; i++) {
-      slab = enzo::min(enzo::max(Plocal[i].slab, Eint(0)), NumberOfProcessors - 1);
+      slab = enzo::min(enzo::max(Plocal[i].slab, int(0)), NumberOfProcessors - 1);
       Plocal[i].slab = slab;
       Nslab_local[slab]++;
 
@@ -282,7 +282,7 @@ void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FO
     tree and find the halos
     *******************************************************************/
 
-    Eint TotalLocal, TotalRecv;
+    int TotalLocal, TotalRecv;
     PINT *disp_local, *disp_recv, *Nslab_recv;
 
     disp_local = new PINT[NumberOfProcessors];

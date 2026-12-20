@@ -24,9 +24,9 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 
-Eint WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, Eint &GridID,
-                    FLOAT WriteTime) {
-  Eint NextGridThisLevelID;
+int WriteMemoryMap(FILE *fptr, HierarchyEntry *Grid, char *base_name, int &GridID,
+                   FLOAT WriteTime) {
+  int NextGridThisLevelID;
 
   if (Grid->GridData->WriteMemoryMap(fptr, base_name, GridID) == FAIL) {
     ENZO_FAIL("Error in grid->WriteMemoryMap.\n");

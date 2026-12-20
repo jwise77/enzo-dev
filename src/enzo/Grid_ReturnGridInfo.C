@@ -22,10 +22,10 @@
 
 /* Returns some grid info. */
 
-Eint grid::ReturnGridInfo(Eint *Rank, Eint Dims[], FLOAT Left[], FLOAT Right[]) {
+int grid::ReturnGridInfo(int *Rank, int Dims[], FLOAT Left[], FLOAT Right[]) {
   *Rank = GridRank;
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     Dims[dim] = GridDimension[dim];
     Left[dim] = GridLeftEdge[dim];
     Right[dim] = GridRightEdge[dim];

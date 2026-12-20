@@ -26,7 +26,7 @@
 #include "phys_constants.h"
 #include "StarTypeDescriptors.h"
 
-Eint search_lower_bound(Real *arr, Real value, Eint low, Eint high, Eint total);
+int search_lower_bound(Real *arr, Real value, int low, int high, int total);
 
 void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SNe_dt,
                                        double &EjectaDensity, double &EjectaThermalEnergy,
@@ -54,7 +54,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
   Real StarLevelCellWidth, tdyn, frac;
   double EjectaVolume = 0.0, SNEnergy = 0.0, HeliumCoreMass = 0.0, Delta_SF = 0.0, MetalMass = 0.0;
 
-  Eint bin;
+  int bin;
   Real mdot;
 
   SphereCheck = true;
@@ -85,7 +85,7 @@ void Star::CalculateFeedbackParameters(Real &Radius, Real RootCellWidth, Real SN
           MetalMass = 0.1077 + 0.3383 * (this->Mass - 11.0);  // Fit to Nomoto+06
         } else {  // Hypernova (should we add the "failed" SNe?)
           bin = search_lower_bound((Real *)SNExplosionMass, this->Mass, 0, 5, 5);
-          bin = enzo::min(enzo::max(bin, Eint(0)), Eint(3));
+          bin = enzo::min(enzo::max(bin, int(0)), int(3));
           frac = enzo::min(enzo::max((this->Mass - SNExplosionMass[bin]) /
                                          (SNExplosionMass[bin + 1] - SNExplosionMass[bin]),
                                      Real(0)),

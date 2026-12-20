@@ -27,7 +27,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FlagBufferZones() {
+int grid::FlagBufferZones() {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -35,7 +35,7 @@ Eint grid::FlagBufferZones() {
 
   /* declarations */
 
-  Eint i, j, k, dim;
+  int i, j, k, dim;
 
   /* error check */
 
@@ -46,30 +46,30 @@ Eint grid::FlagBufferZones() {
 
   /* compute size */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Flag buffer points (i.e. all cells that surround any existing cell.
      At the same time, copy the TempBuffer into the FlaggingField. */
 
-  Eint Index, Offset = 1;
+  int Index, Offset = 1;
 
   /* allocate a temporary Flagging field buffer */
 
-  Eint *TempBuffer = new Eint[size];
+  int *TempBuffer = new int[size];
   for (i = 0; i < size; i++)
     TempBuffer[i] = 0;
 
   /* loop over each active face */
 
-  for (Eint ibuffer = 0; ibuffer < NumberOfBufferZones; ibuffer++) {
+  for (int ibuffer = 0; ibuffer < NumberOfBufferZones; ibuffer++) {
     Offset = 1;
     //Do this for all cells except last ghost zone.
-    Eint kstart = 1;
-    Eint kend = GridDimension[2] - 1;
-    Eint jstart = 1;
-    Eint jend = GridDimension[1] - 1;
+    int kstart = 1;
+    int kend = GridDimension[2] - 1;
+    int jstart = 1;
+    int jend = GridDimension[1] - 1;
     if (GridRank < 3) {
       kstart = 0;
       kend = 1;
@@ -184,7 +184,7 @@ Eint grid::FlagBufferZones() {
 
   /* If debuging, count up the number of flagged cells & report. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

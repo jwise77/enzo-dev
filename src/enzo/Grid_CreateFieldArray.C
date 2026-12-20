@@ -70,7 +70,7 @@ struct field_map {
   // 0 for float
   // 1 for FLOAT
   // 2 for int
-  Eint data_type;
+  int data_type;
 };
 
 // This looks psychotic, but it's probably the
@@ -122,9 +122,9 @@ field_type get_field_id(const char *field_name) {
   if (field_name == NULL) {
     return -1;
   }
-  Eint i;
+  int i;
   field_type field_id = -1;
-  const Eint nfields = static_cast<Eint>(sizeof(field_map_list) / sizeof(field_map_list[0]));
+  const int nfields = static_cast<int>(sizeof(field_map_list) / sizeof(field_map_list[0]));
 
   for (i = 0; i < nfields; i++) {
     if (strcmp(field_map_list[i].field_name, field_name) == 0) {
@@ -149,7 +149,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(const char *field_name) {
   return this->CreateFieldArrayFloat(field_id);
 }
 
-EnzoArray<Eint> *grid::CreateFieldArrayInt(const char *field_name) {
+EnzoArray<int> *grid::CreateFieldArrayInt(const char *field_name) {
   field_type field_id = get_field_id(field_name);
 
   return this->CreateFieldArrayInt(field_id);
@@ -168,7 +168,7 @@ EnzoArray<Real> *grid::CreateFieldArrayFloat(field_type field) {
                             enzo::target::kParticles | enzo::target::kParticleAccel,
                         enzo::target::AccessMode::kReadWrite);
   }
-  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<Real> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
   field_type field_index;
@@ -324,7 +324,7 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
-  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<FLOAT> *array = NULL;
   //  float cell_width[] = {0, 0, 0};
 
@@ -353,13 +353,13 @@ EnzoArray<FLOAT> *grid::CreateFieldArrayFLOAT(field_type field) {
   return array;
 }
 
-EnzoArray<Eint> *grid::CreateFieldArrayInt(field_type field) {
+EnzoArray<int> *grid::CreateFieldArrayInt(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kFlagging,
                         enzo::target::AccessMode::kReadWrite);
   }
-  Eint i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
-  EnzoArray<Eint> *array = NULL;
+  int i, dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  EnzoArray<int> *array = NULL;
   FLOAT cell_width[] = {0, 0, 0};
 
   for (i = 0; i < this->GridRank; i++) {
@@ -373,15 +373,15 @@ EnzoArray<Eint> *grid::CreateFieldArrayInt(field_type field) {
         sindex[0] = 0;
         eindex[0] = this->NumberOfParticles - 1;
 
-        array = new EnzoArray<Eint>(1, dims, sindex, eindex);
+        array = new EnzoArray<int>(1, dims, sindex, eindex);
         array->Array = this->ParticleType;
       }
       break;
 
     case gFlaggingField:
       if (this->FlaggingField) {
-        array = new EnzoArray<Eint>(this->GridRank, this->GridDimension, this->GridStartIndex,
-                                    this->GridEndIndex, cell_width);
+        array = new EnzoArray<int>(this->GridRank, this->GridDimension, this->GridStartIndex,
+                                   this->GridEndIndex, cell_width);
 
         array->Array = this->FlaggingField;
       }
@@ -395,7 +395,7 @@ EnzoArray<PINT> *grid::CreateFieldArrayPINT(field_type field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
-  Eint dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
+  int dims[MAX_DIMENSION], sindex[MAX_DIMENSION], eindex[MAX_DIMENSION];
   EnzoArray<PINT> *array = NULL;
 
   switch (field) {

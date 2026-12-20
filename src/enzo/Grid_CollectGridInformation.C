@@ -20,16 +20,16 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CollectGridInformation(Eint &GridMemory, Real &GridVolume, Eint &CellsActive,
-                                  Real &AxialRatio, Eint &CellsTotal, Eint &Particles) {
+int grid::CollectGridInformation(int &GridMemory, Real &GridVolume, int &CellsActive,
+                                 Real &AxialRatio, int &CellsTotal, int &Particles) {
   GridMemory = NumberOfBaryonFields * sizeof(Real);
   GridVolume = 1;
   CellsTotal = 1;
   CellsActive = 1;
-  Eint MaxDim = 1, MinDim = GridDimension[0];
+  int MaxDim = 1, MinDim = GridDimension[0];
 
-  for (Eint dim = 0; dim < GridRank; dim++) {
-    Eint DimActive = GridEndIndex[dim] - GridStartIndex[dim] + 1;
+  for (int dim = 0; dim < GridRank; dim++) {
+    int DimActive = GridEndIndex[dim] - GridStartIndex[dim] + 1;
     GridMemory *= GridDimension[dim];
     GridVolume *=
         (GridRightEdge[dim] - GridLeftEdge[dim]) / (DomainRightEdge[dim] - DomainLeftEdge[dim]);

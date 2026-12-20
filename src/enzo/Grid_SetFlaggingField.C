@@ -30,7 +30,7 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
-Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
+int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -45,7 +45,7 @@ Eint grid::SetFlaggingField(Eint &NumberOfFlaggedCells, Eint level) {
      for simulations with particle-only criteria, and we don't have to
      consider this restriction here. */
 
-  Eint method, pmethod = INT_UNDEFINED;
+  int method, pmethod = INT_UNDEFINED;
   bool ParticleRefinementOnly, RestrictFlaggingToMustRefineParticles;
   ParticleRefinementOnly = true;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)

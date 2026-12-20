@@ -71,16 +71,16 @@ Real GadgetCoolingRateFromU(Real u, Real rho, Real *ne_guess, Real redshift);
 
  */
 
-Eint grid::GadgetCoolingTime(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *cooltime,
-                             Eint *in, Eint *jn, Eint *kn, Eint *iexpand, hydro_method *imethod,
-                             Eint *idual, Eint *idim, Eint *is, Eint *js, Eint *ks, Eint *ie,
-                             Eint *je, Eint *ke, Real *dt, Real *aye, Real *fh, Real *utem,
-                             Real *uxyz, Real *uaye, Real *urho, Real *utim, Real *gamma) {
+int grid::GadgetCoolingTime(Real *d, Real *e, Real *ge, Real *u, Real *v, Real *w, Real *cooltime,
+                            int *in, int *jn, int *kn, int *iexpand, hydro_method *imethod,
+                            int *idual, int *idim, int *is, int *js, int *ks, int *ie, int *je,
+                            int *ke, Real *dt, Real *aye, Real *fh, Real *utem, Real *uxyz,
+                            Real *uaye, Real *urho, Real *utim, Real *gamma) {
   if (debug)
     enzo::print("In GadgetCoolingTime\n");
 
   /* local variables */
-  Eint i, j, k;
+  int i, j, k;
 
   Real u_old, totalenergypermass, gasenergypermass, density, vx, vy, vz, ne_guess, redshift, energy,
       ratefact, LambdaNet, coolingtime;

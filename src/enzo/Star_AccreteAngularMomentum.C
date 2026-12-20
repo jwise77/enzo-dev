@@ -29,7 +29,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 
-Eint Star::AccreteAngularMomentum(void) {
+int Star::AccreteAngularMomentum(void) {
   if (CurrentGrid == NULL || type != MBH || (MBHFeedback < 2 || MBHFeedback > 5))
     return SUCCESS;
 
@@ -42,7 +42,7 @@ Eint Star::AccreteAngularMomentum(void) {
 
   CurrentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
 
-  Eint dim, i, j, k, index;
+  int dim, i, j, k, index;
   double gas_angmom[] = {0.0, 0.0, 0.0}, total_gas_mass = 0.0, gas_mass = 0.0;
   FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
   FLOAT a = 1, dadt;
@@ -51,7 +51,7 @@ Eint Star::AccreteAngularMomentum(void) {
   Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time);
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
   if (ComovingCoordinates) {
@@ -72,9 +72,9 @@ Eint Star::AccreteAngularMomentum(void) {
 
   /* indices for Star particle */
 
-  i = (Eint)((pos[0] - CurrentGrid->CellLeftEdge[0][0]) / dx0);
-  j = (Eint)((pos[1] - CurrentGrid->CellLeftEdge[1][0]) / dx1);
-  k = (Eint)((pos[2] - CurrentGrid->CellLeftEdge[2][0]) / dx2);
+  i = (int)((pos[0] - CurrentGrid->CellLeftEdge[0][0]) / dx0);
+  j = (int)((pos[1] - CurrentGrid->CellLeftEdge[1][0]) / dx1);
+  k = (int)((pos[2] - CurrentGrid->CellLeftEdge[2][0]) / dx2);
 
   /* Check whether the current grid contains all 27 stencil cells before indexing. */
 
@@ -85,16 +85,16 @@ Eint Star::AccreteAngularMomentum(void) {
 
   /* Find angular momentum in 27 cells */
 
-  for (Eint kk = -1; kk <= 1; kk++) {
+  for (int kk = -1; kk <= 1; kk++) {
     // relative position
     delz = (CurrentGrid->CellLeftEdge[2][k + kk] + 0.5 * CurrentGrid->CellWidth[2][0] - pos[2]) *
            BoxSize;  // in Mpc
 
-    for (Eint jj = -1; jj <= 1; jj++) {
+    for (int jj = -1; jj <= 1; jj++) {
       dely = (CurrentGrid->CellLeftEdge[1][j + jj] + 0.5 * CurrentGrid->CellWidth[1][0] - pos[1]) *
              BoxSize;
 
-      for (Eint ii = -1; ii <= 1; ii++) {
+      for (int ii = -1; ii <= 1; ii++) {
         delx =
             (CurrentGrid->CellLeftEdge[0][i + ii] + 0.5 * CurrentGrid->CellWidth[0][0] - pos[0]) *
             BoxSize;

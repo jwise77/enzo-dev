@@ -37,14 +37,14 @@ c
         implicit NONE
 #include "fortran_types.def"
 c
-        INTG_PREC ijkn
+        integer(kind=4) ijkn
         parameter (ijkn = MAX_ANY_SINGLE_DIRECTION)
 c
 c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
+        integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
      &          start1, start2, start3, refine1, refine2, refine3
         R_PREC    source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3),
      &          temp1(ddim1, ddim2/refine2+2),
@@ -52,7 +52,7 @@ c
 c
 c  locals
 c
-        INTG_PREC i, j, k, i1, j1, k1, i2, j2, k2
+        integer(kind=4) i, j, k, i1, j1, k1, i2, j2, k2
         R_PREC work1(ijkn), work2(ijkn), work3(ijkn), work4(ijkn)
 c
 c\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\///////////////////////////////
@@ -60,12 +60,12 @@ c=======================================================================
 c
 c     Precompute some things
 c
-        i1 = int(start1/refine1,IKIND)
-        i2 = int((start1+ddim1)/refine1,IKIND)+1
-        j1 = int(start2/refine2,IKIND)
-        j2 = int((start2+ddim2)/refine2,IKIND)+1
-        k1 = int(start3/refine3,IKIND)
-        k2 = int((start3+ddim3)/refine3,IKIND)+1
+        i1 = int(start1/refine1,4)
+        i2 = int((start1+ddim1)/refine1,4)+1
+        j1 = int(start2/refine2,4)
+        j2 = int((start2+ddim2)/refine2,4)+1
+        k1 = int(start3/refine3,4)
+        k2 = int((start3+ddim3)/refine3,4)+1
 c
         if ((i2-i1-1)*refine1 .ne. ddim1) then
           write(6,*) i2-i1-1, refine1, ddim1
@@ -75,8 +75,8 @@ c
 c     a) 1D
 c
         if (ndim .eq. 1) then
-          call spline_make(source(i1,1,1), i2-i1+1_IKIND, work1, work4)
-          call spline_eval(source(i1,1,1), i2-i1+1_IKIND, work1,
+          call spline_make(source(i1,1,1), i2-i1+1, work1, work4)
+          call spline_eval(source(i1,1,1), i2-i1+1, work1,
      &                     refine1, dest(1,1,1))
         endif
 c
@@ -84,8 +84,8 @@ c     b) 2D
 c
         if (ndim .eq. 2) then
           do j=j1, j2
-            call spline_make(source(i1,j,1), i2-i1+1_IKIND, work1,work4)
-            call spline_eval(source(i1,j,1), i2-i1+1_IKIND, work1,
+            call spline_make(source(i1,j,1), i2-i1+1, work1,work4)
+            call spline_eval(source(i1,j,1), i2-i1+1, work1,
      &                       refine1, temp1(1,j-j1+1))
           enddo
 c
@@ -93,8 +93,8 @@ c
             do j=1, j2-j1+1
               work1(j) = temp1(i,j)
             enddo
-            call spline_make(work1, j2-j1+1_IKIND, work2, work4)
-            call spline_eval(work1, j2-j1+1_IKIND, work2, refine2,work3)
+            call spline_make(work1, j2-j1+1, work2, work4)
+            call spline_eval(work1, j2-j1+1, work2, refine2,work3)
      &
             do j=1, ddim2
               dest(i,j,1) = work3(j)
@@ -110,9 +110,9 @@ c        Loop over k-slices and generate splined slices
 c
           do k=k1, k2
             do j=j1, j2
-              call spline_make(source(i1,j,k), i2-i1+1_IKIND, work1,
+              call spline_make(source(i1,j,k), i2-i1+1, work1,
      &             work4)
-              call spline_eval(source(i1,j,k), i2-i1+1_IKIND, work1,
+              call spline_eval(source(i1,j,k), i2-i1+1, work1,
      &                          refine1, temp1(1,j-j1+1))
             enddo
 c
@@ -120,8 +120,8 @@ c
               do j=1, j2-j1+1
                 work1(j) = temp1(i,j)
               enddo
-              call spline_make(work1, j2-j1+1_IKIND, work2, work4)
-              call spline_eval(work1, j2-j1+1_IKIND, work2, refine2,
+              call spline_make(work1, j2-j1+1, work2, work4)
+              call spline_eval(work1, j2-j1+1, work2, refine2,
      &             work3)
      &
               do j=1, ddim2
@@ -135,8 +135,8 @@ c
               do k=1, k2-k1+1
                 work1(k) = temp2(i,j,k)
               enddo
-              call spline_make(work1, k2-k1+1_IKIND, work2, work4)
-              call spline_eval(work1, k2-k1+1_IKIND, work2, refine3,
+              call spline_make(work1, k2-k1+1, work2, work4)
+              call spline_eval(work1, k2-k1+1, work2, refine3,
      &             work3)
               do k=1, ddim3
                 dest(i,j,k) = work3(k)
@@ -156,13 +156,13 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i, j, n, refine
+        integer(kind=4) i, j, n, refine
         R_PREC y(n), y2(n), result((n-2)*refine), a, b, step, x
 c
         step = 1._RKIND/refine
         x = 1._RKIND - 0.5_RKIND*step
         do i=1, (n-2)*refine
-          j = int(x,IKIND) + 1
+          j = int(x,4) + 1
           a = REAL(j,RKIND) - x
           b = 1._RKIND - a
           result(i) = a*y(j) + b*y(j+1) + ((a**3 - a)*y2(j) +
@@ -185,7 +185,7 @@ c
         implicit none
 #include "fortran_types.def"
 c
-        INTG_PREC i, n
+        integer(kind=4) i, n
         R_PREC y(n), y2(n), work(n), p
 c
 c     hardwire for natural derivatives (zero 2nd deriv at ends)

@@ -26,10 +26,10 @@
 
 // List = 32-bit int, DragList3 = 32-bit int
 
-void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *DragList1[],
-                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void ShellSortAndDrag(std::int32_t List[], int N, int NumberToDrag1, Real *DragList1[],
+                      int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int32_t *DragList3[]) {
-  Eint a, nn, i, j, m;
+  int a, nn, i, j, m;
   std::int32_t temp1, t11;
   std::vector<std::int32_t> t12(NumberToDrag3);
   Real temp2;
@@ -83,10 +83,10 @@ void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *Dra
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 32-bit int
 
-void ShellSortAndDrag(std::int64_t List[], Eint N, Eint NumberToDrag1, Real *DragList1[],
-                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void ShellSortAndDrag(std::int64_t List[], int N, int NumberToDrag1, Real *DragList1[],
+                      int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int32_t *DragList3[]) {
-  Eint a, nn, i, j, m;
+  int a, nn, i, j, m;
   std::int32_t temp1_32;
   std::vector<std::int32_t> t12(NumberToDrag3);
   std::int64_t temp1_64, t11;
@@ -139,10 +139,10 @@ void ShellSortAndDrag(std::int64_t List[], Eint N, Eint NumberToDrag1, Real *Dra
 //----------------------------------------------------------------------
 // List = 32-bit int, DragList3 = 64-bit int
 
-void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *DragList1[],
-                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void ShellSortAndDrag(std::int32_t List[], int N, int NumberToDrag1, Real *DragList1[],
+                      int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int64_t *DragList3[]) {
-  Eint a, nn, i, j, m;
+  int a, nn, i, j, m;
   std::int32_t temp1_32, t11;
   std::int64_t temp1_64;
   std::vector<std::int64_t> t12(NumberToDrag3);
@@ -195,10 +195,10 @@ void ShellSortAndDrag(std::int32_t List[], Eint N, Eint NumberToDrag1, Real *Dra
 //----------------------------------------------------------------------
 // List = 64-bit int, DragList3 = 64-bit int
 
-void ShellSortAndDrag(std::int64_t List[], Eint N, Eint NumberToDrag1, Real *DragList1[],
-                      Eint NumberToDrag2, FLOAT *DragList2[], Eint NumberToDrag3,
+void ShellSortAndDrag(std::int64_t List[], int N, int NumberToDrag1, Real *DragList1[],
+                      int NumberToDrag2, FLOAT *DragList2[], int NumberToDrag3,
                       std::int64_t *DragList3[]) {
-  Eint a, nn, i, j, m;
+  int a, nn, i, j, m;
   std::int64_t temp1, t11;
   std::vector<std::int64_t> t12(NumberToDrag3);
   Real temp2;

@@ -30,10 +30,10 @@
 #include "CosmologyParameters.h"
 #include "EnzoTableBroadcast.h"
 
-Eint ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
-                                        Real DensityUnits, Real TimeUnits) {
+int ReadRadiativeTransferSpectrumTable(Real TemperatureUnits, Real LengthUnits, Real aUnits,
+                                       Real DensityUnits, Real TimeUnits) {
   char line[MAX_LINE_LENGTH];
-  Eint i, nbins;
+  int i, nbins;
 
   std::string table_text;
   if (!enzo::read_text_file_rank0_bcast(RadiativeTransferTraceSpectrumTable, table_text)) {

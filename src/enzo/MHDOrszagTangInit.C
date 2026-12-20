@@ -28,8 +28,8 @@
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 
-Eint MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
-                       ExternalBoundary &Exterior) {
+int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
+                      ExternalBoundary &Exterior) {
   Real Density = 25.0 / (36 * pi);
   Real Pressure = 5.0 / (12 * pi);
   Real V0 = 1.0;

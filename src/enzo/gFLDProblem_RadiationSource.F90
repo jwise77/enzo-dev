@@ -70,10 +70,10 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Nchem, Model, ESpectrum, ProbType
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr
+  integer(kind=4), intent(in) :: Nchem, Model, ESpectrum, ProbType
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: time, HFrac, NGammaDot, EtaRadius
   R_PREC, intent(in) :: EtaCenter0, EtaCenter1, EtaCenter2
@@ -83,11 +83,11 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
   R_PREC, dimension(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr), intent(in) &
     :: Era, eca, nHIa, nHeIa, nHeIIa, Temp, rhoa, eha, vxa, vya, vza
   R_PREC, intent(out) :: Ersrc(1 - NGxl:Nx + NGxr, 1 - NGyl:Ny + NGyr, 1 - NGzl:Nz + NGzr)
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(out) :: ier
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: pi, h_nu0, etaconst
   R_PREC :: dx, dy, dz, dV, cellXl, cellXr, cellYl, cellYr, cellZl, cellZr
   R_PREC :: cellXc, cellYc, cellZc
@@ -224,7 +224,7 @@ subroutine gFLDProblem_RadiationSource(Ersrc, time, Era, eca, nHIa, &
     etaconst = h_nu0*NGammaDot/dV
 
     ! place ionization source in center of subdomain
-    Ersrc(int(Nx/2, IKIND), int(Ny/2, IKIND), int(Nz/2, IKIND)) = etaconst
+    Ersrc(int(Nx/2, 4), int(Ny/2, 4), int(Nz/2, 4)) = etaconst
 
   end if  ! ProbType
 

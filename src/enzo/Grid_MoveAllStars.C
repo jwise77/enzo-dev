@@ -27,9 +27,9 @@
 void DeleteStarList(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 Star *PopStar(Star *&Node);
-Star *StarBufferToList(StarBuffer *buffer, Eint n);
+Star *StarBufferToList(StarBuffer *buffer, int n);
 
-Eint grid::MoveAllStars(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimension) {
+int grid::MoveAllStars(int NumberOfGrids, grid *FromGrid[], int TopGridDimension) {
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
@@ -38,8 +38,8 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimens
 
   /* Determine total number of stars. */
 
-  Eint TotalNumberOfStars = NumberOfStars;
-  Eint grid;
+  int TotalNumberOfStars = NumberOfStars;
+  int grid;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
     TotalNumberOfStars += FromGrid[grid]->NumberOfStars;
@@ -48,7 +48,7 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimens
 
   /* Determine level of this grid */
 
-  Eint ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  int ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 
@@ -108,7 +108,7 @@ Eint grid::MoveAllStars(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimens
 /* Old version of MoveAllStars : 
    might just work for less computationally intensive runs */
 
-Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDimension) {
+int grid::MoveAllStarsOld(int NumberOfGrids, grid *FromGrid[], int TopGridDimension) {
   Star *NewStar, *cstar;
 
   if (NumberOfGrids < 1) {
@@ -117,8 +117,8 @@ Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDim
 
   /* Determine total number of stars. */
 
-  Eint TotalNumberOfStars = NumberOfStars;
-  Eint grid;
+  int TotalNumberOfStars = NumberOfStars;
+  int grid;
 
   for (grid = 0; grid < NumberOfGrids; grid++)
     TotalNumberOfStars += FromGrid[grid]->NumberOfStars;
@@ -127,7 +127,7 @@ Eint grid::MoveAllStarsOld(Eint NumberOfGrids, grid *FromGrid[], Eint TopGridDim
 
   /* Determine level of this grid */
 
-  Eint ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
+  int ThisLevel = enzo::nint(-logf(TopGridDimension * CellWidth[0][0]) / M_LN2);
 
   /* Debugging info. */
 

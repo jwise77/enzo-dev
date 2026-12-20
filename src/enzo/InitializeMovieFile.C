@@ -29,7 +29,7 @@
 #include "fortran.def"
 #include "AMRH5writer.h"
 
-Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
+int InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   if (MovieSkipTimestep == INT_UNDEFINED)
     return SUCCESS;
 
@@ -37,10 +37,10 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
 
   FILE *header;
   char *headerName = (char *)"movieHeader.dat";
-  Eint sizeOfFLOAT = sizeof(FLOAT);
-  Eint sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(Eint) + sizeof(Real) + 6 * sizeof(FLOAT);
+  int sizeOfFLOAT = sizeof(FLOAT);
+  int sizeOfRecord = (7 + MAX_MOVIE_FIELDS) * sizeof(int) + sizeof(Real) + 6 * sizeof(FLOAT);
   char *movieVersion = (char *)"1.3";
-  Eint nMovieFields = 0, dim;
+  int nMovieFields = 0, dim;
   while (MovieDataField[nMovieFields] != INT_UNDEFINED && nMovieFields < MAX_MOVIE_FIELDS)
     nMovieFields++;
 
@@ -60,7 +60,7 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   /* Open Amira Data file, if requested */
 
   char *AmiraFileName = new char[80];
-  Eint *RefineByArray = new Eint[3];
+  int *RefineByArray = new int[3];
   bool error = FALSE;
   hid_t DataType = enzo::hdf5_mem_type<Real>();
   char fileID[16], pid[16];
@@ -79,8 +79,8 @@ Eint InitializeMovieFile(TopGridData &MetaData, HierarchyEntry &TopGrid) {
   enzo::append_str(AmiraFileName, 80, pid);
   enzo::append_str(AmiraFileName, 80, ".hdf5");
 
-  Eint field;
-  Eint nFields = 0;
+  int field;
+  int nFields = 0;
   while (MovieDataField[nFields] != INT_UNDEFINED)
     nFields++;
 

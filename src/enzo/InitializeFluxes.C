@@ -20,11 +20,11 @@
 
 namespace {
 
-inline Eint compute_face_size(const fluxes *F, Eint dim, Eint rank) noexcept {
-  Eint size = 1;
-  for (Eint j = 0; j < rank; ++j) {
-    const Eint len = static_cast<Eint>(F->LeftFluxEndGlobalIndex[dim][j] -
-                                       F->LeftFluxStartGlobalIndex[dim][j] + 1);
+inline int compute_face_size(const fluxes *F, int dim, int rank) noexcept {
+  int size = 1;
+  for (int j = 0; j < rank; ++j) {
+    const int len = static_cast<int>(F->LeftFluxEndGlobalIndex[dim][j] -
+                                     F->LeftFluxStartGlobalIndex[dim][j] + 1);
     size *= (len > 0) ? len : 0;
   }
   return size;
@@ -34,25 +34,25 @@ void ensure_flux_host_slab(fluxes *Fluxes) {
   if (Fluxes == nullptr || Fluxes->FluxSlabBytes == 0 || Fluxes->FluxHostSlab != nullptr) {
     return;
   }
-  const Eint rank = Fluxes->FluxRank;
-  const Eint nfields = Fluxes->FluxNumFields;
+  const int rank = Fluxes->FluxRank;
+  const int nfields = Fluxes->FluxNumFields;
   Fluxes->FluxHostSlab =
       static_cast<Real *>(enzo::device_pool::alloc_host_slab(Fluxes->FluxSlabBytes));
-  for (Eint dim = 0; dim < rank; ++dim) {
+  for (int dim = 0; dim < rank; ++dim) {
     const std::size_t fsz = static_cast<std::size_t>(Fluxes->FluxFaceSize[dim]);
-    for (Eint field = 0; field < nfields; ++field) {
+    for (int field = 0; field < nfields; ++field) {
       Fluxes->LeftFluxes[field][dim] =
           Fluxes->FluxHostSlab + Fluxes->FluxDimOffset[dim] + static_cast<std::size_t>(field) * fsz;
       Fluxes->RightFluxes[field][dim] = Fluxes->FluxHostSlab + Fluxes->FluxDimOffset[dim] +
                                         static_cast<std::size_t>(nfields + field) * fsz;
     }
-    for (Eint field = nfields; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
+    for (int field = nfields; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
       Fluxes->LeftFluxes[field][dim] = NULL;
       Fluxes->RightFluxes[field][dim] = NULL;
     }
   }
-  for (Eint dim = rank; dim < MAX_DIMENSION; ++dim) {
-    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
+  for (int dim = rank; dim < MAX_DIMENSION; ++dim) {
+    for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; ++field) {
       Fluxes->LeftFluxes[field][dim] = NULL;
       Fluxes->RightFluxes[field][dim] = NULL;
     }
@@ -62,8 +62,8 @@ void ensure_flux_host_slab(fluxes *Fluxes) {
 }  // namespace
 
 void InitializeFluxes(fluxes *Fluxes) {
-  for (Eint i = 0; i < MAX_DIMENSION; i++) {
-    for (Eint j = 0; j < MAX_DIMENSION; j++) {
+  for (int i = 0; i < MAX_DIMENSION; i++) {
+    for (int j = 0; j < MAX_DIMENSION; j++) {
       Fluxes->LeftFluxStartGlobalIndex[i][j] = 0;
       Fluxes->LeftFluxEndGlobalIndex[i][j] = 0;
       Fluxes->RightFluxStartGlobalIndex[i][j] = 0;
@@ -73,8 +73,8 @@ void InitializeFluxes(fluxes *Fluxes) {
     Fluxes->FluxFaceSize[i] = 0;
   }
 
-  for (Eint i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
-    for (Eint j = 0; j < MAX_DIMENSION; j++) {
+  for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+    for (int j = 0; j < MAX_DIMENSION; j++) {
       Fluxes->LeftFluxes[i][j] = NULL;
       Fluxes->RightFluxes[i][j] = NULL;
     }
@@ -90,17 +90,16 @@ void InitializeFluxes(fluxes *Fluxes) {
   Fluxes->FluxDeviceValid = false;
 }
 
-void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
-                        bool prefer_device) {
+void AllocateFluxesSlab(fluxes *Fluxes, int rank, int nfields, bool zero_init, bool prefer_device) {
   if (Fluxes == nullptr || rank <= 0 || nfields <= 0) {
     return;
   }
 
-  Eint face_sizes[MAX_DIMENSION] = {0, 0, 0};
+  int face_sizes[MAX_DIMENSION] = {0, 0, 0};
   std::size_t dim_offsets[MAX_DIMENSION] = {0, 0, 0};
   std::size_t total_elems = 0;
-  for (Eint dim = 0; dim < rank; ++dim) {
-    for (Eint j = rank; j < MAX_DIMENSION; ++j) {
+  for (int dim = 0; dim < rank; ++dim) {
+    for (int j = rank; j < MAX_DIMENSION; ++j) {
       Fluxes->LeftFluxStartGlobalIndex[dim][j] = 0;
       Fluxes->LeftFluxEndGlobalIndex[dim][j] = 0;
       Fluxes->RightFluxStartGlobalIndex[dim][j] = 0;
@@ -128,7 +127,7 @@ void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
     Fluxes->FluxNumFields = nfields;
     Fluxes->FluxTotalElems = total_elems;
     Fluxes->FluxSlabBytes = bytes;
-    for (Eint dim = 0; dim < MAX_DIMENSION; ++dim) {
+    for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
       Fluxes->FluxFaceSize[dim] = face_sizes[dim];
       Fluxes->FluxDimOffset[dim] = dim_offsets[dim];
     }
@@ -176,7 +175,7 @@ void AllocateFluxesSlab(fluxes *Fluxes, Eint rank, Eint nfields, bool zero_init,
   }
 }
 
-void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target::AccessMode mode) {
+void RequireFluxesOnDevice(fluxes *Fluxes, int rank, int nfields, enzo::target::AccessMode mode) {
   if (Fluxes == nullptr || !enzo::target::gpu_active()) {
     return;
   }
@@ -185,7 +184,7 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
   if (Fluxes->FluxHostSlab == nullptr && Fluxes->FluxDeviceSlab == nullptr && rank > 0 &&
       nfields > 0) {
     bool has_legacy = false;
-    for (Eint dim = 0; dim < rank && !has_legacy; ++dim) {
+    for (int dim = 0; dim < rank && !has_legacy; ++dim) {
       if (Fluxes->LeftFluxes[0][dim] != NULL) {
         has_legacy = true;
       }
@@ -193,8 +192,8 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
     if (has_legacy) {
       Real *saved_left[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
       Real *saved_right[MAX_NUMBER_OF_BARYON_FIELDS][MAX_DIMENSION];
-      for (Eint f = 0; f < nfields; ++f) {
-        for (Eint d = 0; d < rank; ++d) {
+      for (int f = 0; f < nfields; ++f) {
+        for (int d = 0; d < rank; ++d) {
           saved_left[f][d] = Fluxes->LeftFluxes[f][d];
           saved_right[f][d] = Fluxes->RightFluxes[f][d];
           Fluxes->LeftFluxes[f][d] = NULL;
@@ -202,9 +201,9 @@ void RequireFluxesOnDevice(fluxes *Fluxes, Eint rank, Eint nfields, enzo::target
         }
       }
       AllocateFluxesSlab(Fluxes, rank, nfields, /*zero_init=*/false, /*prefer_device=*/false);
-      for (Eint d = 0; d < rank; ++d) {
+      for (int d = 0; d < rank; ++d) {
         const std::size_t fsz = static_cast<std::size_t>(Fluxes->FluxFaceSize[d]);
-        for (Eint f = 0; f < nfields; ++f) {
+        for (int f = 0; f < nfields; ++f) {
           if (saved_left[f][d] != NULL) {
             if (fsz > 0) {
               std::memcpy(Fluxes->LeftFluxes[f][d], saved_left[f][d], fsz * sizeof(Real));

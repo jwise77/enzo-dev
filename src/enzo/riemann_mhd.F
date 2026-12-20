@@ -15,7 +15,7 @@
      &     v_c_af, v_cf_af, csmin, choice)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC choice
+        integer(kind=4) choice
         R_PREC wa_un, wa_ut1,wa_ut2, wa_bn, wa_bt1, wa_bt2, rho_a, pre_a
         R_PREC l_eigv(8,8), r_eigv(8,8), v_eig(8), gamma
         R_PREC rho_a_inv, bb_a, vv_a, v_c_af, v_a_af, csmin,
@@ -25,9 +25,9 @@
         R_PREC gm1, gm1_c2, sign_bn_af, tmp2, tmp3, tmp4, tmp5
         R_PREC tmp6,tmp7,tmp8
         R_PREC sign, gammaf, gammas, gammaa, gammab,wpar,sqhalf
-        INTG_PREC i
-c     INTG_PREC j, k
-        INTG_PREC printflag
+        integer(kind=4) i
+c     integer(kind=4) j, k
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
 
@@ -297,7 +297,7 @@ c...  added the eight wave system
 c...................................................................
         implicit none
 #include "fortran_types.def"
-        INTG_PREC choice
+        integer(kind=4) choice
         R_PREC wa_un, wa_ut1,wa_ut2, wa_bn, wa_bt1, wa_bt2, rho_a, pre_a
         R_PREC l_eigv(8,8), r_eigv(8,8), v_eig(8), gamma
         R_PREC rho_a_inv, bb_a, vv_a, v_c_af, v_a_af,
@@ -307,8 +307,8 @@ c...................................................................
         R_PREC gm1, sign_bn_af, tmp2, tmp3, tmp4, tmp5
         R_PREC tmp6,tmp7,rc2, rhoag, rhoagm1
         R_PREC sign, gammaf, gammas, gammaa,wpar,sqhalf
-        INTG_PREC i
-        INTG_PREC printflag
+        integer(kind=4) i
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
 
@@ -505,7 +505,7 @@ c...  added the eight wave system
      $     ,csmin)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC index, imeth
+        integer(kind=4) index, imeth
         R_PREC gamma,wl(8),wr(8),flux(8),cmax
 c
 c...  local variable
@@ -523,8 +523,8 @@ c...  local variable
         R_PREC su(8), ustatel(8), ustater(8),flux1,delta1, delta2,ubar
         R_PREC delB, v_hll, w_hll, bt1_hll, bt2_hll, apmx, v_cf_af
         R_PREC rho_hll, mu_hll, mv_hll, mw_hll, B2, BxBy, BxBz, Bbv
-        INTG_PREC i,j, ihll
-        INTG_PREC printflag
+        integer(kind=4) i,j, ihll
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
         data half/0.5_RKIND/
@@ -634,8 +634,8 @@ c...  z-direction
 c
 c...  calculate flux at right and left interface
 c
-        call calc_flux1_mhd(8_IKIND,wl,v_E_lf,flux_l,index)
-        call calc_flux1_mhd(8_IKIND,wr,v_E_rf,flux_r,index)
+        call calc_flux1_mhd(8,wl,v_E_lf,flux_l,index)
+        call calc_flux1_mhd(8,wr,v_E_rf,flux_r,index)
 c
 c...  state delta
         ustatel(1) = rho_l
@@ -674,15 +674,15 @@ c...  calculate the eigenvalue and eigenvector at interface.
         if (imeth.lt.3) then
           call calc_eigv_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af, v_cf_af, csmin, 1_IKIND)
+     &         v_c_af, v_cf_af, csmin, 1)
         else if (imeth.eq.3) then
           call calc_eigv_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af, v_cf_af, csmin, 2_IKIND)
+     &         v_c_af, v_cf_af, csmin, 2)
         else
           call calc_eigv_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af, v_cf_af, csmin, 0_IKIND)
+     &         v_c_af, v_cf_af, csmin, 0)
         end if
 c
 c...  maximum speed--------------???------------------------
@@ -945,7 +945,7 @@ c...  possible modification for imeth = 4 combined with HLL flux
       subroutine calc_fluxAIN1_mhd(gamma,wl,wr,flux,index,iflux,csmin)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC index,iflux
+        integer(kind=4) index,iflux
         R_PREC gamma,wl(8),wr(8),flux,csmin
 c
 c...  local variable
@@ -955,7 +955,7 @@ c
         R_PREC gm1,pr, pl
         R_PREC ampx, ammx, am
         R_PREC  denr, denl
-        INTG_PREC printflag
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
 
@@ -1021,7 +1021,7 @@ c
       subroutine calc_fluxAIN2_mhd(gamma,wl,wr,flux,index,iflux,csmin)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC index,iflux
+        integer(kind=4) index,iflux
         R_PREC gamma,wl(8),wr(8),flux,csmin
 c
 c...  local variable
@@ -1031,7 +1031,7 @@ c
         R_PREC gm1,pr, pl
         R_PREC ampx, ammx, am
         R_PREC  denr, denl
-        INTG_PREC printflag
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
 
@@ -1095,7 +1095,7 @@ c.... HLL family flux
       subroutine calc_fluxAIN_mhd(gamma,wl,wr,fluxE,index,imeth,csmin)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC index, imeth
+        integer(kind=4) index, imeth
         R_PREC gamma,wl(8),wr(8),fluxE
 c
 c...  local variable
@@ -1112,8 +1112,8 @@ c...  local variable
         R_PREC rho_l, rho_r, rho_a, pre_l, pre_r, pre_a
         R_PREC ammx, ampx, am, tmp1
         R_PREC ustatel(8), ustater(8),flux1,delta1, delta2,ubar
-        INTG_PREC i,j
-        INTG_PREC printflag
+        integer(kind=4) i,j
+        integer(kind=4) printflag
         common /printff/printflag
 !$omp threadprivate(/printff/)
         data half/0.5_RKIND/
@@ -1247,15 +1247,15 @@ c...  calculate the eigenvalue and eigenvector at interface.
         if (imeth.lt.3) then
           call calc_eigvN_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, rhoag, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af,csmin,1_IKIND)
+     &         v_c_af,csmin,1)
         else if (imeth.eq.3) then
           call calc_eigvN_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, rhoag, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af,csmin,2_IKIND)
+     &         v_c_af,csmin,2)
         else
           call calc_eigvN_mhd(rho_a,wa_un,wa_ut1,wa_ut2,wa_bn,
      &         wa_bt1, wa_bt2,pre_a, rhoag, gamma, v_eig, l_eigv,r_eigv,
-     &         v_c_af,csmin,0_IKIND)
+     &         v_c_af,csmin,0)
         end if
 
         if (imeth.lt.4) then
@@ -1344,18 +1344,18 @@ c        workspace: du
 c---------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
-        INTG_PREC ndx, nu,lmin, lmax, idir, method
+        integer(kind=4) ndx, nu,lmin, lmax, idir, method
         R_PREC  q(ndx,nu), qx(ndx,nu), du(ndx,nu)
         R_PREC  gamma,csmin
 c
 c...  local variables
-        INTG_PREC i, inorm, itan1, itan2,ibt1,ibt2,ibn,im1,j,hmach
+        integer(kind=4) i, inorm, itan1, itan2,ibt1,ibt2,ibn,im1,j,hmach
         R_PREC rho,u,v,w,pr,cs,c2,at1,at2,at3,at4,
      $       at5, at6, at7, at8,tau,bn, bt1, bt2,hrc2,smach,dur,dul,
      $       cf,af,as,sqhalf,c,s,by,bz,sqtau, sqrho, sbn,
      $       t01, t02, t1,t2,t3,t4
         R_PREC sign
-        data  hmach/10_IKIND/
+        data  hmach/10/
         if (idir.eq.1) then
           inorm = 2
           itan1 = 3
@@ -1588,14 +1588,14 @@ c	 uchoice --
 c=======================================================================
         implicit none
 #include "fortran_types.def"
-        INTG_PREC ndx,nu,nxbe(4),method
+        integer(kind=4) ndx,nu,nxbe(4),method
         R_PREC  u(ndx,nu),ux(ndx,nu),theta
         R_PREC  uc(ndx, nc), ucx(ndx, nc)
-        INTG_PREC nc
+        integer(kind=4) nc
 c
 c...  local variable
         R_PREC  a,b,z,xmic, rhoa, du1,du2
-        INTG_PREC ix,iu,ic
+        integer(kind=4) ix,iu,ic
         xmic(z,a,b)=0.25_RKIND*(sign(1._RKIND,a)+sign(1._RKIND,b))*
      $       min(z*abs(a),z*abs(b), 0.5_RKIND*abs(a+b))
         rhoa(a,b) = 0.25_RKIND*
@@ -1679,16 +1679,16 @@ c     ... and does the same to colours
 c-----------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
-        INTG_PREC ndx, nu,lmin, lmax, idir
+        integer(kind=4) ndx, nu,lmin, lmax, idir
         R_PREC  q(ndx,nu), qx(ndx,nu), ur(ndx,nu), ul(ndx,nu)
         R_PREC  dt, dx, gamma
         R_PREC smallp, smallr,csmin
-        INTG_PREC qcn
+        integer(kind=4) qcn
         R_PREC  qc(ndx,qcn), qcx(ndx,qcn), qcl(ndx,qcn), qcr(ndx,qcn)
 c
 c...  local variables
-        INTG_PREC cix
-        INTG_PREC i, inorm, itan1, itan2,ip1, ibt1,ibt2,ibn
+        integer(kind=4) cix
+        integer(kind=4) i, inorm, itan1, itan2,ip1, ibt1,ibt2,ibn
         R_PREC gamma1,rho,u,v,w,pr,dtdx,cs,c2,at1,at2,at3,at4,
      $       at5, at6, at7, at8, off, rx,ux,vx,wx,px,tau,
      $       bn, bt1, bt2,bnx,btx1,btx2, cf,af,as,sqhalf,c,ca,s,by,
@@ -2009,7 +2009,7 @@ c     Hancock predictor (MHM) -- qx = 0.5hu_x
 c-----------------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
-        INTG_PREC ndx, nu,lmin, lmax, idir, nc, ic
+        integer(kind=4) ndx, nu,lmin, lmax, idir, nc, ic
         R_PREC  q(ndx,nu), qx(ndx,nu), ur(ndx,nu), ul(ndx,nu)
         R_PREC uc(ndx, nc), ucx(ndx, nc)
         R_PREC  dt, dx, gamma
@@ -2017,7 +2017,7 @@ c-----------------------------------------------------------------------
         R_PREC qcl(ndx, nc), qcr(ndx,nc)
 c
 c...  local variables
-        INTG_PREC i, inorm, itan1, itan2,ip1, ibn, ibt1, ibt2
+        integer(kind=4) i, inorm, itan1, itan2,ip1, ibn, ibt1, ibt2
         R_PREC gamma1,rho,u,v,w,pr,dtdx,cs2,at1,at2,at3,at4,
      $       at5,at6,at7,at8, rx,ux,vx,wx,px,bnx,btx1,btx2,
      $       tau,bn,bt1,bt2
@@ -2152,7 +2152,7 @@ c---------------------------------------------------
       subroutine calc_flux1_mhd(nu,w,eng,flux,index)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC nu, index
+        integer(kind=4) nu, index
         R_PREC w(nu), flux(nu), eng
         R_PREC den, pre, bb, ub, ux,uy,uz,bx,by,bz,hbb
 
@@ -2210,7 +2210,7 @@ c
       subroutine calc_flux2_mhd(nu,w,flux,gm1,index)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC nu, index
+        integer(kind=4) nu, index
         R_PREC w(nu), flux(nu), gm1, eng
         R_PREC den, pre, bb, ub, ux,uy,uz,bx,by,bz,hbb,uu
 
@@ -2274,7 +2274,7 @@ c
       subroutine calc_flux_mhd7(nu,w,flux,gm1,index)
         implicit none
 #include "fortran_types.def"
-        INTG_PREC nu, index
+        integer(kind=4) nu, index
         R_PREC w(nu), flux(nu), gm1
         R_PREC den, pre, bb, ux,uy,uz,bx,by,bz,hbb
 
@@ -2331,7 +2331,7 @@ c     transform the primitive variables to conservative variables
 c----------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
-        INTG_PREC nu
+        integer(kind=4) nu
         R_PREC  w(nu), u(nu), gamm1
         R_PREC  rho
 
@@ -2358,7 +2358,7 @@ c     transform the primitive variables to conservative variables
 c----------------------------------------------------------------
         implicit none
 #include "fortran_types.def"
-        INTG_PREC nu
+        integer(kind=4) nu
         R_PREC  w(nu), u(nu), gamm1
         R_PREC  rho
 

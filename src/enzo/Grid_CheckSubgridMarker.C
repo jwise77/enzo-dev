@@ -11,13 +11,13 @@
 
 /* function prototypes */
 
-Eint grid::CheckSubgridMarker(void) {
+int grid::CheckSubgridMarker(void) {
   /* Return if this grid is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint i, j, k, index, dim, rank, GridDims[MAX_DIMENSION];
+  int i, j, k, index, dim, rank, GridDims[MAX_DIMENSION];
   FLOAT le[MAX_DIMENSION], re[MAX_DIMENSION], CellCenter[MAX_DIMENSION], DomainWidth[MAX_DIMENSION];
 
   for (dim = 0; dim < MAX_DIMENSION; dim++)

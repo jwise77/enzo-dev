@@ -22,8 +22,8 @@
 namespace enzo::cooling {
 
 ENZO_BEGIN_DECLARE_TARGET
-constexpr Eint kFastMaxIters = 16;
-constexpr Eint kMaxSubcycleIters = 10000;
+constexpr int kFastMaxIters = 16;
+constexpr int kMaxSubcycleIters = 10000;
 ENZO_END_DECLARE_TARGET
 
 struct RateCoolTableView {
@@ -95,76 +95,76 @@ struct RateCoolTableView {
   const Real *cl_par[5] = {nullptr, nullptr, nullptr, nullptr, nullptr};
   const Real *cl_cooling = nullptr;
   const Real *cl_heating = nullptr;
-  Eint cl_dim[5] = {1, 1, 1, 1, 1};
+  int cl_dim[5] = {1, 1, 1, 1, 1};
   Real cl_dpar[5] = {Real(1.0), Real(1.0), Real(1.0), Real(1.0), Real(1.0)};
-  Eint cl_rank = 0;
-  Eint cl_data_size = 0;
+  int cl_rank = 0;
+  int cl_data_size = 0;
 };
 
 struct RateCoolFieldIdx {
-  Eint dens = -1;
-  Eint te = -1;
-  Eint ge = -1;
-  Eint vel1 = -1;
-  Eint vel2 = -1;
-  Eint vel3 = -1;
-  Eint b1 = -1;
-  Eint b2 = -1;
-  Eint b3 = -1;
-  Eint de = -1;
-  Eint hi = -1;
-  Eint hii = -1;
-  Eint hei = -1;
-  Eint heii = -1;
-  Eint heiii = -1;
-  Eint hm = -1;
-  Eint h2i = -1;
-  Eint h2ii = -1;
-  Eint di = -1;
-  Eint dii = -1;
-  Eint hdi = -1;
-  Eint metal = -1;
-  Eint sn_colour = -1;
-  Eint kphHI = -1;
-  Eint kphHeI = -1;
-  Eint kphHeII = -1;
-  Eint kdissH2I = -1;
-  Eint photogamma = -1;
+  int dens = -1;
+  int te = -1;
+  int ge = -1;
+  int vel1 = -1;
+  int vel2 = -1;
+  int vel3 = -1;
+  int b1 = -1;
+  int b2 = -1;
+  int b3 = -1;
+  int de = -1;
+  int hi = -1;
+  int hii = -1;
+  int hei = -1;
+  int heii = -1;
+  int heiii = -1;
+  int hm = -1;
+  int h2i = -1;
+  int h2ii = -1;
+  int di = -1;
+  int dii = -1;
+  int hdi = -1;
+  int metal = -1;
+  int sn_colour = -1;
+  int kphHI = -1;
+  int kphHeI = -1;
+  int kphHeII = -1;
+  int kdissH2I = -1;
+  int photogamma = -1;
 };
 
 struct RateCoolParams {
   /* Grid geometry */
-  Eint dims[3] = {1, 1, 1};
-  Eint start[3] = {0, 0, 0};
-  Eint end[3] = {0, 0, 0};
-  Eint rank = 3;
+  int dims[3] = {1, 1, 1};
+  int start[3] = {0, 0, 0};
+  int end[3] = {0, 0, 0};
+  int rank = 3;
 
   /* Solver mode flags */
-  Eint ispecies = 0;
-  Eint imetal = 0;
-  Eint imcool = 0;
-  Eint idust = 0;
-  Eint idual = 0;
-  Eint imethod = 0;
-  Eint use_mhd = 0;
-  Eint ih2co = 1;
-  Eint ipiht = 1;
-  Eint igammah = 0;
-  Eint iradtype = 0;
-  Eint iradshield = 0;
-  Eint iradtrans = 0;
-  Eint iradcoupled = 0;
-  Eint iradstep = 0;
-  Eint irt_honly = 0;
-  Eint ih2optical = 1;
-  Eint iciecool = 0;
-  Eint ithreebody = 0;
-  Eint icmbTfloor = 0;
-  Eint iClHeat = 0;
-  Eint cool_method = 1;
-  Eint nratec = 0;
-  Eint ndratec = 0;
-  Eint n_xe = 0;
+  int ispecies = 0;
+  int imetal = 0;
+  int imcool = 0;
+  int idust = 0;
+  int idual = 0;
+  int imethod = 0;
+  int use_mhd = 0;
+  int ih2co = 1;
+  int ipiht = 1;
+  int igammah = 0;
+  int iradtype = 0;
+  int iradshield = 0;
+  int iradtrans = 0;
+  int iradcoupled = 0;
+  int iradstep = 0;
+  int irt_honly = 0;
+  int ih2optical = 1;
+  int iciecool = 0;
+  int ithreebody = 0;
+  int icmbTfloor = 0;
+  int iClHeat = 0;
+  int cool_method = 1;
+  int nratec = 0;
+  int ndratec = 0;
+  int n_xe = 0;
 
   /* Precomputed host double-precision unit conversions (prevents FP32 underflow) */
   Real dt = Real(0.0);
@@ -188,7 +188,7 @@ struct RateCoolParams {
   Real logxe1 = Real(0.0);
   Real dlogxea = Real(0.1);
   Real logtcmb = Real(1.0);
-  Eint tcmb_idx = 0;
+  int tcmb_idx = 0;
   Real dlogTcmb = Real(0.0);
   Real aye = Real(1.0);
   Real inv_a3 = Real(1.0);
@@ -241,16 +241,16 @@ std::uint64_t table_upload_count() noexcept;
 
 RateCoolTableView get_table_view(bool for_device);
 
-RateCoolParams build_rate_cool_params(const Eint dims[3], const Eint start[3], const Eint end[3],
-                                      Eint rank, Real dt, Real dx_code, Real aye, Real a_units,
+RateCoolParams build_rate_cool_params(const int dims[3], const int start[3], const int end[3],
+                                      int rank, Real dt, Real dx_code, Real aye, Real a_units,
                                       Real dens_units, Real len_units, Real temp_units,
-                                      Real time_units, Eint ispecies, Eint imetal, Eint imcool,
-                                      Eint idust, Eint idual, Eint imethod, Eint use_mhd,
-                                      Eint add_rt, Eint rt_coupled, Eint rt_step, Real hi_shield,
-                                      Real hei_shield, Real heii_shield, Eint cool_method);
+                                      Real time_units, int ispecies, int imetal, int imcool,
+                                      int idust, int idual, int imethod, int use_mhd, int add_rt,
+                                      int rt_coupled, int rt_step, Real hi_shield, Real hei_shield,
+                                      Real heii_shield, int cool_method);
 
-Eint run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
-                         RateCoolParams params, bool on_device, Eint *stiff_count_out = nullptr);
+int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
+                        RateCoolParams params, bool on_device, int *stiff_count_out = nullptr);
 
 struct RateCoolBatchItem {
   Real *bslab = nullptr;
@@ -259,13 +259,13 @@ struct RateCoolBatchItem {
   RateCoolParams params{};
 };
 
-Eint run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device);
-Eint run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
-                    bool on_device, Eint *stiff_count_out = nullptr);
-Eint run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
-                    bool on_device, Eint *stiff_count_out = nullptr);
-Eint run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, RateCoolFieldIdx fidx,
-                    RateCoolParams params, bool on_device, Eint *stiff_count_out = nullptr);
+int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device);
+int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
+                   bool on_device, int *stiff_count_out = nullptr);
+int run_solve_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
+                   bool on_device, int *stiff_count_out = nullptr);
+int run_solve_rate(Real *bslab, std::size_t fstride, const Real *tgas_field, RateCoolFieldIdx fidx,
+                   RateCoolParams params, bool on_device, int *stiff_count_out = nullptr);
 void run_compute_temperature_device(const Real *bslab, std::size_t fstride, Real *d_tgas,
                                     RateCoolFieldIdx fidx, RateCoolParams params);
 

@@ -25,9 +25,9 @@
 
 FSProb::FSProb() {
   //   if (debug)  printf("\nEntering FSProb::constructor routine\n");
-  Eint dim, face;
+  int dim, face;
 #ifndef MPI_INT
-  Eint MPI_PROC_NULL = -3;
+  int MPI_PROC_NULL = -3;
 #endif
 
   // initialize total solver time to zero

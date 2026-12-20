@@ -16,7 +16,7 @@ struct AnalyzeClusterParameters {
 
   FLOAT rinner;
   FLOAT router;
-  Eint npoints;
+  int npoints;
 
   /* Virial overdensity parameter (times critical density). */
 
@@ -47,12 +47,12 @@ struct AnalyzeClusterParameters {
 
   /* Boolean: if set to TRUE (1), then computes disk information. */
 
-  Eint ComputeDiskInformation;
+  int ComputeDiskInformation;
 
   /* Disk image size in pixels, and size of disk image in terms of the virial
      radius. */
 
-  Eint DiskImageSize;
+  int DiskImageSize;
   Real DiskRadius;
 
   /* Lower and Upper energy cutoff in luminosity look-up table computation,
@@ -66,7 +66,7 @@ struct AnalyzeClusterParameters {
   /* Flag indicating if the special clumping factor computation should be
      called. */
 
-  Eint ComputeClumpingFactor;
+  int ComputeClumpingFactor;
 
   /* Any extra information to be placed in the AnalyzeCluster file */
 
@@ -75,12 +75,12 @@ struct AnalyzeClusterParameters {
   /* For Vertical profile */
 
   Real DiskRadiusCutoff;
-  Eint LinearProfileRadiusForVertical;
+  int LinearProfileRadiusForVertical;
 
   /* For printing out global profile values (averaged gas surface densities 
      on the disk, averaged SFR surface densities on the disk, etc.) */
 
-  Eint PrintGlobalProfileValues;
+  int PrintGlobalProfileValues;
 };
 
 #endif  // ANALYZE_CLUSTERS_H_

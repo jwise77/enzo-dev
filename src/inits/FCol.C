@@ -2,9 +2,9 @@
 
 #include "macros_and_parameters.h"
 
-void fcol(FLOAT *x, Eint n, Eint m, FILE *log_fptr) {
-  Eint nrow, mrow;
-  Eint i, j;
+void fcol(FLOAT *x, int n, int m, FILE *log_fptr) {
+  int nrow, mrow;
+  int i, j;
 
   nrow = n / m;
   mrow = n - nrow * m;

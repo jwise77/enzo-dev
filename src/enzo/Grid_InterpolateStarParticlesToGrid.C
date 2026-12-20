@@ -31,7 +31,7 @@
 
 /* function prototypes */
 
-Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields) {
+int grid::InterpolateStarParticlesToGrid(int NumberOfSPFields) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -41,11 +41,11 @@ Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields) {
 
   /* initialize */
 
-  Eint dim, i, size, field;
-  Eint xindex, yindex, zindex, index;
-  Eint StarDensNum, FormingStarDensNum, SFRDensNum, CreationTimeNum;
-  Eint ActiveDim[MAX_DIMENSION];
-  Eint NumberOfStarParticlesInGrid = 0;
+  int dim, i, size, field;
+  int xindex, yindex, zindex, index;
+  int StarDensNum, FormingStarDensNum, SFRDensNum, CreationTimeNum;
+  int ActiveDim[MAX_DIMENSION];
+  int NumberOfStarParticlesInGrid = 0;
   double xv1 = 0.0, xv2 = 0.0, minitial = 0.0, mform = 0.0;
   Real CellWidthTemp = Real(CellWidth[0][0]);
   FLOAT dtForSFR;
@@ -107,11 +107,11 @@ Eint grid::InterpolateStarParticlesToGrid(Eint NumberOfSPFields) {
       /* Now store particle info */
 
       if (ParticleType[i] == PARTICLE_TYPE_STAR) {
-        xindex = static_cast<Eint>(
+        xindex = static_cast<int>(
             std::floor((ParticlePosition[0][i] - GridLeftEdge[0]) / CellWidthTemp));
-        yindex = static_cast<Eint>(
+        yindex = static_cast<int>(
             std::floor((ParticlePosition[1][i] - GridLeftEdge[1]) / CellWidthTemp));
-        zindex = static_cast<Eint>(
+        zindex = static_cast<int>(
             std::floor((ParticlePosition[2][i] - GridLeftEdge[2]) / CellWidthTemp));
         if (xindex < 0 || xindex >= ActiveDim[0] || yindex < 0 || yindex >= ActiveDim[1] ||
             zindex < 0 || zindex >= ActiveDim[2]) {

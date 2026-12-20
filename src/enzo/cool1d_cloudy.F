@@ -62,7 +62,7 @@
 
 !  General Arguments
 
-        INTG_PREC in, jn, kn, is, ie, j, k, ispecies
+        integer(kind=4) in, jn, kn, is, ie, j, k, ispecies
 
         R_PREC    comp2, dom, zr
         R_PREC    d(in,jn,kn), de(in,jn,kn), rhoH(in), metallicity(in),
@@ -71,8 +71,8 @@
 
 !  Cloudy parameters and data
 
-        INTG_PREC icmbTfloor, iClHeat, clGridRank, clDataSize
-        INTG_PREC clGridDim(5)
+        integer(kind=4) icmbTfloor, iClHeat, clGridRank, clDataSize
+        integer(kind=4) clGridDim(5)
         R_PREC clEleFra
         R_PREC clPar1(clGridDim(1)), clPar2(clGridDim(2)),
      &       clPar3(clGridDim(3)), clPar4(clGridDim(4)),
@@ -81,13 +81,13 @@
 
 !  Iteration mask
 
-        LOGIC_PREC itmask(in)
+        logical(kind=4) itmask(in)
 
 !  Parameters
 
 !  Locals
 
-        INTG_PREC i, q
+        integer(kind=4) i, q
         R_PREC dclPar(clGridRank), inv_log10, log10_tCMB
 
 !  Slice locals
@@ -331,15 +331,15 @@
 
 !  General Arguments
 
-        INTG_PREC dataSize
-        INTG_PREC gridDim(1)
+        integer(kind=4) dataSize
+        integer(kind=4) gridDim(1)
         R_PREC input1, value
         R_PREC gridPar1(gridDim(1)), dgridPar1
         R_PREC dataField(dataSize)
 
 !  Locals
 
-        INTG_PREC index1
+        integer(kind=4) index1
         R_PREC slope, clamped1
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
@@ -349,7 +349,7 @@
 
         clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,4)+1))
 
 !     Interpolate over parameter 1
 
@@ -375,8 +375,8 @@
 
 !  General Arguments
 
-        INTG_PREC dataSize
-        INTG_PREC gridDim(2)
+        integer(kind=4) dataSize
+        integer(kind=4) gridDim(2)
         R_PREC input1, input2, value
         R_PREC gridPar1(gridDim(1)), dgridPar1,
      &       gridPar2(gridDim(2)), dgridPar2
@@ -384,7 +384,7 @@
 
 !  Locals
 
-        INTG_PREC index1, index2, int_index, q
+        integer(kind=4) index1, index2, int_index, q
         R_PREC slope, value2(2), clamped1, clamped2
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
@@ -395,9 +395,9 @@
         clamped1 = min(gridPar1(gridDim(1)), max(gridPar1(1), input1))
         clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,4)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,4)+1))
 
         do q=1, 2
 
@@ -437,8 +437,8 @@
 
 !  General Arguments
 
-        INTG_PREC dataSize
-        INTG_PREC gridDim(3)
+        integer(kind=4) dataSize
+        integer(kind=4) gridDim(3)
         R_PREC input1, input2, input3, value
         R_PREC gridPar1(gridDim(1)), dgridPar1,
      &       gridPar2(gridDim(2)), dgridPar2,
@@ -447,7 +447,7 @@
 
 !  Locals
 
-        INTG_PREC index1, index2, index3, int_index, q, w
+        integer(kind=4) index1, index2, index3, int_index, q, w
         R_PREC slope, value3(2), value2(2),
      &       clamped1, clamped2, clamped3
 
@@ -460,11 +460,11 @@
         clamped2 = min(gridPar2(gridDim(2)), max(gridPar2(1), input2))
         clamped3 = min(gridPar3(gridDim(3)), max(gridPar3(1), input3))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,4)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,4)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,4)+1))
 
         do q=1, 2
 
@@ -519,8 +519,8 @@
 
 !  General Arguments
 
-        INTG_PREC dataSize
-        INTG_PREC gridDim(4)
+        integer(kind=4) dataSize
+        integer(kind=4) gridDim(4)
         R_PREC input1, input2, input3, input4, value
         R_PREC gridPar1(gridDim(1)), dgridPar1,
      &       gridPar2(gridDim(2)), dgridPar2,
@@ -530,7 +530,7 @@
 
 !  Locals
 
-        INTG_PREC index1, index2, index3, index4, int_index, q, w, e
+        integer(kind=4) index1, index2, index3, index4, int_index, q, w, e
         R_PREC slope, value4(2), value3(2), value2(2),
      &       clamped1, clamped2, clamped3, clamped4
 
@@ -544,13 +544,13 @@
         clamped3 = min(gridPar3(gridDim(3)), max(gridPar3(1), input3))
         clamped4 = min(gridPar4(gridDim(4)), max(gridPar4(1), input4))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,4)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,4)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,4)+1))
         index4 = min(gridDim(4)-1, max(1,
-     &       int((clamped4-gridPar4(1))/dgridPar4,IKIND)+1))
+     &       int((clamped4-gridPar4(1))/dgridPar4,4)+1))
 
         do q=1, 2
 
@@ -618,8 +618,8 @@
 
 !  General Arguments
 
-        INTG_PREC dataSize
-        INTG_PREC gridDim(5)
+        integer(kind=4) dataSize
+        integer(kind=4) gridDim(5)
         R_PREC input1, input2, input3, input4, input5, value
         R_PREC gridPar1(gridDim(1)), dgridPar1,
      &       gridPar2(gridDim(2)), dgridPar2,
@@ -630,7 +630,7 @@
 
 !  Locals
 
-        INTG_PREC index1, index2, index3, index4, index5,
+        integer(kind=4) index1, index2, index3, index4, index5,
      &       int_index, q, w, e, r, midPt, highPt
         R_PREC slope, value5(2), value4(2), value3(2), value2(2),
      &       clamped1, clamped2, clamped3, clamped4, clamped5
@@ -646,11 +646,11 @@
         clamped4 = min(gridPar4(gridDim(4)), max(gridPar4(1), input4))
         clamped5 = min(gridPar5(gridDim(5)), max(gridPar5(1), input5))
         index1 = min(gridDim(1)-1, max(1,
-     &       int((clamped1-gridPar1(1))/dgridPar1,IKIND)+1))
+     &       int((clamped1-gridPar1(1))/dgridPar1,4)+1))
         index2 = min(gridDim(2)-1, max(1,
-     &       int((clamped2-gridPar2(1))/dgridPar2,IKIND)+1))
+     &       int((clamped2-gridPar2(1))/dgridPar2,4)+1))
         index3 = min(gridDim(3)-1, max(1,
-     &       int((clamped3-gridPar3(1))/dgridPar3,IKIND)+1))
+     &       int((clamped3-gridPar3(1))/dgridPar3,4)+1))
 #define INDEX_4_BISECTION
 #ifdef INDEX_4_BISECTION
 !     get index 4 with bisection, since not evenly spaced
@@ -662,7 +662,7 @@
           index4 = 1
           highPt = gridDim(4)
           do while ((highPt - index4) > 1)
-            midPt = int((highPt + index4) / 2,IKIND)
+            midPt = int((highPt + index4) / 2,4)
             if (clamped4 >= gridPar4(midPt)) then
               index4 = midPt
             else
@@ -672,10 +672,10 @@
         endif
 #else
         index4 = min(gridDim(4)-1, max(1,
-     &       int((clamped4-gridPar4(1))/dgridPar4,IKIND)+1))
+     &       int((clamped4-gridPar4(1))/dgridPar4,4)+1))
 #endif /* INDEX_4_BISECTION */
         index5 = min(gridDim(5)-1, max(1,
-     &       int((clamped5-gridPar5(1))/dgridPar5,IKIND)+1))
+     &       int((clamped5-gridPar5(1))/dgridPar5,4)+1))
 
         do q=1, 2
 

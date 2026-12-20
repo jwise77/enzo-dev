@@ -8,7 +8,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         complex :: x(n1)
 
         real*4 :: factor
@@ -47,7 +47,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         complex :: x(n1)
 
         real*8 :: factor
@@ -86,7 +86,7 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: n1, idir
+        integer(kind=4) :: n1, idir
         complex :: x(n1)
 
         write(0,'("Dummy Cray X1 1D FFT - error")')

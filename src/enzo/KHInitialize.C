@@ -37,17 +37,17 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData) {
   /* parameter declarations */
 
   /* local declarations */
 
   char line[MAX_LINE_LENGTH];
-  Eint dim, ret;
+  int dim, ret;
 
   /* set default parameters */
 
-  Eint RefineAtStart = TRUE;
+  int RefineAtStart = TRUE;
   Real KHInnerPressure = 2.5;
   Real KHOuterPressure = 2.5;
   Real KHVelocityJump = 1.0;
@@ -55,9 +55,9 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridDat
   Real KHInnerDensity = 2.0;
   Real KHOuterDensity = 1.0;
   Real KHBulkVelocity = 0.0;
-  Eint KHRamp = 1;  // Convergent ICs with Ramp
+  int KHRamp = 1;  // Convergent ICs with Ramp
   Real KHRampWidth = 0.05;
-  Eint KHRandomSeed = 123456789;
+  int KHRandomSeed = 123456789;
 
   Real KHInnerInternalEnergy, KHOuterInternalEnergy;
 
@@ -153,7 +153,7 @@ Eint KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridDat
 
     if (RefineAtStart) {
       if (enzo::init::RefineHierarchyAtStart(
-              MetaData, TopGrid, [&](grid *subgrid, Eint /*child_level*/) {
+              MetaData, TopGrid, [&](grid *subgrid, int /*child_level*/) {
                 if (subgrid->KHInitializeGridRamp(KHInnerDensity, KHOuterDensity,
                                                   KHInnerInternalEnergy, KHOuterInternalEnergy,
                                                   KHPerturbationAmplitude, KHInnerVelocity[0],

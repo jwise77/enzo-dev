@@ -26,11 +26,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
+int grid::FlagCellsToBeRefinedBySecondDerivative() {
   /* declarations */
 
-  Eint i, j, k, index, dim;
-  Eint Start[MAX_DIMENSION], End[MAX_DIMENSION];
+  int i, j, k, index, dim;
+  int Start[MAX_DIMENSION], End[MAX_DIMENSION];
 
   /* Return if this grid is not on this processor. */
 
@@ -62,7 +62,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
 
   /* compute size */
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
@@ -76,14 +76,14 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
 
   /* Force the user to specify fields if they want to use this on more than 
      one field */
-  Eint NumberOfFields = 1;
+  int NumberOfFields = 1;
   if (SecondDerivativeFlaggingFields[0] != INT_UNDEFINED) {
     NumberOfFields = NumberOfBaryonFields;
   }
 
   bool doField = false;
   Real MinimumSecondDerivativeForRefinementThis;
-  Eint Offsets[3];
+  int Offsets[3];
   for (dim = 0; dim < GridRank; dim++)
     Offsets[dim] = 1;
 
@@ -91,13 +91,13 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
     Offsets[dim + 1] = Offsets[dim] * GridDimension[dim];
   }
 
-  for (Eint field = 0; field < NumberOfFields; field++) {
+  for (int field = 0; field < NumberOfFields; field++) {
     doField = false;
     if (SecondDerivativeFlaggingFields[0] == INT_UNDEFINED) {
       MinimumSecondDerivativeForRefinementThis = MinimumSecondDerivativeForRefinement[0];
       doField = true;
     } else {
-      for (Eint g = 0; g < MAX_FLAGGING_METHODS; g++) {
+      for (int g = 0; g < MAX_FLAGGING_METHODS; g++) {
         if (SecondDerivativeFlaggingFields[g] == FieldType[field]) {
           MinimumSecondDerivativeForRefinementThis = MinimumSecondDerivativeForRefinement[g];
           doField = true;
@@ -120,8 +120,8 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
         for (i = Start[0]; i <= End[0]; i++) {
           index = i + j * GridDimension[0] + k * GridDimension[1] * GridDimension[0];
           BottomBuffer[index] = 0.0;
-          for (Eint dimk = 0; dimk < GridRank; dimk++) {
-            for (Eint diml = 0; diml < GridRank; diml++) {
+          for (int dimk = 0; dimk < GridRank; dimk++) {
+            for (int diml = 0; diml < GridRank; diml++) {
               // Top buffer is the 2nd order partial derivatives
               TopBuffer[index] +=
                   0.125 * enzo::pow(BaryonField[field][index + Offsets[dimk] + Offsets[diml]] -
@@ -161,7 +161,7 @@ Eint grid::FlagCellsToBeRefinedBySecondDerivative() {
 
   /* Count number of flagged Cells. */
 
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i] > 0)
       NumberOfFlaggedCells++;

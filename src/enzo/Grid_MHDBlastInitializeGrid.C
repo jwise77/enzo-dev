@@ -30,8 +30,8 @@
 #include "DebugTools.h"
 #include "phys_constants.h"
 
-Real blaststyle(Eint i, Eint j, Eint k, Eint InitStyle, FLOAT BlastCenterLocal[], Real Radius) {
-  Eint which;
+Real blaststyle(int i, int j, int k, int InitStyle, FLOAT BlastCenterLocal[], Real Radius) {
+  int which;
   Real iF, jF, kF;
   iF = (Real)i + 0.5;
   jF = (Real)j + 0.5;
@@ -290,12 +290,12 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
   right[6][6] = alph_s * betaz * cf * sqrtDi;
 }
 
-Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Real EnergyB,
-                                  Real VelocityA[], Real VelocityB[], Real BA[], Real BB[],
-                                  Real MetalDensityA, Real MetalDensityB, Eint UseMetal,
-                                  Real MetalOffsetInX, Real Radius, Real MHDBlastCenter[],
-                                  Eint LongDimension, Real PerturbAmplitude, Eint PerturbMethod,
-                                  Real PerturbWavelength[], Eint InitStyle)
+int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Real EnergyB,
+                                 Real VelocityA[], Real VelocityB[], Real BA[], Real BB[],
+                                 Real MetalDensityA, Real MetalDensityB, int UseMetal,
+                                 Real MetalOffsetInX, Real Radius, Real MHDBlastCenter[],
+                                 int LongDimension, Real PerturbAmplitude, int PerturbMethod,
+                                 Real PerturbWavelength[], int InitStyle)
 
 {
   //Every processor needs to know this for every grid,
@@ -310,19 +310,19 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
   const enzo::init::FieldSchema schema =
       enzo::init::BuildMHDBlastLoopFieldSchema(WritePotential != 0, UseMetal != 0);
   this->ApplyFieldSchema(schema);
-  const Eint MetalNum = schema.find(Metallicity);
+  const int MetalNum = schema.find(Metallicity);
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   //Parameters
 
-  Eint i, j, k, field, size = 1, index, index2, dim, which = 0;
+  int i, j, k, field, size = 1, index, index2, dim, which = 0;
   Real value = 0.0, Xp = 0.0;
 
   // Declare and initialize all fields.
-  Eint InitStartIndex[3] = {0, 0, 0};
-  Eint InitEndIndex[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
+  int InitStartIndex[3] = {0, 0, 0};
+  int InitEndIndex[3] = {GridDimension[0] - 1, GridDimension[1] - 1, GridDimension[2] - 1};
   Real fraction = 0.0;  //Linear combination fraction of FieldA and FieldB
   FLOAT BlastCenterLocal[3];
 
@@ -363,8 +363,8 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
               BlastCenterLocal[1], BlastCenterLocal[2], Radius);
 
   //Variable names.
-  Eint Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
-  Eint max_velocity_index = 3;  //( (UseMHD || UseMHDCT ) ) ? 3 : GridRank;
+  int Eeng, Eden, Ev[3], Egas, BxNum = 0, ByNum = 1, BzNum = 2;
+  int max_velocity_index = 3;  //( (UseMHD || UseMHDCT ) ) ? 3 : GridRank;
   this->IdentifyPhysicalQuantities(Eden, Egas, Ev[0], Ev[1], Ev[2], Eeng, BxNum, ByNum, BzNum);
 
   //For characteristic advection.  Right[field][wave]
@@ -380,7 +380,7 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
   //6 right fast
   Real Right[7][7], Pos = 0.0, Amp = 0.0;
 
-  Eint B2num = 1, B3num = 2, wave = 1, Map[8];
+  int B2num = 1, B3num = 2, wave = 1, Map[8];
   for (i = 0; i < 7; i++)
     for (j = 0; j < 7; j++)
       Right[i][j] = 10 * i + j;
@@ -537,7 +537,7 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
             BaryonField[BzNum][index] = (1 - fraction) * BA[2] + fraction * BB[2];
           }
           if (UseMetal) {
-            Eint metal_index = index - (GridDimension[0] + 2 * NumberOfGhostZones) * MetalOffsetInX;
+            int metal_index = index - (GridDimension[0] + 2 * NumberOfGhostZones) * MetalOffsetInX;
             if (metal_index < 0)
               metal_index += GridDimension[0];
             BaryonField[MetalNum][metal_index] =
@@ -572,8 +572,8 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
           case 3:
 
             if (k == InitStartIndex[2]) {
-              Eint modi = i % (Eint)PerturbWavelength[0];
-              Eint modj = j % (Eint)PerturbWavelength[1];
+              int modi = i % (int)PerturbWavelength[0];
+              int modj = j % (int)PerturbWavelength[1];
 
               if (modi == 0 && modj == 0) {
                 BaryonField[Ev[0]][index] +=
@@ -853,7 +853,7 @@ Eint grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Re
           }  //i,j,k
     }  //field
 
-  Eint index_periodic, k1, j1, i1, do_periodic;
+  int index_periodic, k1, j1, i1, do_periodic;
   if (UseMHDCT)
     for (field = 0; field < 3; field++)
       for (k = 0; k < ElectricDims[field][2]; k++)

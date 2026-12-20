@@ -18,20 +18,20 @@
 
 !     Parameters
 
-        INTG_PREC, parameter :: m1 = 259200, ia1 = 7141, ic1 = 54773
-        INTG_PREC, parameter :: m2 = 134456, ia2 = 8121, ic2 = 28411
-        INTG_PREC, parameter :: m3 = 243000, ia3 = 4561, ic3 = 51349
+        integer(kind=4), parameter :: m1 = 259200, ia1 = 7141, ic1 = 54773
+        integer(kind=4), parameter :: m2 = 134456, ia2 = 8121, ic2 = 28411
+        integer(kind=4), parameter :: m3 = 243000, ia3 = 4561, ic3 = 51349
 
         R_PREC, parameter :: rm1 = 3.8580247e-6_RKIND
         R_PREC, parameter :: rm2 = 7.4373773e-6_RKIND
 
 !     Argument
 
-        INTG_PREC :: idum
+        integer(kind=4) :: idum
 
 !     Locals
 
-        INTG_PREC :: iff, ix1, ix2, ix3, j
+        integer(kind=4) :: iff, ix1, ix2, ix3, j
         R_PREC :: r(97)
 
         data iff /0/

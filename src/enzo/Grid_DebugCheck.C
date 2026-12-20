@@ -31,7 +31,7 @@
 #define DEBUG_CHECK_OFF
 #define TRACE_OFF
 
-Eint grid::DebugCheck(const char *message) {
+int grid::DebugCheck(const char *message) {
 #ifdef TRACE_ON
 
   if (ProcessorNumber == MyProcessorNumber)
@@ -51,7 +51,7 @@ Eint grid::DebugCheck(const char *message) {
       enzo::target::AccessMode::
           kReadOnly);  // Set this to zero so the compiler doesn't optimize everything away
 
-  Eint ThisIsZero = GridStartIndex[0] - NumberOfGhostZones, size = 1, dim, k1, k2;
+  int ThisIsZero = GridStartIndex[0] - NumberOfGhostZones, size = 1, dim, k1, k2;
   for (dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 

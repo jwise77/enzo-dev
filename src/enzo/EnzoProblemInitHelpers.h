@@ -25,7 +25,7 @@ enum class HydroFieldOrder {
 
 struct HydroFieldsOptions {
   HydroFieldOrder order = HydroFieldOrder::TotalEnergyFirst;
-  Eint rank = 3;
+  int rank = 3;
   bool always_3_vel = false;
   bool include_total_energy = true;
   bool zeus_uses_internal_energy = false;
@@ -74,7 +74,7 @@ class FieldSchema {
     return *this;
   }
 
-  FieldSchema &add_hydro(HydroFieldOrder order, Eint rank, bool always_3_vel, bool dual_energy,
+  FieldSchema &add_hydro(HydroFieldOrder order, int rank, bool always_3_vel, bool dual_energy,
                          const char *ge_label = "GasEnergy") {
     HydroFieldsOptions opts;
     opts.order = order;
@@ -104,7 +104,7 @@ class FieldSchema {
     return add_if(cr_model, CRDensity, label);
   }
 
-  FieldSchema &add_species(Eint multi_species) {
+  FieldSchema &add_species(int multi_species) {
     if (multi_species > 0) {
       add(ElectronDensity, "Electron_Density");
       add(HIDensity, "HI_Density");
@@ -144,7 +144,7 @@ class FieldSchema {
     return *this;
   }
 
-  FieldSchema &add_glover(Eint gcm) {
+  FieldSchema &add_glover(int gcm) {
     if (gcm <= 0) {
       return *this;
     }
@@ -186,7 +186,7 @@ class FieldSchema {
     return *this;
   }
 
-  FieldSchema &add_rt_rates(bool rt_active, Eint multi_species, bool hydrogen_only,
+  FieldSchema &add_rt_rates(bool rt_active, int multi_species, bool hydrogen_only,
                             bool include_h2ii_hm = true) {
 #ifdef TRANSFER
     if (rt_active && multi_species > 0) {
@@ -309,12 +309,12 @@ class FieldSchema {
     return *this;
   }
 
-  Eint count() const { return count_; }
+  int count() const { return count_; }
 
-  const FieldEntry &entry(Eint idx) const { return entries_[idx]; }
+  const FieldEntry &entry(int idx) const { return entries_[idx]; }
 
-  Eint find(field_type type) const {
-    for (Eint i = 0; i < count_; ++i) {
+  int find(field_type type) const {
+    for (int i = 0; i < count_; ++i) {
       if (entries_[i].type == type) {
         return i;
       }
@@ -322,21 +322,21 @@ class FieldSchema {
     return -1;
   }
 
-  Eint find_or_zero(field_type type) const {
-    const Eint idx = find(type);
+  int find_or_zero(field_type type) const {
+    const int idx = find(type);
     return (idx >= 0) ? idx : 0;
   }
 
-  void apply_to_fields(Eint (&field_types)[MAX_NUMBER_OF_BARYON_FIELDS], Eint &nfields) const {
+  void apply_to_fields(int (&field_types)[MAX_NUMBER_OF_BARYON_FIELDS], int &nfields) const {
     nfields = count_;
-    for (Eint i = 0; i < count_; ++i) {
+    for (int i = 0; i < count_; ++i) {
       field_types[i] = entries_[i].type;
     }
   }
 
   void apply_to_labels(const char *(&labels)[MAX_NUMBER_OF_BARYON_FIELDS],
                        const char *(&units)[MAX_NUMBER_OF_BARYON_FIELDS]) const {
-    for (Eint i = 0; i < count_; ++i) {
+    for (int i = 0; i < count_; ++i) {
       labels[i] = entries_[i].label;
       units[i] = entries_[i].units;
     }
@@ -356,7 +356,7 @@ class FieldSchema {
     }
   }
 
-  void add_velocity_fields(Eint rank, bool always_3_vel) {
+  void add_velocity_fields(int rank, bool always_3_vel) {
     add(Velocity1, "x-velocity");
     if (rank > 1 || always_3_vel) {
       add(Velocity2, "y-velocity");
@@ -367,16 +367,16 @@ class FieldSchema {
   }
 
   FieldEntry entries_[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint count_ = 0;
+  int count_ = 0;
 };
 
-inline Real ComputeDefaultMinMassForRefinement(Real overdensity, Eint rank, const FLOAT left_edge[],
-                                               const FLOAT right_edge[], const Eint dims[],
-                                               Eint power = 1) {
+inline Real ComputeDefaultMinMassForRefinement(Real overdensity, int rank, const FLOAT left_edge[],
+                                               const FLOAT right_edge[], const int dims[],
+                                               int power = 1) {
   Real mass = overdensity;
-  for (Eint dim = 0; dim < rank; ++dim) {
+  for (int dim = 0; dim < rank; ++dim) {
     const FLOAT cell_width = (right_edge[dim] - left_edge[dim]) / Real(dims[dim]);
-    for (Eint p = 0; p < power; ++p) {
+    for (int p = 0; p < power; ++p) {
       mass *= cell_width;
     }
   }
@@ -384,24 +384,24 @@ inline Real ComputeDefaultMinMassForRefinement(Real overdensity, Eint rank, cons
 }
 
 struct GridHydroMHDFieldIndices {
-  Eint DensNum = -1;
-  Eint GENum = -1;
-  Eint TENum = -1;
-  Eint Vel1Num = -1;
-  Eint Vel2Num = -1;
-  Eint Vel3Num = -1;
-  Eint B1Num = -1;
-  Eint B2Num = -1;
-  Eint B3Num = -1;
-  Eint PhiNum = -1;
+  int DensNum = -1;
+  int GENum = -1;
+  int TENum = -1;
+  int Vel1Num = -1;
+  int Vel2Num = -1;
+  int Vel3Num = -1;
+  int B1Num = -1;
+  int B2Num = -1;
+  int B3Num = -1;
+  int PhiNum = -1;
   bool has_mhd = false;
 };
 
 // IdentifyPhysicalQuantities/IdentifyMHDQuantities initialize absent field
 // indices to 0 (not -1), which collides with Density (BaryonField[0]).
 // Validate every optional slot against its actual FieldType entry.
-inline void NormalizeOptionalFieldIndex(Eint &slot, const Eint field_types[], Eint nfields,
-                                        Eint expected_type) {
+inline void NormalizeOptionalFieldIndex(int &slot, const int field_types[], int nfields,
+                                        int expected_type) {
   if (slot < 0 || slot >= nfields || field_types[slot] != expected_type) {
     slot = -1;
   }
@@ -410,7 +410,7 @@ inline void NormalizeOptionalFieldIndex(Eint &slot, const Eint field_types[], Ei
 #ifndef ENZO_PROBLEM_INIT_PURE_ONLY
 
 struct RefineAtStartOptions {
-  Eint max_level = -1;  // < 0 uses global MaximumRefinementLevel
+  int max_level = -1;  // < 0 uses global MaximumRefinementLevel
   bool project_to_parent = true;
 };
 
@@ -429,30 +429,29 @@ struct HydroRKSchemaOptions {
   bool include_accel_fields = false;
 };
 
-FieldSchema BuildUniformGridFieldSchema(Eint rank);
-FieldSchema BuildCoolingTestFieldSchema(Eint rank);
-FieldSchema BuildBasicHydroFieldSchema(Eint rank, bool dual_energy, bool write_potential = false,
+FieldSchema BuildUniformGridFieldSchema(int rank);
+FieldSchema BuildCoolingTestFieldSchema(int rank);
+FieldSchema BuildBasicHydroFieldSchema(int rank, bool dual_energy, bool write_potential = false,
                                        const char *pot_label = "Grav_Potential");
-FieldSchema BuildHydroShockTubesFieldSchema(Eint rank);
+FieldSchema BuildHydroShockTubesFieldSchema(int rank);
 FieldSchema BuildPoissonSolverTestFieldSchema();
-FieldSchema BuildSphereCollapseFieldSchema(Eint rank, bool use_metals, bool use_colour,
+FieldSchema BuildSphereCollapseFieldSchema(int rank, bool use_metals, bool use_colour,
                                            const char *colour_label = "SN_Colour");
-FieldSchema BuildGalaxySimulationFieldSchema(Eint rank, bool use_metallicity);
+FieldSchema BuildGalaxySimulationFieldSchema(int rank, bool use_metallicity);
 FieldSchema BuildCRTestFieldSchema();
 FieldSchema BuildDrivenFlowFieldSchema();
 FieldSchema BuildMHDBlastLoopFieldSchema(bool write_potential, bool use_metal);
 FieldSchema BuildMHDOrszagTangFieldSchema();
 FieldSchema BuildShearingBox3DFieldSchema();
 FieldSchema BuildShearingBox2DFieldSchema();
-FieldSchema BuildTurbulenceSimulationFieldSchema(Eint rank);
+FieldSchema BuildTurbulenceSimulationFieldSchema(int rank);
 FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity);
-FieldSchema BuildNestedCosmologySimulationFieldSchema(Eint rank, bool has_baryons,
+FieldSchema BuildNestedCosmologySimulationFieldSchema(int rank, bool has_baryons,
                                                       bool use_metallicity);
 FieldSchema BuildZeldovichPancakeFieldSchema();
-FieldSchema BuildFDMCollapseFieldSchema(Eint rank);
+FieldSchema BuildFDMCollapseFieldSchema(int rank);
 FieldSchema BuildLightBosonFieldSchema();
-FieldSchema BuildPhotonTestFieldSchema(Eint rank, bool use_metal_or_colour,
-                                       const char *metal_label);
+FieldSchema BuildPhotonTestFieldSchema(int rank, bool use_metal_or_colour, const char *metal_label);
 FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool include_rates,
                                         bool include_emissivity,
                                         const char *ge_label = "Internal_Energy",
@@ -461,28 +460,27 @@ FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool in
 FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts);
 
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels = true);
-void RegisterUniformGridDataLabels(Eint rank, bool setup_mhdct_labels = true);
+void RegisterUniformGridDataLabels(int rank, bool setup_mhdct_labels = true);
 
-void SetDefaultMinMassForRefinement(const TopGridData &meta, Eint method_slot = 0, Eint power = 1);
+void SetDefaultMinMassForRefinement(const TopGridData &meta, int method_slot = 0, int power = 1);
 void SetDefaultCosmoMinMassForRefinement(const TopGridData &meta, Real omega_baryon_now,
                                          Real omega_cdm_now, Real omega_matter_now);
 
 void ClearLevelArray(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY]);
-Eint ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],
-                               Eint max_level);
+int ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],
+                              int max_level);
 
-Eint RefineHierarchyAtStart(
-    TopGridData &meta, HierarchyEntry &top_grid,
-    const std::function<Eint(grid *, Eint)> &init_subgrid_fn,
-    const RefineAtStartOptions &opts = RefineAtStartOptions{},
-    const std::function<Eint(LevelHierarchyEntry *[])> &pre_project_fn = {});
+int RefineHierarchyAtStart(TopGridData &meta, HierarchyEntry &top_grid,
+                           const std::function<int(grid *, int)> &init_subgrid_fn,
+                           const RefineAtStartOptions &opts = RefineAtStartOptions{},
+                           const std::function<int(LevelHierarchyEntry *[])> &pre_project_fn = {});
 
-Eint IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out);
-void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, Eint idx, Real rho,
+int IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out);
+void WriteCellHydroMHDState(grid &g, const GridHydroMHDFieldIndices &f, int idx, Real rho,
                             Real e_internal, Real vx, Real vy = Real(0), Real vz = Real(0));
 
-Eint ReadTestProblemChemistryParam(const char *line, bool include_inner = false,
-                                   bool include_glover = false);
+int ReadTestProblemChemistryParam(const char *line, bool include_inner = false,
+                                  bool include_glover = false);
 
 #endif  // ENZO_PROBLEM_INIT_PURE_ONLY
 

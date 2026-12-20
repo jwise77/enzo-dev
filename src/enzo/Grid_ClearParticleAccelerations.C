@@ -23,11 +23,11 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ClearParticleAccelerations() {
-  Eint i, dim;
+int grid::ClearParticleAccelerations() {
+  int i, dim;
 
   if (NumberOfParticles > 0) {
-    const Eint ndim_acc = GridRank + ComputePotential;
+    const int ndim_acc = GridRank + ComputePotential;
     for (dim = 0; dim < ndim_acc; dim++) {
       if (ParticleAcceleration[dim] != NULL)
         enzo::print(stderr, "ClearParticleAccelerations: Field not NULL.\n");

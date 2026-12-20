@@ -20,20 +20,20 @@
 
 /************************************************************************/
 
-void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
+void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
   FILE *fd = NULL;
   hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
 
-  Eint i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
-  Eint start = 0;
-  Eint parent;
+  int i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
+  int start = 0;
+  int parent;
   Real cm[3], cmv[3], AM[3], mtot, mstars, redshift, spin, vrms;
   Real mvir, rvir;
   Real corner[3];
   FOF_particle_data *Pbuf = NULL;
-  Eint *sublen = NULL, *suboffset = NULL;
-  Eint *fsuboffset = NULL;
+  int *sublen = NULL, *suboffset = NULL;
+  int *fsuboffset = NULL;
 
   const char *FOF_dirname = "FOF";
   char catalogue_fname[200];
@@ -47,7 +47,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
 #ifdef USE_MPI
   MPI_Status status;
   FOF_particle_data *partbuf = NULL;
-  Eint *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
+  int *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
   Real *bufmsub = NULL;
 #endif
 
@@ -129,7 +129,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
           } else {
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Redshift", &redshift);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Coord>(), "Time", &EnzoTime);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "Number of groups",
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "Number of groups",
                                  &D.NgroupsAll);
             H5Gclose(group_id);
           }
@@ -156,9 +156,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
         head = D.GroupDatAll[gr - task].Tag;
         len = D.GroupDatAll[gr - task].Len;
 
-        sublen = new Eint[len / D.DesLinkNgb];
-        suboffset = new Eint[len / D.DesLinkNgb];
-        fsuboffset = new Eint[len / D.DesLinkNgb];
+        sublen = new int[len / D.DesLinkNgb];
+        suboffset = new int[len / D.DesLinkNgb];
+        fsuboffset = new int[len / D.DesLinkNgb];
         msub = new Real[len / D.DesLinkNgb];
         Pbuf = new FOF_particle_data[len];
       }  // ENDIF this task
@@ -232,7 +232,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
 
             enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
             group_id = H5Gcreate(file_id, halo_name, 0);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "NumberOfSubhalos", &nsubs);
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "NumberOfSubhalos", &nsubs);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
@@ -256,17 +256,17 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
               H5Dclose(dset_id);
 
               dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<Eint>(), dspace_id,
+              dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<int>(), dspace_id,
                                   H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                        (void *)sublen);
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
 
               dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<Eint>(),
-                                  dspace_id, H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+              dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<int>(), dspace_id,
+                                  H5P_DEFAULT);
+              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                        (void *)fsuboffset);
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
@@ -305,15 +305,15 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
         // task != 0
         else {
 #ifdef USE_MPI
-          MPI_Recv(&nsubs, 1, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD, &status);
+          MPI_Recv(&nsubs, 1, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD, &status);
           if (nsubs > 0) {
             bufmsub = new Real[nsubs];
-            bufsublen = new Eint[nsubs];
-            bufsuboffset = new Eint[nsubs];
-            fbufsuboffset = new Eint[nsubs];
+            bufsublen = new int[nsubs];
+            bufsuboffset = new int[nsubs];
+            fbufsuboffset = new int[nsubs];
 
-            MPI_Recv(bufsublen, nsubs, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD, &status);
-            MPI_Recv(bufsuboffset, nsubs, enzo::mpi_type<Eint>(), task, task, MPI_COMM_WORLD,
+            MPI_Recv(bufsublen, nsubs, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD, &status);
+            MPI_Recv(bufsuboffset, nsubs, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD,
                      &status);
 
             for (i = 0; i < nsubs; i++) {
@@ -361,7 +361,7 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
 
             enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
             group_id = H5Gcreate(file_id, halo_name, 0);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Eint>(), "NumberOfSubhalos", &nsubs);
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "NumberOfSubhalos", &nsubs);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
@@ -385,9 +385,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
               H5Dclose(dset_id);
 
               dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<Eint>(), dspace_id,
+              dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<int>(), dspace_id,
                                   H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                        (void *)bufsublen);
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
@@ -395,9 +395,9 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
               hdims[0] = (hsize_t)nsubs;
               hdims[1] = 1;
               dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<Eint>(),
-                                  dspace_id, H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+              dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<int>(), dspace_id,
+                                  H5P_DEFAULT);
+              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
                        (void *)fbufsuboffset);
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
@@ -452,10 +452,10 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
       else {
 #ifdef USE_MPI
         if (MyProcessorNumber == task) {
-          MPI_Ssend(&nsubs, 1, enzo::mpi_type<Eint>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
+          MPI_Ssend(&nsubs, 1, enzo::mpi_type<int>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
           if (nsubs) {
-            MPI_Ssend(sublen, nsubs, enzo::mpi_type<Eint>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
-            MPI_Ssend(suboffset, nsubs, enzo::mpi_type<Eint>(), 0, MyProcessorNumber,
+            MPI_Ssend(sublen, nsubs, enzo::mpi_type<int>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
+            MPI_Ssend(suboffset, nsubs, enzo::mpi_type<int>(), 0, MyProcessorNumber,
                       MPI_COMM_WORLD);
           }
           MPI_Ssend(Pbuf, enzo::mpi_count(D.GroupDatAll[gr - task].Len), mpi_fof_part.type, 0,
@@ -491,12 +491,12 @@ void subfind(FOFData &D, Eint CycleNumber, FLOAT EnzoTime) {
     enzo::print(stdout, "FOF: Found {} subgroups.\n", D.NSubGroupsAll - D.NgroupsAll);
 }
 
-Eint do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, Eint grlen, Eint *sublen,
-                         Eint *suboffset) {
-  Eint *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
+int do_subfind_in_group(FOFData &D, FOF_particle_data *pbuf, int grlen, int *sublen,
+                        int *suboffset) {
+  int *Len_bak, *Head_bak, *Tail_bak, *Next_bak;
   FOF_particle_data *P_bak;
-  Eint i, j, oldhead, gr;
-  Eint saved;
+  int i, j, oldhead, gr;
+  int saved;
   PINT offset, count, id;
 
   Len_bak = D.Len;

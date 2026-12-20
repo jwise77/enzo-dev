@@ -60,8 +60,8 @@ std::string g_mbh_cached_filename;
 bool g_mbh_table_loaded = false;
 std::vector<MBHInsertRow> g_mbh_rows;
 
-Eint ParseMBHInsertTable(std::string_view text, const char *filename,
-                         std::vector<MBHInsertRow> &rows_out) {
+int ParseMBHInsertTable(std::string_view text, const char *filename,
+                        std::vector<MBHInsertRow> &rows_out) {
   rows_out.clear();
   enzo::MemoryLineReader reader(text);
   char line[MAX_LINE_LENGTH];
@@ -82,7 +82,7 @@ Eint ParseMBHInsertTable(std::string_view text, const char *filename,
 }
 }  // namespace
 
-Eint InitializeMBHInsertLocationTable() {
+int InitializeMBHInsertLocationTable() {
   if (MBHInsertLocationFilename == NULL) {
     return SUCCESS;
   }
@@ -104,12 +104,12 @@ Eint InitializeMBHInsertLocationTable() {
   return SUCCESS;
 }
 
-Eint mbh_maker(Eint *nx, Eint *ny, Eint *nz, Eint *size, Real *d, Real *u, Real *v, Real *w,
-               Real *dt, Real *r, Real *dx, FLOAT *t, Real *d1, Real *x1, Real *v1, Real *t1,
-               Eint *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, Eint *ibuff, Eint *level,
-               Eint *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp,
-               Real *tcp, Real *tdp, Eint *type, Eint *ctype) {
-  Eint i, j, k, ii, index;
+int mbh_maker(int *nx, int *ny, int *nz, int *size, Real *d, Real *u, Real *v, Real *w, Real *dt,
+              Real *r, Real *dx, FLOAT *t, Real *d1, Real *x1, Real *v1, Real *t1, int *nmax,
+              FLOAT *xstart, FLOAT *ystart, FLOAT *zstart, int *ibuff, int *level, int *np,
+              FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp,
+              Real *tdp, int *type, int *ctype) {
+  int i, j, k, ii, index;
 
   /* Set new particle index to number of created star particles */
 

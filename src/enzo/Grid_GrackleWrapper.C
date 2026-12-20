@@ -36,7 +36,7 @@
 /* function prototypes */
 
 #ifdef USE_GRACKLE
-static thread_local Eint g_grackle_rt_intermediate_step = FALSE;
+static thread_local int g_grackle_rt_intermediate_step = FALSE;
 
 #ifdef TRANSFER
 namespace {
@@ -53,7 +53,7 @@ inline double rt_depletion_avg(double x) noexcept {
    Grackle's RT_heating_rate) and HeI/HeII photoheating (routed through
    Grackle's volumetric_heating_rate so HI recombination after hydro/AMR floors
    cannot spuriously amplify HeI/HeII photoheating by HI(t)/HI_0). */
-bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, double n_hi_scale,
+bool prepare_rt_heating_for_grackle(int size, double dt_cool, Real rtunits, double n_hi_scale,
                                     const Real *gamma_ptr, const Real *hi_ptr,
                                     const Real *kph_hi_ptr, const Real *hei_ptr,
                                     const Real *kph_hei_ptr, const Real *heii_ptr,
@@ -65,7 +65,7 @@ bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, dou
   const double rtunits_d = static_cast<double>(rtunits);
   bool has_he_vheat = false;
 
-  for (Eint idx = 0; idx < size; ++idx) {
+  for (int idx = 0; idx < size; ++idx) {
     const double g_code = static_cast<double>(gamma_ptr[idx]);
     const double g_cgs = g_code * rtunits_d;
     if (!(g_cgs > 0.0)) {
@@ -108,7 +108,7 @@ bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, dou
           if (!has_he_vheat) {
             vheat_out.resize(static_cast<std::size_t>(size));
             if (base_vheat_active && base_vheat_ptr != nullptr) {
-              for (Eint j = 0; j < size; ++j)
+              for (int j = 0; j < size; ++j)
                 vheat_out[j] = static_cast<gr_float>(base_vheat_ptr[j]);
             } else {
               std::fill(vheat_out.begin(), vheat_out.end(), static_cast<gr_float>(0.0));
@@ -130,12 +130,12 @@ bool prepare_rt_heating_for_grackle(Eint size, double dt_cool, Real rtunits, dou
 #endif  // TRANSFER
 #endif  // USE_GRACKLE
 
-void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] Eint step) {
+void EnzoSetGrackleRTIntermediateStep([[maybe_unused]] int step) {
 #ifdef USE_GRACKLE
   g_grackle_rt_intermediate_step = step;
 #endif
 }
-Eint grid::GrackleWrapper() {
+int grid::GrackleWrapper() {
 #ifdef USE_GRACKLE
   if (grackle_data->use_grackle == FALSE)
     return SUCCESS;
@@ -149,7 +149,7 @@ Eint grid::GrackleWrapper() {
   LCAPERF_START("grid_GrackleWrapper");
   enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 
-  [[maybe_unused]] const Eint rt_intermediate = g_grackle_rt_intermediate_step;
+  [[maybe_unused]] const int rt_intermediate = g_grackle_rt_intermediate_step;
   double dt_cool = dtFixed;
 #ifdef TRANSFER
   dt_cool = (rt_intermediate == TRUE) ? dtPhoton : dtFixed;
@@ -157,21 +157,21 @@ Eint grid::GrackleWrapper() {
 
   auto ctx = this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Cooling(Real(dt_cool)));
   enzo::ScratchScope scratch;
-  const Eint size = ctx.size;
+  const int size = ctx.size;
 
   std::int32_t g_grid_dimension[MAX_DIMENSION], g_grid_start[MAX_DIMENSION],
       g_grid_end[MAX_DIMENSION];
-  for (Eint i = 0; i < GridRank; i++) {
+  for (int i = 0; i < GridRank; i++) {
     g_grid_dimension[i] = (std::int32_t)GridDimension[i];
     g_grid_start[i] = (std::int32_t)GridStartIndex[i];
     g_grid_end[i] = (std::int32_t)GridEndIndex[i];
   }
 
   /* Dirty-subset staging: transfer ONLY Grackle-consumed fields from device to host. */
-  Eint grackle_stage_fields[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint grackle_commit_fields[MAX_NUMBER_OF_BARYON_FIELDS];
-  Eint n_stage = 0;
-  Eint n_commit = 0;
+  int grackle_stage_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+  int grackle_commit_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+  int n_stage = 0;
+  int n_commit = 0;
   grackle_stage_fields[n_stage++] = ctx.hydro.Dens;
   grackle_stage_fields[n_stage++] = ctx.hydro.TE;
   grackle_commit_fields[n_commit++] = ctx.hydro.TE;
@@ -190,23 +190,23 @@ Eint grid::GrackleWrapper() {
     grackle_stage_fields[n_stage++] = ctx.mhd.B3;
   }
   if (MultiSpecies >= 1) {
-    const Eint sp6[6] = {ctx.species.De,  ctx.species.HI,   ctx.species.HII,
-                         ctx.species.HeI, ctx.species.HeII, ctx.species.HeIII};
-    for (Eint sf : sp6) {
+    const int sp6[6] = {ctx.species.De,  ctx.species.HI,   ctx.species.HII,
+                        ctx.species.HeI, ctx.species.HeII, ctx.species.HeIII};
+    for (int sf : sp6) {
       grackle_stage_fields[n_stage++] = sf;
       grackle_commit_fields[n_commit++] = sf;
     }
   }
   if (MultiSpecies >= 2) {
-    const Eint sp9[3] = {ctx.species.HM, ctx.species.H2I, ctx.species.H2II};
-    for (Eint sf : sp9) {
+    const int sp9[3] = {ctx.species.HM, ctx.species.H2I, ctx.species.H2II};
+    for (int sf : sp9) {
       grackle_stage_fields[n_stage++] = sf;
       grackle_commit_fields[n_commit++] = sf;
     }
   }
   if (MultiSpecies >= 3) {
-    const Eint sp12[3] = {ctx.species.DI, ctx.species.DII, ctx.species.HDI};
-    for (Eint sf : sp12) {
+    const int sp12[3] = {ctx.species.DI, ctx.species.DII, ctx.species.HDI};
+    for (int sf : sp12) {
       grackle_stage_fields[n_stage++] = sf;
       grackle_commit_fields[n_commit++] = sf;
     }
@@ -262,7 +262,7 @@ Eint grid::GrackleWrapper() {
 
   /* Metal cooling codes. */
 
-  Eint MetalFieldPresent = FALSE;
+  int MetalFieldPresent = FALSE;
   Real *MetalPointer = this->ResolveTotalMetalField(size, ctx.colours, scratch, MetalFieldPresent);
 
   // Double check if there's a metal field when we have metal cooling
@@ -278,12 +278,12 @@ Eint grid::GrackleWrapper() {
     Grackle PR #121 (https://github.com/grackle-project/grackle/pull/121)
   */
   if (MetalPointer != NULL) {
-    Eint bad_metal_cell = -1;
+    int bad_metal_cell = -1;
     Real *dens_ptr = BaryonField[ctx.hydro.Dens];
 #ifdef _OPENMP
 #pragma omp parallel for if (par_inner) schedule(static)
 #endif
-    for (Eint idx = 0; idx < size; idx++) {
+    for (int idx = 0; idx < size; idx++) {
       if (MetalPointer[idx] > dens_ptr[idx]) {
 #ifdef _OPENMP
 #pragma omp critical(grackle_metal_err)
@@ -310,7 +310,7 @@ Eint grid::GrackleWrapper() {
     thermal_energy = BaryonField[ctx.hydro.GE];
   } else {
     thermal_energy = scratch.alloc<Real>(static_cast<std::size_t>(size));
-    for (Eint i = 0; i < size; i++) {
+    for (int i = 0; i < size; i++) {
       const Real vy = (GridRank > 1) ? BaryonField[ctx.hydro.Vel2][i] : Real(0);
       const Real vz = (GridRank > 2) ? BaryonField[ctx.hydro.Vel3][i] : Real(0);
       const Real bx = is_mhd ? BaryonField[ctx.mhd.B1][i] : Real(0);
@@ -446,8 +446,8 @@ Eint grid::GrackleWrapper() {
   }
 #endif
 
-  const Eint active_k = (GridRank == 3) ? (GridEndIndex[2] - GridStartIndex[2] + 1) : 1;
-  Eint grackle_rc = SUCCESS;
+  const int active_k = (GridRank == 3) ? (GridEndIndex[2] - GridStartIndex[2] + 1) : 1;
+  int grackle_rc = SUCCESS;
   if (par_inner && GridRank == 3 && active_k >= 2 * inner_nt) {
 #ifdef _OPENMP
 #pragma omp parallel num_threads(inner_nt)
@@ -459,11 +459,10 @@ Eint grid::GrackleWrapper() {
       tid = omp_get_thread_num();
       nthr = omp_get_num_threads();
 #endif
-      const Eint ks =
-          GridStartIndex[2] + static_cast<Eint>((static_cast<std::int64_t>(active_k) * tid) / nthr);
-      const Eint ke = GridStartIndex[2] +
-                      static_cast<Eint>((static_cast<std::int64_t>(active_k) * (tid + 1)) / nthr) -
-                      1;
+      const int ks =
+          GridStartIndex[2] + static_cast<int>((static_cast<std::int64_t>(active_k) * tid) / nthr);
+      const int ke = GridStartIndex[2] +
+                     static_cast<int>((static_cast<std::int64_t>(active_k) * (tid + 1)) / nthr) - 1;
       if (ks <= ke) {
         std::int32_t sub_start[3] = {g_grid_start[0], g_grid_start[1],
                                      static_cast<std::int32_t>(ks)};
@@ -514,12 +513,12 @@ Eint grid::GrackleWrapper() {
   buf_metal.copy_back();
 
   /* Check for NaN in fields returned by Grackle */
-  Eint nan_found = FALSE;
+  int nan_found = FALSE;
   Real *dens_chk = BaryonField[ctx.hydro.Dens];
 #ifdef _OPENMP
 #pragma omp parallel for if (par_inner) schedule(static) reduction(| : nan_found)
 #endif
-  for (Eint idx = 0; idx < size; idx++) {
+  for (int idx = 0; idx < size; idx++) {
     if (std::isnan(dens_chk[idx]) || std::isnan(thermal_energy[idx])) {
       nan_found = TRUE;
     }
@@ -539,7 +538,7 @@ Eint grid::GrackleWrapper() {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_inner) schedule(static)
 #endif
-    for (Eint idx = 0; idx < size; idx++) {
+    for (int idx = 0; idx < size; idx++) {
       const Real vy = (v2_ptr != NULL) ? v2_ptr[idx] : Real(0);
       const Real vz = (v3_ptr != NULL) ? v3_ptr[idx] : Real(0);
       const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
@@ -558,21 +557,21 @@ Eint grid::GrackleWrapper() {
   return SUCCESS;
 }
 
-Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
-                                      [[maybe_unused]] Eint ngrids) {
+int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
+                                     [[maybe_unused]] int ngrids) {
 #if defined(USE_GRACKLE) && defined(TRANSFER)
   if (grackle_data->use_grackle == FALSE || ngrids <= 0)
     return SUCCESS;
 
   struct CoupledGridCtx {
     grid *g = NULL;
-    Eint size = 0;
-    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-    Eint iBx = -1, iBy = -1, iBz = -1;
-    Eint gammaNum = 0;
+    int size = 0;
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int iBx = -1, iBy = -1, iBz = -1;
+    int gammaNum = 0;
     Real rtunits = Real(1.0);
     double dt_cool = 0.0;
-    Eint temp_thermal = FALSE;
+    int temp_thermal = FALSE;
     Real *thermal_energy = NULL;
     Real *TotalMetals = NULL;
     std::int32_t g_dim[MAX_DIMENSION] = {1, 1, 1};
@@ -587,12 +586,12 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
     std::vector<gr_float> rt_heat_split, vheat_split;
     bool use_rt_vheat = false;
-    Eint prep_error = 0;
+    int prep_error = 0;
     Real bad_metal_val = Real(0.0);
     Real bad_dens_val = Real(0.0);
-    Eint bad_metal_cell = -1;
-    Eint commit_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
-    Eint n_commit = 0;
+    int bad_metal_cell = -1;
+    int commit_fields[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+    int n_commit = 0;
     ~CoupledGridCtx() {
       if (temp_thermal == TRUE)
         delete[] thermal_energy;
@@ -601,20 +600,20 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
   };
 
   CoupledGridCtx *ctxs = new CoupledGridCtx[ngrids];
-  Eint any_prep_err = 0;
+  int any_prep_err = 0;
 
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
-  for (Eint gi = 0; gi < ngrids; gi++) {
+  for (int gi = 0; gi < ngrids; gi++) {
     CoupledGridCtx &c = ctxs[gi];
     grid *g = grids[gi];
     if (g->ProcessorNumber != MyProcessorNumber)
       continue;
     c.g = g;
     c.dt_cool = dtPhoton;
-    Eint sz = 1;
-    for (Eint d = 0; d < g->GridRank; d++) {
+    int sz = 1;
+    for (int d = 0; d < g->GridRank; d++) {
       sz *= g->GridDimension[d];
       c.g_dim[d] = static_cast<std::int32_t>(g->GridDimension[d]);
       c.g_start[d] = static_cast<std::int32_t>(g->GridStartIndex[d]);
@@ -632,8 +631,8 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       continue;
     }
 
-    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
     if (MultiSpecies) {
       if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                    H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -647,8 +646,8 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     }
 
     /* Dirty-subset staging for coupled Grackle batch */
-    Eint st_fields[MAX_NUMBER_OF_BARYON_FIELDS];
-    Eint n_st = 0;
+    int st_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+    int n_st = 0;
     st_fields[n_st++] = c.DensNum;
     st_fields[n_st++] = c.TENum;
     c.commit_fields[c.n_commit++] = c.TENum;
@@ -662,9 +661,9 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     if (g->GridRank > 2)
       st_fields[n_st++] = c.Vel3Num;
     if (UseMHD) {
-      const Eint mbx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
-      const Eint mby = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
-      const Eint mbz = FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields);
+      const int mbx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
+      const int mby = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
+      const int mbz = FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields);
       if (mbx >= 0)
         st_fields[n_st++] = mbx;
       if (mby >= 0)
@@ -673,29 +672,29 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         st_fields[n_st++] = mbz;
     }
     if (MultiSpecies >= 1) {
-      const Eint sp6[6] = {DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum};
-      for (Eint sf : sp6) {
+      const int sp6[6] = {DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum};
+      for (int sf : sp6) {
         st_fields[n_st++] = sf;
         c.commit_fields[c.n_commit++] = sf;
       }
     }
     if (MultiSpecies >= 2) {
-      const Eint sp9[3] = {HMNum, H2INum, H2IINum};
-      for (Eint sf : sp9) {
+      const int sp9[3] = {HMNum, H2INum, H2IINum};
+      for (int sf : sp9) {
         st_fields[n_st++] = sf;
         c.commit_fields[c.n_commit++] = sf;
       }
     }
     if (MultiSpecies >= 3) {
-      const Eint sp12[3] = {DINum, DIINum, HDINum};
-      for (Eint sf : sp12) {
+      const int sp12[3] = {DINum, DIINum, HDINum};
+      for (int sf : sp12) {
         st_fields[n_st++] = sf;
         c.commit_fields[c.n_commit++] = sf;
       }
     }
     {
-      const Eint mf = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-      const Eint snf = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+      const int mf = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+      const int snf = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
       if (mf != -1) {
         st_fields[n_st++] = mf;
         if (snf == -1)
@@ -708,7 +707,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       }
     }
     if (RadiativeTransfer) {
-      Eint r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii;
+      int r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii;
       g->IdentifyRadiativeTransferFields(r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii);
       if (r_hi >= 0)
         st_fields[n_st++] = r_hi;
@@ -745,8 +744,8 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.grackle_units.a_units = static_cast<double>(aUnits);
     c.grackle_units.a_value = static_cast<double>(a);
 
-    const Eint MetalNum = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
-    const Eint SNColourNum = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+    const int MetalNum = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+    const int SNColourNum = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
     if (MetalCooling && MetalNum == -1 && SNColourNum == -1) {
       c.prep_error = 3;
 #ifdef _OPENMP
@@ -761,7 +760,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       c.TotalMetals = new Real[sz];
       Real *m1 = g->BaryonField[MetalNum];
       Real *m2 = g->BaryonField[SNColourNum];
-      for (Eint idx = 0; idx < sz; idx++)
+      for (int idx = 0; idx < sz; idx++)
         c.TotalMetals[idx] = m1[idx] + m2[idx];
       MetalPointer = c.TotalMetals;
     } else if (MetalNum != -1) {
@@ -772,7 +771,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
 
     if (MetalPointer != NULL) {
       Real *dens_ptr = g->BaryonField[c.DensNum];
-      for (Eint idx = 0; idx < sz; idx++) {
+      for (int idx = 0; idx < sz; idx++) {
         if (MetalPointer[idx] > dens_ptr[idx]) {
           c.prep_error = 4;
           c.bad_metal_val = MetalPointer[idx];
@@ -808,7 +807,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       Real *v1 = g->BaryonField[c.Vel1Num];
       Real *v2 = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
       Real *v3 = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
-      for (Eint idx = 0; idx < sz; idx++) {
+      for (int idx = 0; idx < sz; idx++) {
         Real e = te[idx] - Real(0.5) * v1[idx] * v1[idx];
         if (v2 != NULL)
           e -= Real(0.5) * v2[idx] * v2[idx];
@@ -864,7 +863,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(null_heat, sz);
     c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);
 
-    Eint kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+    int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
     g->IdentifyRadiativeTransferFields(kphHINum, c.gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
     c.rtunits = erg_eV / TimeUnits;
@@ -899,10 +898,10 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
   }
 
   if (any_prep_err) {
-    Eint err_code = 0;
+    int err_code = 0;
     Real bad_m = 0, bad_d = 0;
-    Eint bad_cell = -1;
-    for (Eint gi = 0; gi < ngrids; gi++) {
+    int bad_cell = -1;
+    for (int gi = 0; gi < ngrids; gi++) {
       if (ctxs[gi].prep_error != 0) {
         err_code = ctxs[gi].prep_error;
         bad_m = ctxs[gi].bad_metal_val;
@@ -922,27 +921,27 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
   /* Build flat list of (grid_idx, z_plane) tasks so stiff I-front z-planes across
      all radiated grids load-balance dynamically across all OpenMP threads. */
   struct PlaneTask {
-    Eint gi;
-    Eint k;
-    Eint plane_cells;
+    int gi;
+    int k;
+    int plane_cells;
   };
   std::vector<PlaneTask> planes;
   planes.reserve(static_cast<std::size_t>(ngrids) * 16);
-  for (Eint gi = 0; gi < ngrids; gi++) {
+  for (int gi = 0; gi < ngrids; gi++) {
     grid *g = ctxs[gi].g;
     if (g == NULL)
       continue;
     if (g->GridRank == 3) {
-      const Eint pcells = (g->GridEndIndex[0] - g->GridStartIndex[0] + 1) *
-                          (g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
-      for (Eint k = g->GridStartIndex[2]; k <= g->GridEndIndex[2]; k++) {
+      const int pcells = (g->GridEndIndex[0] - g->GridStartIndex[0] + 1) *
+                         (g->GridEndIndex[1] - g->GridStartIndex[1] + 1);
+      for (int k = g->GridStartIndex[2]; k <= g->GridEndIndex[2]; k++) {
         planes.push_back({gi, k, pcells});
       }
     } else {
       planes.push_back({gi, -1, g->GetActiveSize()});
     }
   }
-  const Eint nplanes = static_cast<Eint>(planes.size());
+  const int nplanes = static_cast<int>(planes.size());
   if (nplanes > 1) {
     std::sort(planes.begin(), planes.end(), [](const PlaneTask &a, const PlaneTask &b) {
       if (a.plane_cells != b.plane_cells)
@@ -953,16 +952,16 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
 
   chemistry_data base_chem = *grackle_data;
   base_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(TRUE);
-  Eint grackle_rc = SUCCESS;
+  int grackle_rc = SUCCESS;
 
   {
     enzo_omp::ScopedProfile prof_grackle(enzo_omp::PROF_GRACKLE, 0);
 #ifdef _OPENMP
 #pragma omp parallel for if (nplanes > 1) schedule(dynamic, 1)
 #endif
-    for (Eint pidx = 0; pidx < nplanes; pidx++) {
-      const Eint gi = planes[pidx].gi;
-      const Eint k = planes[pidx].k;
+    for (int pidx = 0; pidx < nplanes; pidx++) {
+      const int gi = planes[pidx].gi;
+      const int k = planes[pidx].k;
       CoupledGridCtx &c = ctxs[gi];
       chemistry_data thr_chem = base_chem;
       if (c.use_rt_vheat) {
@@ -994,11 +993,11 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     return FAIL;
   }
 
-  Eint nan_found = FALSE;
+  int nan_found = FALSE;
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1) reduction(| : nan_found)
 #endif
-  for (Eint gi = 0; gi < ngrids; gi++) {
+  for (int gi = 0; gi < ngrids; gi++) {
     CoupledGridCtx &c = ctxs[gi];
     grid *g = c.g;
     if (g == NULL)
@@ -1023,8 +1022,8 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.buf_metal.copy_back();
 
     Real *dens_chk = g->BaryonField[c.DensNum];
-    const Eint sz = c.size;
-    for (Eint idx = 0; idx < sz; idx++) {
+    const int sz = c.size;
+    for (int idx = 0; idx < sz; idx++) {
       if (std::isnan(dens_chk[idx]) || std::isnan(c.thermal_energy[idx])) {
         nan_found = TRUE;
         break;
@@ -1039,7 +1038,7 @@ Eint grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       Real *bx_ptr = (UseMHD && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
       Real *by_ptr = (UseMHD && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
       Real *bz_ptr = (UseMHD && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
-      for (Eint idx = 0; idx < sz; idx++) {
+      for (int idx = 0; idx < sz; idx++) {
         Real v2 = v1_ptr[idx] * v1_ptr[idx];
         if (v2_ptr != NULL)
           v2 += v2_ptr[idx] * v2_ptr[idx];

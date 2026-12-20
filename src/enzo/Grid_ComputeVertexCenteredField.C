@@ -24,7 +24,7 @@
 #include "fortran.def"
 #include "Grid.h"
 
-Eint grid::ComputeVertexCenteredField(Eint Num) {
+int grid::ComputeVertexCenteredField(int Num) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
@@ -37,7 +37,7 @@ Eint grid::ComputeVertexCenteredField(Eint Num) {
 
   /* declarations */
 
-  Eint i, j, k, index, dim, size = 1;
+  int i, j, k, index, dim, size = 1;
 
   /* Error Check */
 
@@ -54,8 +54,8 @@ Eint grid::ComputeVertexCenteredField(Eint Num) {
 
   InterpolatedField[Num] = new Real[size];
 
-  Eint ci = 0;
-  Eint vi[8];
+  int ci = 0;
+  int vi[8];
 
   if (GridRank == 1)
     for (i = 0; i <= (GridEndIndex[0] - GridStartIndex[0] + 1); i++)
@@ -89,14 +89,13 @@ Eint grid::ComputeVertexCenteredField(Eint Num) {
 
 /***********************************************************************/
 
-Real grid::ComputeInterpolatedValue(Eint Num, Eint vci, Eint vcj, Eint vck, Real mx, Real my,
-                                    Real mz) {
+Real grid::ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, Real mx, Real my, Real mz) {
   if (InterpolatedField[Num] == NULL)
 
     return FLOAT_UNDEFINED;
 
   Real *vc = InterpolatedField[Num];
-  Eint index, vi[8];
+  int index, vi[8];
   index = VCGRIDINDEX(vci, vcj, vck);
   this->NeighborVertexIndices(index, vi);
 
@@ -108,7 +107,7 @@ Real grid::ComputeInterpolatedValue(Eint Num, Eint vci, Eint vcj, Eint vck, Real
 
 /************************************************************************/
 
-Eint grid::NeighborIndices(Eint index, Eint vi[]) {
+int grid::NeighborIndices(int index, int vi[]) {
   vi[0] = index;                                        // BOTTOM-SW (ORIGIN)
   vi[1] = index + 1;                                    // BOTTOM-SE (i+1,j,k)
   vi[2] = index + GridDimension[0];                     // BOTTOM-NW (i,j+1,k)
@@ -123,8 +122,8 @@ Eint grid::NeighborIndices(Eint index, Eint vi[]) {
 
 /************************************************************************/
 
-Eint grid::NeighborVertexIndices(Eint index, Eint vi[]) {
-  Eint dim, vcdim[MAX_DIMENSION];
+int grid::NeighborVertexIndices(int index, int vi[]) {
+  int dim, vcdim[MAX_DIMENSION];
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     vcdim[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 2;
 

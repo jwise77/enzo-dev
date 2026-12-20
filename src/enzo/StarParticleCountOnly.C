@@ -30,8 +30,8 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]) {
-  Eint level, LocalNumberOfStars;
+int StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]) {
+  int level, LocalNumberOfStars;
   Real LocalMinLifetime;
   LevelHierarchyEntry *Temp;
 

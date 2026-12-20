@@ -29,18 +29,18 @@
 
 //  Function prototypes
 
-Eint FastFourierTransformSGIMATH(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                                 Eint direction, Eint type);
-Eint FastFourierTransformSUNMATH(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                                 Eint direction, Eint type);
-Eint FastFourierTransformIBMMATH(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                                 Eint direction, Eint type);
+int FastFourierTransformSGIMATH(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                int direction, int type);
+int FastFourierTransformSUNMATH(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                int direction, int type);
+int FastFourierTransformIBMMATH(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                int direction, int type);
 
-Eint FastFourierTransformPrepareComplex(Real *buffer, Eint Rank, Eint DimensionReal[],
-                                        Eint Dimension[], Eint direction, Eint type);
+int FastFourierTransformPrepareComplex(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                                       int direction, int type);
 
-Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                          Eint direction, Eint type) {
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                         int direction, int type) {
 #if defined(IRIS4) && defined(SGI_MATH)
 
   /* Use SGI's library routines. */

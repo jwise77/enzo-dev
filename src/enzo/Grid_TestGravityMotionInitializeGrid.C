@@ -24,7 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::TestGravityMotionInitializeGrid(Real InitialVelocity) {
+int grid::TestGravityMotionInitializeGrid(Real InitialVelocity) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber)
@@ -32,7 +32,7 @@ Eint grid::TestGravityMotionInitializeGrid(Real InitialVelocity) {
 
   /* declarations */
 
-  Eint dim, i, NumberOfNewParticles = 1;
+  int dim, i, NumberOfNewParticles = 1;
 
   /* Set particles. */
 

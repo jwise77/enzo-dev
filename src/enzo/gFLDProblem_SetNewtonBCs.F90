@@ -37,7 +37,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 !                     0->periodic
 !                     1->Dirichlet
 !                     2->Neumann
-!     *{l,r}face - INTG_PREC flag denoting whether direction/face
+!     *{l,r}face - integer(kind=4) flag denoting whether direction/face
 !                  is external to the domain (0->int, 1->ext)
 !
 !     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
@@ -62,10 +62,10 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, BCyL, BCyR, ylface, yrface, x1s, x1e
-  INTG_PREC, intent(in) :: Nz, NGzl, NGzr, BCzL, BCzR, zlface, zrface, x2s, x2e
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, BCyL, BCyR, ylface, yrface, x1s, x1e
+  integer(kind=4), intent(in) :: Nz, NGzl, NGzr, BCzL, BCzR, zlface, zrface, x2s, x2e
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy, dz
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
@@ -75,7 +75,7 @@ subroutine gFLDProblem_SetNewtonBCs_3D(matentries, rhsentries, a, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j, k
+  integer(kind=4) :: i, j, k
   R_PREC :: dxa, dya, dza
 !=======================================================================
 
@@ -266,7 +266,7 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
 !                     0->periodic
 !                     1->Dirichlet
 !                     2->Neumann
-!     *{l,r}face - INTG_PREC flag denoting whether direction/face
+!     *{l,r}face - integer(kind=4) flag denoting whether direction/face
 !                  is external to the domain (0->int, 1->ext)
 !
 !     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
@@ -291,9 +291,9 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
-  INTG_PREC, intent(in) :: Ny, NGyl, NGyr, BCyL, BCyR, ylface, yrface, x1s, x1e
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
+  integer(kind=4), intent(in) :: Ny, NGyl, NGyr, BCyL, BCyR, ylface, yrface, x1s, x1e
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx, dy
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
@@ -302,7 +302,7 @@ subroutine gFLDProblem_SetNewtonBCs_2D(matentries, rhsentries, a, &
 
 !--------------
 ! locals
-  INTG_PREC :: i, j
+  integer(kind=4) :: i, j
   R_PREC :: dxa, dya
 
 !=======================================================================
@@ -427,7 +427,7 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
 !                     0->periodic
 !                     1->Dirichlet
 !                     2->Neumann
-!     *{l,r}face - INTG_PREC flag denoting whether direction/face
+!     *{l,r}face - integer(kind=4) flag denoting whether direction/face
 !                  is external to the domain (0->int, 1->ext)
 !
 !     Note: the vector inputs are of size (Nx + NGxl + NGxr) in
@@ -452,8 +452,8 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
 
 !--------------
 ! argument declarations
-  INTG_PREC, intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
-  INTG_PREC, intent(out) :: ier
+  integer(kind=4), intent(in) :: Nx, NGxl, NGxr, BCxL, BCxR, xlface, xrface, x0s, x0e
+  integer(kind=4), intent(out) :: ier
   P_PREC, intent(in) :: a
   R_PREC, intent(in) :: dx
   R_PREC, intent(in) :: aUnits, LenUnits, ErUnits
@@ -462,7 +462,7 @@ subroutine gFLDProblem_SetNewtonBCs_1D(matentries, rhsentries, a, &
 
 !--------------
 ! locals
-  INTG_PREC :: i
+  integer(kind=4) :: i
   R_PREC :: dxa
 
 !=======================================================================

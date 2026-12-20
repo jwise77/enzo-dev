@@ -38,15 +38,15 @@
 
 /* function prototypes */
 
-void ParticleMergeSmallToBig(ParticleEntry *List, const Eint &Size, const Real &MergeMass,
-                             const FLOAT &MergeDistance, Eint *Flag, Eint &GroupSize);
-void ParticleMergeSmallGroup(ParticleEntry *List, const Eint &Size, const Real &MergeMass,
-                             const FLOAT &MergeDistance, Eint *Flag, Eint &GroupSize);
-void MergeToNewList(ParticleEntry *List, const Eint &Size, Eint *Flag, const Eint &NewSize,
+void ParticleMergeSmallToBig(ParticleEntry *List, const int &Size, const Real &MergeMass,
+                             const FLOAT &MergeDistance, int *Flag, int &GroupSize);
+void ParticleMergeSmallGroup(ParticleEntry *List, const int &Size, const Real &MergeMass,
+                             const FLOAT &MergeDistance, int *Flag, int &GroupSize);
+void MergeToNewList(ParticleEntry *List, const int &Size, int *Flag, const int &NewSize,
                     ParticleEntry *NewList);
-Eint CheckMergeFlagList(ParticleEntry *List, const Eint &Size, Eint *Flag, const Eint &GroupSize,
-                        const double &MassUnits);
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], Eint NumberOfGrids);
+int CheckMergeFlagList(ParticleEntry *List, const int &Size, int *Flag, const int &GroupSize,
+                       const double &MassUnits);
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
 Real ReturnCPUTime();
 double ReturnWallTime();
 
@@ -54,13 +54,13 @@ double ReturnWallTime();
 static MPI_Datatype MPI_ParticleEntry;
 #endif
 
-Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids) {
+int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
   //printf("CommunicationMergeStarParticle running......................\n");
 #ifdef USE_MPI
 
   /* count particles on this processor */
 
-  Eint i, dim, grid;
+  int i, dim, grid;
   std::int32_t ParticlesToSend = 0;
 
   for (grid = 0; grid < NumberOfGrids; grid++) {
@@ -75,10 +75,10 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
   if (ParticlesToSend > 0) {
     SendList = new ParticleEntry[ParticlesToSend];
 
-    Eint c = 0;
+    int c = 0;
     for (grid = 0; grid < NumberOfGrids; grid++) {
       if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-        Eint np = Grids[grid]->GridData->ReturnParticleEntry(&SendList[c]);
+        int np = Grids[grid]->GridData->ReturnParticleEntry(&SendList[c]);
         c += np;
       }
     }
@@ -90,7 +90,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
   //     ParticlePartialList[i].Mass, ParticlePartialList[i].Position[0],
   //     ParticlePartialList[i].Velocity[0], ParticlePartialList[i].Attribute[0]);
 
-  static Eint FirstTimeCalled = TRUE;
+  static int FirstTimeCalled = TRUE;
 
   /* define a MPI type for ParticleEntry */
 
@@ -106,7 +106,7 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
 
   MPI_Allgather(&ParticlesToSend, 1, MPI_INT, SendListCount, 1, MPI_INT, MPI_COMM_WORLD);
 
-  Eint NumberOfSharedParticles = 0;
+  int NumberOfSharedParticles = 0;
   for (i = 0; i < NumberOfProcessors; i++)
     NumberOfSharedParticles += SendListCount[i];
 
@@ -159,10 +159,10 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
   //  printf("\n CMSP: SinkMergeDistance = %" GSYM", SinkMergeMass = %" GSYM", MassUnits = %" GSYM"\n \n",
   //	 SinkMergeDistance, SinkMergeMass, MassUnits);
 
-  Eint *MergeFlagList = new Eint[NumberOfSharedParticles];  // group ID of every merged particle
+  int *MergeFlagList = new int[NumberOfSharedParticles];  // group ID of every merged particle
   for (i = 0; i < NumberOfSharedParticles; i++)
     MergeFlagList[i] = -1;  // default is not merged
-  Eint NumberOfGroups = 0;
+  int NumberOfGroups = 0;
 
   /* first, merge small particles to big ones */
   //printf("Merge small particles to big ones \n");
@@ -191,8 +191,8 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
 
   /* add new merged particles to the grids */
 
-  Eint *PartialAdded = new Eint[NumberOfGroups];  // flag whether a group is merged
-  Eint *TotalAdded = new Eint[NumberOfGroups];
+  int *PartialAdded = new int[NumberOfGroups];  // flag whether a group is merged
+  int *TotalAdded = new int[NumberOfGroups];
   for (i = 0; i < NumberOfGroups; i++)
     PartialAdded[i] = 0;
 
@@ -215,14 +215,14 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
 
   /* communicate to check whether all the particles are added */
 
-  MPI_Allreduce(PartialAdded, TotalAdded, NumberOfGroups, enzo::mpi_type<Eint>(), MPI_SUM,
+  MPI_Allreduce(PartialAdded, TotalAdded, NumberOfGroups, enzo::mpi_type<int>(), MPI_SUM,
                 MPI_COMM_WORLD);
 
-  Eint total = 0;
+  int total = 0;
   for (i = 0; i < NumberOfGroups; i++)
     total += TotalAdded[i];
 
-  Eint Rank, closest, Dims[MAX_DIMENSION];
+  int Rank, closest, Dims[MAX_DIMENSION];
   FLOAT Left[MAX_DIMENSION], Right[MAX_DIMENSION];
   bool found;
   Real r2, r2min, dx[MAX_DIMENSION];
@@ -302,9 +302,9 @@ Eint CommunicationMergeStarParticle(HierarchyEntry *Grids[], Eint NumberOfGrids)
   return SUCCESS;
 }
 
-Eint CheckMergeFlagList(ParticleEntry *List, const Eint &Size, Eint *Flag, const Eint &GroupSize,
-                        const double &MassUnits) {
-  Eint i, group;
+int CheckMergeFlagList(ParticleEntry *List, const int &Size, int *Flag, const int &GroupSize,
+                       const double &MassUnits) {
+  int i, group;
   for (group = 0; group < GroupSize; group++) {
     enzo::print("group {} ", group);
     for (i = 0; i < Size; i++) {

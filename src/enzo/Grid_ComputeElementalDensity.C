@@ -42,12 +42,12 @@
 
 /* function prototypes */
 
-static Eint Type6TableRead = FALSE;
+static int Type6TableRead = FALSE;
 static Real *Type6LookupTable = NULL, *Type6TableDensity = NULL, *Type6TableTemperature = NULL;
-static Eint Type6TableSize[2] = {0, 0};
+static int Type6TableSize[2] = {0, 0};
 
 namespace {
-Eint ParseElementalDensityTable(std::string_view text) {
+int ParseElementalDensityTable(std::string_view text) {
   enzo::MemoryLineReader reader(text);
   Real DummyFloat = 0.0;
 
@@ -67,8 +67,8 @@ Eint ParseElementalDensityTable(std::string_view text) {
   Type6TableDensity = new Real[Type6TableSize[0]];
   Type6TableTemperature = new Real[Type6TableSize[1]];
   Type6LookupTable = new Real[Type6TableSize[0] * Type6TableSize[1]];
-  for (Eint n = 0, j = 0; j < Type6TableSize[1]; j++)
-    for (Eint i = 0; i < Type6TableSize[0]; i++, n++)
+  for (int n = 0, j = 0; j < Type6TableSize[1]; j++)
+    for (int i = 0; i < Type6TableSize[0]; i++, n++)
       if (reader.scan_tokens(Type6TableDensity[i], Type6TableTemperature[j], Type6LookupTable[n],
                              DummyFloat) != 4) {
         ENZO_VFAIL("Error reading table {} {}\n", i, j)
@@ -78,7 +78,7 @@ Eint ParseElementalDensityTable(std::string_view text) {
 }
 }  // namespace
 
-Eint InitializeElementalDensityTable() {
+int InitializeElementalDensityTable() {
   if (Type6TableRead == TRUE) {
     return SUCCESS;
   }
@@ -126,7 +126,7 @@ Real FeXXVILookupTable[] = {7.10, 4.891, 7.20, 3.523, 7.30, 2.620, 7.40, 1.964, 
                             8.10, 0.355, 8.20, 0.405, 8.30, 0.482, 8.40, 0.574, 8.50, 0.675,
                             8.60, 0.780, 8.70, 0.891, 8.80, 0.999, 8.90, 1.105, 9.00, 1.208};
 
-Eint ElementalTableSizes[6] = {
+int ElementalTableSizes[6] = {
     sizeof(OVIILookupTable) / (2 * sizeof(Real)),   sizeof(OVIIILookupTable) / (2 * sizeof(Real)),
     sizeof(SiXIIILookupTable) / (2 * sizeof(Real)), sizeof(SiXIVLookupTable) / (2 * sizeof(Real)),
     sizeof(FeXXVLookupTable) / (2 * sizeof(Real)),  sizeof(FeXXVILookupTable) / (2 * sizeof(Real))};
@@ -136,7 +136,7 @@ Eint ElementalTableSizes[6] = {
 
 Real ElementalBaseAbundance[7] = {8.53e-4, 8.53e-4, 3.58e-5, 3.58e-5, 3.23e-5, 3.23e-5, 8.53e-4};
 
-Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, Eint Type) {
+int grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, int Type) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
@@ -149,8 +149,8 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
   /* Compute the size of the fields. */
 
-  Eint DensNum, i, size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int DensNum, i, size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   /* Find Density, if possible. */
@@ -161,7 +161,7 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
   /* Find metallicity field and set flag. */
 
-  Eint MetallicityField = FALSE, MetalNum;
+  int MetallicityField = FALSE, MetalNum;
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) != -1)
     MetallicityField = TRUE;
   else
@@ -179,7 +179,7 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
   /* Set lookup table pointer and size. */
 
   const Real *table1d = NULL;
-  Eint npts1d = 0;
+  int npts1d = 0;
 
   switch (Type) {
     case 0:
@@ -227,7 +227,7 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
   Real fh = 0.76, ConvertToNumberDensity = DensityUnits / mh;
   Real nElement, nH, LogFraction, Metallicity, Fraction, deld = 0.0, delt = 0.0, logd, logt, dd, dt;
-  Eint ilogd, ilogt;
+  int ilogd, ilogt;
 
   if (Type < 6) {
     delt = table1d[2] - table1d[0];
@@ -269,8 +269,8 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
         logt = enzo::min(enzo::max(logt, Type6TableTemperature[0]),
                          Type6TableTemperature[Type6TableSize[1] - 1]);
 
-        ilogt = Eint((logt - Type6TableTemperature[0]) / delt);
-        ilogt = enzo::max(Eint(0), enzo::min(ilogt, Type6TableSize[1] - 2));
+        ilogt = int((logt - Type6TableTemperature[0]) / delt);
+        ilogt = enzo::max(int(0), enzo::min(ilogt, Type6TableSize[1] - 2));
 
         dt = (logt - Type6TableTemperature[ilogt]) / delt;
 
@@ -280,8 +280,8 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
         logd = enzo::min(enzo::max(logd, Type6TableDensity[0]),
                          Type6TableDensity[Type6TableSize[0] - 1]);
 
-        ilogd = Eint((logd - Type6TableDensity[0]) / deld);
-        ilogd = enzo::max(Eint(0), enzo::min(ilogd, Type6TableSize[0] - 2));
+        ilogd = int((logd - Type6TableDensity[0]) / deld);
+        ilogd = enzo::max(int(0), enzo::min(ilogd, Type6TableSize[0] - 2));
 
         dd = (logd - Type6TableDensity[ilogd]) / deld;
 
@@ -297,8 +297,8 @@ Eint grid::ComputeElementalDensity(Real *temperature, Real *elemental_density, E
 
         logt = enzo::min(enzo::max(logt, table1d[0]), table1d[2 * (npts1d - 1)]);
 
-        ilogt = Eint((logt - table1d[0]) / delt);
-        ilogt = enzo::max(Eint(0), enzo::min(ilogt, npts1d - 2));
+        ilogt = int((logt - table1d[0]) / delt);
+        ilogt = enzo::max(int(0), enzo::min(ilogt, npts1d - 2));
 
         dt = (logt - table1d[2 * ilogt]) / delt;
 

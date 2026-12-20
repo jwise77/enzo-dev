@@ -22,7 +22,7 @@ c------------------------------------------------------------------------
 c------------------------------------------------------------------------
 
         R_PREC mass, luminosity, lifetime
-        INTG_PREC idx
+        integer(kind=4) idx
 
         R_PREC minmass, maxmass
         parameter (minmass=5, maxmass=1000)
@@ -538,8 +538,8 @@ c------------------------------------------------------------------------
           luminosity = lumtable(995)
           lifetime = lifetable(995)
         else
-          idx = min(995_IKIND, max(1_IKIND,
-     &         nint(mass - minmass, IKIND) + 1_IKIND))
+          idx = min(995, max(1,
+     &         nint(mass - minmass, 4) + 1))
           luminosity = lumtable(idx)
           lifetime = lifetable(idx)
         endif

@@ -39,9 +39,9 @@ Real gas_velocity(FLOAT r, FLOAT cdensity, FLOAT totaldmmass, FLOAT rs, FLOAT hs
 Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, FLOAT xpos,
                      FLOAT ypos, FLOAT zpos);
 
-Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Real RDTemperature,
-                                      Real RDDMConcentration, Real RDTotalDMMass,
-                                      Real RDCentralDensity, Real RDOuterRadius) {
+int grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Real RDTemperature,
+                                     Real RDDMConcentration, Real RDTotalDMMass,
+                                     Real RDCentralDensity, Real RDOuterRadius) {
   /* create fields */
 
   const enzo::init::FieldSchema schema =
@@ -69,10 +69,10 @@ Eint grid::RotatingDiskInitializeGrid(Real RDScaleRadius, Real RDScaleHeight, Re
 
   /* declarations */
 
-  Eint dim, i, j, k;
+  int dim, i, j, k;
   FLOAT density, velocity[MAX_DIMENSION], temperature;
   FLOAT x, y = 0, z = 0, velocity_mag;
-  Eint n = 0;
+  int n = 0;
 
   /* allocate memory for baryon fields */
 
@@ -177,7 +177,7 @@ Real average_density(FLOAT r, Real cdensity, Real rs, Real hs, FLOAT cellwidth, 
   // Routine samples density in r plane of grid and averages
   // Assumes all input units are code.
 
-  Eint i, points;
+  int i, points;
   double den, r1, nx, ny;
 
   points = 100;

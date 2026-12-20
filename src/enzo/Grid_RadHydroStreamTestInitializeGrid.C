@@ -31,14 +31,14 @@
 
 // function prototypes
 
-Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant,
-                                            Eint RadStreamDim, Eint RadStreamDir, Eint local) {
+int grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstant, int RadStreamDim,
+                                           int RadStreamDir, int local) {
 #ifdef TRANSFER
   //   if (debug)
   //     fprintf(stdout,"Entering grid::RadHydroStreamTestInitializeGrid routine\n");
 
   // determine whether data should be allocated/initialized or not
-  Eint NewData = TRUE;
+  int NewData = TRUE;
   if ((ParallelRootGridIO == TRUE) && (local == 0))
     NewData = FALSE;
 
@@ -50,13 +50,13 @@ Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstan
   const enzo::init::FieldSchema schema =
       enzo::init::BuildRadHydroFLDFieldSchema(false, false, false, false);
   this->ApplyFieldSchema(schema);
-  const Eint RhoNum = schema.find_or_zero(Density);
-  const Eint TENum = schema.find_or_zero(TotalEnergy);
-  const Eint IENum = schema.find_or_zero(InternalEnergy);
-  const Eint V0Num = schema.find_or_zero(Velocity1);
-  const Eint V1Num = schema.find_or_zero(Velocity2);
-  const Eint V2Num = schema.find_or_zero(Velocity3);
-  const Eint EgNum = schema.find_or_zero(RadiationFreq0);
+  const int RhoNum = schema.find_or_zero(Density);
+  const int TENum = schema.find_or_zero(TotalEnergy);
+  const int IENum = schema.find_or_zero(InternalEnergy);
+  const int V0Num = schema.find_or_zero(Velocity1);
+  const int V1Num = schema.find_or_zero(Velocity2);
+  const int V2Num = schema.find_or_zero(Velocity3);
+  const int EgNum = schema.find_or_zero(RadiationFreq0);
 
   // set the subgrid static flag (necessary??)
   SubgridsAreStatic = FALSE;  // no subgrids
@@ -81,8 +81,8 @@ Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstan
   }
 
   // compute size of fields
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   // allocate fields
@@ -95,7 +95,7 @@ Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstan
 
     // set fluid density, total energy, [internal energy,] velocities,
     // radiation energy, electron density, chemical species
-    Eint i, j, k;
+    int i, j, k;
     Real StBz = 5.6704e-5;
     Real IEConstant =
         1.0 / (Gamma - 1.0) / DEFAULT_MU * sqrt(sqrt((0.25 * clight * EgConstant / StBz)));
@@ -135,7 +135,7 @@ Eint grid::RadHydroStreamTestInitializeGrid(Real DensityConstant, Real EgConstan
     }
 
     // adjust Radiation Energy Density BC at streaming input edge
-    Eint idx;
+    int idx;
     if (RadStreamDim == 0) {
       if (RadStreamDir == 0) {
         if (GridLeftEdge[0] == DomainLeftEdge[0]) {

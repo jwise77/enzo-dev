@@ -46,7 +46,7 @@ void InsertStarAfter(Star *&Node, Star *&NewNode);
  *******************************/
 
 Star::Star(void) {
-  Eint dim;
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     pos[dim] = vel[dim] = delta_vel[dim] = accreted_angmom[dim] = 0.0;
   accretion_rate = NULL;
@@ -60,10 +60,10 @@ Star::Star(void) {
   AddedEmissivity = false;
 }
 
-Star::Star(grid *_grid, Eint _id, Eint _level) {
+Star::Star(grid *_grid, int _id, int _level) {
   assert(_id < _grid->NumberOfParticles);
 
-  Eint dim;
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -97,8 +97,8 @@ Star::Star(grid *_grid, Eint _id, Eint _level) {
   this->ConvertAllMassesToSolar();
 }
 
-Star::Star(StarBuffer *buffer, Eint n) {
-  Eint i;
+Star::Star(StarBuffer *buffer, int n) {
+  int i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
     pos[i] = buffer[n].pos[i];
@@ -138,7 +138,7 @@ Star::Star(StarBuffer *buffer, Eint n) {
 }
 
 Star::Star(StarBuffer buffer) {
-  Eint i;
+  int i;
   CurrentGrid = NULL;
   for (i = 0; i < MAX_DIMENSION; i++) {
     pos[i] = buffer.pos[i];
@@ -197,7 +197,7 @@ Star::~Star(void) {
  ***************/
 
 void Star::operator=(Star a) {
-  Eint i, dim;
+  int i, dim;
   //NextStar = a.NextStar;
   CurrentGrid = a.CurrentGrid;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -258,7 +258,7 @@ Star Star::operator+=(Star a) {
  **********************/
 
 Star *Star::copy(void) {
-  Eint i, dim;
+  int i, dim;
   Star *a = new Star;
   a->NextStar = NULL;
   a->PrevStar = NULL;
@@ -323,7 +323,7 @@ void Star::ConvertMassToSolar(void) {
 }
 
 void Star::Merge(Star a) {
-  Eint dim;
+  int dim;
   double ratio1, ratio2;
   ratio1 = Mass / (Mass + a.Mass);
   ratio2 = 1.0 - ratio1;
@@ -361,7 +361,7 @@ bool Star::MergableMBH(Star *a) {
 }
 
 Real Star::Separation2(Star a) {
-  Eint dim;
+  int dim;
   Real dr, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dr = pos[dim] - a.pos[dim];
@@ -381,7 +381,7 @@ Real Star::Separation(Star *a) {
 };
 
 Real Star::RelativeVelocity2(Star a) {
-  Eint dim;
+  int dim;
   Real dv, result = 0;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     dv = vel[dim] - a.vel[dim];
@@ -407,8 +407,8 @@ void Star::CopyToGrid() {
 
 void Star::UpdatePositionVelocity(void) {
   LCAPERF_START("star_UpdatePositionVelocity");
-  Eint i, dim;
-  Eint _id = -1;
+  int i, dim;
+  int _id = -1;
   if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
     CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     // Search for particle
@@ -427,8 +427,8 @@ void Star::UpdatePositionVelocity(void) {
   return;
 }
 
-void Star::CopyFromParticle(grid *_grid, Eint _id, Eint _level) {
-  Eint dim;
+void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
+  int dim;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     pos[dim] = _grid->ParticlePosition[dim][_id];
     vel[dim] = _grid->ParticleVelocity[dim][_id];
@@ -503,7 +503,7 @@ RadiationSourceEntry *Star::RadiationSourceInitialize(void) {
   source->CreationTime = BirthTime;
   source->AddedEmissivity = false;
   source->Position = new FLOAT[3];
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     if (IsDomainPeriodicAxis(dim) && pos[dim] < DomainLeftEdge[dim])
       source->Position[dim] = pos[dim] + DomainRightEdge[dim] - DomainLeftEdge[dim];
     else if (IsDomainPeriodicAxis(dim) && pos[dim] >= DomainRightEdge[dim])
@@ -519,8 +519,8 @@ RadiationSourceEntry *Star::RadiationSourceInitialize(void) {
      CONVERSION ROUTINES FROM/TO ARRAY BUFFERS
 **************************************************/
 
-void Star::StarListToBuffer(StarBuffer *&result, Eint n) {
-  Eint i, count = 0;
+void Star::StarListToBuffer(StarBuffer *&result, int n) {
+  int i, count = 0;
   Star *tmp = this;
   while (tmp != NULL) {
     for (i = 0; i < MAX_DIMENSION; i++) {
@@ -560,7 +560,7 @@ void Star::StarListToBuffer(StarBuffer *&result, Eint n) {
 }
 
 void Star::StarToBuffer(StarBuffer *result) {
-  Eint i;
+  int i;
   Star *tmp = this;
   for (i = 0; i < MAX_DIMENSION; i++) {
     result->pos[i] = tmp->pos[i];

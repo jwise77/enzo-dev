@@ -17,32 +17,32 @@
 class EnzoProblemType {
   /* These will be overridden in the public namespace by implementations */
  public:
-  virtual Eint InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                    TopGridData &MetaData) {
+  virtual int InitializeSimulation(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                   TopGridData &MetaData) {
     return SUCCESS;
   }
-  virtual Eint InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  virtual int InitializeFromRestart(HierarchyEntry &TopGrid, TopGridData &MetaData) {
     return SUCCESS;
   }
-  virtual Eint InitializeGrid(grid *thisgrid, HierarchyEntry &TopGrid, TopGridData &MetaData) {
+  virtual int InitializeGrid(grid *thisgrid, HierarchyEntry &TopGrid, TopGridData &MetaData) {
     return SUCCESS;
   }
-  Eint AddDataLabel(const char *FieldName);
+  int AddDataLabel(const char *FieldName);
 
  protected:
   //.. constructor
   EnzoProblemType();
   virtual ~EnzoProblemType() {}
-  Eint DataLabelCount;
+  int DataLabelCount;
 
-  grid *CreateNewUniformGrid(grid *ParentGrid, Eint Rank, Eint Dimensions[], FLOAT LeftEdge[],
-                             FLOAT RightEdge[], Eint NumParticles, Real UniformDensity,
+  grid *CreateNewUniformGrid(grid *ParentGrid, int Rank, int Dimensions[], FLOAT LeftEdge[],
+                             FLOAT RightEdge[], int NumParticles, Real UniformDensity,
                              Real UniformTotalEnergy, Real UniformInternalEnergy,
                              Real UniformVelocity[], Real UniformBField[]);
 
-  Eint InitializeUniformGrid(grid *thisgrid, Real UniformDensity, Real UniformTotalEnergy,
-                             Real UniformInternalEnergy, Real UniformVelocity[],
-                             Real UniformBField[]);
+  int InitializeUniformGrid(grid *thisgrid, Real UniformDensity, Real UniformTotalEnergy,
+                            Real UniformInternalEnergy, Real UniformVelocity[],
+                            Real UniformBField[]);
 
   void FinalizeGrids(HierarchyEntry **RefLevels, HierarchyEntry &TopGrid, TopGridData &MetaData);
 

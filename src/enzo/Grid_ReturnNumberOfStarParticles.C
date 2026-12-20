@@ -24,8 +24,8 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ReturnNumberOfStarParticles(void) {
-  Eint np = 0;
+int grid::ReturnNumberOfStarParticles(void) {
+  int np = 0;
   if (MyProcessorNumber == ProcessorNumber) {
     if (NumberOfParticles <= 0)
       return 0;
@@ -36,8 +36,8 @@ Eint grid::ReturnNumberOfStarParticles(void) {
 #ifdef _OPENMP
 #pragma omp parallel for if (use_omp) reduction(+ : np) schedule(static)
 #endif
-    for (Eint n = 0; n < NumberOfParticles; n++) {
-      const Eint abstype = enzo::abs(ParticleType[n]);
+    for (int n = 0; n < NumberOfParticles; n++) {
+      const int abstype = enzo::abs(ParticleType[n]);
       if (abstype == PARTICLE_TYPE_STAR ||
           (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH))
         np++;

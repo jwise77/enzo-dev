@@ -23,8 +23,8 @@
 namespace MPool {
 
 // For debugging (SetMemoryData)
-static const Eint FREED_MEMORY = 0xAA;
-static const Eint NEW_ALLOCATED_MEMORY = 0xFF;
+static const int FREED_MEMORY = 0xAA;
+static const int NEW_ALLOCATED_MEMORY = 0xFF;
 
 /******************************/
 /* CONSTRUCTOR AND DESTRUCTOR */

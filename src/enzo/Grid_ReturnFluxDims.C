@@ -25,14 +25,14 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::ReturnFluxDims(fluxes &Flux, Eint RefinementFactors[]) {
+int grid::ReturnFluxDims(fluxes &Flux, int RefinementFactors[]) {
   /* If the BoundaryFluxes structure doesn't exist yet, then create it. */
 
   if (BoundaryFluxes == NULL)
     this->PrepareBoundaryFluxes();
 
-  for (Eint i = 0; i < GridRank; i++)
-    for (Eint j = 0; j < GridRank; j++) {
+  for (int i = 0; i < GridRank; i++)
+    for (int j = 0; j < GridRank; j++) {
       Flux.LeftFluxStartGlobalIndex[i][j] = enzo::nint<std::int64_t>(
           BoundaryFluxes->LeftFluxStartGlobalIndex[i][j] / RefinementFactors[j]);
       Flux.LeftFluxEndGlobalIndex[i][j] = enzo::nint<std::int64_t>(
@@ -45,8 +45,8 @@ Eint grid::ReturnFluxDims(fluxes &Flux, Eint RefinementFactors[]) {
 
   /* set all to NULL for easier clean-up. */
 
-  for (Eint dim = 0; dim < MAX_DIMENSION; dim++)
-    for (Eint field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
+  for (int dim = 0; dim < MAX_DIMENSION; dim++)
+    for (int field = 0; field < MAX_NUMBER_OF_BARYON_FIELDS; field++) {
       Flux.LeftFluxes[field][dim] = NULL;
       Flux.RightFluxes[field][dim] = NULL;
     }

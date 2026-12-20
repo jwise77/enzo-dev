@@ -23,11 +23,11 @@
 #include "global_data.h"
 #include "CosmologyParameters.h"
 
-Eint InitializeCosmologyTable();
-Eint CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
+int InitializeCosmologyTable();
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
-Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
-  Eint i, OutputNumber;
+int CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
+  int i, OutputNumber;
   FLOAT CurrentRedshift, logaInitial, logaFinal;
   char line[MAX_LINE_LENGTH];
   std::unique_ptr<char[]> dummy(new char[MAX_LINE_LENGTH]());
@@ -58,7 +58,7 @@ Eint CosmologyReadParameters(FILE *fptr, FLOAT *StopTime, FLOAT *InitTime) {
   /* read input from file */
 
   while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
-    Eint ret = 0;
+    int ret = 0;
 
     /* read parameters */
 

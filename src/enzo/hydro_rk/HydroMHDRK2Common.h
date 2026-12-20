@@ -19,16 +19,15 @@ namespace rk {
 // Allocates dU from ScratchScope, runs the 3D sweep + source terms + primitive update,
 // falls back to zero-order LLF on failure, and updates max-density diagnostics on stage 2.
 template <bool IsMHD, bool IsSecondStep, typename GridT>
-Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint NumberOfBaryonFields,
-                    Eint GridRank, const Eint GridDimension[], Real dtFixed,
-                    fluxes *SubgridFluxes[], Eint NumberOfSubgrids, Eint level, Real **Prim,
-                    const char *stage_tag) {
-  const Eint neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
-  const Eint ntotal = neq + NSpecies + NColor;
+int RunRK2StageCPU(GridT *g, Real *BaryonField[], int FieldType[], int NumberOfBaryonFields,
+                   int GridRank, const int GridDimension[], Real dtFixed, fluxes *SubgridFluxes[],
+                   int NumberOfSubgrids, int level, Real **Prim, const char *stage_tag) {
+  const int neq = IsMHD ? NEQ_MHD : NEQ_HYDRO;
+  const int ntotal = neq + NSpecies + NColor;
 
-  Eint size = 1;
-  Eint activesize = 1;
-  for (Eint dim = 0; dim < GridRank; ++dim) {
+  int size = 1;
+  int activesize = 1;
+  for (int dim = 0; dim < GridRank; ++dim) {
     size *= GridDimension[dim];
     activesize *= (GridDimension[dim] - 2 * NumberOfGhostZones);
   }
@@ -37,7 +36,7 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
   Real **dU = scratch.alloc<Real *>(static_cast<std::size_t>(ntotal));
   Real *dU_buf = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(ntotal) *
                                             static_cast<std::size_t>(activesize));
-  for (Eint field = 0; field < ntotal; ++field) {
+  for (int field = 0; field < ntotal; ++field) {
     dU[field] = dU_buf + static_cast<std::size_t>(field) * static_cast<std::size_t>(activesize);
   }
 
@@ -53,7 +52,7 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
   const Real c1 = IsSecondStep ? static_cast<Real>(0.5) : static_cast<Real>(1.0);
   const Real c2 = IsSecondStep ? static_cast<Real>(0.5) : static_cast<Real>(1.0);
 
-  auto eval_step = [&](Eint fallback) -> Eint {
+  auto eval_step = [&](int fallback) -> int {
     if constexpr (IsMHD) {
       if (g->MHD3D(Prim, dU, dtFixed, SubgridFluxes, NumberOfSubgrids, 0.5,
                    MinimumSupportEnergyCoefficient, fallback) == FAIL) {
@@ -70,7 +69,7 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
     return SUCCESS;
   };
 
-  auto update_prim = [&]() -> Eint {
+  auto update_prim = [&]() -> int {
     if constexpr (IsMHD) {
       return g->UpdateMHDPrim(dU, c1, c2);
     } else {
@@ -85,8 +84,8 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
   if (update_prim() == FAIL) {
     enzo::print(stderr, "{}: Falling back to zero order\n", stage_tag);
     g->CopyOldBaryonFieldToBaryonField();
-    for (Eint ns = neq; ns < ntotal; ++ns) {
-      for (Eint n = 0; n < size; ++n) {
+    for (int ns = neq; ns < ntotal; ++ns) {
+      for (int n = 0; n < size; ++n) {
         Prim[ns][n] /= Prim[iden][n];
       }
     }
@@ -107,7 +106,7 @@ Eint RunRK2StageCPU(GridT *g, Real *BaryonField[], Eint FieldType[], Eint Number
   return SUCCESS;
 }
 
-inline Eint ComputeSpeciesRenormCount() noexcept {
+inline int ComputeSpeciesRenormCount() noexcept {
   if (MixSpeciesAndColors) {
     return NSpecies + NColor;
   }
@@ -126,11 +125,11 @@ inline Eint ComputeSpeciesRenormCount() noexcept {
   }
 }
 
-inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, Eint neq,
-                                        Eint activesize, const Eint GridDimension[],
-                                        const Eint GridStartIndex[], const Eint GridEndIndex[],
+inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, int neq,
+                                        int activesize, const int GridDimension[],
+                                        const int GridStartIndex[], const int GridEndIndex[],
                                         Real c1, Real c2, enzo::ScratchScope &scratch) {
-  const Eint nspecies_renorm = ComputeSpeciesRenormCount();
+  const int nspecies_renorm = ComputeSpeciesRenormCount();
   Real *D = nullptr;
   Real *sum = nullptr;
   const Real SmallX = 1e-20;
@@ -140,12 +139,12 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
     sum = scratch.alloc_zeroed<Real>(static_cast<std::size_t>(activesize));
   }
 
-  for (Eint field = neq; field < neq + nspecies_renorm; ++field) {
-    Eint n = 0;
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-        Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
+  for (int field = neq; field < neq + nspecies_renorm; ++field) {
+    int n = 0;
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+        int igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
           Prim[field][igrid] = c1 * OldPrim[field][igrid] +
                                (1 - c1) * Prim[field][igrid] * Prim[iden][igrid] +
                                c2 * dU[field][n];
@@ -158,12 +157,12 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
   }
 
   if (NoMultiSpeciesButColors != 1) {
-    for (Eint field = neq; field < neq + nspecies_renorm; ++field) {
-      Eint n = 0;
-      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-        for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-          Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
+    for (int field = neq; field < neq + nspecies_renorm; ++field) {
+      int n = 0;
+      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+        for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+          int igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+          for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
             const Real val = (D[n] > Real(0.0)) ? (Prim[field][igrid] / D[n]) : SmallX;
             Prim[field][igrid] = enzo::min(Real(1.0), enzo::max(val, SmallX));
             sum[n] += Prim[field][igrid];
@@ -172,12 +171,12 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
       }
     }
 
-    for (Eint field = neq; field < neq + nspecies_renorm; ++field) {
-      Eint n = 0;
-      for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-        for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-          Eint igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
-          for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
+    for (int field = neq; field < neq + nspecies_renorm; ++field) {
+      int n = 0;
+      for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+        for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+          int igrid = (k * GridDimension[1] + j) * GridDimension[0] + GridStartIndex[0];
+          for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n, ++igrid) {
             if (sum[n] > Real(0.0)) {
               Prim[field][igrid] /= sum[n];
             }
@@ -188,38 +187,38 @@ inline void UpdateAndRenormalizeSpecies(Real **Prim, Real **OldPrim, Real **dU, 
   }
 }
 
-inline void ConvertSpeciesMassFractionsToDensity(Real **Prim, Eint neq, Eint size) {
+inline void ConvertSpeciesMassFractionsToDensity(Real **Prim, int neq, int size) {
   if (NoMultiSpeciesButColors == 1) {
     return;
   }
-  for (Eint field = neq; field < neq + NSpecies + NColor; ++field) {
-    for (Eint n = 0; n < size; ++n) {
+  for (int field = neq; field < neq + NSpecies + NColor; ++field) {
+    for (int n = 0; n < size; ++n) {
       Prim[field][n] *= Prim[iden][n];
     }
   }
 }
 
-inline void AddCartesianDualEnergyPdV(Real *BaryonField[], Real **dU, Eint DensNum, Eint GENum,
-                                      Eint Vel1Num, Eint Vel2Num, Eint Vel3Num, Eint GridRank,
-                                      const Eint GridDimension[], const Eint GridStartIndex[],
-                                      const Eint GridEndIndex[], FLOAT *CellWidth[], Real dtFixed,
+inline void AddCartesianDualEnergyPdV(Real *BaryonField[], Real **dU, int DensNum, int GENum,
+                                      int Vel1Num, int Vel2Num, int Vel3Num, int GridRank,
+                                      const int GridDimension[], const int GridStartIndex[],
+                                      const int GridEndIndex[], FLOAT *CellWidth[], Real dtFixed,
                                       FLOAT a, Real min_coeff) {
   const FLOAT dtdx = 0.5 * dtFixed / CellWidth[0][0] / a;
   const FLOAT dtdy = (GridRank > 1) ? 0.5 * dtFixed / CellWidth[1][0] / a : 0.0;
   const FLOAT dtdz = (GridRank > 2) ? 0.5 * dtFixed / CellWidth[2][0] / a : 0.0;
   Real p = 0.0, h, cs, dpdrho, dpde;
-  Eint n = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
-        const Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
-        const Eint ip1 = igrid + 1;
-        const Eint im1 = igrid - 1;
-        const Eint jp1 = (GridRank > 1) ? i + GridDimension[0] * (j + 1 + k * GridDimension[1]) : 0;
-        const Eint jm1 = (GridRank > 1) ? i + GridDimension[0] * (j - 1 + k * GridDimension[1]) : 0;
-        const Eint kp1 =
+  int n = 0;
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
+        const int igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+        const int ip1 = igrid + 1;
+        const int im1 = igrid - 1;
+        const int jp1 = (GridRank > 1) ? i + GridDimension[0] * (j + 1 + k * GridDimension[1]) : 0;
+        const int jm1 = (GridRank > 1) ? i + GridDimension[0] * (j - 1 + k * GridDimension[1]) : 0;
+        const int kp1 =
             (GridRank > 2) ? i + GridDimension[0] * (j + (k + 1) * GridDimension[1]) : 0;
-        const Eint km1 =
+        const int km1 =
             (GridRank > 2) ? i + GridDimension[0] * (j + (k - 1) * GridDimension[1]) : 0;
         const Real divVdt = dtdx * (BaryonField[Vel1Num][ip1] - BaryonField[Vel1Num][im1]) +
                             dtdy * (BaryonField[Vel2Num][jp1] - BaryonField[Vel2Num][jm1]) +
@@ -234,15 +233,14 @@ inline void AddCartesianDualEnergyPdV(Real *BaryonField[], Real **dU, Eint DensN
 }
 
 inline void AddGravitySourceTerms(Real *BaryonField[], Real *AccelerationField[], Real **dU,
-                                  Eint DensNum, Eint Vel1Num, Eint Vel2Num, Eint Vel3Num,
-                                  Eint GridRank, const Eint GridDimension[],
-                                  const Eint GridStartIndex[], const Eint GridEndIndex[],
-                                  Real dtFixed) {
-  Eint n = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
-        const Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+                                  int DensNum, int Vel1Num, int Vel2Num, int Vel3Num, int GridRank,
+                                  const int GridDimension[], const int GridStartIndex[],
+                                  const int GridEndIndex[], Real dtFixed) {
+  int n = 0;
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
+        const int igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         const Real rho = BaryonField[DensNum][igrid];
         const Real gx = AccelerationField[0][igrid];
         const Real gy = (GridRank > 1) ? AccelerationField[1][igrid] : static_cast<Real>(0);
@@ -259,16 +257,16 @@ inline void AddGravitySourceTerms(Real *BaryonField[], Real *AccelerationField[]
   }
 }
 
-inline void AddDrivingSourceTerms(Real *BaryonField[], Real **dU, Eint DensNum, Eint Vel1Num,
-                                  Eint Vel2Num, Eint Vel3Num, Eint Drive1Num, Eint Drive2Num,
-                                  Eint Drive3Num, const Eint GridDimension[],
-                                  const Eint GridStartIndex[], const Eint GridEndIndex[],
+inline void AddDrivingSourceTerms(Real *BaryonField[], Real **dU, int DensNum, int Vel1Num,
+                                  int Vel2Num, int Vel3Num, int Drive1Num, int Drive2Num,
+                                  int Drive3Num, const int GridDimension[],
+                                  const int GridStartIndex[], const int GridEndIndex[],
                                   Real dtFixed) {
-  Eint n = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
-        const Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+  int n = 0;
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
+        const int igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         const Real rho = BaryonField[DensNum][igrid];
         const Real drivex = BaryonField[Drive1Num][igrid];
         const Real drivey = BaryonField[Drive2Num][igrid];
@@ -289,18 +287,17 @@ inline void AddDrivingSourceTerms(Real *BaryonField[], Real **dU, Eint DensNum, 
   }
 }
 
-inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
-                                      Eint NumberOfBaryonFields, Real **dU, Eint GridRank,
-                                      const Eint GridDimension[], const Eint GridStartIndex[],
-                                      const Eint GridEndIndex[], FLOAT *CellLeftEdge[],
+inline void AddShearingBoxSourceTerms(Real *BaryonField[], int FieldType[],
+                                      int NumberOfBaryonFields, Real **dU, int GridRank,
+                                      const int GridDimension[], const int GridStartIndex[],
+                                      const int GridEndIndex[], FLOAT *CellLeftEdge[],
                                       FLOAT *CellWidth[], Real dtFixed) {
-  const Eint iden_field = FindField(Density, FieldType, NumberOfBaryonFields);
-  const Eint ivx_field = FindField(Velocity1, FieldType, NumberOfBaryonFields);
-  const Eint ivy_field = FindField(Velocity2, FieldType, NumberOfBaryonFields);
-  const Eint ivz_field =
-      (GridRank == 3) ? FindField(Velocity3, FieldType, NumberOfBaryonFields) : 0;
+  const int iden_field = FindField(Density, FieldType, NumberOfBaryonFields);
+  const int ivx_field = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+  const int ivy_field = FindField(Velocity2, FieldType, NumberOfBaryonFields);
+  const int ivz_field = (GridRank == 3) ? FindField(Velocity3, FieldType, NumberOfBaryonFields) : 0;
 
-  const Eint indexNumbers[3] = {iS1, iS2, iS3};
+  const int indexNumbers[3] = {iS1, iS2, iS3};
   Real A[3] = {0, 0, 0};
   A[ShearingOtherDirection] = AngularVelocity;
 
@@ -309,11 +306,11 @@ inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
   const Real lengthz =
       (GridRank == 3) ? (DomainRightEdge[2] - DomainLeftEdge[2]) : static_cast<Real>(0.0);
 
-  Eint n = 0;
-  for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
-    for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
-      for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
-        const Eint igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
+  int n = 0;
+  for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; ++k) {
+    for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; ++j) {
+      for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; ++i, ++n) {
+        const int igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         const Real rho = BaryonField[iden_field][igrid];
         FLOAT xPos[3];
         xPos[0] = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - lengthx / 2.0;
@@ -344,8 +341,8 @@ inline void AddShearingBoxSourceTerms(Real *BaryonField[], Eint FieldType[],
 }
 
 template <bool IsMHD, typename GridT>
-Eint AddSGSSourceTerms(GridT *g, Real *BaryonField[], Real **dU, Eint Vel1Num, Eint Vel2Num,
-                       Eint Vel3Num, Eint B1Num, Eint B2Num, Eint B3Num, const char *caller) {
+int AddSGSSourceTerms(GridT *g, Real *BaryonField[], Real **dU, int Vel1Num, int Vel2Num,
+                      int Vel3Num, int B1Num, int B2Num, int B3Num, const char *caller) {
   if (SGSFilterWidth > 1.0) {
     if (g->SGSUtil_FilterFields() == FAIL) {
       enzo::print(stderr, "{}: Error in SGSUtil_FilterFields.\n", caller);
@@ -399,7 +396,7 @@ Eint AddSGSSourceTerms(GridT *g, Real *BaryonField[], Real **dU, Eint Vel1Num, E
   return SUCCESS;
 }
 
-inline Real EvalBarotropicTotalEnergy(Real rho, Real v2, Real b2_over_rho, Eint eos_type) {
+inline Real EvalBarotropicTotalEnergy(Real rho, Real v2, Real b2_over_rho, int eos_type) {
   Real p = 0.0, eint = 0.0, h = 0.0, cs = 0.0, dpdrho = 0.0, dpde = 0.0;
   EOS(p, rho, eint, h, cs, dpdrho, dpde, eos_type, 0);
   return eint + static_cast<Real>(0.5) * v2 + static_cast<Real>(0.5) * b2_over_rho;

@@ -29,10 +29,10 @@
 
 char TGOutputFileName[] = "TestGravityCheckResults.out";
 
-Eint TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]) {
+int TestGravityCheckResults(LevelHierarchyEntry *LevelArray[]) {
   /* declarations */
 
-  Eint level;
+  int level;
   FILE *fptr;
   char name[MAX_LINE_LENGTH], proc[MAX_TASK_TAG_SIZE];
 

@@ -170,10 +170,10 @@ c-----------------------------------------------------------------------
 c
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
-        INTG_PREC grid_id
-        INTG_PREC procnum
-        INTG_PREC ran1_init
+        integer(kind=4) nx, ny, nz, ibuff, nmax, np, level, imetal, imethod
+        integer(kind=4) grid_id
+        integer(kind=4) procnum
+        integer(kind=4) ran1_init
         R_PREC    d(nx,ny,nz), fHI(nx,ny,nz), temp(nx,ny,nz)
         R_PREC    u(nx,ny,nz), v(nx,ny,nz), w(nx,ny,nz)
         R_PREC    r(nx,ny,nz), metal(nx,ny,nz)
@@ -185,9 +185,9 @@ c
         R_PREC    up(nmax), vp(nmax), wp(nmax)
         R_PREC    mp(nmax), tdp(nmax), tcp(nmax), metalf(nmax)
 
-        INTG_PREC StochasticStarFormation
-        INTG_PREC UseSobolevColumn
-        INTG_PREC AssumeColdWarmPressureBalance
+        integer(kind=4) StochasticStarFormation
+        integer(kind=4) UseSobolevColumn
+        integer(kind=4) AssumeColdWarmPressureBalance
         R_PREC StarFormationEfficiency
         R_PREC StarFormationNumberDensityThreshold
         R_PREC StarFormationMinimumMass
@@ -205,7 +205,7 @@ c
 c
 c  Locals:
 c
-        INTG_PREC  i, j, k, n, ii
+        integer(kind=4)  i, j, k, n, ii
         R_PREC   m1
         R_PREC   starmass, starmass_in_Msun
         R_PREC   densthresh, timeconstant, gasfrac
@@ -683,7 +683,7 @@ c-----------------------------------------------------------------------
 c-----------------------------------------------------------------------
 c  Arguments
 c
-        INTG_PREC nx, ny, nz, i, j, k
+        integer(kind=4) nx, ny, nz, i, j, k
         R_PREC d(nx,ny,nz), fHI(nx,ny,nz)
         R_PREC dx, d1, x1
 c

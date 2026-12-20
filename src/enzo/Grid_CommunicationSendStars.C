@@ -31,10 +31,10 @@
 /* function prototypes */
 
 #ifdef USE_MPI
-static Eint FirstTimeCalled_GCSS = TRUE;
+static int FirstTimeCalled_GCSS = TRUE;
 static MPI_Datatype MPI_STAR;
 #endif /* USE_MPI */
-Star *StarBufferToList(StarBuffer *buffer, Eint n);
+Star *StarBufferToList(StarBuffer *buffer, int n);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
 void DeleteStarList(Star *&Node);
 
@@ -42,8 +42,8 @@ void DeleteStarList(Star *&Node);
    FromNumber particles counting from FromStart.  Place into ToGrid at
    particle number ToStart. If ToStart = -1, then add to end. */
 
-Eint grid::CommunicationSendStars(grid *ToGrid, Eint ToProcessor) {
-  Eint TransferSize;
+int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
+  int TransferSize;
   StarBuffer *buffer = NULL;
   Star *RecvStars = NULL;
   Star *cstar;

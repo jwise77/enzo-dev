@@ -30,15 +30,15 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-Eint FLDCorrectForImpulses(Eint field, LevelHierarchyEntry *LevelArray[], Eint level,
-                           Star *AllStars, FLOAT FLDTime, Real dtFLD);
+int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, Star *AllStars,
+                          FLOAT FLDTime, Real dtFLD);
 
-Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level, TopGridData *MetaData,
-                              Star *AllStars, ImplicitProblemABC *ImplicitSolver)
+int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                             Star *AllStars, ImplicitProblemABC *ImplicitSolver)
 
 {
   LevelHierarchyEntry *Temp;
-  Eint l, CallLevel = INT_UNDEFINED;
+  int l, CallLevel = INT_UNDEFINED;
   Real dtLocal, dtGrid;
   FLOAT LevelTime;
 
@@ -47,7 +47,7 @@ Eint RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], Eint level, Top
 
   /* Define which field we're calculating.  We should really have some
      logic to determine which one we're calculating. */
-  Eint FieldToCalculate = kdissH2I;
+  int FieldToCalculate = kdissH2I;
 
   /* 
      Determine whether we're the coarsest level that is

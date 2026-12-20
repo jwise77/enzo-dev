@@ -34,9 +34,8 @@
 /********************* PROTOTYPES *********************/
 
 Real gasdev();
-void Turbulence_Generator(Real **vel, Eint dim0, Eint dim1, Eint dim2, Eint ind, Real kmin,
-                          Real kmax, Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, Eint seed,
-                          bool normalize);
+void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,
+                          Real dk, FLOAT **LeftEdge, FLOAT **CellWidth, int seed, bool normalize);
 
 // Used to compute Bonner-Ebert density profile
 double BE(double r);
@@ -47,44 +46,44 @@ double Ang(double a1, double a2, double R, double r);
 double Maxwellian(double c_tilda, double vel_unit, double mu, double gamma);
 double ERF(double x);
 
-Eint ComputeRadialVelocity(Real density, double mass, Real r_init, double VelocityUnits,
-                           double LengthUnits, Real dm_velrot_corr, double radius_vr[], double Vr[],
-                           double exterior_rho[], Eint Npts);
+int ComputeRadialVelocity(Real density, double mass, Real r_init, double VelocityUnits,
+                          double LengthUnits, Real dm_velrot_corr, double radius_vr[], double Vr[],
+                          double exterior_rho[], int Npts);
 
 /*******************************************************/
 
-static Eint CollapseTestParticleCount = 0;
+static int CollapseTestParticleCount = 0;
 
 static Real CosmologySimulationOmegaBaryonNow = 0.0463;
 static Real CollapseTestInitialMetallicity = 1e-6;
 static Real SphereColour = 1e-6;
 
-Eint grid::CollapseTestInitializeGrid(
-    Eint NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
+int grid::CollapseTestInitializeGrid(
+    int NumberOfSpheres, FLOAT SphereRadius[MAX_SPHERES], FLOAT SphereCoreRadius[MAX_SPHERES],
     Real SphereDensity[MAX_SPHERES], Real SphereTemperature[MAX_SPHERES],
     Real SphereMetallicity[MAX_SPHERES], FLOAT SpherePosition[MAX_SPHERES][MAX_DIMENSION],
     Real SphereVelocity[MAX_SPHERES][MAX_DIMENSION], Real SphereFracKeplerianRot[MAX_SPHERES],
-    Eint SphereTurbulenceType, Real SphereTurbulence[MAX_SPHERES],
+    int SphereTurbulenceType, Real SphereTurbulence[MAX_SPHERES],
     Real SphereDispersion[MAX_SPHERES], Real SphereCutOff[MAX_SPHERES],
-    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], Eint SphereNumShells[MAX_SPHERES],
-    Eint SphereType[MAX_SPHERES], Eint SphereConstantPressure[MAX_SPHERES],
-    Eint SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
+    Real SphereAng1[MAX_SPHERES], Real SphereAng2[MAX_SPHERES], int SphereNumShells[MAX_SPHERES],
+    int SphereType[MAX_SPHERES], int SphereConstantPressure[MAX_SPHERES],
+    int SphereSmoothSurface[MAX_SPHERES], Real SphereSmoothRadius[MAX_SPHERES],
     Real SphereHII[MAX_SPHERES], Real SphereHeII[MAX_SPHERES], Real SphereHeIII[MAX_SPHERES],
-    Real SphereH2I[MAX_SPHERES], Eint SphereUseParticles, Real ParticleMeanDensity,
-    Real UniformVelocity[MAX_DIMENSION], Eint SphereUseColour, Eint SphereUseMetals,
-    Real InitialTemperature, Real InitialDensity, Eint level, Real CollapseTestInitialFractionHII,
+    Real SphereH2I[MAX_SPHERES], int SphereUseParticles, Real ParticleMeanDensity,
+    Real UniformVelocity[MAX_DIMENSION], int SphereUseColour, int SphereUseMetals,
+    Real InitialTemperature, Real InitialDensity, int level, Real CollapseTestInitialFractionHII,
     Real CollapseTestInitialFractionHeII, Real CollapseTestInitialFractionHeIII,
     Real CollapseTestInitialFractionHM, Real CollapseTestInitialFractionH2I,
     Real CollapseTestInitialFractionH2II) {
   /* declarations */
 
-  Eint dim, i, j, k, m, sphere;
-  Eint ActiveDim[MAX_DIMENSION] = {0, 0, 0};
-  Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-       H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
+  int dim, i, j, k, m, sphere;
+  int ActiveDim[MAX_DIMENSION] = {0, 0, 0};
+  int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+      H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0, MetalNum = 0;
   Real xdist, ydist, zdist;
 
-  constexpr Eint kTurbulenceSeed = 191105;
+  constexpr int kTurbulenceSeed = 191105;
   enzo::ScratchScope turb_scratch;
   Real *TurbulenceVelocity[MAX_DIMENSION] = {NULL, NULL, NULL};
 
@@ -97,7 +96,7 @@ Eint grid::CollapseTestInitializeGrid(
   const enzo::init::FieldSchema schema = enzo::init::BuildSphereCollapseFieldSchema(
       GridRank, SphereUseMetals != 0, SphereUseColour != 0, "SN_Colour");
   this->ApplyFieldSchema(schema);
-  const Eint ivel = schema.find_or_zero(Velocity1);
+  const int ivel = schema.find_or_zero(Velocity1);
   DeNum = schema.find_or_zero(ElectronDensity);
   HINum = schema.find_or_zero(HIDensity);
   HIINum = schema.find_or_zero(HIIDensity);
@@ -111,7 +110,7 @@ Eint grid::CollapseTestInitializeGrid(
   DIINum = schema.find_or_zero(DIIDensity);
   HDINum = schema.find_or_zero(HDIDensity);
   MetalNum = schema.find_or_zero(Metallicity);
-  const Eint ColourNum = SphereUseColour ? (schema.count() - 1) : schema.count();
+  const int ColourNum = SphereUseColour ? (schema.count() - 1) : schema.count();
 
   /* Return if this doesn't concern us. */
 
@@ -187,7 +186,7 @@ Eint grid::CollapseTestInitializeGrid(
   /* Loop over the set-up twice, once to count the particles, the second
      time to initialize them. */
 
-  Eint SetupLoopCount, npart = 0;
+  int SetupLoopCount, npart = 0;
   for (SetupLoopCount = 0; SetupLoopCount < 1 + enzo::min(SphereUseParticles, 1);
        SetupLoopCount++) {
     /* Set densities */
@@ -244,7 +243,7 @@ Eint grid::CollapseTestInitializeGrid(
                   DiskVelocity[MAX_DIMENSION] = {0.0, 0.0, 0.0}, temperature, temp1, sigma, sigma1,
                   colour, weight, a = 0.0, DMVelocity[MAX_DIMENSION], metallicity, outer_radius;
     FLOAT r, rcyl, x, y = 0, z = 0;
-    Eint n = 0, ibin;
+    int n = 0, ibin;
 
     double SphereRotationalPeriod[MAX_SPHERES];
     double VelocityKep = 0;
@@ -420,11 +419,11 @@ Eint grid::CollapseTestInitializeGrid(
     for (sphere = 0; sphere < NumberOfSpheres; sphere++)
       SphereTurbulenceExists |= (SphereTurbulence[sphere] > Real(0.0));
     if (SphereTurbulenceType == 1 && SphereTurbulenceExists && TurbulenceVelocity[0] == NULL) {
-      const Eint slope = 4;
+      const int slope = 4;
       const Real k1 = 5.0;
       const Real k2 = 8.0;
       const Real dk = 1.0;
-      const Eint activesize = this->GetActiveSize();
+      const int activesize = this->GetActiveSize();
       for (dim = 0; dim < MAX_DIMENSION; dim++) {
         TurbulenceVelocity[dim] =
             turb_scratch.alloc_zeroed<Real>(static_cast<std::size_t>(activesize));
@@ -528,9 +527,9 @@ Eint grid::CollapseTestInitializeGrid(
               } else if (SphereTurbulenceType == 1 && TurbulenceVelocity[0] != NULL) {
                 if (i >= GridStartIndex[0] && i <= GridEndIndex[0] && j >= GridStartIndex[1] &&
                     j <= GridEndIndex[1] && k >= GridStartIndex[2] && k <= GridEndIndex[2]) {
-                  const Eint igrid = (i - GridStartIndex[0]) +
-                                     (j - GridStartIndex[1]) * ActiveDim[0] +
-                                     (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1];
+                  const int igrid = (i - GridStartIndex[0]) +
+                                    (j - GridStartIndex[1]) * ActiveDim[0] +
+                                    (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1];
                   for (dim = 0; dim < GridRank; dim++) {
                     Velocity[dim] += VelocitySound[sphere] * SphereTurbulence[sphere] *
                                      TurbulenceVelocity[dim][igrid];
@@ -543,7 +542,7 @@ Eint grid::CollapseTestInitializeGrid(
 		 Bertschinger 1985) */
 
               if (SphereType[sphere] == 8) {
-                ibin = (Eint)floor(r * NR);
+                ibin = (int)floor(r * NR);
                 radial_velocity = vr[ibin] + (vr[ibin + 1] - vr[ibin]) /
                                                  (radius_vr[ibin + 1] - radius_vr[ibin]) *
                                                  (r - radius_vr[ibin]);
@@ -812,7 +811,7 @@ Eint grid::CollapseTestInitializeGrid(
 	       density (see Bertschinger 1985) */
 
               if (SphereType[sphere] == 8) {
-                ibin = (Eint)floor(r * NR);
+                ibin = (int)floor(r * NR);
                 radial_velocity = vr[ibin] + (vr[ibin + 1] - vr[ibin]) /
                                                  (radius_vr[ibin + 1] - radius_vr[ibin]) *
                                                  (r - radius_vr[ibin]);
@@ -1005,7 +1004,7 @@ Eint grid::CollapseTestInitializeGrid(
 /* Routine to return a Gaussian random deviate with zero mean and unite
    variance (adapted from Numerical Recipes). */
 
-static Eint gasdev_iset = 0;
+static int gasdev_iset = 0;
 static Real gasdev_gset;
 
 Real gasdev() {
@@ -1077,9 +1076,9 @@ double ERF(double x) {
                              enzo::pow(x, 7) / 42.0 + enzo::pow(x, 9) / 216.0);
 }
 
-Eint ComputeRadialVelocity(Real density, double mass, Real r_init, double VelocityUnits,
-                           double LengthUnits, Real dm_rotvel_corr, double radius_vr[], double Vr[],
-                           double exterior_rho[], Eint Npts) {
+int ComputeRadialVelocity(Real density, double mass, Real r_init, double VelocityUnits,
+                          double LengthUnits, Real dm_rotvel_corr, double radius_vr[], double Vr[],
+                          double exterior_rho[], int Npts) {
   const Real theta0 = 0.5 * pi, theta1 = 1.9 * pi;
   const Real delta_i = 0.5;
   Real dtheta, delta_t[NTHETA], Theta[NTHETA], Lambda[NTHETA], Chi;
@@ -1088,7 +1087,7 @@ Eint ComputeRadialVelocity(Real density, double mass, Real r_init, double Veloci
   Real t_init, t_i, r_i, dr;
   Real z_vir, t_vir;
   Real t_ta, rho_ci, r_ta_now;
-  Eint i, n, iinit = 0, i_boundary = 0, ithis = 0;
+  int i, n, iinit = 0, i_boundary = 0, ithis = 0;
 
   dtheta = (theta1 - theta0) / (NTHETA - 1.0);
   for (i = 0; i < NTHETA; i++) {

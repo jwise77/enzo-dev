@@ -29,7 +29,7 @@
 #include "Grid.h"
 #include "EnzoCICPrimitives.h"
 
-Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint DepositField) {
+int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int DepositField) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kGravMass | enzo::target::kGravMassParticles,
                         enzo::target::AccessMode::kReadWrite);
@@ -42,7 +42,7 @@ Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint Dep
 
   Real *DepositFieldPointer, CellSize;
   FLOAT LeftEdge[MAX_DIMENSION];
-  Eint dim, Dimension[MAX_DIMENSION];
+  int dim, Dimension[MAX_DIMENSION];
 
   /* 1) GravitatingMassField. */
 
@@ -136,10 +136,10 @@ Eint grid::DepositPositions(FLOAT *Position[], Real *Mass, Eint Number, Eint Dep
           lbuf[ci] = 0.0;
         thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
 
-        const Eint chunk = (Number + nt - 1) / nt;
-        const Eint p0 = tid * chunk;
-        const Eint p1 = enzo::min(Number, p0 + chunk);
-        Eint cnt = p1 - p0;
+        const int chunk = (Number + nt - 1) / nt;
+        const int p0 = tid * chunk;
+        const int p1 = enzo::min(Number, p0 + chunk);
+        int cnt = p1 - p0;
         if (cnt > 0) {
           const FLOAT *pos_ptrs[3] = {Position[0] + p0, Position[1] + p0, Position[2] + p0};
           enzo::cic::deposit_positions_nd(pos_ptrs, GridRank, cnt, Mass + p0, lbuf, LeftEdge,

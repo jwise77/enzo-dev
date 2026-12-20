@@ -34,18 +34,18 @@
 #include "Grid.h"
 #include "fortran.def"
 
-void intvarC(Real *qslice, Eint in, Eint is, Eint ie, Eint j, Eint isteep, Real *steepen,
-             Eint iflatten, Real *flatten, Real *c1, Real *c2, Real *c3, Real *c4, Real *c5,
-             Real *c6, Real *char1, Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6,
-             Real *qla, Real *qra, Real *ql0, Real *qr0);
+void intvarC(Real *qslice, int in, int is, int ie, int j, int isteep, Real *steepen, int iflatten,
+             Real *flatten, Real *c1, Real *c2, Real *c3, Real *c4, Real *c5, Real *c6, Real *char1,
+             Real *char2, Real *c0, Real *dq, Real *ql, Real *qr, Real *q6, Real *qla, Real *qra,
+             Real *ql0, Real *qr0);
 
-Eint grid::inteuler(Eint idim, Real *dslice, Real *pslice, Eint gravity, Real *grslice,
-                    Real *geslice, Real *uslice, Real *vslice, Real *wslice, Real *dxi,
-                    Real *flatten, Real *dls, Real *drs, Real *pls, Real *prs, Real *gels,
-                    Real *gers, Real *uls, Real *urs, Real *vls, Real *vrs, Real *wls, Real *wrs,
-                    Eint ncolors, Real *colslice, Real *colls, Real *colrs) {
+int grid::inteuler(int idim, Real *dslice, Real *pslice, int gravity, Real *grslice, Real *geslice,
+                   Real *uslice, Real *vslice, Real *wslice, Real *dxi, Real *flatten, Real *dls,
+                   Real *drs, Real *pls, Real *prs, Real *gels, Real *gers, Real *uls, Real *urs,
+                   Real *vls, Real *vrs, Real *wls, Real *wrs, int ncolors, Real *colslice,
+                   Real *colls, Real *colrs) {
   const std::size_t NN = static_cast<std::size_t>(GridDimension[idim]);
-  const std::size_t NC = NN * static_cast<std::size_t>(enzo::max<Eint>(ncolors, 1));
+  const std::size_t NC = NN * static_cast<std::size_t>(enzo::max<int>(ncolors, 1));
   const Real ft = Real(4.0) / Real(3.0);
 
   // Single contiguous zero-initialized thread-local workspace per slice
@@ -148,17 +148,17 @@ Eint grid::inteuler(Eint idim, Real *dslice, Real *pslice, Eint gravity, Real *g
     return FAIL;
   }
 
-  Eint i, j, ic, index, cindex, scindex;
+  int i, j, ic, index, cindex, scindex;
   Real qa, qb, qc, qd, s1, s2;
 
   /* Shorthand for data bounds and dimensions */
-  const Eint jdim = (idim + 1) % 3;
-  const Eint in = GridDimension[idim];
-  const Eint jn = GridDimension[jdim];
-  const Eint is = GridStartIndex[idim];
-  const Eint ie = GridEndIndex[idim];
-  const Eint js = 0;
-  const Eint je = GridDimension[jdim] - 1;
+  const int jdim = (idim + 1) % 3;
+  const int in = GridDimension[idim];
+  const int jn = GridDimension[jdim];
+  const int is = GridStartIndex[idim];
+  const int ie = GridEndIndex[idim];
+  const int js = 0;
+  const int je = GridDimension[jdim] - 1;
 
   // Compute coefficients used in interpolation formulae (from eq. 1.6)
   for (i = is - 2; i <= ie + 2; i++) {

@@ -39,7 +39,7 @@
 #include "EnzoProblemInitHelpers.h"
 #include "InitsReadFile.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
 #undef PROTO
@@ -47,22 +47,21 @@ void my_exit(Eint status);
 
 #define READFILE ReadFile
 
-Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FDMCollapseImPsiName,
-                                             char *FDMCollapseAbsBdName, Eint FDMUseParticles,
-                                             Real FDMParticleMeanDensity,
-                                             Eint FDMCollapseSubgridsAreStatic,
-                                             Eint TotalRefinement) {
+int grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *FDMCollapseImPsiName,
+                                            char *FDMCollapseAbsBdName, int FDMUseParticles,
+                                            Real FDMParticleMeanDensity,
+                                            int FDMCollapseSubgridsAreStatic, int TotalRefinement) {
   /* declarations */
-  Eint dim;
+  int dim;
 
   Real *tempbuffer = NULL;
 
   FILE *log_fptr;
 
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   char pid[MAX_TASK_TAG_SIZE];
@@ -83,7 +82,7 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
 
   /* Determine if the data should be loaded in or not. */
 
-  Eint ReadData = TRUE, Offset[] = {0, 0, 0};
+  int ReadData = TRUE, Offset[] = {0, 0, 0};
 
   if (ParallelRootGridIO == TRUE && TotalRefinement == 1)
     ReadData = FALSE;
@@ -111,12 +110,12 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
     /* Skip following if NumberOfBaryonFields == 0. */
 
     if (NumberOfBaryonFields > 0) {
-      Eint DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
-           B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
+      int DensNum = -1, GENum = -1, Vel1Num = -1, Vel2Num = -1, Vel3Num = -1, TENum = -1,
+          B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
       IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num,
                                  B3Num, PhiNum);
 
-      Eint RePsiNum = -1, ImPsiNum = -1;
+      int RePsiNum = -1, ImPsiNum = -1;
 
       RePsiNum = FindField(RePsi, FieldType, NumberOfBaryonFields);
       ImPsiNum = FindField(ImPsi, FieldType, NumberOfBaryonFields);
@@ -173,9 +172,9 @@ Eint grid::ParallelFDMCollapseInitializeGrid(char *FDMCollapseRePsiName, char *F
   }
 
   // If use particle, initial particles according to the FDM values and turn off QuantumPressure
-  Eint CollapseTestParticleCount = 0;
-  Eint SetupLoopCount, npart = 0;
-  Eint ParticleCount = 0;
+  int CollapseTestParticleCount = 0;
+  int SetupLoopCount, npart = 0;
+  int ParticleCount = 0;
   double r, theta, phi;
   double cluster_radius = 200 * 3e18 / LengthUnits;
 

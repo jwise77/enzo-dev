@@ -28,7 +28,7 @@
 #include "EnzoGridContext.h"
 #include "EnzoEOS.h"
 
-Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
+int grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons,
                         enzo::target::AccessMode::kReadOnly);
@@ -56,7 +56,7 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   const Real vel_units_sq = ctx.units.VelocityUnits * ctx.units.VelocityUnits;
   const Real dens_units = ctx.units.DensityUnits;
 
-  auto sample = [&](Eint field_num, Eint i) -> Real {
+  auto sample = [&](int field_num, int i) -> Real {
     return interpolate ? (coef * BaryonField[field_num][i] + coefold * OldBaryonField[field_num][i])
                        : BaryonField[field_num][i];
   };
@@ -65,7 +65,7 @@ Eint grid::GadgetComputeTemperature(FLOAT time, Real *temperature) {
   // cell's converged guess thereafter.
   Real guess = Real(0.01);
 
-  for (Eint i = 0; i < ctx.size; i++) {
+  for (int i = 0; i < ctx.size; i++) {
     const Real density = sample(ctx.hydro.Dens, i);
     Real gas_energy = Real(0);
 

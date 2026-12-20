@@ -36,13 +36,13 @@ c-----------------------------------------------------------------------
 c
 c  argument declarations
 c
-        INTG_PREC ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
+        integer(kind=4) ddim1, ddim2, ddim3, sdim1, sdim2, sdim3, ndim,
      &          start1, start2, start3, refine1, refine2, refine3
         R_PREC    source(sdim1, sdim2, sdim3), dest(ddim1, ddim2, ddim3)
 c
 c  locals
 c
-        INTG_PREC i, j, k, i1, j1, k1
+        integer(kind=4) i, j, k, i1, j1, k1
         R_PREC    fact1, fact2, fact3, x, y, z, dxm, dym, dzm, dx0, dy0,
      &          dz0, dxp, dyp, dzp
 c
@@ -60,7 +60,7 @@ c
         if (ndim .eq. 1) then
           do i=1, ddim1
             x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
-            i1 = int(x,IKIND) + 1
+            i1 = int(x,4) + 1
             dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
             dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
             dx0 = 1._RKIND - dxp - dxm
@@ -75,13 +75,13 @@ c
         if (ndim .eq. 2) then
           do j=1, ddim2
             y = (REAL(j+start2,RKIND)-0.5_RKIND)*fact2 + 0.5_RKIND
-            j1 = int(y,IKIND) + 1
+            j1 = int(y,4) + 1
             dym = 0.5_RKIND*(        -y+REAL(j1,RKIND))**2
             dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))**2
             dy0 = 1._RKIND - dyp - dym
             do i=1, ddim1
               x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
-              i1 = int(x,IKIND) + 1
+              i1 = int(x,4) + 1
               dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
               dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
               dx0 = 1._RKIND - dxp - dxm
@@ -103,19 +103,19 @@ c
         if (ndim .eq. 3) then
           do k=1, ddim3
             z = (REAL(k+start3,RKIND)-0.5_RKIND)*fact3 + 0.5_RKIND
-            k1 = int(z,IKIND) + 1
+            k1 = int(z,4) + 1
             dzm = 0.5_RKIND*(        -z+REAL(k1,RKIND))**2
             dzp = 0.5_RKIND*(1._RKIND+z-REAL(k1,RKIND))**2
             dz0 = 1._RKIND - dzp - dzm
             do j=1, ddim2
               y = (REAL(j+start2,RKIND)-0.5_RKIND)*fact2 + 0.5_RKIND
-              j1 = int(y,IKIND) + 1
+              j1 = int(y,4) + 1
               dym = 0.5_RKIND*(        -y+REAL(j1,RKIND))**2
               dyp = 0.5_RKIND*(1._RKIND+y-REAL(j1,RKIND))**2
               dy0 = 1._RKIND - dyp - dym
               do i=1, ddim1
                 x = (REAL(i+start1,RKIND)-0.5_RKIND)*fact1 + 0.5_RKIND
-                i1 = int(x,IKIND) + 1
+                i1 = int(x,4) + 1
                 dxm = 0.5_RKIND*(        -x+REAL(i1,RKIND))**2
                 dxp = 0.5_RKIND*(1._RKIND+x-REAL(i1,RKIND))**2
                 dx0 = 1._RKIND - dxp - dxm

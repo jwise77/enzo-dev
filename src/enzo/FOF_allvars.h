@@ -41,7 +41,7 @@
 ************************************************************************/
 
 struct gr_data {
-  Eint Len, Tag;
+  int Len, Tag;
 };
 
 struct FOF_particle_data {
@@ -69,13 +69,13 @@ struct id_data {
 struct idmin_data {
   PINT minID;
   PINT index;
-  Eint len;
+  int len;
 };
 
 struct grouptree_data {
-  Eint lefthead, leftlen;
-  Eint righthead, rightlen;
-  Eint left, right;
+  int lefthead, leftlen;
+  int righthead, rightlen;
+  int left, right;
 };
 
 /************************************************************************
@@ -86,9 +86,9 @@ struct grouptree_data {
 
 struct FOFData {
   double LinkLength;
-  Eint GroupMinLen;
-  Eint MaxPlacement;
-  Eint Grid;
+  int GroupMinLen;
+  int MaxPlacement;
+  int Grid;
 
   double RhoCritical0;
   double Time;
@@ -103,18 +103,18 @@ struct FOFData {
   PINT Nlocal_in_file;
   PINT *NtoLeft, *NtoRight;
 
-  Eint Ncontrib, *ContribID, *ContribHead;
+  int Ncontrib, *ContribID, *ContribHead;
 
-  Eint NLinkAcross;
+  int NLinkAcross;
 
   double GridExtension, GridCorner[3];
-  Eint ***GridFirst, ***GridLast, ***GridFlag;
-  Eint *GridNext;
-  Eint *Head, *Next; /* for link-lists of groups */
-  Eint *Tail, *Len;
-  Eint Ngroups, NgroupsAll, *NgroupsList;
+  int ***GridFirst, ***GridLast, ***GridFlag;
+  int *GridNext;
+  int *Head, *Next; /* for link-lists of groups */
+  int *Tail, *Len;
+  int Ngroups, NgroupsAll, *NgroupsList;
 
-  Eint Nx, Ny, Nz;
+  int Nx, Ny, Nz;
 
   gr_data *GroupDat, *GroupDatAll;
 
@@ -129,8 +129,8 @@ struct FOFData {
 
   /************************* SUBFIND VARIABLES *************************/
 
-  Eint DesDensityNgb;
-  Eint DesLinkNgb;
+  int DesDensityNgb;
+  int DesLinkNgb;
   Real Theta;
 
   double Omega;
@@ -140,18 +140,18 @@ struct FOFData {
 
   grouptree_data *GroupTree;
 
-  Eint NumInGroup;
-  Eint NSubGroups, NSubGroupsAll;
+  int NumInGroup;
+  int NSubGroups, NSubGroupsAll;
 
-  Eint AnzNodes;
-  Eint MaxNodes;
+  int AnzNodes;
+  int MaxNodes;
 
-  Eint *Id;
-  Eint *SubGroupLen, *SubGroupTag;
-  Eint *Index;
-  Eint *NewHead;
-  Eint *Node;
-  Eint *SortId;
+  int *Id;
+  int *SubGroupLen, *SubGroupTag;
+  int *Index;
+  int *NewHead;
+  int *Node;
+  int *SortId;
   Real *Density;
   Real *Potential;
   Real *Energy;

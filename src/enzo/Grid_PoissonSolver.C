@@ -26,13 +26,13 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint FastFourierTransform(Real *buffer, Eint Rank, Eint DimensionReal[], Eint Dimension[],
-                          Eint direction, Eint type);
+int FastFourierTransform(Real *buffer, int Rank, int DimensionReal[], int Dimension[],
+                         int direction, int type);
 
-Eint MultigridSolver(Real *TopRHS, Real *TopSolution, Eint Rank, Eint TopDims[], Real &norm,
-                     Real &mean, Eint start_depth, Real tolerance, Eint max_iter);
+int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Real &norm,
+                    Real &mean, int start_depth, Real tolerance, int max_iter);
 
-Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
+int grid::PoissonSolver(int level, bool *cleaned_out)
 /* 
      Input: type: 
      1= SOR (Successive OverRelaxation)
@@ -54,15 +54,15 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
     return SUCCESS;
   }
 
-  Eint iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-  Eint iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-  Eint iBz = 0;
+  int iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
+  int iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
+  int iBz = 0;
   if (GridRank > 2)
     iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
 
   /* Calculating divB_p */
 
-  Eint diff[3];
+  int diff[3];
   diff[0] = 1;
   diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
   diff[2] = (GridRank > 2) ? GridDimension[0] * GridDimension[1] : 0;
@@ -70,8 +70,8 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
   dx[0] = CellWidth[0][0];
   dx[1] = (GridRank > 1) ? CellWidth[1][0] : 1.0;
   dx[2] = (GridRank > 2) ? CellWidth[2][0] : 1.0;
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
@@ -80,14 +80,14 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
   enzo::ScratchScope scratch;
   double *divB_p = scratch.alloc_zeroed<double>(static_cast<std::size_t>(size));
 
-  Eint igrid;
+  int igrid;
 
-  Eint MatrixStartIndex[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
-  Eint MatrixEndIndex[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
+  int MatrixStartIndex[3] = {GridStartIndex[0], GridStartIndex[1], GridStartIndex[2]};
+  int MatrixEndIndex[3] = {GridEndIndex[0], GridEndIndex[1], GridEndIndex[2]};
 
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
         igrid = GetIndex(i, j, k);
 
         divB_p[igrid] =
@@ -129,12 +129,12 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
   //  else
   //    printf("**Poisson Cleaning**\n");
 
-  Eint type = UsePoissonDivergenceCleaning;
+  int type = UsePoissonDivergenceCleaning;
 
   if (debug) {
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
         }
       }
@@ -164,23 +164,23 @@ Eint grid::PoissonSolver(Eint level, bool *cleaned_out)
   return SUCCESS;
 }
 
-Eint grid::PoissonCleanStep(Eint level) {
+int grid::PoissonCleanStep(int level) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  Eint iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
-  Eint iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
-  Eint iBz = 0;
+  int iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
+  int iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
+  int iBz = 0;
   if (GridRank > 2)
     iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++) {
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++) {
     size *= GridDimension[dim];
   }
 
-  Eint igrid;
-  Eint diff[3];
+  int igrid;
+  int diff[3];
   diff[0] = 1;
   diff[1] = (GridRank > 1) ? GridDimension[0] : 0;
   diff[2] = (GridRank > 2) ? GridDimension[0] * GridDimension[1] : 0;
@@ -191,10 +191,10 @@ Eint grid::PoissonCleanStep(Eint level) {
 
   Real Bx, By, Bz, B2, rho;
 
-  Eint x = PoissonDivergenceCleaningBoundaryBuffer;
+  int x = PoissonDivergenceCleaningBoundaryBuffer;
 
-  Eint MatrixStartIndex[3] = {GridStartIndex[0] + x, GridStartIndex[1] + x, GridStartIndex[2] + x};
-  Eint MatrixEndIndex[3] = {GridEndIndex[0] - x, GridEndIndex[1] - x, GridEndIndex[2] - x};
+  int MatrixStartIndex[3] = {GridStartIndex[0] + x, GridStartIndex[1] + x, GridStartIndex[2] + x};
+  int MatrixEndIndex[3] = {GridEndIndex[0] - x, GridEndIndex[1] - x, GridEndIndex[2] - x};
 
   if (GridRank == 2) {
     MatrixEndIndex[2] = 0;
@@ -206,9 +206,9 @@ Eint grid::PoissonCleanStep(Eint level) {
 
   /* Subtract the old B energy from total energy */
 
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
         igrid = GetIndex(i, j, k);
 
         Bx = BaryonField[iBx][igrid];
@@ -223,12 +223,12 @@ Eint grid::PoissonCleanStep(Eint level) {
 
   /* Clean B */
 
-  Eint Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
+  int Phi_pNum = FindField(Phi_pField, FieldType, NumberOfBaryonFields);
   Real *Phi_p = BaryonField[Phi_pNum];
 
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
         igrid = GetIndex(i, j, k);
 
         BaryonField[iBx][igrid] -=
@@ -245,9 +245,9 @@ Eint grid::PoissonCleanStep(Eint level) {
 
   /* Add the cleaned B to total energy */
 
-  for (Eint k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
-    for (Eint j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
-      for (Eint i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
+  for (int k = MatrixStartIndex[2]; k <= MatrixEndIndex[2]; k++) {
+    for (int j = MatrixStartIndex[1]; j <= MatrixEndIndex[1]; j++) {
+      for (int i = MatrixStartIndex[0]; i <= MatrixEndIndex[0]; i++) {
         igrid = GetIndex(i, j, k);
 
         Bx = BaryonField[iBx][igrid];
@@ -264,9 +264,9 @@ Eint grid::PoissonCleanStep(Eint level) {
     enzo::ScratchScope scratch;
     double *divB_p = scratch.alloc_zeroed<double>(static_cast<std::size_t>(size));
 
-    for (Eint k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-      for (Eint j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-        for (Eint i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
+    for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
           igrid = i + (j + k * GridDimension[1]) * GridDimension[0];
 
           divB_p[igrid] =
@@ -399,18 +399,18 @@ Eint grid::PoissonCleanStep(Eint level) {
 //**********
 //Other Solvers
 
-Eint grid::PoissonSolverSOR() {
+int grid::PoissonSolverSOR() {
   return SUCCESS;
 }
 
-Eint grid::PoissonSolverSOR2()
+int grid::PoissonSolverSOR2()
 
 {
 #ifdef NOUSE
-  Eint ijk[3];
-  Eint index, activeIndex;
-  Eint diffs[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int ijk[3];
+  int index, activeIndex;
+  int diffs[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   Real dx[3] = {CellWidth[0][0], CellWidth[1][0], CellWidth[2][0]};
   Real dx2[3] = {dx[0] * dx[0], dx[1] * dx[1], dx[2] * dx[2]};
 
@@ -420,9 +420,9 @@ Eint grid::PoissonSolverSOR2()
   //float converge=max(GridDimension[0]+1, max(GridDimension[1]+1, GridDimension[2]+1))/(Pi*2)+1;
   bool notconverge = true;
   Real old;
-  Eint counter = 0;
+  int counter = 0;
 
-  Eint maxdim =
+  int maxdim =
       enzo::max(GridDimension[0] + 1, enzo::max(GridDimension[1] + 1, GridDimension[2] + 1));
 
   Real srad =
@@ -507,21 +507,21 @@ Eint grid::PoissonSolverSOR2()
 
 //Never Implemented FFT or Multigrid properly; Placeholders here for future work
 
-Eint grid::PoissonSolverFFT() {
+int grid::PoissonSolverFFT() {
   return SUCCESS;
 }
 
-Eint grid::PoissonSolverMultigrid() {
+int grid::PoissonSolverMultigrid() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
 #ifdef NOUSE
 
-  Eint ijk[3];
-  Eint index, activeIndex;
-  Eint dims[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Eint diff[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
+  int ijk[3];
+  int index, activeIndex;
+  int dims[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int diff[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   Real *divB_plarger = new Real[size];
 
@@ -626,8 +626,8 @@ Eint grid::PoissonSolverMultigrid() {
 //   PrintToScreenBoundaries(field, display, 2, (int) floor(GridDimension[0]/2), 0, 0.0); return true;
 // }
 
-Eint grid::PrintToScreenBoundaries(Real *field, const char *display, Eint direction, Eint slice,
-                                   Eint check, Real diffvalue) {
+int grid::PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice,
+                                  int check, Real diffvalue) {
   // return SUCCESS;
 
   //if (!debug) return SUCCESS;
@@ -650,11 +650,11 @@ Eint grid::PrintToScreenBoundaries(Real *field, const char *display, Eint direct
   //   FILE *fptr=fopen(c, "w");
   //   fprintf(fptr, "x\ty\tvalue\twidth\theight\n");
 
-  Eint xD[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
+  int xD[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
 
   bool fail = false;
-  Eint index;
-  Eint ijk[3];
+  int index;
+  int ijk[3];
 
   if (check == 0) {
     fail = true;
@@ -689,7 +689,7 @@ Eint grid::PrintToScreenBoundaries(Real *field, const char *display, Eint direct
     enzo::print("\n\n*******Displaying Data (Slice in {} on cell {}) (TopGrid {})  ********\n",
                 direction, slice, isTopGrid());
 
-    Eint ind1 = 1, ind2 = 2;
+    int ind1 = 1, ind2 = 2;
     if (direction == 0) {
       ind1 = 1;
       ind2 = 2;
@@ -721,25 +721,25 @@ Eint grid::PrintToScreenBoundaries(Real *field, const char *display, Eint direct
   return true;
 }
 
-Eint grid::PrintToScreenBoundaries(Real *field, const char *display, Eint direction, Eint slice) {
+int grid::PrintToScreenBoundaries(Real *field, const char *display, int direction, int slice) {
   PrintToScreenBoundaries(field, display, direction, slice, 0, 0.0);
   return true;
 }
 
-Eint grid::PrintToScreenBoundaries(Real *field, const char *display) {
+int grid::PrintToScreenBoundaries(Real *field, const char *display) {
   if (!debug)
     return SUCCESS;
 
   //return SUCCESS;
 
-  PrintToScreenBoundaries(field, display, 1, (Eint)floor(GridDimension[1] / 2.0), 1, 0.0);
+  PrintToScreenBoundaries(field, display, 1, (int)floor(GridDimension[1] / 2.0), 1, 0.0);
   //PrintToScreenBoundaries(field, display, 1, NumberOfGhostZones, 0, 0.0);
   // PrintToScreenBoundaries(field, display, 0, NumberOfGhostZones, 0, 0.0);
 
   return SUCCESS;
 }
 
-Eint grid::PrintToScreenBoundaries() {
+int grid::PrintToScreenBoundaries() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
                         enzo::target::AccessMode::kReadWrite);
@@ -754,7 +754,7 @@ Eint grid::PrintToScreenBoundaries() {
     return SUCCESS;
   }
 
-  for (Eint i = 0; i < NumberOfBaryonFields; i++) {
+  for (int i = 0; i < NumberOfBaryonFields; i++) {
     enzo::print("\n\n\n\n\n\n-------------Displaying {} ({})\n", FieldType[i], i);
     PrintToScreenBoundaries(OldBaryonField[i], "old", 1, NumberOfGhostZones, 0, 0.0);
     PrintToScreenBoundaries(BaryonField[i], "new", 1, NumberOfGhostZones, 0, 0.0);
@@ -765,11 +765,11 @@ Eint grid::PrintToScreenBoundaries() {
   return SUCCESS;
 }
 
-Eint grid::PrintToScreenBoundaries(Eint field) {
+int grid::PrintToScreenBoundaries(int field) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  Eint i = field;
+  int i = field;
 
   PrintToScreenBoundaries(BaryonField[i], "Density");
 

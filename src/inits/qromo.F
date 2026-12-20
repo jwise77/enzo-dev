@@ -21,7 +21,7 @@
 
 !     Parameters
 
-        INTG_PREC, parameter :: jmax=18, jmaxp=jmax+1, km=4, k=km+1
+        integer(kind=4), parameter :: jmax=18, jmaxp=jmax+1, km=4, k=km+1
         R_PREC, parameter :: eps = 1.e-6_RKIND
 
 !     Arguments
@@ -37,7 +37,7 @@
 
         R_PREC :: s(jmaxp), h(jmaxp)
         R_PREC :: dss
-        INTG_PREC :: j
+        integer(kind=4) :: j
 
         h(1) = 1._RKIND
 
@@ -85,11 +85,11 @@
 !     change nmax as desired to be the largest anticipated
 !     value of n.
 
-        INTG_PREC, parameter :: nmax = 10
+        integer(kind=4), parameter :: nmax = 10
 
 !     Arguments
 
-        INTG_PREC :: n
+        integer(kind=4) :: n
         R_PREC :: xa(n), ya(n)
         R_PREC :: x, y, dy
 
@@ -97,8 +97,8 @@
 
         R_PREC :: c(nmax), d(nmax)
         R_PREC :: dif, dift, ho, hp, w, den
-        INTG_PREC :: ns
-        INTG_PREC :: i, m
+        integer(kind=4) :: ns
+        integer(kind=4) :: i, m
 
         ns = 1
         dif = abs(x-xa(1))
@@ -191,7 +191,7 @@
 
 !     Arguments
 
-        INTG_PREC :: n
+        integer(kind=4) :: n
         R_PREC :: aa, bb, s
 
         R_PREC :: funk
@@ -201,8 +201,8 @@
 
         R_PREC :: a, b
         R_PREC :: del, ddel, x, sum, tnm
-        INTG_PREC :: j
-        INTG_PREC :: it
+        integer(kind=4) :: j
+        integer(kind=4) :: it
 
 !     Statement function
 
@@ -258,7 +258,7 @@
 !     Arguments
 
         R_PREC :: a, b, s
-        INTG_PREC :: n
+        integer(kind=4) :: n
 
         R_PREC :: func
         external :: func
@@ -266,8 +266,8 @@
 !     Locals
 
         R_PREC :: del, ddel, tnm, sum, x
-        INTG_PREC :: j
-        INTG_PREC :: it
+        integer(kind=4) :: j
+        integer(kind=4) :: it
 
         save it
 
@@ -317,7 +317,7 @@
 !     Arguments
 
         R_PREC :: aa, bb, ss, s
-        INTG_PREC :: n
+        integer(kind=4) :: n
 
         R_PREC :: funk
         external :: funk
@@ -326,8 +326,8 @@
 
         R_PREC :: a, b
         R_PREC :: del, ddel, tnm, sum, x
-        INTG_PREC :: j
-        INTG_PREC :: it
+        integer(kind=4) :: j
+        integer(kind=4) :: it
 
 !     Statement function
 
@@ -385,7 +385,7 @@ c     at the upper limit bb
 !     Arguments
 
         R_PREC :: aa, bb, s
-        INTG_PREC :: n
+        integer(kind=4) :: n
 
         R_PREC :: funk
         external :: funk
@@ -394,8 +394,8 @@ c     at the upper limit bb
 
         R_PREC :: a, b
         R_PREC :: del, ddel, tnm, sum, x
-        INTG_PREC :: j
-        INTG_PREC :: it
+        integer(kind=4) :: j
+        integer(kind=4) :: it
 
 !     Statement function
 

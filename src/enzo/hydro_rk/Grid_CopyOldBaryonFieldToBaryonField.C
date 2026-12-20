@@ -8,23 +8,23 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-Eint grid::CopyOldBaryonFieldToBaryonField() {
+int grid::CopyOldBaryonFieldToBaryonField() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
   this->RequireOnHost(enzo::target::kOldBaryons | enzo::target::kBaryons,
                       enzo::target::AccessMode::kReadWrite);
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
-  for (Eint field = 0; field < NumberOfBaryonFields; field++) {
+  for (int field = 0; field < NumberOfBaryonFields; field++) {
     if (OldBaryonField[field] == NULL) {
       enzo::print(stderr, "OldBaryonField missing.\n");
       return FAIL;
     }
 
-    for (Eint i = 0; i < size; i++)
+    for (int i = 0; i < size; i++)
       BaryonField[field][i] = OldBaryonField[field][i];
   }
 

@@ -36,13 +36,13 @@
 
 /* function prototypes */
 
-Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
+int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   /* Return if this doesn't concern us. */
 
   if (ProcessorNumber != MyProcessorNumber || !UseHydro)
     return SUCCESS;
 
-  Eint i, j, dim, field;
+  int i, j, dim, field;
 
   /* Error check */
 
@@ -70,10 +70,10 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
         BoundaryFluxes->FluxTotalElems > 0) {
       Real *d_dst = BoundaryFluxes->FluxDeviceSlab;
       const Real *d_src = BoundaryFluxesToBeAdded->FluxDeviceSlab;
-      const Eint n_elems = static_cast<Eint>(BoundaryFluxes->FluxTotalElems);
+      const int n_elems = static_cast<int>(BoundaryFluxes->FluxTotalElems);
       enzo::exec::ExecPolicy pol;
       pol.allow_gpu = true;
-      enzo::exec::parallel_for_1d(n_elems, pol, [=](Eint idx) { d_dst[idx] += d_src[idx]; });
+      enzo::exec::parallel_for_1d(n_elems, pol, [=](int idx) { d_dst[idx] += d_src[idx]; });
       return SUCCESS;
     }
   }
@@ -87,7 +87,7 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   for (dim = 0; dim < GridRank; dim++) {
     /* compute size (in floats) of flux storage and then copy.  */
 
-    Eint size = 1;
+    int size = 1;
     for (j = 0; j < GridRank; j++)
       size *= BoundaryFluxesToBeAdded->LeftFluxEndGlobalIndex[dim][j] -
               BoundaryFluxesToBeAdded->LeftFluxStartGlobalIndex[dim][j] + 1;
@@ -108,7 +108,7 @@ Eint grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
 
 bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
-    [[maybe_unused]] Eint NumberOfGrids, [[maybe_unused]] Eint NumberOfSubgrids[]) {
+    [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[]) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!FluxCorrection || !UseHydro || !enzo::target::gpu_active() || NumberOfGrids <= 0) {
     return false;
@@ -126,7 +126,7 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
   h_offs.push_back(0);
   std::size_t total_elems = 0;
 
-  for (Eint grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
+  for (int grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
     grid *g = Grids[grid1]->GridData;
     if (g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields <= 0) {
       continue;

@@ -17,20 +17,20 @@
 #include "AnalysisBaseClass.h"
 #include "phys_constants.h"
 
-std::map<HierarchyEntry *, Eint> OriginalGridID;
+std::map<HierarchyEntry *, int> OriginalGridID;
 #ifdef USE_HDF5_GROUPS
-std::map<HierarchyEntry *, Eint> OriginalTaskID;
+std::map<HierarchyEntry *, int> OriginalTaskID;
 #endif
 
-void my_exit(Eint exit_status);
+void my_exit(int exit_status);
 
-void FlagLevel(HierarchyEntry *Grid, HierarchyEntry ***GridArray, Eint *dx, Real cell_width);
+void FlagLevel(HierarchyEntry *Grid, HierarchyEntry ***GridArray, int *dx, Real cell_width);
 
-AnalysisBaseClass::AnalysisBaseClass(TopGridData *metadata, HierarchyEntry *topgrid, Eint level,
+AnalysisBaseClass::AnalysisBaseClass(TopGridData *metadata, HierarchyEntry *topgrid, int level,
                                      FLOAT *Left, FLOAT *Right)
 
 {
-  Eint i;
+  int i;
   MetaData = metadata;
   TopGrid = topgrid;
 
@@ -101,9 +101,9 @@ void AnalysisBaseClass::PrintParameters() {
 }
 
 void AnalysisBaseClass::PrintGridInfo(grid *Grid) {
-  Eint i;
-  Eint grid_rank;
-  Eint grid_dims[MAX_DIMENSION];
+  int i;
+  int grid_rank;
+  int grid_dims[MAX_DIMENSION];
   FLOAT grid_left[MAX_DIMENSION];
   FLOAT grid_right[MAX_DIMENSION];
 
@@ -135,7 +135,7 @@ void AnalysisBaseClass::PrintTrueFalse(FILE *buffer, bool testvalue, const char 
   }
 }
 
-void AnalysisBaseClass::LoopNumberOfGrids(HierarchyEntry *Grid, Eint current_level) {
+void AnalysisBaseClass::LoopNumberOfGrids(HierarchyEntry *Grid, int current_level) {
   while (Grid) {
     if (Grid->GridData->IsInVolume(AnalysisRegionLeftEdge, AnalysisRegionRightEdge)) {
       if (current_level < MaximumAnalysisLevel) {
@@ -148,14 +148,14 @@ void AnalysisBaseClass::LoopNumberOfGrids(HierarchyEntry *Grid, Eint current_lev
   }
 }
 
-Eint AnalysisBaseClass::NumberOfGridsInVolume() {
+int AnalysisBaseClass::NumberOfGridsInVolume() {
   NumberOfGrids = 0;
   LoopNumberOfGrids(TopGrid, 0);
   return NumberOfGrids;
 }
 
-void AnalysisBaseClass::LoopCountGridsPerProcessor(HierarchyEntry *Grid, Eint current_level) {
-  Eint proc_index;
+void AnalysisBaseClass::LoopCountGridsPerProcessor(HierarchyEntry *Grid, int current_level) {
+  int proc_index;
 
   while (Grid) {
     if (Grid->GridData->IsInVolume(AnalysisRegionLeftEdge, AnalysisRegionRightEdge)) {
@@ -174,14 +174,14 @@ void AnalysisBaseClass::CountGridsPerProcessor() {
   if (!GridsPerProcessor)
     GridsPerProcessor = new std::int32_t[NumberOfProcessors];
 
-  for (Eint i = 0; i < NumberOfProcessors; i++)
+  for (int i = 0; i < NumberOfProcessors; i++)
     GridsPerProcessor[i] = 0;
 
   LoopCountGridsPerProcessor(TopGrid, 0);
 }
 
-void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid, Eint current_level,
-                                             Eint *current_index) {
+void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid, int current_level,
+                                             int *current_index) {
   while (Grid) {
     if (Grid->GridData->IsInVolume(AnalysisRegionLeftEdge, AnalysisRegionRightEdge)) {
       if (current_level < MaximumAnalysisLevel) {
@@ -196,7 +196,7 @@ void AnalysisBaseClass::LoopBuildMyGridArray(HierarchyEntry *Grid, Eint current_
 }
 
 void AnalysisBaseClass::BuildMyGridArray() {
-  Eint index = 0;
+  int index = 0;
 
   if (GridsPerProcessor == NULL)
     CountGridsPerProcessor();
@@ -220,7 +220,7 @@ void AnalysisBaseClass::FlagGridCells(HierarchyEntry *Grid) {
 }
 
 void AnalysisBaseClass::SetAnalysisRegion(FLOAT Left[MAX_DIMENSION], FLOAT Right[MAX_DIMENSION]) {
-  for (Eint i = 0; i < MAX_DIMENSION; i++) {
+  for (int i = 0; i < MAX_DIMENSION; i++) {
     AnalysisRegionLeftEdge[i] = Left[i];
     AnalysisRegionRightEdge[i] = Right[i];
   }
@@ -234,11 +234,11 @@ void AnalysisBaseClass::InitializeFastFind() {
     delete[] FastFindCellWidth;
   }
 
-  Eint i, num_cells = 1;
+  int i, num_cells = 1;
 
   HierarchyEntry *this_grid, *next_level;
 
-  FastFindDeltaN = new Eint[MAX_DIMENSION];
+  FastFindDeltaN = new int[MAX_DIMENSION];
   FastFindCellWidth = new Real[MAX_DIMENSION];
 
   // hard coded to 16 for unigrid case
@@ -309,7 +309,7 @@ HierarchyEntry *AnalysisBaseClass::FindGrid(Real *point) {
 }
 
 HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point) {
-  Eint i, i_l[MAX_DIMENSION];
+  int i, i_l[MAX_DIMENSION];
   HierarchyEntry *NextGrid;
   HierarchyEntry *Grid;
 
@@ -317,7 +317,7 @@ HierarchyEntry *AnalysisBaseClass::FastFindGrid(Real *point) {
     InitializeFastFind();
 
   for (i = 0; i < MAX_DIMENSION; i++) {
-    i_l[i] = Eint((point[i] - DomainLeftEdge[i]) / ((Real)(FastFindCellWidth[i])));
+    i_l[i] = int((point[i] - DomainLeftEdge[i]) / ((Real)(FastFindCellWidth[i])));
   }
 
   Grid = FastFindGridArray[i_l[0] + i_l[1] * FastFindDeltaN[0] +

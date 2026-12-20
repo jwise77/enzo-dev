@@ -52,7 +52,7 @@
 
 !  Arguments
 
-        INTG_PREC in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
+        integer(kind=4) in, jn, kn, is, js, ks, ie, je, ke, nratec, imethod,
      &          idual, iexpand, ih2co, ipiht, ispecies, imetal, idim,
      &          iradtype, nfreq, imetalregen, iradshield, iradtrans,
      &          n_xe, imcool, idust, igammah, ih2optical, iciecool,
@@ -86,8 +86,8 @@
 
 !  Cloudy cooling data
 
-        INTG_PREC icmbTfloor, iClHeat, clGridRank, clDataSize
-        INTG_PREC clGridDim(5)
+        integer(kind=4) icmbTfloor, iClHeat, clGridRank, clDataSize
+        integer(kind=4) clGridDim(5)
         R_PREC clEleFra
         R_PREC clPar1(clGridDim(1)), clPar2(clGridDim(2)),
      &       clPar3(clGridDim(3)), clPar4(clGridDim(4)),
@@ -96,17 +96,17 @@
 
 !  Parameters
 
-        INTG_PREC ijk
+        integer(kind=4) ijk
         parameter (ijk = MAX_ANY_SINGLE_DIRECTION)
 
 !  Locals
 
-        INTG_PREC i, j, k, n
+        integer(kind=4) i, j, k, n
         R_PREC comp1, comp2, energy
 
 !  Slice locals
 
-        INTG_PREC indixe(ijk)
+        integer(kind=4) indixe(ijk)
         R_PREC t1(ijk), t2(ijk), logtem(ijk), tdef(ijk), p2d(ijk),
      &       dtit(ijk), ttot(ijk), tgas(ijk), tgasold(ijk),
      &       tdust(ijk), metallicity(ijk), rhoH(ijk)
@@ -123,7 +123,7 @@
 
 !  Iteration mask for multi_cool
 
-        LOGIC_PREC itmask(ijk)
+        logical(kind=4) itmask(ijk)
 
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -177,7 +177,7 @@
      &                   d, e, ge, u, v, w, de, HI, HII, HeI, HeII, HeIII,
      &                   in, jn, kn, nratec, idual, imethod,
      &                   iexpand, ispecies, imetal, imcool, idust, idim,
-     &                   is, ie, j, k, ih2co, ipiht, 1_IKIND, igammah,
+     &                   is, ie, j, k, ih2co, ipiht, 1, igammah,
      &                   aye, redshift, temstart, temend, z_solar,
      &                   utem, uxyz, uaye, urho, utim,
      &                   eta1, eta2, gamma,

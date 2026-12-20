@@ -34,15 +34,15 @@
 #include "ImplicitProblemABC.h"
 #endif
 
-Eint WriteTracerParticleData(char *basename, Eint filenumber, LevelHierarchyEntry *LevelArray[],
-                             TopGridData *MetaData, FLOAT WriteTime);
+int WriteTracerParticleData(char *basename, int filenumber, LevelHierarchyEntry *LevelArray[],
+                            TopGridData *MetaData, FLOAT WriteTime);
 //#ifdef USE_HDF5_GROUPS
-Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid,
-                        TopGridData &MetaData, ExternalBoundary *Exterior,
+int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
+                       TopGridData &MetaData, ExternalBoundary *Exterior,
 #ifdef TRANSFER
-                        ImplicitProblemABC *ImplicitSolver,
+                       ImplicitProblemABC *ImplicitSolver,
 #endif
-                        FLOAT WriteTime = -1, Eint CheckpointDump = FALSE);
+                       FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 // #else
 // int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 //                  TopGridData &MetaData, ExternalBoundary *Exterior,
@@ -51,23 +51,23 @@ Eint Group_WriteAllData(char *basename, Eint filenumber, HierarchyEntry *TopGrid
 //#endif
 //                  FLOAT WriteTime = -1);
 // #endif
-void my_exit(Eint status);
-Eint GenerateGridArray(LevelHierarchyEntry *LevelArray[], Eint level, HierarchyEntry **Grids[]);
+void my_exit(int status);
+int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
 #define TIME_MESSAGING
 
-EXTERN Eint LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
+EXTERN int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
 
-Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Eint level,
-                           ExternalBoundary *Exterior, Eint OutputNow
+int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                          ExternalBoundary *Exterior, int OutputNow
 #ifdef TRANSFER
-                           ,
-                           ImplicitProblemABC *ImplicitSolver
+                          ,
+                          ImplicitProblemABC *ImplicitSolver
 #endif
 ) {
 
-  Eint WriteOutput = FALSE, ExitEnzo = FALSE;
-  Eint CheckpointDump = FALSE;
+  int WriteOutput = FALSE, ExitEnzo = FALSE;
+  int CheckpointDump = FALSE;
   WriteOutput = OutputNow;
 
   //Do all "bottom of hierarchy" checks
@@ -159,9 +159,9 @@ Eint OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaD
     // a file subcycleCount will change the number of subcycle skip output
     // a file stopNow will output and then exit enzo.
 
-    Eint outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
+    int outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
     if (FileDirectedOutput == TRUE) {
-      Eint OutputFlagArray[5] = {-1, -1, -1, -1, -1};
+      int OutputFlagArray[5] = {-1, -1, -1, -1, -1};
 
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         outputNow = access("outputNow", F_OK);

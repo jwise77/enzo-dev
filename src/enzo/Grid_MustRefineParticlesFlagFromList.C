@@ -55,7 +55,7 @@ void ParseMustRefineFlaggingList(std::string_view text) {
 }
 }  // namespace
 
-Eint InitializeMustRefineParticlesFlaggingList() {
+int InitializeMustRefineParticlesFlaggingList() {
   std::string list_text;
   if (!enzo::read_text_file_rank0_bcast("MustRefineParticlesFlaggingList.in", list_text)) {
     ENZO_FAIL("Error opening MustRefineParticlesFlaggingList.in");
@@ -64,7 +64,7 @@ Eint InitializeMustRefineParticlesFlaggingList() {
   return SUCCESS;
 }
 
-Eint grid::MustRefineParticlesFlagFromList() {
+int grid::MustRefineParticlesFlagFromList() {
   if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
     return SUCCESS;
 
@@ -81,8 +81,8 @@ Eint grid::MustRefineParticlesFlagFromList() {
 
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
-  Eint ParticlesFlagged = 0;
-  for (Eint i = 0; i < NumberOfParticles; i++) {
+  int ParticlesFlagged = 0;
+  for (int i = 0; i < NumberOfParticles; i++) {
     if (std::binary_search(g_must_refine_ids.begin(), g_must_refine_ids.end(), ParticleNumber[i])) {
       ParticleType[i] = PARTICLE_TYPE_MUST_REFINE;
       ParticlesFlagged++;

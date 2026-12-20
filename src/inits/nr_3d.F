@@ -3,10 +3,10 @@
         implicit none
 #include "../enzo/fortran_types.def"
 
-        INTG_PREC :: rank, n1, n2, n3, dir
+        integer(kind=4) :: rank, n1, n2, n3, dir
         CMPLX_PREC :: x(n1,n2,n3)
 
-        INTG_PREC :: n(3)
+        integer(kind=4) :: n(3)
         R_PREC :: factor
 
 !     write(*,*) 'NR_3D ',rank,n1,n2,n3,dir

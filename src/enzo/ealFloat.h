@@ -3,7 +3,7 @@
 
 class ealFloat {
  public:
-  ealFloat(Eint size = 1, Real start = 0., Real end = 1., const char *axis_type = "none");
+  ealFloat(int size = 1, Real start = 0., Real end = 1., const char *axis_type = "none");
 
   ~ealFloat();
 
@@ -22,13 +22,13 @@ class ealFloat {
   Real GlobalMin();
   Real GlobalMax();
 
-  void Bcast(Eint FromProcessor);
+  void Bcast(int FromProcessor);
   void Print(const char *fmt = NULL, FILE *stream = NULL);
   void PrintWithIndex(const char *fmt = NULL, FILE *stream = NULL);
   Real *Array;
 
-  Real &operator[](Eint);
-  Real operator[](Eint) const;
+  Real &operator[](int);
+  Real operator[](int) const;
 
   /******** Assignment ********/
   const ealFloat &operator=(const ealFloat &);
@@ -59,10 +59,10 @@ class ealFloat {
   const ealFloat operator/(const ealFloat &);
   const ealFloat operator/(const Real &);
 
-  inline Eint ReturnSize() { return Size; };
+  inline int ReturnSize() { return Size; };
 
  private:
-  Eint Size;
+  int Size;
 };
 
 #endif /* ENZO_ANALYSIS_FLOAT_ARRAY_H */

@@ -26,8 +26,8 @@
 
 /* function prototypes */
 
-Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint Number,
-                                FLOAT LeftEdgeOffset) {
+int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field, int Number,
+                               FLOAT LeftEdgeOffset) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kAccel | enzo::target::kPotential,
                         enzo::target::AccessMode::kReadWrite);
@@ -56,8 +56,8 @@ Eint grid::InterpolatePositions(FLOAT *Position[], Eint dim, Real *Field, Eint N
   /* Set the left edge and dimensions of the field. */
 
   FLOAT LeftEdge[MAX_DIMENSION];
-  Eint InterpDim[MAX_DIMENSION];
-  for (Eint i = 0; i < MAX_DIMENSION; i++) {
+  int InterpDim[MAX_DIMENSION];
+  for (int i = 0; i < MAX_DIMENSION; i++) {
     if (i < GridRank) {
       if (dim == GridRank) {
         LeftEdge[i] = GravitatingMassFieldLeftEdge[i];

@@ -31,13 +31,13 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
+int CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   if (NumberOfProcessors == 1)
     return SUCCESS;
 
   LevelHierarchyEntry *Temp;
-  Eint i, level, NumberOfGrids = 0;
-  Eint *NumberOfPhotons;
+  int i, level, NumberOfGrids = 0;
+  int *NumberOfPhotons;
 
   /* Count number of grids for allocation purposes */
 
@@ -47,7 +47,7 @@ Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
 
   /* Allocate array */
 
-  NumberOfPhotons = new Eint[NumberOfGrids];
+  NumberOfPhotons = new int[NumberOfGrids];
 
   /* Get number of photons in each grid */
 
@@ -61,7 +61,7 @@ Eint CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]) {
   CommunicationAllSumValues(NumberOfPhotons, NumberOfGrids);
 
 #ifdef UNUSED
-  Eint total = 0;
+  int total = 0;
   for (i = 0; i < NumberOfGrids; i++)
     total += NumberOfPhotons[i];
   enzo::print("P{}: SyncPhotons, total NumberOfPhotons = {}\n", MyProcessorNumber, total);

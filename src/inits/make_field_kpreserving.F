@@ -40,18 +40,18 @@
 
 !     Arguments
 
-        INTG_PREC :: in, jn, kn, nx, ny, nz,
+        integer(kind=4) :: in, jn, kn, nx, ny, nz,
      &             itype, iseed, kfcutoff, irangen
         R_PREC ::    field(in, jn, kn), box,
      &             PSMin, PSStep, PSTable(1)
 
 !     Locals
 
-        INTG_PREC :: i, ix, iy, j, jy, jz, n, nmax, ny1, nz1
+        integer(kind=4) :: i, ix, iy, j, jy, jz, n, nmax, ny1, nz1
         R_PREC ::    twopi, kcutoffsq, dk
         CMPLX_PREC :: z
 
-        INTG_PREC :: long_seed
+        integer(kind=4) :: long_seed
 
 !     Set constants
 
@@ -97,7 +97,7 @@
      &            j .ge. -nz/2+1 .and. j .le. nz/2) then
 
                 ix  = mod(i+nx,nx)+1
-                ny1 = mod(1_IKIND-n+ny,ny)+1
+                ny1 = mod(1-n+ny,ny)+1
                 jz  = mod(j+nz,nz)+1
 
                 call processk(i,n,j, dk, PSMin, PSStep, PSTable,
@@ -106,7 +106,7 @@
                 field(ix*2-1,n+1,jz) = REAL(z,RKIND)
                 field(ix*2  ,n+1,jz) = aimag(z)
 
-                call processk(i,1_IKIND-n,j, dk, PSMin, PSStep,
+                call processk(i,1-n,j, dk, PSMin, PSStep,
      &               PSTable, itype, z, kcutoffsq, box, irangen)
 
                 field(ix*2-1,ny1,jz) = REAL(z,RKIND)
@@ -124,7 +124,7 @@
 
                 ix  = mod(i+nx,nx)+1
                 jy  = mod(j+ny,ny)+1
-                nz1 = mod(1_IKIND-n+nz,nz)+1
+                nz1 = mod(1-n+nz,nz)+1
 
                 call processk(i,j,n, dk, PSMin, PSStep, PSTable,
      &                        itype, z, kcutoffsq, box, irangen)
@@ -132,7 +132,7 @@
                 field(ix*2-1,jy,n+1) = REAL(z,RKIND)
                 field(ix*2  ,jy,n+1) = aimag(z)
 
-                call processk(i,j,1_IKIND-n, dk, PSMin, PSStep,
+                call processk(i,j,1-n, dk, PSMin, PSStep,
      &               PSTable, itype, z, kcutoffsq, box, irangen)
 
                 field(ix*2-1,jy,nz1) = REAL(z,RKIND)
@@ -181,14 +181,14 @@ c===================================================================
 
 !     Arguments
 
-        INTG_PREC :: i, j, k, itype, irangen
+        integer(kind=4) :: i, j, k, itype, irangen
         R_PREC ::    dk, PSMin, PSStep, PSTable(*)
         R_PREC ::    kcutoffsq, box
         CMPLX_PREC :: z
 
 !     Locals
 
-        INTG_PREC :: index
+        integer(kind=4) :: index
         R_PREC :: psval, kdir, klog, ang, amp, kmodsq
         R_PREC :: ranf_min
 
@@ -199,7 +199,7 @@ c===================================================================
 !     Define table lookup function
 
         R_PREC ::    Table1, Table2, Step, Min, Tablex, TableLookUp
-        INTG_PREC :: Tablei
+        integer(kind=4) :: Tablei
 
         TableLookUp(Table1, Table2, Step, Min, Tablei, Tablex) =
      &              Table1 + (Tablex - REAL(Tablei-1,RKIND)*Step - Min)
@@ -208,7 +208,7 @@ c===================================================================
 
         kmodsq = max(i**2 + j**2 + k**2, 1)*dk**2
         klog   = 0.5_RKIND*log(kmodsq)
-        index = int((klog - PSMin)/PSStep,IKIND)
+        index = int((klog - PSMin)/PSStep,4)
         psval = TableLookUp(PSTable(index), PSTable(index+1),
      &                      PSStep, PSMin, index, klog)
         psval = psval * dk**3

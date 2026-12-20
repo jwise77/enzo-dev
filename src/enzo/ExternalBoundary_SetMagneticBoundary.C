@@ -28,31 +28,31 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 
-inline Eint indgen(Eint i, Eint j, Eint k, Eint nx, Eint ny, Eint nz) {
+inline int indgen(int i, int j, int k, int nx, int ny, int nz) {
   return i + (nx) * (j + (ny) * (k));
 }
 
-Eint ExternalBoundary::SetMagneticBoundary(Eint FieldRank, Eint GridDims[], Eint GridOffset[],
-                                           Eint StartIndex[], Eint EndIndex[], Real *A,
-                                           Eint FieldType) {
+int ExternalBoundary::SetMagneticBoundary(int FieldRank, int GridDims[], int GridOffset[],
+                                          int StartIndex[], int EndIndex[], Real *A,
+                                          int FieldType) {
   //Al
   //Ai means Active Index
   //Bi means Boundary Index
   //Add[] controls the extension of the grid size along a vector field.
   //      For instance, for calls to the By face centered field, Add = {0,1,0}
   //      which corrects indexing along the y faces, but not x or z.
-  Eint nb = NumberOfGhostZones;
-  Eint nx = GridDims[0] - 2 * nb, ny = GridDims[1] - 2 * nb, nz = GridDims[2] - 2 * nb;
-  Eint i, j, k, sign = 1, Bi, Ai, field;
-  Eint nxt = nx + 2 * nb, nyt = ny + 2 * nb, nzt = nz + 2 * nb;
-  Eint is, js, ks, ie, je, ke;
+  int nb = NumberOfGhostZones;
+  int nx = GridDims[0] - 2 * nb, ny = GridDims[1] - 2 * nb, nz = GridDims[2] - 2 * nb;
+  int i, j, k, sign = 1, Bi, Ai, field;
+  int nxt = nx + 2 * nb, nyt = ny + 2 * nb, nzt = nz + 2 * nb;
+  int is, js, ks, ie, je, ke;
   bool verbose = 0;
 
   //The fields centered on the boundary may require special attention.
   //For instance, on the X face, Bx on the boundary, for reflecting conditions,  must be zero.
   //Also indexing slightly changes.
 
-  Eint Add[3] = {0, 0, 0};
+  int Add[3] = {0, 0, 0};
   if (FieldType == Bfield1) {
     Add[0] = 1;
     field = 0;

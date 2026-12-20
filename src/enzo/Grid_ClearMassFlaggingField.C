@@ -37,14 +37,14 @@ void grid::ClearMassFlaggingField() {
 
   /* compute size and allocate */
 
-  Eint size = 1;
-  for (Eint dim = 0; dim < GridRank; dim++)
+  int size = 1;
+  for (int dim = 0; dim < GridRank; dim++)
     size *= GridDimension[dim];
 
   MassFlaggingField = new Real[size];
 
   /* Clear it */
 
-  for (Eint i = 0; i < size; i++)
+  for (int i = 0; i < size; i++)
     *(MassFlaggingField + i) = 0.0;
 }

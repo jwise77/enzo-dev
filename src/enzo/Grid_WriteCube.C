@@ -29,23 +29,23 @@
 #include "Grid.h"
 #include "CommunicationUtilities.h"
 
-void my_exit(Eint status);
+void my_exit(int status);
 
 // HDF5 function prototypes
 
 // function prototypes
 
-Eint FindCube(const char *cube_name);
-Eint WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
+int FindCube(const char *cube_name);
+int WriteStringAttr(hid_t dset_id, const char *Alabel, const char *String, FILE *log_fptr);
 
-Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalParticlesOnLevel,
-                     Eint ParticleOffsetOnLevel) {
-  Eint i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION], output_cube = -1, ndims;
-  Eint gridsize[3] = {0, 0, 0}, StartIndex[3] = {0, 0, 0};
-  Eint TCount = 0, local_part_count = 0, local_part_offset = 0;
+int grid::WriteCube(char *base_name, int grid_id, int TGdims[], int TotalParticlesOnLevel,
+                    int ParticleOffsetOnLevel) {
+  int i, j, k, dim, field, size, ActiveDim[MAX_DIMENSION], output_cube = -1, ndims;
+  int gridsize[3] = {0, 0, 0}, StartIndex[3] = {0, 0, 0};
+  int TCount = 0, local_part_count = 0, local_part_offset = 0;
 
   float *temp = nullptr;
-  Eint *tempint = nullptr;
+  int *tempint = nullptr;
   PINT *tempPINT = nullptr;
 
   FILE *log_fptr = nullptr;
@@ -88,14 +88,14 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
                                           "typeia_fraction"};
 #endif
 #ifdef IO_LOG
-  Eint io_log = 1;
+  int io_log = 1;
 #else
-  Eint io_log = 0;
+  int io_log = 0;
 #endif
 
   // Begin
 
-  Eint ii = sizeof(float);
+  int ii = sizeof(float);
 
   switch (ii) {
     case 4:
@@ -116,7 +116,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
       file_type_id = enzo::hdf5_file_type<float>();
   }
 
-  Eint jj = sizeof(FLOAT);
+  int jj = sizeof(FLOAT);
 
   switch (jj) {
     case 4:
@@ -184,9 +184,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
     local_part_offset = 0;
     TCount = local_part_count;
 #ifdef USE_MPI
-    Eint sum_count = 0;
-    MPI_Allreduce(&local_part_count, &sum_count, 1, enzo::mpi_type<Eint>(), MPI_SUM,
-                  MPI_COMM_WORLD);
+    int sum_count = 0;
+    MPI_Allreduce(&local_part_count, &sum_count, 1, enzo::mpi_type<int>(), MPI_SUM, MPI_COMM_WORLD);
     TCount = sum_count;
 #endif
   }
@@ -239,9 +238,9 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
     Left[1] = GridLeftEdge[1];
     Left[2] = GridLeftEdge[2];
 
-    StartIndex[0] = (Eint)(gridsize[0] * Left[0] + eps);
-    StartIndex[1] = (Eint)(gridsize[1] * Left[1] + eps);
-    StartIndex[2] = (Eint)(gridsize[2] * Left[2] + eps);
+    StartIndex[0] = (int)(gridsize[0] * Left[0] + eps);
+    StartIndex[1] = (int)(gridsize[1] * Left[1] + eps);
+    StartIndex[2] = (int)(gridsize[2] * Left[2] + eps);
 
     InDim[0] = (GridEndIndex[0] - GridStartIndex[0]) + 1;
     InDim[1] = (GridEndIndex[1] - GridStartIndex[1]) + 1;
@@ -423,7 +422,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
         size = dbuff_size;
         temp = new float[size];
 
-        Eint tsize;
+        int tsize;
         tsize = 1;
 
         for (dim = 0; dim < GridRank; dim++)
@@ -533,7 +532,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
 
       if (GravitatingMassFieldParticles != NULL) {
         this->RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
-        Eint GravStartIndex[] = {0, 0, 0}, GravEndIndex[] = {0, 0, 0};
+        int GravStartIndex[] = {0, 0, 0}, GravEndIndex[] = {0, 0, 0};
 
         for (dim = 0; dim < GridRank; dim++) {
           GravStartIndex[dim] =
@@ -1081,7 +1080,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
       output_cube = FindCube("particle_type");
 
       if (output_cube > -1) {
-        tempint = new Eint[NumberOfParticles];
+        tempint = new int[NumberOfParticles];
 
         for (i = 0; i < NumberOfParticles; i++)
           tempint[i] = ParticleType[i];
@@ -1100,7 +1099,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
           my_exit(EXIT_FAILURE);
         }
 
-        open_or_create_cube_dataset(GlueFile, PartName, enzo::hdf5_file_type<Eint>(), file_dsp_id,
+        open_or_create_cube_dataset(GlueFile, PartName, enzo::hdf5_file_type<int>(), file_dsp_id,
                                     file_id, dset_id, true);
 
         l_size = static_cast<hsize_t>(local_part_count);
@@ -1130,7 +1129,7 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
           my_exit(EXIT_FAILURE);
         }
 
-        h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<Eint>(), mem_dsp_id, file_dsp_id,
+        h5_status = H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), mem_dsp_id, file_dsp_id,
                              H5P_DEFAULT, (void *)tempint);
         if (h5_status == h5_error) {
           my_exit(EXIT_FAILURE);
@@ -1174,8 +1173,8 @@ Eint grid::WriteCube(char *base_name, Eint grid_id, Eint TGdims[], Eint TotalPar
 
       temp = new float[NumberOfParticles];
 
-      const Eint max_attr_labels =
-          static_cast<Eint>(sizeof(ParticleAttributeLabel) / sizeof(ParticleAttributeLabel[0]));
+      const int max_attr_labels =
+          static_cast<int>(sizeof(ParticleAttributeLabel) / sizeof(ParticleAttributeLabel[0]));
       for (j = 0; j < NumberOfParticleAttributes && j < max_attr_labels; j++) {
         output_cube = FindCube(ParticleAttributeLabel[j]);
 

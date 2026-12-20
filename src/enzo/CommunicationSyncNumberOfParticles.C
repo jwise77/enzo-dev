@@ -31,11 +31,10 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
-                                        Eint NumberOfGrids) {
-  Eint i, j, idx;
-  Eint stride = NUMBER_ENZO_PARTICLE_TYPES + MAX_ACTIVE_PARTICLE_TYPES;
-  Eint *buffer = new Eint[NumberOfGrids * stride];
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids) {
+  int i, j, idx;
+  int stride = NUMBER_ENZO_PARTICLE_TYPES + MAX_ACTIVE_PARTICLE_TYPES;
+  int *buffer = new int[NumberOfGrids * stride];
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += stride)
     if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -79,9 +78,9 @@ Eint CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[],
 
 /************************************************************************/
 
-Eint CommunicationSyncNumberOfParticles(grid *GridPointer[], Eint NumberOfGrids) {
-  Eint i, idx;
-  Eint *buffer = new Eint[2 * NumberOfGrids];
+int CommunicationSyncNumberOfParticles(grid *GridPointer[], int NumberOfGrids) {
+  int i, idx;
+  int *buffer = new int[2 * NumberOfGrids];
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += 2) {
     if (GridPointer[i]->ReturnProcessorNumber() == MyProcessorNumber) {

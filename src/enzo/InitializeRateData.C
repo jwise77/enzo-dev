@@ -27,14 +27,14 @@
 #include "CosmologyParameters.h"
 
 /* function prototypes */
-Eint InitializeCloudyCooling(FLOAT Time);
-Eint InitializeLymanWernerTable();
-Eint InitializeHM12Photorates();
-Eint ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
-                           Real TimeUnits, Real aye);
+int InitializeCloudyCooling(FLOAT Time);
+int InitializeLymanWernerTable();
+int InitializeHM12Photorates();
+int ReadMetalCoolingRates(Real TemperatureUnits, Real LengthUnits, Real aUnits, Real DensityUnits,
+                          Real TimeUnits, Real aye);
 extern "C" void FORTRAN_NAME(calc_rates)(
-    Eint *nratec, Real *aye, Real *temstart, Real *temend, Real *alpha0, Real *f3, Eint *iradtype,
-    Eint *casebrates, Eint *threebody, Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
+    int *nratec, Real *aye, Real *temstart, Real *temend, Real *alpha0, Real *f3, int *iradtype,
+    int *casebrates, int *threebody, Real *utem, Real *uxyz, Real *uaye, Real *urho, Real *utim,
     Real *ceHIa, Real *ceHeIa, Real *ceHeIIa, Real *ciHIa, Real *ciHeIa, Real *ciHeISa,
     Real *ciHeIIa, Real *reHIIa, Real *reHeII1a, Real *reHeII2a, Real *reHeIIIa, Real *brema,
     Real *compa, Real *gammahacgs, Real *gammaha, Real *piHI, Real *piHeI, Real *piHeII,
@@ -45,13 +45,13 @@ extern "C" void FORTRAN_NAME(calc_rates)(
     Real *k13dda, Real *k14a, Real *k15a, Real *k16a, Real *k17a, Real *k18a, Real *k19a,
     Real *k20a, Real *k21a, Real *k22, Real *k23, Real *k24, Real *k25, Real *k26, Real *k27,
     Real *k28, Real *k29, Real *k30, Real *k31, Real *k50, Real *k51, Real *k52, Real *k53,
-    Real *k54, Real *k55, Real *k56, Eint *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta,
-    Real *ncrca, Real *ncrd1a, Real *ncrd2a, Eint *ioutput);
+    Real *k54, Real *k55, Real *k56, int *ndratec, Real *dtemstart, Real *dtemend, Real *h2dusta,
+    Real *ncrca, Real *ncrd1a, Real *ncrd2a, int *ioutput);
 
 // character strings
 EXTERN char outfilename[];
 
-Eint InitializeRateData(FLOAT Time) {
+int InitializeRateData(FLOAT Time) {
   /* Declarations. */
 
   FLOAT a = 1, dadt;
@@ -165,13 +165,13 @@ Eint InitializeRateData(FLOAT Time) {
     aUnits = 1.0 / (1.0 + InitialRedshift);
   }
   Real afloat = Real(a);
-  Eint ioutput = ((MyProcessorNumber == ROOT_PROCESSOR) ? 1 : 0);
+  int ioutput = ((MyProcessorNumber == ROOT_PROCESSOR) ? 1 : 0);
 
   /* Call FORTRAN routine to do the hard work.
      Legacy calc_rates.F supports ThreeBodyRate 0..4; handle Forrey (2013)
      ThreeBodyRate == 5 in C++ immediately afterward so legacy Fortran stays untouched. */
 
-  Eint calc_rates_threebody = (ThreeBodyRate == 5) ? 4 : ThreeBodyRate;
+  int calc_rates_threebody = (ThreeBodyRate == 5) ? 4 : ThreeBodyRate;
 
   FORTRAN_NAME(calc_rates)(
       &CoolData.NumberOfTemperatureBins, &afloat, &CoolData.TemperatureStart,
@@ -203,11 +203,11 @@ Eint InitializeRateData(FLOAT Time) {
     const double dbase1 = static_cast<double>(DensityUnits) * aa * aa * aa;
     const double kunit = (au * au * au * mh) / (dbase1 * tbase1);
     const double kunit_3bdy = kunit * (au * au * au * mh) / dbase1;
-    const Eint nratec = CoolData.NumberOfTemperatureBins;
+    const int nratec = CoolData.NumberOfTemperatureBins;
     const double log_t0 = std::log(static_cast<double>(CoolData.TemperatureStart));
     const double dlogtem = (std::log(static_cast<double>(CoolData.TemperatureEnd)) - log_t0) /
                            static_cast<double>(nratec - 1);
-    for (Eint i = 0; i < nratec; ++i) {
+    for (int i = 0; i < nratec; ++i) {
       const double ttt = std::exp(log_t0 + static_cast<double>(i) * dlogtem);
       const double k13_cgs = (ttt <= 3000.0)
                                  ? (2.4e-8 * std::exp(-5.2e4 / ttt))

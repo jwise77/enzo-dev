@@ -857,7 +857,7 @@ ENZO_MORAY_INLINE RegridResult DeviceRegridPausedVal(const RTDeviceGridCtx &ctx,
 // Helper for host/device unit test compatibility (wrapper around DeviceRoutePatchVal)
 ENZO_MORAY_INLINE bool DeviceRoutePhotonAtPatchBoundary(
     const RTDeviceGridCtx &ctx, const MorayStepParams &prm, std::int32_t /*cindex*/,
-    const enzo::Int g_in[3], const RayDirData &rd, bool allow_periodic_shortcut,
+    const int g_in[3], const RayDirData &rd, bool allow_periodic_shortcut,
     enzo::Coord periodic_probe_eps, enzo::Coord s0[3], PhotonRaySlot &cur_ray,
     std::int32_t &cur_fid) noexcept {
   const RouteResult r = DeviceRoutePatchVal(

@@ -28,10 +28,10 @@
 
 char TGSOutputFileName[] = "TestGravitySphereCheckResults.out";
 
-Eint TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]) {
+int TestGravitySphereCheckResults(LevelHierarchyEntry *LevelArray[]) {
   /* declarations */
 
-  Eint level;
+  int level;
   FILE *fptr;
 
   /* Open output file. */

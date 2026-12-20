@@ -35,9 +35,9 @@
 
 bool g_enzo_atomic_deposit_baryons = false;
 
-Eint DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT Time);
+int DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT Time);
 
-Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
+int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
   /* Get the time and dt for this grid.  Compute time+1/2 dt. */
 
   FLOAT TimeMidStep = Grid->GridData->ReturnTime() + When * Grid->GridData->ReturnTimeStep();
@@ -84,16 +84,16 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
         if (cur->NextGridNextLevel != NULL)
           stack.push_back(cur->NextGridNextLevel);
       }
-      const Eint ndesc = static_cast<Eint>(desc.size());
+      const int ndesc = static_cast<int>(desc.size());
       if (ndesc >= 4) {
         g_enzo_atomic_deposit_baryons = true;
-        Eint desc_failed = FALSE;
+        int desc_failed = FALSE;
         enzo_omp::ParallelExceptionGuard desc_exc;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic, 1)
 #endif
-        for (Eint di = 0; di < ndesc; di++) {
-          desc_exc.run([&]() -> Eint {
+        for (int di = 0; di < ndesc; di++) {
+          desc_exc.run([&]() -> int {
             HierarchyEntry *cur = desc[di];
             cur->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD, 1.0, FALSE,
                                                     TRUE);
@@ -131,7 +131,7 @@ Eint DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
   return SUCCESS;
 }
 
-Eint DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT DepositTime) {
+int DepositBaryonsChildren(HierarchyEntry *DepositGrid, HierarchyEntry *Grid, FLOAT DepositTime) {
   /* Set the field indicating if a cell is refined or not. */
 
   if (CommunicationDirection == COMMUNICATION_SEND ||

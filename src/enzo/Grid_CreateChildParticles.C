@@ -40,29 +40,28 @@ void mt_init(unsigned int seed);
 
 std::uint64_t mt_random();
 
-Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleMass,
-                                Eint *ParticleType, FLOAT *ParticlePosition[],
-                                Real *ParticleVelocity[], Real *ParticleAttribute[],
-                                FLOAT *CellLeftEdge[], Eint *GridDimension,
-                                Eint MaximumNumberOfNewParticles, Eint iter,
-                                Eint *NumberOfNewParticles)
+int grid::CreateChildParticles(Real dx, int NumberOfParticles, Real *ParticleMass,
+                               int *ParticleType, FLOAT *ParticlePosition[],
+                               Real *ParticleVelocity[], Real *ParticleAttribute[],
+                               FLOAT *CellLeftEdge[], int *GridDimension,
+                               int MaximumNumberOfNewParticles, int iter, int *NumberOfNewParticles)
 
 {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
-  Eint partnum = 0, i = 0, child = 0, m = 0, innerchild = 0;
-  Eint xindex = 0, yindex = 0, zindex = 0;
+  int partnum = 0, i = 0, child = 0, m = 0, innerchild = 0;
+  int xindex = 0, yindex = 0, zindex = 0;
   Real rad = 0.0, sin60 = 0.0;
   FLOAT NewPos[3][CHILDRENPERPARENT];
   FLOAT LeftEdge[3], RightEdge[3];
-  Eint ChildrenPerParent = CHILDRENPERPARENT, total_children = 0;
+  int ChildrenPerParent = CHILDRENPERPARENT, total_children = 0;
   Real alpha[3];
   Real l11 = 0.0, l12 = 0.0, l13 = 0.0;
   Real l21 = 0.0, l22 = 0.0, l23 = 0.0;
   Real l31 = 0.0, l32 = 0.0, l33 = 0.0;
   Real separation = ParticleSplitterChildrenParticleSeparation;
-  Eint iterations = ParticleSplitterIterations;
+  int iterations = ParticleSplitterIterations;
   Real therandomfraction = 0.0;
   std::uint64_t therandominteger = 0;
   /*
@@ -171,9 +170,9 @@ Eint grid::CreateChildParticles(Real dx, Eint NumberOfParticles, Real *ParticleM
       /*
 	   *  Compute index of the cell that the parent particle resides in.
 	   */
-      xindex = (Eint)((ParticlePosition[0][partnum] - CellLeftEdge[0][0]) / dx);
-      yindex = (Eint)((ParticlePosition[1][partnum] - CellLeftEdge[1][0]) / dx);
-      zindex = (Eint)((ParticlePosition[2][partnum] - CellLeftEdge[2][0]) / dx);
+      xindex = (int)((ParticlePosition[0][partnum] - CellLeftEdge[0][0]) / dx);
+      yindex = (int)((ParticlePosition[1][partnum] - CellLeftEdge[1][0]) / dx);
+      zindex = (int)((ParticlePosition[2][partnum] - CellLeftEdge[2][0]) / dx);
 
       if (xindex < 0 || xindex >= GridDimension[0] || yindex < 0 || yindex >= GridDimension[1] ||
           zindex < 0 || zindex >= GridDimension[2]) {

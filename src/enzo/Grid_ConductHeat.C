@@ -29,7 +29,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::ConductHeat() {
+int grid::ConductHeat() {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
@@ -40,26 +40,26 @@ Eint grid::ConductHeat() {
   this->DebugCheck("ConductHeat");
 
   // Some locals
-  Eint idx, i, j, k, Nsub = 0;
+  int idx, i, j, k, Nsub = 0;
   Real *e, eold;
   Real dtSubcycle, dtSoFar;
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, false));
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint TENum = ctx.hydro.TE;
-  const Eint GENum = ctx.hydro.GE;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int TENum = ctx.hydro.TE;
+  const int GENum = ctx.hydro.GE;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
 
   enzo::ScratchScope scratch;
   Real *dedt = scratch.alloc<Real>(static_cast<std::size_t>(size));
 
-  const Eint b1_idx = ctx.mhd.B1;
-  const Eint b2_idx = ctx.mhd.B2;
-  const Eint b3_idx = ctx.mhd.B3;
+  const int b1_idx = ctx.mhd.B1;
+  const int b2_idx = ctx.mhd.B2;
+  const int b3_idx = ctx.mhd.B3;
 
   // figure out what is actually internal energy and set it.  If we
   // use PPM, convert total energy into internal energy regardless,
@@ -134,9 +134,9 @@ Eint grid::ConductHeat() {
 
     /* We loop over the whole grid, except for the first and last 
        cell in any given 1-D sweep.*/
-    Eint GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
+    int GridStart[] = {0, 0, 0}, GridEnd[] = {0, 0, 0};
 
-    for (Eint dim = 0; dim < GridRank; dim++) {
+    for (int dim = 0; dim < GridRank; dim++) {
       GridStart[dim] = 0;
       GridEnd[dim] = GridDimension[dim] - 1;
     }

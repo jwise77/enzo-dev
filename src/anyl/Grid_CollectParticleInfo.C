@@ -26,15 +26,15 @@
 
 /* function prototypes */
 
-Eint grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
-                               Eint *ParticleCount, Real *ParticleRadius, Real *ParticleDensity,
-                               Real *ParticleVolume) {
+int grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
+                              int *ParticleCount, Real *ParticleRadius, Real *ParticleDensity,
+                              Real *ParticleVolume) {
   /* Return if the data is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint dim, i, j, k, index;
+  int dim, i, j, k, index;
   Real radius2, delx, dely, delz;
   FLOAT DomainWidth[MAX_DIMENSION];
 
@@ -63,7 +63,7 @@ Eint grid::CollectParticleInfo(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRad
   /* Find fields: density, total energy, velocity1-3. */
 
   if (NumberOfBaryonFields > 0) {
-    Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
     /* Loop over grid. */

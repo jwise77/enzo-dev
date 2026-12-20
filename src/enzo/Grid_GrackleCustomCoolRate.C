@@ -30,18 +30,18 @@
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
 
-extern Eint RadiationFieldRecomputeMetalRates;
+extern int RadiationFieldRecomputeMetalRates;
 
 /* function prototypes */
 
-Eint RadiationFieldCalculateRates(FLOAT Time);
+int RadiationFieldCalculateRates(FLOAT Time);
 
-Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *dens, Real *thrmeng,
-                                 Real *velx, Real *vely, Real *velz, Real *HIdens, Real *HIIdens,
-                                 Real *HeIdens, Real *HeIIdens, Real *HeIIIdens, Real *edens,
-                                 Real *HMdens, Real *H2Idens, Real *H2IIdens, Real *DIdens,
-                                 Real *DIIdens, Real *HDIdens, Real *metaldens, Real *kphHI,
-                                 Real *kphHeI, Real *kphHeII, Real *kdissH2I, Real *gamma) {
+int grid::GrackleCustomCoolRate(int rank, int *dim, Real *cool_rate, Real *dens, Real *thrmeng,
+                                Real *velx, Real *vely, Real *velz, Real *HIdens, Real *HIIdens,
+                                Real *HeIdens, Real *HeIIdens, Real *HeIIIdens, Real *edens,
+                                Real *HMdens, Real *H2Idens, Real *H2IIdens, Real *DIdens,
+                                Real *DIIdens, Real *HDIdens, Real *metaldens, Real *kphHI,
+                                Real *kphHeI, Real *kphHeII, Real *kdissH2I, Real *gamma) {
   // All passed fields should be in code units
 
 #ifdef USE_GRACKLE
@@ -57,9 +57,9 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  Eint i;
-  Eint size = 1;
-  for (Eint d = 0; d < rank; d++)
+  int i;
+  int size = 1;
+  for (int d = 0; d < rank; d++)
     size *= dim[d];
 
   /* Compute units. */
@@ -71,7 +71,7 @@ Eint grid::GrackleCustomCoolRate(Eint rank, Eint *dim, Real *cool_rate, Real *de
   Real *specific_heating_rate = NULL;
 
   // Double check if there's a metal field when we have metal cooling
-  Eint metal_cooling = MetalCooling;
+  int metal_cooling = MetalCooling;
   if (metal_cooling && !metaldens) {
     if (debug)
       enzo::print(

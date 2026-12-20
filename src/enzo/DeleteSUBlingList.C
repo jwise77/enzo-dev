@@ -35,13 +35,13 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-Eint DeleteSUBlingList(Eint NumberOfGrids, LevelHierarchyEntry **SUBlingList) {
+int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList) {
   if (FluxCorrection == 0)
     return SUCCESS;
   LevelHierarchyEntry *LastEntry, *NextEntry;
 
   /* Add all the SUBgrids to the list */
-  for (Eint grid = 0; grid < NumberOfGrids; grid++) {
+  for (int grid = 0; grid < NumberOfGrids; grid++) {
     LastEntry = SUBlingList[grid];
     while (LastEntry) {
       NextEntry = LastEntry->NextGridThisLevel;

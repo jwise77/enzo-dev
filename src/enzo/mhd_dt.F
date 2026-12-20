@@ -32,8 +32,8 @@ c determine the minimum crossing time for fast magnetosonic shocks.
 c input variables
 
 c     start and stop indicies, array dimensions
-        INTG_PREC i1, j1, k1, i2, j2, k2
-        INTG_PREC idim, jdim, kdim, rank
+        integer(kind=4) i1, j1, k1, i2, j2, k2
+        integer(kind=4) idim, jdim, kdim, rank
 
 c     face centered magnetic field
 c     velocities
@@ -51,12 +51,12 @@ c     dt, gamma
 c internal variables
 
 c     loop indices
-        INTG_PREC is, ie, js, je, ks, ke
-        INTG_PREC i,j,k
+        integer(kind=4) is, ie, js, je, ks, ke
+        integer(kind=4) i,j,k
 
 
 c     temporary stuff
-        INTG_PREC ip,jp,kp
+        integer(kind=4) ip,jp,kp
 
 c     square of the alfven speed, b/sqrt(4 pi d): the sound speed.
 c     fast shock speed: pi: 1/sqrt(4 pi): 1/sqrt(d)

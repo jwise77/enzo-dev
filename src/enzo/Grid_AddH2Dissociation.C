@@ -24,7 +24,7 @@
 #include "CosmologyParameters.h"
 #include "Star.h"
 
-Eint grid::AddH2Dissociation(Star *AllStars, Eint NumberOfSources) {
+int grid::AddH2Dissociation(Star *AllStars, int NumberOfSources) {
   /* If we're merging rays, we already have a binary tree of the
      sources.  We can use that to speed up the calculation when we
      have more than 10 sources.  With smaller numbers, the overhead

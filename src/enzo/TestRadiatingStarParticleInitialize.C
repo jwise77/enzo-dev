@@ -34,13 +34,13 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 
-Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
-                                         TopGridData &MetaData, Real *Initialdt) {
+int TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                        TopGridData &MetaData, Real *Initialdt) {
   /* declarations */
 
   char line[MAX_LINE_LENGTH];
   char *dummy = new char[MAX_LINE_LENGTH];
-  Eint ret;
+  int ret;
   dummy[0] = 0;
 
   /* Error check. */
@@ -53,7 +53,7 @@ Eint TestRadiatingStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEnt
   FLOAT TestStarParticleStarVelocity[3] = {0.0, 0.0, 0.0};
   FLOAT TestStarParticleStarPosition[3] = {0.5, 0.5, 0.5};
   Real TestStarParticleStarMass = 100.0;
-  Eint TestProblemUseMetallicityField = 1;
+  int TestProblemUseMetallicityField = 1;
   Real TestProblemInitialMetallicityFraction = 2e-3;  // 0.1 Zsun
 
   TestProblemData.MultiSpecies = MultiSpecies;

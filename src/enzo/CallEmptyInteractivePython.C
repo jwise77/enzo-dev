@@ -30,8 +30,8 @@
 #include "CosmologyParameters.h"
 #include "TopGridData.h"
 
-Eint CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                                Eint level, Eint from_topgrid) {
+int CallEmptyInteractivePython(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                               int from_topgrid) {
 #ifndef USE_LIBYT
   return SUCCESS;
 #else

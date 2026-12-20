@@ -32,14 +32,14 @@
 
 /* prototypes */
 
-Eint CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                            Eint NumberOfGrids,
-                                            Eint TotalActiveParticleCountPrevious[]);
+int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
+                                           int NumberOfGrids,
+                                           int TotalActiveParticleCountPrevious[]);
 
-Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint NumberOfGrids,
-                            LevelHierarchyEntry *LevelArray[], Eint level,
-                            Eint NumberOfNewActiveParticles[]) {
-  Eint i;
+int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                           LevelHierarchyEntry *LevelArray[], int level,
+                           int NumberOfNewActiveParticles[]) {
+  int i;
 
   if (EnabledActiveParticlesCount == 0)
     return SUCCESS;
@@ -53,7 +53,7 @@ Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
 
 #ifdef DEBUG
 
-  Eint nParticles;
+  int nParticles;
   ActiveParticleList ParticleList;
 
   ActiveParticleFindAll(LevelArray, &nParticles, 0, ParticleList);
@@ -73,7 +73,7 @@ Eint ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, Eint
 
   /* Call finalization routines for each active particle type  */
 
-  Eint ActiveParticleID;
+  int ActiveParticleID;
 
   for (i = 0; i < EnabledActiveParticlesCount; i++) {
     ActiveParticleType_info *ActiveParticleTypeToEvaluate = EnabledActiveParticles[i];

@@ -31,21 +31,21 @@
 
 /* function prototypes */
 
-void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, Eint Size);
+void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size);
 
-Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
-                            FLOAT MeanVelocity[MAX_DIMENSION][3], Eint NumberOfBins,
-                            FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
-                            FLOAT ProfileWeight[][MAX_PROFILES],
-                            const char *ProfileName[MAX_PROFILES],
-                            AnalyzeClusterParameters *parameters, Real *DiskVector,
-                            FLOAT *DiskImage[], Eint DiskImageSize, Real DiskRadius) {
+int grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius,
+                           FLOAT MeanVelocity[MAX_DIMENSION][3], int NumberOfBins,
+                           FLOAT ProfileRadius[], FLOAT ProfileValue[][MAX_PROFILES],
+                           FLOAT ProfileWeight[][MAX_PROFILES],
+                           const char *ProfileName[MAX_PROFILES],
+                           AnalyzeClusterParameters *parameters, Real *DiskVector,
+                           FLOAT *DiskImage[], int DiskImageSize, Real DiskRadius) {
   /* Return if the data is not on this processor. */
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  Eint i, j, k, index = 0, n, dim;
+  int i, j, k, index = 0, n, dim;
   Real StarMakerMinimumDynamicalTime, StarMassEjectionFraction;
   double xv1 = 0.0, xv2 = 0.0, minitial = 0.0, mform = 0.0;
   FLOAT dtForSFR;
@@ -113,7 +113,7 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
   else
     BoxSize = LengthUnits / Mpc;
 
-  Eint size = 1;
+  int size = 1;
   for (dim = 0; dim < GridRank; dim++) {
     CellVolume *= CellWidth[dim][0] * BoxSize;
     size *= GridDimension[dim];
@@ -145,13 +145,13 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
   /* Find fields: density, total energy, velocity1-3. */
 
   if (NumberOfBaryonFields > 0) {
-    Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
     /* Find Multi-species fields. */
 
-    Eint DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-         H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
+    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
+        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
     if (MultiSpecies)
       if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
@@ -343,9 +343,9 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
   /* Loop over particles. */
 
   dely = delz = 0;
-  Eint StarParticle;
+  int StarParticle;
 
-  Eint DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+  int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
   if (NumberOfBaryonFields > 0)
     this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
 
@@ -371,13 +371,13 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
           Real part_mass = ParticleMass[i] * DensityConversion * CellVolume;
           Real gas_mass = 0.0;
           if (NumberOfBaryonFields > 0) {
-            Eint i0 = Eint((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
-            Eint j0 = (GridRank > 1)
-                          ? Eint((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0])
-                          : 0;
-            Eint k0 = (GridRank > 2)
-                          ? Eint((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0])
-                          : 0;
+            int i0 = int((ParticlePosition[0][i] - CellLeftEdge[0][0]) / CellWidth[0][0]);
+            int j0 = (GridRank > 1)
+                         ? int((ParticlePosition[1][i] - CellLeftEdge[1][0]) / CellWidth[1][0])
+                         : 0;
+            int k0 = (GridRank > 2)
+                         ? int((ParticlePosition[2][i] - CellLeftEdge[2][0]) / CellWidth[2][0])
+                         : 0;
             i0 = enzo::max(enzo::min(i0, GridDimension[0] - 1), 0);
             j0 = enzo::max(enzo::min(j0, GridDimension[1] - 1), 0);
             k0 = enzo::max(enzo::min(k0, GridDimension[2] - 1), 0);
@@ -543,12 +543,12 @@ Eint grid::AddToDiskProfile(FLOAT SphereCenter[MAX_DIMENSION], Real SphereRadius
   return SUCCESS;
 }
 
-void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, Eint Size) {
-  Eint i, j, ip1, jp1;
+void CICDeposit(FLOAT *Image, FLOAT density, Real x, Real y, int Size) {
+  int i, j, ip1, jp1;
   Real dx, dy;
 
-  i = Eint(x + 0.5) - 1;
-  j = Eint(y + 0.5) - 1;
+  i = int(x + 0.5) - 1;
+  j = int(y + 0.5) - 1;
 
   if (i < 0 || j < 0 || i >= Size || j >= Size)
     return;

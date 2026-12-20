@@ -28,13 +28,13 @@
 #include "phys_constants.h"
 #include "EnzoScratchPool.h"
 
-Eint grid::FlagCellsToBeRefinedByShear() {
+int grid::FlagCellsToBeRefinedByShear() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
   /* declarations */
 
-  Eint i, j, k, index, dim, LeftOffset, RightOffset;
+  int i, j, k, index, dim, LeftOffset, RightOffset;
   Real Shear2, Denom, c_sound2;
 
   /* error check */
@@ -46,11 +46,11 @@ Eint grid::FlagCellsToBeRefinedByShear() {
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(false, false, false));
-  const Eint size = ctx.size;
-  const Eint DensNum = ctx.hydro.Dens;
-  const Eint Vel1Num = ctx.hydro.Vel1;
-  const Eint Vel2Num = ctx.hydro.Vel2;
-  const Eint Vel3Num = ctx.hydro.Vel3;
+  const int size = ctx.size;
+  const int DensNum = ctx.hydro.Dens;
+  const int Vel1Num = ctx.hydro.Vel1;
+  const int Vel2Num = ctx.hydro.Vel2;
+  const int Vel3Num = ctx.hydro.Vel3;
 
   /* Allocate temp arrays and fill with zeroes */
 
@@ -175,7 +175,7 @@ Eint grid::FlagCellsToBeRefinedByShear() {
   } else { /* OldShearMethod -- the old method for calculating shear 
                                  (which includes vorticity)
             */
-    Eint Offset = LeftOffset;
+    int Offset = LeftOffset;
 
     for (dim = 0; dim < GridRank; dim++) {
       if (GridDimension[dim] > 1) {
@@ -237,7 +237,7 @@ Eint grid::FlagCellsToBeRefinedByShear() {
 
   /* clean up */
   /* Count number of flagged Cells. */
-  Eint NumberOfFlaggedCells = 0;
+  int NumberOfFlaggedCells = 0;
   for (i = 0; i < size; i++)
     if (FlaggingField[i])
 

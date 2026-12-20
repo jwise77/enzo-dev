@@ -27,10 +27,10 @@
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
 
-Eint CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
+int CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData) {
   /* Declarations. */
 
-  Eint i, level;
+  int i, level;
 
   /* Check for time against list of actions. */
 

@@ -33,11 +33,11 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 
-Eint Star::SphereContained(LevelHierarchyEntry *LevelArray[], Eint level, Real Radius) {
+int Star::SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Radius) {
   LevelHierarchyEntry *Temp;
-  Eint i, dim, direction, cornersContained, result;
+  int i, dim, direction, cornersContained, result;
   bool inside;
-  Eint cornerDone[8];
+  int cornerDone[8];
   FLOAT corners[MAX_DIMENSION][8];
 
   /**************************************************************

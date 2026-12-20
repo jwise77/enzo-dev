@@ -23,11 +23,11 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-void my_exit(Eint status);
+void my_exit(int status);
 
 // function prototypes
 
-Eint grid::WriteMemoryMap(FILE *fptr, char *base_name, Eint grid_id) {
+int grid::WriteMemoryMap(FILE *fptr, char *base_name, int grid_id) {
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(fptr, "Grid {:8d}  PN {:8d}  Memory {:16d}\n", grid_id, ProcessorNumber,
                 TaskMemory[ProcessorNumber]);

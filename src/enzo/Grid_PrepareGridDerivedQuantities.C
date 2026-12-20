@@ -28,7 +28,7 @@ void grid::PrepareGridDerivedQuantities() {
       (we assume here the grid is uniform in each dimension) */
 
   FLOAT AllCellWidth, GridLeftIncludingBoundary;
-  Eint dim, j;
+  int dim, j;
 
   for (dim = 0; dim < GridRank; dim++) {
     /* create cell position descriptors */

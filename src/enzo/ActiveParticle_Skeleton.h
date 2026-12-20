@@ -59,7 +59,7 @@ class ActiveParticleType_Skeleton : public ActiveParticleType {
    * This is called inside the grid::ActiveParticleHandler function, which is in
    *   turn called just after the grids take a hydro timestep in EvolveLevel.
    */
-  static Eint EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFormation(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
   /*
    * Run an algorithm to do feedback local to the grid the particle lives in.
@@ -67,7 +67,7 @@ class ActiveParticleType_Skeleton : public ActiveParticleType {
    * This is called inside the grid::ActiveParticleHandler function, which is in
    * turn called just after the grids take a hydro timestep in EvolveLevel.
    */
-  static Eint EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
+  static int EvaluateFeedback(grid *thisgrid_orig, ActiveParticleFormationData &data);
 
   /*
    * Optional lifecycle hooks (DescribeSupplementalData, BeforeEvolveLevel,
@@ -85,7 +85,7 @@ class ActiveParticleType_Skeleton : public ActiveParticleType {
    * This is called inside the EnableActiveParticleType function which is itself
    * called inside ReadParameterFile.
    */
-  static Eint InitializeParticleType();
+  static int InitializeParticleType();
 
   /*
    * This must appear unchanged in all particle types.  It is a macro that

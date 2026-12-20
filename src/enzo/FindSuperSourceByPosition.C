@@ -21,9 +21,9 @@
 
 /* ONLY VALID FOR MAX_LEAF=2! (i.e. binary tree) */
 
-Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
-                               std::int32_t &OutLeafID) {
-  Eint dim_search;
+int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
+                              std::int32_t &OutLeafID) {
+  int dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
   SearchRadius = 0.5 * Radius / RadiativeTransferPhotonMergeRadius;
@@ -71,8 +71,8 @@ Eint FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT 
 // Overloaded function with a position instead of a photon package as
 // the input.  Using the new clustering tree.
 
-Eint FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, Eint DEBUG) {
-  Eint dim, dim_search;
+int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG) {
+  int dim, dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;
   FLOAT SearchRadius;  // min clustering search radius
@@ -176,7 +176,7 @@ inline void vrsqrt(float *__x, float *__outrsqrt) {
 
 Real CalculateLWFromTree(const FLOAT pos[], const Real angle, const SuperSourceEntry *Leaf,
                          const Real min_radius, Real result0) {
-  Eint dim;
+  int dim;
   FLOAT dx, radius2;
   Real tan_angle, result;
   float temp, radius_inv;

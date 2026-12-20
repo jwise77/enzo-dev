@@ -28,8 +28,8 @@
 
 #define MAX_PEAKS 200
 
-Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
-  static Eint PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
+int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
+  static int PeakActive[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static Real PeakDensity[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS];
   static FLOAT PeakPosition[MAX_DEPTH_OF_HIERARCHY][MAX_PEAKS][MAX_DIMENSION];
 
@@ -53,7 +53,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
 
   /* declarations */
 
-  Eint dim, n, i, j, k, i1, j1, k1, l, index, index1, FoundIt, OutputAlready[MAX_PEAKS];
+  int dim, n, i, j, k, i1, j1, k1, l, index, index1, FoundIt, OutputAlready[MAX_PEAKS];
   FLOAT pos[MAX_DIMENSION], radius;
   FILE *fptr;
   char PeakOutputName[MAX_LINE_LENGTH];
@@ -66,7 +66,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
 
   /* Allocate field and compute temperature. */
 
-  Eint size = GridDimension[0] * GridDimension[1] * GridDimension[2];
+  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
   enzo::ScratchScope scratch;
   Real *temperature = scratch.alloc<Real>(static_cast<std::size_t>(size));
   if (this->ComputeTemperatureField(temperature) == FAIL) {
@@ -75,7 +75,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
 
   /* Find fields: density, total energy, velocity1-3. */
 
-  Eint DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
+  int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum;
   if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
     ENZO_FAIL("Error in IdentifyPhysicalQuantities.\n");
   }
@@ -183,7 +183,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
           enzo::print(fptr, "peak={} ", n);
 
           for (l = 0; l < level; l++)
-            for (Eint n1 = 0; n1 < MAX_PEAKS; n1++)
+            for (int n1 = 0; n1 < MAX_PEAKS; n1++)
               if (PeakActive[l][n1] == TRUE) {
                 radius = 0;
                 for (dim = 0; dim < GridRank; dim++)
@@ -201,7 +201,7 @@ Eint grid::AnalyzeTrackPeaks(Eint level, Eint ReportLevel) {
                       temperature[index] / enzo::pow(BaryonField[DensNum][index], Gamma - 1));
 
           if (SelfGravity && GravitatingMassFieldParticles != NULL) {
-            Eint gdims[3], gindex;
+            int gdims[3], gindex;
             for (dim = 0; dim < 3; dim++)
               gdims[dim] = enzo::nint((pos[dim] - GravitatingMassFieldParticlesLeftEdge[dim]) /
                                       GravitatingMassFieldParticlesCellSize);
