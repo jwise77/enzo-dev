@@ -29,10 +29,10 @@
 #include <algorithm>
 #include <vector>
 #include "ErrorExceptions.h"
-#include "EnzoDevicePool.h"
 #include "EnzoTiming.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
 #include "PotentialBatchTypes.h"

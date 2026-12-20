@@ -701,6 +701,7 @@ struct PotProlongDesc {
   Real fact0, fact1, fact2;
 };
 
+#ifdef USE_MPI
 void launch_pack_subboxes(const std::vector<enzo::grav_xrank::SubBoxPackDesc> &h_packs,
                           const std::vector<enzo::batch::BatchTile> &h_tiles, Real *d_out) {
   if (h_tiles.empty() || d_out == nullptr) {
@@ -778,6 +779,7 @@ void launch_add_subboxes(const std::vector<enzo::grav_xrank::SubBoxAddDesc> &h_a
         });
   }
 }
+#endif  // USE_MPI
 
 void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                            const std::vector<enzo::batch::BatchTile> &h_btiles,

@@ -146,9 +146,9 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   }
 
   if (!any_existing_stars && !can_create_star_objs) {
-    int local_has = 0;
     int global_has = 0;
 #ifdef USE_MPI
+    int local_has = 0;
     if (NumberOfProcessors > 1) {
       MPI_Allreduce(&local_has, &global_has, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
     }
