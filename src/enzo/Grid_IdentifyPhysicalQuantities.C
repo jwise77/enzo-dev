@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -37,7 +38,7 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int
   /* Find Total energy, if possible. */
 
   if ((TENum = FindField(TotalEnergy, FieldType, NumberOfBaryonFields)) < 0) {
-    if (EquationOfState != 1)
+    if (((HydroMethod == MHD_Li && EOSType == 3) ? 1 : 0) != 1)
       ENZO_FAIL("Cannot find total energy.");
   }
 
@@ -74,7 +75,7 @@ int grid::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &Vel1Num, int
 int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num) {
   B1Num = B2Num = B3Num = 0;
 
-  if (!UseMHD && HydroMethod != MHD_RK) {
+  if (!enzo::hydro::is_mhd(HydroMethod) && HydroMethod != MHD_RK) {
     return SUCCESS;
   }
 
@@ -99,7 +100,7 @@ int grid::IdentifyMHDQuantities(int &B1Num, int &B2Num, int &B3Num, int &PhiNum)
   PhiNum = 0;
   this->IdentifyMHDQuantities(B1Num, B2Num, B3Num);
 
-  if (!UseMHD && HydroMethod != MHD_RK) {
+  if (!enzo::hydro::is_mhd(HydroMethod) && HydroMethod != MHD_RK) {
     return SUCCESS;
   }
 

@@ -19,6 +19,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -36,15 +37,16 @@ int grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, Re
   /* declarations */
   const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox3DFieldSchema();
   this->ApplyFieldSchema(schema);
-  iden = schema.find_or_zero(Density);
-  ivx = schema.find_or_zero(Velocity1);
-  ivy = schema.find_or_zero(Velocity2);
-  ivz = schema.find_or_zero(Velocity3);
-  ietot = schema.find_or_zero(TotalEnergy);
+  int iden = schema.find_or_zero(Density);
+  int ivx = schema.find_or_zero(Velocity1);
+  int ivy = schema.find_or_zero(Velocity2);
+  int ivz = schema.find_or_zero(Velocity3);
+  int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] int ieint = 0, iBx = 0, iBy = 0, iBz = 0;
   if (DualEnergyFormalism) {
     ieint = schema.find_or_zero(InternalEnergy);
   }
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     iBx = schema.find_or_zero(Bfield1);
     iBy = schema.find_or_zero(Bfield2);
     iBz = schema.find_or_zero(Bfield3);
@@ -56,7 +58,7 @@ int grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, Re
   }
 
   int iB[3] = {-1, -1, -1};
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     iB[0] = iBx;
     iB[1] = iBy;
     if (GridRank == 3) {
@@ -172,7 +174,7 @@ int grid::ShearingBoxInitializeGrid(Real ThermalMagneticRatio, Real fraction, Re
 
         v2 = xVel[0] * xVel[0] + xVel[1] * xVel[1] + xVel[2] * xVel[2];
 
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           BaryonField[iBx][n] = 0.0;
           BaryonField[iBy][n] = 0.0;
           BaryonField[iBz][n] = 0.0;

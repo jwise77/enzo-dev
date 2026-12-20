@@ -26,6 +26,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -86,7 +87,8 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
 
     CommunicationReceiveIndex = 0;
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-    const bool fast_copy_path = (EndGrid >= 1 && ShearingBoundaryDirection == -1 && !UseMHDCT);
+    const bool fast_copy_path =
+        (EndGrid >= 1 && ShearingBoundaryDirection == -1 && !enzo::hydro::is_mhd_ct(HydroMethod));
     const bool use_gpu = enzo::target::gpu_active();
     bool used_gpu_xrank_copy = false;
 

@@ -33,6 +33,7 @@
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -116,7 +117,7 @@ struct IfvSubDesc {
 bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc, int child_accel,
                               int parent_accel, const int field_types[],
                               const int SecondOrderBFlag[]) {
-  if (!enzo::target::gpu_active() || UseMHDCT || RandomForcing) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod) || RandomForcing) {
     return false;
   }
   if (rank != 3 || nbf <= 0) {
@@ -158,7 +159,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
   if (count <= 0 || Subgrids == NULL || local_indices == NULL) {
     return SUCCESS;
   }
-  if (!enzo::target::gpu_active() || UseMHDCT || RandomForcing) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod) || RandomForcing) {
     for (int idx = 0; idx < count; ++idx) {
       const int sg = local_indices[idx];
       if (Subgrids[sg]->GridData->InterpolateFieldValues(Subgrids[sg]->ParentGrid->GridData,
@@ -290,7 +291,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     sd.dens_f = densfield;
     sd.conservative_interp = (ConservativeInterpolation && densfield >= 0) ? 1 : 0;
     sd.dual_energy = DualEnergyFormalism ? 1 : 0;
-    sd.use_mhd = UseMHD ? 1 : 0;
+    sd.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
 
     if (sd.dual_energy) {
       int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
@@ -942,7 +943,7 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       ENZO_FAIL("interpolation error");
     }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       int MHDParentTempDims[3][3], MHDChildTempDims[3][3];
 
       Real *MHDChildTemp[3] = {NULL, NULL, NULL};

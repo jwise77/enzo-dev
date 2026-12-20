@@ -47,6 +47,7 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -168,7 +169,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                                   TopGridData *MetaData) {
   // Return if this doesn't concern us.
 
-  if (ProcessorNumber != MyProcessorNumber || !UseHydro)
+  if (ProcessorNumber != MyProcessorNumber || !enzo::hydro::is_active(HydroMethod))
     return SUCCESS;
 
   // declarations
@@ -649,7 +650,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
               const bool do_left = (CorrectLeftBaryonField != 0);
               const bool do_right = (CorrectRightBaryonField != 0);
               const bool dual_e = (DualEnergyFormalism == TRUE);
-              const bool use_mhd = (UseMHD != 0);
+              const bool use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
               const int rank = GridRank;
               const int dens_f = DensNum;
               const int ge_f = GENum;
@@ -1263,7 +1264,7 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                           0.5 * BaryonField[Vel3Num][i2] * BaryonField[Vel3Num][i2];
                     }
 
-                    if (UseMHD) {
+                    if (enzo::hydro::is_mhd(HydroMethod)) {
                       B2 = enzo::pow(BaryonField[B1Num][i1], 2) +
                            enzo::pow(BaryonField[B2Num][i1], 2) +
                            enzo::pow(BaryonField[B3Num][i1], 2);
@@ -1326,7 +1327,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
 bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     HierarchyEntry *Grids[], const int *local_flux_grids, int nloc_flux, int NumberOfSubgrids[],
     fluxes **SubgridFluxesEstimate[], LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData) {
-  if (!enzo::target::gpu_active() || !UseHydro || Coordinate != Cartesian) {
+  if (!enzo::target::gpu_active() || !enzo::hydro::is_active(HydroMethod) ||
+      Coordinate != Cartesian) {
     return false;
   }
   if (nloc_flux <= 0) {
@@ -1872,7 +1874,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
 
   /* Passes 1..12: Strictly race-free batched BaryonField corrections per (is_subling, dim, side) */
   const bool dual_e = (DualEnergyFormalism == TRUE);
-  const bool use_mhd = (UseMHD != 0);
+  const bool use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
   const int rank = ref_rank;
   const int dens_f = DensNum;
   const int ge_f = GENum;

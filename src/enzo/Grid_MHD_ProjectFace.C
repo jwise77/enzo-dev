@@ -19,6 +19,7 @@
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -39,7 +40,7 @@ int grid::MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondit
   // checks that there is something do be done on this processor, with this pair of grids, now.
   //
 
-  if (UseMHDCT != TRUE)
+  if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
     return SUCCESS;
 
   if (MyProcessorNumber != ProcessorNumber && MyProcessorNumber != ParentGrid.ProcessorNumber) {

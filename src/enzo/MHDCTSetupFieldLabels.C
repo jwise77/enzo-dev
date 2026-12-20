@@ -16,10 +16,11 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 
 void MHDCTSetupFieldLabels(void) {
-  if (!UseMHDCT)
+  if (!enzo::hydro::is_mhd_ct(HydroMethod))
     return;
 
   if (MHDLabel[0] == NULL)

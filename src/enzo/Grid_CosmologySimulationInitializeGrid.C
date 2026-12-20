@@ -32,6 +32,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -237,7 +238,8 @@ int grid::CosmologySimulationInitializeGridImpl(
 #endif
   int MachNum = 0, PSTempNum = 0, PSDenNum = 0;
   int ExtraField[2] = {0, 0};
-  int ForbidNum = 0, iTE = is_nested ? ietot : 0, iGE = 0, iCRD = 0;
+  int ForbidNum = 0, iTE = 0, iGE = 0, iCRD = 0;
+  [[maybe_unused]] int iden = 0, iBx = 0, iBy = 0, iBz = 0, iPhi = 0;
   int RePsiNum = 0, ImPsiNum = 0, FDMDensNum = 0;
 
   Real *tempbuffer = NULL;
@@ -394,6 +396,11 @@ int grid::CosmologySimulationInitializeGridImpl(
     const enzo::init::FieldSchema schema = enzo::init::BuildNestedCosmologySimulationFieldSchema(
         GridRank, CosmologySimulationDensityName != NULL, UseMetallicityField != 0);
     this->ApplyFieldSchema(schema);
+    iden = schema.find_or_zero(Density);
+    iBx = schema.find_or_zero(Bfield1);
+    iBy = schema.find_or_zero(Bfield2);
+    iBz = schema.find_or_zero(Bfield3);
+    iPhi = schema.find_or_zero(PhiField);
     if (CosmologySimulationDensityName != NULL) {
       vel = schema.find_or_zero(Velocity1);
       iTE = schema.find_or_zero(TotalEnergy);
@@ -428,6 +435,11 @@ int grid::CosmologySimulationInitializeGridImpl(
     const enzo::init::FieldSchema schema =
         enzo::init::BuildCosmologySimulationFieldSchema(UseMetallicityField != 0);
     this->ApplyFieldSchema(schema);
+    iden = schema.find_or_zero(Density);
+    iBx = schema.find_or_zero(Bfield1);
+    iBy = schema.find_or_zero(Bfield2);
+    iBz = schema.find_or_zero(Bfield3);
+    iPhi = schema.find_or_zero(PhiField);
     vel = schema.find_or_zero(Velocity1);
     iTE = schema.find_or_zero(TotalEnergy);
     iGE = schema.find_or_zero(InternalEnergy);
@@ -652,7 +664,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
-        const bool init_mhd = (UseMHD != 0);
+        const bool init_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0);
         if (init_mhd) {
           for (i = 0; i < size; i++) {
             BaryonField[iBx][i] = CosmologySimulationInitialUniformBField[0];
@@ -668,7 +680,7 @@ int grid::CosmologySimulationInitializeGridImpl(
           }
         }
 
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           for (int field = 0; field < 3; field++)
             for (int k = 0; k < MagneticDims[field][2]; k++)
               for (int jj = 0; jj < MagneticDims[field][1]; jj++)

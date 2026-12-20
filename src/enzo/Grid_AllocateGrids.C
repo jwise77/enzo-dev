@@ -20,6 +20,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -37,7 +38,7 @@ void grid::AllocateGrids() {
 
   this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->AllocateMHDSlab(true);
     for (int field = 0; field < 3; field++) {
       MHDParentTemp[field] = NULL;

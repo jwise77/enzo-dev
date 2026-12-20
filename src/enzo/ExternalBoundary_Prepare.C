@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -59,7 +60,7 @@ int ExternalBoundary::Prepare(grid *TopGrid) {
       }
   }
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int field = 0; field < 3; field++)
       for (int dim = 0; dim < 3; dim++) {
         MagneticBoundaryDims[field][dim] = TopGrid->GridDimension[dim];

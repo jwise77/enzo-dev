@@ -1044,7 +1044,6 @@ set(ENZO_CORE_SOURCES
     Grid_Collapse1DInitializeGrid.C
     Grid_Collapse3DInitializeGrid.C
     Grid_GalaxyDiskInitializeGrid.C
-    Grid_SetFloor.C
     Grid_SetNumberOfColours.C
     Grid_TurbulenceInitializeGrid.C
     Grid_PrepareVelocityNormalization.C

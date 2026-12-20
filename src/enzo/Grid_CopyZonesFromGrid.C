@@ -42,6 +42,7 @@
 #include "EnzoTarget.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -783,8 +784,9 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    stage_copy_zones_receive(this, OtherGrid, EdgeOffset, GridRank,
-                             (!UseMHDCT && ShearingBoundaryDirection == -1));
+    stage_copy_zones_receive(
+        this, OtherGrid, EdgeOffset, GridRank,
+        (!enzo::hydro::is_mhd_ct(HydroMethod) && ShearingBoundaryDirection == -1));
   }
 #endif /* USE_MPI */
 
@@ -799,7 +801,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   Real *direct_recv_buf = NULL;
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
 #ifdef USE_MPI
-    if (!isShearing && !UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
+    if (!isShearing && !enzo::hydro::is_mhd_ct(HydroMethod) &&
+        CommunicationDirection == COMMUNICATION_RECEIVE) {
       direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     } else
 #endif
@@ -835,7 +838,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     if (DualEnergyFormalism)
       ieint = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
 
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
       iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
       if (GridRank == 3)
@@ -853,7 +856,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && !UseMHDCT &&
+    if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod) &&
         AccelerationHack == OtherGrid->AccelerationHack) {
       const bool accel_mode = (AccelerationHack != FALSE);
       const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
@@ -1001,7 +1004,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
                 v2 = vx * vx + vy * vy + vz * vz;
 
                 b2 = 0.0;
-                if (UseMHD) {
+                if (enzo::hydro::is_mhd(HydroMethod)) {
                   bx = OtherGrid->BaryonField[iBx][iLoop];
                   by = OtherGrid->BaryonField[iBy][iLoop];
                   if (GridRank == 3)
@@ -1048,7 +1051,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           v2 = vx * vx + vy * vy + vz * vz;
 
           b2 = 0.0;
-          if (UseMHD) {
+          if (enzo::hydro::is_mhd(HydroMethod)) {
             bx = BaryonField[iBx][thisindex];
             by = BaryonField[iBy][thisindex];
             if (GridRank == 3)
@@ -1069,7 +1072,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       }
   }
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     //
     // Face Centered Magnetic Field
     //
@@ -1124,7 +1127,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != OtherGrid->ProcessorNumber &&
-      !(CommunicationDirection == COMMUNICATION_RECEIVE && !isShearing && !UseMHDCT))
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && !isShearing &&
+        !enzo::hydro::is_mhd_ct(HydroMethod)))
     OtherGrid->DeleteAllFields();
 
 #ifdef TRANSFER

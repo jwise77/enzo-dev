@@ -22,6 +22,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -651,7 +652,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       st_fields[n_st++] = c.Vel2Num;
     if (g->GridRank > 2)
       st_fields[n_st++] = c.Vel3Num;
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       const int mbx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
       const int mby = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
       const int mbz = FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields);
@@ -780,7 +781,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         continue;
     }
 
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       c.iBx = FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields);
       c.iBy = FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields);
       if (g->GridRank == 3)
@@ -804,7 +805,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           e -= Real(0.5) * v2[idx] * v2[idx];
         if (v3 != NULL)
           e -= Real(0.5) * v3[idx] * v3[idx];
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           const Real bx = (c.iBx >= 0) ? g->BaryonField[c.iBx][idx] : Real(0);
           const Real by = (c.iBy >= 0) ? g->BaryonField[c.iBy][idx] : Real(0);
           const Real bz = (c.iBz >= 0) ? g->BaryonField[c.iBz][idx] : Real(0);
@@ -1026,9 +1027,12 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       Real *v1_ptr = g->BaryonField[c.Vel1Num];
       Real *v2_ptr = (g->GridRank > 1) ? g->BaryonField[c.Vel2Num] : NULL;
       Real *v3_ptr = (g->GridRank > 2) ? g->BaryonField[c.Vel3Num] : NULL;
-      Real *bx_ptr = (UseMHD && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
-      Real *by_ptr = (UseMHD && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
-      Real *bz_ptr = (UseMHD && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
+      Real *bx_ptr =
+          (enzo::hydro::is_mhd(HydroMethod) && c.iBx >= 0) ? g->BaryonField[c.iBx] : NULL;
+      Real *by_ptr =
+          (enzo::hydro::is_mhd(HydroMethod) && c.iBy >= 0) ? g->BaryonField[c.iBy] : NULL;
+      Real *bz_ptr =
+          (enzo::hydro::is_mhd(HydroMethod) && c.iBz >= 0) ? g->BaryonField[c.iBz] : NULL;
       for (int idx = 0; idx < sz; idx++) {
         Real v2 = v1_ptr[idx] * v1_ptr[idx];
         if (v2_ptr != NULL)
@@ -1036,7 +1040,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         if (v3_ptr != NULL)
           v2 += v3_ptr[idx] * v3_ptr[idx];
         Real te = c.thermal_energy[idx] + Real(0.5) * v2;
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
           const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
           const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);

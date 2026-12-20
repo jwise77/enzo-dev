@@ -16,6 +16,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -67,6 +68,16 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
 
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
   const int DeNum = schema.find_or_zero(ElectronDensity);
   const int HINum = schema.find_or_zero(HIDensity);
   const int HIINum = schema.find_or_zero(HIIDensity);
@@ -440,7 +451,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
         if (DualEnergyFormalism) {
           BaryonField[ieint][n] = eint;
         }
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           BaryonField[iBx][n] = Bx;
           BaryonField[iBy][n] = By;
           BaryonField[iBz][n] = Bz;
@@ -448,7 +459,7 @@ int grid::CollapseMHD3DInitializeGrid(int n_sphere, FLOAT r_sphere[MAX_SPHERES],
         if (HydroMethod == MHD_RK) {
           BaryonField[iPhi][n] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           MagneticField[0][n] = Bx;
           MagneticField[1][n] = By;
           MagneticField[2][n] = Bz;

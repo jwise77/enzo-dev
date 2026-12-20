@@ -15,6 +15,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -37,6 +38,16 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
   schema_opts.include_sn_colour = (UseColour != 0);
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
   const int iZ = schema.find_or_zero(SNColour);
 
   /* Return if this doesn't concern us. */
@@ -60,8 +71,8 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
   B2 = Bxu * Bxu + Byu * Byu;
   etotu = pu / ((Gamma - 1.0) * rhou) + 0.5 * v2 + 0.5 * B2 / rhou;
 
-  if (MHD2DProblemType == 0 && !UseConstantAcceleration) {
-    enzo::print("Rayleigh-Taylor problem must have UseConstantAcceleration = 1\n");
+  if (MHD2DProblemType == 0 && !UniformGravity) {
+    enzo::print("Rayleigh-Taylor problem must have UniformGravity = 1\n");
     return FAIL;
   }
 
@@ -85,7 +96,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
         rho = rhol + ramp * (rhou - rhol);
         if (y <= 0.) {
           // Rayleigh-Taylor problem, calculate pressure from hydro equilibrium
-          Real g = ConstantAcceleration[1];
+          Real g = UniformGravityConstant[1];
           pres = pl + g * rhol * (y);
           EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
           // impose mode perturbation
@@ -107,7 +118,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //Here we exploit the symmetry of the problem set up
             //to skip setting the extra dimensions for Bx and By, letting
             //the boundary conditions set the values.  This cannot be done for Bz in 2d
@@ -128,7 +139,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iZ][igrid] = 1.0;
         } else {  // endif y<0
           /* calculate pressure from hydro equilibrium */
-          Real g = ConstantAcceleration[1];
+          Real g = UniformGravityConstant[1];
           pres = pl + g * rho * (y);
           EOS(pres, rho, eintu, h, cs, dpdrho, dpde, 0, 1);
           /* impose mode perturbation */
@@ -148,7 +159,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -205,7 +216,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //See the comment at the top regarding extra dimensions.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -243,7 +254,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -295,7 +306,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
     FLOAT r0 = 0.125;
     Real rho0 = 1.0, pres0 = 100.0, pres1 = 1.0, Bx0 = 10.0 / sqrt(2), By0 = 10.0 / sqrt(2);
 
-    if (!UseMHD) {
+    if (!enzo::hydro::is_mhd(HydroMethod)) {
       Bx0 = By0 = 0.;
     }
 
@@ -317,7 +328,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -387,7 +398,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -419,7 +430,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -488,7 +499,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -518,7 +529,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -594,7 +605,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[ietot][igrid] = etot;
           if (DualEnergyFormalism)
             BaryonField[ieint][igrid] = eint;
-          if (UseMHD)
+          if (enzo::hydro::is_mhd(HydroMethod))
             BaryonField[ietot][igrid] += 0.5 * (Bx * Bx) / rho0;
         }
 
@@ -607,7 +618,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[ietot][igrid] = etot;
           if (DualEnergyFormalism)
             BaryonField[ieint][igrid] = eint;
-          if (UseMHD)
+          if (enzo::hydro::is_mhd(HydroMethod))
             BaryonField[ietot][igrid] += 0.5 * (Bx * Bx) / rho0;
         }
 
@@ -624,7 +635,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[ietot][igrid] = etot;
           if (DualEnergyFormalism)
             BaryonField[ieint][igrid] = eint;
-          if (UseMHD)
+          if (enzo::hydro::is_mhd(HydroMethod))
             BaryonField[ietot][igrid] += 0.5 * (Bx * Bx) / BaryonField[iden][igrid];
         }
         if (r < a) {
@@ -638,7 +649,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[ietot][igrid] = etot;
           if (DualEnergyFormalism)
             BaryonField[ieint][igrid] = eint;
-          if (UseMHD)
+          if (enzo::hydro::is_mhd(HydroMethod))
             BaryonField[ietot][igrid] += 0.5 * (Bx * Bx) / BaryonField[iden][igrid];
         }
 
@@ -660,7 +671,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -725,7 +736,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iPhi][igrid] = 0.0;
           BaryonField[ietot][igrid] += 0.5 * (Bxl * Bxl + Byl * Byl) / BaryonField[iden][igrid];
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -792,7 +803,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -842,7 +853,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -866,7 +877,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
         BaryonField[ietot][igrid] = etot;
         if (DualEnergyFormalism)
           BaryonField[ieint][igrid] = eint0 + ramp * (eint1 - eint0);
-        if (UseMHD)
+        if (enzo::hydro::is_mhd(HydroMethod))
           BaryonField[ietot][igrid] += 0.5 * (Bx * Bx) / BaryonField[iden][igrid];
 
         // perturb ahead of shock
@@ -915,7 +926,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -950,7 +961,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
         rho = rhol + ramp * (rhou - rhol);
         if (y <= 0.5) {
           // Rayleigh-Taylor problem, calculate pressure from hydro equilibrium
-          Real g = ConstantAcceleration[1];
+          Real g = UniformGravityConstant[1];
           pres = pl + g * rho * (y - 0.5);
           EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
           // impose mode perturbation
@@ -973,7 +984,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -989,7 +1000,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           }
         } else {  // endif y<0
           /* calculate pressure from hydro equilibrium */
-          Real g = ConstantAcceleration[1];
+          Real g = UniformGravityConstant[1];
           pres = pl + g * rho * (y - 0.5);
           EOS(pres, rho, eintu, h, cs, dpdrho, dpde, 0, 1);
           /* impose mode perturbation */
@@ -1010,7 +1021,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
             BaryonField[iBz][igrid] = 0.0;
             BaryonField[iPhi][igrid] = 0.0;
           }
-          if (UseMHDCT) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod)) {
             //regarding the extra zones, see the comment above.
             field = 0;
             igrid2 = i + MagneticDims[field][0] * j;
@@ -1065,7 +1076,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -1126,7 +1137,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -1182,7 +1193,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -1216,9 +1227,9 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
         Real rho, vx, vy, f;
         rho = rhol + ramp * (rhou - rhol);
 
-        pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho
+        pres = (EOSType > 0) ? IsothermalSoundSpeed * IsothermalSoundSpeed * rho
                              :  // isothermal sound speed = 0.112611
-                   EOSSoundSpeed * EOSSoundSpeed * rho;
+                   IsothermalSoundSpeed * IsothermalSoundSpeed * rho;
         EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
         // impose mode perturbation
         //	f = cos(2.*M_PI*x*10.)*exp(-fabs(y-0.5)*10.);
@@ -1243,7 +1254,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -1276,7 +1287,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
         Real rho, vx, vy, f;
         rho = rhol;
 
-        pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho
+        pres = (EOSType > 0) ? IsothermalSoundSpeed * IsothermalSoundSpeed * rho
                              :   // isothermal sound speed = 0.112611
                    rho / Gamma;  // for ideal equation of state set sounds speed = 1
         EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
@@ -1305,7 +1316,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
           BaryonField[iBz][igrid] = 0.0;
           BaryonField[iPhi][igrid] = 0.0;
         }
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           //regarding the extra zones, see the comment above.
           field = 0;
           igrid2 = i + MagneticDims[field][0] * j;
@@ -1322,7 +1333,7 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
       }  // endfor i
     }  // endfor j
   }  // if MHD2DProblemType == 15
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     CenterMagneticField();
   }
 

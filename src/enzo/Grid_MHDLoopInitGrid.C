@@ -5,6 +5,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -51,18 +52,20 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
   Real Scale[3];
 
   //In order to ensure a good comparison, we use the MHD-CT initialization
-  //for both MHDCT and Dedner.  Temporarily, we make this code think that MHD-CT is on.
+  // For both MHDCT and Dedner, temporarily select MHD_Li so AllocateGrids allocates CT buffers.
+  const hydro_method saved_hydro_method = HydroMethod;
   const bool temp_mhdct = (HydroMethod == MHD_RK);
   struct RestoreMhdctGuard {
     bool active;
+    hydro_method saved;
     ~RestoreMhdctGuard() {
       if (active) {
-        UseMHDCT = FALSE;
+        HydroMethod = saved;
       }
     }
-  } restore_mhdct{temp_mhdct};
+  } restore_mhdct{temp_mhdct, saved_hydro_method};
   if (temp_mhdct) {
-    UseMHDCT = TRUE;
+    HydroMethod = MHD_Li;
     MHD_SetupDims();  //this only sets some variables that won't be used
   }
   this->AllocateGrids();
@@ -139,7 +142,7 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
                               LoopDensity;
 
         BaryonField[Eden][index] = LoopDensity;
-        if (EquationOfState == 0)
+        if (!(HydroMethod == MHD_Li && EOSType == 3))
           BaryonField[Eeng][index] = LoopTotalEnergy;
         if (DualEnergyFormalism)
           BaryonField[Egas][index] = GasEnergy / LoopDensity;
@@ -148,8 +151,8 @@ int grid::MHDLoopInitGrid(Real LoopDensity, Real Pressure, Real Vx, Real Vy, Rea
         BaryonField[Ev[2]][index] = Vz;
       }
 
-  if (HydroMethod == MHD_RK) {
-    UseMHDCT = FALSE;
+  if (saved_hydro_method == MHD_RK) {
+    HydroMethod = saved_hydro_method;
     this->ReleaseMHDSlab();
     for (int field = 0; field < 3; field++) {
       MagneticSize[field] = 0;

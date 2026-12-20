@@ -1327,6 +1327,8 @@ gradient force to gravitational force for one-zone collapse test. */
   // Functions for accessing various grid-based information
   //
   int GetGridRank() { return GridRank; }
+  int ReturnPPMFlatteningParameter() const { return PPMFlatteningParameter; }
+  int ReturnPPMSteepeningParameter() const { return PPMSteepeningParameter; }
   int GetGridDimension(int Dimension) { return GridDimension[Dimension]; }
   int GetActiveDimension(int Dimension) {
     return GridEndIndex[Dimension] - GridStartIndex[Dimension] + 1;
@@ -3265,7 +3267,6 @@ iveParticles;
                      ExternalBoundary *Exterior);
   int MHDRK2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                      ExternalBoundary *Exterior);
-  int SetFloor();
 
   /* Poisson clean routines */
 

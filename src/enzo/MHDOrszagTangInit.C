@@ -35,7 +35,7 @@ int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGri
   Real V0 = 1.0;
   Real B0 = 1 / sqrt(4 * pi);
   //The Isothermal initial conditions come from Mignone, JCP, 2007
-  if (EquationOfState == 1) {
+  if ((HydroMethod == MHD_Li && EOSType == 3)) {
     Density = 1;
     V0 = IsothermalSoundSpeed;
     B0 = IsothermalSoundSpeed * sqrt(3. / 5.);

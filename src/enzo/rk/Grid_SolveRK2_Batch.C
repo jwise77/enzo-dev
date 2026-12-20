@@ -33,6 +33,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoBatchExec.h"
+#include "EnzoHydroConfig.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoEOS.h"
@@ -86,9 +87,6 @@ inline std::size_t align_up_64(std::size_t n) noexcept {
 }
 
 inline int compute_species_renorm_count_host() noexcept {
-  if (MixSpeciesAndColors) {
-    return NSpecies + NColor;
-  }
   if (NoMultiSpeciesButColors) {
     return NSpecies;
   }
@@ -104,63 +102,28 @@ inline int compute_species_renorm_count_host() noexcept {
   }
 }
 
-RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time) {
+RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int ppm_flat,
+                                 int ppm_steep) {
   RkStageParams sp{};
   const bool is_mhd = (HydroMethod == MHD_RK);
   const bool use_de = (DualEnergyFormalism != 0);
   const bool use_cr = (is_mhd && CRModel != 0);
 
-  sp.eq.is_mhd = is_mhd ? 1 : 0;
-  sp.eq.dual_energy = use_de ? 1 : 0;
-  sp.eq.cr_model = use_cr ? 1 : 0;
-  sp.eq.neq = is_mhd ? NEQ_MHD : NEQ_HYDRO;
-  sp.eq.nspecies = NSpecies;
-  sp.eq.ncolor = NColor;
-  sp.eq.ntotal = sp.eq.neq + NSpecies + NColor;
-  sp.eq.nprim_core = sp.eq.neq - (use_de ? 1 : 0);
-  sp.eq.nprim_total = sp.eq.ntotal - (use_de ? 1 : 0);
-  sp.eq.nspecies_renorm = compute_species_renorm_count_host();
-  sp.eq.no_ms_but_colors = NoMultiSpeciesButColors ? 1 : 0;
-  sp.eq.iD = iD;
-  sp.eq.iS1 = iS1;
-  sp.eq.iS2 = iS2;
-  sp.eq.iS3 = iS3;
-  sp.eq.iEtot = iEtot;
-  sp.eq.iEint = use_de ? iEint : -1;
-  sp.eq.iBx = is_mhd ? iBx : -1;
-  sp.eq.iBy = is_mhd ? iBy : -1;
-  sp.eq.iBz = is_mhd ? iBz : -1;
-  sp.eq.iPhi = is_mhd ? iPhi : -1;
-  sp.eq.iCR = use_cr ? iCR : -1;
-  sp.eq.iden = iden;
-  sp.eq.ivx = ivx;
-  sp.eq.ivy = ivy;
-  sp.eq.ivz = ivz;
-  sp.eq.ietot = ietot;
-  sp.eq.ieint = use_de ? ieint : -1;
+  sp.eq = enzo::rk::make_rk_eq_layout(is_mhd, use_de, use_cr, NSpecies, NColor,
+                                      compute_species_renorm_count_host(),
+                                      NoMultiSpeciesButColors ? 1 : 0);
 
   sp.eos_p = enzo::eos::make_params_at_time(EOSType, ref_time);
   sp.stage = stage;
   sp.fallback = fallback;
-  if (fallback > 0 || ReconstructionMethod == ZERO) {
-    sp.recon = static_cast<int>(RkReconMode::kZero);
-  } else if (ReconstructionMethod == PPM) {
-    sp.recon = static_cast<int>(RkReconMode::kPPM);
-  } else if (is_mhd && ConservativeReconstruction == 1) {
-    sp.recon = static_cast<int>(RkReconMode::kConsPLM);
-  } else {
-    sp.recon = static_cast<int>(RkReconMode::kPLM);
-  }
-
-  if (fallback > 0 || RiemannSolver == LLF) {
-    sp.riemann = static_cast<int>(RkRiemannMode::kLLF);
-  } else if (RiemannSolver == HLLC && !is_mhd) {
-    sp.riemann = static_cast<int>(RkRiemannMode::kHLLC);
-  } else if (RiemannSolver == HLLD && is_mhd) {
-    sp.riemann = static_cast<int>(RkRiemannMode::kHLLD);
-  } else {
-    sp.riemann = static_cast<int>(RkRiemannMode::kHLL);
-  }
+  sp.recon = (fallback > 0) ? ZERO : ReconstructionMethod;
+  sp.cons_plm =
+      (fallback == 0 && is_mhd && ReconstructionMethod == PLM && ConservativeReconstruction == 1)
+          ? 1
+          : 0;
+  sp.riemann = (fallback > 0) ? LLF : RiemannSolver;
+  sp.ppm_flattening = (ppm_flat == INT_UNDEFINED) ? 1 : ppm_flat;
+  sp.ppm_steepening = (ppm_steep == INT_UNDEFINED) ? 1 : ppm_steep;
 
   sp.coordinate = static_cast<int>(Coordinate);
   sp.comoving = ComovingCoordinates ? 1 : 0;
@@ -169,7 +132,6 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time) {
   sp.problem_type = ProblemType;
   sp.has_gravity_src =
       (SelfGravity || ExternalGravity || UniformGravity || PointSourceGravity > 0) ? 1 : 0;
-  sp.has_const_accel = UseConstantAcceleration ? 1 : 0;
   sp.has_gas_drag = (UseGasDrag != 0 && GasDragCoefficient != 0.0) ? 1 : 0;
   sp.has_driving = UseDrivingField ? 1 : 0;
   sp.has_shearing =
@@ -185,10 +147,10 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time) {
   sp.flux_coef = Real(0.5);
   sp.gamma = Gamma;
   sp.theta_limiter = Theta_Limiter;
-  sp.small_rho = SmallRho;
-  sp.small_t = SmallT;
+  sp.small_rho = DensityFloor;
+  sp.small_t = TemperatureFloor;
   sp.mu = Mu;
-  sp.emin = (Gamma > Real(1.0)) ? (SmallT / (Mu * (Gamma - Real(1.0)))) : Real(0.0);
+  sp.emin = (Gamma > Real(1.0)) ? (TemperatureFloor / (Mu * (Gamma - Real(1.0)))) : Real(0.0);
   sp.de_eta1 = DualEnergyFormalismEta1;
   sp.small_x = Real(1.0e-20);
   sp.c_h = C_h;
@@ -202,9 +164,6 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time) {
   sp.cr_gamma = CRgamma;
   sp.cr_dens_floor = CRdensFloor;
   sp.cr_stream_factor = CRStreamVelocityFactor;
-  sp.const_accel[0] = ConstantAcceleration[0];
-  sp.const_accel[1] = ConstantAcceleration[1];
-  sp.const_accel[2] = ConstantAcceleration[2];
   sp.gas_drag_coeff = GasDragCoefficient;
   sp.driving_efficiency = DrivingEfficiency;
   sp.angular_velocity = AngularVelocity;
@@ -275,8 +234,9 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
 
   gd.bf_map[sp.eq.iD] = ctx.hydro.Dens;
   gd.bf_map[sp.eq.iS1] = ctx.hydro.Vel1;
-  gd.bf_map[sp.eq.iS2] = ctx.hydro.Vel2;
-  gd.bf_map[sp.eq.iS3] = ctx.hydro.Vel3;
+  /* Normalize absent Vel2/Vel3 on 1D/2D pure-hydro grids to -1 (never 0, which aliases Density). */
+  gd.bf_map[sp.eq.iS2] = (ctx.hydro.Vel2 > 0) ? ctx.hydro.Vel2 : -1;
+  gd.bf_map[sp.eq.iS3] = (ctx.hydro.Vel3 > 0) ? ctx.hydro.Vel3 : -1;
   gd.bf_map[sp.eq.iEtot] = ctx.hydro.TE;
   if (sp.eq.dual_energy) {
     gd.bf_map[sp.eq.iEint] = ctx.hydro.GE;
@@ -752,10 +712,14 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
       } else {
         Real *bf_v1 =
             gd.baryon_slab + static_cast<std::size_t>(gd.bf_map[sp.eq.ivx]) * gd.baryon_stride;
-        Real *bf_v2 =
-            gd.baryon_slab + static_cast<std::size_t>(gd.bf_map[sp.eq.ivy]) * gd.baryon_stride;
-        Real *bf_v3 =
-            gd.baryon_slab + static_cast<std::size_t>(gd.bf_map[sp.eq.ivz]) * gd.baryon_stride;
+        Real *bf_v2 = (gd.bf_map[sp.eq.ivy] >= 0)
+                          ? (gd.baryon_slab +
+                             static_cast<std::size_t>(gd.bf_map[sp.eq.ivy]) * gd.baryon_stride)
+                          : nullptr;
+        Real *bf_v3 = (gd.bf_map[sp.eq.ivz] >= 0)
+                          ? (gd.baryon_slab +
+                             static_cast<std::size_t>(gd.bf_map[sp.eq.ivz]) * gd.baryon_stride)
+                          : nullptr;
         if (g->SGSUtil_ComputeJacobian(g->JacVel, bf_v1, bf_v2, bf_v3) == FAIL) {
           return FAIL;
         }
@@ -1168,11 +1132,13 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
     return true;
   }
 
-  const RkStageParams sp = build_stage_params(stage, fallback, grids[0]->ReturnTime());
+  const RkStageParams sp = build_stage_params(stage, fallback, grids[0]->ReturnTime(),
+                                              grids[0]->ReturnPPMFlatteningParameter(),
+                                              grids[0]->ReturnPPMSteepeningParameter());
   sess.stage_params = sp;
   sess.level = level;
   sess.stage = stage;
-  sess.stencil_r = (sp.recon == static_cast<int>(RkReconMode::kPPM)) ? 4 : 2;
+  sess.stencil_r = (sp.recon == PPM) ? 4 : 2;
   sess.num_grids = ngrids;
 
   sess.h_descs.resize(static_cast<std::size_t>(ngrids));
@@ -1421,8 +1387,10 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
       const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
       budget_b = (usable > floor_b) ? usable : floor_b;
     }
-    const std::size_t ntot =
-        static_cast<std::size_t>((is_mhd ? NEQ_MHD : NEQ_HYDRO) + NSpecies + NColor);
+    const std::size_t ntot = static_cast<std::size_t>(
+        enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
+                                                is_mhd && CRModel != 0) +
+        NSpecies + NColor);
 
     int start = 0;
     while (start < nloc) {
@@ -1456,9 +1424,12 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
   /* ---------- CPU OpenMP Path (single-source RkKernels.h) ---------- */
   const int nloc = static_cast<int>(loc_grids.size());
   const FLOAT ref_time = loc_grids[0]->ReturnTime();
-  const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(stage, /*fallback=*/0, ref_time);
-  const enzo::rk::RkStageParams sp_fb =
-      enzo::rk::build_stage_params(stage, /*fallback=*/1, ref_time);
+  const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(stage, /*fallback=*/0, ref_time,
+                                                                  grids[0]->PPMFlatteningParameter,
+                                                                  grids[0]->PPMSteepeningParameter);
+  const enzo::rk::RkStageParams sp_fb = enzo::rk::build_stage_params(
+      stage, /*fallback=*/1, ref_time, grids[0]->PPMFlatteningParameter,
+      grids[0]->PPMSteepeningParameter);
   int any_cpu_fail = 0;
   enzo_omp::ParallelExceptionGuard exc_guard;
 

@@ -193,28 +193,29 @@ int EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], int 
   /* Compute Eulerian left and right states at zone edges via interpolation */
 
   if (ReconstructionMethod == PPM) {
+    int zero_pos_rec = 0;
 #ifdef _OPENMP
-    if (ConservativeReconstruction == TRUE || PositiveReconstruction == TRUE) {
-      FORTRAN_NAME(inteuler)(
-          dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice, CellWidthTemp[d0],
-          flatten, &GridDimension[d0], &GridDimension[d1], &is, &ie, &js, &je, &DualEnergyFormalism,
-          &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &PPMSteepeningParameter,
-          &PPMFlatteningParameter, &ConservativeReconstruction, &PositiveReconstruction, &dtFixed,
-          &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs, wls, wrs,
-          &NumberOfColours, colslice, colls, colrs);
+    if (ConservativeReconstruction == TRUE) {
+      FORTRAN_NAME(inteuler)(dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice,
+                             CellWidthTemp[d0], flatten, &GridDimension[d0], &GridDimension[d1],
+                             &is, &ie, &js, &je, &DualEnergyFormalism, &DualEnergyFormalismEta1,
+                             &DualEnergyFormalismEta2, &PPMSteepeningParameter,
+                             &PPMFlatteningParameter, &ConservativeReconstruction, &zero_pos_rec,
+                             &dtFixed, &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls,
+                             urs, vls, vrs, wls, wrs, &NumberOfColours, colslice, colls, colrs);
     } else {
       g->inteuler(d0, dslice, pslice, GravityOn, grslice, geslice, uslice, vslice, wslice,
                   CellWidthTemp[d0], flatten, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs,
                   wls, wrs, NumberOfColours, colslice, colls, colrs);
     }
 #else
-    FORTRAN_NAME(inteuler)(
-        dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice, CellWidthTemp[d0],
-        flatten, &GridDimension[d0], &GridDimension[d1], &is, &ie, &js, &je, &DualEnergyFormalism,
-        &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, &PPMSteepeningParameter,
-        &PPMFlatteningParameter, &ConservativeReconstruction, &PositiveReconstruction, &dtFixed,
-        &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls, urs, vls, vrs, wls, wrs,
-        &NumberOfColours, colslice, colls, colrs);
+    FORTRAN_NAME(inteuler)(dslice, pslice, &GravityOn, grslice, geslice, uslice, vslice, wslice,
+                           CellWidthTemp[d0], flatten, &GridDimension[d0], &GridDimension[d1], &is,
+                           &ie, &js, &je, &DualEnergyFormalism, &DualEnergyFormalismEta1,
+                           &DualEnergyFormalismEta2, &PPMSteepeningParameter,
+                           &PPMFlatteningParameter, &ConservativeReconstruction, &zero_pos_rec,
+                           &dtFixed, &Gamma, &PressureFree, dls, drs, pls, prs, gels, gers, uls,
+                           urs, vls, vrs, wls, wrs, &NumberOfColours, colslice, colls, colrs);
 #endif
   }
 
@@ -272,7 +273,7 @@ int EulerSweepImpl(grid *g, Real *BaryonField[], Real *AccelerationField[], int 
                       diffcoef, &GridDimension[d0], &GridDimension[d1], &is, &ie, &js, &je,
                       &dtFixed, &Gamma, &PPMDiffusionParameter, &GravityOn, &DualEnergyFormalism,
                       &DualEnergyFormalismEta1, &DualEnergyFormalismEta2, df, ef, uf, vf, wf, gef,
-                      ges, &NumberOfColours, colslice, colf, &SmallRho);
+                      ges, &NumberOfColours, colslice, colf, &DensityFloor);
 
   /* If necessary, recompute the pressure to correctly set ge and e */
 

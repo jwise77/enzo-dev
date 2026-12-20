@@ -15,6 +15,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -30,7 +31,18 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
   schema_opts.mhd_when_use_mhd = true;
-  this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
+  const auto schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
 
   /* Return if this doesn't concern us. */
 
@@ -43,12 +55,12 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
   /* transform pressure to total energy */
   Real etotl, etotr, v2, B2 = 0;
   v2 = vxl * vxl + vyl * vyl + vzl * vzl;
-  if (UseMHD)
+  if (enzo::hydro::is_mhd(HydroMethod))
     B2 = Bxl * Bxl + Byl * Byl + Bzl * Bzl;
   etotl = pl / ((Gamma - 1.0) * rhol) + 0.5 * v2 + 0.5 * B2 / rhol;
 
   v2 = vxr * vxr + vyr * vyr + vzr * vzr;
-  if (UseMHD)
+  if (enzo::hydro::is_mhd(HydroMethod))
     B2 = Bxr * Bxr + Byr * Byr + Bzr * Bzr;
   else
     B2 = 0.;
@@ -70,7 +82,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       BaryonField[ivy][i] = 0.0;
       BaryonField[ivz][i] = 0.0;
       BaryonField[ietot][i] = 1.0;
-      if (UseMHD) {
+      if (enzo::hydro::is_mhd(HydroMethod)) {
         BaryonField[iBx][i] = 0.0;
         BaryonField[iBy][i] = 0.0;
         BaryonField[iBz][i] =
@@ -85,7 +97,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       BaryonField[ivy][i] = 0.0;
       BaryonField[ivz][i] = 0.0;
       BaryonField[ietot][i] = 1.0;
-      if (UseMHD) {
+      if (enzo::hydro::is_mhd(HydroMethod)) {
         BaryonField[iBx][i] = 0.0;
         BaryonField[iBy][i] = 0.0;
         BaryonField[iBz][i] =
@@ -111,7 +123,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       if (DualEnergyFormalism) {
         BaryonField[ieint][i] = pl / ((Gamma - 1.0) * rhol);
       }
-      if (UseMHD) {
+      if (enzo::hydro::is_mhd(HydroMethod)) {
         BaryonField[iBx][i] = Bxl;
         BaryonField[iBy][i] = Byl;
         BaryonField[iBz][i] = Bzl;
@@ -119,7 +131,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       if (HydroMethod == MHD_RK) {
         BaryonField[iPhi][i] = 0.0;
       }
-      if (UseMHDCT) {
+      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         //While the MagneticField is larger along each axis,
         //here we can exploit the symmetry of the problem and let
         //the boundary conditions take care of the extra zones.
@@ -139,7 +151,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       if (DualEnergyFormalism) {
         BaryonField[ieint][i] = pr / ((Gamma - 1.0) * rhor);
       }
-      if (UseMHD) {
+      if (enzo::hydro::is_mhd(HydroMethod)) {
         BaryonField[iBx][i] = Bxr;
         BaryonField[iBy][i] = Byr;
         BaryonField[iBz][i] = Bzr;
@@ -147,7 +159,7 @@ int grid::MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real
       if (HydroMethod == MHD_RK) {
         BaryonField[iPhi][i] = 0.0;
       }
-      if (UseMHDCT) {
+      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         //While the MagneticField is larger along each axis,
         //here we can exploit the symmetry of the problem and let
         //the boundary conditions take care of the extra zones.

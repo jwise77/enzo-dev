@@ -27,6 +27,7 @@
 
 #include "EnzoScratchPool.h"
 #include "gFLDSplit.h"
+#include "EnzoHydroConfig.h"
 #include "CosmologyParameters.h"
 
 #include "phys_constants.h"
@@ -112,7 +113,7 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
     eh = ThisGrid->GridData->AccessTotalEnergy();
     if (eh == NULL)
       ENZO_FAIL("gFLDSplit Evolve: could not obtain fluid energy");
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
           B2Num >= 0 && B3Num >= 0) {

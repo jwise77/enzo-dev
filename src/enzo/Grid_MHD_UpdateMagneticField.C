@@ -36,6 +36,7 @@
 #include <math.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -50,7 +51,7 @@ int grid::MHD_UpdateMagneticField(int level, LevelHierarchyEntry *NextLevel,
     this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kOldMhdCt,
                         enzo::target::AccessMode::kReadWrite);
   }
-  if (MyProcessorNumber != ProcessorNumber || UseMHDCT != TRUE)
+  if (MyProcessorNumber != ProcessorNumber || enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
     return SUCCESS;
 
   //if we're projecting the magnetic field, this routine isn't necessary.

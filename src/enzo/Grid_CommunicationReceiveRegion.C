@@ -24,6 +24,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -119,7 +120,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
   int MHD_BoundaryOnly[3] = {FALSE, FALSE, FALSE};
 
   //This complicated Field Specific Send business is only important in MHD_ProjectFace.
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     switch (SendField) {
       case ALL_FIELDS:
         for (dim = 0; dim < 3; dim++) {
@@ -243,7 +244,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
         from_mask |= enzo::target::kOldBaryons;
     }
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         from_mask |= enzo::target::kMhdCt;
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
@@ -283,7 +284,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
       }
     }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       /* send Face B */
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         for (field = 0; field < 3; field++)
@@ -387,7 +388,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
         to_mask |= enzo::target::kOldBaryons;
     }
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         to_mask |= enzo::target::kMhdCt;
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
@@ -473,7 +474,7 @@ int grid::CommunicationReceiveRegion(grid *FromGrid, int FromProcessor, int Send
         index += RegionSize;
       }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       /* Ensure slab ownership for any MHDCT arrays being unpacked */
       bool need_mhd_slab = false;
       bool need_old_mhd_slab = false;

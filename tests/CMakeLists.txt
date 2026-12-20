@@ -209,6 +209,8 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)

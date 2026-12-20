@@ -333,7 +333,6 @@ void test_batched_cfl() {
 
   for (int m = 0; m < 3; ++m) {
     HydroMethod = methods[m];
-    UseMHD = (methods[m] == MHD_RK) ? TRUE : FALSE;
     const int nf = (methods[m] == MHD_RK) ? 10 : 6;
     auto g0 = make_hydro_grid(16, 16, 16, l0, r0, nf);
     auto g1 = make_hydro_grid(16, 16, 16, l1, r1, nf);
@@ -361,7 +360,6 @@ void test_batched_cfl() {
                 static_cast<double>(dt_batch), static_cast<double>(dt_ref), rel);
   }
   HydroMethod = PPM_DirectEuler;
-  UseMHD = FALSE;
 }
 
 void fill_poisson_patch(int d0, int d1, int d2, std::vector<Real> &rhs, std::vector<Real> &sol,

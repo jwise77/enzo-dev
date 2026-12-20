@@ -21,6 +21,7 @@
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -158,9 +159,9 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
     fidx.vel1 = ctx.hydro.Vel1;
     fidx.vel2 = (GridRank > 1) ? ctx.hydro.Vel2 : -1;
     fidx.vel3 = (GridRank > 2) ? ctx.hydro.Vel3 : -1;
-    fidx.b1 = UseMHD ? ctx.mhd.B1 : -1;
-    fidx.b2 = UseMHD ? ctx.mhd.B2 : -1;
-    fidx.b3 = UseMHD ? ctx.mhd.B3 : -1;
+    fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
+    fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
+    fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
     fidx.de = ctx.species.De;
     fidx.hi = ctx.species.HI;
     fidx.hii = ctx.species.HII;
@@ -185,9 +186,9 @@ int grid::SolveRateAndCoolEquations(int RTCoupledSolverIntermediateStep) {
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtCool, dx_val, afloat,
         ctx.units.aUnits, ctx.units.DensityUnits, ctx.units.LengthUnits, ctx.units.TemperatureUnits,
         ctx.units.TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling, H2FormationOnDust,
-        DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT, RTcoupled,
-        RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor, HeIIShieldFactor,
-        RadiativeCoolingModel);
+        DualEnergyFormalism, static_cast<int>(HydroMethod), enzo::hydro::is_mhd(HydroMethod), addRT,
+        RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
+        HeIIShieldFactor, RadiativeCoolingModel);
 
     Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
     return enzo::cooling::run_solve_rate_cool(slab, static_cast<std::size_t>(BaryonFieldStride_),
@@ -413,9 +414,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.vel1 = Vel1Num;
     fidx.vel2 = (rank > 1) ? Vel2Num : -1;
     fidx.vel3 = (rank > 2) ? Vel3Num : -1;
-    fidx.b1 = UseMHD ? B1Num : -1;
-    fidx.b2 = UseMHD ? B2Num : -1;
-    fidx.b3 = UseMHD ? B3Num : -1;
+    fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? B1Num : -1;
+    fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? B2Num : -1;
+    fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? B3Num : -1;
     fidx.de = DeNum;
     fidx.hi = HINum;
     fidx.hii = HIINum;
@@ -443,9 +444,9 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     item.params = enzo::cooling::build_rate_cool_params(
         dims, start_idx, end_idx, rank, dtCool, dx_val, afloat, aUnits, DensityUnits, LengthUnits,
         TemperatureUnits, TimeUnits, MultiSpecies, MetalFieldPresent, MetalCooling,
-        H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT,
-        RTcoupled, RTCoupledSolverIntermediateStep, HIShieldFactor, HeIShieldFactor,
-        HeIIShieldFactor, RadiativeCoolingModel);
+        H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod),
+        enzo::hydro::is_mhd(HydroMethod), addRT, RTcoupled, RTCoupledSolverIntermediateStep,
+        HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
     batch_items.push_back(item);
   }
 

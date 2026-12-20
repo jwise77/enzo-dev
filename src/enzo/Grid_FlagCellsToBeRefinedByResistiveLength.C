@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -32,7 +33,7 @@ int grid::FlagCellsToBeRefinedByResistiveLength() {
     return -1;
   }
 
-  if (!UseMHD)
+  if (!enzo::hydro::is_mhd(HydroMethod))
     return 0;
 
   const auto ctx =

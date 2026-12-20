@@ -21,6 +21,7 @@
 #include "EnzoDevicePool.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -34,7 +35,7 @@ int grid::ClearAvgElectricField() {
 
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
-  if (UseMHDCT != TRUE)
+  if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
     return SUCCESS;
 
   if (MHDFieldSlab_ != NULL && DeviceState_.residency(enzo::target::FieldGroupIndex::kMhdCt) ==

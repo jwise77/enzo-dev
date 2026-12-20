@@ -35,6 +35,7 @@
 #include "StochasticForcing.h"
 #include "TopGridData.h"
 #include "EnzoEOS.h"
+#include "EnzoHydroConfig.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
@@ -71,6 +72,26 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   char **active_particle_types;
   active_particle_types = new char *[MAX_ACTIVE_PARTICLE_TYPES];
   int active_particles = 0;
+
+  /* Version-gated deprecation tracking (evaluated at EOF once VersionNumber is known). */
+  double file_version = 2.6;
+  bool version_seen = false;
+  enzo::hydro::DeprecationTracker deprecations;
+  int legacy_use_hydro = -1;
+  int legacy_use_mhd = -1;
+  int legacy_use_mhd_ct = -1;
+  int legacy_eos = -1;
+  Real legacy_eos_cs = Real(0.0);
+  bool legacy_eos_cs_seen = false;
+  int legacy_use_const_accel = -1;
+  Real legacy_const_accel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  bool legacy_const_accel_seen = false;
+  Real ug_scalar_val = Real(0.0);
+  bool ug_scalar_seen = false;
+  bool ug_vec_seen = false;
+  int legacy_pos_recon = 0;
+  Real legacy_discard_real = Real(0.0);
+  int legacy_discard_int = 0;
 
   /* Check if use_grackle is True and copy over default parameters to
      their Enzo equivalents */
@@ -407,7 +428,15 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "UniformGravity", UniformGravity);
     ret += enzo::read_param(line, "UniformGravityDirection", UniformGravityDirection);
-    ret += enzo::read_param(line, "UniformGravityConstant", UniformGravityConstant);
+    if (enzo::read_param_array(line, "UniformGravityConstant", UniformGravityConstant, 3) == 1) {
+      ug_vec_seen = true;
+      ug_scalar_seen = false;
+      ret++;
+    } else if (enzo::read_param(line, "UniformGravityConstant", ug_scalar_val) == 1) {
+      ug_scalar_seen = true;
+      ug_vec_seen = false;
+      ret++;
+    }
 
     ret += enzo::read_param(line, "PointSourceGravity", PointSourceGravity);
     ret +=
@@ -747,8 +776,12 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     if (enzo::read_param(line, "VersionNumber", TempFloat) == 1) {
       ret++;
+      file_version = static_cast<double>(TempFloat);
+      version_seen = true;
       if (fabs(TempFloat - VERSION) >= 1.0e-3 && MyProcessorNumber == ROOT_PROCESSOR)
-        enzo::print(stderr, "Warning: Incorrect version number.\n");
+        enzo::print(stderr,
+                    "Warning: File VersionNumber = {:.1f} (current Enzo VERSION = {:.1f}).\n",
+                    static_cast<double>(TempFloat), static_cast<double>(VERSION));
     }
 
     /* Read Galaxy Simulation Wind Boundary Variabels */
@@ -979,7 +1012,18 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     /* This Block for Stanford Hydro */
 
-    ret += enzo::read_param(line, "UseHydro", UseHydro);
+    if (enzo::read_param(line, "UseHydro", legacy_use_hydro) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kUseHydro);
+      ret++;
+    }
+    if (enzo::read_param(line, "UseMHD", legacy_use_mhd) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kUseMHD);
+      ret++;
+    }
+    if (enzo::read_param(line, "UseMHDCT", legacy_use_mhd_ct) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kUseMHDCT);
+      ret++;
+    }
 
     /* Sink particles (for present day star formation) & winds */
     ret += enzo::read_param(line, "SinkMergeDistance", SinkMergeDistance);
@@ -1028,29 +1072,76 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       }
     }
     ret += enzo::read_param(line, "Theta_Limiter", Theta_Limiter);
-    ret += enzo::read_param(line, "UseFloor", UseFloor);
+    if (enzo::read_param(line, "UseFloor", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kUseFloor);
+      ret++;
+    }
     ret += enzo::read_param(line, "UseViscosity", UseViscosity);
     ret += enzo::read_param(line, "ViscosityCoefficient", ViscosityCoefficient);
     ret += enzo::read_param(line, "UseAmbipolarDiffusion", UseAmbipolarDiffusion);
     ret += enzo::read_param(line, "UseResistivity", UseResistivity);
-    ret += enzo::read_param(line, "SmallRho", SmallRho);
-    ret += enzo::read_param(line, "SmallP", SmallP);
-    ret += enzo::read_param(line, "SmallT", SmallT);
-    ret += enzo::read_param(line, "MaximumAlvenSpeed", MaximumAlvenSpeed);
+    if (enzo::read_param(line, "DensityFloor", DensityFloor) == 1) {
+      DensityFloorExplicit = 1;
+      ret++;
+    }
+    if (enzo::read_param(line, "SmallRho", DensityFloor) == 1) {
+      DensityFloorExplicit = 1;
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmallRho);
+      ret++;
+    }
+    if (enzo::read_param(line, "SmallP", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmallP);
+      ret++;
+    }
+    if (enzo::read_param(line, "SmallEint", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmallEint);
+      ret++;
+    }
+    if (enzo::read_param(line, "TemperatureFloor", TemperatureFloor) == 1) {
+      TemperatureFloorExplicit = 1;
+      ret++;
+    }
+    if (enzo::read_param(line, "SmallT", TemperatureFloor) == 1) {
+      TemperatureFloorExplicit = 1;
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmallT);
+      ret++;
+    }
+    if (enzo::read_param(line, "MaximumAlvenSpeed", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kMaximumAlvenSpeed);
+      ret++;
+    }
     ret += enzo::read_param(line, "Coordinate", Coordinate);
     ret += enzo::read_param(line, "RiemannSolver", RiemannSolver);
     ret += enzo::read_param(line, "RiemannSolverFallback", RiemannSolverFallback);
     ret += enzo::read_param(line, "ConservativeReconstruction", ConservativeReconstruction);
-    ret += enzo::read_param(line, "PositiveReconstruction", PositiveReconstruction);
+    if (enzo::read_param(line, "PositiveReconstruction", legacy_pos_recon) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kPositiveReconstruction);
+      ret++;
+    }
     ret += enzo::read_param(line, "ReconstructionMethod", ReconstructionMethod);
-    ret += enzo::read_param(line, "MixSpeciesAndColors", MixSpeciesAndColors);
+    ret += enzo::read_param(line, "TimeStepping", TimeStepping);
+    if (enzo::read_param(line, "MixSpeciesAndColors", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kMixSpeciesAndColors);
+      ret++;
+    }
 
     ret += enzo::read_param(line, "EOSType", EOSType);
-    ret += enzo::read_param(line, "EOSSoundSpeed", EOSSoundSpeed);
+    if (enzo::read_param(line, "EOSSoundSpeed", legacy_eos_cs) == 1) {
+      legacy_eos_cs_seen = true;
+      deprecations.record(enzo::hydro::DeprecatedParamId::kEOSSoundSpeed);
+      ret++;
+    }
     ret += enzo::read_param(line, "EOSCriticalDensity", EOSCriticalDensity);
     ret += enzo::read_param(line, "EOSGamma", EOSGamma);
-    ret += enzo::read_param(line, "UseConstantAcceleration", UseConstantAcceleration);
-    ret += enzo::read_param_array(line, "ConstantAcceleration", ConstantAcceleration, 3);
+    if (enzo::read_param(line, "UseConstantAcceleration", legacy_use_const_accel) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kUseConstantAcceleration);
+      ret++;
+    }
+    if (enzo::read_param_array(line, "ConstantAcceleration", legacy_const_accel, 3) == 1) {
+      legacy_const_accel_seen = true;
+      deprecations.record(enzo::hydro::DeprecatedParamId::kConstantAcceleration);
+      ret++;
+    }
     ret += enzo::read_param(line, "Mu", Mu);
     ret += enzo::read_param(line, "DivBDampingLength", DivBDampingLength);
     ret += enzo::read_param(line, "ClusterSMBHFeedback", ClusterSMBHFeedback);
@@ -1099,13 +1190,19 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "CT_AthenaDissipation", CT_AthenaDissipation);
     ret += enzo::read_param(line, "MHD_WriteElectric", MHD_WriteElectric);
 
-    ret += enzo::read_param(line, "tiny_pressure", tiny_pressure);
+    if (enzo::read_param(line, "tiny_pressure", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kTinyPressure);
+      ret++;
+    }
     ret += enzo::read_param(line, "MHD_CT_Method", MHD_CT_Method);
 
     ret += enzo::read_param(line, "NumberOfGhostZones", NumberOfGhostZones);
     ret += enzo::read_param(line, "MHD_ProjectB", MHD_ProjectB);
     ret += enzo::read_param(line, "MHD_ProjectE", MHD_ProjectE);
-    ret += enzo::read_param(line, "EquationOfState", EquationOfState);
+    if (enzo::read_param(line, "EquationOfState", legacy_eos) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kEquationOfState);
+      ret++;
+    }
     if (enzo::read_param_indexed_str(line, "MHDLabel", dim, dummy, MAX_LINE_LENGTH) == 1 &&
         dim >= 0 && dim < 3)
       MHDLabel[dim] = dummy;
@@ -1397,25 +1494,65 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
        SGScoeffSSb != 0. || SGScoeffSSemf != 0))
     ENZO_FAIL("SGS terms related to MHD should be set to 0 for hydro sims.\n");
 
-  /* Now we know which hydro solver we're using, we can assign the
-     default Riemann solver and flux reconstruction methods.  These
-     parameters aren't used for PPM_LagrangeRemap and Zeus. */
+  /* Now we know which hydro solver we're using and the file's VersionNumber.
+     Evaluate legacy deprecated keys, apply compatibility aliases, and validate. */
+  if (ReconstructionMethod == 7) {
+    ReconstructionMethod = ZERO;
+    deprecations.record(enzo::hydro::DeprecatedParamId::kReconstructionMethod7);
+  }
+  if (!version_seen) {
+    file_version = 2.6;
+  }
+  deprecations.finalize(file_version, MyProcessorNumber == ROOT_PROCESSOR);
+
+  if (legacy_use_hydro == 0) {
+    HydroMethod = NoHydro;
+  }
+  if (legacy_use_mhd == 1 && !enzo::hydro::is_mhd(HydroMethod)) {
+    ENZO_VFAIL("Deprecated UseMHD = 1 conflicts with non-MHD HydroMethod = {}.\n", HydroMethod);
+  }
+  if (legacy_use_mhd == 0 && enzo::hydro::is_mhd(HydroMethod)) {
+    ENZO_VFAIL("Deprecated UseMHD = 0 conflicts with MHD HydroMethod = {}.\n", HydroMethod);
+  }
+  if (legacy_use_mhd_ct == 1 && !enzo::hydro::is_mhd_ct(HydroMethod)) {
+    ENZO_VFAIL("Deprecated UseMHDCT = 1 conflicts with HydroMethod = {} (expected 6 [MHD_Li]).\n",
+               HydroMethod);
+  }
+  if (legacy_eos == 1) {
+    EOSType = 3;
+  } else if (legacy_eos == 0 && EOSType == 3) {
+    EOSType = 0;
+  }
+  if (legacy_eos_cs_seen) {
+    IsothermalSoundSpeed = legacy_eos_cs;
+  }
+  if (ug_scalar_seen && !ug_vec_seen) {
+    UniformGravityConstant[0] = Real(0.0);
+    UniformGravityConstant[1] = Real(0.0);
+    UniformGravityConstant[2] = Real(0.0);
+    if (UniformGravityDirection >= 0 && UniformGravityDirection < 3) {
+      UniformGravityConstant[UniformGravityDirection] = ug_scalar_val;
+    }
+  }
+  if (legacy_use_const_accel >= 0) {
+    UniformGravity = legacy_use_const_accel;
+  }
+  if (legacy_const_accel_seen) {
+    /* Overwrite rather than double-sum when legacy decks specify both. */
+    UniformGravityConstant[0] = legacy_const_accel[0];
+    UniformGravityConstant[1] = legacy_const_accel[1];
+    UniformGravityConstant[2] = legacy_const_accel[2];
+  }
+  if (legacy_pos_recon != 0) {
+    ENZO_FAIL(
+        "PositiveReconstruction is no longer supported; use RiemannSolverFallback = 1 instead.\n");
+  }
 
   if (HydroMethod == PPM_DirectEuler) {
     if (RiemannSolver == INT_UNDEFINED)
       RiemannSolver = TwoShock;
     if (ReconstructionMethod == INT_UNDEFINED)
       ReconstructionMethod = PPM;
-    if (ReconstructionMethod == PLM) {
-      if (MyProcessorNumber == ROOT_PROCESSOR)
-        enzo::print(
-            "ReconstructionMethod = PLM.\nThese are the defaults for the MUSCL (hydro_rk) "
-            "solvers,\nbut don't exist for the FORTRAN solvers (HydroMethod = 0).  -- To override "
-            "this, do not set ReconstructionMethod or set it to 1\n");
-      ENZO_FAIL("Stopped in ReadParameterFile.\n");
-      //      RiemannSolver = TwoShock;
-      //      ReconstructionMethod = PPM;
-    }
     if (RiemannSolver == -HLL)
       RiemannSolver = HLL;
   } else if (HydroMethod == HD_RK || HydroMethod == MHD_RK) {
@@ -1423,27 +1560,41 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       RiemannSolver = HLL;
     if (ReconstructionMethod == INT_UNDEFINED)
       ReconstructionMethod = PLM;
-  }
-
-  else if (HydroMethod == MHD_Li) {
+  } else if (HydroMethod == MHD_Li) {
     if (RiemannSolver == INT_UNDEFINED)
       RiemannSolver = HLLD;
     if (ReconstructionMethod == INT_UNDEFINED)
       ReconstructionMethod = PLM;
   }
 
-  if (HydroMethod == MHD_RK)
-    UseMHD = 1;
-  if (HydroMethod == MHD_Li) {
-    UseMHDCT = 1;
-    UseMHD = 1;
+  if (MetaData.PPMFlatteningParameter == INT_UNDEFINED) {
+    MetaData.PPMFlatteningParameter =
+        (enzo::hydro::is_rk(HydroMethod) && ReconstructionMethod == PPM) ? 1 : 0;
   }
-  if (HydroMethod == MHD_Li || HydroMethod == MHD_RK || HydroMethod == HD_RK) {
-    MaxVelocityIndex = 3;
-  } else {
-    MaxVelocityIndex = MetaData.TopGridRank;
+  if (MetaData.PPMSteepeningParameter == INT_UNDEFINED) {
+    MetaData.PPMSteepeningParameter =
+        (enzo::hydro::is_rk(HydroMethod) && ReconstructionMethod == PPM) ? 1 : 0;
   }
-  if (UseMHDCT)
+
+  {
+    enzo::hydro::SolverConfigInput cfg;
+    cfg.hydro = HydroMethod;
+    cfg.recon = ReconstructionMethod;
+    cfg.riemann = RiemannSolver;
+    cfg.coordinate = Coordinate;
+    cfg.time_stepping = TimeStepping;
+    cfg.interp = InterpolationMethod;
+    cfg.cr_model = CRModel;
+    cfg.dual_energy = DualEnergyFormalism;
+    const auto vr = enzo::hydro::ValidateSolverConfig(cfg);
+    if (!vr.ok) {
+      ENZO_VFAIL("{}", vr.message);
+    }
+  }
+
+  MaxVelocityIndex = enzo::hydro::expected_velocity_count(HydroMethod, MetaData.TopGridRank,
+                                                          ShearingBoxProblemType != 0);
+  if (enzo::hydro::is_mhd_ct(HydroMethod))
     CorrectParentBoundaryFlux = TRUE;
 
   if (DualEnergyFormalism == FALSE)
@@ -1457,7 +1608,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
      in ProtoSubgrid_AcceptableGrid.C, we'll set the default for this here. */
   CosmologySimulationNumberOfInitialGrids = 1;
 
-  if (HydroMethod != MHD_RK && UseMHDCT != 1)
+  if (!enzo::hydro::is_mhd(HydroMethod))
     BAnyl = 0;  // set this to zero no matter what unless we have a magnetic field to analyze.
 
   if ((HydroMethod != MHD_RK) && (UseGasDrag != 0)) {
@@ -1494,15 +1645,11 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   // make sure that MHD is turned on if we're trying to use anisotropic conduction.
   // if not, alert user.
-  if (AnisotropicConduction == TRUE && UseMHD == 0) {
+  if (AnisotropicConduction == TRUE && !enzo::hydro::is_mhd(HydroMethod)) {
     ENZO_FAIL("AnisotropicConduction can only be used if MHD is turned on!\n");
   }
   if (AnisotropicConduction == TRUE && MetaData.TopGridRank < 2) {
     ENZO_FAIL("AnisotropicConduction can only be used if TopGridRank is >= 2!\n");
-  }
-
-  if (EquationOfState == 1 && HydroMethod != MHD_Li) {
-    ENZO_FAIL("If EquationOfState = 1, you must be using MHD-CT!\n");
   }
 
   /*
@@ -1520,12 +1667,11 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   /* Use Physical units stuff */
 
   Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1.0, TimeUnits = 1.0,
-       VelocityUnits = 1.0, PressureUnits = 1.0;
+       VelocityUnits = 1.0;
   double MassUnits = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
              MetaData.Time);
-    PressureUnits = DensityUnits * pow(VelocityUnits, 2);
     /*IMOPORTANT: If change anything here must change both equivilant parts in WriteParameterFile.C as well */
 
     /* Change input physical parameters into code units */
@@ -1535,19 +1681,12 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     if (SinkMergeDistance > 1.0)
       SinkMergeDistance /= LengthUnits;
-    //enzo::print(" \n SinkMergeDistance = {:f}\n \n", SinkMergeDistance);
-    SmallRho /= DensityUnits;
-    SmallP /= PressureUnits;
-    SmallT /= TemperatureUnits;
-    MaximumAlvenSpeed /= VelocityUnits;
-    EOSSoundSpeed /= VelocityUnits;
-    Real h, cs, dpdrho, dpde;
-    EOS(SmallP, SmallRho, SmallEint, h, cs, dpdrho, dpde, EOSType, 1);
-    if (debug && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
-      enzo::print(
-          "smallrho={:g}, smallp={:g}, smalleint={:g}, DensityUnits = {:g}, PressureUnits={:g}, "
-          "MaximumAlvenSpeed={:g}\n",
-          SmallRho, SmallP, SmallEint, DensityUnits, PressureUnits, MaximumAlvenSpeed);
+    DensityFloor /= DensityUnits;
+    TemperatureFloor /= TemperatureUnits;
+    IsothermalSoundSpeed /= VelocityUnits;
+    if (debug && enzo::hydro::is_rk(HydroMethod))
+      enzo::print("DensityFloor={:g}, TemperatureFloor={:g}, DensityUnits={:g}\n", DensityFloor,
+                  TemperatureFloor, DensityUnits);
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++)
       if (MinimumMassForRefinement[i] != FLOAT_UNDEFINED) {
         MinimumMassForRefinement[i] /= MassUnits;
@@ -1704,30 +1843,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
   }
 
-  /* For rk_hydro, we need to set some variables */
-
-  if (DualEnergyFormalism) {
-    NEQ_HYDRO = 6;
-    NEQ_MHD = 10;
-    ieint = 5;
-    iBx = 6;
-    iBy = 7;
-    iBz = 8;
-    iPhi = 9;
-    iEint = 5;
-  }
   if (CRModel && HydroMethod == HD_RK) {
     ENZO_FAIL(
         "CRModel is not supported with HydroMethod == HD_RK (use MHD_RK or PPM_DirectEuler).");
-  }
-  if ((CRModel) && (HydroMethod == 4)) {
-    // Along with the variables above, iCR is a hard-coded index used in arrays generated
-    // in the hydro_rk riemann solvers
-    NEQ_MHD += 1;
-    if (DualEnergyFormalism)
-      iCR = 10;
-    else
-      iCR = 9;
   }
 
   // Determine color fields (NColor) later inside a grid object.
@@ -1813,9 +1931,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ParallelParticleIO = 1;
   }
 
-  if (ProblemType == 70 && UseHydro == 1) {
+  if (ProblemType == 70 && enzo::hydro::is_active(HydroMethod)) {
     enzo::print("ReadParameterFile: ProblemType=70.  Disabling hydrodynamics!\n");
-    UseHydro = FALSE;
+    HydroMethod = NoHydro;
   }
 
 #ifndef USE_MPI
@@ -1972,22 +2090,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ENZO_FAIL("CRDiffusion can only be used if CRModel is turned on!!\n");
   }
 
-  if (CRModel == 1 && HydroMethod == 4 && DualEnergyFormalism == 0) {
-    ENZO_FAIL(
-        "CR physics can only be used with HydroMethod = 4 if DualEnergyFormalism is turned on!\n");
-  }
-
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
-
-#ifdef _OPENMP
-  if (HydroMethod != PPM_DirectEuler) {
-    if (ConservativeReconstruction == TRUE)
-      ENZO_FAIL("ConservativeReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
-    if (PositiveReconstruction == TRUE)
-      ENZO_FAIL("PositiveReconstruction not supported yet with ENZO_USE_OPENMP=ON.\n");
-  }
-#endif
 
   /* Turn off resetting LB if we're running serially */
 

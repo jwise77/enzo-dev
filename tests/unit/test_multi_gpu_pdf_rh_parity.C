@@ -127,8 +127,6 @@ void InitGlobals() {
   DualEnergyFormalism = 0;
   MultiSpecies = 0;
   RadiativeCooling = 0;
-  UseMHD = FALSE;
-  UseMHDCT = FALSE;
   UsePoissonDivergenceCleaning = 0;
   Gamma = Real(5.0 / 3.0);
   ComovingCoordinates = 0;

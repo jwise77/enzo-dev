@@ -435,7 +435,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
   sp.dt = Real(0.0);
   sp.eta1 = DualEnergyFormalismEta1;
   sp.eta2 = DualEnergyFormalismEta2;
-  sp.small_rho = SmallRho;
+  sp.small_rho = DensityFloor;
   sp.tiny_val = tiny_number;
   sp.min_pressure = tiny_number;
   sp.color_floor_val = Real(1.0e-35);
@@ -449,7 +449,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
   sp.ppm_flattening = ppm_flat;
   sp.ppm_steepening = ppm_steep;
   sp.cons_rec = ConservativeReconstruction;
-  sp.pos_rec = PositiveReconstruction;
+  sp.pos_rec = 0;
   if (RiemannSolver == TwoShock) {
     sp.riemann_solver = kPpmRiemannTwoShock;
   } else if (RiemannSolver == HLL) {

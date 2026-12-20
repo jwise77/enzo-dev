@@ -59,11 +59,10 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0, presu = 1.0;
+  Real rhou = 1.0, lenu = 1.0, tempu = 1.0, tu = 1.0, velu = 1.0;
   double massu = 1.0;
   if (UsePhysicalUnit) {
     GetUnits(&rhou, &lenu, &tempu, &tu, &velu, &massu, MetaData.Time);
-    presu = rhou * lenu * lenu / tu / tu;
 
     /* Change input physical parameters into real units */
     MustRefineParticlesMinimumMass *= massu;
@@ -72,11 +71,9 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
     if (SinkMergeDistance > 1.0)
       SinkMergeDistance *= lenu;
-    SmallRho *= rhou;
-    SmallP *= presu;
-    SmallT *= tempu;
-    MaximumAlvenSpeed *= velu;
-    EOSSoundSpeed *= velu;
+    DensityFloor *= rhou;
+    TemperatureFloor *= tempu;
+    IsothermalSoundSpeed *= velu;
 
     /*
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
@@ -421,7 +418,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
   enzo::write_param(fptr, "UniformGravity", UniformGravity);
   enzo::write_param(fptr, "UniformGravityDirection", UniformGravityDirection);
-  enzo::write_param(fptr, "UniformGravityConstant", UniformGravityConstant);
+  enzo::write_param_array(fptr, "UniformGravityConstant", UniformGravityConstant, 3);
 
   enzo::write_param(fptr, "PointSourceGravity", PointSourceGravity);
   enzo::write_param_array(fptr, "PointSourceGravityPosition", PointSourceGravityPosition,
@@ -977,38 +974,30 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "StarFeedbackThermalEfficiencyRampEndValue",
                     StarFeedbackThermalEfficiencyRampEndValue);
 
-  /* Most Stanford additions: */
+  /* Canonical Enzo 3.0 hydrodynamics & MHD parameters */
 
-  enzo::write_param(fptr, "UseHydro", UseHydro);
   enzo::write_param(fptr, "Theta_Limiter", Theta_Limiter);
   enzo::write_param(fptr, "RiemannSolver", RiemannSolver);
   enzo::write_param(fptr, "RiemannSolverFallback", RiemannSolverFallback);
   enzo::write_param(fptr, "ConservativeReconstruction", ConservativeReconstruction);
-  enzo::write_param(fptr, "PositiveReconstruction", PositiveReconstruction);
   enzo::write_param(fptr, "ReconstructionMethod", ReconstructionMethod);
+  enzo::write_param(fptr, "TimeStepping", TimeStepping);
   enzo::write_param(fptr, "UsePhysicalUnit", UsePhysicalUnit);
-  enzo::write_param(fptr, "UseFloor", UseFloor);
   enzo::write_param(fptr, "UseViscosity", UseViscosity);
   enzo::write_param(fptr, "ViscosityCoefficient", ViscosityCoefficient);
   enzo::write_param(fptr, "UseAmbipolarDiffusion", UseAmbipolarDiffusion);
   enzo::write_param(fptr, "UseResistivity", UseResistivity);
-  enzo::write_param(fptr, "SmallRho", SmallRho);
-  enzo::write_param(fptr, "SmallP", SmallP);
-  enzo::write_param(fptr, "SmallT", SmallT);
-  enzo::write_param(fptr, "MaximumAlvenSpeed", MaximumAlvenSpeed);
+  enzo::write_param(fptr, "DensityFloor", DensityFloor);
+  enzo::write_param(fptr, "TemperatureFloor", TemperatureFloor);
   enzo::write_param(fptr, "Coordinate", Coordinate);
   enzo::write_param(fptr, "EOSType", EOSType);
-  enzo::write_param(fptr, "EOSSoundSpeed", EOSSoundSpeed);
   enzo::write_param(fptr, "EOSCriticalDensity", EOSCriticalDensity);
   enzo::write_param(fptr, "EOSGamma", EOSGamma);
   enzo::write_param(fptr, "Mu", Mu);
   enzo::write_param(fptr, "DivBDampingLength", DivBDampingLength);
-  enzo::write_param(fptr, "UseConstantAcceleration", UseConstantAcceleration);
-  enzo::write_param_array(fptr, "ConstantAcceleration", ConstantAcceleration, 3);
 
   enzo::write_param(fptr, "UseDrivingField", UseDrivingField);
   enzo::write_param(fptr, "DrivingEfficiency", DrivingEfficiency);
-  enzo::write_param(fptr, "MixSpeciesAndColors", MixSpeciesAndColors);
   enzo::write_param(fptr, "StringKick", StringKick);
   enzo::write_param(fptr, "StringKickDimension", StringKickDimension);
 
@@ -1084,11 +1073,9 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
 
     if (SinkMergeDistance > 1.0)
       SinkMergeDistance /= lenu;
-    SmallRho /= rhou;
-    SmallP /= presu;
-    SmallT /= tempu;
-    MaximumAlvenSpeed /= velu;
-    EOSSoundSpeed /= velu;
+    DensityFloor /= rhou;
+    TemperatureFloor /= tempu;
+    IsothermalSoundSpeed /= velu;
     MustRefineParticlesMinimumMass /= massu;
     /*
     for (int i = 0; i < MAX_FLAGGING_METHODS; i++) {
@@ -1119,13 +1106,11 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "WriteBoundary", WriteBoundary);
   enzo::write_param(fptr, "CT_AthenaDissipation", CT_AthenaDissipation);
   enzo::write_param(fptr, "MHD_WriteElectric", MHD_WriteElectric);
-  enzo::write_param(fptr, "tiny_pressure", tiny_pressure);
   enzo::write_param(fptr, "MHD_CT_Method", MHD_CT_Method);
   enzo::write_param(fptr, "NumberOfGhostZones", NumberOfGhostZones);
   enzo::write_param(fptr, "IsothermalSoundSpeed", IsothermalSoundSpeed);
   enzo::write_param(fptr, "MHD_ProjectB", MHD_ProjectB);
   enzo::write_param(fptr, "MHD_ProjectE", MHD_ProjectE);
-  enzo::write_param(fptr, "EquationOfState", EquationOfState);
   for (dim = 0; dim < 3; dim++) {
     if (MHDLabel[dim] != NULL)
       enzo::write_param_indexed(fptr, "MHDLabel", dim, MHDLabel[dim]);

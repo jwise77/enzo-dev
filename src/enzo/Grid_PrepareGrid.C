@@ -27,6 +27,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -74,7 +75,7 @@ void grid::PrepareGrid(int Rank, int GridDim[], FLOAT LeftEdge[], FLOAT RightEdg
     GridRightEdge[dim] = RightEdge[dim];
   }
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->MHD_SetupDims();
   }  //UseMHDCT
 

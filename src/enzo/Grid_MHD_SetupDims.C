@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -23,7 +24,7 @@
 #include "Grid.h"
 
 void grid::MHD_SetupDims(void) {
-  if (!UseMHDCT)
+  if (!enzo::hydro::is_mhd_ct(HydroMethod))
     return;
 
   for (int field = 0; field < 3; field++) {

@@ -45,11 +45,12 @@ int grid::ShearingBox2DInitializeGrid(Real ThermalMagneticRatio, Real fraction,
 
   const enzo::init::FieldSchema schema = enzo::init::BuildShearingBox2DFieldSchema();
   this->ApplyFieldSchema(schema);
-  iden = schema.find_or_zero(Density);
-  ivx = schema.find_or_zero(Velocity1);
-  ivy = schema.find_or_zero(Velocity2);
-  ivz = schema.find_or_zero(Velocity3);
-  ietot = schema.find_or_zero(TotalEnergy);
+  int iden = schema.find_or_zero(Density);
+  int ivx = schema.find_or_zero(Velocity1);
+  int ivy = schema.find_or_zero(Velocity2);
+  int ivz = schema.find_or_zero(Velocity3);
+  int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] int ieint = 0, iBx = 0, iBy = 0, iBz = 0;
   if (DualEnergyFormalism) {
     ieint = schema.find_or_zero(InternalEnergy);
   }

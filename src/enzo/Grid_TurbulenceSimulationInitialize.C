@@ -31,6 +31,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -162,7 +163,8 @@ int grid::TurbulenceSimulationInitializeGrid(
         }
 
       /* Read the total energy field. */
-      if (TurbulenceSimulationTotalEnergyName != NULL && ReadData && EquationOfState == 0)
+      if (TurbulenceSimulationTotalEnergyName != NULL && ReadData &&
+          !(HydroMethod == MHD_Li && EOSType == 3))
 
         if (ReadFile(TurbulenceSimulationTotalEnergyName, GridRank, GridDimension, GridStartIndex,
                      GridEndIndex, Offset, BaryonField[TENum], &tempbuffer, 0, 1) == FAIL) {
@@ -206,7 +208,8 @@ int grid::TurbulenceSimulationInitializeGrid(
         }
       /* Read the magnetic fields. */
 
-      if (TurbulenceSimulationMagneticNames[0] != NULL && ReadData && UseMHD) {
+      if (TurbulenceSimulationMagneticNames[0] != NULL && ReadData &&
+          enzo::hydro::is_mhd(HydroMethod)) {
         for (dim = 0; dim < GridRank; dim++) {
           if (strcmp(TurbulenceSimulationMagneticNames[0], TurbulenceSimulationMagneticNames[1]) ==
               0) {
@@ -216,14 +219,14 @@ int grid::TurbulenceSimulationInitializeGrid(
             part = 0;
             npart = 1;
           }
-          if (UseMHDCT == TRUE) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
             if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank, MagneticDims[dim],
                          MHDStartIndex[dim], MHDEndIndex[dim], Offset, MagneticField[dim],
                          &tempbuffer, part, npart) == FAIL) {
               ENZO_VFAIL("Error reading magnetic field {}.\n", dim)
             }
           }  //MHDCT
-          if (UseMHD) {
+          if (enzo::hydro::is_mhd(HydroMethod)) {
             if (ReadFile(TurbulenceSimulationMagneticNames[dim], GridRank, GridDimension,
                          GridStartIndex, GridEndIndex, Offset, BaryonField[B1Num + dim],
                          &tempbuffer, part, npart) == FAIL) {
@@ -232,7 +235,7 @@ int grid::TurbulenceSimulationInitializeGrid(
           }  //UseMHD
 
         }  //dim (field)
-        if (UseMHDCT) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
           this->CenterMagneticField();
         }
       }
@@ -281,7 +284,7 @@ int grid::TurbulenceSimulationInitializeGrid(
                                              ((Real)rand() / (Real)(RAND_MAX)-0.5);
         }
 
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           for (dim = 0; dim < 3; dim++) {
             if (TurbulenceSimulationMagneticNames[dim] == NULL)
               for (i = 0; i < size; i++)
@@ -292,7 +295,8 @@ int grid::TurbulenceSimulationInitializeGrid(
               BaryonField[PhiNum][i] = 0;
           }
         }
-        if (UseMHDCT == TRUE && TurbulenceSimulationMagneticNames[0] == NULL) {
+        if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE &&
+            TurbulenceSimulationMagneticNames[0] == NULL) {
           if (MagneticField[0] == NULL || MagneticField[1] == NULL || MagneticField[2] == NULL) {
             this->EnsureMHDSlabAdopted();
             if (MHDFieldSlab_ == NULL) {
@@ -304,7 +308,7 @@ int grid::TurbulenceSimulationInitializeGrid(
               MagneticField[field][i] = TurbulenceSimulationInitialMagneticField[field];
           }  //field
         }
-        if (EquationOfState == 0) {
+        if (!(HydroMethod == MHD_Li && EOSType == 3)) {
           if (TurbulenceSimulationTotalEnergyName == NULL &&
               TurbulenceSimulationGasPressureName != NULL) {
             for (i = 0; i < size; i++)
@@ -335,7 +339,7 @@ int grid::TurbulenceSimulationInitializeGrid(
               for (i = 0; i < size; i++) {
                 BaryonField[1][i] += 0.5 * BaryonField[vel + dim][i] * BaryonField[vel + dim][i];
               }
-            if (UseMHD) {
+            if (enzo::hydro::is_mhd(HydroMethod)) {
               for (i = 0; i < size; i++) {
                 BaryonField[TENum][i] += (0.5 *
                                           (BaryonField[B1Num][i] * BaryonField[B1Num][i] +

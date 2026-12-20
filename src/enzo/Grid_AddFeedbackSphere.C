@@ -23,6 +23,7 @@
 #include "EnzoTarget.h"
 #include "star/StarFeedbackKernels.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "list.h"
 #include "Fluxes.h"
@@ -222,7 +223,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.whalen_max_vel = WhalenMaxVelocity;
     sprm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
     sprm.hydro_method = static_cast<std::int32_t>(HydroMethod);
-    sprm.use_mhd = UseMHD ? 1 : 0;
+    sprm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
     sprm.multi_species = static_cast<std::int32_t>(MultiSpecies);
     sprm.metallicity_field = static_cast<std::int32_t>(MetallicityField);
     for (int d = 0; d < 3; d++) {
@@ -234,7 +235,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.f_vx = static_cast<std::int16_t>(Vel1Num);
     sprm.f_vy = static_cast<std::int16_t>(Vel2Num);
     sprm.f_vz = static_cast<std::int16_t>(Vel3Num);
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       int B1Num = 0, B2Num = 0, B3Num = 0;
       if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                            B2Num, B3Num) == SUCCESS) {

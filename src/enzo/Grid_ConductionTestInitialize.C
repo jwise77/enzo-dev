@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -45,6 +46,7 @@ int grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, int Pulse
   if ((MetalNum = FindField(Metallicity, FieldType, NumberOfBaryonFields)) == -1)
     MetalNum = 0;
 
+  int iBx = -1, iBy = -1, iBz = -1;
   if (AnisotropicConduction) {
     iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
     iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
@@ -134,7 +136,7 @@ int grid::ConductionTestInitialize(Real PulseHeight, FLOAT PulseWidth, int Pulse
               BaryonField[DensNum][ELT(i, j, k)] * TestProblemData.MetallicityField_Fraction;
 
         if (FieldGeometry == 1) {
-          if (!UseMHD || iBx < 0 || iBy < 0 || iBz < 0) {
+          if (!enzo::hydro::is_mhd(HydroMethod) || iBx < 0 || iBy < 0 || iBz < 0) {
             ENZO_FAIL("FieldGeometry == 1 requires UseMHD and AnisotropicConduction.");
           }
           const FLOAT rcyl = std::sqrt(enzo::pow(x - 0.5, 2.0) + enzo::pow(y - 0.5, 2.0));

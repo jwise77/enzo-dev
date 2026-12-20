@@ -15,6 +15,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -92,7 +93,8 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
 
     //Sometimes E isn't created by the time this code is run.Ensure it is.
 
-    if (UseMHDCT == TRUE && MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE &&
+        MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
       if (OldGrid->ElectricField[0] == NULL || OldGrid->ElectricField[1] == NULL ||
           OldGrid->ElectricField[2] == NULL) {
         OldGrid->EnsureMHDSlabAdopted();

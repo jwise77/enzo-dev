@@ -20,6 +20,7 @@
 #include "EnzoScratchPool.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -50,10 +51,13 @@ int grid::PoissonSolver(int level, bool *cleaned_out)
   if (cleaned_out != NULL) {
     *cleaned_out = false;
   }
-  if (ProcessorNumber != MyProcessorNumber || UsePoissonDivergenceCleaning == 0 || UseMHD == 0) {
+  if (ProcessorNumber != MyProcessorNumber || UsePoissonDivergenceCleaning == 0 ||
+      enzo::hydro::is_mhd(HydroMethod) == 0) {
     return SUCCESS;
   }
 
+  [[maybe_unused]] int iden = FindField(Density, FieldType, NumberOfBaryonFields);
+  [[maybe_unused]] int ietot = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
   int iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
   int iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
   int iBz = 0;
@@ -168,6 +172,8 @@ int grid::PoissonCleanStep(int level) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
+  [[maybe_unused]] int iden = FindField(Density, FieldType, NumberOfBaryonFields);
+  [[maybe_unused]] int ietot = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
   int iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
   int iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
   int iBz = 0;

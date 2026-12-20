@@ -47,8 +47,7 @@ int grid::SphericalInfallInitializeGrid(Real InitialPerturbation, int UseBaryons
 
   enzo::init::FieldSchema schema;
   if (UseBaryons) {
-    schema.add_hydro(enzo::init::HydroFieldOrder::TotalEnergyFirst, GridRank, false,
-                     DualEnergyFormalism != 0);
+    schema.add_hydro(GridRank, false, DualEnergyFormalism != 0);
   }
   schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
   this->ApplyFieldSchema(schema);

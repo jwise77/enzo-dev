@@ -16,6 +16,7 @@
 #include <stdlib.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -72,7 +73,7 @@ int grid::SGSUtil_FilterFields() {
   }
 
   int NumFilteredFields;
-  if (UseMHD)
+  if (enzo::hydro::is_mhd(HydroMethod))
     NumFilteredFields = 7;
   else
     NumFilteredFields = 4;
@@ -123,7 +124,7 @@ int grid::SGSUtil_FilterFields() {
                   totalWeight * BaryonField[DensNum][ifilter] * BaryonField[Vel3Num][ifilter];
 
               // magnetic fields
-              if (UseMHD) {
+              if (enzo::hydro::is_mhd(HydroMethod)) {
                 FilteredFields[4][igrid] += totalWeight * BaryonField[B1Num][ifilter];
                 FilteredFields[5][igrid] += totalWeight * BaryonField[B2Num][ifilter];
                 FilteredFields[6][igrid] += totalWeight * BaryonField[B3Num][ifilter];
@@ -138,7 +139,7 @@ int grid::SGSUtil_FilterFields() {
         FilteredFields[3][igrid] /= FilteredFields[0][igrid];
         if (weightSum > Real(0.0)) {
           FilteredFields[0][igrid] /= weightSum;
-          if (UseMHD) {
+          if (enzo::hydro::is_mhd(HydroMethod)) {
             FilteredFields[4][igrid] /= weightSum;
             FilteredFields[5][igrid] /= weightSum;
             FilteredFields[6][igrid] /= weightSum;
@@ -276,7 +277,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
     }
   }
 
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     for (int m = 0; m < 6; m++) {
       if (FltBB[m] == NULL) {
         FltBB[m] = new Real[size];
@@ -311,7 +312,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
         for (int l = 0; l < 6; l++) {
           FltrhoUU[l][igrid] = 0.;
         }
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           for (int l = 0; l < 6; l++) {
             FltBB[l][igrid] = 0.;
           }
@@ -349,7 +350,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
                                         BaryonField[Vel1Num][ifilter] *
                                         BaryonField[Vel3Num][ifilter];
 
-              if (!UseMHD)
+              if (!enzo::hydro::is_mhd(HydroMethod))
                 continue;
 
               FltBB[SGSXX][igrid] +=
@@ -382,7 +383,7 @@ int grid::SGSUtil_ComputeMixedFilteredQuantities() {
           for (int l = 0; l < 6; l++) {
             FltrhoUU[l][igrid] /= weightSum;
           }
-          if (UseMHD) {
+          if (enzo::hydro::is_mhd(HydroMethod)) {
             for (int l = 0; l < 6; l++) {
               FltBB[l][igrid] /= weightSum;
             }

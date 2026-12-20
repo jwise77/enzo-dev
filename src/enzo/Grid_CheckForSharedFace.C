@@ -29,6 +29,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -203,7 +204,7 @@ int grid::CheckForSharedFaceHelper(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSI
 
   for (dim = 0; dim < GridRank; dim++) {
     if (fabs(Left[dim] - Right[dim]) < CellEpsilon[dim]) {
-      if (!UseMHDCT) {
+      if (!enzo::hydro::is_mhd_ct(HydroMethod)) {
         //corners need to be kept for MHDCT.
         for (dim2 = 0; dim2 < GridRank; dim2++)
           if (dim2 != dim) {

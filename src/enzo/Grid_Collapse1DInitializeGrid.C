@@ -21,7 +21,14 @@ int grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sph
 
   int dim, i;
 
-  this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(enzo::init::HydroRKSchemaOptions{}));
+  const auto schema = enzo::init::BuildHydroRKFieldSchema(enzo::init::HydroRKSchemaOptions{});
+  this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
 
   /* Return if this doesn't concern us. */
 

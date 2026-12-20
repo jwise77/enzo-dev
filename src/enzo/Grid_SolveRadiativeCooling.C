@@ -20,6 +20,7 @@
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -151,9 +152,9 @@ int grid::SolveRadiativeCooling() {
       fidx.vel1 = ctx.hydro.Vel1;
       fidx.vel2 = (GridRank > 1) ? ctx.hydro.Vel2 : -1;
       fidx.vel3 = (GridRank > 2) ? ctx.hydro.Vel3 : -1;
-      fidx.b1 = UseMHD ? ctx.mhd.B1 : -1;
-      fidx.b2 = UseMHD ? ctx.mhd.B2 : -1;
-      fidx.b3 = UseMHD ? ctx.mhd.B3 : -1;
+      fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
+      fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
+      fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
       fidx.de = ctx.species.De;
       fidx.hi = ctx.species.HI;
       fidx.hii = ctx.species.HII;
@@ -175,8 +176,8 @@ int grid::SolveRadiativeCooling() {
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
           MetalFieldPresent, MetalCooling, H2FormationOnDust, DualEnergyFormalism,
-          static_cast<int>(HydroMethod), UseMHD, addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
-          HeIIShieldFactor, RadiativeCoolingModel);
+          static_cast<int>(HydroMethod), enzo::hydro::is_mhd(HydroMethod), addRT, 0, 0,
+          HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
 
       Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
       return enzo::cooling::run_multi_cool(slab, static_cast<std::size_t>(BaryonFieldStride_), fidx,
@@ -275,16 +276,16 @@ int grid::SolveRadiativeCooling() {
       fidx.vel1 = ctx.hydro.Vel1;
       fidx.vel2 = (GridRank > 1) ? ctx.hydro.Vel2 : -1;
       fidx.vel3 = (GridRank > 2) ? ctx.hydro.Vel3 : -1;
-      fidx.b1 = UseMHD ? ctx.mhd.B1 : -1;
-      fidx.b2 = UseMHD ? ctx.mhd.B2 : -1;
-      fidx.b3 = UseMHD ? ctx.mhd.B3 : -1;
+      fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
+      fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
+      fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
 
       const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
           GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
           static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
           ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, 0, 0, 0, 0,
-          DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, 0, 0, 0, Real(0.0), Real(0.0),
-          Real(0.0), RadiativeCoolingModel);
+          DualEnergyFormalism, static_cast<int>(HydroMethod), enzo::hydro::is_mhd(HydroMethod), 0,
+          0, 0, Real(0.0), Real(0.0), Real(0.0), RadiativeCoolingModel);
 
       Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
       return enzo::cooling::run_solve_cool(slab, static_cast<std::size_t>(BaryonFieldStride_), fidx,

@@ -127,8 +127,8 @@ inline Real ppm_quartic_edge(Real am1, Real a, Real ap1, Real ap2) noexcept {
 inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, Real rho_m1,
                                Real rho_p1, Real p_m3, Real p_m2, Real p_m1, Real p, Real p_p1,
                                Real p_p2, Real p_p3, Real v_m1, Real v_p1, int i_diss,
-                               int active_size, Real gamma, Real &al_inout,
-                               Real &ar_inout) noexcept {
+                               int active_size, Real gamma, int steepen, int flatten,
+                               Real &al_inout, Real &ar_inout) noexcept {
   constexpr Real K0 = Real(1.0);
   constexpr Real eta1 = Real(5.0);
   constexpr Real eta2 = Real(0.05);
@@ -140,9 +140,9 @@ inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, R
   Real ar = ar_inout;
   Real al = al_inout;
 
-  /* 1) Contact steepening */
-  if (gamma * K0 * enzo::abs(rho_p1 - rho_m1) / enzo::min(rho_p1, rho_m1) >=
-      enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1)) {
+  /* 1) Contact steepening (controlled by PPMSteepeningParameter) */
+  if (steepen && gamma * K0 * enzo::abs(rho_p1 - rho_m1) / enzo::min(rho_p1, rho_m1) >=
+                     enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1)) {
     const Real ap2ma = ap2 - a;
     const Real ap1ma = ap1 - a;
     const Real ap2map1 = ap2 - ap1;
@@ -179,8 +179,8 @@ inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, R
     al = al * (Real(1.0) - eta) + adr * eta;
   }
 
-  /* 2) Shock flattening (Rec_PPM.C: i >= 1 && i <= ActiveSize) */
-  if (i_diss >= 1 && i_diss <= active_size) {
+  /* 2) Shock flattening (controlled by PPMFlatteningParameter; Rec_PPM.C: 1..active_size) */
+  if (flatten && i_diss >= 1 && i_diss <= active_size) {
     if (enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1) > eps2 && v_m1 > v_p1) {
       const Real f0 =
           enzo::min(Real(1.0), enzo::max(Real(0.0), ((p_p1 - p_m1) / (p_p2 - p_m2) - w1) * w2));
@@ -542,7 +542,7 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   const HydroSideState sl = build_hydro_side_state(priml, Ul, Fl, eq, sp.eos_p);
   const HydroSideState sr = build_hydro_side_state(primr, Ur, Fr, eq, sp.eos_p);
 
-  if (solver_mode == static_cast<int>(RkRiemannMode::kLLF)) {
+  if (solver_mode == LLF) {
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
     const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
     const Real a0 = enzo::max(ap, am);
@@ -552,7 +552,7 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
     return 0;
   }
 
-  if (solver_mode == static_cast<int>(RkRiemannMode::kHLL)) {
+  if (solver_mode == HLL) {
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
     const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
     const Real denom = ap + am;
@@ -611,13 +611,12 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
   Real Fl[kMaxRkCoreEq] = {};
   Real Fr[kMaxRkCoreEq] = {};
 
-  if (solver_mode == static_cast<int>(RkRiemannMode::kLLF) ||
-      solver_mode == static_cast<int>(RkRiemannMode::kHLL)) {
+  if (solver_mode == LLF || solver_mode == HLL) {
     const MHDSideState sl = build_mhd_side_state_enthalpy(priml, Ul, Fl, sp);
     const MHDSideState sr = build_mhd_side_state_enthalpy(primr, Ur, Fr, sp);
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
     const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
-    if (solver_mode == static_cast<int>(RkRiemannMode::kLLF)) {
+    if (solver_mode == LLF) {
       const Real a0 = enzo::max(ap, am);
       for (int f = 0; f < eq.neq; ++f) {
         if (f == eq.iPhi) {
@@ -842,18 +841,18 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
                                 static_cast<std::size_t>(base_i);
 
   const int iprim = f_idx + sp.nghost - 1;
-  const int recon = (sp.fallback > 0) ? static_cast<int>(RkReconMode::kZero) : sp.recon;
-  const int riemann = (sp.fallback > 0) ? static_cast<int>(RkRiemannMode::kLLF) : sp.riemann;
+  const int recon = (sp.fallback > 0) ? ZERO : sp.recon;
+  const int riemann = (sp.fallback > 0) ? LLF : sp.riemann;
   const int nc = eq.nprim_core;
 
   Real priml[kMaxRkCoreEq] = {};
   Real primr[kMaxRkCoreEq] = {};
 
-  if (recon == static_cast<int>(RkReconMode::kZero)) {
+  if (recon == ZERO) {
     load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, priml);
     load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
                          primr);
-  } else if (recon == static_cast<int>(RkReconMode::kPLM)) {
+  } else if (recon == PLM && !sp.cons_plm) {
     Real pm1[kMaxRkCoreEq] = {};
     Real p0[kMaxRkCoreEq] = {};
     Real pp1[kMaxRkCoreEq] = {};
@@ -871,7 +870,7 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     }
     priml[0] = enzo::max(priml[0], sp.small_rho);
     primr[0] = enzo::max(primr[0], sp.small_rho);
-  } else if (recon == static_cast<int>(RkReconMode::kConsPLM)) {
+  } else if (recon == PLM && sp.cons_plm) {
     Real pm1[kMaxRkCoreEq] = {};
     Real p0[kMaxRkCoreEq] = {};
     Real pp1[kMaxRkCoreEq] = {};
@@ -930,7 +929,8 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
       Real ar = q2[f];
       ppm_dissipate_cell(ps[1][f], ps[2][f], ps[3][f], ps[4][f], ps[5][f], ps[2][0], ps[4][0],
                          ps[0][1], ps[1][1], ps[2][1], ps[3][1], ps[4][1], ps[5][1], ps[6][1],
-                         ps[2][2], ps[4][2], f_idx, n_act, sp.gamma, al, ar);
+                         ps[2][2], ps[4][2], f_idx, n_act, sp.gamma, sp.ppm_steepening,
+                         sp.ppm_flattening, al, ar);
       priml[f] = ar;
     }
     /* Right state comes from cell i_diss = f_idx + 1 (iprim = c_r = f_idx + 3, ps index 4).
@@ -942,7 +942,8 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
         Real ar = q3[f];
         ppm_dissipate_cell(ps[2][f], ps[3][f], ps[4][f], ps[5][f], ps[6][f], ps[3][0], ps[5][0],
                            ps[1][1], ps[2][1], ps[3][1], ps[4][1], ps[5][1], ps[6][1], p_p3,
-                           ps[3][2], ps[5][2], f_idx + 1, n_act, sp.gamma, al, ar);
+                           ps[3][2], ps[5][2], f_idx + 1, n_act, sp.gamma, sp.ppm_steepening,
+                           sp.ppm_flattening, al, ar);
         primr[f] = al;
       }
     } else {
@@ -1005,7 +1006,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
   const std::size_t fs = gd.baryon_stride;
   const int f_dens = gd.bf_map[eq.iden];
   const int iprim = f_idx + sp.nghost - 1;
-  const bool use_zero = (sp.fallback > 0) || (sp.recon == static_cast<int>(RkReconMode::kZero));
+  const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
 
   if (eq.nspecies > 0) {
     Real sum = Real(0.0);
@@ -1274,18 +1275,6 @@ inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
     dU_base[static_cast<std::size_t>(eq.iS3) * du_stride] += -dtxinv * rho * vx * vz;
   }
 
-  /* Constant acceleration (MHD_RK only). */
-  if (eq.is_mhd && sp.has_const_accel) {
-    const Real gx = sp.const_accel[0];
-    const Real gy = sp.const_accel[1];
-    const Real gz = sp.const_accel[2];
-    dU_base[static_cast<std::size_t>(eq.iS1) * du_stride] += dt * gx * rho;
-    dU_base[static_cast<std::size_t>(eq.iS2) * du_stride] += dt * gy * rho;
-    dU_base[static_cast<std::size_t>(eq.iS3) * du_stride] += dt * gz * rho;
-    dU_base[static_cast<std::size_t>(eq.iEtot) * du_stride] +=
-        dt * rho * (gx * vx + gy * vy + gz * vz);
-  }
-
   /* Gas drag (MHD_RK only). */
   if (eq.is_mhd && sp.has_gas_drag) {
     const Real gdc = sp.gas_drag_coeff;
@@ -1386,16 +1375,18 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
 
   const Real rho_old = old_slab[static_cast<std::size_t>(f_d) * ofs + igrid];
   const Real vx_old = old_slab[static_cast<std::size_t>(f_v1) * ofs + igrid];
-  const Real vy_old = old_slab[static_cast<std::size_t>(f_v2) * ofs + igrid];
-  const Real vz_old = old_slab[static_cast<std::size_t>(f_v3) * ofs + igrid];
+  const Real vy_old =
+      (f_v2 >= 0) ? old_slab[static_cast<std::size_t>(f_v2) * ofs + igrid] : Real(0.0);
+  const Real vz_old =
+      (f_v3 >= 0) ? old_slab[static_cast<std::size_t>(f_v3) * ofs + igrid] : Real(0.0);
   const Real etot_old = old_slab[static_cast<std::size_t>(f_te) * ofs + igrid];
   const Real eint_old =
       eq.dual_energy ? old_slab[static_cast<std::size_t>(f_ge) * ofs + igrid] : Real(0.0);
 
   const Real rho = slab[static_cast<std::size_t>(f_d) * fs + igrid];
   const Real vx = slab[static_cast<std::size_t>(f_v1) * fs + igrid];
-  const Real vy = slab[static_cast<std::size_t>(f_v2) * fs + igrid];
-  const Real vz = slab[static_cast<std::size_t>(f_v3) * fs + igrid];
+  const Real vy = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + igrid] : Real(0.0);
+  const Real vz = (f_v3 >= 0) ? slab[static_cast<std::size_t>(f_v3) * fs + igrid] : Real(0.0);
   const Real etot = slab[static_cast<std::size_t>(f_te) * fs + igrid];
   const Real eint = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0.0);
 
@@ -1547,8 +1538,12 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
 
   slab[static_cast<std::size_t>(f_d) * fs + igrid] = D_new;
   slab[static_cast<std::size_t>(f_v1) * fs + igrid] = vx_new;
-  slab[static_cast<std::size_t>(f_v2) * fs + igrid] = vy_new;
-  slab[static_cast<std::size_t>(f_v3) * fs + igrid] = vz_new;
+  if (f_v2 >= 0) {
+    slab[static_cast<std::size_t>(f_v2) * fs + igrid] = vy_new;
+  }
+  if (f_v3 >= 0) {
+    slab[static_cast<std::size_t>(f_v3) * fs + igrid] = vz_new;
+  }
   slab[static_cast<std::size_t>(f_te) * fs + igrid] = etot_new;
 
   if (eq.dual_energy) {

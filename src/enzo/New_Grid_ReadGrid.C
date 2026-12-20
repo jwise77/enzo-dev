@@ -31,6 +31,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -238,7 +239,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
   enzo::format_to_buf(name, MAX_LINE_LENGTH - 1, "/Grid{:08d}", GridID);
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     //
     // Set up metadata for MHD.
     //
@@ -341,7 +342,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       }
     }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       //
       // Define some local variables for MHD.
       //

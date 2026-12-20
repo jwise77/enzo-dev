@@ -29,6 +29,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -817,9 +818,10 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   // Make changes required for Zeus solver, and turn the TotalEnergy
   // variable (should be renamed just Energy) into GasEnergy
 
-  if (UseHydro && HydroMethod == Zeus_Hydro && ProblemType != 10 &&  // BWO (Rotating cylinder)
-      ProblemType != 11 &&                                           // BWO (radiating shock)
-      ProblemType != 13 &&                                           // BWO (Rotating Sphere)
+  if (enzo::hydro::is_active(HydroMethod) && HydroMethod == Zeus_Hydro &&
+      ProblemType != 10 &&  // BWO (Rotating cylinder)
+      ProblemType != 11 &&  // BWO (radiating shock)
+      ProblemType != 13 &&  // BWO (Rotating Sphere)
       ProblemType != 20 && ProblemType != 27 && ProblemType != 30 &&
       ProblemType != 31 &&                        // BWO (isolated galaxies)
       ProblemType != 60 && ProblemType != 106 &&  //AK

@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -120,7 +121,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
     for (i = 0; i < size; i++)
       BaryonField[2][i] = UniformInternalEnergy;
 
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     for (dim = 0; dim < 3; dim++)
       for (i = 0; i < size; i++)
         BaryonField[B1Num + dim][i] = UniformBField[dim];
@@ -266,7 +267,7 @@ int grid::InitializeUniformGrid(Real UniformDensity, Real UniformTotalEnergy,
 
   }  // for (i = 0; i < size; i++)
 
-  if (UseMHDCT == TRUE) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
     for (field = 0; field < 3; field++)
       for (k = 0; k < MagneticDims[field][2]; k++)
         for (j = 0; j < MagneticDims[field][1]; j++)

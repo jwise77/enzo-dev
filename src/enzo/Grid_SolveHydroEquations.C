@@ -25,6 +25,7 @@
 #include "macros_and_parameters.h"
 #include "ppm/PpmTypes.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -53,7 +54,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
                               int level) {
   /* Return if this doesn't concern us. */
 
-  if (ProcessorNumber != MyProcessorNumber || !UseHydro)
+  if (ProcessorNumber != MyProcessorNumber || !enzo::hydro::is_active(HydroMethod))
     return SUCCESS;
 
   LCAPERF_START("grid_SolveHydroEquations");
@@ -63,8 +64,8 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
 
   if (NumberOfBaryonFields > 0) {
     const bool use_gpu_ppm = enzo::target::gpu_active() && (HydroMethod == PPM_DirectEuler) &&
-                             !UseMHDCT && (ReconstructionMethod == PPM) &&
-                             !enzo::ppm::ForceLegacyFortranPPM();
+                             !enzo::hydro::is_mhd_ct(HydroMethod) &&
+                             (ReconstructionMethod == PPM) && !enzo::ppm::ForceLegacyFortranPPM();
     if (!use_gpu_ppm) {
       this->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons |
                               enzo::target::kAccel | enzo::target::kMhdCt,
@@ -359,7 +360,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
     Real speedoflight = 1, hydrogenmass = 1, electroncharge = 1, chi = 1;
 #endif  //BIERMANN
     Real *MagneticFlux[3][2] = {{NULL, NULL}, {NULL, NULL}, {NULL, NULL}};
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       MHDCT_ConvertEnergyToConservedS();  //Energy toggle.  Probably will be removed soon.
       if (ElectricField[0] == NULL || ElectricField[1] == NULL || ElectricField[2] == NULL) {
         this->EnsureMHDSlabAdopted();
@@ -400,7 +401,7 @@ int grid::SolveHydroEquations(int CycleNumber, int NumberOfSubgrids, fluxes *Sub
     }  //UseMHDCT
 
     Real *Fluxes[3] = {MagneticFlux[0][0], MagneticFlux[1][0], MagneticFlux[2][0]};
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (HydroMethod == MHD_Li) {
         this->SolveMHD_Li(CycleNumber, NumberOfSubgrids, SubgridFluxes, CellWidthTemp,
                           GridGlobalStart, GravityOn, NumberOfColours, colnum, Fluxes);
@@ -532,7 +533,8 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
                                 Real *CellWidthTemp[MAX_DIMENSION], int &GravityOn,
                                 int &NumberOfColours, int colnum[],
                                 Real &MinimumSupportEnergyCoefficient) {
-  if (ProcessorNumber != MyProcessorNumber || !UseHydro || NumberOfBaryonFields == 0)
+  if (ProcessorNumber != MyProcessorNumber || !enzo::hydro::is_active(HydroMethod) ||
+      NumberOfBaryonFields == 0)
     return SUCCESS;
 
   int dim, i, j;
@@ -615,9 +617,9 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
   this->SubgridFluxStorage = SubgridFluxes;
   this->NumberOfSubgrids = NumberOfSubgrids;
 
-  const bool prefer_device_fluxes = enzo::target::gpu_active() && !UseMHDCT &&
-                                    (ReconstructionMethod == PPM) &&
-                                    !enzo::ppm::ForceLegacyFortranPPM();
+  const bool prefer_device_fluxes =
+      enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod) &&
+      (ReconstructionMethod == PPM) && !enzo::ppm::ForceLegacyFortranPPM();
   for (i = 0; i < NumberOfSubgrids; i++) {
     for (dim = 0; dim < GridRank; dim++) {
       for (j = GridRank; j < 3; j++) {

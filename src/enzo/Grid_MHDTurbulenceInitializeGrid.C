@@ -35,6 +35,16 @@ int grid::MHDTurbulenceInitializeGrid(Real rho_medium, Real cs_medium, Real mach
   schema_opts.driving_requires_rk = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
   const int idrivex = schema.find_or_zero(DrivingField1);
   const int idrivey = schema.find_or_zero(DrivingField2);
   const int idrivez = schema.find_or_zero(DrivingField3);

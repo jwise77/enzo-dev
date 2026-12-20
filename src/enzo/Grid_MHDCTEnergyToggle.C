@@ -79,7 +79,8 @@ int grid::MHDCT_ConvertEnergyToConservedS() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+  const bool iso = (EOSType == 3);
+  if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
 
@@ -102,7 +103,8 @@ int grid::MHDCT_ConvertEnergyToConservedC() {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+  const bool iso = (EOSType == 3);
+  if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
 
@@ -133,7 +135,8 @@ int grid::MHDCT_ConvertEnergyToSpecificC() {
   //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
   //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
-  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+  const bool iso = (EOSType == 3);
+  if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == TRUE)
     return SUCCESS;
 
@@ -164,7 +167,8 @@ int grid::MHDCT_ConvertEnergyToSpecificS() {
   //Stores BaryonField[TENum] (conserved). in MHDCT_temp_energy
   //Creates new BaryonField[TENum] (specific) for output and computation of pressure
 
-  if (HydroMethod != MHD_Li || EquationOfState != 0 || ProcessorNumber != MyProcessorNumber ||
+  const bool iso = (EOSType == 3);
+  if (HydroMethod != MHD_Li || iso || ProcessorNumber != MyProcessorNumber ||
       MHDCTUseSpecificEnergy == FALSE)
     return SUCCESS;
 

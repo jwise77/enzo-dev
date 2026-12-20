@@ -30,6 +30,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -391,7 +392,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
           delete[] curl_x;
           delete[] curl_y;
         }
-      } else if (UseMHDCT) {
+      } else if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         enzo::print(stdout, "Outputting DivB\n");
         Real *DivB = NULL;
         this->MHD_Diagnose("WriteGrid", DivB);
@@ -455,7 +456,7 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
 
     }  // end: if (OutputTemperature)
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       hsize_t MHDOutDims[3];
       int MHDActive[3];
       int MHDWriteStartIndex[3], MHDWriteEndIndex[3];

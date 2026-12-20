@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -50,6 +51,12 @@ int grid::ZeldovichPancakeInitializeGrid(
 
   const enzo::init::FieldSchema schema = enzo::init::BuildZeldovichPancakeFieldSchema();
   this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
   const int vel = schema.find_or_zero(Velocity1);
   const int iTE = schema.find_or_zero(TotalEnergy);
 
@@ -153,7 +160,7 @@ int grid::ZeldovichPancakeInitializeGrid(
     if (MaxVelocityIndex > 2)
       BaryonField[vel + 2][i] = AmplitudeVel * sin(kx * xEulerian) + bulkv;
 
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       BaryonField[iBx][i] = ZeldovichPancakeInitialUniformBField[0];
       BaryonField[iBy][i] = ZeldovichPancakeInitialUniformBField[1];
       BaryonField[iBz][i] = ZeldovichPancakeInitialUniformBField[2];
@@ -169,7 +176,7 @@ int grid::ZeldovichPancakeInitializeGrid(
 
   }  // ENDFOR zones
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (field = 0; field < 3; field++) {
       for (i = 0; i < MagneticSize[field]; i++) {
         MagneticField[field][i] = ZeldovichPancakeInitialUniformBField[field];

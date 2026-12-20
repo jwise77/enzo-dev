@@ -29,7 +29,13 @@
 #include "phys_constants.h"
 
 int grid::LightBosonInitializeGrid(Real CenterPosition, int LightBosonProblemType) {
-  this->ApplyFieldSchema(enzo::init::BuildLightBosonFieldSchema());
+  const auto schema = enzo::init::BuildLightBosonFieldSchema();
+  this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
 
   int size = 1, index, dim;
   for (dim = 0; dim < GridRank; dim++)

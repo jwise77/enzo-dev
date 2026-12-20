@@ -29,6 +29,7 @@
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -110,7 +111,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   if (npairs <= 0 || Parents == NULL || Subgrids == NULL) {
     return SUCCESS;
   }
-  if (!enzo::target::gpu_active() || UseMHDCT) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int i = 0; i < npairs; ++i) {
       if (Subgrids[i]->ProjectSolutionToParentGrid(*Parents[i]) == FAIL) {
         return FAIL;
@@ -222,7 +223,7 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
     pd.b3_f = B3Num;
     pd.rank = sub->GridRank;
     pd.dual_energy = DualEnergyFormalism ? 1 : 0;
-    pd.use_mhd = (UseMHD != 0) ? 1 : 0;
+    pd.use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0) ? 1 : 0;
     pd.meta_off = static_cast<int>(h_metas.size());
     pd.rel_vol = RelativeVolume;
 
@@ -465,7 +466,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
   for (dim = 0; dim < GridRank; dim++)
     RelativeVolume /= Real(Refinement[dim]);
 
-  if (enzo::target::gpu_active() && !UseMHDCT) {
+  if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod)) {
     if (ProcessorNumber == MyProcessorNumber && ParentGrid.ProcessorNumber == MyProcessorNumber) {
       grid *parent_ptr = &ParentGrid;
       grid *sub_ptr = this;
@@ -570,7 +571,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
       }
     }
 
-    if (UseMHDCT == TRUE) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
       if (MHD_ProjectE == TRUE) {
         int MHDeDim[3][3], MHDeParentDim[3][3], MHDeParentSize[3] = {1, 1, 1};
         Real RefineInv;
@@ -711,7 +712,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
     /* If posting a receive, then record details of call. */
     int FieldToSend = JUST_BARYONS;
 
-    if (UseMHDCT == TRUE) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
       if (MHD_ProjectB == TRUE) {
         FieldToSend = BARYONS_MAGNETIC;
       }
@@ -790,7 +791,7 @@ int grid::ProjectSolutionToParentGrid(grid &ParentGrid) {
               ParentGrid.BaryonField[TENum][i1] +=
                   0.5 * ParentGrid.BaryonField[Vel3Num][i1] * ParentGrid.BaryonField[Vel3Num][i1];
 
-          if (UseMHD) {
+          if (enzo::hydro::is_mhd(HydroMethod)) {
             Real B2;
             i1 = (k * ParentDim[1] + j) * ParentDim[0] + ParentStartIndex[0];
             for (i = ParentStartIndex[0]; i <= ParentEndIndex[0]; i++, i1++) {

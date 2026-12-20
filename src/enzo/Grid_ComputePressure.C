@@ -106,7 +106,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyC
 #endif
   for (int ci = 0; ci < size; ci++) {
     const Real l_density = load_field(DensNum, ci);
-    if (EquationOfState == 1) {
+    if ((HydroMethod == MHD_Li && EOSType == 3)) {
       pressure[ci] = IsothermalSoundSpeed * IsothermalSoundSpeed * l_density;
       continue;
     }
@@ -120,7 +120,7 @@ int grid::ComputePressure(FLOAT time, Real *pressure, Real MinimumSupportEnergyC
     }
 
     const Real l_total_energy =
-        (EquationOfState == 0 || !no_interp) ? load_field(TENum, ci) : Real(0);
+        (!(HydroMethod == MHD_Li && EOSType == 3) || !no_interp) ? load_field(TENum, ci) : Real(0);
     const Real l_v1 = load_field(Vel1Num, ci);
     const Real l_v2 = (MaxVelocityIndex > 1) ? load_field(Vel2Num, ci) : Real(0);
     const Real l_v3 = (MaxVelocityIndex > 2) ? load_field(Vel3Num, ci) : Real(0);

@@ -15,6 +15,7 @@ is set to true.  Parameters are written with the new numbering.
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -25,7 +26,7 @@ is set to true.  Parameters are written with the new numbering.
 #include "StarParticleData.h"
 
 int MHDCT_ParameterJuggle() {
-  if (UseMHDCT == FALSE)
+  if (!enzo::hydro::is_mhd_ct(HydroMethod))
     return SUCCESS;
 
   //
@@ -35,12 +36,6 @@ int MHDCT_ParameterJuggle() {
   //MHDBlast
   if (ProblemType == 100)
     ProblemType = 500;
-
-  if (HydroMethod == HD_RK || HydroMethod == MHD_RK)
-    ENZO_VFAIL(
-        "Error: HydroMethod {} from Old MHD incompatable with New MHD.\n Either set UseMHDCT = 0, "
-        "or use HydroMethod 6.",
-        HydroMethod);
 
   return SUCCESS;
 }

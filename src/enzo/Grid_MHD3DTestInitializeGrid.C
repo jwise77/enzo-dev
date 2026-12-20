@@ -65,6 +65,16 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
   schema_opts.include_species = true;
   const enzo::init::FieldSchema schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
   this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
   const int TENum = schema.find_or_zero(TotalEnergy);
   const int DeNum = schema.find_or_zero(ElectronDensity);
   const int HINum = schema.find_or_zero(HIDensity);
@@ -217,7 +227,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
       // Calculate pressure from hydrostatic equilibrium
       ramp = 1.0 / (1.0 + exp(-2.0 * z / delz));
       rho = rhol + ramp * (rhou - rhol);
-      pres = pl + ConstantAcceleration[2] * rho * z;
+      pres = pl + UniformGravityConstant[2] * rho * z;
       if (z <= 0)
         EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
       else
@@ -323,8 +333,7 @@ int grid::MHD3DTestInitializeGrid(int MHD3DProblemType, Real rhol, Real rhou, Re
           bz = Bxl * ((ay[igrid + 1] - ay[igrid - 1]) / 2 / CellWidth[0][i] -
                       (ax[igridyp1] - ax[igridym1]) / 2 / CellWidth[1][j]);
 
-          pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho :  // isothermal sound speed
-                     EOSSoundSpeed * EOSSoundSpeed * rho;
+          pres = IsothermalSoundSpeed * IsothermalSoundSpeed * rho;
           EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);
 
           etotl = eintl + 0.5 * (vx * vx + vy * vy + vz * vz) +

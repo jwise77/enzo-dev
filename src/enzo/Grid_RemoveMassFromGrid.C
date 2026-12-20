@@ -41,7 +41,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
   int index = 0, numcells = 0;
   double rhocell = 0.0, mcell = 0.0;
   FLOAT radius2 = 0.0;
-  Real SmallRhoFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], eint, eintnew;
+  Real DensityFloorFac = 1e-10, Weight = 0.0, SmallEFac = 10., SmEint = 0, vgas[3], eint, eintnew;
   double maccreted = 0, mnew = 0.0, cumulative_accreted_mass = 0.0;
 
   Real AveragedVelocity[3] = {0.0, 0.0, 0.0};
@@ -118,7 +118,7 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
         rhocell = BaryonField[DensNum][index];
         mcell = rhocell * CellVolume;
-        if (mcell < TINY_NUMBER || rhocell <= SmallRhoFac * SmallRho) {
+        if (mcell < TINY_NUMBER || rhocell <= DensityFloorFac * DensityFloor) {
           continue;
         }
         radius2 = enzo::pow((CellLeftEdge[0][i] + 0.5 * CellWidth[0][i]) - xparticle[0], 2) +
@@ -192,10 +192,10 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
             maccreted = ACCRETION_LIMIT * mcell;
           }
           // Keep cell mass well above density floor
-          if ((mcell - maccreted) / CellVolume > SmallRhoFac * SmallRho) {
+          if ((mcell - maccreted) / CellVolume > DensityFloorFac * DensityFloor) {
             mnew = mcell - maccreted;
           } else {
-            mnew = SmallRhoFac * SmallRho * CellVolume;
+            mnew = DensityFloorFac * DensityFloor * CellVolume;
 
             maccreted = mcell - mnew;
 #if DEBUG_AP
@@ -235,8 +235,8 @@ int grid::RemoveMassFromGrid(ActiveParticleType *ThisParticle, FLOAT AccretionRa
           }
 
           // Check if mass is too small, correct if necessary before energy reconstruction
-          if (BaryonField[DensNum][index] < SmallRhoFac * SmallRho) {
-            BaryonField[DensNum][index] = SmallRhoFac * SmallRho;
+          if (BaryonField[DensNum][index] < DensityFloorFac * DensityFloor) {
+            BaryonField[DensNum][index] = DensityFloorFac * DensityFloor;
             BaryonField[Vel1Num][index] = vgas[0];
             BaryonField[Vel2Num][index] = vgas[1];
             BaryonField[Vel3Num][index] = vgas[2];

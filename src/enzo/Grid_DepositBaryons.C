@@ -37,6 +37,7 @@
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -497,7 +498,7 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
 
       if (QuantumPressure == 1) {
         int FDMDensNum = FindField(FDMDensity, FieldType, NumberOfBaryonFields);
-        if (!UseHydro) {
+        if (!enzo::hydro::is_active(HydroMethod)) {
           for (int ci = 0; ci < c_size; ci++)
             input_density[ci] = BaryonField[FDMDensNum][ci];
         } else {

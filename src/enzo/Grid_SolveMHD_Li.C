@@ -76,7 +76,8 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
   };
   int hack = 0;  // flag for testing the solver
   int nu = 6;
-  Real csmin = 1e-13, rhomin = 1e-6;
+  Real csmin = TemperatureFloorExplicit ? enzo::sqrt(Gamma * TemperatureFloor / Mu) : Real(1e-13);
+  Real rhomin = DensityFloorExplicit ? DensityFloor : Real(1e-6);
 
   enzo::ScratchScope scratch;
   const int line_width = 9;  // number of conserved quantities
@@ -99,14 +100,15 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
 
   Real *pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
   const bool use_de_mhd = (DualEnergyFormalism != 0);
+  int iso_eos = (EOSType == 3) ? 1 : 0;
   for (int ii = 0; ii < size; ++ii) {
     const Real ge_val = use_de_mhd ? BaryonField[GENum][ii] : Real(0.0);
-    const Real te_vol = (EquationOfState == 0) ? BaryonField[TENum][ii] : Real(0.0);
+    const Real te_vol = (iso_eos == 0) ? BaryonField[TENum][ii] : Real(0.0);
     pressure[ii] = enzo::eos::volumetric_pressure_mhd(
         BaryonField[DensNum][ii], te_vol, ge_val, BaryonField[Vel1Num][ii],
         BaryonField[Vel2Num][ii], BaryonField[Vel3Num][ii], BaryonField[B1Num][ii],
-        BaryonField[B2Num][ii], BaryonField[B3Num][ii], Gamma, IsothermalSoundSpeed,
-        EquationOfState, use_de_mhd);
+        BaryonField[B2Num][ii], BaryonField[B3Num][ii], Gamma, IsothermalSoundSpeed, iso_eos,
+        use_de_mhd);
   }
 
   int *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];
@@ -195,7 +197,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
       FaceFluxes[vel_num[d0]][dim][offset] = dtdx * flux_line[s_idx + line_size * 1];
       FaceFluxes[vel_num[d1]][dim][offset] = dtdx * flux_line[s_idx + line_size * 2];
       FaceFluxes[vel_num[d2]][dim][offset] = dtdx * flux_line[s_idx + line_size * 3];
-      if (EquationOfState == 0) {
+      if (iso_eos == 0) {
         FaceFluxes[TENum][dim][offset] = dtdx * flux_line[s_idx + line_size * 7];
       }
       if (DualEnergyFormalism) {
@@ -218,7 +220,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
           field_line[s + line_size * 4] = BaryonField[b_num[d0]][index_bf];
           field_line[s + line_size * 5] = BaryonField[b_num[d1]][index_bf];
           field_line[s + line_size * 6] = BaryonField[b_num[d2]][index_bf];
-          if (EquationOfState == 0) {
+          if (iso_eos == 0) {
             field_line[s + line_size * 7] = BaryonField[TENum][index_bf];
             field_line[s + line_size * 8] = pressure[index_bf] / enzo::pow(rho, Gamma - 1);
           }
@@ -239,7 +241,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
             CellWidthTemp[dim], &dtFixed, flux_magnetic_line, flux_line, flux_def_line, flux_colour,
             diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod, &MHDCTSlopeLimiter,
             &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter, &MHDCTPowellSource,
-            &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a, &EquationOfState,
+            &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a, &iso_eos,
             &IsothermalSoundSpeed, &hack);
 
         for (int s = 0; s < n0; ++s) {
@@ -252,7 +254,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
           BaryonField[b_num[d0]][index_bf] = field_line[s + line_size * 4];
           BaryonField[b_num[d1]][index_bf] = field_line[s + line_size * 5];
           BaryonField[b_num[d2]][index_bf] = field_line[s + line_size * 6];
-          if (EquationOfState == 0) {
+          if (iso_eos == 0) {
             BaryonField[TENum][index_bf] = field_line[s + line_size * 7];
             pressure[index_bf] = field_line[s + line_size * 8] * enzo::pow(rho_new, (Gamma - 1));
           }
@@ -284,7 +286,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
     run_sweep_axis(n % 3);
   }
 
-  if (DualEnergyFormalism && EquationOfState == 0) {
+  if (DualEnergyFormalism && iso_eos == 0) {
     for (int ii = 0; ii < size; ++ii) {
       BaryonField[GENum][ii] = pressure[ii] / (BaryonField[DensNum][ii] * (Gamma - 1));
     }

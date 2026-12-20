@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -87,7 +88,8 @@ int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real Del
      in Grid::InitializeUniformGrid (to user-specified but constant values).  So, you really
      only need to modify what you want, but be careful to make sure that the field is
      divergence-free! */
-  if (UseMHD) {
+  int iBx = -1, iBy = -1, iBz = -1;
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     iBx = FindField(Bfield1, FieldType, NumberOfBaryonFields);
     iBy = FindField(Bfield2, FieldType, NumberOfBaryonFields);
     iBz = FindField(Bfield3, FieldType, NumberOfBaryonFields);
@@ -100,7 +102,7 @@ int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real Del
   }
 
   // calculate graviational constant in Enzo internal units.
-  g = fabs(UniformGravityConstant) * LengthUnits / (TimeUnits * TimeUnits);
+  g = fabs(UniformGravityConstant[UniformGravityDirection]) * LengthUnits / (TimeUnits * TimeUnits);
 
   if (UniformGravity == 0)
     g = 0.0;  // if gravity is off make sure it's zero
@@ -119,7 +121,7 @@ int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real Del
   r_mid_cgs = r_mid * LengthUnits;
   r_max_cgs = 2.0 * r_mid_cgs;
 
-  enzo::print("g, UGC = {:e} {:e}\n", g, UniformGravityConstant);
+  enzo::print("g, UGC = {:e} {:e}\n", g, UniformGravityConstant[UniformGravityDirection]);
   enzo::print("dKdr / cgs  {:e}  {:e}\n", dKdr, dKdr_cgs);
   enzo::print("K_mid:  {:e}\n", K_mid);
   enzo::print("T_mid:  {:e}\n", T_mid);
@@ -266,7 +268,7 @@ int grid::ConductionBubbleInitialize(FLOAT BubbleRadius, int PulseType, Real Del
             BaryonField[TENum][ELT(i, j, k)] +=
                 0.5 * enzo::pow(BaryonField[Vel3Num][ELT(i, j, k)], 2.0);
 
-          if (UseMHD)
+          if (enzo::hydro::is_mhd(HydroMethod))
             BaryonField[TENum][ELT(i, j, k)] += 0.5 *
                                                 (enzo::pow(BaryonField[iBx][ELT(i, j, k)], 2.0) +
                                                  enzo::pow(BaryonField[iBy][ELT(i, j, k)], 2.0) +

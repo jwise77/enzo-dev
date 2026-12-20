@@ -15,6 +15,7 @@
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -26,7 +27,12 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressu
                                    Real DrivenFlowMagField, int SetBaryonFields) {
   /* create fields */
 
-  this->ApplyFieldSchema(enzo::init::BuildDrivenFlowFieldSchema());
+  const auto schema = enzo::init::BuildDrivenFlowFieldSchema();
+  this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
 
   /* Return if this doesn't concern us. */
 
@@ -66,7 +72,7 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressu
     Energy += 0.5 * pow(DrivenFlowMagField, 2) / DrivenFlowDensity;
   }
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int i = 0; i < MagneticSize[0]; i++) {
       MagneticField[0][i] = DrivenFlowMagField;
     }
@@ -74,7 +80,7 @@ int grid::DrivenFlowInitializeGrid(Real DrivenFlowDensity, Real DrivenFlowPressu
     this->CenterMagneticField();
   }
 
-  if (EquationOfState == 0)
+  if (!(HydroMethod == MHD_Li && EOSType == 3))
     for (int i = 0; i < size; i++)
       BaryonField[ietot][i] = Energy;
 

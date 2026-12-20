@@ -29,6 +29,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -237,8 +238,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       ProblemType == 31) {
     return false;
   }
-  if (EOSType != 0 || EquationOfState != 0 || GadgetEquilibriumCooling || CRModel ||
-      HydroMethod == Zeus_Hydro || UseMHD) {
+  if (EOSType != 0 || (HydroMethod == MHD_Li && EOSType == 3) || GadgetEquilibriumCooling ||
+      CRModel || HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod)) {
     return false;
   }
   if (NumberOfBufferZones < 0 || NumberOfBufferZones > 2) {

@@ -299,7 +299,7 @@ EXTERN FLOAT MultiRefineRegionStaggeredRefinement[MAX_STATIC_REGIONS];
 
 EXTERN int UniformGravity;
 EXTERN int UniformGravityDirection;
-EXTERN Real UniformGravityConstant;
+EXTERN Real UniformGravityConstant[3];
 
 /* point source gravity: on/off flag position, and strength. */
 
@@ -447,7 +447,6 @@ EXTERN int NoMultiSpeciesButColors;
 EXTERN int ThreeBodyRate;
 EXTERN RateDataType RateData;
 EXTERN int H2FormationOnDust;
-EXTERN int MixSpeciesAndColors;
 
 /* Glover chemistry/cooling network flags */
 EXTERN int GloverChemistryModel;  // 0 is off, on is 1-7, excluding 6
@@ -863,57 +862,32 @@ EXTERN PINT *StarParticlesOnProcOnLvl_Number[128];
 
 /* Stanford Hydro Solver variables */
 
-/* Hydro parameters */
+/* Hydro parameters (Enzo 3.0 canonical names) */
 
-EXTERN int UseHydro;
 EXTERN int Coordinate;
 EXTERN int NSpecies;
 EXTERN int NColor;
 EXTERN Real Theta_Limiter;
 EXTERN int UsePhysicalUnit;
-EXTERN int iden;
-EXTERN int ietot;
-EXTERN int ivx;
-EXTERN int ivy;
-EXTERN int ivz;
-EXTERN int iBx;
-EXTERN int iBy;
-EXTERN int iBz;
-EXTERN int iPhi;
-EXTERN int ieint;
-EXTERN int iD;
-EXTERN int iEtot;
-EXTERN int iS1;
-EXTERN int iS2;
-EXTERN int iS3;
-EXTERN int iEint;
-EXTERN int iCR;
-EXTERN Real SmallRho;
-EXTERN Real SmallP;
-EXTERN Real SmallEint;
-EXTERN Real SmallT;
-EXTERN Real MaximumAlvenSpeed;
-EXTERN int NEQ_HYDRO;
-EXTERN int NEQ_MHD;
+EXTERN Real DensityFloor;
+EXTERN Real TemperatureFloor;
+EXTERN int DensityFloorExplicit;
+EXTERN int TemperatureFloorExplicit;
 EXTERN int ReconstructionMethod;
-EXTERN int PositiveReconstruction;
 EXTERN int RiemannSolverFallback;
 EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
+EXTERN int TimeStepping;
 EXTERN int EOSType;
-EXTERN Real EOSSoundSpeed;
 EXTERN Real EOSCriticalDensity;
 EXTERN Real EOSGamma;
 EXTERN Real C_h;
 EXTERN Real C_p;
 EXTERN Real DivBDampingLength;
-EXTERN int UseConstantAcceleration;
-EXTERN Real ConstantAcceleration[3];
 EXTERN Real Mu;
 EXTERN int ExternalGravity;
 EXTERN Real StringKick;
 EXTERN int StringKickDimension;
-EXTERN int UseFloor;
 EXTERN int UseViscosity;
 EXTERN Real ViscosityCoefficient;
 EXTERN int UseAmbipolarDiffusion;
@@ -1092,7 +1066,6 @@ EXTERN Real VelocityGradient;
 EXTERN int ShearingBoundaryDirection;
 EXTERN int ShearingVelocityDirection;
 EXTERN int ShearingOtherDirection;
-EXTERN int UseMHD;
 EXTERN int MaxVelocityIndex;
 EXTERN FLOAT TopGridDx[MAX_DIMENSION];
 EXTERN int
@@ -1206,13 +1179,10 @@ EXTERN int MHD_ProjectThisFace[3];  //Used for determining face projection/commu
                                     //face centered fields
 EXTERN Real CT_AthenaDissipation;
 EXTERN int MHD_WriteElectric;
-EXTERN Real tiny_pressure;
 EXTERN int MHD_CT_Method;
 EXTERN int
     MHD_ProjectB;  // Should always be FALSE for the evoloution. May be used in initialization.
 EXTERN int MHD_ProjectE;  // Should always be TRUE for the evoloution
-EXTERN int UseMHDCT;
-EXTERN int EquationOfState;
 EXTERN const char *MHDLabel[3];
 EXTERN const char *MHDUnits[3];
 EXTERN const char *MHDeLabel[3];

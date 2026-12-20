@@ -26,6 +26,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -468,7 +469,7 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[], int ReadText, in
 
     } /* if HydroMethod == MHD */
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (MHDLabel[0] == NULL)
         MHDLabel[0] = "BxF";
       if (MHDLabel[1] == NULL)

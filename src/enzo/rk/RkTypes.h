@@ -21,6 +21,7 @@
 #include "EnzoEOS.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
+#include "typedefs.h"
 
 namespace enzo::rk {
 
@@ -28,20 +29,6 @@ enum class RkRegionMode : int {
   kFull = 0,
   kInteriorOnly = 1,
   kBoundaryAndUpdate = 2,
-};
-
-enum class RkReconMode : int {
-  kZero = 0,
-  kPLM = 1,
-  kConsPLM = 2,
-  kPPM = 3,
-};
-
-enum class RkRiemannMode : int {
-  kLLF = 0,
-  kHLL = 1,
-  kHLLC = 2,
-  kHLLD = 3,
 };
 
 /* Core equation-slot constants packed into RkStageParams (zero device globals). */
@@ -76,20 +63,60 @@ struct RkEqLayout {
   int ieint = -1;
 };
 
+inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, bool cr_model,
+                                              int nspecies = 0, int ncolor = 0,
+                                              int nspecies_renorm = 0,
+                                              int no_ms_but_colors = 0) noexcept {
+  RkEqLayout eq{};
+  const bool use_cr = is_mhd && cr_model;
+  eq.is_mhd = is_mhd ? 1 : 0;
+  eq.dual_energy = dual_energy ? 1 : 0;
+  eq.cr_model = use_cr ? 1 : 0;
+  eq.neq = (is_mhd ? 9 : 5) + (dual_energy ? 1 : 0) + (use_cr ? 1 : 0);
+  eq.nspecies = nspecies;
+  eq.ncolor = ncolor;
+  eq.ntotal = eq.neq + nspecies + ncolor;
+  eq.nprim_core = eq.neq - (dual_energy ? 1 : 0);
+  eq.nprim_total = eq.ntotal - (dual_energy ? 1 : 0);
+  eq.nspecies_renorm = nspecies_renorm;
+  eq.no_ms_but_colors = no_ms_but_colors;
+  eq.iD = 0;
+  eq.iS1 = 1;
+  eq.iS2 = 2;
+  eq.iS3 = 3;
+  eq.iEtot = 4;
+  eq.iEint = dual_energy ? 5 : -1;
+  const int mhd_base = dual_energy ? 6 : 5;
+  eq.iBx = is_mhd ? mhd_base : -1;
+  eq.iBy = is_mhd ? (mhd_base + 1) : -1;
+  eq.iBz = is_mhd ? (mhd_base + 2) : -1;
+  eq.iPhi = is_mhd ? (mhd_base + 3) : -1;
+  eq.iCR = use_cr ? (mhd_base + 4) : -1;
+  eq.iden = 0;
+  eq.ivx = 1;
+  eq.ivy = 2;
+  eq.ivz = 3;
+  eq.ietot = 4;
+  eq.ieint = dual_energy ? 5 : -1;
+  return eq;
+}
+
 struct RkStageParams {
   RkEqLayout eq{};
   enzo::eos::Params eos_p{};
-  int stage = 0;      /* 0 = 1st step, 1 = 2nd step */
-  int recon = 1;      /* RkReconMode */
-  int riemann = 1;    /* RkRiemannMode */
-  int coordinate = 0; /* Cartesian=0, Spherical=1, Cylindrical=2 */
+  int stage = 0;          /* 0 = 1st step, 1 = 2nd step */
+  int recon = PLM;        /* typedefs.h enum: PLM, PPM, ZERO */
+  int cons_plm = 0;       /* ConservativeReconstruction modifier for MHD_RK PLM */
+  int riemann = HLL;      /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
+  int ppm_flattening = 1; /* MetaData.PPMFlatteningParameter */
+  int ppm_steepening = 1; /* MetaData.PPMSteepeningParameter */
+  int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
   int nghost = 3;
   int problem_type = 0;
   int fallback = 0;
   int has_gravity_src = 0;
-  int has_const_accel = 0;
   int has_gas_drag = 0;
   int has_driving = 0;
   int has_shearing = 0;
@@ -114,7 +141,6 @@ struct RkStageParams {
   Real cr_gamma = Real(4.0 / 3.0);
   Real cr_dens_floor = Real(1.0e-20);
   Real cr_stream_factor = Real(1.0);
-  Real const_accel[3] = {Real(0.0), Real(0.0), Real(0.0)};
   Real gas_drag_coeff = Real(0.0);
   Real driving_efficiency = Real(1.0);
   Real angular_velocity = Real(0.0);

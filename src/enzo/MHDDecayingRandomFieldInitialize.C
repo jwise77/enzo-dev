@@ -64,7 +64,7 @@ int MHDDecayingRandomFieldInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &
 
   if (EOSType == 3)
     cs =
-        EOSSoundSpeed;  // for an isothermal equations of state this is the speed of sound, no matter what.
+        IsothermalSoundSpeed;  // for an isothermal equations of state this is the speed of sound, no matter what.
 
   mach = mach / cs;
 

@@ -36,6 +36,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -283,7 +284,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
           const int parent_proc = Grids[grid1]->GridData->ReturnProcessorNumber();
           if (parent_proc == MyProcessorNumber) {
             local_proj_grids.push_back(grid1);
-            if (!UseMHDCT) {
+            if (!enzo::hydro::is_mhd_ct(HydroMethod)) {
               NextGrid = Grids[grid1]->NextGridNextLevel;
               while (NextGrid != NULL) {
                 if (NextGrid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -305,9 +306,9 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
           }
         }
         /* Step B (OpenMP parallel): proper subgrids project onto strictly disjoint parent
-         cell boxes when !UseMHDCT, so flatten all (parent, subgrid) pairs to saturate
+         cell boxes when !enzo::hydro::is_mhd_ct(HydroMethod), so flatten all (parent, subgrid) pairs to saturate
          threads even on few-parent levels (e.g., Level_00 and Level_04). */
-        if (!UseMHDCT) {
+        if (!enzo::hydro::is_mhd_ct(HydroMethod)) {
           const int npairs = static_cast<int>(local_proj_pairs.size());
           const bool use_gpu_proj = enzo::level::LevelPipeline::DeviceOffloadActive();
           if (use_gpu_proj && npairs > 0) {
@@ -370,7 +371,7 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
 
   /* -------------- Face Projection.  Still with blocking receive. ----------------- */
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     CommunicationDirection = COMMUNICATION_SEND;
 
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {

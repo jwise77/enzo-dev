@@ -18,13 +18,7 @@ struct TopGridData;
 namespace enzo {
 namespace init {
 
-enum class HydroFieldOrder {
-  TotalEnergyFirst,
-  VelocityFirst,
-};
-
 struct HydroFieldsOptions {
-  HydroFieldOrder order = HydroFieldOrder::TotalEnergyFirst;
   int rank = 3;
   bool always_3_vel = false;
   bool include_total_energy = true;
@@ -62,22 +56,17 @@ class FieldSchema {
     return *this;
   }
 
+  /* Canonical Enzo 3.0 TotalEnergyFirst ordering shared across PPM, RK, and MHD-CT. */
   FieldSchema &add_hydro(const HydroFieldsOptions &opts) {
     add(Density, "Density");
-    if (opts.order == HydroFieldOrder::TotalEnergyFirst) {
-      add_energy_fields(opts);
-      add_velocity_fields(opts.rank, opts.always_3_vel);
-    } else {
-      add_velocity_fields(opts.rank, opts.always_3_vel);
-      add_energy_fields(opts);
-    }
+    add_energy_fields(opts);
+    add_velocity_fields(opts.rank, opts.always_3_vel);
     return *this;
   }
 
-  FieldSchema &add_hydro(HydroFieldOrder order, int rank, bool always_3_vel, bool dual_energy,
+  FieldSchema &add_hydro(int rank, bool always_3_vel, bool dual_energy,
                          const char *ge_label = "GasEnergy") {
     HydroFieldsOptions opts;
-    opts.order = order;
     opts.rank = rank;
     opts.always_3_vel = always_3_vel;
     opts.dual_energy = dual_energy;

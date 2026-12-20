@@ -24,6 +24,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -146,7 +147,7 @@ int ExternalBoundary::ReadExternalBoundary(FILE *fptr, int ReadText, int ReadDat
         ENZO_FAIL("Error reading BoundaryValuePresent.");
     }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       fscanf(fptr, "MagneticBoundaryValuePresent = ");
       ReadListOfInts(fptr, BoundaryRank * 2, MagneticBoundaryValuePresent);
       for (dim = 0; dim < 3; dim++)

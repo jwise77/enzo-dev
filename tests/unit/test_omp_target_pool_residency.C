@@ -250,9 +250,9 @@ void TestGridContiguousSlabsAndSafeOps() {
   REQUIRE(expected_stride > size);
 
   HydroMethod = MHD_Li;
-  EquationOfState = 0;
+  EOSType = 0;
   DualEnergyFormalism = FALSE;
-  UseMHDCT = TRUE;
+  HydroMethod = MHD_Li;
   MHDCTUseSpecificEnergy = FALSE;
   NumberOfGhostZones = 3;
 
@@ -343,7 +343,7 @@ void TestGridContiguousSlabsAndSafeOps() {
   REQUIRE(g.GetOldBaryonSlabHost() == NULL);
   REQUIRE(g.GetMHDSlabHost() == NULL);
 
-  UseMHDCT = FALSE;
+  HydroMethod = PPM_DirectEuler;
   HydroMethod = PPM_DirectEuler;
 }
 
@@ -355,7 +355,7 @@ void TestResidencyAndDualExec() {
   const int stride = grid::ComputePaddedFieldStride(size);
 
   HydroMethod = PPM_DirectEuler;
-  UseMHDCT = FALSE;
+  HydroMethod = PPM_DirectEuler;
   NumberOfGhostZones = 3;
 
   // --- 1. Native CPU mode (zero transfers even in offload builds) ---
@@ -606,7 +606,7 @@ void RunPhase0Benchmark() {
   const int n_iters = 20;
 
   HydroMethod = PPM_DirectEuler;
-  UseMHDCT = FALSE;
+  HydroMethod = PPM_DirectEuler;
   NumberOfGhostZones = 3;
 
   grid g;

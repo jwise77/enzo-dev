@@ -138,16 +138,17 @@ int GalaxyDiskInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   HaloConcentration = HaloVirialRadius / HaloCoreRadius[0] / LengthUnits;
   HaloCentralDensity = HaloDensity[0] * DensityUnits;
 
-  if (DiskTemperature[0] > 0 && EOSSoundSpeed <= 0) {
+  if (DiskTemperature[0] > 0 && IsothermalSoundSpeed <= 0) {
     double tgamma = Gamma;
     if (EOSType == 3)
       tgamma = 1.;
     double c_s = sqrt(tgamma / Mu / mh * kboltz * DiskTemperature[0]) / VelocityUnits;
-    enzo::print("EOSSoundSpeed was not set.\n");
+    enzo::print("IsothermalSoundSpeed was not set.\n");
     enzo::print(
-        "Setting EOSSoundSpeed based on DiskTemperature[0]={:g} K to {:g} ({:g} in code units)\n",
+        "Setting IsothermalSoundSpeed based on DiskTemperature[0]={:g} K to {:g} ({:g} in code "
+        "units)\n",
         DiskTemperature[0], c_s * VelocityUnits, c_s);
-    EOSSoundSpeed = c_s;
+    IsothermalSoundSpeed = c_s;
   }
 
   /* set up grid */

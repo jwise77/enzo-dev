@@ -77,8 +77,7 @@ int grid::SetNumberOfColours(void) {
     NoMultiSpeciesButColors = 1;
 
   if (debug)
-    enzo::print(stdout, "grid:SetNumberOfColours: NEQ_HYDRO = {}, NSpecies = {}, NColor = {}\n",
-                NEQ_HYDRO, NSpecies, NColor);
+    enzo::print(stdout, "grid:SetNumberOfColours: NSpecies = {}, NColor = {}\n", NSpecies, NColor);
 
   return SUCCESS;
 }

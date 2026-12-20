@@ -104,8 +104,8 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
 
           // lower y boundary
           pres = 0.112611 * 0.112611 * rho;  // isothermal sound speed = 0.112611
-          pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho :  //
-                     EOSSoundSpeed * EOSSoundSpeed * rho;
+          pres = (EOSType > 0) ? IsothermalSoundSpeed * IsothermalSoundSpeed * rho :  //
+                     IsothermalSoundSpeed * IsothermalSoundSpeed * rho;
           EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);  // compute eintl
           ramp = 1. / (1. + exp(-2 / RampWidth * (y - 0.5)));
           f = cos(2. * pi * x * 10.) * exp(-fabs(y - 0.5) * 10.) * cos(2. * pi * x * 3);
@@ -139,8 +139,8 @@ int ExternalBoundary::SetWengenCollidingFlowBoundary(FLOAT time, FLOAT CellLeftE
           //	  fprintf(stdout, "upper: %g %g \n", x,y);
 
           pres = 0.112611 * 0.112611 * rho;  // isothermal sound speed = 0.112611
-          pres = (EOSType > 0) ? EOSSoundSpeed * EOSSoundSpeed * rho :  //
-                     EOSSoundSpeed * EOSSoundSpeed * rho;
+          pres = (EOSType > 0) ? IsothermalSoundSpeed * IsothermalSoundSpeed * rho :  //
+                     IsothermalSoundSpeed * IsothermalSoundSpeed * rho;
           EOS(pres, rho, eintl, h, cs, dpdrho, dpde, 0, 1);  // compute eintl
           ramp = 1. / (1. + exp(-2 / RampWidth * (y - 0.5)));
           f = cos(2. * pi * x * 10.) * exp(-fabs(y - 0.5) * 10.) * cos(2. * pi * x * 3);

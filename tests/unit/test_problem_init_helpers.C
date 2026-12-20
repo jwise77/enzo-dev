@@ -46,13 +46,12 @@ void CheckClose(Real actual, Real expected, Real tol, const char *msg) {
 
 void TestHydroOrdersAndOptions() {
   using enzo::init::FieldSchema;
-  using enzo::init::HydroFieldOrder;
   using enzo::init::HydroFieldsOptions;
 
   // 1D TotalEnergyFirst, DualEnergy OFF
   {
     FieldSchema s;
-    s.add_hydro(HydroFieldOrder::TotalEnergyFirst, 1, false, false);
+    s.add_hydro(1, false, false);
     CheckEqInt(s.count(), 3, "1D TE-first count");
     CheckEqInt(s.entry(0).type, Density, "1D TE-first [0]");
     CheckEqInt(s.entry(1).type, TotalEnergy, "1D TE-first [1]");
@@ -62,24 +61,23 @@ void TestHydroOrdersAndOptions() {
     CheckEqInt(s.find_or_zero(Velocity2), 0, "1D TE-first find_or_zero");
   }
 
-  // 2D VelocityFirst, always_3_vel = true, DualEnergy ON, custom ge_label
+  // 2D TotalEnergyFirst, always_3_vel = true, DualEnergy ON, custom ge_label
   {
     FieldSchema s;
-    s.add_hydro(HydroFieldOrder::VelocityFirst, 2, true, true, "Internal_Energy");
-    CheckEqInt(s.count(), 6, "2D Vel-first 3-vel dual count");
-    CheckEqInt(s.entry(0).type, Density, "vel-first [0]");
-    CheckEqInt(s.entry(1).type, Velocity1, "vel-first [1]");
-    CheckEqInt(s.entry(2).type, Velocity2, "vel-first [2]");
-    CheckEqInt(s.entry(3).type, Velocity3, "vel-first [3]");
-    CheckEqInt(s.entry(4).type, TotalEnergy, "vel-first [4]");
-    CheckEqInt(s.entry(5).type, InternalEnergy, "vel-first [5]");
-    CheckEqStr(s.entry(5).label, "Internal_Energy", "custom ge_label");
+    s.add_hydro(2, true, true, "Internal_Energy");
+    CheckEqInt(s.count(), 6, "2D TE-first 3-vel dual count");
+    CheckEqInt(s.entry(0).type, Density, "te-first [0]");
+    CheckEqInt(s.entry(1).type, TotalEnergy, "te-first [1]");
+    CheckEqInt(s.entry(2).type, InternalEnergy, "te-first [2]");
+    CheckEqInt(s.entry(3).type, Velocity1, "te-first [3]");
+    CheckEqInt(s.entry(4).type, Velocity2, "te-first [4]");
+    CheckEqInt(s.entry(5).type, Velocity3, "te-first [5]");
+    CheckEqStr(s.entry(2).label, "Internal_Energy", "custom ge_label");
   }
 
   // Zeus internal energy replacement (no duplicate InternalEnergy when dual_energy=true)
   {
     HydroFieldsOptions opts;
-    opts.order = HydroFieldOrder::TotalEnergyFirst;
     opts.rank = 3;
     opts.zeus_uses_internal_energy = true;
     opts.dual_energy = true;
@@ -93,7 +91,6 @@ void TestHydroOrdersAndOptions() {
   // Isothermal (include_total_energy = false)
   {
     HydroFieldsOptions opts;
-    opts.order = HydroFieldOrder::TotalEnergyFirst;
     opts.rank = 3;
     opts.include_total_energy = false;
     opts.dual_energy = false;
@@ -107,15 +104,11 @@ void TestHydroOrdersAndOptions() {
 
 void TestPhysicsExtensionsAndApply() {
   using enzo::init::FieldSchema;
-  using enzo::init::HydroFieldOrder;
 
   // Schema A (24 fields, safely within MAX_NUMBER_OF_BARYON_FIELDS even without TRANSFER)
   {
     FieldSchema s;
-    s.add_hydro(HydroFieldOrder::TotalEnergyFirst, 3, false, true)
-        .add_mhd(true, true, true, "Phi_p")
-        .add_cr(true)
-        .add_species(3);
+    s.add_hydro(3, false, true).add_mhd(true, true, true, "Phi_p").add_cr(true).add_species(3);
 
     // 6 (hydro+GE) + 5 (MHD+Phi+Phip) + 1 (CR) + 12 (species) = 24
     CheckEqInt(s.count(), 24, "Schema A count");
@@ -315,7 +308,6 @@ void TestCosmologyGridFileNameResolution() {
 void TestOptionalFieldNormalization() {
   using enzo::init::FieldSchema;
   using enzo::init::GridHydroMHDFieldIndices;
-  using enzo::init::HydroFieldOrder;
   using enzo::init::NormalizeOptionalFieldIndex;
 
   // Defaults for all optional slots must be -1 (never 0, which aliases Density).
@@ -334,7 +326,7 @@ void TestOptionalFieldNormalization() {
 
   // Simulate 1D hydro without dual energy or MHD: Density=0, TotalEnergy=1, Vel1=2.
   FieldSchema s;
-  s.add_hydro(HydroFieldOrder::TotalEnergyFirst, 1, false, false);
+  s.add_hydro(1, false, false);
   int field_types[MAX_NUMBER_OF_BARYON_FIELDS] = {};
   int nfields = 0;
   s.apply_to_fields(field_types, nfields);

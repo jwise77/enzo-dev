@@ -23,6 +23,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -148,7 +149,7 @@ int ExternalBoundary::WriteExternalBoundary(FILE *fptr, const char *hdfname) {
 
     char *logname = new char[MAX_NAME_LENGTH];
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       for (dim = 0; dim < BoundaryRank; dim++)
         for (i = 0; i < 2; i++) {
           if (MagneticBoundaryValue[0][dim][i] == NULL)

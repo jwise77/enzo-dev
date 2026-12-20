@@ -21,6 +21,8 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoDevicePool.h"
+#include "EnzoEOS.h"
+#include "EnzoHydroConfig.h"
 #include "EnzoHydroStageCommon.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoScratchPool.h"
@@ -251,9 +253,9 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   const bool use_gpu_ppm = enzo::target::gpu_active();
   const bool use_ss_ppm = !enzo::ppm::ForceLegacyFortranPPM();
   const bool ppm_flat_eligible =
-      ((use_gpu_ppm || max_t > 1) && local_grids >= 1 && UseHydro &&
-       HydroMethod == PPM_DirectEuler && !UseMHDCT && ReconstructionMethod == PPM &&
-       QuantumPressure == 0 && !UseMagneticSupernovaFeedback &&
+      ((use_gpu_ppm || max_t > 1) && local_grids >= 1 && enzo::hydro::is_active(HydroMethod) &&
+       HydroMethod == PPM_DirectEuler && !enzo::hydro::is_mhd_ct(HydroMethod) &&
+       ReconstructionMethod == PPM && QuantumPressure == 0 && !UseMagneticSupernovaFeedback &&
        TestProblemData.GloverChemistryModel == 0 && OutputOnDensity == 0 &&
        StopFirstTimeAtDensity <= 0.0 && StopFirstTimeAtMetalEnrichedDensity <= 0.0 &&
        MetaData->TopGridRank == 3);
@@ -585,7 +587,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
                                         LevelHierarchyEntry *LevelArray[],
                                         [[maybe_unused]] SiblingGridList **SiblingGridListStorage,
                                         Real *norm, Real top_grid_dt, bool allow_halo_overlap) {
-  if (!UseHydro) {
+  if (!enzo::hydro::is_active(HydroMethod)) {
     return SUCCESS;
   }
 
@@ -648,7 +650,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       break;
     }
   }
-  const bool need_stage1_grav = (SelfGravity != 0 && UseHydro != 0);
+  const bool need_stage1_grav = (SelfGravity != 0 && enzo::hydro::is_active(HydroMethod) != 0);
   bool vram_fits_overlap = true;
   if (enzo::target::gpu_active() && nloc > 0) {
     std::size_t free_b = 0, total_b = 0;
@@ -657,7 +659,9 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
       const std::size_t budget_b = (usable > floor_b) ? usable : floor_b;
       const std::size_t ntot = static_cast<std::size_t>(
-          ((HydroMethod == MHD_RK) ? NEQ_MHD : NEQ_HYDRO) + NSpecies + NColor);
+          enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
+                                                  HydroMethod == MHD_RK && CRModel != 0) +
+          NSpecies + NColor);
       std::size_t est_b = 0;
       for (int i = 0; i < nloc; ++i) {
         est_b += static_cast<std::size_t>(loc_grids[i]->GetGridSize()) * ntot * std::size_t(2) *
@@ -669,7 +673,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   const bool can_overlap =
       allow_halo_overlap && enzo::target::gpu_active() && vram_fits_overlap &&
       NumberOfProcessors > 1 && enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 &&
-      !UseMHDCT && !has_reflecting_bc && !need_stage1_grav && !UseSGSModel &&
+      !enzo::hydro::is_mhd_ct(HydroMethod) && !has_reflecting_bc && !need_stage1_grav &&
+      !UseSGSModel &&
       !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
 
   if (can_overlap) {
@@ -813,11 +818,12 @@ bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGr
                                             SiblingGridList SiblingList[], int NumberOfGrids,
                                             TopGridData *MetaData, bool use_fast_sib, int level) {
 #ifdef BITWISE_IDENTICALITY
-  if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 || UseMHDCT) {
+  if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 ||
+      enzo::hydro::is_mhd_ct(HydroMethod)) {
     return false;
   }
 #else
-  if (ShearingBoundaryDirection != -1 || UseMHDCT) {
+  if (ShearingBoundaryDirection != -1 || enzo::hydro::is_mhd_ct(HydroMethod)) {
     return false;
   }
 #endif

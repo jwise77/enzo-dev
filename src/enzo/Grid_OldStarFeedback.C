@@ -17,6 +17,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -34,7 +35,7 @@ int grid::OldStarFeedback() {
 
   int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
   int B1Num = -1, B2Num = -1, B3Num = -1;
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
                                          B2Num, B3Num) == FAIL)
       ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
@@ -97,7 +98,7 @@ int grid::OldStarFeedback() {
                    enzo::pow(300.0 * 1.0e5, 2))  //Stellar
             / EnergyUnits;
         Real b2_half = Real(0.0);
-        if (UseMHD && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
+        if (enzo::hydro::is_mhd(HydroMethod) && B1Num >= 0 && B2Num >= 0 && B3Num >= 0) {
           const Real bx = BaryonField[B1Num][idx];
           const Real by = BaryonField[B2Num][idx];
           const Real bz = BaryonField[B3Num][idx];

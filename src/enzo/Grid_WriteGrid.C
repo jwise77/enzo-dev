@@ -24,6 +24,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -328,7 +329,7 @@ int grid::WriteGrid(FILE *fptr, char *base_name, int grid_id) {
 
       }  // end of loop over fields
 
-      if (UseMHDCT) {
+      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         int MHDActive[3], MHDWriteStartIndex[3], MHDWriteEndIndex[3];
         int BiggieSize = (GridDimension[0] + 1) * (GridDimension[1] + 1) * (GridDimension[2] + 1);
         io_type *MHDtmp = new io_type[BiggieSize];

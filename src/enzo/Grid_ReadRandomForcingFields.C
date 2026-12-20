@@ -102,7 +102,7 @@ int grid::ReadRandomForcingFields(FILE *fptr, char DataFilename[]) {
      Do not modify the existing current BaryonFields and grid class data. */
 
   int MinNumberOfFields = GridRank + 1;
-  if (EquationOfState == 0)
+  if (!(HydroMethod == MHD_Li && EOSType == 3))
     MinNumberOfFields++;
   if (NumberOfBaryonFields < MinNumberOfFields) {
     enzo::print(stderr, "Error: No.  Baryon Fields ({}) => Nothing to Force. Right?.\n",

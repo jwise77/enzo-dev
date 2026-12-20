@@ -190,8 +190,7 @@ int SphericalInfallInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid
 
   enzo::init::FieldSchema schema;
   if (SphericalInfallUseBaryons) {
-    schema.add_hydro(enzo::init::HydroFieldOrder::TotalEnergyFirst, MetaData.TopGridRank, false,
-                     DualEnergyFormalism != 0);
+    schema.add_hydro(MetaData.TopGridRank, false, DualEnergyFormalism != 0);
   }
   schema.add_grav_potential(WritePotential != 0, "Grav_Potential");
   enzo::init::RegisterGlobalFieldSchema(schema, false);

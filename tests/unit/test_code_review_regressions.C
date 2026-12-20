@@ -146,7 +146,7 @@ void test_c1_c2_mhd_eos_parity() {
   SetDefaultGlobalValues(MetaData);
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
-  UseMHD = 1;
+  HydroMethod = MHD_RK;
   DualEnergyFormalism = 1;
   HydroMethod = MHD_RK;
   Gamma = Real(5.0) / Real(3.0);
@@ -549,7 +549,7 @@ void test_eos_riemann_and_ppm_idiff() {
   TopGridData meta;
   SetDefaultGlobalValues(meta);
   EOSType = 3;
-  EOSSoundSpeed = Real(1.5);
+  IsothermalSoundSpeed = Real(1.5);
   DualEnergyFormalism = 0;
   enzo::rk::RkEqLayout eq{};
   eq.is_mhd = 0;
@@ -1409,8 +1409,8 @@ void test_round5_regressions() {
 
   // 4. C-R5-8: Legacy MHDCT raw-array adoption into MHDFieldSlab_ / OldMHDFieldSlab_.
   {
-    const int saved_mhdct = UseMHDCT;
-    UseMHDCT = TRUE;
+    const hydro_method saved_hm_ct = HydroMethod;
+    HydroMethod = MHD_Li;
     grid g;
     int dims[3] = {8, 8, 8};
     FLOAT left[3] = {0.0, 0.0, 0.0};
@@ -1437,7 +1437,7 @@ void test_round5_regressions() {
     ENZO_TEST_NEAR(g.MagneticField[2][0], Real(3.0), Real(10));
     ENZO_TEST_NEAR(g.OldMagneticField[1][0], Real(11.0), Real(10));
     ENZO_TEST_NEAR(g.ElectricField[0][0], Real(20.0), Real(10));
-    UseMHDCT = saved_mhdct;
+    HydroMethod = saved_hm_ct;
   }
 
 #ifdef TRANSFER
@@ -1489,12 +1489,12 @@ void test_round5_regressions() {
 
   // 7. C-R5-13: ComputeCRStreaming leaves ghost zones untouched and active cells finite.
   {
-    const int saved_mhd = UseMHD;
+    const hydro_method saved_hm_mhd = HydroMethod;
     const int saved_cr = CRModel;
     const int saved_hydro = HydroMethod;
     const Real saved_sf = CRStreamStabilityFactor;
     const Real saved_vf = CRStreamVelocityFactor;
-    UseMHD = TRUE;
+    HydroMethod = MHD_RK;
     CRModel = 1;
     HydroMethod = MHD_RK;
     CRStreamStabilityFactor = Real(10.0);
@@ -1523,7 +1523,7 @@ void test_round5_regressions() {
     for (int i = 0; i < gsize; ++i) {
       ENZO_TEST_REQUIRE(std::isfinite(cr[i]));
     }
-    UseMHD = saved_mhd;
+    HydroMethod = saved_hm_mhd;
     CRModel = saved_cr;
     HydroMethod = saved_hydro;
     CRStreamStabilityFactor = saved_sf;
@@ -1579,10 +1579,10 @@ void test_round5_regressions() {
     HydroMethod = saved_hydro;
   }
   {
-    const int saved_mhd = UseMHD;
+    const hydro_method saved_hm_mhd = HydroMethod;
     const int saved_hydro = HydroMethod;
     const Real saved_rfac = RefineByResistiveLengthSafetyFactor;
-    UseMHD = TRUE;
+    HydroMethod = MHD_RK;
     HydroMethod = MHD_RK;
     RefineByResistiveLengthSafetyFactor = Real(10.0);
     grid g;
@@ -1605,7 +1605,7 @@ void test_round5_regressions() {
     }
     g.ClearFlaggingField();
     ENZO_TEST_REQUIRE(g.FlagCellsToBeRefinedByResistiveLength() > 0);
-    UseMHD = saved_mhd;
+    HydroMethod = saved_hm_mhd;
     HydroMethod = saved_hydro;
     RefineByResistiveLengthSafetyFactor = saved_rfac;
   }
@@ -1654,7 +1654,7 @@ void test_round5_regressions() {
     const int saved_sgs = UseSGSModel;
     const Real saved_coeff = SGScoeffSSemf;
     const int saved_mixed = SGSNeedMixedFilteredQuantities;
-    const int saved_mhd = UseMHD;
+    const hydro_method saved_hm_mhd = HydroMethod;
     const int saved_hydro = HydroMethod;
     const Real saved_fw = SGSFilterWidth;
     const int saved_fstencil = SGSFilterStencil;
@@ -1663,7 +1663,7 @@ void test_round5_regressions() {
     UseSGSModel = 1;
     SGScoeffSSemf = Real(0.5);
     SGSNeedMixedFilteredQuantities = 1;
-    UseMHD = TRUE;
+    HydroMethod = MHD_RK;
     HydroMethod = MHD_RK;
     SGSFilterWidth = Real(2.0);
     SGSFilterStencil = 3;
@@ -1708,7 +1708,7 @@ void test_round5_regressions() {
     UseSGSModel = saved_sgs;
     SGScoeffSSemf = saved_coeff;
     SGSNeedMixedFilteredQuantities = saved_mixed;
-    UseMHD = saved_mhd;
+    HydroMethod = saved_hm_mhd;
     HydroMethod = saved_hydro;
     SGSFilterWidth = saved_fw;
     SGSFilterStencil = saved_fstencil;

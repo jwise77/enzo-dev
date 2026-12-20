@@ -16,6 +16,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -133,7 +134,7 @@ int ExternalBoundary::IdentifyPhysicalQuantities(int &DensNum, int &GENum, int &
       ENZO_FAIL("Cannot find Velocity3.");
     }
 
-  if (!UseMHD) {
+  if (!enzo::hydro::is_mhd(HydroMethod)) {
     return SUCCESS;
   }
 

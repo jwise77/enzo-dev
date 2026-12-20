@@ -71,7 +71,7 @@ int grid::GravityEquilibriumTestInitializeGrid(Real ScaleHeight) {
     if (i == GridStartIndex[0])
       pressure = 1.0;
     else
-      pressure = pressure + 0.5 * UniformGravityConstant *
+      pressure = pressure + 0.5 * UniformGravityConstant[UniformGravityDirection] *
                                 (CellWidth[0][i - 1] * density_old + CellWidth[0][i] * density);
     density_old = density;
 

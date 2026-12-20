@@ -27,6 +27,7 @@
 #include "EnzoTarget.h"
 #include "cooling/RateCoolKernels.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -145,7 +146,7 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     fidx.di = ctx.species.DI;
     fidx.dii = ctx.species.DII;
     fidx.hdi = ctx.species.HDI;
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       fidx.b1 = ctx.mhd.B1;
       fidx.b2 = ctx.mhd.B2;
       fidx.b3 = ctx.mhd.B3;
@@ -158,7 +159,8 @@ Real grid::ComputePhotonTimestepHII(Real DensityUnits, Real LengthUnits, Real Ve
     const enzo::cooling::RateCoolParams rc_prm = enzo::cooling::build_rate_cool_params(
         dims_arr, s_arr, e_arr, GridRank, dtFixed, static_cast<Real>(CellWidth[0][0]),
         static_cast<Real>(a), a_units_val, DensU, LengthU, TempU, TimeU, MultiSpecies, 0, 0, 0,
-        DualEnergyFormalism, HydroMethod, UseMHD ? 1 : 0, 0, 0, 0, Real(1), Real(1), Real(1), 0);
+        DualEnergyFormalism, HydroMethod, enzo::hydro::is_mhd(HydroMethod) ? 1 : 0, 0, 0, 0,
+        Real(1), Real(1), Real(1), 0);
     enzo::cooling::run_compute_temperature_device(d_bslab, fstride_sz, d_temp, fidx, rc_prm);
 
     const enzo::cooling::RateCoolTableView tv = enzo::cooling::get_table_view(true);

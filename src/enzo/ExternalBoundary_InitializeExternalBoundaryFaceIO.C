@@ -22,6 +22,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -132,7 +133,7 @@ int ExternalBoundary::InitializeExternalBoundaryFace(int dim, boundary_type Left
 #endif
   }
 
-  if (UseMHDCT)
+  if (enzo::hydro::is_mhd_ct(HydroMethod))
     for (field = 0; field < 3; field++) {
       MagneticBoundaryType[field][dim][0] = LeftBoundaryType;
       MagneticBoundaryType[field][dim][1] = RightBoundaryType;

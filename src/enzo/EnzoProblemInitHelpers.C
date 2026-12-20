@@ -11,6 +11,7 @@
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 #include "EnzoEOS.h"
+#include "EnzoHydroConfig.h"
 #include "EnzoProblemInitHelpers.h"
 
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
@@ -26,10 +27,9 @@ namespace init {
 
 FieldSchema BuildUniformGridFieldSchema(int rank) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, HydroMethod > 2,
-                   DualEnergyFormalism != 0);
-  schema.add_mhd(UseMHD != 0, UseMHD != 0 && HydroMethod == MHD_RK,
-                 UseMHD != 0 && UsePoissonDivergenceCleaning != 0);
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
+  schema.add_hydro(rank, mhd, DualEnergyFormalism != 0);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK, mhd && UsePoissonDivergenceCleaning != 0);
   schema.add_cr(CRModel != 0);
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
   schema.add_species(TestProblemData.MultiSpecies);
@@ -41,7 +41,7 @@ FieldSchema BuildUniformGridFieldSchema(int rank) {
 
 FieldSchema BuildCoolingTestFieldSchema(int rank) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_hydro(rank, false, DualEnergyFormalism != 0);
   schema.add_species(TestProblemData.MultiSpecies);
   schema.add_metals(TestProblemData.UseMetallicityField != 0, false, false,
                     TestProblemData.MultiMetals != 0);
@@ -51,21 +51,21 @@ FieldSchema BuildCoolingTestFieldSchema(int rank) {
 FieldSchema BuildBasicHydroFieldSchema(int rank, bool dual_energy, bool write_potential,
                                        const char *pot_label) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, dual_energy);
+  schema.add_hydro(rank, false, dual_energy);
   schema.add_grav_potential(write_potential, pot_label);
   return schema;
 }
 
 FieldSchema BuildHydroShockTubesFieldSchema(int rank) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, rank, HydroMethod > 2, DualEnergyFormalism != 0);
+  schema.add_hydro(rank, enzo::hydro::is_mhd(HydroMethod), DualEnergyFormalism != 0);
   schema.add_shocks(ShockMethod != 0, StorePreShockFields != 0);
   return schema;
 }
 
 FieldSchema BuildPoissonSolverTestFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+  schema.add_hydro(3, true, DualEnergyFormalism != 0);
   schema.add_mhd(true, true, UsePoissonDivergenceCleaning != 0);
   return schema;
 }
@@ -73,7 +73,7 @@ FieldSchema BuildPoissonSolverTestFieldSchema() {
 FieldSchema BuildSphereCollapseFieldSchema(int rank, bool use_metals, bool use_colour,
                                            const char *colour_label) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_hydro(rank, false, DualEnergyFormalism != 0);
   schema.add_species(MultiSpecies);
   schema.add_if(use_metals, Metallicity, "Metal_Density");
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "Grav_Potential");
@@ -83,8 +83,9 @@ FieldSchema BuildSphereCollapseFieldSchema(int rank, bool use_metals, bool use_c
 
 FieldSchema BuildGalaxySimulationFieldSchema(int rank, bool use_metallicity) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, UsePoissonDivergenceCleaning != 0);
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
+  schema.add_hydro(rank, mhd, DualEnergyFormalism != 0);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK, UsePoissonDivergenceCleaning != 0);
   schema.add_cr(CRModel != 0);
   schema.add_species(MultiSpecies);
   schema.add_if(use_metallicity, Metallicity, "Metal_Density");
@@ -94,7 +95,7 @@ FieldSchema BuildGalaxySimulationFieldSchema(int rank, bool use_metallicity) {
 
 FieldSchema BuildCRTestFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+  schema.add_hydro(3, true, DualEnergyFormalism != 0);
   schema.add_mhd(HydroMethod == MHD_RK, HydroMethod == MHD_RK, false);
   schema.add_cr(true);
   return schema;
@@ -102,14 +103,14 @@ FieldSchema BuildCRTestFieldSchema() {
 
 FieldSchema BuildDrivenFlowFieldSchema() {
   FieldSchema schema;
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   HydroFieldsOptions opts;
-  opts.order = HydroFieldOrder::VelocityFirst;
   opts.rank = 3;
   opts.always_3_vel = true;
-  opts.include_total_energy = (EquationOfState == 0);
+  opts.include_total_energy = !(enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3);
   opts.dual_energy = (DualEnergyFormalism != 0);
   schema.add_hydro(opts);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+  schema.add_mhd(mhd, HydroMethod == MHD_RK,
                  HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
   schema.add_driving(true, true);
   return schema;
@@ -117,14 +118,14 @@ FieldSchema BuildDrivenFlowFieldSchema() {
 
 FieldSchema BuildMHDBlastLoopFieldSchema(bool write_potential, bool use_metal) {
   FieldSchema schema;
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   HydroFieldsOptions opts;
-  opts.order = HydroFieldOrder::TotalEnergyFirst;
   opts.rank = 3;
   opts.always_3_vel = true;
-  opts.include_total_energy = (EquationOfState == 0);
+  opts.include_total_energy = !(enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3);
   opts.dual_energy = false;
   schema.add_hydro(opts);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK, false);
   schema.add_if(DualEnergyFormalism != 0, InternalEnergy, "GasEnergy");
   schema.add_grav_potential(write_potential, "GravPotential");
   schema.add_if(use_metal, Metallicity, "Metal_Density");
@@ -133,27 +134,28 @@ FieldSchema BuildMHDBlastLoopFieldSchema(bool write_potential, bool use_metal) {
 
 FieldSchema BuildMHDOrszagTangFieldSchema() {
   FieldSchema schema;
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   HydroFieldsOptions opts;
-  opts.order = HydroFieldOrder::TotalEnergyFirst;
   opts.rank = 3;
   opts.always_3_vel = true;
-  opts.include_total_energy = (EquationOfState == 0);
+  opts.include_total_energy = !(enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3);
   opts.dual_energy = (DualEnergyFormalism != 0);
   schema.add_hydro(opts);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK, false);
   return schema;
 }
 
 FieldSchema BuildShearingBox3DFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
-  schema.add_mhd(UseMHD != 0, UseMHD != 0, false);
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
+  schema.add_hydro(3, true, DualEnergyFormalism != 0);
+  schema.add_mhd(mhd, mhd, false);
   return schema;
 }
 
 FieldSchema BuildShearingBox2DFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 2, true, DualEnergyFormalism != 0);
+  schema.add_hydro(2, true, DualEnergyFormalism != 0);
   if (HydroMethod == MHD_RK) {
     schema.add(Bfield1, "Bx").add(Bfield2, "By").add(Bfield3, "Bz").add(PhiField, "Phi");
   }
@@ -163,29 +165,30 @@ FieldSchema BuildShearingBox2DFieldSchema() {
 
 FieldSchema BuildTurbulenceSimulationFieldSchema(int rank) {
   FieldSchema schema;
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   HydroFieldsOptions opts;
-  opts.order = HydroFieldOrder::TotalEnergyFirst;
   opts.rank = rank;
-  opts.always_3_vel = false;
-  opts.include_total_energy = (EquationOfState == 0);
+  opts.always_3_vel = mhd;
+  opts.include_total_energy = !(enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3);
   opts.dual_energy = (DualEnergyFormalism != 0);
   schema.add_hydro(opts);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK, false);
-  schema.add_driving(UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK), false);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK, false);
+  schema.add_driving(UseDrivingField && enzo::hydro::is_active(HydroMethod), false);
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "GravPotential");
   return schema;
 }
 
 FieldSchema BuildCosmologySimulationFieldSchema(bool use_metallicity) {
   FieldSchema schema;
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
   schema.add(Density, "Density");
+  schema.add(TotalEnergy, "TotalEnergy");
+  schema.add_if(DualEnergyFormalism != 0, InternalEnergy, "GasEnergy");
   schema.add(Velocity1, "x-velocity");
   schema.add_if(MaxVelocityIndex > 1, Velocity2, "y-velocity");
   schema.add_if(MaxVelocityIndex > 2, Velocity3, "z-velocity");
-  schema.add(TotalEnergy, "TotalEnergy");
   schema.add_cr(CRModel != 0);
-  schema.add_if(DualEnergyFormalism != 0, InternalEnergy, "GasEnergy");
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+  schema.add_mhd(mhd, HydroMethod == MHD_RK,
                  HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
 #ifdef TRANSFER
   if (RadiativeTransferFLD > 1) {
@@ -209,9 +212,9 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(int rank, bool has_baryons
                                                       bool use_metallicity) {
   FieldSchema schema;
   if (has_baryons) {
-    schema.add_hydro(HydroFieldOrder::VelocityFirst, rank,
-                     HydroMethod == MHD_RK || HydroMethod == HD_RK, DualEnergyFormalism != 0);
-    schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+    const bool mhd = enzo::hydro::is_mhd(HydroMethod);
+    schema.add_hydro(rank, mhd, DualEnergyFormalism != 0);
+    schema.add_mhd(mhd, HydroMethod == MHD_RK,
                    HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
     schema.add_species(MultiSpecies);
     schema.add_metals(use_metallicity, StarMakerTypeIaSNe != 0, false, MultiMetals != 0);
@@ -225,16 +228,16 @@ FieldSchema BuildNestedCosmologySimulationFieldSchema(int rank, bool has_baryons
 
 FieldSchema BuildZeldovichPancakeFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, MaxVelocityIndex, false,
-                   DualEnergyFormalism != 0);
-  schema.add_mhd(UseMHD != 0, HydroMethod == MHD_RK,
+  const bool mhd = enzo::hydro::is_mhd(HydroMethod);
+  schema.add_hydro(MaxVelocityIndex, mhd, DualEnergyFormalism != 0);
+  schema.add_mhd(mhd, HydroMethod == MHD_RK,
                  HydroMethod == MHD_RK && UsePoissonDivergenceCleaning != 0);
   return schema;
 }
 
 FieldSchema BuildFDMCollapseFieldSchema(int rank) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, false);
+  schema.add_hydro(rank, false, false);
   schema.add_fdm(true, true, true);
   schema.add_grav_potential(WritePotential != 0 || CopyGravPotential != 0, "GravPotential");
   return schema;
@@ -242,7 +245,7 @@ FieldSchema BuildFDMCollapseFieldSchema(int rank) {
 
 FieldSchema BuildLightBosonFieldSchema() {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, false);
+  schema.add_hydro(3, true, false);
   schema.add_fdm(true, false, true);
   return schema;
 }
@@ -250,7 +253,7 @@ FieldSchema BuildLightBosonFieldSchema() {
 FieldSchema BuildPhotonTestFieldSchema(int rank, bool use_metal_or_colour,
                                        const char *metal_label) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, rank, false, DualEnergyFormalism != 0);
+  schema.add_hydro(rank, false, DualEnergyFormalism != 0);
   schema.add_species(MultiSpecies);
   schema.add_if(use_metal_or_colour, Metallicity, metal_label);
   schema.add_rt_rates(RadiativeTransfer != 0, MultiSpecies, RadiativeTransferHydrogenOnly != FALSE,
@@ -265,8 +268,7 @@ FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool in
                                         bool include_emissivity, const char *ge_label,
                                         const char *rad_label, bool include_dual_energy) {
   FieldSchema schema;
-  schema.add_hydro(HydroFieldOrder::TotalEnergyFirst, 3, true,
-                   include_dual_energy && (DualEnergyFormalism != 0), ge_label);
+  schema.add_hydro(3, true, include_dual_energy && (DualEnergyFormalism != 0), ge_label);
   schema.add_fld_radiation(true, rad_label);
   if (include_h) {
     schema.add(ElectronDensity, "Electron_Density")
@@ -289,10 +291,11 @@ FieldSchema BuildRadHydroFLDFieldSchema(bool include_h, bool include_he, bool in
 FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
   FieldSchema schema;
   if (opts.use_gas) {
-    schema.add_hydro(HydroFieldOrder::VelocityFirst, 3, true, DualEnergyFormalism != 0);
+    const bool mhd = opts.include_mhd && (opts.mhd_when_use_mhd ? enzo::hydro::is_mhd(HydroMethod)
+                                                                : (HydroMethod == MHD_RK));
+    schema.add_hydro(3, mhd, DualEnergyFormalism != 0);
     if (opts.include_mhd) {
-      const bool has_b = opts.mhd_when_use_mhd ? (UseMHD != 0) : (HydroMethod == MHD_RK);
-      schema.add_mhd(has_b, HydroMethod == MHD_RK,
+      schema.add_mhd(mhd, HydroMethod == MHD_RK,
                      opts.include_phip && (UsePoissonDivergenceCleaning != 0));
     }
     schema.add_cr(opts.include_cr && (CRModel != 0));
@@ -307,10 +310,9 @@ FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
 #endif
     }
     if (opts.include_driving) {
-      const bool driving_on =
-          opts.driving_requires_rk
-              ? (UseDrivingField && (HydroMethod == HD_RK || HydroMethod == MHD_RK))
-              : (UseDrivingField != 0);
+      const bool driving_on = opts.driving_requires_rk
+                                  ? (UseDrivingField && enzo::hydro::is_active(HydroMethod))
+                                  : (UseDrivingField != 0);
       schema.add_driving(driving_on, false);
     }
     schema.add_if(opts.include_sn_colour, SNColour, "colour");
@@ -323,7 +325,7 @@ FieldSchema BuildHydroRKFieldSchema(const HydroRKSchemaOptions &opts) {
 
 void RegisterGlobalFieldSchema(const FieldSchema &schema, bool setup_mhdct_labels) {
   schema.apply_to_labels(DataLabel, DataUnits);
-  if (setup_mhdct_labels && UseMHDCT) {
+  if (setup_mhdct_labels && enzo::hydro::is_mhd_ct(HydroMethod)) {
     MHDCTSetupFieldLabels();
   }
 }
@@ -534,7 +536,7 @@ int IdentifyGridHydroMHDFields(grid &g, GridHydroMHDFieldIndices &out) {
                                    out.TENum) == FAIL) {
     return FAIL;
   }
-  out.has_mhd = (UseMHD != 0);
+  out.has_mhd = enzo::hydro::is_mhd(HydroMethod);
   if (out.has_mhd) {
     if (g.IdentifyMHDQuantities(out.B1Num, out.B2Num, out.B3Num, out.PhiNum) == FAIL) {
       return FAIL;

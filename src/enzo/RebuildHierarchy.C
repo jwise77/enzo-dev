@@ -41,6 +41,7 @@ namespace enzo::stars {
 void InvalidateStarCache() noexcept;
 }  // namespace enzo::stars
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -636,7 +637,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       //Old fine grids are necessary during the interpolation for ensuring DivB = 0 with MHDCT
       //Note that this is a loop the size of N_{new sub grids} * N_{old sub grids}.  Fast Sib locator
       //needs to be employed here.
-      if (UseMHDCT) {
+      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
         for (j = 0; j < subgrids; j++) {
           if (SubgridHierarchyPointer[j]->GridData->MHD_SendOldFineGrids(
                   TempLevelArray[i + 1], SubgridHierarchyPointer[j]->ParentGrid->GridData,
@@ -703,7 +704,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         std::vector<int> local_interp;
         local_interp.reserve(subgrids);
         double tot_interp_active = 0.0;
-        const bool use_gpu_interp_batch = (use_gpu_rh && !UseMHDCT && !RandomForcing);
+        const bool use_gpu_interp_batch =
+            (use_gpu_rh && !enzo::hydro::is_mhd_ct(HydroMethod) && !RandomForcing);
         for (j = 0; j < subgrids; j++) {
           const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
           const int p_parent =
@@ -770,8 +772,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                 1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
             run_interp(light_interp[0]);
           } else if (nlight_interp > 1) {
-            const bool par_interp_ok =
-                (!RandomForcing && interp_max_t > 1 && (!use_gpu_rh || !UseMHDCT));
+            const bool par_interp_ok = (!RandomForcing && interp_max_t > 1 &&
+                                        (!use_gpu_rh || !enzo::hydro::is_mhd_ct(HydroMethod)));
             const int interp_outer =
                 par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
             enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);

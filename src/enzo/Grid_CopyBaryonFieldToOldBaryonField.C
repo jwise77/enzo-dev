@@ -31,6 +31,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -138,7 +139,7 @@ int grid::CopyBaryonFieldToOldBaryonField() {
 #endif
   }
 
-  if (UseMHDCT) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
     this->EnsureOldMHDSlab();
     this->RequireOnHost(enzo::target::kOldMhdCt, enzo::target::AccessMode::kWriteOverwrite);
@@ -162,7 +163,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (!enzo::target::gpu_active() || UseMHDCT) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int gi = 0; gi < num_grids; ++gi) {
       if (grids[gi]->CopyBaryonFieldToOldBaryonField() == FAIL) {
         return FAIL;

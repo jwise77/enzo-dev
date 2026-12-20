@@ -38,6 +38,7 @@
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -223,7 +224,8 @@ struct InterpPrepInput {
 
 bool check_subgrid_gpu_eligible(int grid_rank, int nbf, int child_accel_hack, int parent_accel_hack,
                                 const int field_types[], const int SecondOrderBFlag[]) {
-  if (!enzo::target::gpu_active() || UseMHDCT || grid_rank != 3 || nbf <= 0) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod) || grid_rank != 3 ||
+      nbf <= 0) {
     return false;
   }
   if (child_accel_hack != parent_accel_hack) {
@@ -1195,7 +1197,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   if (count <= 0 || Grids == NULL || local_indices == NULL) {
     return SUCCESS;
   }
-  if (!enzo::target::gpu_active() || UseMHDCT) {
+  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int idx = 0; idx < count; ++idx) {
       const int g1 = local_indices[idx];
       if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData) ==
@@ -1493,7 +1495,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
         ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
       grid *self = this;
       enzo::mpi::stage_grid_receive(self, ParentGrid, 1, /*parallel_safe=*/true,
-                                    /*g2_readonly=*/!UseMHDCT,
+                                    /*g2_readonly=*/!enzo::hydro::is_mhd_ct(HydroMethod),
                                     [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
                                       return self->InterpolateBoundaryFromParent(ParentGrid);
                                     });
@@ -1508,7 +1510,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
       int NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
 #ifdef USE_MPI
-      if (!UseMHDCT && CommunicationDirection == COMMUNICATION_RECEIVE) {
+      if (!enzo::hydro::is_mhd_ct(HydroMethod) && CommunicationDirection == COMMUNICATION_RECEIVE) {
         direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
       } else
 #endif
@@ -1830,7 +1832,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
           ENZO_FAIL("Error in grid->RestoreEnergyConsisitency.\n");
         }
 
-    if (UseMHDCT == TRUE) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
       Real *MHDChildTemp[3] = {NULL, NULL, NULL};
       Real dummy_val = 1.0;
 
@@ -2080,7 +2082,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
   /* Clean up if we have transfered data into ParentGrid. */
 
   if (MyProcessorNumber != ParentGrid->ProcessorNumber &&
-      !(CommunicationDirection == COMMUNICATION_RECEIVE && !UseMHDCT))
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && !enzo::hydro::is_mhd_ct(HydroMethod)))
     ParentGrid->DeleteAllFields();
 
   return SUCCESS;

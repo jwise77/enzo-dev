@@ -57,9 +57,9 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
   int i, j, k, index;
   int size = this->GetGridSize();
   Real CellVolume = enzo::subgrid::ComputeGridCellVolume(GridRank, CellWidth);
-  Real SmallRhoFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0,
+  Real DensityFloorFac = 10., SmallEFac = 10., SmEint = 0, AccretedMass = 0,
        AccretedMomentum[3] = {0, 0, 0}, vgas[3] = {0, 0, 0}, mcell, eint, Weight, maccreted,
-       rhocell, pcell[3] = {0, 0, 0}, eintnew, AverageDensity = 0, PressureUnits = 0, GEUnits = 0;
+       rhocell, pcell[3] = {0, 0, 0}, eintnew, AverageDensity = 0, GEUnits = 0;
 
   int offset[] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
@@ -79,12 +79,9 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
   const bool use_dual = (DualEnergyFormalism != 0);
   const bool is_cell_centered = (HydroMethod == PPM_DirectEuler) || (HydroMethod == MHD_Li);
 
-  PressureUnits = (GlobalMassUnits / GlobalLengthUnits / enzo::pow(GlobalTimeUnits, 2));
   GEUnits = enzo::pow(GlobalLengthUnits, 2) / enzo::pow(GlobalTimeUnits, 2);
 
-  SmEint = enzo::max(SmallP * PressureUnits / ((Gamma - 1) * SmallRho),
-                     1.5 * kboltz * SmallT / (Mu * mh)) /
-           GEUnits;
+  SmEint = (1.5 * kboltz * TemperatureFloor / (Mu * mh)) / GEUnits;
 
   /* Find sink properties */
 
@@ -178,13 +175,13 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
             maccreted = 0.25 * mcell;
 
           if ((maccreted != 0) &&
-              (mcell - maccreted >= 2.0 * SmallRhoFac * SmallRho * CellVolume)) {
+              (mcell - maccreted >= 2.0 * DensityFloorFac * DensityFloor * CellVolume)) {
             // Keep cell mass well above density floor
             Real mnew_cell = 0.0;
-            if ((mcell - maccreted) / CellVolume > SmallRhoFac * SmallRho) {
+            if ((mcell - maccreted) / CellVolume > DensityFloorFac * DensityFloor) {
               mnew_cell = mcell - maccreted;
             } else {
-              mnew_cell = SmallRhoFac * SmallRho * CellVolume;
+              mnew_cell = DensityFloorFac * DensityFloor * CellVolume;
               maccreted = mcell - mnew_cell;
             }
 
@@ -230,8 +227,8 @@ int grid::AccreteOntoAccretingParticle(ActiveParticleType *ThisParticle, FLOAT A
               ENZO_FAIL("AccretingParticle does not support RK Hydro or RK MHD");
 
             // Check if mass is too small, correct if necessary before reconstructing energies
-            if (BaryonField[DensNum][index] < SmallRhoFac * SmallRho) {
-              BaryonField[DensNum][index] = SmallRhoFac * SmallRho;
+            if (BaryonField[DensNum][index] < DensityFloorFac * DensityFloor) {
+              BaryonField[DensNum][index] = DensityFloorFac * DensityFloor;
               BaryonField[Vel1Num][index] = vgas[0];
               BaryonField[Vel2Num][index] = vgas[1];
               BaryonField[Vel3Num][index] = vgas[2];

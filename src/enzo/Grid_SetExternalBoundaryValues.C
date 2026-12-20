@@ -22,6 +22,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -84,7 +85,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   /* For the SetWengenCollidingFlowBoundary problem, set the inflow boundary conditions. */
 
-  if (ProblemType == 201 && (EOSSoundSpeed > 0))
+  if (ProblemType == 201 && (IsothermalSoundSpeed > 0))
     if (Exterior->SetWengenCollidingFlowBoundary(Time, CellLeftEdge[0], CellWidth[0]) == FAIL) {
       ENZO_FAIL("Error in exterior->SetWengenCollidingFlowBoundary.\n");
     }
@@ -108,10 +109,10 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   bool handled_baryons_on_device = false;
 #ifndef OOC_BOUNDARY
-  if (enzo::target::gpu_active() && AccelerationHack == FALSE && !UseMHDCT &&
-      NumberOfBaryonFields > 0 && ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
-      ProblemType != 9 && ProblemType != 31 && ProblemType != 201 &&
-      Exterior->BoundaryRank == GridRank) {
+  if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
+      !enzo::hydro::is_mhd_ct(HydroMethod) && NumberOfBaryonFields > 0 && ProblemType != 2 &&
+      ProblemType != 3 && ProblemType != 4 && ProblemType != 9 && ProblemType != 31 &&
+      ProblemType != 201 && Exterior->BoundaryRank == GridRank) {
     bool can_run_gpu = true;
     bool any_non_periodic = false;
     ExtBCFaceTable face_tbl[MAX_DIMENSION][2];
@@ -390,7 +391,8 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
     The Pseudo-Vector nature of B poses a problem that I haven't sorted out all the way.
     Currently, it's being set as if it were a Plain vector.*/
 
-  if (UseMHDCT && AccelerationHack == FALSE && NumberOfBaryonFields > 0) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod) && AccelerationHack == FALSE &&
+      NumberOfBaryonFields > 0) {
     if (enzo::target::gpu_active()) {
       this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }

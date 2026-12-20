@@ -38,6 +38,7 @@
 #include "EnzoEOS.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "ExternalBoundary.h"
 #include "Fluxes.h"
@@ -61,9 +62,9 @@ extern bool MorayCanComputeTempOnDevice() noexcept;
 
 bool MorayCanComputeTempOnDevice() noexcept {
   return enzo::target::gpu_active() && RadiativeTransferTraceSpectrum != TRUE &&
-         EquationOfState == 0 && EOSType == 0 && !GadgetEquilibriumCooling && !UseMHDCT &&
-         !CRModel && ProblemType != 60 && ProblemType != 61 && ProblemType != 7 &&
-         ProblemType != 31 && !RadiativeTransferH2IIDiss;
+         !(HydroMethod == MHD_Li && EOSType == 3) && EOSType == 0 && !GadgetEquilibriumCooling &&
+         !enzo::hydro::is_mhd_ct(HydroMethod) && !CRModel && ProblemType != 60 &&
+         ProblemType != 61 && ProblemType != 7 && ProblemType != 31 && !RadiativeTransferH2IIDiss;
 }
 
 namespace {

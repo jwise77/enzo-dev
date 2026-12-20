@@ -18,6 +18,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -74,7 +75,7 @@ int grid::ConductHeat() {
       // energy will be calculated below inside time loop.
       e = scratch.alloc<Real>(static_cast<std::size_t>(size));
     }
-  } else if (UseMHD) {
+  } else if (enzo::hydro::is_mhd(HydroMethod)) {
     e = scratch.alloc<Real>(static_cast<std::size_t>(size));
   } else {  // fails for PPM_LR, HD_RK
     ENZO_FAIL("Error in Grid::ConductHeat - your Hydro/MHD method is not supported!\n");
@@ -102,13 +103,14 @@ int grid::ConductHeat() {
       }
     }
 
-    if (UseMHD) {  // convert total energy into internal energy: subract off kinetic, magnetic energy
+    if (enzo::hydro::is_mhd(
+            HydroMethod)) {  // convert total energy into internal energy: subract off kinetic, magnetic energy
 
       for (i = 0; i < size; i++) {
         e[i] = BaryonField[TENum][i] - 0.5 * enzo::pow(BaryonField[Vel1Num][i], 2.0);
-        if (GridRank > 1 || UseMHD)
+        if (GridRank > 1 || enzo::hydro::is_mhd(HydroMethod))
           e[i] -= 0.5 * enzo::pow(BaryonField[Vel2Num][i], 2.0);
-        if (GridRank > 2 || UseMHD)
+        if (GridRank > 2 || enzo::hydro::is_mhd(HydroMethod))
           e[i] -= 0.5 * enzo::pow(BaryonField[Vel3Num][i], 2.0);
 
         if (BaryonField[DensNum][i] > tiny_number) {
@@ -160,12 +162,12 @@ int grid::ConductHeat() {
           // energy needs to be updated here if hydro is PPM or MHD
           if (HydroMethod != Zeus_Hydro) {
             BaryonField[TENum][idx] = e[idx] + 0.5 * enzo::pow(BaryonField[Vel1Num][idx], 2.0);
-            if (GridRank > 1 || UseMHD)
+            if (GridRank > 1 || enzo::hydro::is_mhd(HydroMethod))
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel2Num][idx], 2.0);
-            if (GridRank > 2 || UseMHD)
+            if (GridRank > 2 || enzo::hydro::is_mhd(HydroMethod))
               BaryonField[TENum][idx] += 0.5 * enzo::pow(BaryonField[Vel3Num][idx], 2.0);
 
-            if (UseMHD) {
+            if (enzo::hydro::is_mhd(HydroMethod)) {
               if (BaryonField[DensNum][idx] > tiny_number) {
                 BaryonField[TENum][idx] += 0.5 *
                                            (enzo::pow(BaryonField[b1_idx][idx], 2.0) +

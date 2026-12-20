@@ -25,6 +25,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -91,8 +92,8 @@ int TestOrbitInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopG
 
   }  // end input from parameter file
 
-  if (TestOrbitUseBaryons == TRUE && UseHydro == TRUE) {
-    UseHydro = FALSE;
+  if (TestOrbitUseBaryons == TRUE && enzo::hydro::is_active(HydroMethod)) {
+    HydroMethod = NoHydro;
     enzo::print(stderr, "TestOrbit: UseBaryons = TRUE, turning off hydro!\n");
   }
 

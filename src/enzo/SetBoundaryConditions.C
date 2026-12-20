@@ -36,6 +36,7 @@
 #include "EnzoLevelPipeline.h"
 #include "BrickBatch.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -233,7 +234,7 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
         EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
         if (defer_sibling_session != nullptr && NumberOfGrids <= GRIDS_PER_LOOP &&
-            ShearingBoundaryDirection == -1 && !UseMHDCT) {
+            ShearingBoundaryDirection == -1 && !enzo::hydro::is_mhd_ct(HydroMethod)) {
           if (defer_sibling_session->begin(Grids, StartGrid, EndGrid,
                                            use_fast_sib ? SiblingList : nullptr, NumberOfGrids,
                                            MetaData, use_fast_sib, level,

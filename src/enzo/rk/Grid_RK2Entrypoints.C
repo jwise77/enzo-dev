@@ -40,32 +40,27 @@ int ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim, bool Re
 
   const auto ctx = g.BuildPhysicsContext(opts);
 
-  int n0 = 0;
-  if (HydroMethod == HD_RK) {
-    n0 = NEQ_HYDRO;
-  } else if (HydroMethod == MHD_RK) {
-    n0 = NEQ_MHD;
-  }
-  int nfield = n0;
+  const bool is_mhd = (HydroMethod == MHD_RK);
+  const auto eq = enzo::rk::make_rk_eq_layout(is_mhd, DualEnergyFormalism != 0, CRModel != 0);
+  int nfield = eq.neq;
 
-  Prim[iden] = Fields[ctx.hydro.Dens];
-  Prim[ivx] = Fields[ctx.hydro.Vel1];
-  Prim[ivy] = Fields[ctx.hydro.Vel2];
-  Prim[ivz] = Fields[ctx.hydro.Vel3];
-  Prim[ietot] = Fields[ctx.hydro.TE];
+  Prim[eq.iden] = Fields[ctx.hydro.Dens];
+  Prim[eq.ivx] = Fields[ctx.hydro.Vel1];
+  Prim[eq.ivy] = (ctx.hydro.Vel2 >= 0) ? Fields[ctx.hydro.Vel2] : NULL;
+  Prim[eq.ivz] = (ctx.hydro.Vel3 >= 0) ? Fields[ctx.hydro.Vel3] : NULL;
+  Prim[eq.ietot] = Fields[ctx.hydro.TE];
   if (DualEnergyFormalism) {
-    Prim[ieint] = Fields[ctx.hydro.GE];
+    Prim[eq.ieint] = Fields[ctx.hydro.GE];
   }
 
-  if (HydroMethod == MHD_RK) {
-    Prim[iBx] = Fields[ctx.mhd.B1];
-    Prim[iBy] = Fields[ctx.mhd.B2];
-    Prim[iBz] = Fields[ctx.mhd.B3];
-    Prim[iPhi] = Fields[ctx.mhd.Phi];
-  }
-
-  if (HydroMethod == MHD_RK && CRModel && iCR >= 0) {
-    Prim[iCR] = Fields[ctx.hydro.CR];
+  if (is_mhd) {
+    Prim[eq.iBx] = Fields[ctx.mhd.B1];
+    Prim[eq.iBy] = Fields[ctx.mhd.B2];
+    Prim[eq.iBz] = Fields[ctx.mhd.B3];
+    Prim[eq.iPhi] = Fields[ctx.mhd.Phi];
+    if (CRModel && eq.iCR >= 0) {
+      Prim[eq.iCR] = Fields[ctx.hydro.CR];
+    }
   }
 
   if (MultiSpecies) {
@@ -105,9 +100,9 @@ int ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim, bool Re
   }
 
   if (ReturnMassFractions) {
-    for (int n = n0; n < nfield; ++n) {
+    for (int n = eq.neq; n < nfield; ++n) {
       for (int i = 0; i < ctx.size; ++i) {
-        Prim[n][i] /= Prim[iden][i];
+        Prim[n][i] /= Prim[eq.iden][i];
       }
     }
   }

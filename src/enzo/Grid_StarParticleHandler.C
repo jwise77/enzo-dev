@@ -26,6 +26,7 @@
 #include "EnzoTarget.h"
 #include "star/StarFeedbackKernels.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -469,7 +470,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       fprm.f_vx = static_cast<std::int16_t>(Vel1Num);
       fprm.f_vy = static_cast<std::int16_t>(Vel2Num);
       fprm.f_vz = static_cast<std::int16_t>(Vel3Num);
-      if (UseMHD) {
+      if (enzo::hydro::is_mhd(HydroMethod)) {
         fprm.f_bx = static_cast<std::int16_t>(B1Num);
         fprm.f_by = static_cast<std::int16_t>(B2Num);
         fprm.f_bz = static_cast<std::int16_t>(B3Num);
@@ -477,7 +478,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       fprm.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
       fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
       fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
-      fprm.use_mhd = UseMHD ? 1 : 0;
+      fprm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
       fprm.rho_thresh = StarMakerOverDensityThreshold;
       std::vector<enzo::star::StarCandidateCell> cands;
       cand_count = enzo::star::FilterStarCandidatesDevice(
@@ -541,7 +542,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         fb_prm.distcells = static_cast<std::int32_t>(StarFeedbackDistTotalCells);
         fb_prm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
         fb_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
-        fb_prm.use_mhd = UseMHD ? 1 : 0;
+        fb_prm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
         const int active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
         fb_prm.imetal = (active_metal != -1) ? 1 : 0;
         fb_prm.crmodel = static_cast<std::int32_t>(CRModel);
@@ -552,7 +553,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         fb_prm.f_vx = static_cast<std::int16_t>(Vel1Num);
         fb_prm.f_vy = static_cast<std::int16_t>(Vel2Num);
         fb_prm.f_vz = static_cast<std::int16_t>(Vel3Num);
-        if (UseMHD) {
+        if (enzo::hydro::is_mhd(HydroMethod)) {
           fb_prm.f_bx = static_cast<std::int16_t>(B1Num);
           fb_prm.f_by = static_cast<std::int16_t>(B2Num);
           fb_prm.f_bz = static_cast<std::int16_t>(B3Num);
@@ -700,7 +701,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       fprm.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
       fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
       fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
-      fprm.use_mhd = UseMHD ? 1 : 0;
+      fprm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
       fprm.rho_thresh = OverDensityThreshold;
       std::vector<enzo::star::StarCandidateCell> cands;
       cand_count = enzo::star::FilterStarCandidatesDevice(

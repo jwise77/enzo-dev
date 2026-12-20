@@ -18,6 +18,7 @@
 #include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -42,9 +43,10 @@ int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
       ERROR_MESSAGE;
     levelNorm = (*norm) * dtFixed / dtTopGrid;
 
-    // use StochasticForcing in combination with MHDCT
-    // for RK2 based solvers, the forcing happens in the Grid_*SourceTerms.C
-  } else if (UseDrivingField && HydroMethod == MHD_Li) {
+    // use StochasticForcing across non-RK active hydro/MHD solvers
+    // (RK2 solvers apply DrivingField inside src/enzo/rk/RkKernels.h)
+  } else if (UseDrivingField && enzo::hydro::is_active(HydroMethod) &&
+             !enzo::hydro::is_rk(HydroMethod)) {
     int Drive1Num, Drive2Num, Drive3Num;
     if (this->IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::AddRandomForcing: canot identify driving fields.\n");
@@ -54,10 +56,8 @@ int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
     for (dim = 0; dim < GridRank; dim++)
       ForcingField[dim] = BaryonField[Drive1Num + dim];
 
-    // this ensures, that a) norm is set and b) we'll always use the proper
-    // timestep. This may change when StochasticForcing has been tested for
-    // other configurations than static, uniform grids
-    levelNorm = dtFixed;
+    // Apply DrivingEfficiency consistently with RK solvers.
+    levelNorm = dtFixed * DrivingEfficiency;
 
     /* Return if this doesn't concern us. */
   } else
@@ -98,7 +98,7 @@ int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
 
   /* do not do the update if using ZEUS */
 
-  if (HydroMethod != Zeus_Hydro && EquationOfState == 0)
+  if (HydroMethod != Zeus_Hydro && !(HydroMethod == MHD_Li && EOSType == 3))
     for (i = 0; i < size; i++)
       for (dim = 0; dim < GridRank; dim++) {
         BaryonField[TENum][i] +=

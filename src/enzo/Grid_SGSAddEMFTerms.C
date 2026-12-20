@@ -28,6 +28,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "rk/RkTypes.h"
 #include "EnzoScratchPool.h"
 
 /* 
@@ -328,10 +329,12 @@ int grid::SGS_AddEMFTerms(Real **dU) {
             dtFixed * ((EMF[1][ip1] - EMF[1][im1]) * facX - (EMF[0][jp1] - EMF[0][jm1]) * facY);
         EtotIncr += BaryonField[B3Num][igrid] * BzIncr + 0.5 * BzIncr * BzIncr;
 
-        dU[iBx][n] += BxIncr;
-        dU[iBy][n] += ByIncr;
-        dU[iBz][n] += BzIncr;
-        dU[iEtot][n] += EtotIncr;
+        const auto rk_eq = enzo::rk::make_rk_eq_layout(HydroMethod == MHD_RK,
+                                                       DualEnergyFormalism != 0, CRModel != 0);
+        dU[rk_eq.iBx][n] += BxIncr;
+        dU[rk_eq.iBy][n] += ByIncr;
+        dU[rk_eq.iBz][n] += BzIncr;
+        dU[rk_eq.iEtot][n] += EtotIncr;
       }
 
   if (debug1)

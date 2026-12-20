@@ -566,12 +566,16 @@ ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::mhd
 
+#ifndef ENZO_EOS_PURE_CORE
+#include "EnzoHydroConfig.h"
+#endif
+
 namespace enzo::eos {
 
 #ifndef ENZO_EOS_PURE_CORE
 
 inline bool is_mhd_active() noexcept {
-  return (UseMHD != 0) || (UseMHDCT != 0) || (HydroMethod == MHD_RK) || (HydroMethod == MHD_Li);
+  return enzo::hydro::is_mhd(HydroMethod);
 }
 
 inline bool is_zeus_hydro() noexcept {
@@ -600,7 +604,7 @@ inline Params make_params(int eos_type, const UnitScale &units) noexcept {
   params.eos_type = eos_type;
   params.gamma = Gamma;
   params.eos_gamma = static_cast<double>(EOSGamma);
-  params.eos_cs = static_cast<double>(EOSSoundSpeed);
+  params.eos_cs = static_cast<double>(IsothermalSoundSpeed);
   params.eos_critical_density = static_cast<double>(EOSCriticalDensity);
   params.units = units;
   return params;
@@ -621,15 +625,15 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
   EOSParams ep{};
   ep.rank = grid_rank;
   ep.max_vel_index = (grid_rank > 1) ? grid_rank : 1;
-  if (UseMHD || HydroMethod == HD_RK || HydroMethod == MHD_RK || UseMHDCT) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     ep.max_vel_index = 3;
   }
   ep.hydro_method = static_cast<int>(HydroMethod);
-  ep.equation_of_state = EquationOfState;
+  ep.equation_of_state = (enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3) ? 1 : 0;
   ep.eos_type = EOSType;
   ep.dual_energy = DualEnergyFormalism;
-  ep.use_mhd = UseMHD;
-  ep.use_mhd_ct = UseMHDCT;
+  ep.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+  ep.use_mhd_ct = enzo::hydro::is_mhd_ct(HydroMethod) ? 1 : 0;
   ep.pressure_free = PressureFree;
   ep.multi_species = MultiSpecies;
   ep.cr_model = CRModel;
@@ -637,7 +641,7 @@ inline EOSParams make_cell_eos_params_with_units(int grid_rank, double denu, dou
   ep.gamma = Gamma;
   ep.cr_gamma = CRgamma;
   ep.iso_cs = IsothermalSoundSpeed;
-  ep.eos_cs = EOSSoundSpeed;
+  ep.eos_cs = IsothermalSoundSpeed;
   ep.eos_gamma = EOSGamma;
   if (EOSType == 4) {
     ep.eos_rho_cr = EOSCriticalDensity;

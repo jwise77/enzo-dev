@@ -32,7 +32,18 @@ int grid::MHDDecayingRandomFieldInitializeGrid(Real rho_medium, Real cs_medium, 
                                                Real Skmax, int level, int SetBaryonFields) {
   enzo::init::HydroRKSchemaOptions schema_opts;
   schema_opts.include_mhd = true;
-  this->ApplyFieldSchema(enzo::init::BuildHydroRKFieldSchema(schema_opts));
+  const auto schema = enzo::init::BuildHydroRKFieldSchema(schema_opts);
+  this->ApplyFieldSchema(schema);
+  [[maybe_unused]] const int iden = schema.find_or_zero(Density);
+  [[maybe_unused]] const int ivx = schema.find_or_zero(Velocity1);
+  [[maybe_unused]] const int ivy = schema.find_or_zero(Velocity2);
+  [[maybe_unused]] const int ivz = schema.find_or_zero(Velocity3);
+  [[maybe_unused]] const int ietot = schema.find_or_zero(TotalEnergy);
+  [[maybe_unused]] const int ieint = schema.find_or_zero(InternalEnergy);
+  [[maybe_unused]] const int iBx = schema.find_or_zero(Bfield1);
+  [[maybe_unused]] const int iBy = schema.find_or_zero(Bfield2);
+  [[maybe_unused]] const int iBz = schema.find_or_zero(Bfield3);
+  [[maybe_unused]] const int iPhi = schema.find_or_zero(PhiField);
 
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;

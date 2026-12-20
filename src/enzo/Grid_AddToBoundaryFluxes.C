@@ -27,6 +27,7 @@
 #include "EnzoLevelPipeline.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -39,7 +40,7 @@
 int grid::AddToBoundaryFluxes(fluxes *BoundaryFluxesToBeAdded) {
   /* Return if this doesn't concern us. */
 
-  if (ProcessorNumber != MyProcessorNumber || !UseHydro)
+  if (ProcessorNumber != MyProcessorNumber || !enzo::hydro::is_active(HydroMethod))
     return SUCCESS;
 
   int i, j, dim, field;
@@ -110,7 +111,8 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
     [[maybe_unused]] HierarchyEntry *Grids[], [[maybe_unused]] fluxes **SubgridFluxesEstimate[],
     [[maybe_unused]] int NumberOfGrids, [[maybe_unused]] int NumberOfSubgrids[]) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (!FluxCorrection || !UseHydro || !enzo::target::gpu_active() || NumberOfGrids <= 0) {
+  if (!FluxCorrection || !enzo::hydro::is_active(HydroMethod) || !enzo::target::gpu_active() ||
+      NumberOfGrids <= 0) {
     return false;
   }
 

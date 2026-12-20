@@ -98,8 +98,6 @@ void InitMinimalEnzoGlobals() {
   DualEnergyFormalism = 0;
   MultiSpecies = 0;
   RadiativeCooling = 0;
-  UseMHD = FALSE;
-  UseMHDCT = FALSE;
   Gamma = static_cast<Real>(5.0 / 3.0);
   ComovingCoordinates = 0;
   MaximumRefinementLevel = 0;

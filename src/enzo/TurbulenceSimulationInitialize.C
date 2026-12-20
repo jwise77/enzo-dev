@@ -33,6 +33,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -234,7 +235,7 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
     TurbulenceSimulationInitialTemperature = 1.0;
   }
 
-  if (UseMHD) {
+  if (enzo::hydro::is_mhd(HydroMethod)) {
     if (InitialMagneticFieldDefined != TRUE) {
       TurbulenceSimulationInitialMagneticField[0] = 1e-8;
       TurbulenceSimulationInitialMagneticField[1] = 1e-8;

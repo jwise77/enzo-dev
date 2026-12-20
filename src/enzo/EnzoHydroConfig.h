@@ -1,0 +1,339 @@
+/***********************************************************************
+/
+/  CANONICAL HYDRO/MHD SOLVER PREDICATES, VALIDATOR, & DEPRECATIONS
+/
+/  PURPOSE:
+/    Centralizes Enzo 3.0 hydro/MHD predicates, stateless core equation
+/    counts, table-driven solver-capability validation, and version-gated
+/    deprecated-parameter tracking without pulling global_data.h.
+/
+************************************************************************/
+
+#ifndef ENZO_HYDRO_CONFIG_H_
+#define ENZO_HYDRO_CONFIG_H_
+
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "macros_and_parameters.h"
+#include "EnzoFormat.h"
+#include "EnzoTarget.h"
+#include "ErrorExceptions.h"
+#include "typedefs.h"
+
+namespace enzo::hydro {
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline constexpr bool is_active(hydro_method hm) noexcept {
+  return hm != NoHydro && hm != HydroMethodUndefined;
+}
+
+inline constexpr bool is_rk(hydro_method hm) noexcept {
+  return hm == HD_RK || hm == MHD_RK;
+}
+
+inline constexpr bool is_mhd(hydro_method hm) noexcept {
+  return hm == MHD_RK || hm == MHD_Li;
+}
+
+inline constexpr bool is_mhd_ct(hydro_method hm) noexcept {
+  return hm == MHD_Li;
+}
+
+inline constexpr bool is_zeus(hydro_method hm) noexcept {
+  return hm == Zeus_Hydro;
+}
+
+inline constexpr bool is_ppm_de(hydro_method hm) noexcept {
+  return hm == PPM_DirectEuler;
+}
+
+/* Stateless replacement for retired NEQ_HYDRO (5) / NEQ_MHD (9) globals. */
+inline constexpr int core_conserved_field_count(hydro_method hm, bool dual_energy = false,
+                                                bool cr_model = false) noexcept {
+  const int base = is_mhd(hm) ? 9 : 5;
+  return base + (dual_energy ? 1 : 0) + (cr_model ? 1 : 0);
+}
+
+inline constexpr int expected_velocity_count(hydro_method hm, int top_grid_rank,
+                                             bool force_3_vel = false) noexcept {
+  return (is_mhd(hm) || force_3_vel) ? 3 : top_grid_rank;
+}
+
+ENZO_END_DECLARE_TARGET
+
+struct SolverConfigInput {
+  hydro_method hydro = PPM_DirectEuler;
+  enum_type recon = PPM;
+  enum_type riemann = TwoShock;
+  enum_type coordinate = Cartesian;
+  int time_stepping = 2;
+  interpolation_type interp = SecondOrderA;
+  int cr_model = 0;
+  int dual_energy = 0;
+};
+
+struct SolverValidationResult {
+  bool ok = true;
+  std::string message;
+};
+
+/* Table-driven startup validator distinguishing Implemented, ReservedHigherOrder,
+   and Incompatible solver configurations instead of silent fallthroughs. */
+inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg) {
+  auto fail = [](const std::string &msg) {
+    SolverValidationResult r;
+    r.ok = false;
+    r.message = msg;
+    return r;
+  };
+
+  if (cfg.hydro < PPM_DirectEuler || cfg.hydro > MHD_Li) {
+    return fail(enzo::format("Invalid HydroMethod = {} (valid range: 0..6).\n", cfg.hydro));
+  }
+
+  /* Reserved higher-order reconstruction/Riemann/prolongation/time-stepping IDs (PRs 6A-6B). */
+  if (cfg.recon == WENO3 || cfg.recon == WENO5 || cfg.recon == PPM5 || cfg.recon == MP5) {
+    return fail(
+        enzo::format("ReconstructionMethod = {} is reserved for upcoming higher-order FV solvers "
+                     "(PRs 6A-6B) and is not yet implemented.\n",
+                     cfg.recon));
+  }
+  if (cfg.riemann == Roe) {
+    return fail(
+        "RiemannSolver = 7 (Roe) is reserved for upcoming higher-order solvers and is not yet "
+        "implemented.\n");
+  }
+  if (cfg.interp == FourthOrderPPM5 || cfg.interp == FifthOrderWENOZ) {
+    return fail(
+        enzo::format("InterpolationMethod = {} is reserved for upcoming subcell-conservative "
+                     "prolongation (PR 6B) and is not yet implemented.\n",
+                     cfg.interp));
+  }
+  if (is_rk(cfg.hydro) && cfg.time_stepping == 3) {
+    return fail(
+        "TimeStepping = 3 (SSPRK3) is reserved for PR 6A and is not yet implemented "
+        "(valid values: 1 = Forward Euler, 2 = SSP-RK2).\n");
+  }
+
+  if (!is_active(cfg.hydro)) {
+    return {};
+  }
+
+  if (is_ppm_de(cfg.hydro)) {
+    if (cfg.coordinate != Cartesian) {
+      return fail(
+          enzo::format("Coordinate = {} is not supported by PPM_DirectEuler (HydroMethod = 0); "
+                       "use Coordinate = 0 (Cartesian) or switch to HD_RK/MHD_RK.\n",
+                       cfg.coordinate));
+    }
+    if (cfg.recon != PPM) {
+      return fail(
+          enzo::format("ReconstructionMethod = {} is not supported by PPM_DirectEuler "
+                       "(HydroMethod = 0); use ReconstructionMethod = 1 (PPM).\n",
+                       cfg.recon));
+    }
+    if (cfg.riemann != HLL && cfg.riemann != HLLC && cfg.riemann != TwoShock) {
+      return fail(
+          enzo::format("RiemannSolver = {} is not supported by PPM_DirectEuler "
+                       "(HydroMethod = 0); valid values: 1 (HLL), 4 (HLLC), 5 (TwoShock).\n",
+                       cfg.riemann));
+    }
+  } else if (cfg.hydro == HD_RK) {
+    if (cfg.time_stepping != 1 && cfg.time_stepping != 2) {
+      return fail(enzo::format("Invalid TimeStepping = {} for HD_RK (valid: 1 or 2).\n",
+                               cfg.time_stepping));
+    }
+    if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != ZERO) {
+      return fail(
+          enzo::format("ReconstructionMethod = {} is not supported by HD_RK (HydroMethod = 3); "
+                       "valid values: 0 (PLM), 1 (PPM), 5 (ZERO).\n",
+                       cfg.recon));
+    }
+    if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLC) {
+      return fail(
+          enzo::format("RiemannSolver = {} is not supported by HD_RK (HydroMethod = 3); "
+                       "valid values: 1 (HLL), 3 (LLF), 4 (HLLC).\n",
+                       cfg.riemann));
+    }
+  } else if (cfg.hydro == MHD_RK) {
+    if (cfg.time_stepping != 1 && cfg.time_stepping != 2) {
+      return fail(enzo::format("Invalid TimeStepping = {} for MHD_RK (valid: 1 or 2).\n",
+                               cfg.time_stepping));
+    }
+    if (cfg.recon != PLM && cfg.recon != PPM && cfg.recon != ZERO) {
+      return fail(
+          enzo::format("ReconstructionMethod = {} is not supported by MHD_RK (HydroMethod = 4); "
+                       "valid values: 0 (PLM), 1 (PPM), 5 (ZERO).\n",
+                       cfg.recon));
+    }
+    if (cfg.riemann != HLL && cfg.riemann != LLF && cfg.riemann != HLLD) {
+      return fail(
+          enzo::format("RiemannSolver = {} is not supported by MHD_RK (HydroMethod = 4); "
+                       "valid values: 1 (HLL), 3 (LLF), 6 (HLLD).\n",
+                       cfg.riemann));
+    }
+    if (cfg.cr_model == 1 && cfg.dual_energy == 0) {
+      return fail(
+          "CR physics can only be used with HydroMethod = 4 (MHD_RK) if "
+          "DualEnergyFormalism is turned on!\n");
+    }
+  } else if (is_mhd_ct(cfg.hydro)) {
+    if (cfg.coordinate != Cartesian) {
+      return fail(
+          enzo::format("Coordinate = {} is not supported by MHD_Li (HydroMethod = 6); "
+                       "use Coordinate = 0 (Cartesian).\n",
+                       cfg.coordinate));
+    }
+    if (cfg.recon != PLM && cfg.recon != ZERO && cfg.recon != Hancock) {
+      return fail(
+          enzo::format("ReconstructionMethod = {} is not supported by MHD_Li (HydroMethod = 6); "
+                       "valid values: 0 (PLM), 5 (ZERO), 6 (Hancock).\n",
+                       cfg.recon));
+    }
+    if (cfg.riemann != FluxReconstruction && cfg.riemann != HLL && cfg.riemann != Marquina &&
+        cfg.riemann != LLF && cfg.riemann != HLLC && cfg.riemann != TwoShock &&
+        cfg.riemann != HLLD) {
+      return fail(enzo::format("RiemannSolver = {} is not supported by MHD_Li (HydroMethod = 6).\n",
+                               cfg.riemann));
+    }
+  }
+
+  return {};
+}
+
+enum class DeprecatedParamId : int {
+  kUseHydro = 0,
+  kUseMHD,
+  kUseMHDCT,
+  kSmallRho,
+  kSmallT,
+  kEquationOfState,
+  kEOSSoundSpeed,
+  kUseConstantAcceleration,
+  kConstantAcceleration,
+  kUseFloor,
+  kMaximumAlvenSpeed,
+  kSmallP,
+  kSmallEint,
+  kTinyPressure,
+  kPositiveReconstruction,
+  kMixSpeciesAndColors,
+  kReconstructionMethod7,
+  kCount
+};
+
+struct DeprecatedParamInfo {
+  DeprecatedParamId id;
+  const char *name;
+  const char *reason;
+};
+
+inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
+    {DeprecatedParamId::kUseHydro, "UseHydro",
+     "Redundant with HydroMethod (use HydroMethod = 5 [NoHydro] to disable hydrodynamics)."},
+    {DeprecatedParamId::kUseMHD, "UseMHD",
+     "Redundant with HydroMethod (magnetic-field evolution is selected directly by "
+     "HydroMethod = 4 [MHD_RK] or 6 [MHD_Li])."},
+    {DeprecatedParamId::kUseMHDCT, "UseMHDCT",
+     "Redundant with HydroMethod (constrained transport is selected directly by "
+     "HydroMethod = 6 [MHD_Li])."},
+    {DeprecatedParamId::kSmallRho, "SmallRho",
+     "Renamed to DensityFloor for clearer, self-describing floor configuration across all "
+     "hydro/MHD solvers."},
+    {DeprecatedParamId::kSmallT, "SmallT",
+     "Renamed to TemperatureFloor for clearer, self-describing thermal-floor configuration "
+     "across all hydro/MHD solvers."},
+    {DeprecatedParamId::kEquationOfState, "EquationOfState",
+     "Consolidated into EOSType (use EOSType = 3 for isothermal gas across all hydro/MHD "
+     "solvers)."},
+    {DeprecatedParamId::kEOSSoundSpeed, "EOSSoundSpeed",
+     "Consolidated into IsothermalSoundSpeed as the single canonical sound-speed parameter "
+     "for isothermal and barotropic EOSType models."},
+    {DeprecatedParamId::kUseConstantAcceleration, "UseConstantAcceleration",
+     "Consolidated into UniformGravity, which now supports 3D constant acceleration across "
+     "all solvers and particles."},
+    {DeprecatedParamId::kConstantAcceleration, "ConstantAcceleration",
+     "Consolidated into 3-vector UniformGravityConstant = gx gy gz (fixing duplicate RK/PPM "
+     "gravity specification)."},
+    {DeprecatedParamId::kUseFloor, "UseFloor",
+     "Removed because capping Alfven speed via artificial mass injection (Grid_SetFloor.C) "
+     "violates mass and momentum conservation and suppresses physical MHD dynamics."},
+    {DeprecatedParamId::kMaximumAlvenSpeed, "MaximumAlvenSpeed",
+     "Removed alongside UseFloor because artificially injecting density to suppress "
+     "Alfven-speed spikes corrupts conservation and physical MHD evolution."},
+    {DeprecatedParamId::kSmallP, "SmallP",
+     "Removed because pressure flooring is uniquely and consistently determined by "
+     "DensityFloor and TemperatureFloor through the equation of state."},
+    {DeprecatedParamId::kSmallEint, "SmallEint",
+     "Removed because it was an unused internal floor cache redundant with TemperatureFloor."},
+    {DeprecatedParamId::kTinyPressure, "tiny_pressure",
+     "Removed because it was a dead MHD-CT parameter with zero active solver references "
+     "(superseded by DensityFloor / TemperatureFloor)."},
+    {DeprecatedParamId::kPositiveReconstruction, "PositiveReconstruction",
+     "Removed because positive-definite MUSCL reconstruction was never completed in Enzo's "
+     "RK solvers (superseded by RiemannSolverFallback)."},
+    {DeprecatedParamId::kMixSpeciesAndColors, "MixSpeciesAndColors",
+     "Removed because species and passive color advection/renormalization is handled "
+     "automatically without a user toggle (0 active call sites)."},
+    {DeprecatedParamId::kReconstructionMethod7, "ReconstructionMethod = 7",
+     "Undocumented MHD_Li integer value 7 was redundant with typedefs.h ZERO = 5 "
+     "(piecewise-constant reconstruction)."},
+};
+
+inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {
+  return kDeprecatedParamTable[static_cast<int>(id)];
+}
+
+class DeprecationTracker {
+ public:
+  void record(DeprecatedParamId id) {
+    const int idx = static_cast<int>(id);
+    if (idx >= 0 && idx < static_cast<int>(DeprecatedParamId::kCount) && !seen_[idx]) {
+      seen_[idx] = true;
+      order_.push_back(id);
+    }
+  }
+
+  bool empty() const noexcept { return order_.empty(); }
+  std::size_t count() const noexcept { return order_.size(); }
+
+  /* Evaluates collected deprecated parameters once FileVersionNumber is known at EOF:
+     - <= 2.6 (or omitted): accepts and prints unique per-parameter warning (removed in 3.1).
+     - >= 3.1: fails with ENZO_VFAIL listing the unsupported parameters. */
+  void finalize(double file_version, bool print_warnings, FILE *out = stderr) const {
+    if (order_.empty()) {
+      return;
+    }
+    if (file_version >= 3.099) {
+      std::string msg =
+          enzo::format("Unsupported deprecated parameter(s) for VersionNumber = {:.1f} "
+                       "(removed in Enzo 3.1):\n",
+                       file_version);
+      for (DeprecatedParamId id : order_) {
+        const auto &info = deprecated_param_info(id);
+        msg += enzo::format("  - {}: {}\n", info.name, info.reason);
+      }
+      ENZO_VFAIL("{}", msg);
+    }
+    if (print_warnings && out != nullptr) {
+      for (DeprecatedParamId id : order_) {
+        const auto &info = deprecated_param_info(id);
+        enzo::print(out,
+                    "Warning: Deprecated parameter '{}' (file VersionNumber = {:.1f}): {} "
+                    "This parameter will not be supported starting with Enzo version 3.1.\n",
+                    info.name, file_version, info.reason);
+      }
+    }
+  }
+
+ private:
+  bool seen_[static_cast<int>(DeprecatedParamId::kCount)] = {};
+  std::vector<DeprecatedParamId> order_;
+};
+
+}  // namespace enzo::hydro
+
+#endif  // ENZO_HYDRO_CONFIG_H_

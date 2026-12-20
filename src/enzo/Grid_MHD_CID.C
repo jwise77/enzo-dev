@@ -21,6 +21,7 @@
 #include <math.h>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -396,7 +397,7 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
 int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int Offset[],
                   int TempDim[], int Refinement[]) {
-  if (UseMHDCT != TRUE)
+  if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE)
     return SUCCESS;
 
   grid *OldFineGrid;

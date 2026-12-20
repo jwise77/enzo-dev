@@ -27,6 +27,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -397,7 +398,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       enzo::device_pool::pin_host_slab(BaryonSlab_);
     }
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (MHDLabel[0] == NULL)
         MHDLabel[0] = "BxF";
       if (MHDLabel[1] == NULL)

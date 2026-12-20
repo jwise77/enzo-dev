@@ -3,7 +3,7 @@
 /
 /  GRID CLASS (CHECK THE VALIDITY OF THE MHD FIELDS AND MONITOR DIVB)
 /
-/  PURPOSE:  Computes DivB for both face-centered MHD-CT (UseMHDCT) and
+/  PURPOSE:  Computes DivB for both face-centered MHD-CT (enzo::hydro::is_mhd_ct(HydroMethod)) and
 /            cell-centered Dedner MHD_RK (including max |Phi| stats).
 /
 /  RETURNS:
@@ -15,6 +15,7 @@
 #include <cmath>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -27,7 +28,7 @@ int grid::MHD_Diagnose(const char *label, Real *&DivB) {
     return SUCCESS;
   }
 
-  const bool is_ct = (UseMHDCT != 0);
+  const bool is_ct = (enzo::hydro::is_mhd_ct(HydroMethod) != 0);
   const bool is_rk = (HydroMethod == MHD_RK);
   if (!is_ct && !is_rk) {
     return SUCCESS;

@@ -93,6 +93,7 @@
 #include "EnzoLevelPipeline.h"
 #include "SuperNova.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -231,7 +232,7 @@ inline bool IsRungeKuttaHydro(int method) noexcept {
 inline void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
                                   fluxes *subgrid_fluxes[], int num_subgrids, int level,
                                   ExternalBoundary *Exterior) {
-  if (!UseHydro) {
+  if (!enzo::hydro::is_active(HydroMethod)) {
     return;
   }
   if (!IsRungeKuttaHydro(HydroMethod)) {
@@ -945,9 +946,6 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           Grids[g1]->GridData->DeleteParticleAcceleration();
 
-          if (UseFloor)
-            Grids[g1]->GridData->SetFloor();
-
           /* Update current problem time of this subgrid. */
 
           Grids[g1]->GridData->SetTimeNextTimestep();
@@ -1144,7 +1142,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
     EXTRA_OUTPUT_MACRO(4, "After UFG")
 
-    if (UseMHDCT == TRUE && MHD_ProjectE == TRUE) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE && MHD_ProjectE == TRUE) {
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         Grids[grid1]->GridData->MHD_UpdateMagneticField(level, LevelArray[level + 1], FALSE);
       }
@@ -1157,7 +1155,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      fluxes for this subgrid .
      (Note: this must be done after CorrectForRefinedFluxes). */
 
-    if (UseMHDCT) {
+    if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                   LevelArray[level]);
     }

@@ -177,9 +177,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.NumberOfParticles = 0;            // no particles
 
   MetaData.CourantSafetyNumber = 0.6;
-  MetaData.PPMFlatteningParameter = 0;  // off
-  MetaData.PPMDiffusionParameter = 0;   // off
-  MetaData.PPMSteepeningParameter = 0;  // off
+  MetaData.PPMFlatteningParameter = INT_UNDEFINED;  // resolved per solver (0 PPM_DE, 1 RK-PPM)
+  MetaData.PPMDiffusionParameter = 0;               // off
+  MetaData.PPMSteepeningParameter = INT_UNDEFINED;  // resolved per solver (0 PPM_DE, 1 RK-PPM)
 
   MetaData.FirstTimestepAfterRestart = TRUE;
 
@@ -383,7 +383,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   UniformGravity = FALSE;       // off
   UniformGravityDirection = 0;  // x-direction
-  UniformGravityConstant = 1.0;
+  UniformGravityConstant[0] = 1.0;
+  UniformGravityConstant[1] = 0.0;
+  UniformGravityConstant[2] = 0.0;
 
   PointSourceGravity = FALSE;  // off
   PointSourceGravityConstant = 1.0;
@@ -704,8 +706,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
     StarClusterRegionRightEdge[dim] = 1.0;
   }
 
-  MixSpeciesAndColors = 1;  //Enable SNColour field to be advected as species in MHD
-
   PopIIIStarMass = 100;
   PopIIIInitialMassFunction = FALSE;
   PopIIIInitialMassFunctionSeed = INT_UNDEFINED;
@@ -804,32 +804,25 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   StellarWindTurnOnMass = 0.1;
   MSStellarWindTurnOnMass = 10.0;
 
-  UseHydro = 1;
   Coordinate = Cartesian;
   NSpecies = INT_UNDEFINED;
   NColor = INT_UNDEFINED;
   Theta_Limiter = 1.5;
   UsePhysicalUnit = 0;
-  NEQ_HYDRO = 5;
-  NEQ_MHD = 9;
-  iCR = -1;
-  SmallRho = 1e-30;
-  SmallP = 1e-35;
-  SmallEint = 1e-30;
-  SmallT = 1e-10;
-  MaximumAlvenSpeed = 1e30;
+  DensityFloor = 1e-30;
+  TemperatureFloor = 1e-10;
+  DensityFloorExplicit = 0;
+  TemperatureFloorExplicit = 0;
   RiemannSolver = INT_UNDEFINED;
   RiemannSolverFallback = 1;
   ReconstructionMethod = INT_UNDEFINED;
-  PositiveReconstruction = FALSE;
   ConservativeReconstruction = 0;
+  TimeStepping = 2;  // SSP-RK2 default
   EOSType = 0;
-  EOSSoundSpeed = 2.65e4;
   EOSCriticalDensity = 1e-13;
   EOSGamma = 1.667;
   Mu = 0.6;
   DivBDampingLength = 1.;
-  UseFloor = 0;
   UseViscosity = 0;
   ViscosityCoefficient = 0.;
   UseAmbipolarDiffusion = 0;
@@ -837,23 +830,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   StringKick = 0;
   StringKickDimension = 0;
-
-  iden = 0;
-  ivx = 1;
-  ivy = 2;
-  ivz = 3;
-  ietot = 4;
-  ieint = 0;
-  iBx = 5;
-  iBy = 6;
-  iBz = 7;
-  iPhi = 8;
-  iD = 0;
-  iS1 = 1;
-  iS2 = 2;
-  iS3 = 3;
-  iEtot = 4;
-  iEint = 0;
 
   UsePoissonDivergenceCleaning = 0;
   PoissonDivergenceCleaningBoundaryBuffer = 0;
@@ -1007,7 +983,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ShearingBoundaryDirection = -1;
   ShearingVelocityDirection = -1;
   ShearingBoxProblemType = 0;
-  UseMHD = 0;
   MaxVelocityIndex = 3;
 
   //MHDCT variables
@@ -1018,14 +993,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   WriteBoundary = FALSE;
   CT_AthenaDissipation = 0.1;
   MHD_WriteElectric = TRUE;
-  tiny_pressure = tiny_number;
   MHD_CT_Method = 2;
   NumberOfGhostZones = 3;
   IsothermalSoundSpeed = 1.0;
   MHD_ProjectB = FALSE;
   MHD_ProjectE = TRUE;
-  UseMHDCT = FALSE;
-  EquationOfState = 0;
   for (i = 0; i < 3; i++) {
     MHDLabel[i] = NULL;
     MHDUnits[i] = NULL;

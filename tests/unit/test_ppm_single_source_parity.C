@@ -278,7 +278,6 @@ void test_case1_sod_solvers() {
   MultiSpecies = 1;
   DualEnergyFormalism = 1;
   ConservativeReconstruction = 0;
-  PositiveReconstruction = 0;
   SelfGravity = 0;
   RiemannSolverFallback = 1;
 
@@ -330,7 +329,6 @@ void test_case2_sedov_fallback() {
   MultiSpecies = 0;
   DualEnergyFormalism = 1;
   ConservativeReconstruction = 0;
-  PositiveReconstruction = 0;
   RiemannSolver = HLLC;
   RiemannSolverFallback = 1;
   SelfGravity = 0;
@@ -373,7 +371,6 @@ void test_case3_cons_pos_steep() {
   MultiSpecies = 0;
   DualEnergyFormalism = 1;
   ConservativeReconstruction = 1;
-  PositiveReconstruction = 1;
   RiemannSolver = TwoShock;
   RiemannSolverFallback = 1;
   SelfGravity = 0;
@@ -408,7 +405,6 @@ void test_case3_cons_pos_steep() {
     REQUIRE(err < ppm_rel_tol() * 2.0);
   }
   ConservativeReconstruction = 0;
-  PositiveReconstruction = 0;
 }
 
 void test_case4_gravity_and_comoving() {
@@ -628,7 +624,6 @@ void run_benchmark() {
   MultiSpecies = 1;
   DualEnergyFormalism = 1;
   ConservativeReconstruction = 0;
-  PositiveReconstruction = 0;
   RiemannSolverFallback = 0;
   SelfGravity = 1;
   enzo::ppm::SetForceLegacyFortranPPM(false);

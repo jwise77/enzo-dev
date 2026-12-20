@@ -20,6 +20,7 @@
 #include "cooling/RateCoolTypes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -126,9 +127,9 @@ int grid::SolveRateEquations() {
     fidx.vel1 = Vel1Num;
     fidx.vel2 = (GridRank > 1) ? Vel2Num : -1;
     fidx.vel3 = (GridRank > 2) ? Vel3Num : -1;
-    fidx.b1 = UseMHD ? B1Num : -1;
-    fidx.b2 = UseMHD ? B2Num : -1;
-    fidx.b3 = UseMHD ? B3Num : -1;
+    fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? B1Num : -1;
+    fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? B2Num : -1;
+    fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? B3Num : -1;
     fidx.de = ctx.species.De;
     fidx.hi = ctx.species.HI;
     fidx.hii = ctx.species.HII;
@@ -152,8 +153,9 @@ int grid::SolveRateEquations() {
         GridDimension, GridStartIndex, GridEndIndex, GridRank, dtFixed,
         static_cast<Real>(CellWidth[0][0]), afloat, ctx.units.aUnits, ctx.units.DensityUnits,
         ctx.units.LengthUnits, ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies,
-        imetal_flag, 0, 0, DualEnergyFormalism, static_cast<int>(HydroMethod), UseMHD, addRT, 0, 0,
-        HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
+        imetal_flag, 0, 0, DualEnergyFormalism, static_cast<int>(HydroMethod),
+        enzo::hydro::is_mhd(HydroMethod), addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
+        HeIIShieldFactor, RadiativeCoolingModel);
 
     if (on_dev) {
       const std::size_t tbytes = static_cast<std::size_t>(GridDimension[0]) *

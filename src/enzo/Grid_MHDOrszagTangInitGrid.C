@@ -17,6 +17,7 @@
 #include "preincludes.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -47,11 +48,20 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
   int index, i, j, k, field;
   Real Scale[3];
 
-  //In order to ensure a good comparison, we use the MHD-CT initialization
-  //for both MHDCT and Dedner.  Temporarily, we make this code think that MHD-CT is on.
-
-  if (HydroMethod == MHD_RK) {
-    UseMHDCT = TRUE;
+  // In order to ensure a good comparison, temporarily select MHD_Li so AllocateGrids
+  // allocates staggered CT buffers for both MHDCT and Dedner.
+  const hydro_method saved_hydro_method = HydroMethod;
+  struct RestoreMhdctGuard {
+    bool active;
+    hydro_method saved;
+    ~RestoreMhdctGuard() {
+      if (active) {
+        HydroMethod = saved;
+      }
+    }
+  } restore_mhdct{saved_hydro_method == MHD_RK, saved_hydro_method};
+  if (saved_hydro_method == MHD_RK) {
+    HydroMethod = MHD_Li;
     MHD_SetupDims();  //this only sets some variables that won't be used
   }
 
@@ -110,7 +120,7 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
 
         BaryonField[DensNum][index] = DensityIn;
 
-        if (EquationOfState == 0) {
+        if (!(HydroMethod == MHD_Li && EOSType == 3)) {
           TotalEnergy = GasEnergy + 0.5 * DensityIn * (Vx * Vx + Vy * Vy) +
                         0.5 * (BaryonField[B1Num][index] * BaryonField[B1Num][index] +
                                BaryonField[B2Num][index] * BaryonField[B2Num][index] +
@@ -124,9 +134,9 @@ int grid::MHDOrszagTangInitGrid(Real DensityIn, Real Pressure, Real V0, Real B0)
         BaryonField[Vel3Num][index] = 0.0;
       }
 
-  if (HydroMethod == MHD_RK) {
+  if (saved_hydro_method == MHD_RK) {
     //Clean up.
-    UseMHDCT = FALSE;
+    HydroMethod = saved_hydro_method;
     this->ReleaseMHDSlab();
   }
 

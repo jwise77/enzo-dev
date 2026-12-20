@@ -21,6 +21,7 @@
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -160,7 +161,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
   Real sbx = enzo::sign(bx);
   Real og1 = 1.0 / (Gamma - 1);
 
-  if (EquationOfState == 0) {
+  if (!(HydroMethod == MHD_Li && EOSType == 3)) {
     p = (Gamma - 1) *
         (eng - 0.5 * d * (vx * vx + vy * vy + vz * vz) - 0.5 * (bx * bx + by * by + bz * bz));
   } else {
@@ -169,7 +170,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //compute wave speeds
   Real aa;
-  if (EquationOfState == 0) {
+  if (!(HydroMethod == MHD_Li && EOSType == 3)) {
     aa = sqrt(Gamma * p / d);
   } else {
     aa = IsothermalSoundSpeed;
@@ -202,7 +203,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //fast, left
   right[0][0] = alph_f;
-  right[1][0] = (EquationOfState == 1)
+  right[1][0] = ((HydroMethod == MHD_Li && EOSType == 3))
                     ? 0
                     : alph_f * 0.5 * (vx * vx + vy * vy + vz * vz) + alph_f * cf * cf * og1 -
                           alph_f * cf * vx + alph_s * ca * sbx * (betay * vy + betaz * vz) +
@@ -215,7 +216,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //alfven][left
   right[0][1] = 0;
-  right[1][1] = (EquationOfState == 1) ? 0 : 1 * (betaz * vy - betay * vz) * sbx;
+  right[1][1] = ((HydroMethod == MHD_Li && EOSType == 3)) ? 0 : 1 * (betaz * vy - betay * vz) * sbx;
   right[2][1] = 0;
   right[3][1] = 1 * betaz * sbx;
   right[4][1] = -1 * betay * sbx;
@@ -224,7 +225,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //slow,left
   right[0][2] = alph_s;
-  right[1][2] = (EquationOfState == 1)
+  right[1][2] = ((HydroMethod == MHD_Li && EOSType == 3))
                     ? 0
                     : alph_s * 0.5 * (vx * vx + vy * vy + vz * vz) + alph_s * cs * cs * og1 -
                           alph_s * cs * vx - alph_f * aa * sbx * (betay * vy + betaz * vz) +
@@ -236,7 +237,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
   right[6][2] = -alph_f * betaz * aa * aa * sqrtDi / cf;
 
   //entropy (no entropy wave in isothermal MHD.)(Or hydro,for that matter)
-  if (EquationOfState == 1) {
+  if ((HydroMethod == MHD_Li && EOSType == 3)) {
     right[0][3] = 1;
     right[1][3] = 0.5 * (vx * vx + vy * vy + vz * vz);
     right[2][3] = vx;
@@ -256,7 +257,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //slow,right
   right[0][4] = alph_s;
-  right[1][4] = (EquationOfState == 1)
+  right[1][4] = ((HydroMethod == MHD_Li && EOSType == 3))
                     ? 0
                     : alph_s * 0.5 * (vx * vx + vy * vy + vz * vz) + alph_s * cs * cs * og1 +
                           alph_s * cs * vx + alph_f * aa * sbx * (betay * vy + betaz * vz) +
@@ -269,7 +270,8 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //alfven,right
   right[0][5] = 0;
-  right[1][5] = (EquationOfState == 1) ? 0 : -1 * (betaz * vy - betay * vz) * sbx;
+  right[1][5] =
+      ((HydroMethod == MHD_Li && EOSType == 3)) ? 0 : -1 * (betaz * vy - betay * vz) * sbx;
   right[2][5] = 0;
   right[3][5] = -1 * betaz * sbx;
   right[4][5] = +1 * betay * sbx;
@@ -278,7 +280,7 @@ void eigen(Real d, Real vx, Real vy, Real vz, Real bx, Real by, Real bz, Real en
 
   //fast, right
   right[0][6] = alph_f;
-  right[1][6] = (EquationOfState == 1)
+  right[1][6] = ((HydroMethod == MHD_Li && EOSType == 3))
                     ? 0
                     : alph_f * 0.5 * (vx * vx + vy * vy + vz * vz) + alph_f * cf * cf * og1 +
                           alph_f * cf * vx - alph_s * ca * sbx * (betay * vy + betaz * vz) +
@@ -447,7 +449,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
         break;
     }
     Map[Eden] = 0;
-    if (EquationOfState == 0)
+    if (!(HydroMethod == MHD_Li && EOSType == 3))
       Map[Eeng] = 1;
     if (B2num == -2)
       ENZO_FAIL("please choose InitStyle = 1,2,3 for perturbations along x,y,z.");
@@ -495,9 +497,10 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
             BaryonField[1][index] = value + 1;
             BaryonField[2][index] = value + 2;
             BaryonField[3][index] = value + 3;
-            if (EquationOfState == 0)
+            if (!(HydroMethod == MHD_Li && EOSType == 3))
               BaryonField[4][index] = value + 4;
-            if (UseMHDCT == TRUE || UseMHD == TRUE) {
+            if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE ||
+                enzo::hydro::is_mhd(HydroMethod) == TRUE) {
               BaryonField[BxNum][index] = value + 5;
               BaryonField[ByNum][index] = value + 6;
               BaryonField[BzNum][index] = value + 7;
@@ -524,14 +527,15 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
 
         if (which == 0) {
           BaryonField[Eden][index] = (1 - fraction) * DensityA + fraction * DensityB;
-          if (EquationOfState == 0)
+          if (!(HydroMethod == MHD_Li && EOSType == 3))
             BaryonField[Eeng][index] = (1 - fraction) * EnergyA + fraction * EnergyB;
           BaryonField[Ev[0]][index] = (1 - fraction) * VelocityA[0] + fraction * VelocityB[0];
-          if (GridRank > 1 || UseMHDCT == TRUE)
+          if (GridRank > 1 || enzo::hydro::is_mhd_ct(HydroMethod) == TRUE)
             BaryonField[Ev[1]][index] = (1 - fraction) * VelocityA[1] + fraction * VelocityB[1];
-          if (GridRank > 2 || UseMHDCT == TRUE)
+          if (GridRank > 2 || enzo::hydro::is_mhd_ct(HydroMethod) == TRUE)
             BaryonField[Ev[2]][index] = (1 - fraction) * VelocityA[2] + fraction * VelocityB[2];
-          if (UseMHDCT == TRUE || UseMHD == TRUE) {
+          if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE ||
+              enzo::hydro::is_mhd(HydroMethod) == TRUE) {
             BaryonField[BxNum][index] = (1 - fraction) * BA[0] + fraction * BB[0];
             BaryonField[ByNum][index] = (1 - fraction) * BA[1] + fraction * BB[1];
             BaryonField[BzNum][index] = (1 - fraction) * BA[2] + fraction * BB[2];
@@ -595,7 +599,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
 
             //Plane Symmetric, energy preserving
           case 7:
-            if (EquationOfState == 0) {
+            if (!(HydroMethod == MHD_Li && EOSType == 3)) {
               BaryonField[Eeng][index] -=
                   0.5 * (BaryonField[Ev[0]][index] * BaryonField[Ev[0]][index] +
                          BaryonField[Ev[1]][index] * BaryonField[Ev[1]][index]);
@@ -609,7 +613,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
               BaryonField[Ev[1]][index] = BaryonField[Ev[1]][index2];
             }
 
-            if (EquationOfState == 0) {
+            if (!(HydroMethod == MHD_Li && EOSType == 3)) {
               BaryonField[Eeng][index] +=
                   0.5 * (BaryonField[Ev[0]][index] * BaryonField[Ev[0]][index] +
                          BaryonField[Ev[1]][index] * BaryonField[Ev[1]][index]);
@@ -675,7 +679,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
               BaryonField[field][index] += PerturbAmplitude * Right[Map[field]][wave] * Amp;
             }
 
-            if (UseMHD || UseMHDCT) {
+            if (enzo::hydro::is_mhd(HydroMethod) || enzo::hydro::is_mhd_ct(HydroMethod)) {
               BaryonField[B2num + BxNum][index] += PerturbAmplitude * Right[5][wave] * Amp;
               BaryonField[B3num + BxNum][index] += PerturbAmplitude * Right[6][wave] * Amp;
             }
@@ -707,7 +711,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
                 continue;
               BaryonField[field][index] += Amp * PerturbAmplitude * Right[Map[field]][wave];
             }
-            if (UseMHD || UseMHDCT) {
+            if (enzo::hydro::is_mhd(HydroMethod) || enzo::hydro::is_mhd_ct(HydroMethod)) {
               BaryonField[B2num + BxNum][index] += Amp * PerturbAmplitude * Right[5][wave];
               BaryonField[B3num + BxNum][index] += Amp * PerturbAmplitude * Right[6][wave];
             }
@@ -735,7 +739,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
   // MagneticField Initialize.
   //
 
-  if (UseMHDCT == TRUE)
+  if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE)
     for (field = 0; field < 3; field++) {
       for (k = 0; k < MagneticDims[field][2]; k++)
         for (j = 0; j < MagneticDims[field][1]; j++)
@@ -854,7 +858,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
     }  //field
 
   int index_periodic, k1, j1, i1, do_periodic;
-  if (UseMHDCT)
+  if (enzo::hydro::is_mhd_ct(HydroMethod))
     for (field = 0; field < 3; field++)
       for (k = 0; k < ElectricDims[field][2]; k++)
         for (j = 0; j < ElectricDims[field][1]; j++)
@@ -889,7 +893,7 @@ int grid::MHDBlastInitializeGrid(Real DensityA, Real DensityB, Real EnergyA, Rea
             }  //switch
           }
 
-  if (PerturbMethod == 100 && UseMHDCT) {
+  if (PerturbMethod == 100 && enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->MHD_Curl(GridStartIndex, GridEndIndex, 0);
     CenterMagneticField();
   }

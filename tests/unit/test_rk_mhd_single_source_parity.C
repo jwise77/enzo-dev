@@ -96,15 +96,15 @@ void init_common_meta(TopGridData &meta, int rank, const int dims[3]) {
   FluxCorrection = 1;
   UseSGSModel = 0;
   UseDrivingField = 0;
-  UseConstantAcceleration = 0;
+  UniformGravity = 0;
   UseGasDrag = 0;
   UseMagneticSupernovaFeedback = 0;
   StellarWindFeedback = 0;
   CRModel = 0;
   NumberOfGhostZones = 3;
   Gamma = Real(5.0 / 3.0);
-  SmallRho = Real(1.0e-20);
-  SmallT = Real(1.0e-10);
+  DensityFloor = Real(1.0e-20);
+  TemperatureFloor = Real(1.0e-10);
   Mu = Real(0.6);
   Theta_Limiter = Real(1.5);
   DivBDampingLength = Real(1.0);
@@ -118,42 +118,10 @@ void init_common_meta(TopGridData &meta, int rank, const int dims[3]) {
 void setup_rk_indices(bool is_mhd, int dual_energy, int ms) {
   DualEnergyFormalism = dual_energy;
   HydroMethod = is_mhd ? MHD_RK : HD_RK;
-  UseMHD = is_mhd ? 1 : 0;
-  UseMHDCT = 0;
   MultiSpecies = ms;
   NoMultiSpeciesButColors = 0;
-  MixSpeciesAndColors = 0;
   NColor = 0;
   NSpecies = (ms == 1) ? 5 : ((ms == 2) ? 8 : ((ms == 3) ? 11 : 0));
-  if (dual_energy) {
-    NEQ_HYDRO = 6;
-    NEQ_MHD = 10;
-    ieint = 5;
-    iEint = 5;
-    iBx = 6;
-    iBy = 7;
-    iBz = 8;
-    iPhi = 9;
-  } else {
-    NEQ_HYDRO = 5;
-    NEQ_MHD = 9;
-    ieint = 0;
-    iEint = 0;
-    iBx = 5;
-    iBy = 6;
-    iBz = 7;
-    iPhi = 8;
-  }
-  iden = 0;
-  ivx = 1;
-  ivy = 2;
-  ivz = 3;
-  ietot = 4;
-  iD = 0;
-  iS1 = 1;
-  iS2 = 2;
-  iS3 = 3;
-  iEtot = 4;
 }
 
 std::vector<Real> make_smooth_wave_state(int n_active, bool is_mhd, int dual_energy,
@@ -379,7 +347,7 @@ void test_rk_solver_modes_and_cpu_gpu_parity() {
     RiemannSolver = tc.riemann;
     ConservativeReconstruction = tc.cons_rec;
     EOSType = tc.eos_type;
-    EOSSoundSpeed = Real(1.2);
+    IsothermalSoundSpeed = Real(1.2);
 
     grid g;
     std::size_t stride = 0;
@@ -592,7 +560,6 @@ void test_metal_color_advection_parity() {
     const int dims[3] = {n_act, n_act, n_act};
     init_common_meta(meta, 3, dims);
     setup_rk_indices(/*is_mhd=*/false, /*dual_energy=*/0, /*ms=*/cc.ms);
-    MixSpeciesAndColors = cc.mix;
     NColor = 1;
     NoMultiSpeciesButColors = 0;
     ReconstructionMethod = PLM;

@@ -5,6 +5,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -20,7 +21,7 @@ void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 
 int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData) {
-  if (!UseMHD)
+  if (!enzo::hydro::is_mhd(HydroMethod))
     ENZO_FAIL("DivergenceCleaning only useful with MHD simulations");
 
   /* declarations */

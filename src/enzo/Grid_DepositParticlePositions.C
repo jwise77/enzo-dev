@@ -42,6 +42,7 @@
 #include "EnzoTarget.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
+#include "EnzoHydroConfig.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -1295,8 +1296,9 @@ bool enzo::level::LevelPipeline::DepositParticleMassFlaggingFieldLevelDevice(
   /* Require the exact same FindSubgridsLevelDevice eligibility so the device bitmask is consumed. */
   if (MultiRefineRegionGeometry[0] >= 0 || ProblemType == 60 || ProblemType == 61 ||
       ProblemType == 7 || ProblemType == 28 || ProblemType == 31 || EOSType != 0 ||
-      EquationOfState != 0 || GadgetEquilibriumCooling || CRModel || HydroMethod == Zeus_Hydro ||
-      UseMHD || NumberOfBufferZones < 0 || NumberOfBufferZones > 2) {
+      (HydroMethod == MHD_Li && EOSType == 3) || GadgetEquilibriumCooling || CRModel ||
+      HydroMethod == Zeus_Hydro || enzo::hydro::is_mhd(HydroMethod) || NumberOfBufferZones < 0 ||
+      NumberOfBufferZones > 2) {
     return false;
   }
   for (int m = 0; m < MAX_FLAGGING_METHODS; ++m) {

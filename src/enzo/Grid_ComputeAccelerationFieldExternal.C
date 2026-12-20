@@ -791,23 +791,27 @@ int grid::ComputeAccelerationFieldExternal() {
   }  // end if (ExternalGravity)
 
   /* -----------------------------------------------------------------
-     Uniform gravity field
+     Uniform gravity field (3-vector, accumulates onto grid + particles)
      ----------------------------------------------------------------- */
 
   if (UniformGravity) {
     for (dim = 0; dim < GridRank; dim++) {
-      /* Set constant for this dimension. */
-
-      Real Constant = 0.0;
-      if (dim == UniformGravityDirection)
-        Constant = UniformGravityConstant;
-
-      /* Set field. */
-
+      const Real g_comp = UniformGravityConstant[dim];
+      if (g_comp == Real(0.0))
+        continue;
       for (i = 0; i < size; i++)
-        AccelerationField[dim][i] = Constant;
-
+        AccelerationField[dim][i] += g_comp;
     }  // loop over dims
+
+    if (NumberOfParticles > 0 && ParticleAcceleration[0] != NULL) {
+      for (dim = 0; dim < GridRank; dim++) {
+        const Real g_comp = UniformGravityConstant[dim];
+        if (g_comp == Real(0.0) || ParticleAcceleration[dim] == NULL)
+          continue;
+        for (i = 0; i < NumberOfParticles; i++)
+          ParticleAcceleration[dim][i] += g_comp;
+      }
+    }
 
   }  // end: if (UniformGravity)
 

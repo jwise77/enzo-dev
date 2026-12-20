@@ -94,7 +94,7 @@ int DrivenFlowInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   /* thermodynamic initial values */
 
   if (MultiSpecies == 0) {
-    if (EquationOfState == 0)
+    if (!(HydroMethod == MHD_Li && EOSType == 3))
       SoundSpeed = sqrt(Gamma * DrivenFlowPressure / DrivenFlowDensity);
     else
       SoundSpeed = IsothermalSoundSpeed;

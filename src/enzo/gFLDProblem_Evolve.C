@@ -19,6 +19,7 @@
 
 #include "EnzoScratchPool.h"
 #include "gFLDProblem.h"
+#include "EnzoHydroConfig.h"
 #include "InexactNewton.h"
 #include "CosmologyParameters.h"
 
@@ -88,7 +89,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     eh = ThisGrid->GridData->AccessTotalEnergy();
     if (eh == NULL)
       ENZO_FAIL("gFLDProblem Evolve: could not obtain fluid energy");
-    if (UseMHD) {
+    if (enzo::hydro::is_mhd(HydroMethod)) {
       int B1Num = -1, B2Num = -1, B3Num = -1;
       if (ThisGrid->GridData->IdentifyMHDQuantities(B1Num, B2Num, B3Num) != FAIL && B1Num >= 0 &&
           B2Num >= 0 && B3Num >= 0) {

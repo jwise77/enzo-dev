@@ -30,6 +30,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "rk/RkTypes.h"
 #include "EnzoScratchPool.h"
 
 /* 
@@ -531,10 +532,12 @@ int grid::SGS_AddMomentumTerms(Real **dU) {
                                (Tau[SGSZZ][kp1] - Tau[SGSZZ][km1]) * facZ);
         EtotIncr += BaryonField[Vel3Num][igrid] * MomzIncr + 0.5 / rho[igrid] * MomzIncr * MomzIncr;
 
-        dU[ivx][n] += MomxIncr;
-        dU[ivy][n] += MomyIncr;
-        dU[ivz][n] += MomzIncr;
-        dU[iEtot][n] += EtotIncr;
+        const auto rk_eq = enzo::rk::make_rk_eq_layout(HydroMethod == MHD_RK,
+                                                       DualEnergyFormalism != 0, CRModel != 0);
+        dU[rk_eq.ivx][n] += MomxIncr;
+        dU[rk_eq.ivy][n] += MomyIncr;
+        dU[rk_eq.ivz][n] += MomzIncr;
+        dU[rk_eq.iEtot][n] += EtotIncr;
       }
 
   return SUCCESS;
