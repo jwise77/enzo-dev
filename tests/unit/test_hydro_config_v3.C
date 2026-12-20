@@ -1,12 +1,12 @@
 /***********************************************************************
 /
-/  UNIT TEST: ENZO 3.0 HYDRO/MHD CONFIG, VALIDATOR, & DEPRECATIONS
+/  UNIT TEST: ENZO 4.0 HYDRO/MHD CONFIG, VALIDATOR, & DEPRECATIONS
 /
 /  Verifies:
 /    - typedefs.h canonical enum values & reserved PR 6A-6E IDs
 /    - enzo::hydro predicates, core equation counts, velocity counts
 /    - enzo::hydro::ValidateSolverConfig (implemented, reserved, invalid)
-/    - enzo::hydro::DeprecationTracker (<= 2.6 unique warnings vs >= 3.1 fail)
+/    - enzo::hydro::DeprecationTracker (<= 2.6 unique warnings vs >= 4.1 fail)
 /    - enzo::rk::make_rk_eq_layout stateless slot offsets
 /    - enzo::init::FieldSchema TotalEnergyFirst canonical ordering
 /
@@ -48,7 +48,7 @@ void CheckEqInt(int got, int expected, const char *msg) {
 }
 
 void TestVersionAndReservedEnums() {
-  CheckTrue(std::abs(VERSION - 3.0) < 1.0e-6, "VERSION bumped to 3.0");
+  CheckTrue(std::abs(VERSION - 4.0) < 1.0e-6, "VERSION bumped to 4.0");
 
   /* Reconstruction IDs (including PR 6A-6B reserved slots). */
   CheckEqInt(PLM, 0, "PLM=0");
@@ -187,7 +187,7 @@ void TestDeprecationTracker() {
   CheckEqInt(static_cast<int>(reasons.size()), n_ids, "all deprecation reasons unique");
   CheckEqInt(static_cast<int>(dt.count()), n_ids, "deduplicated deprecation count");
 
-  /* Version <= 2.6: accepts and writes unique warning mentioning 3.1 for each parameter. */
+  /* Version <= 2.6: accepts and writes unique warning mentioning 4.1 for each parameter. */
   FILE *tmp = std::tmpfile();
   CheckTrue(tmp != nullptr, "tmpfile opened");
   if (tmp != nullptr) {
@@ -199,7 +199,7 @@ void TestDeprecationTracker() {
     const std::size_t nr = std::fread(out.data(), 1, static_cast<std::size_t>(len), tmp);
     std::fclose(tmp);
     CheckTrue(nr == static_cast<std::size_t>(len), "tmpfile read complete");
-    CheckTrue(out.find("3.1") != std::string::npos, "warning cites version 3.1");
+    CheckTrue(out.find("4.1") != std::string::npos, "warning cites version 4.1");
     for (int i = 0; i < n_ids; ++i) {
       const auto &info = deprecated_param_info(static_cast<DeprecatedParamId>(i));
       CheckTrue(out.find(info.name) != std::string::npos, "warning names deprecated param");
@@ -207,14 +207,14 @@ void TestDeprecationTracker() {
     }
   }
 
-  /* Version >= 3.1: must throw EnzoFatalException. */
+  /* Version >= 4.1: must throw EnzoFatalException. */
   bool threw = false;
   try {
-    dt.finalize(3.1, true, nullptr);
+    dt.finalize(4.1, true, nullptr);
   } catch (const EnzoFatalException &) {
     threw = true;
   }
-  CheckTrue(threw, "VersionNumber >= 3.1 must fail with ENZO_VFAIL");
+  CheckTrue(threw, "VersionNumber >= 4.1 must fail with ENZO_VFAIL");
 }
 
 void TestRkEqLayout() {

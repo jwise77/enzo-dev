@@ -1373,7 +1373,7 @@ General Hydrodynamics Parameters
     This integer specifies the hydrodynamics method that will be used
     (and is the sole master selector; legacy ``UseHydro``, ``UseMHD``,
     and ``UseMHDCT`` are deprecated on ``VersionNumber <= 2.6`` files
-    and will be removed in version 3.1).
+    and will be removed in version 4.1).
     Currently implemented are
 
     ============== =============================
@@ -1653,10 +1653,10 @@ Magnetohydrodynamics (CT) Parameters
 
 .. _mhd_dender_parameters:
 
-Unified Hydrodynamics, EOS, Floors, & Dedner MHD Parameters (Enzo 3.0)
+Unified Hydrodynamics, EOS, Floors, & Dedner MHD Parameters (Enzo 4.0)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Enzo 3.0 consolidates solver parameters across ``PPM_DirectEuler``
+Enzo 4.0 consolidates solver parameters across ``PPM_DirectEuler``
 (``HydroMethod = 0``), ``HD_RK`` (``3``), ``MHD_RK`` (``4``), and
 ``MHD_Li`` (``6``). Legacy aliases (``UseHydro``, ``UseMHD``,
 ``UseMHDCT``, ``SmallRho``, ``SmallT``, ``EquationOfState``,
@@ -1666,7 +1666,7 @@ Enzo 3.0 consolidates solver parameters across ``PPM_DirectEuler``
 ``PositiveReconstruction``, ``MixSpeciesAndColors``, and
 ``ReconstructionMethod = 7``) are accepted with unique deprecation
 warnings when ``VersionNumber <= 2.6`` (or omitted) and fail starting
-with Enzo version 3.1.
+with Enzo version 4.1.
 
 ``DensityFloor`` (external)
     Canonical minimum density floor across ``PPM_DirectEuler``,

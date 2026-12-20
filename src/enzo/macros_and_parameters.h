@@ -100,7 +100,7 @@ using FLOAT = enzo::Coord;
 
 #define ROOT_PROCESSOR 0
 
-#define VERSION 3.0 /* current version number */
+#define VERSION 4.0 /* current version number (3.0 skipped for abandoned 2013 branch) */
 
 #define NUMBER_ENZO_PARTICLE_TYPES 3 /* Dark Matter, Stars, Active Particles */
 

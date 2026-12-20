@@ -3,7 +3,7 @@
 /  CANONICAL HYDRO/MHD SOLVER PREDICATES, VALIDATOR, & DEPRECATIONS
 /
 /  PURPOSE:
-/    Centralizes Enzo 3.0 hydro/MHD predicates, stateless core equation
+/    Centralizes Enzo 4.0 hydro/MHD predicates, stateless core equation
 /    counts, table-driven solver-capability validation, and version-gated
 /    deprecated-parameter tracking without pulling global_data.h.
 /
@@ -302,16 +302,16 @@ class DeprecationTracker {
   std::size_t count() const noexcept { return order_.size(); }
 
   /* Evaluates collected deprecated parameters once FileVersionNumber is known at EOF:
-     - <= 2.6 (or omitted): accepts and prints unique per-parameter warning (removed in 3.1).
-     - >= 3.1: fails with ENZO_VFAIL listing the unsupported parameters. */
+     - <= 2.6 (or omitted): accepts and prints unique per-parameter warning (removed in 4.1).
+     - >= 4.1: fails with ENZO_VFAIL listing the unsupported parameters. */
   void finalize(double file_version, bool print_warnings, FILE *out = stderr) const {
     if (order_.empty()) {
       return;
     }
-    if (file_version >= 3.099) {
+    if (file_version >= 4.099) {
       std::string msg = enzo::format(
           "Unsupported deprecated parameter(s) for VersionNumber = {:.1f} "
-          "(removed in Enzo 3.1):\n",
+          "(removed in Enzo 4.1):\n",
           file_version);
       for (DeprecatedParamId id : order_) {
         const auto &info = deprecated_param_info(id);
@@ -324,7 +324,7 @@ class DeprecationTracker {
         const auto &info = deprecated_param_info(id);
         enzo::print(out,
                     "Warning: Deprecated parameter '{}' (file VersionNumber = {:.1f}): {} "
-                    "This parameter will not be supported starting with Enzo version 3.1.\n",
+                    "This parameter will not be supported starting with Enzo version 4.1.\n",
                     info.name, file_version, info.reason);
       }
     }
