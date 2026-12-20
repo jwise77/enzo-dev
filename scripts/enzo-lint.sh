@@ -1147,8 +1147,10 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=njobs) as pool:
                 fort_protos[sym] = info
 
 if fort_errors:
+    print(f"Fortran ABI check failed to parse {len(fort_errors)} Fortran file(s):", file=sys.stderr)
     for rel, err in fort_errors[:10]:
-        print(f"Warning: {rel}: {err}", file=sys.stderr)
+        print(f"  {rel}: {err}", file=sys.stderr)
+    sys.exit(1)
 
 # Collect C++ extern "C" FORTRAN_NAME(...) declarations
 cpp_decl_re = re.compile(

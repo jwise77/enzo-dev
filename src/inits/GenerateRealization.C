@@ -10,6 +10,7 @@
 /
 ************************************************************************/
 
+#include <limits>
 #include <stdlib.h>
 #include <stdio.h>
 
@@ -101,13 +102,20 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
   if (Parameters->InitializeParticles) {
     // Compute required size and allocate field
 
-    size = 1, NumberOfParticles = 1;
+    std::int64_t npart64 = 1;
+    size = 1;
 
     for (dim = 0; dim < Parameters->Rank; dim++) {
       size *= static_cast<std::size_t>(Parameters->ParticleDims[dim] + ((dim == 0) ? 2 : 0));
-      NumberOfParticles *= Parameters->ParticleDims[dim];
+      npart64 *= static_cast<std::int64_t>(Parameters->ParticleDims[dim]);
       enzo::print(stderr, "PARTICLEDIMS {} are {}\n", dim, Parameters->ParticleDims[dim]);
     }
+    if (npart64 > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+      enzo::print(stderr, "GenerateRealization: NumberOfParticles ({}) exceeds 32-bit int max.\n",
+                  npart64);
+      exit(EXIT_FAILURE);
+    }
+    NumberOfParticles = static_cast<int>(npart64);
 
 #ifdef RH_M
     big = ((std::int64_t)(size)) * ((std::int64_t)(sizeof(FLOAT)));

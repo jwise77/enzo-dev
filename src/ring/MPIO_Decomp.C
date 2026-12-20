@@ -47,10 +47,12 @@ int main(int argc, char *argv[]) {
   hssize_t mem_offset;
   hssize_t slab_offset[3];
 
-  int i, j, k, m, n;
+  std::int64_t i;
+  int j, k, m, n;
   int a, b, c;
   int ii, jj, kk;
-  int ic, ipc, jpc, ppc, iblk;
+  std::int64_t ic, ipc, jpc;
+  int ppc, iblk;
   int hits;
   int fln, ext, lex;
 
@@ -461,7 +463,7 @@ int main(int argc, char *argv[]) {
   PINT FakeParticleCount;
   PINT Fakes;
   PINT ParticlesPerCPU;
-  int nfake;
+  std::int64_t nfake;
 
   if (TotalParticleCount % ncpu == 0) {
     ParticlesPerCPU = TotalParticleCount / ncpu;
@@ -585,23 +587,23 @@ int main(int argc, char *argv[]) {
   unsigned int *BitArray = NULL;
   unsigned int *BitMask = NULL;
   unsigned int BitsPerInt;
-  unsigned int BitMaskSize;
+  std::size_t BitMaskSize;
   unsigned int BitMaskTrue;
   unsigned int TestBit;
-  unsigned int MaskAddr;
-  unsigned int WordAddr;
+  std::uint64_t MaskAddr;
+  std::size_t WordAddr;
   unsigned int BitAddr;
 
   int XMask;
 
   BitsPerInt = 8 * sizeof(BitsPerInt);
-  BitMaskSize = (FakeParticleCount / BitsPerInt) + 1;
+  BitMaskSize = static_cast<std::size_t>(FakeParticleCount / BitsPerInt) + 1;
 
   BitMask = new unsigned int[BitMaskSize];
   BitArray = new unsigned int[BitsPerInt];
 
-  for (i = 0; i < BitMaskSize; i++)
-    BitMask[i] = 0;
+  for (std::size_t ui = 0; ui < BitMaskSize; ui++)
+    BitMask[ui] = 0;
 
   BitArray[BitsPerInt - 1] = 1;
   BitMaskTrue = 1;
@@ -611,8 +613,8 @@ int main(int argc, char *argv[]) {
     BitMaskTrue = (BitMaskTrue | BitArray[i - 1]);
   }
 
-  for (i = 0; i < BitMaskSize; i++)
-    BitMask[i] = BitMaskTrue;
+  for (std::size_t ui = 0; ui < BitMaskSize; ui++)
+    BitMask[ui] = BitMaskTrue;
 
   hits = 0;  // count direct hits on grid boundaries
 

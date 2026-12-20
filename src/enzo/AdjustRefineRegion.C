@@ -148,7 +148,8 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
 #endif /* USE_MPI */
 
   int irand, threshold;
-  int nRemoveLast, nRemoveTotal, nRemoveCurrent, NumberToRemove;
+  PINT nRemoveLast, nRemoveTotal;
+  int nRemoveCurrent, NumberToRemove;
 
   nRemoveTotal = INT_UNDEFINED;
   ParticlesLeft = TotalNumberOfParticles;
