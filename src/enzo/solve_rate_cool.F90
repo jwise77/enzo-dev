@@ -202,8 +202,8 @@
     integer(kind=4) :: i, j, k, iter, nthreads
 !$  integer(kind=4), external :: enzo_omp_inner_threads
     integer(kind=4) :: clGridDim1, clGridDim2, clGridDim3, clGridDim4, clGridDim5
-    R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit, dx_cgs
-    real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel
+    R_PREC :: ttmin, dom, energy, comp1, comp2, olddtit
+    real(kind=real64) :: coolunit, dbase1, tbase1, xbase1, chunit, uvel, dx_cgs
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
                          eqt1, eqt2, eqtdef, dheq, heq, dlogtem
 
