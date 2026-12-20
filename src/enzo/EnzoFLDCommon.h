@@ -40,7 +40,7 @@ struct RadiationIntegrals {
 };
 
 inline Real IonizationThresholdHz(
-    Int species, const IonizationThresholds &thr = IonizationThresholds{}) noexcept {
+    int species, const IonizationThresholds &thr = IonizationThresholds{}) noexcept {
   switch (species) {
     case 0:
       return static_cast<Real>(thr.hnu0_HI * erg_eV / h_planck);
@@ -55,7 +55,7 @@ inline Real IonizationThresholdHz(
 
 // Photoionization cross section sigma(nu) [cm^2] for species 0 (HI), 1 (HeI), 2 (HeII).
 // Returns -1.0 if species is invalid or nu is below the ionization threshold.
-inline Real EvalCrossSection(Real nu, Int species,
+inline Real EvalCrossSection(Real nu, int species,
                              const IonizationThresholds &thr = IonizationThresholds{}) noexcept {
   const Real nu0 = IonizationThresholdHz(species, thr);
   if (nu0 <= static_cast<Real>(0.0) || nu < nu0) {
@@ -102,7 +102,7 @@ inline Real EvalCrossSection(Real nu, Int species,
 // Grey FLD assumed radiation energy spectrum sigma_E(nu).
 // Returns -1.0 if nu < nu0_HI.
 inline Real EvalRadiationSpectrum(
-    Real nu, Int ESpectrum, bool support_truncated_ricotti = false,
+    Real nu, int ESpectrum, bool support_truncated_ricotti = false,
     const IonizationThresholds &thr = IonizationThresholds{}) noexcept {
   const Real nu0 = IonizationThresholdHz(0, thr);
   if (nu < nu0) {
@@ -140,7 +140,7 @@ inline Real EvalRadiationSpectrum(
 // on the remapped interval x = nu0 / nu in [Llimit, Ulimit].
 // Returns true on success, false if spectrum or cross-section evaluation fails.
 template <typename SpectrumFn, typename CrossSectionFn>
-inline bool ComputeRadiationIntegrals(Int ESpectrum, bool support_extra_monochromatic,
+inline bool ComputeRadiationIntegrals(int ESpectrum, bool support_extra_monochromatic,
                                       SpectrumFn spectrum_fn, CrossSectionFn cross_section_fn,
                                       RadiationIntegrals &out,
                                       const IonizationThresholds &thr = IonizationThresholds{}) {
@@ -199,7 +199,7 @@ inline bool ComputeRadiationIntegrals(Int ESpectrum, bool support_extra_monochro
   const Real Llimit = std::pow(epsilon, static_cast<Real>(0.35));
   const Real Ulimit = static_cast<Real>(1.0) - std::pow(epsilon, static_cast<Real>(0.47));
 
-  auto integrate_band = [&](Real nu0, Int species, Real *sigE_acc, Real &sig_acc,
+  auto integrate_band = [&](Real nu0, int species, Real *sigE_acc, Real &sig_acc,
                             Real &signu_acc) -> bool {
     Real xr = Llimit;
     Real nu_r = nu0 / xr;
@@ -210,7 +210,7 @@ inline bool ComputeRadiationIntegrals(Int ESpectrum, bool support_extra_monochro
       return false;
     }
 
-    for (Int i = 1; i < 1000000000; ++i) {
+    for (int i = 1; i < 1000000000; ++i) {
       const Real xl = xr;
       xr = (xl + FreqH < Ulimit) ? (xl + FreqH) : Ulimit;
       const Real xm = static_cast<Real>(0.5) * (xl + xr);

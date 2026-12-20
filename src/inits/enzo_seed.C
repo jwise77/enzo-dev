@@ -7,7 +7,7 @@
 
 #include "macros_and_parameters.h"
 
-extern "C" void FORTRAN_NAME(ran1)(int *idim);
+extern "C" FLOAT FORTRAN_NAME(ran1)(int *idim);
 
 /*
   amd    trailing underscore_            nec    trailing underscore_

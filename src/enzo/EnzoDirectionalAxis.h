@@ -37,25 +37,25 @@ inline constexpr std::array<std::array<int, 2>, 3> kFaceTransverseAxes = {{
 
 inline constexpr std::array<char, 3> kDirChar = {'x', 'y', 'z'};
 
-inline constexpr Int cell_index_3d(Int i, Int j, Int k, Int nx, Int ny) noexcept {
+inline constexpr int cell_index_3d(int i, int j, int k, int nx, int ny) noexcept {
   return i + (j + k * ny) * nx;
 }
 
-inline constexpr std::array<Int, 3> strides_3d(Int nx, Int ny, Int rank) noexcept {
+inline constexpr std::array<int, 3> strides_3d(int nx, int ny, int rank) noexcept {
   return {
-      static_cast<Int>(1),
-      (rank > 1) ? nx : static_cast<Int>(0),
-      (rank > 2) ? static_cast<Int>(nx * ny) : static_cast<Int>(0),
+      static_cast<int>(1),
+      (rank > 1) ? nx : static_cast<int>(0),
+      (rank > 2) ? static_cast<int>(nx * ny) : static_cast<int>(0),
   };
 }
 
 // Pure-core strided 2nd-order discrete Laplacian stencil matching Grid_PoissonSolverCGA.C
 // (step = 1 for standard 7-point stencil; step = 2 for wide 2h stencil with 1/(4*h^2) weights).
 template <typename T, typename CoordT>
-inline void apply_strided_laplacian(const T *input, T *output, const Int dims[3], Int rank,
-                                    const CoordT cell_width[3], const Int start[3],
-                                    const Int end[3], Int step) noexcept {
-  const std::array<Int, 3> diff = strides_3d(dims[0], dims[1], rank);
+inline void apply_strided_laplacian(const T *input, T *output, const int dims[3], int rank,
+                                    const CoordT cell_width[3], const int start[3],
+                                    const int end[3], int step) noexcept {
+  const std::array<int, 3> diff = strides_3d(dims[0], dims[1], rank);
   const CoordT inv_step2 = static_cast<CoordT>(1) / static_cast<CoordT>(step * step);
   CoordT dx_inv2[3] = {static_cast<CoordT>(0), static_cast<CoordT>(0), static_cast<CoordT>(0)};
   dx_inv2[0] = (static_cast<CoordT>(1) / cell_width[0]) * (static_cast<CoordT>(1) / cell_width[0]) *
@@ -69,14 +69,14 @@ inline void apply_strided_laplacian(const T *input, T *output, const Int dims[3]
                  (static_cast<CoordT>(1) / cell_width[2]) * inv_step2;
   }
 
-  const Int s0 = step * diff[0];
-  const Int s1 = step * diff[1];
-  const Int s2 = step * diff[2];
+  const int s0 = step * diff[0];
+  const int s1 = step * diff[1];
+  const int s2 = step * diff[2];
 
-  for (Int k = start[2]; k <= end[2]; ++k) {
-    for (Int j = start[1]; j <= end[1]; ++j) {
-      for (Int i = start[0]; i <= end[0]; ++i) {
-        const Int idx = cell_index_3d(i, j, k, dims[0], dims[1]);
+  for (int k = start[2]; k <= end[2]; ++k) {
+    for (int j = start[1]; j <= end[1]; ++j) {
+      for (int i = start[0]; i <= end[0]; ++i) {
+        const int idx = cell_index_3d(i, j, k, dims[0], dims[1]);
         T val = static_cast<T>(0);
         val += input[idx + s0] * dx_inv2[0];
         val += input[idx - s0] * dx_inv2[0];

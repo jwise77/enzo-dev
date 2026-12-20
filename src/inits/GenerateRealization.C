@@ -204,8 +204,8 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
       Temp = ayed * GrowthFunction;
 
-      for (i = 0; i < size; i++)
-        ParticleField[i] *= Temp;
+      for (std::size_t idx = 0; idx < size; idx++)
+        ParticleField[idx] *= Temp;
 
       /* Remove subgrid particles if necessary (using temp field),
          and write out field. */
@@ -235,8 +235,8 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
       Temp = 1.0 / ayed;
 
-      for (i = 0; i < size; i++)
-        ParticleField[i] *= Temp;
+      for (std::size_t idx = 0; idx < size; idx++)
+        ParticleField[idx] *= Temp;
 
       //      ParticleOffset = (Parameters->ParticleRefinement ==
       //			  Parameters->GridRefinement       ) ? 0.5 : 0.0;
@@ -371,8 +371,8 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
                   Parameters->RandomNumberGenerator, 2);
 
     Temp = OmegaBaryonNow / OmegaMatterNow;
-    for (i = 0; i < size; i++)
-      GridField[i] = enzo::max(GridField[i] + 1.0, 0.1) * Temp;
+    for (std::size_t idx = 0; idx < size; idx++)
+      GridField[idx] = enzo::max(GridField[idx] + 1.0, 0.1) * Temp;
 
     WriteField(Parameters->Rank, Parameters->GridDims, GridField, Parameters->GridDensityName, 0, 1,
                Parameters->Rank, Parameters->TopGridStart, Parameters->TopGridEnd,
@@ -400,8 +400,8 @@ int GenerateRealization(parmstruct *Parameters, parmstruct *SubGridParameters) {
 
       Temp = ayed * GrowthFunction;
 
-      for (i = 0; i < size; i++)
-        GridField[i] *= Temp;
+      for (std::size_t idx = 0; idx < size; idx++)
+        GridField[idx] *= Temp;
 
       WriteField(Parameters->Rank, Parameters->GridDims, GridField, Parameters->GridVelocityName,
                  dim, 3, Parameters->Rank, Parameters->TopGridStart, Parameters->TopGridEnd,

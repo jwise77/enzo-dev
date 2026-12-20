@@ -1112,7 +1112,7 @@ def inspect_fortran(relpath):
             "-fno-second-underscore", "-ffixed-line-length-none", "-ffree-line-length-none",
             "-std=legacy", "-DCONFIG_BFLOAT_8", "-DCONFIG_PFLOAT_8",
             "-DUSE_MPI", "-DUSE_HDF5_GROUPS", "-DTRANSFER", "-DSAB",
-            "-Isrc/enzo", "-Isrc/inits",
+            "-Isrc/enzo", "-Isrc/inits", "-I/usr/include",
             relpath,
         ],
         cwd=repo_root,
@@ -1130,14 +1130,19 @@ def inspect_fortran(relpath):
         protos[sym] = (ret, args, relpath)
     return relpath, protos, ""
 
+fort_protos_by_dir = {"src/enzo": {}, "src/inits": {}, "tests/unit": {}}
 fort_protos = {}
 fort_errors = []
 with concurrent.futures.ThreadPoolExecutor(max_workers=njobs) as pool:
     for relpath, protos, err in pool.map(inspect_fortran, fort_files):
         if err:
             fort_errors.append((relpath, err))
+        top = "/".join(relpath.split("/")[:2])
+        bucket = fort_protos_by_dir.setdefault(top, {})
         for sym, info in protos.items():
             # Keep first definition; skip external helper duplicates like f_error
+            if sym not in bucket:
+                bucket[sym] = info
             if sym not in fort_protos:
                 fort_protos[sym] = info
 
@@ -1147,7 +1152,7 @@ if fort_errors:
 
 # Collect C++ extern "C" FORTRAN_NAME(...) declarations
 cpp_decl_re = re.compile(
-    r"\b([a-zA-Z_][a-zA-Z0-9_\s\*]*?)\s+FORTRAN_NAME\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\)\s*\(([^;{}]*)\)\s*;",
+    r'(?:^|\n)\s*(?:extern\s+"C"\s+|extern\s+)?(void|int|unsigned\s+int|long|long\s+long|float|double|long\s+double|Real|Coord|FLOAT|FortranCoord|PINT|std::int32_t|std::int64_t|enzo::Real|enzo::Coord|enzo::ParticleID)\s+FORTRAN_NAME\s*\(\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\)\s*\(([^;{}]*)\)\s*;',
     re.MULTILINE,
 )
 
@@ -1162,22 +1167,22 @@ for rel in cpp_files:
         continue
     if "FORTRAN_NAME" not in text:
         continue
-    # Strip C/C++ comments to avoid matching commented-out declarations
+    # Strip C/C++ comments and preprocessor directives to avoid matching calls or macros
     text = re.sub(r"//[^\n]*", "", text)
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    text = re.sub(r"^[ \t]*#[^\n]*", "", text, flags=re.MULTILINE)
+    top = "/".join(rel.split("/")[:2])
+    bucket = fort_protos_by_dir.get(top, {})
     for m in cpp_decl_re.finditer(text):
         ret_raw, sym_raw, args_raw = m.group(1), m.group(2), m.group(3)
         sym = sym_raw.lower()
-        if sym not in fort_protos:
+        info = bucket.get(sym) or fort_protos.get(sym)
+        if info is None:
             continue
         checked += 1
-        # Check for trailing return type / extern "C" prefix cleanup
-        ret_clean = re.sub(r'\bextern\s+"C"\b|\bextern\b', "", ret_raw).strip()
-        if not ret_clean:
-            continue
-        cpp_ret = norm_type(ret_clean)
+        cpp_ret = norm_type(ret_raw)
         cpp_args = [norm_type(a) for a in split_args(args_raw)]
-        fort_ret, fort_args, fort_file = fort_protos[sym]
+        fort_ret, fort_args, fort_file = info
         # Ignore benign trailing hidden char length args on Fortran side if C++ omits or passes int/size_t
         c_cmp = list(cpp_args)
         f_cmp = list(fort_args)
