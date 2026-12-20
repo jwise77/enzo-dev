@@ -69,10 +69,10 @@ PotBatchState &pot_batch_state() {
   return st;
 }
 
-bool compute_potential_overlap_box(grid *dst, grid *src,
-                                   const FLOAT EdgeOffset[MAX_DIMENSION], bool only_boundary,
-                                   int Start[MAX_DIMENSION], int Dim[MAX_DIMENSION],
-                                   int StartOther[MAX_DIMENSION], int OtherDim[MAX_DIMENSION]) {
+bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
+                                   bool only_boundary, int Start[MAX_DIMENSION],
+                                   int Dim[MAX_DIMENSION], int StartOther[MAX_DIMENSION],
+                                   int OtherDim[MAX_DIMENSION]) {
   const int rank = dst->GetGridRank();
   FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
   FLOAT OtherGridLeft[MAX_DIMENSION], OtherGridRight[MAX_DIMENSION];
@@ -244,8 +244,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
                                      bool use_fast_sib, LevelPotentialExchangePlan &plan) {
   plan = LevelPotentialExchangePlan{};
-  if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 ||
-      MetaData->TopGridRank != 3) {
+  if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 || MetaData->TopGridRank != 3) {
     return;
   }
 
@@ -313,15 +312,13 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                         static_cast<std::size_t>(Dim[1]) *
                                         static_cast<std::size_t>(Dim[2]);
               if (src_proc == MyProcessorNumber) {
-                send_by_peer[dst_proc].push_back({dst_proc, dst, src, Start[0], Start[1], Start[2],
-                                                  Dim[0], Dim[1], Dim[2], StartOther[0],
-                                                  StartOther[1], StartOther[2], OtherDim[0],
-                                                  OtherDim[1], elems});
+                send_by_peer[dst_proc].push_back(
+                    {dst_proc, dst, src, Start[0], Start[1], Start[2], Dim[0], Dim[1], Dim[2],
+                     StartOther[0], StartOther[1], StartOther[2], OtherDim[0], OtherDim[1], elems});
               } else if (dst_proc == MyProcessorNumber) {
-                recv_by_peer[src_proc].push_back({src_proc, dst, src, Start[0], Start[1], Start[2],
-                                                  Dim[0], Dim[1], Dim[2], StartOther[0],
-                                                  StartOther[1], StartOther[2], OtherDim[0],
-                                                  OtherDim[1], elems});
+                recv_by_peer[src_proc].push_back(
+                    {src_proc, dst, src, Start[0], Start[1], Start[2], Dim[0], Dim[1], Dim[2],
+                     StartOther[0], StartOther[1], StartOther[2], OtherDim[0], OtherDim[1], elems});
               }
             } else if (dst_proc == MyProcessorNumber) {
               Real *d_src = src->GetDevicePotentialField();

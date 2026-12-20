@@ -1020,7 +1020,8 @@ bool enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(HierarchyEn
       const auto *d_sp = spack.device_ptr(s_sp);
       const auto *d_spt = spack.device_ptr(s_spt);
       enzo::batch::for_each_tiled_batch<256>(
-          d_spt, h_send_ptiles.size(), [d_sp](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+          d_spt, h_send_ptiles.size(),
+          [d_sp](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
             const DppPairDesc pd = d_sp[desc_idx];
             const int pidx = static_cast<int>(pidx_i32);
             if (pidx < pd.npart) {

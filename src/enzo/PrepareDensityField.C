@@ -247,9 +247,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
 #ifndef BITWISE_IDENTICALITY
-      if (use_gpu_pdf &&
-          enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(Grids, StartGrid, EndGrid,
-                                                                          EvaluateTime)) {
+      if (use_gpu_pdf && enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(
+                             Grids, StartGrid, EndGrid, EvaluateTime)) {
         continue;
       }
 #endif
@@ -625,9 +624,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
 #if defined(FAST_SIB) && !defined(BITWISE_IDENTICALITY)
-      if (use_gpu_pdf &&
-          enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(Grids, StartGrid, EndGrid,
-                                                              SiblingList, MetaData, level, When)) {
+      if (use_gpu_pdf && enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(
+                             Grids, StartGrid, EndGrid, SiblingList, MetaData, level, When)) {
         continue;
       }
 #endif
@@ -922,9 +920,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
 #ifdef FAST_SIB
-      if (use_gpu_pdf &&
-          enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(Grids, StartGrid, EndGrid,
-                                                                          SiblingList, MetaData)) {
+      if (use_gpu_pdf && enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(
+                             Grids, StartGrid, EndGrid, SiblingList, MetaData)) {
         continue;
       }
 #endif
@@ -1146,8 +1143,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         }
       }
 #ifdef FAST_SIB
-      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                  true, pot_plan);
+      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, true,
+                                                  pot_plan);
 #else
       enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, nullptr, MetaData, false,
                                                   pot_plan);

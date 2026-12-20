@@ -121,7 +121,8 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
               }
             } else {
               if (dst->GetGridRank() != 3 || old_grids[og]->GetGridRank() != 3 ||
-                  dst->ReturnNumberOfBaryonFields() != old_grids[og]->ReturnNumberOfBaryonFields()) {
+                  dst->ReturnNumberOfBaryonFields() !=
+                      old_grids[og]->ReturnNumberOfBaryonFields()) {
                 all_gpu_xrank_ok = false;
               }
               if (src_proc == MyProcessorNumber || dst_proc == MyProcessorNumber) {

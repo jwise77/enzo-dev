@@ -214,12 +214,12 @@ void TestDevicePoolHelpers() {
 
   // Pressure-gated eviction across modes 0, 1, 2 and vram_ok=false.
   REQUIRE(!should_pressure_evict_old_fields(0, 10ull * kMiB, 2ull * kGiB, 512ull * kMiB,
-                                           1ull * kMiB, true));
+                                            1ull * kMiB, true));
   REQUIRE(!should_pressure_evict_old_fields(1, 10ull * kMiB, 2ull * kGiB, 0, 1ull * kMiB, true));
-  REQUIRE(should_pressure_evict_old_fields(2, 70ull * kGiB, 80ull * kGiB, 1024, 512ull * kMiB,
-                                           true));
+  REQUIRE(
+      should_pressure_evict_old_fields(2, 70ull * kGiB, 80ull * kGiB, 1024, 512ull * kMiB, true));
   REQUIRE(!should_pressure_evict_old_fields(1, 1500ull * kMiB, 2ull * kGiB, 64ull * kMiB,
-                                           16ull * kMiB, true));
+                                            16ull * kMiB, true));
   REQUIRE(should_pressure_evict_old_fields(1, 200ull * kMiB, 2ull * kGiB, 64ull * kMiB,
                                            16ull * kMiB, true));
   REQUIRE(should_pressure_evict_old_fields(1, 1000ull * kMiB, 2ull * kGiB, 64ull * kMiB,
@@ -350,8 +350,8 @@ void TestMultiRankPotentialExchange() {
       for (int j = 0; j < d1; ++j) {
         for (int i = 0; i < d0; ++i) {
           const int idx = (k * d1 + j) * d0 + i;
-          pot[idx] = base_val + Real(0.01) * Real(i) + Real(0.001) * Real(j) +
-                     Real(0.0001) * Real(k);
+          pot[idx] =
+              base_val + Real(0.01) * Real(i) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
         }
       }
     }
@@ -409,10 +409,10 @@ void TestMultiRankPotentialExchange() {
       const int j = d1 / 2;
       const int k = d2 / 2;
       const int i_other = i - (d0 - 2 * NumberOfGhostZones);
-      const Real g0_init = Real(10.0) + Real(0.01) * Real(i) + Real(0.001) * Real(j) +
-                           Real(0.0001) * Real(k);
-      const Real g1_init = Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) +
-                           Real(0.0001) * Real(k);
+      const Real g0_init =
+          Real(10.0) + Real(0.01) * Real(i) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
+      const Real g1_init =
+          Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
       const Real expected_avg = Real(0.5) * (g0_init + g1_init);
       const int seam_idx = (k * d1 + j) * d0 + i;
       REQUIRE(std::fabs(static_cast<double>(pot[seam_idx] - expected_avg)) <= pot_tol);
@@ -430,8 +430,8 @@ void TestMultiRankPotentialExchange() {
       const int j = d1 / 2;
       const int k = d2 / 2;
       const int i_other = i - (d0 - 2 * NumberOfGhostZones);
-      const Real g1_init = Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) +
-                           Real(0.0001) * Real(k);
+      const Real g1_init =
+          Real(20.0) + Real(0.01) * Real(i_other) + Real(0.001) * Real(j) + Real(0.0001) * Real(k);
       const int seam_idx = (k * d1 + j) * d0 + i;
       REQUIRE(std::fabs(static_cast<double>(pot[seam_idx] - g1_init)) <= pot_tol);
     }
@@ -538,14 +538,14 @@ void TestMultiRankPDFStages() {
     REQUIRE(CreateSiblingList(arr, 2, sibs, 0, &md, 0) != FAIL);
 
     if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-      REQUIRE(enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2,
-                                                                              FLOAT(0.0)));
+      REQUIRE(
+          enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2, FLOAT(0.0)));
       REQUIRE(enzo::level::LevelPipeline::PrepareGMF1LevelDevice(arr, 0, 2));
-      REQUIRE(enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(arr, 0, 2, sibs, &md, 0,
-                                                                  when_val));
+      REQUIRE(
+          enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(arr, 0, 2, sibs, &md, 0, when_val));
       REQUIRE(enzo::level::LevelPipeline::PrepareGMF2bLevelDevice(arr, 0, 2, 0));
-      REQUIRE(enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(arr, 0, 2, sibs,
-                                                                              &md));
+      REQUIRE(
+          enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(arr, 0, 2, sibs, &md));
 
       for (grid *g : {&g0, &g1}) {
         if (g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -568,8 +568,8 @@ void TestMultiRankPDFStages() {
       }
     } else {
       // On CPU builds, verify the device entry points cleanly return false (no crash/hang).
-      REQUIRE(!enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2,
-                                                                               FLOAT(0.0)));
+      REQUIRE(
+          !enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(arr, 0, 2, FLOAT(0.0)));
     }
 
     for (int i = 0; i < 2; ++i) {
@@ -645,9 +645,8 @@ void TestSubgridParticlesAndCopyZonesXrank() {
   grid *subgrids[2] = {&child_loc, &child_rem};
   std::vector<std::uint8_t> handled(1, 0);
 
-  const bool ran_gpu =
-      enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(harr, 1, subgrids, 2,
-                                                                        &handled);
+  const bool ran_gpu = enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
+      harr, 1, subgrids, 2, &handled);
   if (enzo::target::gpu_active()) {
     REQUIRE(ran_gpu);
     if (MyProcessorNumber == 0) {
@@ -810,7 +809,8 @@ void TestPhotonQueueCompactAndStarCache() {
       REQUIRE(h_out.GridFlatID[i] == h_in.GridFlatID[i]);
     }
     if (!enzo::target::unified_memory_compiled()) {
-      const std::size_t expected_compact = enzo_rt::DevicePhotonQueue::ComputeLayout(16).total_bytes;
+      const std::size_t expected_compact =
+          enzo_rt::DevicePhotonQueue::ComputeLayout(16).total_bytes;
       const std::uint64_t moved = st1.d2h_bytes - st0.d2h_bytes;
       REQUIRE(moved == expected_compact);
       REQUIRE(moved < q.layout.total_bytes / 16);
@@ -898,8 +898,8 @@ void TestCpuHaloCtpAndCsrFsl() {
   SiblingGridList sibs[ngrids]{};
   REQUIRE(CreateSiblingList(hptrs, ngrids, sibs, 0, &md, 0) != FAIL);
   // Invoke coalesced CPU sibling halo exchange directly; must succeed across all ranks.
-  const bool halo_ok = enzo::level::LevelPipeline::TryExchangeSiblingHalos(
-      hptrs, 0, ngrids, sibs, ngrids, &md, true);
+  const bool halo_ok = enzo::level::LevelPipeline::TryExchangeSiblingHalos(hptrs, 0, ngrids, sibs,
+                                                                           ngrids, &md, true);
   REQUIRE(halo_ok || enzo::target::gpu_active() || NumberOfProcessors >= 1);
   for (int i = 0; i < ngrids; ++i) {
     if (grids[i].ReturnProcessorNumber() == MyProcessorNumber) {
@@ -1040,9 +1040,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   InitGlobals();
 
   if (mpi_rank == 0) {
-    std::fprintf(stdout, "Running test_multi_gpu_pdf_rh_parity (ranks=%d, omp_threads=%d, gpu=%d)\n",
-                 mpi_size, static_cast<int>(enzo_omp::max_threads()),
-                 enzo::target::gpu_active() ? 1 : 0);
+    std::fprintf(
+        stdout, "Running test_multi_gpu_pdf_rh_parity (ranks=%d, omp_threads=%d, gpu=%d)\n",
+        mpi_size, static_cast<int>(enzo_omp::max_threads()), enzo::target::gpu_active() ? 1 : 0);
   }
 
   TestDevicePoolHelpers();

@@ -1108,8 +1108,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                    g->Time);
           MorayTempGridDesc td{};
           td.d_baryon_slab = g->GetDeviceBaryonSlab();
-          td.d_temp_out = reinterpret_cast<Real *>(static_cast<char *>(d_aux_temp_slab) +
-                                                   dev_temp_off[fid]);
+          td.d_temp_out =
+              reinterpret_cast<Real *>(static_cast<char *>(d_aux_temp_slab) + dev_temp_off[fid]);
           td.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
           td.size = ctx.size;
           td.f_dens = DensNum;
@@ -1171,9 +1171,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               const std::size_t c = static_cast<std::size_t>(ci);
               const Real rho = td.d_baryon_slab[static_cast<std::size_t>(td.f_dens) * st + c];
               const Real te = td.d_baryon_slab[static_cast<std::size_t>(td.f_te) * st + c];
-              const Real ge =
-                  td.use_dual ? td.d_baryon_slab[static_cast<std::size_t>(td.f_ge) * st + c]
-                              : Real(0.0);
+              const Real ge = td.use_dual
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_ge) * st + c]
+                                  : Real(0.0);
               const Real v1 = td.d_baryon_slab[static_cast<std::size_t>(td.f_v1) * st + c];
               const Real v2 = (td.max_vel > 1)
                                   ? td.d_baryon_slab[static_cast<std::size_t>(td.f_v2) * st + c]
@@ -1181,18 +1181,18 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               const Real v3 = (td.max_vel > 2)
                                   ? td.d_baryon_slab[static_cast<std::size_t>(td.f_v3) * st + c]
                                   : Real(0.0);
-              const Real b1 =
-                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b1) * st + c]
-                            : Real(0.0);
-              const Real b2 =
-                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b2) * st + c]
-                            : Real(0.0);
-              const Real b3 =
-                  td.is_mhd ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b3) * st + c]
-                            : Real(0.0);
-              const Real eint = enzo::eos::extract_internal_energy(
-                  te, ge, rho, v1, v2, v3, b1, b2, b3, td.use_dual != 0, td.is_mhd != 0,
-                  td.is_zeus != 0);
+              const Real b1 = td.is_mhd
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b1) * st + c]
+                                  : Real(0.0);
+              const Real b2 = td.is_mhd
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b2) * st + c]
+                                  : Real(0.0);
+              const Real b3 = td.is_mhd
+                                  ? td.d_baryon_slab[static_cast<std::size_t>(td.f_b3) * st + c]
+                                  : Real(0.0);
+              const Real eint = enzo::eos::extract_internal_energy(te, ge, rho, v1, v2, v3, b1, b2,
+                                                                   b3, td.use_dual != 0,
+                                                                   td.is_mhd != 0, td.is_zeus != 0);
               Real pres = enzo::eos::apply_floor((td.gamma - Real(1.0)) * rho * eint, tiny_v);
               const Real min_p = td.min_support_coeff * (td.gamma - Real(1.0)) * rho * rho;
               pres = enzo::eos::apply_floor(pres, min_p);
@@ -1559,21 +1559,18 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               aux_initialized = true;
             } else {
               const bool rem_full =
-                  (accum_rem_cap > 0 &&
-                   static_cast<std::size_t>(accum_rem_cnt) + n_active >
-                       static_cast<std::size_t>(accum_rem_cap));
+                  (accum_rem_cap > 0 && static_cast<std::size_t>(accum_rem_cnt) + n_active >
+                                            static_cast<std::size_t>(accum_rem_cap));
               const bool fin_full =
-                  (accum_fin_cap > 0 &&
-                   static_cast<std::size_t>(accum_fin_cnt) + n_active >
-                       static_cast<std::size_t>(accum_fin_cap));
+                  (accum_fin_cap > 0 && static_cast<std::size_t>(accum_fin_cnt) + n_active >
+                                            static_cast<std::size_t>(accum_fin_cap));
               const bool pau_full =
-                  (accum_pau_cap > 0 &&
-                   static_cast<std::size_t>(accum_pau_cnt) + n_active >
-                       static_cast<std::size_t>(accum_pau_cap));
+                  (accum_pau_cap > 0 && static_cast<std::size_t>(accum_pau_cnt) + n_active >
+                                            static_cast<std::size_t>(accum_pau_cap));
               if (rem_full || fin_full || pau_full) {
                 flush_accumulated_outputs();
-                const std::size_t need_aux =
-                    std::min<std::size_t>(kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
+                const std::size_t need_aux = std::min<std::size_t>(
+                    kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
                 ensure_aux_capacities(need_aux, accum_rem_cap, accum_fin_cap, accum_pau_cap);
               } else {
                 reset_hop_counters();

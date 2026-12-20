@@ -67,11 +67,10 @@ int DepositBaryons(HierarchyEntry *Grid, FLOAT When) {
      (sending any cross-rank descendants serially on the master thread first). */
 
   if (Grid->NextGridNextLevel != NULL) {
-    const bool can_parallel_desc =
-        (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
-         (CommunicationDirection == COMMUNICATION_SEND ||
-          CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
-         enzo_omp::inner_threads() > 1 && !enzo_omp::in_parallel());
+    const bool can_parallel_desc = (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+                                    (CommunicationDirection == COMMUNICATION_SEND ||
+                                     CommunicationDirection == COMMUNICATION_SEND_RECEIVE) &&
+                                    enzo_omp::inner_threads() > 1 && !enzo_omp::in_parallel());
     if (can_parallel_desc) {
       std::vector<HierarchyEntry *> local_desc;
       std::vector<HierarchyEntry *> remote_desc;

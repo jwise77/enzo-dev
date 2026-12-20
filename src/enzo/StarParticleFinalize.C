@@ -75,8 +75,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
 
-  if (AllStars != NULL || NumberOfStarParticles != prev_nsp ||
-      NumberOfOtherParticles != prev_nop) {
+  if (AllStars != NULL || NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop) {
     enzo::stars::InvalidateStarCache();
   }
 

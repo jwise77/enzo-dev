@@ -122,8 +122,7 @@ int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
   return SUCCESS;
 }
 
-int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids,
-                               int NumberOfGrids) {
+int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, int NumberOfGrids) {
   if (Mesh == NULL || Grids == NULL || NumberOfGrids <= 0) {
     return SUCCESS;
   }
@@ -166,8 +165,8 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids,
     int inside = 1;
     for (int dim = 0; dim < rank; ++dim) {
       FLOAT Left = gd->ReturnGravitatingMassFieldLeftEdge(dim);
-      FLOAT Right =
-          Left + gd->ReturnGravitatingMassFieldCellSize() * gd->ReturnGravitatingMassFieldDimension(dim);
+      FLOAT Right = Left + gd->ReturnGravitatingMassFieldCellSize() *
+                               gd->ReturnGravitatingMassFieldDimension(dim);
       if (Left < Mesh->LeftEdge[dim] && Mesh->BoundaryType[dim] != periodic) {
         Left = Mesh->LeftEdge[dim];
         outside = 1;

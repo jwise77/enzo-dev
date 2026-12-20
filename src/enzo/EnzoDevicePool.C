@@ -913,11 +913,12 @@ std::size_t compute_adaptive_pool_cap(std::size_t free_bytes, std::size_t total_
   if (total_bytes == 0) {
     return 4096ull * kMiB;
   }
-  const std::size_t ten_pct = std::clamp<std::size_t>(total_bytes / 10u, 256ull * kMiB,
-                                                      8192ull * kMiB);
+  const std::size_t ten_pct =
+      std::clamp<std::size_t>(total_bytes / 10u, 256ull * kMiB, 8192ull * kMiB);
   const std::size_t half_free = free_bytes / 2u;
   const std::size_t raw = std::min(ten_pct, half_free);
-  const std::size_t floored = std::max<std::size_t>(raw, std::min<std::size_t>(64ull * kMiB, half_free));
+  const std::size_t floored =
+      std::max<std::size_t>(raw, std::min<std::size_t>(64ull * kMiB, half_free));
   return (floored / kMiB) * kMiB;
 }
 
@@ -992,15 +993,15 @@ bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept {
   }
   const std::uint64_t win_bytes = in.win_h2d_bytes + in.win_d2h_bytes;
   const double win_xfer_s = in.win_h2d_s + in.win_d2h_s;
-  const bool pct_hit = (in.warn_pct_threshold > 0.0 && in.window_wall_s > 0.0 &&
-                        win_bytes >= kMiB &&
-                        (100.0 * win_xfer_s / in.window_wall_s) >= in.warn_pct_threshold);
-  const std::size_t usable_vram =
-      (in.vram_info_valid && in.vram_initial_free_bytes > 0)
-          ? in.vram_initial_free_bytes
-          : (in.vram_info_valid ? in.vram_total_bytes : 0);
-  const bool churn_hit = (usable_vram > 0 && win_bytes > 2u * static_cast<std::uint64_t>(usable_vram) &&
-                          in.win_evictions > 0);
+  const bool pct_hit =
+      (in.warn_pct_threshold > 0.0 && in.window_wall_s > 0.0 && win_bytes >= kMiB &&
+       (100.0 * win_xfer_s / in.window_wall_s) >= in.warn_pct_threshold);
+  const std::size_t usable_vram = (in.vram_info_valid && in.vram_initial_free_bytes > 0)
+                                      ? in.vram_initial_free_bytes
+                                      : (in.vram_info_valid ? in.vram_total_bytes : 0);
+  const bool churn_hit =
+      (usable_vram > 0 && win_bytes > 2u * static_cast<std::uint64_t>(usable_vram) &&
+       in.win_evictions > 0);
   const bool uvm_hit = (in.win_managed_fallbacks > 0);
   return pct_hit || churn_hit || uvm_hit;
 }
@@ -1019,12 +1020,9 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
           ? (100.0 * static_cast<double>(in.cum.dev_pool_hits) / static_cast<double>(dev_tot))
           : 0.0;
   const double win_xfer_s = in.win_h2d_s + in.win_d2h_s;
-  const double xfer_pct =
-      (in.window_wall_s > 0.0) ? (100.0 * win_xfer_s / in.window_wall_s) : 0.0;
+  const double xfer_pct = (in.window_wall_s > 0.0) ? (100.0 * win_xfer_s / in.window_wall_s) : 0.0;
   const double est_slowdown =
-      (in.window_wall_s > 0.0)
-          ? (1.0 / std::max(1.0 - win_xfer_s / in.window_wall_s, 0.05))
-          : 1.0;
+      (in.window_wall_s > 0.0) ? (1.0 / std::max(1.0 - win_xfer_s / in.window_wall_s, 0.05)) : 1.0;
   const double win_h2d_gbs =
       (in.win_h2d_s > 0.0) ? (static_cast<double>(in.win_h2d_bytes) * kInvGB / in.win_h2d_s) : 0.0;
   const double win_d2h_gbs =
@@ -1044,9 +1042,8 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
                  in.win_groups[g].h2d_bytes, in.win_groups[g].d2h_bytes,
                  in.win_groups[g].h2d_calls + in.win_groups[g].d2h_calls};
   }
-  std::sort(ranked.begin(), ranked.end(), [](const GrpEntry &a, const GrpEntry &b) {
-    return a.total_bytes > b.total_bytes;
-  });
+  std::sort(ranked.begin(), ranked.end(),
+            [](const GrpEntry &a, const GrpEntry &b) { return a.total_bytes > b.total_bytes; });
 
   char top_grp_buf[256];
   std::size_t tg_off = 0;
@@ -1055,11 +1052,11 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
     if (ranked[k].total_bytes == 0 || tg_off >= sizeof(top_grp_buf)) {
       break;
     }
-    const int n = std::snprintf(
-        top_grp_buf + tg_off, sizeof(top_grp_buf) - tg_off,
-        "%s%s(%.1f MiB, %llu calls)", (k > 0) ? ", " : "", kTransferGroupNames[ranked[k].idx],
-        static_cast<double>(ranked[k].total_bytes) * kInvMiB,
-        static_cast<unsigned long long>(ranked[k].calls));
+    const int n = std::snprintf(top_grp_buf + tg_off, sizeof(top_grp_buf) - tg_off,
+                                "%s%s(%.1f MiB, %llu calls)", (k > 0) ? ", " : "",
+                                kTransferGroupNames[ranked[k].idx],
+                                static_cast<double>(ranked[k].total_bytes) * kInvMiB,
+                                static_cast<unsigned long long>(ranked[k].calls));
     if (n <= 0) {
       break;
     }
@@ -1069,11 +1066,10 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
     std::snprintf(top_grp_buf, sizeof(top_grp_buf), "none");
   }
 
-  const std::size_t os_reserved =
-      (in.vram_info_valid && in.vram_initial_free_bytes > 0 &&
-       in.vram_total_bytes >= in.vram_initial_free_bytes)
-          ? (in.vram_total_bytes - in.vram_initial_free_bytes)
-          : 0;
+  const std::size_t os_reserved = (in.vram_info_valid && in.vram_initial_free_bytes > 0 &&
+                                   in.vram_total_bytes >= in.vram_initial_free_bytes)
+                                      ? (in.vram_total_bytes - in.vram_initial_free_bytes)
+                                      : 0;
   const char *tag = in.final_summary ? "FINAL" : "WINDOW";
   std::size_t off = 0;
   auto append = [&](const char *fmt, ...) {
@@ -1089,9 +1085,8 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
     }
   };
 
-  append(
-      "[OMP_GPU_WARN] Rank %d excessive host-device swapping detected (%s, wall=%.3f s):\n",
-      in.mpi_rank, tag, in.window_wall_s);
+  append("[OMP_GPU_WARN] Rank %d excessive host-device swapping detected (%s, wall=%.3f s):\n",
+         in.mpi_rank, tag, in.window_wall_s);
   if (in.vram_info_valid) {
     append(
         "  [1/3 Memory] VRAM total=%.1f MiB, free=%.1f MiB, os/display_reserved=%.1f MiB | "
@@ -1127,11 +1122,10 @@ bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
         static_cast<double>(in.host_total_bytes) * kInvMiB,
         static_cast<double>(in.host_avail_bytes) * kInvMiB);
   } else {
-    append(
-        "               HostPool live=%.1f MiB, peak=%.1f MiB | PinnedHost peak=%.1f MiB\n",
-        static_cast<double>(in.cum.host_live_bytes) * kInvMiB,
-        static_cast<double>(in.cum.host_peak_bytes) * kInvMiB,
-        static_cast<double>(in.cum.host_pinned_peak_bytes) * kInvMiB);
+    append("               HostPool live=%.1f MiB, peak=%.1f MiB | PinnedHost peak=%.1f MiB\n",
+           static_cast<double>(in.cum.host_live_bytes) * kInvMiB,
+           static_cast<double>(in.cum.host_peak_bytes) * kInvMiB,
+           static_cast<double>(in.cum.host_pinned_peak_bytes) * kInvMiB);
   }
   append(
       "  [2/3 Traffic] Window H2D=%.2f MiB (%llu calls, %.1f ms, %.2f GB/s) | "
@@ -1230,8 +1224,7 @@ bool check_vram_swap_warning(double window_wall_s, bool final_summary, int mpi_r
     const auto now = std::chrono::steady_clock::now();
     std::lock_guard<std::mutex> lock(ms.mtx);
     if (ms.has_emitted_mid_run && min_interval > 0.0) {
-      const double elapsed =
-          std::chrono::duration<double>(now - ms.last_warn_tp).count();
+      const double elapsed = std::chrono::duration<double>(now - ms.last_warn_tp).count();
       if (elapsed < min_interval) {
         return false;
       }

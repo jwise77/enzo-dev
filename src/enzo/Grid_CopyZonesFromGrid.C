@@ -230,9 +230,8 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
 
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
-    if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 ||
-        dst->GridRank != 3 || src->GridRank != 3 ||
-        dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
+    if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 || dst->GridRank != 3 ||
+        src->GridRank != 3 || dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
         src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
       return false;
     }
@@ -288,8 +287,9 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     const std::size_t elems = box * static_cast<std::size_t>(nbf);
     if (elems == 0)
       continue;
-    RawXrankCopy rc{src, dst, StartOther[0], StartOther[1], StartOther[2], Start[0], Start[1],
-                    Start[2], Dim[0], Dim[1], Dim[2], nbf, elems, 0};
+    RawXrankCopy rc{src,      dst,      StartOther[0], StartOther[1], StartOther[2], Start[0],
+                    Start[1], Start[2], Dim[0],        Dim[1],        Dim[2],        nbf,
+                    elems,    0};
     if (sp == MyProcessorNumber) {
       send_by_peer[dp].push_back(rc);
     } else {
@@ -371,17 +371,17 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
   Real *h_send = (send_bytes > 0)
                      ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(send_bytes))
                      : nullptr;
-  Real *d_send = (send_bytes > 0)
-                     ? (usm ? h_send
-                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
-                     : nullptr;
+  Real *d_send =
+      (send_bytes > 0)
+          ? (usm ? h_send : static_cast<Real *>(enzo::device_pool::alloc_device_slab(send_bytes)))
+          : nullptr;
   Real *h_recv = (recv_bytes > 0)
                      ? static_cast<Real *>(enzo::device_pool::alloc_host_slab(recv_bytes))
                      : nullptr;
-  Real *d_recv = (recv_bytes > 0)
-                     ? (usm ? h_recv
-                            : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
-                     : nullptr;
+  Real *d_recv =
+      (recv_bytes > 0)
+          ? (usm ? h_recv : static_cast<Real *>(enzo::device_pool::alloc_device_slab(recv_bytes)))
+          : nullptr;
 
   constexpr int kCopyOldTag = MPI_SENDREGION_TAG + 81;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();

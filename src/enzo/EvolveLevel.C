@@ -434,9 +434,9 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device) {
     std::size_t free_bytes = 0, total_bytes = 0;
     const bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
-    if (!enzo::device_pool::should_pressure_evict_old_fields(
-            evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
-            env_low_water_mb)) {
+    if (!enzo::device_pool::should_pressure_evict_old_fields(evict_mode, free_bytes, total_bytes,
+                                                             resident_bytes, min_level_bytes,
+                                                             vram_ok, env_low_water_mb)) {
       return;
     }
   }

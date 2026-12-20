@@ -218,7 +218,8 @@ int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int T
       grid_move_off[static_cast<std::size_t>(g)] = TotalNumberToMove;
       TotalNumberToMove += grid_move_cnt[static_cast<std::size_t>(g)];
       for (proc = 0; proc < NumberOfProcessors; proc++) {
-        NumberToMove[proc] += per_grid_proc_cnt[static_cast<std::size_t>(g)][static_cast<std::size_t>(proc)];
+        NumberToMove[proc] +=
+            per_grid_proc_cnt[static_cast<std::size_t>(g)][static_cast<std::size_t>(proc)];
       }
     }
     if (TotalNumberToMove > 0) {
