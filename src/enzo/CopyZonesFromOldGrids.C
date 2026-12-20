@@ -131,6 +131,14 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
             }
           }
         }
+#ifdef USE_MPI
+        if (NumberOfProcessors > 1) {
+          int loc_ok = all_gpu_xrank_ok ? 1 : 0;
+          int glob_ok = loc_ok;
+          MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+          all_gpu_xrank_ok = (glob_ok != 0);
+        }
+#endif
         if (all_gpu_xrank_ok) {
           used_gpu_xrank_copy = true;
           grid::CopyZonesFromOldGridsXrankBatchDevice(

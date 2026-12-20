@@ -437,8 +437,11 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                      plan.max_recv_shell, &flat_recv_offs, &plan.recv_ov_buf_off);
 }
 
-int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
-                                         Real *h_send, Real *d_send, Real *h_recv, Real *d_recv) {
+int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg,
+                                         [[maybe_unused]] int level, [[maybe_unused]] Real *h_send,
+                                         [[maybe_unused]] Real *d_send,
+                                         [[maybe_unused]] Real *h_recv,
+                                         [[maybe_unused]] Real *d_recv) {
 #ifdef USE_MPI
   constexpr int kPotFaceTag = MPI_SENDREGION_TAG + 74;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
@@ -571,11 +574,6 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     }
   }
 #else
-  (void)level;
-  (void)h_send;
-  (void)d_send;
-  (void)h_recv;
-  (void)d_recv;
   if (!plan.local_dests.empty()) {
     ApplyPotentialBatchDevice(plan.local_dests.data(), static_cast<int>(plan.local_dests.size()),
                               plan.local_overlaps.data(),

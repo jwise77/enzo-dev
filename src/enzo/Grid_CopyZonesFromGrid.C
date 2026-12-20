@@ -222,12 +222,13 @@ struct CopyZoneBoxDesc {
 }  // namespace
 
 int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs, int local_count,
-                                                const LocalCopyPair *remote_pairs,
-                                                int remote_count) {
+                                                [[maybe_unused]] const LocalCopyPair *remote_pairs,
+                                                [[maybe_unused]] int remote_count) {
   if (!enzo::target::gpu_active()) {
     return CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }
 
+#ifdef USE_MPI
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
     if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 || dst->GridRank != 3 ||
@@ -265,7 +266,6 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     return true;
   };
 
-#ifdef USE_MPI
   std::map<int, std::vector<RawXrankCopy>> send_by_peer;
   std::map<int, std::vector<RawXrankCopy>> recv_by_peer;
 
@@ -512,9 +512,6 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
   if (h_recv != nullptr)
     enzo::device_pool::free_host_slab(h_recv, recv_bytes);
 #else
-  (void)remote_pairs;
-  (void)remote_count;
-  (void)compute_cz_geom;
   if (local_count > 0 && local_pairs != NULL) {
     CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
   }

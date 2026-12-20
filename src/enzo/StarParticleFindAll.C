@@ -170,9 +170,8 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 #ifdef USE_MPI
     if (!can_create_star_objs && NumberOfProcessors > 1) {
       int local_has = any_existing_stars ? 1 : 0;
-      int global_has = local_has;
+      [[maybe_unused]] int global_has = local_has;
       MPI_Allreduce(&local_has, &global_has, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-      (void)global_has;
     }
 #endif
     const int nloc_all = static_cast<int>(all_local_grids.size());
