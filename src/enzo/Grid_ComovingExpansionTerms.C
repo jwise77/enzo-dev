@@ -43,12 +43,6 @@ extern "C" void FORTRAN_NAME(expand_terms)(int *rank, int *isize, int *idual, Re
                                            Real *ge, Real *u, Real *v, Real *w, Real *dold,
                                            Real *eold, Real *geold, Real *uold, Real *vold,
                                            Real *wold, int *icr, Real *ecr, Real *ecrold);
-extern "C" void FORTRAN_NAME(expand_mhd_terms)(int *rank, int *isize, int *idual, Real *coef,
-                                               int *imethod, Real *gamma, Real *p, Real *pdual,
-                                               Real *d, Real *e, Real *ge, Real *u, Real *v,
-                                               Real *w, Real *bx, Real *by, Real *bz, Real *dold,
-                                               Real *eold, Real *geold, Real *uold, Real *vold,
-                                               Real *wold, Real *bxold, Real *byold, Real *bzold);
 
 namespace {
 
@@ -324,24 +318,6 @@ int grid::ComovingExpansionTerms() {
     this->ComputePressure(PressureTime, Pressure);
 
     /* Call fortran routine to do the real work. */
-    /*
-    if (HydroMethod == MHD_RK) 
-      FORTRAN_NAME(expand_mhd_terms)(
-				 &GridRank, &size, & DualEnergyFormalism, &Coefficient, 
-				 (int*) &HydroMethod, &Gamma,
-				 Pressure, PressureDual,
-				 BaryonField[DensNum], BaryonField[TENum], 
-				 BaryonField[GENum], BaryonField[Vel1Num], 
-				 BaryonField[Vel2Num], BaryonField[Vel3Num],
-				 BaryonField[B1Num], 
-				 BaryonField[B2Num], BaryonField[B3Num],
-				 OldBaryonField[DensNum], OldBaryonField[TENum], 
-				 OldBaryonField[GENum], OldBaryonField[Vel1Num], 
-				 OldBaryonField[Vel2Num], OldBaryonField[Vel3Num],
-				 OldBaryonField[B1Num], 
-				 OldBaryonField[B2Num], OldBaryonField[B3Num]);
-    else 
-    */
     FORTRAN_NAME(expand_terms)(
         &GridRank, &size, &DualEnergyFormalism, &Coefficient, (int *)&HydroMethod, &Gamma, Pressure,
         BaryonField[DensNum], BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num],

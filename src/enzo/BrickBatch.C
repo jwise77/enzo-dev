@@ -572,15 +572,135 @@ void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool 
   ExecuteHaloTransfer<HaloTransferMode::kLocalD2D>(h_blocks, num_blocks, nullptr, on_device);
 }
 
-int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                  SiblingGridList SiblingList[], int NumberOfGrids,
-                                  TopGridData *MetaData, bool use_fast_sib, int level) {
-  const bool on_dev = enzo::target::gpu_active();
+namespace {
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_blocks,
+                                        std::uint8_t *dep_tok) noexcept {
+  if (num_blocks <= 0 || d_blocks == nullptr || dep_tok == nullptr) {
+    return;
+  }
+  const int dev = enzo::target::target_device();
+  constexpr int kHaloTPB = 256;
+  const std::int64_t total_threads =
+      static_cast<std::int64_t>(num_blocks) * static_cast<std::int64_t>(kHaloTPB);
+#pragma omp target teams distribute parallel for num_teams(num_blocks) num_threads(kHaloTPB)   \
+    thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev) is_device_ptr(d_blocks) \
+    firstprivate(num_blocks, total_threads) nowait                                             \
+    depend(inout : *dep_tok)
+  for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
+    const int b = static_cast<int>(raw_id / kHaloTPB);
+    const std::uint32_t tid =
+        static_cast<std::uint32_t>(raw_id - static_cast<std::int64_t>(b) * kHaloTPB);
+    if (b >= num_blocks) {
+      continue;
+    }
+    const HaloCopyBlock blk = d_blocks[b];
+    const std::uint32_t d0 = static_cast<std::uint32_t>(blk.dim0);
+    const std::uint32_t plane = d0 * static_cast<std::uint32_t>(blk.dim1);
+    const std::uint32_t reg_sz = plane * static_cast<std::uint32_t>(blk.dim2);
+    const int nf = blk.num_fields;
+    const std::size_t sstride = static_cast<std::size_t>(blk.src_stride);
+    const std::size_t dstride = static_cast<std::size_t>(blk.dst_stride);
+    const Real *src_slab = blk.src_slab;
+    Real *dst_slab = blk.dst_slab;
+    for (std::uint32_t cell = tid; cell < reg_sz; cell += static_cast<std::uint32_t>(kHaloTPB)) {
+      std::uint32_t i = 0;
+      std::uint32_t j = 0;
+      std::uint32_t k = 0;
+      enzo::geo::unflatten_3d_plane(cell, d0, plane, i, j, k);
+      const std::size_t scell = enzo::geo::grid_offset_3d(
+          static_cast<int>(i) + blk.src_start0, static_cast<int>(j) + blk.src_start1,
+          static_cast<int>(k) + blk.src_start2, blk.src_dim0, blk.src_dim1);
+      const std::size_t dcell = enzo::geo::grid_offset_3d(
+          static_cast<int>(i) + blk.dst_start0, static_cast<int>(j) + blk.dst_start1,
+          static_cast<int>(k) + blk.dst_start2, blk.dst_dim0, blk.dst_dim1);
+      for (int f = 0; f < nf; ++f) {
+        dst_slab[static_cast<std::size_t>(f) * dstride + dcell] =
+            src_slab[static_cast<std::size_t>(f) * sstride + scell];
+      }
+    }
+  }
+}
+#endif
+
+struct SiblingHaloSessionImpl {
+  bool active = false;
+  bool on_dev = false;
+  bool async_local_pending = false;
+  std::uint8_t local_dep_tok = 0;
+  int level = 0;
+  enzo::target::FieldGroupIndex xfer_grp = enzo::target::FieldGroupIndex::kBaryons;
+  std::vector<HaloCopyBlock> local_blocks;
+  HaloCopyBlock *d_local_blocks = nullptr;
+  std::size_t local_blocks_bytes = 0;
+#ifdef USE_MPI
+  std::vector<HaloCopyBlock> recv_blocks;
+  enzo::mpi::SendRecvSlabPair<Real> send_slab{0, false};
+  enzo::mpi::SendRecvSlabPair<Real> recv_slab{0, false};
+  std::vector<MPI_Request> requests;
+#endif
+
+  void release() noexcept {
+    if (d_local_blocks != nullptr) {
+      enzo::device_pool::free_device_slab(d_local_blocks, local_blocks_bytes);
+      d_local_blocks = nullptr;
+      local_blocks_bytes = 0;
+    }
+    local_blocks.clear();
+#ifdef USE_MPI
+    recv_blocks.clear();
+    requests.clear();
+    send_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
+    recv_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
+#endif
+    async_local_pending = false;
+    active = false;
+  }
+};
+
+}  // namespace
+
+SiblingHaloSession::~SiblingHaloSession() noexcept {
+  release();
+}
+
+void SiblingHaloSession::release() noexcept {
+  if (impl_ != nullptr) {
+    auto *p = static_cast<SiblingHaloSessionImpl *>(impl_);
+    p->release();
+    delete p;
+    impl_ = nullptr;
+  }
+}
+
+bool SiblingHaloSession::has_inflight_mpi() const noexcept {
+#ifdef USE_MPI
+  if (impl_ != nullptr) {
+    const auto *p = static_cast<const SiblingHaloSessionImpl *>(impl_);
+    return p->active && !p->requests.empty();
+  }
+#endif
+  return false;
+}
+
+int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                              SiblingGridList SiblingList[], int NumberOfGrids,
+                              TopGridData *MetaData, bool use_fast_sib, int level,
+                              [[maybe_unused]] bool async_local_d2d) {
+  release();
+  auto *st = new SiblingHaloSessionImpl();
+  impl_ = st;
+  st->active = true;
+  st->on_dev = enzo::target::gpu_active();
+  st->level = level;
+
+  const bool on_dev = st->on_dev;
   const bool accel_hack =
       (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL &&
        Grids[StartGrid]->GridData->AccelerationHack != FALSE);
   const std::uint32_t fg_mask = accel_hack ? enzo::target::kAccel : enzo::target::kBaryons;
-  [[maybe_unused]] const auto xfer_grp =
+  st->xfer_grp =
       accel_hack ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
   auto get_slab = [&](grid *g) -> Real * {
     if (accel_hack) {
@@ -653,7 +773,6 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
     }
   }
 
-  // Ensure all participating local grids have valid slab residency before packing/copying.
   for (grid *g : read_grids) {
     if (write_grids.find(g) != write_grids.end()) {
       continue;
@@ -672,16 +791,14 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
     }
   }
 
-  // Bind final slab pointers for local D2D blocks.
-  std::vector<HaloCopyBlock> local_blocks;
-  local_blocks.reserve(local_pending.size());
+  st->local_blocks.reserve(local_pending.size());
   for (auto &pl : local_pending) {
     pl.blk.src_slab = get_slab(pl.src);
     pl.blk.dst_slab = get_slab(pl.dst);
     pl.blk.src_stride = get_stride(pl.src);
     pl.blk.dst_stride = get_stride(pl.dst);
     if (pl.blk.src_slab != nullptr && pl.blk.dst_slab != nullptr) {
-      local_blocks.push_back(pl.blk);
+      st->local_blocks.push_back(pl.blk);
     }
   }
 
@@ -689,7 +806,6 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
   constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
 
-  // Build flat peer super-buffer layouts.
   struct PeerSpan {
     int peer = 0;
     std::size_t offset = 0;
@@ -715,7 +831,6 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
   }
 
   std::vector<PeerSpan> recv_spans;
-  std::vector<HaloCopyBlock> recv_blocks;
   std::size_t total_recv_elems = 0;
   for (auto &kv : recv_by_peer) {
     const std::size_t peer_off = total_recv_elems;
@@ -727,50 +842,94 @@ int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int En
       }
       pr.blk.buf_offset = total_recv_elems;
       total_recv_elems += pr.blk.total_elems;
-      recv_blocks.push_back(pr.blk);
+      st->recv_blocks.push_back(pr.blk);
     }
     recv_spans.push_back({static_cast<int>(kv.first), peer_off, total_recv_elems - peer_off});
   }
 
-  enzo::mpi::SendRecvSlabPair<Real> send_slab(total_send_elems, on_dev);
-  enzo::mpi::SendRecvSlabPair<Real> recv_slab(total_recv_elems, on_dev);
-  std::vector<MPI_Request> requests;
+  st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, on_dev);
+  st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
 
-  // 1) Pack all outgoing O(n_cell^2) surface halos in 1 batched launch, stage D2H if needed.
   if (!send_blocks.empty()) {
-    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()), send_slab.device_ptr(),
-                   on_dev);
-    send_slab.sync_d2h(0, xfer_grp);
+    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                   st->send_slab.device_ptr(), on_dev);
+    st->send_slab.sync_d2h(0, st->xfer_grp);
   }
 
-  // 2) Post coalesced MPI-3 neighborhood exchange (MPI_Ineighbor_alltoallv).
   enzo::mpi::exchange_peer_spans_collective_async(
       enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kSiblingHalo, level),
-      send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(), recv_spans, mpi_real, kCoalescedHaloTag,
-      MPI_COMM_WORLD, requests);
+      st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
+      kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+#endif
 
-  // 3) Overlap batched local D2D sibling halo copies while MPI super-buffers are in flight.
-  if (!local_blocks.empty()) {
-    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
+  if (!st->local_blocks.empty()) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (async_local_d2d && on_dev) {
+      st->local_blocks_bytes = st->local_blocks.size() * sizeof(HaloCopyBlock);
+      st->d_local_blocks = static_cast<HaloCopyBlock *>(
+          enzo::device_pool::alloc_device_slab(st->local_blocks_bytes));
+      if (st->d_local_blocks != nullptr) {
+        enzo::device_pool::memcpy_h2d(st->d_local_blocks, st->local_blocks.data(),
+                                      st->local_blocks_bytes, level,
+                                      enzo::target::FieldGroupIndex::kCount);
+        st->async_local_pending = true;
+        launch_local_halo_copies_async_gpu(
+            st->d_local_blocks, static_cast<int>(st->local_blocks.size()), &st->local_dep_tok);
+      } else {
+        ExecuteLocalHaloCopies(st->local_blocks.data(), static_cast<int>(st->local_blocks.size()),
+                               on_dev);
+      }
+    } else
+#endif
+    {
+      ExecuteLocalHaloCopies(st->local_blocks.data(), static_cast<int>(st->local_blocks.size()),
+                             on_dev);
+    }
+  }
+  return SUCCESS;
+}
+
+int SiblingHaloSession::finish() {
+  if (impl_ == nullptr) {
+    return SUCCESS;
+  }
+  auto *st = static_cast<SiblingHaloSessionImpl *>(impl_);
+  if (!st->active) {
+    return SUCCESS;
   }
 
-  // 4) Wait for all peer super-buffers, upload only O(n_cell^2) received halos H2D, and unpack in 1 launch.
-  if (!requests.empty()) {
-    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
-  }
-
-  if (!recv_blocks.empty()) {
-    recv_slab.sync_h2d(0, xfer_grp);
-    UnpackHaloBlocks(recv_blocks.data(), static_cast<int>(recv_blocks.size()),
-                     recv_slab.device_ptr(), on_dev);
-  }
-#else
-  if (!local_blocks.empty()) {
-    ExecuteLocalHaloCopies(local_blocks.data(), static_cast<int>(local_blocks.size()), on_dev);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (st->async_local_pending) {
+#pragma omp taskwait depend(in : st->local_dep_tok)
+    st->async_local_pending = false;
   }
 #endif
 
+#ifdef USE_MPI
+  if (!st->requests.empty()) {
+    MPI_Waitall(static_cast<int>(st->requests.size()), st->requests.data(), MPI_STATUSES_IGNORE);
+    st->requests.clear();
+  }
+  if (!st->recv_blocks.empty()) {
+    st->recv_slab.sync_h2d(0, st->xfer_grp);
+    UnpackHaloBlocks(st->recv_blocks.data(), static_cast<int>(st->recv_blocks.size()),
+                     st->recv_slab.device_ptr(), st->on_dev);
+  }
+#endif
+
+  release();
   return SUCCESS;
+}
+
+int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                  SiblingGridList SiblingList[], int NumberOfGrids,
+                                  TopGridData *MetaData, bool use_fast_sib, int level) {
+  SiblingHaloSession sess;
+  if (sess.begin(Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, use_fast_sib,
+                 level, /*async_local_d2d=*/false) == FAIL) {
+    return FAIL;
+  }
+  return sess.finish();
 }
 
 }  // namespace enzo::amr

@@ -28,7 +28,7 @@
 #include "fortran.def"
 #include "phys_constants.h"
 #include "CosmologyParameters.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 
 // Member functions
 int grid::ComputeCRStreamingTimeStep(Real &dt) {

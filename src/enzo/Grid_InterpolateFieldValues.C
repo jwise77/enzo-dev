@@ -107,7 +107,7 @@ struct IfvSubDesc {
   int dens_f = -1;
   int conservative_interp = 0;
   int dual_energy = 0;
-  int use_mhd_rk = 0;
+  int use_mhd = 0;
   int ge_f = -1, te_f = -1;
   int v1_f = -1, v2_f = -1, v3_f = -1;
   int b1_f = -1, b2_f = -1, b3_f = -1;
@@ -290,7 +290,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     sd.dens_f = densfield;
     sd.conservative_interp = (ConservativeInterpolation && densfield >= 0) ? 1 : 0;
     sd.dual_energy = DualEnergyFormalism ? 1 : 0;
-    sd.use_mhd_rk = (HydroMethod == MHD_RK) ? 1 : 0;
+    sd.use_mhd = UseMHD ? 1 : 0;
 
     if (sd.dual_energy) {
       int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
@@ -577,7 +577,7 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
           if (sd.dual_energy) {
             enzo::prolong::restore_def_total_energy_cell(
                 sd.d_child, cs, cu, sd.dens_f, sd.ge_f, sd.te_f, sd.v1_f, sd.v2_f, sd.v3_f, sd.b1_f,
-                sd.b2_f, sd.b3_f, sd.use_mhd_rk != 0);
+                sd.b2_f, sd.b3_f, sd.use_mhd != 0);
           }
         });
   }

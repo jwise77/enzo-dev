@@ -194,6 +194,21 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_rk_mhd_single_source_parity unit/test_rk_mhd_single_source_parity.C)
+target_link_libraries(test_rk_mhd_single_source_parity PRIVATE enzo_lib)
+add_test(NAME test_rk_mhd_single_source_parity COMMAND test_rk_mhd_single_source_parity)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_rk_mhd_single_source_parity_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rk_mhd_single_source_parity>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rk_mhd_single_source_parity_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
@@ -209,6 +224,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_smartstar_and_ap_transfer PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
@@ -219,5 +235,6 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_code_review_regressions.C
         unit/test_smartstar_and_ap_transfer.C
         unit/test_multi_gpu_pdf_rh_parity.C
+        unit/test_rk_mhd_single_source_parity.C
     )
 endif()

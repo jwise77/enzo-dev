@@ -16,7 +16,7 @@
 #include <mpi.h>
 #endif
 
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && !defined(__CUDACC__)
+#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 #include <hdf5.h>
 #endif
 
@@ -77,7 +77,7 @@ inline int mpi_count(T n) noexcept {
 #endif  // USE_MPI
 
 // --- HDF5 Memory & File Datatype Traits ---
-#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5) && !defined(__CUDACC__)
+#if !defined(USE_HDF4) && !defined(ENZO_NO_HDF5)
 template <typename T>
 inline hid_t hdf5_mem_type() noexcept {
   using U = std::remove_cv_t<T>;
@@ -132,7 +132,7 @@ inline hid_t hdf5_file_real_type() noexcept {
   return hdf5_file_type<Real>();
 #endif
 }
-#endif  // !USE_HDF4 && !ENZO_NO_HDF5 && !__CUDACC__
+#endif  // !USE_HDF4 && !ENZO_NO_HDF5
 
 // --- NumPy & libyt Datatype Traits ---
 #if defined(USE_PYTHON) && defined(NPY_FLOAT)
@@ -209,55 +209,44 @@ inline int set_libyt_user_param(const char *name, int len, T *val) {
 #endif
 
 // --- Precision-Preserving Math Helpers ---
-#ifdef __CUDACC__
-#define ENZO_HOST_DEVICE __host__ __device__
-#else
-#define ENZO_HOST_DEVICE
-#endif
 
 ENZO_BEGIN_DECLARE_TARGET
 
 template <typename A, typename B>
-ENZO_HOST_DEVICE constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
+constexpr auto min(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) < static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename A, typename B, typename C, typename... Rest>
-ENZO_HOST_DEVICE constexpr auto min(A a, B b, C c, Rest... rest) noexcept
-    -> std::common_type_t<A, B, C, Rest...> {
+constexpr auto min(A a, B b, C c, Rest... rest) noexcept -> std::common_type_t<A, B, C, Rest...> {
   return min(min(a, b), c, rest...);
 }
 
 template <typename A, typename B>
-ENZO_HOST_DEVICE constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
+constexpr auto max(A a, B b) noexcept -> std::common_type_t<A, B> {
   using C = std::common_type_t<A, B>;
   return static_cast<C>(a) > static_cast<C>(b) ? static_cast<C>(a) : static_cast<C>(b);
 }
 
 template <typename A, typename B, typename C, typename... Rest>
-ENZO_HOST_DEVICE constexpr auto max(A a, B b, C c, Rest... rest) noexcept
-    -> std::common_type_t<A, B, C, Rest...> {
+constexpr auto max(A a, B b, C c, Rest... rest) noexcept -> std::common_type_t<A, B, C, Rest...> {
   return max(max(a, b), c, rest...);
 }
 
 template <typename T>
-ENZO_HOST_DEVICE constexpr int sign(T a) noexcept {
+constexpr int sign(T a) noexcept {
   return (a > T(0)) ? 1 : -1;
 }
 
 template <typename IntT = int, typename RealT>
-ENZO_HOST_DEVICE constexpr IntT nint(RealT a) noexcept {
+constexpr IntT nint(RealT a) noexcept {
   return static_cast<IntT>(a + RealT(0.5) * static_cast<RealT>(sign(a)));
 }
 
 template <typename T>
-ENZO_HOST_DEVICE inline T abs(T x) noexcept {
-#ifdef __CUDACC__
-  return (x >= T(0)) ? x : -x;
-#else
+inline T abs(T x) noexcept {
   return std::abs(x);
-#endif
 }
 
 template <typename T>

@@ -23,7 +23,7 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 
 int grid::ReduceWindBoundary() {
   if (ProcessorNumber != MyProcessorNumber) {

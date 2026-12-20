@@ -2415,6 +2415,10 @@ iveParticles;
   /* Tricks for Random Forcing. */
 
   int ReturnNumberOfBaryonFields() { return NumberOfBaryonFields; };
+  bool HasAccelerationField(int dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION && AccelerationField[dim] != NULL);
+  }
+  void UpdateMaxDensityDiagnosticsHost(enzo::ScratchScope &scratch);
   int SetNumberOfBaryonFields(int &number) {
     NumberOfBaryonFields = number;
     return 0;
@@ -3188,8 +3192,6 @@ iveParticles;
   int OldStarFeedback();
   int AddStellarWind();
   int SetNumberOfColours(void);
-  int SaveSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids, Real *Flux3D[], int flux,
-                        Real fluxcoef, Real dt);
   void ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids);
   int RungeKutta2_1stStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
@@ -3198,9 +3200,10 @@ iveParticles;
   int ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
   int ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
   int UpdateElectronDensity(void);
-  int UpdatePrim(Real **dU, Real c1, Real c2);
-  int Hydro3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], int NumberOfSubgrids,
-              Real fluxcoef, Real min_coeff, int fallback);
+  static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
+                            const int num_subgrids[], fluxes *const *const subgrid_fluxes[],
+                            int region_mode = 0, std::uint8_t *dep_tok = nullptr,
+                            void *session_void = nullptr);
   int TurbulenceInitializeGrid(Real CloudDensity, Real CloudSoundSpeed, FLOAT CloudRadius,
                                Real CloudMachNumber, Real CloudAngularVelocity, Real InitialBField,
                                int SetTurbulence, int CloudType, int TurbulenceSeed, int PutSink,
@@ -3214,8 +3217,6 @@ iveParticles;
   int Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
                                Real cs_sphere, Real omega_sphere, int sphere_type, Real rho_medium,
                                Real p_medium);
-  int AddSelfGravity(Real coef);
-  int SourceTerms(Real **dU, Real min_coeff);
   int MHD1DTestInitializeGrid(Real rhol, Real rhor, Real vxl, Real vxr, Real vyl, Real vyr,
                               Real vzl, Real vzr, Real pl, Real pr, Real Bxl, Real Bxr, Real Byl,
                               Real Byr, Real Bzl, Real Bzr);
@@ -3264,12 +3265,6 @@ iveParticles;
                      ExternalBoundary *Exterior);
   int MHDRK2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                      ExternalBoundary *Exterior);
-  int MHD3D(Real **Prim, Real **dU, Real dt, fluxes *SubgridFluxes[], int NumberOfSubgrids,
-            Real fluxcoef, Real min_coeff, int fallback);
-  int MHDSourceTerms(Real **dU, Real min_coeff);
-  int UpdateMHDPrim(Real **dU, Real c1, Real c2);
-  int SaveMHDSubgridFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids, Real *Flux3D[], int flux,
-                           Real fluxcoef, Real dt);
   int SetFloor();
 
   /* Poisson clean routines */
@@ -3329,11 +3324,14 @@ iveParticles;
 
   int AddViscosity();
   int ComputeViscosity(Real *viscosity, int DensNum);
+  static int AddViscosityBatch(grid *const grids[], int num_grids);
 
   int AddAmbipolarDiffusion();
+  static int AddAmbipolarDiffusionBatch(grid *const grids[], int num_grids);
 
   int AddResistivity();
   int ComputeResistivity(Real *resistivity, int DensNum);
+  static int AddResistivityBatch(grid *const grids[], int num_grids);
   /* END OF NEW STANFORD HYDRO/MHD ROUTINES */
 
   int SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFluxes[],

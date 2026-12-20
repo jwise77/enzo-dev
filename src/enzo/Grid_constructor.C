@@ -26,7 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
-#include "hydro_rk/SuperNova.h"
+#include "SuperNova.h"
 
 grid::grid() {
   /* clear scalars */

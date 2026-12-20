@@ -30,6 +30,7 @@ struct SiblingGridList;
 struct TopGridData;
 struct fluxes;
 class grid;
+class ExternalBoundary;
 class ProtoSubgrid;
 
 namespace enzo::level {
@@ -99,7 +100,7 @@ struct LevelPipeline {
   static void ComputeLevelGravity(HierarchyEntry *Grids[], const std::vector<int> &hydro_order,
                                   int NumberOfGrids, int local_grids, int level,
                                   TopGridData *MetaData, Real *norm, Real top_grid_dt,
-                                  int LevelCycleCount[]);
+                                  int LevelCycleCount[], bool copy_potential_to_baryon = true);
 
   // Attempts flat-batched PPM DirectEuler evolution (GPU single-source or CPU
   // flat OpenMP). Returns true if ALL local grids were solved; otherwise returns
@@ -110,6 +111,19 @@ struct LevelPipeline {
                                   int LevelCycleCount[], int NumberOfSubgrids[],
                                   fluxes **SubgridFluxesEstimate[], TopGridData *MetaData,
                                   std::vector<int> &remaining_grids_out);
+
+  // Unified single-source CPU/GPU RK2 stage driver for HD_RK and MHD_RK.
+  // Stage 1 optionally overlaps interior face/cell computation with
+  // SiblingHaloSession cross-rank MPI halo exchange when eligible.
+  static int AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
+                                  const std::vector<int> &hydro_order, int NumberOfGrids,
+                                  int local_grids, int level, int LevelCycleCount[],
+                                  int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                                  TopGridData *MetaData, ExternalBoundary *Exterior,
+                                  SiblingGridList *SiblingList, LevelHierarchyEntry *Level,
+                                  LevelHierarchyEntry *LevelArray[],
+                                  SiblingGridList **SiblingGridListStorage, Real *norm,
+                                  Real top_grid_dt, bool allow_halo_overlap = true);
 
   static int RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,
                                      PhysicsBatchState &state_out);

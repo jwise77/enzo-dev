@@ -76,7 +76,7 @@
 #include "RadiationSource.h"
 #include "Star.h"
 #include "cooling/RateCoolKernels.h"
-#include "hydro_rk/HydroMHDRiemannCommon.h"
+#include "rk/RkKernels.h"
 #include "ppm/PpmKernels.h"
 #include "star/StarFeedbackKernels.h"
 
@@ -545,17 +545,21 @@ void test_eos_riemann_and_ppm_idiff() {
   ENZO_TEST_NEAR(emag, Real(6.25), 10);
   ENZO_TEST_REQUIRE(enzo::eos::magnetic_specific(rho, bx, by, Real(0.0), false) == Real(0.0));
 
-  // HydroMHDRiemannCommon with EOSType > 0 (isothermal EOS)
+  // RkKernels with EOSType > 0 (isothermal EOS)
   TopGridData meta;
   SetDefaultGlobalValues(meta);
   EOSType = 3;
   EOSSoundSpeed = Real(1.5);
   DualEnergyFormalism = 0;
-  Real prim_rows[5][1] = {{Real(2.0)}, {Real(999.0)}, {Real(0.5)}, {Real(0.0)}, {Real(0.0)}};
-  Real *prim[5] = {prim_rows[0], prim_rows[1], prim_rows[2], prim_rows[3], prim_rows[4]};
-  Real U[16] = {};
-  Real F[16] = {};
-  const enzo::rk::HydroSideState hs = enzo::rk::BuildHydroSideState(prim, 0, U, F);
+  enzo::rk::RkEqLayout eq{};
+  eq.is_mhd = 0;
+  eq.dual_energy = 0;
+  eq.neq = 5;
+  const enzo::eos::Params eos_p = enzo::eos::make_params_at_time(3, FLOAT(1.0));
+  Real prim[enzo::rk::kMaxRkCoreEq] = {Real(2.0), Real(999.0), Real(0.5), Real(0.0), Real(0.0)};
+  Real U[enzo::rk::kMaxRkCoreEq] = {};
+  Real F[enzo::rk::kMaxRkCoreEq] = {};
+  const enzo::rk::HydroSideState hs = enzo::rk::build_hydro_side_state(prim, U, F, eq, eos_p);
   ENZO_TEST_NEAR(hs.cs, Real(1.5), 10);
   ENZO_TEST_NEAR(hs.p, Real(2.0) * Real(1.5) * Real(1.5), 10);
   EOSType = 0;

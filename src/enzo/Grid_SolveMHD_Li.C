@@ -27,6 +27,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoDirectionalAxis.h"
+#include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
 
 extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
@@ -97,29 +98,15 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
   const int b_num[3] = {B1Num, B2Num, B3Num};
 
   Real *pressure = scratch.alloc<Real>(static_cast<std::size_t>(size));
-  if (EquationOfState == 0) {
-    if (DualEnergyFormalism) {
-      for (int ii = 0; ii < size; ++ii) {
-        pressure[ii] = BaryonField[GENum][ii] * BaryonField[DensNum][ii] * (Gamma - 1);
-      }
-    } else {
-      for (int ii = 0; ii < size; ++ii) {
-        pressure[ii] = (Gamma - 1) * (BaryonField[TENum][ii] -
-                                      0.5 *
-                                          (BaryonField[Vel1Num][ii] * BaryonField[Vel1Num][ii] +
-                                           BaryonField[Vel2Num][ii] * BaryonField[Vel2Num][ii] +
-                                           BaryonField[Vel3Num][ii] * BaryonField[Vel3Num][ii]) *
-                                          BaryonField[DensNum][ii] -
-                                      0.5 * (BaryonField[B1Num][ii] * BaryonField[B1Num][ii] +
-                                             BaryonField[B2Num][ii] * BaryonField[B2Num][ii] +
-                                             BaryonField[B3Num][ii] * BaryonField[B3Num][ii]));
-      }
-    }
-  } else {
-    const Real cs2 = IsothermalSoundSpeed * IsothermalSoundSpeed;
-    for (int ii = 0; ii < size; ++ii) {
-      pressure[ii] = BaryonField[DensNum][ii] * cs2;
-    }
+  const bool use_de_mhd = (DualEnergyFormalism != 0);
+  for (int ii = 0; ii < size; ++ii) {
+    const Real ge_val = use_de_mhd ? BaryonField[GENum][ii] : Real(0.0);
+    const Real te_vol = (EquationOfState == 0) ? BaryonField[TENum][ii] : Real(0.0);
+    pressure[ii] = enzo::eos::volumetric_pressure_mhd(
+        BaryonField[DensNum][ii], te_vol, ge_val, BaryonField[Vel1Num][ii],
+        BaryonField[Vel2Num][ii], BaryonField[Vel3Num][ii], BaryonField[B1Num][ii],
+        BaryonField[B2Num][ii], BaryonField[B3Num][ii], Gamma, IsothermalSoundSpeed,
+        EquationOfState, use_de_mhd);
   }
 
   int *fistart[3], *fiend[3], *fjstart[3], *fjend[3], *nfi[3], *lindex[3], *rindex[3];

@@ -1,10 +1,10 @@
 
 /***********************************************************************
 /
-/  GRID CLASS (CHECK THE VALIDITY OF THE MHD FIELDS AND MONITOR DIVB) 
-/  modified1:
+/  GRID CLASS (CHECK THE VALIDITY OF THE MHD FIELDS AND MONITOR DIVB)
 /
-/  PURPOSE:  Computes DivB for the CT scheme.
+/  PURPOSE:  Computes DivB for both face-centered MHD-CT (UseMHDCT) and
+/            cell-centered Dedner MHD_RK (including max |Phi| stats).
 /
 /  RETURNS:
 /    SUCCESS or FAIL
@@ -12,6 +12,7 @@
 ************************************************************************/
 
 #include "preincludes.h"
+#include <cmath>
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -19,119 +20,151 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "fortran.def"
-
-Real PreviousEnergy;
+#include "EnzoOpenMP.h"
 
 int grid::MHD_Diagnose(const char *label, Real *&DivB) {
-  if (MyProcessorNumber != ProcessorNumber)
+  if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
-
-  this->RequireOnHost(
-      enzo::target::kMhdCt,
-      enzo::target::AccessMode::
-          kReadWrite);  // if Crash is true, MHD_Diagnose returns FAIL, and halts the function
-  // of enzo on large divergences. If false, it only prints the warning.
-  int Crash = FALSE;
-
-  int size = GridDimension[0] * GridDimension[1] * GridDimension[2];
-  Real AbsDivB = 0;
-  Real TotalDivB = 0;
-  Real divergence;
-  Real MaxDivB = -1;
-  Real dx = 1, dy = 1, dz = 1;
-
-  if (0 == 0) {
-    dx = CellWidth[0][0];
-    if (GridRank > 1)
-      dy = CellWidth[1][0];
-    if (GridRank > 2)
-      dz = CellWidth[2][0];
   }
 
-  int i, j, k, index;
+  const bool is_ct = (UseMHDCT != 0);
+  const bool is_rk = (HydroMethod == MHD_RK);
+  if (!is_ct && !is_rk) {
+    return SUCCESS;
+  }
 
-  int max[3] = {-1, -1, -1}, min[3] = {GridDimension[0], GridDimension[1], GridDimension[2]};
-  Real MaxTolerance = 1e-8;
+  if (is_ct) {
+    this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
+  } else {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  }
+
+  const int d0 = GridDimension[0];
+  const int d1 = GridDimension[1];
+  const int d2 = GridDimension[2];
+  const int size = d0 * d1 * d2;
 
   if (DivB == NULL) {
     DivB = new Real[size];
-    for (i = 0; i < size; i++)
-      DivB[i] = 0.0;
+    for (int i = 0; i < size; ++i) {
+      DivB[i] = Real(0.0);
+    }
   }
 
-  for (i = 0; i < 3; i++)
-    if (MagneticField[i] == NULL) {
-      enzo::print(stderr, "MHD_Diag called with null MagField\n");
+  int B1Num = -1, B2Num = -1, B3Num = -1, PhiNum = -1;
+  if (is_ct) {
+    for (int i = 0; i < 3; ++i) {
+      if (MagneticField[i] == NULL) {
+        enzo::print(stderr, "MHD_Diag called with null MagField\n");
+        return SUCCESS;
+      }
+    }
+  } else {
+    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
+    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
+                                         B2Num, B3Num, PhiNum) == FAIL) {
+      enzo::print(stderr, "MHD_Diag: IdentifyPhysicalQuantities failed\n");
+      return FAIL;
+    }
+    if (B1Num < 0 || B2Num < 0 || B3Num < 0) {
+      enzo::print(stderr, "MHD_Diag called with missing cell-centered B fields\n");
       return SUCCESS;
     }
+  }
 
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++)
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++)
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++) {
-        index = i + GridDimension[0] * (j + GridDimension[1] * k);
+  const Real dx = CellWidth[0][0];
+  const Real dy = (GridRank > 1) ? CellWidth[1][0] : Real(1.0);
+  const Real dz = (GridRank > 2) ? CellWidth[2][0] : Real(1.0);
+  const Real inv_2dx = Real(0.5) / dx;
+  const Real inv_2dy = (GridRank > 1) ? (Real(0.5) / dy) : Real(0.0);
+  const Real inv_2dz = (GridRank > 2) ? (Real(0.5) / dz) : Real(0.0);
+  const Real MaxTolerance = Real(1e-8);
 
-        divergence =
-            (MagneticField[0][indexb1(i + 1, j, k)] - MagneticField[0][indexb1(i, j, k)]) / (dx) +
-            ((GridRank < 2)
-                 ? 0
-                 : (MagneticField[1][indexb2(i, j + 1, k)] - MagneticField[1][indexb2(i, j, k)]) /
-                       (dy)) +
-            ((GridRank < 3)
-                 ? 0
-                 : (MagneticField[2][indexb3(i, j, k + 1)] - MagneticField[2][indexb3(i, j, k)]) /
-                       (dz));
+  Real AbsDivB = Real(0.0);
+  Real TotalDivB = Real(0.0);
+  Real MaxDivB = Real(-1.0);
+  Real MaxPhi = Real(0.0);
+  int nan_found = 0;
 
-        if (fabs(divergence) > MaxDivB)
-          MaxDivB = fabs(divergence);
+  const int s0 = GridStartIndex[0], e0 = GridEndIndex[0];
+  const int s1 = GridStartIndex[1], e1 = GridEndIndex[1];
+  const int s2 = GridStartIndex[2], e2 = GridEndIndex[2];
+  [[maybe_unused]] const int n_k = e2 - s2 + 1;
+  const int plane = d0 * d1;
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
 
-        if (divergence != divergence) {
-          enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
-          if (Crash == TRUE)
-            return FAIL;
-        }
-        DivB[index] = divergence;
-
-        AbsDivB += fabs(divergence);
-        TotalDivB += divergence;
-
-        // Keep track of the structure of the divergence, and one level of its geometry (only outer bounds).
-
-        if (fabs(divergence) > MaxTolerance) {
-          if (i > max[0])
-            max[0] = i;
-          if (i < min[0])
-            min[0] = i;
-          if (j > max[1])
-            max[1] = j;
-          if (j < min[1])
-            min[1] = j;
-          if (k > max[2])
-            max[2] = k;
-          if (k < min[2])
-            min[2] = k;
-          if (debug1 && debug2 && debug) {
-            enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
-            enzo::print(
-                stderr,
-                " ++++ L1 norm             L0 norm           L1/GridSize        Max    {}\n",
-                label);
-            enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB,
-                        TotalDivB, AbsDivB / size, MaxDivB);
+#ifdef _OPENMP
+#pragma omp parallel for if (inner_nt > 1 && size >= 4096 && n_k > 1) num_threads(inner_nt) \
+    schedule(static) reduction(+ : AbsDivB, TotalDivB) reduction(max : MaxDivB, MaxPhi, nan_found)
+#endif
+  for (int k = s2; k <= e2; ++k) {
+    for (int j = s1; j <= e1; ++j) {
+      for (int i = s0; i <= e0; ++i) {
+        const int index = i + d0 * (j + d1 * k);
+        Real divergence = Real(0.0);
+        if (is_ct) {
+          divergence =
+              (MagneticField[0][indexb1(i + 1, j, k)] - MagneticField[0][indexb1(i, j, k)]) / dx +
+              ((GridRank < 2)
+                   ? Real(0.0)
+                   : (MagneticField[1][indexb2(i, j + 1, k)] - MagneticField[1][indexb2(i, j, k)]) /
+                         dy) +
+              ((GridRank < 3)
+                   ? Real(0.0)
+                   : (MagneticField[2][indexb3(i, j, k + 1)] - MagneticField[2][indexb3(i, j, k)]) /
+                         dz);
+        } else {
+          divergence = (BaryonField[B1Num][index + 1] - BaryonField[B1Num][index - 1]) * inv_2dx;
+          if (GridRank > 1) {
+            divergence +=
+                (BaryonField[B2Num][index + d0] - BaryonField[B2Num][index - d0]) * inv_2dy;
+          }
+          if (GridRank > 2) {
+            divergence +=
+                (BaryonField[B3Num][index + plane] - BaryonField[B3Num][index - plane]) * inv_2dz;
+          }
+          if (PhiNum >= 0) {
+            const Real aphi = enzo::abs(BaryonField[PhiNum][index]);
+            if (aphi > MaxPhi) {
+              MaxPhi = aphi;
+            }
           }
         }
+
+        if (std::isnan(divergence)) {
+          nan_found = 1;
+        }
+        const Real adiv = enzo::abs(divergence);
+        if (adiv > MaxDivB) {
+          MaxDivB = adiv;
+        }
+        DivB[index] = divergence;
+        AbsDivB += adiv;
+        TotalDivB += divergence;
       }
-
-  /*
-  if( MaxDivB >= MaxTolerance || TRUE ){
-
-  if( Crash == TRUE )
-    return FAIL;
-  else
-    return SUCCESS;
-
+    }
   }
-*/
+
+  if (nan_found != 0) {
+    enzo::print(stderr, "Nan in divergence.  That's too bad...\n");
+  }
+  if (MaxDivB > MaxTolerance && debug1 && debug2 && debug) {
+    enzo::print(stderr, "++++ DivB larger than tollerable.  Some stats: ++++\n");
+    if (is_rk && PhiNum >= 0) {
+      enzo::print(stderr,
+                  " ++++ L1 norm             L0 norm           L1/GridSize        Max        "
+                  "Max|Phi|   {}\n",
+                  label);
+      enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB,
+                  TotalDivB, AbsDivB / size, MaxDivB, MaxPhi);
+    } else {
+      enzo::print(stderr,
+                  " ++++ L1 norm             L0 norm           L1/GridSize        Max    {}\n",
+                  label);
+      enzo::print(stderr, " ++++ {:13.12e} {:13.12e} {:13.12e} {:13.12e}\n", AbsDivB, TotalDivB,
+                  AbsDivB / size, MaxDivB);
+    }
+  }
 
   return SUCCESS;
 }

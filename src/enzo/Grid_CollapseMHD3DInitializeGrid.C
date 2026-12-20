@@ -23,7 +23,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 
 double Gaussian(double cs);
 void Turbulence_Generator(Real **vel, int dim0, int dim1, int dim2, int ind, Real kmin, Real kmax,

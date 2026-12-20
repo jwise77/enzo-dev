@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 
 int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real RampWidth, Real rhol,
                                   Real rhou, Real vxl, Real vxu, Real vyl, Real vyu, Real pl,

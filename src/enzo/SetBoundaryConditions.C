@@ -34,6 +34,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#include "BrickBatch.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -55,17 +56,11 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 
 #define GRIDS_PER_LOOP 100000
 
-#ifdef FAST_SIB
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
-                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level)
-#else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level)
-#endif
-{
-
+static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
+                                     SiblingGridList SiblingList[], int level,
+                                     TopGridData *MetaData, ExternalBoundary *Exterior,
+                                     LevelHierarchyEntry *Level, bool use_fast_sib,
+                                     enzo::amr::SiblingHaloSession *defer_sibling_session) {
   int loopEnd = (ShearingBoundaryDirection != -1) ? 2 : 1;
 
   int grid1, grid2, StartGrid, EndGrid, loop;
@@ -237,17 +232,21 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
       for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
         EndGrid = enzo::min(StartGrid + GRIDS_PER_LOOP, NumberOfGrids);
 
-#ifdef FAST_SIB
-        if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(
-                Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, true, level)) {
+        if (defer_sibling_session != nullptr && NumberOfGrids <= GRIDS_PER_LOOP &&
+            ShearingBoundaryDirection == -1 && !UseMHDCT) {
+          if (defer_sibling_session->begin(Grids, StartGrid, EndGrid,
+                                           use_fast_sib ? SiblingList : nullptr, NumberOfGrids,
+                                           MetaData, use_fast_sib, level,
+                                           /*async_local_d2d=*/true) == FAIL) {
+            ENZO_FAIL("SiblingHaloSession::begin failed!\n");
+          }
           continue;
         }
-#else
         if (enzo::level::LevelPipeline::TryExchangeSiblingHalos(
-                Grids, StartGrid, EndGrid, nullptr, NumberOfGrids, MetaData, false, level)) {
+                Grids, StartGrid, EndGrid, use_fast_sib ? SiblingList : nullptr, NumberOfGrids,
+                MetaData, use_fast_sib, level)) {
           continue;
         }
-#endif
 
         /* -------------- FIRST PASS ----------------- */
         /* b) Copy any overlapping zones for sibling grids.  */
@@ -419,20 +418,22 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
         break;
       }
     }
-    if (has_reflecting_bc) {
-      enzo_omp::ParallelExceptionGuard exc_guard;
+    if (defer_sibling_session == nullptr) {
+      if (has_reflecting_bc) {
+        enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-      const bool use_gpu = enzo::level::LevelPipeline::DeviceOffloadActive();
+        const bool use_gpu = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(static)
 #endif
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        exc_guard.run([&]() -> int {
-          return Grids[grid1]->GridData->CheckForExternalReflections(
-              MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition);
-        });
-      }
-      if (exc_guard.check_or_rethrow() == FAIL) {
-        return FAIL;
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          exc_guard.run([&]() -> int {
+            return Grids[grid1]->GridData->CheckForExternalReflections(
+                MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition);
+          });
+        }
+        if (exc_guard.check_or_rethrow() == FAIL) {
+          return FAIL;
+        }
       }
     }
 
@@ -447,4 +448,34 @@ int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
   LCAPERF_STOP("SetBoundaryConditions");
 
   return SUCCESS;
+}
+
+#ifdef FAST_SIB
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
+                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level) {
+  return SetBoundaryConditionsImpl(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                   Level, true, nullptr);
+}
+#else
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                          TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level) {
+  return SetBoundaryConditionsImpl(Grids, NumberOfGrids, nullptr, level, MetaData, Exterior, Level,
+                                   false, nullptr);
+}
+#endif
+
+int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
+                                  [[maybe_unused]] SiblingGridList SiblingList[], int level,
+                                  TopGridData *MetaData, ExternalBoundary *Exterior,
+                                  LevelHierarchyEntry *Level,
+                                  enzo::amr::SiblingHaloSession *defer_sibling_session) {
+#ifdef FAST_SIB
+  return SetBoundaryConditionsImpl(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                   Level, true, defer_sibling_session);
+#else
+  return SetBoundaryConditionsImpl(Grids, NumberOfGrids, nullptr, level, MetaData, Exterior, Level,
+                                   false, defer_sibling_session);
+#endif
 }

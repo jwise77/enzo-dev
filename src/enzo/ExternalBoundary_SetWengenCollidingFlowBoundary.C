@@ -26,7 +26,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "MHD2DTestGlobalData.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 /* function prototypes */

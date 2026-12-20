@@ -21,6 +21,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoDevicePool.h"
+#include "EnzoHydroStageCommon.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoScratchPool.h"
 #include "typedefs.h"
@@ -30,14 +31,46 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ppm/PpmTypes.h"
+#include "rk/RkTypes.h"
 #include "FastSiblingLocator.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
 
+extern int RK2SecondStepBaryonDeposit;
+
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
+int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
+                                  SiblingGridList SiblingList[], int level, TopGridData *MetaData,
+                                  ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                                  enzo::amr::SiblingHaloSession *defer_sibling_session);
+#ifdef FAST_SIB
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
+                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When, SiblingGridList **SiblingGridListStorage);
+#else
+int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                          TopGridData *MetaData, ExternalBoundary *Exterior,
+                          LevelHierarchyEntry *Level);
+int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
+                        FLOAT When);
+#endif
+#ifdef SAB
+#ifdef FAST_SIB
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
+                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
+                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                            int CycleNumber);
+#else
+int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
+                            TopGridData *MetaData, ExternalBoundary *Exterior,
+                            LevelHierarchyEntry *Level, int CycleNumber);
+#endif
+#endif
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep);
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
@@ -141,7 +174,8 @@ void LevelPipeline::ClearLevelBoundaryFluxes(HierarchyEntry *Grids[], int Number
 void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                         const std::vector<int> &hydro_order, int NumberOfGrids,
                                         int local_grids, int level, TopGridData *MetaData,
-                                        Real *norm, Real top_grid_dt, int LevelCycleCount[]) {
+                                        Real *norm, Real top_grid_dt, int LevelCycleCount[],
+                                        bool copy_potential_to_baryon) {
   enzo_omp::ScopedProfile prof_grav(enzo_omp::PROF_EL_GRAV, level);
   const int grav_max_t = static_cast<int>(enzo_omp::max_threads());
   const WorkPartition grav_part =
@@ -186,7 +220,9 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       if (!batched_grav_accel || !is_loc_g) {
         Grids[g1]->GridData->ComputeAccelerations(level);
       }
-      Grids[g1]->GridData->CopyPotentialToBaryonField();
+      if (copy_potential_to_baryon) {
+        Grids[g1]->GridData->CopyPotentialToBaryonField();
+      }
     }
     Grids[g1]->GridData->ComputeAccelerationFieldExternal();
 #ifdef TRANSFER
@@ -536,6 +572,171 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   }
 
   return use_flat_ppm;
+}
+
+int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
+                                        const std::vector<int> &hydro_order, int NumberOfGrids,
+                                        int local_grids, int level, int LevelCycleCount[],
+                                        int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
+                                        TopGridData *MetaData, ExternalBoundary *Exterior,
+                                        SiblingGridList *SiblingList, LevelHierarchyEntry *Level,
+                                        LevelHierarchyEntry *LevelArray[],
+                                        [[maybe_unused]] SiblingGridList **SiblingGridListStorage,
+                                        Real *norm, Real top_grid_dt, bool allow_halo_overlap) {
+  if (!UseHydro) {
+    return SUCCESS;
+  }
+
+  std::vector<grid *> loc_grids;
+  std::vector<int> loc_nsub;
+  std::vector<fluxes *const *> loc_sflux;
+  loc_grids.reserve(static_cast<std::size_t>(local_grids));
+  loc_nsub.reserve(static_cast<std::size_t>(local_grids));
+  loc_sflux.reserve(static_cast<std::size_t>(local_grids));
+  for (int idx = 0; idx < NumberOfGrids; ++idx) {
+    const int g1 = hydro_order[idx];
+    grid *g = Grids[g1]->GridData;
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    loc_grids.push_back(g);
+    loc_nsub.push_back(NumberOfSubgrids[g1]);
+    loc_sflux.push_back(SubgridFluxesEstimate[g1]);
+  }
+  const int nloc = static_cast<int>(loc_grids.size());
+
+  if (stage == 0) {
+    if (nloc > 0) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(loc_grids.data(), nloc) == FAIL) {
+        return FAIL;
+      }
+      if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
+        for (int i = 0; i < nloc; ++i) {
+          loc_grids[i]->AddMagneticSupernovaeToList();
+        }
+      }
+      enzo::device_pool::ScopedBatchZero batch_zero_sflux;
+      const bool prefer_dev = enzo::target::gpu_active();
+      for (int i = 0; i < nloc; ++i) {
+        loc_grids[i]->SubgridFluxStorage = const_cast<fluxes **>(loc_sflux[i]);
+        loc_grids[i]->NumberOfSubgrids = loc_nsub[i];
+        enzo::hydro::AllocateAndZeroSubgridFluxes(
+            const_cast<fluxes **>(loc_sflux[i]), loc_nsub[i], loc_grids[i]->GetGridRank(),
+            loc_grids[i]->ReturnNumberOfBaryonFields(), prefer_dev);
+      }
+      batch_zero_sflux.flush();
+      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/0, level, loc_nsub.data(),
+                               loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
+                               nullptr, nullptr) == FAIL) {
+        return FAIL;
+      }
+    }
+    return SUCCESS;
+  }
+
+  /* Stage 1: check eligibility for solver-agnostic target nowait halo overlap. */
+  RK2SecondStepBaryonDeposit = 1;
+  bool has_reflecting_bc = false;
+  for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
+    if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
+        MetaData->RightFaceBoundaryCondition[dim] == reflecting) {
+      has_reflecting_bc = true;
+      break;
+    }
+  }
+  const bool need_stage1_grav = (SelfGravity != 0 && UseHydro != 0);
+  const bool can_overlap =
+      allow_halo_overlap && enzo::target::gpu_active() && NumberOfProcessors > 1 &&
+      enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 && !UseMHDCT &&
+      !has_reflecting_bc && !need_stage1_grav && !UseSGSModel &&
+      !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
+
+  if (can_overlap) {
+    enzo::amr::SiblingHaloSession halo_sess;
+    if (SetBoundaryConditionsDeferred(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      Level, &halo_sess) == FAIL) {
+      return FAIL;
+    }
+    enzo::rk::RkOverlapSession rk_sess;
+    std::uint8_t interior_dep_tok = 0;
+    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+                             loc_sflux.data(),
+                             static_cast<int>(enzo::rk::RkRegionMode::kInteriorOnly),
+                             &interior_dep_tok, &rk_sess) == FAIL) {
+      halo_sess.finish();
+      return FAIL;
+    }
+    if (halo_sess.finish() == FAIL) {
+      return FAIL;
+    }
+    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+                             loc_sflux.data(),
+                             static_cast<int>(enzo::rk::RkRegionMode::kBoundaryAndUpdate),
+                             &interior_dep_tok, &rk_sess) == FAIL) {
+      return FAIL;
+    }
+  } else {
+#ifdef FAST_SIB
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              Level) == FAIL) {
+      return FAIL;
+    }
+#else
+    if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level) == FAIL) {
+      return FAIL;
+    }
+#endif
+    if (need_stage1_grav) {
+      FLOAT When = 0.5;
+#ifdef FAST_SIB
+      if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) == FAIL) {
+        return FAIL;
+      }
+#else
+      if (PrepareDensityField(LevelArray, level, MetaData, When) == FAIL) {
+        return FAIL;
+      }
+#endif
+      ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
+                          top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false);
+#ifdef SAB
+#ifdef FAST_SIB
+      if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                  Level, LevelCycleCount[level]) == FAIL) {
+        return FAIL;
+      }
+#else
+      if (SetAccelerationBoundary(Grids, NumberOfGrids, level, MetaData, Exterior, Level,
+                                  LevelCycleCount[level]) == FAIL) {
+        return FAIL;
+      }
+#endif
+#endif
+    }
+    if (nloc > 0) {
+      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+                               loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
+                               nullptr, nullptr) == FAIL) {
+        return FAIL;
+      }
+    }
+  }
+
+  if (nloc > 0) {
+    if (HydroMethod == MHD_RK) {
+      if (UseAmbipolarDiffusion &&
+          grid::AddAmbipolarDiffusionBatch(loc_grids.data(), nloc) == FAIL) {
+        return FAIL;
+      }
+      if (UseResistivity && grid::AddResistivityBatch(loc_grids.data(), nloc) == FAIL) {
+        return FAIL;
+      }
+    }
+    if (UseViscosity && grid::AddViscosityBatch(loc_grids.data(), nloc) == FAIL) {
+      return FAIL;
+    }
+  }
+  return SUCCESS;
 }
 
 int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,

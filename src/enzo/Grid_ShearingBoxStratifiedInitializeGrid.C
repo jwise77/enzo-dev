@@ -26,7 +26,7 @@
 #include "Grid.h"
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologyParameters.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 #include "phys_constants.h"
 
 double Gaussian(double cs);

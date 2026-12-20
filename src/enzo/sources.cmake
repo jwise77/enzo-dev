@@ -171,7 +171,6 @@ set(ENZO_CORE_SOURCES
     EvolveHierarchy.C
     EventHooks.C
     expand_terms.F
-    expand_mhd_terms.F
     ExternalBoundary_AddField.C
     ExposeDataHierarchy.C
     ExposeGridHierarchy.C
@@ -987,7 +986,6 @@ set(ENZO_CORE_SOURCES
     Grid_MHD_ProjectFace.C
     Grid_ClearAvgElectricField.C
     ExternalBoundary_SetMagneticBoundary.C
-    mhd_dt.F
     Grid_MHD_UpdateMagneticField.C
     Grid_MHDOrszagTangInitGrid.C
     Grid_MHD_SetupDims.C
@@ -1036,69 +1034,45 @@ set(ENZO_CORE_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
-    hydro_rk/ModifiedBesselFunctions.C
-    hydro_rk/AGNDiskInitialize.C
-    hydro_rk/Collapse1DInitialize.C
-    hydro_rk/Collapse3DInitialize.C
-    hydro_rk/ComputeDednerWaveSpeeds.C
-    hydro_rk/GalaxyDiskInitialize.C
-    hydro_rk/Grid_AddSelfGravity.C
-    hydro_rk/Grid_AddViscosity.C
-    hydro_rk/Grid_AGNDiskInitializeGrid.C
-    hydro_rk/Grid_Collapse1DInitializeGrid.C
-    hydro_rk/Grid_Collapse3DInitializeGrid.C
-    hydro_rk/Grid_CopyOldBaryonFieldToBaryonField.C
-    hydro_rk/Grid_GalaxyDiskInitializeGrid.C
-    hydro_rk/Grid_Hydro3D.C
-    hydro_rk/Grid_ReturnHydroRKPointers.C
-    hydro_rk/Grid_RungeKutta2_1stStep.C
-    hydro_rk/Grid_RungeKutta2_2ndStep.C
-    hydro_rk/Grid_SaveSubgridFluxes.C
-    hydro_rk/Grid_SetFloor.C
-    hydro_rk/Grid_SetNumberOfColours.C
-    hydro_rk/Grid_SourceTerms.C
-    hydro_rk/Grid_TurbulenceInitializeGrid.C
-    hydro_rk/Grid_UpdatePrim.C
-    hydro_rk/Grid_ZeroFluxes.C
-    hydro_rk/Grid_PrepareVelocityNormalization.C
-    hydro_rk/Grid_PrepareAlfvenVelocityNormalization.C
-    hydro_rk/Grid_NormalizeVelocities.C
-    hydro_rk/Grid_NormalizeMagneticFields.C
-    hydro_rk/Turbulence_Generator.C
-    hydro_rk/HydroLine.C
-    hydro_rk/Rec_PLM.C
-    hydro_rk/Rec_ConsPLM.C
-    hydro_rk/Rec_PPM.C
-    hydro_rk/Riemann_HLL.C
-    hydro_rk/Riemann_HLLC.C
-    hydro_rk/Riemann_LLF.C
-    hydro_rk/TurbulenceInitialize.C
-    hydro_rk/CollapseMHD3DInitialize.C
-    hydro_rk/Grid_AddAmbipolarDiffusion.C
-    hydro_rk/Grid_AddResistivity.C
-    hydro_rk/Grid_CollapseMHD3DInitializeGrid.C
-    hydro_rk/Grid_MHD1DTestInitializeGrid.C
-    hydro_rk/Grid_MHD1DTestWavesInitializeGrid.C
-    hydro_rk/Grid_MHD2DTestInitializeGrid.C
-    hydro_rk/Grid_MHD3DTestInitializeGrid.C
-    hydro_rk/Grid_MHDRK2_1stStep.C
-    hydro_rk/Grid_MHDRK2_2ndStep.C
-    hydro_rk/Grid_MHDSourceTerms.C
-    hydro_rk/Grid_MHDTurbulenceInitializeGrid.C
-    hydro_rk/Grid_MHDDecayingRandomFieldInitializeGrid.C
-    hydro_rk/Grid_ReduceWindBoundary.C
-    hydro_rk/Grid_UpdateMHDPrim.C
-    hydro_rk/Grid_UpdateElectronDensity.C
-    hydro_rk/MHD1DTestInitialize.C
-    hydro_rk/MHD1DTestWavesInitialize.C
-    hydro_rk/MHD2DTestInitialize.C
-    hydro_rk/MHD3DTestInitialize.C
-    hydro_rk/MHDTurbulenceInitialize.C
-    hydro_rk/MHDDecayingRandomFieldInitialize.C
-    hydro_rk/Riemann_HLL_MHD.C
-    hydro_rk/Riemann_HLLD_MHD.C
-    hydro_rk/Riemann_LLF_MHD.C
-    hydro_rk/SuperNovaSeedField.C
+    ModifiedBesselFunctions.C
+    AGNDiskInitialize.C
+    Collapse1DInitialize.C
+    Collapse3DInitialize.C
+    ComputeDednerWaveSpeeds.C
+    GalaxyDiskInitialize.C
+    Grid_AGNDiskInitializeGrid.C
+    Grid_Collapse1DInitializeGrid.C
+    Grid_Collapse3DInitializeGrid.C
+    Grid_GalaxyDiskInitializeGrid.C
+    Grid_SetFloor.C
+    Grid_SetNumberOfColours.C
+    Grid_TurbulenceInitializeGrid.C
+    Grid_PrepareVelocityNormalization.C
+    Grid_PrepareAlfvenVelocityNormalization.C
+    Grid_NormalizeVelocities.C
+    Grid_NormalizeMagneticFields.C
+    Turbulence_Generator.C
+    TurbulenceInitialize.C
+    CollapseMHD3DInitialize.C
+    Grid_CollapseMHD3DInitializeGrid.C
+    Grid_MHD1DTestInitializeGrid.C
+    Grid_MHD1DTestWavesInitializeGrid.C
+    Grid_MHD2DTestInitializeGrid.C
+    Grid_MHD3DTestInitializeGrid.C
+    Grid_MHDTurbulenceInitializeGrid.C
+    Grid_MHDDecayingRandomFieldInitializeGrid.C
+    Grid_ReduceWindBoundary.C
+    Grid_UpdateElectronDensity.C
+    MHD1DTestInitialize.C
+    MHD1DTestWavesInitialize.C
+    MHD2DTestInitialize.C
+    MHD3DTestInitialize.C
+    MHDTurbulenceInitialize.C
+    MHDDecayingRandomFieldInitialize.C
+    SuperNovaSeedField.C
+    rk/Grid_RK2Entrypoints.C
+    rk/Grid_SolveRK2_Batch.C
+    rk/Grid_NonIdealMHD_Device.C
     uuid/clear.c
     uuid/compare.c
     uuid/copy.c
@@ -1230,6 +1204,8 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_ZeroSolutionUnderSubgrid.C
     MultigridSolver.C
     ppm/Grid_SolvePPM_DE_Tiled.C
+    rk/Grid_SolveRK2_Batch.C
+    rk/Grid_NonIdealMHD_Device.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
 )

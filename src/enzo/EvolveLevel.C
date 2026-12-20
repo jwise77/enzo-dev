@@ -91,7 +91,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
-#include "hydro_rk/SuperNova.h"
+#include "SuperNova.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -226,22 +226,6 @@ inline int InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGr
 
 inline bool IsRungeKuttaHydro(int method) noexcept {
   return method == HD_RK || method == MHD_RK;
-}
-
-inline void ComputeGridAccelerations(grid *this_grid, int level, bool copy_potential_to_baryon) {
-  if (SelfGravity && level <= MaximumGravityRefinementLevel) {
-    if (level > 0) {
-      this_grid->SolveForPotential(level);
-    }
-    this_grid->ComputeAccelerations(level);
-    if (copy_potential_to_baryon) {
-      this_grid->CopyPotentialToBaryonField();
-    }
-  }
-  this_grid->ComputeAccelerationFieldExternal();
-#ifdef TRANSFER
-  this_grid->AddRadiationPressureAcceleration();
-#endif /* TRANSFER */
 }
 
 inline void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
@@ -379,7 +363,6 @@ static int StaticLevelZero = 1;
 static int StaticLevelZero = 0;
 #endif
 
-extern int RK2SecondStepBaryonDeposit;
 namespace enzo::stars {
 void InvalidateStarCache() noexcept;
 }  // namespace enzo::stars
@@ -765,71 +748,68 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           {
             enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
-            std::vector<int> rem_ppm_grids;
-            const bool solved_all_ppm = enzo::level::LevelPipeline::AdvanceLevelFlatPPM(
-                Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
-                NumberOfSubgrids, SubgridFluxesEstimate, MetaData, rem_ppm_grids);
-            if (!solved_all_ppm) {
-              const int n_rem =
-                  rem_ppm_grids.empty() ? NumberOfGrids : static_cast<int>(rem_ppm_grids.size());
-              enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads, hydro_inner_threads);
-              enzo_omp::ParallelExceptionGuard exc_guard;
+            if (IsRungeKuttaHydro(HydroMethod)) {
+              if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                      stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level,
+                      LevelCycleCount, NumberOfSubgrids, SubgridFluxesEstimate, MetaData, Exterior,
+                      SiblingList, LevelArray[level], LevelArray, SiblingGridListStorage, &norm,
+                      TopGridTimeStep, /*allow_halo_overlap=*/true) == FAIL) {
+                return FAIL;
+              }
+            } else {
+              std::vector<int> rem_ppm_grids;
+              const bool solved_all_ppm = enzo::level::LevelPipeline::AdvanceLevelFlatPPM(
+                  Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
+                  NumberOfSubgrids, SubgridFluxesEstimate, MetaData, rem_ppm_grids);
+              if (!solved_all_ppm) {
+                const int n_rem =
+                    rem_ppm_grids.empty() ? NumberOfGrids : static_cast<int>(rem_ppm_grids.size());
+                enzo_omp::ScopedNestedGuard hydro_omp_guard(hydro_outer_threads,
+                                                            hydro_inner_threads);
+                enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-              const bool use_gpu_ppm = enzo::level::LevelPipeline::DeviceOffloadActive();
+                const bool use_gpu_ppm = enzo::level::LevelPipeline::DeviceOffloadActive();
 #pragma omp parallel for if (hydro_outer_threads > 1 && n_rem > 1 && !use_gpu_ppm) \
     schedule(dynamic, 1)
 #endif
-              for (int idx = 0; idx < n_rem; idx++) {
-                exc_guard.run([&]() -> int {
-                  int g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
-                  START_LOAD_TIMER;
-                  Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
+                for (int idx = 0; idx < n_rem; idx++) {
+                  exc_guard.run([&]() -> int {
+                    int g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
+                    START_LOAD_TIMER;
+                    Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
 
-                  if (QuantumPressure == 1) {
-                    if (Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]) == FAIL) {
-                      return FAIL;
+                    if (QuantumPressure == 1) {
+                      if (Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]) == FAIL) {
+                        return FAIL;
+                      }
                     }
-                  }
 
-                  if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
-                    Grids[g1]->GridData->AddMagneticSupernovaeToList();
-                  }
+                    if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
+                      Grids[g1]->GridData->AddMagneticSupernovaeToList();
+                    }
 
-                  AdvanceGridHydroStage(Grids[g1]->GridData, stage, LevelCycleCount[level],
-                                        SubgridFluxesEstimate[g1], NumberOfSubgrids[g1], level,
-                                        Exterior);
+                    AdvanceGridHydroStage(Grids[g1]->GridData, stage, LevelCycleCount[level],
+                                          SubgridFluxesEstimate[g1], NumberOfSubgrids[g1], level,
+                                          Exterior);
 
-                  END_LOAD_TIMER(Grids[g1]->GridData, 0);
-                  return SUCCESS;
-                });
-              }
-              if (exc_guard.check_or_rethrow() == FAIL) {
-                return FAIL;
+                    END_LOAD_TIMER(Grids[g1]->GridData, 0);
+                    return SUCCESS;
+                  });
+                }
+                if (exc_guard.check_or_rethrow() == FAIL) {
+                  return FAIL;
+                }
               }
             }
           }
         } else {
-          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                      LevelArray[level]);
-
-          RK2SecondStepBaryonDeposit = 1;
-          if (RK2SecondStepBaryonDeposit && SelfGravity && UseHydro) {
-            When = 0.5;
-            InvokePrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
-
-            for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-              ComputeGridAccelerations(Grids[grid1]->GridData, level, false);
-            }
-#ifdef SAB
-            InvokeSetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData,
-                                          Exterior, LevelArray[level], LevelCycleCount[level]);
-#endif  // SAB
-          }
-
-          for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-            AdvanceGridHydroStage(Grids[grid1]->GridData, stage, LevelCycleCount[level],
-                                  SubgridFluxesEstimate[grid1], NumberOfSubgrids[grid1], level,
-                                  Exterior);
+          enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
+          if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+                  stage, Grids, HydroGridOrder, NumberOfGrids, local_grids, level, LevelCycleCount,
+                  NumberOfSubgrids, SubgridFluxesEstimate, MetaData, Exterior, SiblingList,
+                  LevelArray[level], LevelArray, SiblingGridListStorage, &norm, TopGridTimeStep,
+                  /*allow_halo_overlap=*/true) == FAIL) {
+            return FAIL;
           }
         }
       }  // end unified hydro/RK stages

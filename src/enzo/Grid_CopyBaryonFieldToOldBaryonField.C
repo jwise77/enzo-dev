@@ -295,3 +295,46 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
   return SUCCESS;
 #endif
 }
+
+int grid::CopyOldBaryonFieldToBaryonField() {
+  if (ProcessorNumber != MyProcessorNumber) {
+    return SUCCESS;
+  }
+
+  int size = 1;
+  for (int dim = 0; dim < GridRank; ++dim) {
+    size *= GridDimension[dim];
+  }
+
+  for (int field = 0; field < NumberOfBaryonFields; ++field) {
+    if (OldBaryonField[field] == NULL) {
+      enzo::print(stderr, "OldBaryonField missing.\n");
+      return FAIL;
+    }
+  }
+
+  const bool d2d_baryons =
+      enzo::target::gpu_active() &&
+      DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kOldBaryons) &&
+      BaryonSlab_ != NULL && OldBaryonSlab_ != NULL &&
+      BaryonFieldStride_ == OldBaryonFieldStride_ &&
+      BaryonFieldStride_ == ComputePaddedFieldStride(size);
+
+  if (d2d_baryons) {
+    this->RequireOnDevice(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
+    this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
+    const std::size_t copy_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
+                                   static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
+    enzo::device_pool::memcpy_d2d(this->GetDeviceBaryonSlab(), this->GetDeviceOldBaryonSlab(),
+                                  copy_bytes);
+    return SUCCESS;
+  }
+
+  this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadOnly);
+  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kWriteOverwrite);
+  for (int field = 0; field < NumberOfBaryonFields; ++field) {
+    std::memcpy(BaryonField[field], OldBaryonField[field],
+                static_cast<std::size_t>(size) * sizeof(Real));
+  }
+  return SUCCESS;
+}

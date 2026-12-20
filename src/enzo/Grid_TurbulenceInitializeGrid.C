@@ -22,7 +22,7 @@
 #include "Grid.h"
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
 

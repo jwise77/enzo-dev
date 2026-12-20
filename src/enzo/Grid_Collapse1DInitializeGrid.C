@@ -12,7 +12,7 @@
 #include "Grid.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 
 int grid::Collapse1DInitializeGrid(FLOAT r_sphere, FLOAT rc_sphere, Real rho_sphere, Real p_sphere,
                                    Real cs_sphere, Real omega_sphere, int sphere_type,

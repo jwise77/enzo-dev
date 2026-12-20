@@ -34,7 +34,7 @@
 #include "Grid.h"
 #include "StochasticForcing.h"
 #include "TopGridData.h"
-#include "hydro_rk/EOS.h"
+#include "EnzoEOS.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
@@ -1015,6 +1015,18 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "StringKick", StringKick);
     ret += enzo::read_param(line, "StringKickDimension", StringKickDimension);
     ret += enzo::read_param(line, "UsePhysicalUnit", UsePhysicalUnit);
+    {
+      int legacy_use_cuda = 0;
+      const int cuda_hit = enzo::read_param(line, "UseCUDA", legacy_use_cuda);
+      if (cuda_hit > 0) {
+        ret += cuda_hit;
+        if (legacy_use_cuda != 0) {
+          ENZO_FAIL(
+              "UseCUDA (legacy CUDA backend) has been retired; rebuild with "
+              "-DENZO_OMP_OFFLOAD=ON for GPU offloading.\n");
+        }
+      }
+    }
     ret += enzo::read_param(line, "Theta_Limiter", Theta_Limiter);
     ret += enzo::read_param(line, "UseFloor", UseFloor);
     ret += enzo::read_param(line, "UseViscosity", UseViscosity);

@@ -353,6 +353,29 @@ void UnpackHaloBlocks(const HaloCopyBlock *h_blocks, int num_blocks, const Real 
                       bool on_device);
 void ExecuteLocalHaloCopies(const HaloCopyBlock *h_blocks, int num_blocks, bool on_device);
 
+// Reusable RAII session splitting coalesced sibling halo exchange into:
+//   begin(..., async_local_d2d): pack outgoing halos, post MPI_Ineighbor_alltoallv,
+//     and launch local D2D copies (optionally with `#pragma omp target nowait`).
+//   finish(): wait on async local D2D, MPI_Waitall, H2D upload, and unpack remote halos.
+class SiblingHaloSession {
+ public:
+  SiblingHaloSession() noexcept = default;
+  ~SiblingHaloSession() noexcept;
+
+  SiblingHaloSession(const SiblingHaloSession &) = delete;
+  SiblingHaloSession &operator=(const SiblingHaloSession &) = delete;
+
+  int begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid, SiblingGridList SiblingList[],
+            int NumberOfGrids, TopGridData *MetaData, bool use_fast_sib, int level = 0,
+            bool async_local_d2d = false);
+  bool has_inflight_mpi() const noexcept;
+  int finish();
+  void release() noexcept;
+
+ private:
+  void *impl_ = nullptr;
+};
+
 // O(n_cell^2) rank-coalesced MPI super-buffer sibling halo exchange overlapped with
 // batched local D2D sibling copies (for non-shearing, !UseMHDCT levels).
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,

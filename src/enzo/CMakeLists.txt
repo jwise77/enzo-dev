@@ -189,7 +189,7 @@ endif()
 if (ENZO_UNITY_BUILD)
     enzo_enable_unity_build(enzo_lib)
     set(_enzo_unity_skip_sources
-        hydro_rk/MHD2DTestInitialize.C
+        MHD2DTestInitialize.C
         ImplosionInitialize.C
         ProtostellarCollapseInitialize.C
         RadiatingShockInitialize.C

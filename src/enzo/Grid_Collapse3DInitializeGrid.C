@@ -13,7 +13,7 @@
 #include "PhotonPackage.h"
 #include "CosmologyParameters.h"
 #include "EnzoProblemInitHelpers.h"
-#include "EOS.h"
+#include "EnzoEOS.h"
 
 double Gaussian(double cs);
 double BE(double r);

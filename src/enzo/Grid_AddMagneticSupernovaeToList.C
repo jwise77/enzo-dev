@@ -25,7 +25,7 @@
 #include "ExternalBoundary.h"
 #include "TopGridData.h"
 #include "Grid.h"
-#include "hydro_rk/SuperNova.h"
+#include "SuperNova.h"
 
 void mt_init(unsigned int seed);
 std::uint64_t mt_random();

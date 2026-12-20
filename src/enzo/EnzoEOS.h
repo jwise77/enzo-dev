@@ -520,6 +520,21 @@ inline Real compute_cell_pressure(Real rho, Real etot, Real ge, Real vx, Real vy
 }
 #endif  // ENZO_EOS_PURE_CORE
 
+inline Real volumetric_pressure_mhd(Real rho, Real etot_vol, Real ge, Real vx, Real vy, Real vz,
+                                    Real bx, Real by, Real bz, Real gamma, Real iso_cs, int eos_eq,
+                                    bool dual_energy) noexcept {
+  if (eos_eq != 0) {
+    return rho * iso_cs * iso_cs;
+  }
+  const Real gm1 = gamma - static_cast<Real>(1.0);
+  if (dual_energy) {
+    return ge * rho * gm1;
+  }
+  const Real ke_vol = static_cast<Real>(0.5) * (vx * vx + vy * vy + vz * vz) * rho;
+  const Real me_vol = static_cast<Real>(0.5) * (bx * bx + by * by + bz * bz);
+  return gm1 * (etot_vol - ke_vol - me_vol);
+}
+
 inline Real compute_cell_sound_speed(Real rho, Real pres, EOSParams p) noexcept {
   if (p.pressure_free != 0) {
     return p.tiny_val;
@@ -528,6 +543,26 @@ inline Real compute_cell_sound_speed(Real rho, Real pres, EOSParams p) noexcept 
 }
 
 ENZO_END_DECLARE_TARGET
+
+}  // namespace enzo::eos
+
+namespace enzo::mhd {
+
+ENZO_BEGIN_DECLARE_TARGET
+
+inline Real fast_magnetosonic_speed2(Real bcomp, Real b2, Real rho, Real cs2) noexcept {
+  const Real ca2 = bcomp * bcomp / rho;
+  const Real temp1 = cs2 + b2 / rho;
+  const Real disc =
+      enzo::max(temp1 * temp1 - static_cast<Real>(4.0) * cs2 * ca2, static_cast<Real>(0.0));
+  return static_cast<Real>(0.5) * (temp1 + enzo::sqrt(disc));
+}
+
+ENZO_END_DECLARE_TARGET
+
+}  // namespace enzo::mhd
+
+namespace enzo::eos {
 
 #ifndef ENZO_EOS_PURE_CORE
 
@@ -633,5 +668,20 @@ inline EOSParams make_cell_eos_params(int grid_rank, Real temp_units = static_ca
 #endif  // ENZO_EOS_PURE_CORE
 
 }  // namespace enzo::eos
+
+#ifndef ENZO_EOS_PURE_CORE
+inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde,
+                int eostype, int mode, const enzo::eos::Params &params) {
+  enzo::eos::Params local_params = params;
+  local_params.eos_type = eostype;
+  enzo::eos::eval(p, rho, e, h, cs, dpdrho, dpde, static_cast<enzo::eos::Mode>(mode), local_params);
+}
+
+inline void EOS(Real &p, Real &rho, Real &e, Real &h, Real &cs, Real &dpdrho, Real &dpde,
+                int eostype, int mode, FLOAT eos_time = 1) {
+  const enzo::eos::Params params = enzo::eos::make_params_at_time(eostype, eos_time);
+  enzo::eos::eval(p, rho, e, h, cs, dpdrho, dpde, static_cast<enzo::eos::Mode>(mode), params);
+}
+#endif  // ENZO_EOS_PURE_CORE
 
 #endif  // ENZO_EOS_H_
