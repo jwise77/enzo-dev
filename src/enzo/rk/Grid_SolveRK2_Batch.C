@@ -537,7 +537,7 @@ inline void compute_one_rk_face_fast(const RkGridDesc &gd, const RkStageParams &
   if (eq.dual_energy) {
     dst[static_cast<std::size_t>(kBaseEq) * fstride] = core_flux[kBaseEq];
   }
-  if (eq.nspecies > 0) {
+  if (eq.nspecies > 0 || eq.ncolor > 0) {
     eval_interface_species_flux_outofline(gd, base[0], base[1], base[2], axis, f_idx, sp,
                                           core_flux[eq.iD], dst, fstride);
   }
@@ -585,7 +585,7 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
   for (int f = 0; f < eq.neq; ++f) {
     dst[static_cast<std::size_t>(f) * fstride] = core_flux[f];
   }
-  if (eq.nspecies > 0) {
+  if (eq.nspecies > 0 || eq.ncolor > 0) {
     eval_interface_species_flux_outofline(gd, base[0], base[1], base[2], axis, f_idx, sp,
                                           core_flux[eq.iD], dst, fstride);
   }

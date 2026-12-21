@@ -191,6 +191,7 @@ double run_acoustic_wave_1d(int hydro_method, int recon, int riemann, int time_s
   for (int step = 0; step < nsteps; ++step) {
     g.CopyBaryonFieldToOldBaryonField();
     if (hydro_method == PPM_DirectEuler) {
+      g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       fill_periodic_ghosts_1d(rho, n_active, ngh);
       fill_periodic_ghosts_1d(vx, n_active, ngh);
       fill_periodic_ghosts_1d(etot, n_active, ngh);
@@ -198,6 +199,7 @@ double run_acoustic_wave_1d(int hydro_method, int recon, int riemann, int time_s
     } else {
       const int nstages = (time_stepping == 3) ? 3 : ((time_stepping == 1) ? 1 : 2);
       for (int st = 0; st < nstages; ++st) {
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         fill_periodic_ghosts_1d(rho, n_active, ngh);
         fill_periodic_ghosts_1d(vx, n_active, ngh);
         fill_periodic_ghosts_1d(etot, n_active, ngh);
@@ -207,6 +209,7 @@ double run_acoustic_wave_1d(int hydro_method, int recon, int riemann, int time_s
     g.SetTime(static_cast<FLOAT>((step + 1) * dt));
   }
 
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   double l1 = 0.0;
   for (int i = 0; i < n_active; ++i) {
     l1 += std::fabs(static_cast<double>(rho[ngh + i]) - rho_init[static_cast<std::size_t>(i)]);
@@ -261,6 +264,7 @@ double run_entropy_wave_1d(int recon, int riemann, int time_stepping, int n_acti
   for (int step = 0; step < nsteps; ++step) {
     g.CopyBaryonFieldToOldBaryonField();
     for (int st = 0; st < nstages; ++st) {
+      g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       fill_periodic_ghosts_1d(rho, n_active, ngh);
       fill_periodic_ghosts_1d(vx, n_active, ngh);
       fill_periodic_ghosts_1d(etot, n_active, ngh);
@@ -269,6 +273,7 @@ double run_entropy_wave_1d(int recon, int riemann, int time_stepping, int n_acti
     g.SetTime(static_cast<FLOAT>((step + 1) * dt));
   }
 
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   double l1 = 0.0;
   for (int i = 0; i < n_active; ++i) {
     l1 += std::fabs(static_cast<double>(rho[ngh + i]) - rho_init[static_cast<std::size_t>(i)]);
@@ -458,6 +463,7 @@ double run_oblique_2d_wave(int recon, int trans_lap, int n_active, int nsteps) {
   for (int step = 0; step < nsteps; ++step) {
     g.CopyBaryonFieldToOldBaryonField();
     for (int st = 0; st < 3; ++st) {
+      g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       fill_periodic_ghosts_2d(rho, n_active, n_active, ngh);
       fill_periodic_ghosts_2d(vx, n_active, n_active, ngh);
       fill_periodic_ghosts_2d(vy, n_active, n_active, ngh);
@@ -469,6 +475,7 @@ double run_oblique_2d_wave(int recon, int trans_lap, int n_active, int nsteps) {
   }
 
   /* Compare against exact shifted 2D cell average at t = T = 0.25 (shifted by u0*T = 0.25). */
+  g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   double l1 = 0.0;
   for (int j = 0; j < n_active; ++j) {
     const double y0 = static_cast<double>(j) * dx - v0 * T;
@@ -565,12 +572,14 @@ void test_reflecting_wall_conservation() {
     for (int step = 0; step < 50; ++step) {
       g.CopyBaryonFieldToOldBaryonField();
       for (int st = 0; st < nstages; ++st) {
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         fill_reflecting_ghosts_1d(rho, n_active, ngh, false);
         fill_reflecting_ghosts_1d(vx, n_active, ngh, true);
         fill_reflecting_ghosts_1d(etot, n_active, ngh, false);
         ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp, 1, st, 0, &nsub, &sf) == SUCCESS);
       }
     }
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     double mass1 = 0.0, ener1 = 0.0;
     for (int i = 0; i < n_active; ++i) {
       const double d = static_cast<double>(rho[ngh + i]);
@@ -625,12 +634,14 @@ void test_stationary_contact_exactness() {
     for (int step = 0; step < 50; ++step) {
       g.CopyBaryonFieldToOldBaryonField();
       for (int st = 0; st < 2; ++st) {
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         fill_reflecting_ghosts_1d(rho, n_active, ngh, false);
         fill_reflecting_ghosts_1d(vx, n_active, ngh, true);
         fill_reflecting_ghosts_1d(etot, n_active, ngh, false);
         ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp, 1, st, 0, &nsub, &sf) == SUCCESS);
       }
     }
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     double max_err = 0.0;
     for (int i = 0; i < n_active; ++i) {
       max_err = std::max(max_err, std::fabs(static_cast<double>(rho[ngh + i]) -
@@ -718,12 +729,14 @@ void test_hp_param_defaults_and_overrides() {
     for (int step = 0; step < 12; ++step) {
       g.CopyBaryonFieldToOldBaryonField();
       for (int st = 0; st < 2; ++st) {
+        g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
         fill_reflecting_ghosts_1d(rho, n_act, ngh, false);
         fill_reflecting_ghosts_1d(vx, n_act, ngh, true);
         fill_reflecting_ghosts_1d(etot, n_act, ngh, false);
         ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp, 1, st, 0, &nsub, &sf) == SUCCESS);
       }
     }
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     return std::vector<Real>(rho + ngh, rho + ngh + n_act);
   };
 
