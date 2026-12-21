@@ -1051,7 +1051,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (G_TotalNumberOfStars > 0) {
     enzo::stars::InvalidateStarCache();
   }
-  enzo::mpi::invalidate_level_neighborhood_plans();
+  enzo::mpi::invalidate_level_neighborhood_plans(level + 1);
 #if defined(__GLIBC__) && defined(_OPENMP)
   if (level <= 1 && enzo_omp::max_threads() > 1) {
     static double last_trim_t = -1.0e30;

@@ -228,7 +228,19 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     }  // ENDFOR
 
 #ifdef USE_MPI
-    CommunicationAllReduceValues(NewProcessorNumber, NumberOfGrids, MPI_MAX);
+    // Mode 2/3 decisions are node-local (remote-node entries are -1).
+    // On a single node, zero MPI communication is needed; across multiple
+    // nodes, reduce only across node leaders and broadcast inside each node.
+    const auto &topo = enzo::mpi::Topology::ensure_initialized();
+    if (topo.num_nodes() > 1) {
+      if (topo.node_rank() == 0 && topo.node_leader_comm() != MPI_COMM_NULL) {
+        MPI_Allreduce(MPI_IN_PLACE, NewProcessorNumber, NumberOfGrids, MPI_INT, MPI_MAX,
+                      topo.node_leader_comm());
+      }
+      if (topo.node_comm() != MPI_COMM_NULL && topo.node_size() > 1) {
+        MPI_Bcast(NewProcessorNumber, NumberOfGrids, MPI_INT, 0, topo.node_comm());
+      }
+    }
 #endif /* USE_MPI */
 
   }  // ENDIF LoadBalancing == 2 || 3

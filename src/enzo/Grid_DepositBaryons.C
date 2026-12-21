@@ -2498,10 +2498,11 @@ bool enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(HierarchyEn
     launch_pack_subboxes(h_packs, h_ptiles, send_slab.device_ptr());
     send_slab.sync_d2h(0, enzo::target::FieldGroupIndex::kGravMass);
   }
-  enzo::mpi::exchange_peer_spans_collective_async(
-      enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kCopyOverlappingMass, level),
-      send_slab.mpi_ptr(), send_spans, recv_slab.mpi_ptr(), recv_spans, mpi_real, kComfTag,
-      MPI_COMM_WORLD, requests);
+  const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kCopyOverlappingMass,
+                                              level, 1, 0};
+  enzo::mpi::exchange_peer_spans_collective_async(nb_key, send_slab.mpi_ptr(), send_spans,
+                                                  recv_slab.mpi_ptr(), recv_spans, mpi_real,
+                                                  kComfTag, MPI_COMM_WORLD, requests);
 #endif
 
   if (!h_tiles.empty()) {

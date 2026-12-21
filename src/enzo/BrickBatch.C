@@ -878,10 +878,21 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     st->send_slab.sync_d2h(0, st->xfer_grp);
   }
 
-  enzo::mpi::exchange_peer_spans_collective_async(
-      enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kSiblingHalo, level),
-      st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
-      kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+  const auto slot_kind = accel_hack ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
+                                    : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
+  const int key_nfields =
+      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+          ? (accel_hack ? Grids[StartGrid]->GridData->GetGridRank()
+                        : Grids[StartGrid]->GridData->ReturnNumberOfBaryonFields())
+          : 0;
+  const int key_gz =
+      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+          ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
+          : 0;
+  const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz};
+  enzo::mpi::exchange_peer_spans_collective_async(nb_key, st->send_slab.mpi_ptr(), send_spans,
+                                                  st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
+                                                  kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
 #endif
 
   if (!st->local_blocks.empty()) {

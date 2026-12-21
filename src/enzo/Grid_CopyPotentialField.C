@@ -510,10 +510,11 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
   }
 
   // 2) Launch coalesced MPI-3 neighborhood exchange (MPI_Ineighbor_alltoallv).
-  enzo::mpi::exchange_peer_spans_collective_async(
-      enzo::mpi::neighborhood_slot(enzo::mpi::NeighborhoodSlot::kPotentialFace, level),
-      send_slab.mpi_ptr(), plan.send_spans, recv_slab.mpi_ptr(), plan.recv_spans, mpi_real,
-      kPotFaceTag, MPI_COMM_WORLD, requests);
+  const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kPotentialFace, level, 1,
+                                              0};
+  enzo::mpi::exchange_peer_spans_collective_async(nb_key, send_slab.mpi_ptr(), plan.send_spans,
+                                                  recv_slab.mpi_ptr(), plan.recv_spans, mpi_real,
+                                                  kPotFaceTag, MPI_COMM_WORLD, requests);
 
   // 3) Overlap rank-local shell copies on GPU while MPI super-buffers are in flight.
   if (!plan.local_dests.empty()) {

@@ -899,6 +899,96 @@ void test_star_cache_and_sparse_counts() {
   NumberOfParticleAttributes = saved_npa;
 }
 
+void test_scoped_neighborhood_and_persistent() {
+#ifdef USE_MPI
+  enzo::mpi::invalidate_level_neighborhood_plans(0);
+  const std::vector<int> nbrs =
+      (g_size > 1) ? std::vector<int>{(g_rank + 1) % g_size} : std::vector<int>{};
+  const std::vector<int> recv_nbrs =
+      (g_size > 1) ? std::vector<int>{(g_rank + g_size - 1) % g_size} : std::vector<int>{};
+
+  const enzo::mpi::NeighborhoodPlanKey k_l0{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 0, 8,
+                                            3};
+  const enzo::mpi::NeighborhoodPlanKey k_l0_acc{enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel, 0,
+                                                3, 3};
+  const enzo::mpi::NeighborhoodPlanKey k_l2{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 2, 8,
+                                            3};
+
+  const std::uint64_t e0_before = enzo::mpi::level_topology_epoch(0);
+  const std::uint64_t e2_before = enzo::mpi::level_topology_epoch(2);
+
+  const auto *p0 = enzo::mpi::get_or_build_collective_plan(k_l0, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  const auto *p0a =
+      enzo::mpi::get_or_build_collective_plan(k_l0_acc, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  const auto *p2 = enzo::mpi::get_or_build_collective_plan(k_l2, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  check(p0 != nullptr && p0a != nullptr && p2 != nullptr, "all 3 plans built");
+  check(p0 != p0a, "Baryon and Accel slots coexist independently");
+  check(enzo::mpi::neighborhood_plan_registry().size() == 3, "registry holds all 3 plans");
+
+  // Cache hit at unchanged epoch bumps hit_count without rebuilding.
+  const auto *p0_hit =
+      enzo::mpi::get_or_build_collective_plan(k_l0, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  check(p0_hit == p0 && p0->hit_count() >= 2, "epoch cache hit reuses L0 plan");
+
+  // Scoped invalidation at level 2 keeps L0 baryon + accel cached, evicts L2.
+  enzo::mpi::invalidate_level_neighborhood_plans(2);
+  check(enzo::mpi::level_topology_epoch(0) == e0_before, "L0 epoch preserved");
+  check(enzo::mpi::level_topology_epoch(2) == e2_before + 1, "L2 epoch bumped");
+  check(enzo::mpi::neighborhood_plan_registry().size() == 2, "L2 evicted, L0 baryon+accel kept");
+  check(enzo::mpi::neighborhood_plan_registry().count(k_l0) == 1, "L0 baryon still present");
+  check(enzo::mpi::neighborhood_plan_registry().count(k_l0_acc) == 1, "L0 accel still present");
+  check(enzo::mpi::neighborhood_plan_registry().count(k_l2) == 0, "L2 plan evicted");
+
+  // Selective persistent exchange reuse across 3 iterations.
+  if (g_size > 1) {
+    std::vector<int> send_buf(4, 0), recv_buf(4, -1);
+    const std::vector<std::size_t> cnt = {4};
+    const std::vector<std::size_t> dsp = {0};
+    for (int iter = 0; iter < 3; ++iter) {
+      for (int i = 0; i < 4; ++i) {
+        send_buf[i] = g_rank * 100 + iter * 10 + i;
+      }
+      const bool ok =
+          p0->start_persistent(send_buf.data(), cnt, dsp, recv_buf.data(), cnt, dsp, MPI_INT, 777);
+      check(ok && p0->has_persistent(), "persistent exchange started");
+      p0->wait_persistent();
+      const int src = (g_rank + g_size - 1) % g_size;
+      for (int i = 0; i < 4; ++i) {
+        check(recv_buf[i] == src * 100 + iter * 10 + i, "persistent exchange payload matches");
+      }
+    }
+    enzo::mpi::invalidate_level_neighborhood_plans(0);
+    check(enzo::mpi::neighborhood_plan_registry().empty(), "full invalidation frees persistent");
+  } else {
+    enzo::mpi::invalidate_level_neighborhood_plans(0);
+  }
+
+  // Node-leader reduction parity check (mirrors CommunicationLoadBalanceGrids Mode 2/3).
+  const auto &topo = enzo::mpi::Topology::ensure_initialized();
+  std::vector<int> lb_hier(static_cast<std::size_t>(g_size), -1);
+  std::vector<int> lb_ref(static_cast<std::size_t>(g_size), -1);
+  lb_hier[g_rank] = g_rank + 10;
+  lb_ref[g_rank] = g_rank + 10;
+  if (g_size > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, lb_ref.data(), g_size, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+  // On a single node, gather locally into node-leader array first.
+  if (topo.node_comm() != MPI_COMM_NULL && topo.node_size() > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, lb_hier.data(), g_size, MPI_INT, MPI_MAX, topo.node_comm());
+  }
+  if (topo.num_nodes() > 1) {
+    if (topo.node_rank() == 0 && topo.node_leader_comm() != MPI_COMM_NULL) {
+      MPI_Allreduce(MPI_IN_PLACE, lb_hier.data(), g_size, MPI_INT, MPI_MAX,
+                    topo.node_leader_comm());
+    }
+    if (topo.node_comm() != MPI_COMM_NULL && topo.node_size() > 1) {
+      MPI_Bcast(lb_hier.data(), g_size, MPI_INT, 0, topo.node_comm());
+    }
+  }
+  check(lb_hier == lb_ref, "node_leader_comm load-balance reduction matches MPI_COMM_WORLD");
+#endif
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -924,6 +1014,7 @@ int main(int argc, char *argv[]) {
   test_photon_async_session();
   test_pr8_collectives_and_vector_norms();
   test_star_cache_and_sparse_counts();
+  test_scoped_neighborhood_and_persistent();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();
