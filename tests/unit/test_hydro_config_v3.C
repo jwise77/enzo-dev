@@ -209,10 +209,53 @@ void TestDeprecationTracker() {
     std::fclose(tmp);
     CheckTrue(nr == static_cast<std::size_t>(len), "tmpfile read complete");
     CheckTrue(out.find("4.1") != std::string::npos, "warning cites version 4.1");
+
+    /* Verify formatting: header line with param name, indented wrapped body <= 100 chars. */
+    std::string normalized;
+    normalized.reserve(out.size());
+    bool prev_space = false;
+    std::size_t line_start = 0;
+    while (line_start < out.size()) {
+      std::size_t nl = out.find('\n', line_start);
+      if (nl == std::string::npos) {
+        nl = out.size();
+      }
+      const std::string line = out.substr(line_start, nl - line_start);
+      CheckTrue(line.size() <= 100, "deprecation warning line <= 100 chars");
+      if (line.rfind("Warning: Deprecated parameter ", 0) != 0) {
+        CheckTrue(line.rfind("  ", 0) == 0, "deprecation description line indented");
+      }
+      for (char ch : line) {
+        if (ch == ' ') {
+          if (!prev_space) {
+            normalized.push_back(' ');
+            prev_space = true;
+          }
+        } else {
+          normalized.push_back(ch);
+          prev_space = false;
+        }
+      }
+      if (!prev_space) {
+        normalized.push_back(' ');
+        prev_space = true;
+      }
+      line_start = nl + 1;
+    }
+
     for (int i = 0; i < n_ids; ++i) {
       const auto &info = deprecated_param_info(static_cast<DeprecatedParamId>(i));
       CheckTrue(out.find(info.name) != std::string::npos, "warning names deprecated param");
-      CheckTrue(out.find(info.reason) != std::string::npos, "warning prints unique reason");
+      CheckTrue(normalized.find(info.reason) != std::string::npos, "warning prints unique reason");
+      const std::string hdr = std::string("Warning: Deprecated parameter '") + info.name + "'";
+      const std::size_t hpos = out.find(hdr);
+      CheckTrue(hpos != std::string::npos, "warning header line contains param name");
+      if (hpos != std::string::npos) {
+        const std::size_t hnl = out.find('\n', hpos);
+        CheckTrue(hnl != std::string::npos && hnl + 2 < out.size() && out[hnl + 1] == ' ' &&
+                      out[hnl + 2] == ' ',
+                  "description starts indented on new line after warning header");
+      }
     }
   }
 

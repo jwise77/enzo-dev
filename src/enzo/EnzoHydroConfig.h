@@ -317,12 +317,40 @@ class DeprecationTracker {
       ENZO_VFAIL("{}", msg);
     }
     if (print_warnings && out != nullptr) {
+      constexpr std::size_t kMaxLineWidth = 100;
+      const char *kIndent = "  ";
+      constexpr std::size_t kIndentLen = 2;
       for (DeprecatedParamId id : order_) {
         const auto &info = deprecated_param_info(id);
-        enzo::print(out,
-                    "Warning: Deprecated parameter '{}' (file VersionNumber = {:.1f}): {} "
-                    "This parameter will not be supported starting with Enzo version 4.1.\n",
-                    info.name, file_version, info.reason);
+        enzo::print(out, "Warning: Deprecated parameter '{}' (file VersionNumber = {:.1f}):\n",
+                    info.name, file_version);
+        const std::string body = std::string(info.reason) +
+                                 " This parameter will not be supported starting with Enzo "
+                                 "version 4.1.";
+        std::size_t pos = 0;
+        const std::size_t n = body.size();
+        while (pos < n) {
+          while (pos < n && body[pos] == ' ') {
+            ++pos;
+          }
+          if (pos >= n) {
+            break;
+          }
+          const std::size_t max_chars = kMaxLineWidth - kIndentLen;
+          if (n - pos <= max_chars) {
+            enzo::print(out, "{}{}\n", kIndent, body.substr(pos));
+            break;
+          }
+          std::size_t brk = body.rfind(' ', pos + max_chars);
+          if (brk == std::string::npos || brk <= pos) {
+            brk = body.find(' ', pos + max_chars);
+            if (brk == std::string::npos) {
+              brk = n;
+            }
+          }
+          enzo::print(out, "{}{}\n", kIndent, body.substr(pos, brk - pos));
+          pos = brk;
+        }
       }
     }
   }

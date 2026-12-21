@@ -24,6 +24,8 @@
 #endif
 #endif /* _OPENMP */
 
+#include <algorithm>
+#include <cctype>
 #include <stdio.h>
 #include <string.h>
 #include <thread>
@@ -144,7 +146,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   // set ENZO_MALLOC_ARENA_MAX=0 to opt out).
   if (omp_get_max_threads() > 1 && std::getenv("MALLOC_ARENA_MAX") == nullptr) {
     const char *env_am = std::getenv("ENZO_MALLOC_ARENA_MAX");
-    int arena_max = 2;
+    int arena_max = std::clamp(omp_get_max_threads(), 2, 16);
     if (env_am != nullptr && env_am[0] != '\0') {
       char *end = nullptr;
       const long v = std::strtol(env_am, &end, 10);
@@ -157,6 +159,29 @@ int CommunicationInitialize(int *argc, char **argv[]) {
     }
   }
 #endif
+  if (MyProcessorNumber == ROOT_PROCESSOR && enzo::target::gpu_active() &&
+      omp_get_max_threads() > 4) {
+    const char *wp = std::getenv("OMP_WAIT_POLICY");
+    bool is_passive = false;
+    if (wp != nullptr && std::strlen(wp) == 7) {
+      is_passive = true;
+      const char *kPassive = "PASSIVE";
+      for (int i = 0; i < 7; ++i) {
+        if (std::toupper(static_cast<unsigned char>(wp[i])) != kPassive[i]) {
+          is_passive = false;
+          break;
+        }
+      }
+    }
+    if (!is_passive) {
+      enzo::print(stderr,
+                  "ADVISORY: GPU offload active with OMP_NUM_THREADS={} and "
+                  "OMP_WAIT_POLICY={} (not PASSIVE). Consider OMP_WAIT_POLICY=PASSIVE "
+                  "and 2-4 OpenMP threads per GPU rank to reduce spin-wait and pool-lock "
+                  "contention.\n",
+                  omp_get_max_threads(), (wp != nullptr && wp[0] != '\0') ? wp : "<unset>");
+    }
+  }
   int CoresPerProcessor = 1;
 #pragma omp parallel default(shared)
   {
@@ -180,6 +205,17 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 #else
   NumberOfCores = NumberOfProcessors;
 #endif
+
+  if (MyProcessorNumber == ROOT_PROCESSOR && NumberOfProcessors > 1) {
+    const int n_local = enzo::mpi::Topology::instance().node_size();
+    if (NumberOfProcessors == n_local && n_local >= 32 && std::getenv("UCX_TLS") == nullptr) {
+      enzo::print(stderr,
+                  "ADVISORY: Single-node run with {} MPI ranks and UCX_TLS unset. On "
+                  "OpenMPI+UCX systems, setting UCX_TLS=self,sm (or self,sm,cma) avoids "
+                  "NIC transport overhead.\n",
+                  n_local);
+    }
+  }
 
   CommunicationTime = 0;
 

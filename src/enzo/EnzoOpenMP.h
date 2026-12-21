@@ -78,7 +78,15 @@ inline void choose_grid_threads([[maybe_unused]] int local_grids, [[maybe_unused
     inner_threads = max_t;
     return;
   }
-  outer_threads = (local_grids < max_t) ? local_grids : max_t;
+  int nt = (local_grids < max_t) ? local_grids : max_t;
+  if (max_t >= 8 && total_work > 0.0 && max_work < min_inner_work) {
+    const int work_cap = static_cast<int>(total_work / 8192.0);
+    const int clamped_cap = (work_cap < 1) ? 1 : work_cap;
+    if (clamped_cap < nt) {
+      nt = clamped_cap;
+    }
+  }
+  outer_threads = nt;
   inner_threads = 1;
 #else
   outer_threads = 1;
