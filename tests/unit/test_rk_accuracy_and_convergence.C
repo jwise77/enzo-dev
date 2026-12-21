@@ -20,6 +20,7 @@
 #include <mpi.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -52,8 +53,10 @@
 #undef DEFINE_STORAGE
 
 #include "EnzoTestHelpers.h"
+#include "HPRefinementParameters.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
+int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 void InitializeRadiativeTransferFields(TopGridData *MetaData);
 void my_exit(int status) {
   std::exit(status);
@@ -100,7 +103,7 @@ void init_1d_globals(TopGridData &meta, int n_active, int ngh) {
   Mu = Real(0.6);
   Theta_Limiter = Real(1.5);
   TimeStepping = 2;
-  HPParams.use_char_projection = 0;
+  HPParams.use_char_projection = -1;
   HPParams.use_transverse_laplacian = 0;
   HPParams.use_fofc = 0;
   HPParams.use_ppm_flattening = 0;
@@ -131,14 +134,14 @@ void setup_1d_grid(grid &g, int n_active, int ngh, int ppm_diff, int ppm_flat, i
   g.SetProcessorNumber(MyProcessorNumber);
   g.PrepareGrid(1, dims, left, right, 0);
   g.SetTime(FLOAT(0.0));
-  g.SetHydroParameters(Real(0.4), ppm_diff, ppm_flat, ppm_steep);
+  g.SetHydroParameters(Real(0.4), ppm_flat, ppm_diff, ppm_steep);
   int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
   ENZO_TEST_REQUIRE(g.AddFields(ftypes, 5) == SUCCESS);
   g.CopyBaryonFieldToOldBaryonField();
 }
 
 double run_acoustic_wave_1d(int hydro_method, int recon, int riemann, int time_stepping,
-                            int n_active, double cfl, int char_proj = 0, int ppm_steep = 1) {
+                            int n_active, double cfl, int char_proj = -1, int ppm_steep = 1) {
   const int ngh = 3;
   TopGridData meta;
   init_1d_globals(meta, n_active, ngh);
@@ -639,6 +642,147 @@ void test_stationary_contact_exactness() {
   }
 }
 
+void test_hp_param_defaults_and_overrides() {
+  /* 1. Default HPCharacteristicProjection == -1 (auto: 1 for ideal HD_RK, 0 for MHD_RK),
+        and HasNonDefaultHPParams remains false until explicitly overridden. */
+  enzo::hp::HPRefinementParams hp;
+  enzo::hp::SetDefaultHPParams(hp);
+  ENZO_TEST_REQUIRE(hp.use_char_projection == -1);
+  ENZO_TEST_REQUIRE(!enzo::hp::HasNonDefaultHPParams(hp));
+  ENZO_TEST_REQUIRE(
+      enzo::hp::effective_char_projection(hp, /*is_mhd=*/false, 0, Real(5.0 / 3.0), PPM) == 1);
+  ENZO_TEST_REQUIRE(
+      enzo::hp::effective_char_projection(hp, /*is_mhd=*/true, 0, Real(5.0 / 3.0), PPM) == 0);
+
+  ENZO_TEST_REQUIRE(enzo::hp::ReadHPParamLine("HPCharacteristicProjection = 0\n", hp));
+  ENZO_TEST_REQUIRE(hp.use_char_projection == 0);
+  ENZO_TEST_REQUIRE(enzo::hp::HasNonDefaultHPParams(hp));
+  ENZO_TEST_REQUIRE(
+      enzo::hp::effective_char_projection(hp, /*is_mhd=*/false, 0, Real(5.0 / 3.0), PPM) == 0);
+
+  ENZO_TEST_REQUIRE(enzo::hp::ReadHPParamLine("HPCharacteristicProjection = 1\n", hp));
+  ENZO_TEST_REQUIRE(hp.use_char_projection == 1);
+  ENZO_TEST_REQUIRE(enzo::hp::HasNonDefaultHPParams(hp));
+  ENZO_TEST_REQUIRE(
+      enzo::hp::effective_char_projection(hp, /*is_mhd=*/true, 0, Real(5.0 / 3.0), PPM) == 1);
+
+  ENZO_TEST_REQUIRE(enzo::hp::ReadHPParamLine("HPCharacteristicProjection = -1\n", hp));
+  ENZO_TEST_REQUIRE(hp.use_char_projection == -1);
+  ENZO_TEST_REQUIRE(!enzo::hp::HasNonDefaultHPParams(hp));
+
+  /* 2. required_ghosts_for_recon requests 4 ghosts for WENO5 & PPM5 when shock flattening is on. */
+  hp.use_ppm_flattening = 0;
+  hp.use_transverse_laplacian = 0;
+  hp.use_fofc = 0;
+  ENZO_TEST_REQUIRE(enzo::hp::required_ghosts_for_recon(WENO5, 0, 0, 0) == 3);
+  ENZO_TEST_REQUIRE(enzo::hp::required_ghosts_for_recon(PPM5, 0, 0, 0) == 3);
+  ENZO_TEST_REQUIRE(enzo::hp::required_active_ghosts(enzo::hp::kOrderHigh, hp) == 3);
+  hp.use_ppm_flattening = 1;
+  ENZO_TEST_REQUIRE(enzo::hp::required_ghosts_for_recon(WENO5, 0, 0, 1) == 4);
+  ENZO_TEST_REQUIRE(enzo::hp::required_ghosts_for_recon(PPM5, 0, 0, 1) == 4);
+  ENZO_TEST_REQUIRE(enzo::hp::required_active_ghosts(enzo::hp::kOrderHigh, hp) == 4);
+
+  /* 3. HD_RK nonlinear shock-tube evolution: char_proj == -1 (auto) must match char_proj == 1
+        bit-for-bit, while char_proj == 0 genuinely selects primitive reconstruction. */
+  auto run_sod_rho = [](int recon, int char_proj) -> std::vector<Real> {
+    constexpr int n_act = 48;
+    constexpr int ngh = 3;
+    TopGridData meta;
+    init_1d_globals(meta, n_act, ngh);
+    HydroMethod = HD_RK;
+    ReconstructionMethod = recon;
+    RiemannSolver = HLLC;
+    TimeStepping = 2;
+    HPParams.use_char_projection = char_proj;
+
+    grid g;
+    setup_1d_grid(g, n_act, ngh, /*ppm_diff=*/0, /*ppm_flat=*/1,
+                  /*ppm_steep=*/(recon == PPM) ? 1 : 0);
+    Real *rho = g.AccessDensity();
+    Real *etot = g.AccessTotalEnergy();
+    Real *vx = g.AccessVelocity1();
+    const Real gm1 = Gamma - Real(1.0);
+    for (int i = 0; i < n_act; ++i) {
+      const bool left = (i < n_act / 2);
+      const Real d = left ? Real(1.0) : Real(0.125);
+      const Real p = left ? Real(1.0) : Real(0.1);
+      const Real u = left ? Real(0.15) : Real(-0.10);
+      rho[ngh + i] = d;
+      vx[ngh + i] = u;
+      etot[ngh + i] = p / (gm1 * d) + Real(0.5) * u * u;
+    }
+    g.SetTimeStep(Real(0.004));
+    grid *gp = &g;
+    int nsub = 0;
+    fluxes **sf = nullptr;
+    for (int step = 0; step < 12; ++step) {
+      g.CopyBaryonFieldToOldBaryonField();
+      for (int st = 0; st < 2; ++st) {
+        fill_reflecting_ghosts_1d(rho, n_act, ngh, false);
+        fill_reflecting_ghosts_1d(vx, n_act, ngh, true);
+        fill_reflecting_ghosts_1d(etot, n_act, ngh, false);
+        ENZO_TEST_REQUIRE(grid::SolveRK2_Batch(&gp, 1, st, 0, &nsub, &sf) == SUCCESS);
+      }
+    }
+    return std::vector<Real>(rho + ngh, rho + ngh + n_act);
+  };
+
+  for (int recon : {PPM, WENO5}) {
+    const std::vector<Real> r_auto = run_sod_rho(recon, -1);
+    const std::vector<Real> r_char = run_sod_rho(recon, 1);
+    const std::vector<Real> r_prim = run_sod_rho(recon, 0);
+    double max_auto_vs_char = 0.0;
+    double max_char_vs_prim = 0.0;
+    for (std::size_t i = 0; i < r_auto.size(); ++i) {
+      max_auto_vs_char =
+          std::max(max_auto_vs_char, std::fabs(static_cast<double>(r_auto[i] - r_char[i])));
+      max_char_vs_prim =
+          std::max(max_char_vs_prim, std::fabs(static_cast<double>(r_char[i] - r_prim[i])));
+    }
+    ENZO_TEST_REQUIRE(max_auto_vs_char == 0.0);
+    ENZO_TEST_REQUIRE(max_char_vs_prim > 1.0e-5);
+  }
+
+  /* 4. ReadParameterFile resolves PPMSteepeningParameter == INT_UNDEFINED to 1 for both uniform
+        RK-PPM and adaptive UseHPRefinement = 1 (HPMidOrderScheme = PPM), and 0 for PPM_DE. */
+  auto parse_ppm_steep_default = [](const char *deck_body) -> int {
+    TopGridData meta;
+    SetDefaultGlobalValues(meta);
+    Real init_dt = Real(0.0);
+    FILE *fp = std::tmpfile();
+    ENZO_TEST_REQUIRE(fp != nullptr);
+    std::fputs(deck_body, fp);
+    std::rewind(fp);
+    ENZO_TEST_REQUIRE(ReadParameterFile(fp, meta, &init_dt) == SUCCESS);
+    std::fclose(fp);
+    return meta.PPMSteepeningParameter;
+  };
+  ENZO_TEST_REQUIRE(parse_ppm_steep_default("ProblemType = 1\n"
+                                            "TopGridRank = 1\n"
+                                            "TopGridDimensions = 32\n"
+                                            "HydroMethod = 0\n") == 0);
+  ENZO_TEST_REQUIRE(parse_ppm_steep_default("ProblemType = 1\n"
+                                            "TopGridRank = 1\n"
+                                            "TopGridDimensions = 32\n"
+                                            "HydroMethod = 3\n"
+                                            "ReconstructionMethod = 1\n") == 1);
+  ENZO_TEST_REQUIRE(parse_ppm_steep_default("ProblemType = 1\n"
+                                            "TopGridRank = 1\n"
+                                            "TopGridDimensions = 32\n"
+                                            "HydroMethod = 3\n"
+                                            "ReconstructionMethod = 0\n"
+                                            "UseHPRefinement = 1\n"
+                                            "HPMidOrderScheme = 1\n") == 1);
+  ENZO_TEST_REQUIRE(parse_ppm_steep_default("ProblemType = 1\n"
+                                            "TopGridRank = 1\n"
+                                            "TopGridDimensions = 32\n"
+                                            "HydroMethod = 3\n"
+                                            "ReconstructionMethod = 0\n"
+                                            "UseHPRefinement = 1\n"
+                                            "HPMidOrderScheme = 3\n") == 0);
+  std::printf("  [PASS] test_hp_param_defaults_and_overrides\n");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -656,6 +800,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_2d_oblique_convergence();
   test_reflecting_wall_conservation();
   test_stationary_contact_exactness();
+  test_hp_param_defaults_and_overrides();
   std::printf("ALL test_rk_accuracy_and_convergence checks PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

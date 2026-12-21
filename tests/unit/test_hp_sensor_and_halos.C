@@ -90,26 +90,27 @@ void TestCostModel() {
   HPRefinementParams hp;
   SetDefaultHPParams(hp);
   hp.enabled = 1;
+  constexpr double kTol = (sizeof(Real) == 4) ? 1.0e-6 : 1.0e-12;
 
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderPC, hp, 2)), 0.70, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderPC, hp, 2)), 0.70, kTol,
             "p=0 RK2 cost");
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderPLM, hp, 2)), 1.00, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderPLM, hp, 2)), 1.00, kTol,
             "p=1 RK2 cost");
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderMid, hp, 2)), 1.45, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderMid, hp, 2)), 1.45, kTol,
             "p=2 RK2 cost");
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 2)), 2.40, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 2)), 2.40, kTol,
             "p=4 1D RK2 cost");
   hp.use_transverse_laplacian = 1;
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 2)), 3.10, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 2)), 3.10, kTol,
             "p=4 trans RK2 cost");
-  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 3)), 4.65, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_hydro_order_cost(kOrderHigh, hp, 3)), 4.65, kTol,
             "p=4 trans SSPRK3 cost");
 
   hp.use_transverse_laplacian = 0;
-  CheckNear(static_cast<double>(compute_hp_grid_work_factor(kOrderHigh, hp, 2, 0, 0)), 2.40, 1e-12,
+  CheckNear(static_cast<double>(compute_hp_grid_work_factor(kOrderHigh, hp, 2, 0, 0)), 2.40, kTol,
             "Pure hydro blended work factor == 2.40");
   CheckNear(static_cast<double>(compute_hp_grid_work_factor(kOrderHigh, hp, 2, 1, 0)),
-            1.0 + 0.35 * (2.40 - 1.0), 1e-12, "Chemistry blended work factor == 1.49");
+            1.0 + 0.35 * (2.40 - 1.0), kTol, "Chemistry blended work factor == 1.49");
   CheckTrue(compute_effective_ghosts(4, 2, 4, 2, 2) == 4, "EffectiveGhostZones G=4 r=2 s=2 -> 4");
   CheckTrue(compute_effective_ghosts(4, 2, 4, 4, 2) == 3, "EffectiveGhostZones G=4 r=4 s=2 -> 3");
   CheckTrue(required_active_ghosts(kOrderPC, hp) == 2,

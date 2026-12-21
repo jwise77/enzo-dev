@@ -1599,8 +1599,11 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     MetaData.PPMFlatteningParameter = 0;
   }
   if (MetaData.PPMSteepeningParameter == INT_UNDEFINED) {
-    MetaData.PPMSteepeningParameter =
-        (enzo::hydro::is_rk(HydroMethod) && ReconstructionMethod == PPM) ? 1 : 0;
+    const bool rk_uses_ppm =
+        enzo::hydro::is_rk(HydroMethod) &&
+        (ReconstructionMethod == PPM || (HPParams.enabled != 0 && HPParams.mid_scheme == PPM &&
+                                         HPParams.max_order >= enzo::hp::kOrderMid));
+    MetaData.PPMSteepeningParameter = rk_uses_ppm ? 1 : 0;
   }
 
   {

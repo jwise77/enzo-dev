@@ -135,15 +135,12 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
                          ? ppm_diff
                          : 0;
   sp.ppm_flattening = (ppm_flat == INT_UNDEFINED) ? 0 : ppm_flat;
-  sp.ppm_steepening = (ppm_steep == INT_UNDEFINED) ? ((eff_recon == PPM) ? 1 : 0) : ppm_steep;
-  /* Use Stone et al. (2008) closed-form 5-wave characteristic projection by default for
-     ideal-gas HD_RK higher-order schemes; MHD_RK honors HPCharacteristicProjection. */
-  const bool default_hd_char = (fallback == 0 && !is_mhd && EOSType == 0 && Gamma > Real(1.0) &&
-                                (eff_recon == PLM || eff_recon == PPM || eff_recon == WENO3 ||
-                                 eff_recon == WENO5 || eff_recon == PPM5));
-  sp.use_char_proj =
-      default_hd_char ? 1
-                      : ((fallback == 0 && eff_recon != ZERO) ? HPParams.use_char_projection : 0);
+  sp.ppm_steepening = (eff_recon == PPM) ? ((ppm_steep == INT_UNDEFINED) ? 1 : ppm_steep) : 0;
+  /* Honor explicit HPCharacteristicProjection (0=prim, 1=5/7+2-wave); when set to -1 (auto),
+     default to 1 for ideal-gas HD_RK and 0 for MHD_RK. */
+  sp.use_char_proj = (fallback == 0) ? enzo::hp::effective_char_projection(
+                                           HPParams, is_mhd, EOSType, Gamma, eff_recon)
+                                     : 0;
   sp.use_transverse_lap = (fallback == 0 && (eff_recon == WENO5 || eff_recon == PPM5))
                               ? HPParams.use_transverse_laplacian
                               : 0;
@@ -208,6 +205,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
 
   const bool is_mhd = (sp.eq.is_mhd != 0);
   gd.rank = g->GetGridRank();
+  gd.eff_nghost = (g->GetEffectiveGhostZones() > 0) ? g->GetEffectiveGhostZones() : sp.nghost;
   gd.nbf = g->ReturnNumberOfBaryonFields();
   gd.total_size = 1;
   gd.active_size = 1;
@@ -1186,41 +1184,63 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
       }
       if constexpr (Recon == PLM) {
         for (int i = 0; i < n_cells; ++i) {
-          hp::plm_cell(sm1[i], s0[i], sp1[i], theta, ql[i], qr[i]);
+          const Real half_dq = hp::plm_enforce_prim_monotonicity(
+              sm1[i], s0[i], sp1[i],
+              Real(0.5) * hp::plm_slope_limited(sm1[i], s0[i], sp1[i], theta));
+          ql[i] = s0[i] + half_dq;
+          qr[i] = s0[i] - half_dq;
         }
       } else if constexpr (Recon == PPM) {
-        if (flat_row == nullptr) {
-          for (int i = 0; i < n_cells; ++i) {
-            hp::ppm_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], Real(0.0), Real(0.0), ql[i], qr[i]);
+        for (int i = 0; i < n_cells; ++i) {
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::ppm_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], Real(0.0), Real(0.0), qp, qm);
+          hp::ppm_enforce_prim_monotonicity(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
+          if (flat_row != nullptr && flat_row[i] > Real(0.0)) {
+            const Real fl = flat_row[i];
+            qp = fl * s0[i] + (Real(1.0) - fl) * qp;
+            qm = fl * s0[i] + (Real(1.0) - fl) * qm;
           }
-        } else {
-          for (int i = 0; i < n_cells; ++i) {
-            hp::ppm_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], flat_row[i], Real(0.0), ql[i],
-                         qr[i]);
-          }
+          ql[i] = qp;
+          qr[i] = qm;
         }
       } else if constexpr (Recon == WENO3) {
         for (int i = 0; i < n_cells; ++i) {
-          hp::weno3_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], ql[i], qr[i]);
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::weno3_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
+          hp::weno_enforce_prim_bounds(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
           if (flat_row != nullptr && flat_row[i] > Real(0.0)) {
             const Real fl = flat_row[i];
-            ql[i] = fl * s0[i] + (Real(1.0) - fl) * ql[i];
-            qr[i] = fl * s0[i] + (Real(1.0) - fl) * qr[i];
+            qp = fl * s0[i] + (Real(1.0) - fl) * qp;
+            qm = fl * s0[i] + (Real(1.0) - fl) * qm;
           }
+          ql[i] = qp;
+          qr[i] = qm;
         }
       } else if constexpr (Recon == WENO5) {
         for (int i = 0; i < n_cells; ++i) {
-          hp::wenoz5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], ql[i], qr[i]);
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::wenoz5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
+          hp::weno_enforce_prim_bounds(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
           if (flat_row != nullptr && flat_row[i] > Real(0.0)) {
             const Real fl = flat_row[i];
-            ql[i] = fl * s0[i] + (Real(1.0) - fl) * ql[i];
-            qr[i] = fl * s0[i] + (Real(1.0) - fl) * qr[i];
+            qp = fl * s0[i] + (Real(1.0) - fl) * qp;
+            qm = fl * s0[i] + (Real(1.0) - fl) * qm;
           }
+          ql[i] = qp;
+          qr[i] = qm;
         }
       } else if constexpr (Recon == PPM5) {
         for (int i = 0; i < n_cells; ++i) {
-          const Real fl = (flat_row != nullptr) ? flat_row[i] : Real(0.0);
-          hp::ppm5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], fl, ql[i], qr[i]);
+          Real qp = Real(0.0), qm = Real(0.0);
+          hp::ppm5_cell(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], Real(0.0), qp, qm);
+          hp::ppm_enforce_prim_monotonicity(sm2[i], sm1[i], s0[i], sp1[i], sp2[i], qp, qm);
+          if (flat_row != nullptr && flat_row[i] > Real(0.0)) {
+            const Real fl = flat_row[i];
+            qp = fl * s0[i] + (Real(1.0) - fl) * qp;
+            qm = fl * s0[i] + (Real(1.0) - fl) * qm;
+          }
+          ql[i] = qp;
+          qr[i] = qm;
         }
       }
     };
@@ -1276,8 +1296,10 @@ void reconstruct_row_cpu(int n_cells, int nc, const Real *const pm2[kMaxRkCoreEq
     bool row_has_hypersonic = false;
     if constexpr (Recon == WENO3 || Recon == WENO5) {
       for (int i = 0; i < n_cells; ++i) {
+        const Real rho_chk = enzo::max(r0[i], small_rho);
+        const Real p_chk = enzo::max(p_0[i], p_floor);
         const Real v2_c = vx0[i] * vx0[i] + vy0[i] * vy0[i] + vz0[i] * vz0[i];
-        if (p_0[i] < Real(1.0e-3) * r0[i] * v2_c) {
+        if (p_chk < Real(1.0e-3) * rho_chk * v2_c) {
           row_has_hypersonic = true;
           break;
         }
@@ -1863,9 +1885,9 @@ void apply_cw84_lapidus_row_cpu(const RkGridDesc &gd, const RkStageParams &sp, i
   const Real *ge_b = (f_ge >= 0) ? (slab + static_cast<std::size_t>(f_ge) * fs) : nullptr;
   const Real *vel_b[3] = {v1_b, v2_b, v3_b};
 
-  const int i0 = (axis == 0) ? (sp.nghost - 1) : gd.start[0];
-  const int j0 = (axis == 1) ? (face_idx_yz + sp.nghost - 1) : row_j;
-  const int k0 = (axis == 2) ? (face_idx_yz + sp.nghost - 1) : row_k;
+  const int i0 = (axis == 0) ? (gd.start[0] - 1) : gd.start[0];
+  const int j0 = (axis == 1) ? (face_idx_yz + gd.start[1] - 1) : row_j;
+  const int k0 = (axis == 2) ? (face_idx_yz + gd.start[2] - 1) : row_k;
   const std::size_t row_l =
       (static_cast<std::size_t>(k0) * static_cast<std::size_t>(d1) + static_cast<std::size_t>(j0)) *
           static_cast<std::size_t>(d0) +
@@ -2015,12 +2037,15 @@ inline int update_prim_ideal_hydro_row_cpu(const RkGridDesc &gd, const RkStagePa
       const Real ro = d_old[ai];
       const Real rc = d_cur[ai];
       const Real dn = c1 * ro + omc1 * rc + c2 * du_d[ai];
-      if (dn < Real(0.0) || dn != dn) {
+      if (!(dn > Real(0.0))) {
         return 1;
       }
       const Real inv_dn = Real(1.0) / dn;
       const Real s1n = c1 * ro * v1_old[ai] + omc1 * rc * v1_cur[ai] + c2 * du_s1[ai];
       const Real tn = c1 * ro * te_old[ai] + omc1 * rc * te_cur[ai] + c2 * du_et[ai];
+      if (tn != tn) {
+        return 1;
+      }
       d_cur[ai] = dn;
       v1_cur[ai] = s1n * inv_dn;
       if constexpr (kV2) {
@@ -2217,25 +2242,36 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
         }
 
         if (do_flat) {
+          int g_lo_x = 0, g_hi_x = d0 - 1;
+          populated_axis_bounds(gd, 0, g_lo_x, g_hi_x);
+          const int eff_gx = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[0];
           const Real *pr = p0[1];
           const Real *vr = p0[2];
+          auto pr_at = [&](int rel) noexcept {
+            return pr[clamp_populated_pos(i_rec0 + rel, g_lo_x, g_hi_x) - i_rec0];
+          };
+          auto vr_at = [&](int rel) noexcept {
+            return vr[clamp_populated_pos(i_rec0 + rel, g_lo_x, g_hi_x) - i_rec0];
+          };
           for (int m = 0; m < n_rec; ++m) {
-            ft_x[m + 1] = hp::cw84_flattening_factor(pr[m - 2], pr[m - 1], pr[m + 1], pr[m + 2],
-                                                     vr[m - 1], vr[m + 1]);
+            ft_x[m + 1] = hp::cw84_flattening_factor(pr_at(m - 2), pr_at(m - 1), pr_at(m + 1),
+                                                     pr_at(m + 2), vr_at(m - 1), vr_at(m + 1));
           }
-          ft_x[0] = (i_rec0 - 3 >= 0)
-                        ? hp::cw84_flattening_factor(pr[-3], pr[-2], pr[0], pr[1], vr[-2], vr[0])
+          ft_x[0] = (i_rec0 - 3 >= g_lo_x)
+                        ? hp::cw84_flattening_factor(pr_at(-3), pr_at(-2), pr_at(0), pr_at(1),
+                                                     vr_at(-2), vr_at(0))
                         : ft_x[1];
           ft_x[n_rec + 1] =
-              (i_rec0 + n_rec + 2 < d0)
-                  ? hp::cw84_flattening_factor(pr[n_rec - 2], pr[n_rec - 1], pr[n_rec + 1],
-                                               pr[n_rec + 2], vr[n_rec - 1], vr[n_rec + 1])
+              (i_rec0 + n_rec + 2 <= g_hi_x)
+                  ? hp::cw84_flattening_factor(pr_at(n_rec - 2), pr_at(n_rec - 1), pr_at(n_rec + 1),
+                                               pr_at(n_rec + 2), vr_at(n_rec - 1), vr_at(n_rec + 1))
                   : ft_x[n_rec];
           for (int m = 0; m < n_rec; ++m) {
             const int c_x = i_rec0 + m;
-            fl_x[m] = (sp.nghost < 4 && (c_x <= 3 || c_x >= d0 - 4))
-                          ? ft_x[m + 1]
-                          : enzo::max(ft_x[m + 1], (pr[m + 1] < pr[m - 1]) ? ft_x[m + 2] : ft_x[m]);
+            fl_x[m] =
+                (eff_gx < 4 && (c_x <= gd.start[0] || c_x >= gd.end[0]))
+                    ? ft_x[m + 1]
+                    : enzo::max(ft_x[m + 1], (pr_at(m + 1) < pr_at(m - 1)) ? ft_x[m + 2] : ft_x[m]);
           }
         }
         if (do_steep && !(do_char && !eq.is_mhd)) {
@@ -2334,11 +2370,15 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
       Real *ft_p1 = (flat_buf != nullptr) ? (flat_buf + 2 * row_cap) : nullptr;
       Real *fl_row = (flat_buf != nullptr) ? (flat_buf + 3 * row_cap) : nullptr;
 
+      int g_lo_a = 0, g_hi_a = line_dim - 1;
+      populated_axis_bounds(gd, axis, g_lo_a, g_hi_a);
+      const int eff_ga = (gd.eff_nghost > 0) ? gd.eff_nghost : s_start;
+
       auto compute_ft_yz = [&](int k_coord, int j_coord, int dir_pos, Real *dst) noexcept {
-        const int c_m2 = (dir_pos - 2 < 0) ? 0 : (dir_pos - 2);
-        const int c_m1 = (dir_pos - 1 < 0) ? 0 : (dir_pos - 1);
-        const int c_p1 = (dir_pos + 1 >= line_dim) ? (line_dim - 1) : (dir_pos + 1);
-        const int c_p2 = (dir_pos + 2 >= line_dim) ? (line_dim - 1) : (dir_pos + 2);
+        const int c_m2 = clamp_populated_pos(dir_pos - 2, g_lo_a, g_hi_a);
+        const int c_m1 = clamp_populated_pos(dir_pos - 1, g_lo_a, g_hi_a);
+        const int c_p1 = clamp_populated_pos(dir_pos + 1, g_lo_a, g_hi_a);
+        const int c_p2 = clamp_populated_pos(dir_pos + 2, g_lo_a, g_hi_a);
         const std::size_t b0 = (static_cast<std::size_t>(k_coord) * static_cast<std::size_t>(d1) +
                                 static_cast<std::size_t>(j_coord)) *
                                    static_cast<std::size_t>(d0) +
@@ -2381,7 +2421,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           const int j0 = (axis == 1) ? p_init : outer;
           const int k0 = (axis == 1) ? outer : p_init;
           compute_ft_yz(k0, j0, p_init, ft_0);
-          if (p_init - 3 >= 0) {
+          if (p_init - 3 >= g_lo_a) {
             compute_ft_yz((axis == 1) ? outer : (p_init - 1), (axis == 1) ? (p_init - 1) : outer,
                           p_init - 1, ft_m1);
           } else {
@@ -2401,18 +2441,31 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
           const Real *p0[kMaxRkCoreEq] = {}, *pm1[kMaxRkCoreEq] = {}, *pm2[kMaxRkCoreEq] = {};
           const Real *pp1[kMaxRkCoreEq] = {}, *pp2[kMaxRkCoreEq] = {};
           bind_swept_ptrs(axis, row_cell, p0);
-          const std::size_t sd1 = static_cast<std::size_t>(s_dir);
-          const std::size_t sd2 = static_cast<std::size_t>(2 * s_dir);
+          const std::size_t sd_zero =
+              row_cell - static_cast<std::size_t>(pos) * static_cast<std::size_t>(s_dir);
+          const std::size_t off_m1 =
+              static_cast<std::size_t>(clamp_populated_pos(pos - 1, g_lo_a, g_hi_a)) *
+              static_cast<std::size_t>(s_dir);
+          const std::size_t off_m2 =
+              static_cast<std::size_t>(clamp_populated_pos(pos - 2, g_lo_a, g_hi_a)) *
+              static_cast<std::size_t>(s_dir);
+          const std::size_t off_p1 =
+              static_cast<std::size_t>(clamp_populated_pos(pos + 1, g_lo_a, g_hi_a)) *
+              static_cast<std::size_t>(s_dir);
+          const std::size_t off_p2 =
+              static_cast<std::size_t>(clamp_populated_pos(pos + 2, g_lo_a, g_hi_a)) *
+              static_cast<std::size_t>(s_dir);
           for (int f = 0; f < nc; ++f) {
             const bool is_z = (p0[f] == zero_row + 2);
-            pm1[f] = is_z ? p0[f] : (p0[f] - sd1);
-            pm2[f] = is_z ? p0[f] : (p0[f] - sd2);
-            pp1[f] = is_z ? p0[f] : (p0[f] + sd1);
-            pp2[f] = is_z ? p0[f] : (p0[f] + sd2);
+            const Real *base_f = is_z ? nullptr : (p0[f] - row_cell + sd_zero);
+            pm1[f] = is_z ? p0[f] : (base_f + off_m1);
+            pm2[f] = is_z ? p0[f] : (base_f + off_m2);
+            pp1[f] = is_z ? p0[f] : (base_f + off_p1);
+            pp2[f] = is_z ? p0[f] : (base_f + off_p2);
           }
 
           if (do_flat) {
-            if (pos + 3 < line_dim) {
+            if (pos + 3 <= g_hi_a) {
               compute_ft_yz((axis == 1) ? outer : (pos + 1), (axis == 1) ? (pos + 1) : outer,
                             pos + 1, ft_p1);
             } else {
@@ -2420,7 +2473,7 @@ int run_cartesian_sweeps_cpu_fast(const RkGridDesc &gd, const RkStageParams &sp,
             }
             const Real *pm1_p = pm1[1];
             const Real *pp1_p = pp1[1];
-            const bool wall_fl = (sp.nghost < 4 && (pos <= 3 || pos >= line_dim - 4));
+            const bool wall_fl = (eff_ga < 4 && (pos <= s_start || pos >= s_end));
             if (wall_fl) {
               std::memcpy(fl_row, ft_0, static_cast<std::size_t>(act_x) * sizeof(Real));
             } else {
@@ -2637,7 +2690,7 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
   const bool use_fast_sweeps =
       (sp.coordinate == Cartesian) &&
       (sp.use_transverse_lap == 0 || gd.rank < 2 || (eff_recon != WENO5 && eff_recon != PPM5)) &&
-      (sp.cons_plm == 0) && (sp.nghost >= min_ghost);
+      (sp.cons_plm == 0) && (sp.nghost >= min_ghost) && (gd.eff_nghost >= min_ghost);
 
   const bool has_cell_sources =
       (sp.eq.dual_energy != 0) || (is_mhd && sp.eq.cr_model != 0) || (sp.coordinate != Cartesian) ||
@@ -3671,6 +3724,7 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
         sp_lo.riemann = LLF;
         sp_lo.use_transverse_lap = 0;
         sp_lo.use_char_proj = 0;
+        sp_lo.ppm_diffusion = 0;
         const std::size_t *d_flux_offs =
             reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
         const std::size_t total_fc = sess.total_flux_cells;

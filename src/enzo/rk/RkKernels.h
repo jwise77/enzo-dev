@@ -385,9 +385,10 @@ inline void apply_dedner_glm_flux(Real flux[kMaxRkCoreEq], const Real Ul[kMaxRkC
   } else {
     flux[eq.iBx] = bx_glm;
   }
-  const Real phi_glm = Ul[eq.iBx] + Real(0.5) * (Ur[eq.iBx] - Ul[eq.iBx]) -
-                       Real(0.5) / sp.c_h * (Ur[eq.iPhi] - Ul[eq.iPhi]);
-  flux[eq.iPhi] = phi_glm * (sp.c_h * sp.c_h);
+  const Real bn_star = (sp.c_h > Real(0.0)) ? (Ul[eq.iBx] + Real(0.5) * (Ur[eq.iBx] - Ul[eq.iBx]) -
+                                               Real(0.5) / sp.c_h * (Ur[eq.iPhi] - Ul[eq.iPhi]))
+                                            : (Real(0.5) * (Ul[eq.iBx] + Ur[eq.iBx]));
+  flux[eq.iPhi] = bn_star * (sp.c_h * sp.c_h);
 }
 
 /* ---------- HLLD Helper ---------- */
@@ -607,15 +608,26 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
       }
     } else {
       const Real denom = ap + am;
-      for (int f = 0; f < eq.neq; ++f) {
-        if (f == eq.iPhi) {
-          continue;
+      if (denom <= Real(0.0)) {
+        for (int f = 0; f < eq.neq; ++f) {
+          if (f == eq.iPhi) {
+            continue;
+          }
+          flux[f] = Real(0.5) * (Fl[f] + Fr[f]);
         }
-        flux[f] = (ap * Fl[f] + am * Fr[f] - ap * am * (Ur[f] - Ul[f])) / denom;
+      } else {
+        const Real inv_denom = Real(1.0) / denom;
+        const Real ap_am = ap * am;
+        for (int f = 0; f < eq.neq; ++f) {
+          if (f == eq.iPhi) {
+            continue;
+          }
+          flux[f] = (ap * Fl[f] + am * Fr[f] - ap_am * (Ur[f] - Ul[f])) * inv_denom;
+        }
       }
     }
     apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/true);
-    return 0;
+    return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
   }
 
   /* HLLD (Miyoshi & Kusano 2005) with Dedner GLM consistent interface B_n*
@@ -665,17 +677,26 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     return 0;
   }
 
+  const Real denom_sm = (S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho;
+  if (!(denom_sm > Real(0.0))) {
+    return 1;
+  }
+  const Real inv_sm = Real(1.0) / denom_sm;
   const Real S_M =
-      ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) /
-      ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
+      ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) * inv_sm;
   const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
-                     sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) /
-                    ((S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho);
+                     sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
+                    inv_sm;
 
   const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
   const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
-  const Real S_ls = S_M - enzo::abs(Bx) / enzo::sqrt(ls.rho_s);
-  const Real S_rs = S_M + enzo::abs(Bx) / enzo::sqrt(rs.rho_s);
+  if (!(ls.rho_s > Real(0.0) && rs.rho_s > Real(0.0))) {
+    return 1;
+  }
+  const Real sqrt_rho_ls = enzo::sqrt(ls.rho_s);
+  const Real sqrt_rho_rs = enzo::sqrt(rs.rho_s);
+  const Real S_ls = S_M - enzo::abs(Bx) / sqrt_rho_ls;
+  const Real S_rs = S_M + enzo::abs(Bx) / sqrt_rho_rs;
 
   Real Us[kMaxRkCoreEq] = {};
   if ((S_l <= Real(0.0) && S_ls >= Real(0.0)) || (S_rs <= Real(0.0) && S_r >= Real(0.0))) {
@@ -685,7 +706,11 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     const Real S = is_left ? S_l : S_r;
     const Real *U_side = is_left ? Ul : Ur;
     const Real *F_side = is_left ? Fl : Fr;
-    const Real Ecr_s = eq.cr_model ? (side.Ecr * (S - side.vx) / (S - S_M)) : Real(0.0);
+    const Real dS_cr = S - S_M;
+    const Real Ecr_s =
+        eq.cr_model ? ((enzo::abs(dS_cr) > enzo::real_epsilon) ? (side.Ecr * (S - side.vx) / dS_cr)
+                                                               : side.Ecr)
+                    : Real(0.0);
     fill_hlld_conserved(Us, st.rho_s, S_M, st.vy_s, st.vz_s, st.etot_s, side.eint, Bx, st.By_s,
                         st.Bz_s, side.Phi, Ecr_s, eq);
     for (int f = 0; f < eq.neq; ++f) {
@@ -694,22 +719,23 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
       }
     }
     apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
-    return 0;
+    return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
   }
 
-  const Real sqrt_rho_ls = enzo::sqrt(ls.rho_s);
-  const Real sqrt_rho_rs = enzo::sqrt(rs.rho_s);
   const Real rho_savg = sqrt_rho_ls + sqrt_rho_rs;
+  if (!(rho_savg > Real(0.0))) {
+    return 1;
+  }
   const Real sgn_bx = static_cast<Real>(enzo::sign(Bx));
   const Real vy_ss =
       (sqrt_rho_ls * ls.vy_s + sqrt_rho_rs * rs.vy_s + (rs.By_s - ls.By_s) * sgn_bx) / rho_savg;
   const Real vz_ss =
       (sqrt_rho_ls * ls.vz_s + sqrt_rho_rs * rs.vz_s + (rs.Bz_s - ls.Bz_s) * sgn_bx) / rho_savg;
   const Real By_ss = (sqrt_rho_ls * rs.By_s + sqrt_rho_rs * ls.By_s +
-                      enzo::sqrt(ls.rho_s * rs.rho_s) * (rs.vy_s - ls.vy_s) * sgn_bx) /
+                      (sqrt_rho_ls * sqrt_rho_rs) * (rs.vy_s - ls.vy_s) * sgn_bx) /
                      rho_savg;
   const Real Bz_ss = (sqrt_rho_ls * rs.Bz_s + sqrt_rho_rs * ls.Bz_s +
-                      enzo::sqrt(ls.rho_s * rs.rho_s) * (rs.vz_s - ls.vz_s) * sgn_bx) /
+                      (sqrt_rho_ls * sqrt_rho_rs) * (rs.vz_s - ls.vz_s) * sgn_bx) /
                      rho_savg;
   const Real Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
 
@@ -724,7 +750,11 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
                                  : (rs.etot_s + sqrt_rho_rs * (rs.Bv_s - Bv_ss) * sgn_bx);
     const Real *U_side = is_left ? Ul : Ur;
     const Real *F_side = is_left ? Fl : Fr;
-    const Real Ecr_s = eq.cr_model ? (side.Ecr * (S - side.vx) / (S - S_M)) : Real(0.0);
+    const Real dS_cr = S - S_M;
+    const Real Ecr_s =
+        eq.cr_model ? ((enzo::abs(dS_cr) > enzo::real_epsilon) ? (side.Ecr * (S - side.vx) / dS_cr)
+                                                               : side.Ecr)
+                    : Real(0.0);
     fill_hlld_conserved(Us, st.rho_s, S_M, st.vy_s, st.vz_s, st.etot_s, side.eint, Bx, st.By_s,
                         st.Bz_s, side.Phi, Ecr_s, eq);
     fill_hlld_conserved(Uss, st.rho_s, S_M, vy_ss, vz_ss, etot_ss, side.eint, Bx, By_ss, Bz_ss,
@@ -735,7 +765,7 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
       }
     }
     apply_dedner_glm_flux(flux, Ul, Ur, sp, /*accumulate_bx=*/false);
-    return 0;
+    return (flux[eq.iD] != flux[eq.iD] || flux[eq.iEtot] != flux[eq.iEtot]) ? 1 : 0;
   }
   return 1;
 }
@@ -759,26 +789,38 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
   const std::size_t fs = gd.baryon_stride;
   const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
   const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
-  const Real vx = load_bf(slab, fs, v_fields[kRkCyclicMap[axis][0]], cell);
-  const Real vy = load_bf(slab, fs, v_fields[kRkCyclicMap[axis][1]], cell);
-  const Real vz = load_bf(slab, fs, v_fields[kRkCyclicMap[axis][2]], cell);
+  const Real v_glob[3] = {
+      load_bf(slab, fs, v_fields[0], cell),
+      load_bf(slab, fs, v_fields[1], cell),
+      load_bf(slab, fs, v_fields[2], cell),
+  };
+  const Real vx = v_glob[kRkCyclicMap[axis][0]];
+  const Real vy = v_glob[kRkCyclicMap[axis][1]];
+  const Real vz = v_glob[kRkCyclicMap[axis][2]];
 
   Real eint = Real(0.0);
   if (eq.dual_energy) {
     eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
   } else {
     const Real etot = load_bf(slab, fs, gd.bf_map[eq.ietot], cell);
-    eint = etot - Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    eint =
+        etot - Real(0.5) * (v_glob[0] * v_glob[0] + v_glob[1] * v_glob[1] + v_glob[2] * v_glob[2]);
   }
 
   const Real p_floor_base = effective_p_floor(sp);
   if (eq.is_mhd) {
     const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
-    const Real Bx = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][0]], cell);
-    const Real By = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][1]], cell);
-    const Real Bz = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][2]], cell);
+    const Real b_glob[3] = {
+        load_bf(slab, fs, b_fields[0], cell),
+        load_bf(slab, fs, b_fields[1], cell),
+        load_bf(slab, fs, b_fields[2], cell),
+    };
+    const Real Bx = b_glob[kRkCyclicMap[axis][0]];
+    const Real By = b_glob[kRkCyclicMap[axis][1]];
+    const Real Bz = b_glob[kRkCyclicMap[axis][2]];
     if (!eq.dual_energy) {
-      eint -= Real(0.5) * (Bx * Bx + By * By + Bz * Bz) / rho;
+      eint -=
+          Real(0.5) * (b_glob[0] * b_glob[0] + b_glob[1] * b_glob[1] + b_glob[2] * b_glob[2]) / rho;
     }
     Real p_or_e = eint;
     Real p_floor = gd.min_coeff * rho;
@@ -928,16 +970,27 @@ inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &
 #define ENZO_RK_NOINLINE
 #endif
 
+inline void populated_axis_bounds(const RkGridDesc &gd, int axis, int &g_lo, int &g_hi) noexcept {
+  const int line_dim = gd.dims[axis];
+  const int eff_g = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[axis];
+  g_lo = (gd.start[axis] - eff_g > 0) ? (gd.start[axis] - eff_g) : 0;
+  g_hi = (gd.end[axis] + eff_g < line_dim - 1) ? (gd.end[axis] + eff_g) : (line_dim - 1);
+}
+
+inline int clamp_populated_pos(int pos, int g_lo, int g_hi) noexcept {
+  return (pos < g_lo) ? g_lo : ((pos > g_hi) ? g_hi : pos);
+}
+
 ENZO_RK_NOINLINE inline int reconstruct_interface_cons_hp(
     const RkGridDesc &gd, std::size_t base_cell, std::size_t s_axis, int axis, int f_idx,
     const RkStageParams &sp, int recon, Real ul[kMaxRkCoreEq], Real ur[kMaxRkCoreEq]) noexcept {
-  const int line_dim = gd.dims[axis];
-  const int c_l = f_idx + sp.nghost - 1;
+  int g_lo = 0, g_hi = gd.dims[axis] - 1;
+  populated_axis_bounds(gd, axis, g_lo, g_hi);
+  const int c_l = f_idx + gd.start[axis] - 1;
   Real us[6][kMaxRkCoreEq] = {};
   int ncons = 5;
   for (int m = 0; m < 6; ++m) {
-    const int pos = c_l - 2 + m;
-    const int cp = (pos < 0) ? 0 : ((pos >= line_dim) ? (line_dim - 1) : pos);
+    const int cp = clamp_populated_pos(c_l - 2 + m, g_lo, g_hi);
     ncons = load_swept_core_cons(gd, base_cell + static_cast<std::size_t>(cp) * s_axis, axis, sp,
                                  us[m]);
   }
@@ -964,10 +1017,14 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
   const auto &eq = sp.eq;
   const int nc = eq.nprim_core;
   const int line_dim = gd.dims[axis];
-  const int c_l = f_idx + sp.nghost - 1;
+  int g_lo = 0, g_hi = line_dim - 1;
+  populated_axis_bounds(gd, axis, g_lo, g_hi);
+  const int eff_g = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[axis];
+  const int c_l = f_idx + gd.start[axis] - 1;
   Real ps[6][kMaxRkCoreEq] = {};
   for (int m = 0; m < 6; ++m) {
-    load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l - 2 + m, line_dim, sp, ps[m]);
+    const int cp = clamp_populated_pos(c_l - 2 + m, g_lo, g_hi);
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, cp, line_dim, sp, ps[m]);
   }
 
   const bool uses_p = prim_uses_pressure(sp);
@@ -982,14 +1039,16 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
   Real flat_l = Real(0.0);
   Real flat_r = Real(0.0);
   if (do_flat) {
-    /* Load extended 8-cell window [c_l - 3 .. c_l + 4] with endpoint clamping (safe for nghost>=3).
+    /* Load extended 8-cell window [c_l - 3 .. c_l + 4] clamped to populated ghost range.
        Cells: [0]=c_l-3, [1]=c_l-2, [2]=c_l-1, [3]=c_l, [4]=c_l+1, [5]=c_l+2, [6]=c_l+3, [7]=c_l+4. */
     Real p_ext[8] = {};
     Real v_ext[8] = {};
     Real tmp_lo[kMaxRkCoreEq] = {};
     Real tmp_hi[kMaxRkCoreEq] = {};
-    load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l - 3, line_dim, sp, tmp_lo);
-    load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l + 4, line_dim, sp, tmp_hi);
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, clamp_populated_pos(c_l - 3, g_lo, g_hi),
+                            line_dim, sp, tmp_lo);
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, clamp_populated_pos(c_l + 4, g_lo, g_hi),
+                            line_dim, sp, tmp_hi);
     p_ext[0] = tmp_lo[1];
     v_ext[0] = tmp_lo[2];
     for (int m = 0; m < 6; ++m) {
@@ -1003,18 +1062,17 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         hp::cw84_flattening_factor(p_ext[1], p_ext[2], p_ext[4], p_ext[5], v_ext[2], v_ext[4]);
     const Real ft_r =
         hp::cw84_flattening_factor(p_ext[2], p_ext[3], p_ext[5], p_ext[6], v_ext[3], v_ext[5]);
-    const Real ft_lm1 = (c_l - 3 >= 0) ? hp::cw84_flattening_factor(p_ext[0], p_ext[1], p_ext[3],
-                                                                    p_ext[4], v_ext[1], v_ext[3])
-                                       : ft_l;
-    const Real ft_rp1 =
-        (c_l + 4 < line_dim)
-            ? hp::cw84_flattening_factor(p_ext[3], p_ext[4], p_ext[6], p_ext[7], v_ext[4], v_ext[6])
-            : ft_r;
+    const Real ft_lm1 = (c_l - 3 >= g_lo) ? hp::cw84_flattening_factor(p_ext[0], p_ext[1], p_ext[3],
+                                                                       p_ext[4], v_ext[1], v_ext[3])
+                                          : ft_l;
+    const Real ft_rp1 = (c_l + 4 <= g_hi) ? hp::cw84_flattening_factor(p_ext[3], p_ext[4], p_ext[6],
+                                                                       p_ext[7], v_ext[4], v_ext[6])
+                                          : ft_r;
     const int c_r = c_l + 1;
-    flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+    flat_l = (eff_g < 4 && (c_l <= gd.start[axis] || c_l >= gd.end[axis]))
                  ? ft_l
                  : enzo::max(ft_l, (p_ext[4] < p_ext[2]) ? ft_r : ft_lm1);
-    flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+    flat_r = (eff_g < 4 && (c_r <= gd.start[axis] || c_r >= gd.end[axis]))
                  ? ft_r
                  : enzo::max(ft_r, (p_ext[5] < p_ext[3]) ? ft_rp1 : ft_l);
   }
@@ -1057,10 +1115,16 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         if ((recon == WENO3 || recon == WENO5) && p_st_max < Real(1.0e-3) * rho0 * v2_c) {
           for (int f = 0; f < 5; ++f) {
             Real qp = Real(0.0), qm = Real(0.0);
-            const Real st_f = (f == 0) ? steep_s : Real(0.0);
-            hp::reconstruct_scalar_hp(recon, ps[off][f], ps[off + 1][f], (f == 1) ? p0 : ps[ctr][f],
-                                      ps[off + 3][f], ps[off + 4][f], flat_s, qp, qm,
-                                      sp.theta_limiter, st_f);
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            hp::reconstruct_scalar_hp(recon, ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                      ps[off + 4][f], Real(0.0), qp, qm, sp.theta_limiter,
+                                      Real(0.0));
+            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                         ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
             out[f] = (side == 0) ? qp : qm;
           }
           out[0] = enzo::max(out[0], sp.small_rho);
@@ -1275,30 +1339,32 @@ inline int eval_core_flux_from_prims(const Real priml[kMaxRkCoreEq], const Real 
    so GPU kernels stay register-resident across Intel, NVIDIA, and AMD devices. */
 /* Loads ideal-gas Hydro swept primitives [0]=rho, [1]=P, [2]=vn, [3]=vt1, [4]=vt2
    in a single memory pass (5 loads/cell instead of 9). */
-inline void load_swept_ideal_hydro5(const RkGridDesc &gd, std::size_t cell, int f_vn, int f_vt1,
-                                    int f_vt2, const RkStageParams &sp, Real p_floor_base,
+inline void load_swept_ideal_hydro5(const RkGridDesc &gd, std::size_t cell, int axis,
+                                    const RkStageParams &sp, Real p_floor_base,
                                     Real out[5]) noexcept {
   const auto &eq = sp.eq;
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
   const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
-  const Real vn = load_bf(slab, fs, f_vn, cell);
-  const Real vt1 = load_bf(slab, fs, f_vt1, cell);
-  const Real vt2 = load_bf(slab, fs, f_vt2, cell);
+  const Real v_glob[3] = {
+      load_bf(slab, fs, gd.bf_map[eq.ivx], cell),
+      load_bf(slab, fs, gd.bf_map[eq.ivy], cell),
+      load_bf(slab, fs, gd.bf_map[eq.ivz], cell),
+  };
   Real eint = Real(0.0);
   if (eq.dual_energy) {
     eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
   } else {
     eint = load_bf(slab, fs, gd.bf_map[eq.ietot], cell) -
-           Real(0.5) * (vn * vn + vt1 * vt1 + vt2 * vt2);
+           Real(0.5) * (v_glob[0] * v_glob[0] + v_glob[1] * v_glob[1] + v_glob[2] * v_glob[2]);
   }
   const Real gm1 = sp.gamma - Real(1.0);
   const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
   out[0] = rho;
   out[1] = enzo::max(gm1 * rho * eint, p_floor);
-  out[2] = vn;
-  out[3] = vt1;
-  out[4] = vt2;
+  out[2] = v_glob[kRkCyclicMap[axis][0]];
+  out[3] = v_glob[kRkCyclicMap[axis][1]];
+  out[4] = v_glob[kRkCyclicMap[axis][2]];
 }
 
 /* Register-only ideal-gas Hydro HLL/HLLC solver (zero stack arrays, 100% SROA). */
@@ -1439,39 +1505,43 @@ inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, R
 
 /* Loads ideal-gas MHD swept primitives [0]=rho, [1]=P, [2]=vn, [3]=vt1, [4]=vt2,
    [5]=Bn, [6]=Bt1, [7]=Bt2, [8]=Phi in a single pass (9 loads/cell instead of 16). */
-inline void load_swept_ideal_mhd9(const RkGridDesc &gd, std::size_t cell, int f_vn, int f_vt1,
-                                  int f_vt2, int f_bn, int f_bt1, int f_bt2,
+inline void load_swept_ideal_mhd9(const RkGridDesc &gd, std::size_t cell, int axis,
                                   const RkStageParams &sp, Real p_floor_base,
                                   Real out[9]) noexcept {
   const auto &eq = sp.eq;
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
   const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
-  const Real vn = load_bf(slab, fs, f_vn, cell);
-  const Real vt1 = load_bf(slab, fs, f_vt1, cell);
-  const Real vt2 = load_bf(slab, fs, f_vt2, cell);
-  const Real bn = load_bf(slab, fs, f_bn, cell);
-  const Real bt1 = load_bf(slab, fs, f_bt1, cell);
-  const Real bt2 = load_bf(slab, fs, f_bt2, cell);
+  const Real v_glob[3] = {
+      load_bf(slab, fs, gd.bf_map[eq.ivx], cell),
+      load_bf(slab, fs, gd.bf_map[eq.ivy], cell),
+      load_bf(slab, fs, gd.bf_map[eq.ivz], cell),
+  };
+  const Real b_glob[3] = {
+      load_bf(slab, fs, gd.bf_map[eq.iBx], cell),
+      load_bf(slab, fs, gd.bf_map[eq.iBy], cell),
+      load_bf(slab, fs, gd.bf_map[eq.iBz], cell),
+  };
   const Real phi = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
   Real eint = Real(0.0);
   if (eq.dual_energy) {
     eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
   } else {
-    eint = load_bf(slab, fs, gd.bf_map[eq.ietot], cell) -
-           Real(0.5) * (vn * vn + vt1 * vt1 + vt2 * vt2) -
-           Real(0.5) * (bn * bn + bt1 * bt1 + bt2 * bt2) / rho;
+    eint =
+        load_bf(slab, fs, gd.bf_map[eq.ietot], cell) -
+        Real(0.5) * (v_glob[0] * v_glob[0] + v_glob[1] * v_glob[1] + v_glob[2] * v_glob[2]) -
+        Real(0.5) * (b_glob[0] * b_glob[0] + b_glob[1] * b_glob[1] + b_glob[2] * b_glob[2]) / rho;
   }
   const Real gm1 = sp.gamma - Real(1.0);
   const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
   out[0] = rho;
   out[1] = enzo::max(gm1 * rho * eint, p_floor);
-  out[2] = vn;
-  out[3] = vt1;
-  out[4] = vt2;
-  out[5] = bn;
-  out[6] = bt1;
-  out[7] = bt2;
+  out[2] = v_glob[kRkCyclicMap[axis][0]];
+  out[3] = v_glob[kRkCyclicMap[axis][1]];
+  out[4] = v_glob[kRkCyclicMap[axis][2]];
+  out[5] = b_glob[kRkCyclicMap[axis][0]];
+  out[6] = b_glob[kRkCyclicMap[axis][1]];
+  out[7] = b_glob[kRkCyclicMap[axis][2]];
   out[8] = phi;
 }
 
@@ -1554,22 +1624,36 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
   if constexpr (RiemannMode == HLL) {
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
     const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
-    const Real inv_d = Real(1.0) / (ap + am);
-    const Real ap_am = ap * am;
-    fD = (ap * flD + am * frD - ap_am * (sr.rho - sl.rho)) * inv_d;
-    fS1 = (ap * flS1 + am * frS1 - ap_am * (sr.rho * sr.vx - sl.rho * sl.vx)) * inv_d;
-    fS2 = (ap * flS2 + am * frS2 - ap_am * (sr.rho * sr.vy - sl.rho * sl.vy)) * inv_d;
-    fS3 = (ap * flS3 + am * frS3 - ap_am * (sr.rho * sr.vz - sl.rho * sl.vz)) * inv_d;
-    fEtot = (ap * flEtot + am * frEtot - ap_am * (sr.etot - sl.etot)) * inv_d;
-    fEint =
-        dual_energy
-            ? ((ap * flEint + am * frEint - ap_am * (sr.rho * sr.eint - sl.rho * sl.eint)) * inv_d)
-            : Real(0.0);
-    fBx = (-ap_am * (sr.Bx - sl.Bx)) * inv_d + bx_glm;
-    fBy = (ap * flBy + am * frBy - ap_am * (sr.By - sl.By)) * inv_d;
-    fBz = (ap * flBz + am * frBz - ap_am * (sr.Bz - sl.Bz)) * inv_d;
-    fPhi = phi_glm;
-    return 0;
+    const Real denom = ap + am;
+    if (denom <= Real(0.0)) {
+      fD = Real(0.5) * (flD + frD);
+      fS1 = Real(0.5) * (flS1 + frS1);
+      fS2 = Real(0.5) * (flS2 + frS2);
+      fS3 = Real(0.5) * (flS3 + frS3);
+      fEtot = Real(0.5) * (flEtot + frEtot);
+      fEint = dual_energy ? (Real(0.5) * (flEint + frEint)) : Real(0.0);
+      fBx = bx_glm;
+      fBy = Real(0.5) * (flBy + frBy);
+      fBz = Real(0.5) * (flBz + frBz);
+      fPhi = phi_glm;
+    } else {
+      const Real inv_d = Real(1.0) / denom;
+      const Real ap_am = ap * am;
+      fD = (ap * flD + am * frD - ap_am * (sr.rho - sl.rho)) * inv_d;
+      fS1 = (ap * flS1 + am * frS1 - ap_am * (sr.rho * sr.vx - sl.rho * sl.vx)) * inv_d;
+      fS2 = (ap * flS2 + am * frS2 - ap_am * (sr.rho * sr.vy - sl.rho * sl.vy)) * inv_d;
+      fS3 = (ap * flS3 + am * frS3 - ap_am * (sr.rho * sr.vz - sl.rho * sl.vz)) * inv_d;
+      fEtot = (ap * flEtot + am * frEtot - ap_am * (sr.etot - sl.etot)) * inv_d;
+      fEint = dual_energy
+                  ? ((ap * flEint + am * frEint - ap_am * (sr.rho * sr.eint - sl.rho * sl.eint)) *
+                     inv_d)
+                  : Real(0.0);
+      fBx = (-ap_am * (sr.Bx - sl.Bx)) * inv_d + bx_glm;
+      fBy = (ap * flBy + am * frBy - ap_am * (sr.By - sl.By)) * inv_d;
+      fBz = (ap * flBz + am * frBz - ap_am * (sr.Bz - sl.Bz)) * inv_d;
+      fPhi = phi_glm;
+    }
+    return (fD != fD || fEtot != fEtot) ? 1 : 0;
   } else {
     /* HLLD (Miyoshi & Kusano 2005) with GLM-consistent interface B_n* */
     const Real Bx = bn_star;
@@ -1587,7 +1671,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       fEint = flEint;
       fBy = flBy;
       fBz = flBz;
-      return 0;
+      return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
     if (S_r < Real(0.0)) {
       fD = frD;
@@ -1598,10 +1682,13 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
       fEint = frEint;
       fBy = frBy;
       fBz = frBz;
-      return 0;
+      return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
 
     const Real denom_sm = (S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho;
+    if (!(denom_sm > Real(0.0))) {
+      return 1;
+    }
     const Real inv_sm = Real(1.0) / denom_sm;
     const Real S_M =
         ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) * inv_sm;
@@ -1611,6 +1698,9 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
 
     const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
     const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
+    if (!(ls.rho_s > Real(0.0) && rs.rho_s > Real(0.0))) {
+      return 1;
+    }
     const Real sqrt_rho_ls = enzo::sqrt(ls.rho_s);
     const Real sqrt_rho_rs = enzo::sqrt(rs.rho_s);
     const Real S_ls = S_M - enzo::abs(Bx) / sqrt_rho_ls;
@@ -1632,10 +1722,14 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
               : Real(0.0);
       fBy = (is_left ? flBy : frBy) + S * (st.By_s - side.By);
       fBz = (is_left ? flBz : frBz) + S * (st.Bz_s - side.Bz);
-      return 0;
+      return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
 
-    const Real inv_savg = Real(1.0) / (sqrt_rho_ls + sqrt_rho_rs);
+    const Real rho_savg = sqrt_rho_ls + sqrt_rho_rs;
+    if (!(rho_savg > Real(0.0))) {
+      return 1;
+    }
+    const Real inv_savg = Real(1.0) / rho_savg;
     const Real sgn_bx = static_cast<Real>(enzo::sign(Bx));
     const Real sqrt_prod = sqrt_rho_ls * sqrt_rho_rs;
     const Real vy_ss =
@@ -1672,7 +1766,7 @@ inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
               : Real(0.0);
       fBy = (is_left ? flBy : frBy) + S_star * By_ss - dS * st.By_s - S * side.By;
       fBz = (is_left ? flBz : frBz) + S_star * Bz_ss - dS * st.Bz_s - S * side.Bz;
-      return 0;
+      return (fD != fD || fEtot != fEtot) ? 1 : 0;
     }
     return 1;
   }
@@ -1723,15 +1817,14 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
                                 static_cast<std::size_t>(base_i);
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
-  const int c_l = f_idx + sp.nghost - 1;
+  int g_lo = 0, g_hi = line_dim - 1;
+  populated_axis_bounds(gd, axis, g_lo, g_hi);
+  const int eff_g = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[axis];
+  const int c_l = f_idx + gd.start[axis] - 1;
   const Real p_floor_base = effective_p_floor(sp);
-  const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
-  const int f_vn = v_fields[kRkCyclicMap[axis][0]];
-  const int f_vt1 = v_fields[kRkCyclicMap[axis][1]];
-  const int f_vt2 = v_fields[kRkCyclicMap[axis][2]];
 
   auto cell_at = [&](int pos) noexcept -> std::size_t {
-    const int cp = (pos < 0) ? 0 : ((pos >= line_dim) ? (line_dim - 1) : pos);
+    const int cp = clamp_populated_pos(pos, g_lo, g_hi);
     return base_cell + static_cast<std::size_t>(cp) * s_axis;
   };
 
@@ -1746,35 +1839,31 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
     const Real th = sp.theta_limiter;
     if constexpr (!IsMHD) {
       Real q0[5], q1[5], q2[5], q3[5];
-      load_swept_ideal_hydro5(gd, c0, f_vn, f_vt1, f_vt2, sp, p_floor_base, q0);
-      load_swept_ideal_hydro5(gd, c1, f_vn, f_vt1, f_vt2, sp, p_floor_base, q1);
-      load_swept_ideal_hydro5(gd, c2, f_vn, f_vt1, f_vt2, sp, p_floor_base, q2);
-      load_swept_ideal_hydro5(gd, c3, f_vn, f_vt1, f_vt2, sp, p_floor_base, q3);
+      load_swept_ideal_hydro5(gd, c0, axis, sp, p_floor_base, q0);
+      load_swept_ideal_hydro5(gd, c1, axis, sp, p_floor_base, q1);
+      load_swept_ideal_hydro5(gd, c2, axis, sp, p_floor_base, q2);
+      load_swept_ideal_hydro5(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 5; ++f) {
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
     } else {
-      const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
-      const int f_bn = b_fields[kRkCyclicMap[axis][0]];
-      const int f_bt1 = b_fields[kRkCyclicMap[axis][1]];
-      const int f_bt2 = b_fields[kRkCyclicMap[axis][2]];
       Real q0[9], q1[9], q2[9], q3[9];
-      load_swept_ideal_mhd9(gd, c0, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q0);
-      load_swept_ideal_mhd9(gd, c1, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q1);
-      load_swept_ideal_mhd9(gd, c2, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q2);
-      load_swept_ideal_mhd9(gd, c3, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q3);
+      load_swept_ideal_mhd9(gd, c0, axis, sp, p_floor_base, q0);
+      load_swept_ideal_mhd9(gd, c1, axis, sp, p_floor_base, q1);
+      load_swept_ideal_mhd9(gd, c2, axis, sp, p_floor_base, q2);
+      load_swept_ideal_mhd9(gd, c3, axis, sp, p_floor_base, q3);
       for (int f = 0; f < 9; ++f) {
         priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
         primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
       }
     }
   } else if constexpr (CharProj && !IsMHD && ReconMode == PLM) {
-    /* Lean 4-cell, 5-variable characteristic-projected PLM for ideal-gas Hydro (single-pass load). */
+    /* Lean 4-cell, 5-variable char-projected PLM for ideal-gas Hydro (single-pass load). */
     const std::size_t cs[4] = {cell_at(c_l - 1), cell_at(c_l), cell_at(c_l + 1), cell_at(c_l + 2)};
     Real ps[4][5];
     for (int m = 0; m < 4; ++m) {
-      load_swept_ideal_hydro5(gd, cs[m], f_vn, f_vt1, f_vt2, sp, p_floor_base, ps[m]);
+      load_swept_ideal_hydro5(gd, cs[m], axis, sp, p_floor_base, ps[m]);
     }
     const int map_c[5] = {0, 4, 1, 2, 3};
     for (int side = 0; side < 2; ++side) {
@@ -1814,7 +1903,7 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
                                cell_at(c_l + 1), cell_at(c_l + 2), cell_at(c_l + 3)};
     Real ps[6][5];
     for (int m = 0; m < 6; ++m) {
-      load_swept_ideal_hydro5(gd, cs[m], f_vn, f_vt1, f_vt2, sp, p_floor_base, ps[m]);
+      load_swept_ideal_hydro5(gd, cs[m], axis, sp, p_floor_base, ps[m]);
     }
 
     const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
@@ -1827,24 +1916,23 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       const std::size_t chi = cell_at(c_l + 4);
       const Real p_lo = load_swept_ideal_pressure<false>(gd, clo, sp, p_floor_base);
       const Real p_hi = load_swept_ideal_pressure<false>(gd, chi, sp, p_floor_base);
-      const Real v_lo = load_bf(slab, fs, f_vn, clo);
-      const Real v_hi = load_bf(slab, fs, f_vn, chi);
       const Real ft_l =
           hp::cw84_flattening_factor(ps[0][1], ps[1][1], ps[3][1], ps[4][1], ps[1][2], ps[3][2]);
       const Real ft_r =
           hp::cw84_flattening_factor(ps[1][1], ps[2][1], ps[4][1], ps[5][1], ps[2][2], ps[4][2]);
-      const Real ft_lm1 = (c_l - 3 >= 0) ? hp::cw84_flattening_factor(p_lo, ps[0][1], ps[2][1],
-                                                                      ps[3][1], v_lo, ps[2][2])
-                                         : ft_l;
+      const Real ft_lm1 =
+          (c_l - 3 >= g_lo)
+              ? hp::cw84_flattening_factor(p_lo, ps[0][1], ps[2][1], ps[3][1], ps[0][2], ps[2][2])
+              : ft_l;
       const Real ft_rp1 =
-          (c_l + 4 < line_dim)
-              ? hp::cw84_flattening_factor(ps[2][1], ps[3][1], ps[5][1], p_hi, ps[3][2], v_hi)
+          (c_l + 4 <= g_hi)
+              ? hp::cw84_flattening_factor(ps[2][1], ps[3][1], ps[5][1], p_hi, ps[3][2], ps[5][2])
               : ft_r;
       const int c_r = c_l + 1;
-      flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+      flat_l = (eff_g < 4 && (c_l <= gd.start[axis] || c_l >= gd.end[axis]))
                    ? ft_l
                    : enzo::max(ft_l, (ps[3][1] < ps[1][1]) ? ft_r : ft_lm1);
-      flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+      flat_r = (eff_g < 4 && (c_r <= gd.start[axis] || c_r >= gd.end[axis]))
                    ? ft_r
                    : enzo::max(ft_r, (ps[4][1] < ps[2][1]) ? ft_rp1 : ft_l);
     }
@@ -1878,9 +1966,16 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
           if (p_st_max < Real(1.0e-3) * rho0 * v2_c) {
             for (int f = 0; f < 5; ++f) {
               Real qp = Real(0.0), qm = Real(0.0);
-              hp::reconstruct_scalar_hp(recon_val, ps[off][f], ps[off + 1][f],
-                                        (f == 1) ? p0 : ps[ctr][f], ps[off + 3][f], ps[off + 4][f],
-                                        flat_s, qp, qm, sp.theta_limiter, Real(0.0));
+              const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+              hp::reconstruct_scalar_hp(recon_val, ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                        ps[off + 4][f], Real(0.0), qp, qm, sp.theta_limiter,
+                                        Real(0.0));
+              hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                           ps[off + 4][f], qp, qm);
+              if (flat_s > Real(0.0)) {
+                qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+                qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+              }
               out[f] = (side == 0) ? qp : qm;
             }
             continue;
@@ -1940,6 +2035,10 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       }
     }
   } else {
+    const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
+    const int f_vn = v_fields[kRkCyclicMap[axis][0]];
+    const int f_vt1 = v_fields[kRkCyclicMap[axis][1]];
+    const int f_vt2 = v_fields[kRkCyclicMap[axis][2]];
     const int recon_val = (ReconMode >= 0) ? ReconMode : sp.recon;
     const std::size_t cs[6] = {cell_at(c_l - 2), cell_at(c_l - 1), cell_at(c_l),
                                cell_at(c_l + 1), cell_at(c_l + 2), cell_at(c_l + 3)};
@@ -1962,21 +2061,19 @@ inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int b
       const std::size_t chi = cell_at(c_l + 4);
       const Real p_lo = load_swept_ideal_pressure<IsMHD>(gd, clo, sp, p_floor_base);
       const Real p_hi = load_swept_ideal_pressure<IsMHD>(gd, chi, sp, p_floor_base);
-      const Real v_lo = load_bf(slab, fs, f_vn, clo);
-      const Real v_hi = load_bf(slab, fs, f_vn, chi);
       const Real ft_l = hp::cw84_flattening_factor(p6[0], p6[1], p6[3], p6[4], vn6[1], vn6[3]);
       const Real ft_r = hp::cw84_flattening_factor(p6[1], p6[2], p6[4], p6[5], vn6[2], vn6[4]);
-      const Real ft_lm1 = (c_l - 3 >= 0)
-                              ? hp::cw84_flattening_factor(p_lo, p6[0], p6[2], p6[3], v_lo, vn6[2])
-                              : ft_l;
-      const Real ft_rp1 = (c_l + 4 < line_dim)
-                              ? hp::cw84_flattening_factor(p6[2], p6[3], p6[5], p_hi, vn6[3], v_hi)
-                              : ft_r;
+      const Real ft_lm1 =
+          (c_l - 3 >= g_lo) ? hp::cw84_flattening_factor(p_lo, p6[0], p6[2], p6[3], vn6[0], vn6[2])
+                            : ft_l;
+      const Real ft_rp1 =
+          (c_l + 4 <= g_hi) ? hp::cw84_flattening_factor(p6[2], p6[3], p6[5], p_hi, vn6[3], vn6[5])
+                            : ft_r;
       const int c_r = c_l + 1;
-      flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+      flat_l = (eff_g < 4 && (c_l <= gd.start[axis] || c_l >= gd.end[axis]))
                    ? ft_l
                    : enzo::max(ft_l, (p6[3] < p6[1]) ? ft_r : ft_lm1);
-      flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+      flat_r = (eff_g < 4 && (c_r <= gd.start[axis] || c_r >= gd.end[axis]))
                    ? ft_r
                    : enzo::max(ft_r, (p6[4] < p6[2]) ? ft_rp1 : ft_l);
     }
@@ -2113,7 +2210,12 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
                                     static_cast<std::size_t>(d0) +
                                 static_cast<std::size_t>(base_i);
 
-  const int iprim = f_idx + sp.nghost - 1;
+  int g_lo = 0, g_hi = gd.dims[axis] - 1;
+  populated_axis_bounds(gd, axis, g_lo, g_hi);
+  auto clamped_cell = [&](int pos) noexcept -> std::size_t {
+    return base_cell + static_cast<std::size_t>(clamp_populated_pos(pos, g_lo, g_hi)) * s_axis;
+  };
+  const int iprim = f_idx + gd.start[axis] - 1;
   const int recon = (sp.fallback > 0) ? ZERO : sp.recon;
   const int riemann = (sp.fallback > 0) ? LLF : sp.riemann;
   const int nc = eq.nprim_core;
@@ -2122,21 +2224,17 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
   Real primr[kMaxRkCoreEq] = {};
 
   if (recon == ZERO) {
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, priml);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
-                         primr);
+    load_swept_core_prim(gd, clamped_cell(iprim), axis, sp, priml);
+    load_swept_core_prim(gd, clamped_cell(iprim + 1), axis, sp, primr);
   } else if (recon == PLM && sp.cons_plm) {
     Real pm1[kMaxRkCoreEq] = {};
     Real p0[kMaxRkCoreEq] = {};
     Real pp1[kMaxRkCoreEq] = {};
     Real pp2[kMaxRkCoreEq] = {};
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim - 1) * s_axis, axis, sp,
-                         pm1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, p0);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
-                         pp1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 2) * s_axis, axis, sp,
-                         pp2);
+    load_swept_core_prim(gd, clamped_cell(iprim - 1), axis, sp, pm1);
+    load_swept_core_prim(gd, clamped_cell(iprim), axis, sp, p0);
+    load_swept_core_prim(gd, clamped_cell(iprim + 1), axis, sp, pp1);
+    load_swept_core_prim(gd, clamped_cell(iprim + 2), axis, sp, pp2);
     Real dv_l[kMaxRkCoreEq] = {};
     Real dv_r[kMaxRkCoreEq] = {};
     for (int f = 0; f < nc; ++f) {
@@ -2167,13 +2265,10 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     Real p0[kMaxRkCoreEq] = {};
     Real pp1[kMaxRkCoreEq] = {};
     Real pp2[kMaxRkCoreEq] = {};
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim - 1) * s_axis, axis, sp,
-                         pm1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, p0);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
-                         pp1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 2) * s_axis, axis, sp,
-                         pp2);
+    load_swept_core_prim(gd, clamped_cell(iprim - 1), axis, sp, pm1);
+    load_swept_core_prim(gd, clamped_cell(iprim), axis, sp, p0);
+    load_swept_core_prim(gd, clamped_cell(iprim + 1), axis, sp, pp1);
+    load_swept_core_prim(gd, clamped_cell(iprim + 2), axis, sp, pp2);
     for (int f = 0; f < nc; ++f) {
       priml[f] = plm_left_state(pm1[f], p0[f], pp1[f], sp.theta_limiter);
       primr[f] = plm_right_state(p0[f], pp1[f], pp2[f], sp.theta_limiter);
@@ -2394,7 +2489,7 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
   const Real *slab = gd.baryon_slab;
   const std::size_t fs = gd.baryon_stride;
   const int f_dens = gd.bf_map[eq.iden];
-  const int iprim = f_idx + sp.nghost - 1;
+  const int iprim = f_idx + gd.start[axis] - 1;
   const bool use_zero = (sp.fallback > 0) || (sp.recon == ZERO);
   const bool use_hp_sp =
       (sp.fallback == 0) && (sp.recon == WENO3 || sp.recon == WENO5 || sp.recon == PPM5);
@@ -2525,7 +2620,7 @@ inline Real compute_cw84_lapidus_diffc(const RkGridDesc &gd, const RkStageParams
                                  static_cast<std::size_t>(base_j)) *
                                     static_cast<std::size_t>(d0) +
                                 static_cast<std::size_t>(base_i);
-  const int c_l = f_idx + sp.nghost - 1;
+  const int c_l = f_idx + gd.start[axis] - 1;
   ig_l_out = base_cell + static_cast<std::size_t>(c_l) * strides[axis];
   ig_r_out = ig_l_out + strides[axis];
 
@@ -2943,7 +3038,7 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
 
   const Real D_new =
       c1 * rho_old + omc1 * rho + c2 * du_base[static_cast<std::size_t>(eq.iD) * du_stride];
-  if (D_new < Real(0.0) || D_new != D_new) {
+  if (!(D_new > Real(0.0))) {
     return 1;
   }
 
@@ -2964,6 +3059,9 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
   const Real vy_new = S2_new / D_new;
   const Real vz_new = S3_new / D_new;
   Real etot_new = Tau_new / D_new;
+  if (etot_new != etot_new) {
+    return 1;
+  }
 
   Real bx_new = Real(0.0), by_new = Real(0.0), bz_new = Real(0.0);
   Real b2_over_rho = Real(0.0);

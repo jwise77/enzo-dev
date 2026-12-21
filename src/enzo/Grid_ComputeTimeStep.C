@@ -610,6 +610,8 @@ Real grid::ComputeTimeStep() {
     const FLOAT dzinv = (GridRank > 2) ? FLOAT(1.0) / dz / a : FLOAT(0.0);
     Real dt_temp = Real(1.0e-20);
     const int n_all = GridDimension[0] * GridDimension[1] * GridDimension[2];
+    const bool has_vy = (MaxVelocityIndex > 1 && Vel2Num > 0);
+    const bool has_vz = (MaxVelocityIndex > 2 && Vel3Num > 0);
 #ifdef _OPENMP
     const int cfl_inner_nt = enzo_omp::inner_threads();
 #pragma omp parallel for if (!omp_in_parallel() && cfl_inner_nt > 1 && n_all >= 8192) \
@@ -618,8 +620,8 @@ Real grid::ComputeTimeStep() {
     for (int n = 0; n < n_all; ++n) {
       const Real rho = BaryonField[DensNum][n];
       const Real vx = BaryonField[Vel1Num][n];
-      const Real vy = BaryonField[Vel2Num][n];
-      const Real vz = BaryonField[Vel3Num][n];
+      const Real vy = has_vy ? BaryonField[Vel2Num][n] : Real(0.0);
+      const Real vz = has_vz ? BaryonField[Vel3Num][n] : Real(0.0);
       const Real bx = is_mhd_rk ? BaryonField[B1Num][n] : Real(0.0);
       const Real by = is_mhd_rk ? BaryonField[B2Num][n] : Real(0.0);
       const Real bz = is_mhd_rk ? BaryonField[B3Num][n] : Real(0.0);

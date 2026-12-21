@@ -151,7 +151,7 @@ struct RkStageParams {
   int use_char_proj = 0;      /* HPCharacteristicProjection (5/7+2-wave) */
   int use_transverse_lap = 0; /* HPUseTransverseLaplacian (4th-order FV) */
   int use_fofc = 0;           /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_shock_flat = 0;     /* HPUseShockFlattening (CW84 flattening for PPM5) */
+  int use_shock_flat = 0;     /* HPUseShockFlattening (CW84 flattening in WENO3/5 & PPM5) */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -193,6 +193,7 @@ struct RkStageParams {
 
 struct RkGridDesc {
   int rank = 3;
+  int eff_nghost = 3;
   int dims[3] = {1, 1, 1};
   int start[3] = {0, 0, 0};
   int end[3] = {0, 0, 0};

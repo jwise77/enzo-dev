@@ -1547,7 +1547,9 @@ General Hydrodynamics Parameters
     Default: 1 [Currently disabled (set to 0)]
 ``PPMSteepeningParameter`` (external)
     A PPM modification designed to sharpen contact discontinuities. It
-    is either on (1) or off (0). Default: 0
+    is either on (1) or off (0). Default: 0 for ``PPM_DirectEuler``
+    (``HydroMethod = 0``), 1 for ``HD_RK`` / ``MHD_RK`` ``PPM``
+    reconstruction (``HydroMethod = 3, 4``).
 ``SmallRho`` (external)
     Minimum value for density in code units. This is enforced in euler.F
     when using the PPM solver (``HydroMethod`` = 0) or in 
@@ -1772,9 +1774,10 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     in 2D and 3D (0 - dimension-by-dimension 1D sweeps, 1 - fourth-order
     multidimensional FV quadrature). Default: 0
 ``HPCharacteristicProjection`` (external)
-    Reconstructs fifth-order states in closed-form characteristic
-    variables (5-wave hydro, 7+2-wave Dedner MHD) rather than primitive
-    variables (0 - primitive, 1 - characteristic). Default: 0
+    Controls closed-form characteristic-variable reconstruction (5-wave
+    hydro, 7+2-wave Dedner MHD; Stone et al. 2008) versus primitive-
+    variable reconstruction (-1 - auto: 1 for ideal-gas ``HD_RK``, 0 for
+    ``MHD_RK``; 0 - primitive; 1 - characteristic). Default: -1
 ``HPUseFOFC`` (external)
     Enables *a posteriori* first-order flux correction (replacing
     troubled cell faces with HLLE/LLF before the stage update) to
@@ -1782,7 +1785,7 @@ legacy uniform-order behavior and are omitted from parameter dumps.
     Default: 0
 ``HPUseShockFlattening`` (external)
     Enables Colella-Woodward (1984) compressive shock flattening inside
-    ``PPM5`` (0 - off, 1 - on). Default: 1
+    ``WENO3``, ``WENO5``, and ``PPM5`` (0 - off, 1 - on). Default: 0
 ``HPUseHighOrderProlongation`` (external)
     Enables analytical subcell-integral-conservative five-point
     ``FourthOrderPPM5`` / ``FifthOrderWENOZ`` prolongation for smooth
