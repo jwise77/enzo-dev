@@ -15,6 +15,7 @@
 #include <ctype.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDebugFlag.h"
 #include "EnzoParamIO.h"
 
 /* function prototypes */
@@ -83,6 +84,7 @@ int InterpretCommandLine(int argc, char *argv[], char *myname, int &restart, int
           /* debug */
 
         case 'd':
+          enzo::set_debug_all_ranks(true);
           if (MyProcessorNumber == ROOT_PROCESSOR)
             debug = TRUE;
           break;

@@ -17,6 +17,7 @@
 
 #include <vector>
 
+#include "EnzoDebugFlag.h"
 #include "EnzoScratchPool.h"
 #include "gFLDProblem.h"
 #include "EnzoHydroConfig.h"
@@ -162,9 +163,11 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       RadSrc[i] = EmissivitySource[i];
 
-    if (debug) {
+    if (enzo::debug_all_ranks()) {
       Real srcNorm = extsrc->rmsnorm_component(0);
-      enzo::print("gFLDProblem_Evolve: ||Emissivity||_rms = {:g}\n", srcNorm);
+      if (debug) {
+        enzo::print("gFLDProblem_Evolve: ||Emissivity||_rms = {:g}\n", srcNorm);
+      }
     }
   }
 #endif
@@ -255,7 +258,7 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("gFLDProblem Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  if (debug) {
+  if (enzo::debug_all_ranks()) {
     std::vector<Real> UTypVals(Nchem + 2, 0.0);
     std::vector<Real> UMaxVals(Nchem + 2, 0.0);
     UTypVals[0] = U0->rmsnorm_component(0);
@@ -286,20 +289,22 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     UTypVals[1] /= ecScale;
     UMaxVals[1] /= ecScale;
 
-    enzo::print("\n  gFLDProblem Evolve: current internal (physical) quantities:\n");
-    enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0],
-                UTypVals[0] * ErUnits, UMaxVals[0], UMaxVals[0] * ErUnits);
-    enzo::print("      ec rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[1],
-                UTypVals[1] * ecUnits, UMaxVals[1], UMaxVals[1] * ecUnits);
-    if (Nchem == 1) {
-      enzo::print("     nHI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[2],
-                  UTypVals[2] * NiUnits, UMaxVals[2], UMaxVals[2] * NiUnits);
-    }
-    if (Nchem == 3) {
-      enzo::print("    nHeI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[3],
-                  UTypVals[3] * NiUnits, UMaxVals[3], UMaxVals[3] * NiUnits);
-      enzo::print("   nHeII rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[4],
-                  UTypVals[4] * NiUnits, UMaxVals[4], UMaxVals[4] * NiUnits);
+    if (debug) {
+      enzo::print("\n  gFLDProblem Evolve: current internal (physical) quantities:\n");
+      enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0],
+                  UTypVals[0] * ErUnits, UMaxVals[0], UMaxVals[0] * ErUnits);
+      enzo::print("      ec rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[1],
+                  UTypVals[1] * ecUnits, UMaxVals[1], UMaxVals[1] * ecUnits);
+      if (Nchem == 1) {
+        enzo::print("     nHI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[2],
+                    UTypVals[2] * NiUnits, UMaxVals[2], UMaxVals[2] * NiUnits);
+      }
+      if (Nchem == 3) {
+        enzo::print("    nHeI rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[3],
+                    UTypVals[3] * NiUnits, UMaxVals[3], UMaxVals[3] * NiUnits);
+        enzo::print("   nHeII rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[4],
+                    UTypVals[4] * NiUnits, UMaxVals[4], UMaxVals[4] * NiUnits);
+      }
     }
   }
 

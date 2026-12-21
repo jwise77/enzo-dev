@@ -29,6 +29,7 @@
 /
 ************************************************************************/
 #ifdef TRANSFER
+#include "EnzoDebugFlag.h"
 #include "FSProb.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "CosmologyParameters.h"
@@ -232,7 +233,7 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   if (RadiativeTransferFLD == 1) {
     Real *H2 = ThisGrid->GridData->AccessH2IDensity();
     this->ComputeOpacityLW(H2);
-    if (debug) {
+    if (enzo::debug_all_ranks()) {
       Real kappa_max;
       Real kappa_min;
       Real kappa_rms;
@@ -242,8 +243,10 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
         kappa_rms = kappa->rmsnorm();
       } else
         kappa_max = kappa_min = kappa_rms = kappa0;
-      enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n",
-                  kappa_max, kappa_min, kappa_rms);
+      if (debug) {
+        enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n",
+                    kappa_max, kappa_min, kappa_rms);
+      }
     }
   } else if (debug)
     enzo::print("    kappa = {:10.4e}\n", kappa0);

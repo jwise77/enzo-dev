@@ -25,6 +25,7 @@
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoDebugFlag.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -458,9 +459,11 @@ int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int T
   for (dim = 0; dim < Rank; dim++)
     delete[] StartIndex[dim];
 
-  if (debug) {
+  if (enzo::debug_all_ranks()) {
     CommunicationSumValues(&TotalNumberToMove, 1);
-    enzo::print("CommunicationTransferParticles: moved = {}\n", TotalNumberToMove);
+    if (debug) {
+      enzo::print("CommunicationTransferParticles: moved = {}\n", TotalNumberToMove);
+    }
   }
 
   return SUCCESS;

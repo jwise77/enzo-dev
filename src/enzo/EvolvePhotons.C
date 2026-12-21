@@ -31,6 +31,7 @@
 #include "ErrorExceptions.h"
 #include "EnzoTiming.h"
 #include "macros_and_parameters.h"
+#include "EnzoDebugFlag.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
 #include "typedefs.h"
@@ -495,7 +496,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     /************************************************************************/
 
     int debug_store = debug;
+    const bool debug_all_store = enzo::debug_all_ranks();
     debug = FALSE;
+    enzo::set_debug_all_ranks(false);
 
     // Divide the photo-ionization and photo-heating rates by the
     // number of particles (rho * dx^3)
@@ -686,6 +689,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     }
 #endif
     debug = debug_store;
+    enzo::set_debug_all_ranks(debug_all_store);
 
     /* Complete overlapped photon count sync & HII restricted timestep max kph reduction. */
 

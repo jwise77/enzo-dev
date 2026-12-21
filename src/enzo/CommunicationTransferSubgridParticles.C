@@ -30,6 +30,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
+#include "EnzoDebugFlag.h"
 #include "EnzoLevelPipeline.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
@@ -284,12 +285,14 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], Top
   CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList,
                                     Grids, NumberOfGrids);
 
-  if (debug) {
+  if (enzo::debug_all_ranks()) {
     int TotalReceives[3] = {NumberOfReceives, StarNumberOfReceives, APNumberOfReceives};
     CommunicationSumValues(TotalReceives, 3);
-    enzo::print(
-        "TransferSubgridParticles[{}]: Moved {} particles, {} stars, {} active particles.\n", level,
-        TotalReceives[0], TotalReceives[1], TotalReceives[2]);
+    if (debug) {
+      enzo::print(
+          "TransferSubgridParticles[{}]: Moved {} particles, {} stars, {} active particles.\n",
+          level, TotalReceives[0], TotalReceives[1], TotalReceives[2]);
+    }
   }
 
   /*******************************************************************/

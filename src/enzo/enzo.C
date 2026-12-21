@@ -34,6 +34,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoDebugFlag.h"
 #include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -336,6 +337,7 @@ int MAIN_NAME(int argc, char *argv[]) {
       WriteCoolingTimeOnly = FALSE, WriteDustTemperatureOnly = FALSE, project = FALSE,
       ProjectionDimension = INT_UNDEFINED, ProjectionSmooth = FALSE, velanyl = FALSE;
   debug = FALSE;
+  enzo::set_debug_all_ranks(false);
   extract = FALSE;
   flow_trace_on = FALSE;
   char *ParameterFile = NULL;

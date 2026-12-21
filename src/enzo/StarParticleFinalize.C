@@ -28,6 +28,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "EnzoDebugFlag.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
@@ -111,7 +112,8 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   /* Collect all sink particles and report the total mass to STDOUT */
 
-  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel && debug) {
+  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel &&
+      enzo::debug_all_ranks()) {
     TotalMass = 0.0;
     for (l = 0; l <= MaximumRefinementLevel; l++)
       for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
@@ -119,8 +121,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 #ifdef USE_MPI
     CommunicationReduceValues(&TotalMass, 1, MPI_SUM);
 #endif
-    enzo::print(stdout, "SinkParticle: Time = {}, TotalMass = {:g}\n", enzo::full_prec(TimeNow),
-                TotalMass);
+    if (debug) {
+      enzo::print(stdout, "SinkParticle: Time = {}, TotalMass = {:g}\n", enzo::full_prec(TimeNow),
+                  TotalMass);
+    }
   }
 
   /* Subtract gas from the grids that has accreted on to the star particles */

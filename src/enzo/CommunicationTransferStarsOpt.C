@@ -21,6 +21,7 @@
 #include <algorithm>
 
 #include "ErrorExceptions.h"
+#include "EnzoDebugFlag.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -208,9 +209,11 @@ int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids, int TopGr
   for (dim = 0; dim < Rank; dim++)
     delete[] StartIndex[dim];
 
-  if (debug) {
+  if (enzo::debug_all_ranks()) {
     CommunicationSumValues(&TotalNumberToMove, 1);
-    enzo::print("CommunicationTransferStars: moved = {}\n", TotalNumberToMove);
+    if (debug) {
+      enzo::print("CommunicationTransferStars: moved = {}\n", TotalNumberToMove);
+    }
   }
 
   return SUCCESS;
