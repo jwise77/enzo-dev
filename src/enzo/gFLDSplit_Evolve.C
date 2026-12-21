@@ -27,6 +27,7 @@
 
 #include "EnzoScratchPool.h"
 #include "gFLDSplit.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "EnzoHydroConfig.h"
 #include "CosmologyParameters.h"
 
@@ -216,38 +217,42 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   if (U0->exchange_start() != SUCCESS)
     ENZO_FAIL("gFLDSplit Evolve: vector exchange_start error");
 
-  // output typical/maximum values
+  // Coalesce typical/maximum active-cell values into 2 concurrent MPI_Iallreduce calls
+  // overlapped with GetUnits and RadiationGetUnits.
   std::vector<Real> UTypVals(Nchem + 2, 0.0);
   std::vector<Real> UMaxVals(Nchem + 2, 0.0);
-  UTypVals[0] = U0->rmsnorm_component(0);
-  UMaxVals[0] = U0->infnorm_component(0);
+  std::vector<Real> sum_in(Nchem + 2, 0.0);
+  std::vector<Real> max_in(Nchem + 2, 0.0);
+  sum_in[0] = U0->local_sum_sq_component(0);
+  max_in[0] = U0->local_max_abs_component(0);
   for (ns = 1; ns <= Nchem; ns++) {
-    UTypVals[1 + ns] = U0->rmsnorm_component(ns + 1);
-    UMaxVals[1 + ns] = U0->infnorm_component(ns + 1);
+    sum_in[1 + ns] = U0->local_sum_sq_component(ns + 1);
+    max_in[1 + ns] = U0->local_max_abs_component(ns + 1);
   }
 
   //    set fluid energy correction "typical" value (since ec0=0)
-  UTypVals[1] = 0.0;
-  UMaxVals[1] = 0.0;
+  Real eh_sum = 0.0;
+  Real eh_max = 0.0;
   for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
-    UTypVals[1] += eh[i] * eh[i];
-    UMaxVals[1] = enzo::max(UMaxVals[1], eh[i] * eh[i]);
+    eh_sum += eh[i] * eh[i];
+    eh_max = enzo::max(eh_max, eh[i] * eh[i]);
   }
-  UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
-  UMaxVals[1] = sqrt(UMaxVals[1]);
-#ifdef USE_MPI
-  MPI_Datatype DataType = enzo::mpi_type<Real>();
-  int one = 1;
-  Real dtmp;
-  MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
-  UMaxVals[1] = dtmp;
-  MPI_Allreduce(&(UTypVals[1]), &dtmp, one, DataType, MPI_SUM, MPI_COMM_WORLD);
-  UTypVals[1] = dtmp / NumberOfProcessors;  // estimate based on equidistribution
-#endif
-  UTypVals[1] /= ecScale;
-  UMaxVals[1] /= ecScale;
+  sum_in[1] = sqrt(eh_sum / ArrDims[0] / ArrDims[1] / ArrDims[2]);
+  max_in[1] = sqrt(eh_max);
 
-  // update internal Enzo units for current times
+  std::vector<Real> sum_out = sum_in;
+  std::vector<Real> max_out = max_in;
+  enzo::mpi::AsyncReduction<Real> sum_red;
+  enzo::mpi::AsyncReduction<Real> max_red;
+#ifdef USE_MPI
+  const bool need_typ_reduce = !U0->is_single_rank_domain() || NumberOfProcessors > 1;
+  if (need_typ_reduce) {
+    sum_red.start_allreduce(sum_in.data(), sum_out.data(), Nchem + 2, MPI_SUM, MPI_COMM_WORLD);
+    max_red.start_allreduce(max_in.data(), max_out.data(), Nchem + 2, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+
+  // update internal Enzo units for current times (overlapped with reductions)
   Real TempUnits, RadUnits;
   double MassUnits;
   DenUnits = LenUnits = TempUnits = TimeUnits = VelUnits = MassUnits = 1.0;
@@ -259,6 +264,27 @@ int gFLDSplit::Evolve(HierarchyEntry *ThisGrid, Real dthydro) {
   ErUnits = RadUnits * ErScale;
   ecUnits = VelUnits * VelUnits * ecScale;
   NiUnits = (Nchem == 0) ? NiScale : DenUnits / mh * NiScale;
+
+#ifdef USE_MPI
+  if (need_typ_reduce) {
+    sum_red.wait();
+    max_red.wait();
+  }
+#endif
+  const Real gnorm_scale =
+      static_cast<Real>(U0->num_species()) / static_cast<Real>(U0->global_size());
+  UTypVals[0] = sqrt(sum_out[0] * gnorm_scale);
+  UMaxVals[0] = max_out[0];
+  for (ns = 1; ns <= Nchem; ns++) {
+    UTypVals[1 + ns] = sqrt(sum_out[1 + ns] * gnorm_scale);
+    UMaxVals[1 + ns] = max_out[1 + ns];
+  }
+#ifdef USE_MPI
+  UTypVals[1] = (sum_out[1] / NumberOfProcessors) / ecScale;
+#else
+  UTypVals[1] = sum_out[1] / ecScale;
+#endif
+  UMaxVals[1] = max_out[1] / ecScale;
   if (debug) {
     enzo::print("   current internal (physical) quantities:\n");
     enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0],
@@ -748,16 +774,20 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set) {
       ENZO_FAIL("gFLDSplit_RadStep: Error in RadiationSource routine");
   }
 
-  // compute emissivity statistics
-  Real srcNorm = extsrc->rmsnorm_component(0);
-  Real srcMax = extsrc->infnorm_component(0);
-  if (debug)
-    enzo::print("   emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
-
-  // turn on automatic scaling for next step if this step has nontrivial emissivity
-  Real ScaleCorrTol = 1.e-2;
-  if ((srcMax - srcNorm) > ScaleCorrTol * srcMax)
-    StartAutoScale = true;
+  // Launch emissivity norm/max MPI_Iallreduce overlapped with BC, copy, Opacity, and Temperature
+  Real src_sum_in = extsrc->local_sum_sq_component(0);
+  Real src_max_in = extsrc->local_max_abs_component(0);
+  Real src_sum_out = src_sum_in;
+  Real src_max_out = src_max_in;
+  enzo::mpi::AsyncReduction<Real> src_sum_red;
+  enzo::mpi::AsyncReduction<Real> src_max_red;
+#ifdef USE_MPI
+  const bool need_src_reduce = !extsrc->is_single_rank_domain();
+  if (need_src_reduce) {
+    src_sum_red.start_allreduce(&src_sum_in, &src_sum_out, 1, MPI_SUM, MPI_COMM_WORLD);
+    src_max_red.start_allreduce(&src_max_in, &src_max_out, 1, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
 
   //   enforce boundary conditions on current time step vector
   if (this->EnforceBoundary(U0) != SUCCESS)
@@ -775,6 +805,22 @@ int gFLDSplit::RadStep(HierarchyEntry *ThisGrid, int eta_set) {
     ENZO_FAIL("gFLDSplit_RadStep: Error in ComputeTemperature routine");
   if (this->ComputeTemperature(Temperature, sol) != SUCCESS)
     ENZO_FAIL("gFLDSplit_RadStep: Error in ComputeTemperature routine");
+
+#ifdef USE_MPI
+  if (need_src_reduce) {
+    src_sum_red.wait();
+    src_max_red.wait();
+  }
+#endif
+  Real srcNorm = sqrt(src_sum_out / extsrc->global_size() * extsrc->num_species());
+  Real srcMax = src_max_out;
+  if (debug)
+    enzo::print("   emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
+
+  // turn on automatic scaling for next step if this step has nontrivial emissivity
+  Real ScaleCorrTol = 1.e-2;
+  if ((srcMax - srcNorm) > ScaleCorrTol * srcMax)
+    StartAutoScale = true;
 
 #ifdef USE_HYPRE
 

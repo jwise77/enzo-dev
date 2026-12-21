@@ -110,8 +110,6 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
         //	    CountRadiationCells();
         //	else
         ComputeTime[index] = Grids[lvl][i]->GridData->ReturnTotalNumberOfRaySegments(RaySegNum);
-        if (ComputeTime[index] > 0)
-          Nonzero++;
       } else
         ComputeTime[index] = 0.0;
 
@@ -119,10 +117,14 @@ int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfG
 
     }  // ENDFOR grids
 
-  /* Get total compute time over all processors */
+  /* Get total compute time over all processors and count non-zero grids locally */
 
-  CommunicationSumValues(ComputeTime, TotalNumberOfGrids);
-  CommunicationAllSumValues(&Nonzero, 1);
+  CommunicationAllSumValues(ComputeTime, TotalNumberOfGrids);
+  Nonzero = 0;
+  for (i = 0; i < TotalNumberOfGrids; i++) {
+    if (ComputeTime[i] > 0)
+      Nonzero++;
+  }
 
   /* Don't load balance if there are 0/1 grids with radiation */
 

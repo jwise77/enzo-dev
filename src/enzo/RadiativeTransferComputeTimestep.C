@@ -33,6 +33,7 @@
 #include "LevelHierarchy.h"
 #include "Star.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "phys_constants.h"
 
 extern int LevelCycleCount[MAX_DEPTH_OF_HIERARCHY];
@@ -83,18 +84,12 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
       break;
     }
   }
-  maxLevel = CommunicationMaxValue(maxLevel);
-  if (debug)
-    enzo::print(stdout, "EvolvePhotons: Maximum level with radiation = {}\n", maxLevel);
-  // If no radiation, find the maximum level
-  if (maxLevel < 0) {
-    for (l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; l--) {
-      if (LevelArray[l] != NULL) {
-        maxLevel = l;
-        break;
-      }
-    }
-  }
+  // Launch maxLevel MPI_Iallreduce overlapped with GetUnits and CosmologyComputeExpansionFactor
+  int global_max_level = maxLevel;
+  enzo::mpi::AsyncReduction<int> max_level_red;
+#ifdef USE_MPI
+  max_level_red.start_allreduce(&maxLevel, &global_max_level, 1, MPI_MAX, MPI_COMM_WORLD);
+#endif
 
   // Determine if this is the first timestep (not in restart)
   for (l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; l++)
@@ -113,6 +108,22 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
   if (ComovingCoordinates)
     CosmologyComputeExpansionFactor(TimeNow, &a, &dadt);
   Real afloat = Real(a);
+
+#ifdef USE_MPI
+  max_level_red.wait();
+#endif
+  maxLevel = global_max_level;
+  if (debug)
+    enzo::print(stdout, "EvolvePhotons: Maximum level with radiation = {}\n", maxLevel);
+  // If no radiation, find the maximum level
+  if (maxLevel < 0) {
+    for (l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; l--) {
+      if (LevelArray[l] != NULL) {
+        maxLevel = l;
+        break;
+      }
+    }
+  }
 
   // Collect local grids once across levels and sort LPT by active size
   std::vector<grid *> all_local_grids;

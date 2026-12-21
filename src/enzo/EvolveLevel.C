@@ -104,6 +104,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -1003,6 +1004,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                   LevelArray[level]);
 
+      int any_cleaned = 0;
+      enzo::mpi::AsyncReduction<int> clean_red;
       if (UsePoissonDivergenceCleaning != 0) {
         bool local_cleaned = false;
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
@@ -1010,21 +1013,17 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           Grids[grid1]->GridData->PoissonSolver(level, &grid_cleaned);
           local_cleaned = local_cleaned || grid_cleaned;
         }
-        int any_cleaned = local_cleaned ? 1 : 0;
-        CommunicationAllSumValues(&any_cleaned, 1);
-        EXTRA_OUTPUT_MACRO(25, "After SBC")
-        if (any_cleaned > 0) {
-          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                      LevelArray[level]);
-        }
-      } else {
-        EXTRA_OUTPUT_MACRO(25, "After SBC")
+        any_cleaned = local_cleaned ? 1 : 0;
+#ifdef USE_MPI
+        clean_red.start_allreduce(&any_cleaned, &any_cleaned, 1, MPI_MAX, MPI_COMM_WORLD);
+#endif
       }
+      EXTRA_OUTPUT_MACRO(25, "After SBC")
       EXTRA_OUTPUT_MACRO(27, "After SBC")
 
       /* If cosmology, then compute grav. potential for output if needed. */
 
-      /* For each grid, delete the GravitatingMassFieldParticles. */
+      /* For each grid, delete the GravitatingMassFieldParticles (overlapped with clean_red). */
 
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
@@ -1038,6 +1037,16 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
       if (exc_guard.check_or_rethrow() == FAIL) {
         return FAIL;
+      }
+
+      if (UsePoissonDivergenceCleaning != 0) {
+#ifdef USE_MPI
+        clean_red.wait();
+#endif
+        if (any_cleaned > 0) {
+          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                      LevelArray[level]);
+        }
       }
 
       TIMER_STOP(level_name);

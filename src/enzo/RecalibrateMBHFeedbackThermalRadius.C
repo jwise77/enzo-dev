@@ -116,11 +116,16 @@ int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *L
 
     }  // END: level
 
-    CommunicationAllSumValues(&Metallicity, 1);
-    CommunicationAllSumValues(&MassEnclosed, 1);
-    CommunicationAllSumValues(&ColdGasMass, 1);
-    CommunicationAllSumValues(&OneOverRSquaredSum, 1);
-    CommunicationAllSumValues(AvgVelocity, 3);
+    Real sum_buf[7] = {Metallicity,    MassEnclosed,   ColdGasMass,   OneOverRSquaredSum,
+                       AvgVelocity[0], AvgVelocity[1], AvgVelocity[2]};
+    CommunicationAllSumValues(sum_buf, 7);
+    Metallicity = sum_buf[0];
+    MassEnclosed = sum_buf[1];
+    ColdGasMass = sum_buf[2];
+    OneOverRSquaredSum = sum_buf[3];
+    AvgVelocity[0] = sum_buf[4];
+    AvgVelocity[1] = sum_buf[5];
+    AvgVelocity[2] = sum_buf[6];
 
     if (MassEnclosed == 0) {
       ENZO_FAIL("RecalibrateMFTR: MassEnclosed = 0, something is wrong!\n");

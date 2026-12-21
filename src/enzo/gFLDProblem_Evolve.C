@@ -162,9 +162,10 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       RadSrc[i] = EmissivitySource[i];
 
-    Real srcNorm = extsrc->rmsnorm_component(0);
-    if (debug)
+    if (debug) {
+      Real srcNorm = extsrc->rmsnorm_component(0);
       enzo::print("gFLDProblem_Evolve: ||Emissivity||_rms = {:g}\n", srcNorm);
+    }
   }
 #endif
 
@@ -254,37 +255,37 @@ int gFLDProblem::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     ENZO_FAIL("gFLDProblem Evolve: vector exchange_start error");
 
   // output typical/maximum values
-  std::vector<Real> UTypVals(Nchem + 2, 0.0);
-  std::vector<Real> UMaxVals(Nchem + 2, 0.0);
-  UTypVals[0] = U0->rmsnorm_component(0);
-  UMaxVals[0] = U0->infnorm_component(0);
-  for (ns = 1; ns <= Nchem; ns++) {
-    UTypVals[1 + ns] = U0->rmsnorm_component(ns + 1);
-    UMaxVals[1 + ns] = U0->infnorm_component(ns + 1);
-  }
-
-  //    set fluid energy correction "typical" value (since ec0=0)
-  UTypVals[1] = 0.0;
-  UMaxVals[1] = 0.0;
-  for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
-    UTypVals[1] += eh[i] * eh[i];
-    UMaxVals[1] = enzo::max(UMaxVals[1], eh[i] * eh[i]);
-  }
-  UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
-  UMaxVals[1] = sqrt(UMaxVals[1]);
-#ifdef USE_MPI
-  Real dtmp = 0.0;
-  MPI_Datatype DataType = enzo::mpi_type<Real>();
-  int one = 1;
-  MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
-  UMaxVals[1] = dtmp;
-  MPI_Allreduce(&(UTypVals[1]), &dtmp, one, DataType, MPI_SUM, MPI_COMM_WORLD);
-  UTypVals[1] = dtmp / NumberOfProcessors;  // estimate based on equidistribution
-#endif
-  UTypVals[1] /= ecScale;
-  UMaxVals[1] /= ecScale;
-
   if (debug) {
+    std::vector<Real> UTypVals(Nchem + 2, 0.0);
+    std::vector<Real> UMaxVals(Nchem + 2, 0.0);
+    UTypVals[0] = U0->rmsnorm_component(0);
+    UMaxVals[0] = U0->infnorm_component(0);
+    for (ns = 1; ns <= Nchem; ns++) {
+      UTypVals[1 + ns] = U0->rmsnorm_component(ns + 1);
+      UMaxVals[1 + ns] = U0->infnorm_component(ns + 1);
+    }
+
+    //    set fluid energy correction "typical" value (since ec0=0)
+    UTypVals[1] = 0.0;
+    UMaxVals[1] = 0.0;
+    for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++) {
+      UTypVals[1] += eh[i] * eh[i];
+      UMaxVals[1] = enzo::max(UMaxVals[1], eh[i] * eh[i]);
+    }
+    UTypVals[1] = sqrt(UTypVals[1] / ArrDims[0] / ArrDims[1] / ArrDims[2]);
+    UMaxVals[1] = sqrt(UMaxVals[1]);
+#ifdef USE_MPI
+    Real dtmp = 0.0;
+    MPI_Datatype DataType = enzo::mpi_type<Real>();
+    int one = 1;
+    MPI_Allreduce(&(UMaxVals[1]), &dtmp, one, DataType, MPI_MAX, MPI_COMM_WORLD);
+    UMaxVals[1] = dtmp;
+    MPI_Allreduce(&(UTypVals[1]), &dtmp, one, DataType, MPI_SUM, MPI_COMM_WORLD);
+    UTypVals[1] = dtmp / NumberOfProcessors;  // estimate based on equidistribution
+#endif
+    UTypVals[1] /= ecScale;
+    UMaxVals[1] /= ecScale;
+
     enzo::print("\n  gFLDProblem Evolve: current internal (physical) quantities:\n");
     enzo::print("      Eg rms = {:13.7e} ({:8.2e}), max = {:13.7e} ({:8.2e})\n", UTypVals[0],
                 UTypVals[0] * ErUnits, UMaxVals[0], UMaxVals[0] * ErUnits);

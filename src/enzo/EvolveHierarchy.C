@@ -495,7 +495,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     /* Evolve the top grid (and hence the entire hierarchy). */
 
 #ifdef USE_MPI
+#ifdef SYNC_TIMING
     CommunicationBarrier();
+#endif
     tlev0 = MPI_Wtime();
 #endif
 
@@ -537,7 +539,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     }
 
 #ifdef USE_MPI
+#ifdef SYNC_TIMING
     CommunicationBarrier();
+#endif
     tlev1 = MPI_Wtime();
 #endif
 
@@ -576,8 +580,10 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
       }
     }  // ENDIF ROOT_PROCESSOR
 
-    CommunicationBroadcastValue(&Stop, ROOT_PROCESSOR);
-    CommunicationBroadcastValue(&Restart, ROOT_PROCESSOR);
+    int stop_restart[2] = {Stop, Restart};
+    CommunicationBroadcastValues(stop_restart, 2, ROOT_PROCESSOR);
+    Stop = stop_restart[0];
+    Restart = stop_restart[1];
 
     /* If not restarting, rebuild the grids from level 0. */
 

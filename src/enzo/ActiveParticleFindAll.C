@@ -126,21 +126,33 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], int *GlobalNumberO
     /*                                                */
     /**************************************************/
 
+#ifdef USE_MPI
     int *nCount = NULL;
+    std::int32_t local_buffer_size = 0;
+    std::int32_t *all_buffer_sizes = NULL;
+#endif
 
     if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
+      if (LocalNumberOfActiveParticles > 0) {
+        local_buffer_size = static_cast<std::int32_t>(ap_info->ReturnListBufferSize(
+            LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles));
+      }
 
       nCount = new int[NumberOfProcessors];
+      all_buffer_sizes = new std::int32_t[NumberOfProcessors];
+      std::int32_t local_meta[2] = {static_cast<std::int32_t>(LocalNumberOfActiveParticles),
+                                    local_buffer_size};
+      std::int32_t *all_meta = new std::int32_t[2 * NumberOfProcessors];
 
-      MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-
-      MPI_Allgather(&LocalNumberOfActiveParticles, 1, DataTypeInt, nCount, 1, DataTypeInt,
-                    MPI_COMM_WORLD);
+      MPI_Allgather(local_meta, 2, MPI_INT32_T, all_meta, 2, MPI_INT32_T, MPI_COMM_WORLD);
 
       for (i = 0; i < NumberOfProcessors; i++) {
+        nCount[i] = static_cast<int>(all_meta[2 * i]);
+        all_buffer_sizes[i] = all_meta[2 * i + 1];
         *GlobalNumberOfActiveParticles += nCount[i];
       }
+      delete[] all_meta;
 
 #endif /* USE_MPI */
     } /* ENDIF Number of processors > 1 */
@@ -161,17 +173,8 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], int *GlobalNumberO
         /* Construct the MPI packed buffer from the list of local particles */
         int proc, count;
         std::int32_t *displace = new std::int32_t[NumberOfProcessors];
-        std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
-        std::int32_t total_buffer_size = 0, local_buffer_size = 0, position = 0;
+        std::int32_t total_buffer_size = 0, position = 0;
         char *send_buffer = NULL, *recv_buffer = NULL;
-
-        if (LocalNumberOfActiveParticles > 0) {
-          local_buffer_size = static_cast<std::int32_t>(ap_info->ReturnListBufferSize(
-              LocalActiveParticlesOfThisType, LocalNumberOfActiveParticles));
-        }
-
-        MPI_Allgather(&local_buffer_size, 1, MPI_INT32_T, all_buffer_sizes, 1, MPI_INT32_T,
-                      MPI_COMM_WORLD);
 
         for (i = 0; i < NumberOfProcessors; i++) {
           total_buffer_size += all_buffer_sizes[i];
@@ -237,8 +240,12 @@ void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], int *GlobalNumberO
       }  // ENDIF serial
 
     } /* ENDIF number of active particles > 0 */
-    else
+#ifdef USE_MPI
+    else {
       delete[] nCount;
+      delete[] all_buffer_sizes;
+    }
+#endif
 
   } /* ENFOR Active particle types */
 }

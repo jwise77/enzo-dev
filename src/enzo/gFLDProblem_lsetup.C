@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "gFLDProblem.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 int gFLDProblem::lsetup(EnzoVector *u) {
   //   if (debug)  printf("Entering gFLDProblem::lsetup routine\n");
@@ -165,27 +166,41 @@ int gFLDProblem::lsetup(EnzoVector *u) {
   else {
     // we compute the local components of the Jacobian system via
     // finite-differencing.
-    //   get typical values for input vectors
+    //   get typical values for input vectors via a single coalesced MPI_Iallreduce
     std::vector<Real> utypical(2 + Nchem, 0.0);
-    utypical[0] = U0->rmsnorm_component(0);  // radiation energy
-    for (i = 2; i < Nchem + 2; i++)          // chemistry
-      utypical[i] = U0->rmsnorm_component(i);
+    std::vector<Real> sum_in(2 + Nchem, 0.0);
+    std::vector<Real> sum_out(2 + Nchem, 0.0);
+    sum_in[0] = U0->local_sum_sq_component(0);  // radiation energy
+    for (i = 2; i < Nchem + 2; i++)             // chemistry
+      sum_in[i] = U0->local_sum_sq_component(i);
 
     //      override fluid energy correction typical value (since ec0=0)
     Real dtmp1 = 0.0;
     for (i = 0; i < ArrDims[0] * ArrDims[1] * ArrDims[2]; i++)
       dtmp1 += eh[i] * eh[i];
     dtmp1 = sqrt(dtmp1 / ArrDims[0] / ArrDims[1] / ArrDims[2]) / ecScale;
+    sum_in[1] = dtmp1;
+    sum_out = sum_in;
 #ifdef USE_MPI
-    if (layout[0] * layout[1] * layout[2] == 1)
-      utypical[1] = dtmp1;
-    else {
-      Real dtmp2 = 0.0;
-      MPI_Datatype DataType = enzo::mpi_type<Real>();
-      int one = 1;
-      MPI_Allreduce(&dtmp1, &dtmp2, one, DataType, MPI_SUM, MPI_COMM_WORLD);
-      utypical[1] = dtmp2 / NumberOfProcessors;  // estimate based on equidistribution
+    const bool need_reduce =
+        (!U0->is_single_rank_domain()) || (layout[0] * layout[1] * layout[2] != 1);
+    enzo::mpi::AsyncReduction<Real> typ_red;
+    if (need_reduce) {
+      typ_red.start_allreduce(sum_in.data(), sum_out.data(), 2 + Nchem, MPI_SUM, MPI_COMM_WORLD);
     }
+    if (need_reduce) {
+      typ_red.wait();
+    }
+#endif
+    const Real gnorm_scale =
+        static_cast<Real>(U0->num_species()) / static_cast<Real>(U0->global_size());
+    utypical[0] = sqrt(sum_out[0] * gnorm_scale);
+    for (i = 2; i < Nchem + 2; i++)
+      utypical[i] = sqrt(sum_out[i] * gnorm_scale);
+#ifdef USE_MPI
+    utypical[1] = (layout[0] * layout[1] * layout[2] == 1)
+                      ? dtmp1
+                      : (sum_out[1] / NumberOfProcessors);  // estimate based on equidistribution
 #else
     utypical[1] = dtmp1;
 #endif

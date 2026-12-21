@@ -154,8 +154,6 @@ int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridDa
 
       }  // loop for grid1
 
-      CommunicationBarrier();
-
       /* Assign indices for star particles and update the star particle counters 
 	 using the same routine in StarParticleFinalize */
 

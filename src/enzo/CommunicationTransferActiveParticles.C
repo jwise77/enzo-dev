@@ -182,9 +182,10 @@ int CommunicationTransferActiveParticles(grid *GridPointer[], int NumberOfGrids,
   for (dim = 0; dim < Rank; dim++)
     delete[] StartIndex[dim];
 
-  CommunicationSumValues(&TotalNumberToMove, 1);
-  if (debug)
+  if (debug) {
+    CommunicationSumValues(&TotalNumberToMove, 1);
     enzo::print("CommunicationTransferActiveParticles: moved = {}\n", TotalNumberToMove);
+  }
 
   return SUCCESS;
 }

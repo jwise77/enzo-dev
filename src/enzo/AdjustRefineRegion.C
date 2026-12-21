@@ -30,6 +30,7 @@
 #include "LevelHierarchy.h"
 #include "Star.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int EL_level) {
   //if (!(RefineRegionAutoAdjust && EL_level == 0))
@@ -258,12 +259,36 @@ int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
         if (!RemoveFlag[i])
           ParticlesLeft++;
 
-      // Synchronize over all processors
+      // Synchronize over all processors with two concurrent non-blocking reductions
 #ifdef USE_MPI
-      CommunicationAllReduceValues(&ParticlesLeft, 1, MPI_SUM);
-      CommunicationAllReduceValues(&nRemoveLast, 1, MPI_MIN);
-      CommunicationAllReduceValues(RefineRegionLeftEdgeCell, MAX_DIMENSION, MPI_MAX);
-      CommunicationAllReduceValues(RefineRegionRightEdgeCell, MAX_DIMENSION, MPI_MIN);
+      {
+        std::int64_t sum_in = static_cast<std::int64_t>(ParticlesLeft);
+        std::int64_t sum_out = 0;
+        std::int64_t min_in[7] = {
+            static_cast<std::int64_t>(nRemoveLast),
+            -static_cast<std::int64_t>(RefineRegionLeftEdgeCell[0]),
+            -static_cast<std::int64_t>(RefineRegionLeftEdgeCell[1]),
+            -static_cast<std::int64_t>(RefineRegionLeftEdgeCell[2]),
+            static_cast<std::int64_t>(RefineRegionRightEdgeCell[0]),
+            static_cast<std::int64_t>(RefineRegionRightEdgeCell[1]),
+            static_cast<std::int64_t>(RefineRegionRightEdgeCell[2]),
+        };
+        std::int64_t min_out[7] = {0, 0, 0, 0, 0, 0, 0};
+        enzo::mpi::AsyncReduction<std::int64_t> sum_red;
+        enzo::mpi::AsyncReduction<std::int64_t> min_red;
+        sum_red.start_allreduce(&sum_in, &sum_out, 1, MPI_SUM, MPI_COMM_WORLD);
+        min_red.start_allreduce(min_in, min_out, 7, MPI_MIN, MPI_COMM_WORLD);
+        sum_red.wait();
+        min_red.wait();
+        ParticlesLeft = static_cast<PINT>(sum_out);
+        nRemoveLast = static_cast<PINT>(min_out[0]);
+        RefineRegionLeftEdgeCell[0] = static_cast<int>(-min_out[1]);
+        RefineRegionLeftEdgeCell[1] = static_cast<int>(-min_out[2]);
+        RefineRegionLeftEdgeCell[2] = static_cast<int>(-min_out[3]);
+        RefineRegionRightEdgeCell[0] = static_cast<int>(min_out[4]);
+        RefineRegionRightEdgeCell[1] = static_cast<int>(min_out[5]);
+        RefineRegionRightEdgeCell[2] = static_cast<int>(min_out[6]);
+      }
 #endif /* USE_MPI */
 
       //      if (debug) {

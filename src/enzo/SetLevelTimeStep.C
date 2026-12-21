@@ -70,26 +70,24 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
           dtMin = dtGrid;
       }
     }
-    *dtThisLevel = CommunicationMinValue(dtMin);
-
-    /* Compute conduction timestep and use to set the number 
-       of iterations without rebuiding the hierarchy. */
-
     if (dynamic_hierarchy_rebuild) {
       /* Return conduction parameters to original values. */
       IsotropicConduction = my_isotropic_conduction;
       AnisotropicConduction = my_anisotropic_conduction;
 
-      Real dt_conduction;
       Real dt_cond_temp;
-      dt_conduction = huge_number;
+      Real dt_conduction = huge_number;
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         if (Grids[grid1]->GridData->ComputeConductionTimeStep(dt_cond_temp) == FAIL)
           ENZO_FAIL("Error in ComputeConductionTimeStep.\n");
         dt_conduction = enzo::min(dt_conduction, dt_cond_temp);
       }
-      dt_conduction = CommunicationMinValue(dt_conduction);
-      dt_conduction *= Real(NumberOfGhostZones);  // for subcycling
+      Real dt_pair[2] = {dtMin, dt_conduction};
+#ifdef USE_MPI
+      CommunicationAllReduceValues(dt_pair, 2, MPI_MIN);
+#endif
+      *dtThisLevel = dt_pair[0];
+      dt_conduction = dt_pair[1] * Real(NumberOfGhostZones);  // for subcycling
 
       int my_cycle_skip = enzo::max(1, (int)(*dtThisLevel / dt_conduction));
       dtRebuildHierarchy[level] = *dtThisLevel;
@@ -100,6 +98,8 @@ int SetLevelTimeStep(HierarchyEntry *Grids[], int NumberOfGrids, int level, Real
 
       /* Set actual timestep correctly. */
       *dtThisLevel = enzo::min(*dtThisLevel, dt_conduction);
+    } else {
+      *dtThisLevel = CommunicationMinValue(dtMin);
     }
 
     dtActual = *dtThisLevel;

@@ -78,8 +78,10 @@ int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray
 
     if ((MBHAccretion > 0) && (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL)) {
       // communicate BondiRadius and density as it is known on only one processor
-      CommunicationAllSumValues(&BondiRadius, 1);
-      CommunicationAllSumValues(&density, 1);
+      Real acc_buf[2] = {BondiRadius, density};
+      CommunicationAllSumValues(acc_buf, 2);
+      BondiRadius = acc_buf[0];
+      density = acc_buf[1];
 
       // calibrate the accretion rate
       RecalibrateAccretingMassRatio = 1.0;

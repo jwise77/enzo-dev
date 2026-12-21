@@ -68,6 +68,7 @@
 ************************************************************************/
 #ifdef TRANSFER
 #include "gFLDProblem.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta) {
   //   if (debug)  printf("Entering gFLDProblem::lsolve routine\n");
@@ -253,6 +254,15 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
     ENZO_FAIL("lsolve: Error in MatrixEntries routine");
   if (this->SetNewtonBCs(Ptmpvec, b_E) != SUCCESS)
     ENZO_FAIL("lsolve: Error in SetNewtonBCs routine");
+  // Launch bnorm MPI_Iallreduce overlapped with HYPRE matrix/vector assembly and solver setup
+  Real bnorm_sum_in = b->local_sum_sq();
+  Real bnorm_sum_out = bnorm_sum_in;
+  enzo::mpi::AsyncReduction<Real> bnorm_red;
+#ifdef USE_MPI
+  if (!b->is_single_rank_domain()) {
+    bnorm_red.start_allreduce(&bnorm_sum_in, &bnorm_sum_out, 1, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
   //   if (debug)  printf("lsolve: calling HYPRE_StructMatrixSetBoxValues\n");
   std::int32_t entries[7] = {0, 1, 2, 3, 4, 5, 6};
   std::int32_t ilower[3] = {SolvIndices[0][0], SolvIndices[1][0], SolvIndices[2][0]};
@@ -271,11 +281,6 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
   //////////////////////////////////////////////////////////////
   // step (6): Solve the (nonlocal) Schur complement system,
   // i.e. solve for s_E:  P*s_E = b_E
-
-  //       re-scale delta to relative residual and not actual
-  const double bnorm = b->rmsnorm();
-  delta = (bnorm > 0.0) ? (delta / bnorm) : 1.0e-6;
-  delta = enzo::min(delta, 1.0e-6);
 
   //       insert rhs, sol vectors into HYPRE vectors x and b
   ilower[0] = SolvIndices[0][0];
@@ -316,6 +321,16 @@ int gFLDProblem::lsolve(EnzoVector *s, EnzoVector *b, EnzoVector *u, Real delta)
   HYPRE_StructPCGCreate(MPI_COMM_WORLD, &solver);
   //   if (debug)  printf("lsolve: calling HYPRE_StructPFMGCreate\n");
   HYPRE_StructPFMGCreate(MPI_COMM_WORLD, &preconditioner);
+
+  // Wait for overlapped bnorm reduction and re-scale delta before SetTol
+#ifdef USE_MPI
+  if (!b->is_single_rank_domain()) {
+    bnorm_red.wait();
+  }
+#endif
+  const double bnorm = sqrt(static_cast<double>(bnorm_sum_out) / b->global_size());
+  delta = (bnorm > 0.0) ? (delta / bnorm) : 1.0e-6;
+  delta = enzo::min(delta, 1.0e-6);
 
   //          set preconditioner options
   //   if (debug)  printf("lsolve: calling HYPRE_StructPFMGSet*\n");

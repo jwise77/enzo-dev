@@ -58,6 +58,7 @@
 #include "performance.h"
 #include "InexactNewton.h"
 #include "global_data.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
   //   if (debug)  printf("Entering InexactNewtonSolver::Solve routine\n");
@@ -70,17 +71,49 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
     enzo::print(stderr, "Error in problem nlresid routine.\n");
     return FAIL;
   }
-  fnorm = fnorm0 = fvec->rmsnorm();
+  // Coalesce initial residual and scaling norms into concurrent non-blocking reductions.
+  Real sum_in[2] = {fvec->local_sum_sq(), Real(0)};
+  Real max_in[2] = {Real(0), Real(0)};
+  int n_sum = 1, n_max = 0;
+  if (NtolNorm == 1 || NtolNorm == 3 || NtolNorm == 5) {
+    max_in[n_max++] = fvec->local_max_abs();
+  }
+  if (NtolNorm == 4 || NtolNorm == 6) {
+    sum_in[n_sum++] = x->local_sum_sq();
+  }
+  if (NtolNorm == 5 || NtolNorm == 7) {
+    max_in[n_max++] = x->local_max_abs();
+  }
+  if (NtolNorm == 7) {
+    max_in[n_max++] = fvec->local_max_abs();
+  }
+  Real sum_out[2] = {sum_in[0], sum_in[1]};
+  Real max_out[2] = {max_in[0], max_in[1]};
+#ifdef USE_MPI
+  if (!fvec->is_single_rank_domain()) {
+    enzo::mpi::AsyncReduction<Real> sum_red;
+    enzo::mpi::AsyncReduction<Real> max_red;
+    sum_red.start_allreduce(sum_in, sum_out, n_sum, MPI_SUM, MPI_COMM_WORLD);
+    if (n_max > 0) {
+      max_red.start_allreduce(max_in, max_out, n_max, MPI_MAX, MPI_COMM_WORLD);
+    }
+    sum_red.wait();
+    if (n_max > 0) {
+      max_red.wait();
+    }
+  }
+#endif
+  fnorm = fnorm0 = sqrt(sum_out[0] / fvec->global_size());
 
   // set convergence norm scalings if needed
   if (NtolNorm == 2)
     normscale = fnorm0;
   else if (NtolNorm == 3)
-    normscale = fvec->infnorm();
+    normscale = max_out[0];
   else if (NtolNorm == 6)
-    normscale = x->rmsnorm();
+    normscale = sqrt(sum_out[1] / x->global_size());
   else if (NtolNorm == 7)
-    normscale = x->infnorm();
+    normscale = max_out[0];
   if (normscale < 1e-16)
     normscale = 1.0;  // just in case
 
@@ -88,25 +121,21 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
   if (NtolNorm == 0)
     fnormtest = fnorm;
   else if (NtolNorm == 1)
-    fnormtest = fvec->infnorm();
+    fnormtest = max_out[0];
   else if (NtolNorm == 2)
     fnormtest = fnorm / normscale;
   else if (NtolNorm == 3)
-    fnormtest = fvec->infnorm() / normscale;
+    fnormtest = max_out[0] / normscale;
   else if (NtolNorm == 4)
-    fnormtest = fnorm / (x->rmsnorm());
+    fnormtest = fnorm / sqrt(sum_out[1] / x->global_size());
   else if (NtolNorm == 5)
-    fnormtest = (fvec->infnorm()) / (x->infnorm());
+    fnormtest = max_out[0] / max_out[1];
   else if (NtolNorm == 6)
     fnormtest = fnorm / normscale;
   else if (NtolNorm == 7)
-    fnormtest = (fvec->infnorm()) / normscale;
+    fnormtest = max_out[1] / normscale;
   else
     fnormtest = fnorm;
-
-#ifdef USE_MPI
-  MPI_Barrier(MPI_COMM_WORLD);
-#endif
 
   // begin Newton iterations (if needed)
   Niters = 0;
@@ -124,29 +153,17 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
         return FAIL;
       }
 
-#ifdef USE_MPI
-      MPI_Barrier(MPI_COMM_WORLD);
-#endif
-
       // set up Jacobian for Newton solve
       if (prob->lsetup(x) != SUCCESS) {
         enzo::print(stderr, "Error: Newton linear system setup error\n");
         return FAIL;
       }
 
-#ifdef USE_MPI
-      MPI_Barrier(MPI_COMM_WORLD);
-#endif
-
       // solve problem-specific inexact Newton system, J(u)*dx=f
       if (prob->lsolve(dx, fvec, x, INforce) != SUCCESS) {
         enzo::print(stderr, "Error: Newton linear solver error\n");
         return FAIL;
       }
-
-#ifdef USE_MPI
-      MPI_Barrier(MPI_COMM_WORLD);
-#endif
 
       if (DampNewt != 0) {
         // perform linesearch globalization
@@ -175,26 +192,68 @@ int InexactNewtonSolver::Solve(NonlinearProblemABC *prob, EnzoVector *x) {
           enzo::print(stderr, "Error in Problem nlresid routine!\n");
           return FAIL;
         }
-        fnorm = fvec->rmsnorm();
       }
+
+      // Coalesce iteration residual and solution norms into concurrent non-blocking reductions.
+      Real iter_sum_in[2] = {Real(0), Real(0)};
+      Real iter_max_in[2] = {Real(0), Real(0)};
+      int iter_n_sum = 0, iter_n_max = 0;
+      const bool need_fnorm = (DampNewt == 0);
+      if (need_fnorm) {
+        iter_sum_in[iter_n_sum++] = fvec->local_sum_sq();
+      }
+      if (NtolNorm == 1 || NtolNorm == 3 || NtolNorm == 5 || NtolNorm == 7) {
+        iter_max_in[iter_n_max++] = fvec->local_max_abs();
+      }
+      if (NtolNorm == 4) {
+        iter_sum_in[iter_n_sum++] = x->local_sum_sq();
+      }
+      if (NtolNorm == 5) {
+        iter_max_in[iter_n_max++] = x->local_max_abs();
+      }
+      Real iter_sum_out[2] = {iter_sum_in[0], iter_sum_in[1]};
+      Real iter_max_out[2] = {iter_max_in[0], iter_max_in[1]};
+#ifdef USE_MPI
+      if (!fvec->is_single_rank_domain() && (iter_n_sum > 0 || iter_n_max > 0)) {
+        enzo::mpi::AsyncReduction<Real> isum_red;
+        enzo::mpi::AsyncReduction<Real> imax_red;
+        if (iter_n_sum > 0) {
+          isum_red.start_allreduce(iter_sum_in, iter_sum_out, iter_n_sum, MPI_SUM, MPI_COMM_WORLD);
+        }
+        if (iter_n_max > 0) {
+          imax_red.start_allreduce(iter_max_in, iter_max_out, iter_n_max, MPI_MAX, MPI_COMM_WORLD);
+        }
+        if (iter_n_sum > 0) {
+          isum_red.wait();
+        }
+        if (iter_n_max > 0) {
+          imax_red.wait();
+        }
+      }
+#endif
+      if (need_fnorm) {
+        fnorm = sqrt(iter_sum_out[0] / fvec->global_size());
+      }
+      const Real x_rms =
+          (NtolNorm == 4) ? sqrt(iter_sum_out[need_fnorm ? 1 : 0] / x->global_size()) : Real(1);
 
       // base convergence test scaling off of NtolNorm
       if (NtolNorm == 0)
         fnormtest = fnorm;
       else if (NtolNorm == 1)
-        fnormtest = fvec->infnorm();
+        fnormtest = iter_max_out[0];
       else if (NtolNorm == 2)
         fnormtest = fnorm / normscale;
       else if (NtolNorm == 3)
-        fnormtest = fvec->infnorm() / normscale;
+        fnormtest = iter_max_out[0] / normscale;
       else if (NtolNorm == 4)
-        fnormtest = fnorm / (x->rmsnorm());
+        fnormtest = fnorm / x_rms;
       else if (NtolNorm == 5)
-        fnormtest = (fvec->infnorm()) / (x->infnorm());
+        fnormtest = iter_max_out[0] / iter_max_out[1];
       else if (NtolNorm == 6)
         fnormtest = fnorm / normscale;
       else if (NtolNorm == 7)
-        fnormtest = (fvec->infnorm()) / normscale;
+        fnormtest = iter_max_out[0] / normscale;
 
       // check for convergence, otherwise set old residual value for next pass
       if (fnormtest < Ntol) {

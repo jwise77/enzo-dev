@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cassert>
 #include <cmath>
+#include <cstring>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -651,6 +652,148 @@ void test_photon_async_session() {
 
 }  // namespace
 
+// Test 6: PR 8 coalesced AsyncReduction, AsyncAllgather, framed NBX<char>, and EnzoVector norms
+void test_pr8_collectives_and_vector_norms() {
+#ifdef USE_MPI
+  // Concurrent SUM + MIN with negated int64_t (matches AdjustRefineRegion pattern).
+  std::int64_t sum_in = static_cast<std::int64_t>(g_rank + 1);
+  std::int64_t sum_out = 0;
+  std::int64_t min_in[3] = {static_cast<std::int64_t>(10 - g_rank),
+                            -static_cast<std::int64_t>(g_rank * 3),
+                            static_cast<std::int64_t>(100 + g_rank)};
+  std::int64_t min_out[3] = {0, 0, 0};
+  enzo::mpi::AsyncReduction<std::int64_t> sum_red, min_red;
+  sum_red.start_allreduce(&sum_in, &sum_out, 1, MPI_SUM, MPI_COMM_WORLD);
+  min_red.start_allreduce(min_in, min_out, 3, MPI_MIN, MPI_COMM_WORLD);
+  sum_red.wait();
+  min_red.wait();
+  const std::int64_t exp_sum = static_cast<std::int64_t>(g_size * (g_size + 1) / 2);
+  check(sum_out == exp_sum, "concurrent AsyncReduction SUM exact");
+  check(min_out[0] == static_cast<std::int64_t>(10 - (g_size - 1)),
+        "concurrent AsyncReduction MIN slot 0 exact");
+  check(-min_out[1] == static_cast<std::int64_t>((g_size - 1) * 3),
+        "concurrent AsyncReduction negated MAX slot 1 exact");
+  check(min_out[2] == 100, "concurrent AsyncReduction MIN slot 2 exact");
+
+  // AsyncAllgather overlap check.
+  std::int32_t my_cnt = static_cast<std::int32_t>(g_rank * 7 + 3);
+  std::vector<std::int32_t> all_cnt(static_cast<std::size_t>(g_size), -1);
+  enzo::mpi::AsyncAllgather<std::int32_t> ag;
+  ag.start(&my_cnt, 1, all_cnt.data(), MPI_COMM_WORLD);
+  int work = 0;
+  for (int k = 0; k < 64; ++k) {
+    work += k;
+  }
+  ag.wait();
+  check(work == 2016, "AsyncAllgather overlapped work intact");
+  bool ag_ok = true;
+  for (int r = 0; r < g_size; ++r) {
+    if (all_cnt[static_cast<std::size_t>(r)] != static_cast<std::int32_t>(r * 7 + 3)) {
+      ag_ok = false;
+    }
+  }
+  check(ag_ok, "AsyncAllgather overlap exact");
+
+  // Multi-type framed SparseExchangeNBX<char> (matches CommunicationShareActiveParticles).
+  if (g_size >= 2) {
+    std::map<int, std::vector<char>> peer_send;
+    if (g_rank == 0) {
+      for (int dst = 1; dst < g_size; ++dst) {
+        std::vector<char> &buf = peer_send[dst];
+        for (std::int32_t t = 0; t < 2; ++t) {
+          const std::int32_t payload_val = dst * 100 + t;
+          const std::int32_t hdr[3] = {t, 1, static_cast<std::int32_t>(sizeof(std::int32_t))};
+          const std::size_t off = buf.size();
+          buf.resize(off + sizeof(hdr) + sizeof(std::int32_t));
+          std::memcpy(buf.data() + off, hdr, sizeof(hdr));
+          std::memcpy(buf.data() + off + sizeof(hdr), &payload_val, sizeof(payload_val));
+        }
+      }
+    }
+    std::map<int, std::vector<char>> peer_recv;
+    enzo::mpi::SparseExchangeNBX<char>(
+        peer_send, enzo::mpi::Tag::kShareActiveParticlesNbx, MPI_COMM_WORLD,
+        [&](int src, const char *data, std::size_t count) {
+          auto &v = peer_recv[src];
+          v.insert(v.end(), data, data + count);
+        },
+        /*chunk_limit=*/11, /*force_mode=*/1);
+    bool frame_ok = true;
+    if (g_rank == 0) {
+      frame_ok = peer_recv.empty();
+    } else {
+      const auto it = peer_recv.find(0);
+      if (it == peer_recv.end()) {
+        frame_ok = false;
+      } else {
+        const auto &b = it->second;
+        std::size_t pos = 0;
+        int seen = 0;
+        while (pos + 3 * sizeof(std::int32_t) <= b.size()) {
+          std::int32_t hdr[3] = {0, 0, 0};
+          std::memcpy(hdr, b.data() + pos, sizeof(hdr));
+          pos += sizeof(hdr);
+          std::int32_t val = -1;
+          std::memcpy(&val, b.data() + pos, sizeof(val));
+          pos += static_cast<std::size_t>(hdr[2]);
+          if (hdr[0] != seen || hdr[1] != 1 || val != g_rank * 100 + seen) {
+            frame_ok = false;
+          }
+          ++seen;
+        }
+        if (seen != 2 || pos != b.size()) {
+          frame_ok = false;
+        }
+      }
+    }
+    check(frame_ok, "SparseExchangeNBX<char> multi-type framed stream exact");
+  }
+#endif
+
+  // EnzoVector local-reduction helpers match global norm methods exactly.
+#ifdef USE_MPI
+  const int pn = MPI_PROC_NULL;
+#else
+  const int pn = -3;
+#endif
+  EnzoVector v(4, 3, 2, 1, 1, 1, 1, 1, 1, 2, pn, pn, pn, pn, pn, pn);
+  const int sx = 6, sy = 5;
+  for (int sp = 0; sp < 2; ++sp) {
+    Real *d = v.GetData(sp);
+    for (int k = 1; k < 3; ++k)
+      for (int j = 1; j < 4; ++j)
+        for (int i = 1; i < 5; ++i)
+          d[(k * sy + j) * sx + i] = static_cast<Real>((sp + 1) * 10 + i + j + k + g_rank);
+  }
+  const Real lsum = v.local_sum_sq();
+  const Real lsum0 = v.local_sum_sq_component(0);
+  const Real lmax = v.local_max_abs();
+  const Real lmax1 = v.local_max_abs_component(1);
+  const Real lmin = v.local_min();
+#ifdef USE_MPI
+  Real gsum = lsum, gsum0 = lsum0, gmax = lmax, gmax1 = lmax1, gmin = lmin;
+  if (!v.is_single_rank_domain()) {
+    MPI_Allreduce(&lsum, &gsum, 1, enzo::mpi_type<Real>(), MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&lsum0, &gsum0, 1, enzo::mpi_type<Real>(), MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&lmax, &gmax, 1, enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(&lmax1, &gmax1, 1, enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(&lmin, &gmin, 1, enzo::mpi_type<Real>(), MPI_MIN, MPI_COMM_WORLD);
+  }
+#else
+  const Real gsum = lsum, gsum0 = lsum0, gmax = lmax, gmax1 = lmax1, gmin = lmin;
+#endif
+  const Real tol = (sizeof(Real) == 4) ? Real(1e-5) : Real(1e-12);
+  check(std::fabs(v.rmsnorm() - std::sqrt(gsum / v.global_size())) < tol,
+        "EnzoVector local_sum_sq matches rmsnorm");
+  check(std::fabs(v.rmsnorm_component(0) - std::sqrt(gsum0 / v.global_size() * v.num_species())) <
+            tol,
+        "EnzoVector local_sum_sq_component matches rmsnorm_component");
+  check(std::fabs(v.infnorm() - gmax) < tol, "EnzoVector local_max_abs matches infnorm");
+  check(std::fabs(v.infnorm_component(1) - gmax1) < tol,
+        "EnzoVector local_max_abs_component matches infnorm_component");
+  check(std::fabs(v.minval() - gmin) < tol, "EnzoVector local_min matches minval");
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -674,6 +817,7 @@ int main(int argc, char *argv[]) {
   test_sparse_nbx();
   test_enzo_vector_periodic();
   test_photon_async_session();
+  test_pr8_collectives_and_vector_norms();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();

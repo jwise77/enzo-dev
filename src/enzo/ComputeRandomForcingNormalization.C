@@ -29,6 +29,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 /* ======================================================================= */
 /* Function prototypes. */
@@ -71,11 +72,24 @@ int ComputeRandomForcingNormalization(LevelHierarchyEntry *LevelArray[], int lev
     }
 
   /* Communicate grid-specific sums and compute global sums;
-     also communicate min/max Density values. */
+     also communicate min/max Density values concurrently. */
 
-  CommunicationAllSumValues(GlobVal, GlobNum - 2);
-  Real minDens = CommunicationMinValue(*(GlobVal + GlobNum - 2));
-  Real maxDens = CommunicationMaxValue(*(GlobVal + GlobNum - 1));
+  Real minDens = *(GlobVal + GlobNum - 2);
+  Real maxDens = *(GlobVal + GlobNum - 1);
+#ifdef USE_MPI
+  {
+    enzo::mpi::AsyncReduction<Real> sum_red;
+    enzo::mpi::AsyncReduction<Real> extremum_red;
+    Real extremum_in[2] = {-minDens, maxDens};
+    Real extremum_out[2] = {Real(0), Real(0)};
+    sum_red.start_allreduce(GlobVal, GlobVal, GlobNum - 2, MPI_SUM, MPI_COMM_WORLD);
+    extremum_red.start_allreduce(extremum_in, extremum_out, 2, MPI_MAX, MPI_COMM_WORLD);
+    sum_red.wait();
+    extremum_red.wait();
+    minDens = -extremum_out[0];
+    maxDens = extremum_out[1];
+  }
+#endif
 
   /* Compute normalization. */
 

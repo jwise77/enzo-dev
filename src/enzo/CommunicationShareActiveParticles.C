@@ -28,13 +28,20 @@
 #include "ActiveParticle.h"
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiSparseNBX.h"
+#include <cstring>
+#include <map>
+#include <vector>
 
 void my_exit(int status);
 
 int CommunicationShareActiveParticles(int *NumberToMove,
                                       ActiveParticleList<ActiveParticleType> &SendList,
                                       int &NumberOfReceives,
-                                      ActiveParticleList<ActiveParticleType> &SharedList) {
+                                      ActiveParticleList<ActiveParticleType> &SharedList,
+                                      HierarchyEntry *const *TargetGrids = NULL,
+                                      int NumTargetGrids = 0) {
   int proc;
 
   int TotalNumberToMove = 0, GlobalNumberToMove;
@@ -49,140 +56,182 @@ int CommunicationShareActiveParticles(int *NumberToMove,
     return SUCCESS;
   }
 
-#ifdef USE_MPI
-#endif /* USE_MPI */
-
   if (NumberOfProcessors > 1) {
 #ifdef USE_MPI
-
     int i, type;
-    int NumberOfNewParticles;
     ActiveParticleType_info *ap_info;
 
-    /* We will have one collective communication per particle type.
-       In the future, there might be a way to consolidate all of the
-       buffers into one buffer and communicate it as a whole. */
+    if (TargetGrids != NULL && NumTargetGrids > 0) {
+      /* Fast path: single multi-type SparseExchangeNBX<char> (zero O(P) Allgather/Allgatherv). */
+      NumberOfReceives = 0;
+      std::map<int, std::vector<char>> peer_send_buffers;
 
-    NumberOfReceives = 0;
-    for (type = 0; type < EnabledActiveParticlesCount; type++) {
-      ap_info = EnabledActiveParticles[type];
-      ap_info->GetEnabledParticleID();
+      for (type = 0; type < EnabledActiveParticlesCount; type++) {
+        ap_info = EnabledActiveParticles[type];
+        ap_info->GetEnabledParticleID();
 
-      /* Filter local particles of this type and compute exact packed byte size. */
-
-      ActiveParticleList<ActiveParticleType> SendOfType;
-      for (i = 0; i < TotalNumberToMove; i++) {
-        if (SendList[i]->ReturnType() == type) {
-          SendOfType.copy_and_insert(*SendList[i]);
+        std::map<int, ActiveParticleList<ActiveParticleType>> per_peer;
+        for (i = 0; i < TotalNumberToMove; i++) {
+          if (SendList[i]->ReturnType() != type) {
+            continue;
+          }
+          const int gid = SendList[i]->ReturnGridID();
+          if (gid < 0 || gid >= NumTargetGrids || TargetGrids[gid] == NULL) {
+            ENZO_VFAIL("CommunicationShareActiveParticles: invalid target grid ID {} (num {}).\n",
+                       gid, NumTargetGrids);
+          }
+          const int dst = TargetGrids[gid]->GridData->ReturnProcessorNumber();
+          if (dst == MyProcessorNumber) {
+            SharedList.copy_and_insert(*SendList[i]);
+            NumberOfReceives++;
+          } else {
+            per_peer[dst].copy_and_insert(*SendList[i]);
+          }
         }
-      }
-      int NumberToSend = SendOfType.size();
 
-      int *nCount = new int[NumberOfProcessors];
-
-      MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-
-      MPI_Allgather(&NumberToSend, 1, DataTypeInt, nCount, 1, DataTypeInt, MPI_COMM_WORLD);
-
-      NumberOfNewParticles = 0;
-      for (i = 0; i < NumberOfProcessors; i++) {
-        NumberOfNewParticles += nCount[i];
-      }
-
-      std::int64_t local_buffer_size_64 = 0;
-      if (NumberToSend > 0) {
-        local_buffer_size_64 =
-            static_cast<std::int64_t>(ap_info->ReturnListBufferSize(SendOfType, NumberToSend));
-      }
-      if (local_buffer_size_64 < 0 || local_buffer_size_64 > INT32_MAX) {
-        ENZO_VFAIL("CommunicationShareActiveParticles: local buffer size {} exceeds MPI int32 max",
-                   local_buffer_size_64)
-      }
-      std::int32_t local_buffer_size = static_cast<std::int32_t>(local_buffer_size_64);
-
-      char *send_buffer = new char[(local_buffer_size > 0) ? local_buffer_size : 1];
-      if (NumberToSend > 0) {
-        ap_info->FillBuffer(SendOfType, NumberToSend, send_buffer);
-      }
-
-      /* Gather exact per-rank buffer sizes and build displacements. */
-
-      std::int32_t *displace = new std::int32_t[NumberOfProcessors];
-      std::int32_t *all_buffer_sizes = new std::int32_t[NumberOfProcessors];
-      std::int64_t total_buffer_size_64 = 0;
-      std::int64_t position_64 = 0;
-
-      MPI_Allgather(&local_buffer_size, 1, MPI_INT32_T, all_buffer_sizes, 1, MPI_INT32_T,
-                    MPI_COMM_WORLD);
-
-      for (i = 0; i < NumberOfProcessors; i++) {
-        total_buffer_size_64 += static_cast<std::int64_t>(all_buffer_sizes[i]);
-      }
-      if (total_buffer_size_64 > INT32_MAX) {
-        ENZO_VFAIL("CommunicationShareActiveParticles: total buffer size {} exceeds MPI int32 max",
-                   total_buffer_size_64)
-      }
-
-      displace[0] = 0;
-      for (i = 1; i < NumberOfProcessors; i++) {
-        position_64 += static_cast<std::int64_t>(all_buffer_sizes[i - 1]);
-        displace[i] = static_cast<std::int32_t>(position_64);
-      }
-
-      /* Allocate the receive buffer and gather the particle buffers */
-
-      char *recv_buffer = new char[(total_buffer_size_64 > 0) ? total_buffer_size_64 : 1];
-
-      MPI_Allgatherv(send_buffer, local_buffer_size, MPI_PACKED, recv_buffer, all_buffer_sizes,
-                     displace, MPI_PACKED, MPI_COMM_WORLD);
-
-      /* Unpack the particle buffers, generate global shared active particle list */
-
-      int count = 0;
-      for (proc = 0; proc < NumberOfProcessors; proc++) {
-        if (nCount[proc] > 0) {
-          ap_info->UnpackBuffer(recv_buffer + displace[proc], count, SharedList, nCount[proc]);
-          count += nCount[proc];
+        for (auto &kv : per_peer) {
+          const int dst = kv.first;
+          ActiveParticleList<ActiveParticleType> &plist = kv.second;
+          const std::int32_t count = static_cast<std::int32_t>(plist.size());
+          if (count <= 0) {
+            continue;
+          }
+          const std::int64_t byte_len_64 =
+              static_cast<std::int64_t>(ap_info->ReturnListBufferSize(plist, count));
+          if (byte_len_64 < 0 || byte_len_64 > INT32_MAX) {
+            ENZO_VFAIL("CommunicationShareActiveParticles: peer buffer size {} exceeds int32 max",
+                       byte_len_64)
+          }
+          const std::int32_t byte_len = static_cast<std::int32_t>(byte_len_64);
+          std::vector<char> &buf = peer_send_buffers[dst];
+          const std::size_t off = buf.size();
+          const std::int32_t hdr[3] = {static_cast<std::int32_t>(type), count, byte_len};
+          buf.resize(off + sizeof(hdr) + static_cast<std::size_t>(byte_len));
+          std::memcpy(buf.data() + off, hdr, sizeof(hdr));
+          if (byte_len > 0) {
+            ap_info->FillBuffer(plist, count, buf.data() + off + sizeof(hdr));
+          }
         }
       }
 
-      /* clean up */
+      /* Reassemble per-source-rank byte streams in case a peer payload spans multiple chunks. */
+      std::map<int, std::vector<char>> peer_recv_buffers;
+      enzo::mpi::SparseExchangeNBX<char>(peer_send_buffers,
+                                         enzo::mpi::Tag::kShareActiveParticlesNbx, MPI_COMM_WORLD,
+                                         [&](int src_rank, const char *data, std::size_t count) {
+                                           auto &dst = peer_recv_buffers[src_rank];
+                                           dst.insert(dst.end(), data, data + count);
+                                         });
 
-      delete[] nCount;
-      delete[] displace;
-      delete[] send_buffer;
-      delete[] recv_buffer;
-      delete[] all_buffer_sizes;
-      nCount = NULL;
-      displace = NULL;
-      send_buffer = NULL;
-      recv_buffer = NULL;
+      for (const auto &kv : peer_recv_buffers) {
+        const std::vector<char> &buf = kv.second;
+        std::size_t pos = 0;
+        while (pos + 3 * sizeof(std::int32_t) <= buf.size()) {
+          std::int32_t hdr[3] = {0, 0, 0};
+          std::memcpy(hdr, buf.data() + pos, sizeof(hdr));
+          pos += sizeof(hdr);
+          const int rtype = static_cast<int>(hdr[0]);
+          const int rcount = static_cast<int>(hdr[1]);
+          if (hdr[2] < 0 || rcount < 0 || rtype < 0 || rtype >= EnabledActiveParticlesCount) {
+            ENZO_FAIL("CommunicationShareActiveParticles: malformed NBX frame header.\n");
+          }
+          const std::size_t rbytes = static_cast<std::size_t>(hdr[2]);
+          if (rbytes > buf.size() - pos) {
+            ENZO_FAIL("CommunicationShareActiveParticles: malformed NBX frame payload.\n");
+          }
+          if (rcount > 0) {
+            EnabledActiveParticles[rtype]->UnpackBuffer(const_cast<char *>(buf.data() + pos),
+                                                        NumberOfReceives, SharedList, rcount);
+            NumberOfReceives += rcount;
+          }
+          pos += rbytes;
+        }
+        if (pos != buf.size()) {
+          ENZO_FAIL("CommunicationShareActiveParticles: truncated trailing NBX frame bytes.\n");
+        }
+      }
+    } else {
+      /* Fallback path when TargetGrids is omitted: coalesced single MPI_Allgather of [count, bytes]. */
+      int NumberOfNewParticles;
+      NumberOfReceives = 0;
+      for (type = 0; type < EnabledActiveParticlesCount; type++) {
+        ap_info = EnabledActiveParticles[type];
+        ap_info->GetEnabledParticleID();
 
-      NumberOfReceives += NumberOfNewParticles;
+        ActiveParticleList<ActiveParticleType> SendOfType;
+        for (i = 0; i < TotalNumberToMove; i++) {
+          if (SendList[i]->ReturnType() == type) {
+            SendOfType.copy_and_insert(*SendList[i]);
+          }
+        }
+        int NumberToSend = SendOfType.size();
 
-#ifdef MPI_INSTRUMENTATION
-      endtime = MPI_Wtime();
-      timer[9] += endtime - starttime;
-      counter[9]++;
-      timer[10] += double(NumberOfReceives);
-      GlobalCommunication += endtime - starttime;
-      CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
+        std::int64_t local_buffer_size_64 = 0;
+        if (NumberToSend > 0) {
+          local_buffer_size_64 =
+              static_cast<std::int64_t>(ap_info->ReturnListBufferSize(SendOfType, NumberToSend));
+        }
+        if (local_buffer_size_64 < 0 || local_buffer_size_64 > INT32_MAX) {
+          ENZO_VFAIL(
+              "CommunicationShareActiveParticles: local buffer size {} exceeds MPI int32 max",
+              local_buffer_size_64)
+        }
+        std::int32_t local_buffer_size = static_cast<std::int32_t>(local_buffer_size_64);
 
-    }  // ENDFOR types
+        std::int32_t local_meta[2] = {static_cast<std::int32_t>(NumberToSend), local_buffer_size};
+        std::vector<std::int32_t> all_meta(static_cast<std::size_t>(2 * NumberOfProcessors), 0);
+        MPI_Allgather(local_meta, 2, MPI_INT32_T, all_meta.data(), 2, MPI_INT32_T, MPI_COMM_WORLD);
 
+        std::vector<int> nCount(static_cast<std::size_t>(NumberOfProcessors), 0);
+        std::vector<std::int32_t> all_buffer_sizes(static_cast<std::size_t>(NumberOfProcessors), 0);
+        std::vector<std::int32_t> displace(static_cast<std::size_t>(NumberOfProcessors), 0);
+        NumberOfNewParticles = 0;
+        std::int64_t total_buffer_size_64 = 0;
+        std::int64_t position_64 = 0;
+        for (i = 0; i < NumberOfProcessors; i++) {
+          nCount[i] = static_cast<int>(all_meta[2 * i]);
+          all_buffer_sizes[i] = all_meta[2 * i + 1];
+          NumberOfNewParticles += nCount[i];
+          total_buffer_size_64 += static_cast<std::int64_t>(all_buffer_sizes[i]);
+        }
+        if (total_buffer_size_64 > INT32_MAX) {
+          ENZO_VFAIL(
+              "CommunicationShareActiveParticles: total buffer size {} exceeds MPI int32 max",
+              total_buffer_size_64)
+        }
+        for (i = 1; i < NumberOfProcessors; i++) {
+          position_64 += static_cast<std::int64_t>(all_buffer_sizes[i - 1]);
+          displace[i] = static_cast<std::int32_t>(position_64);
+        }
+
+        std::vector<char> send_buffer(
+            static_cast<std::size_t>((local_buffer_size > 0) ? local_buffer_size : 1));
+        if (NumberToSend > 0) {
+          ap_info->FillBuffer(SendOfType, NumberToSend, send_buffer.data());
+        }
+        std::vector<char> recv_buffer(
+            static_cast<std::size_t>((total_buffer_size_64 > 0) ? total_buffer_size_64 : 1));
+        MPI_Allgatherv(send_buffer.data(), local_buffer_size, MPI_PACKED, recv_buffer.data(),
+                       all_buffer_sizes.data(), displace.data(), MPI_PACKED, MPI_COMM_WORLD);
+
+        int count = 0;
+        for (proc = 0; proc < NumberOfProcessors; proc++) {
+          if (nCount[proc] > 0) {
+            ap_info->UnpackBuffer(recv_buffer.data() + displace[proc], count, SharedList,
+                                  nCount[proc]);
+            count += nCount[proc];
+          }
+        }
+        NumberOfReceives += NumberOfNewParticles;
+      }
+    }
 #endif /* USE_MPI */
-
   }  // ENDIF multi-processor
   else {
     NumberOfReceives = TotalNumberToMove;
     SharedList = SendList;
   }
 
-  // First sort the list by destination grid, so the searching for
-  // grids is more efficient.
-
   SharedList.sort_grid(0, NumberOfReceives);
-
   return SUCCESS;
 }

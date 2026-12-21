@@ -656,10 +656,11 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     }
 
 #ifdef USE_MPI
-    MPI_Bcast(&status_flag, 1, enzo::mpi_type<int>(), static_cast<int>(owner_proc), MPI_COMM_WORLD);
-    if (status_flag == 0 && POPIII == SS->ParticleClass) {
-      MPI_Bcast(imf_vals, 2, MPI_DOUBLE, static_cast<int>(owner_proc), MPI_COMM_WORLD);
-    }
+    double bcast_buf[3] = {static_cast<double>(status_flag), imf_vals[0], imf_vals[1]};
+    MPI_Bcast(bcast_buf, 3, MPI_DOUBLE, static_cast<int>(owner_proc), MPI_COMM_WORLD);
+    status_flag = static_cast<int>(bcast_buf[0]);
+    imf_vals[0] = bcast_buf[1];
+    imf_vals[1] = bcast_buf[2];
 #endif
 
     if (status_flag == 1) {

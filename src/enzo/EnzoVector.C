@@ -643,22 +643,26 @@ Real EnzoVector::dot(EnzoVector *x) const {
   return (gsum);
 }
 
-//  Vector rmsnorm
-Real EnzoVector::rmsnorm() const {
-  Real sum = 0.0, gsum;
-  int idx;
+//  Local sum of squares (all components)
+Real EnzoVector::local_sum_sq() const {
+  Real sum = 0.0;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int idat = 0; idat < Nspecies; idat++)
     for (int k = Ng2l; k < Nx2 + Ng2l; k++)
       for (int j = Ng1l; j < Nx1 + Ng1l; j++)
         for (int i = Ng0l; i < Nx0 + Ng0l; i++) {
-          idx = (k * x1len + j) * x0len + i;
+          const int idx = (k * x1len + j) * x0len + i;
           sum += data[idat][idx] * data[idat][idx];
         }
+  return sum;
+}
 
+//  Vector RMS norm
+Real EnzoVector::rmsnorm() const {
+  Real sum = local_sum_sq(), gsum;
 #ifdef USE_MPI
-  if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
+  if (is_single_rank_domain())
     gsum = sum;
   else {
     MPI_Datatype DataType = enzo::mpi_type<Real>();
@@ -672,25 +676,32 @@ Real EnzoVector::rmsnorm() const {
   return (sqrt(gsum / Nglobal));
 }
 
-//   Component RMS norm,  sqrt(dot(this,this)/Nglobal)
-Real EnzoVector::rmsnorm_component(int idat) const {
+//   Local sum of squares (single component)
+Real EnzoVector::local_sum_sq_component(int idat) const {
   if ((idat < 0) || (idat >= Nspecies)) {
     enzo::print(stderr, "rmsnorm_component error: illegal var = {}\n", idat);
     return -1.0;
   }
-  Real sum = 0.0, gsum;
-  int idx;
+  Real sum = 0.0;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   for (int k = Ng2l; k < Nx2 + Ng2l; k++)
     for (int j = Ng1l; j < Nx1 + Ng1l; j++)
       for (int i = Ng0l; i < Nx0 + Ng0l; i++) {
-        idx = (k * x1len + j) * x0len + i;
+        const int idx = (k * x1len + j) * x0len + i;
         sum += data[idat][idx] * data[idat][idx];
       }
+  return sum;
+}
 
+//   Component RMS norm,  sqrt(dot(this,this)/Nglobal)
+Real EnzoVector::rmsnorm_component(int idat) const {
+  Real sum = local_sum_sq_component(idat), gsum;
+  if (sum < 0.0) {
+    return -1.0;
+  }
 #ifdef USE_MPI
-  if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
+  if (is_single_rank_domain())
     gsum = sum;
   else {
     MPI_Datatype DataType = enzo::mpi_type<Real>();
@@ -773,9 +784,9 @@ Real EnzoVector::l1norm() const {
   return (gsum);
 }
 
-//  Vector infnorm
-Real EnzoVector::infnorm() const {
-  Real max = 0.0, gmax;
+//  Local infinity (max abs) norm (all components)
+Real EnzoVector::local_max_abs() const {
+  Real max = 0.0;
   Real tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -786,9 +797,14 @@ Real EnzoVector::infnorm() const {
           tmp = fabs(data[idat][(k * x1len + j) * x0len + i]);
           max = (max > tmp) ? max : tmp;
         }
+  return max;
+}
 
+//  Vector infnorm
+Real EnzoVector::infnorm() const {
+  Real max = local_max_abs(), gmax;
 #ifdef USE_MPI
-  if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
+  if (is_single_rank_domain())
     gmax = max;
   else {
     MPI_Datatype DataType = enzo::mpi_type<Real>();
@@ -802,14 +818,13 @@ Real EnzoVector::infnorm() const {
   return (gmax);
 }
 
-//  Component infnorm
-Real EnzoVector::infnorm_component(int var) const {
+//  Local infinity (max abs) norm (single component)
+Real EnzoVector::local_max_abs_component(int var) const {
   if ((var < 0) || (var >= Nspecies)) {
     enzo::print(stderr, "infnorm_component error: illegal var = {}\n", var);
     return -1.0;
   }
-
-  Real max = 0.0, gmax;
+  Real max = 0.0;
   Real tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
@@ -819,9 +834,17 @@ Real EnzoVector::infnorm_component(int var) const {
         tmp = fabs(data[var][(k * x1len + j) * x0len + i]);
         max = (max > tmp) ? max : tmp;
       }
+  return max;
+}
 
+//  Component infnorm
+Real EnzoVector::infnorm_component(int var) const {
+  Real max = local_max_abs_component(var), gmax;
+  if (max < 0.0) {
+    return -1.0;
+  }
 #ifdef USE_MPI
-  if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)
+  if (is_single_rank_domain())
     gmax = max;
   else {
     MPI_Datatype DataType = enzo::mpi_type<Real>();
@@ -905,10 +928,9 @@ Real EnzoVector::relative_vol_difference(Real *x, int var) const {
   return (sqrt(gsum / Nglobal * Nspecies));
 }
 
-//  Vector minimum value
-Real EnzoVector::minval() const {
-  Real min, gmin;
-  Real tmp;
+//  Local minimum value
+Real EnzoVector::local_min() const {
+  Real min, tmp;
   int x0len = Nx0 + Ng0l + Ng0r;
   int x1len = Nx1 + Ng1l + Ng1r;
   min = data[0][(Ng2l * x1len + Ng1l) * x0len + Ng0l];
@@ -919,6 +941,12 @@ Real EnzoVector::minval() const {
           tmp = data[idat][(k * x1len + j) * x0len + i];
           min = (min < tmp) ? min : tmp;
         }
+  return min;
+}
+
+//  Vector minimum value
+Real EnzoVector::minval() const {
+  Real min = local_min(), gmin;
 
 #ifdef USE_MPI
   if (Nglobal == Nx0 * Nx1 * Nx2 * Nspecies)

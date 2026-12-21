@@ -29,6 +29,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 /* function prototypes */
 
@@ -68,6 +69,19 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
   //  printf("ShareGrids (%" ISYM"): NumberOfGrids = %" ISYM" GridsToSend = %" ISYM"\n",
   //	 MyProcessorNumber, NumberOfGrids, GridsToSend);
+
+  /* Start non-blocking count gather overlapped with SendList allocation and packing. */
+
+#ifdef USE_MPI
+  int *SharedListCount = new int[NumberOfProcessors];
+  int *MPI_SharedListCount = new int[NumberOfProcessors];
+  int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
+  enzo::mpi::AsyncAllgather<int> count_gather;
+#ifdef MPI_INSTRUMENTATION
+  starttime = MPI_Wtime();
+#endif
+  count_gather.start(&GridsToSend, 1, SharedListCount, MPI_COMM_WORLD);
+#endif
 
   /* Allocate an array of packed subgrids and fill it out. */
 
@@ -109,24 +123,8 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   /* Thread-safe registered MPI data type for PackedGrid. */
   const MPI_Datatype MPI_PackedGrid = enzo::mpi::contiguous_type<PackedGrid>();
 
-  int *SharedListCount = new int[NumberOfProcessors];
-
-  int *MPI_SharedListCount = new int[NumberOfProcessors],
-      *MPI_SharedListDisplacements = new int[NumberOfProcessors];
-
-  /* Get counts from each processor to allocate buffers. */
-
-#ifdef MPI_INSTRUMENTATION
-  starttime = MPI_Wtime();
-#endif
-
-  int Sendcount = 1;
-  int Recvcount = 1;
-  MPI_Datatype DataTypeInt1 = enzo::mpi_type<int>();
-  MPI_Datatype DataTypeInt2 = enzo::mpi_type<int>();
-
-  MPI_Allgather(&GridsToSend, Sendcount, DataTypeInt1, SharedListCount, Recvcount, DataTypeInt2,
-                MPI_COMM_WORLD);
+  /* Wait for count gather started before SendList packing. */
+  count_gather.wait();
 
   /* Allocate buffers and generated displacement list. */
 
@@ -139,7 +137,7 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
   /* Perform sharing operation. */
 
-  Sendcount = GridsToSend;
+  const int Sendcount = GridsToSend;
 
   MPI_Allgatherv(SendList, Sendcount, MPI_PackedGrid, SharedList, MPI_SharedListCount,
                  MPI_SharedListDisplacements, MPI_PackedGrid, MPI_COMM_WORLD);

@@ -26,6 +26,7 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "global_data.h"
 #include "Fluxes.h"
 #include "GridList.h"
@@ -94,7 +95,22 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
 
   std::int32_t *SendListCount = new std::int32_t[NumberOfProcessors];
 
-  MPI_Allgather(&ParticlesToSend, 1, MPI_INT, SendListCount, 1, MPI_INT, MPI_COMM_WORLD);
+  const std::int32_t local_send_i32 = static_cast<std::int32_t>(ParticlesToSend);
+  enzo::mpi::AsyncAllgather<std::int32_t> count_gather;
+  count_gather.start(&local_send_i32, 1, SendListCount, MPI_COMM_WORLD);
+
+  /* Overlap unit computation with the non-blocking count gather. */
+  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
+       VelocityUnits = 1.0;
+  double MassUnits = 1.0;
+
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
+           1.0);
+
+  if (UsePhysicalUnit)
+    MassUnits = DensityUnits * pow(LengthUnits, 3) / SolarMass;
+
+  count_gather.wait();
 
   int NumberOfSharedParticles = 0;
   for (i = 0; i < NumberOfProcessors; i++)
@@ -118,16 +134,6 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
 
   MPI_Allgatherv(SendList, ParticlesToSend, MPI_ParticleEntry, SharedList, SendListCount,
                  SendListDisplacements, MPI_ParticleEntry, MPI_COMM_WORLD);
-
-  Real DensityUnits = 1.0, LengthUnits = 1.0, TemperatureUnits = 1, TimeUnits = 1.0,
-       VelocityUnits = 1.0;
-  double MassUnits = 1.0;
-
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, &MassUnits,
-           1.0);
-
-  if (UsePhysicalUnit)
-    MassUnits = DensityUnits * pow(LengthUnits, 3) / SolarMass;
 
   /*
   if (debug) {

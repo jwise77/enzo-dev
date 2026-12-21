@@ -57,6 +57,8 @@ void my_exit(int status);
 std::int32_t compare_grid(const void *a, const void *b);
 std::int32_t compare_star_grid(const void *a, const void *b);
 int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
+int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer1[], int NumberOfGrids1,
+                                       HierarchyEntry *GridHierarchyPointer2[], int NumberOfGrids2);
 int CommunicationShareParticles(int *NumberToMove, particle_data *&SendList, int &NumberOfReceives,
                                 particle_data *&SharedList);
 int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &NumberOfReceives,
@@ -64,7 +66,9 @@ int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &Number
 int CommunicationShareActiveParticles(int *NumberToMove,
                                       ActiveParticleList<ActiveParticleType> &SendList,
                                       int &NumberOfReceives,
-                                      ActiveParticleList<ActiveParticleType> &SharedList);
+                                      ActiveParticleList<ActiveParticleType> &SharedList,
+                                      HierarchyEntry *const *TargetGrids = NULL,
+                                      int NumTargetGrids = 0);
 
 #define NO_DEBUG_CCP
 #define GRIDS_PER_LOOP 100000
@@ -482,7 +486,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
       if (MoveStars)
         CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
       CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives,
-                                        APSharedList);
+                                        APSharedList, SubgridHierarchyPointer, NumberOfSubgrids);
 
     }  // ENDELSE local
 
@@ -618,8 +622,8 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
     ************************************************************************/
 
     if ((!KeepLocal && NumberOfProcessors > 1) || (ParticlesAreLocal && SyncNumberOfParticles)) {
-      CommunicationSyncNumberOfParticles(GridHierarchyPointer, NumberOfGrids);
-      CommunicationSyncNumberOfParticles(SubgridHierarchyPointer, NumberOfSubgrids);
+      CommunicationSyncNumberOfParticles(GridHierarchyPointer, NumberOfGrids,
+                                         SubgridHierarchyPointer, NumberOfSubgrids);
 
     }  // ENDIF synchronize particle counts
 
@@ -674,11 +678,11 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
   if ((CollectMode == SIBLINGS_ONLY || CollectMode == ALLGRIDS) && NumberOfProcessors > 1) {
     int StartGrid, EndGrid, StartNum, TotalNumberToMove;
     int TotalStarsToMove;
-#if defined(USE_MPI) || defined(DEBUG_CCP)
+#ifdef DEBUG_CCP
     int TotalActiveParticlesToMove, AllMovedParticles;
-#endif
 #ifdef USE_MPI
     int AllMovedStars, AllMovedActiveParticles;
+#endif
 #endif
     StartGrid = 0;
     EndGrid = 0;
@@ -707,22 +711,21 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
 
       TotalNumberToMove = 0;
       TotalStarsToMove = 0;
-#if defined(USE_MPI) || defined(DEBUG_CCP)
+#ifdef DEBUG_CCP
       TotalActiveParticlesToMove = 0;
 #endif
       for (i = StartGrid; i < EndGrid; i++)
         if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
           TotalNumberToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles();
           TotalStarsToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfStars();
-#if defined(USE_MPI) || defined(DEBUG_CCP)
+#ifdef DEBUG_CCP
           TotalActiveParticlesToMove +=
               GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles();
 #endif
         }
 
-#if defined(USE_MPI) || defined(DEBUG_CCP)
+#ifdef DEBUG_CCP
       AllMovedParticles = TotalNumberToMove;
-#endif
 #ifdef USE_MPI
       AllMovedStars = TotalStarsToMove;
       AllMovedActiveParticles = TotalActiveParticlesToMove;
@@ -737,8 +740,6 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
         AllMovedActiveParticles = ibuffer[2];
       }
 #endif
-
-#ifdef DEBUG_CCP
       enzo::print(
           "CCP[{}]: Collecting a total of {} ({} local) particles and {} active particles over "
           "grids {}->{}.\n",
@@ -790,7 +791,7 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
       if (MoveStars)
         CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
       CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives,
-                                        APSharedList);
+                                        APSharedList, GridHierarchyPointer, NumberOfGrids);
       /*******************************************************************/
       /****************** Copy particles back to grids. ******************/
       /*******************************************************************/

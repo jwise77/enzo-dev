@@ -104,15 +104,22 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
       }
 
       /* Make sure we are all synced up across processors. */
-      CurrentMaximumDensity = CommunicationMaxValue(CurrentMaximumDensity);
+      if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
+#ifdef USE_MPI
+        Real max_dens[2] = {CurrentMaximumDensity, CurrentMaximumMetalEnrichedDensity};
+        CommunicationAllReduceValues(max_dens, 2, MPI_MAX);
+        CurrentMaximumDensity = max_dens[0];
+        CurrentMaximumMetalEnrichedDensity = max_dens[1];
+#endif
+      } else {
+        CurrentMaximumDensity = CommunicationMaxValue(CurrentMaximumDensity);
+      }
       if (MyProcessorNumber == ROOT_PROCESSOR) {
         enzo::print(stderr, "Current maximum density is {:g} g/cm^3.\n",
                     (CurrentMaximumDensity * DensityUnits));
       }
 
       if (StopFirstTimeAtMetalEnrichedDensity > 0.) {
-        CurrentMaximumMetalEnrichedDensity =
-            CommunicationMaxValue(CurrentMaximumMetalEnrichedDensity);
         if (MyProcessorNumber == ROOT_PROCESSOR) {
           enzo::print(stderr, "Current maximum metal enriched density is {:g} g/cm^3.\n",
                       (CurrentMaximumMetalEnrichedDensity * DensityUnits));

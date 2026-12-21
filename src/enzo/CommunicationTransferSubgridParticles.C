@@ -54,7 +54,9 @@ int CommunicationShareStars(int *NumberToMove, star_data *&SendList, int &Number
 int CommunicationShareActiveParticles(int *NumberToMove,
                                       ActiveParticleList<ActiveParticleType> &SendList,
                                       int &NumberOfReceives,
-                                      ActiveParticleList<ActiveParticleType> &SharedList);
+                                      ActiveParticleList<ActiveParticleType> &SharedList,
+                                      HierarchyEntry *const *TargetGrids = NULL,
+                                      int NumTargetGrids = 0);
 
 int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                           int level) {
@@ -279,11 +281,12 @@ int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], Top
 
   CommunicationShareParticles(NumberToMove, SendList, NumberOfReceives, SharedList);
   CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
-  CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList);
+  CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList,
+                                    Grids, NumberOfGrids);
 
-  int TotalReceives[3] = {NumberOfReceives, StarNumberOfReceives, APNumberOfReceives};
-  CommunicationSumValues(TotalReceives, 3);
   if (debug) {
+    int TotalReceives[3] = {NumberOfReceives, StarNumberOfReceives, APNumberOfReceives};
+    CommunicationSumValues(TotalReceives, 3);
     enzo::print(
         "TransferSubgridParticles[{}]: Moved {} particles, {} stars, {} active particles.\n", level,
         TotalReceives[0], TotalReceives[1], TotalReceives[2]);

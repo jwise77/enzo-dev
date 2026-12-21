@@ -137,11 +137,16 @@ int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[]
 
     }  // END: level
 
-    CommunicationAllSumValues(&Metallicity, 1);
-    CommunicationAllSumValues(&MassEnclosed[count], 1);
-    CommunicationAllSumValues(&ColdGasMass, 1);
-    CommunicationAllSumValues(&OneOverRSquaredSum, 1);
-    CommunicationAllSumValues(AvgVelocity, 3);
+    Real sum_buf[7] = {Metallicity,    MassEnclosed[count], ColdGasMass,   OneOverRSquaredSum,
+                       AvgVelocity[0], AvgVelocity[1],      AvgVelocity[2]};
+    CommunicationAllSumValues(sum_buf, 7);
+    Metallicity = sum_buf[0];
+    MassEnclosed[count] = sum_buf[1];
+    ColdGasMass = sum_buf[2];
+    OneOverRSquaredSum = sum_buf[3];
+    AvgVelocity[0] = sum_buf[4];
+    AvgVelocity[1] = sum_buf[5];
+    AvgVelocity[2] = sum_buf[6];
 
     if (MassEnclosed[count] == 0) {
       ENZO_FAIL("RecalibrateAM: MassEnclosed = 0; something is wrong!\n");

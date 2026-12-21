@@ -49,6 +49,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiCollectives.h"
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
@@ -163,12 +164,16 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
     int *SharedListCount = new int[NumberOfProcessors];
     int *MPI_SharedListCount = new int[NumberOfProcessors];
     int *MPI_SharedListDisplacements = new int[NumberOfProcessors];
-    int SendCount, RecvCount;
+    int SendCount;
 
-    SendCount = 1;
-    RecvCount = 1;
-    MPI_Allgather(&LocalNumberOfSUBlings, SendCount, enzo::mpi_type<int>(), SharedListCount,
-                  RecvCount, enzo::mpi_type<int>(), MPI_COMM_WORLD);
+    enzo::mpi::AsyncAllgather<int> count_gather;
+    count_gather.start(&LocalNumberOfSUBlings, 1, SharedListCount, MPI_COMM_WORLD);
+
+    /* Overlap head-pointer initialization with count gather. */
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      (*SUBlingList)[grid1] = NULL;
+
+    count_gather.wait();
 
     /* Create a global displacement array and get all SUBling IDs across
      processors.  Remember that we're passing 2 integers (coarse grid ID
@@ -206,8 +211,10 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   NextEntry = NULL;
   LastEntry = NULL;
 
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    (*SUBlingList)[grid1] = NULL;
+  if (NumberOfProcessors == 1) {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
+      (*SUBlingList)[grid1] = NULL;
+  }
 
   for (i = 0; i < TotalNumberOfSUBlings; i++) {
     CoarseGrid = GlobalSUBlingIDs[2 * i];

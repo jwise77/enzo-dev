@@ -80,15 +80,15 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], int Top
     GridPosition[dim] = 0;
   }
 
+  // Count number of level-0 grids locally (replicated across all ranks)
+  NumberOfRootGrids = 0;
+  for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
+    NumberOfRootGrids++;
+
   // Root processor does all of the work, and broadcasts the new
   // processor numbers
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    // Count number of level-0 grids
-    NumberOfRootGrids = 0;
-    for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
-      NumberOfRootGrids++;
-
     // Allocate some memory
     GridMap = new int[NumberOfRootGrids];
     RootProcessors = new int[NumberOfRootGrids];
@@ -149,7 +149,6 @@ int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], int Top
   }  // ENDIF ROOT_PROCESSOR
 
 #ifdef USE_MPI
-  MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
   if (MyProcessorNumber != ROOT_PROCESSOR)
     RootProcessors = new int[NumberOfRootGrids];
   MPI_Bcast(RootProcessors, NumberOfRootGrids, enzo::mpi_type<int>(), ROOT_PROCESSOR,

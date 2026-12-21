@@ -27,6 +27,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -281,13 +282,38 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     int i;
     const MPI_Datatype MPI_STAR = enzo::mpi::contiguous_type<StarBuffer>();
 
-    /* Gather a list of particle counts on each processor */
+    /* Start non-blocking count gather overlapped with sendBuffer resize and packing. */
 
     std::int32_t *nCount = new std::int32_t[NumberOfProcessors];
     std::int32_t *displace = new std::int32_t[NumberOfProcessors];
 
     const std::int32_t local_stars_i32 = static_cast<std::int32_t>(LocalNumberOfStars);
-    MPI_Allgather(&local_stars_i32, 1, MPI_INT, nCount, 1, MPI_INT, MPI_COMM_WORLD);
+    enzo::mpi::AsyncAllgather<std::int32_t> count_gather;
+    count_gather.start(&local_stars_i32, 1, nCount, MPI_COMM_WORLD);
+
+    if (LocalNumberOfStars > 0) {
+      const std::size_t send_cap = enzo_ceil_pow2(static_cast<std::size_t>(LocalNumberOfStars));
+      if (static_cast<std::size_t>(sendBufferSize) > 2 * send_cap) {
+        delete[] sendBuffer;
+        sendBufferSize = 0;
+      }
+      if (LocalNumberOfStars > sendBufferSize) {
+        if (sendBufferSize > 0) {
+          delete[] sendBuffer;
+        }
+        sendBufferSize = static_cast<int>(send_cap);
+        sendBuffer = new StarBuffer[sendBufferSize];
+      }
+      LocalStars->StarListToBuffer(sendBuffer, LocalNumberOfStars);
+    } else {
+      if (sendBufferSize > 0) {
+        delete[] sendBuffer;
+        sendBufferSize = 0;
+      }
+      sendBuffer = NULL;
+    }
+
+    count_gather.wait();
 
     /* Generate displacement list. */
 
@@ -312,33 +338,6 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
         }
         recvBufferSize = static_cast<int>(recv_cap);
         recvBuffer = new StarBuffer[recvBufferSize];
-      }
-      if (LocalNumberOfStars > 0) {
-        const std::size_t send_cap = enzo_ceil_pow2(static_cast<std::size_t>(LocalNumberOfStars));
-        if (static_cast<std::size_t>(sendBufferSize) > 2 * send_cap) {
-          // Avoiding sendBuffer occurs memories which exceed 2 times of the powers of buffer space
-          // which has minimum space to contain LocalNumberOfStars.
-          delete[] sendBuffer;
-          sendBufferSize = 0;
-        }
-        if (LocalNumberOfStars > sendBufferSize) {
-          if (sendBufferSize > 0) {
-            delete[] sendBuffer;
-          }
-          sendBufferSize = static_cast<int>(send_cap);
-          sendBuffer = new StarBuffer[sendBufferSize];
-        }
-      }
-      if (LocalNumberOfStars > 0) {
-        LocalStars->StarListToBuffer(sendBuffer, LocalNumberOfStars);
-      } else {
-        // Due to No local star, reinitialise sendbuffer.
-        // release memories and reset sendBufferSize.
-        if (sendBufferSize > 0) {
-          delete[] sendBuffer;
-          sendBufferSize = 0;
-        }
-        sendBuffer = NULL;
       }
 
       /* Share all data with all processors */

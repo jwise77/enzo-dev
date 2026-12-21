@@ -30,6 +30,7 @@
 ************************************************************************/
 #ifdef TRANSFER
 #include "FSProb.h"
+#include "mpi/EnzoMpiCollectives.h"
 #include "CosmologyParameters.h"
 
 /* function prototypes */
@@ -161,31 +162,52 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     src_set = 1;
   }
 
+  // Compute active-cell extsrc and U0 norms concurrently while overlapping U0->exchange_end()
+  // (active cells do not depend on ghost zones updated by exchange_end()).
+  Real sum_in[2] = {extsrc->local_sum_sq(), U0->local_sum_sq() / (EScale * EScale)};
+  Real max_in[2] = {extsrc->local_max_abs(), U0->local_max_abs() / EScale};
+  Real sum_out[2] = {sum_in[0], sum_in[1]};
+  Real max_out[2] = {max_in[0], max_in[1]};
+  enzo::mpi::AsyncReduction<Real> sum_red;
+  enzo::mpi::AsyncReduction<Real> max_red;
+#ifdef USE_MPI
+  const bool need_norm_reduce = !extsrc->is_single_rank_domain();
+  if (need_norm_reduce) {
+    sum_red.start_allreduce(sum_in, sum_out, 2, MPI_SUM, MPI_COMM_WORLD);
+    max_red.start_allreduce(max_in, max_out, 2, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+
   // have U0 finish communication of neighbor information
   if (U0->exchange_end() == FAIL)
     ENZO_FAIL("FSProb Evolve: vector exchange_end error");
 
-  // output norm of radiation sources
-  Real srcNorm = extsrc->rmsnorm();
-  Real srcMax = extsrc->infnorm();
-  if (debug)
-    enzo::print("    emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
-
   // rescale Enzo units with input scalings to non-dimensionalize within solver
   U0->scale_component(0, 1.0 / EScale);
 
+  // enforce boundary conditions on the state U0
+  if (this->EnforceBoundary(U0) != SUCCESS)
+    ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
+
+#ifdef USE_MPI
+  if (need_norm_reduce) {
+    sum_red.wait();
+    max_red.wait();
+  }
+#endif
+  Real srcNorm = sqrt(sum_out[0] / extsrc->global_size());
+  Real srcMax = max_out[0];
+  if (debug)
+    enzo::print("    emissivity norm = {:g},  max = {:g}\n", srcNorm, srcMax);
+
   // output status of current solution
-  Real Efs_rms = U0->rmsnorm();
-  Real Efs_max = U0->infnorm();
+  Real Efs_rms = sqrt(sum_out[1] / U0->global_size());
+  Real Efs_max = max_out[1];
   if (debug) {
     enzo::print("    current internal (physical) values:\n");
     enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms,
                 Efs_rms * EUnits0, Efs_max, Efs_max * EUnits0);
   }
-
-  // enforce boundary conditions on the state U0
-  if (this->EnforceBoundary(U0) != SUCCESS)
-    ENZO_FAIL("FSProb Evolve: Error in EnforceBoundary routine");
 
   // check whether solver even needs to be called
   if ((srcMax == 0.0) && (Efs_rms == Efs_max)) {
@@ -210,18 +232,19 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
   if (RadiativeTransferFLD == 1) {
     Real *H2 = ThisGrid->GridData->AccessH2IDensity();
     this->ComputeOpacityLW(H2);
-    Real kappa_max;
-    Real kappa_min;
-    Real kappa_rms;
-    if (kappa_h2on) {
-      kappa_max = kappa->infnorm();
-      kappa_min = kappa->minval();
-      kappa_rms = kappa->rmsnorm();
-    } else
-      kappa_max = kappa_min = kappa_rms = kappa0;
-    if (debug)
+    if (debug) {
+      Real kappa_max;
+      Real kappa_min;
+      Real kappa_rms;
+      if (kappa_h2on) {
+        kappa_max = kappa->infnorm();
+        kappa_min = kappa->minval();
+        kappa_rms = kappa->rmsnorm();
+      } else
+        kappa_max = kappa_min = kappa_rms = kappa0;
       enzo::print("    max(kappa) = {:10.4e}, min(kappa) = {:10.4e}, mean(kappa) = {:10.4e}\n",
                   kappa_max, kappa_min, kappa_rms);
+    }
   } else if (debug)
     enzo::print("    kappa = {:10.4e}\n", kappa0);
 
@@ -359,9 +382,9 @@ int FSProb::Evolve(HierarchyEntry *ThisGrid, Real deltat) {
     Efnew[i] = enzo::max(Efnew[i], Ef_floor);
 
   // output status of resulting solution
-  Efs_rms = sol->rmsnorm();
-  Efs_max = sol->infnorm();
   if (debug) {
+    Efs_rms = sol->rmsnorm();
+    Efs_max = sol->infnorm();
     enzo::print("    resulting internal (physical) values:\n");
     enzo::print("       Efs rms = {:10.4e} ({:8.2e}), max = {:10.4e} ({:8.2e})\n", Efs_rms,
                 Efs_rms * EUnits, Efs_max, Efs_max * EUnits);

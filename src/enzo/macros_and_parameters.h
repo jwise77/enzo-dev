@@ -299,6 +299,7 @@ enum : int {
   kCopyZonesFromOldGrids,
   kShareParticlesNbx,
   kShareStarsNbx,
+  kShareActiveParticlesNbx,
   kDepositPmFlagNbx,
   kEnzoVectorAll,
   kEnzoVectorComponent,

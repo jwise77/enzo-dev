@@ -180,6 +180,16 @@ class EnzoVector {
   //   Vector dot-product,  dot(this,x)
   Real dot(EnzoVector *x) const;
 
+  //   Local (rank-only) reductions for non-blocking coalesced MPI_Iallreduce
+  Real local_sum_sq() const;
+  Real local_sum_sq_component(int var) const;
+  Real local_max_abs() const;
+  Real local_max_abs_component(int var) const;
+  Real local_min() const;
+  int global_size() const noexcept { return Nglobal; }
+  int num_species() const noexcept { return Nspecies; }
+  bool is_single_rank_domain() const noexcept { return Nglobal == Nx0 * Nx1 * Nx2 * Nspecies; }
+
   //   Vector RMS norm,  sqrt(dot(this,this)/Nglobal)
   Real rmsnorm() const;
 

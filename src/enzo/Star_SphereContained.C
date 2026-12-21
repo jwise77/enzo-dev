@@ -82,13 +82,8 @@ int Star::SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Rad
 
   }  // ENDFOR grids
 
-  /* Take the MPI_MAX of cornerDone flags, then sum them to see if
-     they equal 8.  If so, the sphere is contained within grids on
-     this level. */
-
-#ifdef USE_MPI
-  CommunicationAllReduceValues(cornerDone, 8, MPI_MAX);
-#endif
+  /* LevelArray[level] metadata is replicated on all ranks, so cornerDone is
+     already globally consistent without an MPI reduction. */
 
   cornersContained = 0;
   for (i = 0; i < 8; i++)

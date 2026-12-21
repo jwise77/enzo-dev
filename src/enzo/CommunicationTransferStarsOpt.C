@@ -208,9 +208,10 @@ int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids, int TopGr
   for (dim = 0; dim < Rank; dim++)
     delete[] StartIndex[dim];
 
-  CommunicationSumValues(&TotalNumberToMove, 1);
-  if (debug)
+  if (debug) {
+    CommunicationSumValues(&TotalNumberToMove, 1);
     enzo::print("CommunicationTransferStars: moved = {}\n", TotalNumberToMove);
+  }
 
   return SUCCESS;
 }

@@ -58,31 +58,22 @@ int ActiveParticleType::SphereContained(LevelHierarchyEntry *LevelArray[], int l
   /* Check if the influenced sphere is contained within the grids on
      this level */
 
-  Temp = LevelArray[level];
+  /* Check replicated LevelArray[level] grid edges on all ranks so no MPI
+     reduction is needed. */
+
   for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-    if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      Temp->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
+    Temp->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
-      for (i = 0; i < 8; i++) {
-        if (cornerDone[i])
-          continue;  // Skip if already locally found
-        inside = true;
-        for (dim = 0; dim < MAX_DIMENSION; dim++)
-          inside &= (corners[dim][i] >= LeftEdge[dim] && corners[dim][i] <= RightEdge[dim]);
-        if (inside)
-          cornerDone[i] = 1;
-      }  // ENDFOR corners
-
-    }  // ENDIF MyProcessorNumber == ProcessorNumber
+    for (i = 0; i < 8; i++) {
+      if (cornerDone[i])
+        continue;  // Skip if already locally found
+      inside = true;
+      for (dim = 0; dim < MAX_DIMENSION; dim++)
+        inside &= (corners[dim][i] >= LeftEdge[dim] && corners[dim][i] <= RightEdge[dim]);
+      if (inside)
+        cornerDone[i] = 1;
+    }  // ENDFOR corners
   }  // ENDFOR grids
-
-  /* Take the MPI_MAX of cornerDone flags, then sum them to see if
-     they equal 8.  If so, the sphere is contained within grids on
-     this level. */
-
-#ifdef USE_MPI
-  CommunicationAllReduceValues(cornerDone, 8, MPI_MAX);
-#endif
 
   cornersContained = 0;
   for (i = 0; i < 8; i++)
