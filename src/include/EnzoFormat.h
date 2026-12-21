@@ -90,8 +90,15 @@ inline decltype(auto) adapt_arg(T &&v) noexcept {
   }
 }
 
-template <typename Sv>
-inline std::string_view to_std_sv(Sv sv) noexcept {
+template <typename FmtStr>
+inline std::string_view format_string_view(const FmtStr &fmt) noexcept {
+#if defined(ENZO_USE_STD_FORMAT)
+  const auto sv = fmt.get();
+#elif defined(FMT_VERSION) && FMT_VERSION >= 100000
+  const auto sv = fmt.get();
+#else
+  const fmt::string_view sv = fmt;
+#endif
   return std::string_view(sv.data(), sv.size());
 }
 
@@ -130,14 +137,14 @@ constexpr FullPrec<std::remove_cv_t<T>> full_prec(T v) noexcept {
 template <typename... Args>
 inline std::string format(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                           Args &&...args) {
-  return detail::call_vformat(detail::to_std_sv(fmt.get()),
+  return detail::call_vformat(detail::format_string_view(fmt),
                               detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
 inline void print(std::FILE *fp, ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                   Args &&...args) {
-  detail::call_vprint(fp, detail::to_std_sv(fmt.get()),
+  detail::call_vprint(fp, detail::format_string_view(fmt),
                       detail::adapt_arg(std::forward<Args>(args))...);
 }
 
@@ -151,7 +158,7 @@ inline std::size_t format_to_buf(char (&buf)[N],
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args &&...args) {
   static_assert(N > 0, "Buffer size must be > 0");
-  return detail::call_vformat_to_buf(buf, N, detail::to_std_sv(fmt.get()),
+  return detail::call_vformat_to_buf(buf, N, detail::format_string_view(fmt),
                                      detail::adapt_arg(std::forward<Args>(args))...);
 }
 
@@ -159,14 +166,14 @@ template <typename... Args>
 inline std::size_t format_to_buf(char *buf, std::size_t size,
                                  ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                  Args &&...args) {
-  return detail::call_vformat_to_buf(buf, size, detail::to_std_sv(fmt.get()),
+  return detail::call_vformat_to_buf(buf, size, detail::format_string_view(fmt),
                                      detail::adapt_arg(std::forward<Args>(args))...);
 }
 
 template <typename... Args>
 inline std::string format_error_msg(ENZO_FMT_NS::format_string<detail::adapted_t<Args>...> fmt,
                                     Args &&...args) {
-  return detail::call_vformat(detail::to_std_sv(fmt.get()),
+  return detail::call_vformat(detail::format_string_view(fmt),
                               detail::adapt_arg(std::forward<Args>(args))...);
 }
 
