@@ -36,10 +36,15 @@ function(_enzo_compute_offload_flags backend out_cxx_flags out_link_flags)
                 list(APPEND _lnk "--offload-arch=${ENZO_OMP_TARGET_ARCH}")
             endif()
             if (_clang_omptarget_libdir)
-                file(GLOB _nvptx_bc "${_clang_omptarget_libdir}/libomptarget-nvptx-*.bc")
+                file(GLOB _nvptx_bc
+                     "${_clang_omptarget_libdir}/libomptarget-nvptx-*.bc"
+                     "${_clang_omptarget_libdir}/libomptarget-nvptx.bc"
+                     "${_clang_omptarget_libdir}/nvptx64-nvidia-cuda/libomptarget-nvptx.bc")
                 if (_nvptx_bc)
-                    list(APPEND _cxx "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}")
-                    list(APPEND _lnk "--libomptarget-nvptx-bc-path=${_clang_omptarget_libdir}"
+                    list(GET _nvptx_bc 0 _nvptx_bc_first)
+                    get_filename_component(_nvptx_bc_dir "${_nvptx_bc_first}" DIRECTORY)
+                    list(APPEND _cxx "--libomptarget-nvptx-bc-path=${_nvptx_bc_dir}")
+                    list(APPEND _lnk "--libomptarget-nvptx-bc-path=${_nvptx_bc_dir}"
                                      "-L${_clang_omptarget_libdir}")
                 endif()
             endif()

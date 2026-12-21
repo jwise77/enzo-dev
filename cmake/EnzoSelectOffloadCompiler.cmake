@@ -122,8 +122,11 @@ foreach(_entry IN LISTS _enzo_candidates)
             if (_enzo_pre_arch)
                 list(APPEND _probe_args "--offload-arch=${_enzo_pre_arch}")
             endif()
-            if (EXISTS "${_cand_prefix}/lib/libomptarget-nvptx-sm_61.bc" OR
-                EXISTS "${_cand_prefix}/lib/libomptarget-nvptx-sm_80.bc")
+            if (EXISTS "${_cand_prefix}/lib/nvptx64-nvidia-cuda/libomptarget-nvptx.bc")
+                list(APPEND _probe_args "--libomptarget-nvptx-bc-path=${_cand_prefix}/lib/nvptx64-nvidia-cuda")
+            elseif (EXISTS "${_cand_prefix}/lib/libomptarget-nvptx.bc" OR
+                    EXISTS "${_cand_prefix}/lib/libomptarget-nvptx-sm_61.bc" OR
+                    EXISTS "${_cand_prefix}/lib/libomptarget-nvptx-sm_80.bc")
                 list(APPEND _probe_args "--libomptarget-nvptx-bc-path=${_cand_prefix}/lib")
             endif()
         elseif (_enzo_pre_arch MATCHES "^gfx" OR _enzo_pre_backend STREQUAL "AMD")
