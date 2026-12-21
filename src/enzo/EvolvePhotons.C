@@ -100,6 +100,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
   };
 
   bool FirstTime = true;
+  bool lw_retained_this_call = false;
+  int prev_lw_num_sources = -1;
+  const bool can_retain_lw =
+      (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
+       EnabledActiveParticlesCount == 0 && !enzo::rt::NeedsH2IIRadiationField() &&
+       !enzo::rt::NeedsHMRadiationField());
 
 #ifdef REPORT_PERF
   double ep0, tt0, tt1, PerfCounter[14];
@@ -217,6 +223,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     DeleteSources = (FirstTime || !(RadiativeTransferAdaptiveTimestep == FALSE &&
                                     RadiativeTransferSourceClustering == TRUE));
 
+    bool sources_changed_this_step = false;
     while (RS != NULL) {
       if (((RS->CreationTime + RS->LifeTime) < PhotonTime) && LoopTime == TRUE && DeleteSources) {
         if (debug) {
@@ -225,6 +232,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
                       enzo::full_prec(PhotonTime));
         }
         RS = DeleteRadiationSource(RS);
+        sources_changed_this_step = true;
 
         // Remove the grid from the list
         LastNode->NextGrid = TempGridList->NextGrid;
@@ -240,6 +248,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
         TempGridList = TempGridList->NextGrid;
       }
     }
+
+    if (prev_lw_num_sources != NumberOfSources || sources_changed_this_step) {
+      lw_retained_this_call = false;
+    }
+    prev_lw_num_sources = NumberOfSources;
 
     if (debug)
       enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
@@ -258,6 +271,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
       CommunicationLoadBalancePhotonGrids(Grids, nGrids, MetaData->FirstTimestepAfterRestart);
+      lw_retained_this_call = false;
     }
 
     /* Build flat list of local grids sorted by descending active size (LPT)
@@ -290,19 +304,34 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     /* Initialize radiation fields */
 
+    /* Retain optically thin 1/r^2 LW field across RT substeps 2+ within a
+       single EvolvePhotons call whenever sources, AMR grids, and LW ownership
+       are unchanged. Reset if any grid's kdissH2I was dirtied by ray tracing. */
+    if (lw_retained_this_call) {
+      for (grid *g_chk : AllLocalGridsNotTop) {
+        if (g_chk->ReturnKdissH2IDirty() == TRUE) {
+          lw_retained_this_call = false;
+          break;
+        }
+      }
+    }
+    const bool retain_lw_step = can_retain_lw && lw_retained_this_call;
+
     START_PERF();
     int rt_status = SUCCESS;
     const int n_all_loc = static_cast<int>(AllLocalGrids.size());
     if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-      rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc);
+      rt_status = grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_loc,
+                                                               retain_lw_step);
     } else {
       enzo_omp::ParallelExceptionGuard rt_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
-        if (rt_exc.run([&]() { return AllLocalGrids[gi]->InitializeRadiativeTransferFields(); }) ==
-            FAIL) {
+        if (rt_exc.run([&]() {
+              return AllLocalGrids[gi]->InitializeRadiativeTransferFields(retain_lw_step);
+            }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -489,6 +518,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
       }
       RadiativeTransferLoadBalanceRevert(Grids, nGrids);
       rebuild_local_grid_lists();
+      lw_retained_this_call = false;
     }
 
     /************************************************************************/
@@ -542,7 +572,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     /* Set the optically-thin H2 dissociation rates */
 
     START_PERF();
-    if (RadiativeTransferOpticallyThinH2) {
+    if (RadiativeTransferOpticallyThinH2 && !retain_lw_step) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
       if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
         grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, AllStars,
@@ -559,6 +589,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
         if (h2_exc.check_or_rethrow() == FAIL) {
           ENZO_FAIL("Error in AddH2Dissociation.\n");
         }
+      }
+      if (can_retain_lw) {
+        lw_retained_this_call = true;
       }
     }
     END_PERF(10);

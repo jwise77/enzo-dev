@@ -83,8 +83,9 @@ int ReturnSubgridMarker(int &cindex, FLOAT x, FLOAT y, FLOAT z);
 
 /* Initialize photoionization and heating fields  */
 
-int InitializeRadiativeTransferFields(void);
-static int InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids);
+int InitializeRadiativeTransferFields(bool skip_kdiss_h2i = false);
+static int InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
+                                                  bool skip_kdiss_h2i = false);
 int AllocateInterpolatedRadiation(void);
 
 /* Functions to calculate the H2II cross section */

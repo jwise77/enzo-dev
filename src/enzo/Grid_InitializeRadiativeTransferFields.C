@@ -68,7 +68,8 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
 
 }  // namespace
 
-int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids) {
+int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
+                                                 bool skip_kdiss_h2i) {
   if (ngrids <= 0)
     return SUCCESS;
 
@@ -78,7 +79,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
     for (int gi = 0; gi < ngrids; gi++) {
-      if (grids[gi]->InitializeRadiativeTransferFields() == FAIL) {
+      if (grids[gi]->InitializeRadiativeTransferFields(skip_kdiss_h2i) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -102,7 +103,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
       continue;
 
     const bool need_ray_zero = (g->HasRadiation == TRUE || g->RTFieldsDirty == TRUE);
-    const bool need_lw_zero = (MultiSpecies > 1 && !RadiativeTransferFLD &&
+    const bool need_lw_zero = (!skip_kdiss_h2i && MultiSpecies > 1 && !RadiativeTransferFLD &&
                                (!fused_lw_allstars || g->kdissH2IDirty == TRUE));
 
     if (!need_ray_zero && !need_lw_zero) {
@@ -184,7 +185,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
 #pragma omp parallel for if (n_host > 1) schedule(dynamic, 1)
 #endif
     for (int hi = 0; hi < n_host; hi++) {
-      if (host_grids[hi]->InitializeRadiativeTransferFields() == FAIL) {
+      if (host_grids[hi]->InitializeRadiativeTransferFields(skip_kdiss_h2i) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -196,21 +197,21 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
   return SUCCESS;
 }
 
-int grid::InitializeRadiativeTransferFields() {
+int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
   if (enzo::target::gpu_active() &&
       DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
     grid *self = this;
-    return grid::InitializeRadiativeTransferFieldsBatch(&self, 1);
+    return grid::InitializeRadiativeTransferFieldsBatch(&self, 1, skip_kdiss_h2i);
   }
 
   const bool need_ray_zero = (HasRadiation == TRUE || RTFieldsDirty == TRUE);
   const bool fused_lw_allstars = (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
                                   EnabledActiveParticlesCount == 0);
-  const bool need_lw_zero =
-      (MultiSpecies > 1 && !RadiativeTransferFLD && (!fused_lw_allstars || kdissH2IDirty == TRUE));
+  const bool need_lw_zero = (!skip_kdiss_h2i && MultiSpecies > 1 && !RadiativeTransferFLD &&
+                             (!fused_lw_allstars || kdissH2IDirty == TRUE));
 
   if (!need_ray_zero && !need_lw_zero) {
     HasRadiation = FALSE;

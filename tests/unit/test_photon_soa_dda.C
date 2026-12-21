@@ -1235,6 +1235,79 @@ int main(int argc, char **argv) {
     }
   }
 
+  // 9. Verify InitializeRadiativeTransferFieldsBatch(skip_kdiss_h2i=true) retains kdissH2I
+  //    while zeroing ray-traced fields (kphHI, gamma) on both host and GPU paths.
+  {
+    const int saved_ms = MultiSpecies;
+    const int saved_rt = RadiativeTransfer;
+    const int saved_oth2 = RadiativeTransferOpticallyThinH2;
+    const int saved_shield = RadiativeTransferH2ShieldType;
+    const int saved_clust = RadiativeTransferOpticallyThinSourceClustering;
+    const int saved_fld = RadiativeTransferFLD;
+    const int saved_prob = ProblemType;
+    const int saved_eap = EnabledActiveParticlesCount;
+    const int saved_honly = RadiativeTransferHydrogenOnly;
+    MultiSpecies = 2;
+    RadiativeTransfer = TRUE;
+    RadiativeTransferHydrogenOnly = FALSE;
+    RadiativeTransferOpticallyThinH2 = TRUE;
+    RadiativeTransferH2ShieldType = 1;
+    RadiativeTransferOpticallyThinSourceClustering = TRUE;
+    RadiativeTransferFLD = FALSE;
+    ProblemType = 30;
+    EnabledActiveParticlesCount = 0;
+
+    grid g;
+    const int dims[3] = {6, 6, 6};
+    const FLOAT left[3] = {0.0, 0.0, 0.0};
+    const FLOAT right[3] = {1.0, 1.0, 1.0};
+    g.PrepareGrid(3, const_cast<int *>(dims), const_cast<FLOAT *>(left), const_cast<FLOAT *>(right),
+                  0);
+    int ftypes[10] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3,
+                      kphHI,   PhotoGamma,  kphHeI,    kphHeII,   kdissH2I};
+    g.AddFields(ftypes, 10);
+    g.SetRadiation(TRUE);
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    int kph = 0, gam = 0, khei = 0, kheii = 0, kdh2 = 0, khm = 0, kdh2ii = 0;
+    g.IdentifyRadiativeTransferFields(kph, gam, khei, kheii, kdh2, khm, kdh2ii);
+    Real *slab = g.GetBaryonSlabHost();
+    const std::size_t stride = g.GetBaryonFieldStride();
+    for (std::size_t c = 0; c < 216; ++c) {
+      slab[static_cast<std::size_t>(kph) * stride + c] = enzo::Real(2.5);
+      slab[static_cast<std::size_t>(gam) * stride + c] = enzo::Real(3.5);
+      slab[static_cast<std::size_t>(khei) * stride + c] = enzo::Real(4.5);
+      slab[static_cast<std::size_t>(kheii) * stride + c] = enzo::Real(5.5);
+      slab[static_cast<std::size_t>(kdh2) * stride + c] = enzo::Real(7.25);
+    }
+    grid *gp = &g;
+    REQUIRE(grid::InitializeRadiativeTransferFieldsBatch(&gp, 1, /*skip_kdiss_h2i=*/true) ==
+            SUCCESS);
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(kph) * stride + 0] == enzo::Real(0.0));
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(gam) * stride + 0] == enzo::Real(0.0));
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(khei) * stride + 0] == enzo::Real(0.0));
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(kheii) * stride + 0] == enzo::Real(0.0));
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(kdh2) * stride + 0] == enzo::Real(7.25));
+
+    // When kdissH2I is marked dirty and skip_kdiss_h2i is false, kdissH2I must be zeroed.
+    g.MarkKdissH2IDirty();
+    REQUIRE(g.ReturnKdissH2IDirty() == TRUE);
+    REQUIRE(grid::InitializeRadiativeTransferFieldsBatch(&gp, 1, /*skip_kdiss_h2i=*/false) ==
+            SUCCESS);
+    g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    REQUIRE(g.GetBaryonSlabHost()[static_cast<std::size_t>(kdh2) * stride + 0] == enzo::Real(0.0));
+
+    MultiSpecies = saved_ms;
+    RadiativeTransfer = saved_rt;
+    RadiativeTransferHydrogenOnly = saved_honly;
+    RadiativeTransferOpticallyThinH2 = saved_oth2;
+    RadiativeTransferH2ShieldType = saved_shield;
+    RadiativeTransferOpticallyThinSourceClustering = saved_clust;
+    RadiativeTransferFLD = saved_fld;
+    ProblemType = saved_prob;
+    EnabledActiveParticlesCount = saved_eap;
+  }
+
   std::puts("test_photon_soa_dda PASSED");
   return 0;
 }
