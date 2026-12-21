@@ -24,9 +24,11 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoBatchExec.h"
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
 #include "EnzoExec.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -122,10 +124,15 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
 
   std::vector<ProjPairDesc> h_pairs;
   std::vector<ProjFieldMeta> h_metas;
+  std::vector<std::size_t> h_nbf_offs;
+  std::vector<std::size_t> h_cell_offs;
   h_pairs.reserve(static_cast<std::size_t>(npairs));
-
-  int max_nbf_pbox = 0;
-  int max_pbox = 0;
+  h_nbf_offs.reserve(static_cast<std::size_t>(npairs) + 1u);
+  h_cell_offs.reserve(static_cast<std::size_t>(npairs) + 1u);
+  h_nbf_offs.push_back(0);
+  h_cell_offs.push_back(0);
+  std::size_t total_nbf_pbox = 0;
+  std::size_t total_pbox = 0;
 
   for (int idx = 0; idx < npairs; ++idx) {
     grid *sub = Subgrids[idx];
@@ -241,13 +248,10 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       h_metas.push_back(fm);
     }
 
-    const int nbf_pbox = pd.nbf * pd.pbox;
-    if (nbf_pbox > max_nbf_pbox) {
-      max_nbf_pbox = nbf_pbox;
-    }
-    if (pd.pbox > max_pbox) {
-      max_pbox = pd.pbox;
-    }
+    total_nbf_pbox += static_cast<std::size_t>(pd.nbf) * static_cast<std::size_t>(pd.pbox);
+    total_pbox += static_cast<std::size_t>(pd.pbox);
+    h_nbf_offs.push_back(total_nbf_pbox);
+    h_cell_offs.push_back(total_pbox);
     h_pairs.push_back(pd);
 
 #ifdef TRANSFER
@@ -258,140 +262,126 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
 #endif
   }
 
-  const int nb = static_cast<int>(h_pairs.size());
-  if (nb == 0 || max_pbox <= 0 || max_nbf_pbox <= 0) {
+  const std::size_t nb = h_pairs.size();
+  if (nb == 0 || total_pbox == 0 || total_nbf_pbox == 0) {
     return SUCCESS;
   }
 
-  const std::size_t pair_bytes =
-      enzo::target::align_up_bytes(h_pairs.size() * sizeof(ProjPairDesc));
-  const std::size_t meta_bytes =
-      enzo::target::align_up_bytes(h_metas.size() * sizeof(ProjFieldMeta));
-  const std::size_t slab_bytes = pair_bytes + meta_bytes;
+  enzo::staging::StagingPack pack;
+  const auto s_pairs = pack.reserve<ProjPairDesc>(h_pairs);
+  const auto s_metas = pack.reserve<ProjFieldMeta>(h_metas);
+  const auto s_nbf_offs = pack.reserve<std::size_t>(h_nbf_offs);
+  const auto s_cell_offs = pack.reserve<std::size_t>(h_cell_offs);
+  pack.allocate();
+  pack.copy_in(s_pairs, h_pairs);
+  pack.copy_in(s_metas, h_metas);
+  pack.copy_in(s_nbf_offs, h_nbf_offs);
+  pack.copy_in(s_cell_offs, h_cell_offs);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  std::uint8_t *d_slab = nullptr;
-  const ProjPairDesc *d_pairs = nullptr;
-  const ProjFieldMeta *d_metas = nullptr;
-  if (enzo::target::unified_memory_compiled()) {
-    d_pairs = h_pairs.data();
-    d_metas = h_metas.data();
-  } else {
-    d_slab = static_cast<std::uint8_t *>(enzo::device_pool::alloc_device_slab(slab_bytes));
-    auto *d_p = reinterpret_cast<ProjPairDesc *>(d_slab);
-    auto *d_m = reinterpret_cast<ProjFieldMeta *>(d_slab + pair_bytes);
-    enzo::device_pool::memcpy_h2d(d_p, h_pairs.data(), h_pairs.size() * sizeof(ProjPairDesc), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    enzo::device_pool::memcpy_h2d(d_m, h_metas.data(), h_metas.size() * sizeof(ProjFieldMeta), 0,
-                                  enzo::target::FieldGroupIndex::kCount);
-    d_pairs = d_p;
-    d_metas = d_m;
-  }
+  const ProjPairDesc *d_pairs = pack.device_ptr(s_pairs);
+  const ProjFieldMeta *d_metas = pack.device_ptr(s_metas);
+  const std::size_t *d_nbf_offs = pack.device_ptr(s_nbf_offs);
+  const std::size_t *d_cell_offs = pack.device_ptr(s_cell_offs);
 
-  enzo::exec::ExecPolicy pol;
-  pol.allow_gpu = true;
-
-  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 pure-SPMD pass. */
-  enzo::exec::parallel_for_1d(nb * max_nbf_pbox, pol, [=](int w) {
-    const int p = w / max_nbf_pbox;
-    const ProjPairDesc &pd = d_pairs[p];
-    const int idx = w - p * max_nbf_pbox;
-    if (idx >= pd.nbf * pd.pbox) {
-      return;
-    }
-    const int f = idx / pd.pbox;
-    const ProjFieldMeta fm = d_metas[pd.meta_off + f];
-    if (fm.no_interp && !fm.is_ray_seg) {
-      return;
-    }
-    const int rem = idx - f * pd.pbox;
-    const int pk = rem / pd.pplane;
-    const int rem2 = rem - pk * pd.pplane;
-    const int pj = rem2 / pd.pnx;
-    const int p_i = rem2 - pj * pd.pnx;
-    const std::size_t pidx =
-        static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.p_stride) +
-        (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
-         static_cast<std::size_t>(pj + pd.ps1)) *
-            static_cast<std::size_t>(pd.pd0) +
-        static_cast<std::size_t>(p_i + pd.ps0);
-    if (fm.is_ray_seg) {
-      pd.d_parent[pidx] = Real(0.0);
-      return;
-    }
-    const int sx = static_cast<int>(fm.skip_x);
-    const int sy = static_cast<int>(fm.skip_y);
-    const int sz = static_cast<int>(fm.skip_z);
-    const Real wgt = pd.rel_vol * static_cast<Real>(sx * sy * sz);
-    const bool is_cons = (fm.is_conservative != 0);
-    const std::size_t cbase = static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.c_stride);
-    const std::size_t rbase =
-        static_cast<std::size_t>(pd.dens_f) * static_cast<std::size_t>(pd.c_stride);
-    Real acc = Real(0.0);
-    for (int kk = 0; kk < pd.r2; kk += sz) {
-      const int ck = pd.gs2 + pk * pd.r2 + kk;
-      for (int jj = 0; jj < pd.r1; jj += sy) {
-        const int cj = pd.gs1 + pj * pd.r1 + jj;
-        const std::size_t crow = (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
-                                  static_cast<std::size_t>(cj)) *
-                                 static_cast<std::size_t>(pd.gd0);
-        for (int ii = 0; ii < pd.r0; ii += sx) {
-          const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
-          const Real val = pd.d_child[cbase + ci];
-          acc += is_cons ? (val * pd.d_child[rbase + ci] * wgt) : (val * wgt);
+  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 segmented SPMD pass
+     (64-bit work count avoids 32-bit int overflow and eliminates rectangular padding waste). */
+  enzo::batch::for_each_segmented(
+      d_nbf_offs, nb, total_nbf_pbox, [=](std::size_t p, std::size_t idx_s) {
+        const ProjPairDesc &pd = d_pairs[p];
+        const int idx = static_cast<int>(idx_s);
+        const int f = idx / pd.pbox;
+        const ProjFieldMeta fm = d_metas[pd.meta_off + f];
+        if (fm.no_interp && !fm.is_ray_seg) {
+          return;
         }
-      }
-    }
-    pd.d_parent[pidx] = acc;
-  });
+        const int rem = idx - f * pd.pbox;
+        const int pk = rem / pd.pplane;
+        const int rem2 = rem - pk * pd.pplane;
+        const int pj = rem2 / pd.pnx;
+        const int p_i = rem2 - pj * pd.pnx;
+        const std::size_t pidx =
+            static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.p_stride) +
+            (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
+             static_cast<std::size_t>(pj + pd.ps1)) *
+                static_cast<std::size_t>(pd.pd0) +
+            static_cast<std::size_t>(p_i + pd.ps0);
+        if (fm.is_ray_seg) {
+          pd.d_parent[pidx] = Real(0.0);
+          return;
+        }
+        const int sx = static_cast<int>(fm.skip_x);
+        const int sy = static_cast<int>(fm.skip_y);
+        const int sz = static_cast<int>(fm.skip_z);
+        const Real wgt = pd.rel_vol * static_cast<Real>(sx * sy * sz);
+        const bool is_cons = (fm.is_conservative != 0);
+        const std::size_t cbase =
+            static_cast<std::size_t>(f) * static_cast<std::size_t>(pd.c_stride);
+        const std::size_t rbase =
+            static_cast<std::size_t>(pd.dens_f) * static_cast<std::size_t>(pd.c_stride);
+        Real acc = Real(0.0);
+        for (int kk = 0; kk < pd.r2; kk += sz) {
+          const int ck = pd.gs2 + pk * pd.r2 + kk;
+          for (int jj = 0; jj < pd.r1; jj += sy) {
+            const int cj = pd.gs1 + pj * pd.r1 + jj;
+            const std::size_t crow =
+                (static_cast<std::size_t>(ck) * static_cast<std::size_t>(pd.gd1) +
+                 static_cast<std::size_t>(cj)) *
+                static_cast<std::size_t>(pd.gd0);
+            for (int ii = 0; ii < pd.r0; ii += sx) {
+              const std::size_t ci = crow + static_cast<std::size_t>(pd.gs0 + p_i * pd.r0 + ii);
+              const Real val = pd.d_child[cbase + ci];
+              acc += is_cons ? (val * pd.d_child[rbase + ci] * wgt) : (val * wgt);
+            }
+          }
+        }
+        pd.d_parent[pidx] = acc;
+      });
 
   /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
-  enzo::exec::parallel_for_1d(nb * max_pbox, pol, [=](int w) {
-    const int p = w / max_pbox;
-    const ProjPairDesc &pd = d_pairs[p];
-    const int rem = w - p * max_pbox;
-    if (rem >= pd.pbox) {
-      return;
-    }
-    const int pk = rem / pd.pplane;
-    const int rem2 = rem - pk * pd.pplane;
-    const int pj = rem2 / pd.pnx;
-    const int pi = rem2 - pj * pd.pnx;
-    const std::size_t cell =
-        (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
-         static_cast<std::size_t>(pj + pd.ps1)) *
-            static_cast<std::size_t>(pd.pd0) +
-        static_cast<std::size_t>(pi + pd.ps0);
-    const std::size_t p_stride = static_cast<std::size_t>(pd.p_stride);
-    const Real rho_c = pd.d_parent[static_cast<std::size_t>(pd.dens_f) * p_stride + cell];
-    for (int f = 0; f < pd.nbf; ++f) {
-      if (d_metas[pd.meta_off + f].is_conservative) {
-        pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
-      }
-    }
-    if (pd.dual_energy) {
-      const bool use_mhd = (pd.use_mhd != 0);
-      const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
-      const Real vx = pd.d_parent[static_cast<std::size_t>(pd.v1_f) * p_stride + cell];
-      const Real vy = (pd.rank > 1)
-                          ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
-                          : Real(0.0);
-      const Real vz = (pd.rank > 2)
-                          ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
-                          : Real(0.0);
-      const Real bx =
-          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell] : Real(0.0);
-      const Real by =
-          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell] : Real(0.0);
-      const Real bz =
-          use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell] : Real(0.0);
-      pd.d_parent[static_cast<std::size_t>(pd.te_f) * p_stride + cell] =
-          enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, pd.rank, use_mhd);
-    }
-  });
-
-  if (d_slab != nullptr) {
-    enzo::device_pool::free_device_slab(d_slab, slab_bytes);
-  }
+  enzo::batch::for_each_segmented(
+      d_cell_offs, nb, total_pbox, [=](std::size_t p, std::size_t rem_s) {
+        const ProjPairDesc &pd = d_pairs[p];
+        const int rem = static_cast<int>(rem_s);
+        const int pk = rem / pd.pplane;
+        const int rem2 = rem - pk * pd.pplane;
+        const int pj = rem2 / pd.pnx;
+        const int pi = rem2 - pj * pd.pnx;
+        const std::size_t cell =
+            (static_cast<std::size_t>(pk + pd.ps2) * static_cast<std::size_t>(pd.pd1) +
+             static_cast<std::size_t>(pj + pd.ps1)) *
+                static_cast<std::size_t>(pd.pd0) +
+            static_cast<std::size_t>(pi + pd.ps0);
+        const std::size_t p_stride = static_cast<std::size_t>(pd.p_stride);
+        const Real rho_c = pd.d_parent[static_cast<std::size_t>(pd.dens_f) * p_stride + cell];
+        for (int f = 0; f < pd.nbf; ++f) {
+          if (d_metas[pd.meta_off + f].is_conservative) {
+            pd.d_parent[static_cast<std::size_t>(f) * p_stride + cell] /= rho_c;
+          }
+        }
+        if (pd.dual_energy) {
+          const bool use_mhd = (pd.use_mhd != 0);
+          const Real ge = pd.d_parent[static_cast<std::size_t>(pd.ge_f) * p_stride + cell];
+          const Real vx = pd.d_parent[static_cast<std::size_t>(pd.v1_f) * p_stride + cell];
+          const Real vy = (pd.rank > 1)
+                              ? pd.d_parent[static_cast<std::size_t>(pd.v2_f) * p_stride + cell]
+                              : Real(0.0);
+          const Real vz = (pd.rank > 2)
+                              ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
+                              : Real(0.0);
+          const Real bx =
+              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell]
+                      : Real(0.0);
+          const Real by =
+              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell]
+                      : Real(0.0);
+          const Real bz =
+              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell]
+                      : Real(0.0);
+          pd.d_parent[static_cast<std::size_t>(pd.te_f) * p_stride + cell] =
+              enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, pd.rank, use_mhd);
+        }
+      });
 
   for (int idx = 0; idx < npairs; ++idx) {
     if (Parents[idx] != NULL && Subgrids[idx] != NULL &&

@@ -225,16 +225,19 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
-  enzo::exec::parallel_for_1d(ndest * max_n_shell, pol, [=](int w) {
-    const int d = w / max_n_shell;
-    const PotDestDesc &dd = d_dests[d];
-    const int idx = w - d * max_n_shell;
-    if (idx >= dd.n_shell) {
-      return;
-    }
-    enzo::grav::apply_pot_boundary_shell_cell(dd, d_overlaps, idx, override_do_avg,
-                                              do_avg_override);
-  });
+  const std::int64_t stride_shell = static_cast<std::int64_t>(max_n_shell);
+  enzo::exec::parallel_for_1d(static_cast<std::int64_t>(ndest) * stride_shell, pol,
+                              [=](std::int64_t w) {
+                                const int d = static_cast<int>(w / stride_shell);
+                                const PotDestDesc &dd = d_dests[d];
+                                const int idx =
+                                    static_cast<int>(w - static_cast<std::int64_t>(d) * stride_shell);
+                                if (idx >= dd.n_shell) {
+                                  return;
+                                }
+                                enzo::grav::apply_pot_boundary_shell_cell(
+                                    dd, d_overlaps, idx, override_do_avg, do_avg_override);
+                              });
 
   if (d_slab != nullptr) {
     enzo::device_pool::free_device_slab(d_slab, slab_bytes);
@@ -479,9 +482,12 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     Real *out_buf = send_slab.device_ptr();
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
-    enzo::exec::parallel_for_1d(nfaces * max_face_elems, pol, [=](int w) {
-      const int fi = w / max_face_elems;
-      const int idx = w - fi * max_face_elems;
+    const std::int64_t stride_face = static_cast<std::int64_t>(max_face_elems);
+    enzo::exec::parallel_for_1d(static_cast<std::int64_t>(nfaces) * stride_face, pol,
+                                [=](std::int64_t w) {
+                                  const int fi = static_cast<int>(w / stride_face);
+                                  const int idx =
+                                      static_cast<int>(w - static_cast<std::int64_t>(fi) * stride_face);
       const PotFacePackDesc fd = d_faces[fi];
       const int plane = fd.d0 * fd.d1;
       const int tot = plane * fd.d2;

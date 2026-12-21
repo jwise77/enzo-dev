@@ -785,15 +785,16 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 
     /* Launch 1: fused combine3d + conservative multiply-by-density across all subgrids & fields. */
     if (max_ptsz > 0) {
-      const int n_work = nb * max_ptsz;
+      const std::int64_t stride = static_cast<std::int64_t>(max_ptsz);
+      const std::int64_t n_work = static_cast<std::int64_t>(nb) * stride;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_subs, d_metas)
 #endif
-      for (int w = 0; w < n_work; ++w) {
-        const int s = w / max_ptsz;
+      for (std::int64_t w = 0; w < n_work; ++w) {
+        const int s = static_cast<int>(w / stride);
         const InterpSubDesc &sd = d_subs[s];
-        const int rem = w - s * max_ptsz;
+        const int rem = static_cast<int>(w - static_cast<std::int64_t>(s) * stride);
         if (rem >= sd.ptsz) {
           continue;
         }
@@ -836,15 +837,16 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 
     /* Launch 2: SecondOrderA corner averages across all subgrids & fields (boundary corners only). */
     if (any_second_order_a && max_nbf_ncorners > 0) {
-      const int n_work = nb * max_nbf_ncorners;
+      const std::int64_t stride = static_cast<std::int64_t>(max_nbf_ncorners);
+      const std::int64_t n_work = static_cast<std::int64_t>(nb) * stride;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_subs, d_metas, d_err)
 #endif
-      for (int w = 0; w < n_work; ++w) {
-        const int s = w / max_nbf_ncorners;
+      for (std::int64_t w = 0; w < n_work; ++w) {
+        const int s = static_cast<int>(w / stride);
         const InterpSubDesc &sd = d_subs[s];
-        const int local = w - s * max_nbf_ncorners;
+        const int local = static_cast<int>(w - static_cast<std::int64_t>(s) * stride);
         if (local >= sd.nbf * sd.ncorners) {
           continue;
         }
@@ -887,15 +889,16 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     if (max_nbf_ncoarse > 0) {
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
-      const int n_work = nb * max_nbf_ncoarse;
+      const std::int64_t stride = static_cast<std::int64_t>(max_nbf_ncoarse);
+      const std::int64_t n_work = static_cast<std::int64_t>(nb) * stride;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_subs, d_metas, d_err)
 #endif
-      for (int w = 0; w < n_work; ++w) {
-        const int s = w / max_nbf_ncoarse;
+      for (std::int64_t w = 0; w < n_work; ++w) {
+        const int s = static_cast<int>(w / stride);
         const InterpSubDesc &sd = d_subs[s];
-        const int local = w - s * max_nbf_ncoarse;
+        const int local = static_cast<int>(w - static_cast<std::int64_t>(s) * stride);
         if (local >= sd.nbf * sd.ncoarse) {
           continue;
         }
@@ -1091,18 +1094,19 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 
     /* Launch 4: fused conservative /= rho and DualEnergyFormalism restore on ghost shell only. */
     if (any_post_pass && max_n_shell > 0) {
-      const int n_work = nb * max_n_shell;
+      const std::int64_t stride = static_cast<std::int64_t>(max_n_shell);
+      const std::int64_t n_work = static_cast<std::int64_t>(nb) * stride;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
     is_device_ptr(d_subs, d_metas)
 #endif
-      for (int w = 0; w < n_work; ++w) {
-        const int s = w / max_n_shell;
+      for (std::int64_t w = 0; w < n_work; ++w) {
+        const int s = static_cast<int>(w / stride);
         const InterpSubDesc &sd = d_subs[s];
         if (!sd.conservative_interp && !sd.dual_energy) {
           continue;
         }
-        const int sh = w - s * max_n_shell;
+        const int sh = static_cast<int>(w - static_cast<std::int64_t>(s) * stride);
         if (sh >= sd.n_shell) {
           continue;
         }

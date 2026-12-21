@@ -111,6 +111,36 @@ inline void parallel_for_1d(int n, [[maybe_unused]] ExecPolicy policy, KernelT k
   }
 }
 
+template <typename KernelT>
+inline void parallel_for_1d(std::int64_t n, [[maybe_unused]] ExecPolicy policy, KernelT kernel) {
+  static_assert(std::is_trivially_copyable_v<KernelT>,
+                "Offloadable kernels must capture only POD structs and raw pointers");
+  if (n <= 0) {
+    return;
+  }
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active() && policy.allow_gpu) {
+    const int dev = enzo::target::target_device();
+    const auto fn = detail::wrap_offload_callable(kernel);
+#pragma omp target teams distribute parallel for device(dev) firstprivate(fn, n)
+    for (std::int64_t i = 0; i < n; ++i) {
+      fn.get()(i);
+    }
+    return;
+  }
+#endif
+
+#ifdef _OPENMP
+  const int nt = (policy.cpu_threads > 0) ? policy.cpu_threads : omp_get_max_threads();
+#pragma omp parallel for schedule(static) \
+    num_threads(nt) if (n >= policy.min_parallel_work && nt > 1 && !omp_in_parallel())
+#endif
+  for (std::int64_t i = 0; i < n; ++i) {
+    kernel(i);
+  }
+}
+
 template <typename ScalarT, typename KernelT>
 inline ScalarT parallel_reduce_min(int n, ScalarT identity_val, [[maybe_unused]] ExecPolicy policy,
                                    KernelT kernel) {
