@@ -313,17 +313,25 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                 return FAIL;
               }
             }
-#ifdef TRANSFER
-            if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
-              return FAIL;
-            }
-#endif
             return SUCCESS;
           });
         }
         if (exc_guard.check_or_rethrow() == FAIL) {
           return FAIL;
         }
+#ifdef TRANSFER
+        /* MoveAllPhotonPackages issues cross-rank MPI_Recv / CommunicationBufferedSend
+           calls (sharing MPI_PHOTON_TAG) whenever a child grid and its ancestor live on
+           different ranks, so it must execute serially on the main thread in deterministic
+           group order (honoring MPI_THREAD_FUNNELED and preventing tag mismatches). */
+        for (int gi = 0; gi < ngroups; gi++) {
+          const int nc = mg_counts[gi];
+          grid **clist = mg_children + mg_offsets[gi];
+          if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
+            return FAIL;
+          }
+        }
+#endif
       }
 
     }  // end: loop over levels
