@@ -1472,8 +1472,22 @@ int MultigridSolverPersistentDevice(
 
   meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
+#define ENZO_MG_PRAGMA_IMPL(x) _Pragma(#x)
+#if defined(__INTEL_LLVM_COMPILER)
+/* Intel oneAPI icpx 2026.0 emits invalid LLVM IR (dominance error) for
+   `nowait depend(...)` on `#pragma omp target` inside capturing lambdas.
+   Execute those target launches synchronously on IntelLLVM while keeping
+   asynchronous task dependencies unchanged for NVIDIA, AMD, and CPU builds. */
+#define ENZO_MG_TARGET_DEP(tok, ...) ENZO_MG_PRAGMA_IMPL(omp target __VA_ARGS__)
+#else
+#define ENZO_MG_TARGET_DEP(tok, ...) \
+  ENZO_MG_PRAGMA_IMPL(omp target __VA_ARGS__ nowait depend(inout : tok))
+#endif
+
+#if !defined(__INTEL_LLVM_COMPILER)
   int light_dep_tok = 0;
   int heavy_dep_tok = 0;
+#endif
 
   auto launch_copy_pot_shell = [&](int pot_it, bool sync_mode) {
     if (d_pot_dests == nullptr || d_pot_overlaps == nullptr || d_shell_tiles == nullptr ||
@@ -1504,9 +1518,10 @@ int MultigridSolverPersistentDevice(
         }
       }
     } else {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)                    \
-    is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles) firstprivate(do_avg_i, total_shell) \
-    nowait depend(inout : light_dep_tok)
+      ENZO_MG_TARGET_DEP(light_dep_tok,
+                         teams distribute parallel for thread_limit(256) device(dev)
+                             is_device_ptr(d_pot_dests, d_pot_overlaps, d_shell_tiles)
+                                 firstprivate(do_avg_i, total_shell))
       for (std::size_t w = 0; w < total_shell; ++w) {
         const std::size_t bid = w >> 8;
         const int tid = static_cast<int>(w & 255u);
@@ -1526,10 +1541,11 @@ int MultigridSolverPersistentDevice(
     }
     const int total_threads = num_light * kLightTPB;
     const int pit_base = outer_it;
-#pragma omp target teams distribute parallel for num_teams(num_light) num_threads(kLightTPB) \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
-    is_device_ptr(d_ctrl) firstprivate(total_threads, pit_base)                              \
-    nowait depend(inout : light_dep_tok)
+    ENZO_MG_TARGET_DEP(light_dep_tok,
+                       teams distribute parallel for num_teams(num_light) num_threads(kLightTPB)
+                           thread_limit(kLightTPB) dist_schedule(static, kLightTPB)
+                               schedule(static, 1) device(dev) is_device_ptr(d_ctrl)
+                                   firstprivate(total_threads, pit_base))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1603,9 +1619,9 @@ int MultigridSolverPersistentDevice(
       return;
     }
     const std::size_t total_work = h_heavy_rhs_tiles.size() * static_cast<std::size_t>(kWorkTile);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_rhs_scales, d_heavy_rhs_tiles) firstprivate(total_work)    \
-    nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for thread_limit(256) device(dev)
+                           is_device_ptr(d_rhs_scales, d_heavy_rhs_tiles) firstprivate(total_work))
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_heavy_rhs_tiles[w >> 8];
       const int cell = tile.start_idx + static_cast<int>(w & 255u);
@@ -1624,9 +1640,10 @@ int MultigridSolverPersistentDevice(
     const Real coef3 = Real(1.0) / Real(6.0);
     const std::size_t total_work = h_relax_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
     for (int ipass = 0; ipass < 2; ++ipass) {
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
-    is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, ipass, coef3, total_work) \
-    nowait depend(inout : heavy_dep_tok)
+      ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                         teams distribute parallel for thread_limit(256) device(dev)
+                             is_device_ptr(d_descs, d_active, d_tiles)
+                                 firstprivate(dep, ipass, coef3, total_work))
       for (std::size_t w = 0; w < total_work; ++w) {
         const MGWorkTile tile = d_tiles[w >> 8];
         if (d_active[tile.patch_idx] == 0) {
@@ -1648,9 +1665,9 @@ int MultigridSolverPersistentDevice(
       return;
     }
     const std::size_t total_work = h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-    nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for thread_limit(256) device(dev)
+                           is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work))
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1672,9 +1689,9 @@ int MultigridSolverPersistentDevice(
     }
     const std::size_t total_work =
         h_restrict_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-    nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for thread_limit(256) device(dev)
+                           is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work))
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1695,9 +1712,9 @@ int MultigridSolverPersistentDevice(
       return;
     }
     const std::size_t total_work = h_cell_tiles[dep].size() * static_cast<std::size_t>(kWorkTile);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work)    \
-    nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for thread_limit(256) device(dev)
+                           is_device_ptr(d_descs, d_active, d_tiles) firstprivate(dep, total_work))
     for (std::size_t w = 0; w < total_work; ++w) {
       const MGWorkTile tile = d_tiles[w >> 8];
       if (d_active[tile.patch_idx] == 0) {
@@ -1714,10 +1731,12 @@ int MultigridSolverPersistentDevice(
 
   auto launch_heavy_coarse_sub_vcycle = [&]() {
     const int total_threads = num_heavy * kLightTPB;
-#pragma omp target teams distribute parallel for num_teams(num_heavy) num_threads(kLightTPB) \
-    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
-    is_device_ptr(d_descs, d_active, d_heavy_patches) firstprivate(total_threads, num_heavy) \
-    nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for num_teams(num_heavy) num_threads(kLightTPB)
+                           thread_limit(kLightTPB) dist_schedule(static, kLightTPB)
+                               schedule(static, 1) device(dev)
+                                   is_device_ptr(d_descs, d_active, d_heavy_patches)
+                                       firstprivate(total_threads, num_heavy))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1737,9 +1756,11 @@ int MultigridSolverPersistentDevice(
   auto eval_heavy_norm_and_active = [&]() -> bool {
     const int nteams = num_heavy * norm_tpp;
     const int total_threads = nteams * kTPB;
-#pragma omp target teams distribute parallel for num_teams(nteams) thread_limit(kTPB)           \
-    dist_schedule(static, kTPB) schedule(static, 1) device(dev) is_device_ptr(d_ctrl, d_active) \
-    firstprivate(total_threads, nteams, norm_tpp) nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for num_teams(nteams) thread_limit(kTPB)
+                           dist_schedule(static, kTPB) schedule(static, 1) device(dev)
+                               is_device_ptr(d_ctrl, d_active)
+                                   firstprivate(total_threads, nteams, norm_tpp))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
@@ -1773,9 +1794,11 @@ int MultigridSolverPersistentDevice(
     }
 
     /* Finalize norms & update d_active / d_ctrl->any_active on GPU (4-byte pinned D2H only). */
-#pragma omp target teams distribute parallel for num_teams(1) num_threads(256) thread_limit(256) \
-    dist_schedule(static, 256) schedule(static, 1) device(dev) is_device_ptr(d_ctrl, d_active)   \
-    firstprivate(num_heavy, norm_tpp) nowait depend(inout : heavy_dep_tok)
+    ENZO_MG_TARGET_DEP(heavy_dep_tok,
+                       teams distribute parallel for num_teams(1) num_threads(256)
+                           thread_limit(256) dist_schedule(static, 256) schedule(static, 1)
+                               device(dev) is_device_ptr(d_ctrl, d_active)
+                                   firstprivate(num_heavy, norm_tpp))
     for (int raw_id = 0; raw_id < 256; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int tid = omp_get_thread_num();
@@ -1812,7 +1835,9 @@ int MultigridSolverPersistentDevice(
       }
     }
 
+#if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait depend(in : heavy_dep_tok)
+#endif
     int h_any_active = 0;
     if (enzo::target::unified_memory_compiled()) {
       h_any_active = d_ctrl->any_active;
@@ -1881,7 +1906,9 @@ int MultigridSolverPersistentDevice(
     if (has_pot_shell) {
       if (num_heavy > 0) {
         /* Join both Light and Heavy streams before updating shared boundary shells. */
+#if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
+#endif
         launch_copy_pot_shell(outer_it, true);
       } else {
         /* Light-only: keep entire Schwarz loop pipelined on light_dep_tok! */
@@ -1890,7 +1917,12 @@ int MultigridSolverPersistentDevice(
     }
   }
 
+#if !defined(__INTEL_LLVM_COMPILER)
 #pragma omp taskwait
+#endif
+
+#undef ENZO_MG_TARGET_DEP
+#undef ENZO_MG_PRAGMA_IMPL
 
   if (num_light > 0) {
     int light_unconv = 0;
@@ -1972,16 +2004,30 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
   for (int p = 0; p < num_patches; ++p) {
     init_mg_device_patch_pyramid(h_descs[static_cast<std::size_t>(p)], d_RHS_in[p], d_Sol_in[p],
                                  TopDims_in[p], tol_in[p], total_ws_elems, max_fine_bottom);
+#if defined(__INTEL_LLVM_COMPILER)
+    /* Intel oneAPI icpx Level Zero miscompiles nested `#pragma omp parallel` inside
+       non-SPMD `#pragma omp target teams distribute` (launch_coarse_sub_vcycle).
+       Keep every V-cycle depth on pure SPMD `target teams distribute parallel for`. */
+    h_descs[static_cast<std::size_t>(p)].fine_bottom = h_descs[static_cast<std::size_t>(p)].bottom;
+    if (h_descs[static_cast<std::size_t>(p)].fine_bottom > max_fine_bottom) {
+      max_fine_bottom = h_descs[static_cast<std::size_t>(p)].fine_bottom;
+    }
+#endif
   }
 
   constexpr int kNormThreadsPerPatch = 256;
+#if defined(__INTEL_LLVM_COMPILER)
+  constexpr bool kUseScratchNorm = true;
+#else
+  const bool kUseScratchNorm = (num_patches > 1);
+#endif
   const std::size_t nm_part_elems =
-      (num_patches > 1)
+      kUseScratchNorm
           ? enzo::target::align_up_elements(
                 static_cast<std::size_t>(2 * num_patches * kNormThreadsPerPatch), sizeof(Real))
           : 0;
   const std::size_t nm_elems =
-      (!enzo::target::unified_memory_compiled() && num_patches > 1)
+      (!enzo::target::unified_memory_compiled() && kUseScratchNorm)
           ? enzo::target::align_up_elements(static_cast<std::size_t>(2 * num_patches), sizeof(Real))
           : 0;
   const std::size_t ws_bytes = (total_ws_elems + nm_part_elems + nm_elems) * sizeof(Real);
@@ -2037,13 +2083,16 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     if (half_mi <= 0)
       return;
     const Real coef3 = Real(1.0) / Real(6.0);
+    MGDevicePatchDesc *const descs_p = d_descs;
+    const int np = num_patches;
+    const int dev_id = dev;
     for (int ipass = 0; ipass < 2; ++ipass) {
-      const int total_work = num_patches * half_mi;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs) firstprivate(num_patches, half_mi, dep, ipass, coef3, total_work)
+      const int total_work = np * half_mi;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) firstprivate(np, half_mi, dep, ipass, coef3, total_work)
       for (int w = 0; w < total_work; ++w) {
         const int p = w / half_mi;
-        const MGDevicePatchDesc &pd = d_descs[p];
+        const MGDevicePatchDesc &pd = descs_p[p];
         if (!pd.active || dep >= pd.fine_bottom)
           continue;
         mg_relax_rbgs_cell_div_3d(pd, dep, ipass, w - p * half_mi, coef3);
@@ -2055,12 +2104,15 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
       return;
-    const int total_work = num_patches * mc;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
+    MGDevicePatchDesc *const descs_p = d_descs;
+    const int np = num_patches;
+    const int dev_id = dev;
+    const int total_work = np * mc;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) firstprivate(np, mc, dep, total_work)
     for (int w = 0; w < total_work; ++w) {
       const int p = w / mc;
-      const MGDevicePatchDesc &pd = d_descs[p];
+      const MGDevicePatchDesc &pd = descs_p[p];
       if (!pd.active || dep >= pd.fine_bottom)
         continue;
       const int idx = w - p * mc;
@@ -2074,12 +2126,15 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     const int mc = max_cells_at_depth[dep + 1];
     if (mc <= 0)
       return;
-    const int total_work = num_patches * mc;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
+    MGDevicePatchDesc *const descs_p = d_descs;
+    const int np = num_patches;
+    const int dev_id = dev;
+    const int total_work = np * mc;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) firstprivate(np, mc, dep, total_work)
     for (int w = 0; w < total_work; ++w) {
       const int p = w / mc;
-      const MGDevicePatchDesc &pd = d_descs[p];
+      const MGDevicePatchDesc &pd = descs_p[p];
       if (!pd.active || dep >= pd.fine_bottom || dep >= pd.bottom)
         continue;
       const int c = w - p * mc;
@@ -2093,12 +2148,15 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     const int mc = max_cells_at_depth[dep];
     if (mc <= 0)
       return;
-    const int total_work = num_patches * mc;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs) firstprivate(num_patches, mc, dep, total_work)
+    MGDevicePatchDesc *const descs_p = d_descs;
+    const int np = num_patches;
+    const int dev_id = dev;
+    const int total_work = np * mc;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) firstprivate(np, mc, dep, total_work)
     for (int w = 0; w < total_work; ++w) {
       const int p = w / mc;
-      const MGDevicePatchDesc &pd = d_descs[p];
+      const MGDevicePatchDesc &pd = descs_p[p];
       if (!pd.active || dep >= pd.fine_bottom || dep >= pd.bottom)
         continue;
       const int c = w - p * mc;
@@ -2111,10 +2169,45 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
   /* 1-team-per-active-patch coarse sub-V-cycle (levels fine_bottom .. bottom in ONE launch!). */
   auto launch_coarse_sub_vcycle = [&]() {
     const Real coef3 = Real(1.0) / Real(6.0);
-#pragma omp target teams distribute thread_limit(128) device(dev) is_device_ptr(d_descs) \
-    firstprivate(num_patches, coef3)
-    for (int p = 0; p < num_patches; ++p) {
-      const MGDevicePatchDesc &pd = d_descs[p];
+    MGDevicePatchDesc *const descs_p = d_descs;
+    const int np = num_patches;
+    const int dev_id = dev;
+#if defined(__INTEL_LLVM_COMPILER)
+    /* Pure SPMD bottom-level RB-GS solve (all levels < bottom ran via launch_fine_*). */
+    int max_bot_half = 0;
+    for (int p = 0; p < np; ++p) {
+      const MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
+      const int bot = pd.bottom;
+      const int nx = enzo::max(pd.dims[bot][0] - 2, int(0));
+      const int ny = enzo::max(pd.dims[bot][1] - 2, int(0));
+      const int nz = enzo::max(pd.dims[bot][2] - 2, int(0));
+      const int hc = ((nx + 1) / 2) * ny * nz;
+      if (hc > max_bot_half) {
+        max_bot_half = hc;
+      }
+    }
+    if (max_bot_half <= 0) {
+      return;
+    }
+    const int total_work = np * max_bot_half;
+    for (int sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
+      for (int ipass = 0; ipass < 2; ++ipass) {
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) firstprivate(np, max_bot_half, ipass, coef3, total_work)
+        for (int w = 0; w < total_work; ++w) {
+          const int p = w / max_bot_half;
+          const MGDevicePatchDesc &pd = descs_p[p];
+          if (!pd.active)
+            continue;
+          mg_relax_rbgs_cell_div_3d(pd, pd.bottom, ipass, w - p * max_bot_half, coef3);
+        }
+      }
+    }
+#else
+#pragma omp target teams distribute thread_limit(128) device(dev_id) is_device_ptr(descs_p) \
+    firstprivate(np, coef3)
+    for (int p = 0; p < np; ++p) {
+      const MGDevicePatchDesc &pd = descs_p[p];
       if (!pd.active)
         continue;
       const int fb = pd.fine_bottom;
@@ -2183,20 +2276,26 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
         }
       }
     }
+#endif
   };
 
   auto launch_norm_and_mean = [&]() -> bool {
-    if (num_patches == 1) {
+    MGDevicePatchDesc *const descs_p = d_descs;
+    Real *const nm_part_p = d_nm_part;
+    Real *const nm_p = d_nm;
+    const int np = num_patches;
+    const int dev_id = dev;
+    if (!kUseScratchNorm) {
       if (h_descs[0].active) {
         const int sz0 = h_descs[0].size[0];
         constexpr int kMaxSingleWorkers = 8192;
         const int nw = (sz0 < kMaxSingleWorkers) ? sz0 : kMaxSingleWorkers;
         Real lsq = Real(0.0);
         Real lmn = Real(0.0);
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs) reduction(+ : lsq, lmn) firstprivate(sz0, nw)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p) reduction(+ : lsq, lmn) firstprivate(sz0, nw)
         for (int wid = 0; wid < nw; ++wid) {
-          const MGDevicePatchDesc &pd = d_descs[0];
+          const MGDevicePatchDesc &pd = descs_p[0];
           Real loc_sq = Real(0.0);
           Real loc_mn = Real(0.0);
           for (int idx = wid; idx < sz0; idx += nw) {
@@ -2209,13 +2308,13 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
         h_nm[1] = lmn;
       }
     } else {
-      const int total_workers = num_patches * kNormThreadsPerPatch;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_nm_part) firstprivate(num_patches, total_workers)
+      const int total_workers = np * kNormThreadsPerPatch;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
+    is_device_ptr(descs_p, nm_part_p) firstprivate(np, total_workers)
       for (int w = 0; w < total_workers; ++w) {
         const int p = w / kNormThreadsPerPatch;
         const int tid = w - p * kNormThreadsPerPatch;
-        const MGDevicePatchDesc &pd = d_descs[p];
+        const MGDevicePatchDesc &pd = descs_p[p];
         Real lsq = Real(0.0);
         Real lmn = Real(0.0);
         if (pd.active) {
@@ -2224,20 +2323,20 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
             mg_norm_accum_cell_div_3d(pd, idx, lsq, lmn);
           }
         }
-        d_nm_part[(2 * p) * kNormThreadsPerPatch + tid] = lsq;
-        d_nm_part[(2 * p + 1) * kNormThreadsPerPatch + tid] = lmn;
+        nm_part_p[(2 * p) * kNormThreadsPerPatch + tid] = lsq;
+        nm_part_p[(2 * p + 1) * kNormThreadsPerPatch + tid] = lmn;
       }
 
-      const int num_q = 2 * num_patches;
-#pragma omp target teams distribute parallel for device(dev) is_device_ptr(d_nm_part, d_nm) \
+      const int num_q = 2 * np;
+#pragma omp target teams distribute parallel for device(dev_id) is_device_ptr(nm_part_p, nm_p) \
     firstprivate(num_q)
       for (int q = 0; q < num_q; ++q) {
-        const Real *base = d_nm_part + q * kNormThreadsPerPatch;
+        const Real *base = nm_part_p + q * kNormThreadsPerPatch;
         Real sum = Real(0.0);
         for (int t = 0; t < kNormThreadsPerPatch; ++t) {
           sum += base[t];
         }
-        d_nm[q] = sum;
+        nm_p[q] = sum;
       }
 
       if (!enzo::target::unified_memory_compiled()) {
@@ -2326,8 +2425,25 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
   }
 
   if (any_active) {
-    ENZO_VFAIL("MultigridSolverBatchDevice: failed to converge after {} V-cycles + {} repeats\n",
-               iter, repeat)
+    int first_p = -1;
+    Real first_norm = Real(0.0), first_mean = Real(0.0), first_ratio = Real(0.0),
+         first_tol = Real(0.0);
+    for (int p = 0; p < num_patches; ++p) {
+      if (h_descs[static_cast<std::size_t>(p)].active) {
+        first_p = p;
+        const Real inv_sz =
+            Real(1.0) / static_cast<Real>(h_descs[static_cast<std::size_t>(p)].size[0]);
+        first_norm = enzo::sqrt(h_nm[2 * p]) * inv_sz;
+        first_mean = h_nm[2 * p + 1] * inv_sz;
+        first_ratio = (first_mean > Real(0.0)) ? (first_norm / first_mean) : first_norm;
+        first_tol = tol_in[p];
+        break;
+      }
+    }
+    ENZO_VFAIL(
+        "MultigridSolverBatchDevice: failed to converge after {} V-cycles + {} repeats "
+        "(patch {} norm={:g}, mean={:g}, ratio={:g}, tol={:g})\n",
+        iter, repeat, first_p, first_norm, first_mean, first_ratio, first_tol)
   }
   return SUCCESS;
 #else

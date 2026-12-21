@@ -227,7 +227,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Rea
   // --------------- FOR DIFFUSION PROBLEM --
   // This sets of a linear ramp
 
-  if (crc == 123.4) {
+  if (crc == Real(123.4)) {
     int i0, i1, i2;
     i0 = GridDimension[0] / 4;
     i1 = i0 * 2;
@@ -255,7 +255,7 @@ int grid::CRShockTubesInitializeGrid(Real x0, Real x1, Real rhol, Real rhor, Rea
   /*--- FOR NEW CR DIFFUSION PROBLEM --- */
   // This sets up a Gaussian
 
-  if (crc == 567.8 && CRkappa > 0.0) {
+  if (crc == Real(567.8) && CRkappa > 0.0) {
     double t0 = 1.0;  // STARTING TIME
     for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {

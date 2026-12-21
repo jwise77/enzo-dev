@@ -100,8 +100,17 @@ foreach(_entry IN LISTS _enzo_candidates)
 
     unset(_cand_c)
     unset(_cand_cxx)
-    find_program(_cand_c NAMES "${_c_name}" NO_CACHE)
-    find_program(_cand_cxx NAMES "${_cxx_name}" NO_CACHE)
+    set(_cand_hints "")
+    if (_cxx_name STREQUAL "icpx")
+        set(_cand_hints
+            "$ENV{ONEAPI_ROOT}/compiler/latest/bin"
+            "/opt/intel/oneapi/compiler/latest/bin"
+            "/opt/intel/oneapi/2026.0/bin"
+            "/opt/intel/oneapi/2025.0/bin"
+            "/opt/intel/oneapi/2024.0/bin")
+    endif()
+    find_program(_cand_c NAMES "${_c_name}" HINTS ${_cand_hints} NO_CACHE)
+    find_program(_cand_cxx NAMES "${_cxx_name}" HINTS ${_cand_hints} NO_CACHE)
     if (NOT _cand_c OR NOT _cand_cxx)
         continue()
     endif()
@@ -110,7 +119,9 @@ foreach(_entry IN LISTS _enzo_candidates)
     # is linked automatically when -fopenmp-targets= is passed (or explicitly via
     # -lomptarget). Resolve Debian/Ubuntu's versioned /usr/lib/llvm-N/lib dir too.
     set(_probe_args "${_omp_flag}")
-    if (_is_llvm STREQUAL "1" AND _cxx_name MATCHES "clang")
+    if (_is_llvm STREQUAL "1" AND _cxx_name STREQUAL "icpx")
+        list(APPEND _probe_args "-fopenmp-targets=spir64")
+    elseif (_is_llvm STREQUAL "1" AND _cxx_name MATCHES "clang")
         get_filename_component(_cand_real "${_cand_cxx}" REALPATH)
         get_filename_component(_cand_bindir "${_cand_real}" DIRECTORY)
         get_filename_component(_cand_prefix "${_cand_bindir}" DIRECTORY)

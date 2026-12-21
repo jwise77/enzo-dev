@@ -202,7 +202,7 @@ int anneal(int ngrids, int nnodes, int *&proc, double *cells, double *scells, Re
         random_proc_on_node = (rand() % CoresPerNode) + old_node * CoresPerNode;
       else if (LoadBalancing == 3)
         random_proc_on_node = (rand() % CoresPerNode) * nnodes + old_node;
-      if (Real(rand()) / RAND_MAX > same_node_prob)
+      if (double(rand()) / double(RAND_MAX) > same_node_prob)
         new_proc = random_proc_on_node;
     }  // ENDIF same_node_prob > 0
   }  // ENDWHILE
@@ -223,7 +223,7 @@ int anneal(int ngrids, int nnodes, int *&proc, double *cells, double *scells, Re
   else
     prob = exp(-dH / temperature);
 
-  if (Real(rand()) / RAND_MAX < prob) {
+  if (double(rand()) / double(RAND_MAX) < prob) {
     // Accept and return true
     return TRUE;
   } else {

@@ -823,6 +823,20 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
 
     const int inner_nt = enzo_omp::inner_threads();
     const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
+    thread_local std::vector<Real> ifv_par_temp;
+    thread_local std::vector<Real> ifv_par_work;
+    Real *ifv_par_temp_ptr = nullptr;
+    Real *ifv_par_work_ptr = nullptr;
+    if (parallel_fields) {
+      const std::size_t u_all_temp = static_cast<std::size_t>(inner_nt) * u_temp;
+      const std::size_t u_all_work = static_cast<std::size_t>(inner_nt) * u_work;
+      if (ifv_par_temp.size() < u_all_temp)
+        ifv_par_temp.resize(u_all_temp);
+      if (ifv_par_work.size() < u_all_work)
+        ifv_par_work.resize(u_all_work);
+      ifv_par_temp_ptr = ifv_par_temp.data();
+      ifv_par_work_ptr = ifv_par_work.data();
+    }
     int failed_field = -1;
     interpolation_type DensInterpolationMethod = InterpolationMethod;
     if (HydroMethod == Zeus_Hydro)
@@ -882,17 +896,16 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
 
       /* Step 4: Interpolate remaining fields, convert back from conserved, and copy to grid. */
       if (!interp_error) {
-        thread_local std::vector<Real> loc_temp_vec;
-        thread_local std::vector<Real> loc_work_vec;
         Real *LocalTempField = TemporaryField;
         Real *LocalWork = Work;
         if (parallel_fields) {
-          if (loc_temp_vec.size() < u_temp)
-            loc_temp_vec.resize(u_temp);
-          if (loc_work_vec.size() < u_work)
-            loc_work_vec.resize(u_work);
-          LocalTempField = loc_temp_vec.data();
-          LocalWork = loc_work_vec.data();
+#ifdef _OPENMP
+          const std::size_t tid = static_cast<std::size_t>(omp_get_thread_num());
+#else
+          const std::size_t tid = 0;
+#endif
+          LocalTempField = ifv_par_temp_ptr + tid * u_temp;
+          LocalWork = ifv_par_work_ptr + tid * u_work;
         }
 
 #ifdef _OPENMP

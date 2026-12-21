@@ -47,7 +47,7 @@ double CellAvgCos(double x0, double dx) {
 void TestConvergenceOrders() {
   using namespace enzo::rk::hp;
   const int Ns[4] = {16, 32, 64, 128};
-  double err_w3[4] = {}, err_w5[4] = {}, err_p5[4] = {};
+  double err_plm[4] = {}, err_ppm[4] = {}, err_w3[4] = {}, err_w5[4] = {}, err_p5[4] = {};
 
   for (int k = 0; k < 4; ++k) {
     const int N = Ns[k];
@@ -58,13 +58,19 @@ void TestConvergenceOrders() {
     }
     auto at = [&](int i) { return q[static_cast<std::size_t>(((i % N) + N) % N)]; };
 
-    double s3 = 0.0, s5 = 0.0, sp5 = 0.0;
+    double splm = 0.0, sppm = 0.0, s3 = 0.0, s5 = 0.0, sp5 = 0.0;
     for (int i = 0; i < N; ++i) {
       const double x_face = static_cast<double>(i + 1) * dx;
       const double exact = 2.0 + std::cos(kTwoPi * x_face);
       double pl = 0.0, mr = 0.0;
 
-      weno3_cell(at(i - 1), at(i), at(i + 1), pl, mr);
+      plm_cell(at(i - 1), at(i), at(i + 1), 1.5, pl, mr);
+      splm += (pl - exact) * (pl - exact);
+
+      ppm_cell(at(i - 2), at(i - 1), at(i), at(i + 1), at(i + 2), 0.0, 0.0, pl, mr);
+      sppm += (pl - exact) * (pl - exact);
+
+      weno3_cell(at(i - 2), at(i - 1), at(i), at(i + 1), at(i + 2), pl, mr);
       s3 += (pl - exact) * (pl - exact);
 
       wenoz5_cell(at(i - 2), at(i - 1), at(i), at(i + 1), at(i + 2), pl, mr);
@@ -73,18 +79,24 @@ void TestConvergenceOrders() {
       ppm5_cell(at(i - 2), at(i - 1), at(i), at(i + 1), at(i + 2), 0.0, pl, mr);
       sp5 += (pl - exact) * (pl - exact);
     }
+    err_plm[k] = std::sqrt(splm / static_cast<double>(N));
+    err_ppm[k] = std::sqrt(sppm / static_cast<double>(N));
     err_w3[k] = std::sqrt(s3 / static_cast<double>(N));
     err_w5[k] = std::sqrt(s5 / static_cast<double>(N));
     err_p5[k] = std::sqrt(sp5 / static_cast<double>(N));
   }
 
+  const double r_plm = std::log2(err_plm[2] / err_plm[3]);
+  const double r_ppm = std::log2(err_ppm[2] / err_ppm[3]);
   const double r_w3 = std::log2(err_w3[2] / err_w3[3]);
   const double r_w5 = std::log2(err_w5[2] / err_w5[3]);
   const double r_p5 = std::log2(err_p5[2] / err_p5[3]);
   std::printf(
-      "Convergence rates (64->128): WENO3=%.2f (err=%.3e), WENO5-Z=%.2f (err=%.3e), "
-      "PPM5=%.2f (err=%.3e)\n",
-      r_w3, err_w3[3], r_w5, err_w5[3], r_p5, err_p5[3]);
+      "Convergence rates (64->128): PLM=%.2f (err=%.3e), PPM=%.2f (err=%.3e), "
+      "WENO3=%.2f (err=%.3e), WENO5-Z=%.2f (err=%.3e), PPM5=%.2f (err=%.3e)\n",
+      r_plm, err_plm[3], r_ppm, err_ppm[3], r_w3, err_w3[3], r_w5, err_w5[3], r_p5, err_p5[3]);
+  CheckTrue(r_plm >= 1.9, "PLM empirical L2 rate >= 1.9");
+  CheckTrue(r_ppm >= 3.8, "PPM empirical L2 rate >= 3.8");
   CheckTrue(r_w3 >= 2.8, "WENO3 empirical L2 rate >= 2.8");
   CheckTrue(r_w5 >= 4.7, "WENO5-Z empirical L2 rate >= 4.7");
   CheckTrue(r_p5 >= 4.5, "PPM5 empirical L2 rate >= 4.5");
@@ -121,12 +133,26 @@ void TestMonotonicityAndFP32() {
   const double q[8] = {1.0, 1.0, 1.0, 1.0, 0.125, 0.125, 0.125, 0.125};
   for (int i = 2; i < 6; ++i) {
     double pl = 0.0, mr = 0.0;
+    plm_cell(q[i - 1], q[i], q[i + 1], 1.5, pl, mr);
+    CheckTrue(pl >= 0.1249 && pl <= 1.0001 && mr >= 0.1249 && mr <= 1.0001,
+              "PLM bounded near step");
+    ppm_cell(q[i - 2], q[i - 1], q[i], q[i + 1], q[i + 2], 0.0, 0.0, pl, mr);
+    CheckTrue(pl >= 0.1249 && pl <= 1.0001 && mr >= 0.1249 && mr <= 1.0001,
+              "PPM bounded near step");
     wenoz5_cell(q[i - 2], q[i - 1], q[i], q[i + 1], q[i + 2], pl, mr);
     CheckTrue(pl >= 0.1249 && pl <= 1.0001 && mr >= 0.1249 && mr <= 1.0001,
               "WENO5-Z bounded near step");
     ppm5_cell(q[i - 2], q[i - 1], q[i], q[i + 1], q[i + 2], 0.0, pl, mr);
     CheckTrue(pl >= 0.1249 && pl <= 1.0001 && mr >= 0.1249 && mr <= 1.0001,
               "PPM5 bounded near step");
+  }
+  /* Primitive monotonicity guards suppress high-Mach pre-shock spikes. */
+  {
+    const double hdq = plm_enforce_prim_monotonicity(16.0, 1.0, 0.98, -3.0);
+    CheckTrue(1.0 + hdq >= 0.98 && 1.0 - hdq <= 1.02, "PLM prim monotonicity guard");
+    double qp = -2.0, qm = 4.0;
+    ppm_enforce_prim_monotonicity(16.0, 16.0, 1.0, 0.98, 0.96, qp, qm);
+    CheckTrue(qp >= 0.98 && qp <= 1.0 && qm >= 1.0 && qm <= 16.0, "PPM prim monotonicity guard");
   }
   const double ramp[8] = {0.0, 0.0, 0.0, 0.01, 0.2, 1.0, 1.0, 1.0};
   for (int i = 2; i < 6; ++i) {

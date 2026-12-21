@@ -380,12 +380,8 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
 
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
 
-        eps1 = rand();
-        eps1 /= RAND_MAX;
-        eps1 *= 0.01;
-        eps2 = rand();
-        eps2 /= RAND_MAX;
-        eps2 *= 0.01;
+        eps1 = Real(double(rand()) / double(RAND_MAX) * 0.01);
+        eps2 = Real(double(rand()) / double(RAND_MAX) * 0.01);
 
         if (y <= 0.75 && y >= 0.25) {
           BaryonField[iden][igrid] = rho0;
@@ -481,12 +477,8 @@ int grid::MHD2DTestInitializeGrid(int MHD2DProblemType, int UseColour, Real Ramp
 
         y = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j];
 
-        eps1 = rand();
-        eps1 /= RAND_MAX;
-        eps1 *= 0.01;
-        eps2 = rand();
-        eps2 /= RAND_MAX;
-        eps2 *= 0.01;
+        eps1 = Real(double(rand()) / double(RAND_MAX) * 0.01);
+        eps2 = Real(double(rand()) / double(RAND_MAX) * 0.01);
 
         if (y >= 0.5) {
           BaryonField[iden][igrid] = rho0;

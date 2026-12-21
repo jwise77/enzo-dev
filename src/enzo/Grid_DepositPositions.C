@@ -116,6 +116,11 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
                               static_cast<std::size_t>(Dimension[1]) *
                               static_cast<std::size_t>(Dimension[2]);
     if (inner_nt > 1 && Number >= 8192 && dsize <= 262144) {
+      thread_local std::vector<Real> dp_cic_all_buf;
+      const std::size_t total_cic = static_cast<std::size_t>(inner_nt) * dsize;
+      if (dp_cic_all_buf.size() < total_cic)
+        dp_cic_all_buf.resize(total_cic);
+      Real *const dp_cic_base = dp_cic_all_buf.data();
       std::vector<Real *> thread_bufs(static_cast<std::size_t>(inner_nt), NULL);
 #ifdef _OPENMP
 #pragma omp parallel num_threads(inner_nt)
@@ -128,10 +133,7 @@ int grid::DepositPositions(FLOAT *Position[], Real *Mass, int Number, int Deposi
         const int tid = 0;
         const int nt = 1;
 #endif
-        thread_local std::vector<Real> dp_cic_buf;
-        if (dp_cic_buf.size() < dsize)
-          dp_cic_buf.resize(dsize);
-        Real *lbuf = dp_cic_buf.data();
+        Real *lbuf = dp_cic_base + static_cast<std::size_t>(tid) * dsize;
         for (std::size_t ci = 0; ci < dsize; ci++)
           lbuf[ci] = 0.0;
         thread_bufs[static_cast<std::size_t>(tid)] = lbuf;

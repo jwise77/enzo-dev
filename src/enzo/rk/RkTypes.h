@@ -145,12 +145,13 @@ struct RkStageParams {
   int recon = PLM;            /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5 */
   int cons_plm = 0;           /* ConservativeReconstruction modifier for MHD_RK PLM */
   int riemann = HLL;          /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
+  int ppm_diffusion = 0;      /* MetaData.PPMDiffusionParameter (CW84 Sec. 4.1 viscosity) */
   int ppm_flattening = 1;     /* MetaData.PPMFlatteningParameter */
   int ppm_steepening = 1;     /* MetaData.PPMSteepeningParameter */
   int use_char_proj = 0;      /* HPCharacteristicProjection (5/7+2-wave) */
   int use_transverse_lap = 0; /* HPUseTransverseLaplacian (4th-order FV) */
   int use_fofc = 0;           /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_shock_flat = 1;     /* HPUseShockFlattening (CW84 flattening for PPM5) */
+  int use_shock_flat = 0;     /* HPUseShockFlattening (CW84 flattening for PPM5) */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -244,6 +245,7 @@ struct RkSubgridFaceDesc {
   int end[3] = {0, 0, 0};
   int fdim[3] = {1, 1, 1};
   int face_size = 1;
+  std::size_t cell_offset = 0;
   int right_flux_offset = 0;
   int right_axis_idx = 0;
   int nbf = 0;
@@ -257,6 +259,7 @@ struct RkOverlapSession {
   bool active = false;
   int num_grids = 0;
   int num_subfaces[3] = {0, 0, 0};
+  std::size_t total_subface_cells[3] = {0, 0, 0};
   std::size_t total_active_cells = 0;
   std::size_t total_flux_cells = 0;
   std::size_t du_bytes = 0;

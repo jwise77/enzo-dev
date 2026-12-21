@@ -72,7 +72,7 @@ int RadHydroStreamTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopG
   }
 
   // ensure molecular weight is consistent
-  if (Mu != 0.6) {
+  if (Mu != Real(0.6)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
           stderr,

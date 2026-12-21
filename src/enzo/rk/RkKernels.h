@@ -48,6 +48,15 @@ inline constexpr int kRkInvCyclicMap[3][3] = {
 };
 
 /* ---------- Limiters & Reconstruction ---------- */
+inline constexpr bool prim_uses_pressure(const RkStageParams &sp) noexcept {
+  return (sp.eos_p.eos_type > 0) || (sp.gamma > Real(1.0));
+}
+
+inline constexpr Real effective_p_floor(const RkStageParams &sp) noexcept {
+  constexpr Real kTinyP = (sizeof(Real) == 4) ? Real(1.0e-30) : Real(1.0e-300);
+  return (sp.p_floor > kTinyP) ? sp.p_floor : kTinyP;
+}
+
 inline Real minmod2(Real a, Real b) noexcept {
   return Real(0.5) * (enzo::sign(a) + enzo::sign(b)) * enzo::min(enzo::abs(a), enzo::abs(b));
 }
@@ -61,165 +70,46 @@ inline Real minmod3(Real a, Real b, Real c) noexcept {
 }
 
 inline Real plm_slope(Real vm1, Real v, Real vp1, Real theta) noexcept {
-  const Real dv_l = (v - vm1) * theta;
-  const Real dv_r = (vp1 - v) * theta;
-  const Real dv_m = Real(0.5) * (vp1 - vm1);
-  return minmod3(dv_l, dv_r, dv_m);
+  return hp::plm_slope_limited(vm1, v, vp1, theta);
 }
 
 inline Real plm_left_state(Real vm1, Real v, Real vp1, Real theta) noexcept {
-  return v + Real(0.5) * plm_slope(vm1, v, vp1, theta);
+  return v + Real(0.5) * hp::plm_slope_limited(vm1, v, vp1, theta);
 }
 
 inline Real plm_right_state(Real vm1, Real v, Real vp1, Real theta) noexcept {
-  return v - Real(0.5) * plm_slope(vm1, v, vp1, theta);
+  return v - Real(0.5) * hp::plm_slope_limited(vm1, v, vp1, theta);
 }
 
 inline Real plm_point(Real vm1, Real v, Real vp1, Real theta) noexcept {
-  return v + Real(0.5) * plm_slope(vm1, v, vp1, theta);
+  return v + Real(0.5) * hp::plm_slope_limited(vm1, v, vp1, theta);
 }
 
 inline Real cons_plm_limited_slope(Real vm1, Real v, Real vp1, int field_idx, Real rho_c,
                                    Real p_or_e_c, const RkStageParams &sp) noexcept {
   Real dv = plm_slope(vm1, v, vp1, sp.theta_limiter);
+  const bool uses_p = prim_uses_pressure(sp);
   if (field_idx == 0) {
     dv = static_cast<Real>(enzo::sign(dv)) * enzo::min(enzo::abs(dv), rho_c * Real(0.5));
   } else if (field_idx == 1) {
     dv = static_cast<Real>(enzo::sign(dv)) *
          enzo::min(enzo::abs(dv), p_or_e_c / (Real(1.0) + sp.gamma));
   } else if (field_idx >= 2 && field_idx < 5) {
-    Real p = (sp.eos_p.eos_type > 0) ? p_or_e_c : Real(0.0);
-    Real eint = (sp.eos_p.eos_type > 0) ? Real(0.0) : p_or_e_c;
-    Real h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
-    const auto mode = (sp.eos_p.eos_type > 0) ? enzo::eos::Mode::FromPressureRho
-                                              : enzo::eos::Mode::FromInternalEnergyRho;
-    enzo::eos::eval(p, rho_c, eint, h, cs, dpdrho, dpde, mode, sp.eos_p);
+    Real cs = Real(0.0);
+    if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
+      cs = enzo::sqrt(enzo::max(sp.gamma * p_or_e_c / rho_c, Real(0.0)));
+    } else {
+      Real p = uses_p ? p_or_e_c : Real(0.0);
+      Real eint = uses_p ? Real(0.0) : p_or_e_c;
+      Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
+      const auto mode =
+          uses_p ? enzo::eos::Mode::FromPressureRho : enzo::eos::Mode::FromInternalEnergyRho;
+      enzo::eos::eval(p, rho_c, eint, h, cs, dpdrho, dpde, mode, sp.eos_p);
+    }
     const Real max_dv = (cs > Real(0.0)) ? (Real(2.0) * cs) : Real(0.0);
     dv = static_cast<Real>(enzo::sign(dv)) * enzo::min(enzo::abs(dv), max_dv);
   }
   return dv;
-}
-
-/* Quartic PPM face value matching Rec_PPM.C::ppm_quartic at index iprim. */
-inline Real ppm_quartic_edge(Real am1, Real a, Real ap1, Real ap2) noexcept {
-  const Real ap2ma = ap2 - a;
-  const Real ap1ma = ap1 - a;
-  const Real ap2map1 = ap2 - ap1;
-  Real dap1 = Real(0.0);
-  if (ap2map1 * ap1ma > Real(0.0)) {
-    const Real m =
-        enzo::min(Real(0.5) * enzo::abs(ap2ma),
-                  enzo::min(Real(2.0) * enzo::abs(ap1ma), Real(2.0) * enzo::abs(ap2map1)));
-    dap1 = static_cast<Real>(enzo::sign(ap2ma)) * m;
-  }
-
-  const Real ap1mam1 = ap1 - am1;
-  const Real amam1 = a - am1;
-  Real da = Real(0.0);
-  if (ap1ma * amam1 > Real(0.0)) {
-    const Real m = enzo::min(Real(0.5) * enzo::abs(ap1mam1),
-                             enzo::min(Real(2.0) * enzo::abs(amam1), Real(2.0) * enzo::abs(ap1ma)));
-    da = static_cast<Real>(enzo::sign(ap1mam1)) * m;
-  }
-  return a + Real(0.5) * ap1ma - dap1 / Real(6.0) + da / Real(6.0);
-}
-
-/* Computes exact Rec_PPM.C::ppm_dissipation cell states (al, ar) for cell index
-   i_diss in [0, active_size] (iprim = i_diss + 2).
-   Caller passes raw quartic left/right values q_al = p0r[i_diss], q_ar = p0l[i_diss+1]. */
-inline void ppm_dissipate_cell(Real am2, Real am1, Real a, Real ap1, Real ap2, Real rho_m1,
-                               Real rho_p1, Real p_m3, Real p_m2, Real p_m1, Real p, Real p_p1,
-                               Real p_p2, Real p_p3, Real v_m1, Real v_p1, int i_diss,
-                               int active_size, Real gamma, int steepen, int flatten,
-                               Real &al_inout, Real &ar_inout) noexcept {
-  constexpr Real K0 = Real(1.0);
-  constexpr Real eta1 = Real(5.0);
-  constexpr Real eta2 = Real(0.05);
-  constexpr Real eps1 = Real(0.1);
-  constexpr Real eps2 = Real(1.0);
-  constexpr Real w1 = Real(0.52);
-  constexpr Real w2 = Real(10.0);
-
-  Real ar = ar_inout;
-  Real al = al_inout;
-
-  /* 1) Contact steepening (controlled by PPMSteepeningParameter) */
-  if (steepen && gamma * K0 * enzo::abs(rho_p1 - rho_m1) / enzo::min(rho_p1, rho_m1) >=
-                     enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1)) {
-    const Real ap2ma = ap2 - a;
-    const Real ap1ma = ap1 - a;
-    const Real ap2map1 = ap2 - ap1;
-    Real dap1 = Real(0.0);
-    if (ap2map1 * ap1ma > Real(0.0)) {
-      const Real m =
-          enzo::min(Real(0.5) * enzo::abs(ap2ma),
-                    enzo::min(Real(2.0) * enzo::abs(ap1ma), Real(2.0) * enzo::abs(ap2map1)));
-      dap1 = static_cast<Real>(enzo::sign(ap2ma)) * m;
-    }
-    const Real amam2 = a - am2;
-    const Real am1mam2 = am1 - am2;
-    const Real amam1 = a - am1;
-    Real dam1 = Real(0.0);
-    if (amam1 * am1mam2 > Real(0.0)) {
-      const Real m =
-          enzo::min(Real(0.5) * enzo::abs(amam2),
-                    enzo::min(Real(2.0) * enzo::abs(am1mam2), Real(2.0) * enzo::abs(amam1)));
-      dam1 = static_cast<Real>(enzo::sign(amam2)) * m;
-    }
-    const Real adl = ap1 - Real(0.5) * dap1;
-    const Real adr = am1 + Real(0.5) * dam1;
-    const Real d2a = ap1 - Real(2.0) * a + am1;
-    const Real d2ap1 = ap2 - Real(2.0) * ap1 + a;
-    const Real d2am1 = a - Real(2.0) * am1 + am2;
-    const Real ap1mam1 = ap1 - am1;
-    Real eta0 = Real(0.0);
-    if (-d2ap1 * d2am1 > Real(0.0) &&
-        enzo::abs(ap1mam1) - eps1 * enzo::min(enzo::abs(ap1), enzo::abs(am1)) > Real(0.0)) {
-      eta0 = -(d2a - d2am1) / (Real(6.0) * ap1mam1);
-    }
-    const Real eta = enzo::max(Real(0.0), enzo::min(eta1 * (eta0 - eta2), Real(1.0)));
-    ar = ar * (Real(1.0) - eta) + adl * eta;
-    al = al * (Real(1.0) - eta) + adr * eta;
-  }
-
-  /* 2) Shock flattening (controlled by PPMFlatteningParameter; Rec_PPM.C: 1..active_size) */
-  if (flatten && i_diss >= 1 && i_diss <= active_size) {
-    if (enzo::abs(p_p1 - p_m1) / enzo::min(p_p1, p_m1) > eps2 && v_m1 > v_p1) {
-      const Real f0 =
-          enzo::min(Real(1.0), enzo::max(Real(0.0), ((p_p1 - p_m1) / (p_p2 - p_m2) - w1) * w2));
-      Real f = f0;
-      if (p_p1 - p_m1 > Real(0.0)) {
-        const Real f0p1 =
-            enzo::min(Real(1.0), enzo::max(Real(0.0), ((p_p2 - p) / (p_p3 - p_m1) - w1) * w2));
-        f = enzo::max(f0, f0p1);
-      } else {
-        const Real f0m1 =
-            enzo::min(Real(1.0), enzo::max(Real(0.0), ((p - p_m2) / (p_p1 - p_m3) - w1) * w2));
-        f = enzo::max(f0, f0m1);
-      }
-      ar = a * f + ar * (Real(1.0) - f);
-      al = a * f + al * (Real(1.0) - f);
-    }
-  }
-
-  /* 3) Monotonization */
-  const Real ar_mon = ar;
-  const Real al_mon = al;
-  if ((ar_mon - a) * (a - al_mon) <= Real(0.0)) {
-    ar = a;
-    al = a;
-  }
-  if ((ar_mon - al_mon) * (a - Real(0.5) * (ar_mon + al_mon)) >
-      (ar_mon - al_mon) * (ar_mon - al_mon) / Real(6.0)) {
-    al = Real(3.0) * a - Real(2.0) * ar_mon;
-  }
-  if (-(ar_mon - al_mon) * (a - Real(0.5) * (ar_mon + al_mon)) >
-      (ar_mon - al_mon) * (ar_mon - al_mon) / Real(6.0)) {
-    ar = Real(3.0) * a - Real(2.0) * al_mon;
-  }
-
-  al_inout = al;
-  ar_inout = ar;
 }
 
 /* ---------- EOS & Conserved/Flux Side-State Builders ---------- */
@@ -261,41 +151,53 @@ struct MHDSideState {
 constexpr int kMaxRkCoreEq = 12;
 
 inline HydroSideState build_hydro_side_state(const Real prim[kMaxRkCoreEq], Real U[kMaxRkCoreEq],
-                                             Real F[kMaxRkCoreEq], const RkEqLayout &eq,
-                                             const enzo::eos::Params &eos_p) noexcept {
+                                             Real F[kMaxRkCoreEq],
+                                             const RkStageParams &sp) noexcept {
+  const auto &eq = sp.eq;
   HydroSideState s{};
   s.rho = prim[0];
   s.vx = prim[2];
   s.vy = prim[3];
   s.vz = prim[4];
 
-  Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
-  if (eos_p.eos_type > 0) {
-    s.p = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
-                    eos_p);
-  } else {
-    s.eint = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
-                    enzo::eos::Mode::FromInternalEnergyRho, eos_p);
-  }
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
-  const Real etot = s.eint + Real(0.5) * v2;
+  Real etot_vol = Real(0.0);
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
+    s.p = prim[1];
+    const Real gm1 = sp.gamma - Real(1.0);
+    const Real inv_rho = Real(1.0) / s.rho;
+    const Real p_over_gm1 = s.p / gm1;
+    s.eint = p_over_gm1 * inv_rho;
+    s.cs = enzo::sqrt(sp.gamma * s.p * inv_rho);
+    etot_vol = p_over_gm1 + Real(0.5) * s.rho * v2;
+  } else {
+    Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
+    if (sp.eos_p.eos_type > 0) {
+      s.p = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
+                      sp.eos_p);
+    } else {
+      s.eint = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
+                      enzo::eos::Mode::FromInternalEnergyRho, sp.eos_p);
+    }
+    etot_vol = s.rho * (s.eint + Real(0.5) * v2);
+  }
 
   U[eq.iD] = s.rho;
   U[eq.iS1] = s.rho * s.vx;
   U[eq.iS2] = s.rho * s.vy;
   U[eq.iS3] = s.rho * s.vz;
-  U[eq.iEtot] = s.rho * etot;
+  U[eq.iEtot] = etot_vol;
   if (eq.dual_energy) {
     U[eq.iEint] = s.rho * s.eint;
   }
 
-  F[eq.iD] = s.rho * s.vx;
+  F[eq.iD] = U[eq.iS1];
   F[eq.iS1] = U[eq.iS1] * s.vx + s.p;
   F[eq.iS2] = U[eq.iS2] * s.vx;
   F[eq.iS3] = U[eq.iS3] * s.vx;
-  F[eq.iEtot] = s.rho * (Real(0.5) * v2 + h) * s.vx;
+  F[eq.iEtot] = (etot_vol + s.p) * s.vx;
   if (eq.dual_energy) {
     F[eq.iEint] = U[eq.iEint] * s.vx;
   }
@@ -327,15 +229,25 @@ inline MHDSideState build_mhd_side_state_enthalpy(const Real prim[kMaxRkCoreEq],
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
 
-  Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
-  if (sp.eos_p.eos_type > 0) {
+  Real h = Real(0.0);
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
     s.p = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
-                    sp.eos_p);
+    const Real inv_rho = Real(1.0) / s.rho;
+    const Real p_over_rho = s.p * inv_rho;
+    s.eint = p_over_rho / (sp.gamma - Real(1.0));
+    h = s.eint + p_over_rho;
+    s.cs = enzo::sqrt(sp.gamma * p_over_rho);
   } else {
-    s.eint = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
-                    enzo::eos::Mode::FromInternalEnergyRho, sp.eos_p);
+    Real dpdrho = Real(0.0), dpde = Real(0.0);
+    if (sp.eos_p.eos_type > 0) {
+      s.p = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
+                      sp.eos_p);
+    } else {
+      s.eint = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
+                      enzo::eos::Mode::FromInternalEnergyRho, sp.eos_p);
+    }
   }
   s.etot = s.eint + Real(0.5) * v2 + Real(0.5) * s.B2 / s.rho;
   Real cs2 = s.cs * s.cs;
@@ -402,15 +314,22 @@ inline MHDSideState build_mhd_side_state_total_pressure(const Real prim[kMaxRkCo
   s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
   const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
 
-  Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
-  if (sp.eos_p.eos_type > 0) {
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
     s.p = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
-                    sp.eos_p);
+    const Real inv_rho = Real(1.0) / s.rho;
+    s.eint = s.p * inv_rho / (sp.gamma - Real(1.0));
+    s.cs = enzo::sqrt(sp.gamma * s.p * inv_rho);
   } else {
-    s.eint = prim[1];
-    enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
-                    enzo::eos::Mode::FromInternalEnergyRho, sp.eos_p);
+    Real h = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
+    if (sp.eos_p.eos_type > 0) {
+      s.p = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
+                      sp.eos_p);
+    } else {
+      s.eint = prim[1];
+      enzo::eos::eval(s.p, s.rho, s.eint, h, s.cs, dpdrho, dpde,
+                      enzo::eos::Mode::FromInternalEnergyRho, sp.eos_p);
+    }
   }
   s.etot = s.rho * (s.eint + Real(0.5) * v2) + Real(0.5) * s.B2;
   s.pt = s.p + Real(0.5) * s.B2 + (eq.cr_model ? s.Pcr : Real(0.0));
@@ -485,20 +404,25 @@ struct HLLDStarSide {
 inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Real S_M, Real Bx,
                                            Real pt_s, const RkStageParams &sp) noexcept {
   HLLDStarSide st{};
-  st.rho_s = side.rho * (S - side.vx) / (S - S_M);
+  const Real dS = S - S_M;
+  st.rho_s = (enzo::abs(dS) > enzo::real_epsilon) ? (side.rho * (S - side.vx) / dS) : side.rho;
   const Real sam = side.vx - side.cf;
   const Real sap = side.vx + side.cf;
   const Real cs2_p = (sp.eos_p.eos_type > 0) ? (side.rho * side.cs * side.cs) : (sp.gamma * side.p);
-  if ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
-      (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
-      (Bx * Bx >= cs2_p) &&
-      ((enzo::abs(S - sam) <= enzo::real_epsilon) || (enzo::abs(S - sap) <= enzo::real_epsilon))) {
+  const Real rho_ds = side.rho * (S - side.vx) * dS;
+  const Real denom = rho_ds - Bx * Bx;
+  const Real denom_scale = enzo::max(enzo::abs(rho_ds), Bx * Bx);
+  if ((enzo::abs(denom) <= Real(1.0e2) * enzo::real_epsilon * enzo::max(denom_scale, Real(1.0))) ||
+      ((enzo::abs(S_M - side.vx) <= enzo::real_epsilon) &&
+       (enzo::abs(side.By) <= enzo::real_epsilon) && (enzo::abs(side.Bz) <= enzo::real_epsilon) &&
+       (Bx * Bx >= cs2_p) &&
+       ((enzo::abs(S - sam) <= enzo::real_epsilon) ||
+        (enzo::abs(S - sap) <= enzo::real_epsilon)))) {
     st.vy_s = side.vy;
     st.vz_s = side.vz;
     st.By_s = side.By;
     st.Bz_s = side.Bz;
   } else {
-    const Real denom = side.rho * (S - side.vx) * (S - S_M) - Bx * Bx;
     const Real vv_s = (S_M - side.vx) / denom;
     const Real bb_s = (side.rho * (S - side.vx) * (S - side.vx) - Bx * Bx) / denom;
     st.vy_s = side.vy - Bx * side.By * vv_s;
@@ -507,9 +431,11 @@ inline HLLDStarSide compute_hlld_star_side(const MHDSideState &side, Real S, Rea
     st.Bz_s = side.Bz * bb_s;
   }
   st.Bv_s = S_M * Bx + st.vy_s * st.By_s + st.vz_s * st.Bz_s;
-  st.etot_s =
-      ((S - side.vx) * side.etot - side.pt * side.vx + pt_s * S_M + Bx * (side.Bv - st.Bv_s)) /
-      (S - S_M);
+  st.etot_s = (enzo::abs(dS) > enzo::real_epsilon)
+                  ? (((S - side.vx) * side.etot - side.pt * side.vx + pt_s * S_M +
+                      Bx * (side.Bv - st.Bv_s)) /
+                     dS)
+                  : side.etot;
   return st;
 }
 
@@ -534,6 +460,29 @@ inline void fill_hlld_conserved(Real U[kMaxRkCoreEq], Real rho, Real S_M, Real v
 }
 
 /* ---------- Unified Riemann Interface Solver (Returns 0 = OK, 1 = NaN/Error) ---------- */
+inline void compute_hydro_wave_speeds(const HydroSideState &sl, const HydroSideState &sr,
+                                      Real el_vol, Real er_vol, const RkStageParams &sp, Real &S_l,
+                                      Real &S_r) noexcept {
+  if (sp.eos_p.eos_type == 0 && sp.gamma > Real(1.0)) {
+    /* Einfeldt (1988) / Batten et al. (1997) Roe-averaged signal speeds:
+       positively conservative and exact for isolated shocks/contacts across all Mach numbers. */
+    const Real sq_l = enzo::sqrt(sl.rho);
+    const Real sq_r = enzo::sqrt(sr.rho);
+    const Real inv_sq = Real(1.0) / (sq_l + sq_r);
+    const Real v_roe = (sq_l * sl.vx + sq_r * sr.vx) * inv_sq;
+    const Real vy_roe = (sq_l * sl.vy + sq_r * sr.vy) * inv_sq;
+    const Real vz_roe = (sq_l * sl.vz + sq_r * sr.vz) * inv_sq;
+    const Real h_roe = ((el_vol + sl.p) / sq_l + (er_vol + sr.p) / sq_r) * inv_sq;
+    const Real ke_roe = Real(0.5) * (v_roe * v_roe + vy_roe * vy_roe + vz_roe * vz_roe);
+    const Real cs_roe = enzo::sqrt(enzo::max((sp.gamma - Real(1.0)) * (h_roe - ke_roe), Real(0.0)));
+    S_l = enzo::min(sl.lm, v_roe - cs_roe);
+    S_r = enzo::max(sr.lp, v_roe + cs_roe);
+  } else {
+    S_l = enzo::min(sl.lm, sr.lm);
+    S_r = enzo::max(sl.lp, sr.lp);
+  }
+}
+
 inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[kMaxRkCoreEq],
                                Real flux[kMaxRkCoreEq], const RkStageParams &sp,
                                int solver_mode) noexcept {
@@ -542,8 +491,8 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
   Real Ur[kMaxRkCoreEq] = {};
   Real Fl[kMaxRkCoreEq] = {};
   Real Fr[kMaxRkCoreEq] = {};
-  const HydroSideState sl = build_hydro_side_state(priml, Ul, Fl, eq, sp.eos_p);
-  const HydroSideState sr = build_hydro_side_state(primr, Ur, Fr, eq, sp.eos_p);
+  const HydroSideState sl = build_hydro_side_state(priml, Ul, Fl, sp);
+  const HydroSideState sr = build_hydro_side_state(primr, Ur, Fr, sp);
 
   if (solver_mode == LLF) {
     const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
@@ -555,51 +504,80 @@ inline int solve_riemann_hydro(const Real priml[kMaxRkCoreEq], const Real primr[
     return 0;
   }
 
+  Real S_l = Real(0.0);
+  Real S_r = Real(0.0);
+  compute_hydro_wave_speeds(sl, sr, Ul[eq.iEtot], Ur[eq.iEtot], sp, S_l, S_r);
+
   if (solver_mode == HLL) {
-    const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
-    const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
+    const Real ap = enzo::max(Real(0.0), S_r);
+    const Real am = enzo::max(Real(0.0), -S_l);
     const Real denom = ap + am;
-    for (int f = 0; f < eq.neq; ++f) {
-      flux[f] = (ap * Fl[f] + am * Fr[f] - ap * am * (Ur[f] - Ul[f])) / denom;
+    if (denom <= Real(0.0)) {
+      for (int f = 0; f < eq.neq; ++f) {
+        flux[f] = Real(0.5) * (Fl[f] + Fr[f]);
+      }
+    } else {
+      const Real inv_denom = Real(1.0) / denom;
+      const Real ap_am = ap * am;
+      for (int f = 0; f < eq.neq; ++f) {
+        flux[f] = (ap * Fl[f] + am * Fr[f] - ap_am * (Ur[f] - Ul[f])) * inv_denom;
+      }
     }
     return 0;
   }
 
-  /* HLLC */
-  const Real lam_l = enzo::min(sl.lm, sr.lm);
-  const Real lam_r = enzo::max(sl.lp, sr.lp);
-  const Real lam_c =
-      (sr.rho * sr.vx * (lam_r - sr.vx) - sl.rho * sl.vx * (lam_l - sl.vx) + sl.p - sr.p) /
-      (sr.rho * (lam_r - sr.vx) - sl.rho * (lam_l - sl.vx));
-
-  if (lam_l >= Real(0.0)) {
+  /* Exact Rankine-Hugoniot HLLC (Toro et al. 1994; Batten et al. 1997) */
+  if (S_l >= Real(0.0)) {
     for (int f = 0; f < eq.neq; ++f) {
       flux[f] = Fl[f];
     }
-  } else if (lam_r <= Real(0.0)) {
+    return 0;
+  }
+  if (S_r <= Real(0.0)) {
     for (int f = 0; f < eq.neq; ++f) {
       flux[f] = Fr[f];
     }
-  } else {
-    const HydroSideState &side = (lam_c >= Real(0.0)) ? sl : sr;
-    const Real lam = (lam_c >= Real(0.0)) ? lam_l : lam_r;
-    Real rho_c = side.rho * (lam - side.vx) / (lam - lam_c);
-    Real p_c = side.p + side.rho * (side.vx - lam) * (side.vx - lam_c);
-    const Real p_star = p_c;
-    const Real vx_c = lam_c;
-    const Real vy_c = side.vy * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
-    const Real vz_c = side.vz * side.rho / rho_c * (lam - side.vx) / (lam - lam_c);
-    const Real v2 = vx_c * vx_c + vy_c * vy_c + vz_c * vz_c;
-    Real eint_c = Real(0.0), h = Real(0.0), cs_c = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
-    enzo::eos::eval(p_c, rho_c, eint_c, h, cs_c, dpdrho, dpde, enzo::eos::Mode::FromPressureRho,
-                    sp.eos_p);
-    flux[eq.iD] = rho_c * vx_c;
-    flux[eq.iS1] = rho_c * vx_c * vx_c + p_star;
-    flux[eq.iS2] = rho_c * vy_c * vx_c;
-    flux[eq.iS3] = rho_c * vz_c * vx_c;
-    flux[eq.iEtot] = (rho_c * (Real(0.5) * v2 + eint_c) + p_star) * vx_c;
+    return 0;
+  }
+
+  const Real vf_l = sl.vx - S_l;
+  const Real vf_r = sr.vx - S_r;
+  const Real mom_l = sl.rho * vf_l;
+  const Real mom_r = -(sr.rho * vf_r);
+  const Real denom_m = mom_l + mom_r;
+  if (!(denom_m > Real(0.0))) {
+    return 1;
+  }
+  const Real inv_mom = Real(1.0) / denom_m;
+  const Real p_l_term = sl.p + mom_l * sl.vx;
+  const Real p_r_term = sr.p - mom_r * sr.vx;
+  const Real S_m = (p_l_term - p_r_term) * inv_mom;
+  const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+
+  if (S_m >= Real(0.0)) {
+    const Real inv_d = Real(1.0) / (S_m - S_l);
+    const Real s_l = S_m * inv_d;
+    const Real s_m = -S_l * inv_d;
+    flux[eq.iD] = s_l * mom_l;
+    flux[eq.iS1] = s_l * (mom_l * sl.vx + sl.p) + s_m * p_star;
+    flux[eq.iS2] = s_l * mom_l * sl.vy;
+    flux[eq.iS3] = s_l * mom_l * sl.vz;
+    flux[eq.iEtot] = s_l * (Ul[eq.iEtot] * vf_l + sl.p * sl.vx) + s_m * p_star * S_m;
     if (eq.dual_energy) {
-      flux[eq.iEint] = rho_c * eint_c * vx_c;
+      flux[eq.iEint] = s_l * mom_l * sl.eint;
+    }
+  } else {
+    const Real inv_d = Real(1.0) / (S_r - S_m);
+    const Real s_r = -S_m * inv_d;
+    const Real s_m = S_r * inv_d;
+    const Real m1_r = sr.rho * vf_r;
+    flux[eq.iD] = s_r * m1_r;
+    flux[eq.iS1] = s_r * (m1_r * sr.vx + sr.p) + s_m * p_star;
+    flux[eq.iS2] = s_r * m1_r * sr.vy;
+    flux[eq.iS3] = s_r * m1_r * sr.vz;
+    flux[eq.iEtot] = s_r * (Ur[eq.iEtot] * vf_r + sr.p * sr.vx) + s_m * p_star * S_m;
+    if (eq.dual_energy) {
+      flux[eq.iEint] = s_r * m1_r * sr.eint;
     }
   }
   return (flux[eq.iD] != flux[eq.iD]) ? 1 : 0;
@@ -640,10 +618,31 @@ inline int solve_riemann_mhd(const Real priml[kMaxRkCoreEq], const Real primr[kM
     return 0;
   }
 
-  /* HLLD */
-  const MHDSideState sl = build_mhd_side_state_total_pressure(priml, Ul, Fl, sp);
-  const MHDSideState sr = build_mhd_side_state_total_pressure(primr, Ur, Fr, sp);
-  const Real Bx = Real(0.5) * (sl.Bx + sr.Bx);
+  /* HLLD (Miyoshi & Kusano 2005) with Dedner GLM consistent interface B_n*
+     (Mignone & Tzeferacos 2010, JCP 229, 2117, eq. 19): both left and right states
+     share the GLM Riemann normal field B_n* so Rankine-Hugoniot jumps hold across
+     all 5 HLLD waves without monopole flux mismatch. */
+  const Real bx_l_orig = priml[5];
+  const Real bx_r_orig = primr[5];
+  const Real phi_l_orig = priml[8];
+  const Real phi_r_orig = primr[8];
+  const Real Bx =
+      (sp.c_h > Real(0.0))
+          ? (Real(0.5) * (bx_l_orig + bx_r_orig) - Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
+          : (Real(0.5) * (bx_l_orig + bx_r_orig));
+  Real pl_glm[kMaxRkCoreEq] = {};
+  Real pr_glm[kMaxRkCoreEq] = {};
+  for (int f = 0; f < eq.nprim_core; ++f) {
+    pl_glm[f] = priml[f];
+    pr_glm[f] = primr[f];
+  }
+  pl_glm[5] = Bx;
+  pr_glm[5] = Bx;
+  const MHDSideState sl = build_mhd_side_state_total_pressure(pl_glm, Ul, Fl, sp);
+  const MHDSideState sr = build_mhd_side_state_total_pressure(pr_glm, Ur, Fr, sp);
+  /* Preserve original left/right Bx in Ul/Ur for apply_dedner_glm_flux. */
+  Ul[eq.iBx] = bx_l_orig;
+  Ur[eq.iBx] = bx_r_orig;
   const Real S_l = enzo::min(sl.vx, sr.vx) - enzo::max(sl.cf, sr.cf);
   const Real S_r = enzo::max(sl.vx, sr.vx) + enzo::max(sl.cf, sr.cf);
 
@@ -772,6 +771,7 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
     eint = etot - Real(0.5) * (vx * vx + vy * vy + vz * vz);
   }
 
+  const Real p_floor_base = effective_p_floor(sp);
   if (eq.is_mhd) {
     const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
     const Real Bx = load_bf(slab, fs, b_fields[kRkCyclicMap[axis][0]], cell);
@@ -781,14 +781,17 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
       eint -= Real(0.5) * (Bx * Bx + By * By + Bz * Bz) / rho;
     }
     Real p_or_e = eint;
+    Real p_floor = gd.min_coeff * rho;
     if (sp.eos_p.eos_type > 0) {
       Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
       enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic, sp.eos_p);
       p_or_e = p;
+      p_floor = enzo::max(gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)), p_floor_base);
+    } else if (sp.gamma > Real(1.0)) {
+      const Real gm1 = sp.gamma - Real(1.0);
+      p_or_e = gm1 * rho * eint;
+      p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
     }
-    const Real p_floor = (sp.eos_p.eos_type > 0)
-                             ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
-                             : (gd.min_coeff * rho);
     out[0] = rho;
     out[1] = enzo::max(p_or_e, p_floor);
     out[2] = vx;
@@ -803,14 +806,17 @@ inline void load_swept_core_prim(const RkGridDesc &gd, std::size_t cell, int axi
     }
   } else {
     Real p_or_e = eint;
+    Real p_floor = gd.min_coeff * rho;
     if (sp.eos_p.eos_type > 0) {
       Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
       enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic, sp.eos_p);
       p_or_e = p;
+      p_floor = enzo::max(gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)), p_floor_base);
+    } else if (sp.gamma > Real(1.0)) {
+      const Real gm1 = sp.gamma - Real(1.0);
+      p_or_e = gm1 * rho * eint;
+      p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
     }
-    const Real p_floor = (sp.eos_p.eos_type > 0)
-                             ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
-                             : (gd.min_coeff * rho);
     out[0] = rho;
     out[1] = enzo::max(p_or_e, p_floor);
     out[2] = vx;
@@ -888,13 +894,18 @@ inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &
     eint = u[1] * inv_rho - ke - me;
   }
   Real p_or_e = eint;
+  Real p_floor = gd.min_coeff * rho;
+  const Real p_floor_base = effective_p_floor(sp);
   if (sp.eos_p.eos_type > 0) {
     Real p = Real(0.0), h = Real(0.0), cs = Real(0.0), dpdrho = Real(0.0), dpde = Real(0.0);
     enzo::eos::eval(p, rho, eint, h, cs, dpdrho, dpde, enzo::eos::Mode::Barotropic, sp.eos_p);
     p_or_e = p;
+    p_floor = enzo::max(gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)), p_floor_base);
+  } else if (sp.gamma > Real(1.0)) {
+    const Real gm1 = sp.gamma - Real(1.0);
+    p_or_e = gm1 * rho * eint;
+    p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
   }
-  const Real p_floor = (sp.eos_p.eos_type > 0) ? (gd.min_coeff * rho * rho * (sp.gamma - Real(1.0)))
-                                               : (gd.min_coeff * rho);
   w[0] = rho;
   w[1] = enzo::max(p_or_e, p_floor);
   w[2] = vx;
@@ -911,10 +922,15 @@ inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &
   }
 }
 
-inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std::size_t base_cell,
-                                         std::size_t s_axis, int axis, int f_idx,
-                                         const RkStageParams &sp, int recon, Real ul[kMaxRkCoreEq],
-                                         Real ur[kMaxRkCoreEq]) noexcept {
+#if defined(__GNUC__) || defined(__clang__)
+#define ENZO_RK_NOINLINE __attribute__((noinline))
+#else
+#define ENZO_RK_NOINLINE
+#endif
+
+ENZO_RK_NOINLINE inline int reconstruct_interface_cons_hp(
+    const RkGridDesc &gd, std::size_t base_cell, std::size_t s_axis, int axis, int f_idx,
+    const RkStageParams &sp, int recon, Real ul[kMaxRkCoreEq], Real ur[kMaxRkCoreEq]) noexcept {
   const int line_dim = gd.dims[axis];
   const int c_l = f_idx + sp.nghost - 1;
   Real us[6][kMaxRkCoreEq] = {};
@@ -936,10 +952,10 @@ inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std::size_t base_
   return ncons;
 }
 
-/* Reconstructs swept core primitive states at face f_idx using WENO3, WENO5-Z, or PPM5
+/* Reconstructs swept core primitive states at face f_idx using PLM, PPM, WENO3, WENO5-Z, or PPM5
    (with optional Stone et al. 2008 closed-form 5/7+2-wave characteristic projection).
-   Swept layout from load_swept_core_prim: [0]=rho, [1]=eint(or P), [2]=vn, [3]=vt1,
-   [4]=vt2, [5]=Bn, [6]=Bt1, [7]=Bt2, [8]=Phi, [9]=CR. */
+   Swept layout from load_swept_core_prim: [0]=rho, [1]=P (or eint when gamma<=1 & eos_type==0),
+   [2]=vn, [3]=vt1, [4]=vt2, [5]=Bn, [6]=Bt1, [7]=Bt2, [8]=Phi, [9]=CR. */
 inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t base_cell,
                                            std::size_t s_axis, int axis, int f_idx,
                                            const RkStageParams &sp, int recon,
@@ -954,86 +970,163 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
     load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l - 2 + m, line_dim, sp, ps[m]);
   }
 
+  const bool uses_p = prim_uses_pressure(sp);
   const bool do_char =
-      (sp.use_char_proj != 0) && (recon == WENO5 || recon == PPM5) && (sp.eos_p.eos_type == 0);
+      (sp.use_char_proj != 0) &&
+      (recon == PLM || recon == PPM || recon == WENO3 || recon == WENO5 || recon == PPM5) &&
+      (sp.eos_p.eos_type == 0) && (sp.gamma > Real(1.0));
+  const bool do_flat =
+      ((recon == PPM && sp.ppm_flattening != 0) ||
+       ((recon == WENO3 || recon == WENO5 || recon == PPM5) && sp.use_shock_flat != 0)) &&
+      uses_p;
   Real flat_l = Real(0.0);
   Real flat_r = Real(0.0);
-  if (recon == PPM5 && sp.use_shock_flat != 0 && sp.nghost >= 4) {
-    /* Convert eint -> P proxy for CW84 flattening with neighbor-max (uses p_ext[0], p_ext[7]). */
-    const Real gm1 = sp.gamma - Real(1.0);
+  if (do_flat) {
+    /* Load extended 8-cell window [c_l - 3 .. c_l + 4] with endpoint clamping (safe for nghost>=3).
+       Cells: [0]=c_l-3, [1]=c_l-2, [2]=c_l-1, [3]=c_l, [4]=c_l+1, [5]=c_l+2, [6]=c_l+3, [7]=c_l+4. */
     Real p_ext[8] = {};
     Real v_ext[8] = {};
-    for (int m = 0; m < 8; ++m) {
-      Real tmp[kMaxRkCoreEq] = {};
-      load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l - 3 + m, line_dim, sp, tmp);
-      p_ext[m] = (sp.eos_p.eos_type == 0) ? (gm1 * tmp[0] * tmp[1]) : tmp[1];
-      v_ext[m] = tmp[2];
+    Real tmp_lo[kMaxRkCoreEq] = {};
+    Real tmp_hi[kMaxRkCoreEq] = {};
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l - 3, line_dim, sp, tmp_lo);
+    load_clamped_swept_core(gd, base_cell, s_axis, axis, c_l + 4, line_dim, sp, tmp_hi);
+    p_ext[0] = tmp_lo[1];
+    v_ext[0] = tmp_lo[2];
+    for (int m = 0; m < 6; ++m) {
+      p_ext[m + 1] = ps[m][1];
+      v_ext[m + 1] = ps[m][2];
     }
-    const Real fl_c =
+    p_ext[7] = tmp_hi[1];
+    v_ext[7] = tmp_hi[2];
+
+    const Real ft_l =
         hp::cw84_flattening_factor(p_ext[1], p_ext[2], p_ext[4], p_ext[5], v_ext[2], v_ext[4]);
-    const Real fl_lm1 =
-        hp::cw84_flattening_factor(p_ext[0], p_ext[1], p_ext[3], p_ext[4], v_ext[1], v_ext[3]);
-    const Real fl_rp1 =
-        hp::cw84_flattening_factor(p_ext[3], p_ext[4], p_ext[6], p_ext[7], v_ext[4], v_ext[6]);
-    const Real fl_l_nb = (p_ext[4] - p_ext[2] < Real(0.0)) ? fl_rp1 : fl_lm1;
-    const Real fl_r_nb =
-        (p_ext[5] - p_ext[3] < Real(0.0))
+    const Real ft_r =
+        hp::cw84_flattening_factor(p_ext[2], p_ext[3], p_ext[5], p_ext[6], v_ext[3], v_ext[5]);
+    const Real ft_lm1 = (c_l - 3 >= 0) ? hp::cw84_flattening_factor(p_ext[0], p_ext[1], p_ext[3],
+                                                                    p_ext[4], v_ext[1], v_ext[3])
+                                       : ft_l;
+    const Real ft_rp1 =
+        (c_l + 4 < line_dim)
             ? hp::cw84_flattening_factor(p_ext[3], p_ext[4], p_ext[6], p_ext[7], v_ext[4], v_ext[6])
-            : fl_c;
-    flat_l = enzo::max(fl_c, fl_l_nb);
-    flat_r = enzo::max(fl_rp1, fl_r_nb);
+            : ft_r;
+    const int c_r = c_l + 1;
+    flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+                 ? ft_l
+                 : enzo::max(ft_l, (p_ext[4] < p_ext[2]) ? ft_r : ft_lm1);
+    flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+                 ? ft_r
+                 : enzo::max(ft_r, (p_ext[5] < p_ext[3]) ? ft_rp1 : ft_l);
   }
 
+  Real steep_l = Real(0.0);
+  Real steep_r = Real(0.0);
+  if (recon == PPM && sp.ppm_steepening != 0 && uses_p) {
+    steep_l = hp::ppm_steepen_eta(ps[0][0], ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[1][1],
+                                  ps[3][1], sp.gamma);
+    steep_r = hp::ppm_steepen_eta(ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[5][0], ps[2][1],
+                                  ps[4][1], sp.gamma);
+  }
+
+  const Real p_floor_eff = effective_p_floor(sp);
   if (!do_char) {
     for (int f = 0; f < nc; ++f) {
       Real dummy_r = Real(0.0);
       Real dummy_l = Real(0.0);
+      const Real sl_f = (f == 0) ? steep_l : Real(0.0);
+      const Real sr_f = (f == 0) ? steep_r : Real(0.0);
       hp::reconstruct_scalar_hp(recon, ps[0][f], ps[1][f], ps[2][f], ps[3][f], ps[4][f], flat_l,
-                                priml[f], dummy_r);
+                                priml[f], dummy_r, sp.theta_limiter, sl_f);
       hp::reconstruct_scalar_hp(recon, ps[1][f], ps[2][f], ps[3][f], ps[4][f], ps[5][f], flat_r,
-                                dummy_l, primr[f]);
+                                dummy_l, primr[f], sp.theta_limiter, sr_f);
     }
   } else {
-    const Real gm1 = sp.gamma - Real(1.0);
-    auto to_stone_p = [gm1](const Real s[kMaxRkCoreEq]) {
-      return enzo::max(gm1 * s[0] * s[1], Real(1.0e-30));
-    };
     if (!eq.is_mhd) {
       for (int side = 0; side < 2; ++side) {
         const int off = side;
         const int ctr = 2 + side;
         const Real flat_s = (side == 0) ? flat_l : flat_r;
+        const Real steep_s = (side == 0) ? steep_l : steep_r;
         Real *out = (side == 0) ? priml : primr;
         const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
-        const Real p0 = to_stone_p(ps[ctr]);
+        const Real p0 = enzo::max(ps[ctr][1], p_floor_eff);
+        const Real p_st_max = enzo::max(enzo::max(ps[off][1], ps[off + 1][1]),
+                                        enzo::max(p0, enzo::max(ps[off + 3][1], ps[off + 4][1])));
+        const Real v2_c =
+            ps[ctr][2] * ps[ctr][2] + ps[ctr][3] * ps[ctr][3] + ps[ctr][4] * ps[ctr][4];
+        if ((recon == WENO3 || recon == WENO5) && p_st_max < Real(1.0e-3) * rho0 * v2_c) {
+          for (int f = 0; f < 5; ++f) {
+            Real qp = Real(0.0), qm = Real(0.0);
+            const Real st_f = (f == 0) ? steep_s : Real(0.0);
+            hp::reconstruct_scalar_hp(recon, ps[off][f], ps[off + 1][f], (f == 1) ? p0 : ps[ctr][f],
+                                      ps[off + 3][f], ps[off + 4][f], flat_s, qp, qm,
+                                      sp.theta_limiter, st_f);
+            out[f] = (side == 0) ? qp : qm;
+          }
+          out[0] = enzo::max(out[0], sp.small_rho);
+          out[1] = enzo::max(out[1], p_floor_eff);
+          continue;
+        }
         const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
         Real w_st[5][5] = {};
         for (int m = 0; m < 5; ++m) {
           const Real dW[5] = {ps[m + off][0] - ps[ctr][0], ps[m + off][2] - ps[ctr][2],
                               ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4],
-                              to_stone_p(ps[m + off]) - p0};
+                              ps[m + off][1] - p0};
           hp::hd_prim_to_char5(dW, rho0, cs0, w_st[m]);
         }
-        Real ws[5] = {};
+        Real wp[5] = {};
+        Real wm[5] = {};
         for (int c = 0; c < 5; ++c) {
-          Real d_unused = Real(0.0);
-          if (side == 0) {
-            hp::reconstruct_scalar_hp(recon, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
-                                      w_st[4][c], flat_s, ws[c], d_unused);
-          } else {
-            hp::reconstruct_scalar_hp(recon, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
-                                      w_st[4][c], flat_s, d_unused, ws[c]);
+          hp::reconstruct_scalar_hp(recon, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
+                                    w_st[4][c], Real(0.0), wp[c], wm[c], sp.theta_limiter,
+                                    Real(0.0));
+        }
+        Real dWp[5] = {};
+        Real dWm[5] = {};
+        hp::hd_char5_to_prim(wp, rho0, cs0, dWp);
+        hp::hd_char5_to_prim(wm, rho0, cs0, dWm);
+        const int map_c[5] = {0, 4, 1, 2, 3};
+        if (recon == PLM) {
+          for (int f = 0; f < 5; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            const Real hdq = hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f],
+                                                               dWp[map_c[f]]);
+            out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+          }
+        } else if (recon == WENO3 || recon == WENO5) {
+          for (int f = 0; f < 5; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dWp[map_c[f]];
+            Real qm = q_c + dWm[map_c[f]];
+            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                         ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
+          }
+        } else {
+          for (int f = 0; f < 5; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dWp[map_c[f]];
+            Real qm = q_c + dWm[map_c[f]];
+            if (f == 0 && steep_s > Real(0.0)) {
+              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                               ps[off + 4][0], steep_s, qp, qm);
+            }
+            hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                              ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
           }
         }
-        Real dWs[5] = {};
-        hp::hd_char5_to_prim(ws, rho0, cs0, dWs);
-        const Real rho_s = enzo::max(ps[ctr][0] + dWs[0], sp.small_rho);
-        const Real p_s = enzo::max(p0 + dWs[4], sp.p_floor);
-        out[0] = rho_s;
-        out[1] = p_s / (gm1 * rho_s);
-        out[2] = ps[ctr][2] + dWs[1];
-        out[3] = ps[ctr][3] + dWs[2];
-        out[4] = ps[ctr][4] + dWs[3];
+        out[0] = enzo::max(out[0], sp.small_rho);
+        out[1] = enzo::max(out[1], p_floor_eff);
       }
     } else {
       /* Dedner MHD: 7-wave projection on (rho, vn, vt1, vt2, P, Bt1, Bt2) + 2-wave GLM (Bn, Phi).
@@ -1042,9 +1135,10 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         const int off = side;
         const int ctr = 2 + side;
         const Real flat_s = (side == 0) ? flat_l : flat_r;
+        const Real steep_s = (side == 0) ? steep_l : steep_r;
         Real *out = (side == 0) ? priml : primr;
         const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
-        const Real p0 = to_stone_p(ps[ctr]);
+        const Real p0 = enzo::max(ps[ctr][1], p_floor_eff);
         const auto eig =
             hp::make_mhd_eigen7(rho0, p0, ps[ctr][5], ps[ctr][6], ps[ctr][7], sp.gamma);
         Real w_st[5][7] = {};
@@ -1052,46 +1146,79 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
         Real wp_st[5] = {};
         for (int m = 0; m < 5; ++m) {
           const int k = m + off;
-          const Real dW[7] = {ps[k][0] - ps[ctr][0], ps[k][2] - ps[ctr][2],  ps[k][3] - ps[ctr][3],
-                              ps[k][4] - ps[ctr][4], to_stone_p(ps[k]) - p0, ps[k][6] - ps[ctr][6],
+          const Real dW[7] = {ps[k][0] - ps[ctr][0], ps[k][2] - ps[ctr][2], ps[k][3] - ps[ctr][3],
+                              ps[k][4] - ps[ctr][4], ps[k][1] - p0,         ps[k][6] - ps[ctr][6],
                               ps[k][7] - ps[ctr][7]};
           hp::mhd_prim_to_char7(dW, eig, w_st[m]);
           hp::glm_prim_to_char2(ps[k][5] - ps[ctr][5], ps[k][8] - ps[ctr][8], sp.c_h, wm_st[m],
                                 wp_st[m]);
         }
-        Real ws[7] = {};
+        Real w_plus[7] = {}, w_minus[7] = {};
         for (int c = 0; c < 7; ++c) {
-          Real d1 = Real(0.0), d2 = Real(0.0);
           hp::reconstruct_scalar_hp(recon, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
-                                    w_st[4][c], flat_s, d1, d2);
-          ws[c] = (side == 0) ? d1 : d2;
+                                    w_st[4][c], Real(0.0), w_plus[c], w_minus[c], sp.theta_limiter,
+                                    Real(0.0));
         }
-        Real wm_s = Real(0.0), wp_s = Real(0.0), d1 = Real(0.0), d2 = Real(0.0);
-        hp::reconstruct_scalar_hp(recon, wm_st[0], wm_st[1], wm_st[2], wm_st[3], wm_st[4], flat_s,
-                                  d1, d2);
-        wm_s = (side == 0) ? d1 : d2;
-        hp::reconstruct_scalar_hp(recon, wp_st[0], wp_st[1], wp_st[2], wp_st[3], wp_st[4], flat_s,
-                                  d1, d2);
-        wp_s = (side == 0) ? d1 : d2;
-        Real dWs[7] = {};
-        hp::mhd_char7_to_prim(ws, eig, dWs);
-        Real dBn = Real(0.0), dPhi = Real(0.0);
-        hp::glm_char2_to_prim(wm_s, wp_s, sp.c_h, dBn, dPhi);
-        const Real rho_s = enzo::max(ps[ctr][0] + dWs[0], sp.small_rho);
-        const Real p_s = enzo::max(p0 + dWs[4], sp.p_floor);
-        out[0] = rho_s;
-        out[1] = p_s / (gm1 * rho_s);
-        out[2] = ps[ctr][2] + dWs[1];
-        out[3] = ps[ctr][3] + dWs[2];
-        out[4] = ps[ctr][4] + dWs[3];
-        out[5] = ps[ctr][5] + dBn;
-        out[6] = ps[ctr][6] + dWs[5];
-        out[7] = ps[ctr][7] + dWs[6];
-        out[8] = ps[ctr][8] + dPhi;
+        Real wm_p = Real(0.0), wm_m = Real(0.0), wp_p = Real(0.0), wp_m = Real(0.0);
+        hp::reconstruct_scalar_hp(recon, wm_st[0], wm_st[1], wm_st[2], wm_st[3], wm_st[4],
+                                  Real(0.0), wm_p, wm_m, sp.theta_limiter);
+        hp::reconstruct_scalar_hp(recon, wp_st[0], wp_st[1], wp_st[2], wp_st[3], wp_st[4],
+                                  Real(0.0), wp_p, wp_m, sp.theta_limiter);
+        Real dWp[7] = {}, dWm[7] = {};
+        hp::mhd_char7_to_prim(w_plus, eig, dWp);
+        hp::mhd_char7_to_prim(w_minus, eig, dWm);
+        Real dBn_p = Real(0.0), dPhi_p = Real(0.0), dBn_m = Real(0.0), dPhi_m = Real(0.0);
+        hp::glm_char2_to_prim(wm_p, wp_p, sp.c_h, dBn_p, dPhi_p);
+        hp::glm_char2_to_prim(wm_m, wp_m, sp.c_h, dBn_m, dPhi_m);
+        const Real dp_all[9] = {dWp[0], dWp[4], dWp[1], dWp[2], dWp[3],
+                                dBn_p,  dWp[5], dWp[6], dPhi_p};
+        const Real dm_all[9] = {dWm[0], dWm[4], dWm[1], dWm[2], dWm[3],
+                                dBn_m,  dWm[5], dWm[6], dPhi_m};
+        if (recon == PLM) {
+          for (int f = 0; f < 9; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            const Real hdq =
+                hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dp_all[f]);
+            out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+          }
+        } else if (recon == WENO3 || recon == WENO5) {
+          for (int f = 0; f < 9; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dp_all[f];
+            Real qm = q_c + dm_all[f];
+            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                         ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
+          }
+        } else {
+          for (int f = 0; f < 9; ++f) {
+            const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+            Real qp = q_c + dp_all[f];
+            Real qm = q_c + dm_all[f];
+            if (f == 0 && steep_s > Real(0.0)) {
+              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                               ps[off + 4][0], steep_s, qp, qm);
+            }
+            hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                              ps[off + 4][f], qp, qm);
+            if (flat_s > Real(0.0)) {
+              qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+              qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+            }
+            out[f] = (side == 0) ? qp : qm;
+          }
+        }
+        out[0] = enzo::max(out[0], sp.small_rho);
+        out[1] = enzo::max(out[1], p_floor_eff);
         if (eq.cr_model) {
           Real cr1 = Real(0.0), cr2 = Real(0.0);
           hp::reconstruct_scalar_hp(recon, ps[off][9], ps[off + 1][9], ps[off + 2][9],
-                                    ps[off + 3][9], ps[off + 4][9], flat_s, cr1, cr2);
+                                    ps[off + 3][9], ps[off + 4][9], flat_s, cr1, cr2,
+                                    sp.theta_limiter);
           out[9] = enzo::max((side == 0) ? cr1 : cr2, sp.cr_dens_floor);
         }
       }
@@ -1100,12 +1227,13 @@ inline void reconstruct_interface_prims_hp(const RkGridDesc &gd, std::size_t bas
 
   priml[0] = enzo::max(priml[0], sp.small_rho);
   primr[0] = enzo::max(primr[0], sp.small_rho);
-  if (sp.eos_p.eos_type == 0) {
-    priml[1] = enzo::max(priml[1], sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30));
-    primr[1] = enzo::max(primr[1], sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30));
+  if (uses_p) {
+    priml[1] = enzo::max(priml[1], p_floor_eff);
+    primr[1] = enzo::max(primr[1], p_floor_eff);
   } else {
-    priml[1] = enzo::max(priml[1], sp.p_floor);
-    primr[1] = enzo::max(primr[1], sp.p_floor);
+    const Real e_fl = (sp.emin > Real(0.0)) ? sp.emin : Real(1.0e-30);
+    priml[1] = enzo::max(priml[1], e_fl);
+    primr[1] = enzo::max(primr[1], e_fl);
   }
 }
 
@@ -1140,6 +1268,834 @@ inline int eval_core_flux_from_prims(const Real priml[kMaxRkCoreEq], const Real 
   return err;
 }
 
+/* Lean, single-source specialized interface core-flux evaluator for ideal-gas,
+   non-characteristic-projected, non-transverse GPU face sweeps. Reuses the exact
+   same scalar reconstructors and Riemann solvers as eval_interface_core_flux while
+   pruning dead solver branches and avoiding large ps[6][kMaxRkCoreEq] stack arrays
+   so GPU kernels stay register-resident across Intel, NVIDIA, and AMD devices. */
+/* Loads ideal-gas Hydro swept primitives [0]=rho, [1]=P, [2]=vn, [3]=vt1, [4]=vt2
+   in a single memory pass (5 loads/cell instead of 9). */
+inline void load_swept_ideal_hydro5(const RkGridDesc &gd, std::size_t cell, int f_vn, int f_vt1,
+                                    int f_vt2, const RkStageParams &sp, Real p_floor_base,
+                                    Real out[5]) noexcept {
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
+  const Real vn = load_bf(slab, fs, f_vn, cell);
+  const Real vt1 = load_bf(slab, fs, f_vt1, cell);
+  const Real vt2 = load_bf(slab, fs, f_vt2, cell);
+  Real eint = Real(0.0);
+  if (eq.dual_energy) {
+    eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
+  } else {
+    eint = load_bf(slab, fs, gd.bf_map[eq.ietot], cell) -
+           Real(0.5) * (vn * vn + vt1 * vt1 + vt2 * vt2);
+  }
+  const Real gm1 = sp.gamma - Real(1.0);
+  const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
+  out[0] = rho;
+  out[1] = enzo::max(gm1 * rho * eint, p_floor);
+  out[2] = vn;
+  out[3] = vt1;
+  out[4] = vt2;
+}
+
+/* Register-only ideal-gas Hydro HLL/HLLC solver (zero stack arrays, 100% SROA). */
+inline int solve_riemann_hydro_ideal_reg(Real rl, Real pl, Real uxl, Real uyl, Real uzl, Real rr,
+                                         Real pr, Real uxr, Real uyr, Real uzr,
+                                         const RkStageParams &sp, int riemann, Real &fD, Real &fS1,
+                                         Real &fS2, Real &fS3, Real &fEtot, Real &fEint) noexcept {
+  const Real gamma = sp.gamma;
+  const bool dual_energy = (sp.eq.dual_energy != 0);
+  const Real inv_gm1 = Real(1.0) / (gamma - Real(1.0));
+  const Real inv_rl = Real(1.0) / rl;
+  const Real inv_rr = Real(1.0) / rr;
+  const Real csl = enzo::sqrt(gamma * pl * inv_rl);
+  const Real csr = enzo::sqrt(gamma * pr * inv_rr);
+  const Real el_int = pl * inv_gm1 * inv_rl;
+  const Real er_int = pr * inv_gm1 * inv_rr;
+  const Real El = pl * inv_gm1 + Real(0.5) * rl * (uxl * uxl + uyl * uyl + uzl * uzl);
+  const Real Er = pr * inv_gm1 + Real(0.5) * rr * (uxr * uxr + uyr * uyr + uzr * uzr);
+
+  HydroSideState sl{};
+  sl.rho = rl;
+  sl.p = pl;
+  sl.vx = uxl;
+  sl.vy = uyl;
+  sl.vz = uzl;
+  sl.eint = el_int;
+  sl.cs = csl;
+  sl.lp = uxl + csl;
+  sl.lm = uxl - csl;
+
+  HydroSideState sr{};
+  sr.rho = rr;
+  sr.p = pr;
+  sr.vx = uxr;
+  sr.vy = uyr;
+  sr.vz = uzr;
+  sr.eint = er_int;
+  sr.cs = csr;
+  sr.lp = uxr + csr;
+  sr.lm = uxr - csr;
+
+  Real S_l = Real(0.0);
+  Real S_r = Real(0.0);
+  compute_hydro_wave_speeds(sl, sr, El, Er, sp, S_l, S_r);
+
+  if (riemann == HLL) {
+    const Real ap = enzo::max(Real(0.0), S_r);
+    const Real am = enzo::max(Real(0.0), -S_l);
+    const Real denom = ap + am;
+    const Real flD = rl * uxl, frD = rr * uxr;
+    const Real flS1 = flD * uxl + pl, frS1 = frD * uxr + pr;
+    const Real flS2 = flD * uyl, frS2 = frD * uyr;
+    const Real flS3 = flD * uzl, frS3 = frD * uzr;
+    const Real flE = (El + pl) * uxl, frE = (Er + pr) * uxr;
+    if (denom <= Real(0.0)) {
+      fD = Real(0.5) * (flD + frD);
+      fS1 = Real(0.5) * (flS1 + frS1);
+      fS2 = Real(0.5) * (flS2 + frS2);
+      fS3 = Real(0.5) * (flS3 + frS3);
+      fEtot = Real(0.5) * (flE + frE);
+      fEint = dual_energy ? Real(0.5) * (rl * el_int * uxl + rr * er_int * uxr) : Real(0.0);
+    } else {
+      const Real inv_d = Real(1.0) / denom;
+      const Real ap_am = ap * am;
+      fD = (ap * flD + am * frD - ap_am * (rr - rl)) * inv_d;
+      fS1 = (ap * flS1 + am * frS1 - ap_am * (frD - flD)) * inv_d;
+      fS2 = (ap * flS2 + am * frS2 - ap_am * (rr * uyr - rl * uyl)) * inv_d;
+      fS3 = (ap * flS3 + am * frS3 - ap_am * (rr * uzr - rl * uzl)) * inv_d;
+      fEtot = (ap * flE + am * frE - ap_am * (Er - El)) * inv_d;
+      if (dual_energy) {
+        const Real Ul_ge = rl * el_int, Ur_ge = rr * er_int;
+        fEint = (ap * (Ul_ge * uxl) + am * (Ur_ge * uxr) - ap_am * (Ur_ge - Ul_ge)) * inv_d;
+      } else {
+        fEint = Real(0.0);
+      }
+    }
+    return 0;
+  }
+
+  /* Exact Rankine-Hugoniot HLLC (Toro et al. 1994; Batten et al. 1997) */
+  if (S_l >= Real(0.0)) {
+    fD = rl * uxl;
+    fS1 = fD * uxl + pl;
+    fS2 = fD * uyl;
+    fS3 = fD * uzl;
+    fEtot = (El + pl) * uxl;
+    fEint = dual_energy ? (rl * el_int * uxl) : Real(0.0);
+    return 0;
+  }
+  if (S_r <= Real(0.0)) {
+    fD = rr * uxr;
+    fS1 = fD * uxr + pr;
+    fS2 = fD * uyr;
+    fS3 = fD * uzr;
+    fEtot = (Er + pr) * uxr;
+    fEint = dual_energy ? (rr * er_int * uxr) : Real(0.0);
+    return 0;
+  }
+
+  const Real vf_l = uxl - S_l;
+  const Real vf_r = uxr - S_r;
+  const Real mom_l = rl * vf_l;
+  const Real mom_r = -(rr * vf_r);
+  const Real denom_m = mom_l + mom_r;
+  if (!(denom_m > Real(0.0))) {
+    return 1;
+  }
+  const Real inv_mom = Real(1.0) / denom_m;
+  const Real p_l_term = pl + mom_l * uxl;
+  const Real p_r_term = pr - mom_r * uxr;
+  const Real S_m = (p_l_term - p_r_term) * inv_mom;
+  const Real p_star = (mom_l * p_r_term + mom_r * p_l_term) * inv_mom;
+
+  if (S_m >= Real(0.0)) {
+    const Real inv_d = Real(1.0) / (S_m - S_l);
+    const Real s_l = S_m * inv_d;
+    const Real s_m = -S_l * inv_d;
+    fD = s_l * mom_l;
+    fS1 = s_l * (mom_l * uxl + pl) + s_m * p_star;
+    fS2 = s_l * mom_l * uyl;
+    fS3 = s_l * mom_l * uzl;
+    fEtot = s_l * (El * vf_l + pl * uxl) + s_m * p_star * S_m;
+    fEint = dual_energy ? (s_l * mom_l * el_int) : Real(0.0);
+  } else {
+    const Real inv_d = Real(1.0) / (S_r - S_m);
+    const Real s_r = -S_m * inv_d;
+    const Real s_m = S_r * inv_d;
+    const Real m1_r = rr * vf_r;
+    fD = s_r * m1_r;
+    fS1 = s_r * (m1_r * uxr + pr) + s_m * p_star;
+    fS2 = s_r * m1_r * uyr;
+    fS3 = s_r * m1_r * uzr;
+    fEtot = s_r * (Er * vf_r + pr * uxr) + s_m * p_star * S_m;
+    fEint = dual_energy ? (s_r * m1_r * er_int) : Real(0.0);
+  }
+  return (fD != fD) ? 1 : 0;
+}
+
+/* Loads ideal-gas MHD swept primitives [0]=rho, [1]=P, [2]=vn, [3]=vt1, [4]=vt2,
+   [5]=Bn, [6]=Bt1, [7]=Bt2, [8]=Phi in a single pass (9 loads/cell instead of 16). */
+inline void load_swept_ideal_mhd9(const RkGridDesc &gd, std::size_t cell, int f_vn, int f_vt1,
+                                  int f_vt2, int f_bn, int f_bt1, int f_bt2,
+                                  const RkStageParams &sp, Real p_floor_base,
+                                  Real out[9]) noexcept {
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
+  const Real vn = load_bf(slab, fs, f_vn, cell);
+  const Real vt1 = load_bf(slab, fs, f_vt1, cell);
+  const Real vt2 = load_bf(slab, fs, f_vt2, cell);
+  const Real bn = load_bf(slab, fs, f_bn, cell);
+  const Real bt1 = load_bf(slab, fs, f_bt1, cell);
+  const Real bt2 = load_bf(slab, fs, f_bt2, cell);
+  const Real phi = load_bf(slab, fs, gd.bf_map[eq.iPhi], cell);
+  Real eint = Real(0.0);
+  if (eq.dual_energy) {
+    eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
+  } else {
+    eint = load_bf(slab, fs, gd.bf_map[eq.ietot], cell) -
+           Real(0.5) * (vn * vn + vt1 * vt1 + vt2 * vt2) -
+           Real(0.5) * (bn * bn + bt1 * bt1 + bt2 * bt2) / rho;
+  }
+  const Real gm1 = sp.gamma - Real(1.0);
+  const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
+  out[0] = rho;
+  out[1] = enzo::max(gm1 * rho * eint, p_floor);
+  out[2] = vn;
+  out[3] = vt1;
+  out[4] = vt2;
+  out[5] = bn;
+  out[6] = bt1;
+  out[7] = bt2;
+  out[8] = phi;
+}
+
+/* Builds ideal-gas MHDSideState (no CR, EOSType==0, gamma>1) purely in registers. */
+inline MHDSideState build_mhd_ideal_side_reg(const Real prim[9], Real gamma) noexcept {
+  MHDSideState s{};
+  s.rho = prim[0];
+  s.p = prim[1];
+  s.vx = prim[2];
+  s.vy = prim[3];
+  s.vz = prim[4];
+  s.Bx = prim[5];
+  s.By = prim[6];
+  s.Bz = prim[7];
+  s.Phi = prim[8];
+  s.B2 = s.Bx * s.Bx + s.By * s.By + s.Bz * s.Bz;
+  s.Bv = s.Bx * s.vx + s.By * s.vy + s.Bz * s.vz;
+  const Real v2 = s.vx * s.vx + s.vy * s.vy + s.vz * s.vz;
+  const Real inv_rho = Real(1.0) / s.rho;
+  const Real p_over_rho = s.p * inv_rho;
+  s.eint = p_over_rho / (gamma - Real(1.0));
+  s.cs = enzo::sqrt(gamma * p_over_rho);
+  s.etot = s.rho * (s.eint + Real(0.5) * v2) + Real(0.5) * s.B2;
+  s.pt = s.p + Real(0.5) * s.B2;
+  const Real gp = gamma * s.p;
+  const Real disc = enzo::max(Real(0.0), (gp + s.B2) * (gp + s.B2) - Real(4.0) * gp * s.Bx * s.Bx);
+  s.cf = enzo::sqrt((gp + s.B2 + enzo::sqrt(disc)) / (Real(2.0) * s.rho));
+  s.lp = s.vx + s.cf;
+  s.lm = s.vx - s.cf;
+  return s;
+}
+
+/* Register-only ideal-gas Dedner MHD HLL/HLLD solver (zero [12] stack arrays, 100% SROA). */
+template <int RiemannMode>
+inline int solve_riemann_mhd_ideal_reg(const Real priml[9], const Real primr[9],
+                                       const RkStageParams &sp, Real &fD, Real &fS1, Real &fS2,
+                                       Real &fS3, Real &fEtot, Real &fEint, Real &fBx, Real &fBy,
+                                       Real &fBz, Real &fPhi) noexcept {
+  const bool dual_energy = (sp.eq.dual_energy != 0);
+  const Real bx_l_orig = priml[5];
+  const Real bx_r_orig = primr[5];
+  const Real phi_l_orig = priml[8];
+  const Real phi_r_orig = primr[8];
+  const Real bx_glm = phi_l_orig + Real(0.5) * (phi_r_orig - phi_l_orig) -
+                      Real(0.5) * sp.c_h * (bx_r_orig - bx_l_orig);
+  const Real bn_star = (sp.c_h > Real(0.0)) ? (bx_l_orig + Real(0.5) * (bx_r_orig - bx_l_orig) -
+                                               Real(0.5) / sp.c_h * (phi_r_orig - phi_l_orig))
+                                            : (Real(0.5) * (bx_l_orig + bx_r_orig));
+  const Real phi_glm = bn_star * (sp.c_h * sp.c_h);
+
+  Real pl_eff[9];
+  Real pr_eff[9];
+  for (int f = 0; f < 9; ++f) {
+    pl_eff[f] = priml[f];
+    pr_eff[f] = primr[f];
+  }
+  if constexpr (RiemannMode != HLL) {
+    pl_eff[5] = bn_star;
+    pr_eff[5] = bn_star;
+  }
+  const MHDSideState sl = build_mhd_ideal_side_reg(pl_eff, sp.gamma);
+  const MHDSideState sr = build_mhd_ideal_side_reg(pr_eff, sp.gamma);
+
+  const Real flD = sl.rho * sl.vx, frD = sr.rho * sr.vx;
+  const Real flS1 = flD * sl.vx + sl.pt - sl.Bx * sl.Bx;
+  const Real frS1 = frD * sr.vx + sr.pt - sr.Bx * sr.Bx;
+  const Real flS2 = flD * sl.vy - sl.Bx * sl.By;
+  const Real frS2 = frD * sr.vy - sr.Bx * sr.By;
+  const Real flS3 = flD * sl.vz - sl.Bx * sl.Bz;
+  const Real frS3 = frD * sr.vz - sr.Bx * sr.Bz;
+  const Real flEtot = (sl.etot + sl.pt) * sl.vx - sl.Bx * sl.Bv;
+  const Real frEtot = (sr.etot + sr.pt) * sr.vx - sr.Bx * sr.Bv;
+  const Real flEint = dual_energy ? (sl.rho * sl.eint * sl.vx) : Real(0.0);
+  const Real frEint = dual_energy ? (sr.rho * sr.eint * sr.vx) : Real(0.0);
+  const Real flBy = sl.vx * sl.By - sl.vy * sl.Bx;
+  const Real frBy = sr.vx * sr.By - sr.vy * sr.Bx;
+  const Real flBz = sl.vx * sl.Bz - sl.vz * sl.Bx;
+  const Real frBz = sr.vx * sr.Bz - sr.vz * sr.Bx;
+
+  if constexpr (RiemannMode == HLL) {
+    const Real ap = enzo::max(Real(0.0), enzo::max(sl.lp, sr.lp));
+    const Real am = enzo::max(Real(0.0), enzo::max(-sl.lm, -sr.lm));
+    const Real inv_d = Real(1.0) / (ap + am);
+    const Real ap_am = ap * am;
+    fD = (ap * flD + am * frD - ap_am * (sr.rho - sl.rho)) * inv_d;
+    fS1 = (ap * flS1 + am * frS1 - ap_am * (sr.rho * sr.vx - sl.rho * sl.vx)) * inv_d;
+    fS2 = (ap * flS2 + am * frS2 - ap_am * (sr.rho * sr.vy - sl.rho * sl.vy)) * inv_d;
+    fS3 = (ap * flS3 + am * frS3 - ap_am * (sr.rho * sr.vz - sl.rho * sl.vz)) * inv_d;
+    fEtot = (ap * flEtot + am * frEtot - ap_am * (sr.etot - sl.etot)) * inv_d;
+    fEint =
+        dual_energy
+            ? ((ap * flEint + am * frEint - ap_am * (sr.rho * sr.eint - sl.rho * sl.eint)) * inv_d)
+            : Real(0.0);
+    fBx = (-ap_am * (sr.Bx - sl.Bx)) * inv_d + bx_glm;
+    fBy = (ap * flBy + am * frBy - ap_am * (sr.By - sl.By)) * inv_d;
+    fBz = (ap * flBz + am * frBz - ap_am * (sr.Bz - sl.Bz)) * inv_d;
+    fPhi = phi_glm;
+    return 0;
+  } else {
+    /* HLLD (Miyoshi & Kusano 2005) with GLM-consistent interface B_n* */
+    const Real Bx = bn_star;
+    const Real S_l = enzo::min(sl.vx, sr.vx) - enzo::max(sl.cf, sr.cf);
+    const Real S_r = enzo::max(sl.vx, sr.vx) + enzo::max(sl.cf, sr.cf);
+    fBx = bx_glm;
+    fPhi = phi_glm;
+
+    if (S_l > Real(0.0)) {
+      fD = flD;
+      fS1 = flS1;
+      fS2 = flS2;
+      fS3 = flS3;
+      fEtot = flEtot;
+      fEint = flEint;
+      fBy = flBy;
+      fBz = flBz;
+      return 0;
+    }
+    if (S_r < Real(0.0)) {
+      fD = frD;
+      fS1 = frS1;
+      fS2 = frS2;
+      fS3 = frS3;
+      fEtot = frEtot;
+      fEint = frEint;
+      fBy = frBy;
+      fBz = frBz;
+      return 0;
+    }
+
+    const Real denom_sm = (S_r - sr.vx) * sr.rho - (S_l - sl.vx) * sl.rho;
+    const Real inv_sm = Real(1.0) / denom_sm;
+    const Real S_M =
+        ((S_r - sr.vx) * sr.rho * sr.vx - (S_l - sl.vx) * sl.rho * sl.vx - sr.pt + sl.pt) * inv_sm;
+    const Real pt_s = ((S_r - sr.vx) * sr.rho * sl.pt - (S_l - sl.vx) * sl.rho * sr.pt +
+                       sl.rho * sr.rho * (S_r - sr.vx) * (S_l - sl.vx) * (sr.vx - sl.vx)) *
+                      inv_sm;
+
+    const HLLDStarSide ls = compute_hlld_star_side(sl, S_l, S_M, Bx, pt_s, sp);
+    const HLLDStarSide rs = compute_hlld_star_side(sr, S_r, S_M, Bx, pt_s, sp);
+    const Real sqrt_rho_ls = enzo::sqrt(ls.rho_s);
+    const Real sqrt_rho_rs = enzo::sqrt(rs.rho_s);
+    const Real S_ls = S_M - enzo::abs(Bx) / sqrt_rho_ls;
+    const Real S_rs = S_M + enzo::abs(Bx) / sqrt_rho_rs;
+
+    if ((S_l <= Real(0.0) && S_ls >= Real(0.0)) || (S_rs <= Real(0.0) && S_r >= Real(0.0))) {
+      const bool is_left = (S_l <= Real(0.0) && S_ls >= Real(0.0));
+      const MHDSideState &side = is_left ? sl : sr;
+      const HLLDStarSide &st = is_left ? ls : rs;
+      const Real S = is_left ? S_l : S_r;
+      fD = (is_left ? flD : frD) + S * (st.rho_s - side.rho);
+      fS1 = (is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx);
+      fS2 = (is_left ? flS2 : frS2) + S * (st.rho_s * st.vy_s - side.rho * side.vy);
+      fS3 = (is_left ? flS3 : frS3) + S * (st.rho_s * st.vz_s - side.rho * side.vz);
+      fEtot = (is_left ? flEtot : frEtot) + S * (st.etot_s - side.etot);
+      fEint =
+          dual_energy
+              ? ((is_left ? flEint : frEint) + S * (st.rho_s * side.eint - side.rho * side.eint))
+              : Real(0.0);
+      fBy = (is_left ? flBy : frBy) + S * (st.By_s - side.By);
+      fBz = (is_left ? flBz : frBz) + S * (st.Bz_s - side.Bz);
+      return 0;
+    }
+
+    const Real inv_savg = Real(1.0) / (sqrt_rho_ls + sqrt_rho_rs);
+    const Real sgn_bx = static_cast<Real>(enzo::sign(Bx));
+    const Real sqrt_prod = sqrt_rho_ls * sqrt_rho_rs;
+    const Real vy_ss =
+        (sqrt_rho_ls * ls.vy_s + sqrt_rho_rs * rs.vy_s + (rs.By_s - ls.By_s) * sgn_bx) * inv_savg;
+    const Real vz_ss =
+        (sqrt_rho_ls * ls.vz_s + sqrt_rho_rs * rs.vz_s + (rs.Bz_s - ls.Bz_s) * sgn_bx) * inv_savg;
+    const Real By_ss =
+        (sqrt_rho_ls * rs.By_s + sqrt_rho_rs * ls.By_s + sqrt_prod * (rs.vy_s - ls.vy_s) * sgn_bx) *
+        inv_savg;
+    const Real Bz_ss =
+        (sqrt_rho_ls * rs.Bz_s + sqrt_rho_rs * ls.Bz_s + sqrt_prod * (rs.vz_s - ls.vz_s) * sgn_bx) *
+        inv_savg;
+    const Real Bv_ss = S_M * Bx + vy_ss * By_ss + vz_ss * Bz_ss;
+
+    if ((S_ls <= Real(0.0) && S_M >= Real(0.0)) || (S_M <= Real(0.0) && S_rs >= Real(0.0))) {
+      const bool is_left = (S_ls <= Real(0.0) && S_M >= Real(0.0));
+      const MHDSideState &side = is_left ? sl : sr;
+      const HLLDStarSide &st = is_left ? ls : rs;
+      const Real S = is_left ? S_l : S_r;
+      const Real S_star = is_left ? S_ls : S_rs;
+      const Real dS = S_star - S;
+      const Real etot_ss = is_left ? (ls.etot_s - sqrt_rho_ls * (ls.Bv_s - Bv_ss) * sgn_bx)
+                                   : (rs.etot_s + sqrt_rho_rs * (rs.Bv_s - Bv_ss) * sgn_bx);
+      fD = (is_left ? flD : frD) + S * (st.rho_s - side.rho);
+      fS1 = (is_left ? flS1 : frS1) + S * (st.rho_s * S_M - side.rho * side.vx);
+      fS2 = (is_left ? flS2 : frS2) + S_star * (st.rho_s * vy_ss) - dS * (st.rho_s * st.vy_s) -
+            S * (side.rho * side.vy);
+      fS3 = (is_left ? flS3 : frS3) + S_star * (st.rho_s * vz_ss) - dS * (st.rho_s * st.vz_s) -
+            S * (side.rho * side.vz);
+      fEtot = (is_left ? flEtot : frEtot) + S_star * etot_ss - dS * st.etot_s - S * side.etot;
+      fEint =
+          dual_energy
+              ? ((is_left ? flEint : frEint) + S * (st.rho_s * side.eint - side.rho * side.eint))
+              : Real(0.0);
+      fBy = (is_left ? flBy : frBy) + S_star * By_ss - dS * st.By_s - S * side.By;
+      fBz = (is_left ? flBz : frBz) + S_star * Bz_ss - dS * st.Bz_s - S * side.Bz;
+      return 0;
+    }
+    return 1;
+  }
+}
+
+template <bool IsMHD>
+inline Real load_swept_ideal_pressure(const RkGridDesc &gd, std::size_t cell,
+                                      const RkStageParams &sp, Real p_floor_base) noexcept {
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const Real rho = load_bf(slab, fs, gd.bf_map[eq.iden], cell);
+  Real eint = Real(0.0);
+  if (eq.dual_energy) {
+    eint = load_bf(slab, fs, gd.bf_map[eq.ieint], cell);
+  } else {
+    const Real vx = load_bf(slab, fs, gd.bf_map[eq.ivx], cell);
+    const Real vy = load_bf(slab, fs, gd.bf_map[eq.ivy], cell);
+    const Real vz = load_bf(slab, fs, gd.bf_map[eq.ivz], cell);
+    eint = load_bf(slab, fs, gd.bf_map[eq.ietot], cell) - Real(0.5) * (vx * vx + vy * vy + vz * vz);
+    if constexpr (IsMHD) {
+      const Real bx = load_bf(slab, fs, gd.bf_map[eq.iBx], cell);
+      const Real by = load_bf(slab, fs, gd.bf_map[eq.iBy], cell);
+      const Real bz = load_bf(slab, fs, gd.bf_map[eq.iBz], cell);
+      eint -= Real(0.5) * (bx * bx + by * by + bz * bz) / rho;
+    }
+  }
+  const Real gm1 = sp.gamma - Real(1.0);
+  const Real p_floor = enzo::max(gd.min_coeff * rho * rho * gm1, p_floor_base);
+  return enzo::max(gm1 * rho * eint, p_floor);
+}
+
+template <bool IsMHD, int ReconMode, int RiemannMode, bool CharProj = false>
+inline int eval_interface_core_flux_fast(const RkGridDesc &gd, int base_i, int base_j, int base_k,
+                                         int axis, int f_idx, const RkStageParams &sp,
+                                         Real flux_out[kMaxRkCoreEq]) noexcept {
+  const auto &eq = sp.eq;
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const int line_dim = gd.dims[axis];
+  const std::size_t s_axis =
+      (axis == 0) ? std::size_t(1)
+                  : ((axis == 1) ? static_cast<std::size_t>(d0)
+                                 : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
+  const std::size_t base_cell = (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(base_j)) *
+                                    static_cast<std::size_t>(d0) +
+                                static_cast<std::size_t>(base_i);
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const int c_l = f_idx + sp.nghost - 1;
+  const Real p_floor_base = effective_p_floor(sp);
+  const int v_fields[3] = {gd.bf_map[eq.ivx], gd.bf_map[eq.ivy], gd.bf_map[eq.ivz]};
+  const int f_vn = v_fields[kRkCyclicMap[axis][0]];
+  const int f_vt1 = v_fields[kRkCyclicMap[axis][1]];
+  const int f_vt2 = v_fields[kRkCyclicMap[axis][2]];
+
+  auto cell_at = [&](int pos) noexcept -> std::size_t {
+    const int cp = (pos < 0) ? 0 : ((pos >= line_dim) ? (line_dim - 1) : pos);
+    return base_cell + static_cast<std::size_t>(cp) * s_axis;
+  };
+
+  Real priml[kMaxRkCoreEq] = {};
+  Real primr[kMaxRkCoreEq] = {};
+
+  if constexpr (!CharProj && ReconMode == PLM) {
+    const std::size_t c0 = cell_at(c_l - 1);
+    const std::size_t c1 = cell_at(c_l);
+    const std::size_t c2 = cell_at(c_l + 1);
+    const std::size_t c3 = cell_at(c_l + 2);
+    const Real th = sp.theta_limiter;
+    if constexpr (!IsMHD) {
+      Real q0[5], q1[5], q2[5], q3[5];
+      load_swept_ideal_hydro5(gd, c0, f_vn, f_vt1, f_vt2, sp, p_floor_base, q0);
+      load_swept_ideal_hydro5(gd, c1, f_vn, f_vt1, f_vt2, sp, p_floor_base, q1);
+      load_swept_ideal_hydro5(gd, c2, f_vn, f_vt1, f_vt2, sp, p_floor_base, q2);
+      load_swept_ideal_hydro5(gd, c3, f_vn, f_vt1, f_vt2, sp, p_floor_base, q3);
+      for (int f = 0; f < 5; ++f) {
+        priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
+        primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
+      }
+    } else {
+      const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
+      const int f_bn = b_fields[kRkCyclicMap[axis][0]];
+      const int f_bt1 = b_fields[kRkCyclicMap[axis][1]];
+      const int f_bt2 = b_fields[kRkCyclicMap[axis][2]];
+      Real q0[9], q1[9], q2[9], q3[9];
+      load_swept_ideal_mhd9(gd, c0, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q0);
+      load_swept_ideal_mhd9(gd, c1, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q1);
+      load_swept_ideal_mhd9(gd, c2, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q2);
+      load_swept_ideal_mhd9(gd, c3, f_vn, f_vt1, f_vt2, f_bn, f_bt1, f_bt2, sp, p_floor_base, q3);
+      for (int f = 0; f < 9; ++f) {
+        priml[f] = plm_left_state(q0[f], q1[f], q2[f], th);
+        primr[f] = plm_right_state(q1[f], q2[f], q3[f], th);
+      }
+    }
+  } else if constexpr (CharProj && !IsMHD && ReconMode == PLM) {
+    /* Lean 4-cell, 5-variable characteristic-projected PLM for ideal-gas Hydro (single-pass load). */
+    const std::size_t cs[4] = {cell_at(c_l - 1), cell_at(c_l), cell_at(c_l + 1), cell_at(c_l + 2)};
+    Real ps[4][5];
+    for (int m = 0; m < 4; ++m) {
+      load_swept_ideal_hydro5(gd, cs[m], f_vn, f_vt1, f_vt2, sp, p_floor_base, ps[m]);
+    }
+    const int map_c[5] = {0, 4, 1, 2, 3};
+    for (int side = 0; side < 2; ++side) {
+      const int ctr = 1 + side;
+      Real *out = (side == 0) ? priml : primr;
+      const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
+      const Real p0 = enzo::max(ps[ctr][1], p_floor_base);
+      const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
+      const Real dWm[5] = {ps[ctr - 1][0] - ps[ctr][0], ps[ctr - 1][2] - ps[ctr][2],
+                           ps[ctr - 1][3] - ps[ctr][3], ps[ctr - 1][4] - ps[ctr][4],
+                           ps[ctr - 1][1] - p0};
+      const Real dWp_in[5] = {ps[ctr + 1][0] - ps[ctr][0], ps[ctr + 1][2] - ps[ctr][2],
+                              ps[ctr + 1][3] - ps[ctr][3], ps[ctr + 1][4] - ps[ctr][4],
+                              ps[ctr + 1][1] - p0};
+      Real wm[5], wp_in[5], w_slope[5];
+      hp::hd_prim_to_char5(dWm, rho0, cs0, wm);
+      hp::hd_prim_to_char5(dWp_in, rho0, cs0, wp_in);
+      for (int c = 0; c < 5; ++c) {
+        Real qp = Real(0.0), qm = Real(0.0);
+        hp::reconstruct_scalar_hp(PLM, Real(0.0), wm[c], Real(0.0), wp_in[c], Real(0.0), Real(0.0),
+                                  qp, qm, sp.theta_limiter, Real(0.0));
+        w_slope[c] = qp;
+      }
+      Real dWp[5];
+      hp::hd_char5_to_prim(w_slope, rho0, cs0, dWp);
+      for (int f = 0; f < 5; ++f) {
+        const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+        const Real hdq =
+            hp::plm_enforce_prim_monotonicity(ps[ctr - 1][f], q_c, ps[ctr + 1][f], dWp[map_c[f]]);
+        out[f] = (side == 0) ? (q_c + hdq) : (q_c - hdq);
+      }
+    }
+  } else if constexpr (CharProj && !IsMHD) {
+    /* Lean 6-cell, 5-variable characteristic-projected PPM/WENO3/WENO5/PPM5 for Hydro. */
+    const int recon_val = (ReconMode >= 0) ? ReconMode : sp.recon;
+    const std::size_t cs[6] = {cell_at(c_l - 2), cell_at(c_l - 1), cell_at(c_l),
+                               cell_at(c_l + 1), cell_at(c_l + 2), cell_at(c_l + 3)};
+    Real ps[6][5];
+    for (int m = 0; m < 6; ++m) {
+      load_swept_ideal_hydro5(gd, cs[m], f_vn, f_vt1, f_vt2, sp, p_floor_base, ps[m]);
+    }
+
+    const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
+                          ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
+                           sp.use_shock_flat != 0));
+    Real flat_l = Real(0.0);
+    Real flat_r = Real(0.0);
+    if (do_flat) {
+      const std::size_t clo = cell_at(c_l - 3);
+      const std::size_t chi = cell_at(c_l + 4);
+      const Real p_lo = load_swept_ideal_pressure<false>(gd, clo, sp, p_floor_base);
+      const Real p_hi = load_swept_ideal_pressure<false>(gd, chi, sp, p_floor_base);
+      const Real v_lo = load_bf(slab, fs, f_vn, clo);
+      const Real v_hi = load_bf(slab, fs, f_vn, chi);
+      const Real ft_l =
+          hp::cw84_flattening_factor(ps[0][1], ps[1][1], ps[3][1], ps[4][1], ps[1][2], ps[3][2]);
+      const Real ft_r =
+          hp::cw84_flattening_factor(ps[1][1], ps[2][1], ps[4][1], ps[5][1], ps[2][2], ps[4][2]);
+      const Real ft_lm1 = (c_l - 3 >= 0) ? hp::cw84_flattening_factor(p_lo, ps[0][1], ps[2][1],
+                                                                      ps[3][1], v_lo, ps[2][2])
+                                         : ft_l;
+      const Real ft_rp1 =
+          (c_l + 4 < line_dim)
+              ? hp::cw84_flattening_factor(ps[2][1], ps[3][1], ps[5][1], p_hi, ps[3][2], v_hi)
+              : ft_r;
+      const int c_r = c_l + 1;
+      flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+                   ? ft_l
+                   : enzo::max(ft_l, (ps[3][1] < ps[1][1]) ? ft_r : ft_lm1);
+      flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+                   ? ft_r
+                   : enzo::max(ft_r, (ps[4][1] < ps[2][1]) ? ft_rp1 : ft_l);
+    }
+
+    Real steep_l = Real(0.0);
+    Real steep_r = Real(0.0);
+    if constexpr (ReconMode == PPM || ReconMode < 0) {
+      if (recon_val == PPM && sp.ppm_steepening != 0) {
+        steep_l = hp::ppm_steepen_eta(ps[0][0], ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[1][1],
+                                      ps[3][1], sp.gamma);
+        steep_r = hp::ppm_steepen_eta(ps[1][0], ps[2][0], ps[3][0], ps[4][0], ps[5][0], ps[2][1],
+                                      ps[4][1], sp.gamma);
+      }
+    }
+
+    const int map_c[5] = {0, 4, 1, 2, 3};
+    for (int side = 0; side < 2; ++side) {
+      const int off = side;
+      const int ctr = 2 + side;
+      const Real flat_s = (side == 0) ? flat_l : flat_r;
+      const Real steep_s = (side == 0) ? steep_l : steep_r;
+      Real *out = (side == 0) ? priml : primr;
+      const Real rho0 = enzo::max(ps[ctr][0], sp.small_rho);
+      const Real p0 = enzo::max(ps[ctr][1], p_floor_base);
+      if constexpr (ReconMode == WENO3 || ReconMode == WENO5 || ReconMode < 0) {
+        if (recon_val == WENO3 || recon_val == WENO5) {
+          const Real p_st_max = enzo::max(enzo::max(ps[off][1], ps[off + 1][1]),
+                                          enzo::max(p0, enzo::max(ps[off + 3][1], ps[off + 4][1])));
+          const Real v2_c =
+              ps[ctr][2] * ps[ctr][2] + ps[ctr][3] * ps[ctr][3] + ps[ctr][4] * ps[ctr][4];
+          if (p_st_max < Real(1.0e-3) * rho0 * v2_c) {
+            for (int f = 0; f < 5; ++f) {
+              Real qp = Real(0.0), qm = Real(0.0);
+              hp::reconstruct_scalar_hp(recon_val, ps[off][f], ps[off + 1][f],
+                                        (f == 1) ? p0 : ps[ctr][f], ps[off + 3][f], ps[off + 4][f],
+                                        flat_s, qp, qm, sp.theta_limiter, Real(0.0));
+              out[f] = (side == 0) ? qp : qm;
+            }
+            continue;
+          }
+        }
+      }
+      const Real cs0 = enzo::sqrt(enzo::max(sp.gamma * p0 / rho0, Real(1.0e-30)));
+      Real w_st[5][5];
+      for (int m = 0; m < 5; ++m) {
+        const Real dW[5] = {ps[m + off][0] - ps[ctr][0], ps[m + off][2] - ps[ctr][2],
+                            ps[m + off][3] - ps[ctr][3], ps[m + off][4] - ps[ctr][4],
+                            ps[m + off][1] - p0};
+        hp::hd_prim_to_char5(dW, rho0, cs0, w_st[m]);
+      }
+      Real wp[5], wm[5];
+      for (int c = 0; c < 5; ++c) {
+        hp::reconstruct_scalar_hp(recon_val, w_st[0][c], w_st[1][c], w_st[2][c], w_st[3][c],
+                                  w_st[4][c], Real(0.0), wp[c], wm[c], sp.theta_limiter, Real(0.0));
+      }
+      Real dWp[5], dWm[5];
+      hp::hd_char5_to_prim(wp, rho0, cs0, dWp);
+      hp::hd_char5_to_prim(wm, rho0, cs0, dWm);
+      for (int f = 0; f < 5; ++f) {
+        const Real q_c = (f == 1) ? p0 : ps[ctr][f];
+        Real qp = q_c + dWp[map_c[f]];
+        Real qm = q_c + dWm[map_c[f]];
+        if constexpr (ReconMode == WENO3 || ReconMode == WENO5) {
+          hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                       ps[off + 4][f], qp, qm);
+        } else if constexpr (ReconMode == PPM || ReconMode == PPM5) {
+          if constexpr (ReconMode == PPM) {
+            if (f == 0 && steep_s > Real(0.0)) {
+              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                               ps[off + 4][0], steep_s, qp, qm);
+            }
+          }
+          hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                            ps[off + 4][f], qp, qm);
+        } else {
+          if (recon_val == WENO3 || recon_val == WENO5) {
+            hp::weno_enforce_prim_bounds(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                         ps[off + 4][f], qp, qm);
+          } else {
+            if (f == 0 && steep_s > Real(0.0)) {
+              hp::ppm_apply_contact_steepening(ps[off][0], ps[off + 1][0], q_c, ps[off + 3][0],
+                                               ps[off + 4][0], steep_s, qp, qm);
+            }
+            hp::ppm_enforce_prim_monotonicity(ps[off][f], ps[off + 1][f], q_c, ps[off + 3][f],
+                                              ps[off + 4][f], qp, qm);
+          }
+        }
+        if (flat_s > Real(0.0)) {
+          qp = flat_s * q_c + (Real(1.0) - flat_s) * qp;
+          qm = flat_s * q_c + (Real(1.0) - flat_s) * qm;
+        }
+        out[f] = (side == 0) ? qp : qm;
+      }
+    }
+  } else {
+    const int recon_val = (ReconMode >= 0) ? ReconMode : sp.recon;
+    const std::size_t cs[6] = {cell_at(c_l - 2), cell_at(c_l - 1), cell_at(c_l),
+                               cell_at(c_l + 1), cell_at(c_l + 2), cell_at(c_l + 3)};
+    Real p6[6];
+    Real vn6[6];
+    Real rho6[6];
+    for (int m = 0; m < 6; ++m) {
+      rho6[m] = load_bf(slab, fs, gd.bf_map[eq.iden], cs[m]);
+      p6[m] = load_swept_ideal_pressure<IsMHD>(gd, cs[m], sp, p_floor_base);
+      vn6[m] = load_bf(slab, fs, f_vn, cs[m]);
+    }
+
+    const bool do_flat = ((recon_val == PPM && sp.ppm_flattening != 0) ||
+                          ((recon_val == WENO3 || recon_val == WENO5 || recon_val == PPM5) &&
+                           sp.use_shock_flat != 0));
+    Real flat_l = Real(0.0);
+    Real flat_r = Real(0.0);
+    if (do_flat) {
+      const std::size_t clo = cell_at(c_l - 3);
+      const std::size_t chi = cell_at(c_l + 4);
+      const Real p_lo = load_swept_ideal_pressure<IsMHD>(gd, clo, sp, p_floor_base);
+      const Real p_hi = load_swept_ideal_pressure<IsMHD>(gd, chi, sp, p_floor_base);
+      const Real v_lo = load_bf(slab, fs, f_vn, clo);
+      const Real v_hi = load_bf(slab, fs, f_vn, chi);
+      const Real ft_l = hp::cw84_flattening_factor(p6[0], p6[1], p6[3], p6[4], vn6[1], vn6[3]);
+      const Real ft_r = hp::cw84_flattening_factor(p6[1], p6[2], p6[4], p6[5], vn6[2], vn6[4]);
+      const Real ft_lm1 = (c_l - 3 >= 0)
+                              ? hp::cw84_flattening_factor(p_lo, p6[0], p6[2], p6[3], v_lo, vn6[2])
+                              : ft_l;
+      const Real ft_rp1 = (c_l + 4 < line_dim)
+                              ? hp::cw84_flattening_factor(p6[2], p6[3], p6[5], p_hi, vn6[3], v_hi)
+                              : ft_r;
+      const int c_r = c_l + 1;
+      flat_l = (sp.nghost < 4 && (c_l <= 3 || c_l >= line_dim - 4))
+                   ? ft_l
+                   : enzo::max(ft_l, (p6[3] < p6[1]) ? ft_r : ft_lm1);
+      flat_r = (sp.nghost < 4 && (c_r <= 3 || c_r >= line_dim - 4))
+                   ? ft_r
+                   : enzo::max(ft_r, (p6[4] < p6[2]) ? ft_rp1 : ft_l);
+    }
+
+    Real steep_l = Real(0.0);
+    Real steep_r = Real(0.0);
+    if constexpr (ReconMode == PPM || ReconMode < 0) {
+      if (recon_val == PPM && sp.ppm_steepening != 0) {
+        steep_l = hp::ppm_steepen_eta(rho6[0], rho6[1], rho6[2], rho6[3], rho6[4], p6[1], p6[3],
+                                      sp.gamma);
+        steep_r = hp::ppm_steepen_eta(rho6[1], rho6[2], rho6[3], rho6[4], rho6[5], p6[2], p6[4],
+                                      sp.gamma);
+      }
+    }
+
+    auto recon_arr_hp = [&](const Real q[6], int slot, Real sl, Real sr) noexcept {
+      Real dummy_r = Real(0.0);
+      Real dummy_l = Real(0.0);
+      hp::reconstruct_scalar_hp(recon_val, q[0], q[1], q[2], q[3], q[4], flat_l, priml[slot],
+                                dummy_r, sp.theta_limiter, sl);
+      hp::reconstruct_scalar_hp(recon_val, q[1], q[2], q[3], q[4], q[5], flat_r, dummy_l,
+                                primr[slot], sp.theta_limiter, sr);
+    };
+    auto recon_bf_hp = [&](int bf, int slot) noexcept {
+      Real q[6];
+      for (int m = 0; m < 6; ++m) {
+        q[m] = load_bf(slab, fs, bf, cs[m]);
+      }
+      recon_arr_hp(q, slot, Real(0.0), Real(0.0));
+    };
+
+    recon_arr_hp(rho6, 0, steep_l, steep_r);
+    recon_arr_hp(p6, 1, Real(0.0), Real(0.0));
+    recon_arr_hp(vn6, 2, Real(0.0), Real(0.0));
+    recon_bf_hp(f_vt1, 3);
+    recon_bf_hp(f_vt2, 4);
+    if constexpr (IsMHD) {
+      const int b_fields[3] = {gd.bf_map[eq.iBx], gd.bf_map[eq.iBy], gd.bf_map[eq.iBz]};
+      recon_bf_hp(b_fields[kRkCyclicMap[axis][0]], 5);
+      recon_bf_hp(b_fields[kRkCyclicMap[axis][1]], 6);
+      recon_bf_hp(b_fields[kRkCyclicMap[axis][2]], 7);
+      recon_bf_hp(gd.bf_map[eq.iPhi], 8);
+    }
+  }
+
+  priml[0] = enzo::max(priml[0], sp.small_rho);
+  primr[0] = enzo::max(primr[0], sp.small_rho);
+  priml[1] = enzo::max(priml[1], p_floor_base);
+  primr[1] = enzo::max(primr[1], p_floor_base);
+
+  const int riemann = (RiemannMode >= 0) ? RiemannMode : sp.riemann;
+  if constexpr (!IsMHD) {
+    Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
+    Real fEtot = Real(0.0), fEint = Real(0.0);
+    const int err = solve_riemann_hydro_ideal_reg(priml[0], priml[1], priml[2], priml[3], priml[4],
+                                                  primr[0], primr[1], primr[2], primr[3], primr[4],
+                                                  sp, riemann, fD, fS1, fS2, fS3, fEtot, fEint);
+    flux_out[0] = fD;
+    if (axis == 0) {
+      flux_out[1] = fS1;
+      flux_out[2] = fS2;
+      flux_out[3] = fS3;
+    } else if (axis == 1) {
+      flux_out[1] = fS3;
+      flux_out[2] = fS1;
+      flux_out[3] = fS2;
+    } else {
+      flux_out[1] = fS2;
+      flux_out[2] = fS3;
+      flux_out[3] = fS1;
+    }
+    flux_out[4] = fEtot;
+    if (eq.dual_energy) {
+      flux_out[5] = fEint;
+    }
+    return err;
+  } else {
+    Real fD = Real(0.0), fS1 = Real(0.0), fS2 = Real(0.0), fS3 = Real(0.0);
+    Real fEtot = Real(0.0), fEint = Real(0.0);
+    Real fBx = Real(0.0), fBy = Real(0.0), fBz = Real(0.0), fPhi = Real(0.0);
+    const int err = solve_riemann_mhd_ideal_reg<RiemannMode>(priml, primr, sp, fD, fS1, fS2, fS3,
+                                                             fEtot, fEint, fBx, fBy, fBz, fPhi);
+    flux_out[0] = fD;
+    if (axis == 0) {
+      flux_out[1] = fS1;
+      flux_out[2] = fS2;
+      flux_out[3] = fS3;
+    } else if (axis == 1) {
+      flux_out[1] = fS3;
+      flux_out[2] = fS1;
+      flux_out[3] = fS2;
+    } else {
+      flux_out[1] = fS2;
+      flux_out[2] = fS3;
+      flux_out[3] = fS1;
+    }
+    flux_out[4] = fEtot;
+    if (eq.dual_energy) {
+      flux_out[5] = fEint;
+    }
+    const int bm = eq.dual_energy ? 6 : 5;
+    if (axis == 0) {
+      flux_out[bm] = fBx;
+      flux_out[bm + 1] = fBy;
+      flux_out[bm + 2] = fBz;
+    } else if (axis == 1) {
+      flux_out[bm] = fBz;
+      flux_out[bm + 1] = fBx;
+      flux_out[bm + 2] = fBy;
+    } else {
+      flux_out[bm] = fBy;
+      flux_out[bm + 1] = fBz;
+      flux_out[bm + 2] = fBx;
+    }
+    flux_out[bm + 3] = fPhi;
+    return err;
+  }
+}
+
 /* Evaluates 1 interface flux for all core equations at face index f_idx
    (between cells f_idx + nghost - 1 and f_idx + nghost along `axis`). */
 inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
@@ -1169,26 +2125,6 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
     load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, priml);
     load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
                          primr);
-  } else if (recon == WENO3 || recon == WENO5 || recon == PPM5) {
-    reconstruct_interface_prims_hp(gd, base_cell, s_axis, axis, f_idx, sp, recon, priml, primr);
-  } else if (recon == PLM && !sp.cons_plm) {
-    Real pm1[kMaxRkCoreEq] = {};
-    Real p0[kMaxRkCoreEq] = {};
-    Real pp1[kMaxRkCoreEq] = {};
-    Real pp2[kMaxRkCoreEq] = {};
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim - 1) * s_axis, axis, sp,
-                         pm1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, p0);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
-                         pp1);
-    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 2) * s_axis, axis, sp,
-                         pp2);
-    for (int f = 0; f < nc; ++f) {
-      priml[f] = plm_point(pm1[f], p0[f], pp1[f], sp.theta_limiter);
-      primr[f] = plm_point(pp2[f], pp1[f], p0[f], sp.theta_limiter);
-    }
-    priml[0] = enzo::max(priml[0], sp.small_rho);
-    primr[0] = enzo::max(primr[0], sp.small_rho);
   } else if (recon == PLM && sp.cons_plm) {
     Real pm1[kMaxRkCoreEq] = {};
     Real p0[kMaxRkCoreEq] = {};
@@ -1219,57 +2155,39 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
       priml[f] = p0[f] + Real(0.5) * dv_l[f];
       primr[f] = pp1[f] - Real(0.5) * dv_r[f];
     }
+    priml[0] = enzo::max(priml[0], sp.small_rho);
+    primr[0] = enzo::max(primr[0], sp.small_rho);
+    if (prim_uses_pressure(sp)) {
+      const Real pf = effective_p_floor(sp);
+      priml[1] = enzo::max(priml[1], pf);
+      primr[1] = enzo::max(primr[1], pf);
+    }
+  } else if (recon == PLM && sp.use_char_proj == 0) {
+    Real pm1[kMaxRkCoreEq] = {};
+    Real p0[kMaxRkCoreEq] = {};
+    Real pp1[kMaxRkCoreEq] = {};
+    Real pp2[kMaxRkCoreEq] = {};
+    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim - 1) * s_axis, axis, sp,
+                         pm1);
+    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim) * s_axis, axis, sp, p0);
+    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 1) * s_axis, axis, sp,
+                         pp1);
+    load_swept_core_prim(gd, base_cell + static_cast<std::size_t>(iprim + 2) * s_axis, axis, sp,
+                         pp2);
+    for (int f = 0; f < nc; ++f) {
+      priml[f] = plm_left_state(pm1[f], p0[f], pp1[f], sp.theta_limiter);
+      primr[f] = plm_right_state(p0[f], pp1[f], pp2[f], sp.theta_limiter);
+    }
+    priml[0] = enzo::max(priml[0], sp.small_rho);
+    primr[0] = enzo::max(primr[0], sp.small_rho);
+    if (prim_uses_pressure(sp)) {
+      const Real pf = effective_p_floor(sp);
+      priml[1] = enzo::max(priml[1], pf);
+      primr[1] = enzo::max(primr[1], pf);
+    }
   } else {
-    /* Exact Rec_PPM.C stencil + boundary semantics (iprim_l = f_idx + 2, iprim_r = f_idx + 3). */
-    const int n_act = gd.active[axis];
-    Real ps[8][kMaxRkCoreEq] = {};
-    /* ps[m] corresponds to cell offset ip_base + m, where ip_base = f_idx - 1 (max -1..+6) */
-    const int c_r = f_idx + 3;
-    const int line_dim = gd.dims[axis];
-    /* Load window [f_idx - 1 .. f_idx + 6] (indices 0..7) */
-    for (int m = 0; m < 8; ++m) {
-      load_clamped_swept_core(gd, base_cell, s_axis, axis, f_idx - 1 + m, line_dim, sp, ps[m]);
-    }
-    /* Quartic edges needed: q(f_idx + 1), q(f_idx + 2), q(f_idx + 3) */
-    Real q1[kMaxRkCoreEq] = {};
-    Real q2[kMaxRkCoreEq] = {};
-    Real q3[kMaxRkCoreEq] = {};
-    for (int f = 0; f < nc; ++f) {
-      q1[f] = ppm_quartic_edge(ps[1][f], ps[2][f], ps[3][f],
-                               ps[4][f]); /* cell f_idx+1 -> edge f_idx+1 */
-      q2[f] = ppm_quartic_edge(ps[2][f], ps[3][f], ps[4][f],
-                               ps[5][f]); /* cell f_idx+2 -> edge f_idx+2 */
-      q3[f] = ppm_quartic_edge(ps[3][f], ps[4][f], ps[5][f],
-                               ps[6][f]); /* cell f_idx+3 -> edge f_idx+3 */
-    }
-    /* Left state comes from cell i_diss = f_idx (iprim = c_l = f_idx + 2, ps index 3). */
-    for (int f = 0; f < nc; ++f) {
-      Real al = q1[f];
-      Real ar = q2[f];
-      ppm_dissipate_cell(ps[1][f], ps[2][f], ps[3][f], ps[4][f], ps[5][f], ps[2][0], ps[4][0],
-                         ps[0][1], ps[1][1], ps[2][1], ps[3][1], ps[4][1], ps[5][1], ps[6][1],
-                         ps[2][2], ps[4][2], f_idx, n_act, sp.gamma, sp.ppm_steepening,
-                         sp.ppm_flattening, al, ar);
-      priml[f] = ar;
-    }
-    /* Right state comes from cell i_diss = f_idx + 1 (iprim = c_r = f_idx + 3, ps index 4).
-       When f_idx == n_act, i_diss = n_act + 1 was NOT dissipated in Rec_PPM.C (keeps q2[f]). */
-    if (f_idx + 1 <= n_act && c_r + 2 < line_dim) {
-      Real p_p3 = (c_r + 3 < line_dim) ? ps[7][1] : ps[6][1];
-      for (int f = 0; f < nc; ++f) {
-        Real al = q2[f];
-        Real ar = q3[f];
-        ppm_dissipate_cell(ps[2][f], ps[3][f], ps[4][f], ps[5][f], ps[6][f], ps[3][0], ps[5][0],
-                           ps[1][1], ps[2][1], ps[3][1], ps[4][1], ps[5][1], ps[6][1], p_p3,
-                           ps[3][2], ps[5][2], f_idx + 1, n_act, sp.gamma, sp.ppm_steepening,
-                           sp.ppm_flattening, al, ar);
-        primr[f] = al;
-      }
-    } else {
-      for (int f = 0; f < nc; ++f) {
-        primr[f] = q2[f];
-      }
-    }
+    /* Unified single-cell reconstruction: PPM, WENO3, WENO5-Z, PPM5, and char-projected PLM. */
+    reconstruct_interface_prims_hp(gd, base_cell, s_axis, axis, f_idx, sp, recon, priml, primr);
   }
 
   return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out);
@@ -1346,10 +2264,12 @@ inline void rk_apply_transverse_deavg(const Real uc[kMaxRkCoreEq], const Real la
   }
 }
 
-inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
-                                      int axis, int t1_a, int t2_a, std::size_t s_axis, int f_idx,
-                                      const RkStageParams &sp, Real e_floor, int o1, int o2,
-                                      Real fp_out[kMaxRkCoreEq]) noexcept {
+ENZO_RK_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j,
+                                                       int base_k, int axis, int t1_a, int t2_a,
+                                                       std::size_t s_axis, int f_idx,
+                                                       const RkStageParams &sp, Real e_floor,
+                                                       int o1, int o2,
+                                                       Real fp_out[kMaxRkCoreEq]) noexcept {
   const int recon = sp.recon;
   const int riemann = sp.riemann;
   Real ucl[kMaxRkCoreEq] = {}, ucr[kMaxRkCoreEq] = {};
@@ -1403,10 +2323,9 @@ inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base
      2. De-average <W>^{L/R} -> W^{L/R,pt} via -theta/24 * sum_perp d2<W> (positivity limited).
      3. Evaluate pointwise Riemann flux F^pt at center and transverse neighbors.
      4. Re-average F^pt -> <F> = F^pt + 1/24 * sum_perp d2(F^pt). */
-inline int eval_interface_core_flux_transverse(const RkGridDesc &gd, int base_i, int base_j,
-                                               int base_k, int axis, int f_idx,
-                                               const RkStageParams &sp,
-                                               Real flux_out[kMaxRkCoreEq]) noexcept {
+ENZO_RK_NOINLINE inline int eval_interface_core_flux_transverse(
+    const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,
+    const RkStageParams &sp, Real flux_out[kMaxRkCoreEq]) noexcept {
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -1592,7 +2511,108 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
   }
 }
 
+/* Colella & Woodward (1984) Sec. 4.1 multidimensional Lapidus artificial viscosity coefficient
+   nu = 0.1 * max(0, -div(v) * dx_axis) at face f_idx along axis (between cells c_l and c_l + 1). */
+inline Real compute_cw84_lapidus_diffc(const RkGridDesc &gd, const RkStageParams &sp, int axis,
+                                       int base_i, int base_j, int base_k, int f_idx,
+                                       std::size_t &ig_l_out, std::size_t &ig_r_out) noexcept {
+  const auto &eq = sp.eq;
+  const int d0 = gd.dims[0];
+  const int d1 = gd.dims[1];
+  const std::size_t strides[3] = {std::size_t(1), static_cast<std::size_t>(d0),
+                                  static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1)};
+  const std::size_t base_cell = (static_cast<std::size_t>(base_k) * static_cast<std::size_t>(d1) +
+                                 static_cast<std::size_t>(base_j)) *
+                                    static_cast<std::size_t>(d0) +
+                                static_cast<std::size_t>(base_i);
+  const int c_l = f_idx + sp.nghost - 1;
+  ig_l_out = base_cell + static_cast<std::size_t>(c_l) * strides[axis];
+  ig_r_out = ig_l_out + strides[axis];
+
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const int v_eq[3] = {eq.ivx, eq.ivy, eq.ivz};
+  const int f_vn = gd.bf_map[v_eq[axis]];
+  Real diff = load_bf(slab, fs, f_vn, ig_l_out) - load_bf(slab, fs, f_vn, ig_r_out);
+
+  const int coords[3] = {base_i, base_j, base_k};
+  for (int step = 1; step <= 2; ++step) {
+    const int ta = (axis + step) % 3;
+    if (ta >= gd.rank || gd.dims[ta] <= 1) {
+      continue;
+    }
+    const int tc = coords[ta];
+    const int f_vt = gd.bf_map[v_eq[ta]];
+    if (f_vt >= 0 && tc > 0 && tc < gd.dims[ta] - 1) {
+      const std::size_t st = strides[ta];
+      const Real vt_diff =
+          (load_bf(slab, fs, f_vt, ig_l_out - st) - load_bf(slab, fs, f_vt, ig_l_out + st)) +
+          (load_bf(slab, fs, f_vt, ig_r_out - st) - load_bf(slab, fs, f_vt, ig_r_out + st));
+      const Real ratio = static_cast<Real>(gd.cell_width[axis] / gd.cell_width[ta]);
+      diff += Real(0.25) * ratio * vt_diff;
+    }
+  }
+  return (diff > Real(0.0)) ? (Real(0.1) * diff) : Real(0.0);
+}
+
+/* Adds conservative CW84 Lapidus diffusive flux diffc * (U_L - U_R) to a strided face flux slot. */
+ENZO_RK_NOINLINE inline void apply_cw84_lapidus_flux_strided(const RkGridDesc &gd,
+                                                             const RkStageParams &sp, int axis,
+                                                             int base_i, int base_j, int base_k,
+                                                             int f_idx, Real *flux_dst,
+                                                             std::size_t flux_stride) noexcept {
+  std::size_t ig_l = 0, ig_r = 0;
+  const Real diffc =
+      compute_cw84_lapidus_diffc(gd, sp, axis, base_i, base_j, base_k, f_idx, ig_l, ig_r);
+  if (!(diffc > Real(0.0))) {
+    return;
+  }
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const Real rl = load_bf(slab, fs, gd.bf_map[eq.iden], ig_l);
+  const Real rr = load_bf(slab, fs, gd.bf_map[eq.iden], ig_r);
+  flux_dst[static_cast<std::size_t>(eq.iD) * flux_stride] += diffc * (rl - rr);
+
+  const int f_v1 = gd.bf_map[eq.ivx];
+  const int f_v2 = gd.bf_map[eq.ivy];
+  const int f_v3 = gd.bf_map[eq.ivz];
+  const int f_te = gd.bf_map[eq.ietot];
+  flux_dst[static_cast<std::size_t>(eq.iS1) * flux_stride] +=
+      diffc * (rl * load_bf(slab, fs, f_v1, ig_l) - rr * load_bf(slab, fs, f_v1, ig_r));
+  if (f_v2 >= 0) {
+    flux_dst[static_cast<std::size_t>(eq.iS2) * flux_stride] +=
+        diffc * (rl * load_bf(slab, fs, f_v2, ig_l) - rr * load_bf(slab, fs, f_v2, ig_r));
+  }
+  if (f_v3 >= 0) {
+    flux_dst[static_cast<std::size_t>(eq.iS3) * flux_stride] +=
+        diffc * (rl * load_bf(slab, fs, f_v3, ig_l) - rr * load_bf(slab, fs, f_v3, ig_r));
+  }
+  flux_dst[static_cast<std::size_t>(eq.iEtot) * flux_stride] +=
+      diffc * (rl * load_bf(slab, fs, f_te, ig_l) - rr * load_bf(slab, fs, f_te, ig_r));
+  if (eq.dual_energy && gd.bf_map[eq.ieint] >= 0) {
+    const int f_ge = gd.bf_map[eq.ieint];
+    flux_dst[static_cast<std::size_t>(eq.iEint) * flux_stride] +=
+        diffc * (rl * load_bf(slab, fs, f_ge, ig_l) - rr * load_bf(slab, fs, f_ge, ig_r));
+  }
+  for (int f = eq.neq; f < eq.ntotal; ++f) {
+    const int bf = gd.bf_map[f];
+    if (bf >= 0) {
+      flux_dst[static_cast<std::size_t>(f) * flux_stride] +=
+          diffc * (load_bf(slab, fs, bf, ig_l) - load_bf(slab, fs, bf, ig_r));
+    }
+  }
+}
+
 /* ---------- Source Terms (Per Active Cell) ---------- */
+inline bool has_any_rk_source_terms(const RkStageParams &sp) noexcept {
+  const auto &eq = sp.eq;
+  return (eq.dual_energy != 0) || (eq.is_mhd && eq.cr_model != 0) ||
+         (!eq.is_mhd && sp.coordinate == 1) || (eq.is_mhd && sp.coordinate == 2) ||
+         (eq.is_mhd && sp.has_gas_drag != 0) || (sp.has_gravity_src != 0) ||
+         (eq.is_mhd && sp.comoving != 0) || (sp.has_driving != 0) || (sp.has_shearing != 0);
+}
+
 inline void apply_cell_source_terms(const RkGridDesc &gd, int i, int j, int k,
                                     const RkStageParams &sp, Real *dU_all,
                                     std::size_t cell_active_idx) noexcept {

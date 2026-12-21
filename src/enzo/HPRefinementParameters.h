@@ -50,7 +50,7 @@ struct HPRefinementParams {
   int use_transverse_laplacian = 0;  /* HPUseTransverseLaplacian (0=1D sweep, 1=4th-ord FV) */
   int use_char_projection = 0;       /* HPCharacteristicProjection (0=prim, 1=5/7-wave) */
   int use_fofc = 0;                  /* HPUseFOFC (a posteriori first-order flux correction) */
-  int use_ppm_flattening = 1;        /* HPUseShockFlattening (CW84 flattening in PPM5) */
+  int use_ppm_flattening = 0;        /* HPUseShockFlattening (CW84 flattening in PPM5) */
   int use_high_order_prolong = 1;    /* HPUseHighOrderProlongation (PR 6B) */
   int trim_active_ghosts = 1;        /* HPTrimActiveGhostZones (PR 6B) */
   int impedance_buffer_layers = 1;   /* HPImpedanceBufferLayers (PR 6C) */

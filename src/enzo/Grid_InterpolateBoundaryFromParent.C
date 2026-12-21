@@ -1634,6 +1634,20 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 
     const int inner_nt = enzo_omp::inner_threads();
     const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
+    thread_local std::vector<Real> ibfp_par_temp;
+    thread_local std::vector<Real> ibfp_par_work;
+    Real *ibfp_par_temp_ptr = nullptr;
+    Real *ibfp_par_work_ptr = nullptr;
+    if (parallel_fields) {
+      const std::size_t u_all_temp = static_cast<std::size_t>(inner_nt) * u_temp;
+      const std::size_t u_all_work = static_cast<std::size_t>(inner_nt) * u_work;
+      if (ibfp_par_temp.size() < u_all_temp)
+        ibfp_par_temp.resize(u_all_temp);
+      if (ibfp_par_work.size() < u_all_work)
+        ibfp_par_work.resize(u_all_work);
+      ibfp_par_temp_ptr = ibfp_par_temp.data();
+      ibfp_par_work_ptr = ibfp_par_work.data();
+    }
     int failed_field = -1;
     interpolation_type DensInterpolationMethod = InterpolationMethod;
     if (HydroMethod == Zeus_Hydro && AccelerationHack != TRUE)
@@ -1711,17 +1725,16 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       }
 
       if (!interp_error) {
-        thread_local std::vector<Real> loc_temp_vec;
-        thread_local std::vector<Real> loc_work_vec;
         Real *LocalTempField = TemporaryField;
         Real *LocalWork = Work;
         if (parallel_fields) {
-          if (loc_temp_vec.size() < u_temp)
-            loc_temp_vec.resize(u_temp);
-          if (loc_work_vec.size() < u_work)
-            loc_work_vec.resize(u_work);
-          LocalTempField = loc_temp_vec.data();
-          LocalWork = loc_work_vec.data();
+#ifdef _OPENMP
+          const std::size_t tid = static_cast<std::size_t>(omp_get_thread_num());
+#else
+          const std::size_t tid = 0;
+#endif
+          LocalTempField = ibfp_par_temp_ptr + tid * u_temp;
+          LocalWork = ibfp_par_work_ptr + tid * u_work;
         }
 
 #ifdef _OPENMP

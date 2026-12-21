@@ -1346,6 +1346,7 @@ gradient force to gravitational force for one-zone collapse test. */
   // Functions for accessing various grid-based information
   //
   int GetGridRank() { return GridRank; }
+  int ReturnPPMDiffusionParameter() const { return PPMDiffusionParameter; }
   int ReturnPPMFlatteningParameter() const { return PPMFlatteningParameter; }
   int ReturnPPMSteepeningParameter() const { return PPMSteepeningParameter; }
   int GetGridDimension(int Dimension) { return GridDimension[Dimension]; }
