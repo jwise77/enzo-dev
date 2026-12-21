@@ -114,8 +114,15 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
                                       NoMultiSpeciesButColors ? 1 : 0);
 
   sp.eos_p = enzo::eos::make_params_at_time(EOSType, ref_time);
+  const enzo::rk::RkStageWeights sw = enzo::rk::rk_stage_weights(TimeStepping, stage);
+  sp.time_stepping = TimeStepping;
   sp.stage = stage;
+  sp.final_stage = sw.final_stage;
   sp.fallback = fallback;
+  /* On fallback after reverting to OldBaryonField and zeroing fluxes, take a full Euler step. */
+  sp.c1 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c1;
+  sp.c2 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c2;
+  sp.flux_coef = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.flux_coef;
   sp.recon = (fallback > 0) ? ZERO : ReconstructionMethod;
   sp.cons_plm =
       (fallback == 0 && is_mhd && ReconstructionMethod == PLM && ConservativeReconstruction == 1)
@@ -124,6 +131,10 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.riemann = (fallback > 0) ? LLF : RiemannSolver;
   sp.ppm_flattening = (ppm_flat == INT_UNDEFINED) ? 1 : ppm_flat;
   sp.ppm_steepening = (ppm_steep == INT_UNDEFINED) ? 1 : ppm_steep;
+  sp.use_char_proj = (fallback == 0) ? HPParams.use_char_projection : 0;
+  sp.use_transverse_lap = (fallback == 0) ? HPParams.use_transverse_laplacian : 0;
+  sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
+  sp.use_shock_flat = (fallback == 0) ? HPParams.use_ppm_flattening : 0;
 
   sp.coordinate = static_cast<int>(Coordinate);
   sp.comoving = ComovingCoordinates ? 1 : 0;
@@ -142,15 +153,13 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.shearing_other_dir = ShearingOtherDirection;
   sp.cr_heating = CRHeating ? 1 : 0;
   sp.multispecies = MultiSpecies;
-  sp.c1 = (stage == 0) ? Real(1.0) : Real(0.5);
-  sp.c2 = (stage == 0) ? Real(1.0) : Real(0.5);
-  sp.flux_coef = Real(0.5);
   sp.gamma = Gamma;
   sp.theta_limiter = Theta_Limiter;
   sp.small_rho = DensityFloor;
   sp.small_t = TemperatureFloor;
   sp.mu = Mu;
   sp.emin = (Gamma > Real(1.0)) ? (TemperatureFloor / (Mu * (Gamma - Real(1.0)))) : Real(0.0);
+  sp.p_floor = (Gamma > Real(1.0)) ? (DensityFloor * sp.emin * (Gamma - Real(1.0))) : Real(1.0e-30);
   sp.de_eta1 = DualEnergyFormalismEta1;
   sp.small_x = Real(1.0e-20);
   sp.c_h = C_h;
@@ -218,7 +227,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
     }
   }
   gd.min_coeff = min_coeff;
-  gd.phi_damp = is_mhd ? static_cast<Real>(std::exp(-static_cast<double>(sp.c1) *
+  gd.phi_damp = is_mhd ? static_cast<Real>(std::exp(-static_cast<double>(sp.c2) *
                                                     static_cast<double>(gd.dt) * sp.ch_over_cp_sq))
                        : Real(1.0);
 
@@ -369,12 +378,14 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
           fd.fdim[d] = fd.end[d] - fd.start[d] + 1;
           fd.face_size *= fd.fdim[d];
         }
-        int r_off = static_cast<int>(sf->RightFluxStartGlobalIndex[axis][axis] -
-                                     sf->LeftFluxStartGlobalIndex[axis][axis] + 1);
+        const int right_axis_delta = static_cast<int>(sf->RightFluxStartGlobalIndex[axis][axis] -
+                                                      sf->LeftFluxStartGlobalIndex[axis][axis] + 1);
+        int r_off = right_axis_delta;
         for (int d = 0; d < axis; ++d) {
           r_off *= gd.flux_dims[d];
         }
         fd.right_flux_offset = r_off;
+        fd.right_axis_idx = fd.start[axis] + right_axis_delta;
         if (on_device) {
           RequireFluxesOnDevice(sf, gd.rank, gd.nbf, enzo::target::AccessMode::kReadWrite);
           fd.left_base = (sf->FluxDeviceSlab != nullptr)
@@ -487,8 +498,12 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
            static_cast<std::size_t>(gd.flux_dims[1]) * static_cast<std::size_t>(fcoord[2]));
 
   Real core_flux[kMaxRkCoreEq] = {};
-  const int err =
-      eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, core_flux);
+  const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
+                         (sp.recon == WENO5 || sp.recon == PPM5);
+  const int err = use_trans ? eval_interface_core_flux_transverse(gd, base[0], base[1], base[2],
+                                                                  axis, f_idx, sp, core_flux)
+                            : eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx,
+                                                       sp, core_flux);
   if (err != 0 && d_grid_fail_slot != nullptr) {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -505,34 +520,15 @@ inline void compute_one_rk_face(const RkGridDesc &gd, const RkStageParams &sp, i
                               fstride);
 }
 
-inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams &sp, int axis,
-                                       int i, int j, int k, std::size_t active_idx,
-                                       const Real *d_flux, Real *d_du) noexcept {
+inline void compute_axis_geo_factors(const RkGridDesc &gd, const RkStageParams &sp, int axis, int i,
+                                     int j, Real &geofacl, Real &geofacr, FLOAT &scale_d,
+                                     Real &scale_r) noexcept {
   const auto &eq = sp.eq;
-  const int ai = i - gd.start[0];
-  const int aj = j - gd.start[1];
-  const int ak = k - gd.start[2];
-  const int fx0 = gd.flux_dims[0];
-  const int fx1 = gd.flux_dims[1];
-  const std::size_t iflux = static_cast<std::size_t>(ai) +
-                            static_cast<std::size_t>(fx0) *
-                                (static_cast<std::size_t>(aj) +
-                                 static_cast<std::size_t>(fx1) * static_cast<std::size_t>(ak));
-  const std::size_t f_off =
-      (axis == 0) ? std::size_t(1)
-                  : ((axis == 1) ? static_cast<std::size_t>(fx0)
-                                 : static_cast<std::size_t>(fx0) * static_cast<std::size_t>(fx1));
-  const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
-  const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
-  const Real *fbase = d_flux + gd.flux_offset;
-  Real *dubase = d_du + gd.du_offset + active_idx;
-
   const FLOAT dtdx_d = gd.dt / (gd.a * gd.cell_width[axis]);
-  const Real dtdx_r = static_cast<Real>(dtdx_d);
-  Real geofacl = Real(1.0);
-  Real geofacr = Real(1.0);
-  FLOAT scale_d = dtdx_d;
-  Real scale_r = dtdx_r;
+  geofacl = Real(1.0);
+  geofacr = Real(1.0);
+  scale_d = dtdx_d;
+  scale_r = static_cast<Real>(dtdx_d);
 
   if (!eq.is_mhd && sp.coordinate == 1) {
     if (axis == 0) {
@@ -566,6 +562,35 @@ inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams
       scale_d = dtdx_d / xc;
     }
   }
+}
+
+inline void accumulate_axis_divergence(const RkGridDesc &gd, const RkStageParams &sp, int axis,
+                                       int i, int j, int k, std::size_t active_idx,
+                                       const Real *d_flux, Real *d_du) noexcept {
+  const auto &eq = sp.eq;
+  const int ai = i - gd.start[0];
+  const int aj = j - gd.start[1];
+  const int ak = k - gd.start[2];
+  const int fx0 = gd.flux_dims[0];
+  const int fx1 = gd.flux_dims[1];
+  const std::size_t iflux = static_cast<std::size_t>(ai) +
+                            static_cast<std::size_t>(fx0) *
+                                (static_cast<std::size_t>(aj) +
+                                 static_cast<std::size_t>(fx1) * static_cast<std::size_t>(ak));
+  const std::size_t f_off =
+      (axis == 0) ? std::size_t(1)
+                  : ((axis == 1) ? static_cast<std::size_t>(fx0)
+                                 : static_cast<std::size_t>(fx0) * static_cast<std::size_t>(fx1));
+  const std::size_t fstride = static_cast<std::size_t>(gd.flux_size);
+  const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
+  const Real *fbase = d_flux + gd.flux_offset;
+  Real *dubase = d_du + gd.du_offset + active_idx;
+
+  Real geofacl = Real(1.0);
+  Real geofacr = Real(1.0);
+  FLOAT scale_d = FLOAT(0.0);
+  Real scale_r = Real(0.0);
+  compute_axis_geo_factors(gd, sp, axis, i, j, geofacl, geofacr, scale_d, scale_r);
 
   for (int f = 0; f < eq.ntotal; ++f) {
     const Real fl = fbase[static_cast<std::size_t>(f) * fstride + iflux];
@@ -613,13 +638,229 @@ inline void accumulate_subgrid_face_flux(const RkGridDesc &gd, const RkSubgridFa
   }
 }
 
+/* ---------- A Posteriori First-Order Flux Correction (FOFC) Helpers ---------- */
+/* Clain et al. (2011) / Dumbser et al. (2014): checks provisional conservative state;
+   for every face touching a troubled cell, applies conservative delta dF = F_LLF - F_HO
+   directly to both neighboring cells' dU (and subgrid fluxes when present). */
+inline int check_fofc_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t aidx,
+                           const RkStageParams &sp, const Real *dU_all) noexcept {
+  const auto &eq = sp.eq;
+  const Real *slab = gd.baryon_slab;
+  const Real *old_slab = gd.old_baryon_slab;
+  const std::size_t fs = gd.baryon_stride;
+  const std::size_t ofs = gd.old_baryon_stride;
+  const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
+  const Real *du_base = dU_all + gd.du_offset + aidx;
+
+  const int f_d = gd.bf_map[eq.iden];
+  const int f_v1 = gd.bf_map[eq.ivx];
+  const int f_v2 = gd.bf_map[eq.ivy];
+  const int f_v3 = gd.bf_map[eq.ivz];
+  const int f_te = gd.bf_map[eq.ietot];
+  const int f_ge = eq.dual_energy ? gd.bf_map[eq.ieint] : -1;
+
+  const Real rho_o = old_slab[static_cast<std::size_t>(f_d) * ofs + igrid];
+  const Real vx_o = old_slab[static_cast<std::size_t>(f_v1) * ofs + igrid];
+  const Real vy_o = (f_v2 >= 0) ? old_slab[static_cast<std::size_t>(f_v2) * ofs + igrid] : Real(0);
+  const Real vz_o = (f_v3 >= 0) ? old_slab[static_cast<std::size_t>(f_v3) * ofs + igrid] : Real(0);
+  const Real te_o = old_slab[static_cast<std::size_t>(f_te) * ofs + igrid];
+  const Real ge_o =
+      eq.dual_energy ? old_slab[static_cast<std::size_t>(f_ge) * ofs + igrid] : Real(0);
+
+  const Real rho = slab[static_cast<std::size_t>(f_d) * fs + igrid];
+  const Real vx = slab[static_cast<std::size_t>(f_v1) * fs + igrid];
+  const Real vy = (f_v2 >= 0) ? slab[static_cast<std::size_t>(f_v2) * fs + igrid] : Real(0);
+  const Real vz = (f_v3 >= 0) ? slab[static_cast<std::size_t>(f_v3) * fs + igrid] : Real(0);
+  const Real te = slab[static_cast<std::size_t>(f_te) * fs + igrid];
+  const Real ge = eq.dual_energy ? slab[static_cast<std::size_t>(f_ge) * fs + igrid] : Real(0);
+
+  const Real c1 = sp.c1;
+  const Real omc1 = Real(1.0) - c1;
+  const Real c2 = sp.c2;
+
+  const Real D_p =
+      c1 * rho_o + omc1 * rho + c2 * du_base[static_cast<std::size_t>(eq.iD) * du_stride];
+  const Real S1_p = c1 * rho_o * vx_o + omc1 * rho * vx +
+                    c2 * du_base[static_cast<std::size_t>(eq.iS1) * du_stride];
+  const Real S2_p = c1 * rho_o * vy_o + omc1 * rho * vy +
+                    c2 * du_base[static_cast<std::size_t>(eq.iS2) * du_stride];
+  const Real S3_p = c1 * rho_o * vz_o + omc1 * rho * vz +
+                    c2 * du_base[static_cast<std::size_t>(eq.iS3) * du_stride];
+  const Real Tau_p = c1 * rho_o * te_o + omc1 * rho * te +
+                     c2 * du_base[static_cast<std::size_t>(eq.iEtot) * du_stride];
+  const Real Eint_p = eq.dual_energy
+                          ? (c1 * rho_o * ge_o + omc1 * rho * ge +
+                             c2 * du_base[static_cast<std::size_t>(eq.iEint) * du_stride])
+                          : Real(0.0);
+
+  Real B1_p = Real(0.0), B2_p = Real(0.0), B3_p = Real(0.0);
+  Real Phi_p = Real(0.0), Ecr_p = Real(0.0);
+  if (eq.is_mhd) {
+    const int f_b1 = gd.bf_map[eq.iBx];
+    const int f_b2 = gd.bf_map[eq.iBy];
+    const int f_b3 = gd.bf_map[eq.iBz];
+    const int f_phi = gd.bf_map[eq.iPhi];
+    B1_p = c1 * old_slab[static_cast<std::size_t>(f_b1) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b1) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBx) * du_stride];
+    B2_p = c1 * old_slab[static_cast<std::size_t>(f_b2) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b2) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBy) * du_stride];
+    B3_p = c1 * old_slab[static_cast<std::size_t>(f_b3) * ofs + igrid] +
+           omc1 * slab[static_cast<std::size_t>(f_b3) * fs + igrid] +
+           c2 * du_base[static_cast<std::size_t>(eq.iBz) * du_stride];
+    Phi_p = c1 * old_slab[static_cast<std::size_t>(f_phi) * ofs + igrid] +
+            omc1 * slab[static_cast<std::size_t>(f_phi) * fs + igrid] +
+            c2 * du_base[static_cast<std::size_t>(eq.iPhi) * du_stride];
+    if (eq.cr_model) {
+      const int f_cr = gd.bf_map[eq.iCR];
+      Ecr_p = c1 * old_slab[static_cast<std::size_t>(f_cr) * ofs + igrid] +
+              omc1 * slab[static_cast<std::size_t>(f_cr) * fs + igrid] +
+              c2 * du_base[static_cast<std::size_t>(eq.iCR) * du_stride];
+    }
+  }
+  return hp::is_provisional_state_troubled(
+             D_p, S1_p, S2_p, S3_p, Tau_p, B1_p, B2_p, B3_p, Phi_p, Ecr_p, eq.is_mhd, eq.cr_model,
+             eq.dual_energy, sp.eos_p.eos_type, Eint_p, sp.small_rho, sp.p_floor, sp.gamma)
+             ? 1
+             : 0;
+}
+
+inline void apply_fofc_face_delta(const RkGridDesc &gd, const RkStageParams &sp,
+                                  const RkStageParams &sp_lo, int axis, int f_idx, int t1, int t2,
+                                  Real *dU_all, const RkSubgridFaceDesc *axis_subfaces) noexcept {
+  const auto &eq = sp.eq;
+  const int t1_a = (axis + 1) % 3;
+  const int t2_a = (axis + 2) % 3;
+  int base[3] = {0, 0, 0};
+  base[t1_a] = t1;
+  base[t2_a] = t2;
+
+  Real f_hi[kMaxRkCoreEq] = {};
+  Real f_lo[kMaxRkCoreEq] = {};
+  const bool use_trans = (sp.fallback == 0) && (sp.use_transverse_lap != 0) && (gd.rank >= 2) &&
+                         (sp.recon == WENO5 || sp.recon == PPM5);
+  if (use_trans) {
+    eval_interface_core_flux_transverse(gd, base[0], base[1], base[2], axis, f_idx, sp, f_hi);
+  } else {
+    eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, f_hi);
+  }
+  eval_interface_core_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo, f_lo);
+
+  Real df_all[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  for (int f = 0; f < eq.neq; ++f) {
+    df_all[f] = f_lo[f] - f_hi[f];
+  }
+  if (eq.ntotal > eq.neq) {
+    Real sp_hi[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    Real sp_lo_f[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp, f_hi[eq.iD], sp_hi,
+                                1);
+    eval_interface_species_flux(gd, base[0], base[1], base[2], axis, f_idx, sp_lo, f_lo[eq.iD],
+                                sp_lo_f, 1);
+    for (int f = eq.neq; f < eq.ntotal; ++f) {
+      df_all[f] = sp_lo_f[f] - sp_hi[f];
+    }
+  }
+
+  const int act_x = gd.active[0];
+  const int act_y = gd.active[1];
+  const std::size_t du_stride = static_cast<std::size_t>(gd.active_size);
+
+  /* Left adjacent cell (axis coord = f_idx - 1; face f_idx is its RIGHT face -> geofacr). */
+  if (f_idx > 0) {
+    int c[3] = {0, 0, 0};
+    c[axis] = f_idx - 1;
+    c[t1_a] = t1 - gd.start[t1_a];
+    c[t2_a] = t2 - gd.start[t2_a];
+    Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+    FLOAT sd = FLOAT(0.0);
+    compute_axis_geo_factors(gd, sp, axis, gd.start[0] + c[0], gd.start[1] + c[1], gl, gr, sd, sr);
+    const Real sc_l = eq.is_mhd ? static_cast<Real>(gr * sd) : (gr * sr);
+    const std::size_t aidx = static_cast<std::size_t>(c[0] + act_x * (c[1] + act_y * c[2]));
+    Real *dubase = dU_all + gd.du_offset + aidx;
+    for (int f = 0; f < eq.ntotal; ++f) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase[static_cast<std::size_t>(f) * du_stride] -= sc_l * df_all[f];
+    }
+  }
+  /* Right adjacent cell (axis coord = f_idx; face f_idx is its LEFT face -> geofacl). */
+  if (f_idx < gd.active[axis]) {
+    int c[3] = {0, 0, 0};
+    c[axis] = f_idx;
+    c[t1_a] = t1 - gd.start[t1_a];
+    c[t2_a] = t2 - gd.start[t2_a];
+    Real gl = Real(1.0), gr = Real(1.0), sr = Real(0.0);
+    FLOAT sd = FLOAT(0.0);
+    compute_axis_geo_factors(gd, sp, axis, gd.start[0] + c[0], gd.start[1] + c[1], gl, gr, sd, sr);
+    const Real sc_r = eq.is_mhd ? static_cast<Real>(gl * sd) : (gl * sr);
+    const std::size_t aidx = static_cast<std::size_t>(c[0] + act_x * (c[1] + act_y * c[2]));
+    Real *dubase = dU_all + gd.du_offset + aidx;
+    for (int f = 0; f < eq.ntotal; ++f) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      dubase[static_cast<std::size_t>(f) * du_stride] += sc_r * df_all[f];
+    }
+  }
+  /* Keep AMR subgrid flux registers consistent with the FOFC-corrected face flux. */
+  if (sp.flux_correction != 0 && axis_subfaces != nullptr && gd.subface_count[axis] > 0) {
+    int fc[3] = {0, 0, 0};
+    fc[axis] = f_idx;
+    fc[t1_a] = t1 - gd.start[t1_a];
+    fc[t2_a] = t2 - gd.start[t2_a];
+    const int nsf = gd.subface_count[axis];
+    const RkSubgridFaceDesc *slist = axis_subfaces + gd.subface_offset[axis];
+    for (int s = 0; s < nsf; ++s) {
+      const RkSubgridFaceDesc &sf = slist[s];
+      const bool match_left = (f_idx == sf.start[axis]);
+      const bool match_right = (f_idx == sf.right_axis_idx);
+      if (!match_left && !match_right) {
+        continue;
+      }
+      if (fc[t1_a] < sf.start[t1_a] || fc[t1_a] > sf.end[t1_a] || fc[t2_a] < sf.start[t2_a] ||
+          fc[t2_a] > sf.end[t2_a]) {
+        continue;
+      }
+      int lo[3] = {fc[0] - sf.start[0], fc[1] - sf.start[1], fc[2] - sf.start[2]};
+      lo[axis] = 0;
+      const std::size_t iflux =
+          static_cast<std::size_t>(lo[2] * sf.fdim[1] * sf.fdim[0] + lo[1] * sf.fdim[0] + lo[0]);
+      const std::size_t face_sz = static_cast<std::size_t>(sf.face_size);
+      const Real coef_dtdx = sp.flux_coef * sf.dtdx;
+      for (int rf = 0; rf < eq.ntotal; ++rf) {
+        const int bf = gd.bf_map[rf];
+        if (bf < 0 || bf >= sf.nbf) {
+          continue;
+        }
+        const std::size_t dst_off = static_cast<std::size_t>(bf) * face_sz + iflux;
+        const Real dsf = coef_dtdx * df_all[rf];
+        if (match_left) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          sf.left_base[dst_off] += dsf;
+        }
+        if (match_right) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          sf.right_base[dst_off] += dsf;
+        }
+      }
+    }
+  }
+}
+
 ENZO_END_DECLARE_TARGET
 
 /* Host-side per-grid CPU fallback (supports UseSGSModel & UseMagneticSupernovaFeedback). */
 int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
                         fluxes *const *sflux) {
   const bool is_mhd = (sp.eq.is_mhd != 0);
-  if (sp.stage == 1 && is_mhd && StellarWindFeedback) {
+  if (sp.stage == sp.final_stage && is_mhd && StellarWindFeedback) {
     g->ReduceWindBoundary();
   }
 
@@ -789,6 +1030,71 @@ int run_single_grid_cpu(grid *g, const RkStageParams &sp, int level, int nsub,
                 dU_ptrs[sp.eq.iBy][n] += S.dby * gd.dt;
                 dU_ptrs[sp.eq.iBz][n] += S.dbz * gd.dt;
                 dU_ptrs[sp.eq.iEtot][n] += S.dUtot * gd.dt;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  /* Optional a posteriori First-Order Flux Correction (Clain et al. 2011; Dumbser et al. 2014). */
+  if (sp.use_fofc != 0 && sp.fallback == 0) {
+    int any_troubled = 0;
+    std::int32_t *troubled =
+        sc.alloc_zeroed<std::int32_t>(static_cast<std::size_t>(gd.active_size));
+    for (int k = gd.start[2]; k <= gd.end[2]; ++k) {
+      for (int j = gd.start[1]; j <= gd.end[1]; ++j) {
+        for (int i = gd.start[0]; i <= gd.end[0]; ++i) {
+          const std::size_t ig =
+              (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd.dims[1]) +
+               static_cast<std::size_t>(j)) *
+                  static_cast<std::size_t>(gd.dims[0]) +
+              static_cast<std::size_t>(i);
+          const std::size_t aidx = static_cast<std::size_t>(
+              (i - gd.start[0]) + act_x * ((j - gd.start[1]) + act_y * (k - gd.start[2])));
+          const int t = check_fofc_cell(gd, ig, aidx, sp, dU_buf);
+          troubled[aidx] = t;
+          any_troubled |= t;
+        }
+      }
+    }
+    if (any_troubled != 0) {
+      RkStageParams sp_lo = sp;
+      sp_lo.fallback = 1;
+      sp_lo.recon = ZERO;
+      sp_lo.riemann = LLF;
+      sp_lo.use_transverse_lap = 0;
+      sp_lo.use_char_proj = 0;
+      for (int axis = 0; axis < gd.rank; ++axis) {
+        const int t1_a = (axis + 1) % 3;
+        const int t2_a = (axis + 2) % 3;
+        const int nt1 = gd.active[t1_a];
+        const int nt2 = gd.active[t2_a];
+        const int n_faces = gd.active[axis] + 1;
+        for (int o2 = 0; o2 < nt2; ++o2) {
+          for (int o1 = 0; o1 < nt1; ++o1) {
+            const int t1 = gd.start[t1_a] + o1;
+            const int t2 = gd.start[t2_a] + o2;
+            for (int f_idx = 0; f_idx < n_faces; ++f_idx) {
+              int cl[3] = {0, 0, 0};
+              cl[axis] = f_idx - 1;
+              cl[t1_a] = o1;
+              cl[t2_a] = o2;
+              int cr[3] = {cl[0], cl[1], cl[2]};
+              cr[axis] = f_idx;
+              const bool tl =
+                  (f_idx > 0) &&
+                  (troubled[static_cast<std::size_t>(cl[0] + act_x * (cl[1] + act_y * cl[2]))] !=
+                   0);
+              const bool tr =
+                  (f_idx < gd.active[axis]) &&
+                  (troubled[static_cast<std::size_t>(cr[0] + act_x * (cr[1] + act_y * cr[2]))] !=
+                   0);
+              if (tl || tr) {
+                const RkSubgridFaceDesc *sfd =
+                    subfaces[axis].empty() ? nullptr : subfaces[axis].data();
+                apply_fofc_face_delta(gd, sp, sp_lo, axis, f_idx, t1, t2, dU_buf, sfd);
               }
             }
           }
@@ -1132,13 +1438,18 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
     return true;
   }
 
-  const RkStageParams sp = build_stage_params(stage, fallback, grids[0]->ReturnTime(),
-                                              grids[0]->ReturnPPMFlatteningParameter(),
-                                              grids[0]->ReturnPPMSteepeningParameter());
+  const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
+  const FLOAT ref_time = grids[0]->ReturnTime() + stage_when * grids[0]->ReturnTimeStep();
+  const RkStageParams sp =
+      build_stage_params(stage, fallback, ref_time, grids[0]->ReturnPPMFlatteningParameter(),
+                         grids[0]->ReturnPPMSteepeningParameter());
   sess.stage_params = sp;
   sess.level = level;
   sess.stage = stage;
-  sess.stencil_r = (sp.recon == PPM) ? 4 : 2;
+  sess.stencil_r = (sp.recon == PPM || sp.recon == WENO5 || sp.recon == PPM5 ||
+                    sp.use_transverse_lap != 0 || sp.use_fofc != 0)
+                       ? 4
+                       : ((sp.recon == WENO3) ? 3 : ((sp.recon == PLM) ? 2 : 1));
   sess.num_grids = ngrids;
 
   sess.h_descs.resize(static_cast<std::size_t>(ngrids));
@@ -1272,6 +1583,107 @@ int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *co
 
   int any_fail = 0;
   std::vector<std::int32_t> grid_fail(static_cast<std::size_t>(sess.num_grids), 0);
+  if (sess.stage_params.use_fofc != 0 && fallback == 0 && sess.total_active_cells > 0) {
+    const std::size_t mask_bytes = sess.total_active_cells * sizeof(std::int32_t);
+    std::int32_t *d_mask =
+        static_cast<std::int32_t *>(enzo::device_pool::alloc_device_slab(mask_bytes));
+    if (d_mask == nullptr) {
+      sess.release();
+      return FAIL;
+    }
+    {
+      const int dev = enzo::target::target_device();
+      const int ng = sess.num_grids;
+      const std::uint8_t *d_meta_b = static_cast<const std::uint8_t *>(sess.d_meta);
+      const RkStageParams *d_sp =
+          reinterpret_cast<const RkStageParams *>(d_meta_b + sess.off_params);
+      const RkGridDesc *d_descs = reinterpret_cast<const RkGridDesc *>(d_meta_b + sess.off_descs);
+      const std::size_t *d_du_offs =
+          reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_du_offs);
+      Real *d_du = sess.d_du;
+      const std::size_t total_ac = sess.total_active_cells;
+      int any_troubled = 0;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_mask) reduction(| : any_troubled)
+      for (std::size_t idx = 0; idx < total_ac; ++idx) {
+        const int g = find_segment_rk(d_du_offs, ng, idx);
+        const RkGridDesc &gd = d_descs[g];
+        const std::size_t aidx = idx - gd.active_cell_offset;
+        const int ax = gd.active[0];
+        const int ay = gd.active[1];
+        const int ak = static_cast<int>(aidx / static_cast<std::size_t>(ax * ay));
+        const int rem = static_cast<int>(aidx - static_cast<std::size_t>(ak) * ax * ay);
+        const int aj = rem / ax;
+        const int ai = rem - aj * ax;
+        const std::size_t ig =
+            (static_cast<std::size_t>(gd.start[2] + ak) * static_cast<std::size_t>(gd.dims[1]) +
+             static_cast<std::size_t>(gd.start[1] + aj)) *
+                static_cast<std::size_t>(gd.dims[0]) +
+            static_cast<std::size_t>(gd.start[0] + ai);
+        const int t = check_fofc_cell(gd, ig, aidx, *d_sp, d_du);
+        d_mask[idx] = t;
+        any_troubled |= t;
+      }
+      if (any_troubled != 0) {
+        RkStageParams sp_lo = sess.stage_params;
+        sp_lo.fallback = 1;
+        sp_lo.recon = ZERO;
+        sp_lo.riemann = LLF;
+        sp_lo.use_transverse_lap = 0;
+        sp_lo.use_char_proj = 0;
+        const std::size_t *d_flux_offs =
+            reinterpret_cast<const std::size_t *>(d_meta_b + sess.off_flux_offs);
+        const std::size_t total_fc = sess.total_flux_cells;
+        for (int axis = 0; axis < max_rank; ++axis) {
+          const bool has_sfd = (sess.stage_params.flux_correction && sess.num_subfaces[axis] > 0);
+          const RkSubgridFaceDesc *d_sfd = reinterpret_cast<const RkSubgridFaceDesc *>(
+              has_sfd ? (d_meta_b + sess.off_subfaces[axis]) : d_meta_b);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_sp, d_descs, d_flux_offs, d_du, d_mask, d_sfd) firstprivate(sp_lo, has_sfd)
+          for (std::size_t idx = 0; idx < total_fc; ++idx) {
+            const int g = find_segment_rk(d_flux_offs, ng, idx);
+            const RkGridDesc &gd = d_descs[g];
+            if (axis >= gd.rank) {
+              continue;
+            }
+            const std::size_t local = idx - gd.flux_cell_offset;
+            const int fx0 = gd.flux_dims[0];
+            const int fx1 = gd.flux_dims[1];
+            const int fc2 = static_cast<int>(local / static_cast<std::size_t>(fx0 * fx1));
+            const int rem = static_cast<int>(local - static_cast<std::size_t>(fc2) * fx0 * fx1);
+            const int fc1 = rem / fx0;
+            const int fc0 = rem - fc1 * fx0;
+            const int fcoords[3] = {fc0, fc1, fc2};
+            const int t1_a = (axis + 1) % 3;
+            const int t2_a = (axis + 2) % 3;
+            if (fcoords[t1_a] >= gd.active[t1_a] || fcoords[t2_a] >= gd.active[t2_a]) {
+              continue;
+            }
+            const int f_idx = fcoords[axis];
+            const int ax = gd.active[0];
+            const int ay = gd.active[1];
+            int cl[3] = {fc0, fc1, fc2};
+            cl[axis] = f_idx - 1;
+            int cr[3] = {fc0, fc1, fc2};
+            const bool tl =
+                (f_idx > 0) &&
+                (d_mask[gd.active_cell_offset +
+                        static_cast<std::size_t>(cl[0] + ax * (cl[1] + ay * cl[2]))] != 0);
+            const bool tr =
+                (f_idx < gd.active[axis]) &&
+                (d_mask[gd.active_cell_offset +
+                        static_cast<std::size_t>(cr[0] + ax * (cr[1] + ay * cr[2]))] != 0);
+            if (tl || tr) {
+              apply_fofc_face_delta(gd, *d_sp, sp_lo, axis, f_idx, gd.start[t1_a] + fcoords[t1_a],
+                                    gd.start[t2_a] + fcoords[t2_a], d_du,
+                                    has_sfd ? d_sfd : nullptr);
+            }
+          }
+        }
+      }
+      enzo::device_pool::free_device_slab(d_mask, mask_bytes);
+    }
+  }
   launch_gpu_rk_update_and_check(sess, &any_fail, grid_fail.data());
 
   if (any_fail != 0) {
@@ -1362,9 +1774,10 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
   }
 
   const bool is_mhd = (HydroMethod == MHD_RK);
-  [[maybe_unused]] const bool force_cpu = (UseSGSModel != 0) ||
-                                          (is_mhd && UseMagneticSupernovaFeedback != 0) ||
-                                          (is_mhd && stage == 1 && StellarWindFeedback != 0);
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  [[maybe_unused]] const bool force_cpu =
+      (UseSGSModel != 0) || (is_mhd && UseMagneticSupernovaFeedback != 0) ||
+      (is_mhd && stage == final_stage && StellarWindFeedback != 0);
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (enzo::target::gpu_active() && !force_cpu) {
@@ -1373,7 +1786,8 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
       const int rc =
           enzo::rk::run_gpu_subbatch(loc_grids.data(), loc_nsub.data(), loc_sflux.data(), nloc,
                                      level, stage, /*fallback=*/0, mode, dep_tok, session_ptr);
-      if (rc == SUCCESS && stage == 1 && mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate) {
+      if (rc == SUCCESS && stage == final_stage &&
+          mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate) {
         enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, true);
       }
       return rc;
@@ -1414,7 +1828,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
       }
       start = end;
     }
-    if (stage == 1) {
+    if (stage == final_stage) {
       enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, true);
     }
     return SUCCESS;
@@ -1423,7 +1837,8 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
 
   /* ---------- CPU OpenMP Path (single-source RkKernels.h) ---------- */
   const int nloc = static_cast<int>(loc_grids.size());
-  const FLOAT ref_time = loc_grids[0]->ReturnTime();
+  const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
+  const FLOAT ref_time = loc_grids[0]->ReturnTime() + stage_when * loc_grids[0]->ReturnTimeStep();
   const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
       stage, /*fallback=*/0, ref_time, loc_grids[0]->PPMFlatteningParameter,
       loc_grids[0]->PPMSteepeningParameter);
@@ -1455,7 +1870,7 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
   if (any_cpu_fail != 0) {
     return FAIL;
   }
-  if (stage == 1) {
+  if (stage == final_stage) {
     enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, false);
   }
   return SUCCESS;

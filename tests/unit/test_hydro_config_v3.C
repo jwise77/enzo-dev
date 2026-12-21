@@ -144,13 +144,25 @@ void TestValidateSolverConfig() {
   bad_cr.dual_energy = 0;
   CheckTrue(!ValidateSolverConfig(bad_cr).ok, "MHD_RK CR without DE must fail");
 
-  /* Reserved higher-order IDs must emit explicit errors. */
-  for (int r : {WENO3, WENO5, PPM5, MP5}) {
+  /* PR 6A unlocked higher-order RK reconstructions & SSPRK3. */
+  for (int r : {WENO3, WENO5, PPM5}) {
+    SolverConfigInput ho = hdrk_ok;
+    ho.recon = r;
+    ho.time_stepping = 3;
+    CheckTrue(ValidateSolverConfig(ho).ok, "HD_RK WENO3/WENO5/PPM5 + SSPRK3 must be valid");
+    SolverConfigInput hom = mhdrk_ok;
+    hom.recon = r;
+    hom.time_stepping = 3;
+    CheckTrue(ValidateSolverConfig(hom).ok, "MHD_RK WENO3/WENO5/PPM5 + SSPRK3 must be valid");
+  }
+
+  /* Remaining reserved IDs must still emit explicit errors. */
+  {
     SolverConfigInput res = hdrk_ok;
-    res.recon = r;
+    res.recon = MP5;
     auto vr = ValidateSolverConfig(res);
     CheckTrue(!vr.ok && vr.message.find("reserved") != std::string::npos,
-              "Reserved recon must fail with reserved message");
+              "Reserved MP5 must fail with reserved message");
   }
   {
     SolverConfigInput res = hdrk_ok;
@@ -161,11 +173,6 @@ void TestValidateSolverConfig() {
     SolverConfigInput res = hdrk_ok;
     res.interp = FourthOrderPPM5;
     CheckTrue(!ValidateSolverConfig(res).ok, "Reserved FourthOrderPPM5 must fail");
-  }
-  {
-    SolverConfigInput res = hdrk_ok;
-    res.time_stepping = 3;
-    CheckTrue(!ValidateSolverConfig(res).ok, "Reserved SSPRK3 must fail");
   }
 }
 

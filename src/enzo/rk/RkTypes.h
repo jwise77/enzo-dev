@@ -101,15 +101,56 @@ inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, boo
   return eq;
 }
 
+/* In-place 2-slab SSP-RK stage weights (Gottlieb, Shu & Tadmor 2001):
+   U^{next} = c1 * U^n + (1 - c1) * U^{(s)} + c2 * dt * L(U^{(s)})
+   SubgridFluxes += flux_coef * dt * F(U^{(s)})
+   when = gravity evaluation abscissa in [0, 1]. */
+struct RkStageWeights {
+  Real c1 = Real(1.0);
+  Real c2 = Real(1.0);
+  Real flux_coef = Real(0.5);
+  FLOAT when = FLOAT(0.0);
+  int final_stage = 1;
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+inline constexpr RkStageWeights rk_stage_weights(int time_stepping, int stage) noexcept {
+  if (time_stepping == 3) {
+    /* Shu-Osher 3-stage, 3rd-order SSP-RK3 (flux weights: 1/6, 1/6, 2/3). */
+    if (stage == 0) {
+      return {Real(1.0), Real(1.0), Real(1.0 / 6.0), FLOAT(0.0), 2};
+    }
+    if (stage == 1) {
+      return {Real(0.75), Real(0.25), Real(1.0 / 6.0), FLOAT(1.0), 2};
+    }
+    return {Real(1.0 / 3.0), Real(2.0 / 3.0), Real(2.0 / 3.0), FLOAT(0.5), 2};
+  }
+  if (time_stepping == 1) {
+    return {Real(1.0), Real(1.0), Real(1.0), FLOAT(0.0), 0};
+  }
+  /* Default: 2-stage SSP-RK2 (Heun). */
+  if (stage == 0) {
+    return {Real(1.0), Real(1.0), Real(0.5), FLOAT(0.0), 1};
+  }
+  return {Real(0.5), Real(0.5), Real(0.5), FLOAT(0.5), 1};
+}
+ENZO_END_DECLARE_TARGET
+
 struct RkStageParams {
   RkEqLayout eq{};
   enzo::eos::Params eos_p{};
-  int stage = 0;          /* 0 = 1st step, 1 = 2nd step */
-  int recon = PLM;        /* typedefs.h enum: PLM, PPM, ZERO */
-  int cons_plm = 0;       /* ConservativeReconstruction modifier for MHD_RK PLM */
-  int riemann = HLL;      /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
-  int ppm_flattening = 1; /* MetaData.PPMFlatteningParameter */
-  int ppm_steepening = 1; /* MetaData.PPMSteepeningParameter */
+  int time_stepping = 2; /* 1 = Euler, 2 = SSP-RK2, 3 = SSP-RK3 */
+  int stage = 0;         /* 0 .. final_stage */
+  int final_stage = 1;
+  int recon = PLM;            /* typedefs.h enum: PLM, PPM, WENO3, WENO5, ZERO, PPM5 */
+  int cons_plm = 0;           /* ConservativeReconstruction modifier for MHD_RK PLM */
+  int riemann = HLL;          /* typedefs.h enum: HLL, LLF, HLLC, HLLD */
+  int ppm_flattening = 1;     /* MetaData.PPMFlatteningParameter */
+  int ppm_steepening = 1;     /* MetaData.PPMSteepeningParameter */
+  int use_char_proj = 0;      /* HPCharacteristicProjection (5/7+2-wave) */
+  int use_transverse_lap = 0; /* HPUseTransverseLaplacian (4th-order FV) */
+  int use_fofc = 0;           /* HPUseFOFC (a posteriori first-order flux correction) */
+  int use_shock_flat = 1;     /* HPUseShockFlattening (CW84 flattening for PPM5) */
   int coordinate = Cartesian;
   int comoving = 0;
   int flux_correction = 1;
@@ -131,6 +172,7 @@ struct RkStageParams {
   Real theta_limiter = Real(1.5);
   Real small_rho = Real(1.0e-20);
   Real small_t = Real(1.0);
+  Real p_floor = Real(1.0e-20);
   Real mu = Real(0.6);
   Real emin = Real(0.0);
   Real de_eta1 = Real(1.0e-3);
@@ -203,6 +245,7 @@ struct RkSubgridFaceDesc {
   int fdim[3] = {1, 1, 1};
   int face_size = 1;
   int right_flux_offset = 0;
+  int right_axis_idx = 0;
   int nbf = 0;
   Real dtdx = Real(0.0);
   Real *left_base = nullptr;

@@ -983,6 +983,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "ConservativeReconstruction", ConservativeReconstruction);
   enzo::write_param(fptr, "ReconstructionMethod", ReconstructionMethod);
   enzo::write_param(fptr, "TimeStepping", TimeStepping);
+  enzo::hp::WriteHPParams(fptr, HPParams);
   enzo::write_param(fptr, "UsePhysicalUnit", UsePhysicalUnit);
   enzo::write_param(fptr, "UseViscosity", UseViscosity);
   enzo::write_param(fptr, "ViscosityCoefficient", ViscosityCoefficient);

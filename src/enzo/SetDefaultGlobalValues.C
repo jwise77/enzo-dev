@@ -818,6 +818,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ReconstructionMethod = INT_UNDEFINED;
   ConservativeReconstruction = 0;
   TimeStepping = 2;  // SSP-RK2 default
+  enzo::hp::SetDefaultHPParams(HPParams);
   EOSType = 0;
   EOSCriticalDensity = 1e-13;
   EOSGamma = 1.667;

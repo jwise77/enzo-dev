@@ -21,6 +21,7 @@
 #define GLOBAL_DATA_DEFINED__
 
 #include <stdio.h>
+#include "HPRefinementParameters.h"
 #ifdef MEMORY_POOL
 namespace MPool {
 class MemoryPool;
@@ -878,6 +879,7 @@ EXTERN int RiemannSolverFallback;
 EXTERN int RiemannSolver;
 EXTERN int ConservativeReconstruction;
 EXTERN int TimeStepping;
+EXTERN enzo::hp::HPRefinementParams HPParams;
 EXTERN int EOSType;
 EXTERN Real EOSCriticalDensity;
 EXTERN Real EOSGamma;

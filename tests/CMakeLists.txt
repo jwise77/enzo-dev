@@ -210,6 +210,12 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
 endif()
 
 enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
+enzo_add_unit_test(test_hp_reconstruction unit/test_hp_reconstruction.C)
+enzo_add_unit_test(test_hp_transverse_and_ssprk3 unit/test_hp_transverse_and_ssprk3.C)
+target_sources(test_hp_transverse_and_ssprk3 PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
+    ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
+)
 
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)

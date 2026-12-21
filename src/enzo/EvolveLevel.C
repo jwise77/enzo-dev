@@ -730,9 +730,10 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
 
       /* ------------------------------------------------------- */
-      /* Unified Euler (1-stage) and Runge-Kutta (2-stage) hydro evolution. */
+      /* Unified Euler (1-stage) and Runge-Kutta (2-stage RK2 / 3-stage SSPRK3) evolution. */
 
-      const int num_hydro_stages = IsRungeKuttaHydro(HydroMethod) ? 2 : 1;
+      const int num_hydro_stages =
+          IsRungeKuttaHydro(HydroMethod) ? ((TimeStepping == 3) ? 3 : 2) : 1;
       for (int stage = 0; stage < num_hydro_stages; ++stage) {
         if (stage == 0) {
           enzo::level::LevelPipeline::ComputeLevelGravity(Grids, HydroGridOrder, NumberOfGrids,

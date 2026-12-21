@@ -1069,6 +1069,7 @@ set(ENZO_CORE_SOURCES
     MHDTurbulenceInitialize.C
     MHDDecayingRandomFieldInitialize.C
     SuperNovaSeedField.C
+    HPRefinementParameters.C
     rk/Grid_RK2Entrypoints.C
     rk/Grid_SolveRK2_Batch.C
     rk/Grid_NonIdealMHD_Device.C

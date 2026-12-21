@@ -1130,6 +1130,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
     ret += enzo::read_param(line, "ReconstructionMethod", ReconstructionMethod);
     ret += enzo::read_param(line, "TimeStepping", TimeStepping);
+    if (enzo::hp::ReadHPParamLine(line, HPParams)) {
+      ret++;
+    }
     if (enzo::read_param(line, "MixSpeciesAndColors", legacy_discard_int) == 1) {
       deprecations.record(enzo::hydro::DeprecatedParamId::kMixSpeciesAndColors);
       ret++;
@@ -1616,6 +1619,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ENZO_VFAIL("{}", vr.message);
     }
   }
+
+  enzo::hp::ValidateAndNormalizeHPParams(HPParams, NumberOfGhostZones, HydroMethod,
+                                         ReconstructionMethod);
 
   MaxVelocityIndex = enzo::hydro::expected_velocity_count(HydroMethod, MetaData.TopGridRank,
                                                           ShearingBoxProblemType != 0);

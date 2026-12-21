@@ -640,8 +640,12 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     return SUCCESS;
   }
 
-  /* Stage 1: check eligibility for solver-agnostic target nowait halo overlap. */
-  RK2SecondStepBaryonDeposit = 1;
+  /* Stage > 0: check eligibility for solver-agnostic target nowait halo overlap.
+     Only RK2 stage 1 uses OldBaryonField midpoint averaging in DepositBaryons; reset on exit. */
+  struct RK2DepositGuard {
+    RK2DepositGuard(int ts, int st) { RK2SecondStepBaryonDeposit = (ts == 2 && st == 1) ? 1 : 0; }
+    ~RK2DepositGuard() { RK2SecondStepBaryonDeposit = 0; }
+  } rk2_deposit_guard(TimeStepping, stage);
   bool has_reflecting_bc = false;
   for (int dim = 0; dim < MetaData->TopGridRank; ++dim) {
     if (MetaData->LeftFaceBoundaryCondition[dim] == reflecting ||
@@ -685,7 +689,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
     enzo::rk::RkOverlapSession rk_sess;
     std::uint8_t interior_dep_tok = 0;
-    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
                              loc_sflux.data(),
                              static_cast<int>(enzo::rk::RkRegionMode::kInteriorOnly),
                              &interior_dep_tok, &rk_sess) == FAIL) {
@@ -695,7 +699,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     if (halo_sess.finish() == FAIL) {
       return FAIL;
     }
-    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+    if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
                              loc_sflux.data(),
                              static_cast<int>(enzo::rk::RkRegionMode::kBoundaryAndUpdate),
                              &interior_dep_tok, &rk_sess) == FAIL) {
@@ -713,7 +717,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
 #endif
     if (need_stage1_grav) {
-      FLOAT When = 0.5;
+      const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
 #ifdef FAST_SIB
       if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) == FAIL) {
         return FAIL;
@@ -741,7 +745,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
 #endif
     }
     if (nloc > 0) {
-      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, /*stage=*/1, level, loc_nsub.data(),
+      if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
                                loc_sflux.data(), static_cast<int>(enzo::rk::RkRegionMode::kFull),
                                nullptr, nullptr) == FAIL) {
         return FAIL;
@@ -749,7 +753,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
 
-  if (nloc > 0) {
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  if (nloc > 0 && stage == final_stage) {
     if (HydroMethod == MHD_RK) {
       if (UseAmbipolarDiffusion &&
           grid::AddAmbipolarDiffusionBatch(loc_grids.data(), nloc) == FAIL) {
