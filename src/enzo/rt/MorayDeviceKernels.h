@@ -194,13 +194,11 @@ struct MorayStepParams {
   enzo::Coord TransportEndTime = enzo::Coord(0);
   enzo::Coord WalkEndTime = enzo::Coord(0);
   enzo::Coord SplitWithinRadius = enzo::Coord(2);
-  enzo::Real PhotonEscapeRadius[3] = {0, 0, 0};
   enzo::Coord DomainLeftEdge[3] = {0, 0, 0};
   enzo::Coord DomainRightEdge[3] = {1, 1, 1};
   enzo::Real DomainWidth[3] = {1, 1, 1};
   double rp_unit_denom = 1.0;
   enzo::Real RadiationPressureScale = enzo::Real(1);
-  enzo::Real RadiativeTransferPhotonEscapeRadius = enzo::Real(0);
   enzo::Coord RadiativeTransferPhotonMergeRadius = enzo::Coord(0);
   enzo::Real RadiativeTransferFluxBackgroundLimit = enzo::Real(0);
   enzo::Real kphHI_bg = enzo::Real(0);
@@ -246,13 +244,6 @@ ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
 }
 
 ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept {
-#ifdef _OPENMP
-#pragma omp atomic update
-#endif
-  *dst += val;
-}
-
-ENZO_MORAY_INLINE void DeviceAtomicAddDouble(double *dst, double val) noexcept {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -1318,13 +1309,13 @@ inline void RunMorayWavefrontGeneralDevice(
     PhotonSoAConstView cur_v, PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v,
     std::int32_t remote_cap, PhotonSoAView finished_v, std::int32_t finished_cap,
     PhotonSoAView paused_v, std::int32_t paused_cap, std::int32_t *d_counters,
-    std::uint8_t *d_grid_touched, std::uint8_t *d_kdiss_touched, double *d_escaped) {
+    std::uint8_t *d_grid_touched, std::uint8_t *d_kdiss_touched) {
   if (n_active <= 0)
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched, d_escaped)
+    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic, 4)
 #endif
@@ -1588,14 +1579,6 @@ inline void RunMorayWavefrontGeneralDevice(
             ddr *= frac;
             cdt *= frac;
             PauseMe = true;
-          }
-
-          if (prm.RadiativeTransferPhotonEscapeRadius > enzo::Real(0) && type == kPhotonHI) {
-            for (int ei = 0; ei < 3; ei++) {
-              if (s_face > prm.PhotonEscapeRadius[ei] && oldr < prm.PhotonEscapeRadius[ei]) {
-                DeviceAtomicAddDouble(&d_escaped[ei + 1], static_cast<double>(r_phot));
-              }
-            }
           }
 
           const enzo::Real sf2 =
@@ -1886,19 +1869,18 @@ inline void RunMorayWavefrontStepDevice(
     PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v, std::int32_t remote_cap,
     PhotonSoAView finished_v, std::int32_t finished_cap, PhotonSoAView paused_v,
     std::int32_t paused_cap, std::int32_t *d_counters, std::uint8_t *d_grid_touched,
-    std::uint8_t *d_kdiss_touched, double *d_escaped, bool hi_only_rays) {
+    std::uint8_t *d_kdiss_touched, bool hi_only_rays) {
   if (n_active <= 0)
     return;
   const bool fast_hi = hi_only_rays && prm_host.RadiativeTransferHydrogenOnly &&
-                       !prm_host.RadiativeTransferSourceClustering && !prm_host.RadiationPressure &&
-                       (prm_host.RadiativeTransferPhotonEscapeRadius <= enzo::Real(0));
+                       !prm_host.RadiativeTransferSourceClustering && !prm_host.RadiationPressure;
   if (fast_hi) {
     RunMorayWavefrontHIOnlyDevice(d_prm, d_grid_ctx, n_active, cur_v, nxt_v, next_cap, remote_v,
                                   remote_cap, finished_v, finished_cap, d_counters, d_grid_touched);
   } else {
     RunMorayWavefrontGeneralDevice(d_prm, d_grid_ctx, n_active, cur_v, nxt_v, next_cap, remote_v,
                                    remote_cap, finished_v, finished_cap, paused_v, paused_cap,
-                                   d_counters, d_grid_touched, d_kdiss_touched, d_escaped);
+                                   d_counters, d_grid_touched, d_kdiss_touched);
   }
 }
 

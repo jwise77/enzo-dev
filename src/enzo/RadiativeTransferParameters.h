@@ -32,10 +32,6 @@ EXTERN Real RadiativeTransferRaysPerCell;
 
 EXTERN int RadiativeTransferInitialHEALPixLevel;
 
-/* Base radius from which to measure photon escape fractions (kpc) */
-
-EXTERN Real RadiativeTransferPhotonEscapeRadius;
-
 /* Whether to use the interpolated densities (i.e. ray segment
    centers) for calculating the optical depth */
 

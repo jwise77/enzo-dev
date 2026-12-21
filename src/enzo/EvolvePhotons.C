@@ -364,9 +364,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     }
 #endif
 
-    for (i = 0; i < 4; i++)
-      EscapedPhotonCount[i] = 0.0;
-
     for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
       FieldsToInterpolate[i] = FALSE;
 
@@ -433,16 +430,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     TIMER_STOP("RayTracing");
     END_PERF(4);
 
-    /* Overlap EscapedPhotonCount reduction with DeletePhotonPackages / MoveFinishedPhotonsBack. */
-#ifdef USE_MPI
-    double global_esc_count[4] = {0.0, 0.0, 0.0, 0.0};
-    enzo::mpi::AsyncReduction<double> escaped_red;
-    if (RadiativeTransferPhotonEscapeRadius > 0) {
-      escaped_red.start_reduce(EscapedPhotonCount, global_esc_count, 4, MPI_SUM, ROOT_PROCESSOR,
-                               MPI_COMM_WORLD);
-    }
-#endif
-
     /* Move all finished photon packages back to their original place,
        PhotonPackages.  For the adaptive timestep, we don't carryover
        any photons to the next timestep. */
@@ -474,46 +461,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
     /* Wait for FieldsToInterpolate reduction launched right after Shine(). */
     fields_interp_red.wait();
-
-    /* If we're keeping track of photon escape fractions on multiple
-       processors, collect photon counts from all processors */
-
-    FILE *fptr;
-
-    if (RadiativeTransferPhotonEscapeRadius > 0) {
-#ifdef USE_MPI
-      escaped_red.wait();
-      for (i = 0; i < 4; i++)
-        EscapedPhotonCount[i] = global_esc_count[i];
-#endif
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        /* Open f_esc file for writing */
-
-        if (TotalEscapedPhotonCount[0] <= 0) {
-          if ((fptr = fopen(PhotonEscapeFilename, "w")) == NULL) {
-            ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
-          }
-          enzo::print(fptr, "# Time TotalPhotons fesc(0.5rvir) fesc(rvir) fesc(2rvir)\n");
-        } else {
-          if ((fptr = fopen(PhotonEscapeFilename, "a")) == NULL) {
-            ENZO_VFAIL("Error opening file {}\n", PhotonEscapeFilename)
-          }
-        }
-
-        for (i = 0; i < 4; i++)
-          TotalEscapedPhotonCount[i] += EscapedPhotonCount[i];
-
-        enzo::print(fptr, "{} {:g} {:g} {:g} {:g}\n", enzo::full_prec(PhotonTime),
-                    TotalEscapedPhotonCount[0],
-                    TotalEscapedPhotonCount[1] / TotalEscapedPhotonCount[0],
-                    TotalEscapedPhotonCount[2] / TotalEscapedPhotonCount[0],
-                    TotalEscapedPhotonCount[3] / TotalEscapedPhotonCount[0]);
-
-        fclose(fptr);
-
-      }  // ENDIF ROOT_PROCESSOR
-
-    }  // ENDIF RTPhotonEscapeRadius
 
     PhotonTime += dtPhoton;
 

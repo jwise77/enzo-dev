@@ -99,9 +99,6 @@ int grid::Shine(RadiationSourceEntry *RadiationSource) {
     const Real photons_per_package =
         RampPercent * RS->Luminosity * RS->SED[ebin] * dtPhoton / Real(BasePackages);
 
-    if (ebin == 0)
-      EscapedPhotonCount[0] += photons_per_package * BasePackages;
-
     std::int32_t this_type = 0;
     if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
       this_type = IR;

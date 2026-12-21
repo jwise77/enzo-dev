@@ -220,7 +220,6 @@ struct ThrRTState {
   std::vector<std::pair<PhotonRaySlot, int>> paused_out;
   std::vector<std::pair<PhotonRaySlot, int>> finished_out;
   std::vector<RemotePhotonPacket> remote_out;
-  double escaped[4] = {0.0, 0.0, 0.0, 0.0};
   int err_flag = 0;
 
   void prepare_step(int ngrids) {
@@ -241,7 +240,6 @@ struct ThrRTState {
     paused_out.clear();
     finished_out.clear();
     remote_out.clear();
-    escaped[0] = escaped[1] = escaped[2] = escaped[3] = 0.0;
     err_flag = 0;
   }
 
@@ -717,11 +715,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   const FLOAT SplitWithinRadius = (RadiativeTransferSplitPhotonRadius > 0)
                                       ? RadiativeTransferSplitPhotonRadius * (kpc_cm / LengthUnits)
                                       : FLOAT(2.0);
-  const Real EscapeRadiusFractions[3] = {0.5, 1.0, 2.0};
-  Real PhotonEscapeRadius[3];
-  for (int i = 0; i < 3; i++)
-    PhotonEscapeRadius[i] =
-        EscapeRadiusFractions[i] * RadiativeTransferPhotonEscapeRadius * (kpc_cm / LengthUnits);
   Real DomainWidth[MAX_DIMENSION];
   for (int dim = 0; dim < MAX_DIMENSION; dim++)
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
@@ -1001,14 +994,12 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     prm.WalkEndTime = WalkEndTime;
     prm.SplitWithinRadius = SplitWithinRadius;
     for (int d = 0; d < 3; d++) {
-      prm.PhotonEscapeRadius[d] = PhotonEscapeRadius[d];
       prm.DomainLeftEdge[d] = DomainLeftEdge[d];
       prm.DomainRightEdge[d] = DomainRightEdge[d];
       prm.DomainWidth[d] = DomainWidth[d];
     }
     prm.rp_unit_denom = rp_unit_denom;
     prm.RadiationPressureScale = RadiationPressureScale;
-    prm.RadiativeTransferPhotonEscapeRadius = RadiativeTransferPhotonEscapeRadius;
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
     prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
     prm.kphHI_bg = RateData.k24;
@@ -1430,19 +1421,17 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *d_prm = meta_pack.device_ptr(sl_prm);
     auto *d_grid_ctx = meta_pack.device_ptr(sl_dctx);
 
-    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N], escaped[4]) in 1 pinned staging slab
+    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N]) in 1 pinned staging slab
     enzo::staging::StagingPack ctrl_pack;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
     const auto sl_gt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_kt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
-    const auto sl_esc = ctrl_pack.reserve<double>(4);
     ctrl_pack.allocate();
     std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
     ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     auto *d_counters = ctrl_pack.device_ptr(sl_cnt);
     auto *d_grid_touched = ctrl_pack.device_ptr(sl_gt);
     auto *d_kdiss_touched = ctrl_pack.device_ptr(sl_kt);
-    auto *d_escaped = ctrl_pack.device_ptr(sl_esc);
 
     // Persistent GPU photon queues (reused across RT steps; intentionally no static destructor
     // touching device_pool at process exit, matching SubgridMarkerDeviceCache).
@@ -1657,7 +1646,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
                 static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
                 d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
-                d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
+                d_grid_touched, d_kdiss_touched, hi_only_rays);
 
             ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
             const std::int32_t *h_cnt = h_cnt_pinned;
@@ -1697,7 +1686,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
-                  d_grid_touched, d_kdiss_touched, d_escaped, hi_only_rays);
+                  d_grid_touched, d_kdiss_touched, hi_only_rays);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;
@@ -1798,16 +1787,12 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       break;
     }
 
-    // 7. Single coalesced pinned D2H readback of control flags & escaped counts (1 PCIe call)
+    // 7. Single coalesced pinned D2H readback of control flags (1 PCIe call)
     ctrl_pack.download_slice(
         enzo::staging::Slice<std::uint8_t>{0, ctrl_pack.total_bytes(), ctrl_pack.total_bytes()}, 0,
         enzo::target::FieldGroupIndex::kCount);
     const auto *h_gt = ctrl_pack.host_ptr(sl_gt);
     const auto *h_kt = ctrl_pack.host_ptr(sl_kt);
-    const auto *h_esc = ctrl_pack.host_ptr(sl_esc);
-
-    for (int ei = 1; ei < 4; ei++)
-      EscapedPhotonCount[ei] += h_esc[ei];
 
     std::vector<enzo_rt::IfrontReduceSlot> if_slots;
     for (int fid = 0; fid < total_grids; fid++) {
@@ -2307,14 +2292,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                         PauseMe = true;
                       }
 
-                      if (RadiativeTransferPhotonEscapeRadius > 0 && type == iHI) {
-                        for (int ei = 0; ei < 3; ei++) {
-                          if (s_face > PhotonEscapeRadius[ei] && oldr < PhotonEscapeRadius[ei]) {
-                            thr.escaped[ei + 1] += cur_ray.Photons;
-                          }
-                        }
-                      }
-
 #ifdef GEO_CORRECTION
                       const Real slice_factor2 = enzo_rt::DeviceEvalGeoCorrection(
                           oldr, ddr, s_face, s0[0], s0[1], s0[2], rd.u[0], rd.u[1], rd.u[2],
@@ -2747,8 +2724,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
   for (int t = 0; t < rt_max_t; t++) {
     ThrRTState &ts = g_thr_states[t];
-    for (int ei = 1; ei < 4; ei++)
-      EscapedPhotonCount[ei] += ts.escaped[ei];
     for (int fid : ts.direct_touched_fids) {
       grid_ctx[fid].g->HasRadiation = TRUE;
       grid_ctx[fid].g->RTFieldsDirty = TRUE;

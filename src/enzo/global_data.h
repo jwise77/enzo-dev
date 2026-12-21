@@ -1010,14 +1010,6 @@ EXTERN RadiationSourceEntry *GlobalRadiationSources;
 EXTERN SuperSourceEntry *SourceClusteringTree;
 EXTERN SuperSourceEntry *OldSourceClusteringTree;
 
-/* [0]: Emitted photons
-   [1]: escaped past 0.5 RadiativeTransferPhotonEscapeRadius
-   [2]:              1.0           -"-
-   [3]:              2.0           -"-
-*/
-EXTERN double EscapedPhotonCount[4];
-EXTERN double TotalEscapedPhotonCount[4];
-EXTERN char *PhotonEscapeFilename;
 EXTERN int FieldsToInterpolate[MAX_NUMBER_OF_BARYON_FIELDS];
 
 #include "RadiativeTransferSpectrumTable.h"

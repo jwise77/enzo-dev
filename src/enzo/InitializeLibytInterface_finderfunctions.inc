@@ -397,10 +397,6 @@ enzo::set_libyt_user_param("RadiativeTransfer", 1, &RadiativeTransfer);
 enzo::set_libyt_user_param("RadiativeTransferHydrogenOnly", 1, &RadiativeTransferHydrogenOnly);
 enzo::set_libyt_user_param("PhotonTime", 1, &PhotonTime);
 enzo::set_libyt_user_param("dtPhoton", 1, &dtPhoton);
-yt_set_UserParameterDouble("EscapedPhotonCount", 4, EscapedPhotonCount);
-yt_set_UserParameterDouble("TotalEscapedPhotonCount", 4, TotalEscapedPhotonCount);
-if (PhotonEscapeFilename)
-    yt_set_UserParameterString("PhotonEscapeFilename", PhotonEscapeFilename);
 enzo::set_libyt_user_param("FieldsToInterpolate", MAX_NUMBER_OF_BARYON_FIELDS, FieldsToInterpolate);
 enzo::set_libyt_user_param("LevelCycleCount", MAX_DEPTH_OF_HIERARCHY, LevelCycleCount);
 enzo::set_libyt_user_param("LevelSubCycleCount", MAX_DEPTH_OF_HIERARCHY, LevelSubCycleCount);

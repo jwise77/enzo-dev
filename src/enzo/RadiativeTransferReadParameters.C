@@ -28,8 +28,6 @@ extern "C" {
 #include "RadiationSource.h"
 
 int RadiativeTransferReadParameters(FILE *fptr) {
-  int i;
-
   char line[MAX_LINE_LENGTH], *dummy = new char[MAX_LINE_LENGTH];
   dummy[0] = 0;
 
@@ -39,11 +37,6 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiationPressureScale = 1.0;
   PhotonTime = 0;
   dtPhoton = FLOAT_UNDEFINED;
-  for (i = 0; i < 4; i++) {
-    EscapedPhotonCount[i] = 0.0;
-    TotalEscapedPhotonCount[i] = 0.0;
-  }
-  PhotonEscapeFilename = NULL;
   GlobalRadiationSources = new RadiationSourceEntry;
   GlobalRadiationSources->NextSource = NULL;
   GlobalRadiationSources->PreviousSource = NULL;
@@ -61,7 +54,6 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED;  // kpc
   RadiativeTransferRaysPerCell = 5.1;
   RadiativeTransferInitialHEALPixLevel = 3;
-  RadiativeTransferPhotonEscapeRadius = 0.0;  // kpc
   RadiativeTransferInterpolateField = FALSE;
   RadiativeTransferSourceClustering = FALSE;
   RadiativeTransferOpticallyThinSourceClustering = FALSE;
@@ -122,8 +114,16 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferTimestepVelocityLevel);
     ret += enzo::read_param(line, "RadiativeTransferInitialHEALPixLevel",
                             RadiativeTransferInitialHEALPixLevel);
-    ret += enzo::read_param(line, "RadiativeTransferPhotonEscapeRadius",
-                            RadiativeTransferPhotonEscapeRadius);
+    Real legacy_escape_radius = Real(0.0);
+    if (enzo::read_param(line, "RadiativeTransferPhotonEscapeRadius", legacy_escape_radius)) {
+      ret++;
+      if (legacy_escape_radius > Real(0.0) && MyProcessorNumber == ROOT_PROCESSOR) {
+        enzo::print(stderr,
+                    "Warning: RadiativeTransferPhotonEscapeRadius = {:g} has been removed "
+                    "(compute photon escape fractions in post-processing); ignoring.\n",
+                    legacy_escape_radius);
+      }
+    }
     ret += enzo::read_param(line, "RadiativeTransferInterpolateField",
                             RadiativeTransferInterpolateField);
     ret += enzo::read_param(line, "RadiativeTransferSourceClustering",

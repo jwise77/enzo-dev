@@ -699,8 +699,6 @@ int main(int argc, char **argv) {
             enzo::device_pool::alloc_device_slab(static_cast<std::size_t>(n_patches_x)));
         auto *d_kt = static_cast<std::uint8_t *>(
             enzo::device_pool::alloc_device_slab(static_cast<std::size_t>(n_patches_x)));
-        auto *d_esc =
-            static_cast<double *>(enzo::device_pool::alloc_device_slab(4 * sizeof(double)));
 
         enzo_rt::DevicePhotonQueue dq_cur, dq_nxt;
         dq_cur.upload_from_host(q_init, 0, q_init.size());
@@ -733,10 +731,10 @@ int main(int argc, char **argv) {
           cv.GridFlatID = dq_cur.d_view.GridFlatID;
 
           PhotonSoAView empty_v;
-          enzo_rt::RunMorayWavefrontStepDevice(
-              prm, d_prm, d_ctx, static_cast<std::int32_t>(n_act), cv, dq_nxt.d_view,
-              static_cast<std::int32_t>(dq_nxt.capacity), empty_v, 0, empty_v, 0, empty_v, 0, d_cnt,
-              d_gt, d_kt, d_esc, false);
+          enzo_rt::RunMorayWavefrontStepDevice(prm, d_prm, d_ctx, static_cast<std::int32_t>(n_act),
+                                               cv, dq_nxt.d_view,
+                                               static_cast<std::int32_t>(dq_nxt.capacity), empty_v,
+                                               0, empty_v, 0, empty_v, 0, d_cnt, d_gt, d_kt, false);
 
           std::int32_t h_cnt[enzo_rt::kNumCounters] = {0, 0, 0, 0, 0};
           enzo::device_pool::memcpy_d2h(h_cnt, d_cnt, sizeof(h_cnt), 0,
@@ -777,7 +775,6 @@ int main(int argc, char **argv) {
         }
         dq_cur.release();
         dq_nxt.release();
-        enzo::device_pool::free_device_slab(d_esc, 4 * sizeof(double));
         enzo::device_pool::free_device_slab(d_kt, static_cast<std::size_t>(n_patches_x));
         enzo::device_pool::free_device_slab(d_gt, static_cast<std::size_t>(n_patches_x));
         enzo::device_pool::free_device_slab(d_cnt, sizeof(h_zero));

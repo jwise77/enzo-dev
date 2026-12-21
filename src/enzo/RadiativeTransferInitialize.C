@@ -119,12 +119,6 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
 
   fclose(fptr);
 
-  if (RadiativeTransferPhotonEscapeRadius > 0) {
-    PhotonEscapeFilename = new char[80];
-    enzo::format_to_buf(PhotonEscapeFilename, 80, "fesc{:04d}.dat",
-                        static_cast<std::int32_t>(MetaData.DataDumpNumber - 1));
-  }
-
   // If FLD solver handles LW radiation, set solver type
   if (RadiativeTransferFLD == 1)
     ImplicitProblem = 2;

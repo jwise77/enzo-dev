@@ -53,8 +53,6 @@ int RadiativeTransferWriteParameters(FILE *fptr) {
                     RadiativeTransferTimestepVelocityLevel);
   enzo::write_param(fptr, "RadiativeTransferInitialHEALPixLevel",
                     RadiativeTransferInitialHEALPixLevel);
-  enzo::write_param(fptr, "RadiativeTransferPhotonEscapeRadius",
-                    RadiativeTransferPhotonEscapeRadius);
   enzo::write_param(fptr, "RadiativeTransferInterpolateField", RadiativeTransferInterpolateField);
   enzo::write_param(fptr, "RadiativeTransferSourceClustering", RadiativeTransferSourceClustering);
   enzo::write_param(fptr, "RadiativeTransferOpticallyThinSourceClustering",

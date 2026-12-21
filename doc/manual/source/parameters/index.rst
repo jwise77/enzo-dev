@@ -2948,12 +2948,10 @@ Radiative Transfer (Ray Tracing) Parameters
     When the flux of a photon package drops below a fraction (this
     parameter) of the background radiation field, the ray is deleted.
     Only used with ray merging.  Default: 0.01
-``RadiativeTransferPhotonEscapeRadius`` (external)
-    The number of photons that pass this distance from its source are
-    summed into the global variable ``EscapedPhotonCount[]``. This variable
-    also keeps track of the number of photons passing this radius
-    multiplied by 0.5, 1, and 2. Units are in kpc. Not used if set to
-    0. Default: 0.
+``RadiativeTransferPhotonEscapeRadius`` (retired)
+    Removed in Enzo 4.0; compute photon escape fractions in
+    post-processing. Legacy parameter files setting values ``<= 0`` are
+    ignored silently, while values ``> 0`` emit a deprecation warning.
 ``RadiativeTransferSourceClustering`` (external)
     Set to 1 to turn on ray merging from combined virtual sources on a
     binary tree. Default: 0.
