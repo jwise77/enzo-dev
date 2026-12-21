@@ -349,16 +349,15 @@ int grid::SolveForPotentialIterativeBatch(grid *Grids[], int NumberOfGrids, int 
         enzo::exec::ExecPolicy pol;
         pol.allow_gpu = true;
         const std::int64_t stride_sz = static_cast<std::int64_t>(max_sz);
-        enzo::exec::parallel_for_1d(static_cast<std::int64_t>(nb) * stride_sz, pol,
-                                    [=](std::int64_t idx) {
-                                      const int s = static_cast<int>(idx / stride_sz);
-                                      const int cell =
-                                          static_cast<int>(idx - static_cast<std::int64_t>(s) * stride_sz);
-                                      const enzo::grav::MGRhsScaleDesc sl = d_slots[s];
-                                      if (cell < sl.sz) {
-                                        sl.rhs[cell] = sl.gmf[cell] * sl.c;
-                                      }
-                                    });
+        enzo::exec::parallel_for_1d(
+            static_cast<std::int64_t>(nb) * stride_sz, pol, [=](std::int64_t idx) {
+              const int s = static_cast<int>(idx / stride_sz);
+              const int cell = static_cast<int>(idx - static_cast<std::int64_t>(s) * stride_sz);
+              const enzo::grav::MGRhsScaleDesc sl = d_slots[s];
+              if (cell < sl.sz) {
+                sl.rhs[cell] = sl.gmf[cell] * sl.c;
+              }
+            });
       }
       ret = MultigridSolverBatchDevice(
           nb, d_rhs_ptrs.data(), d_sol_ptrs.data(),

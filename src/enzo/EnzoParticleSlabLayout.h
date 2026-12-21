@@ -82,9 +82,8 @@ inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int 
   if (src_cap <= 0 || dst_cap <= 0) {
     return;
   }
-  const int na = (nattr > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
-                     ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
-                     : nattr;
+  const int na =
+      (nattr > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES : nattr;
   const std::size_t scap = static_cast<std::size_t>(src_cap);
   const std::size_t dcap = static_cast<std::size_t>(dst_cap);
   const std::size_t s_pos = enzo::target::align_up_bytes(scap * sizeof(FLOAT));
@@ -111,8 +110,7 @@ inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int 
     doff += d_real;
   }
   const Real m_val = reinterpret_cast<const Real *>(src_slab + soff)[src_idx];
-  reinterpret_cast<Real *>(dst_slab + doff)[dst_idx] =
-      apply_scale ? (m_val * mass_scale) : m_val;
+  reinterpret_cast<Real *>(dst_slab + doff)[dst_idx] = apply_scale ? (m_val * mass_scale) : m_val;
   soff += s_real;
   doff += d_real;
   reinterpret_cast<PINT *>(dst_slab + doff)[dst_idx] =

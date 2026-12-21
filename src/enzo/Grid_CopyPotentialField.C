@@ -226,18 +226,17 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
   const std::int64_t stride_shell = static_cast<std::int64_t>(max_n_shell);
-  enzo::exec::parallel_for_1d(static_cast<std::int64_t>(ndest) * stride_shell, pol,
-                              [=](std::int64_t w) {
-                                const int d = static_cast<int>(w / stride_shell);
-                                const PotDestDesc &dd = d_dests[d];
-                                const int idx =
-                                    static_cast<int>(w - static_cast<std::int64_t>(d) * stride_shell);
-                                if (idx >= dd.n_shell) {
-                                  return;
-                                }
-                                enzo::grav::apply_pot_boundary_shell_cell(
-                                    dd, d_overlaps, idx, override_do_avg, do_avg_override);
-                              });
+  enzo::exec::parallel_for_1d(
+      static_cast<std::int64_t>(ndest) * stride_shell, pol, [=](std::int64_t w) {
+        const int d = static_cast<int>(w / stride_shell);
+        const PotDestDesc &dd = d_dests[d];
+        const int idx = static_cast<int>(w - static_cast<std::int64_t>(d) * stride_shell);
+        if (idx >= dd.n_shell) {
+          return;
+        }
+        enzo::grav::apply_pot_boundary_shell_cell(dd, d_overlaps, idx, override_do_avg,
+                                                  do_avg_override);
+      });
 
   if (d_slab != nullptr) {
     enzo::device_pool::free_device_slab(d_slab, slab_bytes);
@@ -483,28 +482,27 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
     enzo::exec::ExecPolicy pol;
     pol.allow_gpu = true;
     const std::int64_t stride_face = static_cast<std::int64_t>(max_face_elems);
-    enzo::exec::parallel_for_1d(static_cast<std::int64_t>(nfaces) * stride_face, pol,
-                                [=](std::int64_t w) {
-                                  const int fi = static_cast<int>(w / stride_face);
-                                  const int idx =
-                                      static_cast<int>(w - static_cast<std::int64_t>(fi) * stride_face);
-      const PotFacePackDesc fd = d_faces[fi];
-      const int plane = fd.d0 * fd.d1;
-      const int tot = plane * fd.d2;
-      if (idx >= tot || fd.d_src == nullptr) {
-        return;
-      }
-      const int k = idx / plane;
-      const int rem = idx - k * plane;
-      const int j = rem / fd.d0;
-      const int i = rem - j * fd.d0;
-      const std::size_t sidx =
-          (static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1) +
-           static_cast<std::size_t>(j + fd.so1)) *
-              static_cast<std::size_t>(fd.odim0) +
-          static_cast<std::size_t>(i + fd.so0);
-      out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
-    });
+    enzo::exec::parallel_for_1d(
+        static_cast<std::int64_t>(nfaces) * stride_face, pol, [=](std::int64_t w) {
+          const int fi = static_cast<int>(w / stride_face);
+          const int idx = static_cast<int>(w - static_cast<std::int64_t>(fi) * stride_face);
+          const PotFacePackDesc fd = d_faces[fi];
+          const int plane = fd.d0 * fd.d1;
+          const int tot = plane * fd.d2;
+          if (idx >= tot || fd.d_src == nullptr) {
+            return;
+          }
+          const int k = idx / plane;
+          const int rem = idx - k * plane;
+          const int j = rem / fd.d0;
+          const int i = rem - j * fd.d0;
+          const std::size_t sidx =
+              (static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1) +
+               static_cast<std::size_t>(j + fd.so1)) *
+                  static_cast<std::size_t>(fd.odim0) +
+              static_cast<std::size_t>(i + fd.so0);
+          out_buf[fd.buf_off + static_cast<std::size_t>(idx)] = fd.d_src[sidx];
+        });
     if (d_faces_alloc != nullptr) {
       enzo::device_pool::free_device_slab(d_faces_alloc, desc_bytes);
     }

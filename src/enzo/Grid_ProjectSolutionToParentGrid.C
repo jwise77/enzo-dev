@@ -369,15 +369,12 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
           const Real vz = (pd.rank > 2)
                               ? pd.d_parent[static_cast<std::size_t>(pd.v3_f) * p_stride + cell]
                               : Real(0.0);
-          const Real bx =
-              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell]
-                      : Real(0.0);
-          const Real by =
-              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell]
-                      : Real(0.0);
-          const Real bz =
-              use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell]
-                      : Real(0.0);
+          const Real bx = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b1_f) * p_stride + cell]
+                                  : Real(0.0);
+          const Real by = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b2_f) * p_stride + cell]
+                                  : Real(0.0);
+          const Real bz = use_mhd ? pd.d_parent[static_cast<std::size_t>(pd.b3_f) * p_stride + cell]
+                                  : Real(0.0);
           pd.d_parent[static_cast<std::size_t>(pd.te_f) * p_stride + cell] =
               enzo::eos::restore_total_energy(ge, rho_c, vx, vy, vz, bx, by, bz, pd.rank, use_mhd);
         }
