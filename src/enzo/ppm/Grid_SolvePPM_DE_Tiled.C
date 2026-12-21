@@ -468,7 +468,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
 
 /* ---------- CPU Thread-Local 1D Pencil Solver (Same PpmKernels.h) ---------- */
 
-struct CpuPpmLineScratch {
+struct alignas(64) CpuPpmLineScratch {
   static constexpr std::size_t kNumFields = 55;
   std::vector<Real> storage;
   Real *d = nullptr, *e = nullptr, *p = nullptr, *u = nullptr, *v = nullptr, *w = nullptr;
@@ -1260,6 +1260,26 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       diff_all = cpu_diff_buf.data();
     }
 
+    struct alignas(64) CpuDiffLineScratch {
+      std::vector<Real> dt_tmp, sig_tmp, kap_tmp;
+    };
+    thread_local std::vector<CpuDiffLineScratch> cpu_diff_tls;
+    thread_local std::vector<CpuPpmLineScratch> cpu_line_tls;
+#ifdef _OPENMP
+    const std::size_t nt_alloc = static_cast<std::size_t>(nt_max > 0 ? nt_max : 1);
+#else
+    const std::size_t nt_alloc = 1;
+#endif
+    if (cpu_line_tls.size() < nt_alloc) {
+      cpu_line_tls.resize(nt_alloc);
+    }
+    if (base_sp.ppm_diffusion != 0 && cpu_diff_tls.size() < nt_alloc) {
+      cpu_diff_tls.resize(nt_alloc);
+    }
+    CpuPpmLineScratch *const cpu_line_ptr = cpu_line_tls.data();
+    CpuDiffLineScratch *const cpu_diff_ptr =
+        (base_sp.ppm_diffusion != 0) ? cpu_diff_tls.data() : nullptr;
+
     for (int step = 0; step < max_rank; ++step) {
       const int dir = (ixyz + step) % max_rank;
       if (!any_active_dir[dir]) {
@@ -1286,7 +1306,14 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp parallel if (nt_max > 1 && ntasks >= 4) num_threads(nt_max)
 #endif
         {
-          thread_local std::vector<Real> dt_tmp, sig_tmp, kap_tmp;
+#ifdef _OPENMP
+          const std::size_t tid = static_cast<std::size_t>(omp_get_thread_num());
+#else
+          const std::size_t tid = 0;
+#endif
+          std::vector<Real> &dt_tmp = cpu_diff_ptr[tid].dt_tmp;
+          std::vector<Real> &sig_tmp = cpu_diff_ptr[tid].sig_tmp;
+          std::vector<Real> &kap_tmp = cpu_diff_ptr[tid].kap_tmp;
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
@@ -1395,7 +1422,12 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp parallel if (nt_max > 1 && ntasks >= 4) num_threads(nt_max)
 #endif
       {
-        thread_local CpuPpmLineScratch sc;
+#ifdef _OPENMP
+        const std::size_t tid = static_cast<std::size_t>(omp_get_thread_num());
+#else
+        const std::size_t tid = 0;
+#endif
+        CpuPpmLineScratch &sc = cpu_line_ptr[tid];
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif

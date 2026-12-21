@@ -71,7 +71,7 @@ int FSMultiSourceInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
   }
 
   /* error checking */
-  if (Mu != DEFAULT_MU) {
+  if (Mu != Real(DEFAULT_MU)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
           stderr,

@@ -195,9 +195,10 @@ void TestHPParameters() {
   int nghost = 3;
   ValidateAndNormalizeHPParams(p, nghost, PPM_DirectEuler, PPM);
   CheckTrue(!HasNonDefaultHPParams(p), "ValidateAndNormalizeHPParams keeps defaults non-mutated");
-  CheckNear(static_cast<double>(effective_hydro_cost_fraction(p, 0, 0)), 1.0, 1e-12,
+  const double frac_tol = (sizeof(Real) == 4) ? 1.0e-6 : 1.0e-12;
+  CheckNear(static_cast<double>(effective_hydro_cost_fraction(p, 0, 0)), 1.0, frac_tol,
             "Auto hydro cost fraction pure hydro");
-  CheckNear(static_cast<double>(effective_hydro_cost_fraction(p, 1, 0)), 0.35, 1e-12,
+  CheckNear(static_cast<double>(effective_hydro_cost_fraction(p, 1, 0)), 0.35, frac_tol,
             "Auto hydro cost fraction with chemistry");
   CheckTrue(ReadHPParamLine("HPUseFOFC = 1\n", p), "ReadHPParamLine parses HPUseFOFC");
   CheckTrue(HasNonDefaultHPParams(p), "HasNonDefaultHPParams detects HPUseFOFC = 1");

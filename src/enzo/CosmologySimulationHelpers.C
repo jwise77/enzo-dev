@@ -475,7 +475,7 @@ int CosmologySimulationInitializeImpl(bool is_nested, CosmologySimulationConfig 
         "position files.\n");
   }
 
-  if (Mu != 0.6) {
+  if (Mu != Real(0.6)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
           stderr,

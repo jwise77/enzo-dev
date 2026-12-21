@@ -234,6 +234,10 @@ std::vector<Real> make_smooth_wave_state(int n_active, bool is_mhd, int dual_ene
   return snap;
 }
 
+inline constexpr double rk_rel_tol() noexcept {
+  return (sizeof(Real) == 4) ? 5.0e-5 : 1.0e-12;
+}
+
 double max_rel_diff_active(const Real *a, const Real *b, std::size_t stride, int nfields, int nd,
                            int ngh) {
   double max_rel = 0.0;
@@ -288,7 +292,7 @@ void test_rk_mhd_diagnose() {
   for (int i = 0; i < g.GetGridSize(); ++i) {
     max_div = std::max(max_div, std::abs(static_cast<double>(divb[i])));
   }
-  ENZO_TEST_REQUIRE(std::isfinite(max_div) && max_div < 1.0e-12);
+  ENZO_TEST_REQUIRE(std::isfinite(max_div) && max_div < rk_rel_tol());
   delete[] divb;
   divb = nullptr;
   // Perturb a single interior Bx cell so MHD_Diagnose detects nonzero div(B).
@@ -394,7 +398,7 @@ void test_rk_solver_modes_and_cpu_gpu_parity() {
       if (g_rank == 0) {
         std::printf("  [PASS] %s (CPU vs GPU max_rel=%.3e)\n", tc.name, rel);
       }
-      ENZO_TEST_REQUIRE(rel < 1.0e-12);
+      ENZO_TEST_REQUIRE(rel < rk_rel_tol());
     } else
 #endif
     {
@@ -459,7 +463,7 @@ void test_nonideal_mhd_smoke() {
     g_gpu.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     const double rel = max_rel_diff_active(cpu_out.data(), g_gpu.GetBaryonSlabHost(), stride_gpu,
                                            nf_gpu, n_act + 6, 3);
-    ENZO_TEST_REQUIRE(rel < 1.0e-12);
+    ENZO_TEST_REQUIRE(rel < rk_rel_tol());
     if (g_rank == 0) {
       std::printf("  [PASS] test_nonideal_mhd_smoke (max_delta=%.3e, CPU vs GPU max_rel=%.3e)\n", d,
                   rel);
@@ -646,7 +650,7 @@ void test_metal_color_advection_parity() {
         }
       }
     }
-    ENZO_TEST_REQUIRE(max_metal_err < 1.0e-12);
+    ENZO_TEST_REQUIRE(max_metal_err < rk_rel_tol());
     std::vector<Real> cpu_out(static_cast<std::size_t>(nf_c) * stride_c);
     std::memcpy(cpu_out.data(), c_slab, cpu_out.size() * sizeof(Real));
 
@@ -664,7 +668,7 @@ void test_metal_color_advection_parity() {
       g_gpu.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       const double rel =
           max_rel_diff_active(cpu_out.data(), g_gpu.GetBaryonSlabHost(), stride_g, nf_g, nd, ngh);
-      ENZO_TEST_REQUIRE(rel < 1.0e-12);
+      ENZO_TEST_REQUIRE(rel < rk_rel_tol());
       if (g_rank == 0) {
         std::printf("  [PASS] test_metal_color_%s (metal_err=%.3e, CPU vs GPU=%.3e)\n", cc.name,
                     max_metal_err, rel);
@@ -760,7 +764,7 @@ void test_subgrid_flux_accumulation_parity() {
         }
       }
     }
-    ENZO_TEST_REQUIRE(max_rel < 1.0e-12);
+    ENZO_TEST_REQUIRE(max_rel < rk_rel_tol());
     DeleteFluxes(&sf_gpu);
     if (g_rank == 0) {
       std::printf("  [PASS] test_subgrid_flux_accumulation_parity (max_flux=%.3e, rel=%.3e)\n",

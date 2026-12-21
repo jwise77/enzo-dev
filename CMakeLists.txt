@@ -78,11 +78,22 @@ if (CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
     endif()
 endif()
 
-if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
+    OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall")
 endif()
-if (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang")
+if (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"
+    OR CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall")
+endif()
+# Intel oneAPI icx/icpx defaults to -fp-model=fast under -O3, which breaks IEEE-754
+# NaN-safe floor comparisons (!(val >= floor)) and allows unsafe FP reassociation in
+# FP32 hypersonic flows. Match GCC/Clang/NVIDIA/AMD default IEEE-754 precision.
+if (CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fp-model=precise")
+endif()
+if (CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fp-model=precise")
 endif()
 
 # Include configuration options and preprocessor definitions
@@ -122,7 +133,8 @@ function(enzo_enable_cxx_pch target pch_file)
     if (ENZO_CCACHE_ACTIVE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
         target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fpch-preprocess>)
     elseif (ENZO_CCACHE_ACTIVE AND (CMAKE_CXX_COMPILER_ID STREQUAL "Clang"
-            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"))
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang"
+            OR CMAKE_CXX_COMPILER_ID STREQUAL "IntelLLVM"))
         target_compile_options(${target} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:-Xclang;-fno-pch-timestamp>")
     endif()

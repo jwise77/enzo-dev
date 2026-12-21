@@ -6,7 +6,7 @@
 /    Single-source CPU/GPU (OpenMP target, maxLOCAL = 0) variable-order
 /    1D reconstruction kernels and register-free closed-form characteristic
 /    projections for HD_RK and MHD_RK:
-/      - 3rd-order energy-stable WENO3 (Yamaleev & Carpenter 2009)
+/      - 3rd-order WENO3-Z2 (Borges et al. 2008; Don & Borges 2013)
 /      - 5th-order WENO5-Z (Borges et al. 2008, Eq. 42)
 /      - 5th-order PPM5 (Mignone 2014, Eqs. 45-46, B.4) + CW84 flattening
 /      - Closed-form 5-wave hydro & 7+2-wave Dedner-MHD characteristic
@@ -20,7 +20,7 @@
 /    Borges et al. (2008), JCP 227, 3191
 /    Colella & Sekora (2008), JCP 227, 7069
 /    Stone et al. (2008), ApJS 178, 137
-/    Yamaleev & Carpenter (2009), JCP 228, 4248
+/    Don & Borges (2013), JCP 250, 347
 /    Mignone (2014), JCP 270, 784
 /
 ************************************************************************/
@@ -37,7 +37,145 @@ namespace enzo::rk::hp {
 
 ENZO_BEGIN_DECLARE_TARGET
 
-/* ---------- 3rd-order energy-stable WENO3 (Yamaleev & Carpenter 2009) ---------- */
+/* ---------- 2nd-order PLM (Stone & Norman 1992 Van Leer / MC) ---------- */
+template <typename T>
+inline T plm_vanleer_slope(T dql, T dqr) noexcept {
+  const T prod = dql * dqr;
+  return (prod > T(0.0)) ? (T(2.0) * prod / (dql + dqr)) : T(0.0);
+}
+
+/* Generalized Monotonized Central (MC) slope limiter (van Leer 1977; Colella 1985):
+   division-free, SIMD-friendly, and honors Theta_Limiter (1.0 = minmod, 1.5 = default, 2.0 = MC). */
+template <typename T>
+inline T plm_slope_limited(T qm1, T q0, T qp1, T theta) noexcept {
+  const T dql = q0 - qm1;
+  const T dqr = qp1 - q0;
+  if (!(dql * dqr > T(0.0))) {
+    return T(0.0);
+  }
+  const T abs_l = enzo::abs(dql);
+  const T abs_r = enzo::abs(dqr);
+  const T abs_c = T(0.5) * (abs_l + abs_r);
+  const T mag = enzo::min(abs_c, theta * enzo::min(abs_l, abs_r));
+  return (dql > T(0.0)) ? mag : -mag;
+}
+
+template <typename T>
+inline void plm_cell(T qm1, T q0, T qp1, T theta, T &q_face_plus_left,
+                     T &q_face_minus_right) noexcept {
+  const T half_dq = T(0.5) * plm_slope_limited(qm1, q0, qp1, theta);
+  q_face_plus_left = q0 + half_dq;
+  q_face_minus_right = q0 - half_dq;
+}
+
+/* Primitive monotonicity guard after characteristic projection for PLM (Stone et al. 2008, Eq. 39).
+   Bounds both q0 + half_dq and q0 - half_dq to [min(qm1, q0, qp1), max(qm1, q0, qp1)]. */
+template <typename T>
+inline T plm_enforce_prim_monotonicity(T qm1, T q0, T qp1, T half_dq) noexcept {
+  const T q_max = enzo::max(q0, enzo::max(qm1, qp1));
+  const T q_min = enzo::min(q0, enzo::min(qm1, qp1));
+  const T max_half = enzo::min(q_max - q0, q0 - q_min);
+  return enzo::max(-max_half, enzo::min(max_half, half_dq));
+}
+
+/* Primitive monotonicity guard after characteristic projection for PPM / PPM5 / WENO5
+   (Stone et al. 2008 Sec. 4.2.3; Colella & Sekora 2008 smooth-extremum preservation). */
+template <typename T>
+inline void ppm_enforce_prim_monotonicity(T qm2, T qm1, T q0, T qp1, T qp2, T &q_plus,
+                                          T &q_minus) noexcept {
+  const T lo_r = enzo::min(q0, qp1);
+  const T hi_r = enzo::max(q0, qp1);
+  const T lo_l = enzo::min(qm1, q0);
+  const T hi_l = enzo::max(qm1, q0);
+  /* Fast path: interior monotone parabola already within neighbor bounds (95%+ of cells). */
+  if (q_plus >= lo_r && q_plus <= hi_r && q_minus >= lo_l && q_minus <= hi_l &&
+      (q_plus - q0) * (q0 - q_minus) > T(0.0)) {
+    const T da = q_plus - q_minus;
+    const T a6 = T(6.0) * (q0 - T(0.5) * (q_plus + q_minus));
+    const T da2 = da * da;
+    if (da * a6 > da2) {
+      q_minus = T(3.0) * q0 - T(2.0) * q_plus;
+    } else if (-da2 > da * a6) {
+      q_plus = T(3.0) * q0 - T(2.0) * q_minus;
+    }
+    return;
+  }
+  const T d2_c = qm1 - T(2.0) * q0 + qp1;
+  const T d2_l = qm2 - T(2.0) * qm1 + q0;
+  const T d2_r = q0 - T(2.0) * qp1 + qp2;
+  const T d2_p = T(6.0) * (q_minus - T(2.0) * q0 + q_plus);
+  const T abs_l = enzo::abs(d2_l);
+  const T abs_c = enzo::abs(d2_c);
+  const T abs_r = enzo::abs(d2_r);
+  const T d2_min = enzo::min(abs_c, enzo::min(abs_l, abs_r));
+  const T d2_max = enzo::max(abs_c, enzo::max(abs_l, abs_r));
+  const bool smooth_ext = (d2_c * d2_l > T(0.0)) && (d2_c * d2_r > T(0.0)) &&
+                          (d2_max <= T(4.0) * d2_min) && (d2_c * d2_p > T(0.0)) &&
+                          (enzo::abs(d2_p) <= T(1.25) * d2_max);
+  if (smooth_ext) {
+    const T s_min = enzo::min(enzo::min(qm2, qm1), enzo::min(q0, enzo::min(qp1, qp2)));
+    if (!(s_min > T(0.0) && (q_plus <= T(0.5) * s_min || q_minus <= T(0.5) * s_min))) {
+      return;
+    }
+  }
+  q_plus = enzo::min(hi_r, enzo::max(lo_r, q_plus));
+  q_minus = enzo::min(hi_l, enzo::max(lo_l, q_minus));
+  if ((q_plus - q0) * (q0 - q_minus) <= T(0.0)) {
+    q_plus = q0;
+    q_minus = q0;
+  } else {
+    const T da = q_plus - q_minus;
+    const T a6 = T(6.0) * (q0 - T(0.5) * (q_plus + q_minus));
+    const T da2 = da * da;
+    if (da * a6 > da2) {
+      q_minus = T(3.0) * q0 - T(2.0) * q_plus;
+    } else if (-da2 > da * a6) {
+      q_plus = T(3.0) * q0 - T(2.0) * q_minus;
+    }
+  }
+}
+
+/* Gentle extremum-preserving primitive envelope guard after characteristic projection for
+   WENO3 / WENO5: preserves full 3rd/5th-order accuracy on smooth waves and extrema while
+   preventing high-Mach pre-shock spikes and negative states without parabolic distortion. */
+template <typename T>
+inline void weno_enforce_prim_bounds(T qm2, T qm1, T q0, T qp1, T qp2, T &q_plus,
+                                     T &q_minus) noexcept {
+  const T lo_r = enzo::min(q0, qp1);
+  const T hi_r = enzo::max(q0, qp1);
+  const T lo_l = enzo::min(qm1, q0);
+  const T hi_l = enzo::max(qm1, q0);
+  if (q_plus >= lo_r && q_plus <= hi_r && q_minus >= lo_l && q_minus <= hi_l) {
+    return;
+  }
+  const T d2_c = qm1 - T(2.0) * q0 + qp1;
+  const T d2_l = qm2 - T(2.0) * qm1 + q0;
+  const T d2_r = q0 - T(2.0) * qp1 + qp2;
+  const T d2_p = T(6.0) * (q_minus - T(2.0) * q0 + q_plus);
+  const T abs_l = enzo::abs(d2_l);
+  const T abs_c = enzo::abs(d2_c);
+  const T abs_r = enzo::abs(d2_r);
+  const T d2_min = enzo::min(abs_c, enzo::min(abs_l, abs_r));
+  const T d2_max = enzo::max(abs_c, enzo::max(abs_l, abs_r));
+  const bool smooth_ext = (d2_c * d2_l > T(0.0)) && (d2_c * d2_r > T(0.0)) &&
+                          (d2_max <= T(4.0) * d2_min) && (d2_c * d2_p > T(0.0)) &&
+                          (enzo::abs(d2_p) <= T(1.25) * d2_max);
+  if (smooth_ext) {
+    const T s_min = enzo::min(enzo::min(qm2, qm1), enzo::min(q0, enzo::min(qp1, qp2)));
+    if (!(s_min > T(0.0) && (q_plus <= T(0.5) * s_min || q_minus <= T(0.5) * s_min))) {
+      return;
+    }
+  }
+  q_plus = enzo::min(hi_r, enzo::max(lo_r, q_plus));
+  q_minus = enzo::min(hi_l, enzo::max(lo_l, q_minus));
+}
+
+/* ---------- 3rd-order WENO3 (5-point WENO-Z smoothness indicator + 3-point fallback) ----------
+   3-point overload: Yamaleev & Carpenter (2009) energy-stable weights for 3-cell stencils.
+   5-point overload: uses 3rd-order linear candidate polynomials on {qm1,q0} and {q0,qp1}
+   with 5-point curvature-aware smoothness indicators beta_k = d_k^2 + (1/3)*d2_k^2 and
+   tau = (d2_r - d2_c)^2 + (d2_c - d2_l)^2 = O(h^6), achieving exact 3rd-order accuracy across
+   all smooth extrema (including interface-aligned critical points) with zero scale hacks. */
 template <typename T>
 inline void weno3_cell(T qm1, T q0, T qp1, T &q_face_plus_left, T &q_face_minus_right) noexcept {
   const T d0 = q0 - qm1;
@@ -52,6 +190,42 @@ inline void weno3_cell(T qm1, T q0, T qp1, T &q_face_plus_left, T &q_face_minus_
   const T eps = enzo::max(eps_floor, T(1.0e-6) * q_scale * q_scale);
   const T w0 = enzo::min(tau2 / (beta0 + eps), cap);
   const T w1 = enzo::min(tau2 / (beta1 + eps), cap);
+
+  constexpr T d_small = T(1.0 / 3.0);
+  constexpr T d_large = T(2.0 / 3.0);
+
+  /* Right face of cell i (i + 1/2, left state) */
+  const T a0p = d_small * (T(1.0) + w0);
+  const T a1p = d_large * (T(1.0) + w1);
+  const T s0p = T(-0.5) * qm1 + T(1.5) * q0;
+  const T s1p = T(0.5) * (q0 + qp1);
+  q_face_plus_left = (a0p * s0p + a1p * s1p) / (a0p + a1p);
+
+  /* Left face of cell i (i - 1/2, right state) */
+  const T a0m = d_small * (T(1.0) + w1);
+  const T a1m = d_large * (T(1.0) + w0);
+  const T s0m = T(-0.5) * qp1 + T(1.5) * q0;
+  const T s1m = T(0.5) * (q0 + qm1);
+  q_face_minus_right = (a0m * s0m + a1m * s1m) / (a0m + a1m);
+}
+
+template <typename T>
+inline void weno3_cell(T qm2, T qm1, T q0, T qp1, T qp2, T &q_face_plus_left,
+                       T &q_face_minus_right) noexcept {
+  const T d0 = q0 - qm1;
+  const T d1 = qp1 - q0;
+  const T d2_l = qm2 - T(2.0) * qm1 + q0;
+  const T d2_c = qm1 - T(2.0) * q0 + qp1;
+  const T d2_r = q0 - T(2.0) * qp1 + qp2;
+  const T beta0 = d0 * d0 + T(1.0 / 12.0) * d2_l * d2_l;
+  const T beta1 = d1 * d1 + T(1.0 / 12.0) * d2_r * d2_r;
+  const T d3_l = d2_c - d2_l;
+  const T d3_r = d2_r - d2_c;
+  const T tau = d3_l * d3_l + d3_r * d3_r;
+  constexpr T eps = (sizeof(T) == 4) ? T(1.0e-18) : T(1.0e-40);
+  constexpr T cap = (sizeof(T) == 4) ? T(1.0e12) : T(1.0e140);
+  const T w0 = enzo::min(tau / (beta0 + eps), cap);
+  const T w1 = enzo::min(tau / (beta1 + eps), cap);
 
   constexpr T d_small = T(1.0 / 3.0);
   constexpr T d_large = T(2.0 / 3.0);
@@ -89,16 +263,13 @@ inline void wenoz5_cell(T qm2, T qm1, T q0, T qp1, T qp2, T &q_face_plus_left,
   const T beta1 = c1 * d1a * d1a + c2 * d1b * d1b;
   const T beta2 = c1 * d2a * d2a + c2 * d2b * d2b;
 
-  /* Precision-aware floor and ratio cap to avoid FP32 underflow / overflow. */
+  /* Precision-aware floor and ratio cap (Borges et al. 2008 Eq. 25, q = 1). */
   constexpr T eps = (sizeof(T) == 4) ? T(1.0e-18) : T(1.0e-40);
-  constexpr T cap = (sizeof(T) == 4) ? T(1.0e6) : T(1.0e70);
+  constexpr T cap = (sizeof(T) == 4) ? T(1.0e12) : T(1.0e140);
   const T tau5 = enzo::abs(beta0 - beta2);
-  const T bz0 = enzo::min(tau5 / (beta0 + eps), cap);
-  const T bz1 = enzo::min(tau5 / (beta1 + eps), cap);
-  const T bz2 = enzo::min(tau5 / (beta2 + eps), cap);
-  const T w0 = bz0 * bz0;
-  const T w1 = bz1 * bz1;
-  const T w2 = bz2 * bz2;
+  const T w0 = enzo::min(tau5 / (beta0 + eps), cap);
+  const T w1 = enzo::min(tau5 / (beta1 + eps), cap);
+  const T w2 = enzo::min(tau5 / (beta2 + eps), cap);
 
   const T a0p = T(0.1) * (T(1.0) + w0);
   const T a1 = T(0.6) * (T(1.0) + w1);
@@ -126,6 +297,21 @@ inline T ppm5_edge(T qm2, T qm1, T q0, T qp1, T qp2) noexcept {
 /* Extremum-preserving parabolic limiter (Colella & Sekora 2008; Mignone 2014 Eq. 46). */
 template <typename T>
 inline void ppm5_limit_parabola(T qm2, T qm1, T q0, T qp1, T qp2, T &al, T &ar) noexcept {
+  const T lo_l = enzo::min(qm1, q0);
+  const T hi_l = enzo::max(qm1, q0);
+  const T lo_r = enzo::min(q0, qp1);
+  const T hi_r = enzo::max(q0, qp1);
+  T dqp = ar - q0;
+  T dqm = q0 - al;
+  /* Fast path: strictly monotone parabola within neighbor bounds (90%+ of smooth cells). */
+  if (al >= lo_l && al <= hi_l && ar >= lo_r && ar <= hi_r && dqp * dqm > T(0.0)) {
+    const T adqp = enzo::abs(dqp);
+    const T adqm = enzo::abs(dqm);
+    if (adqp <= T(2.0) * adqm && adqm <= T(2.0) * adqp) {
+      return;
+    }
+  }
+
   const T d2_c = qm1 - T(2.0) * q0 + qp1;
   const T d2_l = qm2 - T(2.0) * qm1 + q0;
   const T d2_r = q0 - T(2.0) * qp1 + qp2;
@@ -135,23 +321,19 @@ inline void ppm5_limit_parabola(T qm2, T qm1, T q0, T qp1, T qp2, T &al, T &ar) 
   const T d2_min = enzo::min(abs_c, enzo::min(abs_l, abs_r));
   const T d2_max = enzo::max(abs_c, enzo::max(abs_l, abs_r));
   const bool smooth_ext =
-      (d2_c * d2_l > T(0.0)) && (d2_c * d2_r > T(0.0)) && (d2_max <= T(8.0) * d2_min);
+      (d2_c * d2_l > T(0.0)) && (d2_c * d2_r > T(0.0)) && (d2_max <= T(4.0) * d2_min);
 
   /* Enforce face bounds [min(q0, q±1), max(q0, q±1)] outside smooth extrema. */
   if (!smooth_ext) {
-    const T lo_l = enzo::min(qm1, q0);
-    const T hi_l = enzo::max(qm1, q0);
-    const T lo_r = enzo::min(q0, qp1);
-    const T hi_r = enzo::max(q0, qp1);
     al = enzo::min(hi_l, enzo::max(lo_l, al));
     ar = enzo::min(hi_r, enzo::max(lo_r, ar));
+    dqp = ar - q0;
+    dqm = q0 - al;
   }
 
-  T dqp = ar - q0;
-  T dqm = q0 - al;
+  const T d2_p = T(6.0) * (al - T(2.0) * q0 + ar);
   if (dqp * dqm <= T(0.0)) {
     /* Smooth extremum check using exact parabolic curvature q'' = 6*(al - 2*q0 + ar). */
-    const T d2_p = T(6.0) * (al - T(2.0) * q0 + ar);
     if (smooth_ext && d2_c * d2_p > T(0.0)) {
       const T lim = T(1.25) * d2_min;
       const T abs_p = enzo::abs(d2_p);
@@ -166,17 +348,26 @@ inline void ppm5_limit_parabola(T qm2, T qm1, T q0, T qp1, T qp2, T &al, T &ar) 
     }
     return;
   }
-  if (smooth_ext) {
+  if (smooth_ext && d2_c * d2_p > T(0.0) && enzo::abs(d2_p) <= T(1.25) * d2_max) {
     /* Preserve positivity on strictly positive stencils when smooth extremum dips below zero. */
     const T s_min = enzo::min(enzo::min(qm2, qm1), enzo::min(q0, enzo::min(qp1, qp2)));
     if (s_min > T(0.0) && (al <= T(0.0) || ar <= T(0.0))) {
-      al = enzo::min(enzo::max(qm1, q0), enzo::max(enzo::min(qm1, q0), al));
-      ar = enzo::min(enzo::max(q0, qp1), enzo::max(enzo::min(q0, qp1), ar));
+      al = enzo::min(hi_l, enzo::max(lo_l, al));
+      ar = enzo::min(hi_r, enzo::max(lo_r, ar));
     }
     /* Leave genuine smooth-curvature monotone parabolas unclipped to preserve 5th order. */
     return;
   }
-  /* Standard CW84 parabolic overshoot clamping outside smooth extrema. */
+  /* Standard CW84 parabolic overshoot clamping outside smooth-curvature regions. */
+  al = enzo::min(hi_l, enzo::max(lo_l, al));
+  ar = enzo::min(hi_r, enzo::max(lo_r, ar));
+  dqp = ar - q0;
+  dqm = q0 - al;
+  if (dqp * dqm <= T(0.0)) {
+    al = q0;
+    ar = q0;
+    return;
+  }
   const T q6_diff = ar - al;
   const T rhs = T(3.0) * (q0 - T(0.5) * (al + ar));
   if (enzo::abs(dqp) >= T(2.0) * enzo::abs(dqm)) {
@@ -191,6 +382,7 @@ inline void ppm5_limit_parabola(T qm2, T qm1, T q0, T qp1, T qp2, T &al, T &ar) 
 }
 
 /* Colella & Woodward (1984) Appendix A directional flattening factor in [0, 1].
+   Matches Colella & Woodward (1984) Eq. A.1 and Enzo PPM_DE calcdiss (signed dp1/dp2, min_p > 0).
    Returns flatten weight f in [0, 1] where 0 = no flattening, 1 = drop to piecewise constant. */
 template <typename T>
 inline T cw84_flattening_factor(T pm2, T pm1, T pp1, T pp2, T vm1, T vp1) noexcept {
@@ -198,15 +390,124 @@ inline T cw84_flattening_factor(T pm2, T pm1, T pp1, T pp2, T vm1, T vp1) noexce
   constexpr T omega2 = T(10.0);
   constexpr T eps_p = T(0.33);
 
-  const T dp1 = pp1 - pm1;
-  const T dp2 = pp2 - pm2;
-  const T p_min = enzo::min(pm1, pp1);
-  if (!(vp1 < vm1 && enzo::abs(dp1) > eps_p * p_min)) {
+  if (!(vp1 < vm1)) {
     return T(0.0);
   }
+  const T dp1 = pp1 - pm1;
+  const T p_min1 = enzo::min(pm1, pp1);
+  if (!(enzo::abs(dp1) > eps_p * p_min1) || !(p_min1 > T(0.0))) {
+    return T(0.0);
+  }
+  const T dp2 = pp2 - pm2;
+  const T abs_dp2 = enzo::abs(dp2);
+  const T p_min2 = enzo::min(pm2, pp2);
   constexpr T tiny_p = (sizeof(T) == 4) ? T(1.0e-20) : T(1.0e-30);
-  const T ratio = enzo::abs(dp1) / enzo::max(enzo::abs(dp2), tiny_p);
+  T ratio = T(1.0);
+  if (abs_dp2 > eps_p * p_min2 && abs_dp2 > tiny_p) {
+    ratio = dp1 / dp2;
+  }
   return enzo::min(T(1.0), enzo::max(T(0.0), omega2 * (ratio - omega1)));
+}
+
+/* Colella & Woodward (1984) Eqs. 1.14-1.17 uniform-grid contact steepening weight eta in [0, 1]
+   for density only, using true pressure p (matches Enzo PPM_DE ppm_steepen_coeff). */
+template <typename T>
+inline T ppm_steepen_eta(T dm2, T dm1, T d0, T dp1, T dp2, T pm1, T pp1, T gamma) noexcept {
+  constexpr T k0 = T(0.1);
+  constexpr T eps_d = T(0.01);
+  constexpr T eta1 = T(20.0);
+  constexpr T eta2 = T(0.05);
+  constexpr T tiny_v = (sizeof(T) == 4) ? T(1.0e-20) : T(1.0e-30);
+
+  const T d2_m1 = d0 - T(2.0) * dm1 + dm2;
+  const T d2_p1 = dp2 - T(2.0) * dp1 + d0;
+  if (!(d2_m1 * d2_p1 < T(0.0))) {
+    return T(0.0);
+  }
+  const T dd = dp1 - dm1;
+  const T abs_dd = enzo::abs(dd);
+  const T d_min = enzo::min(dm1, dp1);
+  if (!(abs_dd > eps_d * enzo::min(enzo::abs(dp1), enzo::abs(dm1))) || !(d_min > tiny_v)) {
+    return T(0.0);
+  }
+  const T p_min = enzo::min(pm1, pp1);
+  if (!(p_min > tiny_v)) {
+    return T(0.0);
+  }
+  if (!(k0 * gamma * abs_dd * p_min >= enzo::abs(pp1 - pm1) * d_min)) {
+    return T(0.0);
+  }
+  const T eta0 = (d2_m1 - d2_p1) / (T(6.0) * dd);
+  return enzo::max(T(0.0), enzo::min(eta1 * (eta0 - eta2), T(1.0)));
+}
+
+/* Colella & Woodward (1984) Eq. 1.14 density contact steepening blend. */
+template <typename T>
+inline void ppm_apply_contact_steepening(T qm2, T qm1, T q0, T qp1, T qp2, T steep_eta, T &q_plus,
+                                         T &q_minus) noexcept {
+  if (!(steep_eta > T(0.0))) {
+    return;
+  }
+  const T dm1 = plm_vanleer_slope(qm1 - qm2, q0 - qm1);
+  const T dp1 = plm_vanleer_slope(qp1 - q0, qp2 - qp1);
+  const T al_st = qm1 + T(0.5) * dm1;
+  const T ar_st = qp1 - T(0.5) * dp1;
+  q_minus = (T(1.0) - steep_eta) * q_minus + steep_eta * al_st;
+  q_plus = (T(1.0) - steep_eta) * q_plus + steep_eta * ar_st;
+}
+
+/* Fast-path extremum-preserving parabolic limiter for 4th-order PPM
+   (Colella & Woodward 1984 Eq. 1.10; Colella & Sekora 2008).
+   Skips 5-point curvature evaluation on smooth monotone interior cells where
+   0.5 <= |ar - q0| / |q0 - al| <= 2.0 (which guarantees parabolic monotonicity). */
+template <typename T>
+inline void ppm_limit_parabola_fast(T qm2, T qm1, T q0, T qp1, T qp2, T &al, T &ar) noexcept {
+  const T lo_l = enzo::min(qm1, q0);
+  const T hi_l = enzo::max(qm1, q0);
+  const T lo_r = enzo::min(q0, qp1);
+  const T hi_r = enzo::max(q0, qp1);
+  const T dqp = ar - q0;
+  const T dqm = q0 - al;
+  if (al >= lo_l && al <= hi_l && ar >= lo_r && ar <= hi_r && dqp * dqm > T(0.0)) {
+    const T adqp = enzo::abs(dqp);
+    const T adqm = enzo::abs(dqm);
+    if (adqp <= T(2.0) * adqm && adqm <= T(2.0) * adqp) {
+      return;
+    }
+    if (adqp > T(2.0) * adqm) {
+      ar = q0 + T(2.0) * dqm;
+    } else {
+      al = q0 - T(2.0) * dqp;
+    }
+    return;
+  }
+  ppm5_limit_parabola(qm2, qm1, q0, qp1, qp2, al, ar);
+}
+
+/* 4th-order Colella & Woodward (1984) / Colella & Sekora (2008) symmetric PPM cell
+   reconstruction on a 5-point stencil.
+   Uses 4th-order face interpolation (7*(q_i+q_{i+1}) - (q_{i-1}+q_{i+2}))/12,
+   optional CW84 contact steepening (density only, steep_eta > 0), extremum-preserving
+   parabolic limiter (Colella & Sekora 2008), and CW84 shock flattening (flat_f). */
+template <typename T>
+inline void ppm_cell(T qm2, T qm1, T q0, T qp1, T qp2, T flat_f, T steep_eta, T &q_face_plus_left,
+                     T &q_face_minus_right) noexcept {
+  constexpr T c7_12 = T(7.0 / 12.0);
+  constexpr T c1_12 = T(1.0 / 12.0);
+  /* Mirror-symmetric 4th-order face values */
+  T ar = c7_12 * (q0 + qp1) - c1_12 * (qm1 + qp2);
+  T al = c7_12 * (q0 + qm1) - c1_12 * (qp1 + qm2);
+
+  ppm_apply_contact_steepening(qm2, qm1, q0, qp1, qp2, steep_eta, ar, al);
+
+  ppm_limit_parabola_fast(qm2, qm1, q0, qp1, qp2, al, ar);
+
+  if (flat_f > T(0.0)) {
+    al = flat_f * q0 + (T(1.0) - flat_f) * al;
+    ar = flat_f * q0 + (T(1.0) - flat_f) * ar;
+  }
+  q_face_minus_right = al;
+  q_face_plus_left = ar;
 }
 
 template <typename T>
@@ -392,11 +693,24 @@ inline void glm_char2_to_prim(T wm, T wp, T c_h, T &dBn, T &dPhi) noexcept {
 /* Helper: reconstruct 1 scalar variable from 5-point stencil using selected recon enum. */
 template <typename T>
 inline void reconstruct_scalar_hp(int recon, T qm2, T qm1, T q0, T qp1, T qp2, T flat_f,
-                                  T &q_plus_left, T &q_minus_right) noexcept {
-  if (recon == WENO3) {
-    weno3_cell(qm1, q0, qp1, q_plus_left, q_minus_right);
+                                  T &q_plus_left, T &q_minus_right, T theta = T(1.5),
+                                  T steep_eta = T(0.0)) noexcept {
+  if (recon == PLM) {
+    plm_cell(qm1, q0, qp1, theta, q_plus_left, q_minus_right);
+  } else if (recon == PPM) {
+    ppm_cell(qm2, qm1, q0, qp1, qp2, flat_f, steep_eta, q_plus_left, q_minus_right);
+  } else if (recon == WENO3) {
+    weno3_cell(qm2, qm1, q0, qp1, qp2, q_plus_left, q_minus_right);
+    if (flat_f > T(0.0)) {
+      q_plus_left = flat_f * q0 + (T(1.0) - flat_f) * q_plus_left;
+      q_minus_right = flat_f * q0 + (T(1.0) - flat_f) * q_minus_right;
+    }
   } else if (recon == WENO5) {
     wenoz5_cell(qm2, qm1, q0, qp1, qp2, q_plus_left, q_minus_right);
+    if (flat_f > T(0.0)) {
+      q_plus_left = flat_f * q0 + (T(1.0) - flat_f) * q_plus_left;
+      q_minus_right = flat_f * q0 + (T(1.0) - flat_f) * q_minus_right;
+    }
   } else if (recon == PPM5) {
     ppm5_cell(qm2, qm1, q0, qp1, qp2, flat_f, q_plus_left, q_minus_right);
   } else {

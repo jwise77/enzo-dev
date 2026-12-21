@@ -380,9 +380,19 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       const Real max_pm = DepositParticleMaximumParticleMass;
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
+      struct alignas(64) CicThreadScratch {
+        std::vector<Real> local_buf;
+        std::vector<FLOAT> c_px, c_py, c_pz;
+        std::vector<Real> c_pm;
+      };
+      thread_local std::vector<CicThreadScratch> cic_tls;
+      if (cic_tls.size() < static_cast<std::size_t>(dpp_inner_nt)) {
+        cic_tls.resize(static_cast<std::size_t>(dpp_inner_nt));
+      }
+      CicThreadScratch *const cic_tls_ptr = cic_tls.data();
       std::vector<Real *> thread_bufs(static_cast<std::size_t>(dpp_inner_nt), NULL);
 #ifdef _OPENMP
-#pragma omp parallel
+#pragma omp parallel num_threads(dpp_inner_nt)
 #endif
       {
 #ifdef _OPENMP
@@ -392,10 +402,10 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
         const int tid = 0;
         const int nt = 1;
 #endif
-        thread_local std::vector<Real> cic_local_buf;
-        if (cic_local_buf.size() < dpp_dsize)
-          cic_local_buf.resize(dpp_dsize);
-        Real *lbuf = cic_local_buf.data();
+        CicThreadScratch &ts = cic_tls_ptr[static_cast<std::size_t>(tid)];
+        if (ts.local_buf.size() < dpp_dsize)
+          ts.local_buf.resize(dpp_dsize);
+        Real *lbuf = ts.local_buf.data();
         for (std::size_t ci = 0; ci < dpp_dsize; ci++)
           lbuf[ci] = Real(0);
         thread_bufs[static_cast<std::size_t>(tid)] = lbuf;
@@ -409,13 +419,11 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
           FLOAT *py_ptr = ParticlePosition[1] + p0;
           FLOAT *pz_ptr = ParticlePosition[2] + p0;
           Real *pm_ptr = ParticleMass + p0;
-          thread_local std::vector<FLOAT> c_px, c_py, c_pz;
-          thread_local std::vector<Real> c_pm;
           if (drift_coef != Real(0)) {
-            if (static_cast<int>(c_px.size()) < cnt) {
-              c_px.resize(cnt);
-              c_py.resize(cnt);
-              c_pz.resize(cnt);
+            if (static_cast<int>(ts.c_px.size()) < cnt) {
+              ts.c_px.resize(cnt);
+              ts.c_py.resize(cnt);
+              ts.c_pz.resize(cnt);
             }
             const FLOAT *sx = ParticlePosition[0] + p0;
             const FLOAT *sy = ParticlePosition[1] + p0;
@@ -424,26 +432,26 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
             const Real *vy = ParticleVelocity[1] + p0;
             const Real *vz = ParticleVelocity[2] + p0;
             for (int ci = 0; ci < cnt; ci++) {
-              c_px[ci] = sx[ci] + drift_coef * vx[ci];
-              c_py[ci] = sy[ci] + drift_coef * vy[ci];
-              c_pz[ci] = sz[ci] + drift_coef * vz[ci];
+              ts.c_px[ci] = sx[ci] + drift_coef * vx[ci];
+              ts.c_py[ci] = sy[ci] + drift_coef * vy[ci];
+              ts.c_pz[ci] = sz[ci] + drift_coef * vz[ci];
             }
-            px_ptr = c_px.data();
-            py_ptr = c_py.data();
-            pz_ptr = c_pz.data();
+            px_ptr = ts.c_px.data();
+            py_ptr = ts.c_py.data();
+            pz_ptr = ts.c_pz.data();
           }
           if (scale_mass) {
-            if (static_cast<int>(c_pm.size()) < cnt)
-              c_pm.resize(cnt);
+            if (static_cast<int>(ts.c_pm.size()) < cnt)
+              ts.c_pm.resize(cnt);
             const Real *sm = ParticleMass + p0;
             if (clamp_mass) {
               for (int ci = 0; ci < cnt; ci++)
-                c_pm[ci] = enzo::min(max_pm, sm[ci] * MassFactor);
+                ts.c_pm[ci] = enzo::min(max_pm, sm[ci] * MassFactor);
             } else {
               for (int ci = 0; ci < cnt; ci++)
-                c_pm[ci] = sm[ci] * MassFactor;
+                ts.c_pm[ci] = sm[ci] * MassFactor;
             }
-            pm_ptr = c_pm.data();
+            pm_ptr = ts.c_pm.data();
           }
           const FLOAT *pos_ptrs[3] = {px_ptr, py_ptr, pz_ptr};
           enzo::cic::deposit_positions_nd(pos_ptrs, GridRank, cnt, pm_ptr, lbuf, LeftEdge,

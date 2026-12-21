@@ -197,6 +197,10 @@ endif()
 add_executable(test_rk_mhd_single_source_parity unit/test_rk_mhd_single_source_parity.C)
 target_link_libraries(test_rk_mhd_single_source_parity PRIVATE enzo_lib)
 add_test(NAME test_rk_mhd_single_source_parity COMMAND test_rk_mhd_single_source_parity)
+
+add_executable(test_rk_accuracy_and_convergence unit/test_rk_accuracy_and_convergence.C)
+target_link_libraries(test_rk_accuracy_and_convergence PRIVATE enzo_lib)
+add_test(NAME test_rk_accuracy_and_convergence COMMAND test_rk_accuracy_and_convergence)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_rk_mhd_single_source_parity_mpi2
@@ -243,6 +247,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_multi_gpu_pdf_rh_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rk_accuracy_and_convergence PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C
@@ -254,5 +259,6 @@ if (ENZO_OMP_OFFLOAD)
         unit/test_smartstar_and_ap_transfer.C
         unit/test_multi_gpu_pdf_rh_parity.C
         unit/test_rk_mhd_single_source_parity.C
+        unit/test_rk_accuracy_and_convergence.C
     )
 endif()

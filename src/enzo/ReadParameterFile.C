@@ -1596,8 +1596,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   }
 
   if (MetaData.PPMFlatteningParameter == INT_UNDEFINED) {
-    MetaData.PPMFlatteningParameter =
-        (enzo::hydro::is_rk(HydroMethod) && ReconstructionMethod == PPM) ? 1 : 0;
+    MetaData.PPMFlatteningParameter = 0;
   }
   if (MetaData.PPMSteepeningParameter == INT_UNDEFINED) {
     MetaData.PPMSteepeningParameter =

@@ -99,7 +99,7 @@ int RadHydroConstTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   }
 
   /* error checking */
-  if (Mu != DEFAULT_MU) {
+  if (Mu != Real(DEFAULT_MU)) {
     if (MyProcessorNumber == ROOT_PROCESSOR)
       enzo::print(
           stderr,

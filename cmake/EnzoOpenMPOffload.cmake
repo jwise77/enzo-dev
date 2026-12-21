@@ -104,6 +104,11 @@ function(_enzo_compute_offload_flags backend out_cxx_flags out_link_flags)
     set(${out_link_flags} "${_lnk}" PARENT_SCOPE)
 endfunction()
 
+if (ENZO_PRECISION EQUAL 32)
+    set(_enzo_probe_real "float")
+else()
+    set(_enzo_probe_real "double")
+endif()
 set(_enzo_omp_probe_source "
 #include <cstddef>
 #include <omp.h>
@@ -112,14 +117,14 @@ set(_enzo_omp_probe_source "
 #else
 #pragma omp declare target
 #endif
-inline double enzo_probe_sq(double v) { return v * v; }
+inline ${_enzo_probe_real} enzo_probe_sq(${_enzo_probe_real} v) { return v * v; }
 #pragma omp end declare target
 int main() {
   int host_dev = omp_get_initial_device();
   int num_dev = omp_get_num_devices();
   int dev = (num_dev > 0) ? 0 : host_dev;
-  double h[4] = {1.0, 2.0, 3.0, 4.0};
-  double *d = static_cast<double *>(omp_target_alloc(sizeof(h), dev));
+  ${_enzo_probe_real} h[4] = {1.0, 2.0, 3.0, 4.0};
+  ${_enzo_probe_real} *d = static_cast<${_enzo_probe_real} *>(omp_target_alloc(sizeof(h), dev));
   if (!d) return 1;
   int rc1 = omp_target_memcpy(d, h, sizeof(h), 0, 0, dev, host_dev);
   #pragma omp target teams distribute parallel for device(dev) is_device_ptr(d)

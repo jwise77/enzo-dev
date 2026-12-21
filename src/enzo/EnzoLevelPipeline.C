@@ -608,6 +608,25 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     loc_sflux.push_back(SubgridFluxesEstimate[g1]);
   }
   const int nloc = static_cast<int>(loc_grids.size());
+  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
+  auto apply_final_stage_diffusion = [&]() -> int {
+    if (nloc <= 0 || stage != final_stage) {
+      return SUCCESS;
+    }
+    if (HydroMethod == MHD_RK) {
+      if (UseAmbipolarDiffusion &&
+          grid::AddAmbipolarDiffusionBatch(loc_grids.data(), nloc) == FAIL) {
+        return FAIL;
+      }
+      if (UseResistivity && grid::AddResistivityBatch(loc_grids.data(), nloc) == FAIL) {
+        return FAIL;
+      }
+    }
+    if (UseViscosity && grid::AddViscosityBatch(loc_grids.data(), nloc) == FAIL) {
+      return FAIL;
+    }
+    return SUCCESS;
+  };
 
   if (stage == 0) {
     if (nloc > 0) {
@@ -646,7 +665,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
         return FAIL;
       }
     }
-    return SUCCESS;
+    return apply_final_stage_diffusion();
   }
 
   /* Stage > 0: check eligibility for solver-agnostic target nowait halo overlap.
@@ -762,22 +781,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
 
-  const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
-  if (nloc > 0 && stage == final_stage) {
-    if (HydroMethod == MHD_RK) {
-      if (UseAmbipolarDiffusion &&
-          grid::AddAmbipolarDiffusionBatch(loc_grids.data(), nloc) == FAIL) {
-        return FAIL;
-      }
-      if (UseResistivity && grid::AddResistivityBatch(loc_grids.data(), nloc) == FAIL) {
-        return FAIL;
-      }
-    }
-    if (UseViscosity && grid::AddViscosityBatch(loc_grids.data(), nloc) == FAIL) {
-      return FAIL;
-    }
-  }
-  return SUCCESS;
+  return apply_final_stage_diffusion();
 }
 
 int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,
