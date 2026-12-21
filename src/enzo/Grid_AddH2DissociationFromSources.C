@@ -18,6 +18,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -427,6 +428,55 @@ struct LWGridDesc {
   int overwrite;
 };
 
+struct LWHostJob {
+  grid *g;
+  Real *kdiss_field;
+  FLOAT c0;
+  FLOAT c1;
+  FLOAT c2;
+  FLOAT cw0;
+  FLOAT cw1;
+  FLOAT cw2;
+  int gs0;
+  int gs1;
+  int gs2;
+  int nx;
+  int ny;
+  int nz;
+  int gd0;
+  int gd1;
+  bool overwrite;
+};
+
+struct LWStarCache {
+  std::uint64_t gen = 0;
+  double dil_r2_d = -1.0;
+  FLOAT dw0 = 0, dw1 = 0, dw2 = 0;
+  bool p0 = false, p1 = false, p2 = false;
+  std::vector<LWStarDesc> stars;
+
+  std::uint64_t update(const std::vector<LWStarDesc> &cur, double cur_dil, FLOAT cdw0, FLOAT cdw1,
+                       FLOAT cdw2, bool cp0, bool cp1, bool cp2) {
+    bool match = (gen > 0 && cur_dil == dil_r2_d && cdw0 == dw0 && cdw1 == dw1 && cdw2 == dw2 &&
+                  cp0 == p0 && cp1 == p1 && cp2 == p2 && cur.size() == stars.size());
+    if (match && !cur.empty()) {
+      match = (std::memcmp(cur.data(), stars.data(), cur.size() * sizeof(LWStarDesc)) == 0);
+    }
+    if (!match) {
+      gen++;
+      dil_r2_d = cur_dil;
+      dw0 = cdw0;
+      dw1 = cdw1;
+      dw2 = cdw2;
+      p0 = cp0;
+      p1 = cp1;
+      p2 = cp2;
+      stars = cur;
+    }
+    return gen;
+  }
+};
+
 }  // namespace
 
 int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars,
@@ -494,9 +544,19 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
     }
   }
 
+  const bool p0 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
+  const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
+  const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
+
+  static LWStarCache s_lw_cache;
+  const std::uint64_t current_gen =
+      h_stars.empty() ? 0u : s_lw_cache.update(h_stars, dil_r2_d, dw0, dw1, dw2, p0, p1, p2);
+
   std::vector<LWGridDesc> h_grids;
   std::vector<enzo::batch::BatchTile> h_tiles;
+  std::vector<LWHostJob> host_jobs;
   h_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  host_jobs.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
@@ -516,96 +576,157 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
       if (!(can_overwrite && g->kdissH2IActiveNonZero == TRUE))
         continue;
       g->kdissH2IActiveNonZero = FALSE;
+      g->kdissH2ICacheGen = 0;
     } else {
+      if (can_overwrite && g->kdissH2IActiveNonZero == TRUE && g->kdissH2ICacheGen == current_gen) {
+        continue;
+      }
       g->kdissH2IActiveNonZero = TRUE;
+      g->kdissH2ICacheGen = can_overwrite ? current_gen : 0u;
     }
 
-    g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-    Real *d_slab = g->GetDeviceBaryonSlab();
-    const std::size_t fstride = g->GetBaryonFieldStride();
-    if (d_slab == nullptr)
-      continue;
-
-    LWGridDesc gd{};
-    gd.d_kdiss = d_slab + static_cast<std::size_t>(kdissH2INum) * fstride;
-    gd.gs0 = g->GridStartIndex[0];
-    gd.gs1 = g->GridStartIndex[1];
-    gd.gs2 = g->GridStartIndex[2];
-    gd.nx = g->GridEndIndex[0] - gd.gs0 + 1;
-    gd.ny = g->GridEndIndex[1] - gd.gs1 + 1;
-    gd.nz = g->GridEndIndex[2] - gd.gs2 + 1;
-    gd.gd0 = g->GridDimension[0];
-    gd.gd1 = g->GridDimension[1];
-    gd.cw0 = g->CellWidth[0][0];
-    gd.cw1 = g->CellWidth[1][0];
-    gd.cw2 = g->CellWidth[2][0];
-    gd.c0 = g->CellLeftEdge[0][gd.gs0] + FLOAT(0.5) * gd.cw0;
-    gd.c1 = g->CellLeftEdge[1][gd.gs1] + FLOAT(0.5) * gd.cw1;
-    gd.c2 = g->CellLeftEdge[2][gd.gs2] + FLOAT(0.5) * gd.cw2;
-    gd.overwrite = can_overwrite ? 1 : 0;
-
-    const int nact = gd.nx * gd.ny * gd.nz;
+    const int gs0 = g->GridStartIndex[0];
+    const int gs1 = g->GridStartIndex[1];
+    const int gs2 = g->GridStartIndex[2];
+    const int nx = g->GridEndIndex[0] - gs0 + 1;
+    const int ny = g->GridEndIndex[1] - gs1 + 1;
+    const int nz = g->GridEndIndex[2] - gs2 + 1;
+    const int nact = nx * ny * nz;
     if (nact <= 0)
       continue;
-    const int local_idx = static_cast<int>(h_grids.size());
-    h_grids.push_back(gd);
-    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
-                                    static_cast<std::int32_t>(nact));
-  }
 
-  if (h_tiles.empty())
-    return SUCCESS;
+    const FLOAT cw0 = g->CellWidth[0][0];
+    const FLOAT cw1 = g->CellWidth[1][0];
+    const FLOAT cw2 = g->CellWidth[2][0];
+    const FLOAT c0 = g->CellLeftEdge[0][gs0] + FLOAT(0.5) * cw0;
+    const FLOAT c1 = g->CellLeftEdge[1][gs1] + FLOAT(0.5) * cw1;
+    const FLOAT c2 = g->CellLeftEdge[2][gs2] + FLOAT(0.5) * cw2;
+    const int gd0 = g->GridDimension[0];
+    const int gd1 = g->GridDimension[1];
+
+    if (g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *d_slab = g->GetDeviceBaryonSlab();
+      const std::size_t fstride = g->GetBaryonFieldStride();
+      if (d_slab == nullptr)
+        continue;
+
+      LWGridDesc gd{};
+      gd.d_kdiss = d_slab + static_cast<std::size_t>(kdissH2INum) * fstride;
+      gd.gs0 = gs0;
+      gd.gs1 = gs1;
+      gd.gs2 = gs2;
+      gd.nx = nx;
+      gd.ny = ny;
+      gd.nz = nz;
+      gd.gd0 = gd0;
+      gd.gd1 = gd1;
+      gd.cw0 = cw0;
+      gd.cw1 = cw1;
+      gd.cw2 = cw2;
+      gd.c0 = c0;
+      gd.c1 = c1;
+      gd.c2 = c2;
+      gd.overwrite = can_overwrite ? 1 : 0;
+
+      const int local_idx = static_cast<int>(h_grids.size());
+      h_grids.push_back(gd);
+      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
+                                      static_cast<std::int32_t>(nact));
+    } else {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *h_kdiss = g->BaryonField[kdissH2INum];
+      if (h_kdiss == nullptr)
+        continue;
+      host_jobs.push_back(LWHostJob{g, h_kdiss, c0, c1, c2, cw0, cw1, cw2, gs0, gs1, gs2, nx, ny,
+                                    nz, gd0, gd1, can_overwrite});
+    }
+  }
 
   const int nstars = static_cast<int>(h_stars.size());
 
-  enzo::staging::StagingPack pack;
-  const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
-  const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
-  const auto s_stars = pack.reserve<LWStarDesc>(nstars > 0 ? h_stars.size() : std::size_t(1));
-  pack.allocate();
-  pack.copy_in(s_grids, h_grids);
-  pack.copy_in(s_tiles, h_tiles);
-  if (nstars > 0) {
-    pack.copy_in(s_stars, h_stars);
-  } else {
-    pack.zero_in(s_stars);
-  }
-  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+  if (!h_tiles.empty()) {
+    enzo::staging::StagingPack pack;
+    const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
+    const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
+    const auto s_stars = pack.reserve<LWStarDesc>(nstars > 0 ? h_stars.size() : std::size_t(1));
+    pack.allocate();
+    pack.copy_in(s_grids, h_grids);
+    pack.copy_in(s_tiles, h_tiles);
+    if (nstars > 0) {
+      pack.copy_in(s_stars, h_stars);
+    } else {
+      pack.zero_in(s_stars);
+    }
+    pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  const LWGridDesc *d_grids = pack.device_ptr(s_grids);
-  const enzo::batch::BatchTile *d_tiles = pack.device_ptr(s_tiles);
-  const LWStarDesc *d_stars = pack.device_ptr(s_stars);
+    const LWGridDesc *d_grids = pack.device_ptr(s_grids);
+    const enzo::batch::BatchTile *d_tiles = pack.device_ptr(s_tiles);
+    const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
-  const bool p0 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
-  const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
-  const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
-  enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
-        const LWGridDesc gd = d_grids[grid_idx];
-        const int aidx = static_cast<int>(aidx_i32);
-        const int nact = gd.nx * gd.ny * gd.nz;
-        if (aidx < nact) {
-          int ii = 0, jj = 0, kk = 0;
-          enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
-          const std::size_t cell =
-              enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
-          if (nstars == 0) {
-            gd.d_kdiss[cell] = Real(0.0);
-          } else {
-            const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
-            const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
-            const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
-            Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
-            for (int si = 0; si < nstars; ++si) {
-              const LWStarDesc st = d_stars[si];
-              const double r2 =
-                  periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2, p0, p1, p2);
-              acc += lw_inv_r2_contrib(st.kdr2, r2, dil_r2_d);
+    enzo::batch::for_each_tiled_batch<256>(
+        d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
+          const LWGridDesc gd = d_grids[grid_idx];
+          const int aidx = static_cast<int>(aidx_i32);
+          const int nact = gd.nx * gd.ny * gd.nz;
+          if (aidx < nact) {
+            int ii = 0, jj = 0, kk = 0;
+            enzo::geo::unflatten_3d_plane(aidx, gd.nx, gd.nx * gd.ny, ii, jj, kk);
+            const std::size_t cell =
+                enzo::geo::grid_offset_3d(ii + gd.gs0, jj + gd.gs1, kk + gd.gs2, gd.gd0, gd.gd1);
+            if (nstars == 0) {
+              gd.d_kdiss[cell] = Real(0.0);
+            } else {
+              const FLOAT cx = gd.c0 + static_cast<FLOAT>(ii) * gd.cw0;
+              const FLOAT cy = gd.c1 + static_cast<FLOAT>(jj) * gd.cw1;
+              const FLOAT cz = gd.c2 + static_cast<FLOAT>(kk) * gd.cw2;
+              Real acc = gd.overwrite ? Real(0.0) : gd.d_kdiss[cell];
+              for (int si = 0; si < nstars; ++si) {
+                const LWStarDesc st = d_stars[si];
+                const double r2 =
+                    periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2, p0, p1, p2);
+                acc += lw_inv_r2_contrib(st.kdr2, r2, dil_r2_d);
+              }
+              gd.d_kdiss[cell] = acc;
             }
-            gd.d_kdiss[cell] = acc;
+          }
+        });
+  }
+
+  const int n_host = static_cast<int>(host_jobs.size());
+  if (n_host > 0) {
+    const LWStarDesc *star_ptr = h_stars.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (n_host > 1) schedule(dynamic, 1)
+#endif
+    for (int hi = 0; hi < n_host; ++hi) {
+      const LWHostJob &hj = host_jobs[hi];
+      for (int kk = 0; kk < hj.nz; ++kk) {
+        const FLOAT cz = hj.c2 + static_cast<FLOAT>(kk) * hj.cw2;
+        for (int jj = 0; jj < hj.ny; ++jj) {
+          const FLOAT cy = hj.c1 + static_cast<FLOAT>(jj) * hj.cw1;
+          const std::size_t row =
+              enzo::geo::grid_offset_3d(hj.gs0, jj + hj.gs1, kk + hj.gs2, hj.gd0, hj.gd1);
+          for (int ii = 0; ii < hj.nx; ++ii) {
+            const std::size_t cell = row + static_cast<std::size_t>(ii);
+            if (nstars == 0) {
+              hj.kdiss_field[cell] = Real(0.0);
+            } else {
+              const FLOAT cx = hj.c0 + static_cast<FLOAT>(ii) * hj.cw0;
+              Real acc = hj.overwrite ? Real(0.0) : hj.kdiss_field[cell];
+              for (int si = 0; si < nstars; ++si) {
+                const LWStarDesc &st = star_ptr[si];
+                const double r2 =
+                    periodic_dist_sq_3d(cx, cy, cz, st.px, st.py, st.pz, dw0, dw1, dw2, p0, p1, p2);
+                acc += lw_inv_r2_contrib(st.kdr2, r2, dil_r2_d);
+              }
+              hj.kdiss_field[cell] = acc;
+            }
           }
         }
-      });
+      }
+    }
+  }
 
   return SUCCESS;
 }

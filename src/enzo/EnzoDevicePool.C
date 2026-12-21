@@ -567,22 +567,25 @@ struct DevicePoolState {
 
   ~DevicePoolState() { release_all_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false); }
 
-  void release_all_locked(bool release_arenas = false, bool free_managed_cuda = true) noexcept {
+  void release_all_locked(bool release_arenas = false, bool free_managed_cuda = true,
+                          bool release_managed = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    for (auto &kv : managed_free_bins) {
-      const std::size_t bin = kv.first.second;
-      for (const DevFreeEntry &e : kv.second) {
+    if (release_managed) {
+      for (auto &kv : managed_free_bins) {
+        const std::size_t bin = kv.first.second;
+        for (const DevFreeEntry &e : kv.second) {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
-        if (free_managed_cuda) {
-          cuda_pin_runtime().free_managed(e.ptr);
-        }
+          if (free_managed_cuda) {
+            cuda_pin_runtime().free_managed(e.ptr);
+          }
 #else
-        (void)e;
+          (void)e;
 #endif
-        cached_bytes -= bin;
+          cached_bytes -= bin;
+        }
       }
+      managed_free_bins.clear();
     }
-    managed_free_bins.clear();
 
     /* Identify idle arena chunks (live_count == 0) that can be reclaimed even when
        release_arenas == false (e.g. under VRAM headroom / OOM recovery). */
@@ -1627,13 +1630,37 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   if (!spill_to_managed && !has_vram_headroom(bin)) {
     {
       std::lock_guard<std::mutex> lock(pool.mtx);
-      pool.release_all_locked(/*release_arenas=*/false);
+      pool.release_all_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true,
+                              /*release_managed=*/false);
     }
     if (!has_vram_headroom(bin)) {
       spill_to_managed = true;
     }
   }
   if (spill_to_managed) {
+    {
+      std::lock_guard<std::mutex> lock(pool.mtx);
+      for (auto it = pool.managed_free_bins.lower_bound({dev, bin});
+           it != pool.managed_free_bins.end() && it->first.first == dev &&
+           it->first.second <= max_reuse;
+           ++it) {
+        if (!it->second.empty()) {
+          const DevFreeEntry entry = it->second.back();
+          it->second.pop_back();
+          const std::size_t actual_bin = it->first.second;
+          pool.cached_bytes -= actual_bin;
+          pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, false, true};
+          AtomicPoolStats &st = atomic_stats();
+          st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
+          const std::uint64_t live =
+              st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(actual_bin),
+                                          std::memory_order_relaxed) +
+              static_cast<std::uint64_t>(actual_bin);
+          update_peak(st.dev_peak_bytes, live);
+          return entry.ptr;
+        }
+      }
+    }
     d_ptr = cuda_pin_runtime().alloc_managed(bin);
     if (d_ptr != nullptr) {
       is_managed = true;

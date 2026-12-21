@@ -155,6 +155,10 @@ void MarkKdissH2IDirty(void) {
 #pragma omp atomic write
 #endif
   kdissH2IDirty = TRUE;
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+  kdissH2ICacheGen = 0;
 }
 int GetRTGridFlatID(void) const {
   return RTGridFlatID;

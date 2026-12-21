@@ -17,6 +17,7 @@ int HasRadiation;
 int RTFieldsDirty;
 int kdissH2IDirty;
 int kdissH2IActiveNonZero;
+std::uint64_t kdissH2ICacheGen;
 int RTGridFlatID;
 
 // For adaptive timestep control while restricting the change in HII

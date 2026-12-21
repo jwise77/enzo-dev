@@ -233,7 +233,8 @@ inline constexpr int kCntRemote = 1;
 inline constexpr int kCntFinished = 2;
 inline constexpr int kCntPaused = 3;
 inline constexpr int kCntErr = 4;
-inline constexpr int kNumCounters = 5;
+inline constexpr int kCntNeedGrid = 5;
+inline constexpr int kNumCounters = 6;
 
 ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
                                                      std::int32_t cur_fid,
@@ -244,6 +245,8 @@ ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
 }
 
 ENZO_MORAY_INLINE void DeviceAtomicAdd(enzo::Real *dst, enzo::Real val) noexcept {
+  if (val == enzo::Real(0.0))
+    return;
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
@@ -1083,19 +1086,17 @@ class HealpixRayTableDeviceCache {
 };
 
 // Pure-SPMD specialized HI-only kernel (zero address escapes, low register count, STACK: 0).
-inline void RunMorayWavefrontHIOnlyDevice(const MorayStepParams *d_prm,
-                                          const RTDeviceGridCtx *d_grid_ctx, std::int32_t n_active,
-                                          PhotonSoAConstView cur_v, PhotonSoAView nxt_v,
-                                          std::int32_t next_cap, PhotonSoAView remote_v,
-                                          std::int32_t remote_cap, PhotonSoAView finished_v,
-                                          std::int32_t finished_cap, std::int32_t *d_counters,
-                                          std::uint8_t *d_grid_touched) {
+inline void RunMorayWavefrontHIOnlyDevice(
+    const MorayStepParams *d_prm, const RTDeviceGridCtx *d_grid_ctx, std::int32_t n_active,
+    PhotonSoAConstView cur_v, PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v,
+    std::int32_t remote_cap, PhotonSoAView finished_v, std::int32_t finished_cap,
+    std::int32_t *d_counters, std::uint8_t *d_grid_touched, std::uint8_t *d_need_grid = nullptr) {
   if (n_active <= 0)
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched)
+    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_need_grid)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic, 4)
 #endif
@@ -1196,6 +1197,20 @@ inline void RunMorayWavefrontHIOnlyDevice(const MorayStepParams *d_prm,
         s1 = rt.sy;
         s2 = rt.sz;
         continue;
+      }
+
+      if (ctx.d_baryon_slab == nullptr) {
+        if (d_need_grid != nullptr) {
+          d_need_grid[cur_fid] = 1;
+        }
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_counters[kCntNeedGrid] += 1;
+        DevicePushPhotonSlot(nxt_v, next_cap, d_counters, kCntNext, 1, r_phot, r_rad, s0, s1, s2,
+                             r_ipix, r_lvl, kPhotonHI, r_energy, r_xsec, r_col, r_sdiff, r_edti,
+                             r_et, r_ct, r_ssid, cur_fid);
+        break;
       }
 
       d_grid_touched[cur_fid] = 1;
@@ -1309,13 +1324,14 @@ inline void RunMorayWavefrontGeneralDevice(
     PhotonSoAConstView cur_v, PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v,
     std::int32_t remote_cap, PhotonSoAView finished_v, std::int32_t finished_cap,
     PhotonSoAView paused_v, std::int32_t paused_cap, std::int32_t *d_counters,
-    std::uint8_t *d_grid_touched, std::uint8_t *d_kdiss_touched) {
+    std::uint8_t *d_grid_touched, std::uint8_t *d_kdiss_touched,
+    std::uint8_t *d_need_grid = nullptr) {
   if (n_active <= 0)
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched)
+    is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched, d_need_grid)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic, 4)
 #endif
@@ -1515,7 +1531,22 @@ inline void RunMorayWavefrontGeneralDevice(
         continue;
       }
 
+      if (ctx.d_baryon_slab == nullptr) {
+        if (d_need_grid != nullptr) {
+          d_need_grid[cur_fid] = 1;
+        }
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_counters[kCntNeedGrid] += 1;
+        DevicePushPhotonSlot(nxt_v, next_cap, d_counters, kCntNext, 1, r_phot, r_rad, s0, s1, s2,
+                             r_ipix, r_lvl, type, r_energy, r_xsec, r_col, r_sdiff, r_edti, r_et,
+                             r_ct, r_ssid, cur_fid);
+        break;
+      }
+
       d_grid_touched[cur_fid] = 1;
+      bool kdiss_marked = false;
 
       DeviceDDAState dda = DeviceInitDDAStateVal(ctx, loc, dx_dir, dy_dir, dz_dir, iux, iuy, iuz,
                                                  aux, auy, auz, s0, s1, s2, r_rad);
@@ -1671,7 +1702,10 @@ inline void RunMorayWavefrontGeneralDevice(
                                 static_cast<enzo::Real>(dP * f1));
                 r_col += static_cast<enzo::Real>(dN * static_cast<double>(prm.LengthUnits));
               }
-              d_kdiss_touched[cur_fid] = 1;
+              if (!kdiss_marked) {
+                d_kdiss_touched[cur_fid] = 1;
+                kdiss_marked = true;
+              }
               if (prm.RadiativeTransferH2IIDiss && ctx.f_h2ii >= 0 && ctx.f_kdissH2II >= 0) {
                 DeviceDepositH2IIDiss(&slab[static_cast<std::int64_t>(ctx.f_kdissH2II) * fs + cidx],
                                       slab[static_cast<std::int64_t>(ctx.f_h2ii) * fs + cidx],
@@ -1869,18 +1903,19 @@ inline void RunMorayWavefrontStepDevice(
     PhotonSoAView nxt_v, std::int32_t next_cap, PhotonSoAView remote_v, std::int32_t remote_cap,
     PhotonSoAView finished_v, std::int32_t finished_cap, PhotonSoAView paused_v,
     std::int32_t paused_cap, std::int32_t *d_counters, std::uint8_t *d_grid_touched,
-    std::uint8_t *d_kdiss_touched, bool hi_only_rays) {
+    std::uint8_t *d_kdiss_touched, bool hi_only_rays, std::uint8_t *d_need_grid = nullptr) {
   if (n_active <= 0)
     return;
   const bool fast_hi = hi_only_rays && prm_host.RadiativeTransferHydrogenOnly &&
                        !prm_host.RadiativeTransferSourceClustering && !prm_host.RadiationPressure;
   if (fast_hi) {
     RunMorayWavefrontHIOnlyDevice(d_prm, d_grid_ctx, n_active, cur_v, nxt_v, next_cap, remote_v,
-                                  remote_cap, finished_v, finished_cap, d_counters, d_grid_touched);
+                                  remote_cap, finished_v, finished_cap, d_counters, d_grid_touched,
+                                  d_need_grid);
   } else {
     RunMorayWavefrontGeneralDevice(d_prm, d_grid_ctx, n_active, cur_v, nxt_v, next_cap, remote_v,
                                    remote_cap, finished_v, finished_cap, paused_v, paused_cap,
-                                   d_counters, d_grid_touched, d_kdiss_touched);
+                                   d_counters, d_grid_touched, d_kdiss_touched, d_need_grid);
   }
 }
 

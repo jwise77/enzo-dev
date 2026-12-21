@@ -969,11 +969,20 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   }
 
   if (use_gpu_moray) {
-    // 1. Ensure all local valid grids have kBaryons resident on device (0 B H2D if already valid).
+    // 1. Optional H2-shielding / Compton temperature flags (keep eager residency only when needed).
+    const bool need_h2sh_dev =
+        (RadiativeTransferH2ShieldType == 1 && MorayCanComputeTempOnDevice());
+    const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
+    const bool lazy_baryons = !(need_h2sh_dev || need_comp_dev);
+    std::vector<std::uint8_t> grid_dev_ready(static_cast<std::size_t>(total_grids), 0);
     for (int fid = 0; fid < total_grids; fid++) {
-      if (grid_ctx[fid].is_local && grid_ctx[fid].valid) {
+      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+        continue;
+      if (!lazy_baryons || grid_ctx[fid].g->GetDeviceState().is_device_valid(
+                               enzo::target::FieldGroupIndex::kBaryons)) {
         grid_ctx[fid].g->RequireOnDevice(enzo::target::kBaryons,
                                          enzo::target::AccessMode::kReadWrite);
+        grid_dev_ready[fid] = 1;
       }
     }
 
@@ -1072,9 +1081,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
 
     // 4. Optional I-front mask slab & optional out-of-slab temp fields
-    const bool need_h2sh_dev =
-        (RadiativeTransferH2ShieldType == 1 && MorayCanComputeTempOnDevice());
-    const bool need_comp_dev = (RadiationXRayComptonHeating && MorayCanComputeTempOnDevice());
     std::size_t ifront_total_bytes = 0;
     std::size_t aux_temp_bytes = 0;
     std::vector<std::size_t> ifront_off(static_cast<std::size_t>(total_grids), 0);
@@ -1348,7 +1354,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
       dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
-      dc.d_baryon_slab = g->GetDeviceBaryonSlab();
+      dc.d_baryon_slab = grid_dev_ready[fid] ? g->GetDeviceBaryonSlab() : nullptr;
       dc.all_self_marker = g_sm_cache.all_self[fid];
       if (!dc.all_self_marker) {
         dc.d_subgrid_marker = g_sm_cache.d_ptr[fid];
@@ -1421,17 +1427,60 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *d_prm = meta_pack.device_ptr(sl_prm);
     auto *d_grid_ctx = meta_pack.device_ptr(sl_dctx);
 
-    // Control buffers (counters[5], grid_touched[N], kdiss_touched[N]) in 1 pinned staging slab
+    // Control buffers (counters[6], grid_touched[N], kdiss_touched[N], need_grid[N]) in 1 slab
     enzo::staging::StagingPack ctrl_pack;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
     const auto sl_gt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_kt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
+    const auto sl_need = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     ctrl_pack.allocate();
     std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
     ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     auto *d_counters = ctrl_pack.device_ptr(sl_cnt);
     auto *d_grid_touched = ctrl_pack.device_ptr(sl_gt);
     auto *d_kdiss_touched = ctrl_pack.device_ptr(sl_kt);
+    auto *d_need_grid = ctrl_pack.device_ptr(sl_need);
+    auto *h_need_pinned = ctrl_pack.host_ptr(sl_need);
+
+    auto activate_grid_on_device = [&](int fid) -> bool {
+      if (fid < 0 || fid >= total_grids || grid_dev_ready[fid] || !grid_ctx[fid].is_local ||
+          !grid_ctx[fid].valid) {
+        return false;
+      }
+      grid *g = grid_ctx[fid].g;
+      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *d_slab = g->GetDeviceBaryonSlab();
+      if (d_slab == nullptr) {
+        return false;
+      }
+      h_dctx[fid].d_baryon_slab = d_slab;
+      h_dctx[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      grid_dev_ready[fid] = 1;
+      return true;
+    };
+
+    auto sync_activated_dctx = [&]() {
+      meta_pack.copy_in(sl_dctx, h_dctx);
+      meta_pack.upload_slice(sl_dctx, 0, enzo::target::FieldGroupIndex::kCount);
+    };
+
+    auto service_needed_grids = [&]() -> bool {
+      ctrl_pack.download_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      bool activated_any = false;
+      for (int fid = 0; fid < total_grids; fid++) {
+        if (h_need_pinned[fid] != 0) {
+          h_need_pinned[fid] = 0;
+          if (activate_grid_on_device(fid)) {
+            activated_any = true;
+          }
+        }
+      }
+      ctrl_pack.upload_slice(sl_need, 0, enzo::target::FieldGroupIndex::kCount);
+      if (activated_any) {
+        sync_activated_dctx();
+      }
+      return activated_any;
+    };
 
     // Persistent GPU photon queues (reused across RT steps; intentionally no static destructor
     // touching device_pool at process exit, matching SubgridMarkerDeviceCache).
@@ -1474,6 +1523,18 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       outgoing_remote.clear();
 
       if (n_active > 0) {
+        if (lazy_baryons) {
+          bool pre_activated = false;
+          for (std::size_t ri = 0; ri < n_active; ri++) {
+            const int fid = g_queue_a.GridFlatID[ri];
+            if (activate_grid_on_device(fid)) {
+              pre_activated = true;
+            }
+          }
+          if (pre_activated) {
+            sync_activated_dctx();
+          }
+        }
         bool hi_only_rays = (RadiativeTransferHydrogenOnly == TRUE);
         if (hi_only_rays) {
           for (std::size_t ri = 0; ri < n_active; ri++) {
@@ -1494,12 +1555,14 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           h_cnt_pinned[enzo_rt::kCntPaused] = 0;
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
+          h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
           ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
         };
 
         auto reset_hop_counters = [&]() {
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
+          h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
           ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
         };
 
@@ -1646,7 +1709,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
                 static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
                 d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
-                d_grid_touched, d_kdiss_touched, hi_only_rays);
+                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid);
 
             ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
             const std::int32_t *h_cnt = h_cnt_pinned;
@@ -1654,6 +1717,12 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             if (h_cnt[enzo_rt::kCntErr] != 0) {
               any_err = h_cnt[enzo_rt::kCntErr];
               break;
+            }
+            if (h_cnt[enzo_rt::kCntNeedGrid] > 0) {
+              if (!service_needed_grids()) {
+                any_err = 9;
+                break;
+              }
             }
             accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
             accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
@@ -1686,13 +1755,19 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
-                  d_grid_touched, d_kdiss_touched, hi_only_rays);
+                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;
               if (h_cnt[enzo_rt::kCntErr] != 0) {
                 any_err = h_cnt[enzo_rt::kCntErr];
                 break;
+              }
+              if (h_cnt[enzo_rt::kCntNeedGrid] > 0) {
+                if (!service_needed_grids()) {
+                  any_err = 9;
+                  break;
+                }
               }
               if (h_cnt[enzo_rt::kCntNext] > 0) {
                 d_nxt_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]),
@@ -1814,6 +1889,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
       if (h_kt[fid] != 0) {
         g->kdissH2IDirty = TRUE;
+        g->kdissH2ICacheGen = 0;
       }
       g->NumberOfPhotonPackages =
           static_cast<int>(g->PhotonPackages.size() + g->FinishedPhotonPackages.size());
@@ -2730,6 +2806,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
     for (int fid : ts.kdiss_touched_fids) {
       grid_ctx[fid].g->kdissH2IDirty = TRUE;
+      grid_ctx[fid].g->kdissH2ICacheGen = 0;
     }
     for (int fid : ts.touched_fids) {
       if (touched_seen[fid] == 0) {

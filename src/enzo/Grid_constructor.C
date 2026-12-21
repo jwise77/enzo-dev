@@ -217,6 +217,7 @@ grid::grid() {
   RTFieldsDirty = TRUE;
   kdissH2IDirty = TRUE;
   kdissH2IActiveNonZero = TRUE;
+  kdissH2ICacheGen = 0;
   RTGridFlatID = -1;
   SubgridMarker = NULL;
 

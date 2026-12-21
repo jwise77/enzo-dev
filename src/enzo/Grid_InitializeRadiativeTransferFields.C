@@ -89,7 +89,9 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
   }
 
   std::vector<RTZeroFieldJob> jobs;
+  std::vector<grid *> host_grids;
   jobs.reserve(static_cast<std::size_t>(ngrids) * 8);
+  host_grids.reserve(static_cast<std::size_t>(ngrids));
 
   const bool fused_lw_allstars = (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
                                   EnabledActiveParticlesCount == 0);
@@ -107,6 +109,11 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
       g->HasRadiation = FALSE;
       g->MaximumkphIfront = 0;
       g->IndexOfMaximumkph = INT_UNDEFINED;
+      continue;
+    }
+
+    if (!g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+      host_grids.push_back(g);
       continue;
     }
 
@@ -159,6 +166,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
       if (fused_lw_allstars) {
         g->kdissH2IDirty = FALSE;
         g->kdissH2IActiveNonZero = FALSE;
+        g->kdissH2ICacheGen = 0;
       }
     }
 
@@ -168,6 +176,23 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids)
   }
 
   ZeroRTFieldJobsDevice(jobs);
+
+  const int n_host = static_cast<int>(host_grids.size());
+  if (n_host > 0) {
+    int status = SUCCESS;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_host > 1) schedule(dynamic, 1)
+#endif
+    for (int hi = 0; hi < n_host; hi++) {
+      if (host_grids[hi]->InitializeRadiativeTransferFields() == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+        status = FAIL;
+      }
+    }
+    return status;
+  }
   return SUCCESS;
 }
 
@@ -238,6 +263,7 @@ int grid::InitializeRadiativeTransferFields() {
     if (fused_lw_allstars) {
       kdissH2IDirty = FALSE;
       kdissH2IActiveNonZero = FALSE;
+      kdissH2ICacheGen = 0;
     }
   }
 
