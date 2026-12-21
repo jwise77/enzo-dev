@@ -341,11 +341,10 @@ inline void store_riemann_ws(Real *ws, std::size_t total_cells, std::size_t idx,
   ws[kWsColWr * total_cells + idx] = r.col_wr;
 }
 
-inline void eval_interface_riemann_device(const PpmGridDesc &gd, const PpmSweepParams &bsp,
-                                          const Real *d_cw, Real *d_ws, std::size_t total_cells,
-                                          std::size_t idx, std::size_t cell, int dir, int i_s,
-                                          int is, std::size_t s_dir, bool force_hll,
-                                          bool save_df_orig) noexcept {
+[[gnu::always_inline]] inline void eval_interface_riemann_device(
+    const PpmGridDesc &gd, const PpmSweepParams &bsp, const Real *d_cw, Real *d_ws,
+    std::size_t total_cells, std::size_t idx, std::size_t cell, int dir, int i_s, int is,
+    std::size_t s_dir, bool force_hll, bool save_df_orig) noexcept {
   const std::size_t cm1 = cell - s_dir;
   const std::size_t idx_m1 = idx - s_dir;
   const Real *bslab = gd.baryon_slab;

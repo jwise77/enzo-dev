@@ -79,25 +79,55 @@ struct ParticleSlabLayout {
 inline void copy_one_particle_3d(const std::uint8_t *src_slab, int src_cap, int src_idx,
                                  std::uint8_t *dst_slab, int dst_cap, int dst_idx, int nattr,
                                  Real mass_scale, bool apply_scale) noexcept {
-  const ParticleSlabLayout sl = ParticleSlabLayout::compute(src_cap, 3, nattr);
-  const ParticleSlabLayout dl = ParticleSlabLayout::compute(dst_cap, 3, nattr);
-
-  for (int d = 0; d < 3; ++d) {
-    reinterpret_cast<FLOAT *>(dst_slab + dl.pos_off[d])[dst_idx] =
-        reinterpret_cast<const FLOAT *>(src_slab + sl.pos_off[d])[src_idx];
-    reinterpret_cast<Real *>(dst_slab + dl.vel_off[d])[dst_idx] =
-        reinterpret_cast<const Real *>(src_slab + sl.vel_off[d])[src_idx];
+  if (src_cap <= 0 || dst_cap <= 0) {
+    return;
   }
-  const Real m_val = reinterpret_cast<const Real *>(src_slab + sl.mass_off)[src_idx];
-  reinterpret_cast<Real *>(dst_slab + dl.mass_off)[dst_idx] =
+  const int na = (nattr > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
+                     ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
+                     : nattr;
+  const std::size_t scap = static_cast<std::size_t>(src_cap);
+  const std::size_t dcap = static_cast<std::size_t>(dst_cap);
+  const std::size_t s_pos = enzo::target::align_up_bytes(scap * sizeof(FLOAT));
+  const std::size_t s_real = enzo::target::align_up_bytes(scap * sizeof(Real));
+  const std::size_t s_pint = enzo::target::align_up_bytes(scap * sizeof(PINT));
+  const std::size_t s_int = enzo::target::align_up_bytes(scap * sizeof(int));
+  const std::size_t d_pos = enzo::target::align_up_bytes(dcap * sizeof(FLOAT));
+  const std::size_t d_real = enzo::target::align_up_bytes(dcap * sizeof(Real));
+  const std::size_t d_pint = enzo::target::align_up_bytes(dcap * sizeof(PINT));
+  const std::size_t d_int = enzo::target::align_up_bytes(dcap * sizeof(int));
+
+  std::size_t soff = 0;
+  std::size_t doff = 0;
+  for (int d = 0; d < 3; ++d) {
+    reinterpret_cast<FLOAT *>(dst_slab + doff)[dst_idx] =
+        reinterpret_cast<const FLOAT *>(src_slab + soff)[src_idx];
+    soff += s_pos;
+    doff += d_pos;
+  }
+  for (int d = 0; d < 3; ++d) {
+    reinterpret_cast<Real *>(dst_slab + doff)[dst_idx] =
+        reinterpret_cast<const Real *>(src_slab + soff)[src_idx];
+    soff += s_real;
+    doff += d_real;
+  }
+  const Real m_val = reinterpret_cast<const Real *>(src_slab + soff)[src_idx];
+  reinterpret_cast<Real *>(dst_slab + doff)[dst_idx] =
       apply_scale ? (m_val * mass_scale) : m_val;
-  reinterpret_cast<PINT *>(dst_slab + dl.num_off)[dst_idx] =
-      reinterpret_cast<const PINT *>(src_slab + sl.num_off)[src_idx];
-  reinterpret_cast<int *>(dst_slab + dl.type_off)[dst_idx] =
-      reinterpret_cast<const int *>(src_slab + sl.type_off)[src_idx];
-  for (int a = 0; a < dl.num_attrs; ++a) {
-    reinterpret_cast<Real *>(dst_slab + dl.attr_off[a])[dst_idx] =
-        reinterpret_cast<const Real *>(src_slab + sl.attr_off[a])[src_idx];
+  soff += s_real;
+  doff += d_real;
+  reinterpret_cast<PINT *>(dst_slab + doff)[dst_idx] =
+      reinterpret_cast<const PINT *>(src_slab + soff)[src_idx];
+  soff += s_pint;
+  doff += d_pint;
+  reinterpret_cast<int *>(dst_slab + doff)[dst_idx] =
+      reinterpret_cast<const int *>(src_slab + soff)[src_idx];
+  soff += s_int;
+  doff += d_int;
+  for (int a = 0; a < na; ++a) {
+    reinterpret_cast<Real *>(dst_slab + doff)[dst_idx] =
+        reinterpret_cast<const Real *>(src_slab + soff)[src_idx];
+    soff += s_real;
+    doff += d_real;
   }
 }
 

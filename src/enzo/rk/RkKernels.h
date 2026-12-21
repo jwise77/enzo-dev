@@ -1275,6 +1275,129 @@ inline int eval_interface_core_flux(const RkGridDesc &gd, int base_i, int base_j
   return eval_core_flux_from_prims(priml, primr, axis, sp, riemann, flux_out);
 }
 
+inline std::size_t rk_transverse_base_at(const RkGridDesc &gd, int base_i, int base_j, int base_k,
+                                         int t1_a, int t2_a, int o1, int o2) noexcept {
+  int c0 = base_i;
+  int c1 = base_j;
+  int c2 = base_k;
+  if (t1_a < gd.rank) {
+    int v = (t1_a == 0 ? c0 : (t1_a == 1 ? c1 : c2)) + o1;
+    if (v < 0) {
+      v = 0;
+    } else if (v >= gd.dims[t1_a]) {
+      v = gd.dims[t1_a] - 1;
+    }
+    if (t1_a == 0) {
+      c0 = v;
+    } else if (t1_a == 1) {
+      c1 = v;
+    } else {
+      c2 = v;
+    }
+  }
+  if (t2_a < gd.rank) {
+    int v = (t2_a == 0 ? c0 : (t2_a == 1 ? c1 : c2)) + o2;
+    if (v < 0) {
+      v = 0;
+    } else if (v >= gd.dims[t2_a]) {
+      v = gd.dims[t2_a] - 1;
+    }
+    if (t2_a == 0) {
+      c0 = v;
+    } else if (t2_a == 1) {
+      c1 = v;
+    } else {
+      c2 = v;
+    }
+  }
+  return (static_cast<std::size_t>(c2) * static_cast<std::size_t>(gd.dims[1]) +
+          static_cast<std::size_t>(c1)) *
+             static_cast<std::size_t>(gd.dims[0]) +
+         static_cast<std::size_t>(c0);
+}
+
+inline void rk_apply_transverse_deavg(const Real uc[kMaxRkCoreEq], const Real lap[kMaxRkCoreEq],
+                                      int ncons, Real th, Real e_floor, const RkStageParams &sp,
+                                      Real upt[kMaxRkCoreEq]) noexcept {
+  const auto &eq = sp.eq;
+  const Real c = th * Real(1.0 / 24.0);
+  for (int f = 0; f < ncons; ++f) {
+    upt[f] = uc[f] - c * lap[f];
+  }
+  if (th > Real(0.0) && (sp.eos_p.eos_type == 0 || sp.eos_p.eos_type == 6)) {
+    const Real rho = enzo::max(upt[0], sp.small_rho);
+    const Real inv_r = Real(1.0) / rho;
+    Real eint_pt = Real(0.0);
+    if (eq.dual_energy) {
+      const int de_slot = eq.is_mhd ? (eq.cr_model ? 10 : 9) : 5;
+      eint_pt = upt[de_slot] * inv_r;
+    } else {
+      const Real ke = Real(0.5) * (upt[2] * upt[2] + upt[3] * upt[3] + upt[4] * upt[4]) * inv_r;
+      const Real me =
+          eq.is_mhd ? (Real(0.5) * (upt[5] * upt[5] + upt[6] * upt[6] + upt[7] * upt[7]) * inv_r)
+                    : Real(0.0);
+      eint_pt = (upt[1] - ke - me) * inv_r;
+    }
+    if (!(eint_pt >= e_floor)) {
+      for (int f = 0; f < ncons; ++f) {
+        upt[f] = uc[f];
+      }
+    }
+  }
+}
+
+inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j, int base_k,
+                                      int axis, int t1_a, int t2_a, std::size_t s_axis, int f_idx,
+                                      const RkStageParams &sp, Real e_floor, int o1, int o2,
+                                      Real fp_out[kMaxRkCoreEq]) noexcept {
+  const int recon = sp.recon;
+  const int riemann = sp.riemann;
+  Real ucl[kMaxRkCoreEq] = {}, ucr[kMaxRkCoreEq] = {};
+  const int ncons = reconstruct_interface_cons_hp(
+      gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, o1, o2), s_axis, axis,
+      f_idx, sp, recon, ucl, ucr);
+  Real lap_l[kMaxRkCoreEq] = {}, lap_r[kMaxRkCoreEq] = {};
+  if (t1_a < gd.rank) {
+    Real u1l[kMaxRkCoreEq] = {}, u1r[kMaxRkCoreEq] = {};
+    Real u2l[kMaxRkCoreEq] = {}, u2r[kMaxRkCoreEq] = {};
+    reconstruct_interface_cons_hp(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, o1 - 1, o2), s_axis, axis,
+        f_idx, sp, recon, u1l, u1r);
+    reconstruct_interface_cons_hp(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, o1 + 1, o2), s_axis, axis,
+        f_idx, sp, recon, u2l, u2r);
+    for (int f = 0; f < ncons; ++f) {
+      lap_l[f] += (u2l[f] - Real(2.0) * ucl[f] + u1l[f]);
+      lap_r[f] += (u2r[f] - Real(2.0) * ucr[f] + u1r[f]);
+    }
+  }
+  if (t2_a < gd.rank) {
+    Real u1l[kMaxRkCoreEq] = {}, u1r[kMaxRkCoreEq] = {};
+    Real u2l[kMaxRkCoreEq] = {}, u2r[kMaxRkCoreEq] = {};
+    reconstruct_interface_cons_hp(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, o1, o2 - 1), s_axis, axis,
+        f_idx, sp, recon, u1l, u1r);
+    reconstruct_interface_cons_hp(
+        gd, rk_transverse_base_at(gd, base_i, base_j, base_k, t1_a, t2_a, o1, o2 + 1), s_axis, axis,
+        f_idx, sp, recon, u2l, u2r);
+    for (int f = 0; f < ncons; ++f) {
+      lap_l[f] += (u2l[f] - Real(2.0) * ucl[f] + u1l[f]);
+      lap_r[f] += (u2r[f] - Real(2.0) * ucr[f] + u1r[f]);
+    }
+  }
+  const Real th_l = hp::transverse_positivity_theta(ucl[0], lap_l[0],
+                                                    enzo::max(sp.small_rho, Real(0.1) * ucl[0]));
+  const Real th_r = hp::transverse_positivity_theta(ucr[0], lap_r[0],
+                                                    enzo::max(sp.small_rho, Real(0.1) * ucr[0]));
+  Real uptl[kMaxRkCoreEq] = {}, uptr[kMaxRkCoreEq] = {};
+  rk_apply_transverse_deavg(ucl, lap_l, ncons, th_l, e_floor, sp, uptl);
+  rk_apply_transverse_deavg(ucr, lap_r, ncons, th_r, e_floor, sp, uptr);
+  Real wptl[kMaxRkCoreEq] = {}, wptr[kMaxRkCoreEq] = {};
+  cons_to_swept_prim_pt(uptl, gd, sp, wptl);
+  cons_to_swept_prim_pt(uptr, gd, sp, wptr);
+  return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out);
+}
+
 /* 4th-order Buchmuller & Helzel (2014) / Felker & Stone (2018) transverse FV face flux:
      1. Reconstruct 1D face-averaged primitives <W>^{L/R} at center and transverse neighbors.
      2. De-average <W>^{L/R} -> W^{L/R,pt} via -theta/24 * sum_perp d2<W> (positivity limited).
@@ -1293,123 +1416,33 @@ inline int eval_interface_core_flux_transverse(const RkGridDesc &gd, int base_i,
                                  : static_cast<std::size_t>(d0) * static_cast<std::size_t>(d1));
   const int t1_a = (axis + 1) % 3;
   const int t2_a = (axis + 2) % 3;
-  const int base_orig[3] = {base_i, base_j, base_k};
-  const int recon = sp.recon;
-  const int riemann = sp.riemann;
   const Real e_floor =
       (sp.eos_p.eos_type == 0) ? (sp.emin > Real(0.0) ? sp.emin : Real(1.0e-30)) : sp.p_floor;
-
-  auto base_at = [&](int o1, int o2) noexcept -> std::size_t {
-    int c[3] = {base_orig[0], base_orig[1], base_orig[2]};
-    if (t1_a < gd.rank) {
-      int v = c[t1_a] + o1;
-      if (v < 0)
-        v = 0;
-      if (v >= gd.dims[t1_a])
-        v = gd.dims[t1_a] - 1;
-      c[t1_a] = v;
-    }
-    if (t2_a < gd.rank) {
-      int v = c[t2_a] + o2;
-      if (v < 0)
-        v = 0;
-      if (v >= gd.dims[t2_a])
-        v = gd.dims[t2_a] - 1;
-      c[t2_a] = v;
-    }
-    return (static_cast<std::size_t>(c[2]) * static_cast<std::size_t>(d1) +
-            static_cast<std::size_t>(c[1])) *
-               static_cast<std::size_t>(d0) +
-           static_cast<std::size_t>(c[0]);
-  };
-
-  auto eval_pt_flux = [&](int o1, int o2, Real fp_out[kMaxRkCoreEq]) noexcept -> int {
-    Real ucl[kMaxRkCoreEq] = {}, ucr[kMaxRkCoreEq] = {};
-    const int ncons = reconstruct_interface_cons_hp(gd, base_at(o1, o2), s_axis, axis, f_idx, sp,
-                                                    recon, ucl, ucr);
-    Real lap_l[kMaxRkCoreEq] = {}, lap_r[kMaxRkCoreEq] = {};
-    if (t1_a < gd.rank) {
-      Real u1l[kMaxRkCoreEq] = {}, u1r[kMaxRkCoreEq] = {};
-      Real u2l[kMaxRkCoreEq] = {}, u2r[kMaxRkCoreEq] = {};
-      reconstruct_interface_cons_hp(gd, base_at(o1 - 1, o2), s_axis, axis, f_idx, sp, recon, u1l,
-                                    u1r);
-      reconstruct_interface_cons_hp(gd, base_at(o1 + 1, o2), s_axis, axis, f_idx, sp, recon, u2l,
-                                    u2r);
-      for (int f = 0; f < ncons; ++f) {
-        lap_l[f] += (u2l[f] - Real(2.0) * ucl[f] + u1l[f]);
-        lap_r[f] += (u2r[f] - Real(2.0) * ucr[f] + u1r[f]);
-      }
-    }
-    if (t2_a < gd.rank) {
-      Real u1l[kMaxRkCoreEq] = {}, u1r[kMaxRkCoreEq] = {};
-      Real u2l[kMaxRkCoreEq] = {}, u2r[kMaxRkCoreEq] = {};
-      reconstruct_interface_cons_hp(gd, base_at(o1, o2 - 1), s_axis, axis, f_idx, sp, recon, u1l,
-                                    u1r);
-      reconstruct_interface_cons_hp(gd, base_at(o1, o2 + 1), s_axis, axis, f_idx, sp, recon, u2l,
-                                    u2r);
-      for (int f = 0; f < ncons; ++f) {
-        lap_l[f] += (u2l[f] - Real(2.0) * ucl[f] + u1l[f]);
-        lap_r[f] += (u2r[f] - Real(2.0) * ucr[f] + u1r[f]);
-      }
-    }
-    Real th_l = hp::transverse_positivity_theta(ucl[0], lap_l[0],
-                                                enzo::max(sp.small_rho, Real(0.1) * ucl[0]));
-    Real th_r = hp::transverse_positivity_theta(ucr[0], lap_r[0],
-                                                enzo::max(sp.small_rho, Real(0.1) * ucr[0]));
-    Real uptl[kMaxRkCoreEq] = {}, uptr[kMaxRkCoreEq] = {};
-    auto apply_deavg = [&](const Real uc[kMaxRkCoreEq], const Real lap[kMaxRkCoreEq], Real th,
-                           Real upt[kMaxRkCoreEq]) noexcept {
-      const Real c = th * Real(1.0 / 24.0);
-      for (int f = 0; f < ncons; ++f) {
-        upt[f] = uc[f] - c * lap[f];
-      }
-      if (th > Real(0.0) && (sp.eos_p.eos_type == 0 || sp.eos_p.eos_type == 6)) {
-        const Real rho = enzo::max(upt[0], sp.small_rho);
-        const Real inv_r = Real(1.0) / rho;
-        Real eint_pt = Real(0.0);
-        if (eq.dual_energy) {
-          const int de_slot = eq.is_mhd ? (eq.cr_model ? 10 : 9) : 5;
-          eint_pt = upt[de_slot] * inv_r;
-        } else {
-          const Real ke = Real(0.5) * (upt[2] * upt[2] + upt[3] * upt[3] + upt[4] * upt[4]) * inv_r;
-          const Real me =
-              eq.is_mhd
-                  ? (Real(0.5) * (upt[5] * upt[5] + upt[6] * upt[6] + upt[7] * upt[7]) * inv_r)
-                  : Real(0.0);
-          eint_pt = (upt[1] - ke - me) * inv_r;
-        }
-        if (!(eint_pt >= e_floor)) {
-          for (int f = 0; f < ncons; ++f) {
-            upt[f] = uc[f];
-          }
-        }
-      }
-    };
-    apply_deavg(ucl, lap_l, th_l, uptl);
-    apply_deavg(ucr, lap_r, th_r, uptr);
-    Real wptl[kMaxRkCoreEq] = {}, wptr[kMaxRkCoreEq] = {};
-    cons_to_swept_prim_pt(uptl, gd, sp, wptl);
-    cons_to_swept_prim_pt(uptr, gd, sp, wptr);
-    return eval_core_flux_from_prims(wptl, wptr, axis, sp, riemann, fp_out);
-  };
 
   Real fc[kMaxRkCoreEq] = {};
   Real fm1[kMaxRkCoreEq] = {}, fp1[kMaxRkCoreEq] = {};
   Real fm2[kMaxRkCoreEq] = {}, fp2[kMaxRkCoreEq] = {};
-  int err = eval_pt_flux(0, 0, fc);
+  int err = rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                       sp, e_floor, 0, 0, fc);
   int n_t = 0;
   if (t1_a < gd.rank) {
-    err |= eval_pt_flux(-1, 0, fm1);
-    err |= eval_pt_flux(1, 0, fp1);
+    err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                      sp, e_floor, -1, 0, fm1);
+    err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                      sp, e_floor, 1, 0, fp1);
     ++n_t;
   }
   if (t2_a < gd.rank) {
     if (n_t == 0) {
-      err |= eval_pt_flux(0, -1, fm1);
-      err |= eval_pt_flux(0, 1, fp1);
+      err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                        sp, e_floor, 0, -1, fm1);
+      err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                        sp, e_floor, 0, 1, fp1);
     } else {
-      err |= eval_pt_flux(0, -1, fm2);
-      err |= eval_pt_flux(0, 1, fp2);
+      err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                        sp, e_floor, 0, -1, fm2);
+      err |= rk_eval_transverse_pt_flux(gd, base_i, base_j, base_k, axis, t1_a, t2_a, s_axis, f_idx,
+                                        sp, e_floor, 0, 1, fp2);
     }
   }
   for (int f = 0; f < eq.neq; ++f) {
