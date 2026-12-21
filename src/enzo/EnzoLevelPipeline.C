@@ -611,6 +611,15 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
 
   if (stage == 0) {
     if (nloc > 0) {
+      if (HPParams.enabled != 0) {
+        for (int i = 0; i < nloc; ++i) {
+          if (loc_grids[i]->GetLocalReconstructionOrder() < 0) {
+            if (loc_grids[i]->ComputeHPSmoothnessAndOrder() == FAIL) {
+              return FAIL;
+            }
+          }
+        }
+      }
       if (grid::CopyBaryonFieldToOldBaryonFieldBatch(loc_grids.data(), nloc) == FAIL) {
         return FAIL;
       }

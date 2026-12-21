@@ -69,6 +69,8 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int grids,
                             int ShareParticles = TRUE);
 int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                                   int MoveParticles = TRUE);
+int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
+                                        const TopGridData *MetaData);
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                             int MoveParticles = TRUE);
 int CommunicationTransferSubgridParticles(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
@@ -1052,6 +1054,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     }
   }
 #endif
+  if (HPParams.enabled != 0) {
+    if (ComputeHPOrderAndImpedanceHierarchy(LevelArray, MetaData) == FAIL) {
+      ENZO_FAIL("Error in ComputeHPOrderAndImpedanceHierarchy.\n");
+    }
+  }
   ReportMemoryUsage("Rebuild pos 4");
   TIMER_STOP("RebuildHierarchy");
   LCAPERF_STOP("RebuildHierarchy");

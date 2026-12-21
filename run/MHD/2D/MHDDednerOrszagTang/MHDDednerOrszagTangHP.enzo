@@ -1,0 +1,28 @@
+# Hybrid hp-refinement variant of MHDDednerOrszagTang (MHD_RK, SSPRK3, WENO5-Z, FOFC)
+#
+ProblemType               = 103
+WriteBoundary             = 0
+TopGridRank               = 2
+TopGridDimensions         = 64 64
+RightFaceBoundaryCondition = 3 3 3
+LeftFaceBoundaryCondition  = 3 3 3
+HydroMethod               = 4
+RiemannSolver             = 6
+ReconstructionMethod      = 4
+TimeStepping              = 3
+UseHPRefinement           = 1
+HPMinOrder                = 1
+HPMaxOrder                = 4
+HPHighOrderScheme         = 4
+HPCharacteristicProjection = 1
+HPUseFOFC                 = 1
+HPUseTransverseLaplacian  = 1
+HPTrimActiveGhostZones    = 1
+CourantSafetyNumber       = 0.25
+Gamma                     = 1.6667
+StopTime                  = 0.48
+StopCycle                 = 20000
+CycleLastDataDump         = -1000
+CycleSkipDataDump         = 100000
+dtDataDump                = 0.24
+DataDumpName              = ot_hp_

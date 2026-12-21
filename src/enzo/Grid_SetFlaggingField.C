@@ -58,10 +58,45 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
   /***********************************************************************/
   /* beginning of Cell flagging criterion routine                        */
 
+  bool hp_suppress_smooth = false;
+  bool hp_cap_shock = false;
+  if (HPParams.enabled != 0) {
+    bool has_grad_or_shock = false;
+    for (int m = 0; m < MAX_FLAGGING_METHODS; ++m) {
+      const int cm = CellFlaggingMethod[m];
+      if (cm == 1 || cm == 3 || cm == 9 || cm == 14 || cm == 15) {
+        has_grad_or_shock = true;
+        break;
+      }
+    }
+    if (has_grad_or_shock) {
+      if (this->ComputeHPSmoothnessAndOrder() == FAIL) {
+        ENZO_FAIL("Error in ComputeHPSmoothnessAndOrder.");
+      }
+      hp_suppress_smooth = (SmoothnessMetric < HPParams.smooth_threshold) &&
+                           (TruncationErrorMetric > HPParams.trunc_high_threshold) &&
+                           (level >= HPParams.suppress_h_min_level);
+      hp_cap_shock = (SmoothnessMetric > HPParams.shock_threshold) &&
+                     (HPParams.shock_h_refine_max_level >= 0) &&
+                     (level >= HPParams.shock_h_refine_max_level);
+    }
+  }
+
   for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
-    if (level >= MustRefineParticlesRefineToLevel || CellFlaggingMethod[method] == 4 ||
+    const int cm = CellFlaggingMethod[method];
+    if (HPParams.enabled != 0) {
+      if ((cm == 1 || cm == 9 || cm == 15) && hp_suppress_smooth) {
+        NumberOfFlaggedCells = (NumberOfFlaggedCells == INT_UNDEFINED ? 0 : NumberOfFlaggedCells);
+        continue;
+      }
+      if ((cm == 1 || cm == 3 || cm == 9 || cm == 14 || cm == 15) && hp_cap_shock) {
+        NumberOfFlaggedCells = (NumberOfFlaggedCells == INT_UNDEFINED ? 0 : NumberOfFlaggedCells);
+        continue;
+      }
+    }
+    if (level >= MustRefineParticlesRefineToLevel || cm == 4 ||
         MustRefineParticlesCreateParticles == 0) {
-      switch (CellFlaggingMethod[method]) {
+      switch (cm) {
         case 0: /* no action */
           NumberOfFlaggedCells = (NumberOfFlaggedCells == INT_UNDEFINED ? 0 : NumberOfFlaggedCells);
           break;

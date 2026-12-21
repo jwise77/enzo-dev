@@ -97,9 +97,48 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   /* Keep p.hydro_cost_fraction unmodified so HasNonDefaultHPParams stays false for defaults. */
 
   if (p.enabled) {
-    ENZO_FAIL(
-        "UseHPRefinement = 1 (adaptive cellwise hp-refinement) is not yet enabled in this "
-        "build; use ReconstructionMethod = 3/4/8 with TimeStepping = 3 instead.\n");
+    if (!is_rk) {
+      ENZO_VFAIL("UseHPRefinement = 1 requires HydroMethod = 3 (HD_RK) or 4 (MHD_RK); got {}.\n",
+                 hydro_method);
+    }
+    if (p.min_order != kOrderPC && p.min_order != kOrderPLM && p.min_order != kOrderMid) {
+      ENZO_VFAIL("HPMinOrder must be 0, 1, or 2 (got {}).\n", p.min_order);
+    }
+    if (p.max_order != kOrderPLM && p.max_order != kOrderMid && p.max_order != kOrderHigh) {
+      ENZO_VFAIL("HPMaxOrder must be 1, 2, or 4 (got {}).\n", p.max_order);
+    }
+    if (p.min_order > p.max_order) {
+      ENZO_VFAIL("HPMinOrder ({}) cannot exceed HPMaxOrder ({}).\n", p.min_order, p.max_order);
+    }
+    if (p.mid_scheme != PPM && p.mid_scheme != WENO3) {
+      ENZO_VFAIL("HPMidOrderScheme must be 1 (PPM) or 3 (WENO3); got {}.\n", p.mid_scheme);
+    }
+    if (p.high_scheme != WENO5 && p.high_scheme != PPM5) {
+      ENZO_VFAIL("HPHighOrderScheme must be 4 (WENO5) or 8 (PPM5); got {}.\n", p.high_scheme);
+    }
+    if (p.smooth_threshold < Real(0.0) || p.smooth_threshold >= p.shock_threshold ||
+        p.shock_threshold > Real(1.0)) {
+      ENZO_VFAIL(
+          "Invalid HP smoothness thresholds: require 0 <= HPSmoothThreshold ({}) < "
+          "HPShockThreshold ({}) <= 1.\n",
+          p.smooth_threshold, p.shock_threshold);
+    }
+    if (p.trunc_low_threshold <= Real(0.0) || p.trunc_low_threshold > p.trunc_high_threshold) {
+      ENZO_VFAIL(
+          "Invalid HP truncation thresholds: require 0 < HPTruncationLowThreshold ({}) <= "
+          "HPTruncationHighThreshold ({}).\n",
+          p.trunc_low_threshold, p.trunc_high_threshold);
+    }
+    if (p.suppress_h_min_level < 0) {
+      ENZO_VFAIL("HPSuppressHMinLevel must be >= 0 (got {}).\n", p.suppress_h_min_level);
+    }
+    if (p.impedance_buffer_layers < 0) {
+      ENZO_VFAIL("HPImpedanceBufferLayers must be >= 0 (got {}).\n", p.impedance_buffer_layers);
+    }
+    const int req = required_active_ghosts(p.max_order, p);
+    if (number_of_ghost_zones < req) {
+      number_of_ghost_zones = req;
+    }
   } else if (high_order_recon || (is_rk && (p.use_transverse_laplacian || p.use_fofc))) {
     const int req = required_ghosts_for_recon(recon_method, p.use_transverse_laplacian, p.use_fofc,
                                               p.use_ppm_flattening);

@@ -671,6 +671,8 @@ class grid {
   void SetSmoothnessMetric(Real s) noexcept { SmoothnessMetric = s; }
   Real GetTruncationErrorMetric() const noexcept { return TruncationErrorMetric; }
   void SetTruncationErrorMetric(Real e) noexcept { TruncationErrorMetric = e; }
+  int ComputeHPSmoothnessAndOrder();
+  Real ComputeHPGridWorkFactor() const noexcept;
 
   /* Problem-type-specific: compute approximate ratio of pressure 
 gradient force to gravitational force for one-zone collapse test. */

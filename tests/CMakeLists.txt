@@ -221,6 +221,11 @@ target_sources(test_hp_prolongation_conservation PRIVATE
     ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
     ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
 )
+enzo_add_unit_test(test_hp_sensor_and_halos unit/test_hp_sensor_and_halos.C)
+target_sources(test_hp_sensor_and_halos PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
+    ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
+)
 
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)

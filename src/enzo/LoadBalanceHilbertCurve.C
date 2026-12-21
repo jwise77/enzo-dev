@@ -128,7 +128,9 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
       // First timestep / no timing data yet (use # of cells if no estimate, else keep estimate)
       if (ObservedCost <= 0 && EstimatedCost <= 0) {
         NewEstimatedCost =
-            static_cast<Real>(GridHierarchyPointer[grid_num]->GridData->GetGridSize());
+            static_cast<Real>(GridHierarchyPointer[grid_num]->GridData->GetGridSize()) *
+            (HPParams.enabled ? GridHierarchyPointer[grid_num]->GridData->ComputeHPGridWorkFactor()
+                              : Real(1.0));
         GridHierarchyPointer[grid_num]->GridData->SetEstimatedCost(FLOAT_UNDEFINED, 0);
       } else if (ObservedCost <= 0 && EstimatedCost > 0) {
         NewEstimatedCost = EstimatedCost;

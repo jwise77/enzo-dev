@@ -82,7 +82,10 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     GridHierarchyPointer[i]->GridData->CollectGridInformation(GridMemory, GridVolume, NumberOfCells,
                                                               AxialRatio, CellsTotal, Particles);
     //    ComputeTime[i] = GridMemory; // roughly speaking
-    ComputeTime[i] = Real(NumberOfCells);
+    ComputeTime[i] =
+        Real(NumberOfCells) * (HPParams.enabled
+                                   ? GridHierarchyPointer[i]->GridData->ComputeHPGridWorkFactor()
+                                   : Real(1.0));
     ProcessorComputeTime[proc] += ComputeTime[i];
     NewProcessorNumber[i] = proc;
   }

@@ -91,7 +91,9 @@ inline constexpr int required_ghosts_for_recon(int recon, int use_transverse, in
 
 inline constexpr int required_active_ghosts(int p_order, const HPRefinementParams &hp) noexcept {
   if (p_order <= kOrderPC) {
-    return required_ghosts_for_recon(ZERO, 0, hp.use_fofc, 0);
+    /* Sensor reads i +- 2 when adaptive hp-refinement is enabled. */
+    const int base = required_ghosts_for_recon(ZERO, 0, hp.use_fofc, 0);
+    return (hp.enabled != 0 && base < 2) ? 2 : base;
   }
   if (p_order == kOrderPLM) {
     return required_ghosts_for_recon(PLM, 0, hp.use_fofc, 0);
@@ -154,6 +156,58 @@ inline constexpr int compute_effective_ghosts(int max_ghosts, int active_ghosts,
     req = max_ghosts;
   }
   return req;
+}
+
+/* 3-regime hysteretic hp-order classifier:
+   - Shock / front (S_patch > shock_threshold) -> kOrderPLM (p=1)
+   - Smooth & feature-rich (S_patch < smooth_threshold && E_trunc > trunc_high) -> max_order
+   - Smooth & quiescent (S_patch < smooth_threshold && E_trunc <= trunc_low) -> min_order
+   - Otherwise hold previous order (hysteresis band; defaults to min_order if unset). */
+inline constexpr int classify_hp_order(Real s_patch, Real e_trunc, int prev_order,
+                                       const HPRefinementParams &hp) noexcept {
+  if (s_patch > hp.shock_threshold) {
+    return kOrderPLM;
+  }
+  if (s_patch < hp.smooth_threshold) {
+    if (e_trunc > hp.trunc_high_threshold) {
+      return hp.max_order;
+    }
+    if (e_trunc <= hp.trunc_low_threshold) {
+      return hp.min_order;
+    }
+  }
+  if (prev_order >= kOrderPC && prev_order <= hp.max_order) {
+    return prev_order;
+  }
+  return hp.min_order;
+}
+
+/* Pure hydro arithmetic cost weight C_order(p) relative to PLM (1.0). */
+inline constexpr Real compute_hp_hydro_order_cost(int p_order, const HPRefinementParams &hp,
+                                                  int time_stepping) noexcept {
+  Real w = Real(1.0);
+  if (p_order <= kOrderPC) {
+    w = Real(0.70);
+  } else if (p_order == kOrderPLM) {
+    w = Real(1.00);
+  } else if (p_order == kOrderMid) {
+    w = Real(1.45);
+  } else {
+    w = (hp.use_transverse_laplacian != 0) ? Real(3.10) : Real(2.40);
+  }
+  if (time_stepping == 3) {
+    w *= Real(1.5);
+  }
+  return w;
+}
+
+/* Chemistry-aware blended full-step work multiplier: 1 + f_hydro * (C_order(p) - 1). */
+inline constexpr Real compute_hp_grid_work_factor(int p_order, const HPRefinementParams &hp,
+                                                  int time_stepping, int multi_species,
+                                                  int use_grackle) noexcept {
+  const Real f_hydro = effective_hydro_cost_fraction(hp, multi_species, use_grackle);
+  const Real c_ord = compute_hp_hydro_order_cost(p_order, hp, time_stepping);
+  return Real(1.0) + f_hydro * (c_ord - Real(1.0));
 }
 
 ENZO_END_DECLARE_TARGET

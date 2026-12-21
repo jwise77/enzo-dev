@@ -1622,6 +1622,11 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   enzo::hp::ValidateAndNormalizeHPParams(HPParams, NumberOfGhostZones, HydroMethod,
                                          ReconstructionMethod);
+  if (HPParams.enabled != 0 && HPParams.max_order >= enzo::hp::kOrderMid && TimeStepping == 1) {
+    ENZO_FAIL(
+        "UseHPRefinement = 1 with HPMaxOrder >= 2 requires TimeStepping = 2 (RK2) or "
+        "3 (SSPRK3); Forward Euler (TimeStepping = 1) is unstable.\n");
+  }
 
   MaxVelocityIndex = enzo::hydro::expected_velocity_count(HydroMethod, MetaData.TopGridRank,
                                                           ShearingBoxProblemType != 0);

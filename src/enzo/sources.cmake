@@ -402,6 +402,7 @@ set(ENZO_CORE_SOURCES
     Grid_ComputeAnisotropicCRDiffusion.C
     Grid_ComputeCellCenteredField.C
     Grid_ComputeConductionTimeStep.C
+    Grid_ComputeHPSmoothnessAndOrder.C
     Grid_ComputeCoolingTime.C
     Grid_ComputeCRDiffusion.C
     Grid_ComputeCRDiffusionTimeStep.C
