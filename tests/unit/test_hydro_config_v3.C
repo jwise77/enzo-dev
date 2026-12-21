@@ -172,7 +172,9 @@ void TestValidateSolverConfig() {
   {
     SolverConfigInput res = hdrk_ok;
     res.interp = FourthOrderPPM5;
-    CheckTrue(!ValidateSolverConfig(res).ok, "Reserved FourthOrderPPM5 must fail");
+    CheckTrue(ValidateSolverConfig(res).ok, "FourthOrderPPM5 must be valid in PR 6B");
+    res.interp = FifthOrderWENOZ;
+    CheckTrue(ValidateSolverConfig(res).ok, "FifthOrderWENOZ must be valid in PR 6B");
   }
 }
 

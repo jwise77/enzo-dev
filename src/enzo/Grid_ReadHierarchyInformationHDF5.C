@@ -97,6 +97,32 @@ int grid::ReadHierarchyInformationHDF5(hid_t Hfile_id, int GridID, int &Task,
     HDF5_ReadAttribute(group_id, "PPMDiffusionParameter", PPMDiffusionParameter, log_fptr);
 
     HDF5_ReadAttribute(group_id, "PPMSteepeningParameter", PPMSteepeningParameter, log_fptr);
+
+    if (H5Aexists(group_id, "LocalReconstructionOrder") > 0) {
+      HDF5_ReadAttribute(group_id, "LocalReconstructionOrder", LocalReconstructionOrder, log_fptr);
+    } else {
+      LocalReconstructionOrder = -1;
+    }
+    if (H5Aexists(group_id, "ActiveGhostZones") > 0) {
+      HDF5_ReadAttribute(group_id, "ActiveGhostZones", ActiveGhostZones, log_fptr);
+    } else {
+      ActiveGhostZones = NumberOfGhostZones;
+    }
+    if (H5Aexists(group_id, "EffectiveGhostZones") > 0) {
+      HDF5_ReadAttribute(group_id, "EffectiveGhostZones", EffectiveGhostZones, log_fptr);
+    } else {
+      EffectiveGhostZones = ActiveGhostZones;
+    }
+    if (H5Aexists(group_id, "SmoothnessMetric") > 0) {
+      HDF5_ReadAttribute(group_id, "SmoothnessMetric", SmoothnessMetric, log_fptr);
+    } else {
+      SmoothnessMetric = Real(0.0);
+    }
+    if (H5Aexists(group_id, "TruncationErrorMetric") > 0) {
+      HDF5_ReadAttribute(group_id, "TruncationErrorMetric", TruncationErrorMetric, log_fptr);
+    } else {
+      TruncationErrorMetric = Real(0.0);
+    }
   }
 
   if (SelfGravity) {

@@ -314,11 +314,20 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
 
   FLOAT grid_left[MAX_DIMENSION];
   FLOAT grid_right[MAX_DIMENSION];
+  int lo_idx[MAX_DIMENSION] = {0, 0, 0};
+  int hi_idx[MAX_DIMENSION] = {0, 0, 0};
+  const bool trim_halos = (HPParams.enabled != 0) && (HPParams.trim_active_ghosts != 0);
+  const int eff_g = dst->GetEffectiveGhostZones();
   for (int dim = 0; dim < rank; ++dim) {
     const int gdim = dst->GetGridDimension(dim);
-    grid_left[dim] = dst->GetCellLeftEdge(dim, 0) + EdgeOffset[dim];
-    grid_right[dim] =
-        dst->GetCellLeftEdge(dim, gdim - 1) + dst->GetCellWidth(dim, gdim - 1) + EdgeOffset[dim];
+    const int trim = (trim_halos && gdim > 1 && eff_g > 0 && eff_g < dst->GetGridStartIndex(dim))
+                         ? (dst->GetGridStartIndex(dim) - eff_g)
+                         : 0;
+    lo_idx[dim] = (trim > 0) ? trim : 0;
+    hi_idx[dim] = (trim > 0) ? (gdim - 1 - trim) : (gdim - 1);
+    grid_left[dim] = dst->GetCellLeftEdge(dim, lo_idx[dim]) + EdgeOffset[dim];
+    grid_right[dim] = dst->GetCellLeftEdge(dim, hi_idx[dim]) + dst->GetCellWidth(dim, hi_idx[dim]) +
+                      EdgeOffset[dim];
     if (grid_left[dim] >= src->GetGridRightEdge(dim) ||
         grid_right[dim] <= src->GetGridLeftEdge(dim)) {
       return false;
@@ -338,8 +347,8 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
       const FLOAT left = enzo::max(grid_left[dim], src->GetGridLeftEdge(dim));
       const FLOAT right = enzo::min(grid_right[dim], src->GetGridRightEdge(dim));
       const FLOAT dx = dst->GetCellWidth(dim, 0);
-      const int s0 = enzo::nint((left - grid_left[dim]) / dx);
-      const int e0 = enzo::nint((right - grid_left[dim]) / dx) - 1;
+      const int s0 = lo_idx[dim] + enzo::nint((left - grid_left[dim]) / dx);
+      const int e0 = lo_idx[dim] + enzo::nint((right - grid_left[dim]) / dx) - 1;
       if (e0 - s0 < 0) {
         return false;
       }

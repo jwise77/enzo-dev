@@ -48,6 +48,9 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     int NumberOfStars;
     int NumberOfActiveParticles;
     int ParentNumber;
+    int LocalReconstructionOrder;
+    int ActiveGhostZones;
+    int EffectiveGhostZones;
   };
   int i;
 
@@ -87,6 +90,9 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
           SendList[Counter].NumberOfStars = 0;
           SendList[Counter].NumberOfActiveParticles = 0;
         }
+        SendList[Counter].LocalReconstructionOrder = Temp->GridData->GetLocalReconstructionOrder();
+        SendList[Counter].ActiveGhostZones = Temp->GridData->GetActiveGhostZones();
+        SendList[Counter].EffectiveGhostZones = Temp->GridData->GetEffectiveGhostZones();
         SendList[Counter++].ParentNumber = i;
         Temp = Temp->NextGridThisLevel;
       }
@@ -188,6 +194,9 @@ int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 	 based on the current grid */
 
       ThisGrid->GridData->InheritProperties(SubgridParent->GridData);
+      ThisGrid->GridData->SetLocalReconstructionOrder(SharedList[i].LocalReconstructionOrder);
+      ThisGrid->GridData->SetActiveGhostZones(SharedList[i].ActiveGhostZones);
+      ThisGrid->GridData->SetEffectiveGhostZones(SharedList[i].EffectiveGhostZones);
 
       /* Set the new grid's positional parameters.
          (The zero indicates there are no particles (for now). */

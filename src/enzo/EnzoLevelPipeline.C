@@ -675,7 +675,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
   const bool can_overlap =
-      allow_halo_overlap && enzo::target::gpu_active() && vram_fits_overlap &&
+      allow_halo_overlap && enzo::target::gpu_active() && vram_fits_overlap && !HPParams.enabled &&
       NumberOfProcessors > 1 && enzo::rk::HaloOverlapEnabled() && ShearingBoundaryDirection == -1 &&
       !enzo::hydro::is_mhd_ct(HydroMethod) && !has_reflecting_bc && !need_stage1_grav &&
       !UseSGSModel &&

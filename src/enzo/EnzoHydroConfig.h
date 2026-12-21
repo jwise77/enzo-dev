@@ -106,12 +106,7 @@ inline SolverValidationResult ValidateSolverConfig(const SolverConfigInput &cfg)
         "RiemannSolver = 7 (Roe) is reserved for upcoming higher-order solvers and is not yet "
         "implemented.\n");
   }
-  if (cfg.interp == FourthOrderPPM5 || cfg.interp == FifthOrderWENOZ) {
-    return fail(
-        enzo::format("InterpolationMethod = {} is reserved for upcoming subcell-conservative "
-                     "prolongation (PR 6B) and is not yet implemented.\n",
-                     cfg.interp));
-  }
+  /* FourthOrderPPM5 (6) and FifthOrderWENOZ (7) are unlocked in PR 6B. */
 
   if (!is_active(cfg.hydro)) {
     return {};

@@ -32,6 +32,7 @@
 #include "EnzoOpenMP.h"
 #include "EnzoProlongationKernels.h"
 #include "EnzoTarget.h"
+#include "rk/RkProlongHP.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -709,11 +710,22 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       ParentTempStartIndex[dim] = Refinement[dim];
       ParentTempEndIndex[dim] = Refinement[dim] * (ParentTempDim[dim] + 1) - 1;
 
-      /* Add an extra cell to each side of the ParentTemp field since the
-         interpolator will require it (and error check). */
+      /* Add padding cells to each side of ParentTemp (2 for 5-point HP prolongation when
+         in bounds, else 1 with safe clamping inside prolong_field_hp). */
 
-      ParentStartIndex[dim] -= 1;
-      ParentTempDim[dim] += 2;
+      const bool use_hp_prolong =
+          (InterpolationMethod == FourthOrderPPM5 || InterpolationMethod == FifthOrderWENOZ);
+      const int n_coarse_dim = ParentTempDim[dim];
+      const int want_pad = use_hp_prolong ? 2 : 1;
+      const int pad_d =
+          (ParentStartIndex[dim] >= want_pad &&
+           ParentStartIndex[dim] + n_coarse_dim + want_pad <= ParentGrid->GridDimension[dim])
+              ? want_pad
+              : 1;
+      ParentTempStartIndex[dim] = pad_d * Refinement[dim];
+      ParentTempEndIndex[dim] = Refinement[dim] * (n_coarse_dim + pad_d) - 1;
+      ParentStartIndex[dim] -= pad_d;
+      ParentTempDim[dim] += 2 * pad_d;
       if (ParentStartIndex[dim] < 0 ||
           ParentStartIndex[dim] + ParentTempDim[dim] > ParentGrid->GridDimension[dim]) {
         ENZO_VFAIL(
@@ -845,14 +857,27 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       }
 
       /* Step 3: Interpolate density field first (needed by div3d for other fields). */
+      const bool use_hp_dens = (DensInterpolationMethod == FourthOrderPPM5 ||
+                                DensInterpolationMethod == FifthOrderWENOZ);
 #ifdef _OPENMP
 #pragma omp single
 #endif
       {
-        FORTRAN_NAME(interpolate)(
-            &GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
-            ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim, ZeroVector, Work,
-            &DensInterpolationMethod, &SecondOrderBFlag[densfield], &interp_error);
+        if (use_hp_dens) {
+          int p_sub[3] = {0, 0, 0};
+          for (int d = 0; d < GridRank; ++d) {
+            p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
+          }
+          enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[densfield], ParentTempDim, p_sub,
+                                         Refinement, TemporaryDensityField, TempDim,
+                                         DensInterpolationMethod, /*apply_floor=*/true,
+                                         DensityFloor);
+        } else {
+          FORTRAN_NAME(interpolate)(
+              &GridRank, ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
+              ParentTempEndIndex, Refinement, TemporaryDensityField, TempDim, ZeroVector, Work,
+              &DensInterpolationMethod, &SecondOrderBFlag[densfield], &interp_error);
+        }
       }
 
       /* Step 4: Interpolate remaining fields, convert back from conserved, and copy to grid. */
@@ -885,10 +910,22 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
           if (FieldType[f] == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
           } else if (FieldType[f] != Density) {
-            FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim, ParentTempStartIndex,
-                                      ParentTempEndIndex, Refinement, LocalTempField, TempDim,
-                                      ZeroVector, LocalWork, &LocalInterpMethod,
-                                      &SecondOrderBFlag[f], &local_err);
+            if (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ) {
+              int p_sub[3] = {0, 0, 0};
+              for (int d = 0; d < GridRank; ++d) {
+                p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
+              }
+              const bool pos_floor =
+                  (FieldType[f] == InternalEnergy || FieldType[f] == TotalEnergy);
+              enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
+                                             Refinement, LocalTempField, TempDim, LocalInterpMethod,
+                                             pos_floor, Real(tiny_number));
+            } else {
+              FORTRAN_NAME(interpolate)(&GridRank, ParentTemp[f], ParentTempDim,
+                                        ParentTempStartIndex, ParentTempEndIndex, Refinement,
+                                        LocalTempField, TempDim, ZeroVector, LocalWork,
+                                        &LocalInterpMethod, &SecondOrderBFlag[f], &local_err);
+            }
             if (local_err) {
 #ifdef _OPENMP
 #pragma omp critical(ifv_interp_err)

@@ -216,6 +216,11 @@ target_sources(test_hp_transverse_and_ssprk3 PRIVATE
     ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
     ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
 )
+enzo_add_unit_test(test_hp_prolongation_conservation unit/test_hp_prolongation_conservation.C)
+target_sources(test_hp_prolongation_conservation PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/enzo/HPRefinementParameters.C
+    ${PROJECT_SOURCE_DIR}/src/enzo/ErrorExceptions.C
+)
 
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)

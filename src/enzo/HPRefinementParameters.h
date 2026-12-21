@@ -103,6 +103,59 @@ inline constexpr int required_active_ghosts(int p_order, const HPRefinementParam
                                    hp.use_ppm_flattening);
 }
 
+inline constexpr int recon_method_for_order(int p_order, int global_recon,
+                                            const HPRefinementParams &hp) noexcept {
+  if (p_order < 0) {
+    return global_recon;
+  }
+  if (p_order <= kOrderPC) {
+    return ZERO;
+  }
+  if (p_order == kOrderPLM) {
+    return PLM;
+  }
+  if (p_order == kOrderMid) {
+    return hp.mid_scheme;
+  }
+  return hp.high_scheme;
+}
+
+inline constexpr int order_for_recon_method(int recon) noexcept {
+  if (recon == ZERO) {
+    return kOrderPC;
+  }
+  if (recon == PLM) {
+    return kOrderPLM;
+  }
+  if (recon == PPM || recon == WENO3) {
+    return kOrderMid;
+  }
+  if (recon == WENO5 || recon == PPM5) {
+    return kOrderHigh;
+  }
+  return kOrderPLM;
+}
+
+/* Bottom-up EffectiveGhostZones enforcing the G >= 4 parent-stencil lemma:
+   g_eff(parent) = min(max_ghosts, max(g_active(parent), ceil(g_eff(child)/r) + s_prolong)). */
+inline constexpr int compute_effective_ghosts(int max_ghosts, int active_ghosts,
+                                              int max_child_eff_ghosts, int max_child_refinement,
+                                              int child_prolong_halfwidth) noexcept {
+  int req = active_ghosts;
+  if (max_child_eff_ghosts > 0 && max_child_refinement >= 1) {
+    const int child_span =
+        (max_child_eff_ghosts + max_child_refinement - 1) / max_child_refinement +
+        child_prolong_halfwidth;
+    if (child_span > req) {
+      req = child_span;
+    }
+  }
+  if (req > max_ghosts) {
+    req = max_ghosts;
+  }
+  return req;
+}
+
 ENZO_END_DECLARE_TARGET
 
 void SetDefaultHPParams(HPRefinementParams &p) noexcept;

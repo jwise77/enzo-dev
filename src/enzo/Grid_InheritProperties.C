@@ -46,6 +46,9 @@ void grid::InheritProperties(grid *ParentGrid) {
   PPMFlatteningParameter = ParentGrid->PPMFlatteningParameter;
   PPMDiffusionParameter = ParentGrid->PPMDiffusionParameter;
   PPMSteepeningParameter = ParentGrid->PPMSteepeningParameter;
+  LocalReconstructionOrder = ParentGrid->LocalReconstructionOrder;
+  ActiveGhostZones = ParentGrid->ActiveGhostZones;
+  EffectiveGhostZones = ParentGrid->EffectiveGhostZones;
 
   /* For gravity, this must be a subgrid, so set the boundary accordingly. */
 

@@ -103,7 +103,7 @@ inline int compute_species_renorm_count_host() noexcept {
 }
 
 RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int ppm_flat,
-                                 int ppm_steep) {
+                                 int ppm_steep, int recon_override = -1) {
   RkStageParams sp{};
   const bool is_mhd = (HydroMethod == MHD_RK);
   const bool use_de = (DualEnergyFormalism != 0);
@@ -123,16 +123,19 @@ RkStageParams build_stage_params(int stage, int fallback, FLOAT ref_time, int pp
   sp.c1 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c1;
   sp.c2 = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.c2;
   sp.flux_coef = (fallback > 0 && stage == sw.final_stage) ? Real(1.0) : sw.flux_coef;
-  sp.recon = (fallback > 0) ? ZERO : ReconstructionMethod;
+  const int eff_recon = (recon_override >= 0) ? recon_override : ReconstructionMethod;
+  sp.recon = (fallback > 0) ? ZERO : eff_recon;
   sp.cons_plm =
-      (fallback == 0 && is_mhd && ReconstructionMethod == PLM && ConservativeReconstruction == 1)
-          ? 1
-          : 0;
+      (fallback == 0 && is_mhd && eff_recon == PLM && ConservativeReconstruction == 1) ? 1 : 0;
   sp.riemann = (fallback > 0) ? LLF : RiemannSolver;
   sp.ppm_flattening = (ppm_flat == INT_UNDEFINED) ? 1 : ppm_flat;
   sp.ppm_steepening = (ppm_steep == INT_UNDEFINED) ? 1 : ppm_steep;
-  sp.use_char_proj = (fallback == 0) ? HPParams.use_char_projection : 0;
-  sp.use_transverse_lap = (fallback == 0) ? HPParams.use_transverse_laplacian : 0;
+  sp.use_char_proj = (fallback == 0 && (eff_recon == WENO5 || eff_recon == PPM5))
+                         ? HPParams.use_char_projection
+                         : 0;
+  sp.use_transverse_lap = (fallback == 0 && (eff_recon == WENO5 || eff_recon == PPM5))
+                              ? HPParams.use_transverse_laplacian
+                              : 0;
   sp.use_fofc = (fallback == 0) ? HPParams.use_fofc : 0;
   sp.use_shock_flat = (fallback == 0) ? HPParams.use_ppm_flattening : 0;
 
@@ -1203,8 +1206,7 @@ void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
 
   if (mode_filter == 1 && dep_tok != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail) nowait      \
-    depend(inout : *dep_tok)
+    is_device_ptr(d_sp, d_descs, d_flux_offs, d_flux, d_grid_fail) nowait depend(inout : *dep_tok)
     for (std::size_t idx = 0; idx < total_fc; ++idx) {
       const int g = find_segment_rk(d_flux_offs, ng, idx);
       const RkGridDesc &gd = d_descs[g];
@@ -1233,8 +1235,7 @@ void launch_gpu_rk_axis(const RkOverlapSession &sess, int axis, int mode_filter,
     }
 
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_flux) nowait               \
-    depend(inout : *dep_tok)
+    is_device_ptr(d_sp, d_descs, d_du_offs, d_du, d_flux) nowait depend(inout : *dep_tok)
     for (std::size_t idx = 0; idx < total_ac; ++idx) {
       const int g = find_segment_rk(d_du_offs, ng, idx);
       const RkGridDesc &gd = d_descs[g];
@@ -1339,8 +1340,7 @@ void launch_gpu_rk_sources(const RkOverlapSession &sess, int mode_filter,
 
   if (mode_filter == 1 && dep_tok != nullptr) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_sp, d_descs, d_du_offs, d_du) nowait                       \
-    depend(inout : *dep_tok)
+    is_device_ptr(d_sp, d_descs, d_du_offs, d_du) nowait depend(inout : *dep_tok)
     for (std::size_t idx = 0; idx < total_ac; ++idx) {
       const int g = find_segment_rk(d_du_offs, ng, idx);
       const RkGridDesc &gd = d_descs[g];
@@ -1432,7 +1432,8 @@ void launch_gpu_rk_update_and_check(const RkOverlapSession &sess, int *h_any_fai
 }
 
 bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
-                         int ngrids, int level, int stage, int fallback, RkOverlapSession &sess) {
+                         int ngrids, int level, int stage, int fallback, RkOverlapSession &sess,
+                         int recon_override = -1) {
   sess.release();
   if (ngrids <= 0) {
     return true;
@@ -1442,7 +1443,7 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
   const FLOAT ref_time = grids[0]->ReturnTime() + stage_when * grids[0]->ReturnTimeStep();
   const RkStageParams sp =
       build_stage_params(stage, fallback, ref_time, grids[0]->ReturnPPMFlatteningParameter(),
-                         grids[0]->ReturnPPMSteepeningParameter());
+                         grids[0]->ReturnPPMSteepeningParameter(), recon_override);
   sess.stage_params = sp;
   sess.level = level;
   sess.stage = stage;
@@ -1535,12 +1536,14 @@ bool prepare_gpu_session(grid *const grids[], const int *nsub_arr, fluxes *const
 
 int run_gpu_subbatch(grid *const grids[], const int *nsub_arr, fluxes *const *const *sflux_arr,
                      int ngrids, int level, int stage, int fallback, RkRegionMode mode,
-                     std::uint8_t *dep_tok, RkOverlapSession *session_ptr) {
+                     std::uint8_t *dep_tok, RkOverlapSession *session_ptr,
+                     int recon_override = -1) {
   RkOverlapSession local_sess;
   RkOverlapSession &sess = (session_ptr != nullptr) ? *session_ptr : local_sess;
 
   if (mode != RkRegionMode::kBoundaryAndUpdate) {
-    if (!prepare_gpu_session(grids, nsub_arr, sflux_arr, ngrids, level, stage, fallback, sess)) {
+    if (!prepare_gpu_session(grids, nsub_arr, sflux_arr, ngrids, level, stage, fallback, sess,
+                             recon_override)) {
       return FAIL;
     }
   } else if (!sess.active) {
@@ -1773,105 +1776,147 @@ int grid::SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int leve
     return SUCCESS;
   }
 
+  /* Check if local grids use heterogeneous per-patch reconstruction orders (PR 6B buckets). */
+  const int nloc_all = static_cast<int>(loc_grids.size());
+  const int first_recon = enzo::hp::recon_method_for_order(
+      loc_grids[0]->GetLocalReconstructionOrder(), ReconstructionMethod, HPParams);
+  bool mixed_orders = false;
+  for (int i = 1; i < nloc_all; ++i) {
+    if (enzo::hp::recon_method_for_order(loc_grids[i]->GetLocalReconstructionOrder(),
+                                         ReconstructionMethod, HPParams) != first_recon) {
+      mixed_orders = true;
+      break;
+    }
+  }
+  const int single_recon_override = first_recon;
+
   const bool is_mhd = (HydroMethod == MHD_RK);
   const int final_stage = enzo::rk::rk_stage_weights(TimeStepping, 0).final_stage;
   [[maybe_unused]] const bool force_cpu =
       (UseSGSModel != 0) || (is_mhd && UseMagneticSupernovaFeedback != 0) ||
       (is_mhd && stage == final_stage && StellarWindFeedback != 0);
 
+  auto dispatch_bucket = [&](grid *const *b_grids, const int *b_nsub, fluxes *const *const *b_sflux,
+                             int b_count, int b_recon) -> int {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-  if (enzo::target::gpu_active() && !force_cpu) {
-    const int nloc = static_cast<int>(loc_grids.size());
-    if (mode != enzo::rk::RkRegionMode::kFull) {
-      const int rc =
-          enzo::rk::run_gpu_subbatch(loc_grids.data(), loc_nsub.data(), loc_sflux.data(), nloc,
-                                     level, stage, /*fallback=*/0, mode, dep_tok, session_ptr);
-      if (rc == SUCCESS && stage == final_stage &&
-          mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate) {
-        enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, true);
+    if (enzo::target::gpu_active() && !force_cpu) {
+      if (mode != enzo::rk::RkRegionMode::kFull) {
+        return enzo::rk::run_gpu_subbatch(b_grids, b_nsub, b_sflux, b_count, level, stage,
+                                          /*fallback=*/0, mode, dep_tok, session_ptr, b_recon);
       }
-      return rc;
-    }
-
-    /* VRAM-headroom-gated sub-batching for kFull. */
-    std::size_t free_b = 0, total_b = 0;
-    std::size_t budget_b = std::size_t(512) * 1024u * 1024u;
-    if (enzo::device_pool::query_vram_info(&free_b, &total_b) && free_b > 0) {
-      const std::size_t usable = free_b / 2u;
-      const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
-      budget_b = (usable > floor_b) ? usable : floor_b;
-    }
-    const std::size_t ntot = static_cast<std::size_t>(
-        enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
-                                                is_mhd && CRModel != 0) +
-        NSpecies + NColor);
-
-    int start = 0;
-    while (start < nloc) {
-      std::size_t used_b = 0;
-      int end = start;
-      while (end < nloc) {
-        const std::size_t est_cells = static_cast<std::size_t>(loc_grids[end]->GetGridSize());
-        const std::size_t est_b = est_cells * ntot * std::size_t(2) * sizeof(Real);
-        if (end > start && used_b + est_b > budget_b) {
-          break;
+      std::size_t free_b = 0, total_b = 0;
+      std::size_t budget_b = std::size_t(512) * 1024u * 1024u;
+      if (enzo::device_pool::query_vram_info(&free_b, &total_b) && free_b > 0) {
+        const std::size_t usable = free_b / 2u;
+        const std::size_t floor_b = std::size_t(64) * 1024u * 1024u;
+        budget_b = (usable > floor_b) ? usable : floor_b;
+      }
+      const std::size_t ntot = static_cast<std::size_t>(
+          enzo::hydro::core_conserved_field_count(HydroMethod, DualEnergyFormalism != 0,
+                                                  is_mhd && CRModel != 0) +
+          NSpecies + NColor);
+      int start = 0;
+      while (start < b_count) {
+        std::size_t used_b = 0;
+        int end = start;
+        while (end < b_count) {
+          const std::size_t est_cells = static_cast<std::size_t>(b_grids[end]->GetGridSize());
+          const std::size_t est_b = est_cells * ntot * std::size_t(2) * sizeof(Real);
+          if (end > start && used_b + est_b > budget_b) {
+            break;
+          }
+          used_b += est_b;
+          ++end;
         }
-        used_b += est_b;
-        ++end;
+        const int rc = enzo::rk::run_gpu_subbatch(
+            b_grids + start, b_nsub + start, b_sflux + start, end - start, level, stage,
+            /*fallback=*/0, enzo::rk::RkRegionMode::kFull, nullptr, nullptr, b_recon);
+        if (rc == FAIL) {
+          return FAIL;
+        }
+        start = end;
       }
-      const int rc = enzo::rk::run_gpu_subbatch(loc_grids.data() + start, loc_nsub.data() + start,
-                                                loc_sflux.data() + start, end - start, level, stage,
-                                                /*fallback=*/0, enzo::rk::RkRegionMode::kFull,
-                                                nullptr, nullptr);
-      if (rc == FAIL) {
-        return FAIL;
-      }
-      start = end;
+      return SUCCESS;
     }
-    if (stage == final_stage) {
-      enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, true);
-    }
-    return SUCCESS;
-  }
 #endif
-
-  /* ---------- CPU OpenMP Path (single-source RkKernels.h) ---------- */
-  const int nloc = static_cast<int>(loc_grids.size());
-  const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
-  const FLOAT ref_time = loc_grids[0]->ReturnTime() + stage_when * loc_grids[0]->ReturnTimeStep();
-  const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
-      stage, /*fallback=*/0, ref_time, loc_grids[0]->PPMFlatteningParameter,
-      loc_grids[0]->PPMSteepeningParameter);
-  const enzo::rk::RkStageParams sp_fb = enzo::rk::build_stage_params(
-      stage, /*fallback=*/1, ref_time, loc_grids[0]->PPMFlatteningParameter,
-      loc_grids[0]->PPMSteepeningParameter);
-  int any_cpu_fail = 0;
-  enzo_omp::ParallelExceptionGuard exc_guard;
-
+    const FLOAT stage_when = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
+    const FLOAT ref_time = b_grids[0]->ReturnTime() + stage_when * b_grids[0]->ReturnTimeStep();
+    const enzo::rk::RkStageParams sp = enzo::rk::build_stage_params(
+        stage, /*fallback=*/0, ref_time, b_grids[0]->PPMFlatteningParameter,
+        b_grids[0]->PPMSteepeningParameter, b_recon);
+    const enzo::rk::RkStageParams sp_fb = enzo::rk::build_stage_params(
+        stage, /*fallback=*/1, ref_time, b_grids[0]->PPMFlatteningParameter,
+        b_grids[0]->PPMSteepeningParameter, b_recon);
+    int any_cpu_fail = 0;
+    enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (nloc > 1 && !omp_in_parallel()) schedule(dynamic, 1)
+#pragma omp parallel for if (b_count > 1 && !omp_in_parallel()) schedule(dynamic, 1)
 #endif
-  for (int gi = 0; gi < nloc; ++gi) {
-    exc_guard.run([&]() -> int {
-      const int rc = enzo::rk::run_cpu_grid_with_fallback(loc_grids[gi], sp, sp_fb, stage, level,
-                                                          loc_nsub[gi], loc_sflux[gi]);
-      if (rc == FAIL) {
+    for (int gi = 0; gi < b_count; ++gi) {
+      exc_guard.run([&]() -> int {
+        const int rc = enzo::rk::run_cpu_grid_with_fallback(b_grids[gi], sp, sp_fb, stage, level,
+                                                            b_nsub[gi], b_sflux[gi]);
+        if (rc == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-        any_cpu_fail = 1;
+          any_cpu_fail = 1;
+        }
+        return SUCCESS;
+      });
+    }
+    if (exc_guard.check_or_rethrow() == FAIL) {
+      return FAIL;
+    }
+    return (any_cpu_fail != 0) ? FAIL : SUCCESS;
+  };
+
+  if (mixed_orders && mode != enzo::rk::RkRegionMode::kFull) {
+    ENZO_FAIL(
+        "SolveRK2_Batch: mixed LocalReconstructionOrder is only supported with "
+        "RkRegionMode::kFull.\n");
+  }
+  if (!mixed_orders) {
+    const int rc = dispatch_bucket(loc_grids.data(), loc_nsub.data(), loc_sflux.data(), nloc_all,
+                                   single_recon_override);
+    if (rc == FAIL) {
+      return FAIL;
+    }
+  } else {
+    constexpr int kReconBuckets[6] = {ZERO, PLM, PPM, WENO3, WENO5, PPM5};
+    std::vector<grid *> bg;
+    std::vector<int> bn;
+    std::vector<fluxes *const *> bf;
+    for (int b_recon : kReconBuckets) {
+      bg.clear();
+      bn.clear();
+      bf.clear();
+      for (int i = 0; i < nloc_all; ++i) {
+        if (enzo::hp::recon_method_for_order(loc_grids[i]->GetLocalReconstructionOrder(),
+                                             ReconstructionMethod, HPParams) == b_recon) {
+          bg.push_back(loc_grids[i]);
+          bn.push_back(loc_nsub[i]);
+          bf.push_back(loc_sflux[i]);
+        }
       }
-      return SUCCESS;
-    });
+      if (!bg.empty()) {
+        if (dispatch_bucket(bg.data(), bn.data(), bf.data(), static_cast<int>(bg.size()),
+                            b_recon) == FAIL) {
+          return FAIL;
+        }
+      }
+    }
   }
-  if (exc_guard.check_or_rethrow() == FAIL) {
-    return FAIL;
-  }
-  if (any_cpu_fail != 0) {
-    return FAIL;
-  }
-  if (stage == final_stage) {
-    enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc, false);
+
+  const bool ran_gpu =
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      enzo::target::gpu_active() && !force_cpu;
+#else
+      false;
+#endif
+  if (stage == final_stage && (mode == enzo::rk::RkRegionMode::kFull ||
+                               mode == enzo::rk::RkRegionMode::kBoundaryAndUpdate)) {
+    enzo::rk::update_max_density_diagnostics_batch(loc_grids.data(), nloc_all, ran_gpu);
   }
   return SUCCESS;
 }

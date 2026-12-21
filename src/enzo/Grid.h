@@ -198,13 +198,18 @@ class grid {
   int NumberOfSubgrids;
   fluxes **SubgridFluxStorage;
 
-  Real CourantSafetyNumber;    // Hydro parameter
-  int PPMFlatteningParameter;  // PPM parameter
-  int PPMDiffusionParameter;   // PPM parameter
-  int PPMSteepeningParameter;  // PPM parameter
-                               //
-                               //  Particle data
-                               //
+  Real CourantSafetyNumber;      // Hydro parameter
+  int PPMFlatteningParameter;    // PPM parameter
+  int PPMDiffusionParameter;     // PPM parameter
+  int PPMSteepeningParameter;    // PPM parameter
+  int LocalReconstructionOrder;  // -1 = global ReconstructionMethod; else 0, 1, 2, 4
+  int ActiveGhostZones;          // Ghost layers required by this patch's own p-order
+  int EffectiveGhostZones;       // max(ActiveGhostZones, parent-prolongation requirement)
+  Real SmoothnessMetric;         // Discontinuity sensor S_patch in [0, 1]
+  Real TruncationErrorMetric;    // High-vs-low-order truncation sensor E_trunc
+                                 //
+                                 //  Particle data
+                                 //
   int NumberOfParticles;
   FLOAT *ParticlePosition[MAX_DIMENSION];         // pointers to position arrays
   Real *ParticleVelocity[MAX_DIMENSION];          // pointers to velocity arrays
@@ -654,6 +659,18 @@ class grid {
     PPMDiffusionParameter = p2;
     PPMSteepeningParameter = p3;
   }
+
+  /* Per-patch hp-refinement metadata accessors. */
+  int GetLocalReconstructionOrder() const noexcept { return LocalReconstructionOrder; }
+  void SetLocalReconstructionOrder(int order) noexcept { LocalReconstructionOrder = order; }
+  int GetActiveGhostZones() const noexcept { return ActiveGhostZones; }
+  void SetActiveGhostZones(int ng) noexcept { ActiveGhostZones = ng; }
+  int GetEffectiveGhostZones() const noexcept { return EffectiveGhostZones; }
+  void SetEffectiveGhostZones(int ng) noexcept { EffectiveGhostZones = ng; }
+  Real GetSmoothnessMetric() const noexcept { return SmoothnessMetric; }
+  void SetSmoothnessMetric(Real s) noexcept { SmoothnessMetric = s; }
+  Real GetTruncationErrorMetric() const noexcept { return TruncationErrorMetric; }
+  void SetTruncationErrorMetric(Real e) noexcept { TruncationErrorMetric = e; }
 
   /* Problem-type-specific: compute approximate ratio of pressure 
 gradient force to gravitational force for one-zone collapse test. */

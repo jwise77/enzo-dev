@@ -44,6 +44,11 @@ grid::grid() {
 
   SubgridFluxStorage = NULL;
   NumberOfSubgrids = 1;
+  LocalReconstructionOrder = -1;
+  ActiveGhostZones = NumberOfGhostZones;
+  EffectiveGhostZones = NumberOfGhostZones;
+  SmoothnessMetric = Real(0.0);
+  TruncationErrorMetric = Real(0.0);
 
   /* clear MAX_DIMENSION vectors */
 
