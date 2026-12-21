@@ -1426,9 +1426,16 @@ General Hydrodynamics Parameters
     FirstOrderA for cell-centered quantities. Default: 1
     ::
 
-              0 - ThirdOrderA     3 - SecondOrderC
-              1 - SecondOrderA    4 - FirstOrderA
-              2 - SecondOrderB  
+              0 - ThirdOrderA     4 - FirstOrderA
+              1 - SecondOrderA    6 - FourthOrderPPM5
+              2 - SecondOrderB    7 - FifthOrderWENOZ
+              3 - SecondOrderC
+
+    ``FourthOrderPPM5`` and ``FifthOrderWENOZ`` perform analytical
+    subcell-integral-conservative five-point prolongation with zero-mean
+    mixed cross-derivatives and conservation-preserving positivity
+    scaling when ``HydroMethod`` is 3 or 4 (requiring at least 4 ghost
+    zones).
 
 ``ConservativeInterpolation`` (external)
     This flag (1 - on, 0 - off) indicates if the interpolation should
@@ -1465,12 +1472,14 @@ General Hydrodynamics Parameters
     ===================== ============ ===================
     Reconstruction Method HydroMethod  Description
     ===================== ============ ===================
-    0                     0,3,4,6      PLM (piecewise linear) 
-    1                     0            PPM (piecwise parabolic)
+    0                     0,3,4,6      PLM (piecewise linear)
+    1                     0,3,4        PPM (piecewise parabolic)
     2                                  [reserved]
-    3                                  [reserved]
-    4                                  [reserved]
-    6                     6            MUSCL-Hancock (Non Runge-Kutta) 
+    3                     3,4          WENO3 (3rd-order Yamaleev-Carpenter)
+    4                     3,4          WENO5 (5th-order WENO5-Z)
+    5                     3,4          ZERO (piecewise constant)
+    6                     6            MUSCL-Hancock (Non Runge-Kutta)
+    8                     3,4          PPM5 (5th-order Mignone 2014)
     ===================== ============ ===================
 
     Default: 0 (PLM) for ``HydroMethod`` = 3; 1 (PPM) for ``HydroMethod`` = 0
@@ -1681,9 +1690,10 @@ with Enzo version 4.1.
     ``UsePhysicalUnit = 1``). Default: 1e-10 (``MHD_Li`` keeps internal
     csmin = 1e-13 unless explicitly set).
 ``TimeStepping`` (external)
-    Explicit Runge-Kutta time-integration order for ``HD_RK`` and
-    ``MHD_RK`` (1 - Forward Euler, 2 - SSP-RK2; 3 reserved for PR 6A
-    SSPRK3). Default: 2
+    Explicit Runge-Kutta time-integration scheme for ``HD_RK`` and
+    ``MHD_RK`` (1 - Forward Euler, 2 - SSP-RK2, 3 - two-slab Shu-Osher
+    SSPRK3). Using ``UseHPRefinement = 1`` with ``HPMaxOrder >= 2``
+    requires ``TimeStepping = 2`` or ``3``. Default: 2
 ``Theta_Limiter`` (external)
     Generalized minmod slope-limiter parameter shared across ``HD_RK``,
     ``MHD_RK``, and ``MHD_Li`` (1.0 = minmod, 2.0 = MC). Default: 1.5
@@ -1727,6 +1737,93 @@ with Enzo version 4.1.
     ``src/enzo/rk/Grid_NonIdealMHD_Device.C``). Default: 0
 ``ViscosityCoefficient`` (external)
     Viscosity coefficient when ``UseViscosity = 1``. Default: 0.0
+
+Hybrid *hp*-Refinement Parameters (``HD_RK`` and ``MHD_RK``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The following parameters control dynamic hybrid *h*- and *p*-refinement
+across ``HD_RK`` (``HydroMethod = 3``) and ``MHD_RK``
+(``HydroMethod = 4``). When ``UseHPRefinement = 0``, defaults preserve
+legacy uniform-order behavior and are omitted from parameter dumps.
+
+``UseHPRefinement`` (external)
+    Enables dynamic per-patch polynomial-order adaptation (0 - off,
+    1 - on). Requires ``HydroMethod = 3`` or ``4`` and, when
+    ``HPMaxOrder >= 2``, ``TimeStepping = 2`` or ``3``. Default: 0
+``HPMinOrder`` (external)
+    Minimum polynomial reconstruction order assigned to smooth
+    quiescent patches (0 - ``ZERO``, 1 - ``PLM``, 2 -
+    ``HPMidOrderScheme``). Must satisfy ``HPMinOrder <= HPMaxOrder``.
+    Default: 1
+``HPMaxOrder`` (external)
+    Maximum polynomial reconstruction order assigned to smooth
+    feature-rich patches (1 - ``PLM``, 2 - ``HPMidOrderScheme``,
+    4 - ``HPHighOrderScheme``). Ghost zones are automatically raised to
+    the stencil width required by ``HPMaxOrder``. Default: 4
+``HPMidOrderScheme`` (external)
+    Reconstruction scheme used for intermediate order ``p = 2``
+    (1 - ``PPM``, 3 - ``WENO3``). Default: 1
+``HPHighOrderScheme`` (external)
+    Reconstruction scheme used for high order ``p = 4``
+    (4 - ``WENO5`` / WENO5-Z, 8 - ``PPM5``). Default: 4
+``HPUseTransverseLaplacian`` (external)
+    Enables fourth-order Buchmüller-Helzel / Felker-Stone transverse
+    face-state de-averaging and pointwise flux re-averaging for ``p = 4``
+    in 2D and 3D (0 - dimension-by-dimension 1D sweeps, 1 - fourth-order
+    multidimensional FV quadrature). Default: 0
+``HPCharacteristicProjection`` (external)
+    Reconstructs fifth-order states in closed-form characteristic
+    variables (5-wave hydro, 7+2-wave Dedner MHD) rather than primitive
+    variables (0 - primitive, 1 - characteristic). Default: 0
+``HPUseFOFC`` (external)
+    Enables *a posteriori* first-order flux correction (replacing
+    troubled cell faces with HLLE/LLF before the stage update) to
+    maintain positivity at strong shocks and cavities (0 - off, 1 - on).
+    Default: 0
+``HPUseShockFlattening`` (external)
+    Enables Colella-Woodward (1984) compressive shock flattening inside
+    ``PPM5`` (0 - off, 1 - on). Default: 1
+``HPUseHighOrderProlongation`` (external)
+    Enables analytical subcell-integral-conservative five-point
+    ``FourthOrderPPM5`` / ``FifthOrderWENOZ`` prolongation for smooth
+    ``p = 4`` child grids (0 - off, 1 - on). Default: 1
+``HPTrimActiveGhostZones`` (external)
+    Clips sibling halo overlap boxes and boundary prolongation to each
+    patch's bottom-up ``EffectiveGhostZones`` inside the uniform ghost
+    slab (0 - off, 1 - on). Default: 1
+``HPImpedanceBufferLayers`` (external)
+    Number of coarse-neighbor impedance-matching buffer layers elevated
+    toward finer adjacent patch orders after ``RebuildHierarchy``
+    (0 - off, >= 1 - enabled). Default: 1
+``HPSuppressHMinLevel`` (external)
+    Minimum AMR level at which smooth feature-rich ``p = 4`` patches
+    suppress gradient and shear *h*-refinement flags
+    (``CellFlaggingMethod`` = 1, 9, 15). Default: 0
+``HPShockHRefineMaxLevel`` (external)
+    Maximum AMR level allowed for shock and gradient *h*-refinement
+    flags (``CellFlaggingMethod`` = 1, 3, 9, 14, 15); values < 0 defer
+    to ``MaximumRefinementLevel``. Default: -1
+``HPShockThreshold`` (external)
+    Discontinuity sensor threshold above which a patch drops to
+    ``PLM`` (``p = 1``) and permits shock *h*-refinement. Must satisfy
+    ``0 <= HPSmoothThreshold < HPShockThreshold <= 1``. Default: 0.45
+``HPSmoothThreshold`` (external)
+    Discontinuity sensor threshold below which a patch is eligible for
+    truncation-driven promotion to ``HPMaxOrder`` or demotion to
+    ``HPMinOrder``. Default: 0.18
+``HPTruncationHighThreshold`` (external)
+    Fifth-versus-second-order normalized truncation-error threshold
+    above which smooth patches promote to ``HPMaxOrder``. Must satisfy
+    ``0 < HPTruncationLowThreshold <= HPTruncationHighThreshold``.
+    Default: 1.0e-3
+``HPTruncationLowThreshold`` (external)
+    Normalized truncation-error threshold at or below which smooth
+    quiescent patches demote to ``HPMinOrder``. Default: 1.0e-4
+``HPHydroCostFraction`` (external)
+    Fraction of total per-grid compute cost attributed to hydrodynamics
+    when blending polynomial-order weights into load balancing. Values
+    < 0 select 1.0 for pure hydro and 0.35 when ``MultiSpecies > 0`` or
+    ``UseGrackle > 0``; must be <= 1.0. Default: -1.0
 ``UseGasDrag`` (external)
     Linear velocity drag source term for ``MHD_RK``. Default: 0
 ``GasDragCoefficient`` (external)

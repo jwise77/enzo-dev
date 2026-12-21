@@ -5,7 +5,7 @@
 /
 /  written by: John Wise
 /  date:       October, 2009
-/  modified1:  December, 2026 (PhotonRaySlot + Pasta boundary-only probe)
+/  modified1:  December, 2026 (PhotonRaySlot + boundary-only probe)
 /
 ************************************************************************/
 #include <stdio.h>
@@ -43,7 +43,7 @@ inline bool ApplyOutsideDomainBoundary(const FLOAT r[3], const Real *DomainWidth
 int grid::FindPhotonNewGrid(int cindex, FLOAT *r, const FLOAT *u, int *g, PhotonRaySlot &ray,
                             grid *&MoveToGrid, int &DeltaLevel, const Real *DomainWidth,
                             int &DeleteMe, grid *ParentGrid) {
-  /* Apply Pasta-style boundary-only nudge along the ray direction so the ray
+  /* Apply a boundary-only nudge along the ray direction so the ray
      lands cleanly inside the neighbor patch without accumulating interior drift. */
   const FLOAT dx0 = static_cast<FLOAT>(CellWidth[0][0]);
   const FLOAT eps_probe = enzo::max(enzo::coord_epsilon, enzo_rt::ProbeFrac() * dx0);

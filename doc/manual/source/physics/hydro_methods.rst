@@ -150,7 +150,16 @@ accuracy is HLLC -> HLL -> LLF.
 ``ReconstructionMethod``: specifies the type of interpolation scheme
 used for the left and right states in the Riemann problem.
 
-0. PLM: **default**
+0. PLM: **default** (2nd order)
+1. PPM: piecewise parabolic (Colella & Woodward 1984)
+3. WENO3: 3rd-order energy-stable WENO (Yamaleev & Carpenter 2009)
+4. WENO5: 5th-order WENO5-Z (Borges et al. 2008)
+5. ZERO: 1st-order piecewise constant
+8. PPM5: 5th-order parabolic reconstruction (Mignone 2014)
+
+``TimeStepping`` selects Forward Euler (``1``), two-stage SSP-RK2
+(``2``, **default**), or two-slab three-stage Shu-Osher SSPRK3
+(``3``, Shu & Osher 1988).
 
 Method 4: MHD with Hyperbolic Cleaning (Dedner)
 -----------------------------------------------
@@ -183,7 +192,76 @@ available
 ``ReconstructionMethod``: specifies the type of interpolation scheme
 used for the left and right states in the Riemann problem.
 
-0. PLM: **default**
+0. PLM: **default** (2nd order)
+1. PPM: piecewise parabolic (Colella & Woodward 1984)
+3. WENO3: 3rd-order energy-stable WENO (Yamaleev & Carpenter 2009)
+4. WENO5: 5th-order WENO5-Z (Borges et al. 2008)
+5. ZERO: 1st-order piecewise constant
+8. PPM5: 5th-order parabolic reconstruction (Mignone 2014)
+
+``TimeStepping`` selects Forward Euler (``1``), two-stage SSP-RK2
+(``2``, **default**), or two-slab three-stage Shu-Osher SSPRK3
+(``3``, Shu & Osher 1988).
+
+Hybrid *hp*-Refinement (``HD_RK`` and ``MHD_RK``)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When ``UseHPRefinement = 1``, Enzo combines Berger-Colella spatial
+patch subdivision (*h*-refinement) with dynamic per-patch polynomial
+reconstruction order (*p* in {0, 1, 2, 4}) on top of the single-source
+CPU and OpenMP-target GPU Runge-Kutta solvers. Each grid retains one
+cell-averaged state vector per cell, preserving compatibility with
+chemistry/cooling, dual-energy hydrodynamics, radiative transfer, and
+star particles while allocating a uniform ghost-zone width (auto-raised
+to 4 when required by ``HPMaxOrder = 4``).
+
+- **Three-regime smoothness and truncation sensor**: Each patch computes
+  a discontinuity metric ``SmoothnessMetric`` combining Löhner (1987)
+  second-derivative indicators on density and effective total pressure,
+  Colella & Woodward (1984) compressive shock flattening, and
+  ionization-front jumps, paired with a normalized fifth-versus-second-
+  order truncation error ``TruncationErrorMetric``. Shocks drop to
+  *p* = 1 (``PLM``) and allow *h*-refinement; smooth feature-rich
+  patches promote to ``HPMaxOrder``; smooth quiescent patches (such as
+  cosmic voids) remain at ``HPMinOrder``; and intermediate values hold
+  the previous order via hysteresis.
+- **Impedance matching and trimmed ghost exchange**: An optional
+  post-rebuild pass elevates unshocked coarse neighbors abutting finer
+  patches so wave reflections stay small across mixed-order seams.
+  Bottom-up ``EffectiveGhostZones`` propagation enforces the four-ghost
+  parent-stencil bound while clipping sibling halo packing to the ghost
+  layers actually needed by lower-order patches.
+- **Higher-order robustness and prolongation**: Optional closed-form
+  five-wave hydro and seven-plus-two-wave Dedner-MHD characteristic
+  projection (Stone et al. 2008), configurable fourth-order transverse
+  state de-averaging and flux re-averaging (Buchmüller & Helzel 2014;
+  Felker & Stone 2018), *a posteriori* first-order flux correction
+  (FOFC; Clain et al. 2011; Dumbser et al. 2014), and subcell-integral-
+  conservative ``FourthOrderPPM5`` / ``FifthOrderWENOZ`` prolongation
+  operate uniformly across CPU and GPU backends.
+- **Recommended configurations**:
+
+  - *Pure quasi-Lagrangian galaxy or zoom runs* (``CellFlaggingMethod``
+    using ``2``, ``4``, ``6``/``16``): Set ``UseHPRefinement = 1``,
+    ``TimeStepping = 3``, ``HPUseFOFC = 1``,
+    ``HPUseHighOrderProlongation = 1``, and ``HPTrimActiveGhostZones = 1``.
+    Pre-flagging sensor work is skipped automatically and finalized grids
+    receive their updated orders immediately after ``RebuildHierarchy``.
+  - *Forced-CGM zoom halos* (``MustRefineRegion = 12`` plus
+    ``CoolingTime = 7``): Add ``HPUseTransverseLaplacian = 1`` and
+    ``HPCharacteristicProjection = 1`` to raise smooth subsonic CGM
+    turbulence to fourth-order multidimensional accuracy while letting
+    cooling-length refinement handle condensing cold gas. Leave
+    ``HPHydroCostFraction = -1`` so load balancing automatically blends
+    chemistry cost at 0.35.
+  - *Bounded gradient or shock-refined runs* (``CellFlaggingMethod``
+    containing ``1``, ``3``, ``9``, ``14``, or ``15``): Set
+    ``HPSuppressHMinLevel`` to allow subsonic slope/shear *h*-refinement
+    down to the chosen level before handing off to *p* = 4, and set
+    ``HPShockHRefineMaxLevel`` to cap outer-halo shock refinement.
+
+See :ref:`hydrodynamics_parameters` for the full list of
+``UseHPRefinement`` and ``HP*`` parameter defaults.
 
 ``UsePoissonDivergenceCleaning`` (external)
     Enables additional divergence cleaning by solving a Poisson equation.

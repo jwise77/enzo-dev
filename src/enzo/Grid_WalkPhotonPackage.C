@@ -4,7 +4,7 @@
 /  GRID CLASS (SOA + AMANATIDES-WOO 3D DDA ADAPTIVE RAY TRACING)
 /
 /  written by: Tom Abel & John Wise (original Moray)
-/  modified1:  December, 2026 (Pointer-free PhotonPackageSoA, Pasta-style
+/  modified1:  December, 2026 (Pointer-free PhotonPackageSoA,
 /              Amanatides & Woo 3D DDA, HEALPix lookup/split tables,
 /              unified single-rank & MPI+OpenMP hybrid wavefront engine)
 /

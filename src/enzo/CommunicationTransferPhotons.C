@@ -4,7 +4,7 @@
 /  COMMUNICATION ROUTINE: CONTIGUOUS SOA PHOTON EXCHANGE (MPI-3 NBX)
 /
 /  written by: John H. Wise (original, Nov 2005)
-/  modified1:  December, 2026 (Pasta-style rank-bucketed contiguous MPI SoA)
+/  modified1:  December, 2026 (Rank-bucketed contiguous MPI SoA)
 /  modified2:  December, 2026 (MPI-3 NBX sparse dynamic exchange; eliminates
 /              O(P) MPI_Alltoall and 2P request arrays)
 /
