@@ -37,13 +37,15 @@ int grid::IdentifyRadiativeTransferFields(int &kphHINum, int &gammaNum, int &kph
       kphHeINum = FindField(kphHeI, FieldType, NumberOfBaryonFields);
       kphHeIINum = FindField(kphHeII, FieldType, NumberOfBaryonFields);
     }
+    const bool need_hm = enzo::rt::NeedsHMRadiationField();
+    const bool need_h2ii = enzo::rt::NeedsH2IIRadiationField();
     if (MultiSpecies > 1) {
       kdissH2INum = FindField(kdissH2I, FieldType, NumberOfBaryonFields);
       kphHMNum = FindField(kphHM, FieldType, NumberOfBaryonFields);
       kdissH2IINum = FindField(kdissH2II, FieldType, NumberOfBaryonFields);
     }
     if (kphHINum < 0 || gammaNum < 0 || kphHeINum < 0 || kphHeIINum < 0 || kdissH2INum < 0 ||
-        kphHMNum < 0 || kdissH2IINum < 0) {
+        (need_hm && kphHMNum < 0) || (need_h2ii && kdissH2IINum < 0)) {
       ENZO_VFAIL(
           "Could not identify a RadiativeTransferField!  kphHI={}, gamma={}, kphHeI={}, "
           "kphHeII={}, kdissH2I={}, kphHM={}, kdissH2II={}\n",

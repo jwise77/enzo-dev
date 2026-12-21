@@ -1238,4 +1238,35 @@ EXTERN Real MagneticSupernovaEnergy;
 /* Rotating Pop III Stars Model */
 EXTERN int PopIIIRotating;
 
+namespace enzo::rt {
+
+/* Returns true when the H- photodetachment rate field (kphHM / HM_kph) is
+   actually populated by radiative transfer.  With optically thin H2 enabled
+   (RadiativeTransferOpticallyThinH2 == TRUE), Moray skips ray-tracing all
+   E <= 13.6 eV bands, and standard AllStars runs only accumulate kdissH2I;
+   only ProblemType == 50 (PhotonTestMultiFrequency) and active-particle
+   sources (EnabledActiveParticlesCount > 0) accumulate IR/H2II 1/r^2 rates. */
+inline bool NeedsHMRadiationField() noexcept {
+#ifdef TRANSFER
+  if (MultiSpecies <= 1 || !RadiativeTransfer)
+    return false;
+  return (RadiativeTransferOpticallyThinH2 == FALSE) || (ProblemType == 50) ||
+         (EnabledActiveParticlesCount > 0);
+#else
+  return false;
+#endif
+}
+
+/* Returns true when the H2+ photodissociation rate field (kdissH2II / H2II_kdiss)
+   is actively tracked by radiative transfer. */
+inline bool NeedsH2IIRadiationField() noexcept {
+#ifdef TRANSFER
+  return NeedsHMRadiationField() && (RadiativeTransferH2IIDiss == TRUE);
+#else
+  return false;
+#endif
+}
+
+}  // namespace enzo::rt
+
 #endif

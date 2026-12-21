@@ -64,7 +64,8 @@ bool MorayCanComputeTempOnDevice() noexcept {
   return enzo::target::gpu_active() && RadiativeTransferTraceSpectrum != TRUE &&
          !(HydroMethod == MHD_Li && EOSType == 3) && EOSType == 0 && !GadgetEquilibriumCooling &&
          !enzo::hydro::is_mhd_ct(HydroMethod) && !CRModel && ProblemType != 60 &&
-         ProblemType != 61 && ProblemType != 7 && ProblemType != 31 && !RadiativeTransferH2IIDiss;
+         ProblemType != 61 && ProblemType != 7 && ProblemType != 31 &&
+         !enzo::rt::NeedsH2IIRadiationField();
 }
 
 namespace {
@@ -882,7 +883,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         ctx.temp_compton = (tf >= 0) ? g->BaryonField[tf] : NULL;
       }
 #if USE_H2II_LOOKUP
-      if (RadiativeTransferH2IIDiss == TRUE) {
+      if (enzo::rt::NeedsH2IIRadiationField()) {
         const int tf = g->GetTemperatureFieldNumberForH2IICrossSection();
         ctx.temp_h2ii = (tf >= 0) ? g->BaryonField[tf] : NULL;
       }
@@ -955,7 +956,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   if (RadiativeTransferTraceSpectrum == TRUE)
     use_gpu_moray = false;
 #if USE_H2II_LOOKUP
-  if (RadiativeTransferH2IIDiss == TRUE)
+  if (enzo::rt::NeedsH2IIRadiationField())
     use_gpu_moray = false;
 #endif
   if (use_gpu_moray) {

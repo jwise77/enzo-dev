@@ -488,7 +488,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
       (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
   if (!enzo::target::gpu_active() || use_tree || ProblemType == 50 ||
       EnabledActiveParticlesCount > 0 || RadiativeTransferH2ShieldType > 0 ||
-      RadiativeTransferH2IIDiss == TRUE) {
+      enzo::rt::NeedsH2IIRadiationField()) {
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL)
         Grids[gi]->AddH2Dissociation(AllStars, NumberOfSources);

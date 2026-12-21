@@ -238,8 +238,10 @@ int grid::InitializeRadiativeTransferFields() {
     }
 
     if (MultiSpecies > 1 && !RadiativeTransferFLD) {
-      memset(BaryonField[kphHMNum], 0, nbytes);
-      memset(BaryonField[kdissH2IINum], 0, nbytes);
+      if (kphHMNum >= 0)
+        memset(BaryonField[kphHMNum], 0, nbytes);
+      if (kdissH2IINum >= 0)
+        memset(BaryonField[kdissH2IINum], 0, nbytes);
     }
 
     if (RadiationPressure) {

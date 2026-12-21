@@ -356,7 +356,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
 #if USE_H2II_LOOKUP
     /* Initialize Temperature Field for H2II cross section approximation */
-    if (RadiativeTransferH2IIDiss == TRUE) {
+    if (enzo::rt::NeedsH2IIRadiationField()) {
       for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->InitializeTemperatureFieldForH2IICrossSection() == FAIL) {
@@ -680,7 +680,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
             ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
           }
 #if USE_H2II_LOOKUP
-    if (RadiativeTransferH2IIDiss == TRUE) {
+    if (enzo::rt::NeedsH2IIRadiationField()) {
       for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
         for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
           if (Temp->GridData->FinalizeTemperatureFieldForH2IICrossSection() == FAIL) {

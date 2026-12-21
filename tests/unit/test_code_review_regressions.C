@@ -1898,6 +1898,132 @@ void test_round6_regressions() {
   std::printf("  [PASS] test_round6_regressions\n");
 }
 
+void test_rt_hm_h2ii_field_gating() {
+  const int saved_ms = MultiSpecies;
+  const int saved_rt = RadiativeTransfer;
+  const int saved_fld = RadiativeTransferFLD;
+  const int saved_pt = ProblemType;
+  const int saved_ap = EnabledActiveParticlesCount;
+  const int saved_honly = RadiativeTransferHydrogenOnly;
+#ifdef TRANSFER
+  const int saved_ot = RadiativeTransferOpticallyThinH2;
+  const int saved_h2ii = RadiativeTransferH2IIDiss;
+#endif
+
+  // 1. Predicate matrix across RT modes and source configurations.
+  MultiSpecies = 3;
+  RadiativeTransfer = TRUE;
+  RadiativeTransferFLD = FALSE;
+  RadiativeTransferHydrogenOnly = FALSE;
+  ProblemType = 30;
+  EnabledActiveParticlesCount = 0;
+#ifdef TRANSFER
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferH2IIDiss = TRUE;
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsH2IIRadiationField());
+
+  // Ray-traced LW/IR: both fields needed when H2IIDiss=1; only HM when H2IIDiss=0.
+  RadiativeTransferOpticallyThinH2 = FALSE;
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsH2IIRadiationField());
+  RadiativeTransferH2IIDiss = FALSE;
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsH2IIRadiationField());
+
+  // ProblemType == 50 (PhotonTestMultiFrequency/OT) and active particles still need them.
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferH2IIDiss = TRUE;
+  ProblemType = 50;
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsH2IIRadiationField());
+  ProblemType = 30;
+  EnabledActiveParticlesCount = 1;
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(enzo::rt::NeedsH2IIRadiationField());
+  EnabledActiveParticlesCount = 0;
+
+  // FLD-only or MultiSpecies <= 1 never need kphHM / kdissH2II.
+  RadiativeTransferOpticallyThinH2 = FALSE;
+  RadiativeTransfer = FALSE;
+  RadiativeTransferFLD = 2;
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsH2IIRadiationField());
+  RadiativeTransfer = TRUE;
+  RadiativeTransferFLD = FALSE;
+  MultiSpecies = 1;
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsH2IIRadiationField());
+
+  // 2. Grid lookup, zeroing, and finalization safely tolerate absent HM_kph / H2II_kdiss.
+  MultiSpecies = 2;
+  RadiativeTransfer = TRUE;
+  RadiativeTransferFLD = FALSE;
+  RadiativeTransferHydrogenOnly = FALSE;
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferH2IIDiss = TRUE;
+  ProblemType = 30;
+  EnabledActiveParticlesCount = 0;
+
+  grid g;
+  int dims[3] = {4, 4, 4};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  g.SetProcessorNumber(MyProcessorNumber);
+  g.PrepareGrid(3, dims, left, right, 0);
+  int types_to_add[15] = {Density,     ElectronDensity, HIDensity, HIIDensity, HeIDensity,
+                          HeIIDensity, HeIIIDensity,    HMDensity, H2IDensity, H2IIDensity,
+                          kphHI,       PhotoGamma,      kphHeI,    kphHeII,    kdissH2I};
+  ENZO_TEST_REQUIRE(g.AddFields(types_to_add, 15) == SUCCESS);
+
+  int kphHI_n = 0, gamma_n = 0, kphHeI_n = 0, kphHeII_n = 0, kdissH2I_n = 0, kphHM_n = 0,
+      kdissH2II_n = 0;
+  ENZO_TEST_REQUIRE(g.IdentifyRadiativeTransferFields(kphHI_n, gamma_n, kphHeI_n, kphHeII_n,
+                                                      kdissH2I_n, kphHM_n, kdissH2II_n) == SUCCESS);
+  ENZO_TEST_REQUIRE(kphHI_n == 10 && gamma_n == 11 && kphHeI_n == 12 && kphHeII_n == 13 &&
+                    kdissH2I_n == 14);
+  ENZO_TEST_REQUIRE(kphHM_n == -1 && kdissH2II_n == -1);
+
+  // InitializeRadiativeTransferFields and FinalizeRadiationFields must not access BaryonField[-1].
+  const int gsize = dims[0] * dims[1] * dims[2];
+  std::fill_n(g.AccessBaryonField(0), gsize, Real(1.0));
+  std::fill_n(g.AccessBaryonField(2), gsize, Real(0.76));
+  std::fill_n(g.AccessBaryonField(4), gsize, Real(0.24));
+  std::fill_n(g.AccessBaryonField(5), gsize, Real(1.0e-4));
+  std::fill_n(g.AccessBaryonField(8), gsize, Real(1.0e-5));
+  std::fill_n(g.AccessBaryonField(kphHI_n), gsize, Real(42.0));
+  ENZO_TEST_REQUIRE(g.InitializeRadiativeTransferFields() == SUCCESS);
+  ENZO_TEST_NEAR(g.AccessBaryonField(kphHI_n)[0], Real(0.0), Real(10));
+  ENZO_TEST_REQUIRE(g.FinalizeRadiationFields() == SUCCESS);
+
+  // When ray-traced LW/IR is required, missing HM_kph/H2II_kdiss must still fail loudly.
+  RadiativeTransferOpticallyThinH2 = FALSE;
+  bool threw = false;
+  try {
+    g.IdentifyRadiativeTransferFields(kphHI_n, gamma_n, kphHeI_n, kphHeII_n, kdissH2I_n, kphHM_n,
+                                      kdissH2II_n);
+  } catch (const EnzoFatalException &) {
+    threw = true;
+  }
+  ENZO_TEST_REQUIRE(threw);
+#else
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsHMRadiationField());
+  ENZO_TEST_REQUIRE(!enzo::rt::NeedsH2IIRadiationField());
+#endif
+
+  MultiSpecies = saved_ms;
+  RadiativeTransfer = saved_rt;
+  RadiativeTransferFLD = saved_fld;
+  ProblemType = saved_pt;
+  EnabledActiveParticlesCount = saved_ap;
+  RadiativeTransferHydrogenOnly = saved_honly;
+#ifdef TRANSFER
+  RadiativeTransferOpticallyThinH2 = saved_ot;
+  RadiativeTransferH2IIDiss = saved_h2ii;
+#endif
+  std::printf("  [PASS] test_rt_hm_h2ii_field_gating\n");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1928,6 +2054,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_round4_regressions();
   test_round5_regressions();
   test_round6_regressions();
+  test_rt_hm_h2ii_field_gating();
   std::printf("ALL test_code_review_regressions PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

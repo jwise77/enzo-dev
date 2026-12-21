@@ -183,8 +183,10 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       }
       if (MultiSpecies > 1) {
         TypesToAdd[FieldsToAdd++] = kdissH2I;
-        TypesToAdd[FieldsToAdd++] = kphHM;
-        TypesToAdd[FieldsToAdd++] = kdissH2II;
+        if (enzo::rt::NeedsHMRadiationField())
+          TypesToAdd[FieldsToAdd++] = kphHM;
+        if (enzo::rt::NeedsH2IIRadiationField())
+          TypesToAdd[FieldsToAdd++] = kdissH2II;
       }
       if (RadiationPressure)
         for (i = RadPressure0; i <= RadPressure2; i++)
@@ -238,8 +240,6 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       }
       if (MultiSpecies > 1) {
         TypesToAdd[FieldsToAdd++] = kdissH2I;
-        TypesToAdd[FieldsToAdd++] = kphHM;
-        TypesToAdd[FieldsToAdd++] = kdissH2II;
       }
     }
 
@@ -346,19 +346,22 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields + i]);
   }  // ENDFOR fields
 
-  /* Check for old gammaHeI and gammaHeII fields.  Delete if they
-     exist. */
+  /* Check for obsolete radiation fields (gammaHeI/II, disabled He/RaySegments,
+     and unused HM_kph / H2II_kdiss when optically thin H2 omits them). */
 
-  NumberOfObsoleteFields = 2;
-  ObsoleteFields[0] = gammaHeI;
-  ObsoleteFields[1] = gammaHeII;
+  NumberOfObsoleteFields = 0;
+  ObsoleteFields[NumberOfObsoleteFields++] = gammaHeI;
+  ObsoleteFields[NumberOfObsoleteFields++] = gammaHeII;
   if (RadiativeTransferHydrogenOnly == TRUE) {
-    NumberOfObsoleteFields += 2;
-    ObsoleteFields[2] = kphHeI;
-    ObsoleteFields[3] = kphHeII;
+    ObsoleteFields[NumberOfObsoleteFields++] = kphHeI;
+    ObsoleteFields[NumberOfObsoleteFields++] = kphHeII;
   }
   if (RadiativeTransferLoadBalance == FALSE)
     ObsoleteFields[NumberOfObsoleteFields++] = RaySegments;
+  if (!enzo::rt::NeedsHMRadiationField())
+    ObsoleteFields[NumberOfObsoleteFields++] = kphHM;
+  if (!enzo::rt::NeedsH2IIRadiationField())
+    ObsoleteFields[NumberOfObsoleteFields++] = kdissH2II;
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)

@@ -71,10 +71,14 @@ inline Real finalize_rt_cell(std::size_t index, double d_factor, bool do_he, boo
       const Real h2i_val = h2i[index];
       kdissH2I[index] = safe_rt_div(kdissH2I[index], d_factor * static_cast<double>(h2i_val));
     }
-    const Real hm_val = hm[index];
-    const Real h2ii_val = h2ii[index];
-    kphHM[index] = safe_rt_div(kphHM[index], d_factor * static_cast<double>(hm_val));
-    kdissH2II[index] = safe_rt_div(kdissH2II[index], d_factor * static_cast<double>(h2ii_val));
+    if (kphHM != nullptr && hm != nullptr) {
+      const Real hm_val = hm[index];
+      kphHM[index] = safe_rt_div(kphHM[index], d_factor * static_cast<double>(hm_val));
+    }
+    if (kdissH2II != nullptr && h2ii != nullptr) {
+      const Real h2ii_val = h2ii[index];
+      kdissH2II[index] = safe_rt_div(kdissH2II[index], d_factor * static_cast<double>(h2ii_val));
+    }
   }
   return hi_val;
 }
@@ -232,6 +236,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
         const bool do_he = (d.do_he != 0);
         const bool do_ms2 = (d.do_ms2 != 0);
         const bool do_kdiss = (d.do_kdiss != 0);
+        const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
+        const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
         const Real hi_val = finalize_rt_cell(
             index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss,
             slab + static_cast<std::int64_t>(d.f_hi) * fs,
@@ -243,10 +249,10 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
             do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
             do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
             do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
-            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
-            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
-            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
-            do_ms2 ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+            do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+            do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+            do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+            do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
         if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
           d_hi_max[lo] = hi_val;
         }
@@ -320,6 +326,8 @@ int grid::FinalizeRadiationFields(void) {
   const bool do_he = (RadiativeTransferHydrogenOnly == FALSE);
   const bool do_ms2 = (MultiSpecies > 1 && !RadiativeTransferFLD);
   const bool do_kdiss = (do_ms2 && !RadiativeTransferUseH2Shielding);
+  const bool do_kph_hm = (do_ms2 && kphHMNum >= 0 && HMNum >= 0);
+  const bool do_kdiss_h2ii = (do_ms2 && kdissH2IINum >= 0 && H2IINum >= 0);
   const Real *hi_p = BaryonField[HINum];
   Real *kphHI_p = BaryonField[kphHINum];
   Real *gamma_p = BaryonField[gammaNum];
@@ -329,10 +337,10 @@ int grid::FinalizeRadiationFields(void) {
   Real *kphHeII_p = do_he ? BaryonField[kphHeIINum] : nullptr;
   const Real *h2i_p = do_kdiss ? BaryonField[H2INum] : nullptr;
   Real *kdissH2I_p = do_kdiss ? BaryonField[kdissH2INum] : nullptr;
-  const Real *hm_p = do_ms2 ? BaryonField[HMNum] : nullptr;
-  Real *kphHM_p = do_ms2 ? BaryonField[kphHMNum] : nullptr;
-  const Real *h2ii_p = do_ms2 ? BaryonField[H2IINum] : nullptr;
-  Real *kdissH2II_p = do_ms2 ? BaryonField[kdissH2IINum] : nullptr;
+  const Real *hm_p = do_kph_hm ? BaryonField[HMNum] : nullptr;
+  Real *kphHM_p = do_kph_hm ? BaryonField[kphHMNum] : nullptr;
+  const Real *h2ii_p = do_kdiss_h2ii ? BaryonField[H2IINum] : nullptr;
+  Real *kdissH2II_p = do_kdiss_h2ii ? BaryonField[kdissH2IINum] : nullptr;
 
   for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
     for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
