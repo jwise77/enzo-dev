@@ -67,10 +67,13 @@ struct PoolStats {
 std::size_t compute_adaptive_pool_cap(std::size_t free_bytes, std::size_t total_bytes) noexcept;
 std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
                                           long long env_low_water_mb = -1) noexcept;
+std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
+                                           long long env_low_water_mb = -1) noexcept;
 bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
                                       std::size_t total_bytes, std::size_t resident_bytes,
                                       std::size_t min_level_bytes, bool vram_ok,
-                                      long long env_low_water_mb = -1) noexcept;
+                                      long long env_low_water_mb = -1,
+                                      bool *evicting_state = nullptr) noexcept;
 
 struct SwapWarningInputs {
   int mpi_rank = 0;
@@ -135,6 +138,7 @@ inline void zero_host_slab_numa(T *ptr, std::size_t count) noexcept {
 
 void *alloc_device_slab(std::size_t bytes);
 void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
+void prefetch_managed_to_device(void *ptr, std::size_t bytes, int dev = -1) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);

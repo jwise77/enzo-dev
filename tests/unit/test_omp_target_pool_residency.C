@@ -1024,6 +1024,50 @@ void TestSlabCapacityGrowthTailResidency() {
   std::printf("[PASS] Slab capacity growth tail residency (C-R3-1 & Y-R3-6)\n");
 }
 
+void TestPoolHysteresisAndConcurrentShards() {
+  // Verify low-water / high-water hysteresis avoids ping-ponging.
+  const std::size_t tot = 1000ull * 1024ull * 1024ull;
+  bool evicting = false;
+  REQUIRE(!enzo::device_pool::should_pressure_evict_old_fields(
+      1, 300ull * 1024ull * 1024ull, tot, 64ull * 1024ull * 1024ull, 1ull, true, 200, &evicting));
+  REQUIRE(!evicting);
+  REQUIRE(enzo::device_pool::should_pressure_evict_old_fields(
+      1, 150ull * 1024ull * 1024ull, tot, 64ull * 1024ull * 1024ull, 1ull, true, 200, &evicting));
+  REQUIRE(evicting);
+  // Between low (200 MB) and high (400 MB), stays evicting.
+  REQUIRE(enzo::device_pool::should_pressure_evict_old_fields(
+      1, 300ull * 1024ull * 1024ull, tot, 64ull * 1024ull * 1024ull, 1ull, true, 200, &evicting));
+  REQUIRE(evicting);
+  // Above high-water (400 MB), clears eviction flag.
+  REQUIRE(!enzo::device_pool::should_pressure_evict_old_fields(
+      1, 450ull * 1024ull * 1024ull, tot, 64ull * 1024ull * 1024ull, 1ull, true, 200, &evicting));
+  REQUIRE(!evicting);
+
+  // Prefetch helper must be a safe no-op on null and non-managed pointers.
+  enzo::device_pool::prefetch_managed_to_device(nullptr, 0);
+  int stack_x = 0;
+  enzo::device_pool::prefetch_managed_to_device(&stack_x, sizeof(stack_x));
+
+  // Concurrent alloc/free stress across threads (exercises sharded locks).
+  const std::size_t n_iters = 64;
+  const std::size_t sz = 4096;
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::size_t i = 0; i < n_iters; ++i) {
+    void *h = enzo::device_pool::alloc_host_slab(sz);
+    REQUIRE(h != nullptr);
+    enzo::device_pool::free_host_slab(h, sz);
+    if (enzo::target::gpu_active()) {
+      void *d = enzo::device_pool::alloc_device_slab(sz);
+      REQUIRE(d != nullptr);
+      enzo::device_pool::prefetch_managed_to_device(d, sz);
+      enzo::device_pool::free_device_slab(d, sz);
+    }
+  }
+  std::printf("[PASS] Pool hysteresis, prefetch safety, and concurrent sharded alloc/free\n");
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -1050,6 +1094,7 @@ int main(int argc, char *argv[]) {
     TestPersistentDeviceBufferAndEvictDiscard();
     TestClampedD2HAndConcurrentReadOnly();
     TestSlabCapacityGrowthTailResidency();
+    TestPoolHysteresisAndConcurrentShards();
     std::printf(
         "test_omp_target_pool_residency PASSED (offload_compiled=%d, num_devices=%d, usm=%d)\n",
         enzo::target::offload_compiled() ? 1 : 0, enzo::target::num_devices(),

@@ -29,6 +29,7 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
+#include "cooling/RateCoolTypes.h"
 
 /* This parameter controls whether the cooling function recomputes
    the metal cooling rates.  It is reset by RadiationFieldUpdate. */
@@ -310,6 +311,55 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
   if (MultiSpecies) {
     int addRT = (RadiativeTransfer) || (RadiativeTransferFLD);
+    const bool want_ss_cool =
+        !enzo::cooling::ForceLegacyFortranCooling() && (MetalCooling != CEN_METAL_COOLING);
+    const bool on_dev = enzo::target::gpu_active();
+    if (want_ss_cool && BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
+      if (on_dev) {
+        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      } else {
+        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      }
+      enzo::cooling::RateCoolFieldIdx fidx{};
+      fidx.dens = ctx.hydro.Dens;
+      fidx.te = ctx.hydro.TE;
+      fidx.ge = DualEnergyFormalism ? ctx.hydro.GE : -1;
+      fidx.vel1 = ctx.hydro.Vel1;
+      fidx.vel2 = (GridRank > 1) ? ctx.hydro.Vel2 : -1;
+      fidx.vel3 = (GridRank > 2) ? ctx.hydro.Vel3 : -1;
+      fidx.b1 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B1 : -1;
+      fidx.b2 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B2 : -1;
+      fidx.b3 = enzo::hydro::is_mhd(HydroMethod) ? ctx.mhd.B3 : -1;
+      fidx.de = ctx.species.De;
+      fidx.hi = ctx.species.HI;
+      fidx.hii = ctx.species.HII;
+      fidx.hei = ctx.species.HeI;
+      fidx.heii = ctx.species.HeII;
+      fidx.heiii = ctx.species.HeIII;
+      fidx.hm = (MultiSpecies > 1) ? ctx.species.HM : -1;
+      fidx.h2i = (MultiSpecies > 1) ? ctx.species.H2I : -1;
+      fidx.h2ii = (MultiSpecies > 1) ? ctx.species.H2II : -1;
+      fidx.di = (MultiSpecies > 2) ? ctx.species.DI : -1;
+      fidx.dii = (MultiSpecies > 2) ? ctx.species.DII : -1;
+      fidx.hdi = (MultiSpecies > 2) ? ctx.species.HDI : -1;
+      fidx.metal = (ctx.colours.Metal != -1) ? ctx.colours.Metal : -1;
+      fidx.sn_colour = (ctx.colours.SNColour != -1) ? ctx.colours.SNColour : -1;
+      fidx.photogamma = addRT ? ctx.rt.gamma : -1;
+
+      const int ct_start[3] = {GridStartIndexX, GridStartIndexY, GridStartIndexZ};
+      const int ct_end[3] = {GridEndIndexX, GridEndIndexY, GridEndIndexZ};
+      const enzo::cooling::RateCoolParams rcp = enzo::cooling::build_rate_cool_params(
+          GridDimension, ct_start, ct_end, GridRank, dtFixed, static_cast<Real>(CellWidth[0][0]),
+          afloat, ctx.units.aUnits, ctx.units.DensityUnits, ctx.units.LengthUnits,
+          ctx.units.TemperatureUnits, ctx.units.TimeUnits, MultiSpecies, MetalFieldPresent,
+          MetalCooling, H2FormationOnDust, DualEnergyFormalism, static_cast<int>(HydroMethod),
+          enzo::hydro::is_mhd(HydroMethod), addRT, 0, 0, HIShieldFactor, HeIShieldFactor,
+          HeIIShieldFactor, RadiativeCoolingModel);
+
+      const Real *slab = on_dev ? this->GetDeviceBaryonSlab() : BaryonSlab_;
+      return enzo::cooling::run_cool_multi_time(slab, static_cast<std::size_t>(BaryonFieldStride_),
+                                                cooling_time, fidx, rcp, CoolingTimeOnly, on_dev);
+    }
     // printf("Grid_ComputeCoolingTime.C, integer arguments to cool_multi_time:\n");
     // printf("  in =%" ISYM"\n",GridDimension[0]);
     // printf("  jn =%" ISYM"\n",GridDimension[1]);

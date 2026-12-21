@@ -149,6 +149,7 @@ struct CudaPinRuntime {
   using CuMemAllocManagedFn = int (*)(std::uint64_t *, std::size_t, unsigned int);
   using CuMemFreeFn = int (*)(std::uint64_t);
   using CuMemGetInfoFn = int (*)(std::size_t *, std::size_t *);
+  using CuMemPrefetchAsyncFn = int (*)(std::uint64_t, std::size_t, int, void *);
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
@@ -165,6 +166,16 @@ struct CudaPinRuntime {
   CuMemAllocManagedFn fn_alloc_managed = nullptr;
   CuMemFreeFn fn_mem_free = nullptr;
   CuMemGetInfoFn fn_mem_get_info = nullptr;
+  CuMemPrefetchAsyncFn fn_mem_prefetch_async = nullptr;
+
+  // Cached cuMemGetInfo_v2 state to avoid per-allocation driver ioctls.
+  std::mutex info_mtx;
+  std::atomic<std::uint64_t> info_call_count{0};
+  std::atomic<std::size_t> info_alloc_delta{0};
+  std::atomic<std::size_t> cached_free_bytes{0};
+  std::atomic<std::size_t> cached_total_bytes{0};
+  std::atomic<std::int64_t> cached_info_ns{0};
+  std::atomic<bool> vram_pressure_active{false};
 
   bool ensure_ready() noexcept {
     if (!enzo::target::gpu_active() ||
@@ -215,6 +226,8 @@ struct CudaPinRuntime {
       if (fn_mem_get_info == nullptr) {
         fn_mem_get_info = reinterpret_cast<CuMemGetInfoFn>(dlsym(lib, "cuMemGetInfo"));
       }
+      fn_mem_prefetch_async =
+          reinterpret_cast<CuMemPrefetchAsyncFn>(dlsym(lib, "cuMemPrefetchAsync"));
 
       if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
           fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
@@ -300,7 +313,51 @@ struct CudaPinRuntime {
       return false;
     }
     ensure_thread_ctx();
-    return fn_mem_get_info(&free_bytes, &total_bytes) == 0;
+    if (fn_mem_get_info(&free_bytes, &total_bytes) != 0) {
+      return false;
+    }
+    const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now().time_since_epoch())
+                            .count();
+    cached_free_bytes.store(free_bytes, std::memory_order_release);
+    cached_total_bytes.store(total_bytes, std::memory_order_release);
+    cached_info_ns.store(now_ns, std::memory_order_release);
+    info_alloc_delta.store(0, std::memory_order_relaxed);
+    info_call_count.store(0, std::memory_order_relaxed);
+    return true;
+  }
+
+  bool query_vram_free_cached(std::size_t need_bytes, std::size_t &free_bytes,
+                              std::size_t &total_bytes) noexcept {
+    constexpr std::uint64_t kMaxCachedCalls = 64;
+    constexpr std::int64_t kMaxAgeNs = 10'000'000;  // 10 ms
+    constexpr std::size_t kMaxAllocDelta = 256ull * 1024ull * 1024ull;
+    const std::size_t c_tot = cached_total_bytes.load(std::memory_order_acquire);
+    const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
+    if (c_tot > 0 && calls < kMaxCachedCalls && delta + need_bytes < kMaxAllocDelta) {
+      const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count();
+      const std::int64_t prev_ns = cached_info_ns.load(std::memory_order_relaxed);
+      if (now_ns - prev_ns < kMaxAgeNs) {
+        free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
+        total_bytes = c_tot;
+        return true;
+      }
+    }
+    std::lock_guard<std::mutex> lock(info_mtx);
+    return query_vram_free(free_bytes, total_bytes);
+  }
+
+  void prefetch_to_device(void *ptr, std::size_t bytes) noexcept {
+    if (ptr == nullptr || bytes == 0 || fn_mem_prefetch_async == nullptr ||
+        state.load(std::memory_order_acquire) != 1 || retained_cudev_handle < 0) {
+      return;
+    }
+    ensure_thread_ctx();
+    (void)fn_mem_prefetch_async(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)),
+                                bytes, retained_cudev_handle, nullptr);
   }
 };
 
@@ -554,54 +611,122 @@ struct DevArenaChunk {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
 inline constexpr std::size_t kDevArenaChunkBytes = 32ull * 1024ull * 1024ull;
 inline constexpr std::size_t kDevArenaMaxSlabBytes = 2ull * 1024ull * 1024ull;
+inline constexpr std::size_t kManagedArenaChunkBytes = 64ull * 1024ull * 1024ull;
+inline constexpr std::size_t kManagedArenaMaxSlabBytes = 4ull * 1024ull * 1024ull;
 #endif
+
+inline constexpr std::size_t kLiveShards = 16;
+
+struct LiveSlabShard {
+  std::mutex mtx;
+  std::unordered_map<void *, DevSlabRec> map;
+};
+
+inline std::size_t live_shard_index(const void *p) noexcept {
+  return (reinterpret_cast<std::uintptr_t>(p) >> 12) & (kLiveShards - 1);
+}
 
 struct DevicePoolState {
-  std::mutex mtx;
+  // Independent locks: never nest native_mtx, managed_mtx, or live_shards[i].mtx.
+  std::mutex native_mtx;
   std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> free_bins;
-  std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> managed_free_bins;
-  std::unordered_map<void *, DevSlabRec> live_bins;
   std::vector<DevArenaChunk> arena_chunks;
   std::size_t arena_total_bytes = 0;
-  std::size_t cached_bytes = 0;
+  std::size_t native_cached_bytes = 0;
 
-  ~DevicePoolState() { release_all_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false); }
+  std::mutex managed_mtx;
+  std::map<std::pair<int, std::size_t>, std::vector<DevFreeEntry>> managed_free_bins;
+  std::vector<DevArenaChunk> managed_arena_chunks;
+  std::size_t managed_arena_total_bytes = 0;
+  std::size_t managed_cached_bytes = 0;
 
-  void release_all_locked(bool release_arenas = false, bool free_managed_cuda = true,
-                          bool release_managed = true) noexcept {
+  LiveSlabShard live_shards[kLiveShards];
+
+  ~DevicePoolState() {
+    release_native_locked(/*release_arenas=*/true);
+    release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/false);
+  }
+
+  static bool ptr_in_idle_arena(const std::vector<DevArenaChunk> &chunks, void *p) noexcept {
+    for (const DevArenaChunk &ch : chunks) {
+      if (ch.live_count == 0 && ch.base != nullptr) {
+        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+        const auto *p_b = static_cast<const std::uint8_t *>(p);
+        if (p_b >= base_b && p_b < base_b + ch.size) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void release_managed_locked(bool release_arenas = false, bool free_managed_cuda = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-    if (release_managed) {
-      for (auto &kv : managed_free_bins) {
-        const std::size_t bin = kv.first.second;
-        for (const DevFreeEntry &e : kv.second) {
+    for (auto &kv : managed_free_bins) {
+      const std::size_t bin = kv.first.second;
+      auto &vec = kv.second;
+      std::size_t dst = 0;
+      for (std::size_t i = 0; i < vec.size(); ++i) {
+        if (!vec[i].from_arena) {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
           if (free_managed_cuda) {
-            cuda_pin_runtime().free_managed(e.ptr);
+            cuda_pin_runtime().free_managed(vec[i].ptr);
+          }
+#endif
+          managed_cached_bytes -= bin;
+        } else if (!release_arenas && !ptr_in_idle_arena(managed_arena_chunks, vec[i].ptr)) {
+          vec[dst++] = vec[i];
+        } else {
+          managed_cached_bytes -= bin;
+        }
+      }
+      vec.resize(dst);
+    }
+    if (release_arenas) {
+      managed_free_bins.clear();
+      managed_cached_bytes = 0;
+      for (const DevArenaChunk &ch : managed_arena_chunks) {
+        if (ch.base != nullptr) {
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+          if (free_managed_cuda) {
+            cuda_pin_runtime().free_managed(ch.base);
           }
 #else
-          (void)e;
+          (void)free_managed_cuda;
 #endif
-          cached_bytes -= bin;
         }
       }
-      managed_free_bins.clear();
-    }
-
-    /* Identify idle arena chunks (live_count == 0) that can be reclaimed even when
-       release_arenas == false (e.g. under VRAM headroom / OOM recovery). */
-    auto ptr_in_idle_arena = [&](void *p) noexcept -> bool {
-      for (const DevArenaChunk &ch : arena_chunks) {
-        if (ch.live_count == 0 && ch.base != nullptr) {
-          const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
-          const auto *p_b = static_cast<const std::uint8_t *>(p);
-          if (p_b >= base_b && p_b < base_b + ch.size) {
-            return true;
+      managed_arena_chunks.clear();
+      managed_arena_total_bytes = 0;
+    } else {
+      std::size_t dst = 0;
+      for (std::size_t i = 0; i < managed_arena_chunks.size(); ++i) {
+        if (managed_arena_chunks[i].live_count == 0 && managed_arena_chunks[i].base != nullptr) {
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+          if (free_managed_cuda) {
+            cuda_pin_runtime().free_managed(managed_arena_chunks[i].base);
           }
+#endif
+          managed_arena_total_bytes -= managed_arena_chunks[i].size;
+        } else {
+          managed_arena_chunks[dst++] = managed_arena_chunks[i];
         }
       }
-      return false;
-    };
+      managed_arena_chunks.resize(dst);
+    }
+#else
+    (void)free_managed_cuda;
+    if (release_arenas) {
+      managed_free_bins.clear();
+      managed_arena_chunks.clear();
+      managed_arena_total_bytes = 0;
+      managed_cached_bytes = 0;
+    }
+#endif
+  }
 
+  void release_native_locked(bool release_arenas = false) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
     for (auto &kv : free_bins) {
       const int dev = kv.first.first;
       const std::size_t bin = kv.first.second;
@@ -610,18 +735,18 @@ struct DevicePoolState {
       for (std::size_t i = 0; i < vec.size(); ++i) {
         if (!vec[i].from_arena) {
           omp_target_free(vec[i].ptr, dev);
-          cached_bytes -= bin;
-        } else if (!release_arenas && !ptr_in_idle_arena(vec[i].ptr)) {
+          native_cached_bytes -= bin;
+        } else if (!release_arenas && !ptr_in_idle_arena(arena_chunks, vec[i].ptr)) {
           vec[dst++] = vec[i];
         } else {
-          cached_bytes -= bin;
+          native_cached_bytes -= bin;
         }
       }
       vec.resize(dst);
     }
     if (release_arenas) {
       free_bins.clear();
-      cached_bytes = 0;
+      native_cached_bytes = 0;
       for (const DevArenaChunk &ch : arena_chunks) {
         if (ch.base != nullptr) {
           omp_target_free(ch.base, ch.dev);
@@ -644,12 +769,49 @@ struct DevicePoolState {
 #else
     if (release_arenas) {
       free_bins.clear();
-      managed_free_bins.clear();
       arena_chunks.clear();
       arena_total_bytes = 0;
-      cached_bytes = 0;
+      native_cached_bytes = 0;
     }
 #endif
+  }
+
+  std::size_t total_cached_bytes() noexcept {
+    std::size_t tot = 0;
+    {
+      std::lock_guard<std::mutex> lock(native_mtx);
+      tot += native_cached_bytes;
+    }
+    {
+      std::lock_guard<std::mutex> lock(managed_mtx);
+      tot += managed_cached_bytes;
+    }
+    return tot;
+  }
+
+  void insert_live(void *ptr, DevSlabRec rec) {
+    LiveSlabShard &sh = live_shards[live_shard_index(ptr)];
+    std::lock_guard<std::mutex> lock(sh.mtx);
+    sh.map[ptr] = rec;
+  }
+
+  bool erase_live(void *ptr, DevSlabRec &out) noexcept {
+    LiveSlabShard &sh = live_shards[live_shard_index(ptr)];
+    std::lock_guard<std::mutex> lock(sh.mtx);
+    auto it = sh.map.find(ptr);
+    if (it == sh.map.end()) {
+      return false;
+    }
+    out = it->second;
+    sh.map.erase(it);
+    return true;
+  }
+
+  bool is_live_managed(const void *ptr) noexcept {
+    LiveSlabShard &sh = live_shards[live_shard_index(ptr)];
+    std::lock_guard<std::mutex> lock(sh.mtx);
+    auto it = sh.map.find(const_cast<void *>(ptr));
+    return (it != sh.map.end()) && it->second.is_managed;
   }
 };
 
@@ -905,9 +1067,7 @@ PoolStats stats() noexcept {
     out.host_cached_bytes = static_cast<std::uint64_t>(hp.cached_bytes);
   }
   {
-    DevicePoolState &dp = device_pool_state();
-    std::lock_guard<std::mutex> lock(dp.mtx);
-    out.dev_cached_bytes = static_cast<std::uint64_t>(dp.cached_bytes);
+    out.dev_cached_bytes = static_cast<std::uint64_t>(device_pool_state().total_cached_bytes());
   }
   return out;
 }
@@ -930,21 +1090,43 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
   if (env_low_water_mb >= 0) {
     return static_cast<std::size_t>(env_low_water_mb) * kMiB;
   }
-  return std::clamp<std::size_t>(total_bytes / 5u, 256ull * kMiB, 12288ull * kMiB);
+  return std::clamp<std::size_t>(total_bytes / 4u, 256ull * kMiB, 12288ull * kMiB);
+}
+
+std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,
+                                           long long env_low_water_mb) noexcept {
+  const std::size_t low = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+  const std::size_t forty_pct = (total_bytes * 2u) / 5u;
+  return std::max(low + (low / 2u), std::min(total_bytes, forty_pct));
 }
 
 bool should_pressure_evict_old_fields(int evict_mode, std::size_t free_bytes,
                                       std::size_t total_bytes, std::size_t resident_bytes,
                                       std::size_t min_level_bytes, bool vram_ok,
-                                      long long env_low_water_mb) noexcept {
+                                      long long env_low_water_mb, bool *evicting_state) noexcept {
   if (evict_mode == 0 || resident_bytes == 0) {
+    if (evicting_state != nullptr) {
+      *evicting_state = false;
+    }
     return false;
   }
   if (evict_mode >= 2) {
+    if (evicting_state != nullptr) {
+      *evicting_state = true;
+    }
     return true;
   }
   if (vram_ok && total_bytes > 0) {
     const std::size_t low_water = compute_evict_low_water_bytes(total_bytes, env_low_water_mb);
+    const std::size_t high_water = compute_evict_high_water_bytes(total_bytes, env_low_water_mb);
+    if (evicting_state != nullptr) {
+      if (!*evicting_state && free_bytes < low_water) {
+        *evicting_state = true;
+      } else if (*evicting_state && free_bytes > high_water) {
+        *evicting_state = false;
+      }
+      return *evicting_state;
+    }
     return free_bytes < low_water;
   }
   return resident_bytes >= min_level_bytes;
@@ -1512,22 +1694,27 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const std::size_t max_reuse = bin + (bin >> 1);  // <= 1.5x best-fit reuse
 #if defined(__unix__)
   const bool want_managed = force_managed_device_slabs();
+  const bool prefer_managed_fast =
+      want_managed || cuda_pin_runtime().vram_pressure_active.load(std::memory_order_relaxed);
 #else
   const bool want_managed = false;
+  const bool prefer_managed_fast = false;
 #endif
   DevicePoolState &pool = device_pool_state();
-  {
-    std::lock_guard<std::mutex> lock(pool.mtx);
-    auto &target_bins = want_managed ? pool.managed_free_bins : pool.free_bins;
-    for (auto it = target_bins.lower_bound({dev, bin});
-         it != target_bins.end() && it->first.first == dev && it->first.second <= max_reuse; ++it) {
+
+  auto try_pop_managed = [&]() noexcept -> void * {
+    std::lock_guard<std::mutex> lock(pool.managed_mtx);
+    for (auto it = pool.managed_free_bins.lower_bound({dev, bin});
+         it != pool.managed_free_bins.end() && it->first.first == dev &&
+         it->first.second <= max_reuse;
+         ++it) {
       if (!it->second.empty()) {
         const DevFreeEntry entry = it->second.back();
         it->second.pop_back();
         const std::size_t actual_bin = it->first.second;
-        pool.cached_bytes -= actual_bin;
+        pool.managed_cached_bytes -= actual_bin;
         if (entry.from_arena) {
-          for (DevArenaChunk &ch : pool.arena_chunks) {
+          for (DevArenaChunk &ch : pool.managed_arena_chunks) {
             const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
             const auto *p_b = static_cast<const std::uint8_t *>(entry.ptr);
             if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
@@ -1536,7 +1723,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
             }
           }
         }
-        pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, entry.from_arena, entry.is_managed};
+        pool.insert_live(entry.ptr, DevSlabRec{actual_bin, entry.from_arena, true});
         AtomicPoolStats &st = atomic_stats();
         st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
         const std::uint64_t live =
@@ -1547,15 +1734,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
         return entry.ptr;
       }
     }
-
-    // Fast bump-pointer sub-allocation from 32 MiB VRAM arena chunks for slabs <= 2 MiB.
-    if (!want_managed && bin <= kDevArenaMaxSlabBytes) {
-      for (DevArenaChunk &ch : pool.arena_chunks) {
+    if (bin <= kManagedArenaMaxSlabBytes) {
+      for (DevArenaChunk &ch : pool.managed_arena_chunks) {
         if (ch.dev == dev && ch.used + bin <= ch.size) {
           void *ptr = static_cast<std::uint8_t *>(ch.base) + ch.used;
           ch.used += bin;
           ch.live_count++;
-          pool.live_bins[ptr] = DevSlabRec{bin, true, false};
+          pool.insert_live(ptr, DevSlabRec{bin, true, true});
           AtomicPoolStats &st = atomic_stats();
           st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
           const std::uint64_t live = st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
@@ -1565,6 +1750,70 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
           return ptr;
         }
       }
+    }
+    return nullptr;
+  };
+
+  auto try_pop_native = [&]() noexcept -> void * {
+    std::lock_guard<std::mutex> lock(pool.native_mtx);
+    for (auto it = pool.free_bins.lower_bound({dev, bin});
+         it != pool.free_bins.end() && it->first.first == dev && it->first.second <= max_reuse;
+         ++it) {
+      if (!it->second.empty()) {
+        const DevFreeEntry entry = it->second.back();
+        it->second.pop_back();
+        const std::size_t actual_bin = it->first.second;
+        pool.native_cached_bytes -= actual_bin;
+        if (entry.from_arena) {
+          for (DevArenaChunk &ch : pool.arena_chunks) {
+            const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+            const auto *p_b = static_cast<const std::uint8_t *>(entry.ptr);
+            if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
+              ch.live_count++;
+              break;
+            }
+          }
+        }
+        pool.insert_live(entry.ptr, DevSlabRec{actual_bin, entry.from_arena, false});
+        AtomicPoolStats &st = atomic_stats();
+        st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
+        const std::uint64_t live =
+            st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(actual_bin),
+                                        std::memory_order_relaxed) +
+            static_cast<std::uint64_t>(actual_bin);
+        update_peak(st.dev_peak_bytes, live);
+        return entry.ptr;
+      }
+    }
+    if (bin <= kDevArenaMaxSlabBytes) {
+      for (DevArenaChunk &ch : pool.arena_chunks) {
+        if (ch.dev == dev && ch.used + bin <= ch.size) {
+          void *ptr = static_cast<std::uint8_t *>(ch.base) + ch.used;
+          ch.used += bin;
+          ch.live_count++;
+          pool.insert_live(ptr, DevSlabRec{bin, true, false});
+          AtomicPoolStats &st = atomic_stats();
+          st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
+          const std::uint64_t live = st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                                                 std::memory_order_relaxed) +
+                                     static_cast<std::uint64_t>(bin);
+          update_peak(st.dev_peak_bytes, live);
+          return ptr;
+        }
+      }
+    }
+    return nullptr;
+  };
+
+  // Check managed bins & arenas BEFORE calling cuMemGetInfo_v2() under pressure.
+  if (prefer_managed_fast) {
+    if (void *mp = try_pop_managed()) {
+      return mp;
+    }
+  }
+  if (!want_managed) {
+    if (void *np = try_pop_native()) {
+      return np;
     }
   }
 
@@ -1578,11 +1827,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       return true;
     }
     std::size_t free_b = 0, total_b = 0;
-    if (!cuda_pin_runtime().query_vram_free(free_b, total_b)) {
+    if (!cuda_pin_runtime().query_vram_free_cached(need, free_b, total_b)) {
       return true;
     }
     const std::size_t eff_headroom = std::min(headroom, total_b / 4u);
-    return free_b >= need + eff_headroom;
+    const bool ok = (free_b >= need + eff_headroom);
+    cuda_pin_runtime().vram_pressure_active.store(!ok, std::memory_order_relaxed);
+    return ok;
   };
 #else
   auto has_vram_headroom = [](std::size_t) noexcept -> bool { return true; };
@@ -1590,7 +1841,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   bool try_arena =
       (!want_managed && bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
   if (try_arena) {
-    std::lock_guard<std::mutex> lock(pool.mtx);
+    std::lock_guard<std::mutex> lock(pool.native_mtx);
     if (pool.arena_total_bytes + kDevArenaChunkBytes > max_cached / 2) {
       try_arena = false;
     }
@@ -1604,11 +1855,11 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     if (chunk_base != nullptr) {
       void *d_ptr = chunk_base;
       {
-        std::lock_guard<std::mutex> lock(pool.mtx);
+        std::lock_guard<std::mutex> lock(pool.native_mtx);
         pool.arena_chunks.push_back(DevArenaChunk{chunk_base, kDevArenaChunkBytes, bin, 1, dev});
         pool.arena_total_bytes += kDevArenaChunkBytes;
-        pool.live_bins[d_ptr] = DevSlabRec{bin, true, false};
       }
+      pool.insert_live(d_ptr, DevSlabRec{bin, true, false});
       AtomicPoolStats &st = atomic_stats();
       st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
       const std::uint64_t live =
@@ -1625,64 +1876,40 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
 
   void *d_ptr = nullptr;
   bool is_managed = false;
+  bool from_managed_arena = false;
   bool spill_to_managed = want_managed;
 #if defined(__unix__)
   if (!spill_to_managed && !has_vram_headroom(bin)) {
     {
-      std::lock_guard<std::mutex> lock(pool.mtx);
-      pool.release_all_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true,
-                              /*release_managed=*/false);
+      std::lock_guard<std::mutex> lock(pool.native_mtx);
+      pool.release_native_locked(/*release_arenas=*/false);
     }
     if (!has_vram_headroom(bin)) {
       spill_to_managed = true;
     }
   }
   if (spill_to_managed) {
-    {
-      std::lock_guard<std::mutex> lock(pool.mtx);
-      for (auto it = pool.managed_free_bins.lower_bound({dev, bin});
-           it != pool.managed_free_bins.end() && it->first.first == dev &&
-           it->first.second <= max_reuse;
-           ++it) {
-        if (!it->second.empty()) {
-          const DevFreeEntry entry = it->second.back();
-          it->second.pop_back();
-          const std::size_t actual_bin = it->first.second;
-          pool.cached_bytes -= actual_bin;
-          pool.live_bins[entry.ptr] = DevSlabRec{actual_bin, false, true};
-          AtomicPoolStats &st = atomic_stats();
-          st.dev_pool_hits.fetch_add(1, std::memory_order_relaxed);
-          const std::uint64_t live =
-              st.dev_live_bytes.fetch_add(static_cast<std::uint64_t>(actual_bin),
-                                          std::memory_order_relaxed) +
-              static_cast<std::uint64_t>(actual_bin);
-          update_peak(st.dev_peak_bytes, live);
-          return entry.ptr;
+    if (void *mp = try_pop_managed()) {
+      return mp;
+    }
+    if (bin <= kManagedArenaMaxSlabBytes) {
+      void *chunk_base = cuda_pin_runtime().alloc_managed(kManagedArenaChunkBytes);
+      if (chunk_base != nullptr) {
+        {
+          std::lock_guard<std::mutex> lock(pool.managed_mtx);
+          pool.managed_arena_chunks.push_back(
+              DevArenaChunk{chunk_base, kManagedArenaChunkBytes, bin, 1, dev});
+          pool.managed_arena_total_bytes += kManagedArenaChunkBytes;
         }
+        d_ptr = chunk_base;
+        is_managed = true;
+        from_managed_arena = true;
+        AtomicPoolStats &st_m = atomic_stats();
+        st_m.dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        st_m.dev_managed_fallback_bytes.fetch_add(
+            static_cast<std::uint64_t>(kManagedArenaChunkBytes), std::memory_order_relaxed);
       }
     }
-    d_ptr = cuda_pin_runtime().alloc_managed(bin);
-    if (d_ptr != nullptr) {
-      is_managed = true;
-      AtomicPoolStats &st_m = atomic_stats();
-      st_m.dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
-      st_m.dev_managed_fallback_bytes.fetch_add(static_cast<std::uint64_t>(bin),
-                                                std::memory_order_relaxed);
-    }
-  }
-#endif
-  if (d_ptr == nullptr) {
-    d_ptr = omp_target_alloc(bin, dev);
-  }
-  if (d_ptr == nullptr) {
-    {
-      std::lock_guard<std::mutex> lock(pool.mtx);
-      pool.release_all_locked(/*release_arenas=*/false);
-    }
-    if (has_vram_headroom(bin)) {
-      d_ptr = omp_target_alloc(bin, dev);
-    }
-#if defined(__unix__)
     if (d_ptr == nullptr) {
       d_ptr = cuda_pin_runtime().alloc_managed(bin);
       if (d_ptr != nullptr) {
@@ -1693,16 +1920,47 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
                                                   std::memory_order_relaxed);
       }
     }
+  }
+#endif
+  if (d_ptr == nullptr) {
+    d_ptr = omp_target_alloc(bin, dev);
+  }
+  if (d_ptr == nullptr) {
+    {
+      std::lock_guard<std::mutex> lock(pool.native_mtx);
+      pool.release_native_locked(/*release_arenas=*/false);
+    }
+    {
+      std::lock_guard<std::mutex> lock(pool.managed_mtx);
+      pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
+    }
+    std::size_t free_b = 0, total_b = 0;
+#if defined(__unix__)
+    if (!cuda_pin_runtime().query_vram_free(free_b, total_b) ||
+        free_b >= bin + std::min(headroom, total_b / 4u)) {
+      d_ptr = omp_target_alloc(bin, dev);
+    }
+    if (d_ptr == nullptr) {
+      d_ptr = cuda_pin_runtime().alloc_managed(bin);
+      if (d_ptr != nullptr) {
+        is_managed = true;
+        AtomicPoolStats &st_m = atomic_stats();
+        st_m.dev_managed_fallbacks.fetch_add(1, std::memory_order_relaxed);
+        st_m.dev_managed_fallback_bytes.fetch_add(static_cast<std::uint64_t>(bin),
+                                                  std::memory_order_relaxed);
+      }
+    }
+#else
+    (void)free_b;
+    (void)total_b;
+    d_ptr = omp_target_alloc(bin, dev);
 #endif
     if (d_ptr == nullptr) {
       ENZO_VFAIL("EnzoDevicePool::alloc_device_slab failed for {} bytes (bin={}) on device {}.\n",
                  bytes, bin, dev);
     }
   }
-  {
-    std::lock_guard<std::mutex> lock(pool.mtx);
-    pool.live_bins[d_ptr] = DevSlabRec{bin, false, is_managed};
-  }
+  pool.insert_live(d_ptr, DevSlabRec{bin, from_managed_arena, is_managed});
   AtomicPoolStats &st = atomic_stats();
   st.dev_pool_misses.fetch_add(1, std::memory_order_relaxed);
   const std::uint64_t live =
@@ -1739,16 +1997,38 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
   std::size_t actual_bin = round_up_pool_bin(bytes);
   bool from_arena = false;
   bool is_managed = false;
+  DevSlabRec rec{};
+  if (pool.erase_live(d_ptr, rec)) {
+    actual_bin = rec.bin;
+    from_arena = rec.from_arena;
+    is_managed = rec.is_managed;
+  }
+  atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
+                                          std::memory_order_relaxed);
   bool should_free = false;
-  {
-    std::lock_guard<std::mutex> lock(pool.mtx);
-    auto it = pool.live_bins.find(d_ptr);
-    if (it != pool.live_bins.end()) {
-      actual_bin = it->second.bin;
-      from_arena = it->second.from_arena;
-      is_managed = it->second.is_managed;
-      pool.live_bins.erase(it);
+  if (is_managed) {
+    std::lock_guard<std::mutex> lock(pool.managed_mtx);
+    if (from_arena) {
+      for (DevArenaChunk &ch : pool.managed_arena_chunks) {
+        const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
+        const auto *p_b = static_cast<const std::uint8_t *>(d_ptr);
+        if (ch.base != nullptr && p_b >= base_b && p_b < base_b + ch.size) {
+          if (ch.live_count > 0) {
+            ch.live_count--;
+          }
+          break;
+        }
+      }
     }
+    if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
+                       pool.managed_cached_bytes + actual_bin <= max_cached)) {
+      pool.managed_free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, true});
+      pool.managed_cached_bytes += actual_bin;
+      return;
+    }
+    should_free = true;
+  } else {
+    std::lock_guard<std::mutex> lock(pool.native_mtx);
     if (from_arena) {
       for (DevArenaChunk &ch : pool.arena_chunks) {
         const auto *base_b = static_cast<const std::uint8_t *>(ch.base);
@@ -1761,13 +2041,10 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
         }
       }
     }
-    atomic_stats().dev_live_bytes.fetch_sub(static_cast<std::uint64_t>(actual_bin),
-                                            std::memory_order_relaxed);
     if (from_arena || (max_cached > 0 && actual_bin <= max_cached / 2 &&
-                       pool.cached_bytes + actual_bin <= max_cached)) {
-      auto &dest_bins = is_managed ? pool.managed_free_bins : pool.free_bins;
-      dest_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, is_managed});
-      pool.cached_bytes += actual_bin;
+                       pool.native_cached_bytes + actual_bin <= max_cached)) {
+      pool.free_bins[{dev, actual_bin}].push_back(DevFreeEntry{d_ptr, from_arena, false});
+      pool.native_cached_bytes += actual_bin;
       return;
     }
     should_free = true;
@@ -1784,6 +2061,19 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
 #elif defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(ENZO_OMP_UNIFIED_MEMORY)
   if (d_ptr != nullptr) {
     free_host_slab(d_ptr, bytes);
+  }
+#endif
+}
+
+void prefetch_managed_to_device([[maybe_unused]] void *ptr, [[maybe_unused]] std::size_t bytes,
+                                [[maybe_unused]] int dev) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  if (ptr == nullptr || bytes == 0 || !enzo::target::gpu_active()) {
+    return;
+  }
+  if (device_pool_state().is_live_managed(ptr)) {
+    cuda_pin_runtime().prefetch_to_device(ptr, bytes);
   }
 #endif
 }
@@ -2230,10 +2520,14 @@ void trim_free_caches() noexcept {
     std::lock_guard<std::mutex> lock(hp.mtx);
     hp.release_all_locked(/*unregister_cuda=*/true);
   }
+  DevicePoolState &dp = device_pool_state();
   {
-    DevicePoolState &dp = device_pool_state();
-    std::lock_guard<std::mutex> lock(dp.mtx);
-    dp.release_all_locked();
+    std::lock_guard<std::mutex> lock(dp.native_mtx);
+    dp.release_native_locked(/*release_arenas=*/false);
+  }
+  {
+    std::lock_guard<std::mutex> lock(dp.managed_mtx);
+    dp.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
   }
 }
 
@@ -2245,10 +2539,14 @@ void shutdown() noexcept {
     std::lock_guard<std::mutex> lock(hp.mtx);
     hp.release_all_locked(/*unregister_cuda=*/true);
   }
+  DevicePoolState &dp = device_pool_state();
   {
-    DevicePoolState &dp = device_pool_state();
-    std::lock_guard<std::mutex> lock(dp.mtx);
-    dp.release_all_locked(/*release_arenas=*/true);
+    std::lock_guard<std::mutex> lock(dp.native_mtx);
+    dp.release_native_locked(/*release_arenas=*/true);
+  }
+  {
+    std::lock_guard<std::mutex> lock(dp.managed_mtx);
+    dp.release_managed_locked(/*release_arenas=*/true, /*free_managed_cuda=*/true);
   }
 }
 

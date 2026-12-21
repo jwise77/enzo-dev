@@ -417,11 +417,12 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
     return;
   }
   if (!discard_device) {
+    static bool s_pressure_evict_active = false;
     std::size_t free_bytes = 0, total_bytes = 0;
     const bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
-    if (!enzo::device_pool::should_pressure_evict_old_fields(evict_mode, free_bytes, total_bytes,
-                                                             resident_bytes, min_level_bytes,
-                                                             vram_ok, env_low_water_mb)) {
+    if (!enzo::device_pool::should_pressure_evict_old_fields(
+            evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
+            env_low_water_mb, &s_pressure_evict_active)) {
       return;
     }
   }
@@ -751,6 +752,17 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 #endif  // SAB
 
           {
+            if (enzo::target::gpu_active()) {
+              for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+                grid *g = Grids[g1]->GridData;
+                if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber &&
+                    g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+                  enzo::device_pool::prefetch_managed_to_device(
+                      g->GetDeviceBaryonSlab(),
+                      g->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kBaryons));
+                }
+              }
+            }
             enzo_omp::ScopedProfile prof_hydro(enzo_omp::PROF_EL_HYDRO, level);
             if (IsRungeKuttaHydro(HydroMethod)) {
               if (enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
