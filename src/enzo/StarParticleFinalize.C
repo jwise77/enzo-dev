@@ -14,6 +14,8 @@
 #endif
 #include <stdlib.h>
 #include <stdio.h>
+#include <cstring>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
@@ -76,7 +78,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
 
-  if (AllStars != NULL || NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop) {
+  if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop) {
     enzo::stars::InvalidateStarCache();
   }
 
@@ -94,6 +96,9 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   bool *AddedFeedback = new bool[NumberOfStars];
+  std::vector<StarBuffer> prev_star_buf(static_cast<std::size_t>(NumberOfStars));
+  StarBuffer *prev_star_ptr = prev_star_buf.data();
+  AllStars->StarListToBuffer(prev_star_ptr, NumberOfStars);
 
   /* Update position and velocity of star particles from the actual
      particles */
@@ -146,6 +151,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   int count = 0;
   int mbh_particle_io_count = 0;
+  bool any_star_changed = false;
   OutputNow = FALSE;
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar, count++) {
     //TimeNow = LevelArray[ThisStar->ReturnLevel()]->GridData->ReturnTime();
@@ -157,10 +163,23 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
       ThisStar->ActivateNewStar(TimeNow, Timestep);
       if (ThisStar->ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE)
         OutputNow = TRUE;
+      any_star_changed = true;
     }
     ThisStar->ResetAccretion();
     ThisStar->CopyToGrid();
     ThisStar->MirrorToParticle();
+    if (!any_star_changed) {
+      if (count >= NumberOfStars) {
+        any_star_changed = true;
+      } else {
+        StarBuffer cur_buf{};
+        ThisStar->StarToBuffer(&cur_buf);
+        if (std::memcmp(&cur_buf, &prev_star_buf[static_cast<std::size_t>(count)],
+                        sizeof(StarBuffer)) != 0) {
+          any_star_changed = true;
+        }
+      }
+    }
 
     // The pointers have been copied to the grid copy above, so we can
     // set the pointers in the global copy to NULL before deleting the stars.
@@ -196,6 +215,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   /* Set minimum refinement level for metallicity if desired */
 
   StarParticleSetRefinementLevel(AllStars);
+
+  if (any_star_changed || count != NumberOfStars) {
+    enzo::stars::InvalidateStarCache();
+  }
 
   /* Delete the global star particle list, AllStars */
 

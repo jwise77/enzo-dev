@@ -148,6 +148,9 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
   /* Loop over dimensions. */
 
   if (NumberOfParticles > 0) {
+    if (ProcessorNumber == MyProcessorNumber && NumberOfStars > 0) {
+      StarParticlesDirty = true;
+    }
     for (dim = 0; dim < GridRank; dim++) {
       if (ParticleVelocity[dim] == NULL) {
         ENZO_FAIL("No ParticleVelocity present.");
@@ -206,6 +209,10 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
 
   if (NumberOfParticles == 0)
     return SUCCESS;
+
+  if (NumberOfStars > 0) {
+    StarParticlesDirty = true;
+  }
 
   const Real half_dt = Real(0.5) * TimeStep;
   FLOAT a = 1.0, dadt = 0.0;
@@ -356,6 +363,9 @@ bool enzo::level::LevelPipeline::UpdateParticlePositionsLevelDevice(HierarchyEnt
     }
     if (g->NumberOfParticles <= 0) {
       continue;
+    }
+    if (g->NumberOfStars > 0) {
+      g->MarkStarParticlesDirty();
     }
     for (int d = 0; d < g->GridRank; ++d) {
       if (g->ParticleVelocity[d] == NULL) {

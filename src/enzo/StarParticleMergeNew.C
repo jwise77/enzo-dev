@@ -43,6 +43,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   Real rmerge2, rmerge2o, dx, dx2;
   FLOAT TimeNow = 0.0;
   int level;
+  bool any_modified = false;
 
   /* Get the time at the finest level */
 
@@ -86,6 +87,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
         if (ThisStar->Separation2(*OtherStar) <= rmerge2) {
           ThisStar->Merge(OtherStar);
           OtherStar->MarkForDeletion();
+          any_modified = true;
           //	  printf("Merging stars %" ISYM" and %" ISYM"\n", ThisStar->ReturnID(),
           //		 OtherStar->ReturnID());
         }  // ENDIF radius2 < rmerge2
@@ -117,10 +119,14 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
 
           if (OtherStar->Separation2(*ThisStar) < rmerge2) {
             // Delete the unborn one.
-            if (ThisStar->IsUnborn())
+            if (ThisStar->IsUnborn()) {
               ThisStar->MarkForDeletion();
-            if (OtherStar->IsUnborn())
+              any_modified = true;
+            }
+            if (OtherStar->IsUnborn()) {
               OtherStar->MarkForDeletion();
+              any_modified = true;
+            }
 
           }  // ENDIF close
         }  // ENDIF OtherStar Pop III
@@ -160,10 +166,16 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   if (PopIIIInitialMassFunction == TRUE) {
     ThisStar = AllStars;
     while (ThisStar) {
-      if (ThisStar->ReturnType() == -PopIII && ThisStar->ReturnFeedbackFlag() == NO_FEEDBACK)
+      if (ThisStar->ReturnType() == -PopIII && ThisStar->ReturnFeedbackFlag() == NO_FEEDBACK) {
         ThisStar->AssignFinalMassFromIMF(TimeUnits);
+        any_modified = true;
+      }
       ThisStar = ThisStar->NextStar;
     }
+  }
+
+  if (any_modified) {
+    enzo::stars::InvalidateStarCache();
   }
 
   return SUCCESS;

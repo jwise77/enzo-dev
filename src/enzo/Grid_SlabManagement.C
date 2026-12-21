@@ -1074,6 +1074,8 @@ void grid::AllocateParticleSlab(int capacity) {
       ParticleTypeOffsetBytes_, ParticleAttrOffsetBytes_);
   DeviceState_.mark_host_allocated(enzo::target::FieldGroupIndex::kParticles, ParticleSlab_,
                                    lay.total_bytes);
+  NewStarScanDirty = true;
+  StarParticlesDirty = true;
 }
 
 void grid::ComputeParticleSlabLayout(int capacity, int rank, int nattr,

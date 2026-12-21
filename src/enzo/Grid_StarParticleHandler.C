@@ -1541,6 +1541,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         tg->CellWidth[dim][0] = CellWidth[dim][0];
       }
       this->MoveAllParticles(1, &tg);
+      this->MarkHasNewParticlesForIndex();
 
     }  // end: if (NumberOfNewParticles > 0)
 

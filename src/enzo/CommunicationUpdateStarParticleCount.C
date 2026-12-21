@@ -26,11 +26,15 @@
 #include "mpi.h"
 #endif /* USE_MPI */
 
+#include <algorithm>
+#include <cstdint>
 #include <stdio.h>
 #include <string.h>
+#include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "mpi/EnzoMpi.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -41,77 +45,88 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 
+namespace {
+struct GridParticleDelta {
+  std::int32_t grid_idx;
+  std::int32_t new_np;
+  std::int32_t delta_star;
+  std::int32_t delta_other;
+};
+}  // namespace
+
 int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                          int NumberOfGrids, int TotalStarParticleCountPrevious[]) {
   LCAPERF_START("UpdateStarParticleCount");
 
   if (NumberOfProcessors == 1) {
     for (int g = 0; g < NumberOfGrids; g++) {
-      Grids[g]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+      grid *gd = Grids[g]->GridData;
+      const int cur_np = gd->ReturnNumberOfParticles();
+      const int prev_np = gd->ReturnRecordedNumberOfParticles();
+      if (cur_np != prev_np || gd->ReturnHasNewParticlesForIndex()) {
+        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+      }
     }
     LCAPERF_STOP("UpdateStarParticleCount");
     return SUCCESS;
   }
 
-  int grid, *TotalParticleCount = new int[NumberOfGrids],
-            *PartialParticleCount = new int[NumberOfGrids],
-            *TotalStarParticleCount = new int[NumberOfGrids],
-            *PartialStarParticleCount = new int[NumberOfGrids];
-  int *buffer = new int[2 * NumberOfGrids];
-  int *rbuffer = new int[2 * NumberOfGrids];
-
-  /* Set ParticleCount to zero and record number of particles for grids
-     on this processor. */
-
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    TotalParticleCount[grid] = 0;
-    TotalStarParticleCount[grid] = 0;
-    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      PartialParticleCount[grid] = Grids[grid]->GridData->ReturnNumberOfParticles();
-      PartialStarParticleCount[grid] = Grids[grid]->GridData->ReturnNumberOfStarParticles();
-    } else {
-      PartialParticleCount[grid] = 0;
-      PartialStarParticleCount[grid] = 0;
+  /* Collect only owned grids whose particle count, star count, or
+     new-particle index flag changed since RecordTotalStarParticleCount. */
+  std::vector<GridParticleDelta> local_deltas;
+  for (int g = 0; g < NumberOfGrids; g++) {
+    grid *gd = Grids[g]->GridData;
+    if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    const int cur_np = gd->ReturnNumberOfParticles();
+    const int cur_nsp = gd->ReturnNumberOfStarParticles();
+    const int prev_np = gd->ReturnRecordedNumberOfParticles();
+    const int prev_nsp = TotalStarParticleCountPrevious[g];
+    if (cur_np != prev_np || cur_nsp != prev_nsp || gd->ReturnHasNewParticlesForIndex()) {
+      GridParticleDelta d{};
+      d.grid_idx = static_cast<std::int32_t>(g);
+      d.new_np = static_cast<std::int32_t>(cur_np);
+      d.delta_star = static_cast<std::int32_t>(cur_nsp - prev_nsp);
+      d.delta_other = static_cast<std::int32_t>((cur_np - cur_nsp) - (prev_np - prev_nsp));
+      local_deltas.push_back(d);
     }
   }
 
 #ifdef USE_MPI
-
-  /* Get counts from each processor to get total list of new particles. */
-
 #ifdef MPI_INSTRUMENTATION
   starttime = MPI_Wtime();
 #endif
 
-  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
+  int local_n = static_cast<int>(local_deltas.size());
+  int global_n = local_n;
+  MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
-  int GridCount = NumberOfGrids;
-
-  int index;
-  for (grid = 0, index = 0; grid < NumberOfGrids; index += 2, grid++) {
-    buffer[index] = PartialParticleCount[grid];
-    buffer[index + 1] = PartialStarParticleCount[grid];
+  if (global_n == 0) {
+#ifdef MPI_INSTRUMENTATION
+    endtime = MPI_Wtime();
+    timer[11] += endtime - starttime;
+    counter[11]++;
+    GlobalCommunication += endtime - starttime;
+    CommunicationTime += endtime - starttime;
+#endif /* MPI_INSTRUMENTATION */
+    LCAPERF_STOP("UpdateStarParticleCount");
+    return SUCCESS;
   }
-  MPI_Allreduce(buffer, rbuffer, 2 * GridCount, DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
-  for (grid = 0, index = 0; grid < NumberOfGrids; index += 2, grid++) {
-    TotalParticleCount[grid] = rbuffer[index];
-    TotalStarParticleCount[grid] = rbuffer[index + 1];
+
+  std::vector<int> recv_counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+  MPI_Allgather(&local_n, 1, MPI_INT, recv_counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+
+  std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+  for (int r = 1; r < NumberOfProcessors; r++) {
+    displs[static_cast<std::size_t>(r)] =
+        displs[static_cast<std::size_t>(r - 1)] + recv_counts[static_cast<std::size_t>(r - 1)];
   }
 
-#ifdef UNUSED
-  if (MyProcessorNumber == ROOT_PROCESSOR)
-    for (grid = 0; grid < NumberOfGrids; grid++) {
-      enzo::print(stdout, "PartialParticleCount[{}] = {}\n", grid, PartialParticleCount[grid]);
-      enzo::print(stdout, "TotalParticleCount[{}]   = {}\n", grid, TotalParticleCount[grid]);
-      enzo::print(stdout, "PartialStarParticleCount[{}] = {}\n", grid,
-                  PartialStarParticleCount[grid]);
-      enzo::print(stdout, "TotalStarParticleCount[{}]   = {}\n", grid,
-                  TotalStarParticleCount[grid]);
-      //fprintf(stdout, "TotalParticleCountPrevious[%" ISYM "]   = %" ISYM "\n", grid, TotalParticleCountPrevious[grid]);
-      enzo::print(stdout, "TotalStarParticleCountPrevious[{}]   = {}\n\n", grid,
-                  TotalStarParticleCountPrevious[grid]);
-    }
-#endif
+  std::vector<GridParticleDelta> all_deltas(static_cast<std::size_t>(global_n));
+  const MPI_Datatype mpi_delta = enzo::mpi::contiguous_type<GridParticleDelta>();
+  MPI_Allgatherv(local_n > 0 ? local_deltas.data() : nullptr, local_n, mpi_delta, all_deltas.data(),
+                 recv_counts.data(), displs.data(), mpi_delta, MPI_COMM_WORLD);
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
@@ -121,49 +136,26 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
 
-#endif /* USE_MPI */
+  std::sort(all_deltas.begin(), all_deltas.end(),
+            [](const GridParticleDelta &a, const GridParticleDelta &b) {
+              return a.grid_idx < b.grid_idx;
+            });
 
-  /* Set new particle count for each grid. */
-
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-
-      /* If this grid is on this processor, then call routine to set the
-	 particle index numbers.  This also updates NumberOfStarParticles. */
-
-      Grids[grid]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
-
-    else {
-      /* If not on this processor, then keep track of the number of new
-	 star particles (which is the difference between the number 
-	 got from the communication and what is currently stored).
-	 Finally, correct the number of particles in our record. */
-
-      NumberOfStarParticles += TotalStarParticleCount[grid] - TotalStarParticleCountPrevious[grid];
-      NumberOfOtherParticles +=
-          (TotalParticleCount[grid] - TotalStarParticleCount[grid]) -
-          (Grids[grid]->GridData->ReturnNumberOfParticles() - TotalStarParticleCountPrevious[grid]);
-      Grids[grid]->GridData->SetNumberOfParticles(TotalParticleCount[grid]);
+  for (const GridParticleDelta &d : all_deltas) {
+    grid *gd = Grids[d.grid_idx]->GridData;
+    if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+      gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+    } else {
+      NumberOfStarParticles += d.delta_star;
+      NumberOfOtherParticles += d.delta_other;
+      gd->SetNumberOfParticles(d.new_np);
     }
-
-    //printf("NumberOfStarParticles = %" ISYM"\n", NumberOfStarParticles);
   }
-
-#ifdef UNUSED
-  enzo::print(stdout, "\nin CUSPC.C {}\n", MetaData->NumberOfParticles);
-  enzo::print(stdout, "MetaData->NumberOfParticles = {}\n", MetaData->NumberOfParticles);
-  enzo::print(stdout, "NumberOfStarParticles now = {}\n", NumberOfStarParticles);
-  enzo::print(stdout, "NumberOfOtherParticles now = {}\n", NumberOfOtherParticles);
-#endif
-
-  /* Clean up. */
-
-  delete[] TotalParticleCount;
-  delete[] PartialParticleCount;
-  delete[] TotalStarParticleCount;
-  delete[] PartialStarParticleCount;
-  delete[] buffer;
-  delete[] rbuffer;
+#else
+  for (const GridParticleDelta &d : local_deltas) {
+    Grids[d.grid_idx]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+  }
+#endif /* USE_MPI */
 
   LCAPERF_STOP("UpdateStarParticleCount");
 

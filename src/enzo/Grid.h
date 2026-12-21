@@ -224,6 +224,10 @@ class grid {
   //
   int NumberOfStars;
   Star *Stars;
+  bool NewStarScanDirty;
+  bool StarParticlesDirty;
+  bool HasNewParticlesForIndex;
+  int RecordedNumberOfParticles;
 
   //
   //  Active particle data
@@ -1598,6 +1602,18 @@ iveParticles;
   void SetNumberOfActiveParticles(int num) { NumberOfActiveParticles = num; };
   void SetActiveParticleTypeCounts(int type, int count) { ActiveParticleTypeCount[type] = count; };
 
+  bool ReturnNewStarScanDirty() const noexcept { return NewStarScanDirty; };
+  void MarkNewStarScanDirty() noexcept { NewStarScanDirty = true; };
+  void ClearNewStarScanDirty() noexcept { NewStarScanDirty = false; };
+  bool ReturnStarParticlesDirty() const noexcept { return StarParticlesDirty; };
+  void MarkStarParticlesDirty() noexcept { StarParticlesDirty = true; };
+  void ClearStarParticlesDirty() noexcept { StarParticlesDirty = false; };
+  bool ReturnHasNewParticlesForIndex() const noexcept { return HasNewParticlesForIndex; };
+  void MarkHasNewParticlesForIndex() noexcept { HasNewParticlesForIndex = true; };
+  void ClearHasNewParticlesForIndex() noexcept { HasNewParticlesForIndex = false; };
+  int ReturnRecordedNumberOfParticles() const noexcept { return RecordedNumberOfParticles; };
+  void SetRecordedNumberOfParticles(int num) noexcept { RecordedNumberOfParticles = num; };
+
   /* Particles: delete particle fields and set null. */
 
   void DeleteParticles() { this->ReleaseParticleSlab(); };
@@ -1628,6 +1644,8 @@ iveParticles;
     }
     for (int i = 0; i < NumberOfParticleAttributes; i++)
       ParticleAttribute[i] = Attribute[i];
+    NewStarScanDirty = true;
+    StarParticlesDirty = true;
     if (!IsSlabOwnedParticlePtr(Mass)) {
       DeviceState_.release_group(enzo::target::FieldGroupIndex::kParticles);
     } else {

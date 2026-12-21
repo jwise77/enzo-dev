@@ -80,8 +80,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   }
 
   if (MetaData->FirstTimestepAfterRestart == FALSE && AllStars != NULL) {
-    enzo::stars::InvalidateStarCache();
-    /* Merge any newly created, clustered particles */
+    /* Merge any newly created, clustered particles (invalidates cache only if modified). */
 
     if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
       ENZO_FAIL("Error in StarParticleMergeNew.");
@@ -109,10 +108,18 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   //      cstar->PrintInfo();
   //  }
 
+  bool any_flag_changed = false;
   for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
+    const int prev_flag = cstar->ReturnFeedbackFlag();
     cstar->SetFeedbackFlag(TimeNow);
-    cstar->CopyToGrid();
-    cstar->MirrorToParticle();
+    if (cstar->ReturnFeedbackFlag() != prev_flag || MetaData->FirstTimestepAfterRestart) {
+      cstar->CopyToGrid();
+      cstar->MirrorToParticle();
+      any_flag_changed = true;
+    }
+  }
+  if (any_flag_changed) {
+    enzo::stars::InvalidateStarCache();
   }
 
   //  fprintf(stdout, "\nin StarParticleInitialize.C \n", MetaData->NumberOfParticles);

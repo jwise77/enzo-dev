@@ -41,6 +41,7 @@ void DeleteStar(Star *&Node);
 
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars) {
   int death;
+  bool any_death = false;
   FLOAT TimeNow;
   Star *ThisStar, *MoveStar, *LastStar;
 
@@ -54,10 +55,12 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level, Star *&AllSt
     death = ThisStar->HitEndpoint(TimeNow);
     MoveStar = PopStar(ThisStar);
     if (death == KILL_STAR) {
+      any_death = true;
       MoveStar->MirrorToParticle();
       MoveStar->DeleteCopyInGridGlobal(LevelArray);
       DeleteStar(MoveStar);
     } else if (death == KILL_ALL) {
+      any_death = true;
       // Never should be done.  Deleting particles messing the star
       // particle counts up.
       MoveStar->DeleteCopyInGrid();
@@ -74,6 +77,10 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level, Star *&AllSt
     }
 
   }  // ENDWHILE stars
+
+  if (any_death) {
+    enzo::stars::InvalidateStarCache();
+  }
 
   LCAPERF_STOP("StarParticleDeath");
   return SUCCESS;

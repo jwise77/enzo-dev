@@ -26,7 +26,11 @@
 #include "ActiveParticle.h"
 
 void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
-  if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
+  if (MyProcessorNumber != ProcessorNumber)
+    return;
+  HasNewParticlesForIndex = false;
+  RecordedNumberOfParticles = NumberOfParticles;
+  if (NumberOfParticles <= 0)
     return;
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   int n, abstype;

@@ -241,6 +241,10 @@ grid::grid() {
 
   NumberOfStars = 0;
   Stars = NULL;
+  NewStarScanDirty = true;
+  StarParticlesDirty = true;
+  HasNewParticlesForIndex = false;
+  RecordedNumberOfParticles = 0;
 
   NumberOfActiveParticles = 0;
   for (i = 0; i < MAX_ACTIVE_PARTICLE_TYPES; i++) {

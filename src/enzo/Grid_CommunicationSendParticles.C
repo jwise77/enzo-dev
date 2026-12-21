@@ -124,6 +124,10 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
   }  // end: if (MyProcessorNumber == ToProcessor)
 
   ToGrid->NumberOfParticles = enzo::max(NewNumber, ToGrid->NumberOfParticles);
+  if (MyProcessorNumber == ToProcessor) {
+    ToGrid->MarkNewStarScanDirty();
+    ToGrid->MarkStarParticlesDirty();
+  }
 
   /* Send buffer. */
 

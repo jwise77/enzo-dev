@@ -45,6 +45,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
   FLOAT TimeNow = 0.0;
   int level;
   bool MBH_Exists = false;
+  bool any_modified = false;
 
   for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
     if (ThisStar->ReturnType() == MBH) {
@@ -53,7 +54,11 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     }
 
   if (!MBH_Exists)
-    return SUCCESS;
+    if (any_modified) {
+      enzo::stars::InvalidateStarCache();
+    }
+
+  return SUCCESS;
 
   /* Get the time at the finest level */
 
@@ -102,6 +107,7 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
           ThisStar->RelativeVelocity2(OtherStar) < vcirc2) {
         ThisStar->Merge(OtherStar);
         OtherStar->MarkForDeletion();
+        any_modified = true;
 
         enzo::print("Merging stars {} and {}\n", ThisStar->ReturnID(), OtherStar->ReturnID());
         enzo::print(
@@ -136,6 +142,10 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       LastStar = MoveStar;
     }
   }  // ENDWHILE
+
+  if (any_modified) {
+    enzo::stars::InvalidateStarCache();
+  }
 
   return SUCCESS;
 }

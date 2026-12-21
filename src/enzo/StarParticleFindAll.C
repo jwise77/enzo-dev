@@ -172,21 +172,44 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     }
 #endif
     const int nloc_all = static_cast<int>(all_local_grids.size());
-    std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 2);
-    if (enzo::level::LevelPipeline::DeviceOffloadActive() && nloc_all > 0) {
-      std::vector<grid *> gptrs(static_cast<std::size_t>(nloc_all));
-      for (int idx = 0; idx < nloc_all; ++idx) {
-        gptrs[static_cast<std::size_t>(idx)] = all_local_grids[idx].second;
+    std::vector<std::uint8_t> gpu_cand_status(static_cast<std::size_t>(nloc_all), 0);
+    std::vector<grid *> dirty_gptrs;
+    std::vector<int> dirty_idx;
+    dirty_gptrs.reserve(static_cast<std::size_t>(nloc_all));
+    dirty_idx.reserve(static_cast<std::size_t>(nloc_all));
+    for (int idx = 0; idx < nloc_all; ++idx) {
+      grid *g = all_local_grids[idx].second;
+      if (g->ReturnNewStarScanDirty()) {
+        if (g->ReturnNumberOfParticles() <= 0) {
+          g->ClearNewStarScanDirty();
+        } else {
+          gpu_cand_status[static_cast<std::size_t>(idx)] = 2;
+          dirty_gptrs.push_back(g);
+          dirty_idx.push_back(idx);
+        }
       }
-      enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(gptrs.data(), nloc_all,
-                                                                      gpu_cand_status.data());
+    }
+    const int ndirty = static_cast<int>(dirty_gptrs.size());
+    if (enzo::level::LevelPipeline::DeviceOffloadActive() && ndirty > 0) {
+      std::vector<std::uint8_t> dirty_status(static_cast<std::size_t>(ndirty), 2);
+      enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(dirty_gptrs.data(), ndirty,
+                                                                      dirty_status.data());
+      for (int di = 0; di < ndirty; ++di) {
+        const int idx = dirty_idx[static_cast<std::size_t>(di)];
+        const std::uint8_t st = dirty_status[static_cast<std::size_t>(di)];
+        gpu_cand_status[static_cast<std::size_t>(idx)] = st;
+        if (st == 0) {
+          all_local_grids[idx].second->ClearNewStarScanDirty();
+        }
+      }
     }
     const int sf_max_t = static_cast<int>(enzo_omp::max_threads());
     int tot_p = 0;
     for (int idx = 0; idx < nloc_all; idx++) {
+      grid *g = all_local_grids[idx].second;
       if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 ||
-          all_local_grids[idx].second->ReturnNumberOfStars() > 0) {
-        tot_p += all_local_grids[idx].second->ReturnNumberOfParticles();
+          (g->ReturnNumberOfStars() > 0 && g->ReturnStarParticlesDirty())) {
+        tot_p += g->ReturnNumberOfParticles();
       }
     }
     std::vector<int> heavy_idx;
@@ -194,8 +217,9 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
     heavy_idx.reserve(nloc_all);
     light_idx.reserve(nloc_all);
     for (int idx = 0; idx < nloc_all; idx++) {
+      grid *g = all_local_grids[idx].second;
       const bool need_find = (gpu_cand_status[static_cast<std::size_t>(idx)] != 0);
-      const bool need_upd = (all_local_grids[idx].second->ReturnNumberOfStars() > 0);
+      const bool need_upd = (g->ReturnNumberOfStars() > 0 && g->ReturnStarParticlesDirty());
       if (!need_find && !need_upd) {
         continue;
       }
@@ -212,11 +236,18 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       for (int idx : heavy_idx) {
         const int lv = all_local_grids[idx].first;
         grid *g = all_local_grids[idx].second;
-        if (g->UpdateStarParticles(lv) == FAIL)
-          star_err = 1;
-        if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
-            g->FindNewStarParticles(lv) == FAIL)
-          star_err = 2;
+        if (g->ReturnNumberOfStars() > 0 && g->ReturnStarParticlesDirty()) {
+          if (g->UpdateStarParticles(lv) == FAIL)
+            star_err = 1;
+          else
+            g->ClearStarParticlesDirty();
+        }
+        if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0) {
+          if (g->FindNewStarParticles(lv) == FAIL)
+            star_err = 2;
+          else
+            g->ClearNewStarScanDirty();
+        }
       }
     }
     if (!light_idx.empty() && star_err == 0) {
@@ -234,18 +265,25 @@ int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
           const int idx = light_idx[li];
           const int lv = all_local_grids[idx].first;
           grid *g = all_local_grids[idx].second;
-          if (g->UpdateStarParticles(lv) == FAIL) {
+          if (g->ReturnNumberOfStars() > 0 && g->ReturnStarParticlesDirty()) {
+            if (g->UpdateStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            star_err = 1;
+              star_err = 1;
+            } else {
+              g->ClearStarParticlesDirty();
+            }
           }
-          if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0 &&
-              g->FindNewStarParticles(lv) == FAIL) {
+          if (gpu_cand_status[static_cast<std::size_t>(idx)] != 0) {
+            if (g->FindNewStarParticles(lv) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            star_err = 2;
+              star_err = 2;
+            } else {
+              g->ClearNewStarScanDirty();
+            }
           }
           return SUCCESS;
         });

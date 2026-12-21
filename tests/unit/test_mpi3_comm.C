@@ -53,6 +53,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CosmologyParameters.h"
+#include "Star.h"
 #include "StarParticleData.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
@@ -794,6 +795,110 @@ void test_pr8_collectives_and_vector_norms() {
   check(std::fabs(v.minval() - gmin) < tol, "EnzoVector local_min matches minval");
 }
 
+void test_star_cache_and_sparse_counts() {
+  extern void RecordTotalStarParticleCount(HierarchyEntry * Grids[], int NumberOfGrids,
+                                           int TotalStarParticleCountPrevious[]);
+  extern int CommunicationUpdateStarParticleCount(HierarchyEntry * Grids[], TopGridData * MetaData,
+                                                  int NumberOfGrids,
+                                                  int TotalStarParticleCountPrevious[]);
+
+  // Verify StarCacheEpoch increments on invalidation.
+  const std::uint64_t e0 = enzo::stars::StarCacheEpoch();
+  enzo::stars::InvalidateStarCache();
+  check(enzo::stars::StarCacheEpoch() == e0 + 1, "StarCacheEpoch increments on invalidate");
+
+  // Build one grid per rank.
+  const int ngrids = g_size;
+  std::vector<grid> grid_objs(static_cast<std::size_t>(ngrids));
+  std::vector<HierarchyEntry> entries(static_cast<std::size_t>(ngrids));
+  std::vector<HierarchyEntry *> grid_ptrs(static_cast<std::size_t>(ngrids));
+  std::vector<int> prev_star(static_cast<std::size_t>(ngrids), 0);
+
+  const int saved_nsp = NumberOfStarParticles;
+  const PINT saved_nop = NumberOfOtherParticles;
+  const int saved_npa = NumberOfParticleAttributes;
+  NumberOfStarParticles = 10;
+  NumberOfOtherParticles = 20;
+  NumberOfParticleAttributes = 0;
+
+  int dims[3] = {4, 4, 4};
+  FLOAT left[3] = {0.0, 0.0, 0.0};
+  FLOAT right[3] = {1.0, 1.0, 1.0};
+  for (int i = 0; i < ngrids; ++i) {
+    grid_objs[i].PrepareGrid(3, dims, left, right, 0);
+    grid_objs[i].SetProcessorNumber(i);
+    entries[i].GridData = &grid_objs[i];
+    entries[i].NextGridThisLevel = (i + 1 < ngrids) ? &entries[i + 1] : nullptr;
+    entries[i].NextGridNextLevel = nullptr;
+    entries[i].ParentGrid = nullptr;
+    grid_ptrs[i] = &entries[i];
+  }
+
+  // Newly constructed grids must be dirty.
+  grid &mine = grid_objs[g_rank];
+  check(mine.ReturnNewStarScanDirty(), "new grid NewStarScanDirty defaults true");
+  check(mine.ReturnStarParticlesDirty(), "new grid StarParticlesDirty defaults true");
+  mine.ClearNewStarScanDirty();
+  mine.ClearStarParticlesDirty();
+  check(!mine.ReturnNewStarScanDirty(), "ClearNewStarScanDirty clears flag");
+  check(!mine.ReturnStarParticlesDirty(), "ClearStarParticlesDirty clears flag");
+
+  // Case A: zero changes across all ranks.
+  TopGridData meta{};
+  RecordTotalStarParticleCount(grid_ptrs.data(), ngrids, prev_star.data());
+  check(CommunicationUpdateStarParticleCount(grid_ptrs.data(), &meta, ngrids, prev_star.data()) ==
+            SUCCESS,
+        "sparse CommunicationUpdateStarParticleCount no-op succeeds");
+  check(NumberOfStarParticles == 10, "no-op keeps NumberOfStarParticles");
+  check(NumberOfOtherParticles == 20, "no-op keeps NumberOfOtherParticles");
+
+  // Case B: even ranks add 1 star, odd ranks add 1 DM particle.
+  RecordTotalStarParticleCount(grid_ptrs.data(), ngrids, prev_star.data());
+  mine.SetNumberOfParticles(1);
+  mine.AllocateNewParticles(1);
+  check(mine.ReturnNewStarScanDirty(), "AllocateNewParticles marks NewStarScanDirty");
+  check(mine.ReturnStarParticlesDirty(), "AllocateNewParticles marks StarParticlesDirty");
+  mine.DeleteParticles();
+  mine.ClearNewStarScanDirty();
+  mine.ClearStarParticlesDirty();
+  Real pmass[1] = {Real(1.0)};
+  PINT pnum[1] = {INT_UNDEFINED};
+  int ptype[1] = {(g_rank % 2 == 0) ? PARTICLE_TYPE_STAR : PARTICLE_TYPE_DARK_MATTER};
+  FLOAT px[1] = {FLOAT(0.5)}, py[1] = {FLOAT(0.5)}, pz[1] = {FLOAT(0.5)};
+  FLOAT *ppos[3] = {px, py, pz};
+  Real vx[1] = {Real(0.0)}, vy[1] = {Real(0.0)}, vz[1] = {Real(0.0)};
+  Real *pvel[3] = {vx, vy, vz};
+  Real *pattr[1] = {nullptr};
+  mine.SetParticlePointers(pmass, pnum, ptype, ppos, pvel, pattr);
+  check(mine.ReturnNewStarScanDirty(), "SetParticlePointers marks NewStarScanDirty");
+  check(mine.ReturnStarParticlesDirty(), "SetParticlePointers marks StarParticlesDirty");
+  mine.MarkHasNewParticlesForIndex();
+
+  check(CommunicationUpdateStarParticleCount(grid_ptrs.data(), &meta, ngrids, prev_star.data()) ==
+            SUCCESS,
+        "sparse CommunicationUpdateStarParticleCount delta succeeds");
+  const int expected_stars = 10 + (g_size + 1) / 2;
+  const PINT expected_other = 20 + g_size / 2;
+  check(NumberOfStarParticles == expected_stars, "sparse delta matches expected star count");
+  check(NumberOfOtherParticles == expected_other, "sparse delta matches expected other count");
+  check(!mine.ReturnHasNewParticlesForIndex(), "SetNewParticleIndex clears index flag");
+  check(mine.ReturnRecordedNumberOfParticles() == 1, "SetNewParticleIndex updates recorded np");
+  check(pnum[0] == static_cast<PINT>(30 + g_rank),
+        "sparse delta assigns deterministic sequential particle IDs");
+  for (int i = 0; i < ngrids; ++i) {
+    check(grid_objs[i].ReturnNumberOfParticles() == 1, "remote grid np synchronized");
+  }
+  // Detach stack particle pointers before grid destructor runs.
+  mine.SetNumberOfParticles(0);
+  FLOAT *null_pos[3] = {nullptr, nullptr, nullptr};
+  Real *null_vel[3] = {nullptr, nullptr, nullptr};
+  mine.SetParticlePointers(nullptr, nullptr, nullptr, null_pos, null_vel, pattr);
+
+  NumberOfStarParticles = saved_nsp;
+  NumberOfOtherParticles = saved_nop;
+  NumberOfParticleAttributes = saved_npa;
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -818,6 +923,7 @@ int main(int argc, char *argv[]) {
   test_enzo_vector_periodic();
   test_photon_async_session();
   test_pr8_collectives_and_vector_norms();
+  test_star_cache_and_sparse_counts();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();

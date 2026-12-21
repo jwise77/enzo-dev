@@ -214,31 +214,15 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]) {
 
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]) {
-  int grid, *PartialStarParticleCountPrevious = new int[NumberOfGrids];
-
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    TotalStarParticleCountPrevious[grid] = 0;
+  /* Record owned-grid counts locally with zero MPI collectives.
+     CommunicationUpdateStarParticleCount exchanges only sparse per-grid deltas. */
+  for (int grid = 0; grid < NumberOfGrids; grid++) {
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      PartialStarParticleCountPrevious[grid] = Grids[grid]->GridData->ReturnNumberOfStarParticles();
+      TotalStarParticleCountPrevious[grid] = Grids[grid]->GridData->ReturnNumberOfStarParticles();
+      Grids[grid]->GridData->SetRecordedNumberOfParticles(
+          Grids[grid]->GridData->ReturnNumberOfParticles());
     } else {
-      PartialStarParticleCountPrevious[grid] = 0;
+      TotalStarParticleCountPrevious[grid] = 0;
     }
   }
-
-#ifdef USE_MPI
-  /* Get counts from each processor to get total list of new particles. */
-
-  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-
-  int GridCount = NumberOfGrids;
-
-  MPI_Allreduce(PartialStarParticleCountPrevious, TotalStarParticleCountPrevious, GridCount,
-                DataTypeInt, MPI_SUM, MPI_COMM_WORLD);
-#else
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    TotalStarParticleCountPrevious[grid] = PartialStarParticleCountPrevious[grid];
-  }
-#endif
-
-  delete[] PartialStarParticleCountPrevious;
 }

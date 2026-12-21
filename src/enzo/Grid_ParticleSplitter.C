@@ -204,6 +204,7 @@ int grid::ParticleSplitter(int level, int iteration, int NumberOfIDs, long *Must
       tg->CellWidth[dim][0] = CellWidth[dim][0];
     }
     this->MoveAllParticles(1, &tg);
+    this->MarkHasNewParticlesForIndex();
 
 #ifdef DEBUG_PS
     enzo::print(stdout,
