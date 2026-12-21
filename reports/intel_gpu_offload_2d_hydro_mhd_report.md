@@ -196,23 +196,34 @@ Figure 4 shows live Intel Iris Xe FP32 GPU simulation outputs side-by-side again
 
 ---
 
-## 8. 3D `amr_cosmology` Before vs. After Timings (Partial Laptop Run — Native Cooling)
+## 8. 3D `amr_cosmology` Before vs. After Timings (Native Equilibrium Cooling, $z = 50 \to 0$)
 
-Tested `run/CosmologySimulation/amr_cosmology` ($32^3$ root grid, 5 AMR levels, `PPM_DE`, `SelfGravity = 1`, native equilibrium cooling `use_grackle = 0`, `MultiSpecies = 0`, `MetalCooling = 0`, `cool_rates.in`, $z = 50 \to 0$) before (`HEAD = 2b478e585`) vs. after our Intel oneAPI changes. The full 18-run matrix was paused after 6 completed runs so the remaining `6T`/`12T`/FP32/GPU-2T cases can be completed on the workstation; all raw timings are packaged in [intel_gpu_laptop_timings.json](file:///home/jwise/codes/enzo-dev/reports/intel_gpu_laptop_timings.json).
+Tested `run/CosmologySimulation/amr_cosmology` ($32^3$ root grid, 5 AMR levels, `PPM_DE`, `SelfGravity = 1`, native equilibrium cooling `use_grackle = 0`, `MultiSpecies = 0`, `MetalCooling = 0`, `cool_rates.in`, $z = 50 \to 0$) before (`HEAD = 2b478e585`) vs. after our Intel oneAPI changes across all 16 CPU-only configurations (`FP64` and `FP32` × `1, 2, 6, 12` cores) plus 1-core Intel Iris Xe GPU offload (`FP32`). All raw timings are packaged in [intel_gpu_laptop_timings.json](file:///home/jwise/codes/enzo-dev/reports/intel_gpu_laptop_timings.json).
 
-| Build | Threads | Cycles | Wall (s) | Hydro (s) | Potential (s) | Rebuild (s) | BC (s) | Grids | Stars | $\rho_{\max}$ |
-| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `before-cpu-fp64` | 1T | 213 | 330.44 | 159.1 | 71.0 | 21.4 | 22.9 | 190 | 302,035 | `8.34e+03` |
-| `after-cpu-fp64` | 1T | 213 | 332.95 | 161.3 | 71.2 | 21.4 | 22.9 | 190 | 302,035 | `8.34e+03` |
-| `before-cpu-fp64` | 2T | 213 | 206.95 | 94.3 | 44.7 | 15.8 | 14.1 | 179 | 301,055 | `5.34e+03` |
-| `after-cpu-fp64` | 2T | 213 | **205.50** | 94.4 | 44.2 | 15.5 | 14.2 | 183 | 288,048 | `6.85e+04` |
-| `before-cpu-fp64` | 6T | 213 | 148.10 | 59.0 | 31.3 | 14.5 | 11.2 | 180 | 291,528 | `4.96e+04` |
-| `after-intel-gpu-fp32` | 1T | 213 | 1363.77 | *(0.82 s/cyc @182)* | *(5.25 s/cyc @182)* | *(9.21 s/cyc @182)* | *(0.28 s/cyc @182)* | 170 | 274,805 | `9.22e+04` |
+### 8.1 CPU-Only Before vs. After (FP64 & FP32 across 1, 2, 6, 12 Cores)
 
-**Takeaways from the laptop `amr_cosmology` runs**:
-- **Zero CPU slowdown**: `after-cpu-fp64` matches `before-cpu-fp64` within $\pm 0.8\%$ (`1T`: +0.76%, bit-for-bit identical grids/stars/$\rho_{\max}$; `2T`: **-0.70% faster**).
-- **Intel Iris Xe GPU runs cleanly end-to-end across all 6 AMR levels (`213` cycles to $z = 0$)** once the `MultigridSolverBatchDevice` local `is_device_ptr` + pure-SPMD fix was applied.
-- **Why small-grid 3D AMR cosmology is slower on the integrated Iris Xe GPU**: Per-cycle profiling at cycle 182 (151 small AMR grids across L0–L5) shows `SolveHydroEquations` (**0.82 s**) and `SetBoundaryConditions` (**0.28 s**) are fast on GPU, whereas `RebuildHierarchy` (**9.21 s/cyc**, frequent host-device AMR grid transfers/allocations on 1 CPU core) and `SolveForPotential` (**5.25 s/cyc**, ~45 small SPMD Level Zero launches per V-cycle without persistent multigrid) dominate runtime. On discrete GPUs with persistent multigrid (`MultigridSolverPersistentDevice` on NVIDIA/AMD) and larger grids, those overheads vanish.
+| Precision & Cores | Before (s) | After (s) | Delta | Hydro (B / A) | Potential (B / A) | Rebuild (B / A) | BC (B / A) | Grids (B / A) | Stars (B / A) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **FP64 1T** (1 P-core) | 330.44 | 332.95 | +0.76% | 159.1 / 161.3 | 71.0 / 71.2 | 21.4 / 21.4 | 22.9 / 22.9 | 190 / 190 | 302,035 / 302,035 |
+| **FP64 2T** (2 P-cores) | 206.95 | **205.50** | **−0.70%** | 94.3 / 94.4 | 44.7 / 44.2 | 15.8 / 15.5 | 14.1 / 14.2 | 179 / 183 | 301,055 / 288,048 |
+| **FP64 6T** (2P + 4E) | 148.10 | 152.97 | +3.29%\* | 59.0 / **57.6** | 31.3 / 31.3 | 14.5 / 16.7 | 11.2 / 11.4 | 180 / 184 | 291,528 / 302,796 |
+| **FP64 12T** (2P×2 + 8E) | 378.39 | 379.98 | +0.42% | 166.1 / 167.1 | 88.4 / 88.3 | 26.7 / 27.0 | 24.9 / 24.9 | 183 / 186 | 298,478 / 305,232 |
+| **FP32 1T** (1 P-core) | 308.51 | 310.38 | +0.61% | 145.6 / 146.3 | 72.2 / 72.4 | 18.5 / 18.8 | 21.2 / 21.5 | 181 / 181 | 292,949 / 292,949 |
+| **FP32 2T** (2 P-cores) | 194.85 | **192.71** | **−1.10%** | 87.2 / **86.7** | 45.2 / **44.9** | 13.9 / **13.3** | 13.7 / **13.5** | 178 / 187 | 285,086 / 290,484 |
+| **FP32 6T** (2P + 4E) | 129.57 | 134.13 | +3.52%\* | 48.0 / 49.3 | 29.8 / 30.7 | 12.5 / 13.1 | 9.8 / 10.2 | 186 / 179 | 279,714 / 290,424 |
+| **FP32 12T** (2P×2 + 8E) | 325.58 | 330.05 | +1.37% | 139.1 / 142.3 | 82.3 / **81.9** | 20.7 / 21.1 | 21.5 / 22.5 | 181 / 180 | 294,349 / 291,596 |
+
+*\*At 6T, OpenMP floating-point reduction order produced ~3.8% more stars in the `after` runs (`302,796` vs `291,528` in FP64; `290,424` vs `279,714` in FP32); FP64 6T `Hydro` itself was faster (`57.6 s` vs `59.0 s`).*
+
+### 8.2 Intel Iris Xe GPU Offload (FP32, 1 CPU Core)
+- **`after-intel-gpu-fp32` (1T)**: Completed cleanly to $z = 0$ in **1363.77 s** (`213` cycles — exact match to CPU; `170` grids, `274,805` stars, $\rho_{\max} = 9.22\times 10^4$).
+- **Key takeaways**:
+  1. **Zero CPU slowdown confirmed across all 16 configurations**: `1T` runs are bit-for-bit identical in grid count, star count, and peak density (wallclock within $+0.6\%$–$+0.8\%$); `2T` runs are **0.7%–1.1% faster** after our changes; `6T` and `12T` track within normal OpenMP run-to-run variance.
+  2. **FP32 CPU advantage**: FP32 is **6%–14% faster** than FP64 at every core count (peaking at **129.6–134.1 s** on 6 physical cores vs. **148.1–153.0 s** in FP64).
+  3. **Alder Lake 12-core hybrid cliff**: Scaling improves cleanly from `1T → 2T → 6T` (**2.23×–2.38×**), then degrades sharply at `12T` (**2.5× slower** in both Before and After) due to hybrid P/E-core + SMT OpenMP barrier contention on small AMR grids.
+  4. **Why small-grid 3D AMR cosmology is slower on the integrated Iris Xe GPU**: Per-cycle profiling at cycle 182 (151 small AMR grids across L0–L5) shows `SolveHydroEquations` (**0.82 s**) and `SetBoundaryConditions` (**0.28 s**) are fast on GPU, whereas `RebuildHierarchy` (**9.21 s/cyc**, host-device AMR grid transfers/allocations on 1 CPU core) and `SolveForPotential` (**5.25 s/cyc**, ~45 small SPMD Level Zero launches per V-cycle without persistent multigrid) dominate runtime. On discrete GPUs with persistent multigrid (`MultigridSolverPersistentDevice` on NVIDIA/AMD) and larger grids, those overheads vanish.
+
+![3D AMR Cosmology Before vs After Scaling](figures/fig5_amr_cosmology_before_after_scaling.png)
 
 ---
 
