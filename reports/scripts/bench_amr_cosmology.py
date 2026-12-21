@@ -18,21 +18,27 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 import h5py
 import numpy as np
 
-SCR = "/home/jwise/.gemini/antigravity-cli/brain/029f32e2-0f0f-4e6e-89ed-9570bf980dcd/scratch"
-IC_DIR = os.path.join(SCR, "amr_cosmo_ics", "amr_cosmology")
-INPUT_DIR = "/home/jwise/codes/enzo-dev/input"
-BASE_PARAM = "/home/jwise/codes/enzo-dev/run/CosmologySimulation/amr_cosmology/amr_cosmology.enzo"
-ONEAPI_VARS = "/opt/intel/oneapi/compiler/latest/env/vars.sh"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCR = os.environ.get("ENZO_BENCH_SCRATCH", str(REPO_ROOT / "scratch"))
+IC_DIR = os.environ.get(
+    "ENZO_AMR_COSMO_ICS", str(REPO_ROOT / "run" / "CosmologySimulation" / "amr_cosmology")
+)
+INPUT_DIR = str(REPO_ROOT / "input")
+BASE_PARAM = str(
+    REPO_ROOT / "run" / "CosmologySimulation" / "amr_cosmology" / "amr_cosmology.enzo"
+)
+ONEAPI_VARS = os.environ.get("ONEAPI_VARS", "/opt/intel/oneapi/compiler/latest/env/vars.sh")
 
 BINS = {
     "before-cpu-fp64": os.path.join(SCR, "build-before-cpu-fp64/bin/enzo"),
     "after-cpu-fp64":  os.path.join(SCR, "build-after-cpu-fp64/bin/enzo"),
     "before-cpu-fp32": os.path.join(SCR, "build-before-cpu-fp32/bin/enzo"),
     "after-cpu-fp32":  os.path.join(SCR, "build-after-cpu-fp32/bin/enzo"),
-    "after-intel-gpu": "/home/jwise/codes/enzo-dev/build-intel-fp32/bin/enzo",
+    "after-intel-gpu": str(REPO_ROOT / "build-intel-fp32" / "bin" / "enzo"),
 }
 
 CORE_PINS = {
@@ -258,8 +264,21 @@ def main():
     ap.add_argument("--skip-gpu-1t", action="store_true", help="Skip 1T GPU (already completed)")
     ap.add_argument("--resume", action="store_true", help="Resume from existing --out-json checkpoint")
     ap.add_argument("--final-z", type=float, default=None, help="Optional override CosmologyFinalRedshift")
-    ap.add_argument("--out-json", type=str, default=os.path.join(SCR, "amr_cosmology_results.json"))
+    ap.add_argument("--scratch-dir", type=str, default=None, help="Override scratch build directory")
+    ap.add_argument("--ic-dir", type=str, default=None, help="Override amr_cosmology IC directory")
+    ap.add_argument("--out-json", type=str, default=None)
     args = ap.parse_args()
+    if args.scratch_dir:
+        global SCR, BINS
+        SCR = args.scratch_dir
+        for k in ["before-cpu-fp64", "after-cpu-fp64", "before-cpu-fp32", "after-cpu-fp32"]:
+            BINS[k] = os.path.join(SCR, f"build-{k}/bin/enzo")
+    if args.ic_dir:
+        global IC_DIR
+        IC_DIR = args.ic_dir
+    if args.out_json is None:
+        args.out_json = os.path.join(SCR, "amr_cosmology_results.json")
+    os.makedirs(os.path.dirname(os.path.abspath(args.out_json)), exist_ok=True)
 
     results = []
     done_keys = set()

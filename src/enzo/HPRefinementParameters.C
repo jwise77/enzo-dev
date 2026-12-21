@@ -6,6 +6,8 @@
 
 #include "HPRefinementParameters.h"
 
+#include <cstdio>
+
 #include "EnzoParamIO.h"
 #include "ErrorExceptions.h"
 
@@ -66,8 +68,9 @@ void ValidateAndNormalizeHPParams(HPRefinementParams &p, int &number_of_ghost_zo
   if (p.use_transverse_laplacian != 0 && p.use_transverse_laplacian != 1) {
     ENZO_VFAIL("HPUseTransverseLaplacian must be 0 or 1 (got {}).\n", p.use_transverse_laplacian);
   }
-  if (p.use_char_projection != 0 && p.use_char_projection != 1) {
-    ENZO_VFAIL("HPCharacteristicProjection must be 0 or 1 (got {}).\n", p.use_char_projection);
+  if (p.use_char_projection != -1 && p.use_char_projection != 0 && p.use_char_projection != 1) {
+    ENZO_VFAIL("HPCharacteristicProjection must be -1 (auto), 0, or 1 (got {}).\n",
+               p.use_char_projection);
   }
   if (p.use_fofc != 0 && p.use_fofc != 1) {
     ENZO_VFAIL("HPUseFOFC must be 0 or 1 (got {}).\n", p.use_fofc);

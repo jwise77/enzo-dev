@@ -11,11 +11,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 import h5py
 import numpy as np
 
-ENZO_BIN = "/home/jwise/codes/enzo-dev/build-intel-fp32/bin/enzo"
-ONEAPI_VARS = "/opt/intel/oneapi/compiler/latest/env/vars.sh"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+ENZO_BIN = os.environ.get("ENZO_BIN", str(REPO_ROOT / "build-intel-fp32" / "bin" / "enzo"))
+ONEAPI_VARS = os.environ.get("ONEAPI_VARS", "/opt/intel/oneapi/compiler/latest/env/vars.sh")
 
 
 def make_env(mode, threads=1):
@@ -93,7 +95,10 @@ def run_enzo(param_text, mode="gpu", threads=1, pin_cores=None, read_fields=None
         with open(pfile, "w") as f:
             f.write(param_text)
         prefix = f"taskset -c {pin_cores} " if pin_cores else ""
-        cmd = f"source {ONEAPI_VARS} >/dev/null 2>&1; {prefix}{ENZO_BIN} sim.enzo"
+        if os.path.isfile(ONEAPI_VARS):
+            cmd = f"source {ONEAPI_VARS} >/dev/null 2>&1; {prefix}{ENZO_BIN} sim.enzo"
+        else:
+            cmd = f"{prefix}{ENZO_BIN} sim.enzo"
         t0 = time.perf_counter()
         proc = subprocess.run(
             ["bash", "-c", cmd],
@@ -431,7 +436,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--hydro", action="store_true")
     ap.add_argument("--mhd", action="store_true")
+    ap.add_argument("--enzo-bin", type=str, default=None, help="Override path to enzo executable")
+    ap.add_argument("--oneapi-vars", type=str, default=None, help="Override oneAPI vars.sh path")
     args = ap.parse_args()
+    if args.enzo_bin:
+        ENZO_BIN = args.enzo_bin
+    if args.oneapi_vars:
+        ONEAPI_VARS = args.oneapi_vars
     if args.hydro or (not args.hydro and not args.mhd):
         bench_hydro()
     if args.mhd or (not args.hydro and not args.mhd):

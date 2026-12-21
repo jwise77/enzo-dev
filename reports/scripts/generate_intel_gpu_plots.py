@@ -9,10 +9,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.gridspec import GridSpec
 
-sys.path.insert(0, "/home/jwise/.gemini/antigravity-cli/brain/029f32e2-0f0f-4e6e-89ed-9570bf980dcd/scratch")
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+REPO_ROOT = SCRIPT_DIR.parents[1]
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
 import bench_intel_gpu_2d as b
 
-OUT_DIR = "/home/jwise/codes/enzo-dev/reports/figures"
+OUT_DIR = os.environ.get("ENZO_FIG_OUT_DIR", str(REPO_ROOT / "reports" / "figures"))
 os.makedirs(OUT_DIR, exist_ok=True)
 
 plt.rcParams.update({

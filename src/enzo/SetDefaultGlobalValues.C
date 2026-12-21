@@ -179,7 +179,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.CourantSafetyNumber = 0.6;
   MetaData.PPMFlatteningParameter = INT_UNDEFINED;  // defaults to 0 across PPM_DE and RK-PPM
   MetaData.PPMDiffusionParameter = 0;               // off
-  MetaData.PPMSteepeningParameter = INT_UNDEFINED;  // defaults to 0 across PPM_DE and RK-PPM
+  MetaData.PPMSteepeningParameter = INT_UNDEFINED;  // resolved per solver (0 PPM_DE, 1 RK-PPM)
 
   MetaData.FirstTimestepAfterRestart = TRUE;
 
