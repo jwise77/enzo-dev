@@ -22,6 +22,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarTypeDescriptors.h"
 #include "phys_constants.h"
 #include "particles/RankParticleStore.h"
 
@@ -39,7 +40,11 @@ void Star::MirrorToParticle(void) {
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
   MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
   const Real new_mass = (Real)(this->Mass) / MassConversion;
-  const Real attrs[3] = {this->BirthTime, this->LifeTime, this->Metallicity};
+  const Real life_factor =
+      enzo::star::ActiveStarLifetimeFactor(this->type, UseMagneticSupernovaFeedback != 0);
+  const Real attr_life =
+      (life_factor > static_cast<Real>(0)) ? (this->LifeTime / life_factor) : this->LifeTime;
+  const Real attrs[3] = {this->BirthTime, attr_life, this->Metallicity};
 
   if (CurrentGrid->IsStoreBackedParticleSlice()) {
     if (enzo::particles::RankParticleStore::instance().mirror_update_special(
@@ -75,7 +80,7 @@ void Star::MirrorToParticle(void) {
   bool changed = (CurrentGrid->ParticleMass[place] != new_mass) ||
                  (CurrentGrid->ParticleType[place] != this->type) ||
                  (CurrentGrid->ParticleAttribute[0][place] != this->BirthTime) ||
-                 (CurrentGrid->ParticleAttribute[1][place] != this->LifeTime) ||
+                 (CurrentGrid->ParticleAttribute[1][place] != attr_life) ||
                  (CurrentGrid->ParticleAttribute[2][place] != this->Metallicity);
   if (!changed) {
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
@@ -100,7 +105,7 @@ void Star::MirrorToParticle(void) {
   CurrentGrid->ParticleMass[place] = new_mass;
   CurrentGrid->ParticleType[place] = this->type;
   CurrentGrid->ParticleAttribute[0][place] = this->BirthTime;
-  CurrentGrid->ParticleAttribute[1][place] = this->LifeTime;
+  CurrentGrid->ParticleAttribute[1][place] = attr_life;
   CurrentGrid->ParticleAttribute[2][place] = this->Metallicity;
 
   return;

@@ -1,22 +1,13 @@
 /***********************************************************************
 /
-/  STAR PARTICLE DEATHS
-/
-/  written by: John Wise
-/  date:       April, 2009
-/  modified1:
-/
-/  PURPOSE: Kills any star particles and regular particles when a 
-/           star dies.
+/  STAR PARTICLE ENDPOINT DEMOTION & TRUE DELETION (RankStarTable)
 /
 ************************************************************************/
-#ifdef USE_MPI
-#include "mpi.h"
-#endif
-#include <stdlib.h>
-#include <stdio.h>
-#include "performance.h"
+
+#include <vector>
+
 #include "ErrorExceptions.h"
+#include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -24,64 +15,100 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "particles/RankStarTable.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
 #define KILL_ALL 2
 
-Star *PopStar(Star *&Node);
-void InsertStarAfter(Star *&Node, Star *&NewNode);
-void DeleteStar(Star *&Node);
-
-/* Check for any stellar deaths */
-
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars) {
-  int death;
-  bool any_death = false;
-  FLOAT TimeNow;
-  Star *ThisStar, *MoveStar, *LastStar;
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                      std::vector<std::uint8_t> &local_added_feedback) {
+  if (G_TotalNumberOfStars <= 0) {
+    return SUCCESS;
+  }
 
   LCAPERF_START("StarParticleDeath");
-  ThisStar = AllStars;
-  AllStars = NULL;
-  LastStar = NULL;
-  while (ThisStar) {
-    TimeNow = LevelArray[ThisStar->ReturnLevel()]->GridData->ReturnTime();
-    //TimeNow = LevelArray[level]->GridData->ReturnTime();
-    death = ThisStar->HitEndpoint(TimeNow);
-    MoveStar = PopStar(ThisStar);
+
+  auto &table = enzo::particles::RankStarTable::instance();
+  const int nloc = table.num_local_stars();
+  std::vector<enzo::particles::StarRemovalAction> removals;
+  std::vector<std::pair<PINT, std::uint8_t>> surviving_feedback_flags;
+  surviving_feedback_flags.reserve(static_cast<std::size_t>(nloc));
+
+  for (int i = 0; i < nloc; ++i) {
+    Star s;
+    table.record_to_star(i, s);
+    const int s_lvl = s.ReturnLevel();
+    const FLOAT TimeNow =
+        (s_lvl >= 0 && s_lvl < MAX_DEPTH_OF_HIERARCHY && LevelArray[s_lvl] != NULL)
+            ? LevelArray[s_lvl]->GridData->ReturnTime()
+            : LevelArray[level]->GridData->ReturnTime();
+    const int orig_type = static_cast<int>(s.ReturnType());
+    const Real pre_mass_msun = s.ReturnMass();
+    const int death = s.HitEndpoint(TimeNow);
+
     if (death == KILL_STAR) {
-      any_death = true;
-      MoveStar->MirrorToParticle();
-      MoveStar->DeleteCopyInGridGlobal(LevelArray);
-      DeleteStar(MoveStar);
+      // Passive demotion (or StarParticleTrueDeletion == 0 legacy zombie retention):
+      // write final particle attributes/type and remove from RankStarTable.
+      table.star_to_record(s, i, /*mark_dirty=*/true);
+      enzo::particles::StarRemovalAction act{};
+      act.id = s.GetIDValue();
+      act.merged_into_id = -1;
+      act.death_time = TimeNow;
+      act.pre_death_mass_msun = pre_mass_msun;
+      act.original_type = orig_type;
+      act.reason = enzo::particles::ParticleDeletionReason::kPairInstabilitySN;
+      act.delete_backing_particle = false;
+      removals.push_back(act);
     } else if (death == KILL_ALL) {
-      any_death = true;
-      // Never should be done.  Deleting particles messing the star
-      // particle counts up.
-      MoveStar->DeleteCopyInGrid();
-      MoveStar->DeleteParticle(LevelArray);
-      DeleteStar(MoveStar);
+      // Remnant-less Pop III PISN true deletion: preserve exact pre-explosion mass_msun
+      // in <output>.deleted_particles and physically delete from RankParticleStore.
+      table.star_to_record(s, i, /*mark_dirty=*/false);
+      enzo::particles::StarRemovalAction act{};
+      act.id = s.GetIDValue();
+      act.merged_into_id = -1;
+      act.death_time = TimeNow;
+      act.pre_death_mass_msun = pre_mass_msun;
+      act.original_type = orig_type;
+      act.reason = static_cast<enzo::particles::ParticleDeletionReason>(s.ReturnDeletionReason());
+      act.delete_backing_particle = true;
+      removals.push_back(act);
     } else {
-      // Re-insert at the end of the list to keep the ordering the
-      // same (for AddedFeedback array)
-      if (LastStar == NULL)
-        InsertStarAfter(AllStars, MoveStar);
-      else
-        InsertStarAfter(LastStar, MoveStar);
-      LastStar = MoveStar;
+      // Surviving active star (may have transitioned PopIII -> BlackHole inside HitEndpoint).
+      table.star_to_record(s, i, /*mark_dirty=*/(static_cast<int>(s.ReturnType()) != orig_type));
+      const std::uint8_t fb_bit = (i < static_cast<int>(local_added_feedback.size()))
+                                      ? local_added_feedback[static_cast<std::size_t>(i)]
+                                      : 0U;
+      surviving_feedback_flags.emplace_back(s.GetIDValue(), fb_bit);
     }
+  }
 
-  }  // ENDWHILE stars
+  if (table.apply_removals_collective(removals, LevelArray, MetaData, 0) == FAIL) {
+    LCAPERF_STOP("StarParticleDeath");
+    return FAIL;
+  }
 
-  if (any_death) {
-    enzo::stars::InvalidateStarCache();
+  // Re-align local_added_feedback with the post-removal CSR-sorted RankStarTable records.
+  const int new_nloc = table.num_local_stars();
+  local_added_feedback.assign(static_cast<std::size_t>(new_nloc), 0U);
+  for (const auto &kv : surviving_feedback_flags) {
+    const int new_idx = table.find_index_by_id(kv.first);
+    if (new_idx >= 0 && new_idx < new_nloc) {
+      local_added_feedback[static_cast<std::size_t>(new_idx)] = kv.second;
+    }
   }
 
   LCAPERF_STOP("StarParticleDeath");
   return SUCCESS;
+}
+
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                      [[maybe_unused]] Star *&AllStars) {
+  std::vector<std::uint8_t> dummy_feedback;
+  return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback);
 }

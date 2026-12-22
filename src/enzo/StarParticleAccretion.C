@@ -1,23 +1,13 @@
 /***********************************************************************
 /
-/  ADDS ACCRETED MASS TO PARTICLE
-/
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1: Ji-hoon Kim
-/             September, 2009
-/
-/  NOTES:
+/  ADDS ACCRETED MASS & ANGULAR MOMENTUM TO LOCAL RankStarTable RECORDS
 /
 ************************************************************************/
-#ifdef USE_MPI
-#include "mpi.h"
-#endif
 
-#include <stdlib.h>
-#include <stdio.h>
-#include "performance.h"
+#include <vector>
+
 #include "ErrorExceptions.h"
+#include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -25,87 +15,98 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-#include "CommunicationUtilities.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "particles/RankStarTable.h"
 
-int RecalibrateAccretingMass(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[], int level,
-                             Real &BondiRadius, Real &density, Real &RecalibrateAccretingMassRatio);
+int RecalibrateAccretingMassBatch(LevelHierarchyEntry *LevelArray[], int level,
+                                  const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz,
+                                  std::vector<Real> &bondi_radii,
+                                  const std::vector<Real> &densities,
+                                  std::vector<Real> &ratios_out);
 
-int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                          Star *&AllStars) {
-#define NOT_SEDOV_TEST
-#define NOT_HII_REGION_TEST
-
-#if defined(SEDOV_TEST) || defined(HII_REGION_TEST)
-  return SUCCESS;
-#endif
+int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
+                          int level) {
+  if (G_TotalNumberOfStars <= 0) {
+    return SUCCESS;
+  }
 
   LCAPERF_START("StarParticleAccretion");
 
-  Star *ThisStar;
-  FLOAT Time;
-  Real BondiRadius = 0.0, density = 0.0, RecalibrateAccretingMassRatio = 1.0;
-  LevelHierarchyEntry *Temp;
+  auto &table = enzo::particles::RankStarTable::instance();
+  const int nloc = table.num_local_stars();
+  const bool is_finest = (LevelArray[level + 1] == NULL);
 
-  Temp = LevelArray[level];
-  Time = Temp->GridData->ReturnTime();
+  std::vector<Star> active_stars(static_cast<std::size_t>(nloc));
+  std::vector<std::uint8_t> run_mask(static_cast<std::size_t>(nloc), 0U);
+  std::vector<Real> bondi_r(static_cast<std::size_t>(nloc), static_cast<Real>(0));
+  std::vector<Real> peak_rho(static_cast<std::size_t>(nloc), static_cast<Real>(0));
 
-  /* Set the units. */
+  std::vector<int> recal_slots;
+  std::vector<PINT> recal_ids;
+  std::vector<Coord> recal_pos;
+  std::vector<Real> recal_br;
+  std::vector<Real> recal_rho;
 
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-    // Must be the finest level for any feedback except star formation
-    if (ThisStar->ReturnFeedbackFlag() != FORMATION && LevelArray[level + 1] != NULL)
+  for (int i = 0; i < nloc; ++i) {
+    Star &s = active_stars[static_cast<std::size_t>(i)];
+    table.record_to_star(i, s);
+    if (s.ReturnFeedbackFlag() != FORMATION && !is_finest) {
       continue;
-
-    // needed for RecalibrateAccretingMass
-    BondiRadius = 0.0;
-    density = 0.0;
-
-    /* Calculate accreting mass */
-
-    if (ThisStar->CalculateMassAccretion(BondiRadius, density) == FAIL) {
-      enzo::print(stderr, "Error in star::CalculateMassAccretion.\n");
-      ENZO_FAIL("");
     }
-
-    /* Correct the accreting mass if requested */
-
-    if ((MBHAccretion > 0) && (MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL)) {
-      // communicate BondiRadius and density as it is known on only one processor
-      Real acc_buf[2] = {BondiRadius, density};
-      CommunicationAllSumValues(acc_buf, 2);
-      BondiRadius = acc_buf[0];
-      density = acc_buf[1];
-
-      // calibrate the accretion rate
-      RecalibrateAccretingMassRatio = 1.0;
-      RecalibrateAccretingMass(ThisStar->ReturnPosition(), LevelArray, level, BondiRadius, density,
-                               RecalibrateAccretingMassRatio);
-      enzo::print(stdout, "BondiRadius = {:g}, RecalibrateAccretingMassRatio = {:g}\n", BondiRadius,
-                  RecalibrateAccretingMassRatio);
-
-      if ((BondiRadius > 0.0) && (ThisStar->ReturnType() == MBH) &&
-          (ThisStar->ReturnCurrentGrid() != NULL))
-        ThisStar->MultiplyAccretionRate(RecalibrateAccretingMassRatio);
+    run_mask[static_cast<std::size_t>(i)] = 1U;
+    if (s.CalculateMassAccretion(bondi_r[static_cast<std::size_t>(i)],
+                                 peak_rho[static_cast<std::size_t>(i)]) == FAIL) {
+      ENZO_FAIL("Error in star::CalculateMassAccretion.\n");
     }
+    if (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL &&
+        s.ReturnType() == MBH && bondi_r[static_cast<std::size_t>(i)] > static_cast<Real>(0) &&
+        peak_rho[static_cast<std::size_t>(i)] > static_cast<Real>(0)) {
+      recal_slots.push_back(i);
+      recal_ids.push_back(s.GetIDValue());
+      const Coord *p = s.GetPositionPtr();
+      for (int d = 0; d < 3; ++d) {
+        recal_pos.push_back(p[d]);
+      }
+      recal_br.push_back(bondi_r[static_cast<std::size_t>(i)]);
+      recal_rho.push_back(peak_rho[static_cast<std::size_t>(i)]);
+    }
+  }
 
-    /* Add accreted mass to star particles */
+  // Batched NBX shell gather for numerical Bondi calibration (gated on globally identical params).
+  if (MBHAccretion > 0 && MBHAccretingMassRatio == BONDI_ACCRETION_CORRECT_NUMERICAL && is_finest) {
+    std::vector<Real> ratios;
+    if (RecalibrateAccretingMassBatch(LevelArray, level, recal_ids, recal_pos, recal_br, recal_rho,
+                                      ratios) == FAIL) {
+      LCAPERF_STOP("StarParticleAccretion");
+      return FAIL;
+    }
+    for (std::size_t k = 0; k < recal_slots.size(); ++k) {
+      Star &s = active_stars[static_cast<std::size_t>(recal_slots[k])];
+      Real r_val = ratios[k];
+      enzo::print(stdout, "BondiRadius = {:g}, RecalibrateAccretingMassRatio = {:g}\n", recal_br[k],
+                  r_val);
+      if (recal_br[k] > static_cast<Real>(0)) {
+        s.MultiplyAccretionRate(r_val);
+      }
+    }
+  }
 
-    if (ThisStar->Accrete() == FAIL) {
+  for (int i = 0; i < nloc; ++i) {
+    if (run_mask[static_cast<std::size_t>(i)] == 0U) {
+      continue;
+    }
+    Star &s = active_stars[static_cast<std::size_t>(i)];
+    if (s.Accrete() == FAIL) {
       ENZO_FAIL("Error in star::Accrete.\n");
     }
-
-    /* Add accreted angular momentum to star particles */
-
-    if (ThisStar->AccreteAngularMomentum() == FAIL) {
+    if (s.AccreteAngularMomentum() == FAIL) {
       ENZO_FAIL("Error in star::AccreteAngularMomentum.\n");
     }
+    table.star_to_record(s, i, /*mark_dirty=*/true);
   }
 
   LCAPERF_STOP("StarParticleAccretion");

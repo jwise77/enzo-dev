@@ -1,250 +1,472 @@
 /***********************************************************************
 /
-/  ADD FEEDBACK TO RADIAL PROFILE OVER MULTIPLE GRIDS
+/  ADD SPHERICAL FEEDBACK OVER MULTIPLE GRIDS (DistributedSphereEngine)
 /
-/  written by: John Wise
-/  date:       September, 2005
-/  modified1: Ji-hoon Kim
-/             October, 2009
-/
-/ PURPOSE: To apply feedback effects, we must consider multiple grids
-/          since sometimes the feedback radius often exceeds the grid
-/          boundaries.  This routine makes sure that all of the grids
-/          have the same code time to ensure consistency.
+/  PURPOSE:
+/    Replaces per-star global AllStars loops, per-shell MPI_Allreduce
+/    FindFeedbackSphere walks, and O(N_fb * N_grids) AddFeedbackSphere
+/    grid scans with:
+/      1. Batched 1-pass K=16 radial shell gather (GatherMultiGridRadialShells)
+/         for FORMATION, COLOR_FIELD, and constant-mass MBH_THERMAL spheres.
+/      2. Zero-MPI SphereContained(level) & !SphereContained(level + 1) via
+/         epoch-cached HierarchyAABBIndex.
+/      3. 1-way SparseExchangeNBX SphereSourceProxyPOD scatter + 1 cell-parallel
+/         GPU/OpenMP sub-brick kernel per level (ExecuteMultiGridSources).
 /
 ************************************************************************/
 
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
-#include "performance.h"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "ErrorExceptions.h"
+#include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
-#include "list.h"
 #include "Fluxes.h"
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-
+#include "StarParticleData.h"
+#include "Star.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/HierarchyAABBIndex.h"
+#include "particles/RankStarTable.h"
 #include "phys_constants.h"
 
-#define MAX_TEMPERATURE 1e8
-
-int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
-                                        int level, Real &Radius, double &EjectaDensity,
-                                        double &EjectaMetalDensity, double &EjectaThermalEnergy);
-int RemoveParticles(LevelHierarchyEntry *LevelArray[], int level, int ID);
-FLOAT FindCrossSection(int type, Real energy);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+int RecalibrateMBHFeedbackThermalRadiusBatch(
+    LevelHierarchyEntry *LevelArray[], int level, const std::vector<int> &star_indices,
+    std::vector<Real> &radii, std::vector<double> &ejecta_dens,
+    std::vector<double> &ejecta_metal_dens, std::vector<double> &ejecta_thermal_energy,
+    const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz);
 
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                            Star *&AllStars, bool *&AddedFeedback) {
-  Star *cstar;
-  bool MarkedSubgrids = false;
-  bool SphereCheck;
-  int l, SkipMassRemoval = FALSE, SphereContained, SphereContainedNextLevel, dummy, count;
-  Real influenceRadius, RootCellWidth, SNe_dt, dtForThisStar, MassLoss;
-  double EjectaThermalEnergy, EjectaDensity, EjectaMetalDensity;
-  FLOAT Time;
-  LevelHierarchyEntry *Temp;
+                            std::vector<std::uint8_t> &local_added_feedback_out) {
+  auto &table = enzo::particles::RankStarTable::instance();
+  const int nloc = table.num_local_stars();
+  local_added_feedback_out.assign(static_cast<std::size_t>(nloc), 0U);
 
-  if (AllStars == NULL)
+  if (G_TotalNumberOfStars <= 0) {
     return SUCCESS;
+  }
 
   LCAPERF_START("StarParticleAddFeedback");
 
-  /* Get time and SNe timestep */
-
-  Temp = LevelArray[level];
-  Time = Temp->GridData->ReturnTime();
-  if (LastSupernovaTime < 0)
-    SNe_dt = 0.0;
-  else
-    SNe_dt = Time - LastSupernovaTime;
+  // Update LastSupernovaTime identically across all MPI ranks whenever active stars exist.
+  const FLOAT Time = LevelArray[level]->GridData->ReturnTime();
+  const Real SNe_dt = (LastSupernovaTime < static_cast<FLOAT>(0))
+                          ? static_cast<Real>(0.0)
+                          : static_cast<Real>(Time - LastSupernovaTime);
   LastSupernovaTime = Time;
-  RootCellWidth = 1.0 / MetaData->TopGridDims[0];
+  const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
+  const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 
-  /* Set the units. */
-
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  count = 0;
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+  const Real cell_width_lvl = static_cast<Real>(aabb.level_cell_width(level));
+  const int max_pop = std::max(level, aabb.max_populated_level());
+  const Real tdyn_code = StarClusterMinDynamicalTime / (TimeUnits / static_cast<Real>(yr_s));
 
-  for (cstar = AllStars; cstar; cstar = cstar->NextStar, count++) {
-    AddedFeedback[count] = false;
+  struct LocalCandidateState {
+    int rec_idx = -1;
+    Star star;
+    Real radius = static_cast<Real>(0);
+    double ejecta_dens = 0.0;
+    double ejecta_metal_dens = 0.0;
+    double ejecta_thermal_energy = 0.0;
+    bool sphere_check = true;
+    bool eligible = false;
+    bool skip_mass_removal = false;
+    bool sphere_contained = true;
+  };
 
-    /* Special case for "normal" star particles to account for mass
-       loss through supernovae. */
+  std::vector<LocalCandidateState> cands(static_cast<std::size_t>(nloc));
+  std::vector<int> mbh_recal_slots;
+  std::vector<int> shell_search_slots;
 
-    if (cstar->ReturnType() == NormalStar && cstar->ReturnLevel() == level) {
-      MassLoss = cstar->CalculateMassLoss(SNe_dt);
-      cstar->SetAccretionMass(-MassLoss);
+  for (int i = 0; i < nloc; ++i) {
+    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+    st.rec_idx = i;
+    table.record_to_star(i, st.star);
+
+    if (st.star.ReturnType() == NormalStar && st.star.ReturnLevel() == level) {
+      const Real mass_loss = st.star.CalculateMassLoss(SNe_dt);
+      st.star.SetAccretionMass(-mass_loss);
+      table.star_to_record(st.star, i, /*mark_dirty=*/false);
     }
 
-    if ((cstar->ReturnFeedbackFlag() != MBH_THERMAL) && (cstar->ReturnFeedbackFlag() != MBH_JETS) &&
-        !cstar->ApplyFeedbackTrue(SNe_dt))
+    const int fb = st.star.ReturnFeedbackFlag();
+    if (fb != MBH_THERMAL && fb != MBH_JETS && !st.star.ApplyFeedbackTrue(SNe_dt)) {
       continue;
-
-    dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
-
-    /* Compute some parameters */
-
-    cstar->CalculateFeedbackParameters(influenceRadius, RootCellWidth, SNe_dt, EjectaDensity,
-                                       EjectaThermalEnergy, EjectaMetalDensity, DensityUnits,
-                                       LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits,
-                                       dtForThisStar, Time, SphereCheck);
-
-    if (SphereCheck) {
-      /* Recalibrate MBHFeedbackThermalRadius if requested */
-
-      if (cstar->ReturnFeedbackFlag() == MBH_THERMAL)
-        RecalibrateMBHFeedbackThermalRadius(cstar->ReturnPosition(), LevelArray, level,
-                                            influenceRadius, EjectaDensity, EjectaMetalDensity,
-                                            EjectaThermalEnergy);
-
-      /* Determine if a sphere with enough mass (or equivalently radius
-       for SNe) is enclosed within grids on this level */
-
-      LCAPERF_START("star_FindFeedbackSphere");
-      cstar->FindFeedbackSphere(LevelArray, level, influenceRadius, EjectaDensity,
-                                EjectaThermalEnergy, SphereContained, SkipMassRemoval, DensityUnits,
-                                LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits, Time,
-                                MarkedSubgrids);
-      LCAPERF_STOP("star_FindFeedbackSphere");
-
-      /* If the particle already had sufficient mass, we still want to
-       mark this particle to activate it. */
-
-      if (SkipMassRemoval == TRUE)
-        AddedFeedback[count] = true;
-
-      /* If there's no feedback or something weird happens, don't bother. */
-
-      if (influenceRadius <= tiny_number || SphereContained == FALSE ||
-          ((cstar->ReturnFeedbackFlag() == MBH_THERMAL ||
-            cstar->ReturnFeedbackFlag() == MBH_JETS) &&
-           (influenceRadius >= RootCellWidth / 2 || EjectaThermalEnergy <= tiny_number)))
-        continue;
-
-      /* Determine if a sphere is enclosed within the grids on next level
-       If that is the case, we perform AddFeedbackSphere not here, 
-       but in the EvolveLevel of the next level. */
-
-      SphereContainedNextLevel = FALSE;
-
-      LCAPERF_START("star_FindFeedbackSphere2");
-      if ((cstar->ReturnFeedbackFlag() == MBH_THERMAL || cstar->ReturnFeedbackFlag() == MBH_JETS ||
-           cstar->ReturnFeedbackFlag() == CONT_SUPERNOVA) &&
-          LevelArray[level + 1] != NULL)
-        cstar->FindFeedbackSphere(LevelArray, level + 1, influenceRadius, EjectaDensity,
-                                  EjectaThermalEnergy, SphereContainedNextLevel, dummy,
-                                  DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
-                                  VelocityUnits, Time, MarkedSubgrids);
-      LCAPERF_STOP("star_FindFeedbackSphere2");
-
-      //    if (debug) {
-      //      fprintf(stdout, "EjectaDensity=%g, influenceRadius=%g\n", EjectaDensity, influenceRadius);
-      //      fprintf(stdout, "SkipMassRemoval=%" ISYM ", SphereContained=%" ISYM ", SphereContainedNextLevel=%" ISYM "\n",
-      //	      SkipMassRemoval, SphereContained, SphereContainedNextLevel);
-      //    }
-
-      /* Quit this routine when 
-       (1) sphere is not contained, or 
-       (2) sphere is contained, but the next level can contain the sphere, too. */
-      if ((SphereContained == FALSE) ||
-          (SphereContained == TRUE && SphereContainedNextLevel == TRUE))
-        continue;
-
-    }  // ENDIF SphereCheck
-    else {
-      /* When the sphere is completely confined in a grid, only apply
-	 feedback at the level at which the star exists. */
-
-      if (level != cstar->ReturnLevel())
-        continue;
     }
 
-    /* Now set cells within the radius to their values after feedback.
-       While walking through the hierarchy, look for particle to
-       change their properties to post-feedback values. */
+    st.star.CalculateFeedbackParameters(st.radius, RootCellWidth, SNe_dt, st.ejecta_dens,
+                                        st.ejecta_thermal_energy, st.ejecta_metal_dens,
+                                        DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
+                                        VelocityUnits, dtForThisStar, Time, st.sphere_check);
+    st.eligible = true;
 
-    int CellsModified = 0;
+    if (st.sphere_check) {
+      if (fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
+        mbh_recal_slots.push_back(i);
+      }
+      const int abs_t = enzo::abs(st.star.ReturnType());
+      if ((abs_t == PopII && fb == FORMATION && st.star.ReturnMass() > StarClusterMinimumMass) ||
+          (abs_t == PopIII && fb == FORMATION &&
+           st.star.ReturnMass() >= st.star.ReturnFinalMass())) {
+        st.skip_mass_removal = true;
+        st.sphere_contained = true;
+      } else if (fb == FORMATION || fb == COLOR_FIELD) {
+        shell_search_slots.push_back(i);
+      }
+    }
+  }
 
-    if (SkipMassRemoval == FALSE) {
-      /* Determine the H-ionizing photon luminosity to calculate the
-	 photo-ionization and heating rate in the initial Stroemgren
-	 sphere. */
+  // 1. Optional constant-mass MBH thermal radius recalibration (gated on globally identical params).
+  if (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
+    const std::size_t nm = mbh_recal_slots.size();
+    std::vector<Real> m_rad(nm);
+    std::vector<double> m_ed(nm), m_emd(nm), m_ete(nm);
+    std::vector<PINT> m_ids(nm);
+    std::vector<Coord> m_pos(3 * nm);
+    for (std::size_t k = 0; k < nm; ++k) {
+      const auto &st = cands[static_cast<std::size_t>(mbh_recal_slots[k])];
+      m_rad[k] = st.radius;
+      m_ed[k] = st.ejecta_dens;
+      m_emd[k] = st.ejecta_metal_dens;
+      m_ete[k] = st.ejecta_thermal_energy;
+      m_ids[k] = st.star.GetIDValue();
+      const Coord *p = st.star.GetPositionPtr();
+      for (int d = 0; d < 3; ++d) {
+        m_pos[3 * k + static_cast<std::size_t>(d)] = p[d];
+      }
+    }
+    if (RecalibrateMBHFeedbackThermalRadiusBatch(LevelArray, level, mbh_recal_slots, m_rad, m_ed,
+                                                 m_emd, m_ete, m_ids, m_pos) == FAIL) {
+      LCAPERF_STOP("StarParticleAddFeedback");
+      return FAIL;
+    }
+    for (std::size_t k = 0; k < nm; ++k) {
+      auto &st = cands[static_cast<std::size_t>(mbh_recal_slots[k])];
+      st.radius = m_rad[k];
+      st.ejecta_dens = m_ed[k];
+      st.ejecta_metal_dens = m_emd[k];
+      st.ejecta_thermal_energy = m_ete[k];
+    }
+  }
 
-      double Q_HI, sigma;
-      Real deltaE;
-#ifdef TRANSFER
-      int nbins;
-      double Q[MAX_ENERGY_BINS];
-      Real energies[MAX_ENERGY_BINS];
-      if (RadiativeTransfer) {
-        cstar->ComputePhotonRates(TimeUnits, nbins, energies, Q);
-        sigma = (double)FindCrossSection(0, energies[0]);  // HI (cm^2)
-        Q_HI = Q[0];
-        deltaE = energies[0] - 13.6;  // eV
-      } else
-#endif /* TRANSFER */
-      {
-        Q_HI = 0.0;
-        sigma = 0.0;
-        deltaE = 0.0;
+  // 2. Batched 1-pass K=16 radial shell search for FORMATION and COLOR_FIELD spheres.
+  int loc_has_shells = shell_search_slots.empty() ? 0 : 1;
+  int glb_has_shells = loc_has_shells;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_has_shells, &glb_has_shells, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_has_shells != 0) {
+    const std::size_t ns = shell_search_slots.size();
+    std::vector<double> cum_mass(ns, 0.0);
+    std::vector<double> cum_cold(ns, 0.0);
+    std::vector<double> cum_z2(ns, 0.0);
+    std::vector<double> cum_z3(ns, 0.0);
+    std::vector<double> cum_mom(3 * ns, 0.0);
+    std::vector<Real> accreted_mass(ns, static_cast<Real>(0));
+    std::vector<Real> dyn_time(ns, static_cast<Real>(0));
+    std::vector<std::uint8_t> done(ns, 0U);
+
+    for (int pass = 0; pass < 8; ++pass) {
+      std::vector<enzo::particles::RadialShellRequest> reqs;
+      std::vector<std::size_t> req_owner;
+      for (std::size_t si = 0; si < ns; ++si) {
+        if (done[si] != 0U) {
+          continue;
+        }
+        auto &st = cands[static_cast<std::size_t>(shell_search_slots[si])];
+        const Coord *p = st.star.GetPositionPtr();
+
+        // Pre-filter maximum contained shell bin using zero-MPI LBVH SphereContained!
+        int max_contained_bins = 0;
+        for (int b = 1; b <= enzo::particles::kMaxRadialBins; ++b) {
+          const Real r_try = st.radius + static_cast<Real>(b) * cell_width_lvl;
+          if (!aabb.sphere_contained(level, p, r_try)) {
+            break;
+          }
+          max_contained_bins = b;
+        }
+        if (max_contained_bins == 0) {
+          st.sphere_contained = false;
+          done[si] = 1U;
+          continue;
+        }
+
+        enzo::particles::RadialShellRequest q{};
+        q.source_id = st.star.GetIDValue();
+        for (int d = 0; d < 3; ++d) {
+          q.pos[d] = p[d];
+        }
+        q.min_level = level;
+        q.max_level = max_pop;
+        q.num_bins = max_contained_bins;
+        q.bin_edges[0] = (pass == 0) ? static_cast<Real>(0) : st.radius;
+        for (int b = 1; b <= max_contained_bins; ++b) {
+          q.bin_edges[b] = st.radius + static_cast<Real>(b) * cell_width_lvl;
+        }
+        reqs.push_back(q);
+        req_owner.push_back(si);
       }
 
-      for (l = level; l < MAX_DEPTH_OF_HIERARCHY; l++)
-        for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
-          Temp->GridData->AddFeedbackSphere(cstar, l, influenceRadius, DensityUnits, LengthUnits,
-                                            VelocityUnits, TemperatureUnits, TimeUnits,
-                                            EjectaDensity, EjectaMetalDensity, EjectaThermalEnergy,
-                                            Q_HI, sigma, deltaE, CellsModified);
-
-      if (cstar->ReturnFeedbackFlag() == CONT_SUPERNOVA && cstar->ReturnMass() > 0.0) {
-        const double old_mass = cstar->ReturnMass();
-        const Real BubbleVolume = (4.0 * pi / 3.0) * pow(influenceRadius, 3.0);
-        const double ejecta_mass =
-            EjectaDensity * DensityUnits * BubbleVolume * pow(LengthUnits, 3.0) / SolarMass;
-        cstar->AddMass(-enzo::min(old_mass, ejecta_mass));
+      std::vector<enzo::particles::RadialShellHistogram> hists;
+      if (enzo::particles::GatherMultiGridRadialShells(LevelArray, level, reqs, hists) == FAIL) {
+        LCAPERF_STOP("StarParticleAddFeedback");
+        return FAIL;
       }
-    }  // ENDIF
 
-    //    fprintf(stdout, "StarParticleAddFeedback[%" ISYM"][%" ISYM"]: "
-    //	    "Radius = %e pc_cm, changed %" ISYM" cells.\n",
-    //	    cstar->ReturnID(), level, influenceRadius*LengthUnits/pc_cm, CellsModified);
+      int loc_more = 0;
+      for (std::size_t qi = 0; qi < reqs.size(); ++qi) {
+        const std::size_t si = req_owner[qi];
+        auto &st = cands[static_cast<std::size_t>(shell_search_slots[si])];
+        const auto &q = reqs[qi];
+        const auto &h = hists[qi];
+        const int star_type = enzo::abs(st.star.ReturnType());
+        const double cur_star_mass = static_cast<double>(st.star.ReturnMass());
+        const double final_mass = static_cast<double>(st.star.ReturnFinalMass());
 
-    /* Remove mass from the star that is added to grids. Also, because EjectaDensity 
-       is added with zero net momentum, increase the particle's velocity accordingly. 
-       Only for MBH_JETS; currently this is done in Grid_AddFeedbackSphere.C */
+        bool satisfied = false;
+        for (int b = 0; b < q.num_bins; ++b) {
+          st.radius = q.bin_edges[b + 1];
+          cum_mass[si] += h.mass_msun[b];
+          cum_cold[si] += h.cold_mass_msun[b];
+          cum_z2[si] += h.metal_z2_msun[b];
+          cum_z3[si] += h.colour_z3_msun[b];
+          for (int d = 0; d < 3; ++d) {
+            cum_mom[3 * si + static_cast<std::size_t>(d)] += h.mom_msun_codevel[d][b];
+          }
 
-    /*
-    if (EjectaDensity != 0 && CellsModified > 0)
-      if (cstar->ReturnFeedbackFlag() == MBH_THERMAL ||
-	  cstar->ReturnFeedbackFlag() == MBH_JETS)
-	cstar->RemoveMassFromStarAfterFeedback(influenceRadius, EjectaDensity, 
-					       DensityUnits, LengthUnits, CellsModified);
-    */
+          if (!(cum_mass[si] > 0.0)) {
+            st.sphere_contained = false;
+            done[si] = 1U;
+            satisfied = true;
+            break;
+          }
 
-    /* Only kill a Pop III star after it has gone SN */
+          bool too_small = false;
+          if (star_type == PopIII || star_type == SimpleSource) {
+            too_small = (cum_mass[si] < 2.0 * final_mass);
+            accreted_mass[si] = static_cast<Real>(final_mass - cur_star_mass);
+          } else if (star_type == PopII) {
+            const double r_cgs = static_cast<double>(st.radius) * static_cast<double>(LengthUnits);
+            const double avg_rho = (SolarMass * (cum_mass[si] + cur_star_mass)) /
+                                   ((4.0 * pi / 3.0) * r_cgs * r_cgs * r_cgs);
+            const Real td = static_cast<Real>(std::sqrt((3.0 * pi) / (32.0 * GravConst * avg_rho)) /
+                                              static_cast<double>(TimeUnits));
+            dyn_time[si] = td;
+            const double f_cold = cum_cold[si] / (cum_mass[si] + cur_star_mass);
+            accreted_mass[si] = static_cast<Real>(
+                f_cold * static_cast<double>(StarClusterFormEfficiency) * cum_mass[si]);
+            too_small = (td < tdyn_code);
+          } else if (star_type == PopIII_CF) {
+            too_small = (cum_mass[si] < static_cast<double>(PopIIIColorMass));
+          }
 
-    if (cstar->ReturnFeedbackFlag() == SUPERNOVA)
-      cstar->SetFeedbackFlag(DEATH);
+          if (st.star.ReturnType() != MBH) {
+            const double r_cgs = static_cast<double>(st.radius) * static_cast<double>(LengthUnits);
+            st.ejecta_dens = (SolarMass * (cum_mass[si] - static_cast<double>(accreted_mass[si]))) /
+                             ((4.0 * pi / 3.0) * r_cgs * r_cgs * r_cgs) /
+                             static_cast<double>(DensityUnits);
+          }
 
-    /* We only color the fields once */
+          if (!too_small) {
+            done[si] = 1U;
+            satisfied = true;
+            break;
+          }
+        }
 
-    AddedFeedback[count] = true;
+        if (!satisfied) {
+          if (q.num_bins < enzo::particles::kMaxRadialBins) {
+            // Next radial bin already failed SphereContained!
+            st.sphere_contained = false;
+            done[si] = 1U;
+          } else {
+            loc_more = 1;
+          }
+        }
+      }
 
-  }  // ENDFOR stars
+      int glb_more = loc_more;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(&loc_more, &glb_more, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      }
+#endif
+      if (glb_more == 0) {
+        break;
+      }
+    }
+
+    // Finalize FORMATION sphere oversize checks and initial 2-slot accretion schedules.
+    const Real eps_mass = static_cast<Real>(9.0);
+    for (std::size_t si = 0; si < ns; ++si) {
+      auto &st = cands[static_cast<std::size_t>(shell_search_slots[si])];
+      if (!st.sphere_contained) {
+        continue;
+      }
+      const int fb = st.star.ReturnFeedbackFlag();
+      const int star_type = enzo::abs(st.star.ReturnType());
+      if (fb == FORMATION && LevelArray[level + 1] != NULL) {
+        if ((star_type == PopIII || star_type == SimpleSource) &&
+            cum_mass[si] > static_cast<double>(1.0 + eps_mass) *
+                               static_cast<double>(accreted_mass[si] + st.star.ReturnMass())) {
+          st.sphere_contained = false;
+          continue;
+        }
+        if (star_type == PopII) {
+          const Real eps_tdyn = std::sqrt(static_cast<Real>(1.0) + eps_mass) * tdyn_code;
+          if (dyn_time[si] > eps_tdyn) {
+            st.sphere_contained = false;
+            continue;
+          }
+        }
+      }
+
+      if (st.sphere_contained && fb == FORMATION && cum_mass[si] > 0.0) {
+        if (star_type == PopII && st.star.ReturnMass() < StarClusterMinimumMass &&
+            Time - st.star.ReturnBirthTime() > static_cast<Real>(0.1) * tdyn_code) {
+          st.star.SetBirthTime(static_cast<Real>(Time));
+          st.star.SetType(PopII);
+        }
+        const Real z_avg = static_cast<Real>((cum_z2[si] + cum_z3[si]) / cum_mass[si]);
+        Real v_avg[3] = {
+            static_cast<Real>(cum_mom[3 * si] / cum_mass[si]),
+            static_cast<Real>(cum_mom[3 * si + 1] / cum_mass[si]),
+            static_cast<Real>(cum_mom[3 * si + 2] / cum_mass[si]),
+        };
+        st.star.SetDeltaZ(z_avg);
+        st.star.SetDeltaVelocity(v_avg);
+
+        const FLOAT sched_t[2] = {static_cast<FLOAT>(0.0), Time};
+        const Real denom_t = static_cast<Real>(Time) * TimeUnits;
+        const Real rate0 = (denom_t > static_cast<Real>(0))
+                               ? (static_cast<Real>(1.0001) * accreted_mass[si] / denom_t)
+                               : static_cast<Real>(0);
+        const Real sched_r[2] = {rate0, static_cast<Real>(0.0)};
+        st.star.SetAccretionSchedule(1, sched_t, sched_r);
+      }
+    }
+  }
+
+  // 3. Zero-MPI SphereContained filtering on `level` & `level + 1`, local MBH_JETS supercell
+  //    injection, and multi-grid SphereSourceProxyPOD assembly.
+  std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
+  local_proxies.reserve(static_cast<std::size_t>(nloc));
+
+  for (int i = 0; i < nloc; ++i) {
+    LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
+    if (!st.eligible) {
+      continue;
+    }
+    const int fb = st.star.ReturnFeedbackFlag();
+    const Coord *pos = st.star.GetPositionPtr();
+
+    if (st.sphere_check) {
+      if (st.skip_mass_removal) {
+        local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
+      }
+      if (!st.skip_mass_removal && fb != FORMATION && fb != COLOR_FIELD) {
+        st.sphere_contained = aabb.sphere_contained(level, pos, st.radius);
+      }
+      if (st.radius <= static_cast<Real>(tiny_number) || !st.sphere_contained ||
+          ((fb == MBH_THERMAL || fb == MBH_JETS) &&
+           (st.radius >= RootCellWidth / static_cast<Real>(2) ||
+            st.ejecta_thermal_energy <= static_cast<double>(tiny_number)))) {
+        continue;
+      }
+      if ((fb == MBH_THERMAL || fb == MBH_JETS || fb == CONT_SUPERNOVA) &&
+          LevelArray[level + 1] != NULL) {
+        if (aabb.sphere_contained(level + 1, pos, st.radius)) {
+          continue;
+        }
+      }
+    } else {
+      if (level != st.star.ReturnLevel()) {
+        continue;
+      }
+    }
+
+    if (!st.skip_mass_removal) {
+      if (fb == MBH_JETS) {
+        // MBH_JETS operates strictly inside the 5^3 supercell on the finest owning local grid.
+        grid *cg = st.star.ReturnCurrentGrid();
+        if (cg != NULL && st.star.ReturnLevel() == level) {
+          int cells_mod = 0;
+          cg->AddFeedbackSphere(&st.star, level, st.radius, DensityUnits, LengthUnits,
+                                VelocityUnits, TemperatureUnits, TimeUnits, st.ejecta_dens,
+                                st.ejecta_metal_dens, st.ejecta_thermal_energy, 0.0, 0.0,
+                                static_cast<Real>(0), cells_mod);
+        }
+      } else {
+        enzo::particles::SphereSourceProxyPOD prx{};
+        for (int d = 0; d < 3; ++d) {
+          prx.pos[d] = pos[d];
+          prx.vel[d] = st.star.GetVelocityPtr()[d];
+        }
+        prx.ejecta_density = st.ejecta_dens;
+        prx.ejecta_metal_density = st.ejecta_metal_dens;
+        prx.ejecta_thermal_energy = st.ejecta_thermal_energy;
+        prx.radius = st.radius;
+        prx.source_id = st.star.GetIDValue();
+        prx.star_type = static_cast<std::int32_t>(st.star.ReturnType());
+        prx.min_level = level;
+        prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+        if (fb == SUPERNOVA || fb == CONT_SUPERNOVA) {
+          prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kSupernova);
+        } else if (fb == MBH_THERMAL) {
+          prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kMbhThermal);
+        } else if (fb == STROEMGREN) {
+          prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kStroemgren);
+        } else if (fb == FORMATION) {
+          prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kFormation);
+        } else {
+          prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kColorField);
+        }
+        local_proxies.push_back(prx);
+
+        if (fb == CONT_SUPERNOVA && st.star.ReturnMass() > static_cast<Real>(0)) {
+          const double old_mass = static_cast<double>(st.star.ReturnMass());
+          const double bub_vol = (4.0 * pi / 3.0) * std::pow(static_cast<double>(st.radius), 3.0);
+          const double ej_mass = st.ejecta_dens * static_cast<double>(DensityUnits) * bub_vol *
+                                 std::pow(static_cast<double>(LengthUnits), 3.0) / SolarMass;
+          st.star.AddMass(-static_cast<Real>(std::min(old_mass, ej_mass)));
+        }
+      }
+    }
+
+    if (fb == SUPERNOVA) {
+      st.star.SetFeedbackFlag(DEATH);
+    }
+    local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
+    table.star_to_record(st.star, i, /*mark_dirty=*/true);
+  }
+
+  // 4. Scatter proxies via 1-way SparseExchangeNBX and execute 1 cell-parallel sub-brick kernel
+  //    per touched level across the AMR hierarchy.
+  if (enzo::particles::ExecuteMultiGridSources(LevelArray, level, local_proxies) == FAIL) {
+    LCAPERF_STOP("StarParticleAddFeedback");
+    return FAIL;
+  }
 
   LCAPERF_STOP("StarParticleAddFeedback");
   return SUCCESS;

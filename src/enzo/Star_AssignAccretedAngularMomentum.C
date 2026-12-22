@@ -30,7 +30,8 @@ void Star::AssignAccretedAngularMomentum(void) {
     return;
 
   FILE *fptr;
-  int dim, dummy_int[2];
+  int dim;
+  PINT dummy_pint[2] = {0, 0};
   Real dummy[2], AccretedAngularMomentum[] = {0.0, 0.0, 0.0};
   double dummy_double[2];
   char line[MAX_LINE_LENGTH];
@@ -43,21 +44,19 @@ void Star::AssignAccretedAngularMomentum(void) {
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
       if (line[0] != '#') {
         // order: time, regular star count, MBH id, MBH mass, MBH angular momentum
-        if (enzo::scan_values(line, dummy[0], dummy_int[0], dummy_int[1], dummy_double[0],
+        if (enzo::scan_values(line, dummy[0], dummy_pint[0], dummy_pint[1], dummy_double[0],
                               AccretedAngularMomentum[0], AccretedAngularMomentum[1],
                               AccretedAngularMomentum[2], dummy_double[1]) != 8) {
           ENZO_VFAIL("star::AAAM: File structure wrong: {}\n", MBHParticleIOFilename)
         }
 
         // go through the file and pick the right one that matches the ID
-        if (Identifier == dummy_int[1]) {
+        if (Identifier == dummy_pint[1]) {
           // accreted angular momentum
           for (dim = 0; dim < MAX_DIMENSION; dim++)
             accreted_angmom[dim] = AccretedAngularMomentum[dim];
           // not ejected mass yet
-          NotEjectedMass = dummy_double[1];
-          //	  NotEjectedMass = fmod((double)(Mass * MBHFeedbackMassEjectionFraction),
-          //				(double)(MBHFeedbackJetsThresholdMass));
+          NotEjectedMass = static_cast<Real>(dummy_double[1]);
         }
       }
 

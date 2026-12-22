@@ -1,22 +1,13 @@
 /***********************************************************************
 /
-/  CALCULATE PARAMETERS FOR SUBTRACTING MASS
-/
-/  written by: Ji-hoon Kim
-/  date:       January, 2010
-/
-/  modified1: calculates parameters for subtracting mass from cells 
-/             for MBH particles 
-/
+/  CALCULATE MBH MASS SUBTRACTION PARAMETERS VIA GatherMultiGridRadialShells
 /
 ************************************************************************/
-#ifdef USE_MPI
-#include "mpi.h"
-#endif /* USE_MPI */
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,246 +19,91 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-#include "CommunicationUtilities.h"
+#include "StarParticleData.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/HierarchyAABBIndex.h"
 #include "phys_constants.h"
 
-int CalculateSubtractionParameters(LevelHierarchyEntry *LevelArray[], int level, FLOAT star_pos[],
-                                   double star_mass, Real star_last_accretion_rate,
-                                   star_type star_type, grid *star_CurrentGrid,
-                                   Real StarLevelCellWidth, Real dtForThisStar, Real &Radius,
-                                   double &Subtraction) {
-  Real mdot, AccretedMass, SafetyFactor;
-  Real MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0, OneOverRSquaredSum,
-       AvgVelocity[MAX_DIMENSION];
-  Real old_mass;
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-  int dim, l, c_s;
-  int FirstLoop = TRUE;
-  LevelHierarchyEntry *Temp, *Temp2;
-  FLOAT Time;
+int CalculateSubtractionParametersBatch(
+    LevelHierarchyEntry *LevelArray[], int level, Real root_cell_width, Real dt_for_star,
+    const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz,
+    const std::vector<Real> &masses_msun, const std::vector<Real> &last_accr_rates,
+    const std::vector<int> &star_levels, std::vector<Real> &radii_out,
+    std::vector<double> &subtractions_out, std::vector<double> &accreted_masses_out) {
+  const std::size_t n = ids.size();
+  radii_out.assign(n, static_cast<Real>(0));
+  subtractions_out.assign(n, 0.0);
+  accreted_masses_out.assign(n, 0.0);
 
-  /* This routine is invoked only when there is a MBH accretion */
-
-  if (star_type != MBH || MBHAccretion <= 0 || MBHAccretionRadius == 0) {
-    enzo::print(stderr, "You're not supposed to be coming in here; something's wrong!\n");
+  if (MBHAccretion <= 0 || MBHAccretionRadius == static_cast<Real>(0)) {
     return SUCCESS;
   }
 
-  /* Set the units. */
-
-  Temp = LevelArray[level];
-  Time = Temp->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  const FLOAT Time = LevelArray[level]->GridData->ReturnTime();
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  Radius = 0.0;
-  Subtraction = 0.0;
-  AccretedMass = 0.0;
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+  const int max_pop = std::max(0, aabb.max_populated_level());
 
-#ifdef UNUSED
-  /* If star_CurrentGrid is on the current processor, 
-     find mu, temperature[], and c_s so that we can eventually calculate Bondi radius.
-     One has to broadcast c_s to other processors */
+  const int cs_int =
+      static_cast<int>(std::sqrt(Gamma * kboltz * MBHAccretionFixedTemperature / (Mu * mh)));
+  const double cs_sq = static_cast<double>(cs_int) * static_cast<double>(cs_int);
 
-  if (star_CurrentGrid->ReturnProcessorNumber() == MyProcessorNumber) {
-    int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
-    int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-        HDINum;
+  std::vector<enzo::particles::RadialShellRequest> reqs;
+  reqs.reserve(n);
+  for (std::size_t i = 0; i < n; ++i) {
+    const Real star_cw =
+        root_cell_width / std::pow(static_cast<Real>(RefineBy), static_cast<Real>(star_levels[i]));
+    const Real mdot = std::isnan(last_accr_rates[i]) ? static_cast<Real>(0) : last_accr_rates[i];
+    const double accr_msun = static_cast<double>(mdot) * static_cast<double>(dt_for_star) *
+                             static_cast<double>(TimeUnits);
+    accreted_masses_out[i] = accr_msun;
 
-    /* Find fields: density, total energy, velocity1-3. */
-
-    if (star_CurrentGrid->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num,
-                                                     TENum) == FAIL) {
-      enzo::print(stderr, "Error in IdentifyPhysicalQuantities.\n");
-      ENZO_FAIL("");
+    Real rad = static_cast<Real>(0);
+    if (MBHAccretionRadius > static_cast<Real>(0)) {
+      rad = MBHAccretionRadius * static_cast<Real>(pc_cm) / LengthUnits;
+    } else if (cs_sq > 0.0) {
+      const double safety = static_cast<double>(-MBHAccretionRadius);
+      rad = static_cast<Real>(safety * 2.0 * GravConst * static_cast<double>(masses_msun[i]) *
+                              SolarMass / cs_sq / static_cast<double>(LengthUnits));
     }
+    rad =
+        enzo::min(enzo::max(rad, static_cast<Real>(4) * star_cw), static_cast<Real>(100) * star_cw);
+    radii_out[i] = rad;
 
-    /* Find Multi-species fields. */
-
-    if (MultiSpecies)
-      if (star_CurrentGrid->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum,
-                                                  HMNum, H2INum, H2IINum, DINum, DIINum,
-                                                  HDINum) == FAIL) {
-        enzo::print(stderr, "Error in grid->IdentifySpeciesFields.\n");
-        ENZO_FAIL("");
-      }
-
-    /* Find temperature */
-
-    for (dim = 0; dim < MAX_DIMENSION; dim++) {
-      size *= star_CurrentGrid->ReturnGridDimension()[dim];
-      igrid[dim] =
-          (int)((star_pos[dim] - star_CurrentGrid->ReturnGridLeftEdge()[dim]) / StarLevelCellWidth);
+    enzo::particles::RadialShellRequest q{};
+    q.source_id = ids[i];
+    for (int d = 0; d < 3; ++d) {
+      q.pos[d] = pos_xyz[3 * i + static_cast<std::size_t>(d)];
     }
-
-    temperature = new Real[size];
-    if (star_CurrentGrid->ComputeTemperatureField(temperature) == FAIL) {
-      enzo::print(stderr, "Error in ComputeTemperatureField.\n");
-      ENZO_FAIL("");
-    }
-
-    /* Calculate mu inside cell */
-
-    index = ((igrid[2] + star_CurrentGrid->ReturnGridStartIndex()[2]) *
-                 star_CurrentGrid->ReturnGridDimension()[1] +
-             igrid[1] + star_CurrentGrid->ReturnGridStartIndex()[1]) *
-                star_CurrentGrid->ReturnGridDimension()[0] +
-            igrid[0] + star_CurrentGrid->ReturnGridStartIndex()[0];
-    density = star_CurrentGrid->ReturnBaryonField(DensNum)[index];
-
-    if (MultiSpecies == 0) {
-      number_density = density * DensityUnits / (Mu * mh);
-      mu = Mu;
-    } else {
-      number_density = star_CurrentGrid->ReturnBaryonField(HINum)[index] +
-                       star_CurrentGrid->ReturnBaryonField(HIINum)[index] +
-                       star_CurrentGrid->ReturnBaryonField(DeNum)[index] +
-                       0.25 * (star_CurrentGrid->ReturnBaryonField(HeINum)[index] +
-                               star_CurrentGrid->ReturnBaryonField(HeIINum)[index] +
-                               star_CurrentGrid->ReturnBaryonField(HeIIINum)[index]);
-      if (MultiSpecies > 1)
-        number_density += star_CurrentGrid->ReturnBaryonField(HMNum)[index] +
-                          0.5 * (star_CurrentGrid->ReturnBaryonField(H2INum)[index] +
-                                 star_CurrentGrid->ReturnBaryonField(H2IINum)[index]);
-      mu = density / number_density;
-    }
-
-    /* If requested, fix the temperature */
-
-    if (star_type == MBH && (MBHAccretion == 2 || MBHAccretion == 12)) {
-      temperature[index] = MBHAccretionFixedTemperature;
-    }
-
-    /* Calculate c_s, Here I boldly typecast c_s into an integer 
-       because only integer can be broadcasted at the moment;
-       anyway, this shouldn't make a huge difference overall. */
-
-    c_s = (int)(sqrt(Gamma * kboltz * temperature[index] / (mu * mh)));
-
-    enzo::print(
-        stdout,
-        "index = {}, temp = {:g}, mu = {:g}, density = {:g}, number_density = {:g}, c_s = {}\n",
-        index, temperature[index], mu, density, number_density, c_s);
-
-    delete[] temperature;
-
-  }  // END OF if (star_CurrentGrid->ReturnProcessorNumber() ==  MyProcessorNumber)
-
-  /* Now broadcast c_s to other processors */
-
-  CommunicationBroadcastValue(&c_s, star_CurrentGrid->ReturnProcessorNumber());
-
-  enzo::print(stdout, "MyProc = {}, star_CurrentGrid_ProcNum = {}, c_s = {}\n", MyProcessorNumber,
-              star_CurrentGrid->ReturnProcessorNumber(), c_s);
-#endif  // UNUSED
-
-#define APPROXIMATE_TEMPERATURE_AND_MU
-#ifdef APPROXIMATE_TEMPERATURE_AND_MU
-  /* When calculating Bondi radius, let's not bother to get accurate temperature and mu 
-     just use the MBHAccretionFixedTemperature and default mu */
-
-  c_s = (int)(sqrt(Gamma * kboltz * MBHAccretionFixedTemperature / (Mu * mh)));
-#endif
-
-  /* Find mdot and Radius (from c_s);
-     for negative MBHAccretionRadius, then use Bondi accretion radius instead */
-
-  old_mass = (Real)(star_mass);
-  mdot = isnan(star_last_accretion_rate) ? 0.0 : star_last_accretion_rate;
-  AccretedMass = mdot * dtForThisStar * TimeUnits;  //in SolarMass
-
-  if (MBHAccretionRadius > 0)
-    Radius = MBHAccretionRadius * pc_cm / LengthUnits;
-  else {
-    SafetyFactor = -MBHAccretionRadius;
-    Radius = SafetyFactor * 2.0 * GravConst * old_mass * SolarMass / (c_s * c_s) / LengthUnits;
+    q.min_level = 0;
+    q.max_level = max_pop;
+    q.num_bins = 1;
+    q.bin_edges[0] = static_cast<Real>(0);
+    q.bin_edges[1] = rad;
+    reqs.push_back(q);
   }
 
-  Radius = enzo::min(enzo::max(Radius, 4 * StarLevelCellWidth), 100 * StarLevelCellWidth);
+  std::vector<enzo::particles::RadialShellHistogram> hists;
+  if (enzo::particles::GatherMultiGridRadialShells(LevelArray, 0, reqs, hists) == FAIL) {
+    return FAIL;
+  }
 
-  while (MassEnclosed <= 0) {
-    /* Find enclosed mass within Radius */
-
-    MassEnclosed = 0;
-    Metallicity = 0;
-    ColdGasMass = 0;
-    OneOverRSquaredSum = 0;
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      AvgVelocity[dim] = 0.0;
-
-    for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++) {
-      Temp = LevelArray[l];
-      while (Temp != NULL) {
-        /* Zero under subgrid field */
-
-        if (FirstLoop == 1) {
-          Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-          Temp2 = LevelArray[l + 1];
-          while (Temp2 != NULL) {
-            Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
-            Temp2 = Temp2->NextGridThisLevel;
-          }
-        }
-
-        /* Sum enclosed mass in this grid */
-
-        if (Temp->GridData->GetEnclosedMass(star_pos, Radius, MassEnclosed, Metallicity,
-                                            ColdGasMass, AvgVelocity, OneOverRSquaredSum) == FAIL) {
-          ENZO_FAIL("Error in GetEnclosedMass.");
-        }
-
-        Temp = Temp->NextGridThisLevel;
-
-      }  // END: Grids
-
-      if (l == MAX_DEPTH_OF_HIERARCHY - 1)
-        FirstLoop = 0;
-
-    }  // END: level
-
-    Real sum_buf[7] = {Metallicity,    MassEnclosed,   ColdGasMass,   OneOverRSquaredSum,
-                       AvgVelocity[0], AvgVelocity[1], AvgVelocity[2]};
-    CommunicationAllSumValues(sum_buf, 7);
-    Metallicity = sum_buf[0];
-    MassEnclosed = sum_buf[1];
-    ColdGasMass = sum_buf[2];
-    OneOverRSquaredSum = sum_buf[3];
-    AvgVelocity[0] = sum_buf[4];
-    AvgVelocity[1] = sum_buf[5];
-    AvgVelocity[2] = sum_buf[6];
-
-    if (MassEnclosed == 0) {
+  for (std::size_t i = 0; i < n; ++i) {
+    const double m_enc = hists[i].mass_msun[0];
+    if (!(m_enc > 0.0)) {
       ENZO_FAIL("CSP: MassEnclosed = 0; something is wrong!\n");
     }
-
-    Metallicity /= MassEnclosed;
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      AvgVelocity[dim] /= MassEnclosed;
-
-    //  fprintf(stdout, "CSP: MassEnclosed, OneOverRSquaredSum = %g %g \n",
-    //	  MassEnclosed, OneOverRSquaredSum);
+    const double sub = accreted_masses_out[i] / m_enc;
+    if (sub < 0.0) {
+      ENZO_FAIL("CSP: parameters (most likely MBHAccretionRadius) set wrongly.\n");
+    }
+    subtractions_out[i] = sub;
   }
-
-  /* here Subtraction is the mass ratio of 
-     accreted mass (thus, to-be-subtracted mass) to total mass in the sphere */
-
-  Subtraction = (double)(AccretedMass) / (double)(MassEnclosed);
-
-  if (Subtraction < 0) {
-    ENZO_FAIL("CSP: parameters (most likely MBHAccretionRadius) set wrongly.\n");
-  }
-
-#ifdef SUBTRACTION_UNIFORM
-  /* find negative Subtraction so the mass can be uniformly subtracted out of the sphere;
-     here Subtraction is the density that should be subtracted.
-     if one wants to use this, change Grid_SAMFS.C accordingly. */
-
-  Subtraction =
-      -AccretedMass * SolarMass / (4 * pi / 3.0 * pow(Radius * LengthUnits, 3)) / DensityUnits;
-#endif
-
-  //  fprintf(stdout, "CSP: mdot = %g, Subtraction=%g, Radius=%g\n", mdot, Subtraction, Radius);
-  //  fprintf(stdout, "CSP: star - old_mass = %lf  ->  new_mass = %lf\n", star_mass - AccretedMass, star_mass);
-
   return SUCCESS;
 }

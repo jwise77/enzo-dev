@@ -1,18 +1,8 @@
 /***********************************************************************
 /
-/  CREATES STAR PARTICLES FROM EXISTING PARTICLES
-/
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1:
-/
-/  NOTES:  negative types mark particles that have just been before 
-/          and not been converted into a star particle.
+/  CREATES ACTIVE STAR RECORDS FROM EXISTING RESTART PARTICLES
 /
 ************************************************************************/
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -21,76 +11,8 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
-#include "phys_constants.h"
-
-void InsertStarAfter(Star *&Node, Star *&NewNode);
-
-#define RESET_BH_LIFETIMES
-#define NO_RESET_MBH_MASS  //#####
+#include "particles/RankStarTable.h"
 
 int grid::FindAllStarParticles(int level) {
-  if (MyProcessorNumber != ProcessorNumber)
-    return SUCCESS;
-
-  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-  if (NumberOfParticles == 0)
-    return SUCCESS;
-
-  int i;
-  Real LifetimeFactor;
-  Star *NewStar;
-
-  /* Read only active star particles.  Unborn stars will be read later
-     in grid::FindNewStarParticles. */
-
-  for (i = 0; i < NumberOfParticles; i++) {
-    //StarType = abs(ParticleType[i]);
-    if (ParticleType[i] == PARTICLE_TYPE_SINGLE_STAR ||
-        ParticleType[i] == PARTICLE_TYPE_BLACK_HOLE || ParticleType[i] == PARTICLE_TYPE_CLUSTER ||
-        ParticleType[i] == PARTICLE_TYPE_COLOR_STAR || ParticleType[i] == PARTICLE_TYPE_MBH ||
-        ParticleType[i] == PARTICLE_TYPE_SIMPLE_SOURCE ||
-        (StarParticleRadiativeFeedback == TRUE && ParticleType[i] == PARTICLE_TYPE_STAR)) {
-      if (ParticleType[i] == PARTICLE_TYPE_STAR && UseMagneticSupernovaFeedback == 0)
-        LifetimeFactor = 12.0;
-      else
-        LifetimeFactor = 1.0;
-
-      if (this->Time >= ParticleAttribute[0][i] &&
-          this->Time <= ParticleAttribute[0][i] + LifetimeFactor * ParticleAttribute[1][i]) {
-#ifdef RESET_BH_LIFETIMES  // Make BH lifetimes "infinite"
-        if (ParticleType[i] == PARTICLE_TYPE_BLACK_HOLE && ParticleAttribute[1][i] < 1)
-          ParticleAttribute[1][i] = huge_number;
-#endif /* RESET_BH_LIFETIMES */
-
-#ifdef RESET_MBH_MASS  // Edit MBH Mass; only for test purpose
-        Real MassConversion, DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-        GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-                 this->Time);
-
-        double dx = LengthUnits * this->CellWidth[0][0];
-        MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
-
-        if (ParticleType[i] == PARTICLE_TYPE_MBH)
-          ParticleMass[i] = 1.0e5 / MassConversion;
-#endif /* RESET_MBH_MASS */
-
-        NewStar = new Star(this, i, level);
-        InsertStarAfter(Stars, NewStar);
-        NumberOfStars++;
-
-        /* For MBHFeedback = 2 to 5 (FeedbackFlag=MBH_JETS), you need
-	   the angular momentum; if no file to read in, assume zero
-	   angular momentum accreted so far.  -Ji-hoon Kim, Nov.2009 */
-
-        if ((MBHFeedback >= 2 && MBHFeedback <= 5) && ParticleType[i] == PARTICLE_TYPE_MBH) {
-          NewStar->AssignAccretedAngularMomentum();
-          enzo::print("MBH particle info (for MBHFeedback=2 to 5, check angular momentum): \n");
-          NewStar->PrintInfo();
-        }
-      }  // ENDIF during lifetime
-    }  // ENDIF star
-  }  // ENDFOR particles
-
-  return SUCCESS;
+  return enzo::particles::RankStarTable::instance().enroll_grid_restart_stars(this, level);
 }

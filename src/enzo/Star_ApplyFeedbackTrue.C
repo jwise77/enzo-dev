@@ -23,24 +23,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-bool Star::ApplyFeedbackTrue(Real dt) {
-  bool result = true;
-  bool *rules;
-  int i;
-
-  const int NumberOfRules = 3;
-
-  rules = new bool[NumberOfRules];
-
-  rules[0] = !(FeedbackFlag == NO_FEEDBACK);
-  rules[1] = !(FeedbackFlag == STROEMGREN && RadiativeTransfer);
-  //rules[2] = !(FeedbackFlag == CONT_SUPERNOVA && dt <= 0);
-  rules[2] = true;
-
-  for (i = 0; i < NumberOfRules; i++)
-    result &= rules[i];
-
-  delete[] rules;
-
-  return result;
+bool Star::ApplyFeedbackTrue([[maybe_unused]] Real dt) {
+  const bool rule0 = (FeedbackFlag != NO_FEEDBACK);
+  const bool rule1 = !(FeedbackFlag == STROEMGREN && RadiativeTransfer);
+  return rule0 && rule1;
 }

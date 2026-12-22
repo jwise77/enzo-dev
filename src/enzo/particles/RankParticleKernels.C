@@ -1353,7 +1353,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
   }
 
   // Globally identical eligibility checks across all MPI ranks (Learned Review Rule #10).
-  if (EnabledActiveParticlesCount > 0 || PopIIISupernovaMustRefine == TRUE) {
+  if (EnabledActiveParticlesCount > 0) {
     return false;
   }
 

@@ -1198,7 +1198,7 @@ void test_2d_ngp_mrp4_and_star_edge_cases() {
     CHECK(std::abs(g2d.GetParticleVelocityHost(1)[0] - Real(-0.1)) < kTol);
   }
 
-  // 2) MRP Mode 4 (antirule + and_flag) & PopIIISupernovaMustRefine fallback
+  // 2) MRP Mode 4 (antirule + and_flag)
   store.shutdown();
   int dims3[3] = {6 + 2 * ngh, 6 + 2 * ngh, 6 + 2 * ngh};
   grid g3;
@@ -1219,10 +1219,6 @@ void test_2d_ngp_mrp4_and_star_edge_cases() {
   larr3[0] = &le3;
   store.initialize(3, NumberOfParticleAttributes);
   store.ingest_hierarchy(larr3, 0);
-
-  PopIIISupernovaMustRefine = TRUE;
-  CHECK(!enzo::particles::DepositRankParticleFlaggingLevel(larr3, 0, 0, 1, true));
-  PopIIISupernovaMustRefine = FALSE;
 
   const int saved_mrp_create = MustRefineParticlesCreateParticles;
   const int saved_mrp_lvl = MustRefineParticlesRefineToLevel;

@@ -47,6 +47,7 @@
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
 
 int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 
@@ -1430,8 +1431,11 @@ class RankParticleRebinAccess {
 
     // Pack <1% off-rank particles and exchange in ONE single MPI-3 SparseExchangeNBX hop.
     std::vector<ParticleWirePOD> recv_wire;
+    std::vector<std::pair<PINT, int>> outgoing_special_to_proc;
+    bool did_particle_nbx = false;
 #ifdef USE_MPI
     if (!keep_local_on_static && NumberOfProcessors > 1) {
+      did_particle_nbx = true;
       std::map<int, std::vector<ParticleWirePOD>> peer_sends;
       if (remote_send_cnt > 0) {
         if (state.ran_on_device && !enzo::target::unified_memory_compiled()) {
@@ -1558,6 +1562,14 @@ class RankParticleRebinAccess {
 
       // Collect per-source-rank buckets and flatten in ascending src_rank order so NBX
       // MPI_ANY_SOURCE arrival jitter NEVER perturbs bitwise particle ordering!
+      for (const auto &kv : peer_sends) {
+        const int dst_proc = kv.first;
+        for (const ParticleWirePOD &w : kv.second) {
+          if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
+            outgoing_special_to_proc.emplace_back(w.id, dst_proc);
+          }
+        }
+      }
       std::map<int, std::vector<ParticleWirePOD>> recv_by_src;
       enzo::mpi::SparseExchangeNBX<ParticleWirePOD>(
           peer_sends, enzo::mpi::Tag::kParticleRebinNbx, MPI_COMM_WORLD,
@@ -2154,6 +2166,9 @@ class RankParticleRebinAccess {
       }
     }
 
+    RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl, outgoing_special_to_proc,
+                                                     did_particle_nbx);
+
     if (!keep_local_on_static && sync_remote_counts && num_loc_grids_table > 0) {
       sync_remote_grid_counts_impl(state.grid_ptrs.data(), nullptr, num_loc_grids_table);
     }
@@ -2217,6 +2232,7 @@ class RankParticleRebinAccess {
     const int ndim = store.rank_ndim_;
     const int nattr = store.num_attrs_;
 
+    std::vector<std::pair<PINT, int>> lb_outgoing_special;
 #ifdef USE_MPI
     std::map<int, std::vector<ParticleWirePOD>> peer_sends;
     for (int i = 0; i < NumberOfGrids; ++i) {
@@ -2254,6 +2270,14 @@ class RankParticleRebinAccess {
       }
     }
 
+    for (const auto &kv : peer_sends) {
+      const int dst_proc = kv.first;
+      for (const ParticleWirePOD &w : kv.second) {
+        if (w.id >= 0 && w.id != INT_UNDEFINED && is_special_indexed_particle_type(w.type)) {
+          lb_outgoing_special.emplace_back(w.id, dst_proc);
+        }
+      }
+    }
     std::map<int, std::vector<ParticleWirePOD>> recv_by_grid;
     enzo::mpi::SparseExchangeNBX<ParticleWirePOD>(
         peer_sends, enzo::mpi::Tag::kParticleLoadBalanceNbx, MPI_COMM_WORLD,
@@ -2554,6 +2578,25 @@ class RankParticleRebinAccess {
           gp->SetStoreGridLevel(store.grid_geom_[static_cast<std::size_t>(g)].level);
           store.bind_single_grid_view(g);
         }
+      }
+    }
+
+    // Stamp updated grid ProcessorNumber on moved grids temporarily so RankStarTable knows
+    // the post-move local grid set, then restore if caller updates ProcessorNumber afterward.
+    std::vector<int> saved_procs(static_cast<std::size_t>(NumberOfGrids), 0);
+    for (int i = 0; i < NumberOfGrids; ++i) {
+      grid *gp = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
+      if (gp != nullptr) {
+        saved_procs[static_cast<std::size_t>(i)] = gp->ReturnProcessorNumber();
+        gp->SetProcessorNumber(NewProcessorNumber[i]);
+      }
+    }
+    RankStarTable::instance().migrate_with_particles(nullptr, target_lvl, lb_outgoing_special,
+                                                     NumberOfProcessors > 1);
+    for (int i = 0; i < NumberOfGrids; ++i) {
+      grid *gp = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
+      if (gp != nullptr) {
+        gp->SetProcessorNumber(saved_procs[static_cast<std::size_t>(i)]);
       }
     }
 

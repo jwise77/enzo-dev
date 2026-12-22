@@ -2555,10 +2555,6 @@ The parameters below are considered in ``StarParticleCreation`` method 3.
     Slope of the Salpeter (high-mass) portion of the Pop III IMF.  Default: -1.3
 ``PopIIIInitialMassFunctionCalls`` (internal) 
     Number of times a Pop III mass has been drawn from the IMF.  Used for restarts and reproducibility.  Default: 0
-``PopIIISupernovaMustRefine`` (external)
-    When turned on, the region around a star about to go supernova is refined to the maximum AMR level.  Experimental.  Default: 0
-``PopIIISupernovaMustRefineResolution`` (external)
-    Used with PopIIISupernovaMustRefine.  Minimum number of cells across the blastwave.  Default: 32
 ``PopIIIHeliumIonization`` (external)
     When turned on, Pop III stars will emit helium singly- and doubly-ionizing radiation.  Default: 0
 ``PopIIIColorDensityThreshold`` (external)

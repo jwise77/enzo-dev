@@ -1,26 +1,12 @@
 /***********************************************************************
 /
-/  RECALIBRATE MBH FEEDBACK THERMAL RADIUS WHEN REQUESTED
-/
-/  written by: Ji-hoon Kim
-/  date:       January, 2010
-/  modified1: 
-/
-/  PURPOSE: This routine is implemented to apply MBH thermal feedback 
-/           always to a constant mass, not to a constant volume.
-/           Invoked when MBHFeedbackThermalRadius < 0. Enlarge Radius 
-/           so that the thermal feedback affects the sphere enclosing 
-/           a constant mass: n_ISM * 4pi/3 * (-MBHFeedbackThemralRadius)^3
-/           assuming n_ISM = 1 Ms/pc^3 = 40.4 /cm^3
+/  RECALIBRATE MBH FEEDBACK THERMAL RADIUS VIA GatherMultiGridRadialShells
 /
 ************************************************************************/
-#ifdef USE_MPI
-#include "mpi.h"
-#endif /* USE_MPI */
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <cmath>
+#include <vector>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,139 +18,109 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-#include "CommunicationUtilities.h"
+#include "StarParticleData.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/HierarchyAABBIndex.h"
 #include "phys_constants.h"
 
-int RecalibrateMBHFeedbackThermalRadius(FLOAT star_pos[], LevelHierarchyEntry *LevelArray[],
-                                        int level, Real &Radius, double &EjectaDensity,
-                                        double &EjectaMetalDensity, double &EjectaThermalEnergy) {
-  Real AvgVelocity[MAX_DIMENSION], MassEnclosed = 0, Metallicity = 0, ColdGasMass = 0;
-  Real OneOverRSquaredSum, initialRadius;
-  int l, dim, FirstLoop = TRUE, MBHFeedbackThermalRadiusTooSmall;
-  LevelHierarchyEntry *Temp, *Temp2;
-  FLOAT Time;
+int RecalibrateMBHFeedbackThermalRadiusBatch(
+    LevelHierarchyEntry *LevelArray[], int level, const std::vector<int> &star_indices,
+    std::vector<Real> &radii, std::vector<double> &ejecta_dens,
+    std::vector<double> &ejecta_metal_dens, std::vector<double> &ejecta_thermal_energy,
+    const std::vector<PINT> &ids, const std::vector<Coord> &pos_xyz) {
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+  const Real dx = static_cast<Real>(aabb.level_cell_width(level));
+  const int max_pop = std::max(0, aabb.max_populated_level());
+  const double target_mass =
+      (4.0 * pi / 3.0) * std::pow(static_cast<double>(-MBHFeedbackThermalRadius), 3.0);
 
-  /* This routine is invoked only when MBHFeedbackThermalRadius < 0 */
+  const std::size_t n = star_indices.size();
+  std::vector<Real> init_r = radii;
+  std::vector<double> cum_mass(n, 0.0);
+  std::vector<double> cum_inv_r2(n, 0.0);
+  std::vector<std::uint8_t> done(n, (MBHFeedback != 1 || MBHFeedbackThermalRadius >= 0) ? 1U : 0U);
 
-  if (MBHFeedback != 1 || MBHFeedbackThermalRadius >= 0)
-    return SUCCESS;
-
-  //  printf("RecalibrateMFTR: MyProcNum = %" ISYM ", star_pos[] = %g, %g, %g\n",
-  //	 MyProcessorNumber, star_pos[0], star_pos[1], star_pos[2]);
-
-  /* Set the units. */
-
-  Temp = LevelArray[level];
-  Time = Temp->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-
-  /* Get cell width */
-
-  int Rank, Dims[MAX_DIMENSION];
-  Real CellWidth;
-  FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
-  LevelArray[level]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
-  CellWidth = (RightEdge[0] - LeftEdge[0]) / (Dims[0] - 2 * NumberOfGhostZones);
-
-  for (dim = 0; dim < MAX_DIMENSION; dim++)
-    AvgVelocity[dim] = 0.0;
-
-  /***********************************************************************
-                           RECALIBRATE THE RADIUS
-  ***********************************************************************/
-
-  initialRadius = Radius;
-
-  MBHFeedbackThermalRadiusTooSmall = (MBHFeedbackThermalRadius < 0);
-
-  while (MBHFeedbackThermalRadiusTooSmall) {
-    Radius += CellWidth;
-    MassEnclosed = 0;
-    Metallicity = 0;
-    ColdGasMass = 0;
-    OneOverRSquaredSum = 0;
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      AvgVelocity[dim] = 0.0;
-    for (l = 0; l < MAX_DEPTH_OF_HIERARCHY; l++) {
-      Temp = LevelArray[l];
-      while (Temp != NULL) {
-        /* Zero under subgrid field */
-
-        if (FirstLoop == 1) {
-          Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-          Temp2 = LevelArray[l + 1];
-          while (Temp2 != NULL) {
-            Temp->GridData->ZeroSolutionUnderSubgrid(Temp2->GridData, ZERO_UNDER_SUBGRID_FIELD);
-            Temp2 = Temp2->NextGridThisLevel;
-          }
-        }
-
-        /* Sum enclosed mass in this grid */
-
-        if (Temp->GridData->GetEnclosedMass(star_pos, Radius, MassEnclosed, Metallicity,
-                                            ColdGasMass, AvgVelocity, OneOverRSquaredSum) == FAIL) {
-          ENZO_FAIL("Error in GetEnclosedMass.");
-        }
-
-        Temp = Temp->NextGridThisLevel;
-
-      }  // END: Grids
-
-      if (l == MAX_DEPTH_OF_HIERARCHY - 1)
-        FirstLoop = 0;
-
-    }  // END: level
-
-    Real sum_buf[7] = {Metallicity,    MassEnclosed,   ColdGasMass,   OneOverRSquaredSum,
-                       AvgVelocity[0], AvgVelocity[1], AvgVelocity[2]};
-    CommunicationAllSumValues(sum_buf, 7);
-    Metallicity = sum_buf[0];
-    MassEnclosed = sum_buf[1];
-    ColdGasMass = sum_buf[2];
-    OneOverRSquaredSum = sum_buf[3];
-    AvgVelocity[0] = sum_buf[4];
-    AvgVelocity[1] = sum_buf[5];
-    AvgVelocity[2] = sum_buf[6];
-
-    if (MassEnclosed == 0) {
-      ENZO_FAIL("RecalibrateMFTR: MassEnclosed = 0, something is wrong!\n");
+  for (int pass = 0; pass < 8; ++pass) {
+    std::vector<enzo::particles::RadialShellRequest> reqs;
+    std::vector<std::size_t> req_owner;
+    for (std::size_t i = 0; i < n; ++i) {
+      if (done[i] != 0U) {
+        continue;
+      }
+      enzo::particles::RadialShellRequest q{};
+      q.source_id = ids[i];
+      for (int d = 0; d < 3; ++d) {
+        q.pos[d] = pos_xyz[3 * i + static_cast<std::size_t>(d)];
+      }
+      q.min_level = 0;
+      q.max_level = max_pop;
+      q.num_bins = enzo::particles::kMaxRadialBins;
+      const Real base_r = (pass == 0) ? static_cast<Real>(0) : radii[i];
+      q.bin_edges[0] = base_r;
+      for (int b = 1; b <= q.num_bins; ++b) {
+        q.bin_edges[b] = radii[i] + static_cast<Real>(b) * dx;
+      }
+      reqs.push_back(q);
+      req_owner.push_back(i);
     }
 
-    Metallicity /= MassEnclosed;
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      AvgVelocity[dim] /= MassEnclosed;
+    std::vector<enzo::particles::RadialShellHistogram> hists;
+    if (enzo::particles::GatherMultiGridRadialShells(LevelArray, 0, reqs, hists) == FAIL) {
+      return FAIL;
+    }
 
-    MBHFeedbackThermalRadiusTooSmall =
-        (MassEnclosed < 4 * pi / 3.0 * pow(-MBHFeedbackThermalRadius, 3));
+    int local_pending = 0;
+    for (std::size_t qi = 0; qi < reqs.size(); ++qi) {
+      const std::size_t i = req_owner[qi];
+      const auto &q = reqs[qi];
+      const auto &h = hists[qi];
+      for (int b = 0; b < q.num_bins; ++b) {
+        cum_mass[i] += h.mass_msun[b];
+        cum_inv_r2[i] += h.inv_r2_sum[b];
+        radii[i] = q.bin_edges[b + 1];
+        if (!(cum_mass[i] > 0.0)) {
+          ENZO_FAIL("RecalibrateMFTR: MassEnclosed = 0, something is wrong!\n");
+        }
+        if (cum_mass[i] >= target_mass) {
+          done[i] = 1U;
+          break;
+        }
+      }
+      if (done[i] == 0U) {
+        local_pending = 1;
+      }
+    }
 
-    //    fprintf(stdout, "RecalibrateMFTR: MassEnclosed = %g, MassEnclosedTarget = %g, Radius = %g\n",
-    //	    MassEnclosed, 4*pi/3.0*pow(-MBHFeedbackThermalRadius, 3), Radius);
+    int global_pending = local_pending;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_pending, &global_pending, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    if (global_pending == 0) {
+      break;
+    }
+  }
 
-  }  // ENDWHILE (too little mass)
-
-  /* Reduce EjectaDensity */
-
-  EjectaDensity *= pow(initialRadius / Radius, 3);
-  EjectaMetalDensity *= pow(initialRadius / Radius, 3);
-
-  /* Find EjectaThermalEnergy in a new expanded Radius; 
-     check Grid_AddFeedbackSphere for different options */
-
-  EjectaThermalEnergy *= pow(initialRadius / Radius, 3);
-
+  for (std::size_t i = 0; i < n; ++i) {
+    if (MBHFeedback == 1 && MBHFeedbackThermalRadius < 0 && radii[i] > static_cast<Real>(0)) {
+      const double scale3 =
+          std::pow(static_cast<double>(init_r[i]) / static_cast<double>(radii[i]), 3.0);
+      ejecta_dens[i] *= scale3;
+      ejecta_metal_dens[i] *= scale3;
+      ejecta_thermal_energy[i] *= scale3;
 #ifdef USE_ONE_OVER_RSQUARED
-  EjectaThermalEnergy *= pow(initialRadius / Radius, 3) / OneOverRSquaredSum;
+      if (cum_inv_r2[i] > 0.0) {
+        ejecta_thermal_energy[i] *= scale3 / cum_inv_r2[i];
+      }
 #endif
-
 #ifdef CONSTANT_SPECIFIC
-  EjectaThermalEnergy *= 4 * pi / 3.0 * pow(-MBHFeedbackThermalRadius, 3) / MassEnclosed;
+      if (cum_mass[i] > 0.0) {
+        ejecta_thermal_energy[i] *= target_mass / cum_mass[i];
+      }
 #endif
-
-  //  fprintf(stdout, "RecalibrateMFTR: OneOverRSquaredSum = %g\n", OneOverRSquaredSum);
-  //  fprintf(stdout, "RecalibrateMFTR: Radius = %g -> %g, EjectaThermalEnergy = %g -> %g, MassEnclosed = %g SolarMass\n",
-  //	  initialRadius, Radius, EjectaThermalEnergy/pow(initialRadius/Radius,3),
-  //	  EjectaThermalEnergy, MassEnclosed);
-
+    }
+  }
   return SUCCESS;
 }

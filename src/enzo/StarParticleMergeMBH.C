@@ -1,25 +1,16 @@
 /***********************************************************************
 /
-/  MERGES MBH PARTICLES THAT ARE CLOSE ENOUGH
-/
-/  written by: Ji-hoon Kim (Heavily adopted from StarParticleMergeNew.C)
-/  date:       July, 2009
-/  modified1:
-/
-/  NOTES:
-/  (March 2009) For now, we will retain the old and inefficient O(N^2)
-/  method of finding new star particle neighbors and merging.  In a
-/  later revision, we should use FOF or HOP or something else to merge
-/  star particles.
+/  MERGES BOUND MBH PAIRS VIA DistributedSphereEngine
 /
 ************************************************************************/
 
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+
+#include <cmath>
+#include <vector>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,124 +19,116 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/RankStarTable.h"
 #include "phys_constants.h"
-#include "particles/RankParticleStore.h"
 
-Star *PopStar(Star *&Node);
-void InsertStarAfter(Star *&Node, Star *&NewNode);
-void DeleteStar(Star *&Node);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
-  Star *ThisStar, *OtherStar, *MoveStar, *LastStar;
-  Real rmerge2;
-  double vcirc2;
-  FLOAT TimeNow = 0.0;
-  int level;
-  bool MBH_Exists = false;
-  bool any_modified = false;
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], [[maybe_unused]] Star *&AllStars) {
+  auto &table = enzo::particles::RankStarTable::instance();
 
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
-    if (ThisStar->ReturnType() == MBH) {
-      MBH_Exists = true;
+  FLOAT TimeNow = static_cast<FLOAT>(0.0);
+  int finest_level = 0;
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    if (LevelArray[l] != NULL && LevelArray[l]->GridData != NULL) {
+      TimeNow = LevelArray[l]->GridData->ReturnTime();
+      finest_level = l;
       break;
     }
-
-  if (!MBH_Exists) {
-    return SUCCESS;
   }
 
-  /* Get the time at the finest level */
-
-  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level >= 0; level--)
-    if (LevelArray[level] != NULL) {
-      TimeNow = LevelArray[level]->GridData->ReturnTime();
-      break;
-    }
-
-  /* Set the units. */
-
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, TimeNow);
 
-  /* Merge multiple MBH particles within r_merge */
-
-  rmerge2 = powf(MBHCombineRadius * pc_cm / LengthUnits, 2.0f);
-
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-    if (ThisStar->ReturnType() != MBH || ThisStar->IsUnborn() || ThisStar->MarkedToDelete())
+  const Real r_mbh = MBHCombineRadius * static_cast<Real>(pc_cm) / LengthUnits;
+  std::vector<enzo::particles::MergeCandidatePOD> cands;
+  for (const auto &r : table.records()) {
+    if (r.type != MBH) {
       continue;
-    for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
-      if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
-        ENZO_VFAIL("{} -- merging duplicate particle??\n", ThisStar->ReturnID())
-      }
-
-      /* To merge two MBH particles you should satisfy 3 conditions 
-         (1) the same types 
-         (2) separation less than MBHCombineRadius 
-         (3) relative velocity less than the circular velocity */
-
-      /* Find the circular velocity using reduced mass dynamics, in code velocity unit */
-      vcirc2 = GravConst * (ThisStar->ReturnMass() + OtherStar->ReturnMass()) * SolarMass /
-               ThisStar->Separation(OtherStar) / LengthUnits / (VelocityUnits * VelocityUnits);
-
-      /*
-      printf("Merging stars candidates: %" ISYM " (%g, %g, %g) and %" ISYM " (%g, %g, %g)\n", 
-	     ThisStar->ReturnID(), ThisStar->ReturnPosition()[0], ThisStar->ReturnPosition()[1], ThisStar->ReturnPosition()[2],
-	     OtherStar->ReturnID(), OtherStar->ReturnPosition()[0], OtherStar->ReturnPosition()[0], OtherStar->ReturnPosition()[0]);
-      printf("Merging stars candidates: mergableMBH = %" ISYM ", Separation2 = %g, rmerge2 = %g, RelVel2 = %g, vcirc2 = %g \n", 
-	     ThisStar->MergableMBH(OtherStar), ThisStar->Separation2(OtherStar), rmerge2,
-	     ThisStar->RelativeVelocity2(OtherStar), vcirc2);
-      */
-
-      if (ThisStar->MergableMBH(OtherStar) == 1 && ThisStar->Separation2(OtherStar) < rmerge2 &&
-          ThisStar->RelativeVelocity2(OtherStar) < vcirc2) {
-        ThisStar->Merge(OtherStar);
-        OtherStar->MarkForDeletion(
-            ThisStar->ReturnID(),
-            static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedMBH));
-        any_modified = true;
-
-        enzo::print("Merging stars {} and {}\n", ThisStar->ReturnID(), OtherStar->ReturnID());
-        enzo::print(
-            "Merging stars candidates: mergableMBH = {}, Separation2 = {:g}, rmerge2 = {:g}, "
-            "RelVel2 = {:g}, vcirc2 = {:g} \n",
-            ThisStar->MergableMBH(OtherStar), ThisStar->Separation2(OtherStar), rmerge2,
-            ThisStar->RelativeVelocity2(OtherStar), vcirc2);
-      }
-
-    }  // ENDFOR OtherStar
-  }  // ENDFOR ThisStar
-
-  /* Delete all marked star particles and their associated normal
-     particles */
-
-  ThisStar = AllStars;
-  AllStars = NULL;
-  LastStar = NULL;
-  while (ThisStar) {
-    MoveStar = PopStar(ThisStar);  // ThisStar becomes the next star in PopStar()
-    if (MoveStar->MarkedToDelete()) {
-      MoveStar->DeleteCopyInGrid();
-      MoveStar->DisableParticle(LevelArray);  // convert to a massless particle
-      DeleteStar(MoveStar);
-    } else {
-      // Re-insert at the end of the list to keep the ordering the
-      // same
-      if (LastStar == NULL)
-        InsertStarAfter(AllStars, MoveStar);
-      else
-        InsertStarAfter(LastStar, MoveStar);
-      LastStar = MoveStar;
     }
-  }  // ENDWHILE
-
-  if (any_modified) {
-    enzo::stars::InvalidateStarCache();
+    enzo::particles::MergeCandidatePOD c{};
+    c.id = r.id;
+    for (int d = 0; d < 3; ++d) {
+      c.pos[d] = r.pos[d];
+      c.vel[d] = r.vel[d];
+      c.accreted_angmom[d] = r.accreted_angmom[d];
+    }
+    c.mass = r.mass_msun;
+    c.metallicity = r.metallicity;
+    c.delta_mass = r.delta_mass_msun;
+    c.last_accretion_rate = r.last_accretion_rate;
+    c.not_ejected_mass = r.not_ejected_mass_msun;
+    c.search_radius = r_mbh;
+    c.type = r.type;
+    c.level = r.level;
+    c.home_rank = MyProcessorNumber;
+    c.is_unborn = 0U;
+    cands.push_back(c);
   }
 
-  return SUCCESS;
+  enzo::particles::MergeRuleParams params{};
+  params.kind = enzo::particles::MergeRuleKind::kMbhBoundPair;
+  params.base_merge_radius = r_mbh;
+  params.grav_vcirc_prefactor = (GravConst * SolarMass) / (static_cast<double>(LengthUnits) *
+                                                           static_cast<double>(VelocityUnits) *
+                                                           static_cast<double>(VelocityUnits));
+  params.min_level = 0;
+  params.max_level = finest_level;
+  params.periodic_wrap = (StarOverlapMode == 0);
+
+  std::vector<enzo::particles::MergedSurvivorUpdate> survivors;
+  std::vector<enzo::particles::MergedLoserOutcome> losers;
+  if (enzo::particles::MergeClusteredCandidates(LevelArray, cands, params, survivors, losers) ==
+      FAIL) {
+    return FAIL;
+  }
+
+  for (const auto &upd : survivors) {
+    const int idx = table.find_index_by_id(upd.winner_id);
+    if (idx >= 0) {
+      auto &rec = table.mutable_records()[static_cast<std::size_t>(idx)];
+      for (int d = 0; d < 3; ++d) {
+        rec.pos[d] = upd.pos[d];
+        rec.vel[d] = upd.vel[d];
+        rec.accreted_angmom[d] = upd.accreted_angmom[d];
+      }
+      rec.mass_msun = upd.mass;
+      rec.metallicity = upd.metallicity;
+      rec.delta_mass_msun = upd.delta_mass;
+      rec.last_accretion_rate = upd.last_accretion_rate;
+      rec.not_ejected_mass_msun = upd.not_ejected_mass;
+      rec.dirty_to_particle = 1U;
+    }
+  }
+  if (!survivors.empty()) {
+    table.mirror_dirty_to_particle_store();
+  }
+
+  std::vector<enzo::particles::StarRemovalAction> removals;
+  removals.reserve(losers.size());
+  for (const auto &l : losers) {
+    const int idx = table.find_index_by_id(l.loser_id);
+    if (idx >= 0) {
+      const auto &rec = table.records()[static_cast<std::size_t>(idx)];
+      enzo::print("Merging stars {} and {}\n", l.winner_id, l.loser_id);
+      enzo::particles::StarRemovalAction act{};
+      act.id = l.loser_id;
+      act.merged_into_id = l.winner_id;
+      act.death_time = TimeNow;
+      act.pre_death_mass_msun = rec.mass_msun;
+      act.original_type = rec.type;
+      act.reason = enzo::particles::ParticleDeletionReason::kMergedMBH;
+      act.delete_backing_particle = true;
+      removals.push_back(act);
+    }
+  }
+
+  return table.apply_removals_collective(removals, LevelArray, nullptr, 0);
 }

@@ -142,13 +142,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
 
     //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
 
-    this->naccretions = 1;
-    if (this->accretion_rate == NULL) {
-      this->accretion_rate = new Real[naccretions];
-      this->accretion_time = new FLOAT[naccretions];
-    }
-    this->accretion_rate[0] = mdot;
-    this->accretion_time[0] = time;
+    this->SetSingleAccretionSample(time, mdot);
 
     if (mdot > 0.0)
       enzo::print(
@@ -544,15 +538,7 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
     if (density < tiny_number || temperature[index] < 10 || isnan(mdot))
       mdot = 0.0;
 
-    //this->DeltaMass += mdot * (CurrentGrid->dtFixed * TimeUnits);
-
-    this->naccretions = 1;
-    if (this->accretion_rate == NULL) {
-      this->accretion_rate = new Real[naccretions];
-      this->accretion_time = new FLOAT[naccretions];
-    }
-    this->accretion_rate[0] = mdot;
-    this->accretion_time[0] = time;
+    this->SetSingleAccretionSample(time, mdot);
 
     if (mdot > 0.0) {
       enzo::print(stdout,

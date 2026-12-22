@@ -875,9 +875,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "PopIIIMetalCriticalFraction", PopIIIMetalCriticalFraction);
     ret += enzo::read_param(line, "PopIIISupernovaRadius", PopIIISupernovaRadius);
     ret += enzo::read_param(line, "PopIIISupernovaUseColour", PopIIISupernovaUseColour);
-    ret += enzo::read_param(line, "PopIIISupernovaMustRefine", PopIIISupernovaMustRefine);
-    ret += enzo::read_param(line, "PopIIISupernovaMustRefineResolution",
-                            PopIIISupernovaMustRefineResolution);
+    if (enzo::read_param(line, "PopIIISupernovaMustRefine", int_dummy) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefine);
+      ret++;
+    }
+    if (enzo::read_param(line, "PopIIISupernovaMustRefineResolution", int_dummy) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefineResolution);
+      ret++;
+    }
     ret += enzo::read_param(line, "PopIIIHeliumIonization", PopIIIHeliumIonization);
 
     ret += enzo::read_param(line, "PopIIIColorDensityThreshold", PopIIIColorDensityThreshold);
@@ -2048,36 +2053,6 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ENZO_FAIL("CellFlaggingMethod is full; cannot enable particle mass refinement.");
     CellFlaggingMethod[method] = 4;
   }
-
-  /* If we're refining the region around P3 supernovae,
-     MustRefineByParticles must be set.  Check this.  */
-
-  if (PopIIISupernovaMustRefine == TRUE) {
-    bool TurnOnParticleMustRefine = true;
-    for (method = 0; method < MAX_FLAGGING_METHODS; method++)
-      if (CellFlaggingMethod[method] == 8)
-        TurnOnParticleMustRefine = false;
-    if (TurnOnParticleMustRefine) {
-      method = 0;
-      while (method < MAX_FLAGGING_METHODS && CellFlaggingMethod[method] != INT_UNDEFINED)
-        method++;
-      if (method >= MAX_FLAGGING_METHODS)
-        ENZO_FAIL("CellFlaggingMethod is full; cannot enable must-refine particles.");
-      CellFlaggingMethod[method] = 8;
-    }
-
-    /* Check if the must refine level is still at the default.  If so,
-       break because it's zero!  Won't do anything, and the user will
-       be disappointed to find that the simulation didn't refine
-       around the SN. */
-
-    if (MustRefineParticlesRefineToLevel == 0)
-      ENZO_FAIL(
-          "MustRefineParticlesRefineToLevel is still ZERO, and you set"
-          "PopIIISupernovaMustRefine.  Set the level or turn off"
-          "PopIIISupernovaMustRefine.");
-  }  // ENDIF PopIIISupernovaMustRefine
-  //del
 
   if (TracerParticleOn) {
     ParticleTypeInFile = TRUE;

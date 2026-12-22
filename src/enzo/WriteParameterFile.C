@@ -875,9 +875,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "PopIIISupernovaExplosions", PopIIISupernovaExplosions);
   enzo::write_param(fptr, "PopIIISupernovaRadius", PopIIISupernovaRadius);
   enzo::write_param(fptr, "PopIIISupernovaUseColour", PopIIISupernovaUseColour);
-  enzo::write_param(fptr, "PopIIISupernovaMustRefine", PopIIISupernovaMustRefine);
-  enzo::write_param(fptr, "PopIIISupernovaMustRefineResolution",
-                    PopIIISupernovaMustRefineResolution);
 
   enzo::write_param(fptr, "PopIIIColorDensityThreshold", PopIIIColorDensityThreshold);
   enzo::write_param(fptr, "PopIIIColorMass", PopIIIColorMass);

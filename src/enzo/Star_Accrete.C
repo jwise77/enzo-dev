@@ -49,8 +49,8 @@ int Star::Accrete(void) {
   }
 
   //  printf("star::Accrete: old_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass);
-  double old_mass = Mass;
-  Mass += (double)(DeltaMass);
+  double old_mass = static_cast<double>(Mass);
+  Mass = static_cast<Real>(old_mass + static_cast<double>(DeltaMass));
   //  FinalMass += (double)(DeltaMass);
   //  printf("star::Accrete: new_Mass = %lf, DeltaMass = %f\n", Mass, DeltaMass);
 
@@ -65,7 +65,9 @@ int Star::Accrete(void) {
   double ratio1, ratio2;
 
   if (type != MBH && type != BlackHole) {
-    ratio2 = DeltaMass / Mass;
+    ratio2 = (Mass > static_cast<Real>(0))
+                 ? (static_cast<double>(DeltaMass) / static_cast<double>(Mass))
+                 : 0.0;
     ratio1 = 1.0 - ratio2;
     Metallicity = ratio1 * Metallicity + ratio2 * deltaZ;
     deltaZ = 0.0;
@@ -84,13 +86,11 @@ int Star::Accrete(void) {
      because gas mass is added to MBH from many cells with zero net momentum,
      just decrease the particle's velocity accordingly. */
 
-  if (type == MBH) {
-    //    printf("star::Accrete: old_vel[1] = %g\n", vel[1]);
-    vel[0] *= old_mass / Mass;
-    vel[1] *= old_mass / Mass;
-    vel[2] *= old_mass / Mass;
-    //    printf("star::Accrete: old_mass = %lf  ->  Mass = %lf\n", old_mass, Mass);
-    //    printf("star::Accrete: new_vel[1] = %g\n", vel[1]);
+  if (type == MBH && Mass > static_cast<Real>(0)) {
+    const Real v_scale = static_cast<Real>(old_mass / static_cast<double>(Mass));
+    vel[0] *= v_scale;
+    vel[1] *= v_scale;
+    vel[2] *= v_scale;
   }
 
   /* Keep the last accretion_rate for future use */
@@ -105,30 +105,30 @@ int Star::Accrete(void) {
               enzo::full_prec(accretion_time != NULL ? accretion_time[0] : FLOAT(0.0)),
               enzo::full_prec(this_dt), enzo::full_prec(DeltaMass), Mass);
 
-  /* Remove these entries in the accretion table */
+  /* Remove consumed entries from the accretion schedule (0 heap allocs when <= 2 remain). */
 
-  count = 0;
-  naccretions -= n;
-  if (naccretions > 0) {
-    FLOAT *temp_time = new FLOAT[naccretions];
-    Real *temp_rate = new Real[naccretions];
-    for (i = 0; i < naccretions + n; i++)
-      if (accretion_time[i] > time + dt && count < naccretions) {
+  const int total_prev = naccretions;
+  const int remain = total_prev - n;
+  if (remain > 0) {
+    FLOAT stack_t[2];
+    Real stack_r[2];
+    FLOAT *temp_time = (remain <= 2) ? stack_t : new FLOAT[remain];
+    Real *temp_rate = (remain <= 2) ? stack_r : new Real[remain];
+    count = 0;
+    for (i = 0; i < total_prev; i++) {
+      if (accretion_time[i] > time + dt && count < remain) {
         temp_rate[count] = accretion_rate[i];
         temp_time[count] = accretion_time[i];
         count++;
       }
-
-    delete[] accretion_rate;
-    delete[] accretion_time;
-    accretion_rate = temp_rate;
-    accretion_time = temp_time;
+    }
+    SetAccretionSchedule(count, temp_time, temp_rate);
+    if (remain > 2) {
+      delete[] temp_rate;
+      delete[] temp_time;
+    }
   } else {
-    // No more accretion data
-    delete[] accretion_rate;
-    delete[] accretion_time;
-    accretion_rate = NULL;
-    accretion_time = NULL;
+    FreeAccretionSchedule();
   }
 
   return SUCCESS;

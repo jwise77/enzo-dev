@@ -82,7 +82,6 @@ set(ENZO_CORE_SOURCES
     CommunicationCollectParticles.C
     CommunicationInitialize.C
     CommunicationLoadBalanceGrids.C
-    CommunicationMergeStarParticle.C
     CommunicationParallelFFT.C
     CommunicationPartitionGrid.C
     CommunicationReceiveFluxes.C
@@ -90,10 +89,8 @@ set(ENZO_CORE_SOURCES
     CommunicationSendFluxes.C
     CommunicationShareActiveParticles.C
     CommunicationShareGrids.C
-    CommunicationShareStars.C
     CommunicationSyncNumberOfParticles.C
     CommunicationTransferActiveParticles.C
-    CommunicationTransferStarsOpt.C
     CommunicationTranspose.C
     CommunicationUpdateActiveParticleCount.C
     CommunicationUpdateStarParticleCount.C
@@ -235,7 +232,6 @@ set(ENZO_CORE_SOURCES
     FreeRealMem.C
     FreeExpansionInitialize.C
     FreezeRateData.C
-    FriendOfFriend.C
     FSMultiSourceInitialize.C
     FSProb_ComputeOpacityLW.C
     FSProb_constructor.C
@@ -352,7 +348,6 @@ set(ENZO_CORE_SOURCES
     Grid_CalculateJeansMass.C
     Grid_CalculateSmartStarAccretionRate.C
     Grid_CalculateSpecificQuantities.C
-    Grid_ChangeParticleTypeBeforeSN.C
     Grid_CheckForExternalReflections.C
     Grid_CheckForOverlap.C
     Grid_CheckForPossibleOverlap.C
@@ -374,17 +369,14 @@ set(ENZO_CORE_SOURCES
     Grid_CollectActiveParticles.C
     Grid_CollectGridInformation.C
     Grid_CollectParticleMassFlaggingField.C
-    Grid_CollectStars.C
     Grid_CommunicationMoveGrid.C
     Grid_CommunicationMoveGrid1.C
     Grid_CommunicationMoveGrid2.C
     Grid_CommunicationReceiveRegion.C
     Grid_CommunicationSendActiveParticles.C
     Grid_CommunicationSendParticles.C
-    Grid_CommunicationSendStars.C
     Grid_CommunicationSendRegion.C
     Grid_CommunicationTransferActiveParticles.C
-    Grid_CommunicationTransferStarsOpt.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
     Grid_ComputeAccelerationFieldExternal.C
@@ -541,10 +533,8 @@ set(ENZO_CORE_SOURCES
     Grid_KHInitializeGridRamp.C
     Grid_MagneticFieldResetter.C
     Grid_MirrorStarParticles.C
-    Grid_MoveAllStars.C
     Grid_MoveParticlesFOF.C
     Grid_MoveSubgridActiveParticles.C
-    Grid_MoveSubgridStars.C
     Grid_MultiSpeciesHandler.C
     Grid_MustRefineParticlesFlagFromList.C
     Grid_MustRefineParticlesFlagInRegion.C
@@ -644,7 +634,6 @@ set(ENZO_CORE_SOURCES
     Grid_TracerParticleOutputData.C
     Grid_TracerParticleSetVelocity.C
     Grid_TransferSubgridActiveParticles.C
-    Grid_TransferSubgridStars.C
     Grid_TurbulenceSimulationInitialize.C
     Grid_UpdateParticlePosition.C
     Grid_UpdateParticleVelocity.C
@@ -754,7 +743,6 @@ set(ENZO_CORE_SOURCES
     OutputPotentialFieldOnly.C
     OutputSmoothedDarkMatterOnly.C
     P_ColumnFormat.C
-    ParticleMergeRoutines.C
     ParticleSplitter.C
     performance.C
     pgas2d_dual.F
@@ -867,7 +855,6 @@ set(ENZO_CORE_SOURCES
     solve_rate_cool.F90
     SortCompareFunctions.C
     SphericalInfallInitialize.C
-    StarListRoutines.C
     StarParticleAccretion.C
     StarParticleAddFeedback.C
     StarParticleCountOnly.C
@@ -878,7 +865,6 @@ set(ENZO_CORE_SOURCES
     StarParticleMergeNew.C
     StarParticleMergeMBH.C
     StarParticlePopIII_IMFInitialize.C
-    StarParticleSetRefinementLevel.C
     StarParticleSubtractAccretedMass.C
     StarRoutines.C
     Star_Accrete.C
@@ -891,17 +877,12 @@ set(ENZO_CORE_SOURCES
     Star_CalculateMassAccretion.C
     Star_CalculateMassLoss.C
     Star_ComputePhotonRates.C
-    Star_DeleteCopyInGridGlobal.C
-    Star_DeleteParticle.C
-    Star_DisableParticle.C
-    Star_FindFeedbackSphere.C
     Star_HitEndpoint.C
     Star_IsARadiationSource.C
     Star_MirrorToParticle.C
     Star_MultiplyAccretionRate.C
     Star_RemoveMassFromStarAfterFeedback.C
     Star_SetFeedbackFlag.C
-    Star_SphereContained.C
     Star_SubtractAccretedMassFromCell.C
     star_feedback_pn_snia.F
     EnzoSubgridKernels.C
@@ -1025,6 +1006,9 @@ set(ENZO_CORE_SOURCES
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
     particles/RankParticleKernels.C
+    particles/HierarchyAABBIndex.C
+    particles/RankStarTable.C
+    particles/DistributedSphereEngine.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C
@@ -1200,6 +1184,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
     particles/RankParticleKernels.C
+    particles/DistributedSphereEngine.C
 )
 
 if (ENZO_TRANSFER)

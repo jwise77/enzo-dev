@@ -79,7 +79,6 @@ int CommunicationTransferSubgridSpecialObjects(LevelHierarchyEntry *LevelArray[]
                                                TopGridData *MetaData, int level);
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
                                 int MaximumStaticSubgridLevel);
-int CommunicationTransferStars(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
 int CommunicationTransferActiveParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
 int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
                                   bool ParticlesAreLocal, bool SyncNumberOfParticles,
@@ -179,8 +178,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       if (MyProcessorNumber != Temp->GridData->ReturnProcessorNumber()) {
         if (!Temp->GridData->IsStoreBackedParticleSlice()) {
           Temp->GridData->SetNumberOfParticles(0);
+          Temp->GridData->SetNumberOfStars(0);
         }
-        Temp->GridData->SetNumberOfStars(0);
         Temp->GridData->SetNumberOfActiveParticles(0);
       }
 
@@ -217,8 +216,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 #endif
   }
 
-  const bool has_special_objs =
-      (G_TotalNumberOfStars > 0 || NumberOfStarParticles > 0 || EnabledActiveParticlesCount > 0);
+  const bool has_special_objs = (EnabledActiveParticlesCount > 0);
   bool need_moveup_loop = has_special_objs;
 #ifdef TRANSFER
   if (RadiativeTransfer) {
@@ -294,7 +292,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         enzo_omp::ScopedNestedGuard move_guard(1, move_max_t);
         const int nc = mg_counts[0];
         grid **clist = mg_children + mg_offsets[0];
-        mg_parents[0]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
         if (EnabledActiveParticlesCount > 0) {
           mg_parents[0]->MoveAllActiveParticles(nc, clist);
         }
@@ -302,28 +299,26 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         mg_parents[0]->MoveAllPhotonPackages(nc, clist);
 #endif
       } else if (ngroups > 1) {
-        const int move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
-        enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
-        enzo_omp::ParallelExceptionGuard exc_guard;
+        if (EnabledActiveParticlesCount > 0) {
+          const int move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
+          enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
+          enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (move_outer > 1) schedule(dynamic, 1)
 #endif
-        for (int gi = 0; gi < ngroups; gi++) {
-          exc_guard.run([&]() -> int {
-            const int nc = mg_counts[gi];
-            grid **clist = mg_children + mg_offsets[gi];
-            if (mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]) == FAIL) {
-              return FAIL;
-            }
-            if (EnabledActiveParticlesCount > 0 &&
-                mg_parents[gi]->MoveAllActiveParticles(nc, clist) == FAIL) {
-              return FAIL;
-            }
-            return SUCCESS;
-          });
-        }
-        if (exc_guard.check_or_rethrow() == FAIL) {
-          return FAIL;
+          for (int gi = 0; gi < ngroups; gi++) {
+            exc_guard.run([&]() -> int {
+              const int nc = mg_counts[gi];
+              grid **clist = mg_children + mg_offsets[gi];
+              if (mg_parents[gi]->MoveAllActiveParticles(nc, clist) == FAIL) {
+                return FAIL;
+              }
+              return SUCCESS;
+            });
+          }
+          if (exc_guard.check_or_rethrow() == FAIL) {
+            return FAIL;
+          }
         }
 #ifdef TRANSFER
         for (int gi = 0; gi < ngroups; gi++) {
@@ -375,7 +370,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         Temp->GridData->DebugCheck("Before TransferParticles");
         GridPointer[g++] = Temp->GridData;
       }
-      CommunicationTransferStars(GridPointer, grids, MetaData->TopGridDims);
       CommunicationTransferActiveParticles(GridPointer, grids, MetaData->TopGridDims);
       if (level > MaximumStaticSubgridLevel) {
         ParticlesAreLocal = false;
@@ -1063,10 +1057,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
             if (GridHierarchyPointer[j]->GridData->MoveSubgridActiveParticles(child_count, ToGrids,
                                                                               FALSE) == FAIL)
               ENZO_FAIL("Error in grid->MoveSubgridActiveParticles.");
-
-            if (GridHierarchyPointer[j]->GridData->MoveSubgridStars(child_count, ToGrids, FALSE) ==
-                FAIL)
-              ENZO_FAIL("Error in grid->MoveSubgridStars.");
           }
         }
       }

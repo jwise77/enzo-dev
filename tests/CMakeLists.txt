@@ -237,6 +237,10 @@ add_executable(test_acceleration_boundary unit/test_acceleration_boundary.C)
 target_link_libraries(test_acceleration_boundary PRIVATE enzo_lib)
 add_test(NAME test_acceleration_boundary COMMAND test_acceleration_boundary)
 
+add_executable(test_distributed_sphere_engine unit/test_distributed_sphere_engine.C)
+target_link_libraries(test_distributed_sphere_engine PRIVATE enzo_lib)
+add_test(NAME test_distributed_sphere_engine COMMAND test_distributed_sphere_engine)
+
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_rank_particle_kernels_mpi2
@@ -319,6 +323,24 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set_tests_properties(test_acceleration_boundary_mpi2 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
+    add_test(
+        NAME test_distributed_sphere_engine_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_distributed_sphere_engine>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_distributed_sphere_engine_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_distributed_sphere_engine_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_distributed_sphere_engine>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_distributed_sphere_engine_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
 endif()
 
 enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
@@ -362,6 +384,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_rank_particle_rebin_nbx PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rank_particle_kernels PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_acceleration_boundary PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_distributed_sphere_engine PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

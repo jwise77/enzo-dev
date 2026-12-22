@@ -29,11 +29,12 @@
 #define KILL_ALL 2
 
 int Star::HitEndpoint(FLOAT Time) {
-  /* First check if the star's past its lifetime and then check other
-     constrains based on its star type */
+  /* First check if the star's past its active lifetime (unified with
+     enzo::star::ActiveStarEndTime across runtime and checkpoint restart). */
 
   int result = NO_DEATH;
-  if ((Time > this->BirthTime + this->LifeTime) && this->type >= 0)
+  if ((Time > static_cast<FLOAT>(this->BirthTime) + static_cast<FLOAT>(this->LifeTime)) &&
+      this->type >= 0)
     result = KILL_STAR;
   else
     return result;
@@ -46,7 +47,9 @@ int Star::HitEndpoint(FLOAT Time) {
         if (this->FeedbackFlag == DEATH) {
           // Set lifetime so the time of death is exactly now.
           this->LifeTime = Time - this->BirthTime;
-          if (StarParticleTrueDeletion == TRUE && PopIIISupernovaMustRefine == FALSE) {
+          if (StarParticleTrueDeletion == TRUE) {
+            // Preserve true pre-explosion stellar mass (never multiply by tiny_number!)
+            // for <output>.deleted_particles graveyard logging before true deletion.
             this->SetDeletionReason(static_cast<std::uint8_t>(
                 enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
             result = KILL_ALL;

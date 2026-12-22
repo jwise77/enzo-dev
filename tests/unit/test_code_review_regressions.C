@@ -1823,14 +1823,12 @@ void test_round6_regressions() {
     StarClusterHeliumIonization = FALSE;
     MultiSpecies = 2;
     StarClusterIonizingLuminosity = 1.0e46;
-    StarBuffer sb{};
-    sb.type = PopII;
-    sb.Mass = 100.0;
-    sb.FinalMass = 100.0;
-    sb.BirthTime = Real(0.0);
-    sb.LifeTime = Real(1.0);
-    sb.AddedEmissivity = true;
-    Star s(sb);
+    const FLOAT p0[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+    const Real z3[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Star s;
+    s.LoadFromPODFields(nullptr, /*id=*/1, PopII, /*fb_flag=*/0, /*lvl=*/0, /*gid=*/0, p0, z3, z3,
+                        z3, Real(100.0), Real(100.0), Real(0.0), Real(0.0), Real(0.0), Real(1.0),
+                        Real(0.0), Real(0.0), Real(0.0), /*added_emis=*/true, 0, nullptr, nullptr);
     ENZO_TEST_REQUIRE(s.ReturnEmissivityFlag() == true);  // Y-R6-4
     int nbins = 0;
     Real E[MAX_ENERGY_BINS] = {0};

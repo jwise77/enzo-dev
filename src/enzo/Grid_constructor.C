@@ -239,7 +239,6 @@ grid::grid() {
   /* Star particles */
 
   NumberOfStars = 0;
-  Stars = NULL;
   NewStarScanDirty = true;
   StarParticlesDirty = true;
   HasNewParticlesForIndex = false;

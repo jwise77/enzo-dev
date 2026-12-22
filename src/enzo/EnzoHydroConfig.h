@@ -219,6 +219,8 @@ enum class DeprecatedParamId : int {
   kReconstructionMethod7,
   kHydroMethodLegacyNoHydro,
   kMHDCTLegacyProblemType100,
+  kPopIIISupernovaMustRefine,
+  kPopIIISupernovaMustRefineResolution,
   kCount
 };
 
@@ -283,6 +285,12 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
     {DeprecatedParamId::kMHDCTLegacyProblemType100, "ProblemType = 100 (MHD-CT)",
      "Legacy MHD-CT blast problem number collided with StarMakerTestInitialize; remapped to "
      "ProblemType = 500."},
+    {DeprecatedParamId::kPopIIISupernovaMustRefine, "PopIIISupernovaMustRefine",
+     "Removed because pre-supernova particle-type juggling and global metallicity floor "
+     "refinement are superseded by slope refinement (CellFlaggingMethod = 1) and hp-refinement."},
+    {DeprecatedParamId::kPopIIISupernovaMustRefineResolution, "PopIIISupernovaMustRefineResolution",
+     "Removed alongside PopIIISupernovaMustRefine (superseded by slope refinement and "
+     "hp-refinement)."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {

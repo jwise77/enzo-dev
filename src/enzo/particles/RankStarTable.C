@@ -1,0 +1,1126 @@
+/***********************************************************************
+/
+/  PER-MPI-RANK ACTIVE-ONLY STAR TABLE (RankStarTable)
+/
+************************************************************************/
+
+#ifdef USE_MPI
+#include "mpi.h"
+#endif
+
+#include "particles/RankStarTable.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+
+#include "ErrorExceptions.h"
+#include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "TopGridData.h"
+#include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "StarTypeDescriptors.h"
+#include "EnzoLevelPipeline.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiSparseNBX.h"
+#include "phys_constants.h"
+
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+
+namespace enzo::particles {
+
+namespace {
+
+double compute_grid_mass_conversion_msun(grid *g) {
+  if (g == nullptr) {
+    return 1.0;
+  }
+  Real dens_u = static_cast<Real>(1.0);
+  Real len_u = static_cast<Real>(1.0);
+  Real temp_u = static_cast<Real>(1.0);
+  Real time_u = static_cast<Real>(1.0);
+  Real vel_u = static_cast<Real>(1.0);
+  GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, g->ReturnTime());
+  const double dx = static_cast<double>(len_u) * static_cast<double>(g->GetCellWidthSafe(0));
+  const double conv = dx * dx * dx * static_cast<double>(dens_u) / enzo::phys::SolarMass;
+  return (conv > 0.0) ? conv : 1.0;
+}
+
+}  // namespace
+
+RankStarTable &RankStarTable::instance() noexcept {
+  static RankStarTable table;
+  return table;
+}
+
+void RankStarTable::clear() noexcept {
+  for (grid *g : local_grids_) {
+    if (g != nullptr) {
+      g->SetNumberOfStars(0);
+    }
+  }
+  num_local_grids_ = 0;
+  std::fill_n(level_offsets_, MAX_DEPTH_OF_HIERARCHY + 1, 0);
+  grid_offsets_.assign(1, 0);
+  local_grids_.clear();
+  grid_to_local_idx_.clear();
+  records_.clear();
+  overflow_samples_.clear();
+  id_to_idx_.clear();
+  last_merge_checked_next_id_ = -1;
+}
+
+int RankStarTable::find_index_by_id(PINT id) const noexcept {
+  const auto it = id_to_idx_.find(id);
+  return (it != id_to_idx_.end()) ? it->second : -1;
+}
+
+int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
+  if (g == nullptr) {
+    return -1;
+  }
+  const auto it = grid_to_local_idx_.find(g);
+  return (it != grid_to_local_idx_.end()) ? it->second : -1;
+}
+
+void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
+  local_grids_.clear();
+  grid_to_local_idx_.clear();
+  if (LevelArray != nullptr) {
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+        grid *g = cur->GridData;
+        if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber) {
+          const int idx = static_cast<int>(local_grids_.size());
+          local_grids_.push_back(g);
+          grid_to_local_idx_[g] = idx;
+        }
+      }
+    }
+  } else if (RankParticleStore::instance().is_initialized()) {
+    const auto &store_grids = RankParticleStore::instance().local_grids();
+    local_grids_.reserve(store_grids.size());
+    for (grid *g : store_grids) {
+      if (g != nullptr) {
+        const int idx = static_cast<int>(local_grids_.size());
+        local_grids_.push_back(g);
+        grid_to_local_idx_[g] = idx;
+      }
+    }
+  }
+  num_local_grids_ = static_cast<int>(local_grids_.size());
+}
+
+void RankStarTable::set_record_accretion_schedule(StarRecordPOD &rec, int count, const Coord *times,
+                                                  const Real *rates) {
+  const int n = (count > 0 && times != nullptr && rates != nullptr) ? count : 0;
+  rec.naccretions = n;
+  rec.accr_time_inline[0] = static_cast<Coord>(0);
+  rec.accr_time_inline[1] = static_cast<Coord>(0);
+  rec.accr_rate_inline[0] = static_cast<Real>(0);
+  rec.accr_rate_inline[1] = static_cast<Real>(0);
+  if (n <= 2) {
+    rec.accr_overflow_offset = -1;
+    for (int i = 0; i < n; ++i) {
+      rec.accr_time_inline[i] = times[i];
+      rec.accr_rate_inline[i] = rates[i];
+    }
+  } else {
+    rec.accr_time_inline[0] = times[0];
+    rec.accr_time_inline[1] = times[1];
+    rec.accr_rate_inline[0] = rates[0];
+    rec.accr_rate_inline[1] = rates[1];
+    rec.accr_overflow_offset = static_cast<int>(overflow_samples_.size());
+    for (int i = 0; i < n; ++i) {
+      overflow_samples_.push_back(StarAccretionSamplePOD{times[i], rates[i]});
+    }
+  }
+}
+
+void RankStarTable::compact_overflow_pool() {
+  bool any_overflow = false;
+  for (const StarRecordPOD &r : records_) {
+    if (r.naccretions > 2 && r.accr_overflow_offset >= 0) {
+      any_overflow = true;
+      break;
+    }
+  }
+  if (!any_overflow) {
+    overflow_samples_.clear();
+    for (StarRecordPOD &r : records_) {
+      r.accr_overflow_offset = -1;
+    }
+    return;
+  }
+  std::vector<StarAccretionSamplePOD> compacted;
+  compacted.reserve(overflow_samples_.size());
+  for (StarRecordPOD &r : records_) {
+    if (r.naccretions > 2 && r.accr_overflow_offset >= 0 &&
+        r.accr_overflow_offset + r.naccretions <= static_cast<int>(overflow_samples_.size())) {
+      const int new_off = static_cast<int>(compacted.size());
+      for (int i = 0; i < r.naccretions; ++i) {
+        compacted.push_back(
+            overflow_samples_[static_cast<std::size_t>(r.accr_overflow_offset + i)]);
+      }
+      r.accr_overflow_offset = new_off;
+    } else {
+      r.accr_overflow_offset = -1;
+      if (r.naccretions > 2) {
+        r.naccretions = 2;
+      }
+    }
+  }
+  overflow_samples_.swap(compacted);
+}
+
+StarRecordPOD RankStarTable::make_record_from_star(
+    const Star &in_star, int local_grid_idx,
+    std::vector<StarAccretionSamplePOD> *overflow_out) const {
+  StarRecordPOD rec{};
+  const Coord *p = in_star.GetPositionPtr();
+  const Real *v = in_star.GetVelocityPtr();
+  const Real *dv = in_star.GetDeltaVelocityPtr();
+  const Real *am = in_star.GetAccretedAngMomPtr();
+  for (int d = 0; d < 3; ++d) {
+    rec.pos[d] = p[d];
+    rec.vel[d] = v[d];
+    rec.delta_vel[d] = dv[d];
+    rec.accreted_angmom[d] = am[d];
+  }
+  rec.birth_time = static_cast<Coord>(in_star.GetBirthTimeValue());
+  rec.last_accretion_rate = in_star.GetLastAccretionRateValue();
+  rec.mass_msun = in_star.GetMassValue();
+  rec.final_mass_msun = in_star.GetFinalMassValue();
+  rec.delta_mass_msun = in_star.GetDeltaMassValue();
+  rec.not_ejected_mass_msun = in_star.GetNotEjectedMassValue();
+  rec.lifetime = in_star.GetLifetimeValue();
+  rec.metallicity = in_star.GetMetallicityValue();
+  rec.delta_z = in_star.GetDeltaZValue();
+  rec.id = in_star.GetIDValue();
+  rec.type = static_cast<std::int32_t>(in_star.GetTypeValue());
+  rec.feedback_flag = static_cast<std::int32_t>(in_star.GetFeedbackFlagValue());
+  rec.level = static_cast<std::int32_t>(in_star.GetLevelValue());
+  rec.grid_id = static_cast<std::int32_t>(in_star.GetGridIDValue());
+  rec.local_grid_idx = static_cast<std::int32_t>(local_grid_idx);
+  rec.added_emissivity = in_star.GetEmissivityFlagValue() ? 1U : 0U;
+  rec.dirty_to_particle = 0U;
+
+  const int nacc = in_star.GetNumAccretions();
+  const Coord *at = in_star.GetAccretionTimePtr();
+  const Real *ar = in_star.GetAccretionRatePtr();
+  rec.naccretions = (nacc > 0 && at != nullptr && ar != nullptr) ? nacc : 0;
+  rec.accr_overflow_offset = -1;
+  for (int i = 0; i < 2; ++i) {
+    rec.accr_time_inline[i] = (i < rec.naccretions) ? at[i] : static_cast<Coord>(0);
+    rec.accr_rate_inline[i] = (i < rec.naccretions) ? ar[i] : static_cast<Real>(0);
+  }
+  if (rec.naccretions > 2 && overflow_out != nullptr) {
+    rec.accr_overflow_offset = static_cast<int>(overflow_out->size());
+    for (int i = 0; i < rec.naccretions; ++i) {
+      overflow_out->push_back(StarAccretionSamplePOD{at[i], ar[i]});
+    }
+  }
+  return rec;
+}
+
+void RankStarTable::populate_star_from_record_pod(const StarRecordPOD &rec,
+                                                  const StarAccretionSamplePOD *overflow_base,
+                                                  grid *cur_grid, Star &out_star) const {
+  Coord inline_times[2] = {rec.accr_time_inline[0], rec.accr_time_inline[1]};
+  Real inline_rates[2] = {rec.accr_rate_inline[0], rec.accr_rate_inline[1]};
+  if (rec.naccretions <= 2 || overflow_base == nullptr || rec.accr_overflow_offset < 0) {
+    const int n = std::min<int>(std::max<int>(0, rec.naccretions), 2);
+    out_star.LoadFromPODFields(cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level,
+                               rec.grid_id, rec.pos, rec.vel, rec.delta_vel, rec.accreted_angmom,
+                               rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
+                               rec.not_ejected_mass_msun, static_cast<Real>(rec.birth_time),
+                               rec.lifetime, rec.metallicity, rec.delta_z, rec.last_accretion_rate,
+                               rec.added_emissivity != 0, n, inline_times, inline_rates);
+  } else {
+    std::vector<Coord> times(static_cast<std::size_t>(rec.naccretions));
+    std::vector<Real> rates(static_cast<std::size_t>(rec.naccretions));
+    for (int i = 0; i < rec.naccretions; ++i) {
+      times[static_cast<std::size_t>(i)] = overflow_base[rec.accr_overflow_offset + i].time;
+      rates[static_cast<std::size_t>(i)] = overflow_base[rec.accr_overflow_offset + i].rate;
+    }
+    out_star.LoadFromPODFields(cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level,
+                               rec.grid_id, rec.pos, rec.vel, rec.delta_vel, rec.accreted_angmom,
+                               rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
+                               rec.not_ejected_mass_msun, static_cast<Real>(rec.birth_time),
+                               rec.lifetime, rec.metallicity, rec.delta_z, rec.last_accretion_rate,
+                               rec.added_emissivity != 0, rec.naccretions, times.data(),
+                               rates.data());
+  }
+}
+
+void RankStarTable::record_to_star(int record_idx, Star &out_star) const {
+  if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
+    return;
+  }
+  const StarRecordPOD &rec = records_[static_cast<std::size_t>(record_idx)];
+  grid *cg = local_grid(rec.local_grid_idx);
+  populate_star_from_record_pod(
+      rec, overflow_samples_.empty() ? nullptr : overflow_samples_.data(), cg, out_star);
+}
+
+void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mark_dirty) {
+  if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
+    return;
+  }
+  StarRecordPOD &dst = records_[static_cast<std::size_t>(record_idx)];
+  const int keep_lgi = dst.local_grid_idx;
+  const std::uint8_t prev_dirty = dst.dirty_to_particle;
+  StarRecordPOD updated = make_record_from_star(in_star, keep_lgi, &overflow_samples_);
+  updated.dirty_to_particle = mark_dirty ? 1U : prev_dirty;
+  dst = updated;
+}
+
+int RankStarTable::upsert_from_star(const Star &in_star, int local_grid_idx) {
+  int lgi = local_grid_idx;
+  if (lgi < 0 && in_star.GetCurrentGridPtr() != nullptr) {
+    lgi = find_local_grid_index(in_star.GetCurrentGridPtr());
+  }
+  const int existing = find_index_by_id(in_star.GetIDValue());
+  if (existing >= 0) {
+    star_to_record(in_star, existing, true);
+    if (lgi >= 0) {
+      records_[static_cast<std::size_t>(existing)].local_grid_idx = lgi;
+    }
+    return existing;
+  }
+  StarRecordPOD rec = make_record_from_star(in_star, lgi, &overflow_samples_);
+  const int idx = static_cast<int>(records_.size());
+  records_.push_back(rec);
+  id_to_idx_[rec.id] = idx;
+  if (lgi >= 0 && lgi < static_cast<int>(local_grids_.size()) &&
+      local_grids_[static_cast<std::size_t>(lgi)] != nullptr) {
+    grid *g = local_grids_[static_cast<std::size_t>(lgi)];
+    g->SetNumberOfStars(g->ReturnNumberOfStars() + 1);
+  }
+  return idx;
+}
+
+void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
+  if (LevelArray != nullptr) {
+    collect_local_grids(LevelArray);
+  }
+
+  for (StarRecordPOD &rec : records_) {
+    if (rec.local_grid_idx < 0 || rec.local_grid_idx >= num_local_grids_) {
+      rec.local_grid_idx = 0;
+    }
+    grid *g = local_grid(rec.local_grid_idx);
+    if (g != nullptr) {
+      rec.grid_id = g->GetGridID();
+    }
+    rec.level = std::max<std::int32_t>(
+        0, std::min<std::int32_t>(MAX_DEPTH_OF_HIERARCHY - 1, rec.level));
+  }
+
+  std::sort(records_.begin(), records_.end(),
+            [](const StarRecordPOD &a, const StarRecordPOD &b) {
+              if (a.level != b.level) {
+                return a.level < b.level;
+              }
+              if (a.local_grid_idx != b.local_grid_idx) {
+                return a.local_grid_idx < b.local_grid_idx;
+              }
+              return a.id < b.id;
+            });
+
+  compact_overflow_pool();
+
+  id_to_idx_.clear();
+  id_to_idx_.reserve(records_.size() * 2 + 8);
+  std::fill_n(level_offsets_, MAX_DEPTH_OF_HIERARCHY + 1, 0);
+  grid_offsets_.assign(static_cast<std::size_t>(num_local_grids_ + 1), 0);
+
+  const int n = static_cast<int>(records_.size());
+  for (int i = 0; i < n; ++i) {
+    const StarRecordPOD &r = records_[static_cast<std::size_t>(i)];
+    id_to_idx_[r.id] = i;
+    ++level_offsets_[r.level + 1];
+    if (r.local_grid_idx >= 0 && r.local_grid_idx < num_local_grids_) {
+      ++grid_offsets_[static_cast<std::size_t>(r.local_grid_idx + 1)];
+    }
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    level_offsets_[l + 1] += level_offsets_[l];
+  }
+  for (int g = 0; g < num_local_grids_; ++g) {
+    grid_offsets_[static_cast<std::size_t>(g + 1)] += grid_offsets_[static_cast<std::size_t>(g)];
+    if (local_grids_[static_cast<std::size_t>(g)] != nullptr) {
+      const int cnt = grid_offsets_[static_cast<std::size_t>(g + 1)] -
+                      grid_offsets_[static_cast<std::size_t>(g)];
+      local_grids_[static_cast<std::size_t>(g)]->SetNumberOfStars(cnt);
+    }
+  }
+}
+
+int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
+  if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+    return SUCCESS;
+  }
+  const int np = g->ReturnNumberOfParticles();
+  if (np <= 0) {
+    return SUCCESS;
+  }
+  g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+
+  int lgi = find_local_grid_index(g);
+  if (lgi < 0) {
+    lgi = static_cast<int>(local_grids_.size());
+    local_grids_.push_back(g);
+    grid_to_local_idx_[g] = lgi;
+    num_local_grids_ = static_cast<int>(local_grids_.size());
+  }
+
+  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  const Coord now = g->ReturnTime();
+  int added = 0;
+
+  for (int i = 0; i < np; ++i) {
+    const int pt = g->GetParticleTypeAt(i);
+    if (pt == kDeletedParticleType) {
+      continue;
+    }
+    const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, i));
+    Real attr_life = g->GetParticleAttributeAt(1, i);
+    if (!enzo::star::IsRestartActiveStarCandidate(pt, now, bt, attr_life, rad_fb, mag_sn)) {
+      continue;
+    }
+    if (pt == PARTICLE_TYPE_BLACK_HOLE && attr_life < static_cast<Real>(1.0)) {
+      attr_life = static_cast<Real>(huge_number);
+      g->SetParticleAttributeAt(1, i, attr_life);
+    }
+    const PINT pid = g->GetParticleNumberAt(i);
+    if (find_index_by_id(pid) >= 0) {
+      continue;
+    }
+    Star s(g, i, level);
+    if ((MBHFeedback >= 2 && MBHFeedback <= 5) && pt == PARTICLE_TYPE_MBH) {
+      s.AssignAccretedAngularMomentum();
+      enzo::print("MBH particle info (for MBHFeedback=2 to 5, check angular momentum): \n");
+      s.PrintInfo();
+    }
+    StarRecordPOD rec = make_record_from_star(s, lgi, &overflow_samples_);
+    const int idx = static_cast<int>(records_.size());
+    records_.push_back(rec);
+    id_to_idx_[rec.id] = idx;
+    ++added;
+  }
+  if (added > 0) {
+    g->SetNumberOfStars(g->ReturnNumberOfStars() + added);
+  }
+  return SUCCESS;
+}
+
+int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
+  records_.clear();
+  overflow_samples_.clear();
+  id_to_idx_.clear();
+  collect_local_grids(LevelArray);
+  for (grid *g : local_grids_) {
+    if (g != nullptr) {
+      g->SetNumberOfStars(0);
+    }
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY - 1; ++l) {
+    for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+      if (cur->GridData != nullptr && cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        if (enroll_grid_restart_stars(cur->GridData, l) == FAIL) {
+          return FAIL;
+        }
+      }
+    }
+  }
+  rebuild_csr_partition(LevelArray);
+  return SUCCESS;
+}
+
+int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
+  if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+    return SUCCESS;
+  }
+  const int np = g->ReturnNumberOfParticles();
+  if (np <= 0) {
+    return SUCCESS;
+  }
+  g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+
+  int lgi = find_local_grid_index(g);
+  if (lgi < 0) {
+    lgi = static_cast<int>(local_grids_.size());
+    local_grids_.push_back(g);
+    grid_to_local_idx_[g] = lgi;
+    num_local_grids_ = static_cast<int>(local_grids_.size());
+  }
+
+  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  const Coord now = g->ReturnTime();
+
+  [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+  if (inner_nt > 1 && np >= 8192) {
+    int has_cand = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(| : has_cand) schedule(static)
+#endif
+    for (int pi = 0; pi < np; ++pi) {
+      const int pt = g->GetParticleTypeAt(pi);
+      if (pt != kDeletedParticleType) {
+        const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, pi));
+        const Real lt = g->GetParticleAttributeAt(1, pi);
+        if (enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+          has_cand = 1;
+        }
+      }
+    }
+    if (!has_cand) {
+      return SUCCESS;
+    }
+  }
+
+  int added = 0;
+  for (int i = 0; i < np; ++i) {
+    const int pt = g->GetParticleTypeAt(i);
+    if (pt == kDeletedParticleType) {
+      continue;
+    }
+    const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, i));
+    const Real lt = g->GetParticleAttributeAt(1, i);
+    if (!enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+      continue;
+    }
+    const PINT pid = g->GetParticleNumberAt(i);
+    const int existing = find_index_by_id(pid);
+    if (existing >= 0) {
+      records_[static_cast<std::size_t>(existing)].level = level;
+      records_[static_cast<std::size_t>(existing)].local_grid_idx = lgi;
+      records_[static_cast<std::size_t>(existing)].grid_id = g->GetGridID();
+      continue;
+    }
+    Star s(g, i, level);
+    if (pt == -PARTICLE_TYPE_SINGLE_STAR && PopIIIInitialMassFunction == FALSE &&
+        ProblemType != 252) {
+      s.AssignFinalMass(PopIIIStarMass);
+    } else if (pt == -PARTICLE_TYPE_SIMPLE_SOURCE) {
+      s.AssignFinalMass(PopIIIStarMass);
+    }
+    StarRecordPOD rec = make_record_from_star(s, lgi, &overflow_samples_);
+    const int idx = static_cast<int>(records_.size());
+    records_.push_back(rec);
+    id_to_idx_[rec.id] = idx;
+    ++added;
+  }
+  if (added > 0) {
+    g->SetNumberOfStars(g->ReturnNumberOfStars() + added);
+  }
+  return SUCCESS;
+}
+
+int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
+  if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+    return SUCCESS;
+  }
+  const int lgi = find_local_grid_index(g);
+  if (lgi < 0 || records_.empty()) {
+    return SUCCESS;
+  }
+  auto &store = RankParticleStore::instance();
+  const bool store_backed = g->IsStoreBackedParticleSlice() && store.is_initialized();
+  const double mass_conv = compute_grid_mass_conversion_msun(g);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+
+  for (StarRecordPOD &rec : records_) {
+    if (rec.local_grid_idx != lgi || rec.type <= 0) {
+      continue;
+    }
+    rec.level = level;
+    rec.grid_id = g->GetGridID();
+    if (store_backed) {
+      const int slot = store.find_special_slot(rec.id);
+      if (slot >= 0) {
+        store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
+        const RankParticleSoAView hv = store.host_view();
+        for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+          rec.pos[d] = hv.pos[d][slot];
+          rec.vel[d] = hv.vel[d][slot];
+        }
+        if (hv.num_attrs >= 3) {
+          rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
+          rec.lifetime =
+              enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
+          rec.metallicity = hv.attr[2][slot];
+        }
+        if (rec.type == PARTICLE_TYPE_STAR) {
+          rec.mass_msun = static_cast<Real>(static_cast<double>(hv.mass[slot]) * mass_conv);
+        }
+      }
+    } else if (g->ReturnNumberOfParticles() > 0) {
+      g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+      const int np = g->ReturnNumberOfParticles();
+      for (int i = 0; i < np; ++i) {
+        if (g->GetParticleNumberAt(i) == rec.id) {
+          Star s;
+          populate_star_from_record_pod(
+              rec, overflow_samples_.empty() ? nullptr : overflow_samples_.data(), g, s);
+          s.CopyFromParticle(g, i, level);
+          StarRecordPOD upd = make_record_from_star(s, lgi, &overflow_samples_);
+          rec = upd;
+          break;
+        }
+      }
+    }
+  }
+  return SUCCESS;
+}
+
+int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level) {
+  collect_local_grids(LevelArray);
+
+  const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
+                            (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
+  const bool can_create_star_objs =
+      ((StarParticleCreation & star_obj_mask) != 0 || BigStarFormation > 0 ||
+       StarParticleRadiativeFeedback == TRUE);
+
+  if (records_.empty() && !can_create_star_objs) {
+    return SUCCESS;
+  }
+
+  // 1. Refresh existing active living records from RankParticleStore via O(1) special_id_to_slot.
+  auto &store = RankParticleStore::instance();
+  const bool store_ok = store.is_initialized();
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  if (!records_.empty() && store_ok) {
+    for (StarRecordPOD &rec : records_) {
+      if (rec.level < min_level) {
+        continue;
+      }
+      grid *cg = local_grid(rec.local_grid_idx);
+      if (cg == nullptr) {
+        continue;
+      }
+      rec.grid_id = cg->GetGridID();
+      if (rec.type > 0) {
+        store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
+        if (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty()) {
+          const int slot = store.find_special_slot(rec.id);
+          if (slot >= 0) {
+            store.require_level_on_host(rec.level, enzo::target::AccessMode::kReadOnly);
+            const RankParticleSoAView hv = store.host_view();
+            rec.mass_msun = static_cast<Real>(
+                static_cast<double>(hv.mass[slot]) * compute_grid_mass_conversion_msun(cg));
+            if (hv.num_attrs >= 3) {
+              rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
+              rec.lifetime =
+                  enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
+              rec.metallicity = hv.attr[2][slot];
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (!can_create_star_objs) {
+    for (grid *g : local_grids_) {
+      if (g != nullptr) {
+        g->ClearStarParticlesDirty();
+        g->ClearNewStarScanDirty();
+      }
+    }
+    return SUCCESS;
+  }
+
+  // 2. Scan only NewStarScanDirty local grids (using batched GPU pre-filter when active).
+  std::vector<grid *> dirty_grids;
+  std::vector<int> dirty_levels;
+  dirty_grids.reserve(static_cast<std::size_t>(num_local_grids_));
+  dirty_levels.reserve(static_cast<std::size_t>(num_local_grids_));
+
+  for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+      grid *g = cur->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      g->ClearStarParticlesDirty();
+      if (g->ReturnNewStarScanDirty()) {
+        if (g->ReturnNumberOfParticles() <= 0) {
+          g->ClearNewStarScanDirty();
+        } else {
+          dirty_grids.push_back(g);
+          dirty_levels.push_back(l);
+        }
+      }
+    }
+  }
+
+  const int ndirty = static_cast<int>(dirty_grids.size());
+  if (ndirty > 0) {
+    std::vector<std::uint8_t> cand_status(static_cast<std::size_t>(ndirty), 2U);
+    if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+      enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(dirty_grids.data(), ndirty,
+                                                                      cand_status.data());
+    }
+    const std::size_t prev_count = records_.size();
+    for (int di = 0; di < ndirty; ++di) {
+      grid *g = dirty_grids[static_cast<std::size_t>(di)];
+      if (cand_status[static_cast<std::size_t>(di)] != 0U) {
+        if (enroll_grid_new_stars(g, dirty_levels[static_cast<std::size_t>(di)]) == FAIL) {
+          return FAIL;
+        }
+      }
+      g->ClearNewStarScanDirty();
+    }
+    if (records_.size() != prev_count) {
+      rebuild_csr_partition(LevelArray);
+    }
+  }
+  return SUCCESS;
+}
+
+void RankStarTable::mirror_dirty_to_particle_store(bool force_all) {
+  if (records_.empty()) {
+    return;
+  }
+  auto &store = RankParticleStore::instance();
+  const bool store_ok = store.is_initialized();
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+
+  for (StarRecordPOD &rec : records_) {
+    if (!force_all && rec.dirty_to_particle == 0U) {
+      continue;
+    }
+    grid *cg = local_grid(rec.local_grid_idx);
+    if (cg == nullptr) {
+      continue;
+    }
+    const double mass_conv = compute_grid_mass_conversion_msun(cg);
+    const Real code_mass = static_cast<Real>(static_cast<double>(rec.mass_msun) / mass_conv);
+    const Real life_factor = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn);
+    const Real attr_life =
+        (life_factor > static_cast<Real>(0)) ? (rec.lifetime / life_factor) : rec.lifetime;
+    const Real attrs[3] = {static_cast<Real>(rec.birth_time), attr_life, rec.metallicity};
+
+    if (store_ok && cg->IsStoreBackedParticleSlice() &&
+        store.mirror_update_special(rec.id, cg, rec.pos, rec.vel, code_mass, rec.type, attrs)) {
+      rec.dirty_to_particle = 0U;
+      continue;
+    }
+    // Fallback for standalone non-store unit-test grids.
+    Star s;
+    populate_star_from_record_pod(
+        rec, overflow_samples_.empty() ? nullptr : overflow_samples_.data(), cg, s);
+    s.MirrorToParticle();
+    rec.dirty_to_particle = 0U;
+  }
+}
+
+void RankStarTable::migrate_with_particles(
+    LevelHierarchyEntry *LevelArray[], int min_level,
+    const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
+    [[maybe_unused]] bool do_mpi_exchange) {
+  collect_local_grids(LevelArray);
+
+  std::map<int, std::vector<StarRecordPOD>> peer_sends;
+  std::map<int, std::vector<StarAccretionOverflowWirePOD>> peer_overflow_sends;
+
+  if (!records_.empty() && !outgoing_special_to_proc.empty()) {
+    std::vector<std::uint8_t> remove_mask(records_.size(), 0U);
+    bool any_removed = false;
+    for (const auto &kv : outgoing_special_to_proc) {
+      const PINT pid = kv.first;
+      const int dst_proc = kv.second;
+      if (dst_proc == MyProcessorNumber || dst_proc < 0 || dst_proc >= NumberOfProcessors) {
+        continue;
+      }
+      const int idx = find_index_by_id(pid);
+      if (idx < 0) {
+        continue;
+      }
+      remove_mask[static_cast<std::size_t>(idx)] = 1U;
+      any_removed = true;
+      StarRecordPOD wire = records_[static_cast<std::size_t>(idx)];
+      if (wire.naccretions > 2 && wire.accr_overflow_offset >= 0 &&
+          wire.accr_overflow_offset + wire.naccretions <=
+              static_cast<int>(overflow_samples_.size())) {
+        auto &ov_vec = peer_overflow_sends[dst_proc];
+        for (int s = 0; s < wire.naccretions; ++s) {
+          const auto &smp = overflow_samples_[static_cast<std::size_t>(wire.accr_overflow_offset + s)];
+          ov_vec.push_back(StarAccretionOverflowWirePOD{wire.id, s, wire.naccretions, smp.time,
+                                                        smp.rate});
+        }
+      }
+      wire.accr_overflow_offset = -1;
+      peer_sends[dst_proc].push_back(wire);
+    }
+
+    if (any_removed) {
+      std::vector<StarRecordPOD> kept;
+      kept.reserve(records_.size());
+      for (std::size_t i = 0; i < records_.size(); ++i) {
+        if (remove_mask[i] == 0U) {
+          kept.push_back(records_[i]);
+        }
+      }
+      records_.swap(kept);
+    }
+  }
+
+#ifdef USE_MPI
+  if (do_mpi_exchange && NumberOfProcessors > 1) {
+    std::vector<StarRecordPOD> recvd;
+    enzo::mpi::SparseExchangeNBXCollect<StarRecordPOD>(peer_sends, enzo::mpi::Tag::kShareStarsNbx,
+                                                       MPI_COMM_WORLD, recvd);
+
+    int local_has_ov = peer_overflow_sends.empty() ? 0 : 1;
+    int global_has_ov = local_has_ov;
+    MPI_Allreduce(&local_has_ov, &global_has_ov, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    std::unordered_map<PINT, std::vector<StarAccretionSamplePOD>> recvd_ov_map;
+    if (global_has_ov != 0) {
+      std::vector<StarAccretionOverflowWirePOD> recvd_ov;
+      enzo::mpi::SparseExchangeNBXCollect<StarAccretionOverflowWirePOD>(
+          peer_overflow_sends, enzo::mpi::Tag::kStarAccrOverflowNbx, MPI_COMM_WORLD, recvd_ov);
+      for (const auto &w : recvd_ov) {
+        auto &vec = recvd_ov_map[w.star_id];
+        if (static_cast<int>(vec.size()) < w.total_samples) {
+          vec.resize(static_cast<std::size_t>(w.total_samples));
+        }
+        if (w.sample_index >= 0 && w.sample_index < w.total_samples) {
+          vec[static_cast<std::size_t>(w.sample_index)] = StarAccretionSamplePOD{w.time, w.rate};
+        }
+      }
+    }
+
+    for (StarRecordPOD &r : recvd) {
+      if (r.naccretions > 2) {
+        const auto it = recvd_ov_map.find(r.id);
+        if (it != recvd_ov_map.end() && static_cast<int>(it->second.size()) == r.naccretions) {
+          r.accr_overflow_offset = static_cast<int>(overflow_samples_.size());
+          overflow_samples_.insert(overflow_samples_.end(), it->second.begin(), it->second.end());
+        } else {
+          r.naccretions = 2;
+          r.accr_overflow_offset = -1;
+        }
+      }
+      records_.push_back(r);
+    }
+  }
+#endif
+
+  if (records_.empty()) {
+    std::fill_n(level_offsets_, MAX_DEPTH_OF_HIERARCHY + 1, 0);
+    grid_offsets_.assign(static_cast<std::size_t>(num_local_grids_ + 1), 0);
+    id_to_idx_.clear();
+    overflow_samples_.clear();
+    for (grid *g : local_grids_) {
+      if (g != nullptr) {
+        g->SetNumberOfStars(0);
+      }
+    }
+    return;
+  }
+
+  // Re-anchor every surviving + received StarRecordPOD to its backing slot in RankParticleStore
+  // without forcing a full-slab D2H copy when particle channels remain GPU-resident.
+  auto &store = RankParticleStore::instance();
+  if (store.is_initialized()) {
+    std::vector<StarRecordPOD> valid_recs;
+    valid_recs.reserve(records_.size());
+    const RankParticleSoAView hv = store.host_view();
+    for (StarRecordPOD &rec : records_) {
+      const int slot = store.find_special_slot(rec.id);
+      if (slot < 0) {
+        continue;
+      }
+      const int new_lvl = static_cast<int>(hv.level[slot]);
+      const int new_lgi = hv.local_grid_idx[slot];
+      rec.level = new_lvl;
+      rec.local_grid_idx = new_lgi;
+      grid *cg = local_grid(new_lgi);
+      if (cg != nullptr) {
+        rec.grid_id = cg->GetGridID();
+      }
+      if (new_lvl >= min_level) {
+        if (store.level_residency(new_lvl) != enzo::target::Residency::kDeviceValid) {
+          for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+            rec.pos[d] = hv.pos[d][slot];
+            rec.vel[d] = hv.vel[d][slot];
+          }
+        } else {
+          for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+            if (IsDomainPeriodicAxis(d)) {
+              const Coord dw = DomainRightEdge[d] - DomainLeftEdge[d];
+              if (rec.pos[d] < DomainLeftEdge[d]) {
+                rec.pos[d] += dw;
+              } else if (rec.pos[d] >= DomainRightEdge[d]) {
+                rec.pos[d] -= dw;
+              }
+            }
+          }
+        }
+      }
+      valid_recs.push_back(rec);
+    }
+    records_.swap(valid_recs);
+  }
+
+  rebuild_csr_partition(nullptr);
+}
+
+int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction> &local_removals,
+                                             LevelHierarchyEntry *LevelArray[],
+                                             TopGridData *MetaData, int min_level) {
+  int local_any = local_removals.empty() ? 0 : 1;
+  int global_any = local_any;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_any, &global_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (global_any == 0) {
+    return SUCCESS;
+  }
+
+  auto &store = RankParticleStore::instance();
+  const bool store_ok = store.is_initialized();
+  std::int64_t local_counts[3] = {0, 0, 0};  // [del_star, del_other, del_total]
+  bool need_flush = false;
+
+  if (!local_removals.empty()) {
+    std::vector<std::uint8_t> drop_mask(records_.size(), 0U);
+    for (const StarRemovalAction &act : local_removals) {
+      const int idx = find_index_by_id(act.id);
+      if (idx < 0) {
+        continue;
+      }
+      drop_mask[static_cast<std::size_t>(idx)] = 1U;
+      StarRecordPOD &rec = records_[static_cast<std::size_t>(idx)];
+      grid *cg = local_grid(rec.local_grid_idx);
+
+      if (!act.delete_backing_particle) {
+        // Passive demotion: sync final attributes/type to RankParticleStore and retire record.
+        rec.dirty_to_particle = 1U;
+        const double mass_conv = compute_grid_mass_conversion_msun(cg);
+        const Real code_mass = static_cast<Real>(static_cast<double>(rec.mass_msun) / mass_conv);
+        const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+        const Real lf = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn);
+        const Real attr_life = (lf > static_cast<Real>(0)) ? (rec.lifetime / lf) : rec.lifetime;
+        const Real attrs[3] = {static_cast<Real>(rec.birth_time), attr_life, rec.metallicity};
+        if (store_ok && cg != nullptr && cg->IsStoreBackedParticleSlice()) {
+          store.mirror_update_special(rec.id, cg, rec.pos, rec.vel, code_mass, rec.type, attrs);
+          if (!is_special_indexed_particle_type(rec.type)) {
+            store.unregister_special_id(rec.id);
+          }
+        } else if (cg != nullptr) {
+          Star s;
+          record_to_star(idx, s);
+          s.MirrorToParticle();
+        }
+        // If PopIII demoted to PARTICLE_TYPE_DARK_MATTER, shift star->other live counter.
+        if (is_star_counter_particle_type(act.original_type) &&
+            !is_star_counter_particle_type(rec.type)) {
+          local_counts[0] += 1;
+          local_counts[1] -= 1;
+        }
+      } else if (StarParticleTrueDeletion == FALSE) {
+        // Legacy zombie retention parity mode (StarParticleTrueDeletion == 0):
+        // set backing particle to PARTICLE_TYPE_DARK_MATTER with tiny_number mass.
+        if (cg != nullptr) {
+          cg->RemoveParticle(rec.id, /*disable=*/true);
+        }
+        if (is_star_counter_particle_type(act.original_type)) {
+          local_counts[0] += 1;
+          local_counts[1] -= 1;
+        }
+      } else {
+        // True physical deletion + DeletedParticleRecordPOD graveyard logging.
+        const double mass_conv = compute_grid_mass_conversion_msun(cg);
+        const Real true_msun =
+            (act.pre_death_mass_msun > static_cast<Real>(0)) ? act.pre_death_mass_msun
+                                                             : rec.mass_msun;
+        DeletedParticleRecordPOD ledger{};
+        ledger.id = rec.id;
+        ledger.merged_into_id = act.merged_into_id;
+        for (int d = 0; d < 3; ++d) {
+          ledger.pos[d] = rec.pos[d];
+          ledger.vel[d] = rec.vel[d];
+        }
+        ledger.birth_time = rec.birth_time;
+        ledger.death_time =
+            (cg != nullptr) ? cg->ReturnTime() : act.death_time;
+        ledger.stellar_mass_msun = true_msun;
+        ledger.particle_mass = static_cast<Real>(static_cast<double>(true_msun) / mass_conv);
+        ledger.lifetime = rec.lifetime;
+        ledger.metallicity = rec.metallicity;
+        ledger.particle_type = act.original_type;
+        ledger.death_level = rec.level;
+        ledger.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
+        ledger.reason = static_cast<std::uint8_t>(act.reason);
+
+        bool deleted_ok = false;
+        if (store_ok && cg != nullptr && cg->IsStoreBackedParticleSlice()) {
+          deleted_ok = store.delete_special_particle_by_id(rec.id, ledger,
+                                                           /*track_count_delta=*/false);
+          need_flush = need_flush || deleted_ok;
+        } else if (cg != nullptr) {
+          if (cg->RemoveParticle(rec.id, /*disable=*/false) == TRUE) {
+            cg->CompactMarkedParticles();
+            store.record_deleted_particle(ledger);
+            deleted_ok = true;
+          }
+        }
+        if (deleted_ok) {
+          if (is_star_counter_particle_type(act.original_type)) {
+            local_counts[0] += 1;
+          } else {
+            local_counts[1] += 1;
+          }
+          local_counts[2] += 1;
+        }
+      }
+    }
+
+    std::vector<StarRecordPOD> kept;
+    kept.reserve(records_.size());
+    for (std::size_t i = 0; i < records_.size(); ++i) {
+      if (drop_mask[i] == 0U) {
+        kept.push_back(records_[i]);
+      }
+    }
+    records_.swap(kept);
+    rebuild_csr_partition(LevelArray);
+  }
+
+  if (need_flush && store_ok) {
+    store.flush_mutations(std::max(0, min_level), LevelArray);
+  }
+
+  std::int64_t global_counts[3] = {local_counts[0], local_counts[1], local_counts[2]};
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(local_counts, global_counts, 3, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  NumberOfStarParticles -= static_cast<PINT>(global_counts[0]);
+  NumberOfOtherParticles -= static_cast<PINT>(global_counts[1]);
+  NumberOfDeletedParticles += static_cast<int>(global_counts[2]);
+  if (MetaData != nullptr) {
+    MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
+  }
+
+  // Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized when particles
+  // were physically deleted.
+#ifdef USE_MPI
+  if (global_counts[2] > 0 && LevelArray != nullptr && NumberOfProcessors > 1) {
+    int local_grid_count = 0;
+    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+        ++local_grid_count;
+      }
+    }
+    if (local_grid_count > 0) {
+      std::vector<int> loc_np_ns(static_cast<std::size_t>(2 * local_grid_count), 0);
+      std::vector<int> glb_np_ns(static_cast<std::size_t>(2 * local_grid_count), 0);
+      int gi = 0;
+      for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr;
+             cur = cur->NextGridThisLevel, ++gi) {
+          grid *g = cur->GridData;
+          if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber) {
+            loc_np_ns[static_cast<std::size_t>(2 * gi)] = g->ReturnNumberOfParticles();
+            loc_np_ns[static_cast<std::size_t>(2 * gi + 1)] = g->ReturnNumberOfStars();
+          }
+        }
+      }
+      MPI_Allreduce(loc_np_ns.data(), glb_np_ns.data(), 2 * local_grid_count, MPI_INT, MPI_SUM,
+                    MPI_COMM_WORLD);
+      gi = 0;
+      for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr;
+             cur = cur->NextGridThisLevel, ++gi) {
+          grid *g = cur->GridData;
+          if (g != nullptr && g->ReturnProcessorNumber() != MyProcessorNumber) {
+            g->SetNumberOfParticles(glb_np_ns[static_cast<std::size_t>(2 * gi)]);
+            g->SetNumberOfStars(glb_np_ns[static_cast<std::size_t>(2 * gi + 1)]);
+          }
+        }
+      }
+    }
+  }
+#endif
+
+  enzo::stars::InvalidateStarCache();
+  return SUCCESS;
+}
+
+void RankStarTable::gather_mbh_io_records_root(double code_time,
+                                               std::vector<MBHIORecordPOD> &out_root) const {
+  out_root.clear();
+  std::vector<MBHIORecordPOD> local_mbh;
+  for (const StarRecordPOD &r : records_) {
+    if (r.type == PARTICLE_TYPE_MBH) {
+      MBHIORecordPOD io{};
+      io.id = r.id;
+      io.time = code_time;
+      io.mass_msun = r.mass_msun;
+      for (int d = 0; d < 3; ++d) {
+        io.angmom[d] = r.accreted_angmom[d];
+      }
+      io.not_ejected_mass_msun = r.not_ejected_mass_msun;
+      local_mbh.push_back(io);
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    const int loc_n = static_cast<int>(local_mbh.size());
+    std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Gather(&loc_n, 1, MPI_INT, counts.data(), 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    int tot = 0;
+    std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      for (int r = 0; r < NumberOfProcessors; ++r) {
+        displs[static_cast<std::size_t>(r)] = tot;
+        tot += counts[static_cast<std::size_t>(r)];
+      }
+      out_root.resize(static_cast<std::size_t>(tot));
+    }
+    int global_tot = tot;
+    MPI_Bcast(&global_tot, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    if (global_tot > 0) {
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<MBHIORecordPOD>();
+      MPI_Gatherv(loc_n > 0 ? local_mbh.data() : nullptr, loc_n, dt,
+                  MyProcessorNumber == ROOT_PROCESSOR ? out_root.data() : nullptr, counts.data(),
+                  displs.data(), dt, ROOT_PROCESSOR, MPI_COMM_WORLD);
+    }
+  } else
+#endif
+  {
+    out_root = std::move(local_mbh);
+  }
+
+  if (MyProcessorNumber == ROOT_PROCESSOR && out_root.size() > 1) {
+    std::sort(out_root.begin(), out_root.end(),
+              [](const MBHIORecordPOD &a, const MBHIORecordPOD &b) { return a.id < b.id; });
+  }
+}
+
+}  // namespace enzo::particles

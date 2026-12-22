@@ -120,6 +120,85 @@ inline double ComputePopIIISchaererLifetimeYears(double mass_msun) {
   return std::pow(10.0, 9.785 - 3.759 * logm + 1.413 * logm * logm - 0.186 * logm * logm * logm);
 }
 
+/* Active radiative/feedback horizon multiplier applied to ParticleAttribute[1]
+   when converting a particle into an active Star / StarRecordPOD:
+   - Radiative NormalStar (PARTICLE_TYPE_STAR without magnetic SN feedback) stores
+     t_dyn in ParticleAttribute[1] and shines/loses mass over 12 * t_dyn.
+   - All other star types store their explicit active LifeTime in ParticleAttribute[1]. */
+inline constexpr Real kNormalStarLifetimeInTdyn = static_cast<Real>(12.0);
+
+inline constexpr Real ActiveStarLifetimeFactor(int particle_type,
+                                               bool use_magnetic_sn_feedback = false) noexcept {
+  const int abs_t = (particle_type < 0) ? -particle_type : particle_type;
+  return (abs_t == PARTICLE_TYPE_STAR && !use_magnetic_sn_feedback) ? kNormalStarLifetimeInTdyn
+                                                                    : static_cast<Real>(1.0);
+}
+
+/* Canonical end-of-active-window code time unified across runtime endpoint demotion
+   and checkpoint-restart active-star reconstruction. */
+inline constexpr Coord ActiveStarEndTime(int particle_type, Coord birth_time, Real attr_lifetime,
+                                         bool use_magnetic_sn_feedback = false) noexcept {
+  return birth_time +
+         static_cast<Coord>(ActiveStarLifetimeFactor(particle_type, use_magnetic_sn_feedback)) *
+             static_cast<Coord>(attr_lifetime);
+}
+
+/* True if a positive-type particle in RankParticleStore requires an active StarRecordPOD
+   on checkpoint restart at simulation time `now`. */
+inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now, Coord birth_time,
+                                                   Real attr_lifetime, bool rad_feedback_enabled,
+                                                   bool use_magnetic_sn_feedback) noexcept {
+  const bool eligible_type =
+      (particle_type == PARTICLE_TYPE_SINGLE_STAR || particle_type == PARTICLE_TYPE_BLACK_HOLE ||
+       particle_type == PARTICLE_TYPE_CLUSTER || particle_type == PARTICLE_TYPE_COLOR_STAR ||
+       particle_type == PARTICLE_TYPE_MBH || particle_type == PARTICLE_TYPE_SIMPLE_SOURCE ||
+       (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR));
+  if (!eligible_type) {
+    return false;
+  }
+  const Real eff_attr_life =
+      (particle_type == PARTICLE_TYPE_BLACK_HOLE && attr_lifetime < static_cast<Real>(1.0))
+          ? static_cast<Real>(1.0e20)
+          : attr_lifetime;
+  return (now >= birth_time) && (now <= ActiveStarEndTime(particle_type, birth_time, eff_attr_life,
+                                                          use_magnetic_sn_feedback));
+}
+
+/* True if a particle in RankParticleStore should be enrolled into RankStarTable during
+   mid-run new-star discovery (unborn negative-type candidates, MBH, or active radiative
+   NormalStar within its 12 * t_dyn horizon). */
+inline constexpr bool IsRuntimeNewStarCandidate(int particle_type, Coord now, Coord birth_time,
+                                                Real attr_lifetime, bool rad_feedback_enabled,
+                                                bool use_magnetic_sn_feedback) noexcept {
+  if (particle_type == -PARTICLE_TYPE_SINGLE_STAR || particle_type == -PARTICLE_TYPE_BLACK_HOLE ||
+      particle_type == -PARTICLE_TYPE_CLUSTER || particle_type == -PARTICLE_TYPE_COLOR_STAR ||
+      particle_type == -PARTICLE_TYPE_SIMPLE_SOURCE || particle_type == -PARTICLE_TYPE_MBH ||
+      particle_type == PARTICLE_TYPE_MBH) {
+    return true;
+  }
+  if (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR) {
+    return (now >= birth_time) &&
+           (now <=
+            ActiveStarEndTime(particle_type, birth_time, attr_lifetime, use_magnetic_sn_feedback));
+  }
+  return false;
+}
+
+/* Stateless SplitMix64 hash mapping (star_id, cycle_number, stream) -> [-1, 1]
+   for reproducible MBHFeedback = 4 / 5 jet direction jitter (replaces srand(time(NULL))). */
+inline Real DeterministicJetNoiseUniform(PINT star_id, std::int64_t cycle_number,
+                                         std::uint32_t stream) noexcept {
+  std::uint64_t z = static_cast<std::uint64_t>(star_id) * 0x9E3779B97F4A7C15ULL;
+  z ^= static_cast<std::uint64_t>(cycle_number) * 0xBF58476D1CE4E5B9ULL;
+  z ^= static_cast<std::uint64_t>(stream + 1U) * 0x94D049BB133111EBULL;
+  z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+  z = z ^ (z >> 31U);
+  // Top 53 bits -> uniform [0, 1) -> [-1, 1)
+  const double u01 = static_cast<double>(z >> 11U) * (1.0 / 9007199254740992.0);
+  return static_cast<Real>(2.0 * u01 - 1.0);
+}
+
 }  // namespace star
 }  // namespace enzo
 

@@ -65,8 +65,10 @@
 #include "EnzoTarget.h"
 #include "ParticleAttributeHandler.h"
 #include "Star.h"
-#include "StarBuffer.h"
 #include "StarTypeDescriptors.h"
+#include "particles/RankParticleRebin.h"
+#include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
 #include "phys_constants.h"
 
 int CommunicationBufferPurge(void);
@@ -616,46 +618,47 @@ void TestStarAccreteCompactionAndSolarMass() {
   g.SetTime(FLOAT(0.5));
   g.SetTimeStep(Real(0.1));
 
-  StarBuffer buf{};
-  buf.type = PopIII;
-  buf.Mass = 100.0;
-  buf.DeltaMass = Real(0.0);
-  buf.vel[0] = Real(1.0);
-  buf.vel[1] = Real(0.0);
-  buf.vel[2] = Real(0.0);
-  buf.delta_vel[0] = Real(2.0);
-  buf.delta_vel[1] = Real(0.0);
-  buf.delta_vel[2] = Real(0.0);
-  buf.naccretions = 3;
-  buf.accretion_time[0] = FLOAT(0.2);
-  buf.accretion_rate[0] = Real(1.0);
-  buf.accretion_time[1] = FLOAT(0.4);
-  buf.accretion_rate[1] = Real(2.0);
-  buf.accretion_time[2] = FLOAT(10.0);
-  buf.accretion_rate[2] = Real(3.0);
+  const FLOAT pos[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+  const Real vel[3] = {Real(1.0), Real(0.0), Real(0.0)};
+  const Real dv[3] = {Real(2.0), Real(0.0), Real(0.0)};
+  const Real angmom[3] = {Real(0.0), Real(0.0), Real(0.0)};
+  const FLOAT acc_t[3] = {FLOAT(0.2), FLOAT(0.4), FLOAT(10.0)};
+  const Real acc_r[3] = {Real(1.0), Real(2.0), Real(3.0)};
 
-  Star s(buf);
-  s.AssignCurrentGrid(&g);
-  s.Accrete();
+  Star s;
+  s.LoadFromPODFields(&g, /*id=*/101, PopIII, /*fb_flag=*/0, /*lvl=*/0, /*gid=*/g.GetGridID(), pos,
+                      vel, dv, angmom, Real(100.0), Real(100.0), Real(0.0), Real(0.0), Real(0.0),
+                      Real(10.0), Real(0.0), Real(0.0), Real(0.0), false, 3, acc_t, acc_r);
 
-  StarBuffer after{};
-  s.StarToBuffer(&after);
+  // Verify RankStarTable overflow packing round-trip for >2 accretion samples.
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  std::vector<enzo::particles::StarAccretionSamplePOD> overflow_samples;
+  const enzo::particles::StarRecordPOD packed_before =
+      star_table.make_record_from_star(s, /*local_grid_idx=*/0, &overflow_samples);
+  REQUIRE(packed_before.naccretions == 3);
+  REQUIRE(overflow_samples.size() == 3);
+  Star roundtrip_star;
+  star_table.populate_star_from_record_pod(packed_before, overflow_samples.data(), &g,
+                                           roundtrip_star);
+  REQUIRE(roundtrip_star.GetNumAccretions() == 3);
+
+  roundtrip_star.Accrete();
+
   // Consumed i=0 (dt=0.4-0.2=0.2, rate=1.0) and i=1 (dt=10.0-0.4=9.6, rate=2.0).
-  const double expected_dm = 1.0 * 0.2 + 2.0 * 9.6;
-  const double expected_mass = 100.0 + expected_dm;
-  REQUIRE(after.naccretions == 1);
-  REQUIRE(std::abs(after.accretion_time[0] - FLOAT(10.0)) < FLOAT(1e-6));
-  REQUIRE(std::abs(after.accretion_rate[0] - Real(3.0)) < Real(1e-5));
-  REQUIRE(std::abs(after.last_accretion_rate - Real(2.0)) < Real(1e-5));
-  REQUIRE(std::abs(after.DeltaMass - static_cast<Real>(expected_dm)) < Real(1e-5));
-  REQUIRE(std::abs(after.Mass - expected_mass) < 1e-4);
-  const Real expected_vx = static_cast<Real>((100.0 * 1.0 + expected_dm * 2.0) / expected_mass);
-  REQUIRE(std::abs(after.vel[0] - expected_vx) < Real(1e-5));
+  const Real expected_dm = static_cast<Real>(1.0 * 0.2 + 2.0 * 9.6);
+  const Real expected_mass = Real(100.0) + expected_dm;
+  REQUIRE(roundtrip_star.GetNumAccretions() == 1);
+  REQUIRE(std::abs(roundtrip_star.GetAccretionTimePtr()[0] - FLOAT(10.0)) < FLOAT(1e-6));
+  REQUIRE(std::abs(roundtrip_star.GetAccretionRatePtr()[0] - Real(3.0)) < Real(1e-5));
+  REQUIRE(std::abs(roundtrip_star.GetLastAccretionRateValue() - Real(2.0)) < Real(1e-5));
+  REQUIRE(std::abs(roundtrip_star.GetDeltaMassValue() - expected_dm) < Real(1e-5));
+  REQUIRE(std::abs(roundtrip_star.GetMassValue() - expected_mass) < Real(1e-4));
+  const Real expected_vx = (Real(100.0) * Real(1.0) + expected_dm * Real(2.0)) / expected_mass;
+  REQUIRE(std::abs(roundtrip_star.GetVelocityPtr()[0] - expected_vx) < Real(1e-5));
   REQUIRE(SolarMass == enzo::phys::SolarMass);
 
-  s.ResetAccretion();
-  s.StarToBuffer(&after);
-  REQUIRE(after.DeltaMass == Real(0.0));
+  roundtrip_star.ResetAccretion();
+  REQUIRE(roundtrip_star.GetDeltaMassValue() == Real(0.0));
 
   GlobalDensityUnits = saved_dens;
   GlobalLengthUnits = saved_len;
@@ -894,6 +897,13 @@ void TestWriteDataCubesMultiRank() {
 void TestMoveSubgridStarsMultiRank() {
   const int src_proc = 0;
   const int dst_proc = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+  const int saved_natr = NumberOfParticleAttributes;
+  NumberOfParticleAttributes = 3;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  store.shutdown();
+  star_table.clear();
 
   grid parent, child;
   parent.SetProcessorNumber(src_proc);
@@ -902,7 +912,7 @@ void TestMoveSubgridStarsMultiRank() {
   child.SetGridID(20);
 
   int pdims[3] = {10, 10, 10};
-  int cdims[3] = {10, 10, 10};
+  int cdims[3] = {14, 10, 10};
   FLOAT pleft[3] = {0.0, 0.0, 0.0};
   FLOAT pright[3] = {1.0, 1.0, 1.0};
   FLOAT cleft[3] = {0.5, 0.0, 0.0};
@@ -911,142 +921,120 @@ void TestMoveSubgridStarsMultiRank() {
   child.PrepareGrid(3, cdims, cleft, cright, 0);
 
   int ftypes[1] = {Density};
-  REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
-
   if (MyProcessorNumber == src_proc) {
-    StarBuffer sb_stay{};
-    sb_stay.pos[0] = FLOAT(0.25);
-    sb_stay.pos[1] = FLOAT(0.5);
-    sb_stay.pos[2] = FLOAT(0.5);
-    sb_stay.Identifier = 5001;
-    sb_stay.Mass = 10.0;
-    sb_stay.level = 0;
-    sb_stay.GridID = 10;
-    sb_stay.type = NormalStar;
-
-    StarBuffer sb_move{};
-    sb_move.pos[0] = FLOAT(0.75);
-    sb_move.pos[1] = FLOAT(0.5);
-    sb_move.pos[2] = FLOAT(0.5);
-    sb_move.Identifier = 5002;
-    sb_move.Mass = 20.0;
-    sb_move.level = 0;
-    sb_move.GridID = 10;
-    sb_move.type = NormalStar;
-
-    Star *s_stay = new Star(sb_stay);
-    Star *s_move = new Star(sb_move);
-    s_stay->AssignCurrentGrid(&parent);
-    s_move->AssignCurrentGrid(&parent);
-    s_stay->NextStar = s_move;
-    s_move->PrevStar = s_stay;
-    parent.SetStarPointer(s_stay);
-  }
-  parent.SetNumberOfStars(2);
-  child.SetNumberOfStars(0);
-
-  REQUIRE(parent.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
-  REQUIRE(parent.ZeroSolutionUnderSubgrid(&child, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
-
-  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-  grid *to_grids[1] = {&child};
-  REQUIRE(parent.MoveSubgridStars(1, to_grids, FALSE) == SUCCESS);
-
-  if (MyProcessorNumber == src_proc) {
-    REQUIRE(parent.ReturnNumberOfStars() == 1);
-    REQUIRE(parent.ReturnStarPointer() != nullptr);
-    REQUIRE(parent.ReturnStarPointer()->ReturnID() == 5001);
-    REQUIRE(parent.ReturnStarPointer()->NextStar == nullptr);
+    REQUIRE(parent.AddFields(ftypes, 1) != FAIL);
+    parent.AllocateNewParticles(2);
+    parent.SetNumberOfParticles(2);
+    // Explicit per-axis coordinates for particle 0 (stays on parent) and particle 1 (moves to child):
+    parent.GetParticlePositionHost(0)[0] = FLOAT(0.25);
+    parent.GetParticlePositionHost(1)[0] = FLOAT(0.5);
+    parent.GetParticlePositionHost(2)[0] = FLOAT(0.5);
+    parent.GetParticlePositionHost(0)[1] = FLOAT(0.75);
+    parent.GetParticlePositionHost(1)[1] = FLOAT(0.5);
+    parent.GetParticlePositionHost(2)[1] = FLOAT(0.5);
+    for (int i = 0; i < 2; ++i) {
+      for (int d = 0; d < 3; ++d) {
+        parent.GetParticleVelocityHost(d)[i] = Real(0.0);
+      }
+      parent.GetParticleMassHost()[i] = Real((i == 0) ? 10.0 : 20.0);
+      parent.GetParticleNumberHost()[i] = PINT(5001 + i);
+      parent.GetParticleTypeHost()[i] = PARTICLE_TYPE_SINGLE_STAR;
+      parent.GetParticleAttributeHost(0)[i] = Real(0.0);
+      parent.GetParticleAttributeHost(1)[i] = Real(10.0);
+      parent.GetParticleAttributeHost(2)[i] = Real(0.01);
+    }
   }
   if (MyProcessorNumber == dst_proc) {
-    REQUIRE(child.ReturnNumberOfStars() == 1);
-    REQUIRE(child.ReturnStarPointer() != nullptr);
-    REQUIRE(child.ReturnStarPointer()->ReturnID() == 5002);
-    REQUIRE(child.ReturnStarPointer()->NextStar == nullptr);
+    REQUIRE(child.AddFields(ftypes, 1) != FAIL);
   }
 
+  HierarchyEntry he_parent{}, he_child{};
+  he_parent.GridData = &parent;
+  he_parent.NextGridNextLevel = &he_child;
+  he_child.GridData = &child;
+  he_child.ParentGrid = &he_parent;
+
+  LevelHierarchyEntry le_parent{}, le_child{};
+  le_parent.GridData = &parent;
+  le_parent.GridHierarchyEntry = &he_parent;
+  le_child.GridData = &child;
+  le_child.GridHierarchyEntry = &he_child;
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr[0] = &le_parent;
+  larr[1] = &le_child;
+
+  TopGridData meta{};
+  meta.TopGridRank = 3;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+    meta.TopGridDims[d] = 4;
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+  }
+  MaximumRefinementLevel = 1;
+
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
+
   if (MyProcessorNumber == src_proc) {
-    Star *s = parent.ReturnStarPointer();
-    while (s != nullptr) {
-      Star *next = s->NextStar;
-      delete s;
-      s = next;
-    }
-    parent.SetStarPointer(nullptr);
+    const FLOAT p0[3] = {FLOAT(0.25), FLOAT(0.5), FLOAT(0.5)};
+    const FLOAT p1[3] = {FLOAT(0.75), FLOAT(0.5), FLOAT(0.5)};
+    const Real v0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    const FLOAT acc_t[3] = {FLOAT(0.1), FLOAT(0.3), FLOAT(0.9)};
+    const Real acc_r[3] = {Real(1.5), Real(2.5), Real(3.5)};
+    Star s0, s1;
+    s0.LoadFromPODFields(&parent, PINT(5001), PopIII, 0, 0, 10, p0, v0, v0, v0, Real(10.0),
+                         Real(10.0), Real(0.0), Real(0.0), Real(0.0), Real(10.0), Real(0.01),
+                         Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    s1.LoadFromPODFields(&parent, PINT(5002), PopIII, 0, 0, 10, p1, v0, v0, v0, Real(20.0),
+                         Real(20.0), Real(0.0), Real(0.0), Real(0.0), Real(10.0), Real(0.01),
+                         Real(0.0), Real(0.0), false, 3, acc_t, acc_r);
+    star_table.upsert_from_star(s0);
+    star_table.upsert_from_star(s1);
   }
-  if (MyProcessorNumber == dst_proc) {
-    Star *s = child.ReturnStarPointer();
-    while (s != nullptr) {
-      Star *next = s->NextStar;
-      delete s;
-      s = next;
+  star_table.rebuild_csr_partition(larr);
+
+  REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &meta, 0) == SUCCESS);
+
+  if (src_proc != dst_proc) {
+    if (MyProcessorNumber == src_proc) {
+      REQUIRE(star_table.num_local_stars() == 1);
+      REQUIRE(star_table.find_index_by_id(PINT(5001)) >= 0);
+      REQUIRE(star_table.find_index_by_id(PINT(5002)) < 0);
     }
-    child.SetStarPointer(nullptr);
+    if (MyProcessorNumber == dst_proc) {
+      REQUIRE(star_table.num_local_stars() == 1);
+      const int idx = star_table.find_index_by_id(PINT(5002));
+      REQUIRE(idx >= 0);
+      Star migrated;
+      star_table.record_to_star(idx, migrated);
+      REQUIRE(migrated.ReturnLevel() == 1);
+      REQUIRE(migrated.ReturnGridID() == 20);
+      REQUIRE(migrated.GetNumAccretions() == 3);
+      REQUIRE(std::abs(migrated.GetAccretionRatePtr()[2] - Real(3.5)) < Real(1e-5));
+    }
+  } else {
+    REQUIRE(star_table.num_local_stars() == 2);
+    const int idx0 = star_table.find_index_by_id(PINT(5001));
+    const int idx1 = star_table.find_index_by_id(PINT(5002));
+    REQUIRE(idx0 >= 0 && idx1 >= 0);
+    REQUIRE(star_table.records()[static_cast<std::size_t>(idx0)].level == 0);
+    REQUIRE(star_table.records()[static_cast<std::size_t>(idx1)].level == 1);
+    REQUIRE(star_table.records()[static_cast<std::size_t>(idx1)].grid_id == 20);
   }
-  parent.SetNumberOfStars(0);
-  child.SetNumberOfStars(0);
+
+  // Repeated rebin when all ranks are already converged must stay deadlock-free across all ranks.
+  REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &meta, 0) == SUCCESS);
+
+  star_table.clear();
+  store.shutdown();
+  NumberOfParticleAttributes = saved_natr;
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
 #endif
-
-  // C-R6-2: Same-owner parent+child transfer (both on rank 0) with AllLocal=FALSE.
-  // Non-owner rank 1 must update both parent and child NumberOfStars and stay deadlock-free.
-  if (NumberOfProcessors >= 2) {
-    grid p_same, c_same;
-    int dims_same[3] = {10, 10, 10};
-    FLOAT left_same[3] = {0.0, 0.0, 0.0};
-    FLOAT right_same[3] = {1.0, 1.0, 1.0};
-    FLOAT cleft_same[3] = {0.5, 0.0, 0.0};
-    FLOAT cright_same[3] = {1.0, 1.0, 1.0};
-    p_same.SetProcessorNumber(0);
-    c_same.SetProcessorNumber(0);
-    p_same.PrepareGrid(3, dims_same, left_same, right_same, 0);
-    c_same.PrepareGrid(3, dims_same, cleft_same, cright_same, 0);
-    int ftype = Density;
-    REQUIRE(p_same.AddFields(&ftype, 1) != FAIL);
-    if (MyProcessorNumber == 0) {
-      const int gsize = dims_same[0] * dims_same[1] * dims_same[2];
-      std::fill_n(p_same.AccessBaryonField(0), gsize, Real(1.0));
-      StarBuffer sb_mv{};
-      sb_mv.pos[0] = FLOAT(0.75);
-      sb_mv.pos[1] = FLOAT(0.5);
-      sb_mv.pos[2] = FLOAT(0.5);
-      sb_mv.Identifier = 6001;
-      sb_mv.Mass = 10.0;
-      sb_mv.level = 0;
-      sb_mv.GridID = p_same.GetGridID();
-      sb_mv.type = PopIII;
-      Star *mv = new Star(sb_mv);
-      mv->AssignCurrentGrid(&p_same);
-      p_same.SetStarPointer(mv);
-    }
-    p_same.SetNumberOfStars(1);
-    c_same.SetNumberOfStars(0);
-    REQUIRE(p_same.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
-    REQUIRE(p_same.ZeroSolutionUnderSubgrid(&c_same, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
-    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-    grid *to_same[1] = {&c_same};
-    REQUIRE(p_same.MoveSubgridStars(1, to_same, FALSE) == SUCCESS);
-    // Both rank 0 and non-owner rank 1 must now agree: parent=0, child=1.
-    REQUIRE(p_same.ReturnNumberOfStars() == 0);
-    REQUIRE(c_same.ReturnNumberOfStars() == 1);
-    // Second call with parent=0 (AllLocal=FALSE) must not deadlock across ranks.
-    REQUIRE(p_same.MoveSubgridStars(1, to_same, FALSE) == SUCCESS);
-    if (MyProcessorNumber == 0) {
-      Star *s = c_same.ReturnStarPointer();
-      while (s != nullptr) {
-        Star *next = s->NextStar;
-        delete s;
-        s = next;
-      }
-      c_same.SetStarPointer(nullptr);
-    }
-    p_same.SetNumberOfStars(0);
-    c_same.SetNumberOfStars(0);
-#ifdef USE_MPI
-    MPI_Barrier(MPI_COMM_WORLD);
-#endif
-  }
 }
 
 }  // namespace

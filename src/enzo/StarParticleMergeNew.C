@@ -1,25 +1,23 @@
 /***********************************************************************
 /
-/  MERGES ALL CLUSTERED NEW STAR PARTICLES
+/  MERGES CLUSTERED NEW STAR CANDIDATES VIA DistributedSphereEngine
 /
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1:
-/
-/  NOTES:
-/  (March 2009) For now, we will retain the old and inefficient O(N^2)
-/  method of finding new star particle neighbors and merging.  In a
-/  later revision, we should use FOF or HOP or something else to merge
-/  star particles.
+/  PURPOSE:
+/    Replaces the legacy O(N^2) global AllStars nested loop and per-loser
+/    MPI_Allreduce disabling with linear-time rank-local spatial hashing +
+/    1-hop SparseExchangeNBX halo + deterministic min-PINT Union-Find and
+/    true deletion (StarParticleTrueDeletion = 1 default).
 /
 ************************************************************************/
 
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,164 +26,286 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "mpi/EnzoMpi.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/HierarchyAABBIndex.h"
+#include "particles/RankParticleRebin.h"
+#include "particles/RankStarTable.h"
 #include "phys_constants.h"
-#include "particles/RankParticleStore.h"
 
-Star *PopStar(Star *&Node);
-void InsertStarAfter(Star *&Node, Star *&NewNode);
-void DeleteStar(Star *&Node);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
-  Star *ThisStar, *OtherStar, *LastStar, *MoveStar;
-  Real rmerge2, rmerge2o, dx, dx2;
-  FLOAT TimeNow = 0.0;
-  int level;
-  bool any_modified = false;
+int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], [[maybe_unused]] Star *&AllStars) {
+  auto &table = enzo::particles::RankStarTable::instance();
 
-  /* Get the time at the finest level */
-
-  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level >= 0; level--)
-    if (LevelArray[level] != NULL) {
-      TimeNow = LevelArray[level]->GridData->ReturnTime();
+  FLOAT TimeNow = static_cast<FLOAT>(0.0);
+  int finest_level = 0;
+  for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
+    if (LevelArray[l] != NULL && LevelArray[l]->GridData != NULL) {
+      TimeNow = LevelArray[l]->GridData->ReturnTime();
+      finest_level = l;
       break;
     }
+  }
 
-  /* Set the units. */
-
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, TimeNow);
 
-  /* Merge all yet-to-be born stars within r_merge */
+  const Real r_combine = StarClusterCombineRadius * static_cast<Real>(pc_cm) / LengthUnits;
+  bool any_modified = false;
+  bool any_winner_moved = false;
 
-  rmerge2o = powf(StarClusterCombineRadius * pc_cm / LengthUnits, 2.0f);
-
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-    if (ThisStar->IsActive() || ThisStar->MarkedToDelete())
-      continue;
-
-    // Merge stars with separations less than a
-    // StarClusterCombineRadius or a cell width
-    dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
-    dx2 = dx * dx;
-    rmerge2 = enzo::max(rmerge2o, dx2);
-
-    for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
-      if (ThisStar->ReturnID() == OtherStar->ReturnID()) {
-        if (debug) {
-          enzo::print("{} -- merging duplicate particle??\n", ThisStar->ReturnID());
-          enzo::print("ThisStar:\n");
-          ThisStar->PrintInfo();
-          enzo::print("OtherStar:\n");
-          OtherStar->PrintInfo();
-        }
-        ENZO_FAIL("Merging Duplicate Particle!?\n");
+  // 1. Merge unborn negative-type candidates of matching type within max(r_combine, dx_level).
+  {
+    std::vector<enzo::particles::MergeCandidatePOD> cands;
+    for (const auto &r : table.records()) {
+      if (r.type >= 0) {
+        continue;
       }
-      if (ThisStar->Mergable(*OtherStar))
-        if (ThisStar->Separation2(*OtherStar) <= rmerge2) {
-          ThisStar->Merge(OtherStar);
-          OtherStar->MarkForDeletion(
-              ThisStar->ReturnID(),
-              static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedPreBirth));
-          any_modified = true;
-          //	  printf("Merging stars %" ISYM" and %" ISYM"\n", ThisStar->ReturnID(),
-          //		 OtherStar->ReturnID());
-        }  // ENDIF radius2 < rmerge2
-    }  // ENDFOR OtherStar
-  }  // ENDFOR ThisStar
-
-  /* For Pop III stars, don't allow stars to form if a protostar (Star
-     is still is ramping up its luminosity) is nearby.  Not good for
-     binaries.  Set StarClusterCombineRadius => 0 to ignore this. */
-
-  // Should be a parameter (10 kyr).  Used in StarParticleRadTransfer.C.
-  const Real PopIIIRampTime = 0.01 * Myr_s / TimeUnits;
-
-#define NO_POP3_BINARIES
-#ifdef NO_POP3_BINARIES
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar) {
-    // If Pop III protostar
-    if (enzo::abs(ThisStar->ReturnType()) == PopIII && !ThisStar->MarkedToDelete() &&
-        (TimeNow < ThisStar->ReturnBirthTime() + PopIIIRampTime || ThisStar->IsUnborn())) {
-      for (OtherStar = ThisStar->NextStar; OtherStar; OtherStar = OtherStar->NextStar) {
-        // If Pop III protostar
-        if (enzo::abs(OtherStar->ReturnType()) == PopIII && !OtherStar->MarkedToDelete() &&
-            (TimeNow < OtherStar->ReturnBirthTime() + PopIIIRampTime || OtherStar->IsUnborn())) {
-          // Separations less than a StarClusterCombineRadius or a
-          // cell width
-          dx = TopGridDx[0] * enzo::pow(RefineBy, -ThisStar->ReturnLevel());
-          dx2 = dx * dx;
-          rmerge2 = enzo::max(rmerge2o, dx2);
-
-          if (OtherStar->Separation2(*ThisStar) < rmerge2) {
-            // Delete the unborn one.
-            if (ThisStar->IsUnborn()) {
-              ThisStar->MarkForDeletion(
-                  OtherStar->ReturnID(),
-                  static_cast<std::uint8_t>(
-                      enzo::particles::ParticleDeletionReason::kSuppressedBinaryCandidate));
-              any_modified = true;
-            }
-            if (OtherStar->IsUnborn()) {
-              OtherStar->MarkForDeletion(
-                  ThisStar->ReturnID(),
-                  static_cast<std::uint8_t>(
-                      enzo::particles::ParticleDeletionReason::kSuppressedBinaryCandidate));
-              any_modified = true;
-            }
-
-          }  // ENDIF close
-        }  // ENDIF OtherStar Pop III
-      }  // ENDFOR OtherStar
-    }  // ENDIF ThisStar PopIII
-  }  // ENDFOR ThisStar
-#endif /* NO_POP3_BINARIES */
-
-  /* Delete all marked star particles and their associated normal
-     particles */
-
-  ThisStar = AllStars;
-  AllStars = NULL;
-  LastStar = NULL;
-  while (ThisStar) {
-    MoveStar = PopStar(ThisStar);  // ThisStar becomes the next star in PopStar()
-    if (MoveStar->MarkedToDelete()) {
-      MoveStar->DeleteCopyInGrid();
-      MoveStar->DisableParticle(LevelArray);  // convert to a massless particle
-      DeleteStar(MoveStar);
-    } else {
-      // Re-insert at the end of the list to keep the ordering the
-      // same
-      if (LastStar == NULL)
-        InsertStarAfter(AllStars, MoveStar);
-      else
-        InsertStarAfter(LastStar, MoveStar);
-      LastStar = MoveStar;
+      const Real dx =
+          static_cast<Real>(TopGridDx[0] * enzo::pow(static_cast<Coord>(RefineBy), -r.level));
+      enzo::particles::MergeCandidatePOD c{};
+      c.id = r.id;
+      for (int d = 0; d < 3; ++d) {
+        c.pos[d] = r.pos[d];
+        c.vel[d] = r.vel[d];
+        c.accreted_angmom[d] = r.accreted_angmom[d];
+      }
+      c.mass = r.mass_msun;
+      c.metallicity = r.metallicity;
+      c.delta_mass = r.delta_mass_msun;
+      c.last_accretion_rate = r.last_accretion_rate;
+      c.not_ejected_mass = r.not_ejected_mass_msun;
+      c.search_radius = std::max(r_combine, dx);
+      c.type = r.type;
+      c.level = r.level;
+      c.home_rank = MyProcessorNumber;
+      c.is_unborn = 1U;
+      cands.push_back(c);
     }
-  }  // ENDWHILE
 
-  /* After we've merged new star particles, we can assign the masses
-     to Pop III stars, if using an IMF.  Only assign the mass once.
-     The only time a Pop III star particle has a negative type and no
-     feedback flag is the first timestep it exists. */
+    enzo::particles::MergeRuleParams mparams{};
+    mparams.kind = enzo::particles::MergeRuleKind::kUnbornSameType;
+    mparams.base_merge_radius = r_combine;
+    mparams.min_level = 0;
+    mparams.max_level = finest_level;
+    mparams.periodic_wrap = (StarOverlapMode == 0);
 
-  if (PopIIIInitialMassFunction == TRUE) {
-    ThisStar = AllStars;
-    while (ThisStar) {
-      if (ThisStar->ReturnType() == -PopIII && ThisStar->ReturnFeedbackFlag() == NO_FEEDBACK) {
-        ThisStar->AssignFinalMassFromIMF(TimeUnits);
+    std::vector<enzo::particles::MergedSurvivorUpdate> survivors;
+    std::vector<enzo::particles::MergedLoserOutcome> losers;
+    if (enzo::particles::MergeClusteredCandidates(LevelArray, cands, mparams, survivors, losers) ==
+        FAIL) {
+      return FAIL;
+    }
+
+    for (const auto &upd : survivors) {
+      const int idx = table.find_index_by_id(upd.winner_id);
+      if (idx >= 0) {
+        auto &rec = table.mutable_records()[static_cast<std::size_t>(idx)];
+        for (int d = 0; d < 3; ++d) {
+          if (rec.pos[d] != upd.pos[d]) {
+            any_winner_moved = true;
+          }
+          rec.pos[d] = upd.pos[d];
+          rec.vel[d] = upd.vel[d];
+          rec.accreted_angmom[d] = upd.accreted_angmom[d];
+        }
+        rec.mass_msun = upd.mass;
+        rec.metallicity = upd.metallicity;
+        rec.delta_mass_msun = upd.delta_mass;
+        rec.last_accretion_rate = upd.last_accretion_rate;
+        rec.not_ejected_mass_msun = upd.not_ejected_mass;
+        rec.dirty_to_particle = 1U;
         any_modified = true;
       }
-      ThisStar = ThisStar->NextStar;
+    }
+    if (!survivors.empty()) {
+      table.mirror_dirty_to_particle_store();
+    }
+
+    std::vector<enzo::particles::StarRemovalAction> removals;
+    removals.reserve(losers.size());
+    for (const auto &l : losers) {
+      const int idx = table.find_index_by_id(l.loser_id);
+      if (idx >= 0) {
+        const auto &rec = table.records()[static_cast<std::size_t>(idx)];
+        enzo::particles::StarRemovalAction act{};
+        act.id = l.loser_id;
+        act.merged_into_id = l.winner_id;
+        act.death_time = TimeNow;
+        act.pre_death_mass_msun = rec.mass_msun;
+        act.original_type = rec.type;
+        act.reason = enzo::particles::ParticleDeletionReason::kMergedPreBirth;
+        act.delete_backing_particle = true;
+        removals.push_back(act);
+        any_modified = true;
+      }
+    }
+    if (table.apply_removals_collective(removals, LevelArray, nullptr, 0) == FAIL) {
+      return FAIL;
+    }
+  }
+
+  // 2. NO_POP3_BINARIES: Suppress unborn -PopIII candidates within max(r_combine, dx) of a
+  //    ramping Pop III protostar (age < 10 kyr).
+  {
+    const Real pop3_ramp_time = static_cast<Real>(0.01) * static_cast<Real>(Myr_s) / TimeUnits;
+    std::vector<enzo::particles::MergeCandidatePOD> pop3_cands;
+    for (const auto &r : table.records()) {
+      if (enzo::abs(r.type) != PopIII) {
+        continue;
+      }
+      const bool unborn = (r.type < 0);
+      const bool ramping = (TimeNow < r.birth_time + static_cast<Coord>(pop3_ramp_time)) || unborn;
+      if (!ramping) {
+        continue;
+      }
+      const Real dx =
+          static_cast<Real>(TopGridDx[0] * enzo::pow(static_cast<Coord>(RefineBy), -r.level));
+      enzo::particles::MergeCandidatePOD c{};
+      c.id = r.id;
+      for (int d = 0; d < 3; ++d) {
+        c.pos[d] = r.pos[d];
+        c.vel[d] = r.vel[d];
+      }
+      c.mass = r.mass_msun;
+      c.search_radius = std::max(r_combine, dx);
+      c.type = r.type;
+      c.level = r.level;
+      c.home_rank = MyProcessorNumber;
+      c.is_unborn = unborn ? 1U : 0U;
+      pop3_cands.push_back(c);
+    }
+
+    enzo::particles::MergeRuleParams bparams{};
+    bparams.kind = enzo::particles::MergeRuleKind::kPop3BinarySuppression;
+    bparams.base_merge_radius = r_combine;
+    bparams.min_level = 0;
+    bparams.max_level = finest_level;
+    bparams.periodic_wrap = (StarOverlapMode == 0);
+
+    std::vector<enzo::particles::MergedSurvivorUpdate> unused_surv;
+    std::vector<enzo::particles::MergedLoserOutcome> suppressed;
+    if (enzo::particles::MergeClusteredCandidates(LevelArray, pop3_cands, bparams, unused_surv,
+                                                  suppressed) == FAIL) {
+      return FAIL;
+    }
+
+    std::vector<enzo::particles::StarRemovalAction> removals;
+    removals.reserve(suppressed.size());
+    for (const auto &l : suppressed) {
+      const int idx = table.find_index_by_id(l.loser_id);
+      if (idx >= 0) {
+        const auto &rec = table.records()[static_cast<std::size_t>(idx)];
+        enzo::particles::StarRemovalAction act{};
+        act.id = l.loser_id;
+        act.merged_into_id = l.winner_id;
+        act.death_time = TimeNow;
+        act.pre_death_mass_msun = rec.mass_msun;
+        act.original_type = rec.type;
+        act.reason = enzo::particles::ParticleDeletionReason::kSuppressedBinaryCandidate;
+        act.delete_backing_particle = true;
+        removals.push_back(act);
+        any_modified = true;
+      }
+    }
+    if (table.apply_removals_collective(removals, LevelArray, nullptr, 0) == FAIL) {
+      return FAIL;
+    }
+  }
+
+  // If a merged COM shifted across grid boundaries, re-bin once so winner particle & record
+  // stay on their exact covering grid.
+  int local_moved = any_winner_moved ? 1 : 0;
+  int global_moved = local_moved;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_moved, &global_moved, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (global_moved != 0 && enzo::particles::RankParticleStore::instance().is_initialized()) {
+    auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+    aabb.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+    TopGridData tmp_meta{};
+    tmp_meta.TopGridRank = aabb.rank_ndim();
+    grid *root_g = (LevelArray[0] != NULL) ? LevelArray[0]->GridData : NULL;
+    for (int d = 0; d < 3; ++d) {
+      const Coord dx0 = (root_g != NULL && d < tmp_meta.TopGridRank) ? root_g->GetCellWidth(d, 0)
+                                                                     : aabb.level_cell_width(0);
+      tmp_meta.TopGridDims[d] = (dx0 > static_cast<Coord>(0))
+                                    ? static_cast<int>(std::llround(static_cast<double>(
+                                          (DomainRightEdge[d] - DomainLeftEdge[d]) / dx0)))
+                                    : 1;
+      tmp_meta.LeftFaceBoundaryCondition[d] = DomainLeftBoundaryCondition[d];
+      tmp_meta.RightFaceBoundaryCondition[d] = DomainRightBoundaryCondition[d];
+    }
+    enzo::particles::RebinOptions ropts{};
+    ropts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    ropts.keep_local_on_static = false;
+    ropts.sync_remote_counts = true;
+    enzo::particles::RebinAndMigrateRankParticles(LevelArray, &tmp_meta, 0, ropts);
+  }
+
+  // 3. Pop III IMF mass assignment in deterministic ascending-PINT order across all MPI ranks
+  //    (keeping mt_random() state and PopIIIInitialMassFunctionCalls synchronized on all ranks).
+  if (PopIIIInitialMassFunction == TRUE) {
+    std::vector<PINT> local_imf_ids;
+    for (const auto &r : table.records()) {
+      if (r.type == -PopIII && r.feedback_flag == NO_FEEDBACK) {
+        local_imf_ids.push_back(r.id);
+      }
+    }
+    std::vector<PINT> all_imf_ids;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      int loc_n = static_cast<int>(local_imf_ids.size());
+      int glb_n = loc_n;
+      MPI_Allreduce(&loc_n, &glb_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      if (glb_n > 0) {
+        std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+        MPI_Allgather(&loc_n, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+        std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+        for (int r = 1; r < NumberOfProcessors; ++r) {
+          displs[static_cast<std::size_t>(r)] =
+              displs[static_cast<std::size_t>(r - 1)] + counts[static_cast<std::size_t>(r - 1)];
+        }
+        all_imf_ids.resize(static_cast<std::size_t>(glb_n));
+        MPI_Allgatherv(loc_n > 0 ? local_imf_ids.data() : nullptr, loc_n, enzo::mpi_type<PINT>(),
+                       all_imf_ids.data(), counts.data(), displs.data(), enzo::mpi_type<PINT>(),
+                       MPI_COMM_WORLD);
+      }
+    } else
+#endif
+    {
+      all_imf_ids = std::move(local_imf_ids);
+    }
+
+    if (!all_imf_ids.empty()) {
+      std::sort(all_imf_ids.begin(), all_imf_ids.end());
+      for (PINT pid : all_imf_ids) {
+        Star draw_star;
+        draw_star.AssignFinalMassFromIMF(TimeUnits);
+        const int idx = table.find_index_by_id(pid);
+        if (idx >= 0) {
+          auto &rec = table.mutable_records()[static_cast<std::size_t>(idx)];
+          rec.final_mass_msun = draw_star.ReturnFinalMass();
+          rec.lifetime = draw_star.ReturnLifetime();
+          rec.dirty_to_particle = 1U;
+        }
+      }
+      table.mirror_dirty_to_particle_store();
+      any_modified = true;
     }
   }
 
   if (any_modified) {
     enzo::stars::InvalidateStarCache();
   }
-
   return SUCCESS;
 }

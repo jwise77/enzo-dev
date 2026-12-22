@@ -180,21 +180,23 @@ inline constexpr enum_type Isotropic = 1, Beamed = -2, Episodic = -3;
 inline constexpr mhd_ct_method CT_None = 0, CT_BalsaraSpicer = 1, CT_Athena_LF = 2,
                                CT_Athena_Switch = 3, CT_Biermann = 4, CT_SG07 = 5, CT_UCT_HLL = 6,
                                CT_UCT_HLLD = 7, CT_FourthOrder = 8;
-ENZO_END_DECLARE_TARGET
 
 /* Definitions for streaming format */
 
-const staggering VERTEX_CENTERED = 0, CELL_CENTERED = 1;
-const fieldtype SCALAR = 1, VECTOR = 3;
+inline constexpr staggering VERTEX_CENTERED = 0, CELL_CENTERED = 1;
+inline constexpr fieldtype SCALAR = 1, VECTOR = 3;
 
 /* Star particle types */
 
-const star_type PopIII = PARTICLE_TYPE_SINGLE_STAR, PopII = PARTICLE_TYPE_CLUSTER,
-                NormalStar = PARTICLE_TYPE_STAR, SimpleSource = PARTICLE_TYPE_SIMPLE_SOURCE,
-                BlackHole = PARTICLE_TYPE_BLACK_HOLE,
-                PopIII_CF = PARTICLE_TYPE_COLOR_STAR,  // Non-radiating PopIII
+inline constexpr star_type PopIII = PARTICLE_TYPE_SINGLE_STAR, PopII = PARTICLE_TYPE_CLUSTER,
+                           NormalStar = PARTICLE_TYPE_STAR,
+                           SimpleSource = PARTICLE_TYPE_SIMPLE_SOURCE,
+                           BlackHole = PARTICLE_TYPE_BLACK_HOLE,
+                           PopIII_CF = PARTICLE_TYPE_COLOR_STAR,  // Non-radiating PopIII
     MBH = PARTICLE_TYPE_MBH, RadSource = PARTICLE_TYPE_RAD, Kravtsov = PARTICLE_TYPE_STAR,
-                CenOstriker = PARTICLE_TYPE_STAR, AccretingParticle = PARTICLE_TYPE_MUST_REFINE;
+                           CenOstriker = PARTICLE_TYPE_STAR,
+                           AccretingParticle = PARTICLE_TYPE_MUST_REFINE;
+ENZO_END_DECLARE_TARGET
 
 /* Define a float/int union. */
 
@@ -219,13 +221,6 @@ struct particle_data {
   Real attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
   PINT id;
   int type;
-  int grid;
-  int proc;
-};
-
-#include "StarBuffer.h"
-struct star_data {
-  StarBuffer data;
   int grid;
   int proc;
 };

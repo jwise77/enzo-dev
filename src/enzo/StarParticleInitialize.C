@@ -1,19 +1,14 @@
 /***********************************************************************
 /
-/  STAR PARTICLE INITIALIZATION
-/
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1:
-/
-/  PURPOSE: Contains all routines to initialize the star particles.
+/  STAR PARTICLE INITIALIZATION (RankStarTable + DistributedSphereEngine)
 /
 ************************************************************************/
 
-#include <stdlib.h>
 #include <stdio.h>
-#include "performance.h"
+#include <stdlib.h>
+
 #include "ErrorExceptions.h"
+#include "performance.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -21,10 +16,13 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
+#include "particles/RankParticleRebin.h"
+#include "particles/RankStarTable.h"
 
 int StarParticlePopIII_IMFInitialize(void);
 int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
@@ -34,99 +32,106 @@ PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]);
 
+namespace enzo::stars {
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
+}
+
 int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                            LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
                            int TotalStarParticleCountPrevious[]) {
-  /* Return if this does not concern us */
-  if (!(StarParticleCreation || StarParticleFeedback))
+  if (!(StarParticleCreation || StarParticleFeedback)) {
     return SUCCESS;
+  }
 
   LCAPERF_START("StarParticleInitialize");
 
-  /* Set MetaData->NumberOfParticles and prepare TotalStarParticleCountPrevious
-     these are to be used in CommunicationUpdateStarParticleCount 
-     in StarParticleFinalize */
-
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles - NumberOfStarParticles;
-  if (NumberOfProcessors > 1)
-    RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
-  /* Initialize the IMF lookup table if requested and not defined */
-
-  if (PopIIIInitialMassFunction)
+  if (PopIIIInitialMassFunction) {
     StarParticlePopIII_IMFInitialize();
+  }
 
-  int level;
-  Star *cstar;
-  LevelHierarchyEntry *Temp;
-  FLOAT TimeNow = LevelArray[ThisLevel]->GridData->ReturnTime();
+  auto &table = enzo::particles::RankStarTable::instance();
+  const FLOAT TimeNow = LevelArray[ThisLevel]->GridData->ReturnTime();
 
-  /* Initialize all star particles if this is a restart */
-
+  /* Reconstruct active StarRecordPODs across all local grids on checkpoint restart. */
   if (MetaData->FirstTimestepAfterRestart) {
     enzo::stars::InvalidateStarCache();
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY - 1; level++)
-      for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-        if (Temp->GridData->FindAllStarParticles(level) == FAIL) {
-          ENZO_FAIL("Error in grid::FindAllStarParticles.");
-        }
+    if (table.rebuild_from_restart(LevelArray) == FAIL) {
+      ENZO_FAIL("Error in RankStarTable::rebuild_from_restart.");
+    }
+    enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);
+  } else {
+    if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
+      ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
+    }
   }
 
-  /* Create a master list of all star particles */
-
-  if (StarParticleFindAll(LevelArray, AllStars) == FAIL) {
-    ENZO_FAIL("Error in StarParticleFindAll.");
+  if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) == FAIL) {
+    ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
   }
 
-  if (MetaData->FirstTimestepAfterRestart == FALSE && AllStars != NULL) {
-    /* Merge any newly created, clustered particles (invalidates cache only if modified). */
-
-    if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
-      ENZO_FAIL("Error in StarParticleMergeNew.");
+  if (MetaData->FirstTimestepAfterRestart == FALSE && G_TotalNumberOfStars > 0) {
+    // NextParticleID is updated only at rank-symmetric points and is identical on all MPI ranks:
+    // skip MergeNew with 0 collectives when no new particles were born since last check.
+    if (NextParticleID != table.last_merge_checked_next_id()) {
+      if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
+        ENZO_FAIL("Error in StarParticleMergeNew.");
+      }
+      table.set_last_merge_checked_next_id(NextParticleID);
     }
 
-    /* Merge MBH particles that are close enough.  Ji-hoon Kim, Sep.2009 */
-
-    if (StarParticleMergeMBH(LevelArray, AllStars) == FAIL) {
-      ENZO_FAIL("Error in StarParticleMergeMBH.\n");
+    if (STARMAKE_METHOD(MBH_PARTICLE) || MBHCombineRadius > static_cast<Real>(0)) {
+      if (StarParticleMergeMBH(LevelArray, AllStars) == FAIL) {
+        ENZO_FAIL("Error in StarParticleMergeMBH.\n");
+      }
     }
     MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
+  } else if (MetaData->FirstTimestepAfterRestart == FALSE) {
+    table.set_last_merge_checked_next_id(NextParticleID);
+  }
 
-  }  // ENDIF !restart && AllStars != NULL
+  /* Record pre-hydro particle/star counts on ThisLevel AFTER pre-step merges/deletions so
+     CommunicationUpdateStarParticleCount in StarParticleFinalize tracks mid-step births cleanly. */
+  RecordTotalStarParticleCount(Grids, NumberOfGrids, TotalStarParticleCountPrevious);
 
-  /* 
-     Set feedback flags.  
-
-     Sync all star and normal particles that are stored in the grids
-     to the global list (AllStars) so these changes are reflected
-     there.
-  */
-
-  //  if (MyProcessorNumber == ROOT_PROCESSOR) {
-
-  //    for (cstar = AllStars; cstar; cstar = cstar->NextStar)
-  //      cstar->PrintInfo();
-  //  }
-
-  bool any_flag_changed = false;
-  for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
-    const int prev_flag = cstar->ReturnFeedbackFlag();
-    cstar->SetFeedbackFlag(TimeNow);
-    if (cstar->ReturnFeedbackFlag() != prev_flag || MetaData->FirstTimestepAfterRestart) {
-      cstar->CopyToGrid();
-      cstar->MirrorToParticle();
-      any_flag_changed = true;
+  /* Update feedback flags locally on RankStarTable and mirror any changed state in O(1). */
+  bool local_flag_changed = false;
+  const int nloc = table.num_local_stars();
+  for (int i = 0; i < nloc; ++i) {
+    Star s;
+    table.record_to_star(i, s);
+    const int prev_flag = s.ReturnFeedbackFlag();
+    s.SetFeedbackFlag(TimeNow);
+    if (s.ReturnFeedbackFlag() != prev_flag || MetaData->FirstTimestepAfterRestart) {
+      table.star_to_record(s, i, /*mark_dirty=*/true);
+      local_flag_changed = true;
     }
   }
-  if (any_flag_changed) {
+  if (local_flag_changed) {
+    table.mirror_dirty_to_particle_store();
     enzo::stars::InvalidateStarCache();
   }
 
-  //  fprintf(stdout, "\nin StarParticleInitialize.C \n", MetaData->NumberOfParticles);
-  //  fprintf(stdout, "MetaData->NumberOfParticles = %" ISYM "\n", MetaData->NumberOfParticles);
-  //  fprintf(stdout, "NumberOfStarParticles now = %" ISYM "\n", NumberOfStarParticles);
-  //  fprintf(stdout, "NumberOfOtherParticles now = %" ISYM "\n", NumberOfOtherParticles);
+  /* Only materialize transient AllStars during PR 10D when Moray/FLD/LW radiative transfer
+     is active (PR 10E retires AllStars from radiative transfer completely). */
+  bool need_rt_allstars = false;
+#ifdef TRANSFER
+  need_rt_allstars = (RadiativeTransfer != FALSE || RadiativeTransferFLD != FALSE);
+#endif
+  if (need_rt_allstars && G_TotalNumberOfStars > 0) {
+    if (StarParticleFindAll(LevelArray, AllStars) == FAIL) {
+      ENZO_FAIL("Error in StarParticleFindAll.");
+    }
+  } else {
+    if (AllStars != NULL) {
+      DeleteStarList(AllStars);
+    }
+    if (local_flag_changed) {
+      enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray);
+    }
+  }
 
   LCAPERF_STOP("StarParticleInitialize");
   return SUCCESS;

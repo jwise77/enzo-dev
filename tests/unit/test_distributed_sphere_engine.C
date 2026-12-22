@@ -1,0 +1,1110 @@
+/***********************************************************************
+/
+/  UNIT & MULTI-RANK MPI TEST SUITE: PR 10D RANK STAR TABLE, FLAT LBVH
+/  HIERARCHY INDEX, & DISTRIBUTED MULTI-GRID SPHERE ENGINE
+/
+/  Covers (at 1, 2, and 4 MPI ranks, plus OpenMP GPU target offload):
+/    1. HierarchyAABBIndex LBVH queries & zero-MPI sphere_contained
+/       (exact AABB union subtraction catching interior notches vs
+/       legacy 8-corner mode, plus non-periodic domain escape).
+/    2. Protocol 1A: GatherMultiGridRadialShells 1-pass K=16 radial
+/       shell gather across 2-level multi-rank AMR with subgrid masking.
+/    3. Protocol 1B: ExecuteMultiGridSinks 2-phase fractional-claim
+/       conserved drain with overlapping multi-rank sinks hitting
+/       DensityFloor at fixed magnetic 0.5*B^2.
+/    4. Protocol 2: ExecuteMultiGridSources 1-way NBX proxy scatter +
+/       cell-parallel sub-brick GPU/CPU kernel (StarOverlapMode 0
+/       commutativity & conservation vs StarOverlapMode 1 ascending-PINT).
+/    5. Protocol 3: MergeClusteredCandidates linear-time spatial-hash +
+/       1-hop NBX halo across periodic rank seams (unborn chain, MBH
+/       bound/unbound gate, PopIII binary suppression).
+/    6. RankStarTable lifecycle: NormalStar 12*tdyn runtime/restart
+/       parity without corrupting ParticleAttribute[1], passive remnant
+/       demotion vs 200 Msun PISN true deletion into .deleted_particles
+/       HDF5, and PopIIISupernovaMustRefine DeprecationTracker gating.
+/
+************************************************************************/
+
+#ifdef USE_MPI
+#include <mpi.h>
+#endif
+
+#include <hdf5.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#define DEFINE_STORAGE
+#include "EnzoTiming.h"
+#include "ErrorExceptions.h"
+#include "performance.h"
+#include "macros_and_parameters.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "units.h"
+#include "flowdefs.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "TopGridData.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "CosmologyParameters.h"
+#include "Star.h"
+#include "StarParticleData.h"
+#include "communication.h"
+#include "CommunicationUtilities.h"
+#include "EventHooks.h"
+#include "DebugTools.h"
+#undef DEFINE_STORAGE
+#undef EXTERN
+
+#include "EnzoDevicePool.h"
+#include "EnzoHydroConfig.h"
+#include "EnzoTarget.h"
+#include "EnzoTraits.h"
+#include "StarTypeDescriptors.h"
+#include "h5utilities.h"
+#include "mpi/EnzoMpi.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/HierarchyAABBIndex.h"
+#include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
+#include "phys_constants.h"
+
+int SetDefaultGlobalValues(TopGridData &MetaData);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Star *&AllStars);
+
+void my_exit(int status) {
+#ifdef USE_MPI
+  int init = 0;
+  MPI_Initialized(&init);
+  if (init) {
+    MPI_Abort(MPI_COMM_WORLD, status);
+  }
+#endif
+  std::exit(status);
+}
+
+namespace {
+
+int g_failures = 0;
+
+void check(bool cond, const char *msg) {
+  if (!cond) {
+    std::fprintf(stderr, "[Rank %d] FAIL: %s\n", static_cast<int>(MyProcessorNumber), msg);
+    ++g_failures;
+  }
+}
+
+constexpr double kTol = (sizeof(Real) == 4) ? 2.5e-4 : 1.0e-10;
+
+struct TestHierarchy4 {
+  TopGridData meta{};
+  HierarchyEntry *root_entries[4] = {nullptr, nullptr, nullptr, nullptr};
+  HierarchyEntry *sub_entry = nullptr;
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+
+  void build(bool with_subgrid, bool with_mhd_and_metal) {
+    SetDefaultGlobalValues(meta);
+    meta.TopGridRank = 3;
+    meta.Time = Coord(0.5);
+    ComovingCoordinates = FALSE;
+    GlobalDensityUnits = 1.0e-24;
+    GlobalLengthUnits = 3.08567758e21;
+    GlobalTimeUnits = 3.15576e13;
+    GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+    Gamma = static_cast<Real>(5.0 / 3.0);
+    DualEnergyFormalism = with_mhd_and_metal ? TRUE : FALSE;
+    HydroMethod = with_mhd_and_metal ? MHD_RK : PPM_DirectEuler;
+    MultiSpecies = 0;
+    NumberOfGhostZones = 3;
+    RefineBy = 2;
+    MaximumRefinementLevel = with_subgrid ? 1 : 0;
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = Coord(0.0);
+      DomainRightEdge[d] = Coord(1.0);
+      DomainLeftBoundaryCondition[d] = periodic;
+      DomainRightBoundaryCondition[d] = periodic;
+      meta.LeftFaceBoundaryCondition[d] = periodic;
+      meta.RightFaceBoundaryCondition[d] = periodic;
+      meta.TopGridDims[d] = 16;
+    }
+
+    int ftypes[10] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+    int nf = 5;
+    if (with_mhd_and_metal) {
+      ftypes[nf++] = InternalEnergy;
+      ftypes[nf++] = Bfield1;
+      ftypes[nf++] = Bfield2;
+      ftypes[nf++] = Bfield3;
+      ftypes[nf++] = Metallicity;
+    }
+
+    // 4 root grids tiling [0,1]^3 as 2x2x1 quadrants of active size 8x8x16 (+ ghost zones).
+    for (int g = 0; g < 4; ++g) {
+      root_entries[g] = new HierarchyEntry{};
+      if (g > 0) {
+        root_entries[g - 1]->NextGridThisLevel = root_entries[g];
+      }
+      const int ix = g % 2;
+      const int iy = g / 2;
+      int dims[MAX_DIMENSION] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                                 16 + 2 * NumberOfGhostZones};
+      Coord le[MAX_DIMENSION] = {Coord(0.5 * ix), Coord(0.5 * iy), Coord(0.0)};
+      Coord re[MAX_DIMENSION] = {Coord(0.5 * (ix + 1)), Coord(0.5 * (iy + 1)), Coord(1.0)};
+      grid *gd = new grid;
+      const int owner = g % NumberOfProcessors;
+      gd->SetProcessorNumber(owner);
+      gd->SetGridID(g + 1);
+      gd->PrepareGrid(3, dims, le, re, 0);
+      gd->SetTime(meta.Time);
+      gd->SetTimeStep(Real(0.01));
+      if (owner == MyProcessorNumber) {
+        gd->AddFields(ftypes, nf);
+        init_grid_fields(*gd, with_mhd_and_metal);
+      }
+      root_entries[g]->GridData = gd;
+    }
+
+    if (with_subgrid) {
+      sub_entry = new HierarchyEntry{};
+      sub_entry->ParentGrid = root_entries[0];
+      root_entries[0]->NextGridNextLevel = sub_entry;
+      int sdims[MAX_DIMENSION] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                                  8 + 2 * NumberOfGhostZones};
+      Coord sle[MAX_DIMENSION] = {Coord(0.125), Coord(0.125), Coord(0.25)};
+      Coord sre[MAX_DIMENSION] = {Coord(0.375), Coord(0.375), Coord(0.50)};
+      grid *sgd = new grid;
+      const int sowner = 1 % NumberOfProcessors;
+      sgd->SetProcessorNumber(sowner);
+      sgd->SetGridID(100);
+      sgd->PrepareGrid(3, sdims, sle, sre, 0);
+      sgd->SetTime(meta.Time);
+      sgd->SetTimeStep(Real(0.005));
+      if (sowner == MyProcessorNumber) {
+        sgd->AddFields(ftypes, nf);
+        init_grid_fields(*sgd, with_mhd_and_metal);
+      }
+      sub_entry->GridData = sgd;
+    }
+
+    std::fill_n(levels, MAX_DEPTH_OF_HIERARCHY, nullptr);
+    AddLevel(levels, root_entries[0], 0);
+    enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  }
+
+  static void init_grid_fields(grid &gd, bool with_mhd_and_metal) {
+    const int dims[3] = {gd.GetGridDimension(0), gd.GetGridDimension(1), gd.GetGridDimension(2)};
+    const int gs[3] = {gd.GetGridStartIndex(0), gd.GetGridStartIndex(1), gd.GetGridStartIndex(2)};
+    Real *rho = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Density));
+    Real *te = gd.AccessBaryonField(gd.FindBaryonFieldIndex(TotalEnergy));
+    Real *vx = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity1));
+    Real *vy = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity2));
+    Real *vz = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity3));
+    Real *ge = with_mhd_and_metal
+                   ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))
+                   : nullptr;
+    Real *bx =
+        with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield1)) : nullptr;
+    Real *by =
+        with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield2)) : nullptr;
+    Real *bz =
+        with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield3)) : nullptr;
+    Real *met = with_mhd_and_metal
+                    ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))
+                    : nullptr;
+
+    for (int k = 0; k < dims[2]; ++k) {
+      const Coord zc =
+          gd.GetGridLeftEdge(2) + (static_cast<Coord>(k - gs[2]) + Coord(0.5)) * gd.GetCellWidth(2, 0);
+      for (int j = 0; j < dims[1]; ++j) {
+        const Coord yc = gd.GetGridLeftEdge(1) +
+                         (static_cast<Coord>(j - gs[1]) + Coord(0.5)) * gd.GetCellWidth(1, 0);
+        for (int i = 0; i < dims[0]; ++i) {
+          const Coord xc = gd.GetGridLeftEdge(0) +
+                           (static_cast<Coord>(i - gs[0]) + Coord(0.5)) * gd.GetCellWidth(0, 0);
+          const std::size_t idx =
+              static_cast<std::size_t>(i) +
+              static_cast<std::size_t>(dims[0]) *
+                  (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+          const Real d_val =
+              Real(2.0) + static_cast<Real>(0.5 * xc + 0.3 * yc + 0.2 * zc);
+          const Real vx_val = static_cast<Real>(0.15 * xc - 0.05);
+          const Real vy_val = static_cast<Real>(-0.10 * yc + 0.04);
+          const Real vz_val = static_cast<Real>(0.08 * zc);
+          const Real ge_val = Real(1.5);
+          rho[idx] = d_val;
+          vx[idx] = vx_val;
+          vy[idx] = vy_val;
+          vz[idx] = vz_val;
+          const Real ke = Real(0.5) * (vx_val * vx_val + vy_val * vy_val + vz_val * vz_val);
+          Real me = Real(0.0);
+          if (with_mhd_and_metal) {
+            const Real b0 = Real(0.4), b1 = Real(-0.3), b2 = Real(0.2);
+            bx[idx] = b0;
+            by[idx] = b1;
+            bz[idx] = b2;
+            me = Real(0.5) * (b0 * b0 + b1 * b1 + b2 * b2) / d_val;
+            ge[idx] = ge_val;
+            met[idx] = Real(0.02) * d_val;
+          }
+          te[idx] = ge_val + ke + me;
+        }
+      }
+    }
+  }
+
+  ~TestHierarchy4() {
+    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      LevelHierarchyEntry *cur = levels[l];
+      while (cur != nullptr) {
+        LevelHierarchyEntry *next = cur->NextGridThisLevel;
+        delete cur;
+        cur = next;
+      }
+      levels[l] = nullptr;
+    }
+    if (sub_entry != nullptr) {
+      delete sub_entry->GridData;
+      delete sub_entry;
+      sub_entry = nullptr;
+    }
+    for (int g = 0; g < 4; ++g) {
+      if (root_entries[g] != nullptr) {
+        delete root_entries[g]->GridData;
+        delete root_entries[g];
+        root_entries[g] = nullptr;
+      }
+    }
+  }
+};
+
+// ---------------------------------------------------------------------
+// Test 1: HierarchyAABBIndex LBVH & Exact vs Legacy 8-Corner Containment
+// ---------------------------------------------------------------------
+void test_hierarchy_aabb_index_and_containment() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = Coord(0.0);
+    DomainRightEdge[d] = Coord(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+  }
+
+  // Build level 0 full domain, and level 1 with two slabs [0.2, 0.42]x[0.2, 0.8]^2 and
+  // [0.58, 0.8]x[0.2, 0.8]^2: all 8 corners of [0.3, 0.7]^3 lie INSIDE level-1 grids, while the
+  // central slab x in (0.42, 0.58) is uncovered!
+  HierarchyEntry he_root{}, he_s0{}, he_s1{};
+  grid g_root, g_s0, g_s1;
+  int rdims[3] = {14, 14, 14};
+  Coord rle[3] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+  Coord rre[3] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+  g_root.SetProcessorNumber(0);
+  g_root.SetGridID(1);
+  g_root.PrepareGrid(3, rdims, rle, rre, 0);
+
+  Coord s0_le[3] = {Coord(0.20), Coord(0.20), Coord(0.20)};
+  Coord s0_re[3] = {Coord(0.42), Coord(0.80), Coord(0.80)};
+  Coord s1_le[3] = {Coord(0.58), Coord(0.20), Coord(0.20)};
+  Coord s1_re[3] = {Coord(0.80), Coord(0.80), Coord(0.80)};
+  g_s0.SetProcessorNumber(0);
+  g_s0.SetGridID(2);
+  g_s0.PrepareGrid(3, rdims, s0_le, s0_re, 0);
+  g_s1.SetProcessorNumber((NumberOfProcessors > 1) ? 1 : 0);
+  g_s1.SetGridID(3);
+  g_s1.PrepareGrid(3, rdims, s1_le, s1_re, 0);
+
+  he_root.GridData = &g_root;
+  he_root.NextGridNextLevel = &he_s0;
+  he_s0.GridData = &g_s0;
+  he_s0.ParentGrid = &he_root;
+  he_s0.NextGridThisLevel = &he_s1;
+  he_s1.GridData = &g_s1;
+  he_s1.ParentGrid = &he_root;
+
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  AddLevel(larr, &he_root, 0);
+
+  auto &idx = enzo::particles::HierarchyAABBIndex::instance();
+  idx.invalidate_all();
+  idx.ensure_built(larr, 0, 1);
+
+  const Coord center[3] = {Coord(0.50), Coord(0.50), Coord(0.50)};
+  // With margin_factor = 1.0 and radius = 0.20, test cube is [0.30, 0.70]^3:
+  // all 8 corners at x in {0.30, 0.70} are covered, but x in (0.42, 0.58) is NOT covered!
+  const bool exact_cov = idx.sphere_contained(1, center, Real(0.20), Real(1.0), /*exact=*/0);
+  const bool legacy_cov = idx.sphere_contained(1, center, Real(0.20), Real(1.0), /*legacy=*/1);
+  check(!exact_cov, "Exact AABB union subtraction catches interior slab gap missed by 8 corners");
+  check(legacy_cov, "Legacy 8-corner mode reproduces corner-only check when explicitly requested");
+
+  // Inside slab 0: [0.26, 0.36]^3 is completely contained in both modes.
+  const Coord inside_s0[3] = {Coord(0.31), Coord(0.50), Coord(0.50)};
+  check(idx.sphere_contained(1, inside_s0, Real(0.05), Real(1.0), 0),
+        "Exact sphere_contained true when completely covered");
+
+  // Non-periodic domain escape on level 0:
+  DomainLeftBoundaryCondition[0] = outflow;
+  DomainRightBoundaryCondition[0] = outflow;
+  idx.invalidate_all();
+  idx.ensure_built(larr, 0, 1);
+  const Coord near_edge[3] = {Coord(0.03), Coord(0.50), Coord(0.50)};
+  check(!idx.sphere_contained(0, near_edge, Real(0.05), Real(1.0), 0),
+        "Non-periodic boundary escape rejected by sphere_contained");
+
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    LevelHierarchyEntry *cur = larr[l];
+    while (cur != nullptr) {
+      LevelHierarchyEntry *next = cur->NextGridThisLevel;
+      delete cur;
+      cur = next;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------
+// Test 2: Protocol 1A - GatherMultiGridRadialShells (2-Level AMR + Seam)
+// ---------------------------------------------------------------------
+void test_gather_multigrid_radial_shells() {
+  TestHierarchy4 h;
+  h.build(/*with_subgrid=*/true, /*with_mhd_and_metal=*/true);
+
+  std::vector<enzo::particles::RadialShellRequest> reqs;
+  // Asymmetric request counts across ranks: rank 0 queries seam sphere A, last rank queries B.
+  const int rank_b = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+
+  auto make_req = [](PINT id, Coord x, Coord y, Coord z) {
+    enzo::particles::RadialShellRequest r{};
+    r.source_id = id;
+    r.pos[0] = x;
+    r.pos[1] = y;
+    r.pos[2] = z;
+    r.min_level = 0;
+    r.max_level = 1;
+    r.num_bins = 8;
+    for (int b = 0; b <= 8; ++b) {
+      r.bin_edges[b] = static_cast<Real>(0.03 * static_cast<double>(b));
+    }
+    return r;
+  };
+
+  if (MyProcessorNumber == 0) {
+    // Sphere A straddles the 4-grid root corner (0.25, 0.25, 0.375) AND overlaps level-1 subgrid!
+    reqs.push_back(make_req(PINT(701), Coord(0.25), Coord(0.25), Coord(0.375)));
+  }
+  if (MyProcessorNumber == rank_b) {
+    // Sphere B straddles the periodic wrap seam x = 0.98 -> 0.02 and y = 0.50!
+    reqs.push_back(make_req(PINT(702), Coord(0.98), Coord(0.50), Coord(0.50)));
+  }
+
+  std::vector<enzo::particles::RadialShellHistogram> hists;
+  check(enzo::particles::GatherMultiGridRadialShells(h.levels, 0, reqs, hists) == SUCCESS,
+        "GatherMultiGridRadialShells succeeded");
+  check(hists.size() == reqs.size(), "GatherMultiGridRadialShells output size matches requests");
+
+  // Compute exact analytical reference directly from geometry formula (independent of MPI rank
+  // decomposition) to prove 1P == 2P == 4P!
+  const double mass_conv =
+      (GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0)) / enzo::phys::SolarMass;
+  auto verify_against_analytic = [&](const enzo::particles::RadialShellRequest &r,
+                                     const enzo::particles::RadialShellHistogram &got) {
+    double ref_mass[8] = {};
+    double ref_metal[8] = {};
+    double ref_momx[8] = {};
+
+    // Level 0 active cells not covered by level-1 subgrid [0.125,0.375]x[0.125,0.375]x[0.25,0.50],
+    // plus level 1 active cells inside that subgrid!
+    const double dx0 = 1.0 / 16.0;
+    for (int k = 0; k < 16; ++k) {
+      const double zc = (k + 0.5) * dx0;
+      for (int j = 0; j < 16; ++j) {
+        const double yc = (j + 0.5) * dx0;
+        for (int i = 0; i < 16; ++i) {
+          const double xc = (i + 0.5) * dx0;
+          const bool in_sub =
+              (xc > 0.125 && xc < 0.375 && yc > 0.125 && yc < 0.375 && zc > 0.25 && zc < 0.50);
+          if (in_sub) {
+            continue;
+          }
+          double dx = xc - static_cast<double>(r.pos[0]);
+          double dy = yc - static_cast<double>(r.pos[1]);
+          double dz = zc - static_cast<double>(r.pos[2]);
+          dx -= std::round(dx);
+          dy -= std::round(dy);
+          dz -= std::round(dz);
+          const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+          for (int b = 0; b < 8; ++b) {
+            if (dist >= static_cast<double>(r.bin_edges[b]) &&
+                dist < static_cast<double>(r.bin_edges[b + 1])) {
+              const double rho = static_cast<double>(
+                  Real(2.0) + static_cast<Real>(0.5 * xc + 0.3 * yc + 0.2 * zc));
+              const double vx = static_cast<double>(static_cast<Real>(0.15 * xc - 0.05));
+              const double cm = rho * (dx0 * dx0 * dx0) * mass_conv;
+              ref_mass[b] += cm;
+              ref_metal[b] += 0.02 * cm;
+              ref_momx[b] += cm * vx;
+              break;
+            }
+          }
+        }
+      }
+    }
+    const double dx1 = 1.0 / 32.0;
+    for (int k = 0; k < 8; ++k) {
+      const double zc = 0.25 + (k + 0.5) * dx1;
+      for (int j = 0; j < 8; ++j) {
+        const double yc = 0.125 + (j + 0.5) * dx1;
+        for (int i = 0; i < 8; ++i) {
+          const double xc = 0.125 + (i + 0.5) * dx1;
+          double dx = xc - static_cast<double>(r.pos[0]);
+          double dy = yc - static_cast<double>(r.pos[1]);
+          double dz = zc - static_cast<double>(r.pos[2]);
+          dx -= std::round(dx);
+          dy -= std::round(dy);
+          dz -= std::round(dz);
+          const double dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+          for (int b = 0; b < 8; ++b) {
+            if (dist >= static_cast<double>(r.bin_edges[b]) &&
+                dist < static_cast<double>(r.bin_edges[b + 1])) {
+              const double rho = static_cast<double>(
+                  Real(2.0) + static_cast<Real>(0.5 * xc + 0.3 * yc + 0.2 * zc));
+              const double vx = static_cast<double>(static_cast<Real>(0.15 * xc - 0.05));
+              const double cm = rho * (dx1 * dx1 * dx1) * mass_conv;
+              ref_mass[b] += cm;
+              ref_metal[b] += 0.02 * cm;
+              ref_momx[b] += cm * vx;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    for (int b = 0; b < 8; ++b) {
+      const double denom = std::max(1.0, std::abs(ref_mass[b]));
+      check(std::abs(got.mass_msun[b] - ref_mass[b]) / denom < kTol,
+            "RadialShell mass_msun matches 2-level AMR analytic reference (1P == 2P == 4P)");
+      check(std::abs(got.metal_z2_msun[b] - ref_metal[b]) / std::max(1.0, std::abs(ref_metal[b])) <
+                kTol,
+            "RadialShell metal_z2_msun matches analytic reference");
+      check(std::abs(got.mom_msun_codevel[0][b] - ref_momx[b]) /
+                    std::max(1.0, std::abs(ref_momx[b])) <
+                kTol,
+            "RadialShell momentum matches analytic reference");
+    }
+  };
+
+  for (std::size_t q = 0; q < reqs.size(); ++q) {
+    verify_against_analytic(reqs[q], hists[q]);
+  }
+}
+
+// ---------------------------------------------------------------------
+// Test 3: Protocol 1B - ExecuteMultiGridSinks (Overlapping Floor Clamp)
+// ---------------------------------------------------------------------
+void test_execute_multigrid_sinks_conservation() {
+  TestHierarchy4 h;
+  h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/true);
+
+  const double mass_conv =
+      (GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0)) / enzo::phys::SolarMass;
+
+  auto sum_global_mesh_mass_and_check_b = [&](double &out_mass_msun, bool check_floor,
+                                              Real floor_rho) {
+    double local_mass = 0.0;
+    for (LevelHierarchyEntry *le = h.levels[0]; le != nullptr; le = le->NextGridThisLevel) {
+      grid *gd = le->GridData;
+      if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                           gd->GetGridDimension(2)};
+      const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                         gd->GetGridStartIndex(2)};
+      const int ge[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1), gd->GetGridEndIndex(2)};
+      const double vcell = static_cast<double>(gd->GetCellWidth(0, 0)) *
+                           static_cast<double>(gd->GetCellWidth(1, 0)) *
+                           static_cast<double>(gd->GetCellWidth(2, 0));
+      const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+      const Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+      const Real *ge_f = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+      const Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+      const Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+      const Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+      const Real *bx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield1));
+      const Real *by = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield2));
+      const Real *bz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield3));
+      for (int k = gs[2]; k <= ge[2]; ++k) {
+        for (int j = gs[1]; j <= ge[1]; ++j) {
+          for (int i = gs[0]; i <= ge[0]; ++i) {
+            const std::size_t idx =
+                static_cast<std::size_t>(i) +
+                static_cast<std::size_t>(dims[0]) *
+                    (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+            local_mass += static_cast<double>(rho[idx]) * vcell * mass_conv;
+            if (check_floor) {
+              check(rho[idx] >= floor_rho * Real(0.999999),
+                    "ExecuteMultiGridSinks respected density floor on every cell");
+              // Verify magnetic 0.5*B^2 preserved: te == ge + 0.5*v^2 + 0.5*B^2 / rho_new
+              const Real ke =
+                  Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
+              const Real me =
+                  Real(0.5) * (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) /
+                  rho[idx];
+              check(std::abs(static_cast<double>(te[idx] - (ge_f[idx] + ke + me))) < kTol,
+                    "ExecuteMultiGridSinks preserved fixed magnetic energy 0.5*B^2");
+            }
+          }
+        }
+      }
+    }
+    out_mass_msun = local_mass;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_mass, &out_mass_msun, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+  };
+
+  double mass_before = 0.0;
+  sum_global_mesh_mass_and_check_b(mass_before, false, Real(0.0));
+
+  // Place two heavily overlapping sinks on rank 0 and rank (P-1) near the 4-grid center (0.5, 0.5, 0.5),
+  // each requesting 60% of cell mass with rho_floor_override = 1.5 (initial rho ~ 2.5 -> combined
+  // 1.2 * 2.5 = 3.0 > 2.5 - 1.5 = 1.0, forcing w_c < 1 fractional clamping!).
+  const Real rho_floor = Real(1.5);
+  const int rank_b = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+  std::vector<enzo::particles::SphereSinkRequest> reqs;
+  auto make_sink = [&](PINT id, Coord x) {
+    enzo::particles::SphereSinkRequest s{};
+    s.sink_id = id;
+    s.pos[0] = x;
+    s.pos[1] = Coord(0.50);
+    s.pos[2] = Coord(0.50);
+    s.radius = Real(0.16);
+    s.drain_fraction = Real(0.60);
+    s.max_cell_fraction = Real(0.90);
+    s.rho_floor_override = rho_floor;
+    s.min_level = 0;
+    s.max_level = 0;
+    s.include_ghost_zones = false;  // Active zones only for exact global mass conservation check
+    s.profile = enzo::particles::SinkDrainProfile::kFractionalOfCellMass;
+    s.kinematics = enzo::particles::SinkDrainKinematics::kComovingMomentumTransfer;
+    return s;
+  };
+  if (MyProcessorNumber == 0) {
+    reqs.push_back(make_sink(PINT(801), Coord(0.48)));
+  }
+  if (MyProcessorNumber == rank_b) {
+    reqs.push_back(make_sink(PINT(802), Coord(0.52)));
+  }
+
+  std::vector<enzo::particles::SphereSinkResult> results;
+  check(enzo::particles::ExecuteMultiGridSinks(h.levels, 0, reqs, results, /*overlap_mode=*/0) ==
+            SUCCESS,
+        "ExecuteMultiGridSinks succeeded");
+
+  double local_drained = 0.0;
+  int local_clamped = 0;
+  for (const auto &res : results) {
+    local_drained += res.drained_mass_msun;
+    if (res.any_cell_clamped) {
+      local_clamped = 1;
+    }
+  }
+  double total_drained = local_drained;
+  int global_clamped = local_clamped;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_drained, &total_drained, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_clamped, &global_clamped, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+
+  double mass_after = 0.0;
+  sum_global_mesh_mass_and_check_b(mass_after, true, rho_floor);
+  const double mesh_lost = mass_before - mass_after;
+  check(global_clamped == 1, "Overlapping sinks triggered fractional floor clamping w_c < 1");
+  check(total_drained > 0.0 &&
+            std::abs(mesh_lost - total_drained) / std::max(1.0, total_drained) < kTol,
+        "ExecuteMultiGridSinks conserved exact mass (mesh_lost == sink_gained)");
+}
+
+// ---------------------------------------------------------------------
+// Test 4: Protocol 2 - ExecuteMultiGridSources (GPU/CPU Kernel Parity)
+// ---------------------------------------------------------------------
+void test_execute_multigrid_sources_commutativity_and_conservation() {
+  auto run_sources_and_collect = [&](bool reverse_order, int overlap_mode, double &out_mass,
+                                     double &out_etherm_erg_like, double &out_sample_rho) {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/true);
+
+    enzo::particles::SphereSourceProxyPOD p1{};
+    p1.pos[0] = Coord(0.49);
+    p1.pos[1] = Coord(0.50);
+    p1.pos[2] = Coord(0.50);
+    p1.vel[0] = Real(0.25);
+    p1.vel[1] = Real(-0.15);
+    p1.vel[2] = Real(0.05);
+    p1.ejecta_density = 0.80;
+    p1.ejecta_metal_density = 0.08;
+    p1.ejecta_thermal_energy = 2.50;
+    p1.radius = Real(0.15);
+    p1.source_id = PINT(901);
+    p1.star_type = PopIII;
+    p1.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kSupernova);
+    p1.min_level = 0;
+    p1.max_level = 0;
+
+    enzo::particles::SphereSourceProxyPOD p2 = p1;
+    p2.pos[0] = Coord(0.51);
+    p2.vel[0] = Real(-0.30);
+    p2.vel[1] = Real(0.20);
+    p2.ejecta_density = 1.10;
+    p2.ejecta_metal_density = 0.11;
+    p2.ejecta_thermal_energy = 3.20;
+    p2.source_id = PINT(902);
+
+    const int rank_b = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
+    std::vector<enzo::particles::SphereSourceProxyPOD> local_srcs;
+    if (!reverse_order) {
+      if (MyProcessorNumber == 0) {
+        local_srcs.push_back(p1);
+      }
+      if (MyProcessorNumber == rank_b) {
+        local_srcs.push_back(p2);
+      }
+    } else {
+      if (MyProcessorNumber == rank_b) {
+        local_srcs.push_back(p2);
+      }
+      if (MyProcessorNumber == 0) {
+        local_srcs.push_back(p1);
+      }
+    }
+
+    check(enzo::particles::ExecuteMultiGridSources(h.levels, 0, local_srcs, overlap_mode) ==
+              SUCCESS,
+          "ExecuteMultiGridSources succeeded");
+
+    double local_mass = 0.0;
+    double local_eth = 0.0;
+    double local_sample = 0.0;
+    for (LevelHierarchyEntry *le = h.levels[0]; le != nullptr; le = le->NextGridThisLevel) {
+      grid *gd = le->GridData;
+      if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                           gd->GetGridDimension(2)};
+      const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                         gd->GetGridStartIndex(2)};
+      const int ge[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1), gd->GetGridEndIndex(2)};
+      const double vcell = static_cast<double>(gd->GetCellWidth(0, 0)) *
+                           static_cast<double>(gd->GetCellWidth(1, 0)) *
+                           static_cast<double>(gd->GetCellWidth(2, 0));
+      const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+      const Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+      const Real *ge_f = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+      const Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+      const Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+      const Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+      const Real *bx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield1));
+      const Real *by = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield2));
+      const Real *bz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield3));
+      for (int k = gs[2]; k <= ge[2]; ++k) {
+        for (int j = gs[1]; j <= ge[1]; ++j) {
+          for (int i = gs[0]; i <= ge[0]; ++i) {
+            const std::size_t idx =
+                static_cast<std::size_t>(i) +
+                static_cast<std::size_t>(dims[0]) *
+                    (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+            local_mass += static_cast<double>(rho[idx]) * vcell;
+            local_eth += static_cast<double>(rho[idx] * ge_f[idx]) * vcell;
+            const Real ke =
+                Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
+            const Real me =
+                Real(0.5) * (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) / rho[idx];
+            check(std::abs(static_cast<double>(te[idx] - (ge_f[idx] + ke + me))) < kTol,
+                  "ExecuteMultiGridSources preserved fixed magnetic energy 0.5*B^2");
+            if (gd->GetGridID() == 1 && i == gs[0] + 7 && j == gs[1] + 7 && k == gs[2] + 8) {
+              local_sample = static_cast<double>(rho[idx]);
+            }
+          }
+        }
+      }
+    }
+    out_mass = local_mass;
+    out_etherm_erg_like = local_eth;
+    out_sample_rho = local_sample;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&local_mass, &out_mass, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(&local_eth, &out_etherm_erg_like, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(&local_sample, &out_sample_rho, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+  };
+
+  double m_fwd = 0.0, e_fwd = 0.0, s_fwd = 0.0;
+  double m_rev = 0.0, e_rev = 0.0, s_rev = 0.0;
+  double m_seq = 0.0, e_seq = 0.0, s_seq = 0.0;
+  run_sources_and_collect(false, /*overlap_mode=*/0, m_fwd, e_fwd, s_fwd);
+  run_sources_and_collect(true, /*overlap_mode=*/0, m_rev, e_rev, s_rev);
+  run_sources_and_collect(true, /*overlap_mode=*/1, m_seq, e_seq, s_seq);
+
+  check(std::abs(m_fwd - m_rev) / std::max(1.0, m_fwd) < kTol &&
+            std::abs(e_fwd - e_rev) / std::max(1.0, e_fwd) < kTol &&
+            std::abs(s_fwd - s_rev) / std::max(1.0, s_fwd) < kTol,
+        "StarOverlapMode == 0 is strictly commutative and conserved");
+  check(std::abs(m_fwd - m_seq) / std::max(1.0, m_fwd) < kTol,
+        "StarOverlapMode == 1 ascending-PINT injects identical total mass");
+}
+
+// ---------------------------------------------------------------------
+// Test 5: Protocol 3 - MergeClusteredCandidates Across Periodic Seams
+// ---------------------------------------------------------------------
+void test_merge_clustered_candidates_spatial_hash() {
+  TestHierarchy4 h;
+  h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/false);
+
+  const int r0 = 0;
+  const int r1 = 1 % NumberOfProcessors;
+  const int r2 = 2 % NumberOfProcessors;
+
+  // 5A: 3-candidate transitive chain across periodic wrap x = 0.99, 0.01, 0.03 (r_merge = 0.035):
+  // dist(0.99, 0.01) = 0.02 < 0.035, dist(0.01, 0.03) = 0.02 < 0.035, dist(0.99, 0.03) = 0.04 > 0.035!
+  std::vector<enzo::particles::MergeCandidatePOD> local_cands;
+  auto push_cand = [&](int owner, PINT id, Coord x, Real mass, Real vx, int type, bool unborn) {
+    if (MyProcessorNumber != owner) {
+      return;
+    }
+    enzo::particles::MergeCandidatePOD c{};
+    c.id = id;
+    c.pos[0] = x;
+    c.pos[1] = Coord(0.50);
+    c.pos[2] = Coord(0.50);
+    c.vel[0] = vx;
+    c.mass = mass;
+    c.metallicity = Real(0.01);
+    c.search_radius = Real(0.035);
+    c.type = type;
+    c.level = 0;
+    c.home_rank = owner;
+    c.is_unborn = unborn ? 1 : 0;
+    local_cands.push_back(c);
+  };
+
+  push_cand(r0, PINT(1001), Coord(0.99), Real(10.0), Real(1.0), -PopIII, true);
+  push_cand(r1, PINT(1002), Coord(0.01), Real(20.0), Real(2.0), -PopIII, true);
+  push_cand(r2, PINT(1003), Coord(0.03), Real(30.0), Real(-1.0), -PopIII, true);
+
+  enzo::particles::MergeRuleParams params{};
+  params.kind = enzo::particles::MergeRuleKind::kUnbornSameType;
+  params.base_merge_radius = Real(0.035);
+  params.min_level = 0;
+  params.max_level = 0;
+  params.periodic_wrap = true;
+
+  std::vector<enzo::particles::MergedSurvivorUpdate> winners;
+  std::vector<enzo::particles::MergedLoserOutcome> losers;
+  check(enzo::particles::MergeClusteredCandidates(h.levels, local_cands, params, winners, losers) ==
+            SUCCESS,
+        "MergeClusteredCandidates transitive chain succeeded");
+
+  int local_winners = static_cast<int>(winners.size());
+  int local_losers = static_cast<int>(losers.size());
+  if (MyProcessorNumber == r0) {
+    check(winners.size() == 1 && winners[0].winner_id == PINT(1001),
+          "Transitive chain picked lowest-PINT 1001 as deterministic winner");
+    if (!winners.empty()) {
+      check(std::abs(static_cast<double>(winners[0].mass) - 60.0) < kTol,
+            "Transitive chain summed all 3 candidate masses (10 + 20 + 30 = 60)");
+      // Momentum-weighted vx = (10*1 + 20*2 + 30*(-1)) / 60 = 20 / 60 = 1/3
+      check(std::abs(static_cast<double>(winners[0].vel[0]) - (1.0 / 3.0)) < kTol,
+            "Transitive chain conserved momentum across periodic seam");
+      // Periodic COM relative to 0.99: (10*0 + 20*0.02 + 30*0.04)/60 = 1.60/60 = 0.0266667 -> 0.0166667
+      check(std::abs(static_cast<double>(winners[0].pos[0]) - (0.0166666666666667)) < 1.0e-5,
+            "Transitive chain computed periodic minimum-image COM");
+    }
+  }
+  int global_winners = local_winners;
+  int global_losers = local_losers;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_winners, &global_winners, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_losers, &global_losers, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  check(global_winners == 1 && global_losers == 2,
+        "Transitive 3-candidate chain produced 1 global winner and 2 global losers");
+
+  // 5B: MBH bound-pair check (bound pair merges, high-velocity unbound pair does NOT merge):
+  local_cands.clear();
+  winners.clear();
+  losers.clear();
+  push_cand(r0, PINT(2001), Coord(0.49), Real(100.0), Real(0.01), MBH, false);
+  push_cand(r1, PINT(2002), Coord(0.51), Real(100.0), Real(-0.01), MBH, false);  // dv=0.02, bound!
+  push_cand(r0, PINT(2003), Coord(0.20), Real(100.0), Real(50.0), MBH, false);
+  push_cand(r1, PINT(2004), Coord(0.22), Real(100.0), Real(-50.0), MBH, false);  // dv=100, unbound!
+
+  enzo::particles::MergeRuleParams mbh_params{};
+  mbh_params.kind = enzo::particles::MergeRuleKind::kMbhBoundPair;
+  mbh_params.base_merge_radius = Real(0.035);
+  mbh_params.grav_vcirc_prefactor = 1.0e-2;  // v_circ^2 = 1e-2 * 100 / 0.02 = 50 -> 0.02^2 < 50 < 100^2
+  mbh_params.min_level = 0;
+  mbh_params.max_level = 0;
+  mbh_params.periodic_wrap = true;
+
+  check(enzo::particles::MergeClusteredCandidates(h.levels, local_cands, mbh_params, winners,
+                                                  losers) == SUCCESS,
+        "MergeClusteredCandidates MBH bound-pair check succeeded");
+  local_winners = static_cast<int>(winners.size());
+  local_losers = static_cast<int>(losers.size());
+  global_winners = local_winners;
+  global_losers = local_losers;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_winners, &global_winners, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_losers, &global_losers, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  check(global_winners == 1 && global_losers == 1,
+        "MBH bound pair merged while unbound pair stayed separate");
+}
+
+// ---------------------------------------------------------------------
+// Test 6: RankStarTable Lifecycle, 12*tdyn Parity, PISN True Deletion,
+//         and PopIIISupernovaMustRefine DeprecationTracker Gate
+// ---------------------------------------------------------------------
+void test_rank_star_table_lifecycle_and_pisn_deletion() {
+  check(sizeof(enzo::particles::StarRecordPOD) <= 256,
+        "StarRecordPOD fits compactly under 256 bytes (vs 1,736 B legacy StarBuffer)");
+
+  // 6A: DeprecationTracker version gating for retired PopIIISupernovaMustRefine:
+  {
+    enzo::hydro::DeprecationTracker dt_old;
+    dt_old.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefine);
+    dt_old.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefineResolution);
+    bool threw_26 = false;
+    try {
+      dt_old.finalize(2.6, false);
+    } catch (const EnzoFatalException &) {
+      threw_26 = true;
+    }
+    check(!threw_26,
+          "PopIIISupernovaMustRefine emits non-fatal warning for VersionNumber <= 2.6");
+
+    enzo::hydro::DeprecationTracker dt_new;
+    dt_new.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefine);
+    bool threw_41 = false;
+    try {
+      dt_new.finalize(4.1, false);
+    } catch (const EnzoFatalException &) {
+      threw_41 = true;
+    }
+    check(threw_41, "PopIIISupernovaMustRefine fails cleanly for VersionNumber >= 4.1");
+  }
+
+  // 6B: NormalStar 12*tdyn runtime/restart parity + PopII passive demotion + 200 Msun PopIII PISN
+  // true deletion into .deleted_particles HDF5!
+  TestHierarchy4 h;
+  h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/false);
+  NumberOfParticleAttributes = 3;
+  StarParticleCreation = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  StarParticleFeedback = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  StarParticleRadiativeFeedback = TRUE;
+  StarParticleTrueDeletion = TRUE;
+  PopIIISupernovaExplosions = TRUE;
+
+  const double mass_conv =
+      (GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0)) / enzo::phys::SolarMass;
+  const double vcell0 = std::pow(1.0 / 16.0, 3.0);
+
+  // Seed 3 stars on grid 0 (owned by rank 0):
+  //   - PINT 3001: radiative NormalStar with BirthTime=0.10, tdyn=0.05 -> active until 0.10 + 12*0.05 = 0.70 > Time(0.50)!
+  //   - PINT 3002: expired PopII cluster with BirthTime=0.10, LifeTime=0.20 -> passive demotion at Time=0.50!
+  //   - PINT 3003: expired 200 Msun PopIII star with BirthTime=0.10, LifeTime=0.20 -> PISN true deletion at Time=0.50!
+  grid *g0 = h.root_entries[0]->GridData;
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    g0->AllocateNewParticles(3);
+    g0->SetNumberOfParticles(3);
+    const Coord xs[3] = {Coord(0.10), Coord(0.20), Coord(0.30)};
+    const int types[3] = {PARTICLE_TYPE_STAR, PARTICLE_TYPE_CLUSTER, PARTICLE_TYPE_SINGLE_STAR};
+    const Real masses_msun[3] = {Real(50.0), Real(80.0), Real(200.0)};
+    const Real attr1[3] = {Real(0.05), Real(0.20), Real(0.20)};
+    for (int i = 0; i < 3; ++i) {
+      g0->GetParticlePositionHost(0)[i] = xs[i];
+      g0->GetParticlePositionHost(1)[i] = Coord(0.25);
+      g0->GetParticlePositionHost(2)[i] = Coord(0.25);
+      for (int d = 0; d < 3; ++d) {
+        g0->GetParticleVelocityHost(d)[i] = Real(0.0);
+      }
+      g0->GetParticleMassHost()[i] = static_cast<Real>(masses_msun[i] / (mass_conv * vcell0));
+      g0->GetParticleNumberHost()[i] = PINT(3001 + i);
+      g0->GetParticleTypeHost()[i] = types[i];
+      g0->GetParticleAttributeHost(0)[i] = Real(0.10);
+      g0->GetParticleAttributeHost(1)[i] = attr1[i];
+      g0->GetParticleAttributeHost(2)[i] = Real(0.01);
+    }
+  }
+  NumberOfStarParticles = 3;
+  NumberOfOtherParticles = 0;
+  G_TotalNumberOfStars = 3;
+  h.meta.NumberOfParticles = 3;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  auto &star_table = enzo::particles::RankStarTable::instance();
+  store.shutdown();
+  star_table.clear();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(h.levels, 0);
+
+  // Checkpoint-restart enrollment:
+  check(star_table.rebuild_from_restart(h.levels) == SUCCESS, "rebuild_from_restart succeeded");
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    // At Time=0.50: 3001 is alive (0.10 + 12*0.05 = 0.70 > 0.50!), while 3002 & 3003 are at t=0.50 > 0.30.
+    // Verify 3001 was enrolled with LifeTime == 0.60 (12 * tdyn), AND mirroring back preserves attr[1] == 0.05!
+    const int idx_norm = star_table.find_index_by_id(PINT(3001));
+    check(idx_norm >= 0, "Radiative NormalStar at 8*tdyn (< 12*tdyn) enrolled on restart");
+    if (idx_norm >= 0) {
+      check(std::abs(static_cast<double>(star_table.records()[idx_norm].lifetime) - 0.60) < 1.0e-5,
+            "NormalStar StarRecordPOD::lifetime holds 12 * tdyn");
+    }
+    star_table.mirror_dirty_to_particle_store(/*force_all=*/true);
+    store.require_level_on_host(0, enzo::target::AccessMode::kReadOnly);
+    check(std::abs(static_cast<double>(g0->GetParticleAttributeAt(1, 0)) - 0.05) < 1.0e-6,
+          "mirror_dirty_to_particle_store preserved ParticleAttribute[1] == 1*tdyn");
+
+    // Now enroll 3002 (expired PopII) and 3003 (expired 200 Msun PopIII PISN) as active stars hitting
+    // their endpoint during runtime evolution:
+    const Coord p2[3] = {Coord(0.20), Coord(0.25), Coord(0.25)};
+    const Coord p3[3] = {Coord(0.30), Coord(0.25), Coord(0.25)};
+    const Real z3[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Star s2, s3;
+    s2.LoadFromPODFields(g0, PINT(3002), PopII, 0, 0, g0->GetGridID(), p2, z3, z3, z3, Real(80.0),
+                         Real(80.0), Real(0.0), Real(0.0), Real(0.10), Real(0.20), Real(0.01),
+                         Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    s3.LoadFromPODFields(g0, PINT(3003), PopIII, /*fb_flag=*/DEATH, 0, g0->GetGridID(), p3, z3, z3,
+                         z3, Real(200.0), Real(200.0), Real(0.0), Real(0.0), Real(0.10),
+                         Real(0.20), Real(0.0), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    star_table.upsert_from_star(s2);
+    star_table.upsert_from_star(s3);
+  }
+  star_table.rebuild_csr_partition(h.levels);
+
+  Star *all_stars = nullptr;
+  check(StarParticleDeath(h.levels, &h.meta, all_stars) == SUCCESS, "StarParticleDeath succeeded");
+
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    // 3001 stays active in RankStarTable; 3002 demoted passively; 3003 truly deleted!
+    check(star_table.num_local_stars() == 1 && star_table.find_index_by_id(PINT(3001)) >= 0,
+          "Only active NormalStar 3001 remains in RankStarTable after death pass");
+    check(g0->ReturnNumberOfParticles() == 2,
+          "Backing particle count is 2 (3001 live + 3002 passive remnant; 3003 truly deleted)");
+    bool saw_3001 = false, saw_3002 = false, saw_3003 = false;
+    for (int i = 0; i < g0->ReturnNumberOfParticles(); ++i) {
+      const PINT pid = g0->GetParticleNumberAt(i);
+      if (pid == PINT(3001)) saw_3001 = true;
+      if (pid == PINT(3002)) saw_3002 = true;
+      if (pid == PINT(3003)) saw_3003 = true;
+      check(g0->GetParticleMassHost()[i] > Real(1.0e-10),
+            "Zero tiny_number zombie particles in RankParticleStore");
+    }
+    check(saw_3001 && saw_3002 && !saw_3003,
+          "PopII remnant 3002 retained passively while 200 Msun PISN 3003 was compacted out");
+  }
+  check(NumberOfStarParticles == 2 && h.meta.NumberOfParticles == 2,
+        "Global NumberOfStarParticles decremented atomically across all ranks");
+
+  // Verify <base>.deleted_particles HDF5 archive recorded exact 200.0 Msun pre-explosion mass!
+  char base_path[256];
+  std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_pr10d_pisn_%d",
+                static_cast<int>(getpid()));
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(base_path, sizeof(base_path), MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  }
+#endif
+  check(store.write_and_clear_deleted_particles(base_path, h.meta) == SUCCESS,
+        "write_and_clear_deleted_particles succeeded");
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    const std::string h5_path = std::string(base_path) + ".deleted_particles";
+    const hid_t fid = H5Fopen(h5_path.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    check(fid >= 0, "Opened .deleted_particles HDF5 file on root");
+    if (fid >= 0) {
+      PINT del_id = -1;
+      Real del_msun = Real(0.0);
+      const hid_t d_id = H5Dopen2(fid, "particle_index", H5P_DEFAULT);
+      const hid_t d_ms = H5Dopen2(fid, "stellar_mass_msun", H5P_DEFAULT);
+      check(d_id >= 0 && d_ms >= 0, "Found particle_index and stellar_mass_msun datasets");
+      if (d_id >= 0) {
+        H5Dread(d_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, &del_id);
+        H5Dclose(d_id);
+      }
+      if (d_ms >= 0) {
+        H5Dread(d_ms, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT, &del_msun);
+        H5Dclose(d_ms);
+      }
+      H5Fclose(fid);
+      check(del_id == PINT(3003), "Deleted ledger recorded PISN PINT 3003");
+      check(std::abs(static_cast<double>(del_msun) - 200.0) < 1.0e-3,
+            "Deleted ledger recorded true pre-explosion 200.0 Msun (never tiny_number)");
+      std::remove(h5_path.c_str());
+    }
+  }
+
+  star_table.clear();
+  store.shutdown();
+}
+
+}  // namespace
+
+int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
+#ifdef USE_MPI
+  MPI_Init(&argc, &argv);
+  MPI_Comm_rank(MPI_COMM_WORLD, &MyProcessorNumber);
+  MPI_Comm_size(MPI_COMM_WORLD, &NumberOfProcessors);
+#else
+  MyProcessorNumber = 0;
+  NumberOfProcessors = 1;
+#endif
+
+  enzo::target::initialize_device_runtime(MyProcessorNumber);
+
+  test_hierarchy_aabb_index_and_containment();
+  test_gather_multigrid_radial_shells();
+  test_execute_multigrid_sinks_conservation();
+  test_execute_multigrid_sources_commutativity_and_conservation();
+  test_merge_clustered_candidates_spatial_hash();
+  test_rank_star_table_lifecycle_and_pisn_deletion();
+
+  enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  enzo::particles::RankStarTable::instance().clear();
+  enzo::particles::RankParticleStore::instance().shutdown();
+  enzo::device_pool::shutdown();
+
+  int total_failures = g_failures;
+#ifdef USE_MPI
+  MPI_Allreduce(&g_failures, &total_failures, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  enzo::mpi::free_registered_types();
+  MPI_Finalize();
+#endif
+  if (total_failures == 0 && MyProcessorNumber == 0) {
+    std::printf("PASS: test_distributed_sphere_engine (%d MPI rank(s))\n",
+                static_cast<int>(NumberOfProcessors));
+  }
+  return (total_failures == 0) ? 0 : 1;
+}

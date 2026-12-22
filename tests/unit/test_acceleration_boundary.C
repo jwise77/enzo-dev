@@ -1094,8 +1094,8 @@ void test_critique_c1_c2_c3_and_2d(TopGridData &meta) {
   // 8b. C-2 HDF5 checkpoint roundtrip: Group_WriteGrid(WriteEverything=TRUE) ->
   // Group_ReadGrid(ReadEverything=TRUE) restores /Acceleration/AccelerationField{0..2}!
   if (MyProcessorNumber == 0) {
-    char h_path[256];
-    char h5_path[256];
+    char h_path[300];
+    char h5_path[300];
     char base_path[256];
     std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_sab_ckpt_%d",
                   static_cast<int>(getpid()));

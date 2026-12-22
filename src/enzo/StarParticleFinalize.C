@@ -1,21 +1,20 @@
 /***********************************************************************
 /
-/  STAR PARTICLE INITIALIZATION
-/
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1:
-/
-/  PURPOSE: Contains all routines to finalize the star particles.
+/  STAR PARTICLE FINALIZATION (RankStarTable + DistributedSphereEngine)
 /
 ************************************************************************/
+
 #ifdef USE_MPI
 #include "mpi.h"
 #endif
-#include <stdlib.h>
-#include <stdio.h>
-#include <cstring>
+
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <unordered_map>
 #include <vector>
+
+#include "EnzoDebugFlag.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
@@ -25,109 +24,321 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
-#include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "Star.h"
 #include "CommunicationUtilities.h"
-#include "EnzoDebugFlag.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
+#include "phys_constants.h"
 
-#define NO_DEATH 0
-#define KILL_STAR 1
-#define KILL_ALL 2
-
-int StarParticleSetRefinementLevel(Star *AllStars);
 int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                          int NumberOfGrids, int TotalStarParticleCountPrevious[]);
 int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                            Star *&AllStars, bool *&AddedFeedback);
-int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                          Star *&AllStars);
+                            std::vector<std::uint8_t> &local_added_feedback_out);
+int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
-                                     int level, Star *&AllStars);
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars);
-int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids);
-void DeleteStarList(Star *&Node);
+                                     int level);
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                      std::vector<std::uint8_t> &local_added_feedback);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, double *MassUnits, FLOAT Time);
+
+namespace enzo::stars {
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
+}
+
+namespace {
+
+// Distributed spatial-hash sink merger on MaximumRefinementLevel replacing
+// CommunicationMergeStarParticle.C (O(N_local) linear time, 0 global Allgatherv,
+// works identically on 1 rank and multi-rank MPI).
+int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                               int level) {
+  auto &store = enzo::particles::RankParticleStore::instance();
+  if (!store.is_initialized()) {
+    return SUCCESS;
+  }
+  store.flush_pending_device_mirrors();
+  store.flush_mutations(level, LevelArray);
+  store.require_level_on_host(level, enzo::target::AccessMode::kReadWrite);
+
+  const FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
+  Real dens_u = 1, len_u = 1, temp_u = 1, time_u = 1, vel_u = 1;
+  double mass_u = 1.0;
+  GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, &mass_u, TimeNow);
+  if (UsePhysicalUnit) {
+    mass_u = static_cast<double>(dens_u) * std::pow(static_cast<double>(len_u), 3.0) / SolarMass;
+  }
+  const double dx_lvl = static_cast<double>(LevelArray[level]->GridData->GetCellWidthSafe(0));
+  const double cell_vol = std::pow(dx_lvl, static_cast<double>(MetaData->TopGridRank));
+  // ParticleMass in RankParticleStore is stored in density-equivalent units (m_code / cell_vol).
+  const Real merge_mass_dens =
+      (cell_vol > 0.0 && mass_u > 0.0)
+          ? static_cast<Real>((static_cast<double>(SinkMergeMass) / mass_u) / cell_vol)
+          : SinkMergeMass;
+
+  const auto hv = store.host_view();
+  const int p_begin = hv.level_offsets[level];
+  const int p_end = hv.level_offsets[level + 1];
+
+  std::vector<enzo::particles::MergeCandidatePOD> cands;
+  std::unordered_map<PINT, int> id_to_slot;
+  for (int slot = p_begin; slot < p_end; ++slot) {
+    const int pt = hv.type[slot];
+    if (pt == enzo::particles::kDeletedParticleType || pt == PARTICLE_TYPE_DARK_MATTER) {
+      continue;
+    }
+    enzo::particles::MergeCandidatePOD c{};
+    c.id = hv.id[slot];
+    for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+      c.pos[d] = hv.pos[d][slot];
+      c.vel[d] = hv.vel[d][slot];
+    }
+    c.mass = hv.mass[slot];
+    c.metallicity =
+        (hv.num_attrs >= 3 && hv.attr[2] != nullptr) ? hv.attr[2][slot] : static_cast<Real>(0);
+    c.search_radius = SinkMergeDistance;
+    c.type = pt;
+    c.level = level;
+    c.home_rank = MyProcessorNumber;
+    cands.push_back(c);
+    id_to_slot[c.id] = slot;
+  }
+
+  enzo::particles::MergeRuleParams mparams{};
+  mparams.kind = enzo::particles::MergeRuleKind::kSinkSmallToBigAndFof;
+  mparams.base_merge_radius = SinkMergeDistance;
+  mparams.sink_merge_mass_threshold = merge_mass_dens;
+  mparams.min_level = level;
+  mparams.max_level = level;
+  mparams.periodic_wrap = (StarOverlapMode == 0);
+
+  std::vector<enzo::particles::MergedSurvivorUpdate> survivors;
+  std::vector<enzo::particles::MergedLoserOutcome> losers;
+  if (enzo::particles::MergeClusteredCandidates(LevelArray, cands, mparams, survivors, losers) ==
+      FAIL) {
+    return FAIL;
+  }
+
+  bool local_changed = false;
+  for (const auto &upd : survivors) {
+    const auto it = id_to_slot.find(upd.winner_id);
+    if (it != id_to_slot.end()) {
+      const int slot = it->second;
+      for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+        hv.pos[d][slot] = upd.pos[d];
+        hv.vel[d][slot] = upd.vel[d];
+      }
+      hv.mass[slot] = upd.mass;
+      if (hv.num_attrs >= 3 && hv.attr[2] != nullptr) {
+        hv.attr[2][slot] = upd.metallicity;
+      }
+      local_changed = true;
+    }
+  }
+
+  std::int64_t loc_del[3] = {0, 0, 0};  // [del_star, del_other, del_total]
+  for (const auto &l : losers) {
+    const auto it = id_to_slot.find(l.loser_id);
+    if (it == id_to_slot.end()) {
+      continue;
+    }
+    const int slot = it->second;
+    const int orig_pt = hv.type[slot];
+    const double pmass = static_cast<double>(hv.mass[slot]);
+    const Real msun = static_cast<Real>(pmass * cell_vol * mass_u);
+
+    enzo::particles::DeletedParticleRecordPOD ledger{};
+    ledger.id = l.loser_id;
+    ledger.merged_into_id = l.winner_id;
+    for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
+      ledger.pos[d] = hv.pos[d][slot];
+      ledger.vel[d] = hv.vel[d][slot];
+    }
+    ledger.birth_time = (hv.num_attrs >= 1 && hv.attr[0] != nullptr)
+                            ? static_cast<Coord>(hv.attr[0][slot])
+                            : static_cast<Coord>(0);
+    ledger.death_time = TimeNow;
+    ledger.stellar_mass_msun = msun;
+    ledger.particle_mass = hv.mass[slot];
+    ledger.lifetime =
+        (hv.num_attrs >= 2 && hv.attr[1] != nullptr) ? hv.attr[1][slot] : static_cast<Real>(0);
+    ledger.metallicity =
+        (hv.num_attrs >= 3 && hv.attr[2] != nullptr) ? hv.attr[2][slot] : static_cast<Real>(0);
+    ledger.particle_type = orig_pt;
+    ledger.death_level = level;
+    ledger.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
+    ledger.reason = static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedSink);
+
+    if (StarParticleTrueDeletion == TRUE) {
+      store.mark_deleted_slot(slot, &ledger, /*track_count_delta=*/false);
+      if (enzo::particles::is_star_counter_particle_type(orig_pt)) {
+        loc_del[0] += 1;
+      } else {
+        loc_del[1] += 1;
+      }
+      loc_del[2] += 1;
+    } else {
+      hv.type[slot] = PARTICLE_TYPE_DARK_MATTER;
+      hv.mass[slot] = static_cast<Real>(tiny_number);
+      store.unregister_special_id(l.loser_id);
+      if (enzo::particles::is_star_counter_particle_type(orig_pt)) {
+        loc_del[0] += 1;
+        loc_del[1] -= 1;
+      }
+    }
+    local_changed = true;
+  }
+
+  if (local_changed) {
+    store.mark_level_host_dirty(level);
+    store.flush_mutations(level, LevelArray);
+  }
+
+  int loc_any = local_changed ? 1 : 0;
+  int glb_any = loc_any;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_any != 0) {
+    std::int64_t glb_del[3] = {loc_del[0], loc_del[1], loc_del[2]};
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(loc_del, glb_del, 3, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    NumberOfStarParticles -= static_cast<PINT>(glb_del[0]);
+    NumberOfOtherParticles -= static_cast<PINT>(glb_del[1]);
+    NumberOfDeletedParticles += static_cast<int>(glb_del[2]);
+    if (MetaData != nullptr) {
+      MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
+    }
+
+    // Also remove any merged losers from RankStarTable if enrolled, and re-bin COM-shifted winners.
+    auto &table = enzo::particles::RankStarTable::instance();
+    for (const auto &upd : survivors) {
+      const int idx = table.find_index_by_id(upd.winner_id);
+      if (idx >= 0) {
+        auto &rec = table.mutable_records()[static_cast<std::size_t>(idx)];
+        for (int d = 0; d < 3; ++d) {
+          rec.pos[d] = upd.pos[d];
+          rec.vel[d] = upd.vel[d];
+        }
+        rec.mass_msun = static_cast<Real>(static_cast<double>(upd.mass) * cell_vol * mass_u);
+      }
+    }
+
+    enzo::particles::RebinOptions ropts{};
+    ropts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    ropts.keep_local_on_static = false;
+    ropts.sync_remote_counts = true;
+    if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level, ropts) == FAIL) {
+      return FAIL;
+    }
+    enzo::stars::InvalidateStarCache();
+  }
+  return SUCCESS;
+}
+
+}  // namespace
 
 int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                          LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars,
                          int TotalStarParticleCountPrevious[], int &OutputNow) {
-  if (!StarParticleCreation && !StarParticleFeedback)
+  if (!StarParticleCreation && !StarParticleFeedback) {
     return SUCCESS;
+  }
 
-  int l, NumberOfStars;
-  Real TotalMass;
-  Star *ThisStar;
-  LevelHierarchyEntry *Temp;
-  FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
-  Real Timestep = LevelArray[level]->GridData->ReturnTimeStep();
+  auto &store = enzo::particles::RankParticleStore::instance();
+  auto &table = enzo::particles::RankStarTable::instance();
 
-  NumberOfStars = 0;
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
-    NumberOfStars++;
+  const FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
+  const Real Timestep = LevelArray[level]->GridData->ReturnTimeStep();
 
-  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel)
+  if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
     BigStarFormationDone = CommunicationMaxValue(BigStarFormationDone);
+  }
 
   LCAPERF_START("StarParticleFinalize");
 
+  // Propagate any AddedEmissivity bits set on transient RT AllStars during FLDCorrectForImpulses,
+  // then release AllStars immediately before running rank-local finalize physics.
+  if (AllStars != NULL) {
+    for (Star *cs = AllStars; cs != NULL; cs = cs->NextStar) {
+      if (cs->ReturnEmissivityFlag()) {
+        const int idx = table.find_index_by_id(cs->ReturnID());
+        if (idx >= 0) {
+          table.mutable_records()[static_cast<std::size_t>(idx)].added_emissivity = 1U;
+        }
+      }
+    }
+    DeleteStarList(AllStars);
+  }
+
   /* Flush any deferred host or GPU-native particle births/tombstones on this level
      before counting and assigning monotonic 64-bit particle IDs. */
-  enzo::particles::RankParticleStore::instance().flush_mutations(level, LevelArray);
-
-  /* Update the star particle counters. */
+  store.flush_mutations(level, LevelArray);
 
   const PINT prev_nsp = NumberOfStarParticles;
   const PINT prev_nop = NumberOfOtherParticles;
+  const PINT prev_next_id = NextParticleID;
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
 
-  if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop) {
+  if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
+      NextParticleID != prev_next_id) {
     enzo::stars::InvalidateStarCache();
   }
 
-  if (AllStars == NULL) {
-    OutputNow = FALSE;
+  /* Refresh kinematics of existing local active stars and enroll any stars born during
+     this level's hydro / StarParticleHandler step. */
+  if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
+    ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
+  }
+  if (NextParticleID != prev_next_id || G_TotalNumberOfStars > 0) {
+    enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray);
+  }
+
+  OutputNow = FALSE;
+  if (G_TotalNumberOfStars == 0) {
     if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
-      if (CommunicationMergeStarParticle(Grids, NumberOfGrids) == FAIL) {
-        enzo::print("CommunicationMergeStarParticle failed.\n");
+      if (MergeSinkParticlesMaxLevel(LevelArray, MetaData, level) == FAIL) {
         return FAIL;
       }
-      enzo::stars::InvalidateStarCache();
     }
+    store.flush_pending_device_mirrors();
     LCAPERF_STOP("StarParticleFinalize");
     return SUCCESS;
   }
 
-  bool *AddedFeedback = new bool[NumberOfStars];
-  std::vector<StarBuffer> prev_star_buf(static_cast<std::size_t>(NumberOfStars));
-  StarBuffer *prev_star_ptr = prev_star_buf.data();
-  AllStars->StarListToBuffer(prev_star_ptr, NumberOfStars);
+  /* 1. Multi-grid spherical feedback & formation shell calibration */
+  std::vector<std::uint8_t> local_added_feedback;
+  if (StarParticleAddFeedback(MetaData, LevelArray, level, local_added_feedback) == FAIL) {
+    return FAIL;
+  }
 
-  /* Update position and velocity of star particles from the actual
-     particles */
+  /* 2. Local accretion rates, numerical Bondi calibration, and angular momentum accretion */
+  if (StarParticleAccretion(MetaData, LevelArray, level) == FAIL) {
+    return FAIL;
+  }
 
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar)
-    ThisStar->UpdatePositionVelocity();
-
-  /* Apply any stellar feedback onto the grids and add any gas to the
-     accretion rates of the star particles */
-
-  StarParticleAddFeedback(MetaData, LevelArray, level, AllStars, AddedFeedback);
-
-  /* Update star particles for any accretion */
-
-  StarParticleAccretion(MetaData, LevelArray, level, AllStars);
-
-  /* Collect all sink particles and report the total mass to STDOUT */
-
+  /* Diagnostic sink mass total when debug_all_ranks() is enabled */
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel &&
       enzo::debug_all_ranks()) {
-    TotalMass = 0.0;
-    for (l = 0; l <= MaximumRefinementLevel; l++)
-      for (Temp = LevelArray[l]; Temp; Temp = Temp->NextGridThisLevel)
+    Real TotalMass = static_cast<Real>(0.0);
+    for (int l = 0; l <= MaximumRefinementLevel; l++) {
+      for (LevelHierarchyEntry *Temp = LevelArray[l]; Temp != NULL;
+           Temp = Temp->NextGridThisLevel) {
         TotalMass += Temp->GridData->ReturnTotalSinkMass();
+      }
+    }
 #ifdef USE_MPI
     CommunicationReduceValues(&TotalMass, 1, MPI_SUM);
 #endif
@@ -137,100 +348,66 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     }
   }
 
-  /* Subtract gas from the grids that has accreted on to the star particles */
+  /* 3. Subtract accreted gas mass from cells / multi-grid MBH spheres */
+  if (StarParticleSubtractAccretedMass(MetaData, LevelArray, level) == FAIL) {
+    return FAIL;
+  }
 
-  StarParticleSubtractAccretedMass(MetaData, LevelArray, level, AllStars);
+  /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
+  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback) == FAIL) {
+    return FAIL;
+  }
 
-  /* Check for any stellar deaths */
-
-  StarParticleDeath(LevelArray, level, AllStars);
-  MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
-
-  /* 
-     If the new particles are above a specified mass threshold,
-     "activate" them.  Then check for any stellar deaths.
-
-     Sync all star and normal particles that are stored in the grids
-     to the global list (AllStars) so these changes are reflected
-     there. 
-  */
-
-  int count = 0;
-  int mbh_particle_io_count = 0;
-  bool any_star_changed = false;
-  OutputNow = FALSE;
-  for (ThisStar = AllStars; ThisStar; ThisStar = ThisStar->NextStar, count++) {
-    //TimeNow = LevelArray[ThisStar->ReturnLevel()]->GridData->ReturnTime();
-    //    if (debug) {
-    //      printf("AddedFeedback[%" ISYM "] = %" ISYM "\n", count, AddedFeedback[count]);
-    //     ThisStar->PrintInfo();
-    //    }
-    if (AddedFeedback[count]) {
-      ThisStar->ActivateNewStar(TimeNow, Timestep);
-      if (ThisStar->ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE)
+  /* 5. Activate newly formed stars that reached threshold mass & mirror dirty records in O(1) */
+  const int nloc_surv = table.num_local_stars();
+  bool local_changed = false;
+  for (int i = 0; i < nloc_surv; ++i) {
+    Star s;
+    table.record_to_star(i, s);
+    bool touched = false;
+    if (i < static_cast<int>(local_added_feedback.size()) &&
+        local_added_feedback[static_cast<std::size_t>(i)] != 0U) {
+      s.ActivateNewStar(TimeNow, Timestep);
+      if (s.ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE) {
         OutputNow = TRUE;
-      any_star_changed = true;
-    }
-    ThisStar->ResetAccretion();
-    ThisStar->CopyToGrid();
-    ThisStar->MirrorToParticle();
-    if (!any_star_changed) {
-      if (count >= NumberOfStars) {
-        any_star_changed = true;
-      } else {
-        StarBuffer cur_buf{};
-        ThisStar->StarToBuffer(&cur_buf);
-        if (std::memcmp(&cur_buf, &prev_star_buf[static_cast<std::size_t>(count)],
-                        sizeof(StarBuffer)) != 0) {
-          any_star_changed = true;
-        }
       }
+      touched = true;
+      local_changed = true;
     }
-
-    // The pointers have been copied to the grid copy above, so we can
-    // set the pointers in the global copy to NULL before deleting the stars.
-    ThisStar->ResetAccretionPointers();
-
-    // If you use MBHParticleIO, copy some info to MBHParticleIOTemp[][]
-    // for later use.  - Ji-hoon Kim, Nov.2009
-    if (MBHParticleIO == TRUE && ThisStar->ReturnType() == PARTICLE_TYPE_MBH) {
-      MBHParticleIOTemp[mbh_particle_io_count][0] = (double)(ThisStar->ReturnID());
-      MBHParticleIOTemp[mbh_particle_io_count][1] = ThisStar->ReturnMass();
-      for (int dim = 0; dim < MAX_DIMENSION; dim++)
-        MBHParticleIOTemp[mbh_particle_io_count][2 + dim] =
-            (double)(ThisStar->ReturnAccretedAngularMomentum()[dim]);
-      MBHParticleIOTemp[mbh_particle_io_count][5] = ThisStar->ReturnNotEjectedMass();
-      mbh_particle_io_count++;
+    if (s.GetDeltaMassValue() != static_cast<Real>(0)) {
+      s.ResetAccretion();
+      touched = true;
     }
+    if (touched || table.records()[static_cast<std::size_t>(i)].dirty_to_particle != 0U) {
+      table.star_to_record(s, i, /*mark_dirty=*/true);
+      local_changed = true;
+    }
+  }
 
-  }  // ENDFOR stars
+  table.mirror_dirty_to_particle_store();
 
-  if (PopIIIOutputOnFeedback)
+  if (PopIIIOutputOnFeedback) {
     OutputNow = CommunicationMaxValue(OutputNow);
+  }
 
-  /* Merge star particles */
-
+  /* 6. Distributed spatial-hash sink merging on MaximumRefinementLevel */
   if (STARMAKE_METHOD(SINK_PARTICLE) && level == MaximumRefinementLevel) {
-    if (CommunicationMergeStarParticle(Grids, NumberOfGrids) == FAIL) {
-      enzo::print("CommunicationMergeStarParticle failed.\n");
+    if (MergeSinkParticlesMaxLevel(LevelArray, MetaData, level) == FAIL) {
       return FAIL;
     }
+  }
+
+  int any_changed_globally = local_changed ? 1 : 0;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(MPI_IN_PLACE, &any_changed_globally, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (any_changed_globally != 0) {
     enzo::stars::InvalidateStarCache();
   }
 
-  /* Set minimum refinement level for metallicity if desired */
-
-  StarParticleSetRefinementLevel(AllStars);
-
-  if (any_star_changed || count != NumberOfStars) {
-    enzo::stars::InvalidateStarCache();
-  }
-
-  /* Delete the global star particle list, AllStars */
-
-  DeleteStarList(AllStars);
-  delete[] AddedFeedback;
-  enzo::particles::RankParticleStore::instance().flush_pending_device_mirrors();
+  store.flush_pending_device_mirrors();
 
   LCAPERF_STOP("StarParticleFinalize");
   return SUCCESS;

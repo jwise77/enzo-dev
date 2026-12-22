@@ -51,7 +51,6 @@ Particles
 	Grid_TracerParticleOutputData.C
 	Grid_TracerParticleSetVelocity.C
 	Grid_TransferSubgridParticles.C
-	Grid_TransferSubgridStars.C
 	Grid_UpdateParticlePosition.C
 	Grid_UpdateParticleVelocity.C
 
@@ -174,16 +173,13 @@ Communcation
 	Grid_CommunicationSendParticles.C
 	Grid_CommunicationSendPhotonPackages.C
 	Grid_CommunicationSendRegion.C
-	Grid_CommunicationSendStars.C
 	Grid_CommunicationTransferParticlesOpt.C
-	Grid_CommunicationTransferStarsOpt.C
 
 
 Feedback
 ^^^^^^^^
 ::
 
-	Grid_ChangeParticleTypeBeforeSN.C
 	Grid_AddFeedbackSphere.C
 	Grid_FindNewStarParticles.C
 
@@ -218,7 +214,6 @@ Communication methods
 	CommunicationInitialize.C
 	CommunicationLoadBalanceGrids.C
 	CommunicationLoadBalancePhotonGrids.C
-	CommunicationMergeStarParticle.C
 	CommunicationNonblockingRoutines.C
 	CommunicationParallelFFT.C
 	CommunicationPartitionGrid.C
@@ -228,12 +223,10 @@ Communication methods
 	CommunicationSendFluxes.C
 	CommunicationShareGrids.C
 	CommunicationShareParticles.C
-	CommunicationShareStars.C
 	CommunicationSyncNumberOfParticles.C
 	CommunicationSyncNumberOfPhotons.C
 	CommunicationTransferParticlesOpt.C
 	CommunicationTransferPhotons.C
-	CommunicationTransferStarsOpt.C
 	CommunicationTransferSubgridParticles.C
 	CommunicationTranspose.C
 	CommunicationUpdateStarParticleCount.C
@@ -502,7 +495,6 @@ Star formation methods
 	StarParticleMergeNew.C
 	StarParticlePopIII_IMFInitialize.C
 	StarParticleRadTransfer.C
-	StarParticleSetRefinementLevel.C
 	StarParticleSubtractAccretedMass.C
 	StarRoutines.C
 	Star_Accrete.C
@@ -514,17 +506,12 @@ Star formation methods
 	Star_CalculateFeedbackParameters.C
 	Star_CalculateMassAccretion.C
 	Star_ComputePhotonRates.C
-	Star_DeleteCopyInGridGlobal.C
-	Star_DeleteParticle.C
-	Star_DisableParticle.C
-	Star_FindFeedbackSphere.C
 	Star_HitEndpoint.C
 	Star_IsARadiationSource.C
 	Star_MirrorToParticle.C
 	Star_MultiplyAccretionRate.C
 	Star_RemoveMassFromStarAfterFeedback.C
 	Star_SetFeedbackFlag.C
-	Star_SphereContained.C
 	Star_SubtractAccretedMassFromCell.C
 	cluster_maker.F
 	star_feedback_pn_snia.F

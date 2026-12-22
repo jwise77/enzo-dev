@@ -45,13 +45,6 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
     return -1;
   }
 
-  /* If refining region before supernova (to be safe in its last 5% of
-     the lifetime), temporarily set particle type of star to
-     PARTICLE_TYPE_MUST_REFINE. */
-
-  if (PopIIISupernovaMustRefine == TRUE)
-    this->ChangeParticleTypeBeforeSN(PARTICLE_TYPE_MUST_REFINE, level, &ParticleBufferSize);
-
   /* Set Left edge of grid. */
 
   for (dim = 0; dim < GridRank; dim++) {
@@ -182,12 +175,6 @@ int grid::DepositMustRefineParticles(int pmethod, int level, bool KeepFlaggingFi
 
   if (debug1)
     enzo::print("DepositMRPs[{}]: {} flagged cells\n", level, NumberOfFlaggedCells);
-
-  /* If refining region before supernova, change particle type back to
-     its original value. */
-
-  if (PopIIISupernovaMustRefine == TRUE)
-    this->ChangeParticleTypeBeforeSN(PARTICLE_TYPE_RESET, level);
 
   /* Clean up */
 

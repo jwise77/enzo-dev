@@ -50,6 +50,7 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarTable.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -900,22 +901,25 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 
   // Output MBH particle data
 
-  if (MBHParticleIO == TRUE && MyProcessorNumber == ROOT_PROCESSOR) {
-    FILE *MBHfptr;
+  if (MBHParticleIO == TRUE) {
+    std::vector<enzo::particles::MBHIORecordPOD> mbh_records;
+    enzo::particles::RankStarTable::instance().gather_mbh_io_records_root(
+        static_cast<double>(MetaData.Time), mbh_records);
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      FILE *MBHfptr = fopen(MBHParticleIOFilename, "a");
+      if (MBHfptr == NULL) {
+        ENZO_VFAIL("Error opening file {}\n", MBHParticleIOFilename)
+      }
 
-    if ((MBHfptr = fopen(MBHParticleIOFilename, "a")) == NULL) {
-      ENZO_VFAIL("Error opening file {}\n", MBHParticleIOFilename)
+      // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum, NotEjectedMass
+      for (const auto &rec : mbh_records) {
+        enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time,
+                    NumberOfStarParticles, rec.id, rec.mass_msun, rec.angmom[0], rec.angmom[1],
+                    rec.angmom[2], rec.not_ejected_mass_msun);
+      }
+
+      fclose(MBHfptr);
     }
-
-    // printing order: time, regular star count, MBH id, MBH mass, MBH angular momentum
-    for (int i = 0; i < G_TotalNumberOfStars; i++) {
-      enzo::print(MBHfptr, " {:f}  {}  {}  {:f}  {:f}  {:f}  {:f}  {:f}\n", MetaData.Time,
-                  NumberOfStarParticles, (int)(MBHParticleIOTemp[i][0]), MBHParticleIOTemp[i][1],
-                  (Real)(MBHParticleIOTemp[i][2]), (Real)(MBHParticleIOTemp[i][3]),
-                  (Real)(MBHParticleIOTemp[i][4]), MBHParticleIOTemp[i][5]);
-    }
-
-    fclose(MBHfptr);
   }
 
   // Create radiation name and write radiation data

@@ -12,6 +12,7 @@
 #define ENZO_SUBGRID_KERNELS_H_
 
 #include <cmath>
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "phys_constants.h"
@@ -21,9 +22,11 @@ Real bondi_alpha(Real x);
 namespace enzo {
 namespace subgrid {
 
+ENZO_BEGIN_DECLARE_TARGET
 /* 1 / 1.2^3 dilution factor for uniform deposition in a 1.2 * R sphere. */
 inline constexpr double kFeedbackSphereDilution = 0.578704;
 inline constexpr double kFeedbackSphereRampNorm = 0.98;
+ENZO_END_DECLARE_TARGET
 
 /* Dimensionless isothermal Bondi accretion constant lambda_c = e^(3/2) / 4. */
 inline Real BondiLambdaC() {

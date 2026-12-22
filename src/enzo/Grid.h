@@ -229,7 +229,6 @@ class grid {
   //  Star particle data
   //
   int NumberOfStars;
-  Star *Stars;
   bool NewStarScanDirty;
   bool StarParticlesDirty;
   bool HasNewParticlesForIndex;
@@ -1733,8 +1732,6 @@ iveParticles;
   int CreateParticleTypeGrouping(hid_t ptype_dset, hid_t ptype_dspace, hid_t parent_group,
                                  hid_t file_id);
 
-  int ChangeParticleTypeBeforeSN(int _type, int level, int *ParticleBufferSize = NULL);
-
   // -------------------------------------------------------------------------
   // Communication functions
   //
@@ -1806,12 +1803,8 @@ iveParticles;
   int CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStart, int FromNumber,
                                  int ToStart);
 
-  /* Transfer stars and active particles among level 0 grids. */
+  /* Transfer active particles among level 0 grids. */
 
-  int CommunicationTransferStars(grid *Grids[], int NumberOfGrids, int ThisGridNum,
-                                 int TopGridDims[], int *&NumberToMove, int StartIndex,
-                                 int EndIndex, star_data *&List, int *Layout, int *GStartIndex[],
-                                 int *GridMap, int CopyDirection);
   int CommunicationTransferActiveParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
                                            int TopGridDims[], int *&NumberToMove, int StartIndex,
                                            int EndIndex,
@@ -1821,21 +1814,9 @@ iveParticles;
 
   int CollectActiveParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
                              ActiveParticleList<ActiveParticleType> &List, int CopyDirection);
-  int CollectStars(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
-                   star_data *&List, int CopyDirection);
 
   // Only used for static hierarchies
-  int MoveSubgridStars(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
   int MoveSubgridActiveParticles(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
-
-  int TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                           int StartIndex, int EndIndex, star_data *&List, bool KeepLocal,
-                           bool ParticlesAreLocal, int CopyDirection, int IncludeGhostZones = FALSE,
-                           int CountOnly = FALSE);
-  int TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                           int &StarCounter, int StartIndex, int EndIndex, star_data *&List,
-                           bool KeepLocal, bool ParticlesAreLocal, int CopyDirection,
-                           int IncludeGhostZones = FALSE, int CountOnly = FALSE);
 
   int TransferSubgridActiveParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
                                      int StartIndex, int EndIndex,
@@ -2017,6 +1998,27 @@ iveParticles;
 
   Real *AccessBaryonField(int field) { return BaryonField[field]; }
   const Real *AccessBaryonField(int field) const { return BaryonField[field]; }
+  Real *const *AccessBaryonFieldArray() { return BaryonField; }
+  int FindBaryonFieldIndex(int ftype) const noexcept {
+    for (int f = 0; f < NumberOfBaryonFields; ++f) {
+      if (FieldType[f] == ftype) {
+        return f;
+      }
+    }
+    return -1;
+  }
+  int GetParticleTypeAt(int i) const noexcept { return ParticleType[i]; }
+  PINT GetParticleNumberAt(int i) const noexcept { return ParticleNumber[i]; }
+  Real GetParticleAttributeAt(int a, int i) const noexcept {
+    return (a >= 0 && a < NumberOfParticleAttributes && ParticleAttribute[a] != NULL)
+               ? ParticleAttribute[a][i]
+               : static_cast<Real>(0);
+  }
+  void SetParticleAttributeAt(int a, int i, Real val) noexcept {
+    if (a >= 0 && a < NumberOfParticleAttributes && ParticleAttribute[a] != NULL) {
+      ParticleAttribute[a][i] = val;
+    }
+  }
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */
   int ProtostellarCollapseInitializeGrid(Real CoreDensity, Real CoreEnergy, Real CoreRadius,
@@ -3145,10 +3147,8 @@ iveParticles;
   // Methods for star formation
   //------------------------------------------------------------------------
 
-  Star *ReturnStarPointer(void) { return Stars; };
   int ReturnNumberOfStars(void) { return NumberOfStars; };
   void SetNumberOfStars(int value) { NumberOfStars = value; };
-  void SetStarPointer(Star *value) { Stars = value; };
 
   // For once-per-rootgrid-timestep star formation.
   void SetMakeStars(void) { MakeStars = 1; };
@@ -3178,13 +3178,7 @@ iveParticles;
                                      Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
                                      Real TimeUnits, double EjectaDensity, int &CellsModified);
 
-  int MoveAllStars(int NumberOfGrids, grid *FromGrid[], int TopGridDimension);
-
-  int MoveAllStarsOld(int NumberOfGrids, grid *FromGrid[], int TopGridDimension);
-
-  int CommunicationSendStars(grid *ToGrid, int ToProcessor);
   int CommunicationSendActiveParticles(grid *ToGrid, int ToProcessor, bool DeleteParticles = true);
-  int TransferSubgridStars(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
 
   int FindNewStarParticles(int level);
 

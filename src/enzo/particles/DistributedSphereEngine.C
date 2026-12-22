@@ -1,0 +1,2672 @@
+/***********************************************************************
+/
+/  PARTICLE-AGNOSTIC DISTRIBUTED MULTI-GRID SPHERE ENGINE
+/
+************************************************************************/
+
+#ifdef USE_MPI
+#include "mpi.h"
+#endif
+
+#include "particles/DistributedSphereEngine.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <unordered_map>
+#include <utility>
+
+#include "ErrorExceptions.h"
+#include "macros_and_parameters.h"
+#include "EnzoTarget.h"
+#include "EnzoTraits.h"
+#include "EnzoOpenMP.h"
+#include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
+#include "EnzoScratchPool.h"
+#include "EnzoHydroConfig.h"
+#include "typedefs.h"
+#include "global_data.h"
+#include "Fluxes.h"
+#include "GridList.h"
+#include "ExternalBoundary.h"
+#include "Grid.h"
+#include "Hierarchy.h"
+#include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "EnzoEOS.h"
+#include "EnzoSubgridKernels.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiSparseNBX.h"
+#include "particles/HierarchyAABBIndex.h"
+#include "phys_constants.h"
+
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+
+namespace enzo::particles {
+
+namespace {
+
+inline std::size_t align256_bytes(std::size_t n) noexcept {
+  return (n + 255ULL) & ~255ULL;
+}
+
+inline int resolve_star_overlap_mode(int override_mode) noexcept {
+  if (override_mode >= 0) {
+    return override_mode;
+  }
+  if (const char *env = std::getenv("ENZO_STAR_LEGACY_OVERLAP")) {
+    if (env[0] != '\0') {
+      return (std::atoi(env) != 0) ? 1 : 0;
+    }
+  }
+  return (StarOverlapMode != 0) ? 1 : 0;
+}
+
+// RAII guard guaranteeing temporary ZERO_UNDER_SUBGRID_FIELD slots are always freed.
+class ScopedUnderSubgridFields {
+ public:
+  ScopedUnderSubgridFields() = default;
+  ~ScopedUnderSubgridFields() noexcept { release(); }
+
+  ScopedUnderSubgridFields(const ScopedUnderSubgridFields &) = delete;
+  ScopedUnderSubgridFields &operator=(const ScopedUnderSubgridFields &) = delete;
+
+  void populate_for_local_grids(const std::vector<LevelHierarchyEntry *> &entries) {
+    for (LevelHierarchyEntry *lhe : entries) {
+      if (lhe == nullptr || lhe->GridData == nullptr) {
+        continue;
+      }
+      grid *g = lhe->GridData;
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      if (populated_set_.find(g) != populated_set_.end()) {
+        continue;
+      }
+      g->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
+      if (lhe->GridHierarchyEntry != nullptr) {
+        for (HierarchyEntry *sg = lhe->GridHierarchyEntry->NextGridNextLevel; sg != nullptr;
+             sg = sg->NextGridThisLevel) {
+          g->ZeroSolutionUnderSubgrid(sg->GridData, ZERO_UNDER_SUBGRID_FIELD);
+        }
+      }
+      populated_grids_.push_back(g);
+      populated_set_[g] = 1;
+    }
+  }
+
+  void release() noexcept {
+    for (grid *g : populated_grids_) {
+      if (g != nullptr) {
+        g->FreeBaryonFieldSlot(g->ReturnNumberOfBaryonFields());
+      }
+    }
+    populated_grids_.clear();
+    populated_set_.clear();
+  }
+
+ private:
+  std::vector<grid *> populated_grids_;
+  std::unordered_map<const grid *, int> populated_set_;
+};
+
+// =====================================================================
+// Device-Safe Pure Math & Multi-Source Cell Kernels
+// =====================================================================
+
+#if defined(__clang__) || defined(__GNUC__)
+#define ENZO_DSE_FORCEINLINE __attribute__((always_inline)) inline
+#else
+#define ENZO_DSE_FORCEINLINE inline
+#endif
+
+ENZO_BEGIN_DECLARE_TARGET
+
+ENZO_DSE_FORCEINLINE Real dse_load_field(const Real *bslab, std::int64_t fs, std::int16_t fidx,
+                                         std::int64_t idx) noexcept {
+  return (fidx >= 0) ? bslab[static_cast<std::int64_t>(fidx) * fs + idx] : static_cast<Real>(0);
+}
+
+ENZO_DSE_FORCEINLINE void dse_scale_multispecies_cell(Real *bslab, std::int64_t fs,
+                                                      std::int64_t idx,
+                                                      const SourceGridDescriptorPOD &gd,
+                                                      double scale) noexcept {
+  const Real s = static_cast<Real>(scale);
+  if (gd.multi_species > 0) {
+    if (gd.f_de >= 0) bslab[static_cast<std::int64_t>(gd.f_de) * fs + idx] *= s;
+    if (gd.f_hi >= 0) bslab[static_cast<std::int64_t>(gd.f_hi) * fs + idx] *= s;
+    if (gd.f_hii >= 0) bslab[static_cast<std::int64_t>(gd.f_hii) * fs + idx] *= s;
+    if (gd.f_hei >= 0) bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx] *= s;
+    if (gd.f_heii >= 0) bslab[static_cast<std::int64_t>(gd.f_heii) * fs + idx] *= s;
+    if (gd.f_heiii >= 0) bslab[static_cast<std::int64_t>(gd.f_heiii) * fs + idx] *= s;
+  }
+  if (gd.multi_species > 1) {
+    if (gd.f_hm >= 0) bslab[static_cast<std::int64_t>(gd.f_hm) * fs + idx] *= s;
+    if (gd.f_h2i >= 0) bslab[static_cast<std::int64_t>(gd.f_h2i) * fs + idx] *= s;
+    if (gd.f_h2ii >= 0) bslab[static_cast<std::int64_t>(gd.f_h2ii) * fs + idx] *= s;
+  }
+  if (gd.multi_species > 2) {
+    if (gd.f_di >= 0) bslab[static_cast<std::int64_t>(gd.f_di) * fs + idx] *= s;
+    if (gd.f_dii >= 0) bslab[static_cast<std::int64_t>(gd.f_dii) * fs + idx] *= s;
+    if (gd.f_hdi >= 0) bslab[static_cast<std::int64_t>(gd.f_hdi) * fs + idx] *= s;
+  }
+}
+
+ENZO_DSE_FORCEINLINE Real dse_spherical_ramp(Real r_over_r0) noexcept {
+  // Exact identity: 0.5 - 0.5 * tanh(x) == 1 / (1 + exp(2 * x)), avoiding non-inlined __nv_tanh
+  // call stack frames on NVPTX while matching IEEE-754 double to ~1 ULP.
+  const double two_x = 20.0 * static_cast<double>(r_over_r0 - Real(1));
+  const double sig = (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + std::exp(two_x))));
+  return static_cast<Real>(enzo::subgrid::kFeedbackSphereRampNorm * sig);
+}
+
+ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord, Coord dom_w,
+                                               bool periodic, Coord &abs_d_out,
+                                               int &sign_out) noexcept {
+  const Coord raw = cell_coord - src_coord;
+  int s = (raw > static_cast<Coord>(0)) ? 1 : ((raw < static_cast<Coord>(0)) ? -1 : 0);
+  Coord ad = (raw >= static_cast<Coord>(0)) ? raw : -raw;
+  if (periodic && dom_w - ad < ad) {
+    ad = dom_w - ad;
+    s = -s;
+  }
+  abs_d_out = ad;
+  sign_out = s;
+}
+
+ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(
+    const SourceGridDescriptorPOD &gd, const SphereSourceProxyPOD &prx, std::int64_t idx, Coord cx,
+    Coord cy, Coord cz, int ndim, Coord dw0, Coord dw1, Coord dw2, bool per0, bool per1,
+    bool per2) noexcept {
+  Real *bslab = gd.baryon_slab;
+  const std::int64_t fs = gd.field_stride;
+  if (prx.radius < static_cast<Real>(gd.dx[0])) {
+    return;
+  }
+
+  Coord adx = static_cast<Coord>(0);
+  Coord ady = static_cast<Coord>(0);
+  Coord adz = static_cast<Coord>(0);
+  int sx = 0, sy = 0, sz = 0;
+  dse_signed_min_image(cx, prx.pos[0], dw0, per0, adx, sx);
+  if (ndim > 1) {
+    dse_signed_min_image(cy, prx.pos[1], dw1, per1, ady, sy);
+  }
+  if (ndim > 2) {
+    dse_signed_min_image(cz, prx.pos[2], dw2, per2, adz, sz);
+  }
+  const Coord r2_c = adx * adx + ady * ady + adz * adz;
+  const auto mode = static_cast<DistributedSourceMode>(prx.mode);
+
+  const bool use_outer_1p2 =
+      (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
+       mode == DistributedSourceMode::kStroemgren);
+  const double reach_mult = use_outer_1p2 ? 1.2 : 1.0;
+  const double max_r2 = (reach_mult * static_cast<double>(prx.radius)) *
+                        (reach_mult * static_cast<double>(prx.radius));
+  if (static_cast<double>(r2_c) > max_r2) {
+    return;
+  }
+
+  const bool is_mhd = (gd.use_mhd != 0 && gd.f_bx >= 0 && gd.f_by >= 0 && gd.f_bz >= 0);
+  const bool is_zeus = (gd.is_zeus != 0);
+  const bool use_dual = (gd.dual_energy != 0 && gd.f_ge >= 0);
+
+  if (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal) {
+    const bool is_mbh = (mode == DistributedSourceMode::kMbhThermal);
+    const Real r1 = static_cast<Real>(std::sqrt(static_cast<double>(r2_c))) / prx.radius;
+    const Real ramp = dse_spherical_ramp(r1);
+    const Real factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
+
+    const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+    const Real vx = dse_load_field(bslab, fs, gd.f_vx, idx);
+    const Real vy = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
+    const Real vz = (ndim > 2) ? dse_load_field(bslab, fs, gd.f_vz, idx) : static_cast<Real>(0);
+    const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
+    const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
+    const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
+    const Real te_old = dse_load_field(bslab, fs, gd.f_te, idx);
+    const Real ge_in = use_dual ? dse_load_field(bslab, fs, gd.f_ge, idx) : static_cast<Real>(0);
+    const Real old_ge = enzo::eos::extract_internal_energy(te_old, ge_in, old_rho, vx, vy, vz, bx,
+                                                           by, bz, use_dual, is_mhd, is_zeus);
+
+    const Real drho = static_cast<Real>(static_cast<double>(factor) * prx.ejecta_density);
+    const Real new_rho = old_rho + drho;
+    bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
+
+    const double d_rho_eint =
+        is_mbh ? (static_cast<double>(ramp) * static_cast<double>(factor) * prx.ejecta_thermal_energy)
+               : (static_cast<double>(ramp) * static_cast<double>(factor) * prx.ejecta_density *
+                  prx.ejecta_thermal_energy);
+    Real new_ge = static_cast<Real>(
+        (static_cast<double>(old_rho) * static_cast<double>(old_ge) + d_rho_eint) /
+        static_cast<double>(new_rho));
+    if (new_ge > gd.max_ge) {
+      new_ge = gd.max_ge;
+    }
+
+    Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
+    if (gd.f_te >= 0) {
+      enzo::eos::update_mass_and_thermal_at_fixed_B(
+          new_rho, vx, vy, vz, bx, by, bz, new_ge,
+          bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
+    }
+
+    std::int16_t target_metal_f = gd.f_metal;
+    if (target_metal_f > 0 && gd.f_sn_colour > 0 && prx.star_type == PopIII) {
+      target_metal_f = gd.f_sn_colour;
+    }
+    const Real added_metals =
+        (gd.metallicity_field != 0 && target_metal_f >= 0)
+            ? static_cast<Real>(static_cast<double>(factor) * prx.ejecta_metal_density)
+            : static_cast<Real>(0);
+    const double increase = std::max(
+        (static_cast<double>(new_rho) - static_cast<double>(added_metals)) /
+            static_cast<double>(old_rho),
+        0.0);
+    dse_scale_multispecies_cell(bslab, fs, idx, gd, increase);
+    if (gd.metallicity_field != 0 && target_metal_f >= 0) {
+      bslab[static_cast<std::int64_t>(target_metal_f) * fs + idx] += added_metals;
+    }
+    if (is_mbh && gd.f_mbh_col > 0) {
+      bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += drho;
+    }
+  } else if (mode == DistributedSourceMode::kStroemgren) {
+    const Real rad = static_cast<Real>(std::sqrt(static_cast<double>(r2_c)));
+    const Real r1 = rad / prx.radius;
+    Real ramp = static_cast<Real>(1.0) - (r1 - static_cast<Real>(0.8)) / static_cast<Real>(0.4);
+    ramp = std::min(std::max(ramp, static_cast<Real>(0.01)), static_cast<Real>(1.0));
+    const Real new_rho = static_cast<Real>(prx.ejecta_density) * ramp;
+    bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
+
+    const Real max_vel = static_cast<Real>(1.0e5) * gd.whalen_max_vel / gd.velocity_units;
+    const Real coef = max_vel / static_cast<Real>(0.8 * 0.8 + 2.0 * 0.8);
+    const Real speed = coef * (r1 * r1 + static_cast<Real>(2.0) * r1) * ramp;
+    const Real tol = (sizeof(Real) == 4) ? static_cast<Real>(1.0e-6) : static_cast<Real>(1.0e-12);
+    Real vx = prx.vel[0];
+    Real vy = (ndim > 1) ? prx.vel[1] : static_cast<Real>(0);
+    Real vz = (ndim > 2) ? prx.vel[2] : static_cast<Real>(0);
+    if (rad > tol) {
+      vx += static_cast<Real>(sx) * speed * static_cast<Real>(adx) / rad;
+      if (ndim > 1) vy += static_cast<Real>(sy) * speed * static_cast<Real>(ady) / rad;
+      if (ndim > 2) vz += static_cast<Real>(sz) * speed * static_cast<Real>(adz) / rad;
+    }
+    if (gd.f_vx >= 0) bslab[static_cast<std::int64_t>(gd.f_vx) * fs + idx] = vx;
+    if (ndim > 1 && gd.f_vy >= 0) bslab[static_cast<std::int64_t>(gd.f_vy) * fs + idx] = vy;
+    if (ndim > 2 && gd.f_vz >= 0) bslab[static_cast<std::int64_t>(gd.f_vz) * fs + idx] = vz;
+
+    const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
+    const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
+    const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
+    const Real new_ge = static_cast<Real>(prx.ejecta_thermal_energy) * ramp;
+    Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
+    if (gd.f_te >= 0) {
+      enzo::eos::update_mass_and_thermal_at_fixed_B(
+          new_rho, vx, vy, vz, bx, by, bz, new_ge,
+          bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
+    }
+  } else if (mode == DistributedSourceMode::kFormation) {
+    const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+    const Real new_rho = static_cast<Real>(prx.ejecta_density);
+    std::int16_t mf = gd.f_metal;
+    if (mf > 0 && gd.f_sn_colour > 0 && (prx.star_type == PopIII || prx.star_type == -PopIII)) {
+      mf = gd.f_sn_colour;
+    }
+    const Real z_cell = (gd.metallicity_field != 0 && mf >= 0 && old_rho > static_cast<Real>(0))
+                            ? (bslab[static_cast<std::int64_t>(mf) * fs + idx] / old_rho)
+                            : static_cast<Real>(0);
+    const Real fhz = gd.fh * (static_cast<Real>(1) - z_cell);
+    const Real fhez = (static_cast<Real>(1) - gd.fh) * (static_cast<Real>(1) - z_cell);
+    const Real rho_change = (old_rho > static_cast<Real>(0)) ? (new_rho / old_rho) : Real(0);
+
+    const Real vx = dse_load_field(bslab, fs, gd.f_vx, idx);
+    const Real vy = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
+    const Real vz = (ndim > 2) ? dse_load_field(bslab, fs, gd.f_vz, idx) : static_cast<Real>(0);
+    const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
+    const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
+    const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
+    const Real te_old = dse_load_field(bslab, fs, gd.f_te, idx);
+    const Real ge_in = use_dual ? dse_load_field(bslab, fs, gd.f_ge, idx) : static_cast<Real>(0);
+    const Real old_ge = enzo::eos::extract_internal_energy(te_old, ge_in, old_rho, vx, vy, vz, bx,
+                                                           by, bz, use_dual, is_mhd, is_zeus);
+    bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
+    if (is_mhd && !is_zeus && gd.f_te >= 0) {
+      Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
+      enzo::eos::update_mass_and_thermal_at_fixed_B(
+          new_rho, vx, vy, vz, bx, by, bz, old_ge,
+          bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
+    }
+
+    const Real ion_f = static_cast<Real>(0.999);
+    if (gd.multi_species > 0) {
+      const Real hi = new_rho * (static_cast<Real>(1) - ion_f) * fhz;
+      const Real hii = new_rho * ion_f * fhz;
+      const Real hei = new_rho * (static_cast<Real>(1) - ion_f) * fhez;
+      const Real heii = new_rho * ion_f * fhez;
+      const Real heiii = static_cast<Real>(1.0e-10) * new_rho;
+      bslab[static_cast<std::int64_t>(gd.f_hi) * fs + idx] = hi;
+      bslab[static_cast<std::int64_t>(gd.f_hii) * fs + idx] = hii;
+      bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx] = hei;
+      bslab[static_cast<std::int64_t>(gd.f_heii) * fs + idx] = heii;
+      bslab[static_cast<std::int64_t>(gd.f_heiii) * fs + idx] = heiii;
+      bslab[static_cast<std::int64_t>(gd.f_de) * fs + idx] =
+          hii + static_cast<Real>(0.25) * heii + static_cast<Real>(0.5) * heiii;
+    }
+    if (gd.multi_species > 1) {
+      bslab[static_cast<std::int64_t>(gd.f_hm) * fs + idx] = gd.tiny_val;
+      bslab[static_cast<std::int64_t>(gd.f_h2i) * fs + idx] = gd.tiny_val;
+      bslab[static_cast<std::int64_t>(gd.f_h2ii) * fs + idx] = gd.tiny_val;
+    }
+    if (gd.multi_species > 2) {
+      bslab[static_cast<std::int64_t>(gd.f_di) * fs + idx] =
+          new_rho * gd.fh * gd.d_to_h * (static_cast<Real>(1) - ion_f);
+      bslab[static_cast<std::int64_t>(gd.f_dii) * fs + idx] = new_rho * gd.fh * gd.d_to_h * ion_f;
+      bslab[static_cast<std::int64_t>(gd.f_hdi) * fs + idx] = gd.tiny_val * new_rho;
+    }
+#if defined(__clang__)
+#pragma unroll
+#endif
+    for (int nc = 0; nc < 7; ++nc) {
+      const std::int16_t cf = gd.color_fields[nc];
+      if (cf > 0) {
+        bslab[static_cast<std::int64_t>(cf) * fs + idx] *= rho_change;
+      }
+    }
+  } else if (mode == DistributedSourceMode::kColorField && gd.f_color_forbid >= 0) {
+    bslab[static_cast<std::int64_t>(gd.f_color_forbid) * fs + idx] =
+        bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+  }
+}
+
+// Evaluates all CSR proxies overlapping a single cell (grid, i, j, k).
+// When overlap_mode == 0 (kConservedCommutative), accumulates conserved
+// (delta_rho, delta_rho_eint, delta_metal, delta_sn_colour, delta_mbh_colour)
+// across all overlapping kSupernova / kMbhThermal spheres before single-pass
+// species scaling, maxGE capping, and fixed-B^2 TotalEnergy reconstruction.
+ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(
+    const SourceSubBrickTilePOD *tiles, int num_tiles, const SourceGridDescriptorPOD *grids,
+    const std::int32_t *csr_indices, const SphereSourceProxyPOD *proxies, std::int64_t tid,
+    int ndim, Coord dw0, Coord dw1, Coord dw2, bool per0, bool per1, bool per2,
+    int overlap_mode) noexcept {
+  // Binary search tile owning `tid` (typical num_tiles is 1..64).
+  int lo = 0;
+  int hi = num_tiles - 1;
+  while (lo < hi) {
+    const int mid = lo + (hi - lo + 1) / 2;
+    if (tiles[mid].cell_offset <= tid) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  const SourceSubBrickTilePOD &tile = tiles[lo];
+  const std::int64_t local_c = tid - tile.cell_offset;
+  const std::int64_t nxy = static_cast<std::int64_t>(tile.nx) * static_cast<std::int64_t>(tile.ny);
+  const int kk = tile.k0 + static_cast<int>(local_c / nxy);
+  const std::int64_t rem = local_c - static_cast<std::int64_t>(kk - tile.k0) * nxy;
+  const int jj = tile.j0 + static_cast<int>(rem / tile.nx);
+  const int ii = tile.i0 + static_cast<int>(rem - static_cast<std::int64_t>(jj - tile.j0) * tile.nx);
+
+  const SourceGridDescriptorPOD &gd = grids[tile.grid_desc_idx];
+  const std::int64_t idx =
+      (static_cast<std::int64_t>(kk) * gd.dims[1] + jj) * gd.dims[0] + ii;
+
+  const Coord cx =
+      gd.grid_left[0] + (static_cast<Coord>(ii - gd.gs[0]) + static_cast<Coord>(0.5)) * gd.dx[0];
+  const Coord cy = (ndim > 1) ? (gd.grid_left[1] +
+                                 (static_cast<Coord>(jj - gd.gs[1]) + static_cast<Coord>(0.5)) *
+                                     gd.dx[1])
+                              : static_cast<Coord>(0);
+  const Coord cz = (ndim > 2) ? (gd.grid_left[2] +
+                                 (static_cast<Coord>(kk - gd.gs[2]) + static_cast<Coord>(0.5)) *
+                                     gd.dx[2])
+                              : static_cast<Coord>(0);
+
+  if (overlap_mode != 0 || (gd.proxy_end - gd.proxy_begin) == 1) {
+    for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+      dse_apply_single_proxy_at_cell(gd, proxies[csr_indices[p]], idx, cx, cy, cz, ndim, dw0, dw1,
+                                     dw2, per0, per1, per2);
+    }
+    return;
+  }
+
+  // Conserved commutative mode (StarOverlapMode == 0) with >= 2 candidate proxies on this grid:
+  // First apply any state-setting non-additive spheres (FORMATION, STROEMGREN, COLOR_FIELD) in
+  // canonical PINT order, then accumulate all additive thermal/SN spheres into conserved sums.
+  bool has_non_additive = false;
+  for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+    const auto m = static_cast<DistributedSourceMode>(proxies[csr_indices[p]].mode);
+    if (m != DistributedSourceMode::kSupernova && m != DistributedSourceMode::kMbhThermal) {
+      has_non_additive = true;
+      break;
+    }
+  }
+  if (has_non_additive) {
+    for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+      const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
+      const auto m = static_cast<DistributedSourceMode>(prx.mode);
+      if (m != DistributedSourceMode::kSupernova && m != DistributedSourceMode::kMbhThermal) {
+        dse_apply_single_proxy_at_cell(gd, prx, idx, cx, cy, cz, ndim, dw0, dw1, dw2, per0, per1,
+                                       per2);
+      }
+    }
+  }
+
+  double sum_drho = 0.0;
+  double sum_drho_eint = 0.0;
+  double sum_dmetal = 0.0;
+  double sum_dsn_colour = 0.0;
+  double sum_dmbh_col = 0.0;
+  int hit_additive = 0;
+
+  for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+    const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
+    const auto mode = static_cast<DistributedSourceMode>(prx.mode);
+    if (mode != DistributedSourceMode::kSupernova && mode != DistributedSourceMode::kMbhThermal) {
+      continue;
+    }
+    if (prx.radius < static_cast<Real>(gd.dx[0])) {
+      continue;
+    }
+    Coord adx = static_cast<Coord>(0);
+    Coord ady = static_cast<Coord>(0);
+    Coord adz = static_cast<Coord>(0);
+    int sx = 0, sy = 0, sz = 0;
+    dse_signed_min_image(cx, prx.pos[0], dw0, per0, adx, sx);
+    if (ndim > 1) dse_signed_min_image(cy, prx.pos[1], dw1, per1, ady, sy);
+    if (ndim > 2) dse_signed_min_image(cz, prx.pos[2], dw2, per2, adz, sz);
+    const double r2 = static_cast<double>(adx * adx + ady * ady + adz * adz);
+    const double outer_r = 1.2 * static_cast<double>(prx.radius);
+    if (r2 > outer_r * outer_r) {
+      continue;
+    }
+    ++hit_additive;
+    const Real r1 = static_cast<Real>(std::sqrt(r2)) / prx.radius;
+    const double ramp = static_cast<double>(dse_spherical_ramp(r1));
+    const double factor = enzo::subgrid::kFeedbackSphereDilution;
+    const bool is_mbh = (mode == DistributedSourceMode::kMbhThermal);
+
+    const double drho = factor * prx.ejecta_density;
+    sum_drho += drho;
+    sum_drho_eint += is_mbh ? (ramp * factor * prx.ejecta_thermal_energy)
+                            : (ramp * factor * prx.ejecta_density * prx.ejecta_thermal_energy);
+    if (gd.metallicity_field != 0) {
+      const double dm_z = factor * prx.ejecta_metal_density;
+      if (gd.f_metal > 0 && gd.f_sn_colour > 0 && prx.star_type == PopIII) {
+        sum_dsn_colour += dm_z;
+      } else if (gd.f_metal >= 0) {
+        sum_dmetal += dm_z;
+      }
+    }
+    if (is_mbh && gd.f_mbh_col > 0) {
+      sum_dmbh_col += drho;
+    }
+  }
+
+  if (hit_additive == 0) {
+    return;
+  }
+
+  Real *bslab = gd.baryon_slab;
+  const std::int64_t fs = gd.field_stride;
+  const bool is_mhd = (gd.use_mhd != 0 && gd.f_bx >= 0 && gd.f_by >= 0 && gd.f_bz >= 0);
+  const bool is_zeus = (gd.is_zeus != 0);
+  const bool use_dual = (gd.dual_energy != 0 && gd.f_ge >= 0);
+
+  const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+  const Real vx = dse_load_field(bslab, fs, gd.f_vx, idx);
+  const Real vy = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
+  const Real vz = (ndim > 2) ? dse_load_field(bslab, fs, gd.f_vz, idx) : static_cast<Real>(0);
+  const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
+  const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
+  const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
+  const Real te_old = dse_load_field(bslab, fs, gd.f_te, idx);
+  const Real ge_in = use_dual ? dse_load_field(bslab, fs, gd.f_ge, idx) : static_cast<Real>(0);
+  const Real old_ge = enzo::eos::extract_internal_energy(te_old, ge_in, old_rho, vx, vy, vz, bx, by,
+                                                         bz, use_dual, is_mhd, is_zeus);
+
+  const Real new_rho = static_cast<Real>(static_cast<double>(old_rho) + sum_drho);
+  bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
+
+  Real new_ge = static_cast<Real>(
+      (static_cast<double>(old_rho) * static_cast<double>(old_ge) + sum_drho_eint) /
+      static_cast<double>(new_rho));
+  if (new_ge > gd.max_ge) {
+    new_ge = gd.max_ge;
+  }
+  Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
+  if (gd.f_te >= 0) {
+    enzo::eos::update_mass_and_thermal_at_fixed_B(
+        new_rho, vx, vy, vz, bx, by, bz, new_ge,
+        bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
+  }
+
+  const double total_added_metals = sum_dmetal + sum_dsn_colour;
+  const double increase =
+      std::max((static_cast<double>(new_rho) - total_added_metals) / static_cast<double>(old_rho),
+               0.0);
+  dse_scale_multispecies_cell(bslab, fs, idx, gd, increase);
+  if (gd.metallicity_field != 0) {
+    if (sum_dmetal > 0.0 && gd.f_metal >= 0) {
+      bslab[static_cast<std::int64_t>(gd.f_metal) * fs + idx] += static_cast<Real>(sum_dmetal);
+    }
+    if (sum_dsn_colour > 0.0 && gd.f_sn_colour >= 0) {
+      bslab[static_cast<std::int64_t>(gd.f_sn_colour) * fs + idx] +=
+          static_cast<Real>(sum_dsn_colour);
+    }
+  }
+  if (sum_dmbh_col > 0.0 && gd.f_mbh_col > 0) {
+    bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += static_cast<Real>(sum_dmbh_col);
+  }
+}
+
+ENZO_END_DECLARE_TARGET
+
+void LaunchSourceSubBricksDevice(const SourceSubBrickTilePOD *d_tiles, int num_tiles,
+                                 const SourceGridDescriptorPOD *d_grids,
+                                 const std::int32_t *d_csr_indices,
+                                 const SphereSourceProxyPOD *d_proxies, std::int64_t total_cells,
+                                 int ndim, Coord dw0, Coord dw1, Coord dw2, std::uint8_t p0,
+                                 std::uint8_t p1, std::uint8_t p2, int overlap_mode) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(d_tiles, d_grids, d_csr_indices, d_proxies)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::int64_t tid = 0; tid < total_cells; ++tid) {
+    dse_eval_tile_cell(d_tiles, num_tiles, d_grids, d_csr_indices, d_proxies, tid, ndim, dw0, dw1,
+                       dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
+  }
+}
+
+void LaunchSourceSubBricksHost(const SourceSubBrickTilePOD *tiles, int num_tiles,
+                               const SourceGridDescriptorPOD *grids,
+                               const std::int32_t *csr_indices,
+                               const SphereSourceProxyPOD *proxies, std::int64_t total_cells,
+                               int ndim, const Coord dom_w[3], const std::uint8_t per[3],
+                               int overlap_mode) {
+  const Coord dw0 = dom_w[0], dw1 = dom_w[1], dw2 = dom_w[2];
+  const bool per0 = (per[0] != 0U), per1 = (per[1] != 0U), per2 = (per[2] != 0U);
+#ifdef _OPENMP
+#pragma omp parallel for if (total_cells >= 512) schedule(static)
+#endif
+  for (std::int64_t tid = 0; tid < total_cells; ++tid) {
+    dse_eval_tile_cell(tiles, num_tiles, grids, csr_indices, proxies, tid, ndim, dw0, dw1, dw2,
+                       per0, per1, per2, overlap_mode);
+  }
+}
+
+// Computes tight index interval [lo_out, hi_out] inside [0, dim_d - 1] overlapped by
+// [center - reach, center + reach] on axis d (covering full [0, dim_d - 1] when a sphere
+// wraps across a periodic boundary on a single domain-spanning grid).
+bool compute_axis_cell_span(Coord grid_left, Coord dx, int gs, int dim_d, Coord center,
+                            Coord reach, Coord dom_left, Coord dom_right, Coord dom_w,
+                            bool periodic, int &lo_out, int &hi_out) noexcept {
+  const Coord cell0_left = grid_left - static_cast<Coord>(gs) * dx;
+  const Coord grid_full_right = cell0_left + static_cast<Coord>(dim_d) * dx;
+
+  int hits = 0;
+  int best_lo = dim_d;
+  int best_hi = -1;
+  const int max_s = periodic ? 1 : 0;
+  for (int s = -max_s; s <= max_s; ++s) {
+    const Coord c = center + static_cast<Coord>(s) * dom_w;
+    const Coord qlo = c - reach;
+    const Coord qhi = c + reach;
+    if (qhi < cell0_left || qlo > grid_full_right) {
+      continue;
+    }
+    if (!periodic && (qhi < dom_left || qlo > dom_right)) {
+      // still clamp to grid cells
+    }
+    int ilo = static_cast<int>(std::floor(static_cast<double>((qlo - cell0_left) / dx))) - 1;
+    int ihi = static_cast<int>(std::ceil(static_cast<double>((qhi - cell0_left) / dx))) + 1;
+    ilo = std::max(0, ilo);
+    ihi = std::min(dim_d - 1, ihi);
+    if (ilo <= ihi) {
+      ++hits;
+      best_lo = std::min(best_lo, ilo);
+      best_hi = std::max(best_hi, ihi);
+    }
+  }
+  if (hits == 0 || best_lo > best_hi) {
+    return false;
+  }
+  if (hits > 1) {
+    // Periodic wrap touched both ends of this grid; cover [0, dim_d - 1] cleanly.
+    lo_out = 0;
+    hi_out = dim_d - 1;
+  } else {
+    lo_out = best_lo;
+    hi_out = best_hi;
+  }
+  return true;
+}
+
+// =====================================================================
+// Wire PODs for Protocol 1A & 1B NBX Exchanges
+// =====================================================================
+
+struct RadialQueryWirePOD {
+  PINT source_id;
+  Coord pos[3];
+  Real bin_edges[kMaxRadialBins + 1];
+  std::int32_t home_rank;
+  std::int32_t request_slot;
+  std::int32_t min_level;
+  std::int32_t max_level;
+  std::int32_t num_bins;
+  std::int32_t pad;
+};
+
+struct RadialReplyWirePOD {
+  std::int32_t request_slot;
+  std::int32_t src_rank;
+  std::int32_t num_bins;
+  std::int32_t pad;
+  RadialShellHistogram hist;
+};
+
+void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf, int ndim,
+                                       const Coord dom_w[3], const bool per[3],
+                                       const std::vector<RadialQueryWirePOD> &queries,
+                                       const std::vector<int> &q_indices,
+                                       std::vector<RadialShellHistogram> &accum_out) {
+  if (g == nullptr || q_indices.empty()) {
+    return;
+  }
+  g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+
+  Real dens_u = static_cast<Real>(1.0);
+  Real len_u = static_cast<Real>(1.0);
+  Real temp_u = static_cast<Real>(1.0);
+  Real time_u = static_cast<Real>(1.0);
+  Real vel_u = static_cast<Real>(1.0);
+  GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, g->ReturnTime());
+
+  double cell_vol_cgs = 1.0;
+  for (int d = 0; d < ndim; ++d) {
+    cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(leaf.dx[d]);
+  }
+  for (int d = ndim; d < 3; ++d) {
+    cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(leaf.dx[0]);
+  }
+  const double mass_conv = cell_vol_cgs * static_cast<double>(dens_u) / enzo::phys::SolarMass;
+
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  const int dens_num = g->FindBaryonFieldIndex(Density);
+  const int vel1_num = g->FindBaryonFieldIndex(Velocity1);
+  const int ge_num = g->FindBaryonFieldIndex(InternalEnergy);
+  const int metal_num = g->FindBaryonFieldIndex(Metallicity);
+  const int sncol_num = g->FindBaryonFieldIndex(SNColour);
+  if (dens_num < 0) {
+    return;
+  }
+
+  int grid_size = 1;
+  for (int d = 0; d < ndim; ++d) {
+    grid_size *= leaf.dims[d];
+  }
+
+  const Real cold_temp_k = (MultiSpecies > 1) ? static_cast<Real>(1.0e3) : static_cast<Real>(1.0e4);
+  Real cold_thresh = cold_temp_k;
+  const Real *thresh_field = nullptr;
+  enzo::ScratchScope temp_scratch;
+  if (DualEnergyFormalism != 0 && ge_num >= 0) {
+    cold_thresh =
+        cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+    thresh_field = g->AccessBaryonField(ge_num);
+  } else {
+    Real *tbuf = temp_scratch.alloc<Real>(static_cast<std::size_t>(grid_size));
+    g->ComputeTemperatureField(tbuf);
+    thresh_field = tbuf;
+  }
+
+  const Real *f_dens = g->AccessBaryonField(dens_num);
+  const Real *f_vel[3] = {
+      (vel1_num >= 0) ? g->AccessBaryonField(vel1_num) : nullptr,
+      (ndim > 1 && vel1_num >= 0) ? g->AccessBaryonField(vel1_num + 1) : nullptr,
+      (ndim > 2 && vel1_num >= 0) ? g->AccessBaryonField(vel1_num + 2) : nullptr,
+  };
+  const Real *f_metal = (metal_num >= 0) ? g->AccessBaryonField(metal_num) : nullptr;
+  const Real *f_sncol = (sncol_num >= 0) ? g->AccessBaryonField(sncol_num) : nullptr;
+  const Real *f_under = g->AccessBaryonField(nbf);
+
+  const Coord cw0_sq4 = static_cast<Coord>(4.0) * leaf.dx[0] * leaf.dx[0];
+
+  for (int qi : q_indices) {
+    const RadialQueryWirePOD &q = queries[static_cast<std::size_t>(qi)];
+    if (q.num_bins <= 0) {
+      continue;
+    }
+    const int nb = std::min<int>(q.num_bins, kMaxRadialBins);
+    const Coord r_max = static_cast<Coord>(q.bin_edges[nb]);
+    double edge_sq[kMaxRadialBins + 1];
+    for (int b = 0; b <= nb; ++b) {
+      const double e = static_cast<double>(q.bin_edges[b]);
+      edge_sq[b] = e * e;
+    }
+
+    // Clamp active-zone loop to tight bounding box around query sphere.
+    int ilo[3] = {leaf.start_index[0], (ndim > 1) ? leaf.start_index[1] : 0,
+                  (ndim > 2) ? leaf.start_index[2] : 0};
+    int ihi[3] = {leaf.end_index[0], (ndim > 1) ? leaf.end_index[1] : 0,
+                  (ndim > 2) ? leaf.end_index[2] : 0};
+    bool ok = true;
+    for (int d = 0; d < ndim; ++d) {
+      int span_lo = 0;
+      int span_hi = -1;
+      if (!compute_axis_cell_span(leaf.left_edge[d], leaf.dx[d], leaf.start_index[d], leaf.dims[d],
+                                  q.pos[d], r_max, DomainLeftEdge[d], DomainRightEdge[d], dom_w[d],
+                                  per[d], span_lo, span_hi)) {
+        ok = false;
+        break;
+      }
+      ilo[d] = std::max(leaf.start_index[d], span_lo);
+      ihi[d] = std::min(leaf.end_index[d], span_hi);
+      if (ilo[d] > ihi[d]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+
+    RadialShellHistogram &hist = accum_out[static_cast<std::size_t>(qi)];
+    for (int k = ilo[2]; k <= ihi[2]; ++k) {
+      Coord dz = static_cast<Coord>(0);
+      if (ndim > 2) {
+        const Coord cz = leaf.left_edge[2] +
+                         (static_cast<Coord>(k - leaf.start_index[2]) + static_cast<Coord>(0.5)) *
+                             leaf.dx[2];
+        dz = std::fabs(cz - q.pos[2]);
+        if (per[2] && dom_w[2] - dz < dz) {
+          dz = dom_w[2] - dz;
+        }
+      }
+      const double dz2 = static_cast<double>(dz * dz);
+      if (dz2 >= edge_sq[nb]) {
+        continue;
+      }
+
+      for (int j = ilo[1]; j <= ihi[1]; ++j) {
+        Coord dy = static_cast<Coord>(0);
+        if (ndim > 1) {
+          const Coord cy = leaf.left_edge[1] +
+                           (static_cast<Coord>(j - leaf.start_index[1]) + static_cast<Coord>(0.5)) *
+                               leaf.dx[1];
+          dy = std::fabs(cy - q.pos[1]);
+          if (per[1] && dom_w[1] - dy < dy) {
+            dy = dom_w[1] - dy;
+          }
+        }
+        const double dyz2 = dz2 + static_cast<double>(dy * dy);
+        if (dyz2 >= edge_sq[nb]) {
+          continue;
+        }
+
+        int index = (k * leaf.dims[1] + j) * leaf.dims[0] + ilo[0];
+        for (int i = ilo[0]; i <= ihi[0]; ++i, ++index) {
+          if (f_under != nullptr && f_under[index] != static_cast<Real>(0)) {
+            continue;
+          }
+          const Coord cx = leaf.left_edge[0] +
+                           (static_cast<Coord>(i - leaf.start_index[0]) + static_cast<Coord>(0.5)) *
+                               leaf.dx[0];
+          Coord dx = std::fabs(cx - q.pos[0]);
+          if (per[0] && dom_w[0] - dx < dx) {
+            dx = dom_w[0] - dx;
+          }
+          const double dr2 = dyz2 + static_cast<double>(dx * dx);
+          if (dr2 < edge_sq[0] || dr2 >= edge_sq[nb]) {
+            continue;
+          }
+
+          // Locate radial bin b in [0, nb - 1] with edge_sq[b] <= dr2 < edge_sq[b + 1].
+          int b = 0;
+          if (nb > 1) {
+            int lo = 0;
+            int hi = nb - 1;
+            while (lo < hi) {
+              const int mid = lo + (hi - lo + 1) / 2;
+              if (edge_sq[mid] <= dr2) {
+                lo = mid;
+              } else {
+                hi = mid - 1;
+              }
+            }
+            b = lo;
+          }
+
+          const double gmass = static_cast<double>(f_dens[index]) * mass_conv;
+          hist.mass_msun[b] += gmass;
+          if (thresh_field != nullptr && thresh_field[index] < cold_thresh) {
+            hist.cold_mass_msun[b] += gmass;
+          }
+          for (int d = 0; d < ndim; ++d) {
+            if (f_vel[d] != nullptr) {
+              hist.mom_msun_codevel[d][b] += static_cast<double>(f_vel[d][index]) * gmass;
+            }
+          }
+          if (f_metal != nullptr) {
+            hist.metal_z2_msun[b] += static_cast<double>(f_metal[index]) * mass_conv;
+          }
+          if (f_sncol != nullptr) {
+            hist.colour_z3_msun[b] += static_cast<double>(f_sncol[index]) * mass_conv;
+          }
+          const double inv_r2_cap = 1.0 / std::max(static_cast<double>(cw0_sq4), 1.0e-60);
+          const double inv_r2 = (dr2 > 0.0) ? std::min(1.0 / dr2, inv_r2_cap) : inv_r2_cap;
+          hist.inv_r2_sum[b] += inv_r2;
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+// =====================================================================
+// Protocol 1A Implementation: GatherMultiGridRadialShells
+// =====================================================================
+
+int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_level,
+                                const std::vector<RadialShellRequest> &local_requests,
+                                std::vector<RadialShellHistogram> &local_results_out) {
+  local_results_out.assign(local_requests.size(), RadialShellHistogram{});
+
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const int max_pop = aabb.max_populated_level();
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d);
+    }
+  }
+
+  std::vector<RadialQueryWirePOD> eval_queries;
+  eval_queries.reserve(local_requests.size() + 16);
+  std::map<int, std::vector<RadialQueryWirePOD>> peer_sends;
+  std::vector<int> leaves_buf;
+  std::vector<int> remote_ranks;
+
+  for (std::size_t idx = 0; idx < local_requests.size(); ++idx) {
+    const RadialShellRequest &req = local_requests[idx];
+    const int nb = std::min<int>(std::max<int>(0, req.num_bins), kMaxRadialBins);
+    if (nb <= 0 || max_pop < req.min_level) {
+      continue;
+    }
+    RadialQueryWirePOD wire{};
+    wire.source_id = req.source_id;
+    for (int d = 0; d < 3; ++d) {
+      wire.pos[d] = req.pos[d];
+    }
+    for (int b = 0; b <= nb; ++b) {
+      wire.bin_edges[b] = req.bin_edges[b];
+    }
+    wire.home_rank = MyProcessorNumber;
+    wire.request_slot = static_cast<std::int32_t>(idx);
+    wire.min_level = std::max(0, req.min_level);
+    wire.max_level = std::min(max_pop, req.max_level);
+    wire.num_bins = nb;
+
+    const Coord r_max = static_cast<Coord>(wire.bin_edges[nb]);
+    bool hits_local = false;
+    remote_ranks.clear();
+    for (int l = wire.min_level; l <= wire.max_level; ++l) {
+      aabb.query_overlapping_grids(l, wire.pos, r_max, /*include_ghost_reach=*/false, leaves_buf);
+      const auto &lvl_leaves = aabb.level_leaves(l);
+      for (int li : leaves_buf) {
+        const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+        if (owner == MyProcessorNumber) {
+          hits_local = true;
+        } else if (owner >= 0 && owner < NumberOfProcessors) {
+          remote_ranks.push_back(owner);
+        }
+      }
+    }
+    if (hits_local) {
+      eval_queries.push_back(wire);
+    }
+    if (!remote_ranks.empty()) {
+      std::sort(remote_ranks.begin(), remote_ranks.end());
+      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      for (int dst : remote_ranks) {
+        peer_sends[dst].push_back(wire);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<RadialQueryWirePOD>(
+        peer_sends, enzo::mpi::Tag::kSphereRadialQueryNbx, MPI_COMM_WORLD, eval_queries);
+  }
+#endif
+
+  std::vector<RadialShellHistogram> eval_hists(eval_queries.size(), RadialShellHistogram{});
+
+  if (!eval_queries.empty() && max_pop >= 0) {
+    // Map LevelHierarchyEntry* for local grids that actually have children and are touched.
+    int min_q_lvl = MAX_DEPTH_OF_HIERARCHY;
+    int max_q_lvl = -1;
+    for (const auto &q : eval_queries) {
+      min_q_lvl = std::min<int>(min_q_lvl, q.min_level);
+      max_q_lvl = std::max<int>(max_q_lvl, q.max_level);
+    }
+    min_q_lvl = std::max(0, min_q_lvl);
+    max_q_lvl = std::min(max_pop, max_q_lvl);
+
+    std::unordered_map<const grid *, LevelHierarchyEntry *> grid_to_lhe;
+    for (int l = min_q_lvl; l <= max_q_lvl; ++l) {
+      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+        if (cur->GridData != nullptr && cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          grid_to_lhe[cur->GridData] = cur;
+        }
+      }
+    }
+
+    // Group query indices per touched local leaf across levels [min_q_lvl, max_q_lvl].
+    struct TouchedLeafWork {
+      int level;
+      int leaf_idx;
+      std::vector<int> q_indices;
+    };
+    std::vector<TouchedLeafWork> work_items;
+    std::vector<LevelHierarchyEntry *> under_subgrid_entries;
+
+    for (int l = min_q_lvl; l <= max_q_lvl; ++l) {
+      const auto &lvl_leaves = aabb.level_leaves(l);
+      if (lvl_leaves.empty()) {
+        continue;
+      }
+      std::unordered_map<int, std::size_t> leaf_to_work;
+      for (std::size_t qi = 0; qi < eval_queries.size(); ++qi) {
+        const auto &q = eval_queries[qi];
+        if (l < q.min_level || l > q.max_level || q.num_bins <= 0) {
+          continue;
+        }
+        const Coord r_max = static_cast<Coord>(q.bin_edges[q.num_bins]);
+        aabb.query_overlapping_grids(l, q.pos, r_max, /*include_ghost_reach=*/false, leaves_buf);
+        for (int li : leaves_buf) {
+          if (lvl_leaves[static_cast<std::size_t>(li)].owner_proc != MyProcessorNumber) {
+            continue;
+          }
+          auto [it, ins] = leaf_to_work.emplace(li, work_items.size());
+          if (ins) {
+            TouchedLeafWork w{};
+            w.level = l;
+            w.leaf_idx = li;
+            work_items.push_back(std::move(w));
+            grid *gp = lvl_leaves[static_cast<std::size_t>(li)].grid_ptr;
+            auto lhe_it = grid_to_lhe.find(gp);
+            if (lhe_it != grid_to_lhe.end()) {
+              under_subgrid_entries.push_back(lhe_it->second);
+            }
+          }
+          work_items[it->second].q_indices.push_back(static_cast<int>(qi));
+        }
+      }
+    }
+
+    ScopedUnderSubgridFields under_guard;
+    under_guard.populate_for_local_grids(under_subgrid_entries);
+
+    for (const TouchedLeafWork &w : work_items) {
+      const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
+      eval_radial_queries_on_local_grid(lf.grid_ptr, lf, ndim, dom_w, per, eval_queries,
+                                        w.q_indices, eval_hists);
+    }
+  }
+
+  // Fold local results and send replies for remote queries.
+  std::map<int, std::vector<RadialReplyWirePOD>> peer_replies;
+  std::vector<RadialReplyWirePOD> arrived_replies;
+  for (std::size_t qi = 0; qi < eval_queries.size(); ++qi) {
+    const auto &q = eval_queries[qi];
+    RadialReplyWirePOD rep{};
+    rep.request_slot = q.request_slot;
+    rep.src_rank = MyProcessorNumber;
+    rep.num_bins = q.num_bins;
+    rep.hist = eval_hists[qi];
+    if (q.home_rank == MyProcessorNumber) {
+      arrived_replies.push_back(rep);
+    } else {
+      peer_replies[q.home_rank].push_back(rep);
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<RadialReplyWirePOD>(
+        peer_replies, enzo::mpi::Tag::kSphereRadialReplyNbx, MPI_COMM_WORLD, arrived_replies);
+  }
+#endif
+
+  // Sort arrived replies by (request_slot, src_rank) for deterministic summation across runs.
+  if (arrived_replies.size() > 1) {
+    std::sort(arrived_replies.begin(), arrived_replies.end(),
+              [](const RadialReplyWirePOD &a, const RadialReplyWirePOD &b) {
+                if (a.request_slot != b.request_slot) {
+                  return a.request_slot < b.request_slot;
+                }
+                return a.src_rank < b.src_rank;
+              });
+  }
+
+  for (const RadialReplyWirePOD &rep : arrived_replies) {
+    if (rep.request_slot < 0 ||
+        rep.request_slot >= static_cast<std::int32_t>(local_results_out.size())) {
+      continue;
+    }
+    RadialShellHistogram &dst = local_results_out[static_cast<std::size_t>(rep.request_slot)];
+    const int nb = std::min<int>(rep.num_bins, kMaxRadialBins);
+    for (int b = 0; b < nb; ++b) {
+      dst.mass_msun[b] += rep.hist.mass_msun[b];
+      dst.cold_mass_msun[b] += rep.hist.cold_mass_msun[b];
+      dst.metal_z2_msun[b] += rep.hist.metal_z2_msun[b];
+      dst.colour_z3_msun[b] += rep.hist.colour_z3_msun[b];
+      for (int d = 0; d < 3; ++d) {
+        dst.mom_msun_codevel[d][b] += rep.hist.mom_msun_codevel[d][b];
+      }
+      dst.inv_r2_sum[b] += rep.hist.inv_r2_sum[b];
+    }
+  }
+
+  return SUCCESS;
+}
+
+// =====================================================================
+// Protocol 1B Implementation: ExecuteMultiGridSinks
+// =====================================================================
+
+namespace {
+
+struct SinkClaimWirePOD {
+  PINT sink_id;
+  Coord pos[3];
+  Real radius;
+  Real drain_fraction;
+  Real uniform_drho;
+  Real max_cell_fraction;
+  Real rho_floor;
+  std::int32_t home_rank;
+  std::int32_t request_slot;
+  std::int32_t min_level;
+  std::int32_t max_level;
+  std::uint8_t include_ghost_zones;
+  std::uint8_t skip_under_subgrid_for_accounting;
+  std::uint8_t profile;
+  std::uint8_t kinematics;
+};
+
+struct SinkReplyWirePOD {
+  std::int32_t request_slot;
+  std::int32_t src_rank;
+  std::int32_t global_grid_id;
+  std::int32_t any_clamped;
+  double drained_mass_msun;
+  double drained_mom_msun_codevel[3];
+  double drained_metal_msun;
+  std::int64_t cells_modified;
+};
+
+}  // namespace
+
+int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
+                          const std::vector<SphereSinkRequest> &local_requests,
+                          std::vector<SphereSinkResult> &local_results_out,
+                          int overlap_mode_override) {
+  local_results_out.assign(local_requests.size(), SphereSinkResult{});
+
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const int max_pop = aabb.max_populated_level();
+  const int overlap_mode = resolve_star_overlap_mode(overlap_mode_override);
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d);
+    }
+  }
+
+  const Real default_rho_floor =
+      std::max(static_cast<Real>(DensityFloor), static_cast<Real>(tiny_number));
+
+  std::vector<SinkClaimWirePOD> all_claims;
+  all_claims.reserve(local_requests.size() + 8);
+  std::map<int, std::vector<SinkClaimWirePOD>> peer_sends;
+  std::vector<int> leaves_buf;
+  std::vector<int> remote_ranks;
+
+  for (std::size_t idx = 0; idx < local_requests.size(); ++idx) {
+    const SphereSinkRequest &req = local_requests[idx];
+    if (req.radius <= static_cast<Real>(0) || max_pop < req.min_level) {
+      continue;
+    }
+    SinkClaimWirePOD wire{};
+    wire.sink_id = req.sink_id;
+    for (int d = 0; d < 3; ++d) {
+      wire.pos[d] = req.pos[d];
+    }
+    wire.radius = req.radius;
+    wire.drain_fraction = req.drain_fraction;
+    wire.uniform_drho = req.uniform_drho;
+    wire.max_cell_fraction = req.max_cell_fraction;
+    wire.rho_floor = (req.rho_floor_override > static_cast<Real>(0)) ? req.rho_floor_override
+                                                                    : default_rho_floor;
+    wire.home_rank = MyProcessorNumber;
+    wire.request_slot = static_cast<std::int32_t>(idx);
+    wire.min_level = std::max(0, req.min_level);
+    wire.max_level = std::min(max_pop, req.max_level);
+    wire.include_ghost_zones = req.include_ghost_zones ? 1U : 0U;
+    wire.skip_under_subgrid_for_accounting = req.skip_under_subgrid_for_accounting ? 1U : 0U;
+    wire.profile = static_cast<std::uint8_t>(req.profile);
+    wire.kinematics = static_cast<std::uint8_t>(req.kinematics);
+
+    bool hits_local = false;
+    remote_ranks.clear();
+    for (int l = wire.min_level; l <= wire.max_level; ++l) {
+      aabb.query_overlapping_grids(l, wire.pos, static_cast<Coord>(wire.radius),
+                                   wire.include_ghost_zones != 0U, leaves_buf);
+      const auto &lvl_leaves = aabb.level_leaves(l);
+      for (int li : leaves_buf) {
+        const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+        if (owner == MyProcessorNumber) {
+          hits_local = true;
+        } else if (owner >= 0 && owner < NumberOfProcessors) {
+          remote_ranks.push_back(owner);
+        }
+      }
+    }
+    if (hits_local) {
+      all_claims.push_back(wire);
+    }
+    if (!remote_ranks.empty()) {
+      std::sort(remote_ranks.begin(), remote_ranks.end());
+      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      for (int dst : remote_ranks) {
+        peer_sends[dst].push_back(wire);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<SinkClaimWirePOD>(
+        peer_sends, enzo::mpi::Tag::kSphereSinkClaimNbx, MPI_COMM_WORLD, all_claims);
+  }
+#endif
+
+  // Sort claims by ascending PINT sink_id so per-cell processing is 100% rank-invariant.
+  if (all_claims.size() > 1) {
+    std::sort(all_claims.begin(), all_claims.end(),
+              [](const SinkClaimWirePOD &a, const SinkClaimWirePOD &b) {
+                return a.sink_id < b.sink_id;
+              });
+  }
+
+  std::map<int, std::vector<SinkReplyWirePOD>> peer_replies;
+  std::vector<SinkReplyWirePOD> arrived_replies;
+
+  if (!all_claims.empty() && max_pop >= 0) {
+    int min_c_lvl = MAX_DEPTH_OF_HIERARCHY;
+    int max_c_lvl = -1;
+    for (const auto &c : all_claims) {
+      min_c_lvl = std::min<int>(min_c_lvl, c.min_level);
+      max_c_lvl = std::max<int>(max_c_lvl, c.max_level);
+    }
+    min_c_lvl = std::max(0, min_c_lvl);
+    max_c_lvl = std::min(max_pop, max_c_lvl);
+
+    std::unordered_map<const grid *, LevelHierarchyEntry *> grid_to_lhe;
+    for (int l = min_c_lvl; l <= max_c_lvl; ++l) {
+      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+        if (cur->GridData != nullptr && cur->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+          grid_to_lhe[cur->GridData] = cur;
+        }
+      }
+    }
+
+    struct GridSinkWork {
+      int level;
+      int leaf_idx;
+      std::vector<int> claim_indices;
+    };
+    std::vector<GridSinkWork> work_items;
+    std::vector<LevelHierarchyEntry *> under_entries;
+
+    for (int l = min_c_lvl; l <= max_c_lvl; ++l) {
+      const auto &lvl_leaves = aabb.level_leaves(l);
+      if (lvl_leaves.empty()) {
+        continue;
+      }
+      std::unordered_map<int, std::size_t> leaf_map;
+      for (std::size_t ci = 0; ci < all_claims.size(); ++ci) {
+        const auto &c = all_claims[ci];
+        if (l < c.min_level || l > c.max_level) {
+          continue;
+        }
+        aabb.query_overlapping_grids(l, c.pos, static_cast<Coord>(c.radius),
+                                     c.include_ghost_zones != 0U, leaves_buf);
+        for (int li : leaves_buf) {
+          if (lvl_leaves[static_cast<std::size_t>(li)].owner_proc != MyProcessorNumber) {
+            continue;
+          }
+          auto [it, ins] = leaf_map.emplace(li, work_items.size());
+          if (ins) {
+            GridSinkWork w{};
+            w.level = l;
+            w.leaf_idx = li;
+            work_items.push_back(std::move(w));
+            grid *gp = lvl_leaves[static_cast<std::size_t>(li)].grid_ptr;
+            auto lhe_it = grid_to_lhe.find(gp);
+            if (lhe_it != grid_to_lhe.end()) {
+              under_entries.push_back(lhe_it->second);
+            }
+          }
+          work_items[it->second].claim_indices.push_back(static_cast<int>(ci));
+        }
+      }
+    }
+
+    ScopedUnderSubgridFields under_guard;
+    under_guard.populate_for_local_grids(under_entries);
+
+    for (const GridSinkWork &w : work_items) {
+      const auto &lf = aabb.level_leaves(w.level)[static_cast<std::size_t>(w.leaf_idx)];
+      grid *g = lf.grid_ptr;
+      if (g == nullptr || w.claim_indices.empty()) {
+        continue;
+      }
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+
+      Real dens_u = static_cast<Real>(1.0);
+      Real len_u = static_cast<Real>(1.0);
+      Real temp_u = static_cast<Real>(1.0);
+      Real time_u = static_cast<Real>(1.0);
+      Real vel_u = static_cast<Real>(1.0);
+      GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, g->ReturnTime());
+
+      double cell_vol_cgs = 1.0;
+      for (int d = 0; d < ndim; ++d) {
+        cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(lf.dx[d]);
+      }
+      for (int d = ndim; d < 3; ++d) {
+        cell_vol_cgs *= static_cast<double>(len_u) * static_cast<double>(lf.dx[0]);
+      }
+      const double mass_conv = cell_vol_cgs * static_cast<double>(dens_u) / enzo::phys::SolarMass;
+
+      int dens_num = 0, ge_num = 0, vel1_num = 0, vel2_num = 0, vel3_num = 0, te_num = 0;
+      int b1_num = -1, b2_num = -1, b3_num = -1;
+      if (g->IdentifyPhysicalQuantities(dens_num, ge_num, vel1_num, vel2_num, vel3_num, te_num,
+                                        b1_num, b2_num, b3_num) == FAIL) {
+        ENZO_FAIL("ExecuteMultiGridSinks: Error in IdentifyPhysicalQuantities.\n");
+      }
+      const bool is_zeus = enzo::eos::is_zeus_hydro();
+      const bool is_mhd = enzo::eos::is_mhd_active() && b1_num >= 0 && b2_num >= 0 && b3_num >= 0;
+      const bool use_dual = (ge_num >= 0 && DualEnergyFormalism != 0);
+
+      enzo::subgrid::SpeciesIndices sp;
+      if (MultiSpecies) {
+        if (g->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm, sp.h2i,
+                                     sp.h2ii, sp.di, sp.dii, sp.hdi) == FAIL) {
+          ENZO_FAIL("ExecuteMultiGridSinks: Error in IdentifySpeciesFields.\n");
+        }
+      }
+      int sncol_num = -1, metal_num = -1, metal_ia = -1, metal_ii = -1, mbh_col = -1, gal1 = -1,
+          gal2 = -1;
+      if (g->IdentifyColourFields(sncol_num, metal_num, metal_ia, metal_ii, mbh_col, gal1, gal2) ==
+          FAIL) {
+        ENZO_FAIL("ExecuteMultiGridSinks: Error in IdentifyColourFields.\n");
+      }
+      const int eff_metal_num = std::max(metal_num, sncol_num);
+      const int color_fields[7] = {sncol_num, metal_num, metal_ia, metal_ii, mbh_col, gal1, gal2};
+
+      const Real box27_vol = static_cast<Real>(27.0) * static_cast<Real>(lf.dx[0]) *
+                             static_cast<Real>(lf.dx[0]) * static_cast<Real>(lf.dx[0]);
+      const int nclaims = static_cast<int>(w.claim_indices.size());
+      std::vector<double> eff_frac(static_cast<std::size_t>(nclaims), 0.0);
+
+      int box_lo[3] = {lf.dims[0], (ndim > 1) ? lf.dims[1] : 0, (ndim > 2) ? lf.dims[2] : 0};
+      int box_hi[3] = {-1, (ndim > 1) ? -1 : 0, (ndim > 2) ? -1 : 0};
+      for (int lc = 0; lc < nclaims; ++lc) {
+        const SinkClaimWirePOD &c =
+            all_claims[static_cast<std::size_t>(w.claim_indices[static_cast<std::size_t>(lc)])];
+        double f = static_cast<double>(c.drain_fraction);
+        if (static_cast<SinkDrainKinematics>(c.kinematics) ==
+            SinkDrainKinematics::kLegacyMbhZeroMomentumBoost) {
+          const double bub_vol = (4.0 * enzo::phys::pi / 3.0) * static_cast<double>(c.radius) *
+                                 static_cast<double>(c.radius) * static_cast<double>(c.radius);
+          if (static_cast<double>(box27_vol) > bub_vol && static_cast<double>(box27_vol) > 0.0) {
+            f *= bub_vol / static_cast<double>(box27_vol);
+          }
+        }
+        eff_frac[static_cast<std::size_t>(lc)] = f;
+
+        for (int d = 0; d < ndim; ++d) {
+          int slo = 0, shi = -1;
+          if (compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
+                                     c.pos[d], static_cast<Coord>(c.radius), DomainLeftEdge[d],
+                                     DomainRightEdge[d], dom_w[d], per[d], slo, shi)) {
+            if (c.include_ghost_zones == 0U) {
+              slo = std::max(slo, lf.start_index[d]);
+              shi = std::min(shi, lf.end_index[d]);
+            }
+            if (slo <= shi) {
+              box_lo[d] = std::min(box_lo[d], slo);
+              box_hi[d] = std::max(box_hi[d], shi);
+            }
+          }
+        }
+      }
+
+      bool valid_span = true;
+      for (int d = 0; d < ndim; ++d) {
+        if (box_lo[d] > box_hi[d]) {
+          valid_span = false;
+          break;
+        }
+      }
+      if (!valid_span) {
+        continue;
+      }
+
+      std::vector<SinkReplyWirePOD> local_claim_acc(static_cast<std::size_t>(nclaims));
+      for (int lc = 0; lc < nclaims; ++lc) {
+        const auto &c =
+            all_claims[static_cast<std::size_t>(w.claim_indices[static_cast<std::size_t>(lc)])];
+        SinkReplyWirePOD &r = local_claim_acc[static_cast<std::size_t>(lc)];
+        r = SinkReplyWirePOD{};
+        r.request_slot = c.request_slot;
+        r.src_rank = MyProcessorNumber;
+        r.global_grid_id = lf.global_grid_id;
+      }
+
+      Real *const *bf = g->AccessBaryonFieldArray();
+      const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
+      std::vector<double> cell_req_drho(static_cast<std::size_t>(nclaims), 0.0);
+      std::vector<int> active_lc;
+      active_lc.reserve(static_cast<std::size_t>(nclaims));
+
+      for (int k = box_lo[2]; k <= box_hi[2]; ++k) {
+        const bool active_k = (ndim <= 2) || (k >= lf.start_index[2] && k <= lf.end_index[2]);
+        const Coord cz =
+            (ndim > 2) ? (lf.left_edge[2] +
+                          (static_cast<Coord>(k - lf.start_index[2]) + static_cast<Coord>(0.5)) *
+                              lf.dx[2])
+                       : static_cast<Coord>(0);
+        for (int j = box_lo[1]; j <= box_hi[1]; ++j) {
+          const bool active_j =
+              active_k && ((ndim <= 1) || (j >= lf.start_index[1] && j <= lf.end_index[1]));
+          const Coord cy =
+              (ndim > 1) ? (lf.left_edge[1] +
+                            (static_cast<Coord>(j - lf.start_index[1]) + static_cast<Coord>(0.5)) *
+                                lf.dx[1])
+                         : static_cast<Coord>(0);
+          int index = (k * lf.dims[1] + j) * lf.dims[0] + box_lo[0];
+          for (int i = box_lo[0]; i <= box_hi[0]; ++i, ++index) {
+            const bool is_active_cell =
+                active_j && (i >= lf.start_index[0] && i <= lf.end_index[0]);
+            const bool is_under_subgrid =
+                (f_under != nullptr && f_under[index] != static_cast<Real>(0));
+            const Coord cx = lf.left_edge[0] +
+                             (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) *
+                                 lf.dx[0];
+
+            active_lc.clear();
+            for (int lc = 0; lc < nclaims; ++lc) {
+              const auto &c = all_claims[static_cast<std::size_t>(
+                  w.claim_indices[static_cast<std::size_t>(lc)])];
+              if (c.include_ghost_zones == 0U && !is_active_cell) {
+                continue;
+              }
+              Coord dx = std::fabs(cx - c.pos[0]);
+              if (per[0] && dom_w[0] - dx < dx) dx = dom_w[0] - dx;
+              Coord dy = (ndim > 1) ? std::fabs(cy - c.pos[1]) : static_cast<Coord>(0);
+              if (ndim > 1 && per[1] && dom_w[1] - dy < dy) dy = dom_w[1] - dy;
+              Coord dz = (ndim > 2) ? std::fabs(cz - c.pos[2]) : static_cast<Coord>(0);
+              if (ndim > 2 && per[2] && dom_w[2] - dz < dz) dz = dom_w[2] - dz;
+              const double r2 = static_cast<double>(dx * dx + dy * dy + dz * dz);
+              if (r2 <= static_cast<double>(c.radius) * static_cast<double>(c.radius)) {
+                active_lc.push_back(lc);
+              }
+            }
+            if (active_lc.empty()) {
+              continue;
+            }
+
+            if (overlap_mode == 1) {
+              // Sequential ascending-PINT replay (legacy parity mode).
+              for (int lc : active_lc) {
+                const auto &c = all_claims[static_cast<std::size_t>(
+                    w.claim_indices[static_cast<std::size_t>(lc)])];
+                const Real rho_old = bf[dens_num][index];
+                if (!(rho_old > c.rho_floor)) {
+                  local_claim_acc[static_cast<std::size_t>(lc)].any_clamped = 1;
+                  continue;
+                }
+                const double avail = static_cast<double>(rho_old - c.rho_floor);
+                double req_drho = 0.0;
+                if (static_cast<SinkDrainProfile>(c.profile) ==
+                    SinkDrainProfile::kUniformDensityDelta) {
+                  req_drho = std::min(static_cast<double>(c.uniform_drho),
+                                      static_cast<double>(rho_old) *
+                                          static_cast<double>(c.max_cell_fraction));
+                } else {
+                  const double f = std::min(eff_frac[static_cast<std::size_t>(lc)],
+                                            static_cast<double>(c.max_cell_fraction));
+                  req_drho = static_cast<double>(rho_old) * std::max(0.0, f);
+                }
+                const bool clamped = (req_drho > avail);
+                const double act_drho = std::max(0.0, std::min(req_drho, avail));
+                const Real rho_new =
+                    static_cast<Real>(std::max(static_cast<double>(c.rho_floor),
+                                               static_cast<double>(rho_old) - act_drho));
+                const double inc = static_cast<double>(rho_new) / static_cast<double>(rho_old);
+                const Real vx_old = bf[vel1_num][index];
+                const Real vy_old = (ndim > 1) ? bf[vel2_num][index] : static_cast<Real>(0);
+                const Real vz_old = (ndim > 2) ? bf[vel3_num][index] : static_cast<Real>(0);
+                const Real bx = is_mhd ? bf[b1_num][index] : static_cast<Real>(0);
+                const Real by = is_mhd ? bf[b2_num][index] : static_cast<Real>(0);
+                const Real bz = is_mhd ? bf[b3_num][index] : static_cast<Real>(0);
+                const Real ge_f = use_dual ? bf[ge_num][index] : static_cast<Real>(0);
+                const Real ge_old = enzo::eos::extract_internal_energy(
+                    bf[te_num][index], ge_f, rho_old, vx_old, vy_old, vz_old, bx, by, bz, use_dual,
+                    is_mhd, is_zeus);
+
+                Real vx_new = vx_old;
+                Real vy_new = vy_old;
+                Real vz_new = vz_old;
+                if (static_cast<SinkDrainKinematics>(c.kinematics) ==
+                    SinkDrainKinematics::kLegacyMbhZeroMomentumBoost) {
+                  const Real inc_r = static_cast<Real>(inc);
+                  vx_new = vx_old / inc_r;
+                  if (ndim > 1) vy_new = vy_old / inc_r;
+                  if (ndim > 2) vz_new = vz_old / inc_r;
+                }
+                const Real old_metal =
+                    (eff_metal_num >= 0) ? bf[eff_metal_num][index] : static_cast<Real>(0);
+
+                bf[dens_num][index] = rho_new;
+                bf[vel1_num][index] = vx_new;
+                if (ndim > 1) bf[vel2_num][index] = vy_new;
+                if (ndim > 2) bf[vel3_num][index] = vz_new;
+                Real *ge_ptr = use_dual ? &bf[ge_num][index] : nullptr;
+                enzo::eos::update_mass_and_thermal_at_fixed_B(
+                    rho_new, vx_new, vy_new, vz_new, bx, by, bz, ge_old, bf[te_num][index], ge_ptr,
+                    use_dual, is_mhd, is_zeus);
+                enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
+                for (int nc = 0; nc < 7; ++nc) {
+                  if (color_fields[nc] >= 0) {
+                    bf[color_fields[nc]][index] =
+                        static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
+                  }
+                }
+
+                auto &rep = local_claim_acc[static_cast<std::size_t>(lc)];
+                if (clamped) {
+                  rep.any_clamped = 1;
+                }
+                const bool count_cell =
+                    is_active_cell &&
+                    (c.skip_under_subgrid_for_accounting == 0U || !is_under_subgrid);
+                if (count_cell) {
+                  const double dm_msun = act_drho * mass_conv;
+                  rep.drained_mass_msun += dm_msun;
+                  rep.drained_mom_msun_codevel[0] += dm_msun * static_cast<double>(vx_old);
+                  rep.drained_mom_msun_codevel[1] += dm_msun * static_cast<double>(vy_old);
+                  rep.drained_mom_msun_codevel[2] += dm_msun * static_cast<double>(vz_old);
+                  if (eff_metal_num >= 0 && rho_old > static_cast<Real>(0)) {
+                    rep.drained_metal_msun +=
+                        dm_msun * (static_cast<double>(old_metal) / static_cast<double>(rho_old));
+                  }
+                  rep.cells_modified += 1;
+                }
+              }
+              continue;
+            }
+
+            // Conserved commutative fractional-claim mode (StarOverlapMode == 0):
+            // w_c = min(1, rho_avail(c) / sum_a req_drho_{a,c})
+            const Real rho_old = bf[dens_num][index];
+            Real cell_floor = default_rho_floor;
+            double sum_req = 0.0;
+            bool any_legacy_boost = false;
+            for (int lc : active_lc) {
+              const auto &c = all_claims[static_cast<std::size_t>(
+                  w.claim_indices[static_cast<std::size_t>(lc)])];
+              cell_floor = std::max(cell_floor, c.rho_floor);
+              if (static_cast<SinkDrainKinematics>(c.kinematics) ==
+                  SinkDrainKinematics::kLegacyMbhZeroMomentumBoost) {
+                any_legacy_boost = true;
+              }
+              double req_d = 0.0;
+              if (static_cast<SinkDrainProfile>(c.profile) ==
+                  SinkDrainProfile::kUniformDensityDelta) {
+                const double cap =
+                    static_cast<double>(rho_old) * static_cast<double>(c.max_cell_fraction);
+                req_d = std::max(0.0, std::min(static_cast<double>(c.uniform_drho), cap));
+              } else {
+                const double f = std::max(0.0, std::min(eff_frac[static_cast<std::size_t>(lc)],
+                                                        static_cast<double>(c.max_cell_fraction)));
+                req_d = static_cast<double>(rho_old) * f;
+              }
+              cell_req_drho[static_cast<std::size_t>(lc)] = req_d;
+              sum_req += req_d;
+            }
+
+            const double avail =
+                (rho_old > cell_floor) ? static_cast<double>(rho_old - cell_floor) : 0.0;
+            if (!(sum_req > 0.0)) {
+              continue;
+            }
+            const bool clamped = (sum_req > avail + 1.0e-15 * static_cast<double>(rho_old));
+            const double w_c = (sum_req > avail) ? (avail / sum_req) : 1.0;
+            const double total_act_drho = w_c * sum_req;
+            const Real rho_new =
+                static_cast<Real>(std::max(static_cast<double>(cell_floor),
+                                           static_cast<double>(rho_old) - total_act_drho));
+            const double inc = static_cast<double>(rho_new) / static_cast<double>(rho_old);
+
+            const Real vx_old = bf[vel1_num][index];
+            const Real vy_old = (ndim > 1) ? bf[vel2_num][index] : static_cast<Real>(0);
+            const Real vz_old = (ndim > 2) ? bf[vel3_num][index] : static_cast<Real>(0);
+            const Real bx = is_mhd ? bf[b1_num][index] : static_cast<Real>(0);
+            const Real by = is_mhd ? bf[b2_num][index] : static_cast<Real>(0);
+            const Real bz = is_mhd ? bf[b3_num][index] : static_cast<Real>(0);
+            const Real ge_f = use_dual ? bf[ge_num][index] : static_cast<Real>(0);
+            const Real ge_old = enzo::eos::extract_internal_energy(
+                bf[te_num][index], ge_f, rho_old, vx_old, vy_old, vz_old, bx, by, bz, use_dual,
+                is_mhd, is_zeus);
+            const Real old_metal =
+                (eff_metal_num >= 0) ? bf[eff_metal_num][index] : static_cast<Real>(0);
+            const double z_frac =
+                (eff_metal_num >= 0 && rho_old > static_cast<Real>(0))
+                    ? (static_cast<double>(old_metal) / static_cast<double>(rho_old))
+                    : 0.0;
+
+            Real vx_new = vx_old;
+            Real vy_new = vy_old;
+            Real vz_new = vz_old;
+            if (any_legacy_boost && inc > 0.0) {
+              const Real inc_r = static_cast<Real>(inc);
+              vx_new = vx_old / inc_r;
+              if (ndim > 1) vy_new = vy_old / inc_r;
+              if (ndim > 2) vz_new = vz_old / inc_r;
+            }
+
+            bf[dens_num][index] = rho_new;
+            bf[vel1_num][index] = vx_new;
+            if (ndim > 1) bf[vel2_num][index] = vy_new;
+            if (ndim > 2) bf[vel3_num][index] = vz_new;
+            Real *ge_ptr = use_dual ? &bf[ge_num][index] : nullptr;
+            enzo::eos::update_mass_and_thermal_at_fixed_B(
+                rho_new, vx_new, vy_new, vz_new, bx, by, bz, ge_old, bf[te_num][index], ge_ptr,
+                use_dual, is_mhd, is_zeus);
+            enzo::subgrid::ScaleMultiSpeciesAtCell(bf, index, MultiSpecies, sp, inc);
+            for (int nc = 0; nc < 7; ++nc) {
+              if (color_fields[nc] >= 0) {
+                bf[color_fields[nc]][index] =
+                    static_cast<Real>(static_cast<double>(bf[color_fields[nc]][index]) * inc);
+              }
+            }
+
+            for (int lc : active_lc) {
+              const auto &c = all_claims[static_cast<std::size_t>(
+                  w.claim_indices[static_cast<std::size_t>(lc)])];
+              auto &rep = local_claim_acc[static_cast<std::size_t>(lc)];
+              const double req_d = cell_req_drho[static_cast<std::size_t>(lc)];
+              const double act_d = w_c * req_d;
+              if (clamped ||
+                  (static_cast<SinkDrainProfile>(c.profile) ==
+                       SinkDrainProfile::kFractionalOfCellMass &&
+                   eff_frac[static_cast<std::size_t>(lc)] >
+                       static_cast<double>(c.max_cell_fraction))) {
+                rep.any_clamped = 1;
+              }
+              const bool count_cell =
+                  is_active_cell &&
+                  (c.skip_under_subgrid_for_accounting == 0U || !is_under_subgrid);
+              if (count_cell) {
+                const double dm_msun = act_d * mass_conv;
+                rep.drained_mass_msun += dm_msun;
+                rep.drained_mom_msun_codevel[0] += dm_msun * static_cast<double>(vx_old);
+                rep.drained_mom_msun_codevel[1] += dm_msun * static_cast<double>(vy_old);
+                rep.drained_mom_msun_codevel[2] += dm_msun * static_cast<double>(vz_old);
+                rep.drained_metal_msun += dm_msun * z_frac;
+                rep.cells_modified += 1;
+              }
+            }
+          }
+        }
+      }
+
+      for (int lc = 0; lc < nclaims; ++lc) {
+        const auto &c =
+            all_claims[static_cast<std::size_t>(w.claim_indices[static_cast<std::size_t>(lc)])];
+        const SinkReplyWirePOD &rep = local_claim_acc[static_cast<std::size_t>(lc)];
+        if (rep.cells_modified == 0 && rep.any_clamped == 0) {
+          continue;
+        }
+        if (c.home_rank == MyProcessorNumber) {
+          arrived_replies.push_back(rep);
+        } else {
+          peer_replies[c.home_rank].push_back(rep);
+        }
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<SinkReplyWirePOD>(
+        peer_replies, enzo::mpi::Tag::kSphereSinkReplyNbx, MPI_COMM_WORLD, arrived_replies);
+  }
+#endif
+
+  if (arrived_replies.size() > 1) {
+    std::sort(arrived_replies.begin(), arrived_replies.end(),
+              [](const SinkReplyWirePOD &a, const SinkReplyWirePOD &b) {
+                if (a.request_slot != b.request_slot) {
+                  return a.request_slot < b.request_slot;
+                }
+                if (a.src_rank != b.src_rank) {
+                  return a.src_rank < b.src_rank;
+                }
+                return a.global_grid_id < b.global_grid_id;
+              });
+  }
+
+  for (const SinkReplyWirePOD &rep : arrived_replies) {
+    if (rep.request_slot < 0 ||
+        rep.request_slot >= static_cast<std::int32_t>(local_results_out.size())) {
+      continue;
+    }
+    SphereSinkResult &dst = local_results_out[static_cast<std::size_t>(rep.request_slot)];
+    dst.drained_mass_msun += rep.drained_mass_msun;
+    for (int d = 0; d < 3; ++d) {
+      dst.drained_mom_msun_codevel[d] += rep.drained_mom_msun_codevel[d];
+    }
+    dst.drained_metal_msun += rep.drained_metal_msun;
+    dst.cells_modified += rep.cells_modified;
+    if (rep.any_clamped != 0) {
+      dst.any_cell_clamped = true;
+    }
+  }
+
+  return SUCCESS;
+}
+
+// =====================================================================
+// Protocol 2 Implementation: ExecuteMultiGridSources
+// =====================================================================
+
+int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
+                            const std::vector<SphereSourceProxyPOD> &local_sources,
+                            int overlap_mode_override) {
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const int max_pop = aabb.max_populated_level();
+  const int overlap_mode = resolve_star_overlap_mode(overlap_mode_override);
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  std::uint8_t per[3] = {0U, 0U, 0U};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d) ? 1U : 0U;
+    }
+  }
+
+  std::vector<SphereSourceProxyPOD> rank_proxies;
+  rank_proxies.reserve(local_sources.size() + 16);
+  std::map<int, std::vector<SphereSourceProxyPOD>> peer_sends;
+  std::vector<int> leaves_buf;
+  std::vector<int> remote_ranks;
+
+  for (const SphereSourceProxyPOD &src : local_sources) {
+    if (src.radius <= static_cast<Real>(0) || max_pop < src.min_level) {
+      continue;
+    }
+    const auto mode = static_cast<DistributedSourceMode>(src.mode);
+    const Coord reach = (mode == DistributedSourceMode::kSupernova ||
+                         mode == DistributedSourceMode::kMbhThermal ||
+                         mode == DistributedSourceMode::kStroemgren)
+                            ? (static_cast<Coord>(1.2) * static_cast<Coord>(src.radius))
+                            : static_cast<Coord>(src.radius);
+    const int l0 = std::max(0, static_cast<int>(src.min_level));
+    const int l1 = std::min(max_pop, static_cast<int>(src.max_level));
+    bool hits_local = false;
+    remote_ranks.clear();
+    for (int l = l0; l <= l1; ++l) {
+      aabb.query_overlapping_grids(l, src.pos, reach, /*include_ghost_reach=*/true, leaves_buf);
+      const auto &lvl_leaves = aabb.level_leaves(l);
+      for (int li : leaves_buf) {
+        const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+        if (owner == MyProcessorNumber) {
+          hits_local = true;
+        } else if (owner >= 0 && owner < NumberOfProcessors) {
+          remote_ranks.push_back(owner);
+        }
+      }
+    }
+    if (hits_local) {
+      rank_proxies.push_back(src);
+    }
+    if (!remote_ranks.empty()) {
+      std::sort(remote_ranks.begin(), remote_ranks.end());
+      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      for (int dst : remote_ranks) {
+        peer_sends[dst].push_back(src);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<SphereSourceProxyPOD>(
+        peer_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, rank_proxies);
+  }
+#endif
+
+  if (rank_proxies.empty() || max_pop < 0) {
+    return SUCCESS;
+  }
+
+  // Canonical ascending-PINT sort across all local + NBX-received proxies.
+  std::sort(rank_proxies.begin(), rank_proxies.end(),
+            [](const SphereSourceProxyPOD &a, const SphereSourceProxyPOD &b) {
+              if (a.source_id != b.source_id) {
+                return a.source_id < b.source_id;
+              }
+              return a.mode < b.mode;
+            });
+
+  int min_lvl = MAX_DEPTH_OF_HIERARCHY;
+  int max_lvl = -1;
+  for (const auto &p : rank_proxies) {
+    min_lvl = std::min<int>(min_lvl, p.min_level);
+    max_lvl = std::max<int>(max_lvl, p.max_level);
+  }
+  min_lvl = std::max(0, min_lvl);
+  max_lvl = std::min(max_pop, max_lvl);
+
+  const bool use_gpu = enzo::target::gpu_active() && (ndim == 3);
+
+  // Execute 1 batched sub-brick kernel per AMR level across all touched local grids!
+  for (int l = min_lvl; l <= max_lvl; ++l) {
+    const auto &lvl_leaves = aabb.level_leaves(l);
+    if (lvl_leaves.empty()) {
+      continue;
+    }
+
+    // Map touched local leaf_idx -> list of proxy indices (already in ascending PINT order!).
+    std::unordered_map<int, std::vector<std::int32_t>> leaf_to_proxies;
+    for (std::size_t pi = 0; pi < rank_proxies.size(); ++pi) {
+      const SphereSourceProxyPOD &prx = rank_proxies[pi];
+      if (l < prx.min_level || l > prx.max_level) {
+        continue;
+      }
+      const auto mode = static_cast<DistributedSourceMode>(prx.mode);
+      const Coord reach = (mode == DistributedSourceMode::kSupernova ||
+                           mode == DistributedSourceMode::kMbhThermal ||
+                           mode == DistributedSourceMode::kStroemgren)
+                              ? (static_cast<Coord>(1.2) * static_cast<Coord>(prx.radius))
+                              : static_cast<Coord>(prx.radius);
+      aabb.query_overlapping_grids(l, prx.pos, reach, /*include_ghost_reach=*/true, leaves_buf);
+      for (int li : leaves_buf) {
+        const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+        if (lf.owner_proc != MyProcessorNumber || lf.grid_ptr == nullptr) {
+          continue;
+        }
+        if (prx.radius < static_cast<Real>(lf.dx[0])) {
+          continue;
+        }
+        leaf_to_proxies[li].push_back(static_cast<std::int32_t>(pi));
+      }
+    }
+    if (leaf_to_proxies.empty()) {
+      continue;
+    }
+
+    std::vector<int> sorted_leaves;
+    sorted_leaves.reserve(leaf_to_proxies.size());
+    for (const auto &kv : leaf_to_proxies) {
+      sorted_leaves.push_back(kv.first);
+    }
+    std::sort(sorted_leaves.begin(), sorted_leaves.end());
+
+    std::vector<SourceGridDescriptorPOD> grid_descs;
+    std::vector<std::int32_t> csr_indices;
+    std::vector<SourceSubBrickTilePOD> tiles;
+    grid_descs.reserve(sorted_leaves.size());
+    tiles.reserve(sorted_leaves.size());
+    std::int64_t total_brick_cells = 0;
+
+    for (int li : sorted_leaves) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+      grid *g = lf.grid_ptr;
+      const auto &plist = leaf_to_proxies[li];
+      if (g == nullptr || plist.empty()) {
+        continue;
+      }
+
+      // Compute tight intersected sub-brick across all proxies touching this grid.
+      int b_lo[3] = {lf.dims[0], (ndim > 1) ? lf.dims[1] : 0, (ndim > 2) ? lf.dims[2] : 0};
+      int b_hi[3] = {-1, (ndim > 1) ? -1 : 0, (ndim > 2) ? -1 : 0};
+      std::vector<std::int32_t> valid_plist;
+      valid_plist.reserve(plist.size());
+
+      for (std::int32_t pi : plist) {
+        const SphereSourceProxyPOD &prx = rank_proxies[static_cast<std::size_t>(pi)];
+        const auto mode = static_cast<DistributedSourceMode>(prx.mode);
+        const Coord reach = (mode == DistributedSourceMode::kSupernova ||
+                             mode == DistributedSourceMode::kMbhThermal ||
+                             mode == DistributedSourceMode::kStroemgren)
+                                ? (static_cast<Coord>(1.2) * static_cast<Coord>(prx.radius))
+                                : static_cast<Coord>(prx.radius);
+        int plo[3] = {0, 0, 0};
+        int phi[3] = {0, 0, 0};
+        bool ok = true;
+        for (int d = 0; d < ndim; ++d) {
+          if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
+                                      prx.pos[d], reach, DomainLeftEdge[d], DomainRightEdge[d],
+                                      dom_w[d], per[d] != 0U, plo[d], phi[d])) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) {
+          continue;
+        }
+        valid_plist.push_back(pi);
+        for (int d = 0; d < ndim; ++d) {
+          b_lo[d] = std::min(b_lo[d], plo[d]);
+          b_hi[d] = std::max(b_hi[d], phi[d]);
+        }
+      }
+      if (valid_plist.empty()) {
+        continue;
+      }
+
+      Real dens_u = static_cast<Real>(1.0);
+      Real len_u = static_cast<Real>(1.0);
+      Real temp_u = static_cast<Real>(1.0);
+      Real time_u = static_cast<Real>(1.0);
+      Real vel_u = static_cast<Real>(1.0);
+      GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, g->ReturnTime());
+
+      int dens_num = 0, ge_num = 0, vel1_num = 0, vel2_num = 0, vel3_num = 0, te_num = 0;
+      int b1_num = -1, b2_num = -1, b3_num = -1;
+      if (g->IdentifyPhysicalQuantities(dens_num, ge_num, vel1_num, vel2_num, vel3_num, te_num,
+                                        b1_num, b2_num, b3_num) == FAIL) {
+        ENZO_FAIL("ExecuteMultiGridSources: Error in IdentifyPhysicalQuantities.\n");
+      }
+      enzo::subgrid::SpeciesIndices sp;
+      if (MultiSpecies) {
+        if (g->IdentifySpeciesFields(sp.de, sp.hi, sp.hii, sp.hei, sp.heii, sp.heiii, sp.hm, sp.h2i,
+                                     sp.h2ii, sp.di, sp.dii, sp.hdi) == FAIL) {
+          ENZO_FAIL("ExecuteMultiGridSources: Error in IdentifySpeciesFields.\n");
+        }
+      } else {
+        sp.de = sp.hi = sp.hii = sp.hei = sp.heii = sp.heiii = -1;
+        sp.hm = sp.h2i = sp.h2ii = sp.di = sp.dii = sp.hdi = -1;
+      }
+      int sncol_num = -1, metal2_num = -1, metal_ia = -1, metal_ii = -1, mbh_col = -1, gal1 = -1,
+          gal2 = -1;
+      if (g->IdentifyColourFields(sncol_num, metal2_num, metal_ia, metal_ii, mbh_col, gal1, gal2) ==
+          FAIL) {
+        ENZO_FAIL("ExecuteMultiGridSources: Error in IdentifyColourFields.\n");
+      }
+      const int base_metal = std::max(metal2_num, sncol_num);
+      const int color_forbid = g->FindBaryonFieldIndex(ForbiddenRefinement);
+      for (std::int32_t pi : valid_plist) {
+        if (static_cast<DistributedSourceMode>(rank_proxies[static_cast<std::size_t>(pi)].mode) ==
+                DistributedSourceMode::kColorField &&
+            color_forbid < 0) {
+          ENZO_FAIL("Couldn't Find Color Field!");
+        }
+      }
+
+      if (use_gpu) {
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      } else {
+        g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        const int nbf_act = g->ReturnNumberOfBaryonFields();
+        g->EnsureBaryonSlabCapacity(nbf_act, g->GetGridSize(), nbf_act);
+      }
+
+      SourceGridDescriptorPOD gd{};
+      gd.baryon_slab = use_gpu ? g->GetDeviceBaryonSlab() : g->AccessBaryonField(0);
+      gd.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+      for (int d = 0; d < 3; ++d) {
+        gd.grid_left[d] = lf.left_edge[d];
+        gd.dx[d] = lf.dx[d];
+        gd.dims[d] = lf.dims[d];
+        gd.gs[d] = lf.start_index[d];
+      }
+      gd.proxy_begin = static_cast<std::int32_t>(csr_indices.size());
+      csr_indices.insert(csr_indices.end(), valid_plist.begin(), valid_plist.end());
+      gd.proxy_end = static_cast<std::int32_t>(csr_indices.size());
+
+      gd.max_ge = static_cast<Real>(1.0e8) /
+                  (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+      gd.fh = CoolData.HydrogenFractionByMass;
+      gd.d_to_h = CoolData.DeuteriumToHydrogenRatio;
+      gd.velocity_units = vel_u;
+      gd.whalen_max_vel = static_cast<Real>(35.0);
+      gd.tiny_val = static_cast<Real>(tiny_number);
+      gd.dual_energy = DualEnergyFormalism;
+      gd.is_zeus = enzo::eos::is_zeus_hydro() ? 1 : 0;
+      gd.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+      gd.multi_species = MultiSpecies;
+      gd.metallicity_field = (base_metal > 0) ? 1 : 0;
+
+      gd.f_dens = static_cast<std::int16_t>(dens_num);
+      gd.f_te = static_cast<std::int16_t>(te_num);
+      gd.f_ge = static_cast<std::int16_t>(ge_num);
+      gd.f_vx = static_cast<std::int16_t>(vel1_num);
+      gd.f_vy = static_cast<std::int16_t>((ndim > 1) ? vel2_num : -1);
+      gd.f_vz = static_cast<std::int16_t>((ndim > 2) ? vel3_num : -1);
+      gd.f_bx = static_cast<std::int16_t>(b1_num);
+      gd.f_by = static_cast<std::int16_t>(b2_num);
+      gd.f_bz = static_cast<std::int16_t>(b3_num);
+      gd.f_de = static_cast<std::int16_t>(sp.de);
+      gd.f_hi = static_cast<std::int16_t>(sp.hi);
+      gd.f_hii = static_cast<std::int16_t>(sp.hii);
+      gd.f_hei = static_cast<std::int16_t>(sp.hei);
+      gd.f_heii = static_cast<std::int16_t>(sp.heii);
+      gd.f_heiii = static_cast<std::int16_t>(sp.heiii);
+      gd.f_hm = static_cast<std::int16_t>(sp.hm);
+      gd.f_h2i = static_cast<std::int16_t>(sp.h2i);
+      gd.f_h2ii = static_cast<std::int16_t>(sp.h2ii);
+      gd.f_di = static_cast<std::int16_t>(sp.di);
+      gd.f_dii = static_cast<std::int16_t>(sp.dii);
+      gd.f_hdi = static_cast<std::int16_t>(sp.hdi);
+      gd.f_metal = static_cast<std::int16_t>(base_metal);
+      gd.f_sn_colour = static_cast<std::int16_t>(sncol_num);
+      gd.f_mbh_col = static_cast<std::int16_t>(mbh_col);
+      gd.f_color_forbid = static_cast<std::int16_t>(color_forbid);
+      const int c_arr[7] = {sncol_num, metal2_num, metal_ia, metal_ii, mbh_col, gal1, gal2};
+      for (int nc = 0; nc < 7; ++nc) {
+        gd.color_fields[nc] = static_cast<std::int16_t>(c_arr[nc]);
+      }
+
+      const int gd_idx = static_cast<int>(grid_descs.size());
+      grid_descs.push_back(gd);
+
+      SourceSubBrickTilePOD tile{};
+      tile.cell_offset = total_brick_cells;
+      tile.grid_desc_idx = gd_idx;
+      tile.i0 = b_lo[0];
+      tile.j0 = (ndim > 1) ? b_lo[1] : 0;
+      tile.k0 = (ndim > 2) ? b_lo[2] : 0;
+      tile.nx = b_hi[0] - b_lo[0] + 1;
+      tile.ny = (ndim > 1) ? (b_hi[1] - b_lo[1] + 1) : 1;
+      tile.nz = (ndim > 2) ? (b_hi[2] - b_lo[2] + 1) : 1;
+      total_brick_cells += static_cast<std::int64_t>(tile.nx) *
+                           static_cast<std::int64_t>(tile.ny) *
+                           static_cast<std::int64_t>(tile.nz);
+      tiles.push_back(tile);
+    }
+
+    if (tiles.empty() || total_brick_cells <= 0) {
+      continue;
+    }
+
+    if (use_gpu) {
+      const std::size_t off_tiles = 0;
+      const std::size_t bytes_tiles = tiles.size() * sizeof(SourceSubBrickTilePOD);
+      const std::size_t off_grids = align256_bytes(off_tiles + bytes_tiles);
+      const std::size_t bytes_grids = grid_descs.size() * sizeof(SourceGridDescriptorPOD);
+      const std::size_t off_csr = align256_bytes(off_grids + bytes_grids);
+      const std::size_t bytes_csr = csr_indices.size() * sizeof(std::int32_t);
+      const std::size_t off_prx = align256_bytes(off_csr + bytes_csr);
+      const std::size_t bytes_prx = rank_proxies.size() * sizeof(SphereSourceProxyPOD);
+      const std::size_t total_stage = align256_bytes(off_prx + bytes_prx);
+
+      enzo::device_pool::ScopedStagingBuffer stage(total_stage);
+      char *h_base = reinterpret_cast<char *>(stage.host());
+      std::memcpy(h_base + off_tiles, tiles.data(), bytes_tiles);
+      std::memcpy(h_base + off_grids, grid_descs.data(), bytes_grids);
+      std::memcpy(h_base + off_csr, csr_indices.data(), bytes_csr);
+      std::memcpy(h_base + off_prx, rank_proxies.data(), bytes_prx);
+      stage.upload(total_stage);
+
+      char *d_base = reinterpret_cast<char *>(stage.device());
+      const auto *d_tiles = reinterpret_cast<const SourceSubBrickTilePOD *>(d_base + off_tiles);
+      const auto *d_grids =
+          reinterpret_cast<const SourceGridDescriptorPOD *>(d_base + off_grids);
+      const auto *d_csr = reinterpret_cast<const std::int32_t *>(d_base + off_csr);
+      const auto *d_prx = reinterpret_cast<const SphereSourceProxyPOD *>(d_base + off_prx);
+
+      LaunchSourceSubBricksDevice(d_tiles, static_cast<int>(tiles.size()), d_grids, d_csr, d_prx,
+                                  total_brick_cells, ndim, dom_w[0], dom_w[1], dom_w[2], per[0],
+                                  per[1], per[2], overlap_mode);
+    } else {
+      LaunchSourceSubBricksHost(tiles.data(), static_cast<int>(tiles.size()), grid_descs.data(),
+                                csr_indices.data(), rank_proxies.data(), total_brick_cells, ndim,
+                                dom_w, per, overlap_mode);
+    }
+  }
+
+  return SUCCESS;
+}
+
+// =====================================================================
+// Protocol 3 Implementation: MergeClusteredCandidates
+// =====================================================================
+
+namespace {
+
+struct SpatialCellKey {
+  std::int32_t ix = 0;
+  std::int32_t iy = 0;
+  std::int32_t iz = 0;
+
+  bool operator==(const SpatialCellKey &o) const noexcept {
+    return ix == o.ix && iy == o.iy && iz == o.iz;
+  }
+};
+
+struct SpatialCellKeyHash {
+  std::size_t operator()(const SpatialCellKey &k) const noexcept {
+    std::uint64_t h = static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.ix)) * 73856093ULL;
+    h ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.iy)) * 19349663ULL;
+    h ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(k.iz)) * 83492791ULL;
+    return static_cast<std::size_t>(h);
+  }
+};
+
+struct CrossRankEdgeWirePOD {
+  PINT id_a;
+  PINT id_b;
+  MergeCandidatePOD cand_a;
+  MergeCandidatePOD cand_b;
+};
+
+double candidate_sep2(const MergeCandidatePOD &a, const MergeCandidatePOD &b, int ndim,
+                      const Coord dom_w[3], const bool per[3], bool allow_periodic) noexcept {
+  double r2 = 0.0;
+  for (int d = 0; d < ndim; ++d) {
+    Coord dr = std::fabs(a.pos[d] - b.pos[d]);
+    if (allow_periodic && per[d] && dom_w[d] - dr < dr) {
+      dr = dom_w[d] - dr;
+    }
+    const double dd = static_cast<double>(dr);
+    r2 += dd * dd;
+  }
+  return r2;
+}
+
+double candidate_rel_vel2(const MergeCandidatePOD &a, const MergeCandidatePOD &b,
+                          int ndim) noexcept {
+  double v2 = 0.0;
+  for (int d = 0; d < ndim; ++d) {
+    const double dv = static_cast<double>(a.vel[d] - b.vel[d]);
+    v2 += dv * dv;
+  }
+  return v2;
+}
+
+Coord unwrap_near_anchor(Coord x, Coord anchor, Coord dom_w, bool periodic) noexcept {
+  if (!periodic) {
+    return x;
+  }
+  const Coord diff = x - anchor;
+  if (diff > static_cast<Coord>(0.5) * dom_w) {
+    return x - dom_w;
+  }
+  if (diff < static_cast<Coord>(-0.5) * dom_w) {
+    return x + dom_w;
+  }
+  return x;
+}
+
+Coord wrap_into_domain(Coord x, Coord dom_l, Coord dom_r, Coord dom_w, bool periodic) noexcept {
+  if (!periodic) {
+    return x;
+  }
+  if (x < dom_l) {
+    return x + dom_w;
+  }
+  if (x >= dom_r) {
+    return x - dom_w;
+  }
+  return x;
+}
+
+}  // namespace
+
+int MergeClusteredCandidates(LevelHierarchyEntry *LevelArray[],
+                             const std::vector<MergeCandidatePOD> &local_candidates,
+                             const MergeRuleParams &params,
+                             std::vector<MergedSurvivorUpdate> &local_survivor_updates_out,
+                             std::vector<MergedLoserOutcome> &local_losers_out) {
+  local_survivor_updates_out.clear();
+  local_losers_out.clear();
+
+  int local_n = static_cast<int>(local_candidates.size());
+  int global_n = local_n;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  if (global_n <= 1) {
+    return SUCCESS;
+  }
+
+  auto &aabb = HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, std::max(0, params.min_level),
+                    std::min(MAX_DEPTH_OF_HIERARCHY - 1, params.max_level));
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = params.periodic_wrap && IsDomainPeriodicAxis(d);
+    }
+  }
+
+  Real local_max_r = params.base_merge_radius;
+  for (const auto &c : local_candidates) {
+    local_max_r = std::max(local_max_r, c.search_radius);
+  }
+  Real global_max_r = local_max_r;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_max_r, &global_max_r, 1, enzo::mpi_type<Real>(), MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  if (!(global_max_r > static_cast<Real>(0))) {
+    return SUCCESS;
+  }
+
+  // 1-Hop SparseExchangeNBX boundary halo exchange for candidates within global_max_r of remote
+  // ranks' grids.
+  std::vector<MergeCandidatePOD> pool = local_candidates;
+  for (auto &c : pool) {
+    c.home_rank = MyProcessorNumber;
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::map<int, std::vector<MergeCandidatePOD>> halo_sends;
+    std::vector<int> remote_ranks;
+    const int max_pop = std::max(0, aabb.max_populated_level());
+    const int ql0 = std::max(0, params.min_level);
+    const int ql1 = std::min(max_pop, params.max_level);
+    for (const auto &c : pool) {
+      aabb.query_remote_ranks_in_ball(ql0, ql1, c.pos, static_cast<Coord>(global_max_r),
+                                      /*include_ghost_reach=*/false, remote_ranks);
+      for (int dst : remote_ranks) {
+        halo_sends[dst].push_back(c);
+      }
+    }
+    enzo::mpi::SparseExchangeNBXCollect<MergeCandidatePOD>(
+        halo_sends, enzo::mpi::Tag::kStarMergeHaloNbx, MPI_COMM_WORLD, pool);
+  }
+#endif
+
+  // Deduplicate & sort pool by ascending PINT id so every evaluation is 100% deterministic.
+  std::sort(pool.begin(), pool.end(),
+            [](const MergeCandidatePOD &a, const MergeCandidatePOD &b) { return a.id < b.id; });
+  pool.erase(std::unique(pool.begin(), pool.end(),
+                         [](const MergeCandidatePOD &a, const MergeCandidatePOD &b) {
+                           return a.id == b.id;
+                         }),
+             pool.end());
+
+  const int n_pool = static_cast<int>(pool.size());
+  if (n_pool <= 1) {
+    return SUCCESS;
+  }
+
+  // Build spatial hash grid with cell width h = global_max_r.
+  const double h_cell = static_cast<double>(global_max_r);
+  int nbins_axis[3] = {0, 0, 0};
+  for (int d = 0; d < ndim; ++d) {
+    if (per[d]) {
+      const double raw_nb = std::floor(static_cast<double>(dom_w[d]) / h_cell);
+      nbins_axis[d] = (raw_nb >= 3.0) ? static_cast<int>(raw_nb) : 1;
+    }
+  }
+
+  auto cell_key_for = [&](const Coord pos[3]) noexcept -> SpatialCellKey {
+    SpatialCellKey key{};
+    std::int32_t coords[3] = {0, 0, 0};
+    for (int d = 0; d < ndim; ++d) {
+      if (per[d] && nbins_axis[d] > 0) {
+        if (nbins_axis[d] == 1) {
+          coords[d] = 0;
+        } else {
+          const double bw = static_cast<double>(dom_w[d]) / static_cast<double>(nbins_axis[d]);
+          int b = static_cast<int>(std::floor(static_cast<double>(pos[d] - DomainLeftEdge[d]) / bw));
+          b %= nbins_axis[d];
+          if (b < 0) b += nbins_axis[d];
+          coords[d] = b;
+        }
+      } else {
+        coords[d] =
+            static_cast<std::int32_t>(std::floor(static_cast<double>(pos[d] - DomainLeftEdge[d]) /
+                                                 h_cell));
+      }
+    }
+    key.ix = coords[0];
+    key.iy = coords[1];
+    key.iz = coords[2];
+    return key;
+  };
+
+  std::unordered_map<SpatialCellKey, std::vector<int>, SpatialCellKeyHash> grid_hash;
+  grid_hash.reserve(static_cast<std::size_t>(n_pool * 2));
+  for (int i = 0; i < n_pool; ++i) {
+    grid_hash[cell_key_for(pool[static_cast<std::size_t>(i)].pos)].push_back(i);
+  }
+
+  auto for_each_neighbor_idx = [&](int i, auto &&visitor) {
+    const SpatialCellKey ck = cell_key_for(pool[static_cast<std::size_t>(i)].pos);
+    const int dmax_y = (ndim > 1) ? 1 : 0;
+    const int dmax_z = (ndim > 2) ? 1 : 0;
+    const int rx = (per[0] && nbins_axis[0] == 1) ? 0 : 1;
+    const int ry = (ndim > 1 && per[1] && nbins_axis[1] == 1) ? 0 : dmax_y;
+    const int rz = (ndim > 2 && per[2] && nbins_axis[2] == 1) ? 0 : dmax_z;
+
+    for (int dz = -rz; dz <= rz; ++dz) {
+      int nz = ck.iz + dz;
+      if (ndim > 2 && per[2] && nbins_axis[2] > 1) {
+        nz %= nbins_axis[2];
+        if (nz < 0) nz += nbins_axis[2];
+      }
+      for (int dy = -ry; dy <= ry; ++dy) {
+        int ny = ck.iy + dy;
+        if (ndim > 1 && per[1] && nbins_axis[1] > 1) {
+          ny %= nbins_axis[1];
+          if (ny < 0) ny += nbins_axis[1];
+        }
+        for (int dx = -rx; dx <= rx; ++dx) {
+          int nx = ck.ix + dx;
+          if (per[0] && nbins_axis[0] > 1) {
+            nx %= nbins_axis[0];
+            if (nx < 0) nx += nbins_axis[0];
+          }
+          const auto it = grid_hash.find(SpatialCellKey{nx, ny, nz});
+          if (it != grid_hash.end()) {
+            for (int j : it->second) {
+              if (j != i) {
+                visitor(j);
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  // Mode B: Pop III binary protostar suppression (deletes unborn candidate near protostar).
+  if (params.kind == MergeRuleKind::kPop3BinarySuppression) {
+    std::vector<PINT> suppressed_into(static_cast<std::size_t>(n_pool), -1);
+    for (int i = 0; i < n_pool; ++i) {
+      const auto &ci = pool[static_cast<std::size_t>(i)];
+      if (ci.is_unborn == 0U || ci.home_rank != MyProcessorNumber) {
+        continue;
+      }
+      PINT best_suppressor = -1;
+      for_each_neighbor_idx(i, [&](int j) {
+        const auto &cj = pool[static_cast<std::size_t>(j)];
+        const double rm = static_cast<double>(std::max(ci.search_radius, cj.search_radius));
+        const double d2 = candidate_sep2(ci, cj, ndim, dom_w, per, params.periodic_wrap);
+        if (d2 < rm * rm) {
+          // Born ramping protostar suppresses unborn candidate; if both unborn (asymmetric AMR
+          // cell widths), lower PINT survives and suppresses higher PINT.
+          if (cj.is_unborn == 0U || cj.id < ci.id) {
+            if (best_suppressor < 0 || cj.id < best_suppressor) {
+              best_suppressor = cj.id;
+            }
+          }
+        }
+      });
+      if (best_suppressor >= 0) {
+        suppressed_into[static_cast<std::size_t>(i)] = best_suppressor;
+      }
+    }
+    for (int i = 0; i < n_pool; ++i) {
+      if (suppressed_into[static_cast<std::size_t>(i)] >= 0) {
+        local_losers_out.push_back(
+            MergedLoserOutcome{pool[static_cast<std::size_t>(i)].id,
+                               suppressed_into[static_cast<std::size_t>(i)]});
+      }
+    }
+    return SUCCESS;
+  }
+
+  // Modes A, C, D: Connected-component Union-Find (+ multi-hop cross-rank chain closure if any
+  // cross-rank edge triggers).
+  std::vector<int> uf_parent(static_cast<std::size_t>(n_pool));
+  for (int i = 0; i < n_pool; ++i) {
+    uf_parent[static_cast<std::size_t>(i)] = i;
+  }
+  auto uf_find = [&](int x) noexcept -> int {
+    int r = x;
+    while (uf_parent[static_cast<std::size_t>(r)] != r) {
+      r = uf_parent[static_cast<std::size_t>(r)];
+    }
+    while (x != r) {
+      const int nxt = uf_parent[static_cast<std::size_t>(x)];
+      uf_parent[static_cast<std::size_t>(x)] = r;
+      x = nxt;
+    }
+    return r;
+  };
+  auto uf_union = [&](int a, int b) noexcept -> bool {
+    const int ra = uf_find(a);
+    const int rb = uf_find(b);
+    if (ra == rb) {
+      return false;
+    }
+    // Root is always the smaller pool index (= smaller PINT id since pool is PINT-sorted!).
+    if (ra < rb) {
+      uf_parent[static_cast<std::size_t>(rb)] = ra;
+    } else {
+      uf_parent[static_cast<std::size_t>(ra)] = rb;
+    }
+    return true;
+  };
+
+  std::vector<CrossRankEdgeWirePOD> cross_rank_edges;
+
+  if (params.kind == MergeRuleKind::kSinkSmallToBigAndFof) {
+    const Real m_thresh = params.sink_merge_mass_threshold;
+    const double r2_max = static_cast<double>(params.base_merge_radius) *
+                          static_cast<double>(params.base_merge_radius);
+    std::vector<std::uint8_t> attached_to_big(static_cast<std::size_t>(n_pool), 0U);
+
+    // Step 1: Attach each small sink (mass <= m_thresh) to its nearest big sink (> m_thresh).
+    for (int i = 0; i < n_pool; ++i) {
+      const auto &ci = pool[static_cast<std::size_t>(i)];
+      if (ci.mass > m_thresh) {
+        continue;
+      }
+      double best_d2 = r2_max;
+      int best_j = -1;
+      for_each_neighbor_idx(i, [&](int j) {
+        const auto &cj = pool[static_cast<std::size_t>(j)];
+        if (cj.mass <= m_thresh) {
+          return;
+        }
+        const double d2 = candidate_sep2(ci, cj, ndim, dom_w, per, params.periodic_wrap);
+        if (d2 < best_d2 || (d2 == best_d2 && best_j >= 0 && cj.id < pool[best_j].id)) {
+          best_d2 = d2;
+          best_j = j;
+        }
+      });
+      if (best_j >= 0) {
+        attached_to_big[static_cast<std::size_t>(i)] = 1U;
+        uf_union(i, best_j);
+        if (ci.home_rank != pool[static_cast<std::size_t>(best_j)].home_rank) {
+          cross_rank_edges.push_back(
+              CrossRankEdgeWirePOD{ci.id, pool[static_cast<std::size_t>(best_j)].id, ci,
+                                   pool[static_cast<std::size_t>(best_j)]});
+        }
+      }
+    }
+
+    // Step 2: FOF over remaining unattached small sinks within base_merge_radius.
+    for (int i = 0; i < n_pool; ++i) {
+      const auto &ci = pool[static_cast<std::size_t>(i)];
+      if (ci.mass >= m_thresh || attached_to_big[static_cast<std::size_t>(i)] != 0U) {
+        continue;
+      }
+      for_each_neighbor_idx(i, [&](int j) {
+        if (j <= i) {
+          return;
+        }
+        const auto &cj = pool[static_cast<std::size_t>(j)];
+        if (cj.mass >= m_thresh || attached_to_big[static_cast<std::size_t>(j)] != 0U) {
+          return;
+        }
+        const double d2 = candidate_sep2(ci, cj, ndim, dom_w, per, params.periodic_wrap);
+        if (d2 <= r2_max) {
+          uf_union(i, j);
+          if (ci.home_rank != cj.home_rank) {
+            cross_rank_edges.push_back(CrossRankEdgeWirePOD{ci.id, cj.id, ci, cj});
+          }
+        }
+      });
+    }
+  } else {
+    // UnbornSameType or MbhBoundPair
+    for (int i = 0; i < n_pool; ++i) {
+      const auto &ci = pool[static_cast<std::size_t>(i)];
+      for_each_neighbor_idx(i, [&](int j) {
+        if (j <= i) {
+          return;
+        }
+        const auto &cj = pool[static_cast<std::size_t>(j)];
+        if (ci.type != cj.type) {
+          return;
+        }
+        if (params.kind == MergeRuleKind::kUnbornSameType) {
+          if (ci.type >= 0) {
+            return;
+          }
+          const double rm = static_cast<double>(std::max(ci.search_radius, cj.search_radius));
+          const double d2 = candidate_sep2(ci, cj, ndim, dom_w, per, params.periodic_wrap);
+          if (d2 <= rm * rm) {
+            uf_union(i, j);
+            if (ci.home_rank != cj.home_rank) {
+              cross_rank_edges.push_back(CrossRankEdgeWirePOD{ci.id, cj.id, ci, cj});
+            }
+          }
+        } else if (params.kind == MergeRuleKind::kMbhBoundPair) {
+          const double r2_max = static_cast<double>(params.base_merge_radius) *
+                                static_cast<double>(params.base_merge_radius);
+          const double d2 = candidate_sep2(ci, cj, ndim, dom_w, per, params.periodic_wrap);
+          if (d2 < r2_max && d2 > 0.0) {
+            const double dist = std::sqrt(d2);
+            const double vcirc2 = params.grav_vcirc_prefactor *
+                                  (static_cast<double>(ci.mass) + static_cast<double>(cj.mass)) /
+                                  dist;
+            const double rv2 = candidate_rel_vel2(ci, cj, ndim);
+            if (rv2 < vcirc2) {
+              uf_union(i, j);
+              if (ci.home_rank != cj.home_rank) {
+                cross_rank_edges.push_back(CrossRankEdgeWirePOD{ci.id, cj.id, ci, cj});
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+
+#ifdef USE_MPI
+  // If any cross-rank edge fired anywhere (rare <1% seam merges), ensure transitive multi-hop
+  // component closure across participating ranks.
+  if (NumberOfProcessors > 1) {
+    int loc_xedge = static_cast<int>(cross_rank_edges.size());
+    int glb_xedge = loc_xedge;
+    MPI_Allreduce(&loc_xedge, &glb_xedge, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    if (glb_xedge > 0) {
+      // Also attach any local component members connected to cross-rank endpoints.
+      std::unordered_map<int, int> xroot_flags;
+      std::unordered_map<PINT, int> id_to_pool;
+      id_to_pool.reserve(pool.size() * 2);
+      for (int i = 0; i < n_pool; ++i) {
+        id_to_pool[pool[static_cast<std::size_t>(i)].id] = i;
+      }
+      for (const auto &e : cross_rank_edges) {
+        xroot_flags[uf_find(id_to_pool[e.id_a])] = 1;
+      }
+      for (int i = 0; i < n_pool; ++i) {
+        const int r = uf_find(i);
+        if (r != i && xroot_flags.find(r) != xroot_flags.end()) {
+          cross_rank_edges.push_back(
+              CrossRankEdgeWirePOD{pool[static_cast<std::size_t>(r)].id,
+                                   pool[static_cast<std::size_t>(i)].id,
+                                   pool[static_cast<std::size_t>(r)],
+                                   pool[static_cast<std::size_t>(i)]});
+        }
+      }
+      loc_xedge = static_cast<int>(cross_rank_edges.size());
+      std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+      MPI_Allgather(&loc_xedge, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+      int tot_edges = 0;
+      std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+      for (int r = 0; r < NumberOfProcessors; ++r) {
+        displs[static_cast<std::size_t>(r)] = tot_edges;
+        tot_edges += counts[static_cast<std::size_t>(r)];
+      }
+      std::vector<CrossRankEdgeWirePOD> all_xedges(static_cast<std::size_t>(tot_edges));
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<CrossRankEdgeWirePOD>();
+      MPI_Allgatherv(loc_xedge > 0 ? cross_rank_edges.data() : nullptr, loc_xedge, dt,
+                     all_xedges.data(), counts.data(), displs.data(), dt, MPI_COMM_WORLD);
+      for (const auto &e : all_xedges) {
+        if (id_to_pool.find(e.id_a) == id_to_pool.end()) {
+          const int idx = static_cast<int>(pool.size());
+          pool.push_back(e.cand_a);
+          uf_parent.push_back(idx);
+          id_to_pool[e.id_a] = idx;
+        }
+        if (id_to_pool.find(e.id_b) == id_to_pool.end()) {
+          const int idx = static_cast<int>(pool.size());
+          pool.push_back(e.cand_b);
+          uf_parent.push_back(idx);
+          id_to_pool[e.id_b] = idx;
+        }
+        uf_union(id_to_pool[e.id_a], id_to_pool[e.id_b]);
+      }
+    }
+  }
+#endif
+
+  // Group multi-member components.
+  const int final_n = static_cast<int>(pool.size());
+  std::unordered_map<int, std::vector<int>> comps;
+  for (int i = 0; i < final_n; ++i) {
+    comps[uf_find(i)].push_back(i);
+  }
+
+  for (auto &kv : comps) {
+    auto &members = kv.second;
+    if (members.size() <= 1) {
+      continue;
+    }
+    std::sort(members.begin(), members.end(), [&](int a, int b) {
+      return pool[static_cast<std::size_t>(a)].id < pool[static_cast<std::size_t>(b)].id;
+    });
+
+    // Winner selection:
+    // - kSinkSmallToBigAndFof: maximum mass (tie-broken by minimum PINT id), matching MergeToNewList
+    // - All other rules: minimum PINT id
+    int winner_pool_idx = members[0];
+    if (params.kind == MergeRuleKind::kSinkSmallToBigAndFof) {
+      for (int mi : members) {
+        if (pool[static_cast<std::size_t>(mi)].mass >
+            pool[static_cast<std::size_t>(winner_pool_idx)].mass) {
+          winner_pool_idx = mi;
+        }
+      }
+    }
+    const MergeCandidatePOD &winner_cand = pool[static_cast<std::size_t>(winner_pool_idx)];
+    const PINT winner_id = winner_cand.id;
+
+    // Emit local losers.
+    for (int mi : members) {
+      if (mi == winner_pool_idx) {
+        continue;
+      }
+      const auto &loser = pool[static_cast<std::size_t>(mi)];
+      if (loser.home_rank == MyProcessorNumber) {
+        local_losers_out.push_back(MergedLoserOutcome{loser.id, winner_id});
+      }
+    }
+
+    // If winner is owned by this rank, compute conserved COM state in canonical PINT order.
+    if (winner_cand.home_rank == MyProcessorNumber) {
+      double m_tot = 0.0;
+      double com_pos[3] = {0.0, 0.0, 0.0};
+      double com_vel[3] = {0.0, 0.0, 0.0};
+      double com_z = 0.0;
+      double sum_sink_dm = 0.0;
+      double com_angmom[3] = {0.0, 0.0, 0.0};
+      double sum_delta_m = 0.0;
+      double sum_last_mdot = 0.0;
+      double sum_not_ej = 0.0;
+      double n_cnt = 0.0;
+      double avg_pos[3] = {0.0, 0.0, 0.0};
+      double avg_vel[3] = {0.0, 0.0, 0.0};
+
+      for (int mi : members) {
+        const auto &m = pool[static_cast<std::size_t>(mi)];
+        const double w = static_cast<double>(m.mass);
+        m_tot += w;
+        n_cnt += 1.0;
+        for (int d = 0; d < 3; ++d) {
+          const Coord up =
+              (d < ndim) ? unwrap_near_anchor(m.pos[d], winner_cand.pos[d], dom_w[d], per[d])
+                         : m.pos[d];
+          com_pos[d] += w * static_cast<double>(up);
+          avg_pos[d] += static_cast<double>(up);
+          com_vel[d] += w * static_cast<double>(m.vel[d]);
+          avg_vel[d] += static_cast<double>(m.vel[d]);
+          com_angmom[d] += w * static_cast<double>(m.accreted_angmom[d]);
+        }
+        com_z += w * static_cast<double>(m.metallicity);
+        sum_sink_dm += static_cast<double>(m.metallicity);
+        sum_delta_m += static_cast<double>(m.delta_mass);
+        sum_last_mdot += static_cast<double>(m.last_accretion_rate);
+        sum_not_ej += static_cast<double>(m.not_ejected_mass);
+      }
+
+      MergedSurvivorUpdate upd{};
+      upd.winner_id = winner_id;
+      upd.mass = static_cast<Real>(m_tot);
+      for (int d = 0; d < 3; ++d) {
+        const Coord raw_p = (m_tot > 0.0) ? static_cast<Coord>(com_pos[d] / m_tot)
+                                          : static_cast<Coord>(avg_pos[d] / n_cnt);
+        upd.pos[d] = (d < ndim) ? wrap_into_domain(raw_p, DomainLeftEdge[d], DomainRightEdge[d],
+                                                   dom_w[d], per[d])
+                                : raw_p;
+        upd.vel[d] = (m_tot > 0.0) ? static_cast<Real>(com_vel[d] / m_tot)
+                                   : static_cast<Real>(avg_vel[d] / n_cnt);
+        upd.accreted_angmom[d] =
+            (m_tot > 0.0) ? static_cast<Real>(com_angmom[d] / m_tot) : static_cast<Real>(0);
+      }
+      if (params.kind == MergeRuleKind::kSinkSmallToBigAndFof) {
+        upd.metallicity = static_cast<Real>(sum_sink_dm);
+      } else {
+        upd.metallicity =
+            (m_tot > 0.0) ? static_cast<Real>(com_z / m_tot) : winner_cand.metallicity;
+      }
+      upd.delta_mass = static_cast<Real>(sum_delta_m);
+      upd.last_accretion_rate = static_cast<Real>(sum_last_mdot);
+      upd.not_ejected_mass = static_cast<Real>(sum_not_ej);
+      local_survivor_updates_out.push_back(upd);
+    }
+  }
+
+  return SUCCESS;
+}
+
+}  // namespace enzo::particles

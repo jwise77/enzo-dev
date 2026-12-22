@@ -33,6 +33,7 @@
 #include "EnzoEOS.h"
 #include "EnzoSubgridKernels.h"
 #include "Star.h"
+#include "StarTypeDescriptors.h"
 #include "Hierarchy.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
@@ -488,12 +489,16 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
       enzo::print("before: n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g})\n", nx_L, ny_L,
                   nz_L, theta, phi);
 
-      //add random noise to theta and phi
-      srand(time(NULL));
-      theta += MaximumNoiseAngle * pi / 180.0 *
-               ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0);
-      phi += MaximumNoiseAngle * pi / 180.0 *
-             ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0);
+      // Add deterministic stateless 64-bit (PINT, CycleNumber) jitter to theta and phi
+      const std::int64_t jet_cycle = static_cast<std::int64_t>(LevelCycleCount[0]);
+      const Real noise_theta =
+          enzo::star::DeterministicJetNoiseUniform(cstar->Identifier, jet_cycle, 0U);
+      const Real noise_phi =
+          enzo::star::DeterministicJetNoiseUniform(cstar->Identifier, jet_cycle, 1U);
+      const Real noise_diag =
+          enzo::star::DeterministicJetNoiseUniform(cstar->Identifier, jet_cycle, 2U);
+      theta += MaximumNoiseAngle * pi / 180.0 * noise_theta;
+      phi += MaximumNoiseAngle * pi / 180.0 * noise_phi;
 
       //get back to Cartesian coordinate; some tricks needed to preserve the signs of nx_L and ny_L
       nx_L = enzo::sign(nx_L) * fabs(cos(theta)) * sin(phi);
@@ -502,8 +507,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
       enzo::print(
           "after : n_L = ({:g}, {:g}, {:g}) with theta,phi = ({:g}, {:g}) and random angle example "
           "= {:g} deg\n",
-          nx_L, ny_L, nz_L, theta, phi,
-          MaximumNoiseAngle * ((2.0 * (Real)rand() / ((Real)(RAND_MAX) + (Real)(1))) - 1.0));
+          nx_L, ny_L, nz_L, theta, phi, MaximumNoiseAngle * noise_diag);
     }
 
     /* Loop over the supercell around the MBH particle (5 * 5 * 5 = 125 cells,
@@ -614,10 +618,10 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
 
     /* Remove ejected mass from star without unphysical velocity boost (bipolar jets). */
 
-    const double old_mass = cstar->Mass;
-    const double dm_ej = enzo::min(cstar->NotEjectedMass, 0.99 * old_mass);
-    cstar->Mass = enzo::max(0.0, old_mass - dm_ej);
-    cstar->NotEjectedMass = 0.0;
+    const double old_mass = static_cast<double>(cstar->Mass);
+    const double dm_ej = enzo::min(static_cast<double>(cstar->NotEjectedMass), 0.99 * old_mass);
+    cstar->Mass = static_cast<Real>(enzo::max(0.0, old_mass - dm_ej));
+    cstar->NotEjectedMass = static_cast<Real>(0.0);
 
     const Real diag_v3 = (n_cell_edge > 0) ? BaryonField[Vel3Num][jet_edges[n_cell_edge - 1].index]
                                            : static_cast<Real>(0.0);

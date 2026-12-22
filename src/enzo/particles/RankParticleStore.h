@@ -207,6 +207,7 @@ class RankParticleStore {
   RankParticleSoAView host_view() noexcept;
   RankParticleSoAView device_view() noexcept;
   const GridParticleGeomPOD *host_grid_geom() const noexcept { return grid_geom_.data(); }
+  const std::vector<grid *> &local_grids() const noexcept { return local_grids_; }
 
   // Mid-step mutations (tracks births & tombstone deletions independently).
   int append_host_particle(int level, int local_grid_idx, const Coord pos[3], const Real vel[3],

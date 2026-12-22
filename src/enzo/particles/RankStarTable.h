@@ -1,0 +1,224 @@
+/***********************************************************************
+/
+/  PER-MPI-RANK ACTIVE-ONLY STAR TABLE (RankStarTable)
+/
+/  PURPOSE:
+/    Replaces per-grid `Star *grid::Stars` linked lists, 1.7 KB `StarBuffer`
+/    structs, and legacy 8-file Star migration routines with a rank-local,
+/    (level, local_grid_idx) CSR-partitioned table storing ONLY active stars
+/    (unborn candidates, forming/accreting stars/sinks/MBHs, and stars within
+/    their feedback or radiation horizon).
+/
+/    - Uses `Real` stellar masses (`mass_msun`, `final_mass_msun`,
+/      `delta_mass_msun`, `not_ejected_mass_msun`) and 64-bit `PINT id`.
+/    - Embeds 2 inline accretion slots (`accr_time_inline[2]`,
+/      `accr_rate_inline[2]`) plus a rare rank-level overflow vector for
+/      schedules with >2 future samples (~152 B FP32 / ~212 B FP64 vs
+/      1,736 B legacy `StarBuffer`).
+/    - Migrates across grids and MPI ranks in lockstep with `RankParticleStore`
+/      via O(1) `special_id_to_slot` lookup and 1-hop `SparseExchangeNBX`.
+/    - Supports passive endpoint demotion (retiring expired remnants while
+/      retaining their gravitating particle in `RankParticleStore`) and
+/      immediate true deletion (recording pre-explosion `mass_msun` into
+/      `<output>.deleted_particles` with zero zombie particles).
+/
+************************************************************************/
+
+#ifndef ENZO_PARTICLES_RANK_STAR_TABLE_H_
+#define ENZO_PARTICLES_RANK_STAR_TABLE_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+#include "macros_and_parameters.h"
+#include "particles/RankParticleStore.h"
+
+class Star;
+class grid;
+struct HierarchyEntry;
+struct LevelHierarchyEntry;
+struct TopGridData;
+
+namespace enzo::particles {
+
+struct StarAccretionSamplePOD {
+  Coord time;
+  Real rate;
+};
+
+struct StarAccretionOverflowWirePOD {
+  PINT star_id;
+  std::int32_t sample_index;
+  std::int32_t total_samples;
+  Coord time;
+  Real rate;
+};
+
+struct StarRecordPOD {
+  Coord pos[3];
+  Coord birth_time;
+  Coord accr_time_inline[2];
+  Real vel[3];
+  Real delta_vel[3];
+  Real accreted_angmom[3];
+  Real accr_rate_inline[2];
+  Real last_accretion_rate;
+  Real mass_msun;
+  Real final_mass_msun;
+  Real delta_mass_msun;
+  Real not_ejected_mass_msun;
+  Real lifetime;
+  Real metallicity;
+  Real delta_z;
+  PINT id;
+  std::int32_t type;
+  std::int32_t feedback_flag;
+  std::int32_t level;
+  std::int32_t grid_id;
+  std::int32_t local_grid_idx;
+  std::int32_t naccretions;
+  std::int32_t accr_overflow_offset;  // -1 when naccretions <= 2
+  std::uint8_t added_emissivity;
+  std::uint8_t dirty_to_particle;
+  std::uint8_t pad[6];
+};
+
+struct StarRemovalAction {
+  PINT id = -1;
+  PINT merged_into_id = -1;
+  Coord death_time = static_cast<Coord>(0);
+  Real pre_death_mass_msun = static_cast<Real>(0);
+  std::int32_t original_type = 0;
+  ParticleDeletionReason reason = ParticleDeletionReason::kExplicitRemoval;
+  bool delete_backing_particle = false;  // false = passive demotion; true = true delete (or disable)
+};
+
+struct MBHIORecordPOD {
+  PINT id;
+  double time;
+  Real mass_msun;
+  Real angmom[3];
+  Real not_ejected_mass_msun;
+};
+
+class RankStarTable {
+ public:
+  static RankStarTable &instance() noexcept;
+
+  void clear() noexcept;
+
+  int num_local_stars() const noexcept { return static_cast<int>(records_.size()); }
+  bool empty() const noexcept { return records_.empty(); }
+  int num_local_grids() const noexcept { return num_local_grids_; }
+
+  const std::vector<StarRecordPOD> &records() const noexcept { return records_; }
+  std::vector<StarRecordPOD> &mutable_records() noexcept { return records_; }
+  const int *level_offsets() const noexcept { return level_offsets_; }
+  const std::vector<int> &grid_offsets() const noexcept { return grid_offsets_; }
+
+  int level_begin(int level) const noexcept {
+    return (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level_offsets_[level] : 0;
+  }
+  int level_end(int level) const noexcept {
+    return (level >= 0 && level < MAX_DEPTH_OF_HIERARCHY) ? level_offsets_[level + 1] : 0;
+  }
+  int grid_begin(int local_grid_idx) const noexcept {
+    return (local_grid_idx >= 0 && local_grid_idx < num_local_grids_)
+               ? grid_offsets_[static_cast<std::size_t>(local_grid_idx)]
+               : 0;
+  }
+  int grid_end(int local_grid_idx) const noexcept {
+    return (local_grid_idx >= 0 && local_grid_idx < num_local_grids_)
+               ? grid_offsets_[static_cast<std::size_t>(local_grid_idx + 1)]
+               : 0;
+  }
+
+  grid *local_grid(int local_grid_idx) const noexcept {
+    return (local_grid_idx >= 0 && local_grid_idx < static_cast<int>(local_grids_.size()))
+               ? local_grids_[static_cast<std::size_t>(local_grid_idx)]
+               : nullptr;
+  }
+
+  // O(1) lookup by 64-bit PINT identifier (-1 if absent on this rank).
+  int find_index_by_id(PINT id) const noexcept;
+
+  // Conversion helpers between StarRecordPOD (+ overflow table) and Star object.
+  void record_to_star(int record_idx, Star &out_star) const;
+  void star_to_record(const Star &in_star, int record_idx, bool mark_dirty = true);
+  StarRecordPOD make_record_from_star(const Star &in_star, int local_grid_idx,
+                                      std::vector<StarAccretionSamplePOD> *overflow_out = nullptr) const;
+  void populate_star_from_record_pod(const StarRecordPOD &rec,
+                                     const StarAccretionSamplePOD *overflow_base, grid *cur_grid,
+                                     Star &out_star) const;
+
+  // Insert or update a single active star record (rebuilding CSR offsets if needed).
+  int upsert_from_star(const Star &in_star, int local_grid_idx = -1);
+  void rebuild_csr_partition(LevelHierarchyEntry *LevelArray[] = nullptr);
+
+  // Checkpoint-restart active-star reconstruction across all local grids.
+  int rebuild_from_restart(LevelHierarchyEntry *LevelArray[]);
+
+  // Runtime synchronization with RankParticleStore:
+  //   1. Refreshes kinematics (pos, vel, and NormalStar mass) of existing active records
+  //   2. Scans NewStarScanDirty local grids (with GPU candidate pre-filter when active)
+  //      and enrolls newly created star candidates in O(1) per special particle.
+  int discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+
+  // Enrolls active/new stars on a single grid (used by grid::FindAllStarParticles /
+  // grid::FindNewStarParticles / grid::UpdateStarParticles direct callers and unit tests).
+  int enroll_grid_restart_stars(grid *g, int level);
+  int enroll_grid_new_stars(grid *g, int level);
+  int sync_grid_existing_stars(grid *g, int level);
+
+  // Mirrors all dirty active records back into RankParticleStore via O(1) mirror_update_special
+  // (preserving NormalStar ParticleAttribute[1] = t_dyn without 12x overwrite).
+  void mirror_dirty_to_particle_store(bool force_all = false);
+
+  // Migrates active StarRecordPODs across grids and MPI ranks in lockstep with
+  // RankParticleStore re-binning or load-balance slice moves.
+  void migrate_with_particles(LevelHierarchyEntry *LevelArray[], int min_level,
+                              const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
+                              bool do_mpi_exchange);
+
+  // Batch retirement (passive demotion) and true deletion (or legacy tiny_number disabling when
+  // StarParticleTrueDeletion == FALSE). Executes at most 1 24-byte MPI_Allreduce across all
+  // ranks when any particle is truly deleted.
+  int apply_removals_collective(const std::vector<StarRemovalAction> &local_removals,
+                                LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
+                                int min_level);
+
+  // Collects active MBH records globally onto ROOT_PROCESSOR sorted by PINT id for MBHParticleIO.
+  void gather_mbh_io_records_root(double code_time, std::vector<MBHIORecordPOD> &out_root) const;
+
+  // Monotonic NextParticleID watermark for zero-collective MergeNew / PopIII IMF skip when no
+  // new particles have been born anywhere in the hierarchy since the previous check.
+  PINT last_merge_checked_next_id() const noexcept { return last_merge_checked_next_id_; }
+  void set_last_merge_checked_next_id(PINT v) noexcept { last_merge_checked_next_id_ = v; }
+
+ private:
+  RankStarTable() = default;
+
+  void collect_local_grids(LevelHierarchyEntry *LevelArray[]);
+  int find_local_grid_index(const grid *g) const noexcept;
+  void set_record_accretion_schedule(StarRecordPOD &rec, int count, const Coord *times,
+                                     const Real *rates);
+  void compact_overflow_pool();
+
+  int num_local_grids_ = 0;
+  int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
+  std::vector<int> grid_offsets_;
+  std::vector<grid *> local_grids_;
+  std::unordered_map<const grid *, int> grid_to_local_idx_;
+
+  std::vector<StarRecordPOD> records_;
+  std::vector<StarAccretionSamplePOD> overflow_samples_;
+  std::unordered_map<PINT, int> id_to_idx_;
+  PINT last_merge_checked_next_id_ = -1;
+};
+
+}  // namespace enzo::particles
+
+#endif  // ENZO_PARTICLES_RANK_STAR_TABLE_H_

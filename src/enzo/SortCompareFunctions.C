@@ -36,29 +36,6 @@ std::int32_t compare_proc(const void *a, const void *b) {
   return 0;
 }
 
-/************************************************************************/
-
-std::int32_t compare_star_grid(const void *a, const void *b) {
-  struct star_data *ia = (struct star_data *)a;
-  struct star_data *ib = (struct star_data *)b;
-  if (ia->grid - ib->grid < 0)
-    return -1;
-  else if (ia->grid - ib->grid > 0)
-    return 1;
-  return 0;
-}
-/***********************************************************************/
-
-std::int32_t compare_star_proc(const void *a, const void *b) {
-  struct star_data *ia = (struct star_data *)a;
-  struct star_data *ib = (struct star_data *)b;
-  if (ia->proc - ib->proc < 0)
-    return -1;
-  else if (ia->proc - ib->proc > 0)
-    return 1;
-  return 0;
-}
-
 /***********************************************************************/
 
 std::int32_t compare_flt(const void *a, const void *b) {

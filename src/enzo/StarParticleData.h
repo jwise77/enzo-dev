@@ -93,8 +93,6 @@ SPEXTERN Real PopIIIMetalCriticalFraction;
 SPEXTERN int PopIIIHeliumIonization;
 SPEXTERN Real PopIIISupernovaRadius;
 SPEXTERN int PopIIISupernovaUseColour;
-SPEXTERN int PopIIISupernovaMustRefine;
-SPEXTERN int PopIIISupernovaMustRefineResolution;
 SPEXTERN Real PopIIIColorDensityThreshold;
 SPEXTERN Real PopIIIColorMass;
 SPEXTERN int PopIIIUseHypernova;

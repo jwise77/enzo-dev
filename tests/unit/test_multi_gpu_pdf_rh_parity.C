@@ -78,7 +78,6 @@
 #include "FastSiblingLocator.h"
 #include "PotentialBatchTypes.h"
 #include "Star.h"
-#include "StarBuffer.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 #ifdef TRANSFER

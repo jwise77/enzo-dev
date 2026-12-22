@@ -32,7 +32,6 @@
 
 void DeleteFluxes(fluxes *Fluxes);
 void WriteListOfInts(FILE *fptr, int N, int nums[]);
-void DeleteStarList(Star *&Node);
 
 grid::~grid() {
   int i, j;
@@ -119,8 +118,6 @@ grid::~grid() {
   this->ReleaseFlaggingSlab();
   delete[] MassFlaggingField;
   delete[] ParticleMassFlaggingField;
-
-  DeleteStarList(Stars);
 
 #ifdef TRANSFER
   this->DeletePhotonPackages(TRUE);
