@@ -37,17 +37,14 @@ class MemoryPool;
 class EnzoProblemType;
 #endif
 
-/* Load Balancing.  Currently only memory count method implemented
-                          0 = off
-                          1 = Equalize processor memory count
-                         2 = Load balance only on a node
+/* Load Balancing:
+     0 = off (keep child grids on parent processor)
+     1 = equalize per-level work across all processors
+     4 = balance along a 3D Hilbert space-filling curve
 */
 EXTERN int NumberOfGhostZones;
 EXTERN int LoadBalancing;
-EXTERN int LoadBalancingCycleSkip;
 EXTERN int ResetLoadBalancing;
-EXTERN int CoresPerNode;
-EXTERN int PreviousMaxTask;
 EXTERN int LoadBalancingMinLevel;
 EXTERN int LoadBalancingMaxLevel;
 EXTERN int HybridParallelRootGridSplit;

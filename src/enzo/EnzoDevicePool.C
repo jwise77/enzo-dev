@@ -169,12 +169,7 @@ struct CudaPinRuntime {
   CuMemPrefetchAsyncFn fn_mem_prefetch_async = nullptr;
 
   // Cached cuMemGetInfo_v2 state to avoid per-allocation driver ioctls.
-  std::mutex info_mtx;
-  std::atomic<std::uint64_t> info_call_count{0};
-  std::atomic<std::size_t> info_alloc_delta{0};
-  std::atomic<std::size_t> cached_free_bytes{0};
-  std::atomic<std::size_t> cached_total_bytes{0};
-  std::atomic<std::int64_t> cached_info_ns{0};
+  VramInfoCache vram_cache;
   std::atomic<bool> vram_pressure_active{false};
 
   bool ensure_ready() noexcept {
@@ -320,46 +315,22 @@ struct CudaPinRuntime {
     const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now().time_since_epoch())
                             .count();
-    cached_free_bytes.store(free_bytes, std::memory_order_release);
-    cached_total_bytes.store(total_bytes, std::memory_order_release);
-    cached_info_ns.store(now_ns, std::memory_order_release);
-    info_alloc_delta.store(0, std::memory_order_relaxed);
-    info_call_count.store(0, std::memory_order_relaxed);
+    vram_cache.store_fresh(free_bytes, total_bytes, now_ns);
     return true;
   }
 
   bool query_vram_free_cached(std::size_t need_bytes, std::size_t &free_bytes,
                               std::size_t &total_bytes) noexcept {
-    constexpr std::uint64_t kMaxCachedCalls = 64;
-    constexpr std::int64_t kMaxAgeNs = 10'000'000;  // 10 ms
-    constexpr std::size_t kMaxAllocDelta = 256ull * 1024ull * 1024ull;
     const auto now_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
                             std::chrono::steady_clock::now().time_since_epoch())
                             .count();
-    const std::size_t c_tot = cached_total_bytes.load(std::memory_order_acquire);
-    const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
-    const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
-    if (c_tot > 0 && calls < kMaxCachedCalls && delta < kMaxAllocDelta &&
-        need_bytes < kMaxAllocDelta - delta) {
-      const std::int64_t prev_ns = cached_info_ns.load(std::memory_order_acquire);
-      if (now_ns - prev_ns < kMaxAgeNs) {
-        free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
-        total_bytes = c_tot;
-        return true;
-      }
-    }
-    std::lock_guard<std::mutex> lock(info_mtx);
-    const std::size_t c_tot2 = cached_total_bytes.load(std::memory_order_acquire);
-    if (c_tot2 > 0 && info_call_count.load(std::memory_order_relaxed) < kMaxCachedCalls) {
-      const std::int64_t prev_ns2 = cached_info_ns.load(std::memory_order_acquire);
-      if (now_ns - prev_ns2 < kMaxAgeNs) {
-        free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
-        total_bytes = c_tot2;
-        return true;
-      }
-    }
-    return query_vram_free(free_bytes, total_bytes);
+    return vram_cache.query_cached(need_bytes, free_bytes, total_bytes, now_ns,
+                                   [this](std::size_t &fb, std::size_t &tb) noexcept {
+                                     return this->query_vram_free(fb, tb);
+                                   });
   }
+
+  void invalidate_vram_cache() noexcept { vram_cache.invalidate(); }
 
   void prefetch_to_device(void *ptr, std::size_t bytes) noexcept {
     const int cudev = retained_cudev_handle.load(std::memory_order_acquire);
@@ -673,8 +644,10 @@ struct DevicePoolState {
     return false;
   }
 
-  void release_managed_locked(bool release_arenas = false, bool free_managed_cuda = true) noexcept {
+  void release_managed_locked(bool release_arenas = false,
+                              [[maybe_unused]] bool free_managed_cuda = true) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    [[maybe_unused]] bool freed_any = false;
     for (auto &kv : managed_free_bins) {
       const std::size_t bin = kv.first.second;
       auto &vec = kv.second;
@@ -684,6 +657,7 @@ struct DevicePoolState {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
           if (free_managed_cuda) {
             cuda_pin_runtime().free_managed(vec[i].ptr);
+            freed_any = true;
           }
 #endif
           managed_cached_bytes -= bin;
@@ -703,9 +677,8 @@ struct DevicePoolState {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
           if (free_managed_cuda) {
             cuda_pin_runtime().free_managed(ch.base);
+            freed_any = true;
           }
-#else
-          (void)free_managed_cuda;
 #endif
         }
       }
@@ -718,6 +691,7 @@ struct DevicePoolState {
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
           if (free_managed_cuda) {
             cuda_pin_runtime().free_managed(managed_arena_chunks[i].base);
+            freed_any = true;
           }
 #endif
           managed_arena_total_bytes -= managed_arena_chunks[i].size;
@@ -727,8 +701,12 @@ struct DevicePoolState {
       }
       managed_arena_chunks.resize(dst);
     }
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+    if (freed_any) {
+      cuda_pin_runtime().invalidate_vram_cache();
+    }
+#endif
 #else
-    (void)free_managed_cuda;
     if (release_arenas) {
       managed_free_bins.clear();
       managed_arena_chunks.clear();
@@ -740,6 +718,7 @@ struct DevicePoolState {
 
   void release_native_locked(bool release_arenas = false) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    [[maybe_unused]] bool freed_any = false;
     for (auto &kv : free_bins) {
       const int dev = kv.first.first;
       const std::size_t bin = kv.first.second;
@@ -748,6 +727,7 @@ struct DevicePoolState {
       for (std::size_t i = 0; i < vec.size(); ++i) {
         if (!vec[i].from_arena) {
           omp_target_free(vec[i].ptr, dev);
+          freed_any = true;
           native_cached_bytes -= bin;
         } else if (!release_arenas && !ptr_in_idle_arena(arena_chunks, vec[i].ptr)) {
           vec[dst++] = vec[i];
@@ -763,6 +743,7 @@ struct DevicePoolState {
       for (const DevArenaChunk &ch : arena_chunks) {
         if (ch.base != nullptr) {
           omp_target_free(ch.base, ch.dev);
+          freed_any = true;
         }
       }
       arena_chunks.clear();
@@ -772,6 +753,7 @@ struct DevicePoolState {
       for (std::size_t i = 0; i < arena_chunks.size(); ++i) {
         if (arena_chunks[i].live_count == 0 && arena_chunks[i].base != nullptr) {
           omp_target_free(arena_chunks[i].base, arena_chunks[i].dev);
+          freed_any = true;
           arena_total_bytes -= arena_chunks[i].size;
         } else {
           arena_chunks[dst++] = arena_chunks[i];
@@ -779,6 +761,11 @@ struct DevicePoolState {
       }
       arena_chunks.resize(dst);
     }
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+    if (freed_any) {
+      cuda_pin_runtime().invalidate_vram_cache();
+    }
+#endif
 #else
     if (release_arenas) {
       free_bins.clear();
@@ -1172,6 +1159,41 @@ bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept
     *total_bytes = 0;
   }
   return false;
+#endif
+}
+
+bool query_vram_info_cached([[maybe_unused]] std::size_t need_bytes, std::size_t *free_bytes,
+                            std::size_t *total_bytes) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  std::size_t fb = 0, tb = 0;
+  if (!cuda_pin_runtime().query_vram_free_cached(need_bytes, fb, tb)) {
+    return false;
+  }
+  if (free_bytes != nullptr) {
+    *free_bytes = fb;
+  }
+  if (total_bytes != nullptr) {
+    *total_bytes = tb;
+  }
+  return true;
+#else
+  if (free_bytes != nullptr) {
+    *free_bytes = 0;
+  }
+  if (total_bytes != nullptr) {
+    *total_bytes = 0;
+  }
+  return false;
+#endif
+}
+
+std::uint64_t vram_info_cached_call_count() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  return cuda_pin_runtime().vram_cache.call_count();
+#else
+  return 0;
 #endif
 }
 
@@ -1871,10 +1893,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     }
     bool try_managed_arena = (bin <= kManagedArenaMaxSlabBytes && max_cached > 0);
     if (try_managed_arena) {
-      std::size_t host_tot = 0, host_avail = 0;
+      static const std::size_t cached_host_tot = []() noexcept -> std::size_t {
+        std::size_t tot = 0, avail = 0;
+        return read_host_meminfo(tot, avail) ? tot : 0;
+      }();
       const std::size_t managed_cap =
-          (read_host_meminfo(host_tot, host_avail) && host_tot > 0)
-              ? std::min<std::size_t>(host_tot / 4u, 32ull * 1024ull * kMiB)
+          (cached_host_tot > 0)
+              ? std::min<std::size_t>(cached_host_tot / 4u, 32ull * 1024ull * kMiB)
               : std::max<std::size_t>(max_cached, 512ull * kMiB);
       std::lock_guard<std::mutex> lock(pool.managed_mtx);
       if (pool.managed_arena_total_bytes + kManagedArenaChunkBytes > managed_cap) {
@@ -1923,8 +1948,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       std::lock_guard<std::mutex> lock(pool.managed_mtx);
       pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
     }
-    std::size_t free_b = 0, total_b = 0;
 #if defined(__unix__)
+    std::size_t free_b = 0, total_b = 0;
     if (!cuda_pin_runtime().query_vram_free(free_b, total_b) ||
         free_b >= bin + std::min(headroom, total_b / 4u)) {
       d_ptr = omp_target_alloc(bin, dev);
@@ -1940,8 +1965,6 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       }
     }
 #else
-    (void)free_b;
-    (void)total_b;
     d_ptr = omp_target_alloc(bin, dev);
 #endif
     if (d_ptr == nullptr) {
@@ -2054,8 +2077,8 @@ void free_device_slab([[maybe_unused]] void *d_ptr, [[maybe_unused]] std::size_t
 #endif
 }
 
-void prefetch_managed_to_device([[maybe_unused]] void *ptr, [[maybe_unused]] std::size_t bytes,
-                                [[maybe_unused]] int dev) noexcept {
+void prefetch_managed_to_device([[maybe_unused]] void *ptr,
+                                [[maybe_unused]] std::size_t bytes) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
   if (ptr == nullptr || bytes == 0 || !enzo::target::gpu_active() ||
@@ -2521,6 +2544,7 @@ void trim_free_caches() noexcept {
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+  cuda_pin_runtime().invalidate_vram_cache();
   cuda_pin_runtime().vram_pressure_active.store(false, std::memory_order_relaxed);
 #endif
 }

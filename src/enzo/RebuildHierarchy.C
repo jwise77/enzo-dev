@@ -854,8 +854,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       /* Redistribute grids over processors to Load balance. */
       switch (LoadBalancing) {
         case 1:
-        case 2:
-        case 3:
           if (i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel)
             CommunicationLoadBalanceGrids(SubgridHierarchyPointer, subgrids, MoveParticles);
           break;

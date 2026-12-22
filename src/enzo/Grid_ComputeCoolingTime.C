@@ -101,7 +101,7 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     } else {
       this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     }
-    int MetalFieldPresent = (ctx.colours.Metal != -1 || ctx.colours.SNColour != -1) ? TRUE : FALSE;
+    int MetalFieldPresent = ctx.colours.has_metals() ? TRUE : FALSE;
     int eff_mcool = MetalCooling;
     if (eff_mcool && MetalFieldPresent == FALSE) {
       if (debug)

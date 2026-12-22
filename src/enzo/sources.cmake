@@ -81,7 +81,6 @@ set(ENZO_CORE_SOURCES
     CommunicationCombineGrids.C
     CommunicationCollectParticles.C
     CommunicationInitialize.C
-    CommunicationLoadBalanceRootGrids.C
     CommunicationLoadBalanceGrids.C
     CommunicationMergeStarParticle.C
     CommunicationParallelFFT.C
@@ -151,7 +150,6 @@ set(ENZO_CORE_SOURCES
     DepositBaryons.C
     DepositParticleMassField.C
     DepositParticleMassFlaggingField.C
-    DetermineNumberOfNodes.C
     DetermineParallelism.C
     DetermineSubgridSizeExtrema.C
     DetermineSEDParameters.C
@@ -732,7 +730,6 @@ set(ENZO_CORE_SOURCES
     ListIO.C
     LoadBalanceHilbertCurve.C
     LoadBalanceHilbertCurveRootGrids.C
-    LoadBalanceSimulatedAnnealing.C
     MagneticFieldResetter.C
     mbh_maker.C
     mcooling.F

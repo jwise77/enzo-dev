@@ -123,13 +123,10 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.GlobalDir = NULL;
 
   NumberOfGhostZones = 3;
-  LoadBalancing = 1;            //On, memory equalization method
-  LoadBalancingCycleSkip = 10;  // Load balance root grids every 10 cycles
+  LoadBalancing = 1;  // On, work equalization method
   ResetLoadBalancing = FALSE;
-  CoresPerNode = 1;
-  PreviousMaxTask = 0;
-  LoadBalancingMinLevel = 0;                       //All Levels
-  LoadBalancingMaxLevel = MAX_DEPTH_OF_HIERARCHY;  //All Levels
+  LoadBalancingMinLevel = 0;                       // All Levels
+  LoadBalancingMaxLevel = MAX_DEPTH_OF_HIERARCHY;  // All Levels
 
   FileDirectedOutput = 1;
 

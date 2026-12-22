@@ -1,9 +1,6 @@
 enzo::set_libyt_user_param("NumberOfGhostZones", 1, &NumberOfGhostZones);
 enzo::set_libyt_user_param("LoadBalancing", 1, &LoadBalancing);
-enzo::set_libyt_user_param("LoadBalancingCycleSkip", 1, &LoadBalancingCycleSkip);
 enzo::set_libyt_user_param("ResetLoadBalancing", 1, &ResetLoadBalancing);
-enzo::set_libyt_user_param("CoresPerNode", 1, &CoresPerNode);
-enzo::set_libyt_user_param("PreviousMaxTask", 1, &PreviousMaxTask);
 enzo::set_libyt_user_param("LoadBalancingMinLevel", 1, &LoadBalancingMinLevel);
 enzo::set_libyt_user_param("LoadBalancingMaxLevel", 1, &LoadBalancingMaxLevel);
 enzo::set_libyt_user_param("FileDirectedOutput", 1, &FileDirectedOutput);

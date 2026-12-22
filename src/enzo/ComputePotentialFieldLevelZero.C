@@ -159,24 +159,6 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gri
   else
     TransposeOnCompletion = FALSE;
 
-  /* If we have load balanced the root grids, then we have to
-     recalculate the Green's function. */
-
-  if (NumberOfProcessors > 1 && LoadBalancing > 1 &&
-      MetaData->CycleNumber % LoadBalancingCycleSkip == 0 &&
-      StaticRefineRegionLevel[0] == INT_UNDEFINED) {
-    if (GreensRegion != NULL) {
-      for (i = 0; i < NumberOfGreensRegions; i++) {
-        delete[] GreensRegion[i].Data;
-        GreensRegion[i].Data = NULL;
-      }
-      delete[] GreensRegion;
-      GreensRegion = NULL;
-      NumberOfGreensRegions = 0;
-    }
-    FirstCall = TRUE;
-  }
-
   /* ------------------------------------------------------------------- */
   /* If this is the first time this routine has been called, then generate
      the Green's function. */

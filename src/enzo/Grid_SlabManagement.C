@@ -1294,8 +1294,6 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
         ParticleTypeOffsetBytes_, ParticleAttrOffsetBytes_);
     DeviceState_.adopt_device_slab(enzo::target::FieldGroupIndex::kParticles, new_d,
                                    new_lay.total_bytes, enzo::target::Residency::kDeviceValid);
-    NewStarScanDirty = true;
-    StarParticlesDirty = true;
     return;
   }
 

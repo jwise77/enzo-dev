@@ -1043,6 +1043,64 @@ void TestPoolHysteresisAndConcurrentShards() {
       1, 450ull * 1024ull * 1024ull, tot, 64ull * 1024ull * 1024ull, 1ull, true, 200, &evicting));
   REQUIRE(!evicting);
 
+  // Y-R2-1: Verify VramInfoCache forces a fresh query on >= 256 MiB requests, cumulative
+  // >= 256 MiB delta, and invalidate(), without letting the locked re-check serve stale data.
+  {
+    enzo::device_pool::VramInfoCache cache;
+    std::size_t refresh_count = 0;
+    std::size_t mock_free = 1024ull * 1024ull * 1024ull;
+    const std::size_t mock_tot = 4096ull * 1024ull * 1024ull;
+    const std::int64_t t0_ns = 1'000'000'000ll;
+    auto do_refresh = [&](std::size_t &fb, std::size_t &tb) noexcept {
+      ++refresh_count;
+      fb = mock_free;
+      tb = mock_tot;
+      cache.store_fresh(fb, tb, t0_ns + static_cast<std::int64_t>(refresh_count));
+      return true;
+    };
+    std::size_t fb = 0, tb = 0;
+    // Prime cache.
+    REQUIRE(cache.query_cached(4096, fb, tb, t0_ns, do_refresh));
+    REQUIRE(refresh_count == 1 && cache.call_count() == 0);
+    // Small request within 10 ms hits cache and increments call_count.
+    REQUIRE(cache.query_cached(4096, fb, tb, t0_ns + 1000, do_refresh));
+    REQUIRE(refresh_count == 1 && cache.call_count() == 1);
+    // Single >= 256 MiB request within 10 ms must NOT return stale cache under info_mtx;
+    // it must trigger a fresh query and reset call_count to 0.
+    mock_free = 512ull * 1024ull * 1024ull;
+    REQUIRE(cache.query_cached(256ull * 1024ull * 1024ull, fb, tb, t0_ns + 2000, do_refresh));
+    REQUIRE(refresh_count == 2 && cache.call_count() == 0 && fb == mock_free);
+    // Cumulative small requests crossing 256 MiB within 10 ms also force a refresh.
+    REQUIRE(cache.query_cached(200ull * 1024ull * 1024ull, fb, tb, t0_ns + 3000, do_refresh));
+    REQUIRE(refresh_count == 2 && cache.call_count() == 1);
+    mock_free = 256ull * 1024ull * 1024ull;
+    REQUIRE(cache.query_cached(64ull * 1024ull * 1024ull, fb, tb, t0_ns + 4000, do_refresh));
+    REQUIRE(refresh_count == 3 && cache.call_count() == 0 && fb == mock_free);
+    // invalidate() after free forces the next small request within 10 ms to refresh.
+    REQUIRE(cache.query_cached(4096, fb, tb, t0_ns + 5000, do_refresh));
+    REQUIRE(refresh_count == 3 && cache.call_count() == 1);
+    cache.invalidate();
+    mock_free = 768ull * 1024ull * 1024ull;
+    REQUIRE(cache.query_cached(4096, fb, tb, t0_ns + 6000, do_refresh));
+    REQUIRE(refresh_count == 4 && cache.call_count() == 0 && fb == mock_free);
+  }
+  if (enzo::target::gpu_active()) {
+    std::size_t fb = 0, tb = 0;
+    if (enzo::device_pool::query_vram_info(&fb, &tb) && tb > 0) {
+      REQUIRE(enzo::device_pool::vram_info_cached_call_count() == 0);
+      REQUIRE(enzo::device_pool::query_vram_info_cached(4096, &fb, &tb));
+      REQUIRE(enzo::device_pool::vram_info_cached_call_count() == 1);
+      // >= 256 MiB request within 10 ms must issue a fresh cuMemGetInfo and reset call_count.
+      REQUIRE(enzo::device_pool::query_vram_info_cached(256ull * 1024ull * 1024ull, &fb, &tb));
+      REQUIRE(enzo::device_pool::vram_info_cached_call_count() == 0);
+      REQUIRE(enzo::device_pool::query_vram_info_cached(4096, &fb, &tb));
+      REQUIRE(enzo::device_pool::vram_info_cached_call_count() == 1);
+      enzo::device_pool::trim_free_caches();
+      REQUIRE(enzo::device_pool::query_vram_info_cached(4096, &fb, &tb));
+      REQUIRE(enzo::device_pool::vram_info_cached_call_count() == 0);
+    }
+  }
+
   // Prefetch helper must be a safe no-op on null and non-managed pointers.
   enzo::device_pool::prefetch_managed_to_device(nullptr, 0);
   int stack_x = 0;

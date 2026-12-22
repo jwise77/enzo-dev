@@ -237,7 +237,6 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "NumberOfGhostZones", NumberOfGhostZones);
   enzo::write_param(fptr, "LoadBalancing", LoadBalancing);
   enzo::write_param(fptr, "ResetLoadBalancing", ResetLoadBalancing);
-  enzo::write_param(fptr, "LoadBalancingCycleSkip", LoadBalancingCycleSkip);
   enzo::write_param(fptr, "LoadBalancingMinLevel", LoadBalancingMinLevel);
   enzo::write_param(fptr, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
 

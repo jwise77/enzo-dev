@@ -83,6 +83,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   MPI_Comm_set_errhandler(comm, CommunicationErrorHandler);
 
   enzo::mpi::Topology::instance().initialize();
+  enzo::mpi::init_epoch_validation(MPI_COMM_WORLD);
   MyProcessorNumber = enzo::mpi::Topology::instance().world_rank();
   NumberOfProcessors = enzo::mpi::Topology::instance().world_size();
   const int local_mpi_rank = enzo::mpi::Topology::instance().node_rank();
@@ -96,6 +97,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 #else /* USE_MPI */
 
   enzo::mpi::Topology::instance().initialize();
+  enzo::mpi::init_epoch_validation();
   MyProcessorNumber = 0;
   NumberOfProcessors = 1;
   const int local_mpi_rank = 0;

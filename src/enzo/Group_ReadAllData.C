@@ -63,8 +63,8 @@ int ReadRadiationData(FILE *fptr);
 int AssignGridToTaskMap(std::int64_t *GridIndex, std::int64_t *Mem, int Ngrids);
 int InitialLoadBalanceHierarchy(FILE *fptr, hid_t Hfile_id, int &NumberOfGridsOut,
                                 int *&GridProcessorsOut);
-int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int TopGridRank, int TopGridDim,
-                                int &NumberOfRootGrids, int *&RootProcessors);
+int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGrids,
+                                int *&RootProcessors);
 int mt_read(char *fname);
 
 extern char RadiationSuffix[];
@@ -96,7 +96,6 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   //  char taskmapname[MAX_LINE_LENGTH];
   char memorymapname[MAX_LINE_LENGTH];
   char groupfilename[MAX_LINE_LENGTH];
-  char line[MAX_LINE_LENGTH];
 
   FILE *log_fptr = NULL;
   FILE *fptr = NULL;
@@ -107,8 +106,6 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   herr_t h5_error = -1;
 
   int GridID = 1;
-
-  int dummy_int;
 
   int io_log = 0;
 #ifdef IO_LOG
@@ -267,45 +264,25 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     if (Hfile_id == h5_error)
       ENZO_VFAIL("Error opening HDF5 hierarchy file: {}", HDF5hierarchyname)
 
-    // read NumberOfProcessors attribute
-    HDF5_ReadAttribute(Hfile_id, "NumberOfProcessors", PreviousMaxTask, log_fptr);
-    PreviousMaxTask--;
-
     // read TotalNumberOfGrids attribute
     HDF5_ReadAttribute(Hfile_id, "TotalNumberOfGrids", TotalNumberOfGrids, log_fptr);
 
     // read LevelLookupTable
     LevelLookupTable = new int[TotalNumberOfGrids];
     HDF5_ReadDataset(Hfile_id, "LevelLookupTable", LevelLookupTable, log_fptr);
-
-    //     if(MyProcessorNumber == ROOT_PROCESSOR)
-    //       for(int i=0;i<TotalNumberOfGrids;i++)
-    // 	fprintf(stderr,"LevelLookupTable[%" ISYM "] = %" ISYM "\n",i,LevelLookupTable[i]);
   }
 
   if (HierarchyFileInputFormat == 1) {
     if ((fptr = fopen(hierarchyname, "r")) == NULL) {
       ENZO_VFAIL("Error opening hierarchy file {}.\n", hierarchyname)
     }
-
-    /* scan data hierarchy for maximum task number */
-
-    while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL)
-      if (enzo::read_param(line, "Task", dummy_int) > 0)
-        PreviousMaxTask = enzo::max(PreviousMaxTask, dummy_int);
-
-    rewind(fptr);
   }
-
-  /* If we're load balancing only within nodes, count level-1 cells in
-     each level-0 grid and load balance the entire nodes. */
 
   if (ResetLoadBalancing)
     LoadBalancing = 1;
 
   int *RootGridProcessors = NULL, NumberOfRootGrids = 1;
-  InitialLoadBalanceRootGrids(fptr, Hfile_id, MetaData.TopGridRank, MetaData.TopGridDims[0],
-                              NumberOfRootGrids, RootGridProcessors);
+  InitialLoadBalanceRootGrids(fptr, Hfile_id, NumberOfRootGrids, RootGridProcessors);
 
   int InitialLBNumGrids = 0;
   int *InitialLBProcessors = NULL;

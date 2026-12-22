@@ -112,8 +112,6 @@ int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 int FOF(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int WroteData,
         int FOFOnly = FALSE);
 int StarParticleCountOnly(LevelHierarchyEntry *LevelArray[]);
-int CommunicationLoadBalanceRootGrids(LevelHierarchyEntry *LevelArray[], int TopGridRank,
-                                      int CycleNumber);
 int ParticleSplitter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData);
 int MagneticFieldResetter(LevelHierarchyEntry *LevelArray[], int ThisLevel, TopGridData *MetaData);
 void PrintMemoryUsage(const char *str);
@@ -312,7 +310,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
   /* ====== MAIN LOOP ===== */
 
-  bool FirstLoop = true;
   while (!Stop) {
     TIMER_START("Total");
 
@@ -334,11 +331,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     enzo::print(memtracePtr, "==== CYCLE {} ====\n", MetaData.CycleNumber);
 #endif
     PrintMemoryUsage("Top");
-
-    /* Load balance the root grids if this isn't the initial call */
-
-    if ((CheckpointRestart == FALSE) && (!FirstLoop))
-      CommunicationLoadBalanceRootGrids(LevelArray, MetaData.TopGridRank, MetaData.CycleNumber);
 
     /* Output level information to log file. */
 
@@ -713,8 +705,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     TIMER_STOP("Total");
     if ((MetaData.CycleNumber - 1) % TimingCycleSkip == 0)
       TIMER_WRITE(MetaData.CycleNumber);
-
-    FirstLoop = false;
 
     /* If simulation is set to stop after writing a set number of outputs, check that here. */
 

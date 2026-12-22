@@ -285,6 +285,51 @@ inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedPara
   return kDeprecatedParamTable[static_cast<int>(id)];
 }
 
+inline std::string wrap_indented(const std::string &body, std::size_t width = 100,
+                                 const char *indent = "  ") {
+  const std::string ind(indent != nullptr ? indent : "");
+  const std::size_t max_chars = (width > ind.size()) ? (width - ind.size()) : 1;
+  std::string out;
+  std::size_t pos = 0;
+  const std::size_t n = body.size();
+  while (pos < n) {
+    while (pos < n && body[pos] == ' ') {
+      ++pos;
+    }
+    if (pos >= n) {
+      break;
+    }
+    if (body[pos] == '\n') {
+      out += '\n';
+      ++pos;
+      continue;
+    }
+    std::size_t line_end = body.find('\n', pos);
+    if (line_end == std::string::npos) {
+      line_end = n;
+    }
+    if (line_end - pos <= max_chars) {
+      out += ind;
+      out.append(body, pos, line_end - pos);
+      out += '\n';
+      pos = (line_end < n) ? line_end + 1 : n;
+      continue;
+    }
+    std::size_t brk = body.rfind(' ', pos + max_chars);
+    if (brk == std::string::npos || brk <= pos) {
+      brk = body.find(' ', pos + max_chars);
+      if (brk == std::string::npos || brk > line_end) {
+        brk = line_end;
+      }
+    }
+    out += ind;
+    out.append(body, pos, brk - pos);
+    out += '\n';
+    pos = (brk == line_end && line_end < n) ? (line_end + 1) : brk;
+  }
+  return out;
+}
+
 class DeprecationTracker {
  public:
   void record(DeprecatedParamId id) {
@@ -317,9 +362,6 @@ class DeprecationTracker {
       ENZO_VFAIL("{}", msg);
     }
     if (print_warnings && out != nullptr) {
-      constexpr std::size_t kMaxLineWidth = 100;
-      const char *kIndent = "  ";
-      constexpr std::size_t kIndentLen = 2;
       for (DeprecatedParamId id : order_) {
         const auto &info = deprecated_param_info(id);
         enzo::print(out, "Warning: Deprecated parameter '{}' (file VersionNumber = {:.1f}):\n",
@@ -327,39 +369,7 @@ class DeprecationTracker {
         const std::string body = std::string(info.reason) +
                                  " This parameter will not be supported starting with Enzo "
                                  "version 4.1.";
-        std::size_t pos = 0;
-        const std::size_t n = body.size();
-        while (pos < n) {
-          while (pos < n && body[pos] == ' ') {
-            ++pos;
-          }
-          if (pos >= n) {
-            break;
-          }
-          if (body[pos] == '\n') {
-            ++pos;
-            continue;
-          }
-          std::size_t line_end = body.find('\n', pos);
-          if (line_end == std::string::npos) {
-            line_end = n;
-          }
-          const std::size_t max_chars = kMaxLineWidth - kIndentLen;
-          if (line_end - pos <= max_chars) {
-            enzo::print(out, "{}{}\n", kIndent, body.substr(pos, line_end - pos));
-            pos = (line_end < n) ? line_end + 1 : n;
-            continue;
-          }
-          std::size_t brk = body.rfind(' ', pos + max_chars);
-          if (brk == std::string::npos || brk <= pos) {
-            brk = body.find(' ', pos + max_chars);
-            if (brk == std::string::npos || brk > line_end) {
-              brk = line_end;
-            }
-          }
-          enzo::print(out, "{}{}\n", kIndent, body.substr(pos, brk - pos));
-          pos = brk;
-        }
+        enzo::print(out, "{}", wrap_indented(body));
       }
     }
   }

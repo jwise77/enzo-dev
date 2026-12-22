@@ -220,7 +220,6 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "NumberOfGhostZones", NumberOfGhostZones);
     ret += enzo::read_param(line, "LoadBalancing", LoadBalancing);
     ret += enzo::read_param(line, "ResetLoadBalancing", ResetLoadBalancing);
-    ret += enzo::read_param(line, "LoadBalancingCycleSkip", LoadBalancingCycleSkip);
     ret += enzo::read_param(line, "LoadBalancingMinLevel", LoadBalancingMinLevel);
     ret += enzo::read_param(line, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
 
@@ -2130,6 +2129,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
+
+  /* Validate LoadBalancing (modes 2 and 3 have been removed). */
+  if (LoadBalancing != 0 && LoadBalancing != 1 && LoadBalancing != 4) {
+    ENZO_VFAIL(
+        "Unsupported LoadBalancing = {} (valid values: 0 [off], 1 [global work balance], "
+        "4 [Hilbert space-filling curve]; modes 2 and 3 have been removed).\n",
+        LoadBalancing);
+  }
 
   /* Turn off resetting LB if we're running serially */
 

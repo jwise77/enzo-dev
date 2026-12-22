@@ -13,9 +13,11 @@
 #define ENZO_DEVICE_POOL_H_
 
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <utility>
 #include <vector>
 
@@ -104,7 +106,70 @@ bool should_emit_swap_warning(const SwapWarningInputs &in) noexcept;
 bool format_vram_swap_warning(const SwapWarningInputs &in, char *buf,
                               std::size_t buf_size) noexcept;
 
+// Thread-safe cached VRAM free/total tracker used by CudaPinRuntime.
+// Forces a fresh query when TTL (10 ms) expires, cached call budget (64) is reached,
+// cumulative or single need_bytes crosses 256 MiB, or invalidate() is called on free.
+struct VramInfoCache {
+  static constexpr std::uint64_t kMaxCachedCalls = 64;
+  static constexpr std::int64_t kMaxAgeNs = 10'000'000;  // 10 ms
+  static constexpr std::size_t kMaxAllocDelta = 256ull * 1024ull * 1024ull;
+
+  std::mutex info_mtx;
+  std::atomic<std::uint64_t> info_call_count{0};
+  std::atomic<std::size_t> info_alloc_delta{0};
+  std::atomic<std::size_t> cached_free_bytes{0};
+  std::atomic<std::size_t> cached_total_bytes{0};
+  std::atomic<std::int64_t> cached_info_ns{0};
+
+  void store_fresh(std::size_t free_bytes, std::size_t total_bytes, std::int64_t now_ns) noexcept {
+    cached_free_bytes.store(free_bytes, std::memory_order_release);
+    cached_total_bytes.store(total_bytes, std::memory_order_release);
+    cached_info_ns.store(now_ns, std::memory_order_release);
+    info_alloc_delta.store(0, std::memory_order_relaxed);
+    info_call_count.store(0, std::memory_order_relaxed);
+  }
+
+  void invalidate() noexcept {
+    cached_total_bytes.store(0, std::memory_order_release);
+    cached_info_ns.store(0, std::memory_order_release);
+  }
+
+  std::uint64_t call_count() const noexcept {
+    return info_call_count.load(std::memory_order_relaxed);
+  }
+
+  template <typename RefreshFn>
+  bool query_cached(std::size_t need_bytes, std::size_t &free_bytes, std::size_t &total_bytes,
+                    std::int64_t now_ns, RefreshFn &&refresh_fn) noexcept {
+    const std::int64_t snap_ns = cached_info_ns.load(std::memory_order_acquire);
+    const std::size_t c_tot = cached_total_bytes.load(std::memory_order_acquire);
+    const std::uint64_t calls = info_call_count.fetch_add(1, std::memory_order_relaxed) + 1;
+    const std::size_t delta = info_alloc_delta.fetch_add(need_bytes, std::memory_order_relaxed);
+    if (c_tot > 0 && calls < kMaxCachedCalls && delta < kMaxAllocDelta &&
+        need_bytes < kMaxAllocDelta - delta) {
+      if (now_ns - snap_ns < kMaxAgeNs) {
+        free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
+        total_bytes = c_tot;
+        return true;
+      }
+    }
+    std::lock_guard<std::mutex> lock(info_mtx);
+    // Reuse only a refresh that completed while we waited for the lock.
+    const std::size_t refreshed_tot = cached_total_bytes.load(std::memory_order_acquire);
+    if (refreshed_tot > 0 && need_bytes < kMaxAllocDelta &&
+        cached_info_ns.load(std::memory_order_acquire) > snap_ns) {
+      free_bytes = cached_free_bytes.load(std::memory_order_relaxed);
+      total_bytes = refreshed_tot;
+      return true;
+    }
+    return refresh_fn(free_bytes, total_bytes);
+  }
+};
+
 bool query_vram_info(std::size_t *free_bytes, std::size_t *total_bytes) noexcept;
+bool query_vram_info_cached(std::size_t need_bytes, std::size_t *free_bytes,
+                            std::size_t *total_bytes) noexcept;
+std::uint64_t vram_info_cached_call_count() noexcept;
 void record_pressure_eviction(std::size_t evicted_bytes) noexcept;
 bool check_vram_swap_warning(double window_wall_s, bool final_summary = false,
                              int mpi_rank = 0) noexcept;
@@ -138,7 +203,7 @@ inline void zero_host_slab_numa(T *ptr, std::size_t count) noexcept {
 
 void *alloc_device_slab(std::size_t bytes);
 void free_device_slab(void *d_ptr, std::size_t bytes) noexcept;
-void prefetch_managed_to_device(void *ptr, std::size_t bytes, int dev = -1) noexcept;
+void prefetch_managed_to_device(void *ptr, std::size_t bytes) noexcept;
 bool warmup_device() noexcept;
 void zero_device_slab(void *d_ptr, std::size_t bytes);
 void zero_device_slabs_batch(void *const *d_ptrs, const std::size_t *bytes, std::size_t count);

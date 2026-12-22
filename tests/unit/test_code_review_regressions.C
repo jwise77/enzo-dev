@@ -1090,6 +1090,32 @@ void test_round3_must_refine_sibling_uuid_and_cr_fail() {
   std::remove(cr_path);
   SetDefaultGlobalValues(meta);
   ENZO_TEST_REQUIRE(hdrk_cr_failed);
+
+  // Removed LoadBalancing = 2 and 3 must fail fast in ReadParameterFile; 0, 1, 4 succeed.
+  for (const int bad_lb : {2, 3, -1, 5}) {
+    char lb_path[128] = {0};
+    std::snprintf(lb_path, sizeof(lb_path), "/tmp/enzo_bad_lb_%d_%ld.enzo", bad_lb,
+                  static_cast<long>(getpid()));
+    {
+      FILE *fp = std::fopen(lb_path, "w");
+      ENZO_TEST_REQUIRE(fp != nullptr);
+      std::fprintf(fp, "LoadBalancing = %d\n", bad_lb);
+      std::fclose(fp);
+    }
+    SetDefaultGlobalValues(meta);
+    bool lb_failed = false;
+    FILE *lb_fp = std::fopen(lb_path, "r");
+    ENZO_TEST_REQUIRE(lb_fp != nullptr);
+    try {
+      ReadParameterFile(lb_fp, meta, &init_dt);
+    } catch (const EnzoFatalException &) {
+      lb_failed = true;
+    }
+    std::fclose(lb_fp);
+    std::remove(lb_path);
+    ENZO_TEST_REQUIRE(lb_failed);
+  }
+  SetDefaultGlobalValues(meta);
   std::printf("  [PASS] test_round3_must_refine_sibling_uuid_and_cr_fail\n");
 }
 

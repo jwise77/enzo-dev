@@ -23,11 +23,26 @@ if (ENZO_USE_MPI)
 #endif
 int main() { return 0; }
 " ENZO_HAVE_MPI3)
-    set(CMAKE_REQUIRED_LIBRARIES "${_enzo_saved_req_libs}")
     if (NOT ENZO_HAVE_MPI3)
+        set(CMAKE_REQUIRED_LIBRARIES "${_enzo_saved_req_libs}")
         message(FATAL_ERROR
             "Enzo requires an MPI-3 or newer library (MPI_VERSION >= 3). "
             "Set -DENZO_USE_MPI=OFF to build without MPI.")
+    endif()
+    check_cxx_source_compiles("
+#include <mpi.h>
+int main() {
+    MPI_Count sc[1] = {0}, rc[1] = {0};
+    MPI_Aint sd[1] = {0}, rd[1] = {0};
+    MPI_Request req = MPI_REQUEST_NULL;
+    int dummy = 0;
+    return MPI_Ineighbor_alltoallv_c(&dummy, sc, sd, MPI_INT, &dummy, rc, rd, MPI_INT,
+                                     MPI_COMM_WORLD, &req);
+}
+" ENZO_HAVE_MPI_LARGE_COUNT)
+    set(CMAKE_REQUIRED_LIBRARIES "${_enzo_saved_req_libs}")
+    if (ENZO_HAVE_MPI_LARGE_COUNT)
+        list(APPEND ENZO_COMPILE_DEFINITIONS ENZO_HAVE_MPI_LARGE_COUNT)
     endif()
 endif()
 

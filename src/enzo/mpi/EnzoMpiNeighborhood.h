@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <map>
@@ -37,6 +38,61 @@ inline bool neighborhood_collectives_enabled() noexcept {
 
 inline bool persistent_exchanges_enabled() noexcept {
   return env_flag_enabled("ENZO_MPI_PERSISTENT", true);
+}
+
+// -1 = uninitialized (lazy env fallback), 0 = disabled, 1 = enabled.
+inline std::atomic<int> &epoch_validation_flag_storage() noexcept {
+  static std::atomic<int> flag{-1};
+  return flag;
+}
+
+inline void set_epoch_validation_enabled(bool enabled) noexcept {
+  epoch_validation_flag_storage().store(enabled ? 1 : 0, std::memory_order_release);
+}
+
+#ifdef USE_MPI
+inline void init_epoch_validation(MPI_Comm comm = MPI_COMM_WORLD) noexcept {
+  int val = 0;
+  int initialized = 0;
+  MPI_Initialized(&initialized);
+  if (initialized) {
+    int rank = 0;
+    MPI_Comm_rank(comm, &rank);
+    if (rank == 0) {
+      val = env_flag_enabled("ENZO_MPI_EPOCH_VALIDATE", false) ? 1 : 0;
+    }
+    MPI_Bcast(&val, 1, MPI_INT, 0, comm);
+  } else {
+    val = env_flag_enabled("ENZO_MPI_EPOCH_VALIDATE", false) ? 1 : 0;
+  }
+  epoch_validation_flag_storage().store(val, std::memory_order_release);
+}
+#else
+inline void init_epoch_validation() noexcept {
+  const int val = env_flag_enabled("ENZO_MPI_EPOCH_VALIDATE", false) ? 1 : 0;
+  epoch_validation_flag_storage().store(val, std::memory_order_release);
+}
+#endif
+
+inline bool epoch_validation_enabled() noexcept {
+  const int cur = epoch_validation_flag_storage().load(std::memory_order_acquire);
+  if (cur >= 0) {
+    return cur != 0;
+  }
+  return env_flag_enabled("ENZO_MPI_EPOCH_VALIDATE", false);
+}
+
+inline std::atomic<std::uint64_t> &neighborhood_collective_check_counter() noexcept {
+  static std::atomic<std::uint64_t> cnt{0};
+  return cnt;
+}
+
+inline std::uint64_t neighborhood_collective_checks() noexcept {
+  return neighborhood_collective_check_counter().load(std::memory_order_relaxed);
+}
+
+inline void reset_neighborhood_collective_checks() noexcept {
+  neighborhood_collective_check_counter().store(0, std::memory_order_relaxed);
 }
 
 inline constexpr int kMaxNeighborhoodLevels = 64;
@@ -143,6 +199,8 @@ class NeighborhoodGraphPlan {
         dst_peers_(std::move(other.dst_peers_)),
         valid_(std::exchange(other.valid_, false)),
         has_any_edge_(std::exchange(other.has_any_edge_, false)),
+        geometric_counts_(std::exchange(other.geometric_counts_, false)),
+        slot_id_(std::exchange(other.slot_id_, -1)),
         built_epoch_(std::exchange(other.built_epoch_, 0)),
         hit_count_(std::exchange(other.hit_count_, 0))
 #ifdef USE_MPI
@@ -169,6 +227,8 @@ class NeighborhoodGraphPlan {
       dst_peers_ = std::move(other.dst_peers_);
       valid_ = std::exchange(other.valid_, false);
       has_any_edge_ = std::exchange(other.has_any_edge_, false);
+      geometric_counts_ = std::exchange(other.geometric_counts_, false);
+      slot_id_ = std::exchange(other.slot_id_, -1);
       built_epoch_ = std::exchange(other.built_epoch_, 0);
       hit_count_ = std::exchange(other.hit_count_, 0);
 #ifdef USE_MPI
@@ -230,12 +290,15 @@ class NeighborhoodGraphPlan {
     dst_peers_.clear();
     valid_ = false;
     has_any_edge_ = false;
+    geometric_counts_ = false;
+    slot_id_ = -1;
     built_epoch_ = 0;
     hit_count_ = 0;
   }
 
   bool valid() const noexcept { return valid_; }
   bool has_any_edge() const noexcept { return has_any_edge_; }
+  bool geometric_counts() const noexcept { return geometric_counts_; }
   std::uint64_t built_epoch() const noexcept { return built_epoch_; }
   std::uint64_t hit_count() const noexcept { return hit_count_; }
   void record_hit() const noexcept { ++hit_count_; }
@@ -252,10 +315,13 @@ class NeighborhoodGraphPlan {
 #ifdef USE_MPI
   // Must be called collectively on base_comm. Deduplicates and sorts peers.
   void build(const std::vector<int> &src_peers, const std::vector<int> &dst_peers,
-             MPI_Comm base_comm = MPI_COMM_WORLD, std::uint64_t epoch = 0) {
+             MPI_Comm base_comm = MPI_COMM_WORLD, std::uint64_t epoch = 0,
+             bool geometric_counts = false, int slot_id = -1) {
     reset();
     base_comm_ = base_comm;
     built_epoch_ = epoch;
+    geometric_counts_ = geometric_counts;
+    slot_id_ = slot_id;
     hit_count_ = 1;
     src_peers_ = src_peers;
     dst_peers_ = dst_peers;
@@ -297,8 +363,11 @@ class NeighborhoodGraphPlan {
   }
 
   // Starts non-blocking homogeneous neighborhood exchange.
-  // Automatically falls back to chunked P2P when ENZO_MPI_NEIGHBORHOOD=0 or any
-  // rank's count/displacement exceeds INT_MAX / 2 (agreed collectively).
+  // For geometry-determined slots (geometric_counts_ == true), avoids any per-exchange
+  // MPI_Allreduce: uses MPI_Ineighbor_alltoallv_c when ENZO_HAVE_MPI_LARGE_COUNT is
+  // detected at CMake time, or MPI_Ineighbor_alltoallv with a loud ENZO_VFAIL if a
+  // local span exceeds INT_MAX / 2. For variable-count plans, keeps a collective
+  // 1-int MPI_LAND before choosing between MPI_Ineighbor_alltoallv and chunked P2P.
   void exchange_async(const void *send_ptr, const std::vector<std::size_t> &send_counts,
                       const std::vector<std::size_t> &send_displs, void *recv_ptr,
                       const std::vector<std::size_t> &recv_counts,
@@ -310,12 +379,68 @@ class NeighborhoodGraphPlan {
 
     const std::size_t n_src = src_peers_.size();
     const std::size_t n_dst = dst_peers_.size();
+    const bool use_nb_coll = (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled());
+
+    if (use_nb_coll && geometric_counts_) {
+      char dummy_byte = 0;
+      const void *sp = (send_ptr != nullptr) ? send_ptr : &dummy_byte;
+      void *rp = (recv_ptr != nullptr) ? recv_ptr : &dummy_byte;
+      MPI_Request req = MPI_REQUEST_NULL;
+#if defined(ENZO_HAVE_MPI_LARGE_COUNT)
+      std::vector<MPI_Count> sc(n_dst > 0 ? n_dst : 1, 0);
+      std::vector<MPI_Aint> sd(n_dst > 0 ? n_dst : 1, 0);
+      std::vector<MPI_Count> rc(n_src > 0 ? n_src : 1, 0);
+      std::vector<MPI_Aint> rd(n_src > 0 ? n_src : 1, 0);
+      for (std::size_t i = 0; i < n_dst; ++i) {
+        sc[i] = static_cast<MPI_Count>(send_counts[i]);
+        sd[i] = static_cast<MPI_Aint>(send_displs[i]);
+      }
+      for (std::size_t i = 0; i < n_src; ++i) {
+        rc[i] = static_cast<MPI_Count>(recv_counts[i]);
+        rd[i] = static_cast<MPI_Aint>(recv_displs[i]);
+      }
+      const int err = MPI_Ineighbor_alltoallv_c(sp, sc.data(), sd.data(), mpi_type, rp, rc.data(),
+                                                rd.data(), mpi_type, graph_comm_, &req);
+      if (err != MPI_SUCCESS) {
+        ENZO_FAIL("NeighborhoodGraphPlan::exchange_async: MPI_Ineighbor_alltoallv_c failed.\n");
+      }
+#else
+      const bool counts_fit_i32 =
+          spans_fit_i32(send_counts, send_displs) && spans_fit_i32(recv_counts, recv_displs);
+      if (!counts_fit_i32) {
+        ENZO_VFAIL(
+            "NeighborhoodGraphPlan::exchange_async: geometric slot {} span exceeds INT_MAX/2 "
+            "elements, which requires an MPI library with MPI_Ineighbor_alltoallv_c "
+            "(large-count neighborhood collectives).\n",
+            slot_id_);
+      }
+      std::vector<int> sc(n_dst > 0 ? n_dst : 1, 0);
+      std::vector<int> sd(n_dst > 0 ? n_dst : 1, 0);
+      std::vector<int> rc(n_src > 0 ? n_src : 1, 0);
+      std::vector<int> rd(n_src > 0 ? n_src : 1, 0);
+      for (std::size_t i = 0; i < n_dst; ++i) {
+        sc[i] = static_cast<int>(send_counts[i]);
+        sd[i] = static_cast<int>(send_displs[i]);
+      }
+      for (std::size_t i = 0; i < n_src; ++i) {
+        rc[i] = static_cast<int>(recv_counts[i]);
+        rd[i] = static_cast<int>(recv_displs[i]);
+      }
+      const int err = MPI_Ineighbor_alltoallv(sp, sc.data(), sd.data(), mpi_type, rp, rc.data(),
+                                              rd.data(), mpi_type, graph_comm_, &req);
+      if (err != MPI_SUCCESS) {
+        ENZO_FAIL("NeighborhoodGraphPlan::exchange_async: MPI_Ineighbor_alltoallv failed.\n");
+      }
+#endif
+      reqs_out.push_back(req);
+      return;
+    }
+
     const bool counts_fit_i32 =
         spans_fit_i32(send_counts, send_displs) && spans_fit_i32(recv_counts, recv_displs);
-
-    const bool use_nb_coll = (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled());
     int all_fit_i32 = counts_fit_i32 ? 1 : 0;
     if (use_nb_coll) {
+      neighborhood_collective_check_counter().fetch_add(1, std::memory_order_relaxed);
       MPI_Allreduce(MPI_IN_PLACE, &all_fit_i32, 1, MPI_INT, MPI_LAND, base_comm_);
     }
 
@@ -518,6 +643,8 @@ class NeighborhoodGraphPlan {
   std::vector<int> dst_peers_;
   bool valid_ = false;
   bool has_any_edge_ = false;
+  bool geometric_counts_ = false;
+  int slot_id_ = -1;
   std::uint64_t built_epoch_ = 0;
   mutable std::uint64_t hit_count_ = 0;
 #ifdef USE_MPI
@@ -543,11 +670,23 @@ enum class NeighborhoodSlot : int {
   kSiblingHaloAccel = 3,
 };
 
+inline constexpr bool slot_has_geometric_counts(NeighborhoodSlot slot) noexcept {
+  switch (slot) {
+    case NeighborhoodSlot::kSiblingHaloBaryon:
+    case NeighborhoodSlot::kPotentialFace:
+    case NeighborhoodSlot::kCopyOverlappingMass:
+    case NeighborhoodSlot::kSiblingHaloAccel:
+      return true;
+  }
+  return false;
+}
+
 struct NeighborhoodPlanKey {
   NeighborhoodSlot kind = NeighborhoodSlot::kSiblingHaloBaryon;
   int level = 0;
   int nfields = 0;
   int ghost_zones = 0;
+  int scope = 0;
 
   bool operator<(const NeighborhoodPlanKey &o) const noexcept {
     if (kind != o.kind)
@@ -556,7 +695,9 @@ struct NeighborhoodPlanKey {
       return level < o.level;
     if (nfields != o.nfields)
       return nfields < o.nfields;
-    return ghost_zones < o.ghost_zones;
+    if (ghost_zones != o.ghost_zones)
+      return ghost_zones < o.ghost_zones;
+    return scope < o.scope;
   }
 };
 
@@ -572,6 +713,9 @@ neighborhood_plan_registry() {
   return reg;
 }
 
+// Must be called ONLY at rank-symmetric points; every change to processor ownership
+// or level membership of grids that take part in neighborhood exchanges must be
+// followed by this call across all ranks.
 inline void invalidate_level_neighborhood_plans(int min_level = 0) noexcept {
   const int start = (min_level < 0) ? 0 : min_level;
   bump_level_topology_epoch(start);
@@ -587,9 +731,11 @@ inline void invalidate_level_neighborhood_plans(int min_level = 0) noexcept {
 
 #ifdef USE_MPI
 // Collective-safe lookup/rebuild into neighborhood_plan_registry().
-// Always synchronizes rebuild decisions across all ranks in comm so
-// MPI_Dist_graph_create_adjacent can never deadlock even under asymmetric
-// per-node load-balance invalidations; plan reuse still avoids graph rebuilds.
+// Fast path skips MPI_Allreduce using a predicate derived exclusively from
+// rank-symmetric state (plan existence, built_epoch_, level topology epoch, and
+// global NeighborhoodPlanKey including scope). Under ENZO_MPI_EPOCH_VALIDATE=1,
+// re-enables the Allreduce on every lookup and aborts symmetrically if peer lists
+// ever change without a topology epoch bump.
 inline const NeighborhoodGraphPlan *get_or_build_collective_plan(const NeighborhoodPlanKey &key,
                                                                  const std::vector<int> &src_peers,
                                                                  const std::vector<int> &dst_peers,
@@ -597,18 +743,38 @@ inline const NeighborhoodGraphPlan *get_or_build_collective_plan(const Neighborh
   auto &reg = neighborhood_plan_registry();
   auto &ptr = reg[key];
   const std::uint64_t cur_epoch = level_topology_epoch(key.level);
+  const bool validate = epoch_validation_enabled();
+  if (!validate && ptr && ptr->built_epoch() == cur_epoch) {
+    if (!ptr->matches(src_peers, dst_peers)) {
+      ENZO_VFAIL(
+          "Neighborhood plan (kind {}, level {}, scope {}) peer list changed without a level "
+          "topology epoch bump: a topology change site is missing "
+          "invalidate_level_neighborhood_plans(). Rerun with ENZO_MPI_EPOCH_VALIDATE=1.\n",
+          static_cast<int>(key.kind), key.level, key.scope);
+    }
+    ptr->record_hit();
+    return ptr.get();
+  }
   const int loc_chg = (!ptr || !ptr->matches(src_peers, dst_peers)) ? 1 : 0;
   int any_chg = loc_chg;
   int size = 1;
   MPI_Comm_size(comm, &size);
   if (size > 1) {
+    neighborhood_collective_check_counter().fetch_add(1, std::memory_order_relaxed);
     MPI_Allreduce(&loc_chg, &any_chg, 1, MPI_INT, MPI_MAX, comm);
+  }
+  if (validate && ptr && ptr->built_epoch() == cur_epoch && any_chg != 0) {
+    ENZO_VFAIL(
+        "ENZO_MPI_EPOCH_VALIDATE: peer lists changed under unchanged epoch (kind {}, level {}, "
+        "scope {}).\n",
+        static_cast<int>(key.kind), key.level, key.scope);
   }
   if (any_chg != 0 || !ptr) {
     if (!ptr) {
       ptr = std::make_unique<NeighborhoodGraphPlan>();
     }
-    ptr->build(src_peers, dst_peers, comm, cur_epoch);
+    ptr->build(src_peers, dst_peers, comm, cur_epoch, slot_has_geometric_counts(key.kind),
+               static_cast<int>(key.kind));
   } else {
     ptr->record_hit();
   }

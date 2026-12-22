@@ -268,47 +268,9 @@ void TestDeprecationTracker() {
   }
   CheckTrue(threw, "VersionNumber >= 4.1 must fail with ENZO_VFAIL");
 
-  /* Verify embedded newlines and long unspaced tokens stay wrapped cleanly without hang (Y-11). */
-  auto check_wrap = [](const char *label, const std::string &body) {
-    constexpr std::size_t kMaxLineWidth = 100;
-    const char *kIndent = "  ";
-    constexpr std::size_t kIndentLen = 2;
-    std::string out;
-    std::size_t pos = 0;
-    const std::size_t n = body.size();
-    std::size_t iters = 0;
-    while (pos < n) {
-      CheckTrue(++iters < 100, label);
-      while (pos < n && body[pos] == ' ') {
-        ++pos;
-      }
-      if (pos >= n) {
-        break;
-      }
-      if (body[pos] == '\n') {
-        ++pos;
-        continue;
-      }
-      std::size_t line_end = body.find('\n', pos);
-      if (line_end == std::string::npos) {
-        line_end = n;
-      }
-      const std::size_t max_chars = kMaxLineWidth - kIndentLen;
-      if (line_end - pos <= max_chars) {
-        out += std::string(kIndent) + body.substr(pos, line_end - pos) + "\n";
-        pos = (line_end < n) ? line_end + 1 : n;
-        continue;
-      }
-      std::size_t brk = body.rfind(' ', pos + max_chars);
-      if (brk == std::string::npos || brk <= pos) {
-        brk = body.find(' ', pos + max_chars);
-        if (brk == std::string::npos || brk > line_end) {
-          brk = line_end;
-        }
-      }
-      out += std::string(kIndent) + body.substr(pos, brk - pos) + "\n";
-      pos = brk;
-    }
+  /* Verify embedded newlines, blank lines, and long unspaced tokens stay wrapped cleanly via
+     the production enzo::hydro::wrap_indented helper (Y-11, Y-R2-3). */
+  auto check_wrapped_lines = [](const std::string &out) {
     std::size_t ls = 0;
     while (ls < out.size()) {
       std::size_t nl = out.find('\n', ls);
@@ -316,22 +278,29 @@ void TestDeprecationTracker() {
         nl = out.size();
       }
       const std::string line = out.substr(ls, nl - ls);
-      CheckTrue(line.rfind("  ", 0) == 0, "wrapped line indented");
+      CheckTrue(line.empty() || line.rfind("  ", 0) == 0,
+                "non-empty wrapped line starts with 2-space indent");
       ls = nl + 1;
     }
-    return out;
   };
-  const std::string nl_out = check_wrap(
-      "embedded newline terminates",
+  const std::string nl_out = enzo::hydro::wrap_indented(
       "First paragraph line one.\nSecond paragraph line two.\n\nThird line after blank.");
-  CheckTrue(nl_out.find("  First paragraph line one.\n  Second paragraph line two.\n") !=
-                std::string::npos,
-            "embedded newline splits onto indented lines");
+  check_wrapped_lines(nl_out);
+  CheckTrue(nl_out ==
+                "  First paragraph line one.\n"
+                "  Second paragraph line two.\n"
+                "\n"
+                "  Third line after blank.\n",
+            "embedded newlines split onto indented lines and blank lines survive");
   const std::string long_tok(120, 'x');
-  const std::string tok_out =
-      check_wrap("long token terminates", long_tok + " trailing short words.");
-  CheckTrue(tok_out.find("  " + long_tok + "\n") != std::string::npos,
+  const std::string tok_out = enzo::hydro::wrap_indented(long_tok + " trailing short words.");
+  check_wrapped_lines(tok_out);
+  CheckTrue(tok_out == "  " + long_tok + "\n  trailing short words.\n",
             "long unspaced token emitted on its own indented line without infinite loop");
+  const std::string tok_nl_out = enzo::hydro::wrap_indented(long_tok + "\n\nAfter blank.");
+  check_wrapped_lines(tok_nl_out);
+  CheckTrue(tok_nl_out == "  " + long_tok + "\n\n  After blank.\n",
+            "long unspaced token before double newline preserves exactly one blank line");
 }
 
 void TestRkEqLayout() {

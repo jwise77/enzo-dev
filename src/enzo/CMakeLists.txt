@@ -209,7 +209,6 @@ if (ENZO_UNITY_BUILD)
         FOF_sort_int.C
         CommunicationLoadBalanceGrids.C
         CommunicationLoadBalancePhotonGrids.C
-        CommunicationLoadBalanceRootGrids.C
         ComputePotentialFieldLevelZero.C
         ConstructFeedbackZone.C
         CopyZonesFromOldGrids.C

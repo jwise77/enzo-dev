@@ -931,7 +931,9 @@ void test_star_cache_and_sparse_counts() {
 
 void test_scoped_neighborhood_and_persistent() {
 #ifdef USE_MPI
+  enzo::mpi::set_epoch_validation_enabled(false);
   enzo::mpi::invalidate_level_neighborhood_plans(0);
+  enzo::mpi::reset_neighborhood_collective_checks();
   const std::vector<int> nbrs =
       (g_size > 1) ? std::vector<int>{(g_rank + 1) % g_size} : std::vector<int>{};
   const std::vector<int> recv_nbrs =
@@ -941,33 +943,139 @@ void test_scoped_neighborhood_and_persistent() {
                                             3};
   const enzo::mpi::NeighborhoodPlanKey k_l0_acc{enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel, 0,
                                                 3, 3};
+  const enzo::mpi::NeighborhoodPlanKey k_l1{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 1, 8,
+                                            3};
   const enzo::mpi::NeighborhoodPlanKey k_l2{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 2, 8,
                                             3};
 
   const std::uint64_t e0_before = enzo::mpi::level_topology_epoch(0);
+  const std::uint64_t e1_before = enzo::mpi::level_topology_epoch(1);
   const std::uint64_t e2_before = enzo::mpi::level_topology_epoch(2);
 
   const auto *p0 = enzo::mpi::get_or_build_collective_plan(k_l0, recv_nbrs, nbrs, MPI_COMM_WORLD);
   const auto *p0a =
       enzo::mpi::get_or_build_collective_plan(k_l0_acc, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  const auto *p1 = enzo::mpi::get_or_build_collective_plan(k_l1, recv_nbrs, nbrs, MPI_COMM_WORLD);
   const auto *p2 = enzo::mpi::get_or_build_collective_plan(k_l2, recv_nbrs, nbrs, MPI_COMM_WORLD);
-  check(p0 != nullptr && p0a != nullptr && p2 != nullptr, "all 3 plans built");
+  check(p0 != nullptr && p0a != nullptr && p1 != nullptr && p2 != nullptr, "all 4 plans built");
   check(p0 != p0a, "Baryon and Accel slots coexist independently");
-  check(enzo::mpi::neighborhood_plan_registry().size() == 3, "registry holds all 3 plans");
+  check(enzo::mpi::neighborhood_plan_registry().size() == 4, "registry holds all 4 plans");
 
-  // Cache hit at unchanged epoch bumps hit_count without rebuilding.
+  // Y-R2-2: Cache hit at unchanged epoch bumps hit_count without any collective check.
+  const std::uint64_t checks_after_build = enzo::mpi::neighborhood_collective_checks();
+  if (g_size > 1) {
+    check(checks_after_build == 4, "initial build of 4 plans issues exactly 4 collective checks");
+  }
   const auto *p0_hit =
       enzo::mpi::get_or_build_collective_plan(k_l0, recv_nbrs, nbrs, MPI_COMM_WORLD);
   check(p0_hit == p0 && p0->hit_count() >= 2, "epoch cache hit reuses L0 plan");
+  check(enzo::mpi::neighborhood_collective_checks() == checks_after_build,
+        "epoch fast-path lookup issues zero MPI_Allreduce checks");
 
-  // Scoped invalidation at level 2 keeps L0 baryon + accel cached, evicts L2.
+  // Y-R2-2: 10 repeated geometry-slot exchanges at fixed epoch issue zero MPI_Allreduce checks.
+  {
+    struct DummySpan {
+      int peer;
+      std::size_t offset;
+      std::size_t count;
+    };
+    const std::vector<DummySpan> send_sp =
+        (g_size > 1) ? std::vector<DummySpan>{{(g_rank + 1) % g_size, 0, 4}}
+                     : std::vector<DummySpan>{};
+    const std::vector<DummySpan> recv_sp =
+        (g_size > 1) ? std::vector<DummySpan>{{(g_rank + g_size - 1) % g_size, 0, 4}}
+                     : std::vector<DummySpan>{};
+    const std::uint64_t checks_before_10 = enzo::mpi::neighborhood_collective_checks();
+    for (int iter = 0; iter < 10; ++iter) {
+      std::vector<int> sbuf(4, g_rank * 100 + iter), rbuf(4, -1);
+      std::vector<MPI_Request> reqs;
+      enzo::mpi::exchange_peer_spans_collective_async(k_l0, sbuf.data(), send_sp, rbuf.data(),
+                                                      recv_sp, MPI_INT, 770 + iter, MPI_COMM_WORLD,
+                                                      reqs);
+      if (!reqs.empty()) {
+        MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+      }
+      if (g_size > 1) {
+        const int src = (g_rank + g_size - 1) % g_size;
+        for (int i = 0; i < 4; ++i) {
+          check(rbuf[i] == src * 100 + iter, "geometry-slot fast-path exchange payload matches");
+        }
+      }
+    }
+    check(enzo::mpi::neighborhood_collective_checks() == checks_before_10,
+          "10 repeated geometry-slot exchanges issue zero MPI_Allreduce checks");
+  }
+
+  // Y-R2-2: Scoped invalidation at level 2 keeps L0 and L1 untouched (0 rebuilds), rebuilds L2 once.
   enzo::mpi::invalidate_level_neighborhood_plans(2);
   check(enzo::mpi::level_topology_epoch(0) == e0_before, "L0 epoch preserved");
+  check(enzo::mpi::level_topology_epoch(1) == e1_before, "L1 epoch preserved");
   check(enzo::mpi::level_topology_epoch(2) == e2_before + 1, "L2 epoch bumped");
-  check(enzo::mpi::neighborhood_plan_registry().size() == 2, "L2 evicted, L0 baryon+accel kept");
-  check(enzo::mpi::neighborhood_plan_registry().count(k_l0) == 1, "L0 baryon still present");
-  check(enzo::mpi::neighborhood_plan_registry().count(k_l0_acc) == 1, "L0 accel still present");
-  check(enzo::mpi::neighborhood_plan_registry().count(k_l2) == 0, "L2 plan evicted");
+  check(enzo::mpi::neighborhood_plan_registry().size() == 3, "L2 evicted, L0+L1 plans kept");
+  const std::uint64_t checks_before_reprobe = enzo::mpi::neighborhood_collective_checks();
+  const std::uint64_t l0_hits_before = p0->hit_count();
+  const std::uint64_t l1_hits_before = p1->hit_count();
+  const auto *p0_after =
+      enzo::mpi::get_or_build_collective_plan(k_l0, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  const auto *p1_after =
+      enzo::mpi::get_or_build_collective_plan(k_l1, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  check(p0_after == p0 && p0->hit_count() == l0_hits_before + 1, "L0 not rebuilt after L2 inv");
+  check(p1_after == p1 && p1->hit_count() == l1_hits_before + 1, "L1 not rebuilt after L2 inv");
+  check(enzo::mpi::neighborhood_collective_checks() == checks_before_reprobe,
+        "L0 and L1 hits after L2 invalidation issue zero collective checks");
+  const auto *p2_rebuilt =
+      enzo::mpi::get_or_build_collective_plan(k_l2, recv_nbrs, nbrs, MPI_COMM_WORLD);
+  check(p2_rebuilt != nullptr && p2_rebuilt->hit_count() == 1, "L2 rebuilt exactly once");
+  if (g_size > 1) {
+    check(enzo::mpi::neighborhood_collective_checks() == checks_before_reprobe + 1,
+          "L2 rebuild issues exactly one collective check");
+  }
+
+  // Y-R2-2: Two scope values at the same level coexist with distinct peer lists without rebuilds.
+  {
+    const enzo::mpi::NeighborhoodPlanKey k_scope0{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon,
+                                                  1, 8, 3, /*scope=*/0};
+    const enzo::mpi::NeighborhoodPlanKey k_scope64{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon,
+                                                   1, 8, 3, /*scope=*/64};
+    const std::vector<int> empty_peers;
+    const auto *ps64 = enzo::mpi::get_or_build_collective_plan(k_scope64, empty_peers, empty_peers,
+                                                               MPI_COMM_WORLD);
+    check(ps64 != nullptr && ps64 != p1, "distinct scope token builds independent plan entry");
+    const std::uint64_t checks_before_scopes = enzo::mpi::neighborhood_collective_checks();
+    for (int iter = 0; iter < 4; ++iter) {
+      const auto *h0 =
+          enzo::mpi::get_or_build_collective_plan(k_scope0, recv_nbrs, nbrs, MPI_COMM_WORLD);
+      const auto *h64 = enzo::mpi::get_or_build_collective_plan(k_scope64, empty_peers, empty_peers,
+                                                                MPI_COMM_WORLD);
+      check(h0 == p1 && h64 == ps64, "alternating StartGrid scopes coexist without thrashing");
+    }
+    check(enzo::mpi::neighborhood_collective_checks() == checks_before_scopes,
+          "alternating scopes at fixed epoch issue zero collective checks");
+  }
+
+  // Y-R2-2: With ENZO_MPI_EPOCH_VALIDATE on, changing dst_peers on one rank without bumping the
+  // epoch causes ALL ranks to throw symmetrically.
+  if (g_size > 1) {
+    const enzo::mpi::NeighborhoodPlanKey k_val{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 3,
+                                               8, 3, 0};
+    const auto *pv =
+        enzo::mpi::get_or_build_collective_plan(k_val, recv_nbrs, nbrs, MPI_COMM_WORLD);
+    check(pv != nullptr, "validation baseline plan built");
+    enzo::mpi::set_epoch_validation_enabled(true);
+    const std::vector<int> drifted_dst = (g_rank == 0) ? std::vector<int>{} : nbrs;
+    int local_threw = 0;
+    try {
+      (void)enzo::mpi::get_or_build_collective_plan(k_val, recv_nbrs, drifted_dst, MPI_COMM_WORLD);
+    } catch (const EnzoFatalException &) {
+      local_threw = 1;
+    }
+    enzo::mpi::set_epoch_validation_enabled(false);
+    int min_threw = 0, max_threw = 0;
+    MPI_Allreduce(&local_threw, &min_threw, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_threw, &max_threw, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    check(min_threw == 1 && max_threw == 1,
+          "ENZO_MPI_EPOCH_VALIDATE throws symmetrically on all ranks when one rank drifts");
+  }
 
   // Selective persistent exchange reuse across 3 iterations.
   if (g_size > 1) {
@@ -1016,7 +1124,7 @@ void test_scoped_neighborhood_and_persistent() {
     enzo::mpi::invalidate_level_neighborhood_plans(0);
   }
 
-  // Node-leader reduction parity check (mirrors CommunicationLoadBalanceGrids Mode 2/3).
+  // Hierarchical node-leader reduction parity check (Topology::node_comm / node_leader_comm).
   const auto &topo = enzo::mpi::Topology::ensure_initialized();
   std::vector<int> lb_hier(static_cast<std::size_t>(g_size), -1);
   std::vector<int> lb_ref(static_cast<std::size_t>(g_size), -1);

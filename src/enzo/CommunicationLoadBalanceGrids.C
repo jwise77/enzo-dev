@@ -31,7 +31,6 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
-#include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 
 // Function prototypes
@@ -90,38 +89,11 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     NewProcessorNumber[i] = proc;
   }
 
-  // Mode 1: Load balance over all processors.  Mode 2/3: Load balance
-  // only within this MPI-3 shared-memory node communicator.
-  std::vector<int> local_ranks;
-  std::vector<std::uint8_t> is_local_rank(static_cast<std::size_t>(NumberOfProcessors), 0);
-  switch (LoadBalancing) {
-    case 2:
-    case 3: {
-      const auto &topo = enzo::mpi::Topology::ensure_initialized();
-      local_ranks = topo.node_global_ranks();
-      if (local_ranks.empty()) {
-        local_ranks.push_back(MyProcessorNumber);
-      }
-      for (int r : local_ranks) {
-        if (r >= 0 && r < NumberOfProcessors) {
-          is_local_rank[static_cast<std::size_t>(r)] = 1;
-        }
-      }
-      break;
-    }
-    default:
-      if (LoadBalancing != 1) {
-        if (debug)
-          enzo::print("Warning: unknown value for LoadBalancing.  Setting to 1.\n");
-        LoadBalancing = 1;
-      }
-      local_ranks.reserve(static_cast<std::size_t>(NumberOfProcessors));
-      for (i = 0; i < NumberOfProcessors; i++) {
-        local_ranks.push_back(i);
-        is_local_rank[static_cast<std::size_t>(i)] = 1;
-      }
-      break;
-  }  // ENDSWITCH LoadBalancing
+  /* Balance work across all processors (LoadBalancing == 1). */
+  if (LoadBalancing != 1) {
+    ENZO_VFAIL("CommunicationLoadBalanceGrids requires LoadBalancing == 1 (got {}).\n",
+               LoadBalancing);
+  }
 
   /* Transfer grids from heavily-loaded processors. */
 
@@ -134,21 +106,21 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
     MaxProc = -1;
     MinProc = -1;
 
-    for (int r : local_ranks) {
-      if (ProcessorComputeTime[r] > MaxVal) {
-        MaxVal = ProcessorComputeTime[r];
-        MaxProc = r;
+    for (i = 0; i < NumberOfProcessors; i++) {
+      if (ProcessorComputeTime[i] > MaxVal) {
+        MaxVal = ProcessorComputeTime[i];
+        MaxProc = i;
       }
     }
     MinVal = 1.001 * MaxVal;
-    for (int r : local_ranks) {
-      if (ProcessorComputeTime[r] < MinVal) {
-        MinVal = ProcessorComputeTime[r];
-        MinProc = r;
+    for (i = 0; i < NumberOfProcessors; i++) {
+      if (ProcessorComputeTime[i] < MinVal) {
+        MinVal = ProcessorComputeTime[i];
+        MinProc = i;
       }
     }
 
-    if ((MinProc == -1 || MaxProc == -1) && LoadBalancing == 1)
+    if (MinProc == -1 || MaxProc == -1)
       enzo::print(stderr,
                   "TERRIBLE ERROR [P{}]: CommunicationLoadBalance unable to find processors.\n",
                   MyProcessorNumber);
@@ -159,17 +131,8 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
       /* Find a grid to transfer. */
 
       for (i = 0; i < NumberOfGrids; i++) {
-        //proc = GridHierarchyPointer[i]->GridData->ReturnProcessorNumber();
         proc = NewProcessorNumber[i];
-        //	if (proc == MaxProc)
-        //	  printf("P%" ISYM " / N%" ISYM " :: grid %" ISYM " - work = %g, min = %g, max = %g\n",
-        //		 MyProcessorNumber, MyProcessorNumber/CoresPerNode,
-        //		 i, ComputeTime[i], MinVal, MaxVal);
         if (proc == MaxProc && ComputeTime[i] < 0.5 * (MaxVal - MinVal)) {
-          //	  printf("\t P%" ISYM " / N%" ISYM " :: moving grid %" ISYM " from %" ISYM " => %" ISYM "\n",
-          //		 MyProcessorNumber, MyProcessorNumber/CoresPerNode,
-          //		 i, MaxProc, MinProc);
-
           NewProcessorNumber[i] = MinProc;
           GridsMoved++;
 
@@ -209,42 +172,6 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   moving_pct += Real(GridsMoved) / NumberOfGrids;
 #endif /* MPI_INSTRUMENTATION */
 
-  /* If mode 2 or 3, gather all moves from other nodes.  Processor
-     numbers are only valid on the node.  Zero out other values and
-     collect from remote nodes. */
-
-  for (i = 0; i < NumberOfProcessors; i++) {
-    if ((LoadBalancing == 2 || LoadBalancing == 3) && !is_local_rank[static_cast<std::size_t>(i)]) {
-      ProcessorComputeTime[i] = 0;
-    }
-  }
-
-  if (LoadBalancing == 2 || LoadBalancing == 3) {
-    for (i = 0; i < NumberOfGrids; i++) {
-      const int np = NewProcessorNumber[i];
-      if (np < 0 || np >= NumberOfProcessors || !is_local_rank[static_cast<std::size_t>(np)]) {
-        NewProcessorNumber[i] = -1;
-      }
-    }  // ENDFOR
-
-#ifdef USE_MPI
-    // Mode 2/3 decisions are node-local (remote-node entries are -1).
-    // On a single node, zero MPI communication is needed; across multiple
-    // nodes, reduce only across node leaders and broadcast inside each node.
-    const auto &topo = enzo::mpi::Topology::ensure_initialized();
-    if (topo.num_nodes() > 1) {
-      if (topo.node_rank() == 0 && topo.node_leader_comm() != MPI_COMM_NULL) {
-        MPI_Allreduce(MPI_IN_PLACE, NewProcessorNumber, NumberOfGrids, MPI_INT, MPI_MAX,
-                      topo.node_leader_comm());
-      }
-      if (topo.node_comm() != MPI_COMM_NULL && topo.node_size() > 1) {
-        MPI_Bcast(NewProcessorNumber, NumberOfGrids, MPI_INT, 0, topo.node_comm());
-      }
-    }
-#endif /* USE_MPI */
-
-  }  // ENDIF LoadBalancing == 2 || 3
-
   /* Now we know where the grids are going, transfer them. */
 
   /* Post receives */
@@ -283,14 +210,12 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
-  /* Check globally whether ANY grid across all ranks moved (before SetProcessorNumber). */
-  bool any_grid_moved = (GridsMoved > 0);
-  if (!any_grid_moved) {
-    for (i = 0; i < NumberOfGrids; i++) {
-      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
-        any_grid_moved = true;
-        break;
-      }
+  /* Check globally whether ANY grid across all ranks had a net move (before SetProcessorNumber). */
+  bool any_grid_moved = false;
+  for (i = 0; i < NumberOfGrids; i++) {
+    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+      any_grid_moved = true;
+      break;
     }
   }
 

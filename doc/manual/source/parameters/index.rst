@@ -1130,16 +1130,9 @@ Hierarchy Control Parameters
 ``LoadBalancing`` (external)
     Set to 0 to keep child grids on the same processor as their
     parents. Set to 1 to balance the work on one level over all
-    processors. Set to 2 or 3 to load balance the grids but keep them
-    on the same node. Option 2 assumes grouped scheduling, i.e. proc #
-    = (01234567) reside on node (00112233) if there are 4 nodes. Option
-    3 assumes round-robin scheduling (proc = (01234567) -> node =
-    (01230123)). Set to 4 for load balancing along a Hilbert
-    space-filling curve on each level. See :ref:`running_large_simulations`. Default: 1
-``LoadBalancingCycleSkip`` (external)
-    This sets how many cycles pass before we load balance the root
-    grids. Only works with LoadBalancing set to 2 or 3. NOT RECOMMENDED
-    for nested grid calculations. Default: 10
+    processors. Set to 4 for load balancing along a Hilbert
+    space-filling curve on each level. (Legacy node-local modes 2 and 3
+    have been removed.) See :ref:`running_large_simulations`. Default: 1
 ``LoadBalancingMinLevel`` (external)
     Load balance the grids in levels greater than this parameter.  Default: 0
 ``LoadBalancingMaxLevel`` (external)

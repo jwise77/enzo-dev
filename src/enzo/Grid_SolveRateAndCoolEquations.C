@@ -386,18 +386,18 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
                                        kphHMNum, kdissH2IINum);
 
-    int SNColourNum = -1, MetalNum = -1, MetalIaNum = -1, MetalIINum = -1, MBHColourNum = -1,
-        Galaxy1ColourNum = -1, Galaxy2ColourNum = -1;
-    if (g->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                                Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
+    enzo::ctx::ColourFieldIndices colours{};
+    if (g->IdentifyColourFields(colours.SNColour, colours.Metal, colours.MetalIa, colours.MetalII,
+                                colours.MBHColour, colours.Galaxy1Colour,
+                                colours.Galaxy2Colour) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyColourFields.");
     }
-    const int MetalFieldPresent = (MetalNum != -1 || SNColourNum != -1) ? TRUE : FALSE;
+    const int MetalFieldPresent = colours.has_metals() ? TRUE : FALSE;
     if (MetalCooling && MetalFieldPresent == FALSE) {
       if (debug)
         enzo::print(stderr, "Warning: No metal field found.  Turning OFF MetalCooling.\n");
       MetalCooling = FALSE;
-      MetalNum = -1;
+      colours.Metal = -1;
     }
 
     const Real HIShieldFactor =
@@ -429,8 +429,8 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     fidx.di = (MultiSpecies > 2) ? DINum : -1;
     fidx.dii = (MultiSpecies > 2) ? DIINum : -1;
     fidx.hdi = (MultiSpecies > 2) ? HDINum : -1;
-    fidx.metal = (MetalNum != -1) ? MetalNum : -1;
-    fidx.sn_colour = (SNColourNum != -1) ? SNColourNum : -1;
+    fidx.metal = (colours.Metal != -1) ? colours.Metal : -1;
+    fidx.sn_colour = (colours.SNColour != -1) ? colours.SNColour : -1;
     fidx.kphHI = addRT ? kphHINum : -1;
     fidx.kphHeI = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeINum : -1;
     fidx.kphHeII = (addRT && RadiativeTransferHydrogenOnly == FALSE) ? kphHeIINum : -1;

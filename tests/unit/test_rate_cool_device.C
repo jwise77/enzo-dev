@@ -519,12 +519,6 @@ void test_case6_compute_cooling_time() {
           if (idx == 0) {
             continue;
           }
-          const bool in_interior = (i >= NumberOfGhostZones && i < d0 - NumberOfGhostZones &&
-                                    j >= NumberOfGhostZones && j < d1 - NumberOfGhostZones &&
-                                    k >= NumberOfGhostZones && k < d2 - NumberOfGhostZones);
-          if (!in_interior) {
-            continue;
-          }
           const double vr = static_cast<double>(t_ref[idx]);
           const double vn = static_cast<double>(t_new[idx]);
           if (vr > 0.0 && vr < 1.0e15) {

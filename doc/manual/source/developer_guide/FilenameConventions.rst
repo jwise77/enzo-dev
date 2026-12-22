@@ -218,7 +218,6 @@ Communication methods
 	CommunicationInitialize.C
 	CommunicationLoadBalanceGrids.C
 	CommunicationLoadBalancePhotonGrids.C
-	CommunicationLoadBalanceRootGrids.C
 	CommunicationMergeStarParticle.C
 	CommunicationNonblockingRoutines.C
 	CommunicationParallelFFT.C
@@ -370,7 +369,6 @@ Hierarchy methods
 	HilbertCurve3D.C
 	LoadBalanceHilbertCurve.C
 	LoadBalanceHilbertCurveRootGrids.C
-	LoadBalanceSimulatedAnnealing.C
 	TransposeRegionOverlap.C
 	UpdateFromFinerGrids.C
 	

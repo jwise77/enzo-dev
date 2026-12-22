@@ -160,25 +160,14 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
 
     if (ResetLoadBalancing) {
       if (GridID <= NumberOfRootGrids) {
-        if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1) {
-          Task = (GridID - 1) * NumberOfProcessors / (PreviousMaxTask + 1);
-        } else {
-          Task = (GridID - 1) % NumberOfProcessors;
-        }
+        Task = (GridID - 1) % NumberOfProcessors;
       } else {
         Task = ParentGrid->GridData->ReturnProcessorNumber();
       }
     }
 
-    // Assign tasks in a round-robin fashion if we're increasing the
-    // processor count, but processors are grouped together
-    // (0000111122223333).  Only used if LoadBalancing == 2.
-    if (LoadBalancing == 2 && PreviousMaxTask < NumberOfProcessors - 1)
-      Task = Task * NumberOfProcessors / (PreviousMaxTask + 1);
-
-    // If provided load balancing of root grids based on subgrids, use
-    // these instead.
-    if (LoadBalancing > 1 && RootGridProcessors != NULL) {
+    // If provided Hilbert-curve load balancing of root grids, use these instead.
+    if (LoadBalancing == 4 && RootGridProcessors != NULL) {
       if (GridID <= NumberOfRootGrids) {
         Task = RootGridProcessors[GridID - 1];
       } else if (StaticRefineRegionLevel[0] == INT_UNDEFINED) {
