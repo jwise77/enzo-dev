@@ -932,9 +932,9 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Sum particle mass flagging fields into ProcessorNumber if particles
    aren't local. */
 
-  int SetParticleMassFlaggingField(int StartProc = 0, int EndProc = 0, int level = -1,
-                                   int ParticleMassMethod = -1, int MustRefineMethod = -1,
-                                   int *SendProcs = NULL, int NumberOfSends = 0);
+  int SetParticleMassFlaggingField(int level = -1, int ParticleMassMethod = -1,
+                                   int MustRefineMethod = -1, int *SendProcs = NULL,
+                                   int NumberOfSends = 0);
   int CollectParticleMassFlaggingField(void);
   void ClearParticleMassFlaggingField(void);
 

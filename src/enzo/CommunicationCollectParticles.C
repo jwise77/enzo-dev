@@ -71,8 +71,6 @@ int CommunicationShareActiveParticles(int *NumberToMove,
                                       int NumTargetGrids = 0);
 
 #define NO_DEBUG_CCP
-#define GRIDS_PER_LOOP 100000
-#define PARTICLES_PER_LOOP 100000000
 
 thread_local std::vector<int> *g_tsp_subgrid_cache = NULL;
 thread_local bool g_tsp_reuse_cache = false;
@@ -676,220 +674,189 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
      the right processor. */
 
   if ((CollectMode == SIBLINGS_ONLY || CollectMode == ALLGRIDS) && NumberOfProcessors > 1) {
-    int StartGrid, EndGrid, StartNum, TotalNumberToMove;
-    int TotalStarsToMove;
+    int StartNum = 0;
+    int TotalNumberToMove = 0;
+    int TotalStarsToMove = 0;
 #ifdef DEBUG_CCP
-    int TotalActiveParticlesToMove, AllMovedParticles;
+    int TotalActiveParticlesToMove = 0, AllMovedParticles = 0;
 #ifdef USE_MPI
-    int AllMovedStars, AllMovedActiveParticles;
+    int AllMovedStars = 0, AllMovedActiveParticles = 0;
 #endif
 #endif
-    StartGrid = 0;
-    EndGrid = 0;
-    //for (StartGrid = 0; StartGrid < NumberOfGrids; StartGrid += GRIDS_PER_LOOP) {
-    while (EndGrid < NumberOfGrids) {
-      // Make a cumulative sum of particles until we're above
-      // PARTICLES_PER_LOOP, then the EndGrid will be the minimum grid
-      // number on all processors.  Remember that NumberOfParticles is
-      // still the number of particles stored on this processor
-      // because we're going to collect all of the particles onto the
-      // host processor in this routine.
 
-      StartGrid = EndGrid;
-      TotalNumberToMove = 0;
-      while (TotalNumberToMove < PARTICLES_PER_LOOP && EndGrid < NumberOfGrids) {
-        if (GridHierarchyPointer[EndGrid]->GridData->ReturnProcessorNumber() != MyProcessorNumber)
-          TotalNumberToMove += GridHierarchyPointer[EndGrid]->GridData->ReturnNumberOfParticles();
-        EndGrid++;
+    /* Count particles and stars to move across all grids in one pass */
+
+    for (i = 0; i < NumberOfGrids; i++)
+      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+        TotalNumberToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles();
+        TotalStarsToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfStars();
+#ifdef DEBUG_CCP
+        TotalActiveParticlesToMove +=
+            GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles();
+#endif
       }
 
+#ifdef DEBUG_CCP
+    AllMovedParticles = TotalNumberToMove;
 #ifdef USE_MPI
-      CommunicationAllReduceValues(&EndGrid, 1, MPI_MIN);
+    AllMovedStars = TotalStarsToMove;
+    AllMovedActiveParticles = TotalActiveParticlesToMove;
+    int ibuffer[3];
+    if (NumberOfProcessors > 1) {
+      ibuffer[0] = AllMovedParticles;
+      ibuffer[1] = AllMovedStars;
+      ibuffer[2] = AllMovedActiveParticles;
+      CommunicationAllReduceValues(ibuffer, 3, MPI_SUM);
+      AllMovedParticles = ibuffer[0];
+      AllMovedStars = ibuffer[1];
+      AllMovedActiveParticles = ibuffer[2];
+    }
 #endif
+    enzo::print(
+        "CCP[{}]: Collecting a total of {} ({} local) particles and {} active particles over "
+        "grids 0->{}.\n",
+        MyProcessorNumber, AllMovedParticles, TotalNumberToMove, TotalActiveParticlesToMove,
+        NumberOfGrids - 1);
 
-      /* Count particles and stars to move */
+    for (i = 0; i < NumberOfGrids; i++)
+      enzo::print("CCP[P{}BB]: grid {}, {} proc, {} particles, {} active particles\n",
+                  MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+#endif /* DEBUG_CCP */
 
-      TotalNumberToMove = 0;
-      TotalStarsToMove = 0;
-#ifdef DEBUG_CCP
-      TotalActiveParticlesToMove = 0;
-#endif
-      for (i = StartGrid; i < EndGrid; i++)
-        if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
-          TotalNumberToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles();
-          TotalStarsToMove += GridHierarchyPointer[i]->GridData->ReturnNumberOfStars();
-#ifdef DEBUG_CCP
-          TotalActiveParticlesToMove +=
-              GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles();
-#endif
+    /* Pack particles, stars, and active particles to move */
+
+    SendList = new particle_data[TotalNumberToMove];
+    StarSendList = new star_data[TotalStarsToMove];
+
+    for (i = 0; i < NumberOfProcessors; i++) {
+      NumberToMove[i] = 0;
+      StarsToMove[i] = 0;
+      APNumberToMove[i] = 0;
+    }
+
+    StartNum = 0;
+    for (j = 0; j < NumberOfGrids; j++)
+      GridHierarchyPointer[j]->GridData->CollectParticles(j, NumberToMove, StartNum, Zero, SendList,
+                                                          COPY_OUT);
+
+    if (MoveStars) {
+      StartNum = 0;
+      for (j = 0; j < NumberOfGrids; j++)
+        GridHierarchyPointer[j]->GridData->CollectStars(j, StarsToMove, StartNum, Zero,
+                                                        StarSendList, COPY_OUT);
+    }  // ENDIF MoveStars
+
+    StartNum = 0;
+    for (j = 0; j < NumberOfGrids; j++)
+      GridHierarchyPointer[j]->GridData->CollectActiveParticles(j, APNumberToMove, StartNum, Zero,
+                                                                APSendList, COPY_OUT);
+
+    /* Share the particle move list */
+
+    NumberOfReceives = 0;
+    StarNumberOfReceives = 0;
+    APNumberOfReceives = 0;
+    CommunicationShareParticles(NumberToMove, SendList, NumberOfReceives, SharedList);
+    if (MoveStars)
+      CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
+    CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives, APSharedList,
+                                      GridHierarchyPointer, NumberOfGrids);
+
+    /*******************************************************************/
+    /****************** Copy particles back to grids. ******************/
+    /*******************************************************************/
+
+    jstart = 0;
+    jend = 0;
+
+    // Copy shared particles to grids, if any
+    if (NumberOfReceives > 0)
+      for (j = 0; j < NumberOfGrids && jend < NumberOfReceives; j++) {
+        while (SharedList[jend].grid <= j) {
+          jend++;
+          if (jend == NumberOfReceives)
+            break;
         }
 
-#ifdef DEBUG_CCP
-      AllMovedParticles = TotalNumberToMove;
-#ifdef USE_MPI
-      AllMovedStars = TotalStarsToMove;
-      AllMovedActiveParticles = TotalActiveParticlesToMove;
-      int ibuffer[3];
-      if (NumberOfProcessors > 1) {
-        ibuffer[0] = AllMovedParticles;
-        ibuffer[1] = AllMovedStars;
-        ibuffer[2] = AllMovedActiveParticles;
-        CommunicationAllReduceValues(ibuffer, 3, MPI_SUM);
-        AllMovedParticles = ibuffer[0];
-        AllMovedStars = ibuffer[1];
-        AllMovedActiveParticles = ibuffer[2];
-      }
-#endif
-      enzo::print(
-          "CCP[{}]: Collecting a total of {} ({} local) particles and {} active particles over "
-          "grids {}->{}.\n",
-          MyProcessorNumber, AllMovedParticles, TotalNumberToMove, TotalActiveParticlesToMove,
-          StartGrid, EndGrid - 1);
+        GridHierarchyPointer[j]->GridData->CollectParticles(j, NumberToMove, jstart, jend,
+                                                            SharedList, COPY_IN);
 
-      for (i = StartGrid; i < EndGrid; i++)
-        enzo::print("CCP[P{}BB]: grid {}, {} proc, {} particles, {} active particles\n",
-                    MyProcessorNumber, i,
-                    GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
-#endif /* DEBUG_CCP */
-
-      /* Count the number of particles needed to move */
-
-      SendList = new particle_data[TotalNumberToMove];
-      StarSendList = new star_data[TotalStarsToMove];
-
-      for (i = 0; i < NumberOfProcessors; i++) {
-        NumberToMove[i] = 0;
-        StarsToMove[i] = 0;
-        APNumberToMove[i] = 0;
-      }
-
-      StartNum = 0;
-      for (j = StartGrid; j < EndGrid; j++)
-        GridHierarchyPointer[j]->GridData->CollectParticles(j, NumberToMove, StartNum, Zero,
-                                                            SendList, COPY_OUT);
-
-      if (MoveStars) {
-        StartNum = 0;
-        for (j = StartGrid; j < EndGrid; j++)
-          GridHierarchyPointer[j]->GridData->CollectStars(j, StarsToMove, StartNum, Zero,
-                                                          StarSendList, COPY_OUT);
-      }  // ENDIF MoveStars
-
-      StartNum = 0;
-      for (j = StartGrid; j < EndGrid; j++)
-        GridHierarchyPointer[j]->GridData->CollectActiveParticles(j, APNumberToMove, StartNum, Zero,
-                                                                  APSendList, COPY_OUT);
-
-      /* Share the particle move list */
-
-      NumberOfReceives = 0;
-      StarNumberOfReceives = 0;
-      APNumberOfReceives = 0;
-      CommunicationShareParticles(NumberToMove, SendList, NumberOfReceives, SharedList);
-      if (MoveStars)
-        CommunicationShareStars(StarsToMove, StarSendList, StarNumberOfReceives, StarSharedList);
-      CommunicationShareActiveParticles(APNumberToMove, APSendList, APNumberOfReceives,
-                                        APSharedList, GridHierarchyPointer, NumberOfGrids);
-      /*******************************************************************/
-      /****************** Copy particles back to grids. ******************/
-      /*******************************************************************/
-
-      jstart = 0;
-      jend = 0;
-
-      // Copy shared particles to grids, if any
-      if (NumberOfReceives > 0)
-        for (j = StartGrid; j < EndGrid && jend < NumberOfReceives; j++) {
-          while (SharedList[jend].grid <= j) {
-            jend++;
-            if (jend == NumberOfReceives)
-              break;
-          }
-
-          GridHierarchyPointer[j]->GridData->CollectParticles(j, NumberToMove, jstart, jend,
-                                                              SharedList, COPY_IN);
-
-          jstart = jend;
-        }  // ENDFOR grids
+        jstart = jend;
+      }  // ENDFOR grids
 
 #ifdef DEBUG_CCP
-      for (i = StartGrid; i < EndGrid; i++)
-        enzo::print("CCP[P{}CC]: grid {}, {} proc, {} particles, {} active particles\n",
-                    MyProcessorNumber, i,
-                    GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+    for (i = 0; i < NumberOfGrids; i++)
+      enzo::print("CCP[P{}CC]: grid {}, {} proc, {} particles, {} active particles\n",
+                  MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
-      /*******************************************************************/
-      /******************** Copy stars back to grids. ********************/
-      /*******************************************************************/
+    /*******************************************************************/
+    /******************** Copy stars back to grids. ********************/
+    /*******************************************************************/
 
-      jstart = 0;
-      jend = 0;
+    jstart = 0;
+    jend = 0;
 
-      if (MoveStars) {
-        // Copy shared stars to grids, if any
-        if (StarNumberOfReceives > 0)
-          for (j = StartGrid; j < EndGrid && jend < StarNumberOfReceives; j++) {
-            while (StarSharedList[jend].grid <= j) {
-              jend++;
-              if (jend == StarNumberOfReceives)
-                break;
-            }
-
-            GridHierarchyPointer[j]->GridData->CollectStars(j, StarsToMove, jstart, jend,
-                                                            StarSharedList, COPY_IN);
-
-            jstart = jend;
-          }  // ENDFOR grids
-
-      }  // ENDIF MoveStars
-
-      /*******************************************************************/
-      /************* Copy active particles back to grids. ****************/
-      /*******************************************************************/
-
-      jstart = 0;
-      jend = 0;
-
+    if (MoveStars) {
       // Copy shared stars to grids, if any
-      if (APNumberOfReceives > 0)
-        for (j = StartGrid; j < EndGrid && jend < APNumberOfReceives; j++) {
-          while (APSharedList[jend]->ReturnGridID() <= j) {
+      if (StarNumberOfReceives > 0)
+        for (j = 0; j < NumberOfGrids && jend < StarNumberOfReceives; j++) {
+          while (StarSharedList[jend].grid <= j) {
             jend++;
-            if (jend == APNumberOfReceives)
+            if (jend == StarNumberOfReceives)
               break;
           }
 
-          GridHierarchyPointer[j]->GridData->CollectActiveParticles(j, APNumberToMove, jstart, jend,
-                                                                    APSharedList, COPY_IN);
+          GridHierarchyPointer[j]->GridData->CollectStars(j, StarsToMove, jstart, jend,
+                                                          StarSharedList, COPY_IN);
 
           jstart = jend;
         }  // ENDFOR grids
 
+    }  // ENDIF MoveStars
+
+    /*******************************************************************/
+    /************* Copy active particles back to grids. ****************/
+    /*******************************************************************/
+
+    jstart = 0;
+    jend = 0;
+
+    if (APNumberOfReceives > 0)
+      for (j = 0; j < NumberOfGrids && jend < APNumberOfReceives; j++) {
+        while (APSharedList[jend]->ReturnGridID() <= j) {
+          jend++;
+          if (jend == APNumberOfReceives)
+            break;
+        }
+
+        GridHierarchyPointer[j]->GridData->CollectActiveParticles(j, APNumberToMove, jstart, jend,
+                                                                  APSharedList, COPY_IN);
+
+        jstart = jend;
+      }  // ENDFOR grids
+
 #ifdef DEBUG_CCP
-      for (i = StartGrid; i < EndGrid; i++)
-        enzo::print("CCP[P{}DD]: grid {}, {} proc, {} particles, {} active particles\n",
-                    MyProcessorNumber, i,
-                    GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
-                    GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
+    for (i = 0; i < NumberOfGrids; i++)
+      enzo::print("CCP[P{}DD]: grid {}, {} proc, {} particles, {} active particles\n",
+                  MyProcessorNumber, i, GridHierarchyPointer[i]->GridData->ReturnProcessorNumber(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfParticles(),
+                  GridHierarchyPointer[i]->GridData->ReturnNumberOfActiveParticles());
 #endif /* DEBUG_CCP */
 
-      /* Cleanup. */
+    /* Cleanup. */
 
-      if (SendList != SharedList)
-        delete[] SendList;
-      delete[] SharedList;
+    if (SendList != SharedList)
+      delete[] SendList;
+    delete[] SharedList;
 
-      if (StarSendList != StarSharedList)
-        delete[] StarSendList;
-      delete[] StarSharedList;
-
-    }  // ENDFOR grid batches
+    if (StarSendList != StarSharedList)
+      delete[] StarSendList;
+    delete[] StarSharedList;
 
     /************************************************************************
        If the particles and stars are only on the grid's host

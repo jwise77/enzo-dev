@@ -38,9 +38,8 @@ extern Real DepositParticleMaximumParticleMass;
 #pragma omp threadprivate(DepositParticleMaximumParticleMass)
 #endif
 
-int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
-                                       int ParticleMassMethod, int MustRefineMethod, int *SendProcs,
-                                       int NumberOfSends) {
+int grid::SetParticleMassFlaggingField(int level, int ParticleMassMethod, int MustRefineMethod,
+                                       int *SendProcs, int NumberOfSends) {
   //printf("grid::SetParticleMassFlaggingField called \n");
   bool and_flag;
 
@@ -77,21 +76,9 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
     int NumberOfFlaggedCells;
     bool KeepFlaggingField;
 
-    /* Calculate the flagging field only if 
-       1) this grid belongs to this grid and it's the first pass, or
-       2) this grid isn't local and this processor is between StartProc 
-          and EndProc
-    */
-
-    // If local, this is already calculated on the first pass
-    if (MyProcessorNumber == ProcessorNumber && StartProc > 0)
-      return SUCCESS;
-
-    // If not local, only calculate if the processor is within the
-    // given range and has particles.
+    // If not local, only calculate if this processor has particles to contribute.
     if (MyProcessorNumber != ProcessorNumber &&
-        (MyProcessorNumber < StartProc || MyProcessorNumber >= EndProc ||
-         (NumberOfParticles == 0 && NumberOfActiveParticles == 0)))
+        (NumberOfParticles == 0 && NumberOfActiveParticles == 0))
       return SUCCESS;
 
     /***********************************************************************/
@@ -181,19 +168,15 @@ int grid::SetParticleMassFlaggingField(int StartProc, int EndProc, int level,
     Count = size;
     for (proc = 0; proc < NumberOfSends; proc++) {
       Source = SendProcs[proc];
-
-      if (Source >= StartProc && Source < EndProc) {
-        buffer = new Real[size];
-        MPI_Request req = MPI_REQUEST_NULL;
-        MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, &req);
-        grid *self = this;
-        enzo::mpi::post_grid_receive(req, enzo::mpi::SendRecvSlab::from_typed(buffer), self,
-                                     nullptr, 13, /*parallel_safe=*/true,
-                                     [self](fluxes **[], int[], TopGridData *) -> int {
-                                       return self->SetParticleMassFlaggingField();
-                                     });
-      }  // ENDIF inside processor range
-
+      buffer = new Real[size];
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Irecv(buffer, Count, DataType, Source, MPI_SENDPMFLAG_TAG, MPI_COMM_WORLD, &req);
+      grid *self = this;
+      enzo::mpi::post_grid_receive(req, enzo::mpi::SendRecvSlab::from_typed(buffer), self, nullptr,
+                                   13, /*parallel_safe=*/true,
+                                   [self](fluxes **[], int[], TopGridData *) -> int {
+                                     return self->SetParticleMassFlaggingField();
+                                   });
     }  // ENDFOR processors
 
   }  // ENDIF post receive

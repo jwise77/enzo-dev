@@ -51,7 +51,6 @@ void fpcol(Real *x, int n, int m, FILE *fptr);
 #define FUZZY_BOUNDARY 0.1
 #define FUZZY_ITERATIONS 10
 #define NO_SYNC_TIMING
-#define GRIDS_PER_LOOP 10000
 
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                             int MoveParticles) {
@@ -302,25 +301,16 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
   CommunicationBroadcastValues(NewProcessorNumber, NumberOfGrids, ROOT_PROCESSOR);
 
-  /* Now we know where the grids are going, move them! */
+  /* Now we know where the grids are going, move them in one pass! */
 
   int GridsMoved = 0;
-  int StartGrid = 0, EndGrid = 1;
-  int nGrids;
-
-  while (StartGrid < NumberOfGrids) {
-    nGrids = 0;
-    i = StartGrid;
-    while (nGrids < GRIDS_PER_LOOP && i < NumberOfGrids) {
-      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i])
-        nGrids++;
-      i++;
+  for (i = 0; i < NumberOfGrids; i++) {
+    if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+      GridsMoved++;
     }
-    EndGrid = i;
+  }
 
-    if (nGrids == 0)
-      break;
-
+  if (GridsMoved > 0) {
     /* Split into two stages: fields then particles+ */
 
     /************************************************/
@@ -330,12 +320,12 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     /* Post receives */
 
     CommunicationReceiveIndex = 0;
-    std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(EndGrid - StartGrid), 0);
+    std::vector<std::uint8_t> appended_forcing(static_cast<std::size_t>(NumberOfGrids), 0);
     if (RandomForcing) {  //AK
-      for (i = StartGrid; i < EndGrid; i++) {
+      for (i = 0; i < NumberOfGrids; i++) {
         if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
           GridHierarchyPointer[i]->GridData->AppendForcingToBaryonFields();
-          appended_forcing[static_cast<std::size_t>(i - StartGrid)] = 1;
+          appended_forcing[static_cast<std::size_t>(i)] = 1;
         }
       }
     }
@@ -343,17 +333,16 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    for (i = StartGrid; i < EndGrid; i++)
+    for (i = 0; i < NumberOfGrids; i++)
       if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
         GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
-        GridsMoved++;
       }
 
     /* Send grids */
 
     CommunicationDirection = COMMUNICATION_SEND;
 
-    for (i = StartGrid; i < EndGrid; i++)
+    for (i = 0; i < NumberOfGrids; i++)
       if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
         GridHierarchyPointer[i]->GridData->CommunicationMoveGrid1(NewProcessorNumber[i]);
       }
@@ -364,7 +353,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
     CommunicationBufferPurge();
 
-    if (debug && GridsMoved > 0) {
+    if (debug) {
       tt1 = ReturnWallTime();
       enzo::print(
           "LoadBalance[fields]: Number of grids moved = {} out of {} ({:g} seconds elapsed)\n",
@@ -381,7 +370,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
     CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 
-    for (i = StartGrid; i < EndGrid; i++)
+    for (i = 0; i < NumberOfGrids; i++)
       if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
         GridHierarchyPointer[i]->GridData->CommunicationMoveGrid2(NewProcessorNumber[i],
                                                                   MoveParticles);
@@ -391,7 +380,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
     CommunicationDirection = COMMUNICATION_SEND;
 
-    for (i = StartGrid; i < EndGrid; i++)
+    for (i = 0; i < NumberOfGrids; i++)
       if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
         GridHierarchyPointer[i]->GridData->CommunicationMoveGrid2(NewProcessorNumber[i],
                                                                   MoveParticles);
@@ -405,14 +394,12 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
     /* Update processor numbers */
 
-    for (i = StartGrid; i < EndGrid; i++) {
+    for (i = 0; i < NumberOfGrids; i++) {
       GridHierarchyPointer[i]->GridData->SetProcessorNumber(NewProcessorNumber[i]);
-      if (appended_forcing[static_cast<std::size_t>(i - StartGrid)])  //AK
+      if (appended_forcing[static_cast<std::size_t>(i)])  //AK
         GridHierarchyPointer[i]->GridData->RemoveForcingFromBaryonFields();
     }
-
-    StartGrid = EndGrid;
-  }  // ENDWHILE
+  }
 
 #ifdef SYNC_TIMING
   CommunicationBarrier();
