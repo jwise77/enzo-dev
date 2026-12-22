@@ -374,7 +374,6 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
       FLOAT CellVolume = 1, BoxSize = 1, DensityConversion = 1, VelocityConversion = 1;
       FLOAT a = 1, dadt;
       FLOAT delx, dely, delz, velx, vely, velz;
-      const double sigma_SB = 5.67e-5;
 
       if (ComovingCoordinates) {
         CosmologyComputeExpansionFactor(time, &a, &dadt);
@@ -460,9 +459,9 @@ int Star::CalculateMassAccretion(Real &BondiRadius, Real &density) {
       // mdot = 3pi*alpha * c_s^2 * Sigma / Omega
       //      = 3^(4/3)/4^(1/3) * pi * (3*kboltz/mh)^(4/3) * (3*kappa/(16*sigma_SB*G))^(1/3) * alpha^(4/3) *
       //        M^(-1/3) * Sigma^(5/3) * R * lambda^(-4/3)
-      mdot = enzo::pow(3.0, 4.0 / 3.0) / enzo::pow(4.0, 1.0 / 3.0) * PI / SolarMass *
+      mdot = enzo::pow(3.0, 4.0 / 3.0) / enzo::pow(4.0, 1.0 / 3.0) * enzo::phys::pi / SolarMass *
              enzo::pow(3.0 * kboltz / mh, 4.0 / 3.0) *
-             enzo::pow(3.0 * kappa / 16.0 / sigma_SB / GravConst, 1.0 / 3.0) *
+             enzo::pow(3.0 * kappa / 16.0 / enzo::phys::sigma_sb / GravConst, 1.0 / 3.0) *
              enzo::pow(alpha, 4.0 / 3.0) * enzo::pow(old_mass * SolarMass, -1.0 / 3.0) *
              enzo::pow(density * DensityUnits * CurrentGrid->CellWidth[0][0] * LengthUnits,
                        5.0 / 3.0) *

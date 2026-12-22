@@ -339,7 +339,6 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
   Real mdot = 0.0;
   FLOAT CellVolume = 1;
   FLOAT delx, dely, delz, velx, vely, velz;
-  const double sigma_SB = 5.67e-5;
 
   for (int dim = 0; dim < MAX_DIMENSION; dim++) {
     igrid[dim] = (int)((pos[dim] - GridLeftEdge[dim]) / CellWidth[dim][0]);
@@ -431,9 +430,10 @@ Real grid::CenAccretionRate(Real density, FLOAT AccretionRadius, FLOAT *pos, Rea
   //      = 3^(4/3)/4^(1/3) * pi * (3*k_b/m_h)^(4/3) * (3*kappa/(16*sigma_SB*G))^(1/3) * alpha^(4/3) *
   //        M^(-1/3) * Sigma^(5/3) * R * lambda^(-4/3)
   /* This needs to be cgs now */
-  mdot = pow(3.0, 4.0 / 3.0) / pow(4.0, 1.0 / 3.0) * M_PI * pow(3.0 * kboltz / mh, 4.0 / 3.0) *
-         pow(3.0 * kappa / 16.0 / sigma_SB / GravConst, 1.0 / 3.0) * pow(alpha, 4.0 / 3.0) *
-         pow(mparticle * MassUnits, -1.0 / 3.0) *
+  mdot = pow(3.0, 4.0 / 3.0) / pow(4.0, 1.0 / 3.0) * enzo::phys::pi *
+         pow(3.0 * kboltz / mh, 4.0 / 3.0) *
+         pow(3.0 * kappa / 16.0 / enzo::phys::sigma_sb / GravConst, 1.0 / 3.0) *
+         pow(alpha, 4.0 / 3.0) * pow(mparticle * MassUnits, -1.0 / 3.0) *
          pow(density * DensityUnits * CellWidth[0][0] * LengthUnits, 5.0 / 3.0) * AccretionRadius *
          LengthUnits * pow(lambda, -4.0 / 3.0);
 

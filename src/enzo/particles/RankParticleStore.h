@@ -297,9 +297,12 @@ class RankParticleStore {
 
   void sync_num_attrs_host();
   void ensure_host_capacity(int needed);
+  void ensure_host_capacity_locked(int needed);
   void ensure_device_capacity();
   void ensure_device_capacity_locked();
   void ensure_accel_capacity_locked(bool include_pot, bool need_device);
+  void mark_deleted_slot_locked(int global_slot, const DeletedParticleRecordPOD *ledger_entry,
+                                bool track_count_delta);
   void require_level_on_device_locked(int level, enzo::target::AccessMode mode);
   void require_level_on_host_locked(int level, enzo::target::AccessMode mode);
   void require_accel_level_on_device_locked(int level, enzo::target::AccessMode mode);
@@ -367,6 +370,8 @@ class RankParticleStore {
   std::vector<GridParticleGeomPOD> grid_geom_;
 
   // Mutations, special-ID hash table, pending GPU mirrors, and deleted-particle graveyard.
+  // Lock hierarchy: mutation_mtx_ -> residency_mtx_ (never acquire mutation_mtx_ while holding
+  // residency_mtx_).
   mutable std::mutex residency_mtx_;
   mutable std::mutex mutation_mtx_;
   std::vector<StagedParticle> append_buffer_;

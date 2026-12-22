@@ -458,7 +458,7 @@ c           Case B recombination, assuming T = 10^4 K.
 
 c           In preparation for using upcoming fitting formulae,
 c           compute the current delay time in units of 10^7 yrs
-            td7 = (t-tcp(n))*t1/3.16d14
+            td7 = (t-tcp(n))*t1/(10.0_RKIND*Myr_s)
             td7p2 = td7*td7
             td7p4 = td7p2*td7p2
 
@@ -584,7 +584,8 @@ c           turn on 10 km/s wind outflows.
             if( soonestExplosion(n) .lt. 0) then
               coldWind=1
             endif
-            if( soonestExplosion(n)*t1/3.16d14 .gt. 2.20_RKIND) then
+            if( soonestExplosion(n)*t1/(10.0_RKIND*Myr_s) .gt.
+     &           2.20_RKIND) then
               coldWind=1
             endif
 

@@ -77,7 +77,8 @@ int ActiveParticleType_Kravtsov::EvaluateFormation(grid *thisgrid_orig,
   // calculate time constant for star formation.  This assumes that
   // the user input is in units of years
 
-  timeconstant = StarFormationTimeConstant * 3.156e7 / supp_data.TimeUnits;
+  timeconstant =
+      StarFormationTimeConstant * static_cast<Real>(enzo::phys::yr_s) / supp_data.TimeUnits;
 
   // for each zone, : "star" particle is created if the density
   // exceeds some threshold and this is the highest level of

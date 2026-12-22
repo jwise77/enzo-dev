@@ -2594,6 +2594,7 @@ iveParticles;
   void AllocateParticleAccelSlab(int count, bool include_pot = false, bool zero_init = false);
   void ReleaseParticleAccelSlab() noexcept;
   bool IsStoreBackedParticleAccelSlice() const noexcept { return ParticleAccelIsStoreSlice_; }
+  int GetParticleAccelNumComponents() const noexcept { return ParticleAccelNumComponents_; }
   void BindStoreParticleAccelSlice(int ncomp, Real *acc_ptrs[]) noexcept;
   bool IsSlabOwnedParticleAccelPtr(const Real *ptr) const noexcept {
     if (ParticleAccelIsStoreSlice_)
@@ -2672,6 +2673,8 @@ iveParticles;
                                                                      : FLOAT(0);
   }
   Real GetCourantSafetyNumber() const noexcept { return CourantSafetyNumber; }
+  int GetAccelerationHack() const noexcept { return AccelerationHack; }
+  void SetAccelerationHack(int val) noexcept { AccelerationHack = val; }
   Real *GetOldAccelSlabHost() const noexcept { return OldAccelSlab_; }
   int *GetFlaggingFieldHost() const noexcept { return FlaggingField; }
   FLOAT *GetParticlePositionHost(int dim) const noexcept {

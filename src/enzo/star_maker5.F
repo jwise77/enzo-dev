@@ -161,7 +161,7 @@ c         Don't consider this cell if it's not in the refinement region.
               endif
 
 c              Calculate star formation timescale
-              tstar = 31556926._RKIND*mintdyn*(d(i,j,k)*dble(d1)/
+              tstar = yr_s*mintdyn*(d(i,j,k)*dble(d1)/
      &             shdens)**(-0.5_RKIND)                        !Eq(21)
 
 

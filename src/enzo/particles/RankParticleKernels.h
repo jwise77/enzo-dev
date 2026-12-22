@@ -33,6 +33,9 @@ bool AdvanceRankParticlesLevel(HierarchyEntry *Grids[], int NumberOfGrids, int l
 bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int EndGrid, int level,
                                  FLOAT EvaluateTime);
 
+bool CanInterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
+                                                  int DiffType = 0);
+
 bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfGrids, int level,
                                                int DiffType = 0);
 

@@ -32,6 +32,7 @@
 
 #include "particles/RankParticleStore.h"
 
+#include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -557,6 +558,11 @@ void RankParticleStore::sync_num_attrs_host() {
 }
 
 void RankParticleStore::ensure_host_capacity(int needed) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  ensure_host_capacity_locked(needed);
+}
+
+void RankParticleStore::ensure_host_capacity_locked(int needed) {
   sync_num_attrs_host();
   if (needed <= capacity_) {
     return;
@@ -634,9 +640,24 @@ void RankParticleStore::ensure_host_capacity(int needed) {
     }
   }
 
-  // Rebind any already-registered local grid views so no pointer dangles after reallocation.
+  // Rebind any already-registered local grid views so no pointer dangles after reallocation,
+  // preserving existing store-backed ParticleAcceleration slice bindings on untouched levels.
   for (int g = 0; g < num_local_grids_; ++g) {
+    grid *gp = local_grids_[static_cast<std::size_t>(g)];
+    const bool keep_acc = (gp != nullptr && gp->IsStoreBackedParticleAccelSlice() &&
+                           accel_capacity_ > 0 && accel_num_comp_ > 0);
+    const int prev_ncomp = keep_acc ? std::min(gp->GetParticleAccelNumComponents(),
+                                               std::min(accel_num_comp_, MAX_DIMENSION + 1))
+                                    : 0;
     bind_single_grid_view(g);
+    if (keep_acc && prev_ncomp > 0) {
+      const int sb = gp->GetParticleSliceBegin();
+      Real *ptrs[MAX_DIMENSION + 1] = {nullptr};
+      for (int c = 0; c < prev_ncomp; ++c) {
+        ptrs[c] = (h_acc_[c] != nullptr) ? (h_acc_[c] + sb) : nullptr;
+      }
+      gp->BindStoreParticleAccelSlice(prev_ncomp, ptrs);
+    }
   }
 }
 
@@ -724,27 +745,41 @@ void RankParticleStore::ensure_device_capacity_locked() {
 
   if (dev_accel_capacity_ > 0 && accel_num_comp_ > 0) {
     int preserve_acc_end = 0;
+    bool any_acc_dev_valid = false;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       if (is_device_valid_state(accel_residency_[l])) {
+        any_acc_dev_valid = true;
         preserve_acc_end = std::max(preserve_acc_end, level_offsets_[l + 1]);
       }
     }
-    const std::size_t copy_acc_n = static_cast<std::size_t>(
-        std::min(preserve_acc_end, std::min(dev_accel_capacity_, num_particles_)));
-    for (int c = 0; c < accel_num_comp_; ++c) {
-      auto *new_d = static_cast<Real *>(enzo::device_pool::alloc_device_slab(new_real_bytes));
-      if (d_acc_[c] != nullptr && copy_acc_n > 0) {
-        enzo::device_pool::memcpy_d2d(new_d, d_acc_[c], copy_acc_n * sizeof(Real));
-      } else if (new_real_bytes > 0) {
-        enzo::device_pool::zero_device_slab(new_d, new_real_bytes);
+    if (any_acc_dev_valid) {
+      const std::size_t copy_acc_n = static_cast<std::size_t>(
+          std::min(preserve_acc_end, std::min(dev_accel_capacity_, num_particles_)));
+      for (int c = 0; c < accel_num_comp_; ++c) {
+        auto *new_d = static_cast<Real *>(enzo::device_pool::alloc_device_slab(new_real_bytes));
+        if (d_acc_[c] != nullptr && copy_acc_n > 0) {
+          enzo::device_pool::memcpy_d2d(new_d, d_acc_[c], copy_acc_n * sizeof(Real));
+        } else if (new_real_bytes > 0) {
+          enzo::device_pool::zero_device_slab(new_d, new_real_bytes);
+        }
+        if (d_acc_[c] != nullptr) {
+          enzo::device_pool::free_device_slab(d_acc_[c], d_acc_bytes_);
+        }
+        d_acc_[c] = new_d;
       }
-      if (d_acc_[c] != nullptr) {
-        enzo::device_pool::free_device_slab(d_acc_[c], d_acc_bytes_);
+      dev_accel_capacity_ = capacity_;
+      d_acc_bytes_ = new_real_bytes;
+    } else {
+      // Lazily release unused device acceleration slabs until ensure_accel_capacity(..., true).
+      for (int c = 0; c < 4; ++c) {
+        if (d_acc_[c] != nullptr) {
+          enzo::device_pool::free_device_slab(d_acc_[c], d_acc_bytes_);
+          d_acc_[c] = nullptr;
+        }
       }
-      d_acc_[c] = new_d;
+      dev_accel_capacity_ = 0;
+      d_acc_bytes_ = 0;
     }
-    dev_accel_capacity_ = capacity_;
-    d_acc_bytes_ = new_real_bytes;
   }
 
   dev_capacity_ = capacity_;
@@ -764,7 +799,7 @@ void RankParticleStore::ensure_accel_capacity_locked(bool include_pot, bool need
   const int want_comp = std::min(4, std::max(1, rank_ndim_) + (include_pot ? 1 : 0));
   const int target_cap = std::max(capacity_, std::max(num_particles_, 1));
   if (target_cap > capacity_) {
-    ensure_host_capacity(target_cap);
+    ensure_host_capacity_locked(target_cap);
   }
   const int cap = std::max(capacity_, 1);
   const std::size_t want_bytes =
@@ -787,8 +822,8 @@ void RankParticleStore::ensure_accel_capacity_locked(bool include_pot, bool need
         }
         if (h_acc_[c] != nullptr) {
           enzo::device_pool::free_host_slab(h_acc_[c], h_acc_bytes_);
-          host_reallocated = true;
         }
+        host_reallocated = true;
         h_acc_[c] = new_h;
       }
     }
@@ -838,7 +873,11 @@ void RankParticleStore::ensure_accel_capacity_locked(bool include_pot, bool need
       grid *gp = local_grids_[static_cast<std::size_t>(gi)];
       if (gp != nullptr && gp->IsStoreBackedParticleAccelSlice()) {
         const int sb = gp->GetParticleSliceBegin();
-        const int nc = std::min(accel_num_comp_, MAX_DIMENSION + 1);
+        const int nc = std::min(gp->GetParticleAccelNumComponents(),
+                                std::min(accel_num_comp_, MAX_DIMENSION + 1));
+        if (nc <= 0) {
+          continue;
+        }
         Real *ptrs[MAX_DIMENSION + 1] = {nullptr};
         for (int c = 0; c < nc; ++c) {
           ptrs[c] = (h_acc_[c] != nullptr) ? (h_acc_[c] + sb) : nullptr;
@@ -1063,7 +1102,8 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
   if (g == nullptr) {
     return;
   }
-  std::lock_guard<std::mutex> lock(residency_mtx_);
+  std::lock_guard<std::mutex> mut_lock(mutation_mtx_);
+  std::lock_guard<std::mutex> res_lock(residency_mtx_);
   const int idx = g->GetParticleStoreLocalGridIdx();
   if (idx >= 0 && idx < static_cast<int>(local_grids_.size()) &&
       local_grids_[static_cast<std::size_t>(idx)] == g) {
@@ -2032,7 +2072,13 @@ void RankParticleStore::prepare_device_append_buffer(int level, int min_extra_sl
                                                      DeviceAppendRecordPOD *&d_records_out,
                                                      std::int32_t *&d_count_out,
                                                      int &capacity_out) {
-  std::lock_guard<std::mutex> lock(residency_mtx_);
+  if (enzo_omp::in_parallel()) {
+    ENZO_FAIL(
+        "RankParticleStore::prepare_device_append_buffer cannot be called concurrently inside an "
+        "OpenMP parallel region.\n");
+  }
+  std::lock_guard<std::mutex> mut_lock(mutation_mtx_);
+  std::lock_guard<std::mutex> res_lock(residency_mtx_);
   sync_num_attrs_host();
   const bool want_dev_slab = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
   const auto grp = enzo::target::FieldGroupIndex::kParticles;
@@ -2150,20 +2196,17 @@ void RankParticleStore::record_deleted_particle(const DeletedParticleRecordPOD &
   deleted_ledger_.push_back(ledger_entry);
 }
 
-void RankParticleStore::mark_deleted_slot(int global_slot,
-                                          const DeletedParticleRecordPOD *ledger_entry,
-                                          bool track_count_delta) {
+void RankParticleStore::mark_deleted_slot_locked(int global_slot,
+                                                 const DeletedParticleRecordPOD *ledger_entry,
+                                                 bool track_count_delta) {
   if (global_slot < 0 || global_slot >= num_particles_) {
     return;
   }
-  const int lvl = static_cast<int>(h_level_[global_slot]);
-  require_level_on_host(lvl, enzo::target::AccessMode::kReadWrite);
-
-  std::lock_guard<std::mutex> lock(mutation_mtx_);
   const int old_type = h_type_[global_slot];
   if (old_type == kDeletedParticleType) {
     return;
   }
+  const int lvl = static_cast<int>(h_level_[global_slot]);
   const PINT old_id = h_id_[global_slot];
   if (old_id >= 0 && old_id != INT_UNDEFINED) {
     special_id_to_slot_.erase(old_id);
@@ -2185,6 +2228,19 @@ void RankParticleStore::mark_deleted_slot(int global_slot,
   if (ledger_entry != nullptr) {
     deleted_ledger_.push_back(*ledger_entry);
   }
+}
+
+void RankParticleStore::mark_deleted_slot(int global_slot,
+                                          const DeletedParticleRecordPOD *ledger_entry,
+                                          bool track_count_delta) {
+  if (global_slot < 0 || global_slot >= num_particles_) {
+    return;
+  }
+  const int lvl = static_cast<int>(h_level_[global_slot]);
+  require_level_on_host(lvl, enzo::target::AccessMode::kReadWrite);
+
+  std::lock_guard<std::mutex> lock(mutation_mtx_);
+  mark_deleted_slot_locked(global_slot, ledger_entry, track_count_delta);
 }
 
 bool RankParticleStore::delete_special_particle_by_id(PINT identifier,
@@ -2278,9 +2334,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
       for (int s = b; s < e; ++s) {
         if (h_type_[s] != kDeletedParticleType &&
             (h_mass_[s] == FLOAT_UNDEFINED || h_mass_[s] < Real(0))) {
-          mut_lock.unlock();
-          mark_deleted_slot(s, nullptr, false);
-          mut_lock.lock();
+          mark_deleted_slot_locked(s, nullptr, false);
         }
       }
     }
@@ -2302,8 +2356,11 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     return;
   }
 
-  for (int l = flush_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    accel_residency_[l] = enzo::target::Residency::kUnallocated;
+  {
+    std::lock_guard<std::mutex> res_lock(residency_mtx_);
+    for (int l = flush_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      accel_residency_[l] = enzo::target::Residency::kUnallocated;
+    }
   }
 
   // Zero-D2H-bounce discrete GPU splice path when suffix has appends, zero tombstones, and at
@@ -2453,20 +2510,23 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
                                     suf_sz * sizeof(std::int8_t), flush_lvl, grp);
     }
 
-    for (int rel = 0; rel <= suffix_grid_count; ++rel) {
-      grid_offsets_[static_cast<std::size_t>(first_grid + rel)] = new_suffix_offsets[rel];
+    {
+      std::lock_guard<std::mutex> res_lock(residency_mtx_);
+      for (int rel = 0; rel <= suffix_grid_count; ++rel) {
+        grid_offsets_[static_cast<std::size_t>(first_grid + rel)] = new_suffix_offsets[rel];
+      }
+      for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+        const int g_begin = level_first_grid_[lvl];
+        const int g_end = level_first_grid_[lvl + 1];
+        level_offsets_[lvl] = grid_offsets_[static_cast<std::size_t>(g_begin)];
+        const int lvl_end = grid_offsets_[static_cast<std::size_t>(g_end)];
+        level_residency_[lvl] = (lvl_end > level_offsets_[lvl])
+                                    ? enzo::target::Residency::kDeviceValid
+                                    : enzo::target::Residency::kUnallocated;
+      }
+      level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_total;
+      num_particles_ = new_total;
     }
-    for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
-      const int g_begin = level_first_grid_[lvl];
-      const int g_end = level_first_grid_[lvl + 1];
-      level_offsets_[lvl] = grid_offsets_[static_cast<std::size_t>(g_begin)];
-      const int lvl_end = grid_offsets_[static_cast<std::size_t>(g_end)];
-      level_residency_[lvl] = (lvl_end > level_offsets_[lvl])
-                                  ? enzo::target::Residency::kDeviceValid
-                                  : enzo::target::Residency::kUnallocated;
-    }
-    level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_total;
-    num_particles_ = new_total;
 
     if (flush_lvl == 0) {
       special_id_to_slot_.clear();
@@ -2561,6 +2621,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
 
   // Fast in-place compaction if total suffix size did not grow AND zero appends exist.
   if (total_appends == 0) {
+    std::lock_guard<std::mutex> res_lock(residency_mtx_);
     int dst = prefix_particles;
     for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       const int g_begin = level_first_grid_[lvl];
@@ -2627,11 +2688,13 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
     std::int8_t *tmp_lvl = scratch.alloc<std::int8_t>(suf_sz);
     int *new_suffix_offsets = scratch.alloc<int>(sg_sz + 1);
 
+    int *new_level_offsets = scratch.alloc<int>(MAX_DEPTH_OF_HIERARCHY + 1);
+    enzo::target::Residency new_level_res[MAX_DEPTH_OF_HIERARCHY] = {};
     int out = 0;
     for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       const int g_begin = level_first_grid_[lvl];
       const int g_end = level_first_grid_[lvl + 1];
-      level_offsets_[lvl] = prefix_particles + out;
+      new_level_offsets[lvl] = prefix_particles + out;
       for (int g = g_begin; g < g_end; ++g) {
         const int rel = g - first_grid;
         new_suffix_offsets[rel] = prefix_particles + out;
@@ -2678,35 +2741,43 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
           tmp_lvl[o] = static_cast<std::int8_t>(lvl);
         }
       }
-      level_residency_[lvl] =
-          ((prefix_particles + out) > level_offsets_[lvl])
+      new_level_res[lvl] =
+          ((prefix_particles + out) > new_level_offsets[lvl])
               ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
                                                          : enzo::target::Residency::kHostValid)
               : enzo::target::Residency::kUnallocated;
     }
     new_suffix_offsets[suffix_grid_count] = prefix_particles + out;
-    level_offsets_[MAX_DEPTH_OF_HIERARCHY] = prefix_particles + out;
+    new_level_offsets[MAX_DEPTH_OF_HIERARCHY] = prefix_particles + out;
 
-    if (out > 0) {
-      const std::size_t ncopy = static_cast<std::size_t>(out);
-      for (int d = 0; d < rank_ndim_; ++d) {
-        std::memcpy(h_pos_[d] + prefix_particles, tmp_pos[d], ncopy * sizeof(Coord));
-        std::memcpy(h_vel_[d] + prefix_particles, tmp_vel[d], ncopy * sizeof(Real));
+    {
+      std::lock_guard<std::mutex> res_lock(residency_mtx_);
+      if (out > 0) {
+        const std::size_t ncopy = static_cast<std::size_t>(out);
+        for (int d = 0; d < rank_ndim_; ++d) {
+          std::memcpy(h_pos_[d] + prefix_particles, tmp_pos[d], ncopy * sizeof(Coord));
+          std::memcpy(h_vel_[d] + prefix_particles, tmp_vel[d], ncopy * sizeof(Real));
+        }
+        std::memcpy(h_mass_ + prefix_particles, tmp_mass, ncopy * sizeof(Real));
+        std::memcpy(h_id_ + prefix_particles, tmp_id, ncopy * sizeof(PINT));
+        std::memcpy(h_type_ + prefix_particles, tmp_type, ncopy * sizeof(int));
+        for (int a = 0; a < num_attrs_; ++a) {
+          std::memcpy(h_attr_[a] + prefix_particles, tmp_attr[a], ncopy * sizeof(Real));
+        }
+        std::memcpy(h_local_grid_idx_ + prefix_particles, tmp_gidx, ncopy * sizeof(int));
+        std::memcpy(h_level_ + prefix_particles, tmp_lvl, ncopy * sizeof(std::int8_t));
       }
-      std::memcpy(h_mass_ + prefix_particles, tmp_mass, ncopy * sizeof(Real));
-      std::memcpy(h_id_ + prefix_particles, tmp_id, ncopy * sizeof(PINT));
-      std::memcpy(h_type_ + prefix_particles, tmp_type, ncopy * sizeof(int));
-      for (int a = 0; a < num_attrs_; ++a) {
-        std::memcpy(h_attr_[a] + prefix_particles, tmp_attr[a], ncopy * sizeof(Real));
-      }
-      std::memcpy(h_local_grid_idx_ + prefix_particles, tmp_gidx, ncopy * sizeof(int));
-      std::memcpy(h_level_ + prefix_particles, tmp_lvl, ncopy * sizeof(std::int8_t));
-    }
 
-    for (int rel = 0; rel <= suffix_grid_count; ++rel) {
-      grid_offsets_[static_cast<std::size_t>(first_grid + rel)] = new_suffix_offsets[rel];
+      for (int rel = 0; rel <= suffix_grid_count; ++rel) {
+        grid_offsets_[static_cast<std::size_t>(first_grid + rel)] = new_suffix_offsets[rel];
+      }
+      for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+        level_offsets_[lvl] = new_level_offsets[lvl];
+        level_residency_[lvl] = new_level_res[lvl];
+      }
+      level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_level_offsets[MAX_DEPTH_OF_HIERARCHY];
+      num_particles_ = prefix_particles + out;
     }
-    num_particles_ = prefix_particles + out;
   }
 
   // Refresh special-ID hash table entries for [prefix_particles, num_particles_).

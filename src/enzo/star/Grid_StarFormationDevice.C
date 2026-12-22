@@ -56,22 +56,35 @@ inline bool sf_cell_in_subgrids(std::int32_t i, std::int32_t j, std::int32_t k,
   return false;
 }
 
+inline void sf_velocity_diffs(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
+                              std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
+                              std::int16_t f_vy, std::int16_t f_vz, bool is_zeus, enzo::Real &dvx,
+                              enzo::Real &dvy, enzo::Real &dvz, enzo::Real &div) noexcept {
+  const std::int32_t off_y = dim0;
+  const std::int32_t off_z = dim0 * dim1;
+  const enzo::Real *f_vx_p = bslab + static_cast<std::int64_t>(f_vx) * fs;
+  const enzo::Real *f_vy_p = (f_vy >= 0) ? (bslab + static_cast<std::int64_t>(f_vy) * fs) : f_vx_p;
+  const enzo::Real *f_vz_p = (f_vz >= 0) ? (bslab + static_cast<std::int64_t>(f_vz) * fs) : f_vx_p;
+  if (is_zeus) {
+    dvx = f_vx_p[idx + 1] - f_vx_p[idx];
+    dvy = f_vy_p[idx + off_y] - f_vy_p[idx];
+    dvz = f_vz_p[idx + off_z] - f_vz_p[idx];
+  } else {
+    dvx = f_vx_p[idx + 1] - f_vx_p[idx - 1];
+    dvy = f_vy_p[idx + off_y] - f_vy_p[idx - off_y];
+    dvz = f_vz_p[idx + off_z] - f_vz_p[idx - off_z];
+  }
+  div = dvx + dvy + dvz;
+}
+
 inline bool sf_cell_converging(const enzo::Real *bslab, std::int64_t fs, std::int32_t idx,
                                std::int32_t dim0, std::int32_t dim1, std::int16_t f_vx,
                                std::int16_t f_vy, std::int16_t f_vz, bool is_zeus) noexcept {
   if (f_vx < 0 || f_vy < 0 || f_vz < 0) {
     return true;
   }
-  const std::int32_t off_y = dim0;
-  const std::int32_t off_z = dim0 * dim1;
-  const enzo::Real *f_vx_p = bslab + static_cast<std::int64_t>(f_vx) * fs;
-  const enzo::Real *f_vy_p = bslab + static_cast<std::int64_t>(f_vy) * fs;
-  const enzo::Real *f_vz_p = bslab + static_cast<std::int64_t>(f_vz) * fs;
-  const enzo::Real div =
-      is_zeus ? ((f_vx_p[idx + 1] - f_vx_p[idx]) + (f_vy_p[idx + off_y] - f_vy_p[idx]) +
-                 (f_vz_p[idx + off_z] - f_vz_p[idx]))
-              : ((f_vx_p[idx + 1] - f_vx_p[idx - 1]) + (f_vy_p[idx + off_y] - f_vy_p[idx - off_y]) +
-                 (f_vz_p[idx + off_z] - f_vz_p[idx - off_z]));
+  enzo::Real dvx = enzo::Real(0), dvy = enzo::Real(0), dvz = enzo::Real(0), div = enzo::Real(0);
+  sf_velocity_diffs(bslab, fs, idx, dim0, dim1, f_vx, f_vy, f_vz, is_zeus, dvx, dvy, dvz, div);
   return div < enzo::Real(0);
 }
 
@@ -285,18 +298,8 @@ inline void sf_eval_normal_star_formation_cell(
   enzo::Real dvz = enzo::Real(0);
   enzo::Real div = enzo::Real(0);
   if (prm.vel_div_crit == 1 || prm.self_bound_crit == 1) {
-    const std::int32_t off_y = prm.dim0;
-    const std::int32_t off_z = prm.dim0 * prm.dim1;
-    if (is_zeus) {
-      dvx = f_u[idx + 1] - f_u[idx];
-      dvy = f_v[idx + off_y] - f_v[idx];
-      dvz = f_w[idx + off_z] - f_w[idx];
-    } else {
-      dvx = f_u[idx + 1] - f_u[idx - 1];
-      dvy = f_v[idx + off_y] - f_v[idx - off_y];
-      dvz = f_w[idx + off_z] - f_w[idx - off_z];
-    }
-    div = dvx + dvy + dvz;
+    sf_velocity_diffs(bslab, fs, idx, prm.dim0, prm.dim1, prm.f_vx, prm.f_vy, prm.f_vz, is_zeus,
+                      dvx, dvy, dvz, div);
     if (prm.vel_div_crit == 1 && div >= enzo::Real(0)) {
       return;
     }
@@ -351,12 +354,16 @@ inline void sf_eval_normal_star_formation_cell(
         enzo::Real(1.0));
   }
 
-  // sm_tdyn_and_jeans (star_maker_common.F90)
-  const enzo::Real dtot = (rho + rho_dm) * prm.d1;
-  enzo::Real tdyn =
-      std::sqrt(enzo::Real(3.0) * static_cast<enzo::Real>(enzo::phys::pi) / enzo::Real(32.0) /
-                static_cast<enzo::Real>(enzo::phys::GravConst) / dtot) /
-      prm.t1;
+  // sm_tdyn_and_jeans (star_maker_common.F90): evaluate intermediate quotient in double so
+  // low-density high-z cells never overflow FLT_MAX under ENZO_PRECISION=32.
+  const double dtot =
+      (static_cast<double>(rho) + static_cast<double>(rho_dm)) * static_cast<double>(prm.d1);
+  if (!(dtot > 0.0)) {
+    return;
+  }
+  enzo::Real tdyn = static_cast<enzo::Real>(
+      std::sqrt((3.0 * enzo::phys::pi) / (32.0 * enzo::phys::GravConst * dtot)) /
+      static_cast<double>(prm.t1));
   const double dx_cgs = static_cast<double>(prm.x1 * prm.dx);
   const enzo::Real bmass =
       static_cast<enzo::Real>(static_cast<double>(rho) * static_cast<double>(prm.d1) *
@@ -381,20 +388,22 @@ inline void sf_eval_normal_star_formation_cell(
     const enzo::Real curlvel2 =
         enzo::Real(2.0) * gradscale *
         (dvx * dvx + dvy * dvy + dvz * dvz - dvy * dvz - dvx * dvz - dvy * dvx);
-    const enzo::Real alpha = enzo::Real(0.5) * (divvel2 + curlvel2) /
-                             (static_cast<enzo::Real>(enzo::phys::GravConst) * rho * prm.d1);
+    const enzo::Real alpha = static_cast<enzo::Real>(
+        0.5 * (static_cast<double>(divvel2) + static_cast<double>(curlvel2)) /
+        (enzo::phys::GravConst * static_cast<double>(rho) * static_cast<double>(prm.d1)));
     if (alpha >= enzo::Real(1.0)) {
       return;
     }
   }
 
   enzo::Real starfraction = enzo::Real(0);
+  const enzo::Real tdyn_min = prm.mintdyn * static_cast<enzo::Real>(enzo::phys::yr_s) / prm.t1;
   if (prm.tindsf == 1) {
     starfraction = prm.masseff;
-    tdyn = prm.mintdyn * enzo::Real(3.15e7) / prm.t1;
+    tdyn = tdyn_min;
   } else {
     starfraction = enzo::min(prm.masseff * prm.dt / tdyn, enzo::Real(0.9));
-    tdyn = enzo::max(tdyn, prm.mintdyn * static_cast<enzo::Real>(enzo::phys::yr_s) / prm.t1);
+    tdyn = enzo::max(tdyn, tdyn_min);
   }
   if (starfraction * bmass < prm.smthresh) {
     return;
@@ -465,6 +474,9 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
 
   const enzo::Real d0 = f_d[idx];
   const enzo::Real dnew = d0 + drho;
+  if (!(dnew > enzo::Real(0))) {
+    return;
+  }
   const enzo::Real inv_dnew = enzo::Real(1.0) / dnew;
   const enzo::Real e_th = delta[ds + idx];
 
@@ -475,8 +487,9 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
     const enzo::Real bz = bslab[static_cast<std::int64_t>(prm.f_bz) * fs + idx];
     b2_half = enzo::Real(0.5) * (bx * bx + by * by + bz * bz);
   }
-  const enzo::Real te_hydro_old = f_te[idx] - b2_half / d0;
-  enzo::Real te_new = (te_hydro_old * d0 + e_th) * inv_dnew + b2_half * inv_dnew;
+  const enzo::Real hydro_edens_old =
+      (d0 > enzo::Real(0)) ? (f_te[idx] * d0 - b2_half) : enzo::Real(0);
+  enzo::Real te_new = (hydro_edens_old + e_th + b2_half) * inv_dnew;
 
   enzo::Real ge_new = enzo::Real(0);
   if (prm.dual_energy == 1 && prm.f_ge >= 0) {
@@ -513,11 +526,13 @@ inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, st
   if (prm.imetal == 1 && prm.f_metal >= 0) {
     bslab[static_cast<std::int64_t>(prm.f_metal) * fs + idx] += delta[5 * ds + idx];
   }
-  const enzo::Real rho_ratio = dnew / d0;
-  for (std::int32_t s = 0; s < prm.n_scale_fields; s++) {
-    const std::int16_t sf = scale_fields[s];
-    if (sf >= 0) {
-      bslab[static_cast<std::int64_t>(sf) * fs + idx] *= rho_ratio;
+  if (d0 > enzo::Real(0)) {
+    const enzo::Real rho_ratio = dnew / d0;
+    for (std::int32_t s = 0; s < prm.n_scale_fields; s++) {
+      const std::int16_t sf = scale_fields[s];
+      if (sf >= 0) {
+        bslab[static_cast<std::int64_t>(sf) * fs + idx] *= rho_ratio;
+      }
     }
   }
 }
@@ -1149,8 +1164,13 @@ std::int32_t RunNormalStarFormationDevice(
         }
       }
     }
-    const std::int32_t end_cnt = std::min(*d_append_count, append_capacity);
-    return std::max<std::int32_t>(0, end_cnt - app_begin_out);
+    if (*d_append_count > append_capacity) {
+      const std::int32_t overflow_cnt = *d_append_count;
+      *d_append_count = append_capacity;
+      ENZO_VFAIL("RunNormalStarFormationDevice: append buffer overflow ({} > capacity {}).\n",
+                 overflow_cnt, append_capacity);
+    }
+    return std::max<std::int32_t>(0, *d_append_count - app_begin_out);
   }
 
   enzo::staging::StagingPack pack;
@@ -1217,8 +1237,18 @@ std::int32_t RunNormalStarFormationDevice(
   } else {
     raw_end = *d_append_count;
   }
-  const std::int32_t end_cnt = std::min(raw_end, append_capacity);
-  return std::max<std::int32_t>(0, end_cnt - app_begin_out);
+  if (raw_end > append_capacity) {
+    const std::int32_t clamped = append_capacity;
+    if (discrete_gpu) {
+      enzo::device_pool::memcpy_h2d(d_append_count, &clamped, sizeof(std::int32_t), prm.level,
+                                    enzo::target::FieldGroupIndex::kParticles);
+    } else {
+      *d_append_count = clamped;
+    }
+    ENZO_VFAIL("RunNormalStarFormationDevice: device append buffer overflow ({} > capacity {}).\n",
+               raw_end, append_capacity);
+  }
+  return std::max<std::int32_t>(0, raw_end - app_begin_out);
 }
 
 enzo::Real RunNormalStarFeedbackAppendedDevice(

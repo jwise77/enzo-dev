@@ -262,17 +262,26 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     return false;
 #endif
 
-  /* Validate all local grids are 3D and have no active particles. */
+  /* Validate all local grids are 3D, have no active particles, and (when any particles exist)
+     satisfy RankParticleStore acceleration gather eligibility before launching Kernel 1. */
+  bool has_local_particles = false;
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber)
       continue;
     if (g->GetGridRank() != 3 || g->ReturnNumberOfActiveParticles() > 0)
       return false;
+    if (g->ReturnNumberOfParticles() > 0) {
+      has_local_particles = true;
+    }
     if ((g->ReturnNumberOfParticles() > 0 || g->ReturnNumberOfBaryonFields() > 0) &&
         g->ReturnGravitatingMassFieldCellSize() <= FLOAT(0.0)) {
       return false;
     }
+  }
+  if (has_local_particles && !enzo::particles::CanInterpolateRankParticleAccelerationsLevel(
+                                 Grids, NumberOfGrids, level, DIFFERENCE_TYPE_NORMAL)) {
+    return false;
   }
 
   std::vector<GravPotAccelGridDesc> h_pot_grids;

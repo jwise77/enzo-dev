@@ -142,6 +142,76 @@ void copy_old_grid_channel_slices_device(T *d_tmp, const T *d_src,
   }
 }
 
+ENZO_BEGIN_DECLARE_TARGET
+
+struct ExtractAppendPos {
+  int dim;
+  Coord operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.pos[dim]; }
+};
+
+struct ExtractAppendVel {
+  int dim;
+  Real operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.vel[dim]; }
+};
+
+struct ExtractAppendMass {
+  Real operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.mass; }
+};
+
+struct ExtractAppendId {
+  PINT operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.id; }
+};
+
+struct ExtractAppendType {
+  int operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.type; }
+};
+
+struct ExtractAppendAttr {
+  int attr;
+  Real operator()(const DeviceAppendRecordPOD &rec) const noexcept { return rec.attr[attr]; }
+};
+
+ENZO_END_DECLARE_TARGET
+
+template <typename ElemT, typename ExtractFn>
+void splice_channel_device(ElemT *d_chan, void *d_tmp_raw, const DeviceSpliceGridRangePOD *h_ranges,
+                           const DeviceSpliceGridRangePOD *d_ranges, int num_ranges,
+                           const DeviceAppendRecordPOD *h_ordered_appends,
+                           [[maybe_unused]] const DeviceAppendRecordPOD *d_apps, int num_appends,
+                           int prefix_particles, int old_suffix_count, std::size_t n_new_sz,
+                           ExtractFn extract) {
+  if (d_chan == nullptr) {
+    return;
+  }
+  auto *d_tmp = static_cast<ElemT *>(d_tmp_raw);
+  copy_old_grid_channel_slices_device<ElemT>(d_tmp, d_chan, d_ranges, num_ranges, prefix_particles,
+                                             old_suffix_count);
+  if (num_appends > 0) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
+      for (int r = 0; r < num_ranges; ++r) {
+        const DeviceSpliceGridRangePOD rg = d_ranges[r];
+        const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
+        for (int k = 0; k < rg.app_count; ++k) {
+          d_tmp[dst0 + k] = extract(d_apps[rg.app_begin + k]);
+        }
+      }
+    } else
+#endif
+    {
+      for (int r = 0; r < num_ranges; ++r) {
+        const DeviceSpliceGridRangePOD rg = h_ranges[r];
+        const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
+        for (int k = 0; k < rg.app_count; ++k) {
+          d_tmp[dst0 + k] = extract(h_ordered_appends[rg.app_begin + k]);
+        }
+      }
+    }
+  }
+  enzo::device_pool::memcpy_d2d(d_chan + prefix_particles, d_tmp, n_new_sz * sizeof(ElemT));
+}
+
 inline constexpr std::size_t align256_dev_ops(std::size_t off) noexcept {
   return (off + 255u) & ~std::size_t(255u);
 }
@@ -184,207 +254,36 @@ void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, in
   stage.upload(stage_bytes, 0, enzo::target::FieldGroupIndex::kParticles);
   const auto *dp = static_cast<const std::uint8_t *>(stage.device());
   const auto *d_ranges = reinterpret_cast<const DeviceSpliceGridRangePOD *>(dp + off_rg);
-  [[maybe_unused]] const auto *d_apps =
-      reinterpret_cast<const DeviceAppendRecordPOD *>(dp + off_ap);
+  const auto *d_apps = reinterpret_cast<const DeviceAppendRecordPOD *>(dp + off_ap);
 
-  auto splice_coord = [&](Coord *d_chan, int dim) {
-    if (d_chan == nullptr || dim >= ndim) {
-      return;
-    }
-    auto *d_tmp = static_cast<Coord *>(d_tmp_raw);
-    copy_old_grid_channel_slices_device<Coord>(d_tmp, d_chan, d_ranges, num_ranges,
-                                               prefix_particles, old_suffix_count);
-    if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = d_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = d_apps[rg.app_begin + k].pos[dim];
-          }
-        }
-      } else
-#endif
-      {
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = h_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].pos[dim];
-          }
-        }
-      }
-    }
-    enzo::device_pool::memcpy_d2d(d_chan + prefix_particles, d_tmp, n_new_sz * sizeof(Coord));
-  };
-
-  auto splice_vel = [&](Real *d_chan, int dim) {
-    if (d_chan == nullptr || dim >= ndim) {
-      return;
-    }
-    auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-    copy_old_grid_channel_slices_device<Real>(d_tmp, d_chan, d_ranges, num_ranges, prefix_particles,
-                                              old_suffix_count);
-    if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = d_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = d_apps[rg.app_begin + k].vel[dim];
-          }
-        }
-      } else
-#endif
-      {
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = h_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].vel[dim];
-          }
-        }
-      }
-    }
-    enzo::device_pool::memcpy_d2d(d_chan + prefix_particles, d_tmp, n_new_sz * sizeof(Real));
-  };
-
-  splice_coord(d_px, 0);
-  splice_coord(d_py, 1);
-  splice_coord(d_pz, 2);
-  splice_vel(d_vx, 0);
-  splice_vel(d_vy, 1);
-  splice_vel(d_vz, 2);
-
-  if (d_mass != nullptr) {
-    auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-    copy_old_grid_channel_slices_device<Real>(d_tmp, d_mass, d_ranges, num_ranges, prefix_particles,
-                                              old_suffix_count);
-    if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = d_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = d_apps[rg.app_begin + k].mass;
-          }
-        }
-      } else
-#endif
-      {
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = h_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].mass;
-          }
-        }
-      }
-    }
-    enzo::device_pool::memcpy_d2d(d_mass + prefix_particles, d_tmp, n_new_sz * sizeof(Real));
+  Coord *pos_ch[3] = {d_px, d_py, d_pz};
+  Real *vel_ch[3] = {d_vx, d_vy, d_vz};
+  for (int dim = 0; dim < ndim && dim < 3; ++dim) {
+    splice_channel_device(pos_ch[dim], d_tmp_raw, h_ranges, d_ranges, num_ranges, h_ordered_appends,
+                          d_apps, num_appends, prefix_particles, old_suffix_count, n_new_sz,
+                          ExtractAppendPos{dim});
+    splice_channel_device(vel_ch[dim], d_tmp_raw, h_ranges, d_ranges, num_ranges, h_ordered_appends,
+                          d_apps, num_appends, prefix_particles, old_suffix_count, n_new_sz,
+                          ExtractAppendVel{dim});
   }
 
-  if (d_id != nullptr) {
-    auto *d_tmp = static_cast<PINT *>(d_tmp_raw);
-    copy_old_grid_channel_slices_device<PINT>(d_tmp, d_id, d_ranges, num_ranges, prefix_particles,
-                                              old_suffix_count);
-    if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = d_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = d_apps[rg.app_begin + k].id;
-          }
-        }
-      } else
-#endif
-      {
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = h_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].id;
-          }
-        }
-      }
-    }
-    enzo::device_pool::memcpy_d2d(d_id + prefix_particles, d_tmp, n_new_sz * sizeof(PINT));
-  }
-
-  if (d_type != nullptr) {
-    auto *d_tmp = static_cast<int *>(d_tmp_raw);
-    copy_old_grid_channel_slices_device<int>(d_tmp, d_type, d_ranges, num_ranges, prefix_particles,
-                                             old_suffix_count);
-    if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-      if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = d_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = d_apps[rg.app_begin + k].type;
-          }
-        }
-      } else
-#endif
-      {
-        for (int r = 0; r < num_ranges; ++r) {
-          const DeviceSpliceGridRangePOD rg = h_ranges[r];
-          const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-          for (int k = 0; k < rg.app_count; ++k) {
-            d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].type;
-          }
-        }
-      }
-    }
-    enzo::device_pool::memcpy_d2d(d_type + prefix_particles, d_tmp, n_new_sz * sizeof(int));
-  }
+  splice_channel_device(d_mass, d_tmp_raw, h_ranges, d_ranges, num_ranges, h_ordered_appends,
+                        d_apps, num_appends, prefix_particles, old_suffix_count, n_new_sz,
+                        ExtractAppendMass{});
+  splice_channel_device(d_id, d_tmp_raw, h_ranges, d_ranges, num_ranges, h_ordered_appends, d_apps,
+                        num_appends, prefix_particles, old_suffix_count, n_new_sz,
+                        ExtractAppendId{});
+  splice_channel_device(d_type, d_tmp_raw, h_ranges, d_ranges, num_ranges, h_ordered_appends,
+                        d_apps, num_appends, prefix_particles, old_suffix_count, n_new_sz,
+                        ExtractAppendType{});
 
   if (d_attrs != nullptr) {
     const int na =
         (nattr < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) ? nattr : MAX_NUMBER_OF_PARTICLE_ATTRIBUTES;
     for (int a = 0; a < na; ++a) {
-      Real *d_chan = d_attrs[a];
-      if (d_chan == nullptr) {
-        continue;
-      }
-      auto *d_tmp = static_cast<Real *>(d_tmp_raw);
-      copy_old_grid_channel_slices_device<Real>(d_tmp, d_chan, d_ranges, num_ranges,
-                                                prefix_particles, old_suffix_count);
-      if (num_appends > 0) {
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-        if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-#pragma omp target teams distribute parallel for is_device_ptr(d_tmp, d_ranges, d_apps)
-          for (int r = 0; r < num_ranges; ++r) {
-            const DeviceSpliceGridRangePOD rg = d_ranges[r];
-            const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-            for (int k = 0; k < rg.app_count; ++k) {
-              d_tmp[dst0 + k] = d_apps[rg.app_begin + k].attr[a];
-            }
-          }
-        } else
-#endif
-        {
-          for (int r = 0; r < num_ranges; ++r) {
-            const DeviceSpliceGridRangePOD rg = h_ranges[r];
-            const int dst0 = (rg.new_begin - prefix_particles) + rg.old_count;
-            for (int k = 0; k < rg.app_count; ++k) {
-              d_tmp[dst0 + k] = h_ordered_appends[rg.app_begin + k].attr[a];
-            }
-          }
-        }
-      }
-      enzo::device_pool::memcpy_d2d(d_chan + prefix_particles, d_tmp, n_new_sz * sizeof(Real));
+      splice_channel_device(d_attrs[a], d_tmp_raw, h_ranges, d_ranges, num_ranges,
+                            h_ordered_appends, d_apps, num_appends, prefix_particles,
+                            old_suffix_count, n_new_sz, ExtractAppendAttr{a});
     }
   }
 

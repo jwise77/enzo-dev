@@ -194,7 +194,7 @@ c
 
               if (tindsf .eq. 1) then
                 starfraction = masseff
-                tdyn = mintdyn*3.15d7/t1
+                tdyn = mintdyn*yr_s/t1
               else
                 starfraction = min(masseff*dt/tdyn, 0.9_RKIND)
                 tdyn = max(tdyn, mintdyn*yr_s/t1)

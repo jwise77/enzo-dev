@@ -486,10 +486,18 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), fprm, sub_boxes, cands, true);
     }
 
+    int n_color_fields = 0;
+    for (int f = 0; f < NumberOfBaryonFields; ++f) {
+      if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
+          FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+        ++n_color_fields;
+      }
+    }
     const bool dual_metal = (MetalNum != -1 && SNColourNum != -1);
     const bool can_create_on_gpu =
-        this->IsStoreBackedParticleSlice() && !dual_metal && EOSType == 0 &&
-        !GadgetEquilibriumCooling && ProblemType != 60 && ProblemType != 61 &&
+        this->IsStoreBackedParticleSlice() && NumberOfParticleAttributes >= 3 &&
+        n_color_fields <= 24 && !dual_metal && EOSType == 0 && !GadgetEquilibriumCooling &&
+        ProblemType != 60 && ProblemType != 61 &&
         !(ProblemType == 31 && this->_GalaxySimulationInitialization == 1) && MultiSpecies <= 1 &&
         StarMakerH2Crit == 0 && StarMakerThermalCrit == 0;
 
@@ -574,6 +582,9 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           sf_prm.f_heii = static_cast<std::int16_t>(HeIIN);
           sf_prm.f_heiii = static_cast<std::int16_t>(HeIIIN);
         }
+        // Reproduce CPU ConvertColorFieldsToFractions() + star_maker2 +
+        // ConvertColorFieldsFromFractions(), which scales every species/color/metal density
+        // proportionally by rho_new / rho_old = (1 - starfraction) to preserve mass fractions.
         std::int32_t ndr = 0;
         for (int f = 0; f < NumberOfBaryonFields && ndr < 24; ++f) {
           if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
@@ -1883,7 +1894,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     Real *soonestExplosion = ssn_scratch.alloc_zeroed<Real>(npart_s);
     Real *s49_tot = ssn_scratch.alloc_zeroed<Real>(npart_s);
     std::uint64_t rand_int;
-    Real year = 60 * 60 * 24 * 365.25;
+    const Real year = static_cast<Real>(enzo::phys::yr_s);
 
     // Polynomial coefficients for the fit to the delay time distribution
     double p_delay[6] = {

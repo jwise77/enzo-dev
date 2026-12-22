@@ -66,6 +66,8 @@
 #include "star/StarFeedbackKernels.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
+int InitializeCosmologyTable();
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 
 void my_exit(int status) {
   std::exit(status);
@@ -741,25 +743,27 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
   FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
   g.PrepareGrid(3, dims, le, re, 0);
 
-  int ftypes[9] = {Density,   TotalEnergy, InternalEnergy, Velocity1, Velocity2,
-                   Velocity3, Bfield1,     Bfield2,        Bfield3};
+  int ftypes[10] = {Density,   TotalEnergy, InternalEnergy, Velocity1, Velocity2,
+                    Velocity3, Bfield1,     Bfield2,        Bfield3,   Metallicity};
   DualEnergyFormalism = 1;
   HydroMethod = MHD_RK;
   Gamma = Real(5.0 / 3.0);
   Mu = Real(0.6);
 
   if (MyProcessorNumber == 0) {
-    g.AddFields(ftypes, 9);
+    g.AddFields(ftypes, 10);
     const int sz = g.GetGridSize();
-    Real *rho = g.GetBaryonSlabHost() + 0 * g.GetBaryonFieldStride();
-    Real *te = g.GetBaryonSlabHost() + 1 * g.GetBaryonFieldStride();
-    Real *ge = g.GetBaryonSlabHost() + 2 * g.GetBaryonFieldStride();
-    Real *vx = g.GetBaryonSlabHost() + 3 * g.GetBaryonFieldStride();
-    Real *vy = g.GetBaryonSlabHost() + 4 * g.GetBaryonFieldStride();
-    Real *vz = g.GetBaryonSlabHost() + 5 * g.GetBaryonFieldStride();
-    Real *bx = g.GetBaryonSlabHost() + 6 * g.GetBaryonFieldStride();
-    Real *by = g.GetBaryonSlabHost() + 7 * g.GetBaryonFieldStride();
-    Real *bz = g.GetBaryonSlabHost() + 8 * g.GetBaryonFieldStride();
+    const std::size_t fs = static_cast<std::size_t>(g.GetBaryonFieldStride());
+    Real *rho = g.GetBaryonSlabHost() + 0 * fs;
+    Real *te = g.GetBaryonSlabHost() + 1 * fs;
+    Real *ge = g.GetBaryonSlabHost() + 2 * fs;
+    Real *vx = g.GetBaryonSlabHost() + 3 * fs;
+    Real *vy = g.GetBaryonSlabHost() + 4 * fs;
+    Real *vz = g.GetBaryonSlabHost() + 5 * fs;
+    Real *bx = g.GetBaryonSlabHost() + 6 * fs;
+    Real *by = g.GetBaryonSlabHost() + 7 * fs;
+    Real *bz = g.GetBaryonSlabHost() + 8 * fs;
+    Real *met = g.GetBaryonSlabHost() + 9 * fs;
     for (int c = 0; c < sz; ++c) {
       rho[c] = Real(1.0);
       ge[c] = Real(0.01);
@@ -768,6 +772,7 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
       by[c] = Real(-0.4);
       bz[c] = Real(0.5);  // 0.5 * B^2 = 0.25
       te[c] = ge[c] + Real(0.25) / rho[c];
+      met[c] = Real(0.02) * rho[c];
     }
     // Create 2 converging high-density star-forming cells inside active interior.
     const int d0 = dims[0], d1 = dims[1];
@@ -776,6 +781,7 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
       rho[c] = Real(500.0);
       ge[c] = Real(1.0e-4);
       te[c] = ge[c] + Real(0.25) / rho[c];
+      met[c] = Real(0.02) * rho[c];  // metal_dens = 10.0 (Z = 0.02)
       vx[c - 1] = Real(0.2);
       vx[c + 1] = Real(-0.2);
     };
@@ -823,13 +829,14 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
     sf_prm.time = Coord(0.5);
     sf_prm.dt = Real(0.05);
     sf_prm.d1 = Real(1.0e-24);
-    sf_prm.x1 = static_cast<Real>(3.0857e21);
-    sf_prm.v1 = Real(1.0e5);
-    sf_prm.t1 = Real(3.1557e13);
+    sf_prm.x1 = static_cast<Real>(enzo::phys::kpc_cm);
+    sf_prm.v1 = static_cast<Real>(enzo::phys::km_cm);
+    sf_prm.t1 = static_cast<Real>(enzo::phys::Myr_s);
     sf_prm.temp_units = Real(1.0e4);
     sf_prm.gamma = Gamma;
     sf_prm.mu = Mu;
     sf_prm.min_temp = Real(1.0);
+    sf_prm.tiny_val = static_cast<Real>(tiny_number);
     sf_prm.odthresh = Real(100.0);
     sf_prm.masseff = Real(0.2);
     sf_prm.smthresh = Real(1.0);
@@ -840,6 +847,7 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
     sf_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
     sf_prm.dual_energy = 1;
     sf_prm.use_mhd = 1;
+    sf_prm.imetal = 1;
     sf_prm.tindsf = 1;
     sf_prm.vel_div_crit = 1;
     sf_prm.self_bound_crit = 0;
@@ -853,6 +861,9 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
     sf_prm.f_bx = 6;
     sf_prm.f_by = 7;
     sf_prm.f_bz = 8;
+    sf_prm.f_metal = 9;
+    sf_prm.drain_fields[0] = 9;
+    sf_prm.n_drain_fields = 1;
 
     enzo::particles::DeviceAppendRecordPOD *d_recs = nullptr;
     std::int32_t *d_cnt = nullptr;
@@ -867,6 +878,52 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
         d_cnt, static_cast<std::int32_t>(app_cap), app_begin, on_gpu);
     CHECK(app_begin == 0);
     CHECK(created == 2);
+
+    // Run birth-step feedback directly over [app_begin, app_begin + created) on device!
+    enzo::star::NormalStarFeedbackParams fb_prm;
+    fb_prm.dim0 = dims[0];
+    fb_prm.dim1 = dims[1];
+    fb_prm.dim2 = dims[2];
+    fb_prm.gs0 = ngh;
+    fb_prm.ge0 = dims[0] - ngh - 1;
+    fb_prm.gs1 = ngh;
+    fb_prm.ge1 = dims[1] - ngh - 1;
+    fb_prm.gs2 = ngh;
+    fb_prm.ge2 = dims[2] - ngh - 1;
+    fb_prm.ghost_zones = ngh;
+    fb_prm.xstart = sf_prm.xstart;
+    fb_prm.ystart = sf_prm.ystart;
+    fb_prm.zstart = sf_prm.zstart;
+    fb_prm.dx = g.GetCellWidthSafe(0);
+    fb_prm.time = sf_prm.time;
+    fb_prm.dt = sf_prm.dt;
+    fb_prm.velocity_units = Real(1.0e8);
+    fb_prm.sn_param = Real(1.0e-5);
+    fb_prm.m_eject = Real(0.25);
+    fb_prm.yield = Real(0.02);
+    fb_prm.distrad = 0;
+    fb_prm.diststep = 0;
+    fb_prm.distcells = 1;
+    fb_prm.dual_energy = 1;
+    fb_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
+    fb_prm.use_mhd = 1;
+    fb_prm.imetal = 1;
+    fb_prm.star_type = PARTICLE_TYPE_STAR;
+    fb_prm.f_dens = 0;
+    fb_prm.f_te = 1;
+    fb_prm.f_ge = 2;
+    fb_prm.f_vx = 3;
+    fb_prm.f_vy = 4;
+    fb_prm.f_vz = 5;
+    fb_prm.f_bx = 6;
+    fb_prm.f_by = 7;
+    fb_prm.f_bz = 8;
+    fb_prm.f_metal = 9;
+
+    const Real justburn = enzo::star::RunNormalStarFeedbackAppendedDevice(
+        bptr, static_cast<std::size_t>(g.GetBaryonFieldStride()), d_recs, app_begin,
+        app_begin + created, fb_prm, on_gpu);
+    CHECK(justburn > Real(0.0));
 
     // Flush mutations: on discrete GPU, SpliceAppendsIntoDeviceStore must keep level 0 device-only!
     store.flush_mutations(0);
@@ -888,29 +945,625 @@ void test_gpu_star_formation_append_splice_and_id_sync() {
       CHECK(store.level_residency(0) == enzo::target::Residency::kDeviceValid);
     }
 
-    // Now pull to host and verify both newly created stars, synced IDs, and MHD 0.5*B^2 invariance!
+    // Now pull to host and verify both newly created stars, feedback mass loss, and MHD invariance!
     g.RequireOnHost(enzo::target::kParticles | enzo::target::kBaryons,
                     enzo::target::AccessMode::kReadOnly);
     CHECK(g.GetParticleTypeHost()[6] == PARTICLE_TYPE_STAR);
     CHECK(g.GetParticleTypeHost()[7] == PARTICLE_TYPE_STAR);
     CHECK(g.GetParticleNumberHost()[6] == 1000);
     CHECK(g.GetParticleNumberHost()[7] == 1001);
-    CHECK(std::abs(g.GetParticleMassHost()[6] - Real(100.0)) < kTol);
-    CHECK(std::abs(g.GetParticleMassHost()[7] - Real(100.0)) < kTol);
+    const Real star_m_after = g.GetParticleMassHost()[6];
+    const Real dm_returned = Real(100.0) - star_m_after;
+    CHECK(dm_returned > Real(0.0));
+    CHECK(std::abs(g.GetParticleMassHost()[7] - star_m_after) < kTol);
+    CHECK(std::abs(g.GetParticleAttributeHost(2)[6] - Real(0.02)) < kTol);
     CHECK(store.find_special_slot(1000) == 6);
     CHECK(store.find_special_slot(1001) == 7);
 
     const int c0 = ((ngh + 1) * dims[1] + (ngh + 1)) * dims[0] + (ngh + 1);
-    const Real *rho_h = g.GetBaryonSlabHost() + 0 * g.GetBaryonFieldStride();
-    const Real *te_h = g.GetBaryonSlabHost() + 1 * g.GetBaryonFieldStride();
-    const Real *ge_h = g.GetBaryonSlabHost() + 2 * g.GetBaryonFieldStride();
-    // rho drained from 500 -> 400; te must equal ge + 0.25 / 400 (fixed volumetric 0.5*B^2 = 0.25!).
-    CHECK(std::abs(rho_h[c0] - Real(400.0)) < kTol);
-    CHECK(std::abs(te_h[c0] - (ge_h[c0] + Real(0.25) / Real(400.0))) < kTol);
+    const std::size_t fs = static_cast<std::size_t>(g.GetBaryonFieldStride());
+    const Real *rho_h = g.GetBaryonSlabHost() + 0 * fs;
+    const Real *te_h = g.GetBaryonSlabHost() + 1 * fs;
+    const Real *ge_h = g.GetBaryonSlabHost() + 2 * fs;
+    const Real *vx_h = g.GetBaryonSlabHost() + 3 * fs;
+    const Real *vy_h = g.GetBaryonSlabHost() + 4 * fs;
+    const Real *vz_h = g.GetBaryonSlabHost() + 5 * fs;
+    const Real *met_h = g.GetBaryonSlabHost() + 9 * fs;
+    // Mass conservation: 500 - 100 (birth) + dm_returned (feedback) = 400 + dm_returned!
+    const Real expected_rho = Real(400.0) + dm_returned;
+    CHECK(std::abs(rho_h[c0] - expected_rho) < Real(10.0) * kTol);
+    CHECK(ge_h[c0] > Real(1.0e-4));
+    // Metal conservation: drained from 10.0 -> 8.0 at Z=0.02, then enriched by feedback!
+    CHECK(met_h[c0] > Real(8.0));
+    // MHD TotalEnergy invariant: te = 0.5*v^2 + ge + 0.25 / rho_new (fixed 0.5*B^2 = 0.25!).
+    const Real ke = Real(0.5) * (vx_h[c0] * vx_h[c0] + vy_h[c0] * vy_h[c0] + vz_h[c0] * vz_h[c0]);
+    CHECK(std::abs(te_h[c0] - (ke + ge_h[c0] + Real(0.25) / rho_h[c0])) < Real(10.0) * kTol);
   }
 
   HydroMethod = PPM_DirectEuler;
   DualEnergyFormalism = 0;
+}
+
+// ============================================================================
+// Subtest 6: Critique C-1 & C-2 Regressions + Non-Uniform dt/CellWidth Descriptors
+// ============================================================================
+
+void test_critique_c1_c2_and_nonuniform_descriptors() {
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+
+  const int ngh = NumberOfGhostZones;
+  int dims0a[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+  int dims0b[3] = {16 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};  // finer dx on L0b for CFL descriptor
+  int dims1[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+
+  grid g_l0a, g_l0b, g_l1;
+  g_l0a.SetProcessorNumber(0);
+  g_l0b.SetProcessorNumber(0);
+  g_l1.SetProcessorNumber(0);
+
+  FLOAT l0a[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r0a[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};  // dx = 0.0625
+  FLOAT l0b[3] = {FLOAT(0.5), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r0b[3] = {FLOAT(1.0), FLOAT(0.25), FLOAT(0.25)};  // dx = 0.03125
+  FLOAT l1[3] = {FLOAT(0.125), FLOAT(0.125), FLOAT(0.125)};
+  FLOAT r1[3] = {FLOAT(0.375), FLOAT(0.375), FLOAT(0.375)};
+
+  g_l0a.PrepareGrid(3, dims0a, l0a, r0a, 0);
+  g_l0b.PrepareGrid(3, dims0b, l0b, r0b, 0);
+  g_l1.PrepareGrid(3, dims1, l1, r1, 0);
+  g_l0a.SetTimeStep(Real(0.05));
+  g_l0b.SetTimeStep(Real(0.10));  // distinct dtFixed exercises non-uniform gp_ptr path!
+  g_l1.SetTimeStep(Real(0.025));
+
+  if (MyProcessorNumber == 0) {
+    seed_grid_particles(g_l0a, 4, FLOAT(0.15), FLOAT(0.35), FLOAT(0.15), FLOAT(0.35), FLOAT(0.15),
+                        FLOAT(0.35), Real(1.0), 100);
+    seed_grid_particles(g_l0b, 4, FLOAT(0.60), FLOAT(0.90), FLOAT(0.05), FLOAT(0.20), FLOAT(0.05),
+                        FLOAT(0.20), Real(1.0), 200);
+    for (int i = 0; i < 4; ++i) {
+      g_l0a.GetParticleVelocityHost(0)[i] = Real(1.0);
+      g_l0b.GetParticleVelocityHost(0)[i] = Real(2.0);
+    }
+    seed_grid_particles(g_l1, 2, FLOAT(0.20), FLOAT(0.30), FLOAT(0.20), FLOAT(0.30), FLOAT(0.20),
+                        FLOAT(0.30), Real(1.0), 300);
+  }
+
+  HierarchyEntry he0a{}, he0b{}, he1{};
+  he0a.GridData = &g_l0a;
+  he0a.NextGridThisLevel = &he0b;
+  he0a.NextGridNextLevel = &he1;
+  he0b.GridData = &g_l0b;
+  he1.GridData = &g_l1;
+  he1.ParentGrid = &he0a;
+
+  LevelHierarchyEntry le0a{}, le0b{}, le1{};
+  le0a.GridData = &g_l0a;
+  le0a.GridHierarchyEntry = &he0a;
+  le0a.NextGridThisLevel = &le0b;
+  le0b.GridData = &g_l0b;
+  le0b.GridHierarchyEntry = &he0b;
+  le1.GridData = &g_l1;
+  le1.GridHierarchyEntry = &he1;
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr[0] = &le0a;
+  larr[1] = &le1;
+
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
+
+  if (MyProcessorNumber == 0) {
+    // Bind store-backed ParticleAcceleration on L0 grids before fine-level capacity growth!
+    g_l0a.AllocateParticleAccelSlab(4, /*include_pot=*/false, /*zero_init=*/true);
+    g_l0b.AllocateParticleAccelSlab(4, /*include_pot=*/false, /*zero_init=*/true);
+    for (int i = 0; i < 4; ++i) {
+      g_l0a.GetParticleAccelerationHost(0)[i] = Real(3.0);
+      g_l0b.GetParticleAccelerationHost(0)[i] = Real(4.0);
+    }
+    store.mark_accel_level_host_dirty(0);
+
+    // Non-uniform CFL descriptor check across g_l0a (dx=0.0625, vx=1) and g_l0b (dx=0.03125, vx=2):
+    ParticleCourantSafetyNumber = Real(0.5);
+    HierarchyEntry *l0_arr[2] = {&he0a, &he0b};
+    Real dt_cfl = Real(0.0);
+    CHECK(enzo::particles::ComputeRankParticleCflTimestepLevel(l0_arr, 2, 0, FLOAT(1.0), dt_cfl));
+    CHECK(std::abs(dt_cfl - Real(0.5) * (Real(0.03125) / Real(2.0))) < kTol);
+
+    // C-1 regression: append > capacity particles on L1 to force ensure_host_capacity() growth!
+    const int old_cap = store.capacity();
+    const int l1_gidx = g_l1.GetParticleStoreLocalGridIdx();
+    const Coord ppos[3] = {Coord(0.25), Coord(0.25), Coord(0.25)};
+    const Real pvel[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    const Real pattr[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    for (int n = 0; n < old_cap + 64; ++n) {
+      store.append_host_particle(1, l1_gidx, ppos, pvel, Real(0.5), 1000 + n,
+                                 PARTICLE_TYPE_DARK_MATTER, pattr);
+    }
+    store.flush_mutations(1);
+    CHECK(store.capacity() > old_cap);
+    // L0 store-backed ParticleAcceleration MUST survive reallocation intact!
+    CHECK(g_l0a.IsStoreBackedParticleAccelSlice());
+    CHECK(g_l0b.IsStoreBackedParticleAccelSlice());
+    CHECK(g_l0a.GetParticleAccelerationHost(0) != nullptr);
+    CHECK(std::abs(g_l0a.GetParticleAccelerationHost(0)[0] - Real(3.0)) < kTol);
+    CHECK(std::abs(g_l0b.GetParticleAccelerationHost(0)[0] - Real(4.0)) < kTol);
+
+    //Tombstone one L0 particle and run AdvanceRankParticlesLevel on L0 (non-uniform dtFixed!).
+    store.mark_deleted_slot(g_l0a.GetParticleSliceBegin() + 3, nullptr, false);
+    CHECK(enzo::particles::AdvanceRankParticlesLevel(l0_arr, 2, 0));
+    store.require_level_on_host(0, enzo::target::AccessMode::kReadOnly);
+    // g_l0a: vx = 1.0 + 3.0 * 0.05 = 1.15; g_l0b: vx = 2.0 + 4.0 * 0.10 = 2.40!
+    CHECK(std::abs(g_l0a.GetParticleVelocityHost(0)[0] - Real(1.15)) < kTol);
+    CHECK(std::abs(g_l0b.GetParticleVelocityHost(0)[0] - Real(2.40)) < kTol);
+
+    // C-2 regression: AccelerationHack = TRUE must prevent Path A from deleting PMFF!
+    int ftypes[1] = {Density};
+    g_l0a.AddFields(ftypes, 1);
+    g_l0b.AddFields(ftypes, 1);
+    g_l0a.SetAccelerationHack(TRUE);
+    CellFlaggingMethod[0] = 4;
+    MinimumMassForRefinement[0] = Real(1.0e-6);
+    MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+    CHECK(enzo::particles::DepositRankParticleFlaggingLevel(larr, 0, /*ParticleMassMethod=*/0,
+                                                            /*MustRefineMethod=*/INT_UNDEFINED,
+                                                            /*AllLocal=*/true));
+    grid *l0_gptrs[2] = {&g_l0a, &g_l0b};
+    const std::uint32_t *d_bits = nullptr;
+    std::int64_t woff[2] = {-1, -1};
+    CHECK(!enzo::particles::TryConsumeRankPMFFBitmask(0, l0_gptrs, 2, d_bits, woff));
+    CHECK(g_l0a.GetParticleMassFlaggingFieldHost() != nullptr);
+    CHECK(g_l0b.GetParticleMassFlaggingFieldHost() != nullptr);
+    g_l0a.DeleteParticleMassFlaggingField();
+    g_l0b.DeleteParticleMassFlaggingField();
+    g_l0a.SetAccelerationHack(FALSE);
+    CellFlaggingMethod[0] = INT_UNDEFINED;
+  }
+}
+
+// ============================================================================
+// Subtest 7: 2D + NGP Deposit/Gather, MRP Mode 4 + PopIIISN Fallback, & Star Edge Cases
+// ============================================================================
+
+void test_2d_ngp_mrp4_and_star_edge_cases() {
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+
+  // 1) 2D grid NGP deposit + 2D CIC acceleration gather + 2D advance
+  const int ngh = NumberOfGhostZones;
+  int dims2d[3] = {8 + 2 * ngh, 8 + 2 * ngh, 1};
+  grid g2d;
+  g2d.SetProcessorNumber(0);
+  FLOAT l2[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT r2[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g2d.PrepareGrid(2, dims2d, l2, r2, 0);
+  g2d.SetTimeStep(Real(0.1));
+  g2d.SetGravityParameters(TopGridPeriodic);
+  CHECK(g2d.InitializeGravitatingMassField(RefineBy) == SUCCESS);
+
+  if (MyProcessorNumber == 0) {
+    g2d.AllocateParticleSlab(2);
+    g2d.SetNumberOfParticles(2);
+    g2d.GetParticlePositionHost(0)[0] = FLOAT(0.25);
+    g2d.GetParticlePositionHost(1)[0] = FLOAT(0.25);
+    g2d.GetParticlePositionHost(0)[1] = FLOAT(0.75);
+    g2d.GetParticlePositionHost(1)[1] = FLOAT(0.75);
+    g2d.GetParticleVelocityHost(0)[0] = Real(0.0);
+    g2d.GetParticleVelocityHost(1)[0] = Real(0.0);
+    g2d.GetParticleVelocityHost(0)[1] = Real(0.0);
+    g2d.GetParticleVelocityHost(1)[1] = Real(0.0);
+    g2d.GetParticleMassHost()[0] = Real(1.5);
+    g2d.GetParticleMassHost()[1] = Real(2.5);
+    g2d.GetParticleNumberHost()[0] = 1;
+    g2d.GetParticleNumberHost()[1] = 2;
+    g2d.GetParticleTypeHost()[0] = PARTICLE_TYPE_DARK_MATTER;
+    g2d.GetParticleTypeHost()[1] = PARTICLE_TYPE_DARK_MATTER;
+    for (int a = 0; a < NumberOfParticleAttributes; ++a) {
+      g2d.GetParticleAttributeHost(a)[0] = Real(0.0);
+      g2d.GetParticleAttributeHost(a)[1] = Real(0.0);
+    }
+    const int sz2 = dims2d[0] * dims2d[1];
+    g2d.AllocateAccelSlab(sz2, true);
+    for (int c = 0; c < sz2; ++c) {
+      g2d.GetAccelerationFieldHost(0)[c] = Real(2.0);
+      g2d.GetAccelerationFieldHost(1)[c] = Real(-1.0);
+    }
+    if (enzo::target::gpu_active()) {
+      g2d.RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+    }
+  }
+
+  HierarchyEntry he2d{};
+  he2d.GridData = &g2d;
+  LevelHierarchyEntry le2d{};
+  le2d.GridData = &g2d;
+  le2d.GridHierarchyEntry = &he2d;
+  LevelHierarchyEntry *larr2d[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr2d[0] = &le2d;
+
+  store.initialize(2, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr2d, 0);
+
+  const int saved_dep_mode = ParticleSubgridDepositMode;
+  ParticleSubgridDepositMode = NGP_DEPOSIT;
+  HierarchyEntry *h2_arr[1] = {&he2d};
+  CHECK(enzo::particles::DepositRankParticlesToLevel(h2_arr, 0, 1, 0, FLOAT(0.0)));
+  ParticleSubgridDepositMode = saved_dep_mode;
+
+  grid *g2_arr[1] = {&g2d};
+  CHECK(enzo::particles::InterpolateRankParticleAccelerationsLevel(g2_arr, 1, 0,
+                                                                   DIFFERENCE_TYPE_NORMAL));
+  CHECK(enzo::particles::AdvanceRankParticlesLevel(h2_arr, 1, 0));
+  if (MyProcessorNumber == 0) {
+    g2d.RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
+    store.require_level_on_host(0, enzo::target::AccessMode::kReadOnly);
+    CHECK(std::abs(g2d.GetParticleVelocityHost(0)[0] - Real(0.2)) < kTol);
+    CHECK(std::abs(g2d.GetParticleVelocityHost(1)[0] - Real(-0.1)) < kTol);
+  }
+
+  // 2) MRP Mode 4 (antirule + and_flag) & PopIIISupernovaMustRefine fallback
+  store.shutdown();
+  int dims3[3] = {6 + 2 * ngh, 6 + 2 * ngh, 6 + 2 * ngh};
+  grid g3;
+  g3.SetProcessorNumber(0);
+  g3.PrepareGrid(3, dims3, l2, r2, 0);
+  if (MyProcessorNumber == 0) {
+    seed_grid_particles(g3, 2, FLOAT(0.3), FLOAT(0.7), FLOAT(0.3), FLOAT(0.7), FLOAT(0.3),
+                        FLOAT(0.7), Real(2.0), 10);
+    g3.GetParticleTypeHost()[0] = PARTICLE_TYPE_MUST_REFINE;
+    g3.GetParticleTypeHost()[1] = PARTICLE_TYPE_DARK_MATTER;  // triggers antirule in mode 4!
+  }
+  HierarchyEntry he3{};
+  he3.GridData = &g3;
+  LevelHierarchyEntry le3{};
+  le3.GridData = &g3;
+  le3.GridHierarchyEntry = &he3;
+  LevelHierarchyEntry *larr3[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr3[0] = &le3;
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr3, 0);
+
+  PopIIISupernovaMustRefine = TRUE;
+  CHECK(!enzo::particles::DepositRankParticleFlaggingLevel(larr3, 0, 0, 1, true));
+  PopIIISupernovaMustRefine = FALSE;
+
+  const int saved_mrp_create = MustRefineParticlesCreateParticles;
+  const int saved_mrp_lvl = MustRefineParticlesRefineToLevel;
+  MustRefineParticlesCreateParticles = 4;
+  MustRefineParticlesRefineToLevel = 0;
+  MinimumMassForRefinement[0] = Real(0.001);
+  MinimumMassForRefinementLevelExponent[0] = Real(0.0);
+  CHECK(enzo::particles::DepositRankParticleFlaggingLevel(larr3, 0, 0, 1, true));
+  if (MyProcessorNumber == 0) {
+    CHECK(g3.GetFlaggingFieldHost() == nullptr);  // Y-3: FlaggingField never leaked!
+    CHECK(g3.GetParticleMassFlaggingFieldHost() != nullptr);
+    g3.DeleteParticleMassFlaggingField();
+  }
+  MustRefineParticlesCreateParticles = saved_mrp_create;
+  MustRefineParticlesRefineToLevel = saved_mrp_lvl;
+
+  // 3) Star formation edge cases: MultiSpecies=1 + self_bound + use_jeans + tindsf=0,
+  //    d0 == 0 total drain (tindsf=1, masseff=1.0) + feedback NaN-safety, and append overflow!
+  if (MyProcessorNumber == 0) {
+    int sf_types[13] = {Density,     TotalEnergy,     InternalEnergy, Velocity1,  Velocity2,
+                        Velocity3,   ElectronDensity, HIDensity,      HIIDensity, HeIDensity,
+                        HeIIDensity, HeIIIDensity,    Metallicity};
+    g3.AddFields(sf_types, 13);
+    const int sz3 = g3.GetGridSize();
+    const std::size_t fs = static_cast<std::size_t>(g3.GetBaryonFieldStride());
+    for (int c = 0; c < sz3; ++c) {
+      g3.GetBaryonSlabHost()[0 * fs + c] = Real(1.0);
+      g3.GetBaryonSlabHost()[1 * fs + c] = Real(1.0e-5);
+      g3.GetBaryonSlabHost()[2 * fs + c] = Real(1.0e-5);
+      for (int f = 3; f <= 5; ++f) {
+        g3.GetBaryonSlabHost()[f * fs + c] = Real(0.0);
+      }
+      g3.GetBaryonSlabHost()[6 * fs + c] = Real(1.0e-4);
+      g3.GetBaryonSlabHost()[7 * fs + c] = Real(0.75);
+      g3.GetBaryonSlabHost()[8 * fs + c] = Real(0.01);
+      g3.GetBaryonSlabHost()[9 * fs + c] = Real(0.24);
+      g3.GetBaryonSlabHost()[10 * fs + c] = Real(1.0e-4);
+      g3.GetBaryonSlabHost()[11 * fs + c] = Real(1.0e-5);
+      g3.GetBaryonSlabHost()[12 * fs + c] = Real(0.02);
+    }
+    const int ca = ((ngh + 1) * dims3[1] + (ngh + 1)) * dims3[0] + (ngh + 1);
+    const int cb = ((ngh + 4) * dims3[1] + (ngh + 4)) * dims3[0] + (ngh + 4);
+    for (int cc : {ca, cb}) {
+      g3.GetBaryonSlabHost()[0 * fs + cc] = Real(1000.0);
+      g3.GetBaryonSlabHost()[7 * fs + cc] = Real(760.0);
+      g3.GetBaryonSlabHost()[9 * fs + cc] = Real(240.0);
+      g3.GetBaryonSlabHost()[12 * fs + cc] = Real(20.0);
+      g3.GetBaryonSlabHost()[3 * fs + (cc - 1)] = Real(0.01);
+      g3.GetBaryonSlabHost()[3 * fs + (cc + 1)] = Real(-0.01);
+    }
+
+    const bool on_gpu = enzo::target::gpu_active();
+    if (on_gpu) {
+      g3.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    Real *bptr = on_gpu ? g3.GetDeviceBaryonSlab() : g3.GetBaryonSlabHost();
+
+    enzo::star::NormalStarFormationParams sf_prm;
+    sf_prm.dim0 = dims3[0];
+    sf_prm.dim1 = dims3[1];
+    sf_prm.dim2 = dims3[2];
+    sf_prm.gs0 = ngh;
+    sf_prm.ge0 = dims3[0] - ngh - 1;
+    sf_prm.gs1 = ngh;
+    sf_prm.ge1 = dims3[1] - ngh - 1;
+    sf_prm.gs2 = ngh;
+    sf_prm.ge2 = dims3[2] - ngh - 1;
+    sf_prm.xstart = g3.GetCellLeftEdgeOrigin(0);
+    sf_prm.ystart = g3.GetCellLeftEdgeOrigin(1);
+    sf_prm.zstart = g3.GetCellLeftEdgeOrigin(2);
+    sf_prm.dx = static_cast<Real>(g3.GetCellWidthSafe(0));
+    sf_prm.time = Coord(0.2);
+    sf_prm.dt = Real(0.1);
+    sf_prm.d1 = Real(1.0e-22);
+    sf_prm.x1 = static_cast<Real>(enzo::phys::kpc_cm);
+    sf_prm.v1 = Real(1.0e4);
+    sf_prm.t1 = static_cast<Real>(10.0 * enzo::phys::Myr_s);
+    sf_prm.temp_units = Real(1.0e2);
+    sf_prm.gamma = Real(5.0 / 3.0);
+    sf_prm.mu = Real(0.6);
+    sf_prm.min_temp = Real(1.0);
+    sf_prm.tiny_val = static_cast<Real>(tiny_number);
+    sf_prm.odthresh = Real(100.0);
+    sf_prm.masseff = Real(1.0);  // full drain when tindsf == 1 -> rho_new == 0!
+    sf_prm.smthresh = Real(1.0);
+    sf_prm.mintdyn = Real(1.0e5);
+    sf_prm.level = 0;
+    sf_prm.local_grid_idx = g3.GetParticleStoreLocalGridIdx();
+    sf_prm.star_type = PARTICLE_TYPE_STAR;
+    sf_prm.hydro_method = static_cast<std::int32_t>(PPM_DirectEuler);
+    sf_prm.dual_energy = 1;
+    sf_prm.multi_species = 1;
+    sf_prm.imetal = 1;
+    sf_prm.tindsf = 1;
+    sf_prm.vel_div_crit = 1;
+    sf_prm.self_bound_crit = 1;
+    sf_prm.use_jeans = 1;
+    sf_prm.f_dens = 0;
+    sf_prm.f_te = 1;
+    sf_prm.f_ge = 2;
+    sf_prm.f_vx = 3;
+    sf_prm.f_vy = 4;
+    sf_prm.f_vz = 5;
+    sf_prm.f_de = 6;
+    sf_prm.f_hi = 7;
+    sf_prm.f_hii = 8;
+    sf_prm.f_hei = 9;
+    sf_prm.f_heii = 10;
+    sf_prm.f_heiii = 11;
+    sf_prm.f_metal = 12;
+    for (int f = 6; f <= 12; ++f) {
+      sf_prm.drain_fields[f - 6] = static_cast<std::int16_t>(f);
+    }
+    sf_prm.n_drain_fields = 7;
+
+    enzo::particles::DeviceAppendRecordPOD *d_recs = nullptr;
+    std::int32_t *d_cnt = nullptr;
+    int app_cap = 0;
+    store.prepare_device_append_buffer(0, 16, d_recs, d_cnt, app_cap);
+
+    // Deliberately pass append_capacity = 1 for 2 star-forming cells -> must throw overflow!
+    bool caught_overflow = false;
+    std::int32_t app_begin = -1;
+    std::vector<enzo::star::SubgridBox> no_subs;
+    try {
+      (void)enzo::star::RunNormalStarFormationDevice(bptr, fs, nullptr, sf_prm, no_subs, d_recs,
+                                                     d_cnt, /*append_capacity=*/1, app_begin,
+                                                     on_gpu);
+    } catch (const EnzoFatalException &) {
+      caught_overflow = true;
+    }
+    CHECK(caught_overflow);
+    // Clamped count lets flush_mutations drain the 1 valid record cleanly without aborting!
+    store.flush_mutations(0);
+
+    // Now run full capacity with d0 == 0 after masseff == 1.0 drain, followed by birth feedback!
+    if (on_gpu) {
+      g3.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    g3.GetBaryonSlabHost()[0 * fs + cb] = Real(1000.0);
+    g3.GetBaryonSlabHost()[7 * fs + cb] = Real(760.0);
+    g3.GetBaryonSlabHost()[9 * fs + cb] = Real(240.0);
+    g3.GetBaryonSlabHost()[12 * fs + cb] = Real(20.0);
+    if (on_gpu) {
+      g3.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    store.prepare_device_append_buffer(0, 16, d_recs, d_cnt, app_cap);
+    const std::int32_t created2 = enzo::star::RunNormalStarFormationDevice(
+        bptr, fs, nullptr, sf_prm, no_subs, d_recs, d_cnt, static_cast<std::int32_t>(app_cap),
+        app_begin, on_gpu);
+    CHECK(created2 >= 1);
+
+    enzo::star::NormalStarFeedbackParams fb_prm;
+    fb_prm.dim0 = dims3[0];
+    fb_prm.dim1 = dims3[1];
+    fb_prm.dim2 = dims3[2];
+    fb_prm.gs0 = ngh;
+    fb_prm.ge0 = dims3[0] - ngh - 1;
+    fb_prm.gs1 = ngh;
+    fb_prm.ge1 = dims3[1] - ngh - 1;
+    fb_prm.gs2 = ngh;
+    fb_prm.ge2 = dims3[2] - ngh - 1;
+    fb_prm.ghost_zones = ngh;
+    fb_prm.xstart = sf_prm.xstart;
+    fb_prm.ystart = sf_prm.ystart;
+    fb_prm.zstart = sf_prm.zstart;
+    fb_prm.dx = g3.GetCellWidthSafe(0);
+    fb_prm.time = sf_prm.time;
+    fb_prm.dt = sf_prm.dt;
+    fb_prm.velocity_units = Real(1.0e8);
+    fb_prm.sn_param = Real(1.0e-5);
+    fb_prm.m_eject = Real(0.25);
+    fb_prm.yield = Real(0.02);
+    fb_prm.distcells = 1;
+    fb_prm.dual_energy = 1;
+    fb_prm.hydro_method = static_cast<std::int32_t>(PPM_DirectEuler);
+    fb_prm.imetal = 1;
+    fb_prm.star_type = PARTICLE_TYPE_STAR;
+    fb_prm.f_dens = 0;
+    fb_prm.f_te = 1;
+    fb_prm.f_ge = 2;
+    fb_prm.f_vx = 3;
+    fb_prm.f_vy = 4;
+    fb_prm.f_vz = 5;
+    fb_prm.f_metal = 12;
+    for (int f = 6; f <= 11; ++f) {
+      fb_prm.scale_fields[f - 6] = static_cast<std::int16_t>(f);
+    }
+    fb_prm.n_scale_fields = 6;
+
+    const Real jb = enzo::star::RunNormalStarFeedbackAppendedDevice(
+        bptr, fs, d_recs, app_begin, app_begin + created2, fb_prm, on_gpu);
+    CHECK(jb > Real(0.0));
+    store.flush_mutations(0);
+
+    if (on_gpu) {
+      g3.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+    // Verify zero NaN/Inf across all 13 baryon/species/metal fields after d0 == 0 feedback!
+    for (int f = 0; f < 13; ++f) {
+      CHECK(std::isfinite(static_cast<double>(g3.GetBaryonSlabHost()[f * fs + ca])));
+      CHECK(std::isfinite(static_cast<double>(g3.GetBaryonSlabHost()[f * fs + cb])));
+    }
+    CHECK(g3.GetBaryonSlabHost()[0 * fs + cb] > Real(0.0));
+
+    // Also exercise tindsf = 0 dynamic starfraction branch!
+    if (on_gpu) {
+      g3.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    g3.GetBaryonSlabHost()[0 * fs + cb] = Real(2000.0);
+    g3.GetBaryonSlabHost()[7 * fs + cb] = Real(1520.0);
+    g3.GetBaryonSlabHost()[9 * fs + cb] = Real(480.0);
+    if (on_gpu) {
+      g3.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    }
+    sf_prm.tindsf = 0;
+    sf_prm.masseff = Real(0.5);
+    store.prepare_device_append_buffer(0, 16, d_recs, d_cnt, app_cap);
+    const std::int32_t created_t0 = enzo::star::RunNormalStarFormationDevice(
+        bptr, fs, nullptr, sf_prm, no_subs, d_recs, d_cnt, static_cast<std::int32_t>(app_cap),
+        app_begin, on_gpu);
+    CHECK(created_t0 >= 1);
+    store.flush_mutations(0);
+  }
+
+  // 4) ComovingCoordinates = 1 parity across Deposit, InterpolateAccelerations, and Advance
+  store.shutdown();
+  const int saved_comov = ComovingCoordinates;
+  ComovingCoordinates = 1;
+  OmegaMatterNow = Real(0.3);
+  OmegaLambdaNow = Real(0.7);
+  OmegaRadiationNow = Real(0.0);
+  HubbleConstantNow = Real(0.7);
+  MaxExpansionRate = Real(0.01);
+  InitialRedshift = Real(20.0);
+  FinalRedshift = Real(0.0);
+  CosmologyTableNumberOfBins = 1000;
+  CosmologyTableLogaInitial = Real(-6.0);
+  CosmologyTableLogaFinal = Real(0.0);
+  CosmologyTableLogtIndex = 0;
+  delete[] CosmologyTableLoga;
+  delete[] CosmologyTableLogt;
+  CosmologyTableLoga = nullptr;
+  CosmologyTableLogt = nullptr;
+  CHECK(InitializeCosmologyTable() == SUCCESS);
+  CHECK(CosmologyComputeTimeFromRedshift(InitialRedshift, &InitialTimeInCodeUnits) == SUCCESS);
+
+  grid gc_rk, gc_ref;
+  gc_rk.SetProcessorNumber(0);
+  gc_ref.SetProcessorNumber(0);
+  gc_rk.PrepareGrid(3, dims3, l2, r2, 0);
+  gc_ref.PrepareGrid(3, dims3, l2, r2, 0);
+  gc_rk.SetTime(InitialTimeInCodeUnits);
+  gc_ref.SetTime(InitialTimeInCodeUnits);
+  gc_rk.SetTimeStep(Real(0.02));
+  gc_ref.SetTimeStep(Real(0.02));
+  gc_rk.SetGravityParameters(TopGridPeriodic);
+  gc_ref.SetGravityParameters(TopGridPeriodic);
+  CHECK(gc_rk.InitializeGravitatingMassField(RefineBy) == SUCCESS);
+  CHECK(gc_ref.InitializeGravitatingMassField(RefineBy) == SUCCESS);
+
+  if (MyProcessorNumber == 0) {
+    seed_grid_particles(gc_rk, 4, FLOAT(0.3), FLOAT(0.7), FLOAT(0.3), FLOAT(0.7), FLOAT(0.3),
+                        FLOAT(0.7), Real(1.0), 500);
+    seed_grid_particles(gc_ref, 4, FLOAT(0.3), FLOAT(0.7), FLOAT(0.3), FLOAT(0.7), FLOAT(0.3),
+                        FLOAT(0.7), Real(1.0), 500);
+    const int szc = gc_rk.GetGridSize();
+    gc_rk.AllocateAccelSlab(szc, true);
+    gc_ref.AllocateAccelSlab(szc, true);
+    for (int c = 0; c < szc; ++c) {
+      for (int d = 0; d < 3; ++d) {
+        const Real av = Real(0.5) * static_cast<Real>(d + 1);
+        gc_rk.GetAccelerationFieldHost(d)[c] = av;
+        gc_ref.GetAccelerationFieldHost(d)[c] = av;
+      }
+    }
+    if (enzo::target::gpu_active()) {
+      gc_rk.RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+    }
+  }
+
+  HierarchyEntry hec{};
+  hec.GridData = &gc_rk;
+  LevelHierarchyEntry lec{};
+  lec.GridData = &gc_rk;
+  lec.GridHierarchyEntry = &hec;
+  LevelHierarchyEntry *larrc[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larrc[0] = &lec;
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larrc, 0);
+
+  HierarchyEntry *hc_arr[1] = {&hec};
+  grid *gc_arr[1] = {&gc_rk};
+  CHECK(enzo::particles::DepositRankParticlesToLevel(hc_arr, 0, 1, 0,
+                                                     InitialTimeInCodeUnits + FLOAT(0.01)));
+  CHECK(enzo::particles::InterpolateRankParticleAccelerationsLevel(gc_arr, 1, 0,
+                                                                   DIFFERENCE_TYPE_NORMAL));
+  CHECK(enzo::particles::AdvanceRankParticlesLevel(hc_arr, 1, 0));
+
+  if (MyProcessorNumber == 0) {
+    const auto saved_mode = enzo::target::device_mode();
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+    CHECK(gc_ref.InitializeGravitatingMassFieldParticles(RefineBy) == SUCCESS);
+    CHECK(gc_ref.ClearGravitatingMassFieldParticles() == SUCCESS);
+    CHECK(gc_ref.DepositParticlePositions(&gc_ref, InitialTimeInCodeUnits + FLOAT(0.01),
+                                          GRAVITATING_MASS_FIELD_PARTICLES) == SUCCESS);
+    gc_ref.ClearParticleAccelerations();
+    CHECK(gc_ref.UpdateParticlePosition(Real(0.01)) == SUCCESS);
+    CHECK(gc_ref.InterpolateParticlePositions(&gc_ref, DIFFERENCE_TYPE_NORMAL) == SUCCESS);
+    CHECK(gc_ref.UpdateParticlePosition(Real(-0.01)) == SUCCESS);
+    CHECK(gc_ref.UpdateParticlePositionsFused(Real(0.02)) == SUCCESS);
+    enzo::target::set_device_mode(saved_mode);
+
+    gc_rk.RequireOnHost(enzo::target::kGravMassParticles, enzo::target::AccessMode::kReadOnly);
+    const int gmf_sz = gc_rk.ReturnGravitatingMassFieldParticlesDimension(0) *
+                       gc_rk.ReturnGravitatingMassFieldParticlesDimension(1) *
+                       gc_rk.ReturnGravitatingMassFieldParticlesDimension(2);
+    for (int c = 0; c < gmf_sz; ++c) {
+      CHECK(std::abs(gc_rk.GetGravitatingMassFieldParticlesHost()[c] -
+                     gc_ref.GetGravitatingMassFieldParticlesHost()[c]) < Real(10.0) * kTol);
+    }
+
+    store.require_level_on_host(0, enzo::target::AccessMode::kReadOnly);
+    for (int i = 0; i < 4; ++i) {
+      for (int d = 0; d < 3; ++d) {
+        CHECK(std::abs(gc_rk.GetParticlePositionHost(d)[i] - gc_ref.GetParticlePositionHost(d)[i]) <
+              FLOAT(10.0) * static_cast<FLOAT>(kTol));
+        CHECK(std::abs(gc_rk.GetParticleVelocityHost(d)[i] - gc_ref.GetParticleVelocityHost(d)[i]) <
+              Real(10.0) * kTol);
+      }
+    }
+  }
+
+  delete[] CosmologyTableLoga;
+  delete[] CosmologyTableLogt;
+  CosmologyTableLoga = nullptr;
+  CosmologyTableLogt = nullptr;
+  InitialTimeInCodeUnits = 0;
+  ComovingCoordinates = saved_comov;
 }
 
 }  // namespace
@@ -943,6 +1596,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_deposit_rank_particle_flagging(meta);
   test_compute_rank_particle_cfl_timestep();
   test_gpu_star_formation_append_splice_and_id_sync();
+  test_critique_c1_c2_and_nonuniform_descriptors();
+  test_2d_ngp_mrp4_and_star_edge_cases();
 
   if (MyProcessorNumber == 0) {
     std::printf("test_rank_particle_kernels: ALL TESTS PASSED (ranks=%d, gpu_active=%d)\n",
