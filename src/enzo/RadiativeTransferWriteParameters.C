@@ -46,6 +46,7 @@ int RadiativeTransferWriteParameters(FILE *fptr) {
                     RadiativeTransferFluxBackgroundLimit);
   enzo::write_param(fptr, "RadiativeTransferHubbleTimeFraction",
                     RadiativeTransferHubbleTimeFraction);
+  enzo::write_param(fptr, "RadiativeTransferLWOpeningAngle", RadiativeTransferLWOpeningAngle);
   enzo::write_param(fptr, "RadiativeTransferRaysPerCell", RadiativeTransferRaysPerCell);
   enzo::write_param(fptr, "RadiativeTransferTimestepVelocityLimit",
                     RadiativeTransferTimestepVelocityLimit);

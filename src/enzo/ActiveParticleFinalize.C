@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
+#include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleStore.h"
 
 #define NO_DEBUG
@@ -47,30 +48,11 @@ int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
 
   LCAPERF_START("ActiveParticleFinalize");
 
-  /* Update the active particle counters. */
+  /* Update the active particle counters and refresh rank-local active particle CSR tables. */
 
   CommunicationUpdateActiveParticleCount(Grids, MetaData, NumberOfGrids,
                                          NumberOfNewActiveParticles);
-
-#ifdef DEBUG
-
-  int nParticles;
-  ActiveParticleList ParticleList;
-
-  ActiveParticleFindAll(LevelArray, &nParticles, 0, ParticleList);
-
-  if (nParticles > 0) {
-    PINT IDList[nParticles];
-    for (i = 0; i < nParticles; i++)
-      IDList[i] = ParticleList[i]->ReturnID();
-    std::sort(IDList, IDList + sizeof(IDList) / sizeof(IDList[0]));
-    for (i = 0; i < nParticles - 1; i++)
-      if (IDList[i] == IDList[i + 1]) {
-        ENZO_FAIL("Two active particles have identical IDs");
-      }
-  }
-
-#endif
+  enzo::particles::RankActiveParticleTable::instance().sync_from_hierarchy(LevelArray);
 
   /* Call finalization routines for each active particle type  */
 
@@ -85,6 +67,7 @@ int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
                                                    ActiveParticleID);
   }
 
+  enzo::particles::RankActiveParticleTable::instance().sync_from_hierarchy(LevelArray);
   enzo::particles::RankParticleStore::instance().flush_pending_device_mirrors();
   LCAPERF_STOP("ActiveParticleFinalize");
   return SUCCESS;

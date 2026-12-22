@@ -252,7 +252,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
 }  // namespace
 
 int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-                         LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars,
+                         LevelHierarchyEntry *LevelArray[], int level,
                          int TotalStarParticleCountPrevious[], int &OutputNow) {
   if (!StarParticleCreation && !StarParticleFeedback) {
     return SUCCESS;
@@ -269,20 +269,6 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   LCAPERF_START("StarParticleFinalize");
-
-  // Propagate any AddedEmissivity bits set on transient RT AllStars during FLDCorrectForImpulses,
-  // then release AllStars immediately before running rank-local finalize physics.
-  if (AllStars != NULL) {
-    for (Star *cs = AllStars; cs != NULL; cs = cs->NextStar) {
-      if (cs->ReturnEmissivityFlag()) {
-        const int idx = table.find_index_by_id(cs->ReturnID());
-        if (idx >= 0) {
-          table.mutable_records()[static_cast<std::size_t>(idx)].added_emissivity = 1U;
-        }
-      }
-    }
-    DeleteStarList(AllStars);
-  }
 
   /* Flush any deferred host or GPU-native particle births/tombstones on this level
      before counting and assigning monotonic 64-bit particle IDs. */

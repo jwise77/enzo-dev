@@ -7,13 +7,11 @@ set(ENZO_CORE_SOURCES
     ActiveParticle.C
     ActiveParticleDepositMass.C
     ActiveParticleFinalize.C
-    ActiveParticleFindAll.C
     ActiveParticleInitialize.C
     ActiveParticleResetAccelerations.C
     ActiveParticleRoutines.C
     ActiveParticle_AccretingParticle.C
     ActiveParticle_CenOstriker.C
-    ActiveParticle_DisableParticle.C
     ActiveParticle_GalaxyParticle.C
     ActiveParticle_Kravtsov.C
     ActiveParticle_MirrorToParticle.C
@@ -31,7 +29,6 @@ set(ENZO_CORE_SOURCES
     AnalysisBaseClass_HDF5Utils.C
     arccosh.C
     arcsinh.C
-    AssignActiveParticlesToGrids.C
     AssignGridToTaskMap.C
     BlockSolve.F
     bondi_alpha.C
@@ -79,7 +76,6 @@ set(ENZO_CORE_SOURCES
     mpi/EnzoMpiExchange.C
     CommunicationBufferedSend.C
     CommunicationCombineGrids.C
-    CommunicationCollectParticles.C
     CommunicationInitialize.C
     CommunicationLoadBalanceGrids.C
     CommunicationParallelFFT.C
@@ -87,10 +83,8 @@ set(ENZO_CORE_SOURCES
     CommunicationReceiveFluxes.C
     CommunicationReceiveHandler.C
     CommunicationSendFluxes.C
-    CommunicationShareActiveParticles.C
     CommunicationShareGrids.C
     CommunicationSyncNumberOfParticles.C
-    CommunicationTransferActiveParticles.C
     CommunicationTranspose.C
     CommunicationUpdateActiveParticleCount.C
     CommunicationUpdateStarParticleCount.C
@@ -366,7 +360,6 @@ set(ENZO_CORE_SOURCES
     Grid_ClusterSMBHFeedback.C
     Grid_ClusterSMBHEachGridGasMass.C
     Grid_CollapseTestInitializeGrid.C
-    Grid_CollectActiveParticles.C
     Grid_CollectGridInformation.C
     Grid_CollectParticleMassFlaggingField.C
     Grid_CommunicationMoveGrid.C
@@ -376,7 +369,6 @@ set(ENZO_CORE_SOURCES
     Grid_CommunicationSendActiveParticles.C
     Grid_CommunicationSendParticles.C
     Grid_CommunicationSendRegion.C
-    Grid_CommunicationTransferActiveParticles.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
     Grid_ComputeAccelerationFieldExternal.C
@@ -534,7 +526,6 @@ set(ENZO_CORE_SOURCES
     Grid_MagneticFieldResetter.C
     Grid_MirrorStarParticles.C
     Grid_MoveParticlesFOF.C
-    Grid_MoveSubgridActiveParticles.C
     Grid_MultiSpeciesHandler.C
     Grid_MustRefineParticlesFlagFromList.C
     Grid_MustRefineParticlesFlagInRegion.C
@@ -633,7 +624,6 @@ set(ENZO_CORE_SOURCES
     Grid_TracerParticleCreateParticles.C
     Grid_TracerParticleOutputData.C
     Grid_TracerParticleSetVelocity.C
-    Grid_TransferSubgridActiveParticles.C
     Grid_TurbulenceSimulationInitialize.C
     Grid_UpdateParticlePosition.C
     Grid_UpdateParticleVelocity.C
@@ -860,7 +850,6 @@ set(ENZO_CORE_SOURCES
     StarParticleCountOnly.C
     StarParticleDeath.C
     StarParticleFinalize.C
-    StarParticleFindAll.C
     StarParticleInitialize.C
     StarParticleMergeNew.C
     StarParticleMergeMBH.C
@@ -1008,6 +997,7 @@ set(ENZO_CORE_SOURCES
     particles/RankParticleKernels.C
     particles/HierarchyAABBIndex.C
     particles/RankStarTable.C
+    particles/RankActiveParticleTable.C
     particles/DistributedSphereEngine.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
@@ -1138,6 +1128,7 @@ set(ENZO_TRANSFER_SOURCES
     TemperatureFieldToolsH2Shielding.C
     TestRadiatingStarParticleInitialize.C
     WritePhotonSources.C
+    rt/DistributedSourceLET.C
 )
 
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)

@@ -28,14 +28,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
-
-#define NODEBUG
-
-/* prototypes */
-
-ActiveParticleList<ActiveParticleType> &ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[],
-                                                              int *GlobalNumberOfActiveParticles,
-                                                              int ActiveParticleIDToFind);
+#include "particles/RankActiveParticleTable.h"
 
 int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
                               LevelHierarchyEntry *LevelArray[], int level) {
@@ -46,28 +39,7 @@ int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, in
 
   LCAPERF_START("ActiveParticleFinalize");
 
-#ifdef DEBUG
-
-  int nParticles;
-  ActiveParticleList<ActiveParticleType> ParticleList =
-      ActiveParticleFindAll(LevelArray, &nParticles, 0);
-
-  if (nParticles > 0) {
-    PINT IDList[nParticles];
-    for (i = 0; i < nParticles; i++)
-      IDList[i] = ParticleList[i]->ReturnID();
-    std::sort(IDList, IDList + sizeof(IDList) / sizeof(IDList[0]));
-    for (i = 0; i < nParticles - 1; i++)
-      if (IDList[i] == IDList[i + 1]) {
-        ENZO_FAIL("Two active particles have identical IDs");
-      }
-  }
-
-  if (NumberOfProcessors > 1)
-    for (i = 0; i < nParticles; i++)
-      delete ParticleList[i];
-
-#endif
+  enzo::particles::RankActiveParticleTable::instance().sync_from_hierarchy(LevelArray);
 
   /* Call mass deposit routines for each active particle type  */
 

@@ -1,20 +1,19 @@
 /***********************************************************************
 /
-/  CONVERT SHINE PARTICLE INTO RADIATIVE TRANSFER PARTICLE
+/  CONVERT LOCAL SHINING STARS INTO RANK-LOCAL RADIATIVE TRANSFER SOURCES
 /
-/  written by: John Wise
-/  date:       November, 2005
-/  modified1:
-/
-/ PURPOSE: This routine converts particles that shone by a 1/r^2 law
-/          into particles that utilize an adaptive 3D ray tracing
-/          scheme.
+/  PURPOSE:
+/    Populates rank-local `GlobalRadiationSources` directly from active
+/    shining entries in `RankStarTable` (preserving any rank-local
+/    `IsActiveParticle` entries initialized by `ActiveParticleInitialize`)
+/    with zero `Star *AllStars` global gathers.
 /
 ************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -28,119 +27,126 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "particles/RankStarTable.h"
 #include "phys_constants.h"
 
 #define NO_MEAN_ENERGY
 
-void DeleteGlobalRadiationSources(void);
+RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 
-int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level, Star *AllStars) {
-  /* If photon test simulation, don't change the radiation sources. */
-  if (ProblemType == 50)
+int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
+                            [[maybe_unused]] int level) {
+  /* If photon test simulation, don't change the static radiation sources. */
+  if (ProblemType == 50) {
     return SUCCESS;
+  }
 
-  int j, nbins;
-  double Q[MAX_ENERGY_BINS], QTotal;
-  Real energies[MAX_ENERGY_BINS];
-  Star *cstar;
+  if (GlobalRadiationSources == NULL) {
+    GlobalRadiationSources = new RadiationSourceEntry;
+    GlobalRadiationSources->NextSource = NULL;
+    GlobalRadiationSources->PreviousSource = NULL;
+  } else {
+    // Purge only non-ActiveParticle entries so rank-local AP radiation sources
+    // enrolled during ActiveParticleInitialize remain intact.
+    RadiationSourceEntry *rs = GlobalRadiationSources->NextSource;
+    while (rs != NULL) {
+      if (!rs->IsActiveParticle) {
+        rs = DeleteRadiationSource(rs);
+      } else {
+        rs = rs->NextSource;
+      }
+    }
+  }
 
-  /* If sources exist, delete them */
-
-  DeleteGlobalRadiationSources();
-
-  GlobalRadiationSources = new RadiationSourceEntry;
-  GlobalRadiationSources->NextSource = NULL;
-  GlobalRadiationSources->PreviousSource = NULL;
-
-  if (AllStars == NULL)
+  auto &table = enzo::particles::RankStarTable::instance();
+  const int nloc = table.num_local_stars();
+  if (nloc <= 0) {
     return SUCCESS;
+  }
 
-  /* Retrieve the units */
-
-  //FLOAT Time = LevelArray[level]->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
-  // Convert from #/s to RT units
-  double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+  const double LConv =
+      static_cast<double>(TimeUnits) / std::pow(static_cast<double>(LengthUnits), 3);
+  const Real TimeInYears = yr_s / TimeUnits;
 
-  // Convert to years
-  Real TimeInYears = yr_s / TimeUnits;
+  int nbins = 0;
+  double Q[MAX_ENERGY_BINS];
+  Real energies[MAX_ENERGY_BINS];
 
-  for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
-    // Check the rules if this star particle is radiative
-    if (cstar->IsARadiationSource(PhotonTime)) {
-      // Calculate photon luminosity
-      if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Q) == FAIL) {
-        ENZO_FAIL("Error in ComputePhotonRates.\n");
-      }
+  for (int i = 0; i < nloc; ++i) {
+    Star cstar;
+    table.record_to_star(i, cstar);
+    if (!cstar.IsARadiationSource(PhotonTime)) {
+      continue;
+    }
 
-      QTotal = 0;
-      for (j = 0; j < nbins; j++)
-        QTotal += Q[j];
-      for (j = 0; j < nbins; j++)
-        Q[j] /= QTotal;
-      if (QTotal < tiny_number)
-        continue;
+    if (cstar.ComputePhotonRates(TimeUnits, nbins, energies, Q) == FAIL) {
+      ENZO_FAIL("Error in ComputePhotonRates.\n");
+    }
 
-      // Don't create a source if the luminosity is zero
-      if (QTotal == 0.0)
-        continue;
+    double QTotal = 0.0;
+    for (int j = 0; j < nbins; ++j) {
+      QTotal += Q[j];
+    }
+    if (QTotal < tiny_number || QTotal == 0.0) {
+      continue;
+    }
+    for (int j = 0; j < nbins; ++j) {
+      Q[j] /= QTotal;
+    }
 
 #ifdef USE_MEAN_ENERGY
-      double meanEnergy = 0;
-      for (j = 0; j < nbins; j++)
-        meanEnergy += energies[j] * Q[j];
-      nbins = 1;
-      energies[0] = meanEnergy;
-      Q[0] = 1.0;
+    double meanEnergy = 0.0;
+    for (int j = 0; j < nbins; ++j) {
+      meanEnergy += energies[j] * Q[j];
+    }
+    nbins = 1;
+    energies[0] = meanEnergy;
+    Q[0] = 1.0;
 #endif /* USE_MEAN_ENERGY */
 
-      /* (TODO) If requested, calculate ramping time for the luminosity */
-
-      Real ramptime = 0.0;  // zero for no ramp
-      if (cstar->ReturnType() == PopII) {
-        if (StarClusterUnresolvedModel) {  // Cen & Ostriker
-          ramptime = cstar->ReturnLifetime();
-        } else {  // Wise & Cen
-          ramptime = TimeInYears * StarClusterMinDynamicalTime;
-        }
-      } else if (cstar->ReturnType() == PopIII)
-        // should be an parameter or determined from the data
-        ramptime = TimeInYears * 10e3;
-      else if (cstar->ReturnType() == SimpleSource)
-        ramptime = TimeInYears * 1e6 * SimpleRampTime;
-
-      /* Transfer the shining particle properties to the radiative
-	 transfer source particle */
-
-      RadiationSourceEntry *RadSource;
-      RadSource = cstar->RadiationSourceInitialize();
-      RadSource->Luminosity = QTotal * LConv;
-      RadSource->RampTime = ramptime;
-      RadSource->EnergyBins = nbins;
-      RadSource->Energy = new Real[nbins];
-      RadSource->SED = new Real[nbins];
-      if (RadiativeTransferOpticallyThinH2)
-        RadSource->LWLuminosity = Q[3] * LConv;
-      else
-        RadSource->LWLuminosity = 0.0;
-
-      for (j = 0; j < nbins; j++) {
-        RadSource->Energy[j] = energies[j];
-        RadSource->SED[j] = Q[j];
+    Real ramptime = Real(0.0);
+    if (cstar.ReturnType() == PopII) {
+      if (StarClusterUnresolvedModel) {
+        ramptime = cstar.ReturnLifetime();
+      } else {
+        ramptime = TimeInYears * StarClusterMinDynamicalTime;
       }
+    } else if (cstar.ReturnType() == PopIII) {
+      ramptime = TimeInYears * Real(10.0e3);
+    } else if (cstar.ReturnType() == SimpleSource) {
+      ramptime = TimeInYears * Real(1.0e6) * SimpleRampTime;
+    }
 
-      // if the source needs a beaming direction, define it here
-      RadSource->Orientation = NULL;
+    RadiationSourceEntry *RadSource = cstar.RadiationSourceInitialize();
+    // Force EvolvePhotons to resolve exact (GridLevel, GridID) index into LevelArray Grids[][].
+    RadSource->GridID = INT_UNDEFINED;
+    RadSource->GridLevel = INT_UNDEFINED;
+    RadSource->IsActiveParticle = false;
+    RadSource->Luminosity = QTotal * LConv;
+    RadSource->RampTime = ramptime;
+    RadSource->EnergyBins = nbins;
+    RadSource->Energy = new Real[nbins];
+    RadSource->SED = new Real[nbins];
+    if (RadiativeTransferOpticallyThinH2 && nbins > 3) {
+      RadSource->LWLuminosity = Q[3] * LConv;
+    } else {
+      RadSource->LWLuminosity = Real(0.0);
+    }
 
-      if (GlobalRadiationSources->NextSource != NULL)
-        GlobalRadiationSources->NextSource->PreviousSource = RadSource;
-      GlobalRadiationSources->NextSource = RadSource;
+    for (int j = 0; j < nbins; ++j) {
+      RadSource->Energy[j] = energies[j];
+      RadSource->SED[j] = static_cast<Real>(Q[j]);
+    }
+    RadSource->Orientation = NULL;
 
-    }  // ENDIF is a radiation source?
-
-  }  // ENDFOR stars
+    if (GlobalRadiationSources->NextSource != NULL) {
+      GlobalRadiationSources->NextSource->PreviousSource = RadSource;
+    }
+    GlobalRadiationSources->NextSource = RadSource;
+  }
 
   return SUCCESS;
 }

@@ -25,20 +25,14 @@
 #include "particles/RankStarTable.h"
 
 int StarParticlePopIII_IMFInitialize(void);
-int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars,
-                         TopGridData *MetaData = nullptr);
+int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]);
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData = nullptr);
 PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]);
 
-namespace enzo::stars {
-int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
-}
-
 int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel,
                            int TotalStarParticleCountPrevious[]) {
   if (!(StarParticleCreation || StarParticleFeedback)) {
     return SUCCESS;
@@ -80,7 +74,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     // NextParticleID is updated only at rank-symmetric points and is identical on all MPI ranks:
     // skip MergeNew with 0 collectives when no new particles were born since last check.
     if (NextParticleID != table.last_merge_checked_next_id()) {
-      if (StarParticleMergeNew(LevelArray, AllStars) == FAIL) {
+      if (StarParticleMergeNew(LevelArray) == FAIL) {
         ENZO_FAIL("Error in StarParticleMergeNew.");
       }
       table.set_last_merge_checked_next_id(NextParticleID);
@@ -88,7 +82,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     }
 
     if (STARMAKE_METHOD(MBH_PARTICLE) || MBHCombineRadius > static_cast<Real>(0)) {
-      if (StarParticleMergeMBH(LevelArray, AllStars, MetaData) == FAIL) {
+      if (StarParticleMergeMBH(LevelArray, MetaData) == FAIL) {
         ENZO_FAIL("Error in StarParticleMergeMBH.\n");
       }
       ran_prestep_merges = true;
@@ -124,22 +118,6 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   if (local_flag_changed) {
     table.mirror_dirty_to_particle_store();
     enzo::stars::InvalidateStarCache();
-  }
-
-  /* Only materialize transient AllStars during PR 10D when Moray/FLD/LW radiative transfer
-     is active (PR 10E retires AllStars from radiative transfer completely). */
-  bool need_rt_allstars = false;
-#ifdef TRANSFER
-  need_rt_allstars = (RadiativeTransfer != FALSE || RadiativeTransferFLD != FALSE);
-#endif
-  if (need_rt_allstars && G_TotalNumberOfStars > 0) {
-    if (StarParticleFindAll(LevelArray, AllStars) == FAIL) {
-      ENZO_FAIL("Error in StarParticleFindAll.");
-    }
-  } else {
-    if (AllStars != NULL) {
-      DeleteStarList(AllStars);
-    }
   }
 
   LCAPERF_STOP("StarParticleInitialize");

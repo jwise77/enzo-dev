@@ -23,6 +23,7 @@
 #include "TopGridData.h"
 #include "EventHooks.h"
 #include "ActiveParticle.h"
+#include "particles/RankActiveParticleTable.h"
 
 #define DEBUG 0
 
@@ -103,17 +104,12 @@ class ActiveParticleType_RadiationParticle : public ActiveParticleType {
                               int TotalActiveParticleCountPrevious[], int RadiationParticleID) {
     if (DEBUG) {
       FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-      Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-      GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-      int nParticles = 0, ipart = 0;
-      ActiveParticleList<ActiveParticleType> RadiationParticleList;
-      ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
-
-      ActiveParticleType_RadiationParticle *ThisParticle;
-      for (ipart = 0; ipart < nParticles; ipart++) {
-        if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-          ThisParticle =
-              static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
+      auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+      ap_table.sync_from_hierarchy(LevelArray);
+      const auto &local_rps = ap_table.entries(RadiationParticleID);
+      for (ActiveParticleType *base_ap : local_rps) {
+        if (base_ap != nullptr && base_ap->IsARadiationSource(Time)) {
+          auto *ThisParticle = static_cast<ActiveParticleType_RadiationParticle *>(base_ap);
           ThisParticle->PrintInfo();
         }
       }

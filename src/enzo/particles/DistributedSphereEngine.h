@@ -84,6 +84,8 @@ enum class SinkDrainKinematics : std::uint8_t {
 enum class SinkDrainProfile : std::uint8_t {
   kFractionalOfCellMass = 0,  // requested drho = rho_old * min(drain_fraction, max_cell_frac)
   kUniformDensityDelta = 1,   // requested drho = min(uniform_drho, rho_old * max_cell_frac)
+  kGaussianKernelMass = 2,    // SmartStar: w = (rho * V_cell) * exp(-r^2/r_k^2) * kernel_norm
+  kGaussianKernelVolume = 3,  // AccretingParticle: w = exp(-r^2/r_k^2) * kernel_norm
 };
 
 struct SphereSinkRequest {
@@ -92,6 +94,9 @@ struct SphereSinkRequest {
   Real radius = static_cast<Real>(0);
   Real drain_fraction = static_cast<Real>(0);  // used by kFractionalOfCellMass
   Real uniform_drho = static_cast<Real>(0);    // used by kUniformDensityDelta [code density]
+  Real kernel_radius = static_cast<Real>(0);   // used by kGaussianKernel*
+  double kernel_norm = 0.0;                    // used by kGaussianKernel*
+  double requested_mass_code = 0.0;            // mdot * dt [code mass], used by kGaussianKernel*
   Real max_cell_fraction =
       static_cast<Real>(0.9);  // e.g., 0.1 for MBH max(1-Sub, 0.9), 0.9-1.0 general
   Real rho_floor_override = static_cast<Real>(0);  // <= 0 uses max(DensityFloor, tiny_number)
@@ -116,6 +121,33 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                           std::vector<SphereSinkResult> &local_results_out,
                           int overlap_mode_override = -1);
 
+struct AccretionSphereQuery {
+  PINT sink_id = -1;
+  Coord pos[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Real vel[3] = {static_cast<Real>(0), static_cast<Real>(0), static_cast<Real>(0)};
+  Real radius = static_cast<Real>(0);
+  Real kernel_radius = static_cast<Real>(0);
+  int level = 0;
+};
+
+struct AccretionSphereStats {
+  double weight_sum = 0.0;
+  double weighted_density_sum = 0.0;
+  double weighted_temp_sum = 0.0;
+  double unweighted_temp_sum = 0.0;
+  double total_gas_mass_code = 0.0;
+  double gauss_inward_mdot_code = 0.0;
+  double surface_inflow_sum = 0.0;
+  double vorticity_shell_sum[3] = {0.0, 0.0, 0.0};
+  std::int64_t active_cells = 0;
+  std::int64_t surface_cells = 0;
+  std::int64_t vorticity_shell_cells = 0;
+};
+
+int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level,
+                                    const std::vector<AccretionSphereQuery> &local_queries,
+                                    std::vector<AccretionSphereStats> &local_stats_out);
+
 // =====================================================================
 // Protocol 2: 1-Way NBX Proxy Scatter + Cell-Parallel Multi-Grid Sources
 // =====================================================================
@@ -123,11 +155,13 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 ENZO_BEGIN_DECLARE_TARGET
 
 enum class DistributedSourceMode : std::int32_t {
-  kSupernova = 0,   // SUPERNOVA or CONT_SUPERNOVA
-  kMbhThermal = 1,  // MBH_THERMAL
-  kStroemgren = 2,  // STROEMGREN
-  kFormation = 3,   // FORMATION
-  kColorField = 4,  // COLOR_FIELD
+  kSupernova = 0,        // SUPERNOVA or CONT_SUPERNOVA
+  kMbhThermal = 1,       // MBH_THERMAL (volumetric thermal energy d(rho*e_int))
+  kStroemgren = 2,       // STROEMGREN
+  kFormation = 3,        // FORMATION
+  kColorField = 4,       // COLOR_FIELD
+  kThermalSpecific = 5,  // Specific thermal energy injection d(e_int) = ramp * factor * u_spec
+  kThermalFloor = 6,     // Thermal floor e_int = min(max_ge, u_floor) inside 1.2 * radius
 };
 
 struct SphereSourceProxyPOD {
@@ -216,6 +250,7 @@ enum class MergeRuleKind : std::uint8_t {
   kPop3BinarySuppression = 1,  // StarParticleMergeNew Phase 2 (NO_POP3_BINARIES)
   kMbhBoundPair = 2,           // StarParticleMergeMBH (dist < R_mbh && dv^2 < v_circ^2)
   kSinkSmallToBigAndFof = 3,   // Sink particles on max level (SmallToBig + SmallGroup FOF)
+  kGeneralFof = 4,             // ActiveParticle general FOF within base_merge_radius
 };
 
 struct MergeCandidatePOD {

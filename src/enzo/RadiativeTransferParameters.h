@@ -152,3 +152,10 @@ EXTERN int RadiativeTransferH2IIDiss;
    constant. */
 
 EXTERN Real RadiativeTransferHubbleTimeFraction;
+
+/* Barnes-Hut multipole opening angle theta_LW (s_node / d_min <= theta_LW)
+   for the Distributed Locally Essential Tree (DistributedSourceLET) evaluating
+   optically thin 1/r^2 Lyman-Werner / IR dissociation rates.
+   Default = 0.25 (<1% max relative error); set 0.0 for exact point-to-point parity. */
+
+EXTERN Real RadiativeTransferLWOpeningAngle;

@@ -33,8 +33,7 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], [[maybe_unused]] Star *&AllStars,
-                         TopGridData *MetaData) {
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData) {
   auto &table = enzo::particles::RankStarTable::instance();
 
   FLOAT TimeNow = static_cast<FLOAT>(0.0);
@@ -177,8 +176,4 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], [[maybe_unused]] Sta
     }
   }
   return SUCCESS;
-}
-
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
-  return StarParticleMergeMBH(LevelArray, AllStars, nullptr);
 }

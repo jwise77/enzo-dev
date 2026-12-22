@@ -32,6 +32,7 @@
 #include "communication.h"
 #include "phys_constants.h"
 #include "FofLib.h"
+#include "particles/RankActiveParticleTable.h"
 #define DEBUG 0
 /* Every how many times will the accretion rate be updated */
 #define MAXACCRETIONRADIUS 128 /* Times the minimum cell width (currently not used) */
@@ -122,9 +123,8 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
   static int SetFlaggingField(LevelHierarchyEntry *LevelArray[], int level, int TopGridDims[],
                               int ActiveParticleID);
 
-  static int SmartStarParticleFeedback(int nParticles,
-                                       ActiveParticleList<ActiveParticleType> &ParticleList,
-                                       FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel);
+  static int SmartStarParticleFeedback(FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                                       int SmartStarID);
 
   static int InitializeParticleType();
   void SmartMerge(ActiveParticleType_SmartStar *a);
@@ -158,22 +158,16 @@ class ActiveParticleType_SmartStar : public ActiveParticleType {
 
   // sink helper routines
 
-  static int Accrete(int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
-                     FLOAT AccretionRadius, FLOAT dx, LevelHierarchyEntry *LevelArray[],
-                     int ThisLevel);
+  static int Accrete(FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel, int SmartStarID);
 
-  static int UpdateAccretionRateStats(int nParticles,
-                                      ActiveParticleList<ActiveParticleType> &ParticleList,
-                                      FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel);
+  static int UpdateAccretionRateStats(FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                                      int SmartStarID);
 
-  static int UpdateRadiationLifetimes(int nParticles,
-                                      ActiveParticleList<ActiveParticleType> &ParticleList,
-                                      FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel);
+  static int UpdateRadiationLifetimes(FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                                      int SmartStarID);
 
-  static int RemoveMassFromGridAfterFormation(int nParticles,
-                                              ActiveParticleList<ActiveParticleType> &ParticleList,
-                                              FLOAT dx, LevelHierarchyEntry *LevelArray[],
-                                              int ThisLevel);
+  static int RemoveMassFromGridAfterFormation(FLOAT dx, LevelHierarchyEntry *LevelArray[],
+                                              int ThisLevel, int SmartStarID);
 
   static Real EjectedMassThreshold;
   FLOAT AccretionRadius;  // in units of CellWidth on the maximum refinement level
@@ -210,104 +204,80 @@ int ActiveParticleType_SmartStar::AfterEvolveLevel(HierarchyEntry *Grids[], TopG
   /* SmartStar particles live on the maximum refinement level.  If we are on a lower level, this does not concern us */
 
   if (ThisLevel == MaximumRefinementLevel) {
-    /* Generate a list of all sink particles in the simulation box */
-    int nParticles = 0, NumberOfMergedParticles = 0;
-    ActiveParticleList<ActiveParticleType> ParticleList;
-    FLOAT accradius = -10.0;  //dummy
-
-    ActiveParticleFindAll(LevelArray, &nParticles, SmartStarID, ParticleList);
-
-    /* Return if there are no smartstar particles */
-
-    if (nParticles == 0)
+    auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+    if (ap_table.global_count(LevelArray, SmartStarID) == 0)
       return SUCCESS;
 
-    /* Calculate CellWidth on maximum refinement level */
-
-    // This assumes a cubic box and may not work for simulations with MinimumMassForRefinementLevelExponent
-    FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
+    const FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
 
     /* Remove mass from grid for newly formed particles */
-    if (RemoveMassFromGridAfterFormation(nParticles, ParticleList, dx, LevelArray, ThisLevel) ==
-        FAIL) {
+    if (RemoveMassFromGridAfterFormation(dx, LevelArray, ThisLevel, SmartStarID) == FAIL) {
       ENZO_FAIL("SmartStar RemoveMassFromGridAfterFormation failed.\n");
     }
 
-    /* Clean any particles marked for deletion during post-formation mass evacuation */
-    ParticleList.delete_marked_particles();
-    nParticles = ParticleList.size();
-    if (nParticles > 0) {
-      if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
-        return FAIL;
-    }
-    ParticleList.clear();
-    ActiveParticleFindAll(LevelArray, &nParticles, SmartStarID, ParticleList);
-    if (nParticles == 0)
+    const int n_before_merge = ap_table.global_count(LevelArray, SmartStarID);
+    if (n_before_merge == 0)
       return SUCCESS;
 
     if (debug) {
-      enzo::print("Number of particles before merging: {}\n", nParticles);
+      enzo::print("Number of particles before merging: {}\n", n_before_merge);
     }
 
-    /* Do double FOF merging and reassign particles to grids */
-    const FLOAT MergingRadius =
-        1.5 * LevelArray[ThisLevel]->GridData->GetCellWidth(0, 0) * ACCRETIONRADIUS;
-    if (ActiveParticleHelpers::DoubleMergeAndAssignToGrids<active_particle_class>(
-            nParticles, NumberOfMergedParticles, ParticleList, MergingRadius, LevelArray, ThisLevel,
-            SmartStarID,
-            [](active_particle_class *a, active_particle_class *b) { a->SmartMerge(b); }) == FAIL) {
+    /* Distributed 2-pass spatial-hash + 1-hop NBX FOF merge (preserving SmartMerge older-ID swap) */
+    const Real MergingRadius = static_cast<Real>(
+        FLOAT(1.5) * LevelArray[ThisLevel]->GridData->GetCellWidth(0, 0) * ACCRETIONRADIUS);
+    if (ap_table.double_fof_merge(LevelArray, ThisLevel, SmartStarID, MergingRadius,
+                                  [](ActiveParticleType *a, ActiveParticleType *b) {
+                                    static_cast<active_particle_class *>(a)->SmartMerge(
+                                        static_cast<active_particle_class *>(b));
+                                  }) == FAIL) {
       return FAIL;
     }
 
-    /* Do accretion */
+    if (ap_table.global_count(LevelArray, SmartStarID) == 0)
+      return SUCCESS;
 
-    if (Accrete(nParticles, ParticleList, accradius, dx, LevelArray, ThisLevel) == FAIL)
+    /* Distributed multi-grid accretion via DistributedSphereEngine */
+    if (Accrete(dx, LevelArray, ThisLevel, SmartStarID) == FAIL)
       ENZO_FAIL("SmartStar Particle accretion failed. \n");
 
-    if (UpdateAccretionRateStats(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
+    if (UpdateAccretionRateStats(dx, LevelArray, ThisLevel, SmartStarID) == FAIL)
       ENZO_FAIL("Failed to update accretion rate stats. \n");
 
-    if (UpdateRadiationLifetimes(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
+    if (UpdateRadiationLifetimes(dx, LevelArray, ThisLevel, SmartStarID) == FAIL)
       ENZO_FAIL("Failed to update radiation lifetimes. \n");
 
-    /* Synchronize owner-side updates from Accrete / UpdateAccretionRateStats /
-       UpdateRadiationLifetimes across all ranks before feedback and deletion checks. */
-    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
-      return FAIL;
-    ParticleList.clear();
-    ActiveParticleFindAll(LevelArray, &nParticles, SmartStarID, ParticleList);
-    if (nParticles == 0)
-      return SUCCESS;
-
-    /* Collectively disable and remove any particles whose mass fell below 1e-10
+    /* Collectively delete and log any particles whose mass fell below 1e-10
        (even when SmartStarFeedback == FALSE). */
-    for (int i = 0; i < nParticles; i++) {
-      ActiveParticleType_SmartStar *SS =
-          static_cast<ActiveParticleType_SmartStar *>(ParticleList[i]);
-      if (SS->ReturnMass() < Real(1e-10)) {
-        const int owner = SS->ReturnCurrentGrid()->ReturnProcessorNumber();
-        SS->WillDelete = TRUE;
-        SS->DisableParticle(LevelArray, owner);
+    {
+      const FLOAT cur_time = LevelArray[ThisLevel]->GridData->ReturnTime();
+      Real du = 1, lu = 1, tu = 1, tiu = 1, vu = 1;
+      GetUnits(&du, &lu, &tu, &tiu, &vu, cur_time);
+      const double mconv_msun = static_cast<double>(dx * dx * dx) * static_cast<double>(du) *
+                                std::pow(static_cast<double>(lu), 3) / SolarMass;
+      std::vector<enzo::particles::ActiveParticleRemovalAction> low_mass_rem;
+      for (ActiveParticleType *base_ap : ap_table.entries(SmartStarID)) {
+        if (base_ap != nullptr && base_ap->ReturnMass() < 1.0e-10) {
+          enzo::particles::ActiveParticleRemovalAction act{};
+          act.id = base_ap->ReturnID();
+          act.merged_into_id = -1;
+          act.death_time = cur_time;
+          act.pre_death_mass_msun = static_cast<Real>(base_ap->ReturnMass() * mconv_msun);
+          act.pre_death_code_mass = static_cast<Real>(base_ap->ReturnMass());
+          act.enabled_type_id = SmartStarID;
+          act.reason = enzo::particles::ParticleDeletionReason::kExplicitRemoval;
+          low_mass_rem.push_back(act);
+        }
       }
+      ap_table.apply_removals_collective(low_mass_rem, LevelArray, ThisLevel);
     }
-    ParticleList.delete_marked_particles();
-    nParticles = ParticleList.size();
-    if (nParticles == 0)
+
+    if (ap_table.global_count(LevelArray, SmartStarID) == 0)
       return SUCCESS;
 
-    /* Apply feedback */
-    if (SmartStarParticleFeedback(nParticles, ParticleList, dx, LevelArray, ThisLevel) == FAIL)
+    /* Distributed multi-grid feedback + PISN true deletion */
+    if (SmartStarParticleFeedback(dx, LevelArray, ThisLevel, SmartStarID) == FAIL)
       ENZO_FAIL("SmartStar Particle Feedback failed. \n");
-
-    /* Remove any particles marked for deletion before writing updates back to grids. */
-    ParticleList.delete_marked_particles();
-    nParticles = ParticleList.size();
-
-    /* This applies all of the updates made above */
-    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
-      return FAIL;
-
-    ParticleList.clear();
   }
 
   return SUCCESS;

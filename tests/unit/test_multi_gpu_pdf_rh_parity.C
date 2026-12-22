@@ -69,6 +69,7 @@
 #include "CommunicationUtilities.h"
 #include "EventHooks.h"
 #include "DebugTools.h"
+#include "particles/RankStarTable.h"
 #undef DEFINE_STORAGE
 #undef EXTERN
 
@@ -98,7 +99,6 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
                       int StaticLevelZero, TopGridData *MetaData, int ExternalBoundaryValue);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 void DeleteStarList(Star *&Node);
 extern int RK2SecondStepBaryonDeposit;
 
@@ -925,7 +925,7 @@ void TestPhotonQueueCompactAndStarCache() {
   }
 #endif
 
-  // StarParticleFindAll dirty-epoch cache (both can_create_star_objs == false and true).
+  // RankStarTable global star count & epoch invalidation tracking (zero AllStars).
   const int ngh = NumberOfGhostZones;
   int dims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
   grid g;
@@ -949,29 +949,24 @@ void TestPhotonQueueCompactAndStarCache() {
     BigStarFormation = 0;
     StarParticleRadiativeFeedback = FALSE;
 
+    enzo::particles::RankStarTable::instance().clear();
     enzo::stars::InvalidateStarCache();
     const std::uint64_t e0 = enzo::stars::StarCacheEpoch();
-    Star *all_stars = nullptr;
-    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
-    REQUIRE(all_stars == nullptr);
+    REQUIRE(enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) != FAIL);
     REQUIRE(G_TotalNumberOfStars == 0);
-
-    // Cached hit at same epoch.
-    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
-    REQUIRE(all_stars == nullptr);
     REQUIRE(enzo::stars::StarCacheEpoch() == e0);
 
     // Invalidation bumps epoch and refreshes cleanly.
     enzo::stars::InvalidateStarCache();
     REQUIRE(enzo::stars::StarCacheEpoch() == e0 + 1);
-    REQUIRE(StarParticleFindAll(LevelArray, all_stars) != FAIL);
-    REQUIRE(all_stars == nullptr);
+    REQUIRE(enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) != FAIL);
+    REQUIRE(G_TotalNumberOfStars == 0);
   }
   StarParticleCreation = 0;
 
   if (MyProcessorNumber == 0) {
     std::fprintf(stdout,
-                 "  [PASS] Group 6: DevicePhotonQueue compact D2H & StarParticleFindAll cache\n");
+                 "  [PASS] Group 6: DevicePhotonQueue compact D2H & RankStarTable epoch cache\n");
   }
 }
 

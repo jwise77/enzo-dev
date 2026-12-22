@@ -39,6 +39,7 @@
 #include "CosmologyParameters.h"
 #include "Star.h"
 #include "phys_constants.h"
+#include "rt/DistributedSourceLET.h"
 
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
@@ -106,13 +107,10 @@ inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, cons
 }
 
 }  // namespace
-int grid::AddH2DissociationFromSources(Star *AllStars) {
-  Star *cstar;
+int grid::AddH2DissociationFromSources(void) {
   FLOAT DomainWidth[MAX_DIMENSION];
   FLOAT *ddr2[MAX_DIMENSION];
-  double Luminosity[MAX_ENERGY_BINS];
-  Real energies[MAX_ENERGY_BINS], kdiss_r2;
-  int dim, i, j, k, index, nbins;
+  int dim, i, j, k, index;
   int ActiveDims[MAX_DIMENSION];
 
   double l_char = 0.0, N_H2 = 0.0;
@@ -136,7 +134,14 @@ int grid::AddH2DissociationFromSources(Star *AllStars) {
   opts.custom_time = PhotonTime;
   const auto ctx = this->BuildPhysicsContext(opts);
 
-  if (AllStars == NULL && ProblemType != 50 && EnabledActiveParticlesCount == 0)
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  if (ProblemType != 50 && let.generation() == 0) {
+    grid *self_ptr = this;
+    let.ensure_built(&self_ptr, 1, PhotonTime, Real(-1.0), /*collective_exchange=*/false);
+  }
+
+  if (ProblemType != 50 && let.global_source_count() == 0 && kdissH2IActiveNonZero == FALSE &&
+      EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
   const int DensNum = ctx.hydro.Dens;
@@ -225,7 +230,7 @@ int grid::AddH2DissociationFromSources(Star *AllStars) {
         if (RadiativeTransferH2ShieldType > 0) {
           TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
         }
-        kdiss_r2 = (Real)(LWLuminosity * H2ISigma / (4.0 * pi));
+        const Real kdiss_r2 = (Real)(LWLuminosity * H2ISigma / (4.0 * pi));
         kph_hm = (Real)(IRLuminosity * HMSigma / (4.0 * pi));
         kdiss_H2II = (Real)(H2IILuminosity * H2IISigma / (4.0 * pi));
         for (k = 0; k < ActiveDims[2]; k++) {
@@ -272,102 +277,142 @@ int grid::AddH2DissociationFromSources(Star *AllStars) {
 
   if (ProblemType == 50) {
     add_global_radiation_sources();
-  }  // ENDIF ProblemType == 50
+  } else {
+    std::vector<enzo::rt::LETSourceProxyPOD> lw_proxies;
+    let.collect_for_grid(this, lw_proxies);
 
-  else if (AllStars != NULL) {
-    struct LivingLWStar {
-      FLOAT pos[MAX_DIMENSION];
-      Real kdiss_r2;
-    };
-    std::vector<LivingLWStar> lw_stars;
-    for (cstar = AllStars; cstar; cstar = cstar->NextStar) {
-      // Skip if not 'living'
-      if (!(cstar->FeedbackFlag == NO_FEEDBACK || cstar->FeedbackFlag == CONT_SUPERNOVA))
-        continue;
+    const bool has_multi_band_or_shield =
+        let.has_ir_or_h2ii() ||
+        (EnabledActiveParticlesCount > 0 && RadiativeTransferH2ShieldType > 0);
 
-      /* Determine H2 emission rate */
-
-      if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Luminosity) == FAIL) {
-        ENZO_FAIL("Error in ComputePhotonRates.\n");
+    if (has_multi_band_or_shield) {
+      int TemperatureField = 0;
+      if (RadiativeTransferH2ShieldType > 0) {
+        TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
       }
-      const Real kdr2 = static_cast<Real>(Luminosity[3] * H2ISigma / (4.0 * pi));
-      if (kdr2 > Real(0.0)) {
-        LivingLWStar st;
-        for (dim = 0; dim < GridRank; dim++)
-          st.pos[dim] = cstar->pos[dim];
-        st.kdiss_r2 = kdr2;
-        lw_stars.push_back(st);
-      }
-    }
-
-    const int lw_inner_nt = enzo_omp::inner_threads();
-    const int active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
-    [[maybe_unused]] const bool par_k =
-        (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
-    Real *kdiss_field = BaryonField[kdissH2INum];
-    const double dil_r2_d = static_cast<double>(dilRadius2);
-    const int nx_act = ActiveDims[0];
-    const int ny_act = ActiveDims[1];
-    const int nz_act = ActiveDims[2];
-    const int gdim0 = GridDimension[0];
-    const int gdim1 = GridDimension[1];
-    const int gs0 = GridStartIndex[0];
-    const int gs1 = GridStartIndex[1];
-    const int gs2 = GridStartIndex[2];
-
-    const bool can_overwrite_first =
-        (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
-         EnabledActiveParticlesCount == 0 && kdissH2IDirty == FALSE);
-    if (lw_stars.empty()) {
-      if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
-#ifdef _OPENMP
-#pragma omp parallel for if (par_k) schedule(static)
-#endif
-        for (int kk = 0; kk < nz_act; kk++) {
-          for (int jj = 0; jj < ny_act; jj++) {
-            const std::size_t base =
-                enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
-            for (int ii = 0; ii < nx_act; ii++)
-              kdiss_field[base + static_cast<std::size_t>(ii)] = Real(0.0);
-          }
-        }
-        kdissH2IActiveNonZero = FALSE;
-      }
-    } else {
-      for (std::size_t si = 0; si < lw_stars.size(); si++) {
-        const LivingLWStar &st = lw_stars[si];
+      const double H2mass = mh * 2.0;
+      const double alpha = 1.1;
+      for (const auto &prx : lw_proxies) {
+        const FLOAT ppos[3] = {prx.px, prx.py, prx.pz};
         for (dim = 0; dim < GridRank; dim++) {
           const bool is_periodic = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim);
           for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
-            FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - st.pos[dim]);
+            ddr2[dim][i] = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - ppos[dim]);
             if (is_periodic)
-              dr = enzo::min(dr, DomainWidth[dim] - dr);
-            ddr2[dim][i] = dr * dr;
+              ddr2[dim][i] = enzo::min(ddr2[dim][i], DomainWidth[dim] - ddr2[dim][i]);
+            ddr2[dim][i] = ddr2[dim][i] * ddr2[dim][i];
           }
         }
-
-        const double kdr2_d = static_cast<double>(st.kdiss_r2);
-        const FLOAT *ddr2_x = ddr2[0];
-        const FLOAT *ddr2_y = ddr2[1];
-        const FLOAT *ddr2_z = ddr2[2];
-        const bool overwrite_pass = (can_overwrite_first && si == 0);
-
-        if (overwrite_pass) {
-          apply_lw_star_field_cpu<true>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act, nz_act,
-                                        gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d, par_k);
-        } else {
-          apply_lw_star_field_cpu<false>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act,
-                                         nz_act, gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d,
-                                         par_k);
+        for (k = 0; k < ActiveDims[2]; k++) {
+          for (j = 0; j < ActiveDims[1]; j++) {
+            const double radius2_yz = ddr2[1][j] + ddr2[2][k];
+            index = GRIDINDEX(0, j, k);
+            for (i = 0; i < ActiveDims[0]; i++, index++) {
+              const double radius2 = radius2_yz + ddr2[0][i];
+              const double eff_r2 = (radius2 < dilRadius2) ? dilRadius2 : radius2;
+              Real kdiss_add = static_cast<Real>(prx.kdr2_lw / eff_r2);
+              if (kdissH2IINum >= 0 && prx.kdr2_h2ii > 0.0) {
+                BaryonField[kdissH2IINum][index] += static_cast<Real>(prx.kdr2_h2ii / eff_r2);
+              }
+              if (kphHMNum >= 0 && prx.kdr2_hm > 0.0) {
+                BaryonField[kphHMNum][index] += static_cast<Real>(prx.kdr2_hm / eff_r2);
+              }
+              if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0) && H2INum >= 0) {
+#if JEANS_LENGTH
+                l_char = JeansLength(BaryonField[TemperatureField][index],
+                                     BaryonField[DensNum][index], DensityUnits) *
+                         RadiativeTransferOpticallyThinH2CharLength;
+#else
+                l_char = CellWidth[0][0] * LengthUnits / 2.0;
+#endif
+                N_H2 = BaryonField[H2INum][index] * l_char * DensityUnits / mh;
+                double shield = 1.0;
+                if (N_H2 >= THRESHOLD_DENSITY_DB37) {
+                  const double b =
+                      sqrt(2.0 * kboltz * BaryonField[TemperatureField][index] / H2mass);
+                  const double b5 = b / 1e5;
+                  const double XN = N_H2 / THRESHOLD_DENSITY_DB37;
+                  shield = 0.965 / pow(1 + XN / b5, alpha) +
+                           (0.035 / sqrt(1 + XN)) * exp(-8.5e-4 * sqrt(1 + XN));
+                }
+                kdiss_add *= static_cast<Real>(shield);
+              }
+              BaryonField[kdissH2INum][index] += kdiss_add;
+            }
+          }
         }
       }
-      kdissH2IActiveNonZero = TRUE;
+      if (!lw_proxies.empty()) {
+        kdissH2IActiveNonZero = TRUE;
+      }
+    } else {
+      const int lw_inner_nt = enzo_omp::inner_threads();
+      const int active_cells = ActiveDims[0] * ActiveDims[1] * ActiveDims[2];
+      [[maybe_unused]] const bool par_k =
+          (lw_inner_nt > 1 && active_cells >= 16384 && ActiveDims[2] >= lw_inner_nt);
+      Real *kdiss_field = BaryonField[kdissH2INum];
+      const double dil_r2_d = static_cast<double>(dilRadius2);
+      const int nx_act = ActiveDims[0];
+      const int ny_act = ActiveDims[1];
+      const int nz_act = ActiveDims[2];
+      const int gdim0 = GridDimension[0];
+      const int gdim1 = GridDimension[1];
+      const int gs0 = GridStartIndex[0];
+      const int gs1 = GridStartIndex[1];
+      const int gs2 = GridStartIndex[2];
+
+      const bool can_overwrite_first =
+          (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
+           EnabledActiveParticlesCount == 0 && kdissH2IDirty == FALSE);
+      if (lw_proxies.empty()) {
+        if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
+#ifdef _OPENMP
+#pragma omp parallel for if (par_k) schedule(static)
+#endif
+          for (int kk = 0; kk < nz_act; kk++) {
+            for (int jj = 0; jj < ny_act; jj++) {
+              const std::size_t base =
+                  enzo::geo::grid_offset_3d(gs0, jj + gs1, kk + gs2, gdim0, gdim1);
+              for (int ii = 0; ii < nx_act; ii++)
+                kdiss_field[base + static_cast<std::size_t>(ii)] = Real(0.0);
+            }
+          }
+          kdissH2IActiveNonZero = FALSE;
+        }
+      } else {
+        for (std::size_t si = 0; si < lw_proxies.size(); si++) {
+          const auto &st = lw_proxies[si];
+          const FLOAT ppos[3] = {st.px, st.py, st.pz};
+          for (dim = 0; dim < GridRank; dim++) {
+            const bool is_periodic = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(dim);
+            for (i = 0, index = GridStartIndex[dim]; i < ActiveDims[dim]; i++, index++) {
+              FLOAT dr = fabs(CellLeftEdge[dim][index] + 0.5 * CellWidth[dim][0] - ppos[dim]);
+              if (is_periodic)
+                dr = enzo::min(dr, DomainWidth[dim] - dr);
+              ddr2[dim][i] = dr * dr;
+            }
+          }
+
+          const double kdr2_d = st.kdr2_lw;
+          const FLOAT *ddr2_x = ddr2[0];
+          const FLOAT *ddr2_y = ddr2[1];
+          const FLOAT *ddr2_z = ddr2[2];
+          const bool overwrite_pass = (can_overwrite_first && si == 0);
+
+          if (overwrite_pass) {
+            apply_lw_star_field_cpu<true>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act,
+                                          nz_act, gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d,
+                                          par_k);
+          } else {
+            apply_lw_star_field_cpu<false>(kdiss_field, ddr2_x, ddr2_y, ddr2_z, nx_act, ny_act,
+                                           nz_act, gs0, gs1, gs2, gdim0, gdim1, kdr2_d, dil_r2_d,
+                                           par_k);
+          }
+        }
+        kdissH2IActiveNonZero = TRUE;
+      }
     }
-  }  // ENDELSE AllStars
-  /* The APs should be hooked into the Global Radiation Sources. */
-  else if (EnabledActiveParticlesCount > 0) {
-    add_global_radiation_sources();
-  }  // end loop over APs
+  }
 
   for (dim = 0; dim < GridRank; dim++)
     delete[] ddr2[dim];
@@ -493,77 +538,42 @@ inline void collect_lw_tree_for_grid(const SuperSourceEntry *leaf, const FLOAT g
   }
 }
 
-struct LWStarCache {
-  std::uint64_t gen = 0;
-  double dil_r2_d = -1.0;
-  FLOAT dw0 = 0, dw1 = 0, dw2 = 0;
-  bool p0 = false, p1 = false, p2 = false;
-  bool use_tree = false;
-  Real tree_angle = Real(0.0);
-  const SuperSourceEntry *tree_ptr = nullptr;
-  std::vector<LWStarDesc> stars;
-
-  std::uint64_t update(const std::vector<LWStarDesc> &cur, double cur_dil, FLOAT cdw0, FLOAT cdw1,
-                       FLOAT cdw2, bool cp0, bool cp1, bool cp2, bool cur_use_tree,
-                       Real cur_tree_angle, const SuperSourceEntry *cur_tree_ptr) {
-    // When using the CSR tree path, always invalidate if tree pointer or opening angle changed.
-    bool match = (gen > 0 && cur_dil == dil_r2_d && cdw0 == dw0 && cdw1 == dw1 && cdw2 == dw2 &&
-                  cp0 == p0 && cp1 == p1 && cp2 == p2 && cur_use_tree == use_tree &&
-                  (!cur_use_tree || (cur_tree_angle == tree_angle && cur_tree_ptr == tree_ptr)) &&
-                  cur.size() == stars.size());
-    if (match && !cur.empty()) {
-      match = (std::memcmp(cur.data(), stars.data(), cur.size() * sizeof(LWStarDesc)) == 0);
-    }
-    if (!match) {
-      gen++;
-      dil_r2_d = cur_dil;
-      dw0 = cdw0;
-      dw1 = cdw1;
-      dw2 = cdw2;
-      p0 = cp0;
-      p1 = cp1;
-      p2 = cp2;
-      use_tree = cur_use_tree;
-      tree_angle = cur_tree_angle;
-      tree_ptr = cur_tree_ptr;
-      stars = cur;
-    }
-    return gen;
-  }
-};
-
 }  // namespace
 
-int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars,
-                                 int NumberOfSources) {
+int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources) {
   if (NumberOfGrids <= 0 || Grids == NULL)
     return SUCCESS;
 
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  if (ProblemType != 50 &&
+      !(RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10) &&
+      let.generation() == 0) {
+    let.ensure_built(Grids, NumberOfGrids, PhotonTime, Real(-1.0), /*collective_exchange=*/false);
+  }
+
   /* RadiativeTransferH2ShieldType applies only to LW-band rays (not the
      optically thin 1/r^2 LW field). Keep the batched GPU path active for both
-     direct evaluations (<= 2048 LW sources) and CSR-flattened SourceClusteringTree
-     evaluations (> 2048 LW sources) so baryon slabs never bounce to host. */
+     DistributedSourceLET CSR evaluations and SourceClusteringTree CSR evaluations
+     so baryon slabs never bounce to host. */
   const bool use_tree =
       (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
   if (!enzo::target::gpu_active() || ProblemType == 50 || EnabledActiveParticlesCount > 0 ||
-      enzo::rt::NeedsH2IIRadiationField()) {
+      let.has_ir_or_h2ii() || enzo::rt::NeedsH2IIRadiationField()) {
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL)
-        Grids[gi]->AddH2Dissociation(AllStars, NumberOfSources);
+        Grids[gi]->AddH2Dissociation(NumberOfSources);
     }
     return SUCCESS;
   }
 
-  /* Verify all local grids are 3D before taking the batched GPU path.
-     Note: do not return early when AllStars == NULL because grids with
-     kdissH2IActiveNonZero == TRUE still need stale kdissH2I cleared. */
+  /* Verify all local grids are 3D before taking the batched GPU path. */
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
     if (g != NULL && g->ProcessorNumber == MyProcessorNumber && g->NumberOfBaryonFields > 0 &&
         g->GridRank != 3) {
       for (int gj = 0; gj < NumberOfGrids; ++gj) {
         if (Grids[gj] != NULL)
-          Grids[gj]->AddH2Dissociation(AllStars, NumberOfSources);
+          Grids[gj]->AddH2Dissociation(NumberOfSources);
       }
       return SUCCESS;
     }
@@ -580,36 +590,13 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
   const FLOAT dw1 = DomainRightEdge[1] - DomainLeftEdge[1];
   const FLOAT dw2 = DomainRightEdge[2] - DomainLeftEdge[2];
 
-  /* Collect living LW-emitting stars once per RT step. */
-  std::vector<LWStarDesc> h_stars;
-  double Luminosity[MAX_ENERGY_BINS];
-  Real energies[MAX_ENERGY_BINS];
-  int nbins = 0;
-  for (Star *cstar = AllStars; cstar != NULL; cstar = cstar->NextStar) {
-    if (!(cstar->FeedbackFlag == NO_FEEDBACK || cstar->FeedbackFlag == CONT_SUPERNOVA))
-      continue;
-    if (cstar->ComputePhotonRates(TimeUnits, nbins, energies, Luminosity) == FAIL) {
-      ENZO_FAIL("Error in ComputePhotonRates.");
-    }
-    const Real kdr2_r = static_cast<Real>(Luminosity[3] * H2ISigma / (4.0 * pi));
-    if (kdr2_r > Real(0.0)) {
-      LWStarDesc st{};
-      st.px = cstar->pos[0];
-      st.py = cstar->pos[1];
-      st.pz = cstar->pos[2];
-      st.kdr2 = static_cast<double>(kdr2_r);
-      h_stars.push_back(st);
-    }
-  }
-
   const bool p0 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
   const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
   const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
 
-  /* Match CPU AddH2DissociationFromTree softening (10 pc) whenever source
-     clustering is active (NumberOfSources >= 10), regardless of whether the
-     living LW count is <= 2048 or > 2048. */
   const bool use_gpu_tree_csr = (use_tree && SourceClusteringTree != NULL);
+  const bool any_luminous_sources =
+      use_gpu_tree_csr ? (NumberOfSources > 0) : (let.global_source_count() > 0);
   const Real tree_dil_r = Real(10.0) * pc_cm / static_cast<double>(LengthUnits);
   const double active_dil_r2 =
       use_gpu_tree_csr ? static_cast<double>(tree_dil_r * tree_dil_r) : dil_r2_d;
@@ -622,15 +609,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
   const bool per_arr[3] = {p0, p1, p2};
 
   std::vector<LWStarDesc> csr_stars;
-  if (use_gpu_tree_csr) {
-    csr_stars.reserve(h_stars.size() * 2);
-  }
-
-  static LWStarCache s_lw_cache;
   const std::uint64_t current_gen =
-      h_stars.empty() ? 0u
-                      : s_lw_cache.update(h_stars, active_dil_r2, dw0, dw1, dw2, p0, p1, p2,
-                                          use_gpu_tree_csr, tree_angle, SourceClusteringTree);
+      !any_luminous_sources ? 0u : (use_gpu_tree_csr ? 0u : let.generation());
 
   std::vector<LWGridDesc> h_grids;
   std::vector<enzo::batch::BatchTile> h_tiles;
@@ -652,17 +632,18 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
 
     const bool can_overwrite =
         (RadiativeTransferOpticallyThinH2 == TRUE && g->kdissH2IDirty == FALSE);
-    if (h_stars.empty()) {
+    if (!any_luminous_sources) {
       if (!(can_overwrite && g->kdissH2IActiveNonZero == TRUE))
         continue;
       g->kdissH2IActiveNonZero = FALSE;
       g->kdissH2ICacheGen = 0;
     } else {
-      if (can_overwrite && g->kdissH2IActiveNonZero == TRUE && g->kdissH2ICacheGen == current_gen) {
+      if (can_overwrite && current_gen > 0u && g->kdissH2IActiveNonZero == TRUE &&
+          g->kdissH2ICacheGen == current_gen) {
         continue;
       }
       g->kdissH2IActiveNonZero = TRUE;
-      g->kdissH2ICacheGen = can_overwrite ? current_gen : 0u;
+      g->kdissH2ICacheGen = (can_overwrite && current_gen > 0u) ? current_gen : 0u;
     }
 
     const int gs0 = g->GridStartIndex[0];
@@ -685,13 +666,22 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
     const int gd1 = g->GridDimension[1];
 
     int g_star_off = 0;
-    int g_star_cnt = static_cast<int>(h_stars.size());
-    if (use_gpu_tree_csr && !h_stars.empty()) {
-      const FLOAT gleft[3] = {g->GridLeftEdge[0], g->GridLeftEdge[1], g->GridLeftEdge[2]};
-      const FLOAT gright[3] = {g->GridRightEdge[0], g->GridRightEdge[1], g->GridRightEdge[2]};
+    int g_star_cnt = 0;
+    if (any_luminous_sources) {
       const std::size_t off_sz = csr_stars.size();
-      collect_lw_tree_for_grid(SourceClusteringTree, gleft, gright, dw_arr, per_arr, tree_angle,
-                               csr_stars, tree_lw_factor);
+      if (use_gpu_tree_csr) {
+        const FLOAT gleft[3] = {g->GridLeftEdge[0], g->GridLeftEdge[1], g->GridLeftEdge[2]};
+        const FLOAT gright[3] = {g->GridRightEdge[0], g->GridRightEdge[1], g->GridRightEdge[2]};
+        collect_lw_tree_for_grid(SourceClusteringTree, gleft, gright, dw_arr, per_arr, tree_angle,
+                                 csr_stars, tree_lw_factor);
+      } else {
+        std::vector<enzo::rt::LETSourceProxyPOD> g_let;
+        let.collect_for_grid(g, g_let);
+        csr_stars.reserve(csr_stars.size() + g_let.size());
+        for (const auto &prx : g_let) {
+          csr_stars.push_back(LWStarDesc{prx.px, prx.py, prx.pz, prx.kdr2_lw});
+        }
+      }
       const std::size_t cnt_sz = csr_stars.size() - off_sz;
       if (csr_stars.size() > static_cast<std::size_t>(INT_MAX)) {
         ENZO_FAIL("AddH2DissociationBatch: CSR LW star buffer exceeded INT_MAX entries.");
@@ -741,7 +731,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
     }
   }
 
-  const std::vector<LWStarDesc> &active_stars = use_gpu_tree_csr ? csr_stars : h_stars;
+  const std::vector<LWStarDesc> &active_stars = csr_stars;
   const int nstars = static_cast<int>(active_stars.size());
 
   if (!h_tiles.empty()) {

@@ -107,8 +107,7 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   return SUCCESS;
 }
 
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
-                      [[maybe_unused]] Star *&AllStars) {
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData) {
   std::vector<std::uint8_t> dummy_feedback;
   return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback);
 }

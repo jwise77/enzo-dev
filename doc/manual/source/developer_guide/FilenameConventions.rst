@@ -209,7 +209,6 @@ Communication methods
 
 	CommunicationBroadcastValue.C
 	CommunicationBufferedSend.C
-	CommunicationCollectParticles.C
 	CommunicationCombineGrids.C
 	CommunicationInitialize.C
 	CommunicationLoadBalanceGrids.C
@@ -489,7 +488,6 @@ Star formation methods
 	StarParticleCountOnly.C
 	StarParticleDeath.C
 	StarParticleFinalize.C
-	StarParticleFindAll.C
 	StarParticleInitialize.C
 	StarParticleMergeMBH.C
 	StarParticleMergeNew.C

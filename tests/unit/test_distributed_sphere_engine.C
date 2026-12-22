@@ -82,11 +82,10 @@
 int SetDefaultGlobalValues(TopGridData &MetaData);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel,
                            int TotalStarParticleCountPrevious[]);
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars,
-                         TopGridData *MetaData = nullptr);
-int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Star *&AllStars);
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData = nullptr);
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -1005,8 +1004,7 @@ void test_rank_star_table_lifecycle_and_pisn_deletion() {
   }
   star_table.rebuild_csr_partition(h.levels);
 
-  Star *all_stars = nullptr;
-  check(StarParticleDeath(h.levels, &h.meta, all_stars) == SUCCESS, "StarParticleDeath succeeded");
+  check(StarParticleDeath(h.levels, &h.meta) == SUCCESS, "StarParticleDeath succeeded");
 
   if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
     // 3001 stays active in RankStarTable; 3002 demoted passively; 3003 truly deleted!
@@ -1260,9 +1258,7 @@ void test_critique_regressions_c1_to_c5() {
     HierarchyEntry *grid_arr[4] = {h.root_entries[0], h.root_entries[1], h.root_entries[2],
                                    h.root_entries[3]};
     int prev_star_cnt[4] = {0, 0, 0, 0};
-    Star *all_stars = nullptr;
-    check(StarParticleInitialize(grid_arr, &h.meta, 4, h.levels, 0, all_stars, prev_star_cnt) ==
-              SUCCESS,
+    check(StarParticleInitialize(grid_arr, &h.meta, 4, h.levels, 0, prev_star_cnt) == SUCCESS,
           "C-1: StarParticleInitialize completed deadlock-free with asymmetric rank star counts");
     check(G_TotalNumberOfStars == 2,
           "C-1: G_TotalNumberOfStars refreshed to 2 after MBH pair merged");

@@ -54,6 +54,7 @@ void InvalidateStarCache() noexcept;
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 
@@ -75,14 +76,8 @@ int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
                                         const TopGridData *MetaData);
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
                             int MoveParticles = TRUE);
-int CommunicationTransferSubgridSpecialObjects(LevelHierarchyEntry *LevelArray[],
-                                               TopGridData *MetaData, int level);
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
                                 int MaximumStaticSubgridLevel);
-int CommunicationTransferActiveParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
-int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
-                                  bool ParticlesAreLocal, bool SyncNumberOfParticles,
-                                  bool MoveStars, int CollectMode);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
@@ -138,10 +133,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     enzo::print("RebuildHierarchy: level = {}\n", level);
   ReportMemoryUsage("Rebuild pos 1");
 
-  bool ParticlesAreLocal, SyncNumberOfParticles = true;
-  bool MoveStars = true;
+  bool ParticlesAreLocal;
   std::int64_t ncells;
-  int i, j, k, grids, subgrids, MoveParticles;
+  int i, j, grids, subgrids, MoveParticles;
   std::int64_t TotalFlaggedCells;
   int FlaggedGrids;
   LevelHierarchyEntry *Temp;
@@ -216,16 +210,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 #endif
   }
 
-  const bool has_special_objs = (EnabledActiveParticlesCount > 0);
-  bool need_moveup_loop = has_special_objs;
 #ifdef TRANSFER
-  if (RadiativeTransfer) {
-    need_moveup_loop = true;
-  }
-#endif
-
   tt0 = ReturnWallTime();
-  if (need_moveup_loop) {
+  if (RadiativeTransfer) {
     enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_MOVEUP, level);
     for (i = MAX_DEPTH_OF_HIERARCHY - 1; i > level; i--) {
       grids = 0;
@@ -280,78 +267,25 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         mg_parents[grp] = group_parents[grp]->GridData;
         mg_offsets[grp] = child_pos;
         int cnt = 0;
-        for (k = group_head[grp]; k >= 0; k = next_in_group[k]) {
+        for (int k = group_head[grp]; k >= 0; k = next_in_group[k]) {
           mg_children[child_pos++] = GridPointer[k];
           ++cnt;
         }
         mg_counts[grp] = cnt;
       }
 
-      const int move_max_t = static_cast<int>(enzo_omp::max_threads());
-      if (ngroups == 1) {
-        enzo_omp::ScopedNestedGuard move_guard(1, move_max_t);
-        const int nc = mg_counts[0];
-        grid **clist = mg_children + mg_offsets[0];
-        if (EnabledActiveParticlesCount > 0) {
-          mg_parents[0]->MoveAllActiveParticles(nc, clist);
+      for (int gi = 0; gi < ngroups; gi++) {
+        const int nc = mg_counts[gi];
+        grid **clist = mg_children + mg_offsets[gi];
+        if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
+          return FAIL;
         }
-#ifdef TRANSFER
-        mg_parents[0]->MoveAllPhotonPackages(nc, clist);
-#endif
-      } else if (ngroups > 1) {
-        if (EnabledActiveParticlesCount > 0) {
-          const int move_outer = (ngroups < move_max_t) ? ngroups : move_max_t;
-          enzo_omp::ScopedNestedGuard move_guard(move_outer, 1);
-          enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (move_outer > 1) schedule(dynamic, 1)
-#endif
-          for (int gi = 0; gi < ngroups; gi++) {
-            exc_guard.run([&]() -> int {
-              const int nc = mg_counts[gi];
-              grid **clist = mg_children + mg_offsets[gi];
-              if (mg_parents[gi]->MoveAllActiveParticles(nc, clist) == FAIL) {
-                return FAIL;
-              }
-              return SUCCESS;
-            });
-          }
-          if (exc_guard.check_or_rethrow() == FAIL) {
-            return FAIL;
-          }
-        }
-#ifdef TRANSFER
-        for (int gi = 0; gi < ngroups; gi++) {
-          const int nc = mg_counts[gi];
-          grid **clist = mg_children + mg_offsets[gi];
-          if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
-            return FAIL;
-          }
-        }
-#endif
       }
     }
   }
   tt1 = ReturnWallTime();
   RHperf[0] += tt1 - tt0;
-
-  /* Collect and transfer Star / ActiveParticle linked-list objects when present
-     (regular SoA particles migrate in one pass via RankParticleRebin below). */
-
-  tt0 = ReturnWallTime();
-  if (has_special_objs) {
-    enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, level);
-    if (level > MaximumStaticSubgridLevel) {
-      ParticlesAreLocal = false;
-      SyncNumberOfParticles = false;
-      CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
-                                    MoveStars, SIBLINGS_ONLY);
-      ParticlesAreLocal = true;
-      SyncNumberOfParticles = true;
-    }
-  }
-  tt1 = ReturnWallTime();
-  RHperf[2] += tt1 - tt0;
+#endif
 
   tt0 = ReturnWallTime();
   if (dbx)
@@ -362,32 +296,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
       Temp->GridData->SetGridID(grids++);
     }
-    if (has_special_objs) {
-      enzo::ScratchScope l0_scratch;
-      grid **GridPointer = l0_scratch.alloc<grid *>(static_cast<std::size_t>(grids));
-      int g = 0;
-      for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
-        Temp->GridData->DebugCheck("Before TransferParticles");
-        GridPointer[g++] = Temp->GridData;
-      }
-      CommunicationTransferActiveParticles(GridPointer, grids, MetaData->TopGridDims);
-      if (level > MaximumStaticSubgridLevel) {
-        ParticlesAreLocal = false;
-        SyncNumberOfParticles = true;
-        CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
-                                      MoveStars, SIBLINGS_ONLY);
-        ParticlesAreLocal = true;
-        SyncNumberOfParticles = true;
-      }
-    }
   }
   tt1 = ReturnWallTime();
   RHperf[1] += tt1 - tt0;
-
-  if (has_special_objs && MoveParticlesBetweenSiblings &&
-      level > enzo::max(MaximumStaticSubgridLevel, 0)) {
-    CommunicationTransferSubgridSpecialObjects(LevelArray, MetaData, level);
-  }
 
   /* --------------------------------------------------------------------- */
   /* For dynamic hierarchies, rebuild the grid structure. */
@@ -398,11 +309,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   if (MetaData->StaticHierarchy == FALSE) {
     //    if (debug) ReportMemoryUsage("Memory usage report: Rebuild 1");
 
-    /* 1) Create a new TempLevelArray in which to keep the old grids, then
-          re-bin all particles on levels >= level onto LevelArray[level] in one
-          pass (single-hop SparseExchangeNBX when level > MaximumStaticSubgridLevel)
-          before tearing down old finer HierarchyEntries. */
+    /* 1) Stash any ActiveParticles on finer levels > level before setting
+          LevelArray[level+1..] = NULL, then re-bin all regular, Star, and
+          ActiveParticles on levels >= level onto LevelArray[level] in one pass
+          (single-hop SparseExchangeNBX when level > MaximumStaticSubgridLevel). */
 
+    enzo::particles::RankActiveParticleTable::instance().stash_levels_for_rebuild(LevelArray,
+                                                                                  level + 1);
     LevelHierarchyEntry *TempLevelArray[MAX_DEPTH_OF_HIERARCHY];
     for (i = level + 1; i < MAX_DEPTH_OF_HIERARCHY; i++) {
       TempLevelArray[i] = LevelArray[i];
@@ -622,10 +535,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           if (enzo::particles::ClassifySubgridParticles(
                   LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
             ENZO_FAIL("Error in ClassifySubgridParticles.\n");
-          }
-          if (has_special_objs && LevelArray[i + 1] != NULL) {
-            CommunicationCollectParticles(LevelArray, i, ParticlesAreLocal, SyncNumberOfParticles,
-                                          MoveStars, SUBGRIDS_LOCAL);
           }
         }
         tt1 = ReturnWallTime();
@@ -908,14 +817,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           }
           if (i == MaximumStaticSubgridLevel) {
             flushed_static_proxies = true;
-            if (has_special_objs) {
-              for (j = level; j <= MaximumStaticSubgridLevel + 1; j++) {
-                if (LevelArray[j] != NULL) {
-                  CommunicationCollectParticles(LevelArray, j, ParticlesAreLocal,
-                                                SyncNumberOfParticles, MoveStars, SIBLINGS_ONLY);
-                }
-              }
-            }
           }
         }
         tt1 = ReturnWallTime();
@@ -951,15 +852,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                                                           flush_opts) == FAIL) {
           ENZO_FAIL("Error in RebinAndMigrateRankParticles (static proxy flush).\n");
         }
-        if (has_special_objs) {
-          for (j = level; j <= enzo::min(MaximumStaticSubgridLevel + 1, MAX_DEPTH_OF_HIERARCHY - 1);
-               j++) {
-            if (LevelArray[j] != NULL) {
-              CommunicationCollectParticles(LevelArray, j, /*ParticlesAreLocal=*/false,
-                                            SyncNumberOfParticles, MoveStars, SIBLINGS_ONLY);
-            }
-          }
-        }
       }
       tt1 = ReturnWallTime();
       RHperf[14] += tt1 - tt0;
@@ -994,72 +886,6 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       if (LevelArray[i] == NULL)
         break;
-
-      if (has_special_objs && LevelArray[i + 1] != NULL) {
-        grids = 0;
-        for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
-          grids++;
-        }
-        subgrids = 0;
-        for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
-          subgrids++;
-        }
-
-        enzo::ScratchScope static_scratch;
-        const std::size_t ngrids = static_cast<std::size_t>(grids);
-        const std::size_t nsubgrids = static_cast<std::size_t>(subgrids);
-        HierarchyEntry **GridHierarchyPointer = static_scratch.alloc<HierarchyEntry *>(ngrids);
-        int *parent_head = static_scratch.alloc<int>(ngrids);
-        int *parent_tail = static_scratch.alloc<int>(ngrids);
-        int *parent_count = static_scratch.alloc<int>(ngrids);
-
-        j = 0;
-        for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel, j++) {
-          GridHierarchyPointer[j] = Temp->GridHierarchyEntry;
-          Temp->GridData->SetGridID(j);
-          parent_head[j] = -1;
-          parent_tail[j] = -1;
-          parent_count[j] = 0;
-        }
-
-        grid **SubgridData = static_scratch.alloc<grid *>(nsubgrids);
-        int *next_child = static_scratch.alloc<int>(nsubgrids);
-        grid **ToGrids = static_scratch.alloc<grid *>(nsubgrids);
-
-        k = 0;
-        for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel, k++) {
-          Temp->GridData->SetGridID(k);
-          SubgridData[k] = Temp->GridData;
-          next_child[k] = -1;
-          const int p = Temp->GridHierarchyEntry->ParentGrid->GridData->GetGridID();
-          if (parent_head[p] < 0) {
-            parent_head[p] = k;
-            parent_tail[p] = k;
-          } else {
-            next_child[parent_tail[p]] = k;
-            parent_tail[p] = k;
-          }
-          parent_count[p]++;
-        }
-
-        for (j = 0; j < grids; j++) {
-          if (parent_count[j] > 0) {
-            GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(NULL,
-                                                                        ZERO_UNDER_SUBGRID_FIELD);
-            int child_count = 0;
-            for (k = parent_head[j]; k >= 0; k = next_child[k]) {
-              if (GridHierarchyPointer[j]->GridData->ZeroSolutionUnderSubgrid(
-                      SubgridData[k], ZERO_UNDER_SUBGRID_FIELD, Real(child_count + 1)) == FAIL)
-                ENZO_FAIL("Error in grid->ZeroSolutionUnderSubgrid.");
-              ToGrids[child_count++] = SubgridData[k];
-            }
-
-            if (GridHierarchyPointer[j]->GridData->MoveSubgridActiveParticles(child_count, ToGrids,
-                                                                              FALSE) == FAIL)
-              ENZO_FAIL("Error in grid->MoveSubgridActiveParticles.");
-          }
-        }
-      }
 
       /* Set boundary conditions. */
 

@@ -1110,3 +1110,48 @@ void RankStarTable::gather_mbh_io_records_root(double code_time,
 }
 
 }  // namespace enzo::particles
+
+namespace enzo::stars {
+
+namespace {
+std::atomic<std::uint64_t> g_star_cache_epoch{1};
+}  // namespace
+
+void InvalidateStarCache() noexcept {
+  g_star_cache_epoch.fetch_add(1, std::memory_order_acq_rel);
+}
+
+std::uint64_t StarCacheEpoch() noexcept {
+  return g_star_cache_epoch.load(std::memory_order_acquire);
+}
+
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]) {
+  auto &table = enzo::particles::RankStarTable::instance();
+  if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
+    return FAIL;
+  }
+
+  const auto &recs = table.records();
+  const std::int64_t local_count = static_cast<std::int64_t>(recs.size());
+  Real local_min_life = static_cast<Real>(1.0e20);
+  for (const auto &r : recs) {
+    if (r.mass_msun > static_cast<Real>(1.0e-9)) {
+      local_min_life = enzo::min(local_min_life, r.lifetime);
+    }
+  }
+
+  std::int64_t global_count = local_count;
+  Real global_min_life = local_min_life;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_count, &global_count, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_min_life, &global_min_life, 1, enzo::mpi_type<Real>(), MPI_MIN,
+                  MPI_COMM_WORLD);
+  }
+#endif
+  G_TotalNumberOfStars = static_cast<int>(global_count);
+  minStarLifetime = global_min_life;
+  return SUCCESS;
+}
+
+}  // namespace enzo::stars

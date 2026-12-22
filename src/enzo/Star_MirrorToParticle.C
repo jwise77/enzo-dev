@@ -44,7 +44,7 @@ void Star::MirrorToParticle(void) {
       enzo::star::ActiveStarLifetimeFactor(this->type, UseMagneticSupernovaFeedback != 0);
   const Real attr_life =
       (life_factor > static_cast<Real>(0)) ? (this->LifeTime / life_factor) : this->LifeTime;
-  const Real attrs[3] = {this->BirthTime, attr_life, this->Metallicity};
+  const Real attrs[3] = {static_cast<Real>(this->BirthTime), attr_life, this->Metallicity};
 
   if (CurrentGrid->IsStoreBackedParticleSlice()) {
     if (enzo::particles::RankParticleStore::instance().mirror_update_special(

@@ -66,6 +66,7 @@
 #include "ParticleAttributeHandler.h"
 #include "Star.h"
 #include "StarTypeDescriptors.h"
+#include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarTable.h"
@@ -757,20 +758,51 @@ void TestMoveSubgridActiveParticles() {
   parent.SetNumberOfActiveParticles(2);
   child.SetNumberOfActiveParticles(0);
 
-  REQUIRE(parent.ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD) != FAIL);
-  REQUIRE(parent.ZeroSolutionUnderSubgrid(&child, ZERO_UNDER_SUBGRID_FIELD, Real(1)) != FAIL);
+  HierarchyEntry he_parent{}, he_child{};
+  he_parent.GridData = &parent;
+  he_parent.NextGridNextLevel = &he_child;
+  he_child.GridData = &child;
+  he_child.ParentGrid = &he_parent;
 
-  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-  grid *to_grids[1] = {&child};
-  REQUIRE(parent.MoveSubgridActiveParticles(1, to_grids, FALSE) == SUCCESS);
+  LevelHierarchyEntry le_parent{}, le_child{};
+  le_parent.GridData = &parent;
+  le_parent.GridHierarchyEntry = &he_parent;
+  le_child.GridData = &child;
+  le_child.GridHierarchyEntry = &he_child;
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr[0] = &le_parent;
+  larr[1] = &le_child;
 
-  if (MyProcessorNumber == src_proc) {
+  TopGridData meta{};
+  meta.TopGridRank = 3;
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = FLOAT(0.0);
+    DomainRightEdge[d] = FLOAT(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+    meta.TopGridDims[d] = 4;
+    meta.LeftFaceBoundaryCondition[d] = periodic;
+    meta.RightFaceBoundaryCondition[d] = periodic;
+  }
+  MaximumRefinementLevel = 1;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  store.shutdown();
+  ap_table.clear();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
+
+  REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &meta, 0) == SUCCESS);
+
+  if (MyProcessorNumber == src_proc && src_proc != dst_proc) {
     REQUIRE(parent.ReturnNumberOfActiveParticles() == 0);
     REQUIRE(parent.ReturnActiveParticles().size() == 0);
   }
   if (MyProcessorNumber == dst_proc) {
     REQUIRE(child.ReturnNumberOfActiveParticles() == 2);
     REQUIRE(child.ReturnActiveParticles().size() == 2);
+    REQUIRE(ap_table.num_local_total() == 2);
     bool seen4001 = false;
     bool seen4002 = false;
     for (int i = 0; i < 2; ++i) {
@@ -778,13 +810,19 @@ void TestMoveSubgridActiveParticles() {
       if (ap->ReturnID() == 4001) {
         seen4001 = true;
         REQUIRE(ap->AccretionRate.size() == 1);
+        REQUIRE(ap->ReturnLevel() == 1);
+        REQUIRE(std::abs(ap->ReturnMass() - 120.0) < 1.0e-8);
       } else if (ap->ReturnID() == 4002) {
         seen4002 = true;
         REQUIRE(ap->AccretionRate.size() == 2);
+        REQUIRE(ap->ReturnLevel() == 1);
+        REQUIRE(std::abs(ap->ReturnMass() - 200.0) < 1.0e-8);
       }
     }
     REQUIRE(seen4001 && seen4002);
   }
+  ap_table.clear();
+  store.shutdown();
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);
 #endif

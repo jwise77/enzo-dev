@@ -226,4 +226,12 @@ class RankStarTable {
 
 }  // namespace enzo::particles
 
+namespace enzo::stars {
+
+void InvalidateStarCache() noexcept;
+std::uint64_t StarCacheEpoch() noexcept;
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
+
+}  // namespace enzo::stars
+
 #endif  // ENZO_PARTICLES_RANK_STAR_TABLE_H_

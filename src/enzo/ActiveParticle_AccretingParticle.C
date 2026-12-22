@@ -6,6 +6,10 @@
 
 #include "ActiveParticle_AccretingParticle.h"
 #include "ActiveParticle.h"
+#include "EnzoScratchPool.h"
+#include "EnzoSubgridKernels.h"
+#include "particles/DistributedSphereEngine.h"
+#include "particles/RankActiveParticleTable.h"
 #ifdef TRANSFER
 #include "RadiationSource.h"
 #endif
@@ -221,144 +225,252 @@ void ActiveParticleType_AccretingParticle::DescribeSupplementalData(
 
 template <class active_particle_class>
 int ActiveParticleType_AccretingParticle::BeforeEvolveLevel(
-    HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-    LevelHierarchyEntry *LevelArray[], int ThisLevel, bool CallEvolvePhotons,
-    int TotalStarParticleCountPrevious[], int AccretingParticleID) {
-  FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
-  Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
-
-  int nParticles = 0;
-  ActiveParticleList<ActiveParticleType> AccretingParticleList;
-  if (CallEvolvePhotons)
-    ActiveParticleFindAll(LevelArray, &nParticles, AccretingParticleID, AccretingParticleList);
-
-  /* Create radiation sources from particles */
-
-  // Calculate conversion factor to solar masses
-
+    HierarchyEntry * /*Grids*/[], TopGridData * /*MetaData*/, int /*NumberOfGrids*/,
+    [[maybe_unused]] LevelHierarchyEntry *LevelArray[], [[maybe_unused]] int ThisLevel,
+    [[maybe_unused]] bool CallEvolvePhotons, int /*TotalStarParticleCountPrevious*/[],
+    [[maybe_unused]] int AccretingParticleID) {
 #ifdef TRANSFER
-  if (CallEvolvePhotons) {
-    int j, ipart;
-    RadiationSourceEntry *source;
-    double dx;
-    Real MassConversion;
+  if (CallEvolvePhotons && LevelArray[ThisLevel] != NULL) {
+    FLOAT Time = LevelArray[ThisLevel]->GridData->ReturnTime();
+    Real DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits;
+    GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
+
+    auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+    ap_table.sync_from_hierarchy(LevelArray);
+    const auto &local_aps = ap_table.entries(AccretingParticleID);
+
     const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
     const double mfactor = double(DensityUnits) / SolarMass;
 
-    ActiveParticleType_AccretingParticle *ThisParticle = NULL;
-    for (ipart = 0; ipart < nParticles; ipart++) {
-      if (AccretingParticleList[ipart]->IsARadiationSource(Time)) {
-        ThisParticle =
-            static_cast<ActiveParticleType_AccretingParticle *>(AccretingParticleList[ipart]);
-        source = ThisParticle->RadiationSourceInitialize();
-        dx = LengthUnits * LevelArray[ThisParticle->level]->GridData->GetCellWidth(0, 0);
-        MassConversion = (Real)(dx * dx * dx * mfactor);
+    for (ActiveParticleType *base_ap : local_aps) {
+      if (base_ap != nullptr && base_ap->IsARadiationSource(Time)) {
+        auto *ThisParticle = static_cast<ActiveParticleType_AccretingParticle *>(base_ap);
+        RadiationSourceEntry *source = ThisParticle->RadiationSourceInitialize();
+        source->GridID = INT_UNDEFINED;
+        source->GridLevel = INT_UNDEFINED;
+        const int p_lvl = std::clamp(ThisParticle->ReturnLevel(), 0, MAX_DEPTH_OF_HIERARCHY - 1);
+        grid *lvl_grid = (LevelArray[p_lvl] != NULL) ? LevelArray[p_lvl]->GridData
+                                                     : LevelArray[ThisLevel]->GridData;
+        const double dx = LengthUnits * lvl_grid->GetCellWidth(0, 0);
+        const Real MassConversion = static_cast<Real>(dx * dx * dx * mfactor);
         source->LifeTime = RadiationLifetime;
         source->Luminosity =
-            (LuminosityPerSolarMass * LConv) * (ThisParticle->Mass * MassConversion);
+            (LuminosityPerSolarMass * LConv) * (ThisParticle->ReturnMass() * MassConversion);
         source->EnergyBins = RadiationSEDNumberOfBins;
         source->Energy = new Real[RadiationSEDNumberOfBins];
         source->SED = new Real[RadiationSEDNumberOfBins];
-        for (j = 0; j < RadiationSEDNumberOfBins; j++) {
+        for (int j = 0; j < RadiationSEDNumberOfBins; j++) {
           source->Energy[j] = RadiationEnergyBins[j];
           source->SED[j] = RadiationSED[j];
         }
-        //	printf("SRC Luminosity: L=%lg Lcode=%g M=%g Mcode=%g\n",
-        //	       LuminosityPerSolarMass * ThisParticle->Mass * MassConversion,
-        //	       source->Luminosity, ThisParticle->Mass * MassConversion,
-        //	       ThisParticle->Mass);
         ActiveParticleHelpers::InsertGlobalRadiationSource(source);
       }
     }
-  }  // ENDIF CallEvolvePhotons
+  }
 #endif /* TRANSFER */
 
   return SUCCESS;
 }
 
-grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
-                            HierarchyEntry **Grids, int NumberOfGrids, int SendField);
-
-int DistributeFeedbackZone(grid *FeedbackZone, HierarchyEntry **Grids, int NumberOfGrids,
-                           int SendField);
-
-int ActiveParticleType_AccretingParticle::Accrete(
-    int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList, int AccretionRadius,
-    FLOAT dx, LevelHierarchyEntry *LevelArray[], int ThisLevel) {
-  /* Skip accretion if we're not on the maximum refinement level.
-     This should only ever happen right after creation and then
-     only in pathological cases where sink creation is happening at
-     the edges of two regions at the maximum refinement level */
-
-  if (ThisLevel < MaximumRefinementLevel)
+int ActiveParticleType_AccretingParticle::Accrete(int AccretionRadiusCells, FLOAT dx,
+                                                  LevelHierarchyEntry *LevelArray[], int ThisLevel,
+                                                  int AccretingParticleID) {
+  if (ThisLevel < MaximumRefinementLevel || LevelArray[ThisLevel] == NULL)
     return SUCCESS;
 
-  /* For each particle, loop over all of the grids and do accretion
-     if the grid overlaps with the accretion zone                   */
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  ap_table.sync_from_hierarchy(LevelArray);
+  const auto &local_aps = ap_table.entries(AccretingParticleID);
 
-  int i, NumberOfGrids;
-  HierarchyEntry **Grids = NULL;
+  const FLOAT acc_rad = static_cast<FLOAT>(AccretionRadiusCells) * dx;
+  const Real cell_vol = static_cast<Real>(dx * dx * dx);
+  const FLOAT time_now = LevelArray[ThisLevel]->GridData->ReturnTime();
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, time_now);
+  const double mass_units =
+      static_cast<double>(DensityUnits) * std::pow(static_cast<double>(LengthUnits), 3);
+  const double msun_to_code_mass = SolarMass / mass_units;
 
-  NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &Grids);
+  struct LocalAccrMeta {
+    ActiveParticleType_AccretingParticle *ap = nullptr;
+    Real bondi_rad = Real(0);
+    Real kernel_rad = Real(0);
+    Real c_inf = Real(0);
+    Real v_inf = Real(0);
+    Real dt_fixed = Real(0);
+  };
 
-  for (i = 0; i < nParticles; i++) {
-    grid *FeedbackZone = ConstructFeedbackZone(ParticleList[i], AccretionRadius, dx, Grids,
-                                               NumberOfGrids, ALL_FIELDS);
+  std::vector<LocalAccrMeta> metas;
+  std::vector<enzo::particles::AccretionSphereQuery> queries;
+  metas.reserve(local_aps.size());
+  queries.reserve(local_aps.size());
 
-    if (MyProcessorNumber == FeedbackZone->ReturnProcessorNumber()) {
-      Real AccretionRate = 0;
+  for (ActiveParticleType *base_ap : local_aps) {
+    if (base_ap == nullptr) {
+      continue;
+    }
+    auto *ap = static_cast<ActiveParticleType_AccretingParticle *>(base_ap);
+    auto *ag = static_cast<AccretingParticleGrid *>(ap->ReturnCurrentGrid());
+    if (ag == nullptr || ag->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    ag->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+    if (ag->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+    }
+    const FLOAT *p = ap->ReturnPosition();
+    const Real *v = ap->ReturnVelocity();
+    int ci[3] = {ag->GridStartIndex[0], ag->GridStartIndex[1], ag->GridStartIndex[2]};
+    for (int d = 0; d < ag->GridRank; ++d) {
+      const int idx_d = static_cast<int>((p[d] - ag->CellLeftEdge[d][0]) / ag->CellWidth[d][0]);
+      ci[d] = std::clamp(idx_d, ag->GridStartIndex[d], ag->GridEndIndex[d]);
+    }
+    const int host_cell = ag->GetIndex(ci[0], ci[1], ci[2]);
 
-      if (FeedbackZone->AccreteOntoAccretingParticle(ParticleList[i], AccretionRadius * dx,
-                                                     &AccretionRate) == FAIL) {
-        delete FeedbackZone;
-        delete[] Grids;
-        return FAIL;
-      }
-
-      // No need to communicate the accretion rate to the other CPUs since this particle is already local.
-      static_cast<ActiveParticleType_AccretingParticle *>(ParticleList[i])->AccretionRate =
-          AccretionRate;
+    Real cell_temp = JeansRefinementColdTemperature;
+    if (!(cell_temp > Real(0))) {
+      enzo::ScratchScope t_scratch;
+      Real *temp_f = t_scratch.alloc_zeroed<Real>(static_cast<std::size_t>(ag->GetGridSize()));
+      ag->ComputeTemperatureField(temp_f);
+      cell_temp = temp_f[host_cell];
     }
 
-    DistributeFeedbackZone(FeedbackZone, Grids, NumberOfGrids, ALL_FIELDS);
+    const Real dv0 = v[0] - ag->BaryonField[Vel1Num][host_cell];
+    const Real dv1 = v[1] - ag->BaryonField[Vel2Num][host_cell];
+    const Real dv2 = v[2] - ag->BaryonField[Vel3Num][host_cell];
+    const Real v_inf = std::sqrt(dv0 * dv0 + dv1 * dv1 + dv2 * dv2);
+    const Real c_inf =
+        std::sqrt(Gamma * kboltz * cell_temp / (Mu * mh)) / GlobalLengthUnits * GlobalTimeUnits;
+    const Real msink = static_cast<Real>(ap->ReturnMass()) * cell_vol;
+    const Real r_bh = static_cast<Real>(
+        enzo::subgrid::ComputeBondiHoyleRadius(GravitationalConstant, msink, v_inf, c_inf));
 
-    delete FeedbackZone;
+    Real k_rad = static_cast<Real>(acc_rad * FLOAT(0.5));
+    if (r_bh < static_cast<Real>(dx * FLOAT(0.25))) {
+      k_rad = static_cast<Real>(dx * FLOAT(0.25));
+    } else if (r_bh < static_cast<Real>(acc_rad * FLOAT(0.5))) {
+      k_rad = r_bh;
+    }
+
+    enzo::particles::AccretionSphereQuery q{};
+    q.sink_id = ap->ReturnID();
+    q.pos[0] = p[0];
+    q.pos[1] = p[1];
+    q.pos[2] = p[2];
+    q.vel[0] = v[0];
+    q.vel[1] = v[1];
+    q.vel[2] = v[2];
+    q.radius = static_cast<Real>(acc_rad);
+    q.kernel_radius = k_rad;
+    q.level = ThisLevel;
+    queries.push_back(q);
+    metas.push_back(LocalAccrMeta{ap, r_bh, k_rad, c_inf, v_inf, ag->dtFixed});
   }
 
-  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL) {
-    delete[] Grids;
+  std::vector<enzo::particles::AccretionSphereStats> sphere_stats;
+  if (enzo::particles::GatherMultiGridAccretionSpheres(LevelArray, ThisLevel, queries,
+                                                       sphere_stats) == FAIL) {
     return FAIL;
   }
 
-  delete[] Grids;
+  std::vector<enzo::particles::SphereSinkRequest> sink_reqs;
+  std::vector<std::size_t> req_to_meta;
+  sink_reqs.reserve(metas.size());
+  req_to_meta.reserve(metas.size());
+
+  for (std::size_t idx = 0; idx < metas.size(); ++idx) {
+    auto &m = metas[idx];
+    const auto &st = sphere_stats[idx];
+    if (!(st.weight_sum > 0.0) || !(m.dt_fixed > Real(0))) {
+      m.ap->AccretionRate = Real(0);
+      continue;
+    }
+    const Real avg_rho = static_cast<Real>(st.weighted_density_sum / st.weight_sum);
+    const Real mdot = enzo::subgrid::ComputeBondiHoyleAccretionRate(avg_rho, static_cast<Real>(dx),
+                                                                    m.bondi_rad, m.c_inf, m.v_inf);
+    m.ap->AccretionRate = mdot;
+    const double req_mass_code = static_cast<double>(m.dt_fixed) * static_cast<double>(mdot);
+    if (!(req_mass_code > 0.0)) {
+      continue;
+    }
+    const FLOAT *p = m.ap->ReturnPosition();
+    enzo::particles::SphereSinkRequest req{};
+    req.sink_id = m.ap->ReturnID();
+    req.pos[0] = p[0];
+    req.pos[1] = p[1];
+    req.pos[2] = p[2];
+    req.radius = static_cast<Real>(acc_rad);
+    req.kernel_radius = m.kernel_rad;
+    req.kernel_norm = 1.0 / st.weight_sum;
+    req.requested_mass_code = req_mass_code;
+    req.max_cell_fraction = Real(0.25);
+    req.rho_floor_override = Real(10.0) * DensityFloor;
+    req.min_level = ThisLevel;
+    req.max_level = ThisLevel;
+    req.include_ghost_zones = true;
+    req.skip_under_subgrid_for_accounting = false;
+    req.profile = enzo::particles::SinkDrainProfile::kGaussianKernelVolume;
+    req.kinematics = enzo::particles::SinkDrainKinematics::kComovingMomentumTransfer;
+    sink_reqs.push_back(req);
+    req_to_meta.push_back(idx);
+  }
+
+  std::vector<enzo::particles::SphereSinkResult> sink_results;
+  if (enzo::particles::ExecuteMultiGridSinks(LevelArray, ThisLevel, sink_reqs, sink_results) ==
+      FAIL) {
+    return FAIL;
+  }
+
+  for (std::size_t r = 0; r < sink_results.size(); ++r) {
+    const auto &res = sink_results[r];
+    if (!(res.drained_mass_msun > 0.0)) {
+      continue;
+    }
+    auto *ap = metas[req_to_meta[r]].ap;
+    const double dm_code = res.drained_mass_msun * msun_to_code_mass;
+    const double old_m_code = ap->ReturnMass() * static_cast<double>(cell_vol);
+    const double new_m_code = old_m_code + dm_code;
+    if (new_m_code > 0.0) {
+      const Real *vel = ap->ReturnVelocity();
+      Real new_vel[3];
+      for (int d = 0; d < 3; ++d) {
+        const double dp_code = res.drained_mom_msun_codevel[d] * msun_to_code_mass;
+        new_vel[d] =
+            static_cast<Real>((old_m_code * static_cast<double>(vel[d]) + dp_code) / new_m_code);
+      }
+      ap->SetVelocity(new_vel);
+    }
+    ap->AddMass(dm_code / static_cast<double>(cell_vol));
+  }
+
   return SUCCESS;
 }
 
 int ActiveParticleType_AccretingParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
                                                            int level, int TopGridDims[],
                                                            int AccretingParticleID) {
-  /* Generate a list of all sink particles in the simulation box */
-  int i, nParticles;
-  FLOAT *pos = NULL, dx = 0;
-  ActiveParticleList<ActiveParticleType> AccretingParticleList;
-  LevelHierarchyEntry *Temp = NULL;
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  ap_table.sync_from_hierarchy(LevelArray);
+  const auto &local_aps = ap_table.entries(AccretingParticleID);
+  const FLOAT dx = ActiveParticleType::FinestLevelCellWidth(TopGridDims);
+  const Real zone_rad = static_cast<Real>(AccretionRadius * dx);
 
-  ActiveParticleFindAll(LevelArray, &nParticles, AccretingParticleID, AccretingParticleList);
-
-  /* Calculate CellWidth on maximum refinement level */
-
-  dx = ActiveParticleType::FinestLevelCellWidth(TopGridDims);
-
-  for (i = 0; i < nParticles; i++) {
-    pos = AccretingParticleList[i]->ReturnPosition();
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->DepositRefinementZone(level, pos, AccretionRadius * dx) == FAIL) {
-        ENZO_FAIL("Error in grid->DepositRefinementZone.\n")
-      }
+  std::vector<enzo::particles::APRefinementZonePOD> local_zones;
+  local_zones.reserve(local_aps.size());
+  for (ActiveParticleType *base_ap : local_aps) {
+    if (base_ap == nullptr) {
+      continue;
+    }
+    const FLOAT *p = base_ap->ReturnPosition();
+    enzo::particles::APRefinementZonePOD z{};
+    z.pos[0] = p[0];
+    z.pos[1] = p[1];
+    z.pos[2] = p[2];
+    z.radius = zone_rad;
+    local_zones.push_back(z);
   }
-
-  return SUCCESS;
+  return ap_table.deposit_refinement_zones(LevelArray, level, local_zones);
 }
 
 bool ActiveParticleType_AccretingParticle::IsARadiationSource(FLOAT Time) {

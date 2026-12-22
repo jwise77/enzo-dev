@@ -1546,7 +1546,6 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int CompactMarkedParticles();
   int IngestNewParticlesFromTempGrid(grid *TempGrid);
-  int MoveAllActiveParticles(int NumberOfGrids, grid *FromGrid[]);
 
   /* Reallocate active particle acceleration. Useful when a particle
      is created in an adjacent grid after a merger. Needed when this
@@ -1803,31 +1802,6 @@ iveParticles;
   int CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStart, int FromNumber,
                                  int ToStart);
 
-  /* Transfer active particles among level 0 grids. */
-
-  int CommunicationTransferActiveParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
-                                           int TopGridDims[], int *&NumberToMove, int StartIndex,
-                                           int EndIndex,
-                                           ActiveParticleList<ActiveParticleType> &List,
-                                           int *Layout, int *GStartIndex[], int *GridMap,
-                                           int CopyDirection);
-
-  int CollectActiveParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
-                             ActiveParticleList<ActiveParticleType> &List, int CopyDirection);
-
-  // Only used for static hierarchies
-  int MoveSubgridActiveParticles(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
-
-  int TransferSubgridActiveParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                                     int StartIndex, int EndIndex,
-                                     ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
-                                     bool ParticlesAreLocal, int CopyDirection,
-                                     int IncludeGhostZones = FALSE, int CountOnly = FALSE);
-  int TransferSubgridActiveParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                                     int &APCounter, int StartIndex, int EndIndex,
-                                     ActiveParticleList<ActiveParticleType> &List, bool KeepLocal,
-                                     bool ParticlesAreLocal, int CopyDirection,
-                                     int IncludeGhostZones = FALSE, int CountOnly = FALSE);
   // -------------------------------------------------------------------------
   // Helper functions (should be made private)
   //
@@ -3188,12 +3162,11 @@ iveParticles;
 
   int UpdateStarParticles(int level);
 
-  int AddH2Dissociation(Star *AllStars, int NumberOfSources);
-  static int AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars,
-                                    int NumberOfSources);
+  int AddH2Dissociation(int NumberOfSources);
+  static int AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources);
 
   int AddH2DissociationFromTree(void);
-  int AddH2DissociationFromSources(Star *AllStars);
+  int AddH2DissociationFromSources(void);
 
   int ReturnStarStatistics(int &Number, Real &minLife);
 

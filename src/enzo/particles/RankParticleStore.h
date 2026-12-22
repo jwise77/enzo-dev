@@ -237,6 +237,10 @@ class RankParticleStore {
     return pending_device_mirrors_.size();
   }
   std::size_t pending_deleted_ledger_count() const noexcept { return deleted_ledger_.size(); }
+  const std::vector<DeletedParticleRecordPOD> &pending_deleted_ledger() const noexcept {
+    return deleted_ledger_;
+  }
+  void clear_deleted_ledger() noexcept { deleted_ledger_.clear(); }
 
   // Single-file-per-output deleted-particle HDF5 archive (<output_basename>.deleted_particles).
   int write_and_clear_deleted_particles(const char *output_basename, const TopGridData &meta_data);

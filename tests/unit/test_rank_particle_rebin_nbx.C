@@ -63,6 +63,7 @@
 #include "ActiveParticle.h"
 #include "ActiveParticle_SmartStar.h"
 #include "mpi/EnzoMpi.h"
+#include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 
@@ -1080,7 +1081,7 @@ struct SmartStarTestBridge : public ActiveParticleType_SmartStar {
   }
 };
 
-void test_move_all_active_particles_and_remote_count_sync() {
+void test_move_all_active_particles_and_remote_count_sync(const TopGridData &md) {
   if (EnabledActiveParticlesCount == 0) {
     SmartStarSpin = static_cast<Real>(0.674351);
     PopIIIInitialMassFunction = 0;
@@ -1151,17 +1152,32 @@ void test_move_all_active_particles_and_remote_count_sync() {
   CHECK(g_l1.ReturnNumberOfStars() == 3);
   CHECK(g_l2.ReturnNumberOfActiveParticles() == 2);
 
-  // Verify MoveAllActiveParticles collapses L2 -> L1 (mass * 1/8, level 2 -> 1) on owner rank p1!
-  grid *from_list[1] = {&g_l2};
-  CHECK(g_l1.MoveAllActiveParticles(1, from_list) == SUCCESS);
+  // Verify RankActiveParticleTable stash_levels_for_rebuild + RebinAndMigrateRankParticles
+  // collapses L2 -> L1 (mass * 1/8, level 2 -> 1) on owner rank p1!
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(LevelArray, 0);
+
+  enzo::particles::RankActiveParticleTable::instance().stash_levels_for_rebuild(LevelArray, 2);
+  LevelArray[2] = nullptr;
+  he_l1.NextGridNextLevel = nullptr;
+  enzo::particles::RebinOptions collapse_opts;
+  collapse_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+  collapse_opts.keep_local_on_static = false;
+  collapse_opts.sync_remote_counts = true;
+  CHECK(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &md, 1, collapse_opts) ==
+        SUCCESS);
+  CHECK(g_l1.ReturnNumberOfActiveParticles() == 2);
   if (MyProcessorNumber == p1) {
     CHECK(g_l2.ReturnNumberOfActiveParticles() == 0);
-    CHECK(g_l1.ReturnNumberOfActiveParticles() == 2);
     CHECK(g_l1.ReturnActiveParticles()[0]->ReturnLevel() == 1);
     CHECK(std::abs(g_l1.ReturnActiveParticles()[0]->ReturnMass() - Real(80.0)) < Real(1e-10));
     CHECK(std::abs(g_l1.ReturnActiveParticles()[1]->ReturnMass() - Real(16.0)) < Real(1e-10));
     g_l1.DeleteActiveParticles();
   }
+  enzo::particles::RankActiveParticleTable::instance().clear();
+  store.shutdown();
 }
 
 }  // namespace
@@ -1195,7 +1211,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_migrate_load_balanced_grid_slices();
   test_2d_subcycle_cross_rank_gpu_and_cpu(meta);
   test_subcycle_boundary_ghost_retention_and_child_clamp(meta);
-  test_move_all_active_particles_and_remote_count_sync();
+  test_move_all_active_particles_and_remote_count_sync(meta);
 
   if (MyProcessorNumber == 0) {
     std::printf("test_rank_particle_rebin_nbx: ALL TESTS PASSED (ranks=%d, gpu_active=%d)\n",

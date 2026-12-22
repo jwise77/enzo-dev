@@ -26,6 +26,7 @@
 #include "TopGridData.h"
 #include "EventHooks.h"
 #include "ActiveParticle.h"
+#include "particles/RankActiveParticleTable.h"
 
 class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
  public:
@@ -66,6 +67,8 @@ class ActiveParticleType_GalaxyParticle : public ActiveParticleType {
                                   LevelHierarchyEntry *LevelArray[], FLOAT dx, int ThisLevel);
   static int InitializeParticleType(void);
   static int LoadCycleFormationTable(int cycle);
+  static void GatherGlobalGalaxyParticles(LevelHierarchyEntry *LevelArray[], int GalaxyParticleID,
+                                          ActiveParticleList<ActiveParticleType> &OutList);
   static int GalaxyParticleFeedback(int nParticles,
                                     ActiveParticleList<ActiveParticleType> &ParticleList, FLOAT dx,
                                     LevelHierarchyEntry *LevelArray[], int ThisLevel,
@@ -105,32 +108,23 @@ int ActiveParticleType_GalaxyParticle::AfterEvolveLevel(HierarchyEntry *Grids[],
      If we are on a lower level, this does not concern us */
 
   if (ThisLevel == MaximumRefinementLevel) {
-    /* Generate a list of all galaxy particles in the simulation box */
-    int nParticles;
-    ActiveParticleList<ActiveParticleType> ParticleList;
-
-    ActiveParticleFindAll(LevelArray, &nParticles, GalaxyParticleID, ParticleList);
-
-    /* Return if there are no galaxy particles */
-
+    const int nParticles = enzo::particles::RankActiveParticleTable::instance().global_count(
+        LevelArray, GalaxyParticleID);
     if (nParticles == 0)
       return SUCCESS;
 
-    /* Calculate CellWidth on maximum refinement level */
+    ActiveParticleList<ActiveParticleType> ParticleList;
+    GatherGlobalGalaxyParticles(LevelArray, GalaxyParticleID, ParticleList);
 
-    // This assumes a cubic box and may not work for simulations with
-    // MinimumMassForRefinementLevelExponent
     FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
-    // Find the period of the box.
-    // I'm going to be cheap here because galaxy particles are only ever
-    // meant to be run in 3D.
     FLOAT period[3];
     for (int dim = 0; dim < 3; dim++) {
       period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     }
 
     /* Apply feedback */
-    if (GalaxyParticleFeedback(nParticles, ParticleList, dx, LevelArray, ThisLevel, period) == FAIL)
+    if (GalaxyParticleFeedback(ParticleList.size(), ParticleList, dx, LevelArray, ThisLevel,
+                               period) == FAIL)
       ENZO_FAIL("Galaxy Particle Feedback failed. \n");
   }
 
@@ -143,32 +137,23 @@ int ActiveParticleType_GalaxyParticle::DepositMass(HierarchyEntry *Grids[], TopG
                                                    LevelHierarchyEntry *LevelArray[], int ThisLevel,
                                                    int GalaxyParticleID) {
   if (ThisLevel == MaximumRefinementLevel) {
-    /* Generate a list of all galaxy particles in the simulation box */
-    int nParticles;
-    ActiveParticleList<ActiveParticleType> ParticleList;
-
-    ActiveParticleFindAll(LevelArray, &nParticles, GalaxyParticleID, ParticleList);
-
-    /* Return if there are no galaxy particles */
-
+    const int nParticles = enzo::particles::RankActiveParticleTable::instance().global_count(
+        LevelArray, GalaxyParticleID);
     if (nParticles == 0)
       return SUCCESS;
 
-    /* Calculate CellWidth on maximum refinement level */
+    ActiveParticleList<ActiveParticleType> ParticleList;
+    GatherGlobalGalaxyParticles(LevelArray, GalaxyParticleID, ParticleList);
 
-    // This assumes a cubic box and may not work for simulations with
-    // MinimumMassForRefinementLevelExponent
     FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
-    // Find the period of the box.
-    // I'm going to be cheap here because galaxy particles are only ever
-    // meant to be run in 3D.
     FLOAT period[3];
     for (int dim = 0; dim < 3; dim++) {
       period[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     }
 
-    /* Apply feedback */
-    if (GalaxyParticleGravity(nParticles, ParticleList, dx, LevelArray, ThisLevel, period) == FAIL)
+    /* Apply gravity */
+    if (GalaxyParticleGravity(ParticleList.size(), ParticleList, dx, LevelArray, ThisLevel,
+                              period) == FAIL)
       ENZO_FAIL("Galaxy Particle Gravity failed. \n");
   }
 

@@ -45,6 +45,7 @@
 #include "TopGridData.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarTable.h"
@@ -2168,6 +2169,8 @@ class RankParticleRebinAccess {
 
     RankStarTable::instance().migrate_with_particles(LevelArray, min_lvl, outgoing_special_to_proc,
                                                      did_particle_nbx);
+    RankActiveParticleTable::instance().rebin_and_migrate(
+        LevelArray, state, keep_local_on_static, !keep_local_on_static && NumberOfProcessors > 1);
 
     if (!keep_local_on_static && sync_remote_counts && num_loc_grids_table > 0) {
       sync_remote_grid_counts_impl(state.grid_ptrs.data(), nullptr, num_loc_grids_table);
@@ -2599,6 +2602,9 @@ class RankParticleRebinAccess {
         gp->SetProcessorNumber(saved_procs[static_cast<std::size_t>(i)]);
       }
     }
+
+    RankActiveParticleTable::instance().migrate_load_balanced_slices(
+        GridHierarchyPointer, NewProcessorNumber, NumberOfGrids);
 
     if (NumberOfGrids > 0) {
       std::vector<grid *> lb_grids(static_cast<std::size_t>(NumberOfGrids), nullptr);

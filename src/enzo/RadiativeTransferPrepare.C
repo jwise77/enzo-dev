@@ -2,17 +2,12 @@
 /
 /  PREPARE THE RADIATIVE TRANSFER MODULE
 /
-/  written by: John Wise
-/  date:       March, 2009
-/  modified1:
-/
-/ PURPOSE:
-/
 ************************************************************************/
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -24,52 +19,36 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
-#include "Star.h"
+#include "StarParticleData.h"
 
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                      Real dtLevelAbove, int level);
-int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level, Star *AllStars);
-int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                   Star *AllStars);
+int StarParticleRadTransfer(LevelHierarchyEntry *LevelArray[], int level);
+int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 
 int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                             Star *&AllStars, Real dtLevelAbove) {
-  /* Return if this does not concern us */
-  if (!RadiativeTransfer)
+                             Real dtLevelAbove) {
+  if (!RadiativeTransfer) {
     return SUCCESS;
+  }
 
-  FLOAT GridTime, dt;
-  GridTime = LevelArray[level]->GridData->ReturnTime();
-  dt = LevelArray[level]->GridData->ReturnTimeStep();
+  const FLOAT GridTime = LevelArray[level]->GridData->ReturnTime();
+  const FLOAT dt = LevelArray[level]->GridData->ReturnTimeStep();
 
-  //if (dtPhoton >= 0.0 && GridTime+dt >= PhotonTime) {
-  //if (GridTime+dt > PhotonTime || MetaData->FirstTimestepAfterRestart) {
-
-  /* Only prepare if this is a restart or we're on the finest level */
-
+  /* Only prepare if we're on the finest level and entering EvolvePhotons */
   if (GridTime + dt > PhotonTime && LevelArray[level + 1] == NULL) {
-    /* Determine the photon timestep */
-
     RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
+    if (ProblemType != 50 &&
+        (G_TotalNumberOfStars > 0 || StarParticleCreation || StarParticleFeedback)) {
+      StarParticleRadTransfer(LevelArray, level);
+    }
+  }
 
-    /* Convert star particles into radiation sources only if we're going
-       into EvolvePhotons */
-    if (AllStars != NULL)
-      StarParticleRadTransfer(LevelArray, level, AllStars);
-
-  }  // ENDIF
-
-  /* If the first timestep after restart and we have radiation
-     sources, go back a light crossing time of the box and run
-     EvolvePhotons to populate the grids with the proper rates. */
-
+  /* On first timestep after restart, step back one light-crossing time to rebuild radiation fields. */
   if (MetaData->FirstTimestepAfterRestart == TRUE) {
-    if (RestartPhotons(MetaData, LevelArray, level, AllStars) == FAIL)
+    if (RestartPhotons(MetaData, LevelArray, level) == FAIL) {
       ENZO_FAIL("Error in RestartPhotons.\n");
-
-    /* With the radiation field in place, we recalculate the timestep
-       if requested */
-
+    }
     RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
   }
 

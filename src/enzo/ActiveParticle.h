@@ -137,7 +137,6 @@ class ActiveParticleType {
   void UpdatePositionVelocity(void);
   void MirrorToParticle(void);
   void CopyFromParticle(grid *_grid, int _id, int _level);
-  int DisableParticle(LevelHierarchyEntry *LevelArray[], int NewProcessorNumber);
   int SphereContained(LevelHierarchyEntry *LevelArray[], int level, Real Radius);
   void PrintInfo(void);
   bool ShouldDelete(void);
@@ -728,8 +727,6 @@ void InsertGlobalRadiationSource(RadiationSourceEntry *source);
 
 int FofList(int, FLOAT *, FLOAT, int *, int **, int ***);
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
-int AssignActiveParticlesToGrids(ActiveParticleList<ActiveParticleType> &ParticleList,
-                                 int nParticles, LevelHierarchyEntry *LevelArray[]);
 
 //! maps the name of a plug-in to a pointer of the factory pattern
 class ActiveParticleType_info;
@@ -738,137 +735,6 @@ typedef std::map<std::string, ActiveParticleType_info *> ActiveParticleMap;
 ActiveParticleMap &get_active_particle_types();
 
 void EnableActiveParticleType(char *active_particle_type_name);
-
-void ActiveParticleFindAll(LevelHierarchyEntry *LevelArray[], int *GlobalNumberOfActiveParticles,
-                           int ActiveParticleIDToFind,
-                           ActiveParticleList<ActiveParticleType> &GlobalList);
-
-namespace ActiveParticleHelpers {
-
-template <class APClass, typename MergeFn>
-void MergeParticlesFOF(int *nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
-                       FLOAT LinkingLength, int *ngroups, LevelHierarchyEntry *LevelArray[],
-                       int ThisLevel, ActiveParticleList<APClass> &MergedParticles,
-                       MergeFn merge_fn) {
-  int *groupsize = NULL;
-  int **grouplist = NULL;
-  HierarchyEntry **LevelGrids = NULL;
-  const int NumberOfGrids = GenerateGridArray(LevelArray, ThisLevel, &LevelGrids);
-
-  enzo::ScratchScope scratch;
-  int *GroupNumberAssignment = scratch.alloc<int>(static_cast<std::size_t>(*nParticles));
-  FLOAT *ParticleCoordinates = scratch.alloc<FLOAT>(static_cast<std::size_t>(3 * (*nParticles)));
-
-  for (int i = 0; i < (*nParticles); i++) {
-    FLOAT *tempPos = ParticleList[i]->ReturnPosition();
-    for (int dim = 0; dim < 3; dim++) {
-      ParticleCoordinates[3 * i + dim] = tempPos[dim];
-    }
-  }
-
-  *ngroups = FofList((*nParticles), ParticleCoordinates, LinkingLength, GroupNumberAssignment,
-                     &groupsize, &grouplist);
-
-  MergedParticles.reserve(*ngroups);
-  for (int i = 0; i < *ngroups; i++) {
-    MergedParticles.copy_and_insert(*(static_cast<APClass *>(ParticleList[grouplist[i][0]])));
-    if (groupsize[i] != 1) {
-      for (int j = 1; j < groupsize[i]; j++) {
-        merge_fn(MergedParticles[i], static_cast<APClass *>(ParticleList[grouplist[i][j]]));
-        if (ParticleList[grouplist[i][j]]->DisableParticle(
-                LevelArray, MergedParticles[i]->ReturnCurrentGrid()->ReturnProcessorNumber()) ==
-            FAIL) {
-          ENZO_FAIL("MergeParticlesFOF: DisableParticle failed!\n");
-        }
-      }
-    }
-  }
-
-  ParticleList.clear();
-  free(groupsize);
-  for (int i = 0; i < *ngroups; i++) {
-    free(grouplist[i]);
-  }
-  free(grouplist);
-
-  int NewGrid = -1;
-  for (int i = 0; i < *ngroups; i++) {
-    if (!MergedParticles[i]->ReturnCurrentGrid()->PointInGrid(
-            MergedParticles[i]->ReturnPosition())) {
-      NewGrid = -1;
-      for (int j = 0; j < NumberOfGrids; j++) {
-        if (LevelGrids[j]->GridData->PointInGrid(MergedParticles[i]->ReturnPosition())) {
-          NewGrid = j;
-          break;
-        }
-      }
-      if (NewGrid == -1) {
-        ENZO_FAIL("Cannot assign particle to grid after merging!\n");
-      }
-      grid *OldGrid = MergedParticles[i]->ReturnCurrentGrid();
-      const int OldProc = OldGrid->ReturnProcessorNumber();
-      grid *NewGridPtr = LevelGrids[NewGrid]->GridData;
-      const int NewProc = NewGridPtr->ReturnProcessorNumber();
-      APClass *temp = static_cast<APClass *>(MergedParticles[i]->clone());
-      MergedParticles[i]->DisableParticle(LevelArray, NewProc);
-      if (NewGridPtr->AddActiveParticle(static_cast<ActiveParticleType *>(temp)) == FAIL) {
-        delete temp;
-        ENZO_FAIL("Active particle grid assignment failed!\n");
-      }
-      MergedParticles[i]->AssignCurrentGrid(NewGridPtr);
-      MergedParticles[i]->SetGridID(NewGridPtr->GetGridID());
-      delete temp;
-      if (MyProcessorNumber == NewProc) {
-        NewGridPtr->ReallocateActiveParticleAcceleration();
-      } else if (MyProcessorNumber == OldProc) {
-        OldGrid->ReallocateActiveParticleAcceleration();
-      }
-    }
-  }
-
-  delete[] LevelGrids;
-  *nParticles = *ngroups;
-}
-
-template <class APClass, typename MergeFn>
-int DoubleMergeAndAssignToGrids(int &nParticles, int &NumberOfMergedParticles,
-                                ActiveParticleList<ActiveParticleType> &ParticleList,
-                                FLOAT LinkingLength, LevelHierarchyEntry *LevelArray[],
-                                int ThisLevel, int ParticleTypeID, MergeFn merge_fn) {
-  ActiveParticleList<APClass> MergedParticles;
-  MergeParticlesFOF<APClass>(&nParticles, ParticleList, LinkingLength, &NumberOfMergedParticles,
-                             LevelArray, ThisLevel, MergedParticles, merge_fn);
-  ParticleList.clear();
-
-  for (int i = 0; i < NumberOfMergedParticles; i++) {
-    ParticleList.copy_and_insert(*(static_cast<ActiveParticleType *>(MergedParticles[i])));
-  }
-  MergedParticles.clear();
-
-  MergeParticlesFOF<APClass>(&nParticles, ParticleList, LinkingLength, &NumberOfMergedParticles,
-                             LevelArray, ThisLevel, MergedParticles, merge_fn);
-  ParticleList.clear();
-
-  if (debug) {
-    enzo::print("Number of particles after merging: {}\n", NumberOfMergedParticles);
-  }
-
-  ParticleList.reserve(NumberOfMergedParticles);
-  for (int i = 0; i < NumberOfMergedParticles; i++) {
-    ParticleList.copy_and_insert(*(static_cast<ActiveParticleType *>(MergedParticles[i])));
-  }
-
-  if (AssignActiveParticlesToGrids(ParticleList, NumberOfMergedParticles, LevelArray) == FAIL) {
-    return FAIL;
-  }
-
-  ParticleList.clear();
-  MergedParticles.clear();
-  ActiveParticleFindAll(LevelArray, &nParticles, ParticleTypeID, ParticleList);
-  return SUCCESS;
-}
-
-}  // namespace ActiveParticleHelpers
 
 class ActiveParticleType_info {
  public:

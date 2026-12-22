@@ -229,21 +229,21 @@ int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
                            LevelHierarchyEntry *LevelArray[], int level,
                            int NumberOfNewActiveParticles[]);
 int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel,
                            int TotalStarParticleCountPrevious[]);
 int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
-                         LevelHierarchyEntry *LevelArray[], int level, Star *&AllStars,
+                         LevelHierarchyEntry *LevelArray[], int level,
                          int TotalStarParticleCountPrevious[], int &OutputNow);
 int AdjustRefineRegion(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int EL_level);
 int AdjustMustRefineParticlesRefineToLevel(TopGridData *MetaData, int EL_level);
 
 #ifdef TRANSFER
-int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
-                  FLOAT GridTime, int level, int LoopTime = TRUE);
+int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
+                  int level, int LoopTime = TRUE);
 int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                             Star *&AllStars, Real dtLevelAbove);
+                             Real dtLevelAbove);
 int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                             Star *AllStars, ImplicitProblemABC *ImplicitSolver);
+                             ImplicitProblemABC *ImplicitSolver);
 #endif
 
 int ComputeDomainBoundaryMassFlux(HierarchyEntry *Grids[], int level, int NumberOfGrids,
@@ -570,10 +570,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       ActiveParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level);
 
-      Star *AllStars = NULL;
       {
         enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
-        StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+        StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                                TotalStarParticleCountPrevious);
       }
 
@@ -587,14 +586,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       TIMER_STOP(level_name);
       {
         enzo_omp::ScopedProfile prof_el_oth(enzo_omp::PROF_EL_OTHER, level);
-        RadiativeTransferPrepare(LevelArray, level, MetaData, AllStars, dtLevelAbove);
-        RadiativeTransferCallFLD(LevelArray, level, MetaData, AllStars, ImplicitSolver);
+        RadiativeTransferPrepare(LevelArray, level, MetaData, dtLevelAbove);
+        RadiativeTransferCallFLD(LevelArray, level, MetaData, ImplicitSolver);
       }
 
       /* Solve the radiative transfer */
 
       FLOAT GridTime = Grids[0]->GridData->ReturnTime() + dtThisLevel[level];
-      EvolvePhotons(MetaData, LevelArray, AllStars, GridTime, level);
+      EvolvePhotons(MetaData, LevelArray, GridTime, level);
       TIMER_START(level_name);
 
 #endif /* TRANSFER */
@@ -898,7 +897,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Finalize (accretion, feedback, etc.) star particles */
       {
         enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
-        StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level, AllStars,
+        StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                              TotalStarParticleCountPrevious, OutputNow);
       }
 

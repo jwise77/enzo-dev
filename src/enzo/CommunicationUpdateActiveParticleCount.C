@@ -27,6 +27,7 @@
 #ifdef USE_MPI
 #endif /* USE_MPI */
 
+#include <algorithm>
 #include "preincludes.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
@@ -93,6 +94,14 @@ int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData 
 
 #endif /* USE_MPI */
 
+  /* Ensure NextActiveParticleID never regresses below NextParticleID or global live count. */
+  const PINT min_next_id =
+      std::max<PINT>({0, NextParticleID, NextActiveParticleID,
+                      NumberOfOtherParticles + static_cast<PINT>(NumberOfStarParticles) +
+                          static_cast<PINT>(NumberOfActiveParticles)});
+  NextActiveParticleID = min_next_id;
+  NextParticleID = std::max<PINT>(NextParticleID, NextActiveParticleID);
+
   /* Set new particle counts, IDs, and per-type counts for each grid. */
 
   for (i = 0, idx = 0; i < NumberOfGrids; i++, idx += row_width) {
@@ -109,6 +118,7 @@ int CommunicationUpdateActiveParticleCount(HierarchyEntry *Grids[], TopGridData 
       Grids[i]->GridData->SetActiveParticleTypeCounts(j, buffer[idx + 1 + j]);
     }
   }
+  NextParticleID = std::max<PINT>(NextParticleID, NextActiveParticleID);
 
   /* Clean up. */
 

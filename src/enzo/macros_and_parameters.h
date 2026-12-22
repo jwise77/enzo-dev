@@ -310,6 +310,13 @@ enum : int {
   kSphereSourceNbx,
   kStarMergeHaloNbx,
   kStarMergeChainNbx,
+  kLwLetRequestNbx,
+  kLwLetReplyNbx,
+  kFldEmissivityNbx,
+  kActiveParticleMergeHaloNbx,
+  kActiveParticleMergeMigrateNbx,
+  kActiveParticleAccrQueryNbx,
+  kActiveParticleAccrReplyNbx,
   kEnzoVectorAll,
   kEnzoVectorComponent,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.

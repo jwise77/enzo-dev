@@ -41,7 +41,7 @@
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
 
-int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], [[maybe_unused]] Star *&AllStars) {
+int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   auto &table = enzo::particles::RankStarTable::instance();
 
   FLOAT TimeNow = static_cast<FLOAT>(0.0);

@@ -48,6 +48,7 @@
 #include "GroupPhotonList.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
+#include "rt/DistributedSourceLET.h"
 
 /* function prototypes */
 void my_exit(int status);
@@ -65,7 +66,6 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
 int CommunicationSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                      Real dtLevelAbove, int level);
-int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly);
 void PrintMemoryUsage(const char *str);
@@ -92,8 +92,8 @@ extern bool MorayCanComputeTempOnDevice() noexcept;
 #endif
 
 /* EvolvePhotons function */
-int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star *&AllStars,
-                  FLOAT GridTime, int level, int LoopTime) {
+int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
+                  int level, int LoopTime) {
   struct ThinGridList {
     grid *ThisGrid;
     ThinGridList *NextGrid;
@@ -159,24 +159,49 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
   RS_GridList->NextGrid = NULL;
   TailNode = RS_GridList;
   for (RS = GlobalRadiationSources->NextSource; RS; RS = RS->NextSource) {
-    // Search for grid, if not defined. Skip sources that aren't born
-    // for PhotonTest
-    if (RS->GridID == INT_UNDEFINED && !(RS->CreationTime > PhotonTime && ProblemType == 50)) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-        for (GridNum = 0; GridNum < nGrids[lvl]; GridNum++) {
-          if (MyProcessorNumber == Grids[lvl][GridNum]->GridData->ReturnProcessorNumber())
-            if (Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
-              RS->GridID = GridNum;
+    // Resolve finest rank-local covering grid in Grids[lvl][0..nGrids[lvl]-1].
+    // Verify any pre-populated (GridLevel, GridID) is in-bounds and covers RS->Position.
+    bool valid_host = false;
+    if (RS->GridLevel >= 0 && RS->GridLevel < MAX_DEPTH_OF_HIERARCHY && RS->GridID >= 0 &&
+        RS->GridID < nGrids[RS->GridLevel]) {
+      grid *cand = Grids[RS->GridLevel][RS->GridID]->GridData;
+      if (cand != NULL && cand->ReturnProcessorNumber() == MyProcessorNumber &&
+          cand->PointInGrid(RS->Position)) {
+        valid_host = true;
+        // Check if a finer local grid covers RS->Position.
+        for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl > RS->GridLevel; --lvl) {
+          for (GridNum = 0; GridNum < nGrids[lvl]; ++GridNum) {
+            if (Grids[lvl][GridNum]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
+                Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
               RS->GridLevel = lvl;
-            }  // ENDIF PointInGrid
-        }  // ENDFOR grids
-      }  // ENDFOR level
-    }  // ENDIF undefined grid
-
-    /* Now we know which grid, we can add to the GridList */
+              RS->GridID = GridNum;
+              lvl = -1;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (!valid_host) {
+      RS->GridID = INT_UNDEFINED;
+      RS->GridLevel = INT_UNDEFINED;
+      if (!(RS->CreationTime > PhotonTime && ProblemType == 50)) {
+        for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+          for (GridNum = 0; GridNum < nGrids[lvl]; GridNum++) {
+            if (MyProcessorNumber == Grids[lvl][GridNum]->GridData->ReturnProcessorNumber())
+              if (Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
+                RS->GridID = GridNum;
+                RS->GridLevel = lvl;
+                lvl = -1;
+                break;
+              }
+          }
+        }
+      }
+    }
 
     NewNode = new ThinGridList;
-    if (RS->GridLevel != INT_UNDEFINED)
+    if (RS->GridLevel != INT_UNDEFINED && RS->GridID >= 0 && RS->GridID < nGrids[RS->GridLevel])
       NewNode->ThisGrid = Grids[RS->GridLevel][RS->GridID]->GridData;
     else
       NewNode->ThisGrid = NULL;
@@ -242,12 +267,22 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
 
       } else {
         if (RS->CreationTime < PhotonTime)
-          NumberOfSources++;  // count sources
+          NumberOfSources++;  // count local sources (or static ProblemType 50 sources)
         RS = RS->NextSource;
         LastNode = TempGridList;
         TempGridList = TempGridList->NextGrid;
       }
     }
+
+#ifdef USE_MPI
+    if (ProblemType != 50 && NumberOfProcessors > 1) {
+      int loc_src_info[2] = {NumberOfSources, sources_changed_this_step ? 1 : 0};
+      int glb_src_info[2] = {0, 0};
+      MPI_Allreduce(loc_src_info, glb_src_info, 2, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      NumberOfSources = glb_src_info[0];
+      sources_changed_this_step = (glb_src_info[1] > 0);
+    }
+#endif
 
     if (prev_lw_num_sources != NumberOfSources || sources_changed_this_step) {
       lw_retained_this_call = false;
@@ -574,18 +609,24 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
     START_PERF();
     if (RadiativeTransferOpticallyThinH2 && !retain_lw_step) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
+      const bool use_cluster_tree =
+          (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
+      if (ProblemType != 50 && !use_cluster_tree) {
+        // Build DistributedSourceLET collectively across all MPI ranks before the grid loop
+        // so empty ranks (n_nottop == 0) participate symmetrically and OpenMP grid threads
+        // read an immutable LET concurrently.
+        enzo::rt::DistributedSourceLET::instance().ensure_built(
+            n_nottop > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop, PhotonTime);
+      }
       if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-        grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, AllStars,
-                                     NumberOfSources);
+        grid::AddH2DissociationBatch(AllLocalGridsNotTop.data(), n_nottop, NumberOfSources);
       } else {
         enzo_omp::ParallelExceptionGuard h2_exc;
 #ifdef _OPENMP
 #pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
         for (int gi = 0; gi < n_nottop; gi++)
-          h2_exc.run([&]() {
-            return AllLocalGridsNotTop[gi]->AddH2Dissociation(AllStars, NumberOfSources);
-          });
+          h2_exc.run([&]() { return AllLocalGridsNotTop[gi]->AddH2Dissociation(NumberOfSources); });
         if (h2_exc.check_or_rethrow() == FAIL) {
           ENZO_FAIL("Error in AddH2Dissociation.\n");
         }
@@ -762,9 +803,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], Star
   }
 #endif
 
-  /* Double check and clean up photon sources that have expired */
+  /* Double check and clean up local photon sources that have expired */
 
-  if (NumberOfSources > 0) {
+  if (GlobalRadiationSources != NULL && GlobalRadiationSources->NextSource != NULL) {
     RS = GlobalRadiationSources->NextSource;
 
     /* Clean up photon sources if time is up */

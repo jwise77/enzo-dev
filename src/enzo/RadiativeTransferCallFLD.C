@@ -30,11 +30,12 @@
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
 
-int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, Star *AllStars,
-                          FLOAT FLDTime, Real dtFLD);
+int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, Real dtFLD);
+int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, FLOAT FLDTime,
+                          Real dtFLD);
 
 int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                             Star *AllStars, ImplicitProblemABC *ImplicitSolver)
+                             ImplicitProblemABC *ImplicitSolver)
 
 {
   LevelHierarchyEntry *Temp;
@@ -91,11 +92,9 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGr
       if (debug)
         enzo::print(stdout, "CallFLD: level {}, dtFLD = {:g}\n", level, MetaData->dtFLD);
 
-      /* Construct emissivity field on each root grid from the star
-	 particles (objects) */
+      /* Construct emissivity field on each root grid from rank-local active stars */
 
-      for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
-        Temp->GridData->CreateEmissivityLW(AllStars, MetaData->FLDTime, MetaData->dtFLD);
+      PopulateRootEmissivityLW(LevelArray, MetaData->FLDTime, MetaData->dtFLD);
 
       /* Call FLD solver */
 
@@ -126,7 +125,7 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGr
        radiation field. */
 
     else {
-      FLDCorrectForImpulses(FieldToCalculate, LevelArray, level, AllStars, MetaData->FLDTime,
+      FLDCorrectForImpulses(FieldToCalculate, LevelArray, level, MetaData->FLDTime,
                             MetaData->dtFLD);
 
     }  // ENDELSE level == CallOnLevel

@@ -2967,6 +2967,15 @@ Radiative Transfer (Ray Tracing) Parameters
     the value of ``RadiativeTransferPhotonMergeRadius``. Larger values tend
     to significantly underestimate radiation near individual sources; it
     is recommended to first try and use values around 3. Default: 0
+``RadiativeTransferLWOpeningAngle`` (external)
+    Barnes-Hut multipole opening angle ``theta_LW = s_node / d_min`` used by
+    the distributed Locally Essential Tree (``DistributedSourceLET``) when
+    evaluating optically thin :math:`1/r^2` Lyman-Werner (``RadiativeTransferOpticallyThinH2 = 1``)
+    and infrared radiation fields across MPI ranks without gathering a global
+    star list. Uses quadrupole-bounded super-source node diameter
+    ``s_node = 4.5 * R_max`` so the default ``0.25`` bounds maximum cellwise
+    :math:`1/r^2` error below 1%; set to ``0.0`` (or ``ENZO_LW_OPENING_ANGLE=0.0``)
+    for exact point-to-point parity. Default: 0.25
 ``RadiativeTransferPhotonMergeRadius`` (external)
     The radius at which the rays will merge from their SuperSource,
     which is the luminosity weighted center of two sources. This radius

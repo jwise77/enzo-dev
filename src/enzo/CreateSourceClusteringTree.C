@@ -1,6 +1,10 @@
+#ifdef USE_MPI
+#include "mpi.h"
+#endif
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -13,6 +17,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "mpi/EnzoMpi.h"
 
 int loop_count;
 void DeleteSourceClusteringTree(SuperSourceEntry *&leaf);
@@ -63,23 +68,28 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
      the first time (indicated by SourceList == NULL) */
 
   if (SourceList == NULL) {
-    nShine = 0;
+    struct SuperSourceWirePOD {
+      FLOAT pos[MAX_DIMENSION];
+      double luminosity;
+      Real lw_luminosity;
+      std::int32_t owner_rank;
+      std::int32_t local_ord;
+    };
+
     loop_count = 0;
     top_level = true;
-    RadiationSourceEntry *RadSource = GlobalRadiationSources->NextSource;
-    while (RadSource != NULL) {
-      nShine++;
-      RadSource = RadSource->NextSource;
-    }
-    if (nShine <= 1)
-      return SUCCESS;
-
-    SourceList = new SuperSourceData[nShine];
-    RadSource = GlobalRadiationSources->NextSource;
-    for (i = 0; i < nShine; i++) {
-      for (dim = 0; dim < MAX_DIMENSION; dim++)
-        SourceList[i].Position[dim] = RadSource->Position[dim];
-      SourceList[i].Luminosity = RadSource->Luminosity;
+    std::vector<RadiationSourceEntry *> local_ptrs;
+    std::vector<SuperSourceWirePOD> local_wires;
+    for (RadiationSourceEntry *RadSource = GlobalRadiationSources->NextSource; RadSource != NULL;
+         RadSource = RadSource->NextSource) {
+      if (ProblemType != 50 && RadSource->CreationTime > PhotonTime) {
+        continue;
+      }
+      SuperSourceWirePOD w{};
+      for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        w.pos[dim] = RadSource->Position[dim];
+      }
+      w.luminosity = RadSource->Luminosity;
       int lw_bin = -1;
       for (int ebin = 0; ebin < RadSource->EnergyBins; ebin++) {
         if (RadSource->Energy[ebin] >= 11.2 && RadSource->Energy[ebin] < 13.6) {
@@ -87,18 +97,62 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
           break;
         }
       }
-      if (lw_bin >= 0)
-        SourceList[i].LWLuminosity = RadSource->Luminosity * RadSource->SED[lw_bin];
-      else if (RadSource->EnergyBins > LymanWernerBin)
-        SourceList[i].LWLuminosity = RadSource->Luminosity * RadSource->SED[LymanWernerBin];
-      else
-        SourceList[i].LWLuminosity = RadSource->LWLuminosity;
-      SourceList[i].Source = RadSource;
-      RadSource = RadSource->NextSource;
+      if (lw_bin >= 0) {
+        w.lw_luminosity = RadSource->Luminosity * RadSource->SED[lw_bin];
+      } else if (RadSource->EnergyBins > LymanWernerBin) {
+        w.lw_luminosity = RadSource->Luminosity * RadSource->SED[LymanWernerBin];
+      } else {
+        w.lw_luminosity = RadSource->LWLuminosity;
+      }
+      w.owner_rank = MyProcessorNumber;
+      w.local_ord = static_cast<std::int32_t>(local_ptrs.size());
+      local_ptrs.push_back(RadSource);
+      local_wires.push_back(w);
+    }
+
+    std::vector<SuperSourceWirePOD> all_wires;
+#ifdef USE_MPI
+    if (ProblemType != 50 && NumberOfProcessors > 1) {
+      const int loc_n = static_cast<int>(local_wires.size());
+      std::vector<int> cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+      MPI_Allgather(&loc_n, 1, MPI_INT, cnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+      std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+      int tot = 0;
+      for (int r = 0; r < NumberOfProcessors; ++r) {
+        displs[static_cast<std::size_t>(r)] = tot;
+        tot += cnts[static_cast<std::size_t>(r)];
+      }
+      if (tot <= 1) {
+        return SUCCESS;
+      }
+      all_wires.resize(static_cast<std::size_t>(tot));
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<SuperSourceWirePOD>();
+      MPI_Allgatherv(loc_n > 0 ? local_wires.data() : nullptr, loc_n, dt, all_wires.data(),
+                     cnts.data(), displs.data(), dt, MPI_COMM_WORLD);
+    } else
+#endif
+    {
+      if (local_wires.size() <= 1) {
+        return SUCCESS;
+      }
+      all_wires.swap(local_wires);
+    }
+
+    nShine = static_cast<int>(all_wires.size());
+    SourceList = new SuperSourceData[nShine];
+    for (i = 0; i < nShine; i++) {
+      for (dim = 0; dim < MAX_DIMENSION; dim++) {
+        SourceList[i].Position[dim] = all_wires[static_cast<std::size_t>(i)].pos[dim];
+      }
+      SourceList[i].Luminosity = all_wires[static_cast<std::size_t>(i)].luminosity;
+      SourceList[i].LWLuminosity = all_wires[static_cast<std::size_t>(i)].lw_luminosity;
+      const auto &w = all_wires[static_cast<std::size_t>(i)];
+      SourceList[i].Source = (ProblemType == 50 || w.owner_rank == MyProcessorNumber)
+                                 ? local_ptrs[static_cast<std::size_t>(w.local_ord)]
+                                 : NULL;
     }
 
     // Copy clustering tree from previous timestep
-    // TODO: Rebuild only branches that have changed.
     if (ReassignSuperSources(LevelArray) == FAIL) {
       ENZO_FAIL("Error in ReassignSuperSources.\n");
     }
@@ -171,8 +225,11 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
      leaf then it can work its way up the hierarchy of super
      sources. */
 
-  for (i = 0; i < nShine; i++)
-    SourceList[i].Source->SuperSource = SourceClusteringTree;
+  for (i = 0; i < nShine; i++) {
+    if (SourceList[i].Source != NULL) {
+      SourceList[i].Source->SuperSource = SourceClusteringTree;
+    }
+  }
 
   sort_dim = loop_count % MAX_DIMENSION;
   switch (sort_dim) {

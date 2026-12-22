@@ -273,5 +273,5 @@ static int FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids);
 // Routines for coupling to FLD solver
 
 int DeleteEmissivity(void);
-int CreateEmissivityLW(Star *AllStars, FLOAT TimeFLD, Real dtFLD);
+int CreateEmissivityLW(FLOAT TimeFLD, Real dtFLD);
 int AddRadiationImpulse(int field, double Luminosity, double sigma, FLOAT BirthTime, FLOAT *pos);

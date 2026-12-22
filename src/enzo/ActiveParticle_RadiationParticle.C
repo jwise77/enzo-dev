@@ -104,13 +104,13 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
   Real current_redshift = 0.0;
   FLOAT a = 0.0, dadt = 0.0;
   InitData *node = Root;
-  ActiveParticleList<ActiveParticleType> RadiationParticleList;
-  int nParticles = 0, ipart = 0;
   CosmologyComputeExpansionFactor(Time, &a, &dadt);
   current_redshift = (1 + InitialRedshift) / a - 1;
   CR = current_redshift;
 
-  ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  const int nParticles = ap_table.global_count(LevelArray, RadiationParticleID);
+  const auto &local_rps = ap_table.entries(RadiationParticleID);
   /* 
    * First lets see if its time to create this particle yet 
    * If a particle is ready mark it as alive
@@ -154,15 +154,12 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
 #ifdef TRANSFER
   if (any_node_active && CallEvolvePhotons) {
     const double LConv = (double)TimeUnits / pow(LengthUnits, 3);
-    nParticles = 0;
-    ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
-    RadiationSourceEntry *source;
-    ActiveParticleType_RadiationParticle *ThisParticle;
-    for (ipart = 0; ipart < nParticles; ipart++) {
-      if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-        ThisParticle =
-            static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
-        source = ThisParticle->RadiationSourceInitialize();
+    for (ActiveParticleType *base_ap : local_rps) {
+      if (base_ap != nullptr && base_ap->IsARadiationSource(Time)) {
+        auto *ThisParticle = static_cast<ActiveParticleType_RadiationParticle *>(base_ap);
+        RadiationSourceEntry *source = ThisParticle->RadiationSourceInitialize();
+        source->GridID = INT_UNDEFINED;
+        source->GridLevel = INT_UNDEFINED;
         source->LifeTime = RadiationLifetime;
         source->Luminosity = RadiationPhotonsPerSecond * LConv;
         source->EnergyBins = RadiationSEDNumberOfBins;
@@ -181,13 +178,9 @@ int ActiveParticleType_RadiationParticle::BeforeEvolveLevel(
 #endif
 
   if (APDEBUG) {
-    ActiveParticleFindAll(LevelArray, &nParticles, RadiationParticleID, RadiationParticleList);
-    ActiveParticleType_RadiationParticle *ThisParticle;
-    for (ipart = 0; ipart < nParticles; ipart++) {
-      if (RadiationParticleList[ipart]->IsARadiationSource(Time)) {
-        ThisParticle =
-            static_cast<ActiveParticleType_RadiationParticle *>(RadiationParticleList[ipart]);
-
+    for (ActiveParticleType *base_ap : local_rps) {
+      if (base_ap != nullptr && base_ap->IsARadiationSource(Time)) {
+        auto *ThisParticle = static_cast<ActiveParticleType_RadiationParticle *>(base_ap);
         ThisParticle->PrintInfo();
       }
     }

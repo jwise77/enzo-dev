@@ -27,6 +27,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
+#include "particles/RankActiveParticleTable.h"
 
 #define NO_DEBUG
 
@@ -51,8 +52,14 @@ int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int
   MetaData->NumberOfParticles = FindTotalNumberOfParticles(LevelArray);
   NumberOfOtherParticles = MetaData->NumberOfParticles;  // - NumberOfActiveParticles;
 
-  if (NextActiveParticleID == INT_UNDEFINED)
-    NextActiveParticleID = NumberOfOtherParticles + NumberOfActiveParticles;
+  enzo::particles::RankActiveParticleTable::instance().sync_from_hierarchy(LevelArray);
+
+  const PINT min_next_id =
+      std::max<PINT>({0, NextParticleID, NextActiveParticleID,
+                      NumberOfOtherParticles + static_cast<PINT>(NumberOfStarParticles) +
+                          static_cast<PINT>(NumberOfActiveParticles)});
+  NextActiveParticleID = min_next_id;
+  NextParticleID = std::max<PINT>(NextParticleID, NextActiveParticleID);
 
   bool CallEvolvePhotons = false;
 
@@ -87,26 +94,6 @@ int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int
                                                     ThisLevel, CallEvolvePhotons,
                                                     TotalActiveParticleCount, ActiveParticleID);
   }
-
-#ifdef DEBUG
-
-  int nParticles;
-  ActiveParticleList ParticleList;
-
-  ActiveParticleFindAll(LevelArray, &nParticles, 0, ParticleList);
-
-  if (nParticles > 0) {
-    PINT IDList[nParticles];
-    for (i = 0; i < nParticles; i++)
-      IDList[i] = ParticleList[i]->ReturnID();
-    std::sort(IDList, IDList + sizeof(IDList) / sizeof(IDList[0]));
-    for (i = 0; i < nParticles - 1; i++)
-      if (IDList[i] == IDList[i + 1]) {
-        ENZO_FAIL("Two active particles have identical IDs");
-      }
-  }
-
-#endif
 
   delete[] TotalActiveParticleCount;
 

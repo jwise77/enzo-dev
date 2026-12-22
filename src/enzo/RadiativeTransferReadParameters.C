@@ -74,6 +74,12 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferH2ShieldType = 0;
   RadiativeTransferH2IIDiss = TRUE;
   RadiativeTransferHubbleTimeFraction = 0.1;
+  RadiativeTransferLWOpeningAngle = 0.25;
+  if (const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE")) {
+    if (env_lw[0] != '\0') {
+      RadiativeTransferLWOpeningAngle = static_cast<Real>(std::atof(env_lw));
+    }
+  }
 
   if (MultiSpecies == 0)
     RadiativeTransferOpticallyThinH2 = FALSE;
@@ -151,6 +157,15 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferRayMaximumLength);
     ret += enzo::read_param(line, "RadiativeTransferHubbleTimeFraction",
                             RadiativeTransferHubbleTimeFraction);
+    if (enzo::read_param(line, "RadiativeTransferLWOpeningAngle",
+                         RadiativeTransferLWOpeningAngle)) {
+      ret++;
+      if (const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE")) {
+        if (env_lw[0] != '\0') {
+          RadiativeTransferLWOpeningAngle = static_cast<Real>(std::atof(env_lw));
+        }
+      }
+    }
     if (enzo::read_param_str(line, "RadiativeTransferTraceSpectrumTable", dummy, MAX_LINE_LENGTH) ==
         1)
       RadiativeTransferTraceSpectrumTable = dummy;
@@ -246,6 +261,11 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   // If RadiativeTransferFLD > 1, ensure that ImplicitProblem > 0
   if (RadiativeTransferFLD > 1 && (ImplicitProblem == 0))
     ENZO_FAIL("Error: RadiativeTransferFLD > 1 requires ImplicitProblem > 0!");
+
+  if (RadiativeTransferLWOpeningAngle < Real(0.0)) {
+    ENZO_VFAIL("Error: RadiativeTransferLWOpeningAngle = {:g} must be >= 0.0!",
+               RadiativeTransferLWOpeningAngle);
+  }
 
   // Make sure source clustering is turned on if optically thin source clustering
   // is to be used. Throw an error just in case.

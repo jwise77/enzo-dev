@@ -167,30 +167,120 @@ void ActiveParticleType_GalaxyParticle::DescribeSupplementalData(
 }
 
 int ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *LevelArray[],
-                                                        int level, int TopGridDims[],
+                                                        int level, int /*TopGridDims*/[],
                                                         int GalaxyParticleID) {
-  /* Generate a list of all galaxy particles in the simulation box */
-  int i, nParticles;
-  FLOAT *pos = NULL, rad;
-  ActiveParticleList<ActiveParticleType> GalaxyParticleList;
-  LevelHierarchyEntry *Temp = NULL;
-
-  ActiveParticleFindAll(LevelArray, &nParticles, GalaxyParticleID, GalaxyParticleList);
-
-  /* Calculate CellWidth on maximum refinement level */
-
-  // this will fail for noncubic boxes or simulations with MinimimMassForRefinementLevelExponent
-
-  for (i = 0; i < nParticles; i++) {
-    pos = GalaxyParticleList[i]->ReturnPosition();
-    rad = static_cast<ActiveParticleType_GalaxyParticle *>(GalaxyParticleList[i])->Radius;
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      if (Temp->GridData->DepositRefinementZone(level, pos, rad) == FAIL) {
-        ENZO_FAIL("Error in grid->DepositRefinementZone.\n")
-      }
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  ap_table.sync_from_hierarchy(LevelArray);
+  const auto &local_gps = ap_table.entries(GalaxyParticleID);
+  std::vector<enzo::particles::APRefinementZonePOD> local_zones;
+  local_zones.reserve(local_gps.size());
+  for (ActiveParticleType *base_ap : local_gps) {
+    if (base_ap == nullptr) {
+      continue;
+    }
+    const FLOAT *p = base_ap->ReturnPosition();
+    enzo::particles::APRefinementZonePOD z{};
+    z.pos[0] = p[0];
+    z.pos[1] = p[1];
+    z.pos[2] = p[2];
+    z.radius = static_cast<ActiveParticleType_GalaxyParticle *>(base_ap)->Radius;
+    local_zones.push_back(z);
   }
+  return ap_table.deposit_refinement_zones(LevelArray, level, local_zones);
+}
 
-  return SUCCESS;
+void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
+    LevelHierarchyEntry *LevelArray[], int GalaxyParticleID,
+    ActiveParticleList<ActiveParticleType> &OutList) {
+  struct GalaxyParticleWirePOD {
+    Coord pos[3];
+    Real vel[3];
+    double mass;
+    Real radius;
+    Real birth_time;
+    Real dyn_time;
+    Real metallicity;
+    PINT id;
+    int level;
+    int grid_id;
+    int type;
+  };
+  OutList.clear();
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  ap_table.sync_from_hierarchy(LevelArray);
+  const auto &local_gps = ap_table.entries(GalaxyParticleID);
+  std::vector<GalaxyParticleWirePOD> loc_wire;
+  loc_wire.reserve(local_gps.size());
+  for (ActiveParticleType *base_ap : local_gps) {
+    if (base_ap == nullptr) {
+      continue;
+    }
+    auto *gp = static_cast<ActiveParticleType_GalaxyParticle *>(base_ap);
+    GalaxyParticleWirePOD w{};
+    const FLOAT *p = gp->ReturnPosition();
+    const Real *v = gp->ReturnVelocity();
+    for (int d = 0; d < 3; ++d) {
+      w.pos[d] = p[d];
+      w.vel[d] = v[d];
+    }
+    w.mass = gp->ReturnMass();
+    w.radius = gp->Radius;
+    w.birth_time = gp->ReturnBirthTime();
+    w.dyn_time = gp->ReturnDynamicalTime();
+    w.metallicity = gp->ReturnMetallicity();
+    w.id = gp->ReturnID();
+    w.level = gp->ReturnLevel();
+    w.grid_id = gp->ReturnGridID();
+    w.type = gp->ReturnType();
+    loc_wire.push_back(w);
+  }
+  std::vector<GalaxyParticleWirePOD> glb_wire;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    const int loc_bytes = static_cast<int>(loc_wire.size() * sizeof(GalaxyParticleWirePOD));
+    std::vector<int> rcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_bytes, 1, MPI_INT, rcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> rdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
+    int tot_bytes = 0;
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      rdispls[static_cast<std::size_t>(r)] = tot_bytes;
+      tot_bytes += rcounts[static_cast<std::size_t>(r)];
+    }
+    const std::size_t tot_cnt = static_cast<std::size_t>(tot_bytes) / sizeof(GalaxyParticleWirePOD);
+    glb_wire.resize(tot_cnt);
+    MPI_Allgatherv(loc_wire.data(), loc_bytes, MPI_BYTE, glb_wire.data(), rcounts.data(),
+                   rdispls.data(), MPI_BYTE, MPI_COMM_WORLD);
+  } else
+#endif
+  {
+    glb_wire = std::move(loc_wire);
+  }
+  std::sort(
+      glb_wire.begin(), glb_wire.end(),
+      [](const GalaxyParticleWirePOD &a, const GalaxyParticleWirePOD &b) { return a.id < b.id; });
+  OutList.reserve(static_cast<int>(glb_wire.size()));
+  for (const auto &w : glb_wire) {
+    auto *gp = new ActiveParticleType_GalaxyParticle();
+    Coord p[3] = {w.pos[0], w.pos[1], w.pos[2]};
+    Real v[3] = {w.vel[0], w.vel[1], w.vel[2]};
+    gp->SetPosition(p);
+    gp->SetVelocity(v);
+    gp->AddMass(w.mass);
+    gp->Radius = w.radius;
+    gp->SetLevel(w.level);
+    gp->SetGridID(w.grid_id);
+    if (w.level >= 0 && w.level < MAX_DEPTH_OF_HIERARCHY) {
+      int gi = 0;
+      for (LevelHierarchyEntry *cur = LevelArray[w.level]; cur != nullptr;
+           cur = cur->NextGridThisLevel, ++gi) {
+        if (gi == w.grid_id || cur->GridData->GetGridID() == w.grid_id) {
+          gp->AssignCurrentGrid(cur->GridData);
+          break;
+        }
+      }
+    }
+    OutList.insert(*gp);
+  }
 }
 
 grid *ConstructFeedbackZone(ActiveParticleType *ThisParticle, int FeedbackRadius, FLOAT dx,
@@ -308,11 +398,6 @@ int ActiveParticleType_GalaxyParticle::GalaxyParticleFeedback(
     DistributeFeedbackZone(FeedbackZone, Grids, NumberOfGrids, ALL_FIELDS);
 
     delete FeedbackZone;
-  }
-
-  if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL) {
-    delete[] Grids;
-    return FAIL;
   }
 
   delete[] Grids;

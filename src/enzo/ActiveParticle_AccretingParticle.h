@@ -26,6 +26,7 @@
 #include "communication.h"
 #include "phys_constants.h"
 #include "FofLib.h"
+#include "particles/RankActiveParticleTable.h"
 
 /* Prototypes */
 
@@ -60,9 +61,8 @@ class ActiveParticleType_AccretingParticle : public ActiveParticleType {
 
   // sink helper routines
 
-  static int Accrete(int nParticles, ActiveParticleList<ActiveParticleType> &ParticleList,
-                     int AccretionRadius, FLOAT dx, LevelHierarchyEntry *LevelArray[],
-                     int ThisLevel);
+  static int Accrete(int AccretionRadius, FLOAT dx, LevelHierarchyEntry *LevelArray[],
+                     int ThisLevel, int AccretingParticleID);
 
   static int AccreteOntoAccretingParticle(grid *AccretionZone,
                                           ActiveParticleType_AccretingParticle *ThisParticle,
@@ -91,38 +91,25 @@ int ActiveParticleType_AccretingParticle::AfterEvolveLevel(HierarchyEntry *Grids
   /* Accreting particles live on the maximum refinement level.  If we are on a lower level, this does not concern us */
 
   if (ThisLevel == MaximumRefinementLevel) {
-    /* Generate a list of all sink particles in the simulation box */
-    int nParticles = 0, NumberOfMergedParticles = 0;
-    ActiveParticleList<ActiveParticleType> ParticleList;
-
-    ActiveParticleFindAll(LevelArray, &nParticles, AccretingParticleID, ParticleList);
-
-    /* Return if there are no accreting particles */
-
-    if (nParticles == 0)
+    auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+    if (ap_table.global_count(LevelArray, AccretingParticleID) == 0)
       return SUCCESS;
 
-    /* Calculate CellWidth on maximum refinement level */
+    const FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
 
-    // This assumes a cubic box and may not work for simulations with MinimumMassForRefinementLevelExponent
-    FLOAT dx = ActiveParticleType::FinestLevelCellWidth(MetaData);
-
-    /* Do double FOF merging and reassign particles to grids */
-    if (ActiveParticleHelpers::DoubleMergeAndAssignToGrids<active_particle_class>(
-            nParticles, NumberOfMergedParticles, ParticleList, LinkingLength * dx, LevelArray,
-            ThisLevel, AccretingParticleID,
-            [](active_particle_class *a, active_particle_class *b) { a->Merge(b); }) == FAIL) {
+    /* Distributed 2-pass spatial-hash + 1-hop NBX FOF merge with true deletion */
+    if (ap_table.double_fof_merge(
+            LevelArray, ThisLevel, AccretingParticleID, static_cast<Real>(LinkingLength * dx),
+            [](ActiveParticleType *a, ActiveParticleType *b) { a->Merge(b); }) == FAIL) {
       return FAIL;
     }
 
-    /* Do accretion */
-    if (Accrete(nParticles, ParticleList, AccretionRadius, dx, LevelArray, ThisLevel) == FAIL)
+    if (ap_table.global_count(LevelArray, AccretingParticleID) == 0)
+      return SUCCESS;
+
+    /* Distributed multi-grid Gaussian accretion via DistributedSphereEngine */
+    if (Accrete(AccretionRadius, dx, LevelArray, ThisLevel, AccretingParticleID) == FAIL)
       ENZO_FAIL("Accreting Particle accretion failed. \n");
-
-    if (AssignActiveParticlesToGrids(ParticleList, nParticles, LevelArray) == FAIL)
-      return FAIL;
-
-    ParticleList.clear();
   }
 
   return SUCCESS;

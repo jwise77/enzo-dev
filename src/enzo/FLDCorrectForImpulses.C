@@ -1,21 +1,28 @@
 /***********************************************************************
 /
-/  ADD 1/R^2 RADIATION FIELD FOR SOURCES CREATED SINCE THE LAST FS 
-/  SOLVER CALL
+/  ADD 1/R^2 RADIATION IMPULSES FOR SOURCES CREATED SINCE LAST FLD CALL
 /
-/  written by: John Wise
-/  date:       July, 2009
-/  modified1:
-/
-/ PURPOSE: 
-/          
+/  PURPOSE:
+/    Scans rank-local `RankStarTable` for newly born sources in
+/    [FLDTime - dtFLD, FLDTime] with `!added_emissivity`, exchanges ONLY
+/    the delta of newly born compact impulse descriptors across ranks (zero
+/    payload communication on steps with 0 newly born sources), marks
+/    `added_emissivity = 1` directly in `RankStarTable`, and deposits the
+/    1/r^2 radiation impulse onto local grids.
 /
 ************************************************************************/
-#include "preincludes.h"
 
-#include <stdlib.h>
-#include <stdio.h>
-#include <math.h>
+#ifdef USE_MPI
+#include "mpi.h"
+#endif
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "preincludes.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -32,86 +39,152 @@
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
 #include "ImplicitProblemABC.h"
+#include "mpi/EnzoMpi.h"
+#include "particles/RankStarTable.h"
 
-int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, Star *AllStars,
+namespace {
+
+struct FLDImpulseWirePOD {
+  Coord pos[3];
+  Coord birth_time;
+  double luminosity;
+  PINT id;
+};
+
+}  // namespace
+
+int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_unused]] int level,
                           FLOAT FLDTime, Real dtFLD) {
-  RadiationSourceEntry *RS = NULL;
-  Star *cstar = NULL;
-
-  int nbins;
-  FLOAT BirthTime, *Position;
-  double Luminosity, LConv, LL[MAX_ENERGY_BINS], sigma;
-  Real TimeFraction, Lifetime, energies[MAX_ENERGY_BINS];
-  LevelHierarchyEntry *Temp;
-
+  double sigma = 0.0;
   switch (field) {
     case kdissH2I:
       sigma = 3.71e-18;
       break;
     default:
-      if (debug)
+      if (debug) {
         enzo::print(stderr, "radiation field = {}\n", field);
+      }
       ENZO_FAIL("Free-streaming radiation field not recognized.");
       break;
   }
-
-  /* Loop over stars or sources, looking for ones that were created
-     after the last FLD call */
-
-  if (ProblemType == 50)
-    RS = GlobalRadiationSources->NextSource;
-  else
-    cstar = AllStars;
-
-  /* If using cosmology, get units. */
-
-  Real TemperatureUnits, DensityUnits, LengthUnits, VelocityUnits, TimeUnits;
-
-  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
-
-  // Convert from #/s to RT units
-  LConv = (double)TimeUnits / pow(LengthUnits, 3);
 
   if (dtFLD <= Real(0.0)) {
     return SUCCESS;
   }
 
-  while ((ProblemType == 50) ? (RS != NULL) : (cstar != NULL)) {
-    if (ProblemType == 50) {
-      RadiationSourceEntry *cur_rs = RS;
-      RS = RS->NextSource;
-      // Check if this source was created since the last FLD timestep.
-      // Only add its flux once!
-      if (cur_rs->AddedEmissivity || cur_rs->CreationTime < FLDTime - dtFLD)
-        continue;
-      BirthTime = cur_rs->CreationTime;
-      Position = cur_rs->Position;
-      Luminosity = cur_rs->Luminosity * cur_rs->SED[3] / LConv;
-      TimeFraction = (enzo::min(cur_rs->CreationTime + cur_rs->LifeTime, FLDTime) -
-                      enzo::max(cur_rs->CreationTime, FLDTime - dtFLD)) /
-                     dtFLD;
-      cur_rs->AddedEmissivity = true;
-    } else {
-      Star *cur_star = cstar;
-      cstar = cstar->NextStar;
-      BirthTime = cur_star->ReturnBirthTime();
-      if (cur_star->ReturnEmissivityFlag() || BirthTime < FLDTime - dtFLD)
-        continue;
-      Lifetime = cur_star->ReturnLifetime();
-      Position = cur_star->ReturnPosition();
-      cur_star->ComputePhotonRates(TimeUnits, nbins, energies, LL);
-      Luminosity = LL[3];
-      TimeFraction =
-          (enzo::min(BirthTime + Lifetime, FLDTime) - enzo::max(BirthTime, FLDTime - dtFLD)) /
-          dtFLD;
-      cur_star->AddEmissivityFlag();
-    }
+  Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
+  GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
-    Luminosity *= TimeFraction;
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-        Temp->GridData->AddRadiationImpulse(field, Luminosity, sigma, BirthTime, Position);
-  }  // ENDWHILE sources/stars
+  if (ProblemType == 50) {
+    const double LConv =
+        static_cast<double>(TimeUnits) / std::pow(static_cast<double>(LengthUnits), 3);
+    for (RadiationSourceEntry *RS =
+             (GlobalRadiationSources != NULL) ? GlobalRadiationSources->NextSource : NULL;
+         RS != NULL; RS = RS->NextSource) {
+      if (RS->AddedEmissivity || RS->CreationTime < FLDTime - dtFLD) {
+        continue;
+      }
+      const Real TimeFraction = (enzo::min(RS->CreationTime + RS->LifeTime, FLDTime) -
+                                 enzo::max(RS->CreationTime, FLDTime - dtFLD)) /
+                                dtFLD;
+      RS->AddedEmissivity = true;
+      const double Luminosity = (RS->Luminosity * RS->SED[3] / LConv) * TimeFraction;
+      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+        for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
+             Temp = Temp->NextGridThisLevel) {
+          Temp->GridData->AddRadiationImpulse(field, Luminosity, sigma, RS->CreationTime,
+                                              RS->Position);
+        }
+      }
+    }
+    return SUCCESS;
+  }
+
+  auto &table = enzo::particles::RankStarTable::instance();
+  auto &mut_recs = table.mutable_records();
+  const int nloc = table.num_local_stars();
+
+  std::vector<FLDImpulseWirePOD> local_impulses;
+  int nbins = 0;
+  Real energies[MAX_ENERGY_BINS];
+  double LL[MAX_ENERGY_BINS];
+
+  for (int i = 0; i < nloc; ++i) {
+    auto &rec = mut_recs[static_cast<std::size_t>(i)];
+    if (rec.added_emissivity != 0U || rec.birth_time < FLDTime - dtFLD) {
+      continue;
+    }
+    Star s;
+    table.record_to_star(i, s);
+    for (int eb = 0; eb < MAX_ENERGY_BINS; ++eb) {
+      energies[eb] = Real(0.0);
+      LL[eb] = 0.0;
+    }
+    if (s.ComputePhotonRates(TimeUnits, nbins, energies, LL) == FAIL) {
+      continue;
+    }
+    const Real TimeFraction =
+        (enzo::min(rec.birth_time + static_cast<Coord>(rec.lifetime), FLDTime) -
+         enzo::max(rec.birth_time, FLDTime - dtFLD)) /
+        dtFLD;
+    rec.added_emissivity = 1U;
+    if (TimeFraction <= Real(0.0) || LL[3] <= 0.0) {
+      continue;
+    }
+    FLDImpulseWirePOD imp{};
+    imp.pos[0] = rec.pos[0];
+    imp.pos[1] = rec.pos[1];
+    imp.pos[2] = rec.pos[2];
+    imp.birth_time = rec.birth_time;
+    imp.luminosity = LL[3] * static_cast<double>(TimeFraction);
+    imp.id = rec.id;
+    local_impulses.push_back(imp);
+  }
+
+  int loc_cnt = static_cast<int>(local_impulses.size());
+  int glb_cnt = loc_cnt;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_cnt, &glb_cnt, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  }
+#endif
+  if (glb_cnt <= 0) {
+    return SUCCESS;
+  }
+
+  std::vector<FLDImpulseWirePOD> all_impulses;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::vector<int> cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_cnt, 1, MPI_INT, cnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 1; r < NumberOfProcessors; ++r) {
+      displs[static_cast<std::size_t>(r)] =
+          displs[static_cast<std::size_t>(r - 1)] + cnts[static_cast<std::size_t>(r - 1)];
+    }
+    all_impulses.resize(static_cast<std::size_t>(glb_cnt));
+    const MPI_Datatype dt = enzo::mpi::contiguous_type<FLDImpulseWirePOD>();
+    MPI_Allgatherv(loc_cnt > 0 ? local_impulses.data() : nullptr, loc_cnt, dt, all_impulses.data(),
+                   cnts.data(), displs.data(), dt, MPI_COMM_WORLD);
+  } else
+#endif
+  {
+    all_impulses.swap(local_impulses);
+  }
+
+  if (all_impulses.size() > 1) {
+    std::sort(all_impulses.begin(), all_impulses.end(),
+              [](const FLDImpulseWirePOD &a, const FLDImpulseWirePOD &b) { return a.id < b.id; });
+  }
+
+  for (auto &imp : all_impulses) {
+    for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
+      for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
+           Temp = Temp->NextGridThisLevel) {
+        Temp->GridData->AddRadiationImpulse(field, imp.luminosity, sigma, imp.birth_time, imp.pos);
+      }
+    }
+  }
 
   return SUCCESS;
 }
