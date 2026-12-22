@@ -739,6 +739,12 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
     if (idx + 1 < static_cast<int>(grid_offsets_.size())) {
       const int b = grid_offsets_[static_cast<std::size_t>(idx)];
       const int e = grid_offsets_[static_cast<std::size_t>(idx + 1)];
+      const int lvl = (idx < static_cast<int>(grid_geom_.size()))
+                          ? std::max(0, grid_geom_[static_cast<std::size_t>(idx)].level)
+                          : 0;
+      if (e > b && !is_host_valid_state(level_residency_[lvl])) {
+        require_level_on_host_locked(lvl, enzo::target::AccessMode::kReadWrite);
+      }
       for (int s = b; s < e; ++s) {
         auto pit = pending_mirror_slot_idx_.find(s);
         if (pit != pending_mirror_slot_idx_.end()) {
@@ -1121,13 +1127,11 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
               enzo::device_pool::zero_device_slab(d_attr_[a] + begin, nsz * sizeof(Real));
             }
           }
-          // Populate host id/type for special-particle hash table if stars/APs can exist.
-          if (StarParticleCreation || StarParticleFeedback || EnabledActiveParticlesCount > 0) {
-            enzo::device_pool::memcpy_d2h(h_id_ + begin, d_id_ + begin, nsz * sizeof(PINT), lvl,
-                                          enzo::target::FieldGroupIndex::kParticles);
-            enzo::device_pool::memcpy_d2h(h_type_ + begin, d_type_ + begin, nsz * sizeof(int), lvl,
-                                          enzo::target::FieldGroupIndex::kParticles);
-          }
+          // Always sync compact host id/type metadata so special_id_to_slot_ is complete.
+          enzo::device_pool::memcpy_d2h(h_id_ + begin, d_id_ + begin, nsz * sizeof(PINT), lvl,
+                                        enzo::target::FieldGroupIndex::kParticles);
+          enzo::device_pool::memcpy_d2h(h_type_ + begin, d_type_ + begin, nsz * sizeof(int), lvl,
+                                        enzo::target::FieldGroupIndex::kParticles);
         } else {
           g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
           for (int d = 0; d < rank_ndim_; ++d) {
@@ -1207,6 +1211,58 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
   rebuild_special_table_from_range(prefix_particles, num_particles_);
   for (int g = prefix_grids; g < num_local_grids_; ++g) {
     bind_single_grid_view(g);
+  }
+}
+
+void RankParticleStore::sync_standalone_grids_if_any(LevelHierarchyEntry *LevelArray[],
+                                                     const TopGridData *meta_data, int min_level) {
+  if (LevelArray == nullptr) {
+    return;
+  }
+  const int ndim =
+      (meta_data != nullptr && meta_data->TopGridRank > 0) ? meta_data->TopGridRank : MAX_DIMENSION;
+  if (!initialized_) {
+    initialize(ndim, NumberOfParticleAttributes);
+    ingest_hierarchy(LevelArray, 0);
+    return;
+  }
+  sync_num_attrs_host();
+  const int clamped_min =
+      (min_level < 0) ? 0 : ((min_level >= MAX_DEPTH_OF_HIERARCHY) ? 0 : min_level);
+  bool need_reingest = false;
+  for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY && !need_reingest; ++lvl) {
+    for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
+      grid *g = le->GridData;
+      if (g == nullptr) {
+        continue;
+      }
+      const bool is_local = (g->ReturnProcessorNumber() == MyProcessorNumber);
+      const bool is_bound = g->IsStoreBackedParticleSlice();
+      if (is_local && !is_bound && g->ReturnNumberOfParticles() > 0 &&
+          g->GetParticleMassHost() != nullptr) {
+        // Standalone local particle slab created outside RankParticleStore (e.g. problem init,
+        // FOF_Finalize, or unit test).
+        need_reingest = true;
+        break;
+      }
+      if (!is_local && !is_bound && g->ReturnNumberOfParticles() > 0 &&
+          g->GetParticleMassHost() == nullptr) {
+        // Clear stale synced remote count before rebinning.
+        g->SetNumberOfParticles(0);
+      }
+    }
+  }
+  if (need_reingest) {
+    ingest_hierarchy(LevelArray, clamped_min);
+  }
+}
+
+void RankParticleStore::refresh_grid_global_ids() noexcept {
+  for (int g = 0; g < num_local_grids_; ++g) {
+    grid *gp = local_grids_[static_cast<std::size_t>(g)];
+    if (gp != nullptr && static_cast<std::size_t>(g) < grid_geom_.size()) {
+      grid_geom_[static_cast<std::size_t>(g)].global_grid_id = gp->GetGridID();
+    }
   }
 }
 

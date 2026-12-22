@@ -58,6 +58,8 @@
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
+#include "particles/RankParticleRebin.h"
+#include "particles/RankParticleStore.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 int MultigridSolver(Real *RHS, Real *Solution, int Rank, int TopDims[], Real &norm, Real &mean,
@@ -489,56 +491,62 @@ void test_gravity_cic_kdk_compaction() {
   REQUIRE(g0->ComputeAccelerations(1) == SUCCESS);
   REQUIRE(g0->UpdateParticlePositionsFused(Real(0.005)) == SUCCESS);
 
-  /* Compaction with 0 migrating particles -> 0 B particle D2H! */
-  grid *all_grids[2] = {g0.get(), g1.get()};
-  int top_dims[3] = {32, 16, 16};
-  int layout[3] = {2, 1, 1};
-  int gs0[3] = {0, 16, 32};
-  int gs1[2] = {0, 16};
-  int gs2[2] = {0, 16};
-  int *gstart[3] = {gs0, gs1, gs2};
-  int gmap[2] = {0, 1};
-  int *num_to_move = new int[NumberOfProcessors];
-  for (int p = 0; p < NumberOfProcessors; ++p)
-    num_to_move[p] = 0;
-  particle_data *mig_list = NULL;
-
-  const auto st_mig0 = enzo::device_pool::stats();
-  REQUIRE(g0->CompactAndExtractMigratingParticles(all_grids, 2, 0, top_dims, num_to_move, mig_list,
-                                                  layout, gstart, gmap) == SUCCESS);
-  const auto st_mig1 = enzo::device_pool::stats();
-  REQUIRE(num_to_move[MyProcessorNumber] == 0);
-  REQUIRE(g0->ReturnNumberOfParticles() == kNPart);
+  /* Verify zero particle H2D/D2H during the entire CIC->MG->Accel->KDK chain! */
+  const auto st_chain1 = enzo::device_pool::stats();
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
-    REQUIRE(st_mig1.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
-                .d2h_bytes ==
-            st_mig0.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
-                .d2h_bytes);
-    /* Verify zero particle H2D/D2H during the entire CIC->MG->Accel->KDK chain! */
-    REQUIRE(st_mig0.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
+    REQUIRE(st_chain1.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
                 .h2d_bytes ==
             st_chain0.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
                 .h2d_bytes);
-    REQUIRE(st_mig0.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
+    REQUIRE(st_chain1.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
                 .d2h_bytes ==
             st_chain0.groups[static_cast<std::size_t>(enzo::target::FieldGroupIndex::kParticles)]
                 .d2h_bytes);
   }
 
-  /* Now test ~5% migrating particles + COPY_IN on g1 -> exact particle & mass conservation! */
+  /* Now test ~5% migrating particles across g0 -> g1 via RankParticleStore + RankParticleRebin! */
   g0->DeleteParticles();
+  g0->SetGridID(0);
+  g1->SetGridID(1);
   init_particles_deterministic(g0.get(), kNPart, left, right, 0.05);
+
+  HierarchyEntry he0{}, he1{};
+  he0.GridData = g0.get();
+  he0.NextGridThisLevel = &he1;
+  he1.GridData = g1.get();
+  LevelHierarchyEntry le0{}, le1{};
+  le0.GridData = g0.get();
+  le0.GridHierarchyEntry = &he0;
+  le0.NextGridThisLevel = &le1;
+  le1.GridData = g1.get();
+  le1.GridHierarchyEntry = &he1;
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr[0] = &le0;
+
+  TopGridData md{};
+  md.TopGridRank = 3;
+  md.TopGridDims[0] = 32;
+  md.TopGridDims[1] = 16;
+  md.TopGridDims[2] = 16;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
   if (enzo::target::gpu_active()) {
-    g0->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
   }
-  REQUIRE(g0->CompactAndExtractMigratingParticles(all_grids, 2, 0, top_dims, num_to_move, mig_list,
-                                                  layout, gstart, gmap) == SUCCESS);
-  const int nmoved = num_to_move[MyProcessorNumber];
+
+  enzo::particles::RebinOptions ropts;
+  ropts.mode = enzo::particles::RebinMode::kFullHierarchy;
+  ropts.force_morton_sort = 0;
+  enzo::particles::RebinStats rstats{};
+  REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &md, 0, ropts, &rstats) == SUCCESS);
+  const int nmoved = g1->ReturnNumberOfParticles();
   REQUIRE(nmoved > 0 && nmoved < kNPart);
   REQUIRE(g0->ReturnNumberOfParticles() == kNPart - nmoved);
-  REQUIRE(g1->CommunicationTransferParticles(all_grids, 2, 1, top_dims, num_to_move, 0, nmoved,
-                                             mig_list, layout, gstart, gmap, COPY_IN) == SUCCESS);
-  REQUIRE(g1->ReturnNumberOfParticles() == nmoved);
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    REQUIRE(rstats.ran_on_device);
+  }
 
   g0->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   g1->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
@@ -549,11 +557,10 @@ void test_gravity_cic_kdk_compaction() {
     total_mass += static_cast<double>(g1->GetParticleMassHost()[i]);
   REQUIRE(std::abs(total_mass - 1.0) < 1e-4);
 
-  delete[] mig_list;
-  delete[] num_to_move;
-  std::printf("  PASS (0-mig D2H=0 B; 5%%-mig moved=%d, staying=%d, total_mass=%.6f)\n",
-              static_cast<int>(nmoved), static_cast<int>(g0->ReturnNumberOfParticles()),
-              total_mass);
+  store.shutdown();
+  std::printf(
+      "  PASS (0-xfer CIC->MG->Accel->KDK; 5%%-mig moved=%d, staying=%d, total_mass=%.6f)\n",
+      static_cast<int>(nmoved), static_cast<int>(g0->ReturnNumberOfParticles()), total_mass);
 }
 
 void run_benchmark() {
@@ -595,20 +602,36 @@ void run_benchmark() {
       g->RequireOnDevice(enzo::target::kBaryons | enzo::target::kParticles,
                          enzo::target::AccessMode::kReadWrite);
     }
+    g->SetGridID(p);
     g_ptrs[p] = g.get();
     entries[p].GridData = g.get();
+    entries[p].NextGridThisLevel = (p + 1 < kNPatches) ? &entries[p + 1] : nullptr;
     e_ptrs[p] = &entries[p];
     owned.push_back(std::move(g));
   }
 
-  int top_dims[3] = {64, 64, 64};
-  int layout[3] = {2, 2, 2};
-  int gs[3] = {0, 32, 64};
-  int *gstart[3] = {gs, gs, gs};
-  int gmap[8] = {0, 1, 2, 3, 4, 5, 6, 7};
-  std::vector<int> nmove(static_cast<std::size_t>(NumberOfProcessors), 0);
-  int *num_to_move = nmove.data();
-  particle_data *mig_list = NULL;
+  std::vector<LevelHierarchyEntry> lentries(kNPatches);
+  for (int p = 0; p < kNPatches; ++p) {
+    lentries[p].GridData = g_ptrs[p];
+    lentries[p].GridHierarchyEntry = &entries[p];
+    lentries[p].NextGridThisLevel = (p + 1 < kNPatches) ? &lentries[p + 1] : nullptr;
+  }
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  larr[0] = &lentries[0];
+
+  TopGridData md{};
+  md.TopGridRank = 3;
+  md.TopGridDims[0] = md.TopGridDims[1] = md.TopGridDims[2] = 64;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
+  if (enzo::target::gpu_active()) {
+    store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
+  }
+  enzo::particles::RebinOptions ropts;
+  ropts.mode = enzo::particles::RebinMode::kFullHierarchy;
+  ropts.force_morton_sort = 1;
 
   auto run_step = [&](double &t_cic, double &t_mg, double &t_acc, double &t_kdk, double &t_cmp,
                       double &t_cfl) {
@@ -633,15 +656,7 @@ void run_benchmark() {
       g_ptrs[p]->UpdateParticlePositionsFused(Real(0.0005));
     }
     auto t4 = clk::now();
-    for (int p = 0; p < kNPatches; ++p) {
-      std::fill(nmove.begin(), nmove.end(), 0);
-      g_ptrs[p]->CompactAndExtractMigratingParticles(g_ptrs.data(), kNPatches, p, top_dims,
-                                                     num_to_move, mig_list, layout, gstart, gmap);
-      if (mig_list != NULL) {
-        delete[] mig_list;
-        mig_list = NULL;
-      }
-    }
+    REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &md, 0, ropts) == SUCCESS);
     auto t5 = clk::now();
     const Real dt_val = grid::ComputeTimeStepBatched(e_ptrs.data(), kNPatches, 1);
     REQUIRE(dt_val > Real(0.0));
@@ -675,6 +690,7 @@ void run_benchmark() {
       "Compact=%.3f ms  CFL=%.3f ms  Total=%.3f ms/step\n",
       t_cic * inv, t_mg * inv, t_acc * inv, t_kdk * inv, t_cmp * inv, t_cfl * inv, tot);
   enzo::device_pool::print_transfer_report(tot * kIters * 1.0e-3);
+  store.shutdown();
 }
 
 }  // namespace

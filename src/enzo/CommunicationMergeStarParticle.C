@@ -176,7 +176,7 @@ int CommunicationMergeStarParticle(HierarchyEntry *Grids[], int NumberOfGrids) {
     if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       Grids[grid]->GridData->RemoveMergedParticles(SharedList, NumberOfSharedParticles,
                                                    MergeFlagList);
-      Grids[grid]->GridData->CleanUpMovedParticles();
+      Grids[grid]->GridData->CompactMarkedParticles();
     }
   }
 

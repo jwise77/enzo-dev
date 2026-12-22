@@ -137,6 +137,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "ReadGhostZones", ReadGhostZones);
     ret += enzo::read_param(line, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
     ret += enzo::read_param(line, "ParticleIOFormat", ParticleIOFormat);
+    ret += enzo::read_param(line, "ParticleMortonSort", ParticleMortonSort);
     ret += enzo::read_param(line, "StarParticleTrueDeletion", StarParticleTrueDeletion);
     ret += enzo::read_param(line, "StarOverlapMode", StarOverlapMode);
     ret +=
@@ -1571,6 +1572,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   }
   if (ParticleIOFormat != 0 && ParticleIOFormat != 1) {
     ENZO_VFAIL("ParticleIOFormat ({}) must be 0 or 1.\n", ParticleIOFormat);
+  }
+  if (ParticleMortonSort != 0 && ParticleMortonSort != 1) {
+    ENZO_VFAIL("ParticleMortonSort ({}) must be 0 or 1.\n", ParticleMortonSort);
   }
   if (StarParticleTrueDeletion != 0 && StarParticleTrueDeletion != 1) {
     ENZO_VFAIL("StarParticleTrueDeletion ({}) must be 0 or 1.\n", StarParticleTrueDeletion);

@@ -624,6 +624,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "ReadGhostZones", ReadGhostZones);
   enzo::write_param(fptr, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
   enzo::write_param(fptr, "ParticleIOFormat", ParticleIOFormat);
+  enzo::write_param(fptr, "ParticleMortonSort", ParticleMortonSort);
   enzo::write_param(fptr, "StarParticleTrueDeletion", StarParticleTrueDeletion);
   enzo::write_param(fptr, "StarOverlapMode", StarOverlapMode);
   enzo::write_param(fptr, "MoveParticlesBetweenSiblings", MoveParticlesBetweenSiblings);

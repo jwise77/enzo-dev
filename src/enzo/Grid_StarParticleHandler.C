@@ -1510,7 +1510,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           NumberOfStarParticles--;
         }
 
-      this->CleanUpMovedParticles();
+      this->CompactMarkedParticles();
 
     }  // ENDIF sinks
 
@@ -1540,7 +1540,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         tg->CellWidth[dim] = new FLOAT[1];
         tg->CellWidth[dim][0] = CellWidth[dim][0];
       }
-      this->MoveAllParticles(1, &tg);
+      this->IngestNewParticlesFromTempGrid(tg);
       this->MarkHasNewParticlesForIndex();
 
     }  // end: if (NumberOfNewParticles > 0)

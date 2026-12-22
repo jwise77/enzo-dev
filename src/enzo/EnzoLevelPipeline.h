@@ -173,17 +173,6 @@ struct LevelPipeline {
                                           const std::uint32_t *&d_bits_out,
                                           std::int64_t *per_grid_word_off_out);
   static void ReleaseDevicePMFFBitmask() noexcept;
-
-  static bool MoveAllParticlesLevelDevice(grid *const *parents, const int *child_offsets,
-                                          const int *child_counts, grid *const *children,
-                                          int ngroups);
-
-  static void ScanSiblingParticleCrossersDevice(grid *const *grids, int ngrids,
-                                                std::uint8_t *out_status);
-
-  static bool DistributeSubgridParticlesLocalDevice(
-      HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids, grid *SubgridPointers[],
-      int NumberOfSubgrids, std::vector<std::uint8_t> *handled_parents = nullptr);
 };
 
 }  // namespace enzo::level

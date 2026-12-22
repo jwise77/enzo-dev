@@ -125,8 +125,11 @@ inline bool is_star_counter_particle_type(int ptype) noexcept {
          (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH);
 }
 
+class RankParticleRebinAccess;
+
 class RankParticleStore {
  public:
+  friend class RankParticleRebinAccess;
   static RankParticleStore &instance() noexcept;
 
   void initialize(int ndim, int num_attrs);
@@ -141,6 +144,9 @@ class RankParticleStore {
 
   // Hierarchy ingestion, standalone materialization (bridge for legacy migration), and rebinding.
   void ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+  void sync_standalone_grids_if_any(LevelHierarchyEntry *LevelArray[], const TopGridData *meta_data,
+                                    int min_level = 0);
+  void refresh_grid_global_ids() noexcept;
   void unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArray[], int min_level = 0);
   void bind_all_local_grid_views(LevelHierarchyEntry *LevelArray[] = nullptr);
   void detach_destroyed_grid(grid *g) noexcept;

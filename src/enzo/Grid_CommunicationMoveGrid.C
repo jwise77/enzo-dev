@@ -52,9 +52,10 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
       this->CommunicationSendRegion(this, ToProcessor, ALL_FIELDS, NEW_ONLY, Zero, GridDimension);
     }
 
-    /* Copy particles. */
+    /* Copy particles (standalone slabs only; store-backed slices migrate in batch via
+       MigrateLoadBalancedGridSlices). */
 
-    if (NumberOfParticles > 0 && MoveParticles == TRUE)
+    if (NumberOfParticles > 0 && MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
       this->CommunicationSendParticles(this, ToProcessor, 0, NumberOfParticles, 0);
     /* Copy active particles */
 
@@ -81,7 +82,7 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
         (CommunicationDirection == COMMUNICATION_SEND ||
          CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
       if (DeleteAllFields == TRUE) {
-        if (MoveParticles == TRUE)
+        if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
           this->DeleteAllFields();
         else
           this->DeleteAllButParticles();

@@ -94,23 +94,6 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       SetTopGridBoundary = FALSE;
   }
 
-  /* For each grid on this level collect all the particles below it.
-     Notice that this must be done even for static hierarchy's.  */
-
-  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level > 0; level--) {
-    Temp = LevelArray[level];
-    while (Temp != NULL) {
-      if (Temp->GridHierarchyEntry->ParentGrid->GridData->MoveAllParticles(1, &Temp->GridData) ==
-          FAIL) {
-        enzo::print(stderr, "Error in grid->MoveAllParticles.\n");
-        my_exit(EXIT_FAILURE);
-      }
-      if (ProblemType != 60)  //AK no unwanted output, please...
-        enzo::print("Called MoveAllParticles \n");
-      Temp = Temp->NextGridThisLevel;
-    }
-  }  // end: loop over levels
-
 #define NO_CREATE_DENSITY_SQUARED
 #ifdef CREATE_DENSITY_SQUARED
 
@@ -222,80 +205,68 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
 
   }  // end loop over levels
 
-  /* Move particles from the top grid of the input hierarchy into the bottom
-     grid of our fake hierarchy. */
-
-  // Count maximum number of particles at this level
+  /* Extract particles from all local grids across LevelArray[0..MAX_DEPTH-1]
+     whose positions overlap Grids[ExtractLevel], scaling cell-normalized mass
+     to Grids[ExtractLevel]'s cell volume. */
 
   int RHC = 0;
-  int RHN = 0;
-
-  Temp = LevelArray[0];
-
-  while (Temp != NULL) {
-    RHN = Temp->GridData->ReturnNumberOfParticles();
-    RHC = RHC + RHN;
-    Temp = Temp->NextGridThisLevel;
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        RHC += Temp->GridData->ReturnNumberOfParticles();
+      }
+    }
   }
   enzo::print("Allocate N {}\n", RHC);
 
-  // Allocate arrays for entire particle subgrid data
-
-  FLOAT *Position[MAX_DIMENSION];
-  Real *Velocity[MAX_DIMENSION];
-  Real *Attribute[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
-  Real *Mass;
-  PINT *Number;
-  int *Type;
-
-  Mass = new Real[RHC];
-  Number = new PINT[RHC];
-  Type = new int[RHC];
-
-  for (dim = 0; dim < MetaData.TopGridRank; dim++) {
-    Position[dim] = new FLOAT[RHC];
-    Velocity[dim] = new Real[RHC];
-  }
-  for (i = 0; i < NumberOfParticleAttributes; i++) {
-    Attribute[i] = new Real[RHC];
-  }
-
-  //
-
-  int RHP = 0;  // global counter
-
-  //
-
-  Temp = LevelArray[0];
-
-  while (Temp != NULL) {
-    if (Grids[ExtractLevel]->MoveSubgridParticles(Temp->GridData, &RHP, Number, Type, Mass,
-                                                  Position, Velocity, Attribute) == FAIL) {
-      enzo::print(stderr, "Error in grid->MoveSubgridParticles.\n");
-      my_exit(EXIT_FAILURE);
+  Grids[ExtractLevel]->AllocateNewParticles(RHC);
+  int RHP = 0;
+  grid *ext_g = Grids[ExtractLevel];
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
+    for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+      grid *src_g = Temp->GridData;
+      if (src_g->ReturnProcessorNumber() != MyProcessorNumber ||
+          src_g->ReturnNumberOfParticles() <= 0) {
+        continue;
+      }
+      src_g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+      Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
+      src_g->ComputeRefinementFactorsFloat(ext_g, ref_factors);
+      Real mass_scale = Real(1);
+      for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+        mass_scale *= ref_factors[dim];
+      }
+      const int np = src_g->ReturnNumberOfParticles();
+      for (int pi = 0; pi < np; pi++) {
+        if (src_g->GetParticleMassHost()[pi] == FLOAT_UNDEFINED) {
+          continue;
+        }
+        bool inside = true;
+        for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+          const FLOAT pcoord = src_g->GetParticlePositionHost(dim)[pi];
+          if (pcoord < ext_g->GetGridLeftEdge(dim) || pcoord > ext_g->GetGridRightEdge(dim)) {
+            inside = false;
+            break;
+          }
+        }
+        if (!inside) {
+          continue;
+        }
+        ext_g->GetParticleMassHost()[RHP] = src_g->GetParticleMassHost()[pi] * mass_scale;
+        ext_g->GetParticleNumberHost()[RHP] = src_g->GetParticleNumberHost()[pi];
+        ext_g->GetParticleTypeHost()[RHP] = src_g->GetParticleTypeHost()[pi];
+        for (dim = 0; dim < MetaData.TopGridRank; dim++) {
+          ext_g->GetParticlePositionHost(dim)[RHP] = src_g->GetParticlePositionHost(dim)[pi];
+          ext_g->GetParticleVelocityHost(dim)[RHP] = src_g->GetParticleVelocityHost(dim)[pi];
+        }
+        for (i = 0; i < NumberOfParticleAttributes; i++) {
+          ext_g->GetParticleAttributeHost(i)[RHP] = src_g->GetParticleAttributeHost(i)[pi];
+        }
+        RHP++;
+      }
     }
-    enzo::print("Called MoveSubgridParticles {}\n", RHP);
-    Temp = Temp->NextGridThisLevel;
   }
-
-  //  RHP = RHP - 1;
-  Grids[ExtractLevel]->SetParticlePointers(Mass, Number, Type, Position, Velocity, Attribute);
   Grids[ExtractLevel]->SetNumberOfParticles(RHP);
-
-  /*
-  delete Mass;
-  delete Number;
-  delete Type;
-  for (dim = 0; dim < MetaData.TopGridRank; dim++)
-  {
-    delete Position[dim];
-    delete Velocity[dim];
-  }
-  for (i = 0; i < NumberOfParticleAttributes; i++)
-  {
-    delete Attribute[i];
-  }
-*/
 
   /* Write out bottom-most grid. */
 

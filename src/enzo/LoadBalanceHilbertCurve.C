@@ -37,6 +37,7 @@
 #include "CommunicationUtilities.h"
 #include "SortCompareFunctions.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankParticleRebin.h"
 
 double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
@@ -391,6 +392,13 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
     if (CommunicationReceiveHandler() == FAIL)
       ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
     CommunicationBufferPurge();
+
+    if (MoveParticles == TRUE) {
+      if (enzo::particles::MigrateLoadBalancedGridSlices(GridHierarchyPointer, NewProcessorNumber,
+                                                         NumberOfGrids) == FAIL) {
+        ENZO_FAIL("Error in MigrateLoadBalancedGridSlices.\n");
+      }
+    }
 
     /* Update processor numbers */
 

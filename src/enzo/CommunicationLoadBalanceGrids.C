@@ -32,6 +32,7 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankParticleRebin.h"
 
 // Function prototypes
 
@@ -209,6 +210,13 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
 
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+
+  if (MoveParticles == TRUE) {
+    if (enzo::particles::MigrateLoadBalancedGridSlices(GridHierarchyPointer, NewProcessorNumber,
+                                                       NumberOfGrids) == FAIL) {
+      ENZO_FAIL("Error in MigrateLoadBalancedGridSlices.\n");
+    }
+  }
 
   /* Check globally whether ANY grid across all ranks had a net move (before SetProcessorNumber). */
   bool any_grid_moved = false;

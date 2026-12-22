@@ -1525,27 +1525,10 @@ gradient force to gravitational force for one-zone collapse test. */
   int UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate = FALSE);
   int UpdateParticlePositionsFused(Real TimeStep);
 
-  /* Particles: Move particles from TargetGrid to this grid. */
+  /* Particles: Compact marked/deleted particles or ingest births from a temporary grid. */
 
-  int MoveAllParticles(int NumberOfGrids, grid *TargetGrids[]);
-
-  int MoveAllParticlesOld(int NumberOfGrids, grid *TargetGrids[]);
-
-  /* Particles: Move particles that lie within this grid from the TargetGrid
-              to this grid. */
-
-  //   int MoveSubgridParticles(grid *TargetGrid);
-
-  int MoveSubgridParticles(grid *TargetGrid, int *Counter, PINT *Number, int *Type, Real *Mass,
-                           FLOAT *Position[], Real *Velocity[], Real *Attribute[]);
-
-  /* Particles: same as above, but a version that is much more efficient. */
-
-  int MoveSubgridParticlesFast(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
-
-  /* Particles: Clean up moved particles (from MoveSubgridParticles). */
-
-  int CleanUpMovedParticles();
+  int CompactMarkedParticles();
+  int IngestNewParticlesFromTempGrid(grid *TempGrid);
 
   /* Reallocate active particle acceleration. Useful when a particle
      is created in an adjacent grid after a merger. Needed when this
@@ -1804,12 +1787,8 @@ iveParticles;
   int CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStart, int FromNumber,
                                  int ToStart);
 
-  /* Transfer particle amount level 0 grids. */
+  /* Transfer stars and active particles among level 0 grids. */
 
-  int CommunicationTransferParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
-                                     int TopGridDims[], int *&NumberToMove, int StartIndex,
-                                     int EndIndex, particle_data *&List, int *Layout,
-                                     int *GStartIndex[], int *GridMap, int CopyDirection);
   int CommunicationTransferStars(grid *Grids[], int NumberOfGrids, int ThisGridNum,
                                  int TopGridDims[], int *&NumberToMove, int StartIndex,
                                  int EndIndex, star_data *&List, int *Layout, int *GStartIndex[],
@@ -1821,8 +1800,6 @@ iveParticles;
                                            int *Layout, int *GStartIndex[], int *GridMap,
                                            int CopyDirection);
 
-  int CollectParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
-                       particle_data *&List, int CopyDirection);
   int CollectActiveParticles(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
                              ActiveParticleList<ActiveParticleType> &List, int CopyDirection);
   int CollectStars(int GridNum, int *&NumberToMove, int &StartIndex, int &EndIndex,
@@ -1831,15 +1808,6 @@ iveParticles;
   // Only used for static hierarchies
   int MoveSubgridStars(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
   int MoveSubgridActiveParticles(int NumberOfSubgrids, grid *ToGrids[], int AllLocal);
-  int TransferSubgridParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                               int StartIndex, int EndIndex, particle_data *&List, bool KeepLocal,
-                               bool ParticlesAreLocal, int CopyDirection,
-                               int IncludeGhostZones = FALSE, int CountOnly = FALSE);
-  int TransferSubgridParticles(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
-                               int &ParticleCounter, int StartIndex, int EndIndex,
-                               particle_data *&List, bool KeepLocal, bool ParticlesAreLocal,
-                               int CopyDirection, int IncludeGhostZones = FALSE,
-                               int CountOnly = FALSE);
 
   int TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&NumberToMove,
                            int StartIndex, int EndIndex, star_data *&List, bool KeepLocal,
@@ -2782,12 +2750,8 @@ iveParticles;
   }
   const enzo::GridDeviceState &GetDeviceState() const noexcept { return DeviceState_; }
 
-  /* Batched level timestep reduction & device migrating-particle compaction. */
+  /* Batched level timestep reduction. */
   static Real ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids, int level);
-  int CompactAndExtractMigratingParticles(grid *Grids[], int NumberOfGrids, int ThisGridNum,
-                                          int TopGridDims[], int *&NumberToMove,
-                                          particle_data *&List, int *Layout, int *GStartIndex[],
-                                          int *GridMap);
   int AddRandomForcing(Real *norm, Real dtTopGrid);
   int PrepareRandomForcingNormalization(Real *GlobVal, int GlobNum);
   int ReadRandomForcingFields(FILE *main_file_pointer, char DataFilename[]);

@@ -43,6 +43,7 @@ SPEXTERN int G_TotalNumberOfStars;
 SPEXTERN int StarParticleTrueDeletion;
 SPEXTERN int StarOverlapMode;
 SPEXTERN int ParticleIOFormat;
+SPEXTERN int ParticleMortonSort;
 
 /* Star particle parameters. */
 

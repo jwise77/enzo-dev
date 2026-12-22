@@ -79,6 +79,8 @@
 #include "PotentialBatchTypes.h"
 #include "Star.h"
 #include "StarBuffer.h"
+#include "particles/RankParticleRebin.h"
+#include "particles/RankParticleStore.h"
 #ifdef TRANSFER
 #include "rt/MorayDeviceKernels.h"
 #endif
@@ -97,7 +99,6 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
                       int StaticLevelZero, TopGridData *MetaData, int ExternalBoundaryValue);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
-int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
 int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 void DeleteStarList(Star *&Node);
 extern int RK2SecondStepBaryonDeposit;
@@ -717,26 +718,54 @@ void TestSubgridParticlesAndCopyZonesXrank() {
   ResetEntry(ep, &parent, nullptr, &ecl);
   ResetEntry(ecl, &child_loc, &ecr, nullptr, &ep);
   ResetEntry(ecr, &child_rem, nullptr, nullptr, &ep);
-  HierarchyEntry *harr[1] = {&ep};
-  grid *subgrids[2] = {&child_loc, &child_rem};
-  std::vector<std::uint8_t> handled(1, 0);
 
-  const bool ran_gpu = enzo::level::LevelPipeline::DistributeSubgridParticlesLocalDevice(
-      harr, 1, subgrids, 2, &handled);
-  if (enzo::target::gpu_active()) {
-    REQUIRE(ran_gpu);
-    if (MyProcessorNumber == 0) {
-      REQUIRE(handled[0] == 1);
-      REQUIRE(child_loc.ReturnNumberOfParticles() == 4);
-      REQUIRE(child_rem.ReturnNumberOfParticles() == 4);
-      if (NumberOfProcessors > 1) {
-        // Remote proxy child must hold a host-valid slab, not a stale device-only slab.
-        REQUIRE(child_rem.GetParticlePositionHost(0) != nullptr);
-      }
-    }
-  } else {
-    REQUIRE(!ran_gpu);
+  LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  LevelHierarchyEntry lp{}, lcl{}, lcr{};
+  lp.GridData = &parent;
+  lp.GridHierarchyEntry = &ep;
+  lp.NextGridThisLevel = nullptr;
+  lcl.GridData = &child_loc;
+  lcl.GridHierarchyEntry = &ecl;
+  lcl.NextGridThisLevel = &lcr;
+  lcr.GridData = &child_rem;
+  lcr.GridHierarchyEntry = &ecr;
+  lcr.NextGridThisLevel = nullptr;
+  larr[0] = &lp;
+  larr[1] = &lcl;
+
+  TopGridData md{};
+  md.TopGridRank = 3;
+  md.TopGridDims[0] = md.TopGridDims[1] = md.TopGridDims[2] = 16;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(larr, 0);
+  if (enzo::target::gpu_active() && MyProcessorNumber == 0) {
+    store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
   }
+
+  enzo::particles::SubgridClassifyState cstate;
+  enzo::particles::RebinStats rstats{};
+  REQUIRE(enzo::particles::ClassifySubgridParticles(larr, &md, 0, cstate, 0) == SUCCESS);
+  if (MyProcessorNumber == 0) {
+    REQUIRE(cstate.subgrid_local_particle_counts.size() == 2);
+    REQUIRE(cstate.subgrid_local_particle_counts[0] == 4);
+    REQUIRE(cstate.subgrid_local_particle_counts[1] == 4);
+  }
+  REQUIRE(enzo::particles::CommitClassifiedParticles(larr, &md, 0, cstate, false, &rstats) ==
+          SUCCESS);
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      MyProcessorNumber == 0) {
+    REQUIRE(rstats.ran_on_device);
+  }
+  if (MyProcessorNumber == 0) {
+    REQUIRE(parent.ReturnNumberOfParticles() == 0);
+    REQUIRE(child_loc.ReturnNumberOfParticles() == 4);
+  }
+  if (MyProcessorNumber == p_remote) {
+    REQUIRE(child_rem.ReturnNumberOfParticles() == 4);
+  }
+  store.shutdown();
 
   // Test CopyZonesFromOldGridsXrankBatchDevice with overlapping rank-0 / rank-1 grids.
   grid old_g, new_g;
@@ -990,20 +1019,27 @@ void TestCpuHaloCtpAndCsrFsl() {
     delete[] sibs[i].GridList;
   }
 
-  // 7b. OpenMP CommunicationTransferParticles conservation & ownership parity.
+  // 7b. RankParticleRebin + SparseExchangeNBX conservation & ownership parity.
   {
-    int tgdims[3] = {16, 16, 16};
+    TopGridData md{};
+    md.TopGridRank = 3;
+    md.TopGridDims[0] = md.TopGridDims[1] = md.TopGridDims[2] = 16;
     grid tg[ngrids];
-    grid *tgptrs[ngrids];
-    // Enzo_Dims_create(4, 3) reversed yields Layout = {1, 2, 2} (splits along y and z).
+    HierarchyEntry the[ngrids];
+    LevelHierarchyEntry tle[ngrids];
+    LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
     for (int i = 0; i < ngrids; ++i) {
       const int iy = i % 2;
       const int iz = i / 2;
       tg[i].SetProcessorNumber(i % NumberOfProcessors);
+      tg[i].SetGridID(i);
       FLOAT tgl[3] = {FLOAT(0.0), FLOAT(0.5 * iy), FLOAT(0.5 * iz)};
       FLOAT tgr[3] = {FLOAT(1.0), FLOAT(0.5 * (iy + 1)), FLOAT(0.5 * (iz + 1))};
       tg[i].PrepareGrid(3, dims, tgl, tgr, 0);
-      tgptrs[i] = &tg[i];
+      ResetEntry(the[i], &tg[i], (i + 1 < ngrids) ? &the[i + 1] : nullptr, nullptr);
+      tle[i].GridData = &tg[i];
+      tle[i].GridHierarchyEntry = &the[i];
+      tle[i].NextGridThisLevel = (i + 1 < ngrids) ? &tle[i + 1] : nullptr;
       if (tg[i].ReturnProcessorNumber() == MyProcessorNumber) {
         const int np = 20;
         tg[i].AllocateNewParticles(np);
@@ -1018,7 +1054,6 @@ void TestCpuHaloCtpAndCsrFsl() {
         PINT *pn = tg[i].GetParticleNumberHost();
         int *pt = tg[i].GetParticleTypeHost();
         for (int p = 0; p < np; ++p) {
-          // Place particles across all 4 (y, z) quadrants to force cross-grid & cross-rank moves.
           const int target_q = (i + p) % ngrids;
           px[p] = FLOAT(0.5);
           py[p] = FLOAT(0.25 + 0.5 * (target_q % 2));
@@ -1030,21 +1065,30 @@ void TestCpuHaloCtpAndCsrFsl() {
         }
       }
     }
-    REQUIRE(CommunicationTransferParticles(tgptrs, ngrids, tgdims) != FAIL);
-    // CommunicationTransferParticles uses KEEP_PARTICLES_LOCAL: moved particles remain
-    // on the sending rank (potentially inside remote proxy grids) until
-    // CommunicationCollectParticles(ALLGRIDS), so sum across all grids on every rank.
+    larr[0] = &tle[0];
+    auto &store = enzo::particles::RankParticleStore::instance();
+    store.initialize(3, NumberOfParticleAttributes);
+    store.ingest_hierarchy(larr, 0);
+    enzo::particles::RebinOptions opts;
+    opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    opts.keep_local_on_static = false;
+    REQUIRE(enzo::particles::RebinAndMigrateRankParticles(larr, &md, 0, opts) == SUCCESS);
+
     int local_sum = 0;
     for (int i = 0; i < ngrids; ++i) {
-      local_sum += tg[i].ReturnNumberOfParticles();
-      if (tg[i].ReturnNumberOfParticles() > 0) {
-        tg[i].RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
-        const FLOAT *py = tg[i].GetParticlePositionHost(1);
-        const FLOAT *pz = tg[i].GetParticlePositionHost(2);
-        for (int p = 0; p < tg[i].ReturnNumberOfParticles(); ++p) {
-          REQUIRE(py[p] >= tg[i].GetGridLeftEdge(1) && py[p] <= tg[i].GetGridRightEdge(1));
-          REQUIRE(pz[p] >= tg[i].GetGridLeftEdge(2) && pz[p] <= tg[i].GetGridRightEdge(2));
+      if (tg[i].ReturnProcessorNumber() == MyProcessorNumber) {
+        local_sum += tg[i].ReturnNumberOfParticles();
+        if (tg[i].ReturnNumberOfParticles() > 0) {
+          tg[i].RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+          const FLOAT *py = tg[i].GetParticlePositionHost(1);
+          const FLOAT *pz = tg[i].GetParticlePositionHost(2);
+          for (int p = 0; p < tg[i].ReturnNumberOfParticles(); ++p) {
+            REQUIRE(py[p] >= tg[i].GetGridLeftEdge(1) && py[p] <= tg[i].GetGridRightEdge(1));
+            REQUIRE(pz[p] >= tg[i].GetGridLeftEdge(2) && pz[p] <= tg[i].GetGridRightEdge(2));
+          }
         }
+      } else {
+        REQUIRE(!tg[i].IsStoreBackedParticleSlice() && tg[i].ReturnNumberOfParticles() == 20);
       }
     }
     int global_sum = local_sum;
@@ -1054,6 +1098,7 @@ void TestCpuHaloCtpAndCsrFsl() {
     }
 #endif
     REQUIRE(global_sum == ngrids * 20);
+    store.shutdown();
   }
 
   // 7c. Flat-CSR FastSiblingLocatorAddGrids vs linked-list FastSiblingLocatorAddGrid (exact LIFO

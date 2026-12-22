@@ -39,12 +39,8 @@
 #include "FOF_allvars.h"
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
-
-int CommunicationTransferParticles(grid *GridPointer[], int NumberOfGrids, int TopGridDims[]);
-int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
-                                  bool ParticlesAreLocal, bool SyncNumberOfParticles,
-                                  bool MoveStars, int CollectMode);
-int CommunicationSyncNumberOfParticles(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids);
+#include "particles/RankParticleRebin.h"
+#include "particles/RankParticleStore.h"
 
 /* 
    Move all particles on this processor (slab) to the first root grid
@@ -88,44 +84,18 @@ void FOF_Finalize(FOFData &D, LevelHierarchyEntry *LevelArray[], TopGridData *Me
   D.P = NULL;
 
   if (FOFOnly == FALSE) {
-    /* Move the particles into their correct grids.  Just like
-     RebuildHierarchy. */
-
-    int level, n, ngrids = 0;
-
-    for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
-      ngrids++;
-
-    std::vector<grid *> GridPointer(static_cast<std::size_t>(ngrids));
-    for (n = 0, Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel) {
-      GridPointer[n] = Temp->GridData;
-      n++;
+    /* Re-ingest updated local root particles and migrate directly across all hierarchy levels
+       in one pass via RankParticleRebin + SparseExchangeNBX. */
+    auto &store = enzo::particles::RankParticleStore::instance();
+    if (!store.is_initialized()) {
+      store.initialize(MetaData->TopGridRank, NumberOfParticleAttributes);
     }
-
-    bool ParticlesAreLocal, SyncNumberOfParticles, MoveStars;
-
-    // Root grids (sync number of particles first)
-    ParticlesAreLocal = false;
-    SyncNumberOfParticles = false;
-    MoveStars = false;
-    CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, SyncNumberOfParticles,
-                                  MoveStars, SIBLINGS_ONLY);
-
-    CommunicationTransferParticles(GridPointer.data(), ngrids, MetaData->TopGridDims);
-
-    ParticlesAreLocal = false;
-    SyncNumberOfParticles = true;
-    CommunicationCollectParticles(LevelArray, 0, ParticlesAreLocal, SyncNumberOfParticles,
-                                  MoveStars, SIBLINGS_ONLY);
-
-    // Move to subgrids.  SUBGRIDS_GLOBAL because subgrids could be
-    // distributed across many processors.
-    ParticlesAreLocal = true;
-    SyncNumberOfParticles = true;
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-      if (LevelArray[level] != NULL)
-        CommunicationCollectParticles(LevelArray, level, ParticlesAreLocal, SyncNumberOfParticles,
-                                      MoveStars, SUBGRIDS_GLOBAL);
-
+    store.ingest_hierarchy(LevelArray, 0);
+    enzo::particles::RebinOptions opts;
+    opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+    opts.keep_local_on_static = false;
+    if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, 0, opts) == FAIL) {
+      ENZO_FAIL("Error in RebinAndMigrateRankParticles in FOF_Finalize.\n");
+    }
   }  // ENDIF FOFOnly == FALSE
 }

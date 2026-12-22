@@ -34,9 +34,10 @@
 int grid::CommunicationMoveGrid2(int ToProcessor, int MoveParticles) {
   if ((MyProcessorNumber == ProcessorNumber || MyProcessorNumber == ToProcessor) &&
       ProcessorNumber != ToProcessor) {
-    /* Copy particles. */
+    /* Copy particles (standalone slabs only; store-backed slices migrate in batch via
+       MigrateLoadBalancedGridSlices). */
 
-    if (NumberOfParticles > 0 && MoveParticles == TRUE)
+    if (NumberOfParticles > 0 && MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
       this->CommunicationSendParticles(this, ToProcessor, 0, NumberOfParticles, 0);
 
     /* Copy active particles */
@@ -62,8 +63,10 @@ int grid::CommunicationMoveGrid2(int ToProcessor, int MoveParticles) {
     if (MyProcessorNumber == ProcessorNumber && ProcessorNumber != ToProcessor &&
         (CommunicationDirection == COMMUNICATION_SEND ||
          CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
-      if (MoveParticles == TRUE)
+      if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
         this->DeleteAllFields();
+      else if (MoveParticles == TRUE)
+        this->DeleteAllButParticles();
     }
 
   }  // ENDIF right processor

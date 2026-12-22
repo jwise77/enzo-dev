@@ -90,13 +90,10 @@ set(ENZO_CORE_SOURCES
     CommunicationSendFluxes.C
     CommunicationShareActiveParticles.C
     CommunicationShareGrids.C
-    CommunicationShareParticles.C
     CommunicationShareStars.C
     CommunicationSyncNumberOfParticles.C
     CommunicationTransferActiveParticles.C
-    CommunicationTransferParticlesOpt.C
     CommunicationTransferStarsOpt.C
-    CommunicationTransferSubgridParticles.C
     CommunicationTranspose.C
     CommunicationUpdateActiveParticleCount.C
     CommunicationUpdateStarParticleCount.C
@@ -362,7 +359,6 @@ set(ENZO_CORE_SOURCES
     Grid_CheckForSharedFace.C
     grid_cic.F90
     grid_ngp.F
-    Grid_CleanUpMovedParticles.C
     Grid_CleanUp.C
     Grid_ClearBoundaryFluxes.C
     Grid_ClearFlaggingField.C
@@ -377,7 +373,6 @@ set(ENZO_CORE_SOURCES
     Grid_CollapseTestInitializeGrid.C
     Grid_CollectActiveParticles.C
     Grid_CollectGridInformation.C
-    Grid_CollectParticles.C
     Grid_CollectParticleMassFlaggingField.C
     Grid_CollectStars.C
     Grid_CommunicationMoveGrid.C
@@ -389,7 +384,6 @@ set(ENZO_CORE_SOURCES
     Grid_CommunicationSendStars.C
     Grid_CommunicationSendRegion.C
     Grid_CommunicationTransferActiveParticles.C
-    Grid_CommunicationTransferParticlesOpt.C
     Grid_CommunicationTransferStarsOpt.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
@@ -547,12 +541,9 @@ set(ENZO_CORE_SOURCES
     Grid_KHInitializeGridRamp.C
     Grid_MagneticFieldResetter.C
     Grid_MirrorStarParticles.C
-    Grid_MoveAllParticles.C
     Grid_MoveAllStars.C
     Grid_MoveParticlesFOF.C
-    Grid_MoveSubgridParticlesFast.C
     Grid_MoveSubgridActiveParticles.C
-    Grid_MoveSubgridParticles.C
     Grid_MoveSubgridStars.C
     Grid_MultiSpeciesHandler.C
     Grid_MustRefineParticlesFlagFromList.C
@@ -653,7 +644,6 @@ set(ENZO_CORE_SOURCES
     Grid_TracerParticleOutputData.C
     Grid_TracerParticleSetVelocity.C
     Grid_TransferSubgridActiveParticles.C
-    Grid_TransferSubgridParticles.C
     Grid_TransferSubgridStars.C
     Grid_TurbulenceSimulationInitialize.C
     Grid_UpdateParticlePosition.C
@@ -1034,6 +1024,7 @@ set(ENZO_CORE_SOURCES
     star/Grid_StarFormationDevice.C
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
+    particles/RankParticleRebin.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C
@@ -1172,8 +1163,6 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_AddOverlappingParticleMassField.C
     Grid_AddToBoundaryFluxes.C
     Grid_CheckForExternalReflections.C
-    Grid_CleanUpMovedParticles.C
-    Grid_CommunicationTransferParticlesOpt.C
     Grid_ComovingExpansionTerms.C
     Grid_ComovingGravitySourceTerm.C
     Grid_ComputeAccelerationField.C
@@ -1209,6 +1198,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C
+    particles/RankParticleRebin.C
 )
 
 if (ENZO_TRANSFER)

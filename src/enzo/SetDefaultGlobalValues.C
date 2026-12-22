@@ -1060,6 +1060,16 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
     }
   }
   ParticleIOFormat = 0;
+#ifdef BITWISE_IDENTICALITY
+  ParticleMortonSort = FALSE;
+#else
+  ParticleMortonSort = TRUE;
+#endif
+  if (const char *env_ms = std::getenv("ENZO_PARTICLE_MORTON_SORT")) {
+    if (env_ms[0] != '\0') {
+      ParticleMortonSort = (std::atoi(env_ms) != 0) ? TRUE : FALSE;
+    }
+  }
   ActiveParticleDensityThreshold = 1e8;  //in cm^-3
   //SmartStar Feedback modes
   SmartStarAccretion = 8;

@@ -479,8 +479,75 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
      particles. */
 
   if (!ParallelRootGridIO) {
-    if (OldGrid->MoveSubgridParticlesFast(gridcounter, SubGrids, TRUE) == FAIL) {
-      ENZO_FAIL("Error in grid->MoveSubgridParticlesFast.");
+    const int old_np = OldGrid->ReturnNumberOfParticles();
+    if (old_np > 0 && gridcounter > 0) {
+      if (MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
+        OldGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+        Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
+        OldGrid->ComputeRefinementFactorsFloat(SubGrids[0], ref_factors);
+        Real mass_inc = Real(1);
+        for (int d = 0; d < Rank; ++d) {
+          mass_inc *= ref_factors[d];
+        }
+
+        const Real *sub_field = OldGrid->AccessBaryonField(OldGrid->ReturnNumberOfBaryonFields());
+        if (sub_field == NULL) {
+          ENZO_FAIL("CommunicationPartitionGrid: subgrid field not present.\n");
+        }
+        std::vector<int> p_to_sub(static_cast<std::size_t>(old_np), -1);
+        std::vector<int> sub_cnt(static_cast<std::size_t>(gridcounter), 0);
+        const int gd0 = OldGrid->GetGridDimension(0);
+        const int gd1 = OldGrid->GetGridDimension(1);
+        for (int pi = 0; pi < old_np; ++pi) {
+          int ci[3] = {0, 0, 0};
+          for (int d = 0; d < Rank; ++d) {
+            const FLOAT cw = OldGrid->GetCellWidthSafe(d);
+            const FLOAT cle = OldGrid->GetGridLeftEdge(d) -
+                              cw * static_cast<FLOAT>(OldGrid->GetGridStartIndex(d));
+            const int raw = static_cast<int>((OldGrid->GetParticlePositionHost(d)[pi] - cle) / cw);
+            ci[d] = enzo::max(enzo::min(OldGrid->GetGridEndIndex(d), raw),
+                              OldGrid->GetGridStartIndex(d));
+          }
+          const int idx = (ci[2] * gd1 + ci[1]) * gd0 + ci[0];
+          const int sg = enzo::nint(sub_field[idx]) - 1;
+          if (sg < -1 || sg >= gridcounter) {
+            ENZO_VFAIL("CommunicationPartitionGrid: subgrid ({}/{}) out of range.\n", sg,
+                       gridcounter);
+          }
+          p_to_sub[static_cast<std::size_t>(pi)] = sg;
+          if (sg >= 0) {
+            ++sub_cnt[static_cast<std::size_t>(sg)];
+          }
+        }
+        for (int sg = 0; sg < gridcounter; ++sg) {
+          if (sub_cnt[static_cast<std::size_t>(sg)] > 0) {
+            SubGrids[sg]->AllocateNewParticles(sub_cnt[static_cast<std::size_t>(sg)]);
+            SubGrids[sg]->SetNumberOfParticles(0);
+          }
+        }
+        for (int pi = 0; pi < old_np; ++pi) {
+          const int sg = p_to_sub[static_cast<std::size_t>(pi)];
+          if (sg < 0) {
+            continue;
+          }
+          grid *dst_g = SubGrids[sg];
+          const int n = dst_g->ReturnNumberOfParticles();
+          dst_g->GetParticleMassHost()[n] = OldGrid->GetParticleMassHost()[pi] * mass_inc;
+          dst_g->GetParticleNumberHost()[n] = OldGrid->GetParticleNumberHost()[pi];
+          dst_g->GetParticleTypeHost()[n] = OldGrid->GetParticleTypeHost()[pi];
+          for (int d = 0; d < Rank; ++d) {
+            dst_g->GetParticlePositionHost(d)[n] = OldGrid->GetParticlePositionHost(d)[pi];
+            dst_g->GetParticleVelocityHost(d)[n] = OldGrid->GetParticleVelocityHost(d)[pi];
+          }
+          for (int a = 0; a < NumberOfParticleAttributes; ++a) {
+            dst_g->GetParticleAttributeHost(a)[n] = OldGrid->GetParticleAttributeHost(a)[pi];
+          }
+          dst_g->SetNumberOfParticles(n + 1);
+        }
+        OldGrid->DeleteParticles();
+        OldGrid->SetNumberOfParticles(0);
+        OldGrid->FreeBaryonFieldSlot(OldGrid->ReturnNumberOfBaryonFields());
+      }
     }
     CommunicationSyncNumberOfParticles(SubGrids, gridcounter);
   }

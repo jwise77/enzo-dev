@@ -90,7 +90,7 @@ int Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
   }
 
   if (found)  // meaning that the grid is on this processor
-    Grids[changedGrid]->GridData->CleanUpMovedParticles();
+    Grids[changedGrid]->GridData->CompactMarkedParticles();
   else
     Grids[changedGrid]->GridData->NumberOfParticles--;
 

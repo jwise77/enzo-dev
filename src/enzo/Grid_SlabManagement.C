@@ -1743,6 +1743,13 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
 
 void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode) {
   if (ProcessorNumber != MyProcessorNumber) {
+    if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
+      const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                                ? enzo::target::AccessMode::kReadWrite
+                                : mode;
+      enzo::particles::RankParticleStore::instance().require_level_on_host(ParticleStoreLevel_,
+                                                                           eff_mode);
+    }
     return;
   }
   const bool allow_adopt =

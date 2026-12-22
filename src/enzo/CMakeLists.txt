@@ -233,6 +233,7 @@ if (ENZO_UNITY_BUILD)
         WriteAllData.C
         particles/RankParticleStore.C
         particles/RankParticleDeviceOps.C
+        particles/RankParticleRebin.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )
