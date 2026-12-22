@@ -15,6 +15,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <math.h>
+#include <algorithm>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -48,11 +50,28 @@ int grid::TestGravityCheckResults(FILE *fptr, grid *TopGrid) {
   Real TopGridCellWidth = TopGrid->CellWidth[0][0];
   dtFixed = enzo::max(dtFixed, TopGrid->dtFixed);
 
-  /* Loop over particles, computing radial distance from the center and
-     comparing the analyic force to the compute acceleration (determined
-     by assuming the velocity is due soley to the analytic acceleration). */
+  /* Loop over particles in deterministic ParticleNumber order (skipping central
+     point-mass particle ParticleNumber == 0) so spatial Morton re-ordering
+     never permutes output rows or drops slot 0 test particles. */
 
-  for (i = 1; i < NumberOfParticles; i++) {
+  std::vector<int> order;
+  order.reserve(static_cast<std::size_t>(NumberOfParticles));
+  if (ParticleNumber != NULL) {
+    for (i = 0; i < NumberOfParticles; i++) {
+      if (ParticleNumber[i] != 0) {
+        order.push_back(i);
+      }
+    }
+    std::sort(order.begin(), order.end(),
+              [this](int a, int b) { return ParticleNumber[a] < ParticleNumber[b]; });
+  } else {
+    for (i = 1; i < NumberOfParticles; i++) {
+      order.push_back(i);
+    }
+  }
+
+  for (int idx = 0; idx < static_cast<int>(order.size()); idx++) {
+    i = order[static_cast<std::size_t>(idx)];
     /* Compute distance. */
 
     r = 0.0;
