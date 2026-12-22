@@ -151,16 +151,6 @@ int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid,
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
 
-int SetBoundaryConditions(
-    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
-    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
-
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                            int CycleNumber);
-
 namespace {
 inline bool IsRungeKuttaHydro(int method) noexcept {
   return method == HD_RK || method == MHD_RK;

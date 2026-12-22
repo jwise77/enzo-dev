@@ -80,10 +80,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData);
 int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int level);
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                            int CycleNumber);
+void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level);
 
 void my_exit(int status) {
   std::exit(status);
@@ -180,8 +177,8 @@ void test_parent_to_child_prolongation(TopGridData &meta) {
           const int idx = (k * pd1 + j) * pd0 + i;
           // Strongly varying density: if ConservativeInterpolation leaked into Acceleration,
           // linear prolongation of (rho * g) / prolong(rho) would deviate systematically.
-          parent.AccessBaryonField(0)[idx] =
-              static_cast<Real>(Real(1.0) + Real(10.0) * x * x + Real(20.0) * y * y + Real(5.0) * z);
+          parent.AccessBaryonField(0)[idx] = static_cast<Real>(Real(1.0) + Real(10.0) * x * x +
+                                                               Real(20.0) * y * y + Real(5.0) * z);
           parent.AccessBaryonField(1)[idx] = Real(2.5);
           parent.AccessBaryonField(2)[idx] = Real(2.5);
           for (int d = 0; d < 3; ++d) {
@@ -341,7 +338,8 @@ void test_mhd_ct_sibling_accel_halo(TopGridData &meta) {
   sib0.SetTime(FLOAT(0.5));
   sib1.SetTime(FLOAT(0.5));
 
-  int ftypes[8] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3, Bfield1, Bfield2, Bfield3};
+  int ftypes[8] = {Density,   TotalEnergy, Velocity1, Velocity2,
+                   Velocity3, Bfield1,     Bfield2,   Bfield3};
   auto init_mhd_grid = [&](grid &g, int owner, Real tag_base) {
     if (MyProcessorNumber == owner) {
       CHECK(g.AddFields(ftypes, 8) != FAIL);
@@ -508,9 +506,8 @@ void test_zeus_staggered_acceleration_prolongation() {
     }
   }
 
-  CHECK(child.InterpolateBoundaryFromParent(&parent,
-                                            enzo::amr::BoundaryFieldTarget::Acceleration) ==
-        SUCCESS);
+  CHECK(child.InterpolateBoundaryFromParent(
+            &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
   child.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
 
   const int cd0 = child.GetGridDimension(0);
@@ -666,8 +663,7 @@ void test_shearing_box_acceleration_copy() {
   // Left x-ghost i = gs0 - 1 of g_left overlaps g_right's right active edge shifted by offset!
   const int i_gh = gs0 - 1;
   const int j_in = gs1 + 2;
-  const FLOAT y_eval =
-      g_left.GetCellLeftEdge(1, j_in) + FLOAT(0.5) * dy + offset[1];
+  const FLOAT y_eval = g_left.GetCellLeftEdge(1, j_in) + FLOAT(0.5) * dy + offset[1];
   const int idx_gh = (gs2 * d1 + j_in) * d0 + i_gh;
   CHECK(std::abs(g_left.GetAccelerationFieldHost(0)[idx_gh] -
                  static_cast<Real>(Real(10.0) + Real(4.0) * y_eval)) < Real(50.0) * kTol);
@@ -917,6 +913,501 @@ void test_companion_cleanups() {
   }
 }
 
+// ============================================================================
+// 8. Critique regressions: C-1 (cross-rank SEND_RECEIVE on CPU/GPU), C-2
+//    (checkpoint /Acceleration HDF5 roundtrip & OldAccelerationField==NULL
+//    fallback), C-3 (multi-step remote proxy OldTime sync in LevelPipeline),
+//    S-1/S-4 (ExternalGravity + AddLevel GridLevel), and 2D (GridRank == 2)
+// ============================================================================
+void test_critique_c1_c2_c3_and_2d(TopGridData &meta) {
+  const int saved_grav = SelfGravity;
+  const int saved_ext_grav = ExternalGravity;
+  const int saved_max_lvl = MaximumRefinementLevel;
+  const hydro_method saved_hm = HydroMethod;
+  const int saved_ts = TimeStepping;
+  const interpolation_type saved_im = InterpolationMethod;
+
+  // 8a. C-1 & C-2: Direct cross-rank COMMUNICATION_SEND_RECEIVE prolongation
+  // (with OldAccelerationField == NULL fallback!) and sibling acceleration copy.
+  {
+    SelfGravity = 1;
+    MaximumRefinementLevel = 2;
+    InterpolationMethod = SecondOrderA;
+    const int p0 = 0;
+    const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+    const int p_act[3] = {8, 8, 8};
+    const FLOAT p_le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT p_re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid parent;
+    setup_cartesian_grid(parent, p0, 0, p_act, p_le, p_re);
+
+    const int c_act[3] = {8, 4, 8};
+    const FLOAT c0_le[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    const FLOAT c0_re[3] = {FLOAT(0.75), FLOAT(0.50), FLOAT(0.75)};
+    const FLOAT c1_le[3] = {FLOAT(0.25), FLOAT(0.50), FLOAT(0.25)};
+    const FLOAT c1_re[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+    grid child0, child1;
+    setup_cartesian_grid(child0, p1, 1, c_act, c0_le, c0_re);
+    setup_cartesian_grid(child1, p0, 1, c_act, c1_le, c1_re);
+
+    int nbf5 = 5;
+    int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+    auto add_or_count = [&](grid &g, int owner) {
+      if (MyProcessorNumber == owner) {
+        CHECK(g.AddFields(ftypes, 5) != FAIL);
+      } else {
+        g.SetNumberOfBaryonFields(nbf5);
+      }
+    };
+    add_or_count(parent, p0);
+    add_or_count(child0, p1);
+    add_or_count(child1, p0);
+
+    // Mid-subcycle post-checkpoint state: OldTime = 1.0, Time = 2.0, child Time = 1.5,
+    // and OldAccelerationField is NULL on parent (never saved in checkpoint!).
+    parent.CopyBaryonFieldToOldBaryonField(false);  // stamps OldTime = 0 on all ranks
+    parent.SetTime(FLOAT(1.0));
+    parent.CopyBaryonFieldToOldBaryonField(false);  // stamps OldTime = 1.0, no OldAccel!
+    parent.SetTime(FLOAT(2.0));
+    child0.SetTime(FLOAT(1.5));
+    child1.SetTime(FLOAT(1.5));
+
+    auto eval_ckpt_acc = [](int d, FLOAT x, FLOAT y, FLOAT z) -> Real {
+      return static_cast<Real>(Real(5.0 + 3 * d) + Real(2.0) * x - Real(1.0) * y + Real(0.5) * z);
+    };
+
+    if (MyProcessorNumber == p0) {
+      const int pd0 = parent.GetGridDimension(0);
+      const int pd1 = parent.GetGridDimension(1);
+      const int pd2 = parent.GetGridDimension(2);
+      parent.AllocateAccelSlab(pd0 * pd1 * pd2, false);
+      CHECK(parent.GetOldAccelerationFieldHost(0) == nullptr);
+      for (int k = 0; k < pd2; ++k) {
+        const FLOAT z = parent.GetCellLeftEdge(2, k) + FLOAT(0.5) * parent.GetCellWidth(2, k);
+        for (int j = 0; j < pd1; ++j) {
+          const FLOAT y = parent.GetCellLeftEdge(1, j) + FLOAT(0.5) * parent.GetCellWidth(1, j);
+          for (int i = 0; i < pd0; ++i) {
+            const FLOAT x = parent.GetCellLeftEdge(0, i) + FLOAT(0.5) * parent.GetCellWidth(0, i);
+            const int idx = (k * pd1 + j) * pd0 + i;
+            for (int d = 0; d < 3; ++d) {
+              parent.GetAccelerationFieldHost(d)[idx] = eval_ckpt_acc(d, x, y, z);
+            }
+          }
+        }
+      }
+      const int cd0 = child1.GetGridDimension(0);
+      const int cd1 = child1.GetGridDimension(1);
+      const int cd2 = child1.GetGridDimension(2);
+      child1.AllocateAccelSlab(cd0 * cd1 * cd2, false);
+      for (int d = 0; d < 3; ++d) {
+        std::fill_n(child1.GetAccelerationFieldHost(d), cd0 * cd1 * cd2, Real(77.0 + d));
+      }
+    }
+    if (MyProcessorNumber == p1) {
+      const int cd0 = child0.GetGridDimension(0);
+      const int cd1 = child0.GetGridDimension(1);
+      const int cd2 = child0.GetGridDimension(2);
+      child0.AllocateAccelSlab(cd0 * cd1 * cd2, true);
+    }
+
+    // First test direct COMMUNICATION_SEND_RECEIVE (C-1 + C-2):
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    CHECK(child0.InterpolateBoundaryFromParent(
+              &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
+    FLOAT zero_off[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+
+    if (MyProcessorNumber == p1) {
+      child0.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      if (p0 != p1) {
+        // Remote proxy temporary sub-region buffers must be freed after SEND_RECEIVE!
+        CHECK(parent.GetAccelerationFieldHost(0) == nullptr);
+        CHECK(parent.GetOldAccelerationFieldHost(0) == nullptr);
+        CHECK(child1.GetAccelerationFieldHost(0) == nullptr);
+      }
+      const int cd0 = child0.GetGridDimension(0);
+      const int cd1 = child0.GetGridDimension(1);
+      const int gs0 = child0.GetGridStartIndex(0);
+      const int gs1 = child0.GetGridStartIndex(1);
+      const int ge1 = child0.GetGridEndIndex(1);
+      const int gs2 = child0.GetGridStartIndex(2);
+      // Left x-ghost i = gs0 - 1 came from parent fallback to ParentNew:
+      const FLOAT x_gh =
+          child0.GetCellLeftEdge(0, gs0 - 1) + FLOAT(0.5) * child0.GetCellWidth(0, gs0 - 1);
+      const FLOAT y_gh = child0.GetCellLeftEdge(1, gs1) + FLOAT(0.5) * child0.GetCellWidth(1, gs1);
+      const FLOAT z_gh = child0.GetCellLeftEdge(2, gs2) + FLOAT(0.5) * child0.GetCellWidth(2, gs2);
+      const int idx_p = (gs2 * cd1 + gs1) * cd0 + (gs0 - 1);
+      for (int d = 0; d < 3; ++d) {
+        CHECK(std::abs(child0.GetAccelerationFieldHost(d)[idx_p] -
+                       eval_ckpt_acc(d, x_gh, y_gh, z_gh)) < Real(50.0) * kTol);
+      }
+      // Right y-ghost j = ge1 + 1 came from sibling child1 via SEND_RECEIVE:
+      const int idx_s = (gs2 * cd1 + (ge1 + 1)) * cd0 + gs0;
+      for (int d = 0; d < 3; ++d) {
+        CHECK(std::abs(child0.GetAccelerationFieldHost(d)[idx_s] - Real(77.0 + d)) < kTol);
+      }
+    }
+
+    // Also test full SetAccelerationBoundary (staged ExchangeContext / GPU batch) with
+    // OldAccelerationField == NULL (C-2):
+    enzo::mpi::invalidate_level_neighborhood_plans();
+    HierarchyEntry he_p{}, he_c0{};
+    he_p.GridData = &parent;
+    he_p.NextGridNextLevel = &he_c0;
+    he_c0.GridData = &child0;
+    he_c0.ParentGrid = &he_p;
+    HierarchyEntry *grids_l1[1] = {&he_c0};
+    SiblingGridList sib_l1[1]{};
+    LevelHierarchyEntry lhe_c0{};
+    lhe_c0.GridData = &child0;
+    lhe_c0.GridHierarchyEntry = &he_c0;
+    if (MyProcessorNumber == p1) {
+      child0.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const int csz =
+          child0.GetGridDimension(0) * child0.GetGridDimension(1) * child0.GetGridDimension(2);
+      for (int d = 0; d < 3; ++d) {
+        std::fill_n(child0.GetAccelerationFieldHost(d), csz, Real(-123.0));
+      }
+    }
+    CHECK(SetAccelerationBoundary(grids_l1, 1, sib_l1, 1, &meta, nullptr, &lhe_c0, 0) == SUCCESS);
+    if (MyProcessorNumber == p1) {
+      child0.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      const int cd0 = child0.GetGridDimension(0);
+      const int cd1 = child0.GetGridDimension(1);
+      const int gs0 = child0.GetGridStartIndex(0);
+      const int gs1 = child0.GetGridStartIndex(1);
+      const int gs2 = child0.GetGridStartIndex(2);
+      const FLOAT x_gh =
+          child0.GetCellLeftEdge(0, gs0 - 1) + FLOAT(0.5) * child0.GetCellWidth(0, gs0 - 1);
+      const FLOAT y_gh = child0.GetCellLeftEdge(1, gs1) + FLOAT(0.5) * child0.GetCellWidth(1, gs1);
+      const FLOAT z_gh = child0.GetCellLeftEdge(2, gs2) + FLOAT(0.5) * child0.GetCellWidth(2, gs2);
+      const int idx_p = (gs2 * cd1 + gs1) * cd0 + (gs0 - 1);
+      for (int d = 0; d < 3; ++d) {
+        CHECK(std::abs(child0.GetAccelerationFieldHost(d)[idx_p] -
+                       eval_ckpt_acc(d, x_gh, y_gh, z_gh)) < Real(50.0) * kTol);
+      }
+    }
+    enzo::mpi::invalidate_level_neighborhood_plans();
+  }
+
+  // 8b. C-2 HDF5 checkpoint roundtrip: Group_WriteGrid(WriteEverything=TRUE) ->
+  // Group_ReadGrid(ReadEverything=TRUE) restores /Acceleration/AccelerationField{0..2}!
+  if (MyProcessorNumber == 0) {
+    char h_path[256];
+    char h5_path[256];
+    char base_path[256];
+    std::snprintf(base_path, sizeof(base_path), "/tmp/enzo_sab_ckpt_%d",
+                  static_cast<int>(getpid()));
+    std::snprintf(h_path, sizeof(h_path), "%s.hierarchy", base_path);
+    std::snprintf(h5_path, sizeof(h5_path), "%s.cpu0000", base_path);
+
+    const int act[3] = {4, 4, 4};
+    const FLOAT le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid gw;
+    setup_cartesian_grid(gw, 0, 0, act, le, re);
+    int ftypes[1] = {Density};
+    CHECK(gw.AddFields(ftypes, 1) != FAIL);
+    DataLabel[0] = "Density";
+    const int sz = gw.GetGridDimension(0) * gw.GetGridDimension(1) * gw.GetGridDimension(2);
+    std::fill_n(gw.AccessBaryonField(0), sz, Real(2.0));
+    gw.SetTime(FLOAT(0.5));
+    CHECK(gw.CopyBaryonFieldToOldBaryonField(false) == SUCCESS);
+    gw.SetTime(FLOAT(1.0));
+    gw.AllocateAccelSlab(sz, false);
+    for (int d = 0; d < 3; ++d) {
+      for (int idx = 0; idx < sz; ++idx) {
+        gw.GetAccelerationFieldHost(d)[idx] = static_cast<Real>(Real(10.0 * (d + 1)) + Real(idx));
+      }
+    }
+
+    FILE *hfp_w = std::fopen(h_path, "w");
+    CHECK(hfp_w != nullptr);
+    hid_t fid_w = H5Fcreate(h5_path, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(fid_w >= 0);
+    CHECK(gw.Group_WriteGrid(hfp_w, base_path, /*GridID=*/1, fid_w, /*WriteEverything=*/TRUE) ==
+          SUCCESS);
+    H5Fclose(fid_w);
+    std::fclose(hfp_w);
+
+    grid gr;
+    gr.SetProcessorNumber(0);
+    FILE *hfp_r = std::fopen(h_path, "r");
+    CHECK(hfp_r != nullptr);
+    // Advance past "Task = 0" line written at top of Group_WriteGrid.
+    char hdr_line[256];
+    CHECK(std::fgets(hdr_line, sizeof(hdr_line), hfp_r) != nullptr);
+    CHECK(gr.Group_ReadGrid(hfp_r, /*GridID=*/1, /*file_id=*/-1, h5_path, /*ReadText=*/TRUE,
+                            /*ReadData=*/TRUE, /*ReadParticlesOnly=*/false,
+                            /*ReadEverything=*/TRUE) == SUCCESS);
+    std::fclose(hfp_r);
+
+    CHECK(gr.GetAccelerationFieldHost(0) != nullptr);
+    CHECK(gr.GetOldAccelerationFieldHost(0) == nullptr);
+    for (int d = 0; d < 3; ++d) {
+      for (int idx = 0; idx < sz; ++idx) {
+        const Real expected = static_cast<Real>(Real(10.0 * (d + 1)) + Real(idx));
+        CHECK(std::abs(gr.GetAccelerationFieldHost(d)[idx] - expected) < Real(1.0e-5));
+      }
+    }
+    std::remove(h_path);
+    std::remove(h5_path);
+  }
+
+  // 8c. C-3: Multi-step cross-rank LevelPipeline::AdvanceLevelRK2Stage(stage=0) must
+  // update OldTime on remote parent proxy grids without manual non-owner calls!
+  {
+    const int saved_nsp = NSpecies;
+    const int saved_ncol = NColor;
+    const int saved_rm = ReconstructionMethod;
+    const int saved_rs = RiemannSolver;
+    const Real saved_theta = Theta_Limiter;
+    const Real saved_dfloor = DensityFloor;
+    const Real saved_tfloor = TemperatureFloor;
+    NSpecies = 0;
+    NColor = 0;
+    ReconstructionMethod = PLM;
+    RiemannSolver = HLLC;
+    Theta_Limiter = Real(1.5);
+    DensityFloor = Real(1.0e-20);
+    TemperatureFloor = Real(1.0e-10);
+    SelfGravity = 1;
+    HydroMethod = HD_RK;
+    TimeStepping = 2;
+    MaximumRefinementLevel = 2;
+    const int p0 = 0;
+    const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+    const int p_act[3] = {8, 8, 8};
+    const FLOAT p_le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    const FLOAT p_re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid parent;
+    setup_cartesian_grid(parent, p0, 0, p_act, p_le, p_re);
+
+    const int c_act[3] = {8, 8, 8};
+    const FLOAT c_le[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    const FLOAT c_re[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+    grid child;
+    setup_cartesian_grid(child, p1, 1, c_act, c_le, c_re);
+
+    int nbf5 = 5;
+    int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+    if (MyProcessorNumber == p0) {
+      CHECK(parent.AddFields(ftypes, 5) != FAIL);
+      const int psz =
+          parent.GetGridDimension(0) * parent.GetGridDimension(1) * parent.GetGridDimension(2);
+      std::fill_n(parent.AccessBaryonField(0), psz, Real(1.0));
+      std::fill_n(parent.AccessBaryonField(1), psz, Real(2.0));
+      for (int f = 2; f < 5; ++f) {
+        std::fill_n(parent.AccessBaryonField(f), psz, Real(0.0));
+      }
+      parent.AllocateAccelSlab(psz, false);
+    } else {
+      parent.SetNumberOfBaryonFields(nbf5);
+    }
+    if (MyProcessorNumber == p1) {
+      CHECK(child.AddFields(ftypes, 5) != FAIL);
+      const int csz =
+          child.GetGridDimension(0) * child.GetGridDimension(1) * child.GetGridDimension(2);
+      child.AllocateAccelSlab(csz, true);
+    } else {
+      child.SetNumberOfBaryonFields(nbf5);
+    }
+
+    HierarchyEntry he_p{}, he_c{};
+    he_p.GridData = &parent;
+    he_p.NextGridNextLevel = &he_c;
+    he_c.GridData = &child;
+    he_c.ParentGrid = &he_p;
+    HierarchyEntry *grids_l0[1] = {&he_p};
+    HierarchyEntry *grids_l1[1] = {&he_c};
+    std::vector<int> order_l0 = {0};
+    int nsub_l0[1] = {0};
+    fluxes **sflux_l0[1] = {nullptr};
+    int lcycle[MAX_DEPTH_OF_HIERARCHY] = {0};
+    SiblingGridList sib_l0[1]{};
+    SiblingGridList sib_l1[1]{};
+    LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    AddLevel(larr, &he_p, 0);
+    // S-4: AddLevel must stamp GridLevel on every registered grid!
+    CHECK(parent.GetLevel() == 0);
+    CHECK(child.GetLevel() == 1);
+
+    parent.SetTime(FLOAT(0.0));
+    parent.SetTimeStep(Real(0.01));
+    const int loc_l0 = (MyProcessorNumber == p0) ? 1 : 0;
+
+    // Coarse step 0: t = 0 -> 0.01
+    if (MyProcessorNumber == p0) {
+      parent.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const int psz =
+          parent.GetGridDimension(0) * parent.GetGridDimension(1) * parent.GetGridDimension(2);
+      for (int d = 0; d < 3; ++d) {
+        std::fill_n(parent.GetAccelerationFieldHost(d), psz, Real(0.1));
+      }
+    }
+    Real norm = Real(0.0);
+    CHECK(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+              /*stage=*/0, grids_l0, order_l0, 1, loc_l0, /*level=*/0, lcycle, nsub_l0, sflux_l0,
+              &meta, nullptr, sib_l0, larr[0], larr, nullptr, &norm, Real(0.01), false) == SUCCESS);
+    parent.SetTimeNextTimestep();  // Time = 0.01 on ALL ranks!
+
+    // Coarse step 1: t = 0.01 -> 0.02 (AdvanceLevelRK2Stage advances OldTime -> 0.01 on ALL ranks)
+    if (MyProcessorNumber == p0) {
+      parent.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const int psz =
+          parent.GetGridDimension(0) * parent.GetGridDimension(1) * parent.GetGridDimension(2);
+      for (int d = 0; d < 3; ++d) {
+        std::fill_n(parent.GetAccelerationFieldHost(d), psz, Real(0.2));
+      }
+    }
+    CHECK(enzo::level::LevelPipeline::AdvanceLevelRK2Stage(
+              /*stage=*/0, grids_l0, order_l0, 1, loc_l0, /*level=*/0, lcycle, nsub_l0, sflux_l0,
+              &meta, nullptr, sib_l0, larr[0], larr, nullptr, &norm, Real(0.01), false) == SUCCESS);
+    CHECK(std::abs(static_cast<double>(parent.ReturnOldTime() - FLOAT(0.01))) < 1.0e-7);
+    parent.SetTimeNextTimestep();  // Time = 0.02 on ALL ranks!
+    if (MyProcessorNumber == p0) {
+      parent.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
+      const int psz =
+          parent.GetGridDimension(0) * parent.GetGridDimension(1) * parent.GetGridDimension(2);
+      for (int d = 0; d < 3; ++d) {
+        std::fill_n(parent.GetAccelerationFieldHost(d), psz, Real(0.4));
+      }
+    }
+
+    // Child at Time = 0.014: coef1 = 0.6 * 0.2 + coef2 = 0.4 * 0.4 = 0.28!
+    // (Under C-3 bug, remote parent had OldTime = 0.0 -> coef1 = 0.3 -> 0.2*0.3 + 0.4*0.7 = 0.34!)
+    child.SetTime(FLOAT(0.014));
+    enzo::mpi::invalidate_level_neighborhood_plans();
+    CHECK(SetAccelerationBoundary(grids_l1, 1, sib_l1, 1, &meta, nullptr, larr[1], 0) == SUCCESS);
+    if (MyProcessorNumber == p1) {
+      child.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      const int cd0 = child.GetGridDimension(0);
+      const int cd1 = child.GetGridDimension(1);
+      const int gs0 = child.GetGridStartIndex(0);
+      const int gs1 = child.GetGridStartIndex(1);
+      const int gs2 = child.GetGridStartIndex(2);
+      const int idx_gh = (gs2 * cd1 + gs1) * cd0 + (gs0 - 1);
+      for (int d = 0; d < 3; ++d) {
+        CHECK(std::abs(child.GetAccelerationFieldHost(d)[idx_gh] - Real(0.28)) < Real(50.0) * kTol);
+      }
+    }
+    delete larr[0];
+    delete larr[1];
+    NSpecies = saved_nsp;
+    NColor = saved_ncol;
+    ReconstructionMethod = saved_rm;
+    RiemannSolver = saved_rs;
+    Theta_Limiter = saved_theta;
+    DensityFloor = saved_dfloor;
+    TemperatureFloor = saved_tfloor;
+    enzo::mpi::invalidate_level_neighborhood_plans();
+  }
+
+  // 8d. 2D (GridRank == 2) + ExternalGravity (S-1) prolongation & reflecting boundary check!
+  {
+    TopGridData meta2d{};
+    SetDefaultGlobalValues(meta2d);
+    SelfGravity = 0;
+    ExternalGravity = 1;
+    HydroMethod = PPM_DirectEuler;
+    InterpolationMethod = SecondOrderA;
+    MaximumRefinementLevel = 2;
+    RefineBy = 2;
+    meta2d.TopGridRank = 2;
+    meta2d.TopGridDims[0] = 16;
+    meta2d.TopGridDims[1] = 16;
+    meta2d.TopGridDims[2] = 1;
+    meta2d.LeftFaceBoundaryCondition[0] = reflecting;
+    meta2d.RightFaceBoundaryCondition[0] = periodic;
+    meta2d.LeftFaceBoundaryCondition[1] = periodic;
+    meta2d.RightFaceBoundaryCondition[1] = periodic;
+
+    int p_dims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones, 1};
+    FLOAT p_le[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT p_re[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid p2d;
+    p2d.SetProcessorNumber(0);
+    p2d.PrepareGrid(2, p_dims, p_le, p_re, 0);
+
+    int c_dims[3] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones, 1};
+    FLOAT c_le[3] = {FLOAT(0.0), FLOAT(0.25), FLOAT(0.0)};
+    FLOAT c_re[3] = {FLOAT(0.25), FLOAT(0.50), FLOAT(1.0)};
+    grid c2d;
+    c2d.SetProcessorNumber(0);
+    c2d.PrepareGrid(2, c_dims, c_le, c_re, 0);
+
+    int nbf4 = 4;
+    int ftypes[4] = {Density, TotalEnergy, Velocity1, Velocity2};
+    if (MyProcessorNumber == 0) {
+      CHECK(p2d.AddFields(ftypes, 4) != FAIL);
+      CHECK(c2d.AddFields(ftypes, 4) != FAIL);
+      const int psz = p2d.GetGridDimension(0) * p2d.GetGridDimension(1);
+      const int csz = c2d.GetGridDimension(0) * c2d.GetGridDimension(1);
+      for (int f = 0; f < 4; ++f) {
+        std::fill_n(p2d.AccessBaryonField(f), psz, Real(1.0));
+        std::fill_n(c2d.AccessBaryonField(f), csz, Real(1.0));
+      }
+      p2d.AllocateAccelSlab(psz, false);
+      c2d.AllocateAccelSlab(csz, false);
+      std::fill_n(p2d.GetAccelerationFieldHost(0), psz, Real(6.0));
+      std::fill_n(p2d.GetAccelerationFieldHost(1), psz, Real(-4.0));
+      std::fill_n(c2d.GetAccelerationFieldHost(0), csz, Real(9.0));
+      std::fill_n(c2d.GetAccelerationFieldHost(1), csz, Real(-3.0));
+    } else {
+      p2d.SetNumberOfBaryonFields(nbf4);
+      c2d.SetNumberOfBaryonFields(nbf4);
+    }
+
+    p2d.SetTime(FLOAT(0.0));
+    // ExternalGravity = 1 must snapshot OldAccelerationField when copy_old_accel = true!
+    CHECK(p2d.CopyBaryonFieldToOldBaryonField(/*copy_old_accel=*/true) == SUCCESS);
+    if (MyProcessorNumber == 0) {
+      CHECK(p2d.GetOldAccelerationFieldHost(0) != nullptr);
+    }
+    p2d.SetTime(FLOAT(1.0));
+    c2d.SetTime(FLOAT(0.5));
+
+    HierarchyEntry he_p2{}, he_c2{};
+    he_p2.GridData = &p2d;
+    he_p2.NextGridNextLevel = &he_c2;
+    he_c2.GridData = &c2d;
+    he_c2.ParentGrid = &he_p2;
+    HierarchyEntry *grids2[1] = {&he_c2};
+    SiblingGridList sib2[1]{};
+    LevelHierarchyEntry lhe2{};
+    lhe2.GridData = &c2d;
+    lhe2.GridHierarchyEntry = &he_c2;
+
+    enzo::mpi::invalidate_level_neighborhood_plans();
+    CHECK(SetAccelerationBoundary(grids2, 1, sib2, 1, &meta2d, nullptr, &lhe2, 0) == SUCCESS);
+    enzo::mpi::invalidate_level_neighborhood_plans();
+    if (MyProcessorNumber == 0) {
+      c2d.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);
+      const int cd0 = c2d.GetGridDimension(0);
+      const int gs0 = c2d.GetGridStartIndex(0);
+      const int ge0 = c2d.GetGridEndIndex(0);
+      const int gs1 = c2d.GetGridStartIndex(1);
+      // Right interior x-ghost ge0 + 1 was prolonged from parent (6.0, -4.0):
+      const int idx_r = gs1 * cd0 + (ge0 + 1);
+      CHECK(std::abs(c2d.GetAccelerationFieldHost(0)[idx_r] - Real(6.0)) < kTol);
+      CHECK(std::abs(c2d.GetAccelerationFieldHost(1)[idx_r] - Real(-4.0)) < kTol);
+      // Left external reflecting x-ghost gs0 - 1 negated active c2d ax (+9 -> -9) & preserved ay:
+      const int idx_l = gs1 * cd0 + (gs0 - 1);
+      CHECK(std::abs(c2d.GetAccelerationFieldHost(0)[idx_l] - Real(-9.0)) < kTol);
+      CHECK(std::abs(c2d.GetAccelerationFieldHost(1)[idx_l] - Real(-3.0)) < kTol);
+    }
+  }
+
+  SelfGravity = saved_grav;
+  ExternalGravity = saved_ext_grav;
+  MaximumRefinementLevel = saved_max_lvl;
+  HydroMethod = saved_hm;
+  TimeStepping = saved_ts;
+  InterpolationMethod = saved_im;
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -955,6 +1446,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_shearing_box_acceleration_copy();
   test_leaf_level_old_accel_elision();
   test_companion_cleanups();
+  test_critique_c1_c2_c3_and_2d(meta);
 
   if (MyProcessorNumber == 0) {
     std::printf("test_acceleration_boundary: ALL TESTS PASSED (ranks=%d, gpu_active=%d)\n",

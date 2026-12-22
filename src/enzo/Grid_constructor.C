@@ -44,7 +44,7 @@ grid::grid() {
   ProcessorNumber = ROOT_PROCESSOR;
 
   SubgridFluxStorage = NULL;
-  NumberOfSubgrids = 1;
+  NumberOfSubgrids = 0;
   LocalReconstructionOrder = -1;
   ActiveGhostZones = NumberOfGhostZones;
   EffectiveGhostZones = NumberOfGhostZones;

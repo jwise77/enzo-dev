@@ -865,7 +865,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod))) {
+    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod)) &&
+        (OtherGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL)) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
       this->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);

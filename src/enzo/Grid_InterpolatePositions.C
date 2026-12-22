@@ -30,13 +30,13 @@ int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field, int Numb
                                FLOAT LeftEdgeOffset, bool allow_replicated_source) {
   if (Number == 0 || (!allow_replicated_source && MyProcessorNumber != ProcessorNumber))
     return SUCCESS;
-  if (MyProcessorNumber == ProcessorNumber) {
-    this->RequireOnHost(enzo::target::kAccel | enzo::target::kPotential,
-                        enzo::target::AccessMode::kReadOnly);
-  }
 
   if (dim < 0 || dim > GridRank) {
     ENZO_VFAIL("Invalid dimension {} in InterpolatePositions.\n", dim)
+  }
+  if (MyProcessorNumber == ProcessorNumber) {
+    const std::uint32_t mask = (dim == GridRank) ? enzo::target::kPotential : enzo::target::kAccel;
+    this->RequireOnHost(mask, enzo::target::AccessMode::kReadOnly);
   }
 
   /* Set the pointer to the AccelerationField or the PotentialField. */

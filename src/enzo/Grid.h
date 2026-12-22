@@ -1354,7 +1354,8 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Gravity: Delete AccelerationField. */
 
   void DeleteAccelerationField() {
-    if (!((SelfGravity || UniformGravity || PointSourceGravity || ExternalGravity)))
+    if (!enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                              DiskGravity, ExternalGravity))
       return;
     this->ReleaseAccelSlab();
   };

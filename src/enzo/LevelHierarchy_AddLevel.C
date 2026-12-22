@@ -36,6 +36,9 @@ void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level
 
   ThisLevel = new LevelHierarchyEntry;
   ThisLevel->GridData = Grid->GridData;
+  if (Grid->GridData != NULL) {
+    Grid->GridData->SetLevel(level);
+  }
   ThisLevel->NextGridThisLevel = LevelArray[level];
   ThisLevel->GridHierarchyEntry = Grid;
   LevelArray[level] = ThisLevel;

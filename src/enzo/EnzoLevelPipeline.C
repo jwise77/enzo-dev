@@ -46,21 +46,8 @@ extern int RK2SecondStepBaryonDeposit;
 
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
-int SetBoundaryConditionsDeferred(
-    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
-    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-    enzo::amr::SiblingHaloSession *defer_sibling_session,
-    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
-int SetBoundaryConditions(
-    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
-    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                            int CycleNumber);
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep);
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
@@ -365,6 +352,13 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   int failed_dir = -1;
   int failed_slice = -1;
 
+  if (use_flat_ppm) {
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+        Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField(false);
+      }
+    }
+  }
   if (use_ss_ppm) {
     std::vector<grid *> b_grids(static_cast<std::size_t>(n_flat_grids));
     for (int li = 0; li < n_flat_grids; ++li) {
@@ -616,6 +610,11 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   };
 
   if (stage == 0) {
+    for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+      if (Grids[g1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+        Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField(false);
+      }
+    }
     if (nloc > 0) {
       if (HPParams.enabled != 0) {
         for (int i = 0; i < nloc; ++i) {

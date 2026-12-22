@@ -228,13 +228,14 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       }
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
         for (dim = 0; dim < GridRank; dim++) {
-          if (OldAccelerationField[dim] == NULL) {
+          Real *old_acc = (OldAccelerationField[dim] != NULL) ? OldAccelerationField[dim]
+                                                              : AccelerationField[dim];
+          if (old_acc == NULL) {
             ENZO_VFAIL("CommunicationSendRegion: OldAccelerationField[{}] is NULL.\n", dim)
           }
-          FORTRAN_NAME(copy3d)(OldAccelerationField[dim], &buffer[index], GridDimension,
-                               GridDimension + 1, GridDimension + 2, RegionDim, RegionDim + 1,
-                               RegionDim + 2, Zero, Zero + 1, Zero + 2, RegionStart,
-                               RegionStart + 1, RegionStart + 2);
+          FORTRAN_NAME(copy3d)(old_acc, &buffer[index], GridDimension, GridDimension + 1,
+                               GridDimension + 2, RegionDim, RegionDim + 1, RegionDim + 2, Zero,
+                               Zero + 1, Zero + 2, RegionStart, RegionStart + 1, RegionStart + 2);
           index += RegionSize;
         }
       }

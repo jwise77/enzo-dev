@@ -136,11 +136,6 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 #endif
                        FLOAT WriteTime = -1, int RestartDump = FALSE);
 
-int SetBoundaryConditions(
-    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
-    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
-
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 

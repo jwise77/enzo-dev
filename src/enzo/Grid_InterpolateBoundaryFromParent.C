@@ -324,13 +324,15 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       pnew_stride = in.ParentTempSize;
       pold_stride = in.ParentTempSize;
     } else if (accel_mode) {
-      const std::uint32_t pmask =
-          same_time ? enzo::target::kAccel : (enzo::target::kAccel | enzo::target::kOldAccel);
+      const bool has_old_acc = (parent->GetOldAccelerationFieldHost(0) != NULL);
+      const std::uint32_t pmask = (same_time || !has_old_acc)
+                                      ? enzo::target::kAccel
+                                      : (enzo::target::kAccel | enzo::target::kOldAccel);
       parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
       d_pnew = parent->GetDeviceAccelSlab();
       pnew_stride = parent->GetAccelFieldStride();
-      d_pold = same_time ? d_pnew : parent->GetDeviceOldAccelSlab();
-      pold_stride = same_time ? pnew_stride : parent->GetOldAccelFieldStride();
+      d_pold = (same_time || !has_old_acc) ? d_pnew : parent->GetDeviceOldAccelSlab();
+      pold_stride = (same_time || !has_old_acc) ? pnew_stride : parent->GetOldAccelFieldStride();
       if (d_pold == nullptr) {
         d_pold = d_pnew;
         pold_stride = pnew_stride;
@@ -1277,7 +1279,9 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     const bool same_time = (child->Time == parent->Time);
     for (int f = 0; f < nbf; ++f) {
       const bool hn = (parent->GetBoundaryTargetFieldHost(target, f) != NULL);
-      const bool ho = same_time ? hn : (parent->GetBoundaryTargetOldFieldHost(target, f) != NULL);
+      const bool ho = same_time ? hn
+                                : ((parent->GetBoundaryTargetOldFieldHost(target, f) != NULL) ||
+                                   (accel_mode && hn));
       prep.has_new[f] = hn ? 1 : 0;
       prep.has_old[f] = ho ? 1 : 0;
     }
@@ -1554,7 +1558,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
     if (ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
-    if (check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
+    if ((ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
+        check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
       InterpPrepInput prep{};
       prep.child = this;
       prep.parent = ParentGrid;
@@ -1584,7 +1589,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
         const bool ho = same_time
                             ? hn
                             : ((direct_recv_buf != NULL) ||
-                               (ParentGrid->GetBoundaryTargetOldFieldHost(target, f) != NULL));
+                               (ParentGrid->GetBoundaryTargetOldFieldHost(target, f) != NULL) ||
+                               (accel_mode && hn));
         prep.has_new[f] = hn ? 1 : 0;
         prep.has_old[f] = ho ? 1 : 0;
       }
@@ -1604,7 +1610,8 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
         this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
       } else {
         if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
-          const std::uint32_t pmask = (Time == ParentGrid->Time)
+          const bool has_old_acc = (ParentGrid->OldAccelerationField[0] != NULL);
+          const std::uint32_t pmask = (Time == ParentGrid->Time || !has_old_acc)
                                           ? enzo::target::kAccel
                                           : (enzo::target::kAccel | enzo::target::kOldAccel);
           ParentGrid->RequireOnHost(pmask, enzo::target::AccessMode::kReadOnly);
@@ -1683,6 +1690,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
                 : ((Time == ParentGrid->Time)
                        ? ParentNew
                        : ParentGrid->GetBoundaryTargetOldFieldHost(target, f));
+        if (accel_mode && ParentOld == NULL) {
+          ParentOld = ParentNew;
+        }
 
         if (ParentOld != NULL && ParentNew != NULL) {
           FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentNew, &coef2, ParentTemp[f], ParentDim,

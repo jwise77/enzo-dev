@@ -92,9 +92,11 @@ int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
     this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
   }
 
-  const bool copy_sab = copy_old_accel &&
-                        (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
-                        (NumberOfBaryonFields > 0);
+  const bool copy_sab =
+      copy_old_accel &&
+      enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                           DiskGravity, ExternalGravity) &&
+      (NumberOfBaryonFields > 0);
   bool d2d_sab = false;
   if (copy_sab) {
     for (field = 0; field < GridRank; field++) {
@@ -205,9 +207,11 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
         static_cast<std::size_t>(g->BaryonFieldStride_) == expected_stride;
 
-    const bool copy_sab = copy_old_accel &&
-                          (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
-                          (g->NumberOfBaryonFields > 0);
+    const bool copy_sab =
+        copy_old_accel &&
+        enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                             DiskGravity, ExternalGravity) &&
+        (g->NumberOfBaryonFields > 0);
     bool d2d_sab = false;
     if (copy_sab) {
       for (int field = 0; field < g->GridRank; ++field) {

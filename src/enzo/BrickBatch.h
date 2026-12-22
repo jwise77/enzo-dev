@@ -21,12 +21,12 @@
 #include <type_traits>
 #include <vector>
 
+#include "macros_and_parameters.h"
+#include "EnzoBoundaryTarget.h"
 #include "EnzoDevicePool.h"
 #include "EnzoEOS.h"
-#include "EnzoBoundaryTarget.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
-#include "macros_and_parameters.h"
 
 class grid;
 struct HierarchyEntry;

@@ -28,8 +28,9 @@ BoundaryFieldTarget::Acceleration Pipeline
 
 Enzo synchronizes subgrid ``AccelerationField`` ghost zones unconditionally on
 every refined level (``level > 0``) whenever gravity (``SelfGravity``,
-``UniformGravity``, ``PointSourceGravity``, or ``DiskGravity``) and baryon
-fields are active—no compile-time preprocessor macro or CMake toggle is needed.
+``UniformGravity``, ``PointSourceGravity``, ``DiskGravity``, or
+``ExternalGravity``) and baryon fields are active—no compile-time preprocessor
+macro or CMake toggle is needed.
 
 Immediately after ``ComputeLevelGravity`` computes ``AccelerationField`` on
 ``level > 0`` (including intermediate Runge-Kutta stages when self-gravity is

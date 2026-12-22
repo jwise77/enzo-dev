@@ -19,11 +19,11 @@
 #include <cstdint>
 #include <vector>
 
+#include "macros_and_parameters.h"
+#include "typedefs.h"
 #include "EnzoBoundaryTarget.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
-#include "macros_and_parameters.h"
-#include "typedefs.h"
 
 struct HierarchyEntry;
 struct LevelHierarchyEntry;

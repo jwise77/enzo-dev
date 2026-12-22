@@ -729,11 +729,15 @@ int grid::ReadAllFluxes(hid_t grid_node) {
     this->ReadFluxGroup(subgrid_group, this->SubgridFluxStorage[i]);
     H5Gclose(subgrid_group);
   }
-  subgrid_group = H5Gopen(flux_group, "BoundaryFluxes");
-  this->BoundaryFluxes = new fluxes;
-  this->ReadFluxGroup(subgrid_group, this->BoundaryFluxes);
-
-  H5Gclose(subgrid_group);
+  H5E_BEGIN_TRY {
+    subgrid_group = H5Gopen(flux_group, "BoundaryFluxes");
+  }
+  H5E_END_TRY
+  if (subgrid_group != h5_error) {
+    this->BoundaryFluxes = new fluxes;
+    this->ReadFluxGroup(subgrid_group, this->BoundaryFluxes);
+    H5Gclose(subgrid_group);
+  }
   H5Gclose(flux_group);
 
   return SUCCESS;
@@ -832,14 +836,12 @@ int grid::ReadExtraFields(hid_t group_id) {
     size = 1;
     for (dim = 0; dim < GridRank; dim++)
       size *= GridDimension[dim];
-    Real *temp = new Real[size];
-    this->AllocateAccelSlab(size, false);
+    this->AllocateAccelSlab(size, true);
     for (dim = 0; dim < GridRank; dim++) {
       enzo::format_to_buf(acc_name, 254, "AccelerationField{}", dim);
       this->read_dataset(GridRank, FullOutDims, acc_name, acc_node, enzo::hdf5_mem_type<Real>(),
                          (void *)AccelerationField[dim], FALSE, NULL, NULL);
     }
-    delete[] temp;
     H5Gclose(acc_node);
   }
   H5E_BEGIN_TRY {

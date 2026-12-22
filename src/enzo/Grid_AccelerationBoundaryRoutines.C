@@ -23,16 +23,13 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int SetBoundaryConditions(
-    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
-    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
-
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             [[maybe_unused]] ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                             [[maybe_unused]] int CycleNumber) {
-  if (!((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) && level > 0)) {
+  if (!(enzo::amr::any_gravity_source_active(SelfGravity, UniformGravity, PointSourceGravity,
+                                             DiskGravity, ExternalGravity) &&
+        level > 0)) {
     return SUCCESS;
   }
   if (NumberOfGrids <= 0 || Grids[0] == nullptr || Grids[0]->GridData == nullptr ||

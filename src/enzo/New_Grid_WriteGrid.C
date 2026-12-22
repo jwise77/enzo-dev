@@ -921,10 +921,10 @@ int grid::WriteAllFluxes(hid_t grid_node) {
 
   char name[255];
 
-  writeScalarAttribute(grid_node, enzo::hdf5_mem_type<int>(), "NumberOfSubgrids",
-                       &this->NumberOfSubgrids);
+  int nsub_to_write = (this->SubgridFluxStorage != NULL) ? this->NumberOfSubgrids : 0;
+  writeScalarAttribute(grid_node, enzo::hdf5_mem_type<int>(), "NumberOfSubgrids", &nsub_to_write);
 
-  for (i = 0; i < this->NumberOfSubgrids; i++) {
+  for (i = 0; i < nsub_to_write; i++) {
     /* Make our group here */
 
     enzo::format_to_buf(name, 254, "Subgrid{:08d}", i);
@@ -938,12 +938,13 @@ int grid::WriteAllFluxes(hid_t grid_node) {
     H5Gclose(subgrid_group);
   }
 
-  subgrid_group = H5Gcreate(fluxes_node, "BoundaryFluxes", 0);
-  if (subgrid_group == h5_error)
-    ENZO_FAIL("IO Problem creating BoundaryFluxes")
-  this->WriteFluxGroup(subgrid_group, this->BoundaryFluxes);
-
-  H5Gclose(subgrid_group);
+  if (this->BoundaryFluxes != NULL) {
+    subgrid_group = H5Gcreate(fluxes_node, "BoundaryFluxes", 0);
+    if (subgrid_group == h5_error)
+      ENZO_FAIL("IO Problem creating BoundaryFluxes")
+    this->WriteFluxGroup(subgrid_group, this->BoundaryFluxes);
+    H5Gclose(subgrid_group);
+  }
   H5Gclose(fluxes_node);
 
   return SUCCESS;

@@ -660,10 +660,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         for (j = 0; j < subgrids; j++) {
           if (SubgridHierarchyPointer[j]->GridData->MHD_SendOldFineGrids(
                   TempLevelArray[i + 1], SubgridHierarchyPointer[j]->ParentGrid->GridData,
-                  MetaData) == FALSE) {
+                  MetaData) == FAIL) {
             ENZO_FAIL("Error in SendOldFineGrids");
           }
         }
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
       }
 
       /* 3e) For each new subgrid, interpolate from parent and then

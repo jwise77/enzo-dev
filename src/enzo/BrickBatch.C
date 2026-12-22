@@ -799,6 +799,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
   }
   for (grid *g : write_grids) {
+    if (accel_mode && g->GetAccelerationFieldHost(0) == NULL) {
+      g->AllocateAccelSlab(g->GetGridSize(), true);
+    }
     if (on_dev) {
       g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
     } else {
