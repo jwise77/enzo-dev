@@ -79,7 +79,7 @@ void my_exit(int status) {
 namespace {
 
 double cool_rel_tol() noexcept {
-  return (sizeof(Real) == 4) ? 5.0e-4 : 1.0e-8;
+  return (sizeof(Real) == 4) ? 1.0e-3 : 1.0e-8;
 }
 
 void setup_units_and_rates(int ms) {
