@@ -1559,6 +1559,53 @@ void test_unified_communication_transpose() {
     }
     delete[] dst_iso[static_cast<std::size_t>(g_rank)].Data;
     dst_iso[static_cast<std::size_t>(g_rank)].Data = nullptr;
+
+    // Also verify pre-allocated dirty ToRegion padding zero-fill and FromRegion == ToRegion aliasing:
+    if (g_rank == 0) {
+      src_iso.Data = new Real[64];
+      for (int q = 0; q < 64; ++q) {
+        src_iso.Data[q] = Real(200 + q);
+      }
+    }
+    const int my_zlen = dst_iso[static_cast<std::size_t>(g_rank)].RegionDim[2];
+    dst_iso[static_cast<std::size_t>(g_rank)].Data = new Real[64 * my_zlen];
+    std::fill_n(dst_iso[static_cast<std::size_t>(g_rank)].Data, 64 * my_zlen, Real(-999.0));
+    check(CommunicationTranspose(&src_iso, 1, dst_iso.data(), g_size, NORMAL_ORDER) == SUCCESS,
+          "CommunicationTranspose pre-allocated ToRegion succeeds");
+    bool prealloc_zero_ok = true;
+    for (int k = 0; k < my_zlen; ++k) {
+      const int gz = dst_iso[static_cast<std::size_t>(g_rank)].StartIndex[2] + k;
+      for (int j = 0; j < 8; ++j) {
+        for (int i = 0; i < 8; ++i) {
+          const Real got = dst_iso[static_cast<std::size_t>(g_rank)].Data[(k * 8 + j) * 8 + i];
+          const Real exp = (i < 4 && j < 4 && gz < 4) ? Real(200 + (gz * 4 + j) * 4 + i) : Real(0);
+          if (got != exp) {
+            prealloc_zero_ok = false;
+          }
+        }
+      }
+    }
+    check(prealloc_zero_ok, "pre-allocated dirty ToRegion padding zero-filled cleanly");
+    // In-place aliased self-transpose (FromRegion == ToRegion):
+    check(CommunicationTranspose(dst_iso.data(), g_size, dst_iso.data(), g_size, NORMAL_ORDER) ==
+              SUCCESS,
+          "in-place aliased FromRegion == ToRegion CommunicationTranspose succeeds");
+    bool alias_ok = (dst_iso[static_cast<std::size_t>(g_rank)].Data != nullptr);
+    for (int k = 0; alias_ok && k < my_zlen; ++k) {
+      const int gz = dst_iso[static_cast<std::size_t>(g_rank)].StartIndex[2] + k;
+      for (int j = 0; j < 8; ++j) {
+        for (int i = 0; i < 8; ++i) {
+          const Real got = dst_iso[static_cast<std::size_t>(g_rank)].Data[(k * 8 + j) * 8 + i];
+          const Real exp = (i < 4 && j < 4 && gz < 4) ? Real(200 + (gz * 4 + j) * 4 + i) : Real(0);
+          if (got != exp) {
+            alias_ok = false;
+          }
+        }
+      }
+    }
+    check(alias_ok, "in-place aliased FromRegion == ToRegion preserves exact values");
+    delete[] dst_iso[static_cast<std::size_t>(g_rank)].Data;
+    dst_iso[static_cast<std::size_t>(g_rank)].Data = nullptr;
   }
 
   CommunicationTransposeResetCache();
@@ -1816,6 +1863,118 @@ void test_pr10f_nonblocking_combine_and_failfast() {
       const Real bx = coarse_g.MagneticField[0][((ngh + 1) * md1 + (ngh + 1)) * md0 + (ngh + 4)];
       check(std::fabs(bx - Real(7.5)) < Real(1e-5),
             "non-blocking MHD_ProjectFace projects fine face B onto coarse face across ranks");
+    }
+
+    // 4) Non-blocking 2-stage MHD-CT InterpolateFieldValues + MHD_CIDFromParent + MHD_ProlongFinalize
+    //    across a remote ParentGrid and a remote face-adjacent OldFineGrid.
+    {
+      const int saved_de = DualEnergyFormalism;
+      const interpolation_type saved_im = InterpolationMethod;
+      const int saved_ci = ConservativeInterpolation;
+      DualEnergyFormalism = FALSE;
+      InterpolationMethod = SecondOrderA;
+      ConservativeInterpolation = TRUE;
+
+      const int p_parent = 0;
+      const int p_child = (g_size > 1) ? 1 : 0;
+      const int p_old_fine = (g_size > 2) ? 2 : 0;
+
+      TopGridData meta{};
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        meta.LeftFaceBoundaryCondition[d] = reflecting;
+        meta.RightFaceBoundaryCondition[d] = reflecting;
+      }
+
+      int pdims[3] = {8 + 2 * ngh, 8 + 2 * ngh, 8 + 2 * ngh};
+      int chdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+      FLOAT ple[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT pre[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      FLOAT chle[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+      FLOAT chre[3] = {FLOAT(0.50), FLOAT(0.50), FLOAT(0.50)};
+      FLOAT ofle[3] = {FLOAT(0.50), FLOAT(0.25), FLOAT(0.25)};
+      FLOAT ofre[3] = {FLOAT(0.75), FLOAT(0.50), FLOAT(0.50)};
+
+      grid parent_g, child_g, old_fine_g;
+      parent_g.SetProcessorNumber(p_parent);
+      child_g.SetProcessorNumber(p_child);
+      old_fine_g.SetProcessorNumber(p_old_fine);
+      parent_g.PrepareGrid(3, pdims, ple, pre, 0);
+      child_g.PrepareGrid(3, chdims, chle, chre, 0);
+      old_fine_g.PrepareGrid(3, chdims, ofle, ofre, 0);
+      parent_g.SetTime(FLOAT(0.5));
+      old_fine_g.SetTime(FLOAT(0.5));
+
+      int mhd_ftypes[8] = {Density,   TotalEnergy, Velocity1, Velocity2,
+                           Velocity3, Bfield1,     Bfield2,   Bfield3};
+      auto init_mhd_grid = [&](grid &g, int owner) {
+        g.AddFields(mhd_ftypes, 8);
+        if (g_rank == owner) {
+          g.AllocateMHDSlab(true);
+          const int gsz = g.GetGridDimension(0) * g.GetGridDimension(1) * g.GetGridDimension(2);
+          for (int q = 0; q < gsz; ++q) {
+            g.AccessBaryonField(0)[q] = Real(2.0);
+            g.AccessBaryonField(1)[q] = Real(20.0);
+            g.AccessBaryonField(2)[q] = Real(0.0);
+            g.AccessBaryonField(3)[q] = Real(0.0);
+            g.AccessBaryonField(4)[q] = Real(0.0);
+            g.AccessBaryonField(5)[q] = Real(3.25);
+            g.AccessBaryonField(6)[q] = Real(3.25);
+            g.AccessBaryonField(7)[q] = Real(3.25);
+          }
+          for (int f = 0; f < 3; ++f) {
+            for (int q = 0; q < g.MagneticSize[f]; ++q) {
+              g.MagneticField[f][q] = Real(3.25);
+            }
+          }
+        }
+      };
+      init_mhd_grid(parent_g, p_parent);
+      init_mhd_grid(old_fine_g, p_old_fine);
+      child_g.InheritProperties(&parent_g);
+      child_g.SetProcessorNumber(p_child);
+
+      LevelHierarchyEntry old_fine_entry{};
+      old_fine_entry.GridData = &old_fine_g;
+      old_fine_entry.NextGridThisLevel = NULL;
+
+      // Stage 3e-A: Parent -> Child prolongation
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      check(child_g.InterpolateFieldValues(&parent_g, &old_fine_entry, &meta) == SUCCESS,
+            "InterpolateFieldValues POST_RECEIVE succeeds");
+      CommunicationDirection = COMMUNICATION_SEND;
+      check(child_g.InterpolateFieldValues(&parent_g, &old_fine_entry, &meta) == SUCCESS,
+            "InterpolateFieldValues SEND succeeds");
+      check(CommunicationReceiveHandler() == SUCCESS,
+            "InterpolateFieldValues receive handler succeeds");
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
+      // Stage 3e-B: OldFineGrid -> Child MHD_CIDFromParent + MHD_ProlongFinalize
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      check(child_g.MHD_CIDFromParent(&old_fine_entry, &parent_g, &meta) == SUCCESS,
+            "MHD_CIDFromParent POST_RECEIVE succeeds");
+      enzo::mpi::ExchangeContext::global().chain_receives_in_post_order(0, true);
+      CommunicationDirection = COMMUNICATION_SEND;
+      check(child_g.MHD_CIDFromParent(&old_fine_entry, &parent_g, &meta) == SUCCESS,
+            "MHD_CIDFromParent SEND succeeds");
+      check(CommunicationReceiveHandler() == SUCCESS, "MHD_CIDFromParent receive handler succeeds");
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      if (g_rank == p_child) {
+        check(child_g.MHD_ProlongFinalize() == SUCCESS, "MHD_ProlongFinalize succeeds");
+        const int md0 = child_g.MagneticDims[0][0];
+        const int md1 = child_g.MagneticDims[0][1];
+        const Real bx_center =
+            child_g.MagneticField[0][((ngh + 2) * md1 + (ngh + 2)) * md0 + (ngh + 2)];
+        check(std::fabs(bx_center - Real(3.25)) < Real(1e-5),
+              "2-stage non-blocking InterpolateFieldValues + MHD_CID reconstructs exact Bx");
+      }
+
+      DualEnergyFormalism = saved_de;
+      InterpolationMethod = saved_im;
+      ConservativeInterpolation = saved_ci;
     }
 
     RefineBy = saved_rb;

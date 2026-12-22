@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "EnzoTiming.h"
@@ -89,6 +90,7 @@ struct TransposeAxisPlan {
 
   std::vector<TransposeSlice> local_slices;
   std::size_t max_local_slice_elems = 0;
+  std::size_t total_local_elems = 0;
 
   std::vector<TransposeSlice> send_slices;
   std::vector<TransposeSlice> recv_slices;
@@ -207,6 +209,8 @@ void BuildTransposeAxisPlan(const region *from_reg, int num_from, const region *
       }
 
       if (i_am_sender && i_am_receiver) {
+        slice.slab_offset = plan.total_local_elems;
+        plan.total_local_elems += slice.elems;
         plan.max_local_slice_elems = enzo::max(plan.max_local_slice_elems, slice.elems);
         plan.local_slices.push_back(slice);
       } else if (i_am_sender) {
@@ -457,8 +461,41 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   }
 #endif
 
+  const bool aliased_regions = (FromRegion == ToRegion);
+  if (!aliased_regions) {
+    for (int j = 0; j < NumberOfToRegions; ++j) {
+      if ((eff_procs <= 1 || ToRegion[j].Processor == eff_my_proc) && ToRegion[j].Data != nullptr) {
+        const std::size_t vol = RegionVolume(ToRegion[j]);
+        if (vol > 0) {
+          std::fill_n(ToRegion[j].Data, vol, static_cast<Real>(0));
+        }
+      }
+    }
+  }
+
   // Overlap local self-transpose copies while non-blocking MPI transfers are in flight.
-  if (!plan.local_slices.empty()) {
+  if (aliased_regions) {
+    enzo::mpi::SendRecvSlab local_all;
+    if (plan.total_local_elems > 0) {
+      local_all = enzo::mpi::SendRecvSlab::alloc_host(plan.total_local_elems * sizeof(Real));
+      Real *all_ptr = local_all.as<Real>();
+      for (const TransposeSlice &slice : plan.local_slices) {
+        PackTransposeSlice(FromRegion[slice.from_idx], slice, all_ptr + slice.slab_offset,
+                           TransposeOrder);
+      }
+    }
+    for (int i = 0; i < NumberOfFromRegions; ++i) {
+      delete[] FromRegion[i].Data;
+      FromRegion[i].Data = NULL;
+    }
+    if (plan.total_local_elems > 0) {
+      Real *all_ptr = local_all.as<Real>();
+      for (const TransposeSlice &slice : plan.local_slices) {
+        UnpackTransposeSlice(all_ptr + slice.slab_offset, slice, ToRegion[slice.to_idx],
+                             TransposeOrder);
+      }
+    }
+  } else if (!plan.local_slices.empty()) {
     enzo::mpi::SendRecvSlab local_tmp =
         enzo::mpi::SendRecvSlab::alloc_host(plan.max_local_slice_elems * sizeof(Real));
     Real *tmp_ptr = local_tmp.as<Real>();
@@ -493,9 +530,11 @@ int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *
   }
 #endif
 
-  for (int i = 0; i < NumberOfFromRegions; ++i) {
-    delete[] FromRegion[i].Data;
-    FromRegion[i].Data = NULL;
+  if (!aliased_regions) {
+    for (int i = 0; i < NumberOfFromRegions; ++i) {
+      delete[] FromRegion[i].Data;
+      FromRegion[i].Data = NULL;
+    }
   }
 
   if (UnigridTranspose == 1) {

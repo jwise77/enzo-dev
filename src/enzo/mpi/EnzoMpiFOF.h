@@ -184,8 +184,7 @@ inline std::size_t exchange_slab_halos([[maybe_unused]] const PartT *buf_to_left
                                        [[maybe_unused]] std::size_t n_to_right,
                                        [[maybe_unused]] PartT *recv_buf, std::size_t n_from_right,
                                        std::size_t n_from_left, [[maybe_unused]] int left_task,
-                                       [[maybe_unused]] int right_task,
-                                       [[maybe_unused]] int ntasks
+                                       [[maybe_unused]] int right_task, [[maybe_unused]] int ntasks
 #ifdef USE_MPI
                                        ,
                                        MPI_Comm comm = MPI_COMM_WORLD
@@ -408,8 +407,7 @@ inline void gather_catalogue_root(const GrDataT *local_groups, int ngroups,
 template <typename PartT, typename OnRootGroupFn>
 inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_nsubs,
                                       int *local_sublen, int *local_suboffset, PartT *local_pbuf,
-                                      const int *batch_group_lens,
-                                      OnRootGroupFn &&on_root_group
+                                      const int *batch_group_lens, OnRootGroupFn &&on_root_group
 #ifdef USE_MPI
                                       ,
                                       MPI_Comm comm = MPI_COMM_WORLD
@@ -444,8 +442,7 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
         MPI_Message msg = MPI_MESSAGE_NULL;
         MPI_Status status{};
         while (!flag) {
-          const int prc =
-              MPI_Improbe(task, Tag::kFofSubfindMeta, comm, &flag, &msg, &status);
+          const int prc = MPI_Improbe(task, Tag::kFofSubfindMeta, comm, &flag, &msg, &status);
           if (prc != MPI_SUCCESS) {
             abort_mpi(comm, "gather_subfind_batch_root::MPI_Improbe", prc);
           }
@@ -457,8 +454,7 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
         }
         meta_buf.resize(static_cast<std::size_t>(meta_count));
         MPI_Request meta_req = MPI_REQUEST_NULL;
-        const int mrc =
-            MPI_Imrecv(meta_buf.data(), meta_count, MPI_INT, &msg, &meta_req);
+        const int mrc = MPI_Imrecv(meta_buf.data(), meta_count, MPI_INT, &msg, &meta_req);
         if (mrc != MPI_SUCCESS) {
           abort_mpi(comm, "gather_subfind_batch_root::MPI_Imrecv", mrc);
         }
@@ -467,13 +463,11 @@ inline void gather_subfind_batch_root(int batch_tasks, int this_task, int local_
         waitall_checked(reqs, comm, "gather_subfind_batch_root::root_waitall");
 
         const int w_nsubs = std::max(0, meta_buf[0]);
-        if (static_cast<std::size_t>(meta_count) <
-            1u + 2u * static_cast<std::size_t>(w_nsubs)) {
+        if (static_cast<std::size_t>(meta_count) < 1u + 2u * static_cast<std::size_t>(w_nsubs)) {
           abort_mpi(comm, "gather_subfind_batch_root::truncated_meta", MPI_ERR_TRUNCATE);
         }
         worker_sublen.assign(meta_buf.begin() + 1, meta_buf.begin() + 1 + w_nsubs);
-        worker_suboffset.assign(meta_buf.begin() + 1 + w_nsubs,
-                                meta_buf.begin() + 1 + 2 * w_nsubs);
+        worker_suboffset.assign(meta_buf.begin() + 1 + w_nsubs, meta_buf.begin() + 1 + 2 * w_nsubs);
 
         on_root_group(task, w_nsubs, w_nsubs > 0 ? worker_sublen.data() : nullptr,
                       w_nsubs > 0 ? worker_suboffset.data() : nullptr,
@@ -540,8 +534,10 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
   if (ntasks <= 1) {
     if (this_task == 0) {
       auto emit = [&](const PartT &part) {
-        if (max_local_capacity > 0 && nlocal >= max_local_capacity) {
-          enzo::print(stderr, "enzo::mpi::fof::scatter_input_slabs_nbx: local capacity {} exceeded\n",
+        if (local_dest_zero_based == nullptr ||
+            (max_local_capacity > 0 && nlocal >= max_local_capacity)) {
+          enzo::print(stderr,
+                      "enzo::mpi::fof::scatter_input_slabs_nbx: local capacity {} exceeded\n",
                       max_local_capacity);
           std::abort();
         }
@@ -553,7 +549,7 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
   }
 
 #ifdef USE_MPI
-  const std::size_t chunk_cap = std::max<std::size_t>(1, slab_buf_size);
+  const std::size_t chunk_cap = std::clamp<std::size_t>(slab_buf_size, 1, kMaxChunkElems);
   ScopedDatatype<PartT> part_type(comm);
 
   if (this_task == 0) {
@@ -614,9 +610,9 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
       vec.clear();
       vec.reserve(chunk_cap);
 
-      const int src = MPI_Issend(slot_buf.data(), static_cast<int>(slot_buf.size()),
-                                 part_type.type, slab, Tag::kFofInputScatterNbx, comm,
-                                 &slot_reqs[static_cast<std::size_t>(slot)]);
+      const int src =
+          MPI_Issend(slot_buf.data(), static_cast<int>(slot_buf.size()), part_type.type, slab,
+                     Tag::kFofInputScatterNbx, comm, &slot_reqs[static_cast<std::size_t>(slot)]);
       if (src != MPI_SUCCESS) {
         abort_mpi(comm, "scatter_input_slabs_nbx::MPI_Issend", src);
       }
@@ -626,7 +622,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
     auto emit = [&](const PartT &part) {
       const int slab = compute_slab_index(static_cast<double>(part.Pos[0]), box_size, ntasks);
       if (slab == 0) {
-        if (max_local_capacity > 0 && nlocal >= max_local_capacity) {
+        if (local_dest_zero_based == nullptr ||
+            (max_local_capacity > 0 && nlocal >= max_local_capacity)) {
           abort_mpi(comm, "scatter_input_slabs_nbx::root_capacity_exceeded", MPI_ERR_TRUNCATE);
         }
         local_dest_zero_based[nlocal++] = part;
@@ -672,8 +669,7 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
     do {
       MPI_Message msg = MPI_MESSAGE_NULL;
       MPI_Status status{};
-      const int prc =
-          MPI_Improbe(0, Tag::kFofInputScatterNbx, comm, &flag, &msg, &status);
+      const int prc = MPI_Improbe(0, Tag::kFofInputScatterNbx, comm, &flag, &msg, &status);
       if (prc != MPI_SUCCESS) {
         abort_mpi(comm, "scatter_input_slabs_nbx::MPI_Improbe", prc);
       }
@@ -681,7 +677,8 @@ inline int scatter_input_slabs_nbx(PartT *local_dest_zero_based, int max_local_c
         int count = 0;
         MPI_Get_count(&status, part_type.type, &count);
         if (count > 0) {
-          if (max_local_capacity > 0 && nlocal + count > max_local_capacity) {
+          if (local_dest_zero_based == nullptr ||
+              (max_local_capacity > 0 && nlocal + count > max_local_capacity)) {
             abort_mpi(comm, "scatter_input_slabs_nbx::worker_capacity_exceeded", MPI_ERR_TRUNCATE);
           }
           const int mrc = MPI_Mrecv(local_dest_zero_based + nlocal, count, part_type.type, &msg,

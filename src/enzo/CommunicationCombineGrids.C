@@ -124,7 +124,10 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     for (int idx = 0; idx < n_old; ++idx) {
       grid *og = old_grids[static_cast<std::size_t>(idx)];
       if (og->ReturnProcessorNumber() == MyProcessorNumber &&
-          og->GetBoundaryTargetOldFieldHost(enzo::amr::BoundaryFieldTarget::Baryons, 0) == NULL) {
+          (og->GetBoundaryTargetOldFieldHost(enzo::amr::BoundaryFieldTarget::Baryons, 0) == NULL ||
+           (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE &&
+            (og->OldMagneticField[0] == NULL || og->OldMagneticField[1] == NULL ||
+             og->OldMagneticField[2] == NULL)))) {
         all_have_old = 0;
       }
     }

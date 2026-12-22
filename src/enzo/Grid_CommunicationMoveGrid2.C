@@ -53,10 +53,16 @@ int grid::CommunicationMoveGrid2(int ToProcessor, int MoveParticles) {
     if (MyProcessorNumber == ProcessorNumber && ProcessorNumber != ToProcessor &&
         (CommunicationDirection == COMMUNICATION_SEND ||
          CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
-      if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
-        this->DeleteAllFields();
-      else if (MoveParticles == TRUE)
+      if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice()) {
+        // Preserve ActiveParticles until RankActiveParticleTable NBX migration completes.
+        this->DeleteParticles();
+        if (EnabledActiveParticlesCount <= 0) {
+          this->DeleteActiveParticles();
+        }
         this->DeleteAllButParticles();
+      } else if (MoveParticles == TRUE) {
+        this->DeleteAllButParticles();
+      }
     }
 
   }  // ENDIF right processor

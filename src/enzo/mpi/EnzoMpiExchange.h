@@ -198,6 +198,31 @@ class ExchangeContext {
 #endif
   }
 
+  void chain_receives_in_post_order([[maybe_unused]] int start_slot = 0,
+                                    [[maybe_unused]] bool per_grid_one = false) noexcept {
+#ifdef USE_MPI
+    const int first = (start_slot > 0) ? start_slot : 0;
+    const int n = static_cast<int>(receives_.size());
+    int prev_global = -1;
+    for (int s = first; s < n; ++s) {
+      if (!per_grid_one) {
+        receives_[static_cast<std::size_t>(s)].meta.depends_on = prev_global;
+        prev_global = s;
+      } else {
+        int dep = -1;
+        const void *g1 = receives_[static_cast<std::size_t>(s)].meta.grid_one;
+        for (int p = s - 1; p >= first; --p) {
+          if (receives_[static_cast<std::size_t>(p)].meta.grid_one == g1) {
+            dep = p;
+            break;
+          }
+        }
+        receives_[static_cast<std::size_t>(s)].meta.depends_on = dep;
+      }
+    }
+#endif
+  }
+
  private:
 #ifdef USE_MPI
   struct PendingReceive {

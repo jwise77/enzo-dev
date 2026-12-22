@@ -898,7 +898,6 @@ set(ENZO_CORE_SOURCES
     TestOrbitInitialize.C
     TestStarParticleInitialize.C
     TracerParticleCreation.C
-    TransposeRegionOverlap.C
     tscint1d.F
     tscint2d.F
     tscint3d.F

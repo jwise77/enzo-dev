@@ -668,17 +668,31 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       if (SubGrids[m]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
         ENZO_FAIL("Error in grid->ReturnGridInfo.");
       }
+    }
 #ifdef USE_NEW_CPU_DISTRIBUTION
-      // Non-blocking 3-phase move when USE_NEW_CPU_DISTRIBUTION is enabled.
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    // Non-blocking 3-phase move across all partitioned tiles when USE_NEW_CPU_DISTRIBUTION is enabled.
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
-      CommunicationDirection = COMMUNICATION_SEND;
+    }
+    CommunicationDirection = COMMUNICATION_SEND;
+    for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
-      if (NumberOfProcessors > 1) {
-        CommunicationReceiveHandler();
+    }
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL) {
+        ENZO_FAIL("CommunicationReceiveHandler() error in CommunicationPartitionGrid.\n");
       }
-      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    }
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    if (EnabledActiveParticlesCount > 0 && NumberOfProcessors > 1) {
+      if (enzo::particles::RankActiveParticleTable::instance().migrate_standalone_grids(
+              SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
+        ENZO_FAIL("Error in RankActiveParticleTable::migrate_standalone_grids.\n");
+      }
+    }
 #endif
+    for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->SetProcessorNumber(TargetProcs[static_cast<std::size_t>(m)]);
     }
   }

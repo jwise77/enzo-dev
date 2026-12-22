@@ -53,6 +53,7 @@ void InvalidateStarCache() noexcept;
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankActiveParticleTable.h"
 #include "particles/RankParticleRebin.h"
@@ -805,6 +806,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
                     MetaData) == FAIL) {
               return FAIL;
             }
+          }
+          if (NumberOfProcessors > 1) {
+            enzo::mpi::ExchangeContext::global().chain_receives_in_post_order(0, true);
           }
           CommunicationDirection = COMMUNICATION_SEND;
           for (j = 0; j < subgrids; j++) {

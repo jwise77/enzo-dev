@@ -40,8 +40,10 @@ void loadpositions(char *fname, int files) {
   float mfs, sfr, mclouds;
 
   allocate_memory();
+  struct particle_data *local_p0 =
+      (P != NULL && (Nslab[ThisTask] + Nshadow[ThisTask]) > 0) ? &P[1] : NULL;
   Nlocal = enzo::mpi::fof::scatter_input_slabs_nbx<struct particle_data>(
-      &P[1], /*max_local_capacity=*/0, BoxSize, ThisTask, NTask, BUFSIZE, [&](auto &emit) {
+      local_p0, Nslab[ThisTask], BoxSize, ThisTask, NTask, BUFSIZE, [&](auto &emit) {
         for (i = 0; i < files; i++) {
           if (files > 1)
             enzo::format_to_buf(buf, "{}.{}", fname, i);
@@ -340,6 +342,7 @@ void loadpositions(char *fname, int files) {
               part.Energy = intenergy;
               part.Rho = rho;
               part.Mclouds = mclouds;
+              part.slab = enzo::mpi::fof::compute_slab_index(part.Pos[0], BoxSize, NTask);
 
               emit(part);
             }
@@ -463,7 +466,7 @@ void count_local_particles(char *fname, int files) {
         for (n = 0; n < header1.npart[k]; n++) {
           fread(&pos[0], sizeof(float), 3, fd);
 
-          slab = (pos[0] / BoxSize) * NTask;
+          slab = enzo::mpi::fof::compute_slab_index(static_cast<double>(pos[0]), BoxSize, NTask);
 
           Nslab[slab]++;
 

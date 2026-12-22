@@ -66,6 +66,7 @@
 #include "Star.h"
 #include "StarTypeDescriptors.h"
 #include "particles/RankActiveParticleTable.h"
+#include "communication.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarTable.h"
@@ -524,10 +525,41 @@ void TestRankActiveParticleGatherAndMigrate() {
       sub0.SetNumberOfActiveParticles(1);
       sub1.SetNumberOfActiveParticles(1);
       sub2.SetNumberOfActiveParticles(1);
+      int ftypes[1] = {Density};
+      int nbf_one = 1;
+      if (MyProcessorNumber == 0) {
+        sub0.AddFields(ftypes, 1);
+        sub1.AddFields(ftypes, 1);
+        sub2.AddFields(ftypes, 1);
+      } else {
+        sub0.SetNumberOfBaryonFields(nbf_one);
+        sub1.SetNumberOfBaryonFields(nbf_one);
+        sub2.SetNumberOfBaryonFields(nbf_one);
+      }
 
       grid *subgrids[3] = {&sub0, &sub1, &sub2};
       const int target_procs[3] = {0, 1, last_rank};
+
+      // Exercise the full production CommunicationPartitionGrid sequence:
+      // 3-phase CommunicationMoveGrid MUST NOT wipe ActiveParticles on the source
+      // rank before RankActiveParticleTable::migrate_standalone_grids runs.
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (int m = 0; m < 3; ++m) {
+        REQUIRE(subgrids[m]->CommunicationMoveGrid(target_procs[m]) == SUCCESS);
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (int m = 0; m < 3; ++m) {
+        REQUIRE(subgrids[m]->CommunicationMoveGrid(target_procs[m]) == SUCCESS);
+      }
+      REQUIRE(CommunicationReceiveHandler() == SUCCESS);
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
       REQUIRE(table.migrate_standalone_grids(subgrids, target_procs, 3) == SUCCESS);
+      for (int m = 0; m < 3; ++m) {
+        subgrids[m]->SetProcessorNumber(target_procs[m]);
+      }
 
       REQUIRE(sub0.ReturnNumberOfActiveParticles() == 1);
       REQUIRE(sub1.ReturnNumberOfActiveParticles() == 1);

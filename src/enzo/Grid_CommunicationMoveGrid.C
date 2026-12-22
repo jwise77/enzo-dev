@@ -74,10 +74,16 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
         (CommunicationDirection == COMMUNICATION_SEND ||
          CommunicationDirection == COMMUNICATION_SEND_RECEIVE)) {
       if (DeleteAllFields == TRUE) {
-        if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
-          this->DeleteAllFields();
-        else
+        if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice()) {
+          // Preserve ActiveParticles until RankActiveParticleTable NBX migration completes.
+          this->DeleteParticles();
+          if (EnabledActiveParticlesCount <= 0) {
+            this->DeleteActiveParticles();
+          }
           this->DeleteAllButParticles();
+        } else {
+          this->DeleteAllButParticles();
+        }
 #ifdef UNUSED
         if (MoveSubgridMarker == TRUE)
           delete[] SubgridMarker;

@@ -48,6 +48,7 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "mpi/EnzoMpiExchange.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
 
@@ -624,6 +625,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
       CommunicationDirection = COMMUNICATION_SEND;
 #ifdef BITWISE_IDENTICALITY
+      if (NumberOfProcessors > 1) {
+        enzo::mpi::ExchangeContext::global().chain_receives_in_post_order(0, false);
+      }
       if (NumberOfProcessors == 1) {
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           if (PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, When) ==
@@ -1266,6 +1270,11 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
                 MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
           }
         }  // ENDFOR grid1
+#ifdef BITWISE_IDENTICALITY
+        if (NumberOfProcessors > 1) {
+          enzo::mpi::ExchangeContext::global().chain_receives_in_post_order(0, false);
+        }
+#endif
 
 #ifdef FORCE_MSG_PROGRESS
         CommunicationBarrier();
