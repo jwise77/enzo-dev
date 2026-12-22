@@ -33,6 +33,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 void my_exit(int status);
 
 #ifdef PROTO /* Remove troublesome HDF PROTO declaration. */
@@ -621,6 +622,26 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       }
 
     }  // end: if (NumberOfBaryonFields == 0)
+
+    hid_t pmass_probe = h5_error;
+    H5E_BEGIN_TRY {
+      pmass_probe = H5Dopen(group_id, "particle_mass");
+    }
+    H5E_END_TRY
+    if (pmass_probe == h5_error) {
+      enzo::particles::RankParticleStore::instance().remember_grid_input_source(this, GridID,
+                                                                                procfilename);
+      if (group_id >= 0) {
+        H5Gclose(group_id);
+      }
+#ifndef SINGLE_HDF5_OPEN_ON_INPUT
+      if (file_id >= 0) {
+        H5Fclose(file_id);
+      }
+#endif
+      return SUCCESS;
+    }
+    H5Dclose(pmass_probe);
 
     /* Allocate room for particles. */
 

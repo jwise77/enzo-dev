@@ -35,9 +35,23 @@ int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr) {
 
   if (!AddParticleAttributes) {
     if (HierarchyFileInputFormat % 2 == 0) {
-      HDF5_ReadAttribute(Hfile_id, "NumberOfStarParticles", NumberOfStarParticles, log_fptr);
-      HDF5_ReadAttribute(Hfile_id, "NumberOfActiveParticles", NumberOfActiveParticles, log_fptr);
-      HDF5_ReadAttribute(Hfile_id, "NextActiveParticleID", NextActiveParticleID, log_fptr);
+      if (H5Aexists(Hfile_id, "NumberOfStarParticles") > 0) {
+        HDF5_ReadAttribute(Hfile_id, "NumberOfStarParticles", NumberOfStarParticles, log_fptr);
+      }
+      if (H5Aexists(Hfile_id, "NumberOfActiveParticles") > 0) {
+        HDF5_ReadAttribute(Hfile_id, "NumberOfActiveParticles", NumberOfActiveParticles, log_fptr);
+      }
+      if (H5Aexists(Hfile_id, "NextActiveParticleID") > 0) {
+        HDF5_ReadAttribute(Hfile_id, "NextActiveParticleID", NextActiveParticleID, log_fptr);
+      }
+      if (H5Aexists(Hfile_id, "NumberOfOtherParticles") > 0) {
+        HDF5_ReadAttribute(Hfile_id, "NumberOfOtherParticles", NumberOfOtherParticles, log_fptr);
+      } else {
+        NumberOfOtherParticles = 0;
+      }
+      if (H5Aexists(Hfile_id, "NextParticleID") > 0) {
+        HDF5_ReadAttribute(Hfile_id, "NextParticleID", NextParticleID, log_fptr);
+      }
     }
 
     if (HierarchyFileInputFormat == 1) {
@@ -48,17 +62,21 @@ int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr) {
         //      ENZO_FAIL("Error reading NumberOfActiveParticles.\n");
       }
       if (enzo::fscan_param_line(fptr, "NextActiveParticleID", NextActiveParticleID) != 1) {
-        //      ENZO_FAIL("Error reading NumberOfActiveParticles.\n");
+        //      ENZO_FAIL("Error reading NextActiveParticleID.\n");
       }
+      if (enzo::fscan_param_line(fptr, "NumberOfOtherParticles", NumberOfOtherParticles) != 1) {
+        NumberOfOtherParticles = 0;
+      }
+      (void)enzo::fscan_param_line(fptr, "NextParticleID", NextParticleID);
     }
 
   } else {
     NumberOfStarParticles = 0;
     NumberOfActiveParticles = 0;
     NextActiveParticleID = INT_UNDEFINED;
+    NextParticleID = INT_UNDEFINED;
+    NumberOfOtherParticles = 0;
   }
-
-  NumberOfOtherParticles = 0;
 
   return SUCCESS;
 }

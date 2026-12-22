@@ -322,7 +322,8 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   if (StarParticleCreation)
     StarFile = fopen("extract.stars", "wb");
   if (StarFile != NULL) {
-    if (fwrite((void *)&NumberOfStarParticles, sizeof(int), 1, StarFile) != 1)
+    const int nsp32 = static_cast<int>(NumberOfStarParticles);
+    if (fwrite((void *)&nsp32, sizeof(int), 1, StarFile) != 1)
       perror("error in fwrite1");
     int tempint = NumberOfParticleAttributes + 4;
     fwrite((void *)&tempint, sizeof(int), 1, StarFile);

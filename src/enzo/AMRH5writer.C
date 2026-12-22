@@ -562,7 +562,7 @@ herr_t AMRHDF5Writer::writeParticles2(
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_DOUBLE, 3, "delta", delta);
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_DOUBLE, 3, "origin", physicalOrigin);
     err |= writeArrayAttribute(gridGrp, H5T_NATIVE_LLONG, 3, "iorigin", integerOrigin);
-    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(), "NumberOfStarParticles",
+    err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<PINT>(), "NumberOfStarParticles",
                                 &NumberOfStarParticles);
     err |= writeScalarAttribute(gridGrp, enzo::hdf5_mem_type<int>(),
                                 "NumberOfStarParticlesOnProcOnLvlEntry",
@@ -863,7 +863,7 @@ herr_t AMRHDF5Writer::writeSeparateParticles(const int nPart, const int nAttribu
 
   if (alreadyopenedentry == FALSE) {
     partGrp = H5Gcreate(fileId_particle, partDataName, 0);
-    err |= writeScalarAttribute(partGrp, enzo::hdf5_mem_type<int>(), "NumberOfStarParticles",
+    err |= writeScalarAttribute(partGrp, enzo::hdf5_mem_type<PINT>(), "NumberOfStarParticles",
                                 &NumberOfStarParticles);
     err |=
         writeScalarAttribute(partGrp, enzo::hdf5_mem_type<int>(),

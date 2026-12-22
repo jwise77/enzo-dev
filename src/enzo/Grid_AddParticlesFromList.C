@@ -20,6 +20,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 
 int grid::AddParticlesFromList(ParticleEntry *List, const int &Size, int *AddedNewParticleNumber) {
   /* Return if this doesn't involve us. */
@@ -49,6 +50,22 @@ int grid::AddParticlesFromList(ParticleEntry *List, const int &Size, int *AddedN
   }
 
   if (!Count) {
+    delete[] NewIndex;
+    return SUCCESS;
+  }
+
+  if (this->IsStoreBackedParticleSlice()) {
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const Real inv_dx3 = Real(1) / pow(CellWidth[0][0], 3);
+    for (int j = 0; j < Count; j++) {
+      const ParticleEntry &pe = List[NewIndex[j]];
+      store.append_host_particle(this->GetStoreGridLevel(), this->GetParticleStoreLocalGridIdx(),
+                                 pe.Position, pe.Velocity, pe.Mass * inv_dx3, pe.Number, pe.Type,
+                                 pe.Attribute);
+    }
+    NewStarScanDirty = true;
+    StarParticlesDirty = true;
+    store.flush_mutations(this->GetStoreGridLevel());
     delete[] NewIndex;
     return SUCCESS;
   }

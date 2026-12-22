@@ -31,6 +31,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "EnzoDebugFlag.h"
+#include "particles/RankParticleStore.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
@@ -73,7 +74,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   /* Update the star particle counters. */
 
-  const int prev_nsp = NumberOfStarParticles;
+  const PINT prev_nsp = NumberOfStarParticles;
   const PINT prev_nop = NumberOfOtherParticles;
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
@@ -224,6 +225,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   DeleteStarList(AllStars);
   delete[] AddedFeedback;
+  enzo::particles::RankParticleStore::instance().flush_pending_device_mirrors();
 
   LCAPERF_STOP("StarParticleFinalize");
   return SUCCESS;

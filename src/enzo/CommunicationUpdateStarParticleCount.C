@@ -44,13 +44,16 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "particles/RankParticleStore.h"
 
 namespace {
 struct GridParticleDelta {
   std::int32_t grid_idx;
   std::int32_t new_np;
-  std::int32_t delta_star;
-  std::int32_t delta_other;
+  std::int32_t born_star;
+  std::int32_t born_other;
+  std::int32_t del_star;
+  std::int32_t del_other;
 };
 }  // namespace
 
@@ -58,49 +61,80 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
                                          int NumberOfGrids, int TotalStarParticleCountPrevious[]) {
   LCAPERF_START("UpdateStarParticleCount");
 
+  auto &store = enzo::particles::RankParticleStore::instance();
+  const PINT min_valid_next_id = std::max<PINT>(
+      {PINT(0),
+       std::max<PINT>(0, NumberOfStarParticles) + std::max<PINT>(0, NumberOfOtherParticles),
+       (NextActiveParticleID == INT_UNDEFINED) ? PINT(0) : NextActiveParticleID,
+       (MetaData != nullptr && MetaData->NumberOfParticles > 0) ? MetaData->NumberOfParticles
+                                                                : PINT(0)});
+  if (NextParticleID == INT_UNDEFINED || NextParticleID < min_valid_next_id) {
+    NextParticleID = min_valid_next_id;
+  }
+
   if (NumberOfProcessors == 1) {
+    PINT net_live_delta = 0;
     for (int g = 0; g < NumberOfGrids; g++) {
       grid *gd = Grids[g]->GridData;
+      int del_star = 0;
+      int del_other = 0;
+      store.consume_grid_deletion_deltas(gd, del_star, del_other);
+      if (del_star != 0 || del_other != 0) {
+        NumberOfStarParticles -= static_cast<PINT>(del_star);
+        NumberOfOtherParticles -= static_cast<PINT>(del_other);
+        net_live_delta -= static_cast<PINT>(del_star + del_other);
+      }
       const int cur_np = gd->ReturnNumberOfParticles();
       const int prev_np = gd->ReturnRecordedNumberOfParticles();
-      if (cur_np != prev_np ||
+      if (cur_np != prev_np || del_star != 0 || del_other != 0 ||
           gd->ReturnNumberOfStarParticles() != TotalStarParticleCountPrevious[g] ||
           gd->ReturnHasNewParticlesForIndex()) {
-        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+        const PINT before_id = NextParticleID;
+        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles, NextParticleID);
+        net_live_delta += (NextParticleID - before_id);
       }
+    }
+    if (MetaData != nullptr && net_live_delta != 0) {
+      MetaData->NumberOfParticles += net_live_delta;
     }
     LCAPERF_STOP("UpdateStarParticleCount");
     return SUCCESS;
   }
 
-  /* Collect only owned grids whose particle count, star count, or
-     new-particle index flag changed since RecordTotalStarParticleCount.
-     Count unindexed (ParticleNumber == INT_UNDEFINED) particles directly so
-     non-owners advance global ID high-water counters identically to owners
-     even when an already-indexed star changes type. */
+  /* Collect owned grids with births, deletions, or particle/star count shifts.
+     Births and deletions are tracked independently so simultaneous same-grid
+     births and deletions (cur_np == prev_np) never mask unindexed births. */
   std::vector<GridParticleDelta> local_deltas;
   for (int g = 0; g < NumberOfGrids; g++) {
     grid *gd = Grids[g]->GridData;
     if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
       continue;
     }
+    int del_star = 0;
+    int del_other = 0;
+    store.consume_grid_deletion_deltas(gd, del_star, del_other);
+
     const int cur_np = gd->ReturnNumberOfParticles();
     const int cur_nsp = gd->ReturnNumberOfStarParticles();
     const int prev_np = gd->ReturnRecordedNumberOfParticles();
     const int prev_nsp = TotalStarParticleCountPrevious[g];
-    if (cur_np != prev_np || cur_nsp != prev_nsp || gd->ReturnHasNewParticlesForIndex()) {
-      int delta_star = 0;
-      int delta_other = 0;
-      gd->CountUnindexedParticles(delta_star, delta_other);
-      if (cur_np != prev_np || delta_star != 0 || delta_other != 0) {
+    if (cur_np != prev_np || cur_nsp != prev_nsp || del_star != 0 || del_other != 0 ||
+        gd->ReturnHasNewParticlesForIndex()) {
+      int born_star = 0;
+      int born_other = 0;
+      gd->CountUnindexedParticles(born_star, born_other);
+      if (cur_np != prev_np || born_star != 0 || born_other != 0 || del_star != 0 ||
+          del_other != 0) {
         GridParticleDelta d{};
         d.grid_idx = static_cast<std::int32_t>(g);
         d.new_np = static_cast<std::int32_t>(cur_np);
-        d.delta_star = static_cast<std::int32_t>(delta_star);
-        d.delta_other = static_cast<std::int32_t>(delta_other);
+        d.born_star = static_cast<std::int32_t>(born_star);
+        d.born_other = static_cast<std::int32_t>(born_other);
+        d.del_star = static_cast<std::int32_t>(del_star);
+        d.del_other = static_cast<std::int32_t>(del_other);
         local_deltas.push_back(d);
       } else {
-        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles, NextParticleID);
       }
     }
   }
@@ -153,19 +187,35 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
               return a.grid_idx < b.grid_idx;
             });
 
+  PINT net_live_delta = 0;
   for (const GridParticleDelta &d : all_deltas) {
     grid *gd = Grids[d.grid_idx]->GridData;
+    NumberOfStarParticles -= static_cast<PINT>(d.del_star);
+    NumberOfOtherParticles -= static_cast<PINT>(d.del_other);
+    net_live_delta += static_cast<PINT>(d.born_star + d.born_other - d.del_star - d.del_other);
     if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
-      gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+      gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles, NextParticleID);
     } else {
-      NumberOfStarParticles += d.delta_star;
-      NumberOfOtherParticles += d.delta_other;
+      NumberOfStarParticles += static_cast<PINT>(d.born_star);
+      NumberOfOtherParticles += static_cast<PINT>(d.born_other);
+      NextParticleID += static_cast<PINT>(d.born_star + d.born_other);
       gd->SetNumberOfParticles(d.new_np);
     }
   }
+  if (MetaData != nullptr && net_live_delta != 0) {
+    MetaData->NumberOfParticles += net_live_delta;
+  }
 #else
+  PINT net_live_delta = 0;
   for (const GridParticleDelta &d : local_deltas) {
-    Grids[d.grid_idx]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+    NumberOfStarParticles -= static_cast<PINT>(d.del_star);
+    NumberOfOtherParticles -= static_cast<PINT>(d.del_other);
+    net_live_delta += static_cast<PINT>(d.born_star + d.born_other - d.del_star - d.del_other);
+    Grids[d.grid_idx]->GridData->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles,
+                                                     NextParticleID);
+  }
+  if (MetaData != nullptr && net_live_delta != 0) {
+    MetaData->NumberOfParticles += net_live_delta;
   }
 #endif /* USE_MPI */
 

@@ -171,6 +171,10 @@ class grid {
   std::size_t ParticleSlabBytes_;
   int ParticleSlabCapacity_;
   int ParticleSlabNumAttributes_;
+  int ParticleStoreLocalGridIdx_;
+  int ParticleSliceBegin_;
+  int ParticleSliceCount_;
+  int ParticleStoreLevel_;
   std::size_t ParticlePosOffsetBytes_[MAX_DIMENSION];
   std::size_t ParticleVelOffsetBytes_[MAX_DIMENSION];
   std::size_t ParticleMassOffsetBytes_;
@@ -1375,6 +1379,11 @@ gradient force to gravitational force for one-zone collapse test. */
   FLOAT GetGridLeftEdge(int Dimension) { return GridLeftEdge[Dimension]; }
   FLOAT GetGridRightEdge(int Dimension) { return GridRightEdge[Dimension]; }
   FLOAT GetCellWidth(int Dimension, int index) { return CellWidth[Dimension][index]; }
+  FLOAT GetCellWidthSafe(int Dimension) const noexcept {
+    return (Dimension >= 0 && Dimension < MAX_DIMENSION && CellWidth[Dimension] != NULL)
+               ? CellWidth[Dimension][0]
+               : FLOAT(0);
+  }
   FLOAT GetCellLeftEdge(int Dimension, int index) { return CellLeftEdge[Dimension][index]; }
 
   int PrepareBoundaryMassFluxFieldNumbers();
@@ -1635,6 +1644,9 @@ iveParticles;
 
   void SetParticlePointers(Real *Mass, PINT *Number, int *Type, FLOAT *Position[], Real *Velocity[],
                            Real *Attribute[]) {
+    if (IsStoreBackedParticleSlice()) {
+      this->DetachFromParticleStoreForStandaloneRebind();
+    }
     ParticleMass = Mass;
     ParticleNumber = Number;
     ParticleType = Type;
@@ -1656,7 +1668,7 @@ iveParticles;
   /* Particles: Set new star particle index. */
 
   void CountUnindexedParticles(int &NewStarCount, int &NewOtherCount);
-  void SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2);
+  void SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &NextID);
   void SetNewActiveParticleIndex(PINT &NumberCount);
 
   /* Particles: Set new star particle index. - Old version */
@@ -2580,7 +2592,20 @@ iveParticles;
                                         std::size_t &total_bytes) noexcept;
   void AdoptNewDeviceParticleSlab(int count, void *d_slab, std::size_t bytes);
   void AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size_t bytes);
+  bool IsStoreBackedParticleSlice() const noexcept { return ParticleStoreLocalGridIdx_ >= 0; }
+  int GetParticleStoreLocalGridIdx() const noexcept { return ParticleStoreLocalGridIdx_; }
+  int GetParticleSliceBegin() const noexcept { return ParticleSliceBegin_; }
+  int GetParticleSliceCount() const noexcept { return ParticleSliceCount_; }
+  int GetStoreGridLevel() const noexcept { return ParticleStoreLevel_; }
+  void SetStoreGridLevel(int lvl) noexcept { ParticleStoreLevel_ = lvl; }
+  void BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice_count, int rank,
+                              int nattr, FLOAT *pos[], Real *vel[], Real *mass, PINT *number,
+                              int *type, Real *attr[]) noexcept;
+  void UnbindParticleStoreSlice() noexcept;
+  void DetachFromParticleStoreForStandaloneRebind() noexcept;
   bool IsSlabOwnedParticlePtr(const void *ptr) const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return true;
     if (ptr == NULL || ParticleSlab_ == NULL)
       return false;
     const auto *bptr = static_cast<const std::uint8_t *>(ptr);
@@ -2607,11 +2632,21 @@ iveParticles;
   void StageBaryonSubsetToHost(const int *field_indices, int count);
   void CommitBaryonSubsetFromHost(const int *field_indices, int count);
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
+    if (idx == enzo::target::FieldGroupIndex::kParticles && IsStoreBackedParticleSlice()) {
+      this->MarkStoreParticlesHostDirty();
+      return;
+    }
     DeviceState_.mark_host_dirty(idx);
   }
   void MarkDeviceDirty(enzo::target::FieldGroupIndex idx) noexcept {
+    if (idx == enzo::target::FieldGroupIndex::kParticles && IsStoreBackedParticleSlice()) {
+      this->MarkStoreParticlesDeviceDirty();
+      return;
+    }
     DeviceState_.mark_device_dirty(idx);
   }
+  void MarkStoreParticlesHostDirty() noexcept;
+  void MarkStoreParticlesDeviceDirty() noexcept;
 
   int GetBaryonFieldStride() const noexcept { return BaryonFieldStride_; }
   int GetOldBaryonFieldStride() const noexcept { return OldBaryonFieldStride_; }
@@ -2680,35 +2715,53 @@ iveParticles;
       return NULL;
     return base + static_cast<std::size_t>(dim) * static_cast<std::size_t>(OldAccelFieldStride_);
   }
+  FLOAT *GetStoreDeviceParticlePosition(int dim) const noexcept;
+  Real *GetStoreDeviceParticleVelocity(int dim) const noexcept;
+  Real *GetStoreDeviceParticleMass() const noexcept;
+  PINT *GetStoreDeviceParticleNumber() const noexcept;
+  int *GetStoreDeviceParticleType() const noexcept;
+  Real *GetStoreDeviceParticleAttribute(int attr) const noexcept;
   std::uint8_t *GetDeviceParticleSlab() const noexcept {
     return static_cast<std::uint8_t *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticles));
   }
   FLOAT *GetDeviceParticlePosition(int dim) const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticlePosition(dim);
     std::uint8_t *base = GetDeviceParticleSlab();
     if (base == NULL || dim < 0 || dim >= GridRank)
       return NULL;
     return reinterpret_cast<FLOAT *>(base + ParticlePosOffsetBytes_[dim]);
   }
   Real *GetDeviceParticleVelocity(int dim) const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticleVelocity(dim);
     std::uint8_t *base = GetDeviceParticleSlab();
     if (base == NULL || dim < 0 || dim >= GridRank)
       return NULL;
     return reinterpret_cast<Real *>(base + ParticleVelOffsetBytes_[dim]);
   }
   Real *GetDeviceParticleMass() const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticleMass();
     std::uint8_t *base = GetDeviceParticleSlab();
     return (base != NULL) ? reinterpret_cast<Real *>(base + ParticleMassOffsetBytes_) : NULL;
   }
   PINT *GetDeviceParticleNumber() const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticleNumber();
     std::uint8_t *base = GetDeviceParticleSlab();
     return (base != NULL) ? reinterpret_cast<PINT *>(base + ParticleNumberOffsetBytes_) : NULL;
   }
   int *GetDeviceParticleType() const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticleType();
     std::uint8_t *base = GetDeviceParticleSlab();
     return (base != NULL) ? reinterpret_cast<int *>(base + ParticleTypeOffsetBytes_) : NULL;
   }
   Real *GetDeviceParticleAttribute(int attr) const noexcept {
+    if (IsStoreBackedParticleSlice())
+      return GetStoreDeviceParticleAttribute(attr);
     std::uint8_t *base = GetDeviceParticleSlab();
     if (base == NULL || attr < 0 || attr >= ParticleSlabNumAttributes_)
       return NULL;
@@ -3069,7 +3122,7 @@ iveParticles;
                              Real &metallicity3, Real &coldgas_mass, Real AvgVelocity[],
                              int feedback_flag);
 
-  int RemoveParticle(int ID, bool disable = false);
+  int RemoveParticle(PINT ID, bool disable = false);
 
   int RemoveActiveParticle(PINT ID, int NewProcessorNumber);
 

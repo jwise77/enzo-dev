@@ -22,6 +22,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 
 /* function prototypes */
 
@@ -64,6 +65,11 @@ void grid::SortParticlesByNumber() {
   delete[] DragList1;
   delete[] DragList2;
   delete[] DragList3;
+
+  if (this->IsStoreBackedParticleSlice()) {
+    enzo::particles::RankParticleStore::instance().refresh_special_slots_for_grid(
+        this->GetParticleStoreLocalGridIdx());
+  }
 
   return;
 }

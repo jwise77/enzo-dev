@@ -151,6 +151,10 @@ grid::grid() {
   ParticleSlabBytes_ = 0;
   ParticleSlabCapacity_ = 0;
   ParticleSlabNumAttributes_ = 0;
+  ParticleStoreLocalGridIdx_ = -1;
+  ParticleSliceBegin_ = 0;
+  ParticleSliceCount_ = 0;
+  ParticleStoreLevel_ = 0;
   for (i = 0; i < MAX_DIMENSION; i++) {
     ParticlePosOffsetBytes_[i] = 0;
     ParticleVelOffsetBytes_[i] = 0;

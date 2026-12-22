@@ -43,6 +43,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
+#include "particles/RankParticleStore.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -546,6 +547,11 @@ int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGri
 
   if (WriteStarParticleData(fptr, MetaData) == FAIL) {
     ENZO_FAIL("Error in WriteStarParticleData\n");
+  }
+
+  if (enzo::particles::RankParticleStore::instance().write_and_clear_deleted_particles(
+          name, MetaData) == FAIL) {
+    ENZO_FAIL("Error writing deleted_particles HDF5 archive\n");
   }
 
   // Output MBH particle data

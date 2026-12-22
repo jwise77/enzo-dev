@@ -33,6 +33,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "particles/RankParticleStore.h"
 
 Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
@@ -86,7 +87,9 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       if (ThisStar->Mergable(*OtherStar))
         if (ThisStar->Separation2(*OtherStar) <= rmerge2) {
           ThisStar->Merge(OtherStar);
-          OtherStar->MarkForDeletion();
+          OtherStar->MarkForDeletion(
+              ThisStar->ReturnID(),
+              static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedPreBirth));
           any_modified = true;
           //	  printf("Merging stars %" ISYM" and %" ISYM"\n", ThisStar->ReturnID(),
           //		 OtherStar->ReturnID());
@@ -120,11 +123,17 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
           if (OtherStar->Separation2(*ThisStar) < rmerge2) {
             // Delete the unborn one.
             if (ThisStar->IsUnborn()) {
-              ThisStar->MarkForDeletion();
+              ThisStar->MarkForDeletion(
+                  OtherStar->ReturnID(),
+                  static_cast<std::uint8_t>(
+                      enzo::particles::ParticleDeletionReason::kSuppressedBinaryCandidate));
               any_modified = true;
             }
             if (OtherStar->IsUnborn()) {
-              OtherStar->MarkForDeletion();
+              OtherStar->MarkForDeletion(
+                  ThisStar->ReturnID(),
+                  static_cast<std::uint8_t>(
+                      enzo::particles::ParticleDeletionReason::kSuppressedBinaryCandidate));
               any_modified = true;
             }
 

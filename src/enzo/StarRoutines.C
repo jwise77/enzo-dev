@@ -32,6 +32,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "particles/RankParticleStore.h"
 
 #define LIFETIME_IN_TDYN 12.0
 
@@ -58,6 +59,9 @@ Star::Star(void) {
       Metallicity = deltaZ = 0.0;
   FeedbackFlag = Identifier = level = GridID = type = naccretions = 0;
   AddedEmissivity = false;
+  MergedIntoID = -1;
+  OriginalTypeForLedger = 0;
+  DeletionReason = 0;
 }
 
 Star::Star(grid *_grid, int _id, int _level) {
@@ -86,6 +90,9 @@ Star::Star(grid *_grid, int _id, int _level) {
 
   GridID = _grid->ID;
   type = _grid->ParticleType[_id];
+  OriginalTypeForLedger = static_cast<int>(type);
+  MergedIntoID = -1;
+  DeletionReason = 0;
   Identifier = _grid->ParticleNumber[_id];
   Mass = FinalMass = (double)(_grid->ParticleMass[_id]);
   BirthTime = _grid->ParticleAttribute[0][_id];
@@ -133,6 +140,9 @@ Star::Star(StarBuffer *buffer, int n) {
   GridID = buffer[n].GridID;
   type = buffer[n].type;
   AddedEmissivity = buffer[n].AddedEmissivity;
+  MergedIntoID = -1;
+  OriginalTypeForLedger = static_cast<int>(buffer[n].type);
+  DeletionReason = 0;
   NextStar = NULL;
   PrevStar = NULL;
 }
@@ -173,6 +183,9 @@ Star::Star(StarBuffer buffer) {
   level = buffer.level;
   GridID = buffer.GridID;
   type = buffer.type;
+  MergedIntoID = -1;
+  OriginalTypeForLedger = static_cast<int>(buffer.type);
+  DeletionReason = 0;
   NextStar = NULL;
   PrevStar = NULL;
 }
@@ -222,6 +235,9 @@ void Star::operator=(Star a) {
   GridID = a.GridID;
   type = a.type;
   AddedEmissivity = a.AddedEmissivity;
+  MergedIntoID = a.MergedIntoID;
+  OriginalTypeForLedger = a.OriginalTypeForLedger;
+  DeletionReason = a.DeletionReason;
   if (accretion_rate != NULL)
     delete[] accretion_rate;
   if (accretion_time != NULL)
@@ -285,6 +301,9 @@ Star *Star::copy(void) {
   a->GridID = GridID;
   a->type = type;
   a->AddedEmissivity = AddedEmissivity;
+  a->MergedIntoID = MergedIntoID;
+  a->OriginalTypeForLedger = OriginalTypeForLedger;
+  a->DeletionReason = DeletionReason;
   if (naccretions > 0) {
     a->accretion_rate = new Real[naccretions];
     a->accretion_time = new FLOAT[naccretions];
@@ -410,6 +429,12 @@ void Star::UpdatePositionVelocity(void) {
   int i, dim;
   int _id = -1;
   if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
+    if (CurrentGrid->IsStoreBackedParticleSlice() &&
+        enzo::particles::RankParticleStore::instance().read_special_kinematics(
+            Identifier, CurrentGrid, pos, vel)) {
+      LCAPERF_STOP("star_UpdatePositionVelocity");
+      return;
+    }
     CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)

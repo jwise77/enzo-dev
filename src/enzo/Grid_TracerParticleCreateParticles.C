@@ -34,6 +34,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 
 int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLOAT Spacing,
                                         PINT &TotalParticleCount) {
@@ -76,6 +77,46 @@ int grid::TracerParticleCreateParticles(FLOAT LeftEdge[], FLOAT RightEdge[], FLO
 	    GridRightEdge[0], GridRightEdge[1], GridRightEdge[2]);
   }  // if (ProcessorNumber == MyProcessorNumber)
   */
+
+  if (ProcessorNumber == MyProcessorNumber && this->IsStoreBackedParticleSlice()) {
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const int base_np = NumberOfParticles;
+    count = 0;
+    FLOAT pos[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+    const Real zero_vel[MAX_DIMENSION] = {Real(0), Real(0), Real(0)};
+    Real undef_attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    for (int atr = 0; atr < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; atr++) {
+      undef_attr[atr] = FLOAT_UNDEFINED;
+    }
+    for (k = 0; k < Dims[2]; k++) {
+      pos[2] = (GridRank > 2) ? (LeftEdge[2] + Spacing * (0.5 + k)) : FLOAT(0);
+      if (((GridLeftEdge[2] < pos[2]) && (pos[2] <= GridRightEdge[2])) || GridRank < 3) {
+        for (j = 0; j < Dims[1]; j++) {
+          pos[1] = (GridRank > 1) ? (LeftEdge[1] + Spacing * (0.5 + j)) : FLOAT(0);
+          if (((GridLeftEdge[1] < pos[1]) && (pos[1] <= GridRightEdge[1])) || GridRank < 2) {
+            for (i = 0; i < Dims[0]; i++) {
+              pos[0] = LeftEdge[0] + Spacing * (0.5 + i);
+              if ((GridLeftEdge[0] < pos[0]) && (pos[0] < GridRightEdge[0])) {
+                const PINT tid = (ParallelRootGridIO == FALSE)
+                                     ? static_cast<PINT>(TotalParticleCount + count)
+                                     : static_cast<PINT>(base_np + count);
+                store.append_host_particle(this->GetStoreGridLevel(),
+                                           this->GetParticleStoreLocalGridIdx(), pos, zero_vel,
+                                           Real(1.0e-10), tid, PARTICLE_TYPE_TRACER, undef_attr);
+                count++;
+              }
+            }
+          }
+        }
+      }
+    }
+    if (ParallelRootGridIO == FALSE) {
+      TotalParticleCount += NumberOfTracerParticles;
+    }
+    store.flush_mutations(this->GetStoreGridLevel());
+    this->TracerParticleSetVelocity();
+    return SUCCESS;
+  }
 
   if (ProcessorNumber == MyProcessorNumber) {
     if (enzo::target::gpu_active() && NumberOfParticles > 0) {

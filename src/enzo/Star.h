@@ -45,6 +45,9 @@ class Star {
   star_type type;
   Real accreted_angmom[MAX_DIMENSION];  // used for MBH_JETS feedback
   double NotEjectedMass;                // Msun, used for MBH_JETS feedback
+  PINT MergedIntoID;
+  int OriginalTypeForLedger;
+  std::uint8_t DeletionReason;
 
   friend class grid;
 
@@ -87,7 +90,20 @@ class Star {
   grid *ReturnCurrentGrid(void) { return CurrentGrid; };
   void AssignCurrentGrid(grid *a) { this->CurrentGrid = a; };
   bool MarkedToDelete(void) { return type == TO_DELETE; };
-  void MarkForDeletion(void) { type = TO_DELETE; };
+  void MarkForDeletion(PINT merged_into_id = -1, std::uint8_t reason = 8) {
+    if (type != TO_DELETE) {
+      OriginalTypeForLedger = static_cast<int>(type);
+    }
+    MergedIntoID = merged_into_id;
+    DeletionReason = reason;
+    type = TO_DELETE;
+  };
+  PINT ReturnMergedIntoID(void) const noexcept { return MergedIntoID; }
+  int ReturnOriginalTypeForLedger(void) const noexcept {
+    return (type == TO_DELETE) ? OriginalTypeForLedger : static_cast<int>(type);
+  }
+  std::uint8_t ReturnDeletionReason(void) const noexcept { return DeletionReason; }
+  void SetDeletionReason(std::uint8_t reason) noexcept { DeletionReason = reason; }
   void AddMass(double dM) { Mass += dM; };
   bool HasAccretion(void) { return (DeltaMass > 0); };
   void ResetAccretion(void) { DeltaMass = 0.0; };

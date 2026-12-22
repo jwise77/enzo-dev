@@ -22,6 +22,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "StarTypeDescriptors.h"
+#include "particles/RankParticleStore.h"
 
 #define NO_DEATH 0
 #define KILL_STAR 1
@@ -42,17 +43,18 @@ int Star::HitEndpoint(FLOAT Time) {
       // If a Pop III star is going supernova, only kill it after it has
       // applied its feedback sphere
       if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE)) {
-        // Needs to be non-zero (multiply by a small number to retain
-        // memory of mass)
         if (this->FeedbackFlag == DEATH) {
-          this->Mass *= tiny_number;
-
           // Set lifetime so the time of death is exactly now.
           this->LifeTime = Time - this->BirthTime;
-
-          //this->FeedbackFlag = NO_FEEDBACK;
-          result = KILL_STAR;
-          //result = NO_DEATH;
+          if (StarParticleTrueDeletion == TRUE && PopIIISupernovaMustRefine == FALSE) {
+            this->SetDeletionReason(static_cast<std::uint8_t>(
+                enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
+            result = KILL_ALL;
+          } else {
+            // Legacy non-zero zombie retention mode (StarParticleTrueDeletion == 0).
+            this->Mass *= tiny_number;
+            result = KILL_STAR;
+          }
         } else {
           result = NO_DEATH;
         }

@@ -27,6 +27,7 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
+#include "particles/RankParticleStore.h"
 
 #define NO_DEBUG
 
@@ -84,6 +85,7 @@ int ActiveParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
                                                    ActiveParticleID);
   }
 
+  enzo::particles::RankParticleStore::instance().flush_pending_device_mirrors();
   LCAPERF_STOP("ActiveParticleFinalize");
   return SUCCESS;
 }

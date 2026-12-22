@@ -21,12 +21,11 @@
 #include "LevelHierarchy.h"
 #include "EnzoPhysConstants.h"
 #include "ActiveParticle.h"
+#include "particles/RankParticleStore.h"
 
 void ActiveParticleType::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
-
-  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   const double Msun = enzo::phys::SolarMass;
   int i, dim, place = -1;
@@ -38,6 +37,17 @@ void ActiveParticleType::MirrorToParticle(void) {
 
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
   MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / Msun);
+  const Real new_mass = (Real)(this->Mass) / MassConversion;
+  const Real attrs[3] = {this->BirthTime, this->DynamicalTime, this->Metallicity};
+
+  if (CurrentGrid->IsStoreBackedParticleSlice()) {
+    if (enzo::particles::RankParticleStore::instance().mirror_update_special(
+            this->Identifier, CurrentGrid, this->pos, this->vel, new_mass, this->type, attrs)) {
+      return;
+    }
+  }
+
+  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   // Find where this star particle is stored in main arrays
   for (i = 0; i < CurrentGrid->NumberOfParticles; i++)

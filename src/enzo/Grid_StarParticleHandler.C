@@ -203,7 +203,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
                 FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
                 Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
                 Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
-                Real *gamma, Real *mu, int *nproc, int *nstar);
+                Real *gamma, Real *mu, int *nproc, PINT *nstar);
 
 int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v,
                 Real *w, Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t,
@@ -214,7 +214,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
                 FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
                 Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
                 Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
-                Real *gamma, Real *mu, int *nproc, int *nstar);
+                Real *gamma, Real *mu, int *nproc, PINT *nstar);
 
 extern "C" void FORTRAN_NAME(star_maker_ssn)(
     int *nx, int *ny, int *nz, Real *d, Real *dm, Real *temp, Real *u, Real *v, Real *w, Real *dt,

@@ -705,7 +705,10 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
 
   hid_t ParticleGroupID = h5_error;
 
-  if (NumberOfParticles > 0) {
+  if (NumberOfParticles > 0 && ParticleIOFormat == 0) {
+    if (MyProcessorNumber == ProcessorNumber) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    }
     /* Sort particles according to their identifier. */
 
     if (OutputParticleTypeGrouping)

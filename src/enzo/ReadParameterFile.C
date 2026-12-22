@@ -136,6 +136,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "WriteGhostZones", WriteGhostZones);
     ret += enzo::read_param(line, "ReadGhostZones", ReadGhostZones);
     ret += enzo::read_param(line, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
+    ret += enzo::read_param(line, "ParticleIOFormat", ParticleIOFormat);
+    ret += enzo::read_param(line, "StarParticleTrueDeletion", StarParticleTrueDeletion);
+    ret += enzo::read_param(line, "StarOverlapMode", StarOverlapMode);
     ret +=
         enzo::read_param(line, "TimeLastTracerParticleDump", MetaData.TimeLastTracerParticleDump);
     ret += enzo::read_param(line, "dtTracerParticleDump", MetaData.dtTracerParticleDump);

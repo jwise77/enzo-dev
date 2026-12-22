@@ -26,10 +26,14 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "particles/RankParticleStore.h"
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
 int Star::DisableParticle(LevelHierarchyEntry *LevelArray[]) {
+  if (StarParticleTrueDeletion == TRUE) {
+    return this->DeleteParticle(LevelArray);
+  }
   int i, NumberOfGrids, changedGrid = INT_UNDEFINED, found = FALSE;
   HierarchyEntry **Grids;
 

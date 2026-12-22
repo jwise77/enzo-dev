@@ -30,10 +30,84 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
+#include "particles/RankParticleStore.h"
 
 int grid::MoveAllParticles(int NumberOfGrids, grid *FromGrid[]) {
   if (NumberOfGrids < 1) {
     ENZO_VFAIL("NumberOfGrids({}) must be > 0.\n", NumberOfGrids)
+  }
+
+  /* Store-backed fast path for mid-step temporary-grid particle births/splits
+     (e.g. Grid_StarParticleHandler, Grid_ParticleSplitter). */
+  if (this->IsStoreBackedParticleSlice() && MyProcessorNumber == ProcessorNumber) {
+    int subgrid_particles = 0;
+    int subgrid_aps = 0;
+    for (int g = 0; g < NumberOfGrids; g++) {
+      if (MyProcessorNumber == FromGrid[g]->ProcessorNumber) {
+        subgrid_particles += FromGrid[g]->NumberOfParticles;
+        subgrid_aps += FromGrid[g]->NumberOfActiveParticles;
+      }
+    }
+    if (subgrid_particles + subgrid_aps == 0) {
+      return SUCCESS;
+    }
+
+    Real ref_factors[MAX_DIMENSION];
+    this->ComputeRefinementFactorsFloat(FromGrid[0], ref_factors);
+    Real mass_decrease = 1.0;
+    for (int d = 0; d < GridRank; d++) {
+      mass_decrease *= ref_factors[d];
+    }
+    mass_decrease = 1.0 / mass_decrease;
+
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const int store_lvl = this->GetStoreGridLevel();
+    const int store_gidx = this->GetParticleStoreLocalGridIdx();
+
+    for (int g = 0; g < NumberOfGrids; g++) {
+      grid *fg = FromGrid[g];
+      if (MyProcessorNumber != fg->ProcessorNumber) {
+        continue;
+      }
+      if (fg->NumberOfParticles > 0) {
+        fg->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+        for (int i = 0; i < fg->NumberOfParticles; i++) {
+          Coord ppos[3] = {Coord(0), Coord(0), Coord(0)};
+          Real pvel[3] = {Real(0), Real(0), Real(0)};
+          Real pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {Real(0)};
+          for (int d = 0; d < GridRank; d++) {
+            ppos[d] = fg->ParticlePosition[d][i];
+            pvel[d] = fg->ParticleVelocity[d][i];
+          }
+          for (int a = 0; a < NumberOfParticleAttributes; a++) {
+            pattr[a] = (fg->ParticleAttribute[a] != NULL) ? fg->ParticleAttribute[a][i] : Real(0);
+          }
+          store.append_host_particle(store_lvl, store_gidx, ppos, pvel,
+                                     fg->ParticleMass[i] * mass_decrease, fg->ParticleNumber[i],
+                                     fg->ParticleType[i], pattr);
+        }
+        fg->NumberOfParticles = 0;
+        fg->DeleteParticles();
+      }
+      if (fg->NumberOfActiveParticles > 0) {
+        ActiveParticleList<ActiveParticleType> move_ap(fg->NumberOfActiveParticles);
+        const int dlevel = enzo::nint(logf(ref_factors[0]) / logf(RefineBy));
+        for (int i = 0; i < fg->NumberOfActiveParticles; i++) {
+          fg->ActiveParticles[i]->AdjustMassByFactor(mass_decrease);
+          fg->ActiveParticles[i]->ReduceLevel(dlevel);
+          fg->ActiveParticles[i]->AssignCurrentGrid(this);
+          fg->ActiveParticles[i]->SetGridID(this->ID);
+          move_ap.copy_and_insert(*(fg->ActiveParticles[i]));
+        }
+        fg->DeleteActiveParticles();
+        this->AddActiveParticles(move_ap, 0, move_ap.size());
+      }
+    }
+
+    NewStarScanDirty = true;
+    StarParticlesDirty = true;
+    store.flush_mutations(store_lvl);
+    return SUCCESS;
   }
 
   /* Determine total number of local particles. */

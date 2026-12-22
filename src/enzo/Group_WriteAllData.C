@@ -49,6 +49,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
+#include "particles/RankParticleStore.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
 #endif
@@ -790,6 +791,13 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                                file_id, CheckpointDump) == FAIL)
     ENZO_FAIL("Error in Group_WriteDataHierarchy");
 
+  if (ParticleIOFormat == 1) {
+    if (enzo::particles::RankParticleStore::instance().write_rank_particles_hdf5(
+            static_cast<std::int64_t>(file_id), TempTopGrid) == FAIL) {
+      ENZO_FAIL("Error writing /RankParticles in Group_WriteAllData");
+    }
+  }
+
   hid_t metadata_group = H5Gcreate(file_id, "Metadata", 0);
   if (metadata_group == h5_error)
     ENZO_FAIL("Error writing metadata!");
@@ -885,6 +893,10 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 
   if (WriteStarParticleData(fptr, MetaData) == FAIL)
     ENZO_FAIL("Error in WriteStarParticleData");
+
+  if (enzo::particles::RankParticleStore::instance().write_and_clear_deleted_particles(
+          name, MetaData) == FAIL)
+    ENZO_FAIL("Error writing deleted_particles HDF5 archive");
 
   // Output MBH particle data
 

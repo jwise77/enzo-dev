@@ -37,6 +37,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 #include "ActiveParticle.h"
 
 void my_exit(int status);
@@ -457,94 +458,108 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     }  // end: if (group_id < 0)
 
-    /* Allocate room for particles. */
-
-    this->AllocateNewParticles(NumberOfParticles);
-
-    TempIntArray[0] = NumberOfParticles;
-
-    FLOAT *temp = new FLOAT[NumberOfParticles];
-
-    /* Read ParticlePosition (use temporary buffer). */
-
-    for (int dim = 0; dim < GridRank; dim++) {
-      this->read_dataset(1, TempIntArray, ParticlePositionLabel[dim], group_id,
-                         enzo::hdf5_mem_type<Coord>(), (void *)ParticlePosition[dim], FALSE);
-    }
-
-    /* Read ParticleVelocity. */
-
-    for (int dim = 0; dim < GridRank; dim++) {
-      this->read_dataset(1, TempIntArray, ParticleVelocityLabel[dim], group_id,
-                         enzo::hdf5_mem_type<Real>(), (void *)ParticleVelocity[dim], FALSE);
-    }
-
-    this->read_dataset(1, TempIntArray, "particle_mass", group_id, enzo::hdf5_mem_type<Real>(),
-                       (void *)ParticleMass, FALSE);
-
-    /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
-
-    this->read_dataset(1, TempIntArray, "particle_index", group_id, enzo::hdf5_mem_type<PINT>(),
-                       (void *)ParticleNumber, FALSE);
-
-    // Read ParticleType if present
-
+    hid_t pmass_probe = h5_error;
     H5E_BEGIN_TRY {
-      dset_id = H5Dopen(group_id, "particle_type");
+      pmass_probe = H5Dopen(group_id, "particle_mass");
     }
     H5E_END_TRY
 
-    if (ParticleTypeInFile == TRUE && dset_id != h5_error) {
-      H5Dclose(dset_id);
+    if (pmass_probe == h5_error) {
+      // ParticleIOFormat == 1 dump: particle channels live in /RankParticles of procfilename.
+      enzo::particles::RankParticleStore::instance().remember_grid_input_source(this, GridID,
+                                                                                procfilename);
+    } else {
+      H5Dclose(pmass_probe);
 
-      /* Read ParticleType into temporary buffer and Copy to ParticleType. */
-      this->read_dataset(1, TempIntArray, "particle_type", group_id, enzo::hdf5_mem_type<int>(),
-                         (void *)ParticleType, FALSE);
+      /* Allocate room for particles. */
 
-      int abs_type;
-      for (i = 0; i < NumberOfParticles; i++) {
-        abs_type = enzo::abs(ParticleType[i]);
-        if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
-          ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
-        }
+      this->AllocateNewParticles(NumberOfParticles);
+
+      TempIntArray[0] = NumberOfParticles;
+
+      FLOAT *temp = new FLOAT[NumberOfParticles];
+
+      /* Read ParticlePosition (use temporary buffer). */
+
+      for (int dim = 0; dim < GridRank; dim++) {
+        this->read_dataset(1, TempIntArray, ParticlePositionLabel[dim], group_id,
+                           enzo::hdf5_mem_type<Coord>(), (void *)ParticlePosition[dim], FALSE);
       }
 
-    } else {
-      /* Otherwise create the type. */
+      /* Read ParticleVelocity. */
 
-      for (i = 0; i < NumberOfParticles; i++)
-        ParticleType[i] = ReturnParticleType(i);
-    }
+      for (int dim = 0; dim < GridRank; dim++) {
+        this->read_dataset(1, TempIntArray, ParticleVelocityLabel[dim], group_id,
+                           enzo::hdf5_mem_type<Real>(), (void *)ParticleVelocity[dim], FALSE);
+      }
 
-    /* Read ParticleAttributes. */
-    if (AddParticleAttributes) {
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        if (ParticleAttribute[j] == NULL)
-          ParticleAttribute[j] = new Real[NumberOfParticles];
+      this->read_dataset(1, TempIntArray, "particle_mass", group_id, enzo::hdf5_mem_type<Real>(),
+                         (void *)ParticleMass, FALSE);
+
+      /* Read ParticleNumber into temporary buffer and Copy to ParticleNumber. */
+
+      this->read_dataset(1, TempIntArray, "particle_index", group_id, enzo::hdf5_mem_type<PINT>(),
+                         (void *)ParticleNumber, FALSE);
+
+      // Read ParticleType if present
+
+      H5E_BEGIN_TRY {
+        dset_id = H5Dopen(group_id, "particle_type");
+      }
+      H5E_END_TRY
+
+      if (ParticleTypeInFile == TRUE && dset_id != h5_error) {
+        H5Dclose(dset_id);
+
+        /* Read ParticleType into temporary buffer and Copy to ParticleType. */
+        this->read_dataset(1, TempIntArray, "particle_type", group_id, enzo::hdf5_mem_type<int>(),
+                           (void *)ParticleType, FALSE);
+
+        int abs_type;
+        for (i = 0; i < NumberOfParticles; i++) {
+          abs_type = enzo::abs(ParticleType[i]);
+          if (abs_type < PARTICLE_TYPE_GAS || abs_type > NUM_PARTICLE_TYPES - 1) {
+            ENZO_VFAIL("file: {}: particle {} has unknown type {}\n", name, i, ParticleType[i])
+          }
+        }
+
+      } else {
+        /* Otherwise create the type. */
+
         for (i = 0; i < NumberOfParticles; i++)
-          ParticleAttribute[j][i] = 0;
+          ParticleType[i] = ReturnParticleType(i);
       }
-    } else {
-      for (j = 0; j < NumberOfParticleAttributes; j++) {
-        H5E_BEGIN_TRY {
-          dset_id = H5Dopen(group_id, ParticleAttributeLabel[j]);
-        }
-        H5E_END_TRY;
 
-        if (dset_id != h5_error) {
-          H5Dclose(dset_id);
-          this->read_dataset(1, TempIntArray, ParticleAttributeLabel[j], group_id,
-                             enzo::hdf5_mem_type<Real>(), (void *)ParticleAttribute[j], FALSE);
-        } else {
+      /* Read ParticleAttributes. */
+      if (AddParticleAttributes) {
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
           if (ParticleAttribute[j] == NULL)
             ParticleAttribute[j] = new Real[NumberOfParticles];
           for (i = 0; i < NumberOfParticles; i++)
             ParticleAttribute[j][i] = 0;
         }
-      }
-    }  // ENDELSE add particle attributes
+      } else {
+        for (j = 0; j < NumberOfParticleAttributes; j++) {
+          H5E_BEGIN_TRY {
+            dset_id = H5Dopen(group_id, ParticleAttributeLabel[j]);
+          }
+          H5E_END_TRY;
 
-    delete[] temp;
+          if (dset_id != h5_error) {
+            H5Dclose(dset_id);
+            this->read_dataset(1, TempIntArray, ParticleAttributeLabel[j], group_id,
+                               enzo::hdf5_mem_type<Real>(), (void *)ParticleAttribute[j], FALSE);
+          } else {
+            if (ParticleAttribute[j] == NULL)
+              ParticleAttribute[j] = new Real[NumberOfParticles];
+            for (i = 0; i < NumberOfParticles; i++)
+              ParticleAttribute[j][i] = 0;
+          }
+        }
+      }  // ENDELSE add particle attributes
+
+      delete[] temp;
+    }
 
   }  // end: if (NumberOfParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
 

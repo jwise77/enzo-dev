@@ -32,12 +32,31 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 
 int grid::CleanUpMovedParticles() {
   /* If there are no particles to clean up, we're done. */
 
   if (NumberOfParticles == 0)
     return SUCCESS;
+
+  if (this->IsStoreBackedParticleSlice() && ProcessorNumber == MyProcessorNumber) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const int slice_begin = this->GetParticleSliceBegin();
+    bool any_deleted = false;
+    for (int i = 0; i < NumberOfParticles; i++) {
+      if (ParticleType[i] == enzo::particles::kDeletedParticleType ||
+          ParticleMass[i] == FLOAT_UNDEFINED || ParticleMass[i] < Real(0)) {
+        store.mark_deleted_slot(slice_begin + i, nullptr, false);
+        any_deleted = true;
+      }
+    }
+    if (any_deleted) {
+      store.flush_mutations(this->GetStoreGridLevel());
+    }
+    return SUCCESS;
+  }
 
 #ifdef _OPENMP
   const bool in_host_omp = (omp_in_parallel() != 0);

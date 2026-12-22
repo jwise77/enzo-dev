@@ -40,6 +40,7 @@ int WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
     enzo::print(fptr, "NumberOfActiveParticles    = {}\n", NumberOfActiveParticles);
     enzo::print(fptr, "NextActiveParticleID       = {}\n", NextActiveParticleID);
     enzo::print(fptr, "NumberOfOtherParticles     = {}\n", NumberOfOtherParticles);
+    enzo::print(fptr, "NextParticleID             = {}\n", NextParticleID);
 
     /* mqk 12/04/2010: moved MBH particle data output to
        (Group_)WriteAllData, since this routine is not called when

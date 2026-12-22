@@ -23,12 +23,32 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "particles/RankParticleStore.h"
 
-int grid::RemoveParticle(int ID, bool disable) {
+int grid::RemoveParticle(PINT ID, bool disable) {
   int i, found = FALSE;
 
   if (MyProcessorNumber != ProcessorNumber)
     return found;
+
+  if (this->IsStoreBackedParticleSlice()) {
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const int slice_begin = this->GetParticleSliceBegin();
+    const int slice_end = slice_begin + NumberOfParticles;
+    int global_slot = store.find_special_slot(ID);
+    if (global_slot >= slice_begin && global_slot < slice_end) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+      const int local_i = global_slot - slice_begin;
+      if (disable) {
+        ParticleType[local_i] = PARTICLE_TYPE_DARK_MATTER;
+        ParticleMass[local_i] = tiny_number;
+        store.unregister_special_id(ID);
+      } else {
+        store.mark_deleted_slot(global_slot, nullptr, false);
+      }
+      return TRUE;
+    }
+  }
 
   if (NumberOfParticles > 0)
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
@@ -38,8 +58,15 @@ int grid::RemoveParticle(int ID, bool disable) {
       if (disable) {
         ParticleType[i] = PARTICLE_TYPE_DARK_MATTER;
         ParticleMass[i] = tiny_number;
-      } else
+        if (this->IsStoreBackedParticleSlice()) {
+          enzo::particles::RankParticleStore::instance().unregister_special_id(ID);
+        }
+      } else if (this->IsStoreBackedParticleSlice()) {
+        enzo::particles::RankParticleStore::instance().mark_deleted_slot(
+            this->GetParticleSliceBegin() + i, nullptr, false);
+      } else {
         ParticleMass[i] = FLOAT_UNDEFINED;
+      }
       found = TRUE;
       break;
     }

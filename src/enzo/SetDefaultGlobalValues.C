@@ -1044,7 +1044,22 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   EnabledActiveParticlesCount = 0;
   UnfulfilledStarFormationMass = 0;
   NextActiveParticleID = INT_UNDEFINED;
+  NextParticleID = INT_UNDEFINED;
+  NumberOfStarParticles = 0;
+  NumberOfOtherParticles = 0;
+  NumberOfDeletedParticles = 0;
   NumberOfActiveParticles = 0;
+  StarParticleTrueDeletion = TRUE;
+  if (const char *env_del = std::getenv("ENZO_STAR_TRUE_DELETION")) {
+    StarParticleTrueDeletion = (std::atoi(env_del) != 0) ? TRUE : FALSE;
+  }
+  StarOverlapMode = 0;
+  if (const char *env_ov = std::getenv("ENZO_STAR_LEGACY_OVERLAP")) {
+    if (std::atoi(env_ov) != 0) {
+      StarOverlapMode = 1;
+    }
+  }
+  ParticleIOFormat = 0;
   ActiveParticleDensityThreshold = 1e8;  //in cm^-3
   //SmartStar Feedback modes
   SmartStarAccretion = 8;

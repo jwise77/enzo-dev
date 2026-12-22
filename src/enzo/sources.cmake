@@ -1032,6 +1032,8 @@ set(ENZO_CORE_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
+    particles/RankParticleStore.C
+    particles/RankParticleDeviceOps.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C
@@ -1206,6 +1208,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     rk/Grid_NonIdealMHD_Device.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
+    particles/RankParticleDeviceOps.C
 )
 
 if (ENZO_TRANSFER)

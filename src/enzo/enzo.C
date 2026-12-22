@@ -59,6 +59,7 @@
 #endif
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
+#include "particles/RankParticleStore.h"
 #ifdef USE_PYTHON
 int InitializePythonInterface(int argc, char **argv);
 int FinalizePythonInterface();
@@ -486,6 +487,11 @@ int MAIN_NAME(int argc, char *argv[]) {
     AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
     SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
                                  MetaData.RightFaceBoundaryCondition);
+    enzo::particles::RankParticleStore::instance().initialize(MetaData.TopGridRank,
+                                                              NumberOfParticleAttributes);
+    enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
+    enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
+                                                                                       &MetaData);
 
     // Initialize streaming files if necessary
     InitializeMovieFile(MetaData, TopGrid);
@@ -674,6 +680,11 @@ int MAIN_NAME(int argc, char *argv[]) {
       AddLevel(LevelArray, &TopGrid, 0);  // recursively add levels
       SyncDomainBoundaryConditions(MetaData.LeftFaceBoundaryCondition,
                                    MetaData.RightFaceBoundaryCondition);
+      enzo::particles::RankParticleStore::instance().initialize(MetaData.TopGridRank,
+                                                                NumberOfParticleAttributes);
+      enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, 0);
+      enzo::particles::RankParticleStore::instance().ensure_next_particle_id_initialized(LevelArray,
+                                                                                         &MetaData);
     }
 
 #ifdef USE_MPI
@@ -841,6 +852,7 @@ void my_exit(int status) {
       enzo::print(stdout, "{}:{} Exiting.\n", __FILE__, __LINE__);
     }
 
+    enzo::particles::RankParticleStore::instance().shutdown();
     CommunicationFinalize();
 
     exit(status);

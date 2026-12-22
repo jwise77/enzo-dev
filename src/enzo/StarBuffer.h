@@ -30,7 +30,7 @@ struct StarBuffer {
   Real Metallicity;
   Real deltaZ;
   int FeedbackFlag;
-  int Identifier;
+  PINT Identifier;
   int level;
   int GridID;
   bool AddedEmissivity;

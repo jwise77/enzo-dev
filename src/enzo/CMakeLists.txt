@@ -231,6 +231,8 @@ if (ENZO_UNITY_BUILD)
         ProjectToPlane2.C
         ReportMemoryUsage.C
         WriteAllData.C
+        particles/RankParticleStore.C
+        particles/RankParticleDeviceOps.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )

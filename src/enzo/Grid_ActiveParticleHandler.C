@@ -32,6 +32,7 @@
 #include "CosmologyParameters.h"
 #include "EnzoScratchPool.h"
 #include "ActiveParticle.h"
+#include "particles/RankParticleStore.h"
 #define H_DEBUG 0
 /* function prototypes */
 
@@ -262,27 +263,34 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, int leve
   }
 #endif
   if (particles2convert > 0) {
-    int ii = 0;
-    /* Destroy particles that are now active particles */
-    for (int i = 0; i < NumberOfParticles; i++) {
-      if (hasharray[i] == 1) {
-        for (int j = 0; j < MAX_DIMENSION; j++) {
-          ParticlePosition[j][ii] = ParticlePosition[j][i];
-          ParticleVelocity[j][ii] = ParticleVelocity[j][i];
-          //ParticleAcceleration[j][ii] = ParticleAcceleration[j][i];
+    if (this->IsStoreBackedParticleSlice()) {
+      auto &store = enzo::particles::RankParticleStore::instance();
+      const int slice_begin = this->GetParticleSliceBegin();
+      for (int i = 0; i < NumberOfParticles; i++) {
+        if (hasharray[i] == 0) {
+          store.mark_deleted_slot(slice_begin + i, nullptr, false);
         }
-        //if(ParticleAcceleration[i] != NULL)
-        // ParticleAcceleration[MAX_DIMENSION][ii] = ParticleAcceleration[MAX_DIMENSION][i];
-
-        ParticleMass[ii] = ParticleMass[i];
-        ParticleNumber[ii] = ParticleNumber[i];
-        ParticleType[ii] = ParticleType[i];
-        for (int j = 0; j < NumberOfParticleAttributes; j++)
-          ParticleAttribute[j][ii] = ParticleAttribute[j][i];
-        ii++;
       }
+      store.flush_mutations(this->GetStoreGridLevel());
+    } else {
+      int ii = 0;
+      /* Destroy particles that are now active particles */
+      for (int i = 0; i < NumberOfParticles; i++) {
+        if (hasharray[i] == 1) {
+          for (int j = 0; j < MAX_DIMENSION; j++) {
+            ParticlePosition[j][ii] = ParticlePosition[j][i];
+            ParticleVelocity[j][ii] = ParticleVelocity[j][i];
+          }
+          ParticleMass[ii] = ParticleMass[i];
+          ParticleNumber[ii] = ParticleNumber[i];
+          ParticleType[ii] = ParticleType[i];
+          for (int j = 0; j < NumberOfParticleAttributes; j++)
+            ParticleAttribute[j][ii] = ParticleAttribute[j][i];
+          ii++;
+        }
+      }
+      SetNumberOfParticles(ii);
     }
-    SetNumberOfParticles(ii);
     NumberOfStarParticles = NumberOfStarParticles - particles2convert;
   }
 

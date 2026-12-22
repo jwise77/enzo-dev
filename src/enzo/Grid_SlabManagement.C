@@ -19,6 +19,7 @@
 #include "EnzoTarget.h"
 #include "EnzoDevicePool.h"
 #include "EnzoParticleSlabLayout.h"
+#include "particles/RankParticleStore.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -1052,7 +1053,119 @@ void grid::ReleaseOldAccelSlab() noexcept {
 #endif
 }
 
+void grid::BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice_count, int rank,
+                                  int nattr, FLOAT *pos[], Real *vel[], Real *mass, PINT *number,
+                                  int *type, Real *attr[]) noexcept {
+  ParticleStoreLocalGridIdx_ = local_grid_idx;
+  ParticleSliceBegin_ = slice_begin;
+  ParticleSliceCount_ = slice_count;
+  NumberOfParticles = slice_count;
+  ParticleSlab_ = NULL;
+  ParticleSlabEnd_ = NULL;
+  ParticleSlabBytes_ = 0;
+  ParticleSlabCapacity_ = slice_count;
+  ParticleSlabNumAttributes_ = nattr;
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    ParticlePosition[d] = (d < rank && pos != NULL) ? pos[d] : NULL;
+    ParticleVelocity[d] = (d < rank && vel != NULL) ? vel[d] : NULL;
+    ParticlePosOffsetBytes_[d] = 0;
+    ParticleVelOffsetBytes_[d] = 0;
+  }
+  ParticleMass = mass;
+  ParticleNumber = number;
+  ParticleType = type;
+  ParticleMassOffsetBytes_ = 0;
+  ParticleNumberOffsetBytes_ = 0;
+  ParticleTypeOffsetBytes_ = 0;
+  for (int a = 0; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+    ParticleAttribute[a] = (a < nattr && attr != NULL) ? attr[a] : NULL;
+    ParticleAttrOffsetBytes_[a] = 0;
+  }
+}
+
+void grid::UnbindParticleStoreSlice() noexcept {
+  ParticleStoreLocalGridIdx_ = -1;
+  ParticleSliceBegin_ = 0;
+  ParticleSliceCount_ = 0;
+  ParticleSlabNumAttributes_ = 0;
+  detach_particle_pointers(ParticleSlab_, ParticleSlabEnd_, ParticleSlabBytes_,
+                           ParticleSlabCapacity_, ParticlePosition, ParticleVelocity, ParticleMass,
+                           ParticleNumber, ParticleType, ParticleAttribute);
+}
+
+void grid::DetachFromParticleStoreForStandaloneRebind() noexcept {
+  if (!IsStoreBackedParticleSlice()) {
+    return;
+  }
+  enzo::particles::RankParticleStore::instance().detach_destroyed_grid(this);
+  this->UnbindParticleStoreSlice();
+}
+
+void grid::MarkStoreParticlesHostDirty() noexcept {
+  if (IsStoreBackedParticleSlice()) {
+    enzo::particles::RankParticleStore::instance().mark_level_host_dirty(ParticleStoreLevel_);
+  }
+}
+
+void grid::MarkStoreParticlesDeviceDirty() noexcept {
+  if (IsStoreBackedParticleSlice()) {
+    enzo::particles::RankParticleStore::instance().mark_level_device_dirty(ParticleStoreLevel_);
+  }
+}
+
+FLOAT *grid::GetStoreDeviceParticlePosition(int dim) const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 || dim < 0 || dim >= GridRank) {
+    return NULL;
+  }
+  FLOAT *base = enzo::particles::RankParticleStore::instance().device_view().pos[dim];
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+Real *grid::GetStoreDeviceParticleVelocity(int dim) const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 || dim < 0 || dim >= GridRank) {
+    return NULL;
+  }
+  Real *base = enzo::particles::RankParticleStore::instance().device_view().vel[dim];
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+Real *grid::GetStoreDeviceParticleMass() const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0) {
+    return NULL;
+  }
+  Real *base = enzo::particles::RankParticleStore::instance().device_view().mass;
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+PINT *grid::GetStoreDeviceParticleNumber() const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0) {
+    return NULL;
+  }
+  PINT *base = enzo::particles::RankParticleStore::instance().device_view().id;
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+int *grid::GetStoreDeviceParticleType() const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0) {
+    return NULL;
+  }
+  int *base = enzo::particles::RankParticleStore::instance().device_view().type;
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+Real *grid::GetStoreDeviceParticleAttribute(int attr) const noexcept {
+  if (!IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 || attr < 0 ||
+      attr >= ParticleSlabNumAttributes_) {
+    return NULL;
+  }
+  Real *base = enzo::particles::RankParticleStore::instance().device_view().attr[attr];
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
 void grid::AllocateParticleSlab(int capacity) {
+  if (IsStoreBackedParticleSlice()) {
+    this->DetachFromParticleStoreForStandaloneRebind();
+  }
   this->ReleaseParticleSlab();
   if (capacity <= 0) {
     return;
@@ -1138,6 +1251,9 @@ void grid::AdoptNewHostParticleSlabFromDevice(int count, void *d_slab, std::size
 }
 
 void grid::EnsureParticleSlab() {
+  if (IsStoreBackedParticleSlice()) {
+    return;
+  }
   if (NumberOfParticles <= 0) {
     return;
   }
@@ -1237,6 +1353,58 @@ void grid::EnsureParticleSlab() {
 
 void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
   if (min_capacity <= 0) {
+    return;
+  }
+  if (IsStoreBackedParticleSlice()) {
+    if (ParticleSliceCount_ >= min_capacity) {
+      return;
+    }
+    // Materialize a standalone slab if a legacy caller grows capacity directly outside
+    // append_host_particle + flush_mutations.
+    const int saved_np = NumberOfParticles;
+    const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
+    const int nattr = NumberOfParticleAttributes;
+    enzo::particles::RankParticleStore::instance().require_level_on_host(
+        ParticleStoreLevel_, enzo::target::AccessMode::kReadOnly);
+    std::vector<FLOAT> sp[MAX_DIMENSION];
+    std::vector<Real> sv[MAX_DIMENSION];
+    std::vector<Real> sm(static_cast<std::size_t>(std::max(saved_np, 0)));
+    std::vector<PINT> sn(static_cast<std::size_t>(std::max(saved_np, 0)));
+    std::vector<int> st(static_cast<std::size_t>(std::max(saved_np, 0)));
+    std::vector<Real> sa[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    if (saved_np > 0) {
+      const std::size_t nsz = static_cast<std::size_t>(saved_np);
+      for (int d = 0; d < rank; ++d) {
+        sp[d].assign(ParticlePosition[d], ParticlePosition[d] + nsz);
+        sv[d].assign(ParticleVelocity[d], ParticleVelocity[d] + nsz);
+      }
+      std::memcpy(sm.data(), ParticleMass, nsz * sizeof(Real));
+      std::memcpy(sn.data(), ParticleNumber, nsz * sizeof(PINT));
+      std::memcpy(st.data(), ParticleType, nsz * sizeof(int));
+      for (int a = 0; a < nattr; ++a) {
+        if (ParticleAttribute[a] != NULL) {
+          sa[a].assign(ParticleAttribute[a], ParticleAttribute[a] + nsz);
+        } else {
+          sa[a].assign(nsz, Real(0));
+        }
+      }
+    }
+    this->DetachFromParticleStoreForStandaloneRebind();
+    this->AllocateParticleSlab(min_capacity);
+    NumberOfParticles = saved_np;
+    if (saved_np > 0) {
+      const std::size_t nsz = static_cast<std::size_t>(saved_np);
+      for (int d = 0; d < rank; ++d) {
+        std::memcpy(ParticlePosition[d], sp[d].data(), nsz * sizeof(FLOAT));
+        std::memcpy(ParticleVelocity[d], sv[d].data(), nsz * sizeof(Real));
+      }
+      std::memcpy(ParticleMass, sm.data(), nsz * sizeof(Real));
+      std::memcpy(ParticleNumber, sn.data(), nsz * sizeof(PINT));
+      std::memcpy(ParticleType, st.data(), nsz * sizeof(int));
+      for (int a = 0; a < nattr; ++a) {
+        std::memcpy(ParticleAttribute[a], sa[a].data(), nsz * sizeof(Real));
+      }
+    }
     return;
   }
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
@@ -1346,6 +1514,10 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
 }
 
 void grid::ReleaseParticleSlab() noexcept {
+  if (IsStoreBackedParticleSlice()) {
+    this->DetachFromParticleStoreForStandaloneRebind();
+    return;
+  }
   if (ParticleMass != NULL && !IsSlabOwnedParticlePtr(ParticleMass)) {
     delete[] ParticleMass;
   }
@@ -1540,12 +1712,20 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                          mode, GravMassParticlesSlab_, GravMassParticlesSlabBytes_, GridLevel);
   }
   if ((group_mask & enzo::target::kParticles) != 0 && NumberOfParticles > 0) {
-    if (mode != enzo::target::AccessMode::kWriteOverwrite || ParticleSlab_ == NULL ||
-        ParticleSlabCapacity_ < NumberOfParticles) {
-      this->EnsureParticleSlab();
+    if (IsStoreBackedParticleSlice()) {
+      const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                                ? enzo::target::AccessMode::kReadWrite
+                                : mode;
+      enzo::particles::RankParticleStore::instance().require_level_on_device(ParticleStoreLevel_,
+                                                                             eff_mode);
+    } else {
+      if (mode != enzo::target::AccessMode::kWriteOverwrite || ParticleSlab_ == NULL ||
+          ParticleSlabCapacity_ < NumberOfParticles) {
+        this->EnsureParticleSlab();
+      }
+      sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kParticles, mode,
+                           ParticleSlab_, ParticleSlabBytes_, GridLevel);
     }
-    sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kParticles, mode,
-                         ParticleSlab_, ParticleSlabBytes_, GridLevel);
   }
   if ((group_mask & enzo::target::kParticleAccel) != 0) {
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kParticleAccel, mode,
@@ -1629,6 +1809,14 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
   }
 #endif
 
+  if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
+    const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                              ? enzo::target::AccessMode::kReadWrite
+                              : mode;
+    enzo::particles::RankParticleStore::instance().require_level_on_host(ParticleStoreLevel_,
+                                                                         eff_mode);
+  }
+
   struct PlainHostGroup {
     std::uint32_t bit;
     enzo::target::FieldGroupIndex idx;
@@ -1646,8 +1834,8 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
        GravMassSlabBytes_},
       {enzo::target::kGravMassParticles, enzo::target::FieldGroupIndex::kGravMassParticles,
        GravMassParticlesSlab_, GravMassParticlesSlabBytes_},
-      {enzo::target::kParticles, enzo::target::FieldGroupIndex::kParticles, ParticleSlab_,
-       ParticleSlabBytes_},
+      {IsStoreBackedParticleSlice() ? 0u : enzo::target::kParticles,
+       enzo::target::FieldGroupIndex::kParticles, ParticleSlab_, ParticleSlabBytes_},
       {enzo::target::kParticleAccel, enzo::target::FieldGroupIndex::kParticleAccel,
        ParticleAccelSlab_, ParticleAccelSlabBytes_},
       {enzo::target::kFlagging, enzo::target::FieldGroupIndex::kFlagging, FlaggingSlab_,

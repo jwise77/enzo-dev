@@ -23,12 +23,11 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "particles/RankParticleStore.h"
 
 void Star::MirrorToParticle(void) {
   if (CurrentGrid == NULL)
     return;
-
-  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
   int i, dim, place = -1;
   Real MassConversion;
@@ -39,6 +38,17 @@ void Star::MirrorToParticle(void) {
 
   double dx = LengthUnits * CurrentGrid->CellWidth[0][0];
   MassConversion = (Real)(dx * dx * dx * double(DensityUnits) / SolarMass);
+  const Real new_mass = (Real)(this->Mass) / MassConversion;
+  const Real attrs[3] = {this->BirthTime, this->LifeTime, this->Metallicity};
+
+  if (CurrentGrid->IsStoreBackedParticleSlice()) {
+    if (enzo::particles::RankParticleStore::instance().mirror_update_special(
+            this->Identifier, CurrentGrid, this->pos, this->vel, new_mass, this->type, attrs)) {
+      return;
+    }
+  }
+
+  CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
   // Find where this star particle is stored in main arrays
   for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
@@ -62,7 +72,6 @@ void Star::MirrorToParticle(void) {
   //assert(place >= 0);
 
   // Only dirty kParticles on host when at least one particle field actually changes.
-  const Real new_mass = (Real)(this->Mass) / MassConversion;
   bool changed = (CurrentGrid->ParticleMass[place] != new_mass) ||
                  (CurrentGrid->ParticleType[place] != this->type) ||
                  (CurrentGrid->ParticleAttribute[0][place] != this->BirthTime) ||

@@ -26,6 +26,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
+#include "particles/RankParticleStore.h"
 #include "EnzoGeometry.h"
 #include "ActiveParticle_SmartStar.h"
 #include "StarTypeDescriptors.h"
@@ -336,6 +337,12 @@ void ActiveParticleType::UpdatePositionVelocity(void) {
   int i, dim;
   int _id = -1;
   if (CurrentGrid != NULL && type >= 0) {  // on local processor and active
+    if (CurrentGrid->IsStoreBackedParticleSlice() &&
+        enzo::particles::RankParticleStore::instance().read_special_kinematics(
+            Identifier, CurrentGrid, pos, vel)) {
+      return;
+    }
+    CurrentGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     // Search for particle
     for (i = 0; i < CurrentGrid->NumberOfParticles; i++)
       if (Identifier == CurrentGrid->ParticleNumber[i]) {

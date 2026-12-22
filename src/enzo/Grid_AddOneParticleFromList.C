@@ -21,12 +21,26 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "particles/RankParticleStore.h"
 
 int grid::AddOneParticleFromList(ParticleEntry *List, const int place) {
   /* Return if this doesn't involve us. */
 
   if (MyProcessorNumber != ProcessorNumber) {
     NumberOfParticles++;
+    return SUCCESS;
+  }
+
+  if (this->IsStoreBackedParticleSlice()) {
+    auto &store = enzo::particles::RankParticleStore::instance();
+    const ParticleEntry &pe = List[place];
+    const Real inv_dx3 = Real(1) / pow(CellWidth[0][0], 3);
+    store.append_host_particle(this->GetStoreGridLevel(), this->GetParticleStoreLocalGridIdx(),
+                               pe.Position, pe.Velocity, pe.Mass * inv_dx3, pe.Number, pe.Type,
+                               pe.Attribute);
+    NewStarScanDirty = true;
+    StarParticlesDirty = true;
+    store.flush_mutations(this->GetStoreGridLevel());
     return SUCCESS;
   }
 

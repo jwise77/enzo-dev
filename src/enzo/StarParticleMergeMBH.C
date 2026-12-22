@@ -33,6 +33,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "phys_constants.h"
+#include "particles/RankParticleStore.h"
 
 Star *PopStar(Star *&Node);
 void InsertStarAfter(Star *&Node, Star *&NewNode);
@@ -103,7 +104,9 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       if (ThisStar->MergableMBH(OtherStar) == 1 && ThisStar->Separation2(OtherStar) < rmerge2 &&
           ThisStar->RelativeVelocity2(OtherStar) < vcirc2) {
         ThisStar->Merge(OtherStar);
-        OtherStar->MarkForDeletion();
+        OtherStar->MarkForDeletion(
+            ThisStar->ReturnID(),
+            static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedMBH));
         any_modified = true;
 
         enzo::print("Merging stars {} and {}\n", ThisStar->ReturnID(), OtherStar->ReturnID());

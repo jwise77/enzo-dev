@@ -40,8 +40,7 @@ int CommunicationShareActiveParticles(int *NumberToMove,
                                       ActiveParticleList<ActiveParticleType> &SendList,
                                       int &NumberOfReceives,
                                       ActiveParticleList<ActiveParticleType> &SharedList,
-                                      HierarchyEntry *const *TargetGrids = NULL,
-                                      int NumTargetGrids = 0) {
+                                      HierarchyEntry *const *TargetGrids, int NumTargetGrids) {
   int proc;
 
   int TotalNumberToMove = 0, GlobalNumberToMove;

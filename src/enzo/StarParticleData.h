@@ -33,12 +33,16 @@ struct ParticleEntry {
 
 /* Number of Star particles. */
 
-SPEXTERN int NumberOfStarParticles;
+SPEXTERN PINT NumberOfStarParticles;
 SPEXTERN int NumberOfActiveParticles;
 SPEXTERN int NumberOfDeletedParticles;
 SPEXTERN PINT NumberOfOtherParticles;  //all the particles other than type=2
 SPEXTERN PINT NextActiveParticleID;
+SPEXTERN PINT NextParticleID;
 SPEXTERN int G_TotalNumberOfStars;
+SPEXTERN int StarParticleTrueDeletion;
+SPEXTERN int StarOverlapMode;
+SPEXTERN int ParticleIOFormat;
 
 /* Star particle parameters. */
 

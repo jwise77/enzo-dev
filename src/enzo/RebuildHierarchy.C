@@ -54,6 +54,7 @@ void InvalidateStarCache() noexcept;
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankParticleStore.h"
 
 /* function prototypes */
 
@@ -168,6 +169,12 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
      to the subgrid, keep track of the number of particles stored
      locally.  Zero out NumberOfParticles on other processors, then
      collect the subgrid particles. */
+
+  /* Materialize standalone per-grid slabs for levels >= level while legacy
+     migration routines run (replaced directly by RankParticleRebin in PR 10B). */
+  if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+    enzo::particles::RankParticleStore::instance().unbind_to_standalone_slabs(LevelArray, level);
+  }
 
   for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++)
     for (Temp = LevelArray[i]; Temp; Temp = Temp->NextGridThisLevel)
@@ -438,6 +445,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
       std::vector<grid *> cleanup_grids;
       cleanup_grids.reserve(256);
+      /* Materialize standalone per-grid slabs for levels >= level while legacy
+     migration routines run (replaced directly by RankParticleRebin in PR 10B). */
+      if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+        enzo::particles::RankParticleStore::instance().unbind_to_standalone_slabs(LevelArray,
+                                                                                  level);
+      }
+
       for (i = level; i < MAX_DEPTH_OF_HIERARCHY; i++) {
         Temp = TempLevelArray[i];
         while (Temp != NULL) {
@@ -1014,6 +1028,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
   for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++)
     for (Temp = LevelArray[i], j = 0; Temp; Temp = Temp->NextGridThisLevel, j++)
       Temp->GridData->SetGridID(j);
+
+  if (enzo::particles::RankParticleStore::instance().is_initialized()) {
+    enzo::particles::RankParticleStore::instance().ingest_hierarchy(LevelArray, level);
+  }
 
 #ifdef DEBUG_AP
   for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++)

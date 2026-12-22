@@ -62,18 +62,16 @@
 
 /* function prototypes */
 
-static int star_maker8_impl(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge,
-                            Real *u, Real *v, Real *w, Real *bx, Real *by, Real *bz, Real *dt,
-                            Real *r, Real *dx, FLOAT *t, Real *z, int *procnum, Real *d1, Real *x1,
-                            Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart,
-                            FLOAT *zstart, int *ibuff, int *imethod, int *idual, Real *massthresh,
-                            int *level, int *np, FLOAT *xp, FLOAT *yp, FLOAT *zp, Real *up,
-                            Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm, int *type,
-                            int *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold,
-                            Real *vpold, Real *wpold, Real *mpold, Real *tcpold, Real *tdpold,
-                            Real *dmold, Real *nx_jet, Real *ny_jet, Real *nz_jet, int *typeold,
-                            PINT *idold, int *ctype, Real *jlrefine, Real *temp, Real *gamma,
-                            Real *mu, int *nproc, int *nstar, bool big_star_mode) {
+static int star_maker8_impl(
+    int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *ge, Real *u, Real *v, Real *w,
+    Real *bx, Real *by, Real *bz, Real *dt, Real *r, Real *dx, FLOAT *t, Real *z, int *procnum,
+    Real *d1, Real *x1, Real *v1, Real *t1, int *nmax, FLOAT *xstart, FLOAT *ystart, FLOAT *zstart,
+    int *ibuff, int *imethod, int *idual, Real *massthresh, int *level, int *np, FLOAT *xp,
+    FLOAT *yp, FLOAT *zp, Real *up, Real *vp, Real *wp, Real *mp, Real *tcp, Real *tdp, Real *dm,
+    int *type, int *npold, FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold,
+    Real *wpold, Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
+    Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp, Real *gamma,
+    Real *mu, int *nproc, [[maybe_unused]] PINT *nstar, bool big_star_mode) {
   int i, j, k, index, ii, n, bb, cc, nsinks;
   int xo, yo, zo;
 #define MAX_SUPERCELL_NUMBER 1000
@@ -814,7 +812,7 @@ int star_maker8(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
                 FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
                 Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
                 Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
-                Real *gamma, Real *mu, int *nproc, int *nstar) {
+                Real *gamma, Real *mu, int *nproc, PINT *nstar) {
   return star_maker8_impl(nx, ny, nz, size, d, te, ge, u, v, w, bx, by, bz, dt, r, dx, t, z,
                           procnum, d1, x1, v1, t1, nmax, xstart, ystart, zstart, ibuff, imethod,
                           idual, massthresh, level, np, xp, yp, zp, up, vp, wp, mp, tcp, tdp, dm,
@@ -832,7 +830,7 @@ int star_maker9(int *nx, int *ny, int *nz, int *size, Real *d, Real *te, Real *g
                 FLOAT *xpold, FLOAT *ypold, FLOAT *zpold, Real *upold, Real *vpold, Real *wpold,
                 Real *mpold, Real *tcpold, Real *tdpold, Real *dmold, Real *nx_jet, Real *ny_jet,
                 Real *nz_jet, int *typeold, PINT *idold, int *ctype, Real *jlrefine, Real *temp,
-                Real *gamma, Real *mu, int *nproc, int *nstar) {
+                Real *gamma, Real *mu, int *nproc, PINT *nstar) {
   return star_maker8_impl(nx, ny, nz, size, d, te, ge, u, v, w, bx, by, bz, dt, r, dx, t, z,
                           procnum, d1, x1, v1, t1, nmax, xstart, ystart, zstart, ibuff, imethod,
                           idual, massthresh, level, np, xp, yp, zp, up, vp, wp, mp, tcp, tdp, dm,

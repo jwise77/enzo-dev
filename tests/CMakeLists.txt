@@ -213,6 +213,57 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
+add_executable(test_rank_particle_store unit/test_rank_particle_store.C)
+target_link_libraries(test_rank_particle_store PRIVATE enzo_lib)
+add_test(NAME test_rank_particle_store COMMAND test_rank_particle_store)
+
+add_executable(test_particle_true_deletion_ids unit/test_particle_true_deletion_ids.C)
+target_link_libraries(test_particle_true_deletion_ids PRIVATE enzo_lib)
+add_test(NAME test_particle_true_deletion_ids COMMAND test_particle_true_deletion_ids)
+
+add_executable(test_rank_particle_io unit/test_rank_particle_io.C)
+target_link_libraries(test_rank_particle_io PRIVATE enzo_lib)
+add_test(NAME test_rank_particle_io COMMAND test_rank_particle_io)
+
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_particle_true_deletion_ids_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_particle_true_deletion_ids>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_particle_true_deletion_ids_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_particle_true_deletion_ids_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_particle_true_deletion_ids>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_particle_true_deletion_ids_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_rank_particle_io_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rank_particle_io>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rank_particle_io_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_rank_particle_io_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rank_particle_io>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rank_particle_io_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
+
 enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
 enzo_add_unit_test(test_hp_reconstruction unit/test_hp_reconstruction.C)
 enzo_add_unit_test(test_hp_transverse_and_ssprk3 unit/test_hp_transverse_and_ssprk3.C)
@@ -248,6 +299,9 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_mpi3_comm PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_mhd_single_source_parity PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rk_accuracy_and_convergence PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rank_particle_store PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_particle_true_deletion_ids PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rank_particle_io PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

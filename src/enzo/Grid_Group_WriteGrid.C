@@ -1193,7 +1193,8 @@ int grid::Group_WriteGrid(FILE *fptr, char *base_name, int grid_id, hid_t file_i
     if (MyProcessorNumber == ROOT_PROCESSOR && HierarchyFileOutputFormat > 0)
       enzo::print(fptr, "ParticleFileName = {}\n", procfilename);  // must be same as above
 
-    if (MyProcessorNumber == ProcessorNumber) {
+    if (MyProcessorNumber == ProcessorNumber && ParticleIOFormat == 0) {
+      this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
       /* Sort particles according to their identifier. */
 
       if (OutputParticleTypeGrouping)

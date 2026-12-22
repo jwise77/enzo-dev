@@ -46,6 +46,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "particles/RankParticleStore.h"
 void my_exit(int status);
 
 // HDF5 function prototypes
@@ -337,6 +338,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
 
   GridID = 1;
+  enzo::particles::RankParticleStore::instance().clear_grid_input_sources();
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
@@ -344,6 +346,14 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     delete[] RootGridProcessors;
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
+  }
+  if (LoadGridDataAtStart) {
+    if (enzo::particles::RankParticleStore::instance().read_rank_particles_hdf5_if_present(
+            TopGrid, MetaData) == FAIL) {
+      delete[] InitialLBProcessors;
+      delete[] RootGridProcessors;
+      ENZO_FAIL("Error reading /RankParticles in Group_ReadAllData.\n");
+    }
   }
 
   //   printf("P%" ISYM ": out of Group_RDH\n", MyProcessorNumber);

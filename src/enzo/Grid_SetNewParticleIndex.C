@@ -24,14 +24,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
-
-namespace {
-inline bool is_star_index_particle_type(int ptype) noexcept {
-  const int abstype = enzo::abs(ptype);
-  return abstype == PARTICLE_TYPE_STAR ||
-         (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH);
-}
-}  // namespace
+#include "particles/RankParticleStore.h"
 
 void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   NewStarCount = 0;
@@ -40,8 +33,11 @@ void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
     return;
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
   for (int n = 0; n < NumberOfParticles; n++) {
+    if (ParticleType[n] == enzo::particles::kDeletedParticleType) {
+      continue;
+    }
     if (ParticleNumber[n] == INT_UNDEFINED) {
-      if (is_star_index_particle_type(ParticleType[n]))
+      if (enzo::particles::is_star_counter_particle_type(ParticleType[n]))
         NewStarCount++;
       else
         NewOtherCount++;
@@ -49,7 +45,7 @@ void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   }
 }
 
-void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
+void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &NextID) {
   if (MyProcessorNumber != ProcessorNumber)
     return;
   HasNewParticlesForIndex = false;
@@ -57,15 +53,25 @@ void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
   if (NumberOfParticles <= 0)
     return;
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-  for (int n = 0; n < NumberOfParticles; n++)
-    if (ParticleNumber[n] == INT_UNDEFINED) {
-      if (is_star_index_particle_type(ParticleType[n]))
-        ParticleNumber[n] = NumberCount1++ + NumberCount2;
-      else
-        ParticleNumber[n] = NumberCount1 + NumberCount2++;
-      //      printf("New star particle index = %" ISYM " (%" ISYM " %" ISYM ")\n",
-      //	     ParticleNumber[n], NumberCount1, NumberCount2);
+  const bool store_backed = this->IsStoreBackedParticleSlice();
+  const int slice_begin = this->GetParticleSliceBegin();
+  for (int n = 0; n < NumberOfParticles; n++) {
+    if (ParticleType[n] == enzo::particles::kDeletedParticleType) {
+      continue;
     }
+    if (ParticleNumber[n] == INT_UNDEFINED) {
+      const PINT assigned_id = NextID++;
+      ParticleNumber[n] = assigned_id;
+      if (enzo::particles::is_star_counter_particle_type(ParticleType[n]))
+        NumberCount1++;
+      else
+        NumberCount2++;
+      if (store_backed) {
+        enzo::particles::RankParticleStore::instance().register_special_slot(
+            assigned_id, slice_begin + n, ParticleType[n]);
+      }
+    }
+  }
   return;
 }
 
