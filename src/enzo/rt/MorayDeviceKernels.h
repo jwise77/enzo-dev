@@ -559,14 +559,14 @@ ENZO_MORAY_INLINE enzo::Coord DeviceComputeH2IICrossSection(enzo::Real energy_eV
                                                             enzo::Real length_units) noexcept {
   using R = enzo::Real;
   const R a = R(3.35485518), b = R(0.93891875), c = R(-0.01176537);
-  const R X = std::log(energy_eV / R(8.0));
-  return static_cast<enzo::Coord>(a * enzo::pow(R(10.0), -b * X * X) * std::exp(-c * X) * R(1e-18) *
-                                  length_units);
+  const R X = enzo::log(energy_eV / R(8.0));
+  return static_cast<enzo::Coord>(a * enzo::pow(R(10.0), -b * X * X) * enzo::exp(-c * X) *
+                                  R(1e-18) * length_units);
 }
 
 ENZO_MORAY_INLINE enzo::Real DeviceEvalH2ShieldDB36(enzo::Real col) noexcept {
   return (col < kDevThresholdDB36) ? enzo::Real(1.0)
-                                   : std::pow(col / kDevThresholdDB36, enzo::Real(-0.75));
+                                   : enzo::pow(col / kDevThresholdDB36, enzo::Real(-0.75));
 }
 
 ENZO_MORAY_INLINE enzo::Real DeviceEvalH2ShieldWG11(enzo::Real col, enzo::Real b5) noexcept {
@@ -574,8 +574,9 @@ ENZO_MORAY_INLINE enzo::Real DeviceEvalH2ShieldWG11(enzo::Real col, enzo::Real b
   if (col < kDevThresholdDB37)
     return R(1.0);
   const R x = col / kDevThresholdDB37;
-  const R sq = std::sqrt(R(1.0) + x);
-  return R(0.965) / std::pow(R(1.0) + x / b5, R(1.1)) + (R(0.035) / sq) * std::exp(R(-8.5e-4) * sq);
+  const R sq = enzo::sqrt(R(1.0) + x);
+  return R(0.965) / enzo::pow(R(1.0) + x / b5, R(1.1)) +
+         (R(0.035) / sq) * enzo::exp(R(-8.5e-4) * sq);
 }
 
 // Pure-value patch boundary router: takes only scalars/const-ptrs and returns RouteResult by value!
@@ -1682,8 +1683,8 @@ inline void RunMorayWavefrontGeneralDevice(
                 } else if (prm.RadiativeTransferH2ShieldType == 1 &&
                            ctx.d_temp_h2_shield != nullptr) {
                   const enzo::Real b5 =
-                      std::sqrt(enzo::Real(2.0 * kboltz) * ctx.d_temp_h2_shield[cidx] /
-                                enzo::Real(2.0 * mh)) /
+                      enzo::sqrt(enzo::Real(2.0 * kboltz) * ctx.d_temp_h2_shield[cidx] /
+                                 enzo::Real(2.0 * mh)) /
                       enzo::Real(1.0e5);
                   sh1 = DeviceEvalH2ShieldWG11(r_col, b5);
                   r_col += static_cast<enzo::Real>(td * ddr * prm.LengthUnits);
@@ -1740,14 +1741,14 @@ inline void RunMorayWavefrontGeneralDevice(
                                         ? enzo::max(hiiv / htot, enzo::Real(1.0e-4))
                                         : enzo::Real(1.0e-4);
               hf = enzo::Real(0.9971) *
-                   (enzo::Real(1.0) - std::pow(enzo::Real(1.0) - std::pow(xx, enzo::Real(0.2663)),
-                                               enzo::Real(1.3163)));
-              i20 =
-                  enzo::Real(0.3908) * nSecHII *
-                  std::pow(enzo::Real(1.0) - std::pow(xx, enzo::Real(0.4092)), enzo::Real(1.7592));
-              i21 =
-                  enzo::Real(0.0554) * nSecHeII *
-                  std::pow(enzo::Real(1.0) - std::pow(xx, enzo::Real(0.4614)), enzo::Real(1.6660));
+                   (enzo::Real(1.0) - enzo::pow(enzo::Real(1.0) - enzo::pow(xx, enzo::Real(0.2663)),
+                                                enzo::Real(1.3163)));
+              i20 = enzo::Real(0.3908) * nSecHII *
+                    enzo::pow(enzo::Real(1.0) - enzo::pow(xx, enzo::Real(0.4092)),
+                              enzo::Real(1.7592));
+              i21 = enzo::Real(0.0554) * nSecHeII *
+                    enzo::pow(enzo::Real(1.0) - enzo::pow(xx, enzo::Real(0.4614)),
+                              enzo::Real(1.6660));
             }
             enzo::Real dgx = enzo::Real(0.0);
             double ldN = 0.0;

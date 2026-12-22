@@ -2417,7 +2417,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                             } else if (RadiativeTransferH2ShieldType == 1 &&
                                        ctx.temp_h2_shield != NULL) {
                               const Real b5 =
-                                  std::sqrt(2.0 * kboltz * ctx.temp_h2_shield[index] / (2.0 * mh)) /
+                                  enzo::sqrt(Real(2.0 * kboltz) * ctx.temp_h2_shield[index] /
+                                             Real(2.0 * mh)) /
                                   Real(1.0e5);
                               shield1 = enzo_rt::DeviceEvalH2ShieldWG11(cur_ray.ColumnDensity, b5);
                               cur_ray.ColumnDensity +=

@@ -1090,7 +1090,7 @@ std::size_t compute_evict_low_water_bytes(std::size_t total_bytes,
   if (env_low_water_mb >= 0) {
     return static_cast<std::size_t>(env_low_water_mb) * kMiB;
   }
-  return std::clamp<std::size_t>(total_bytes / 4u, 256ull * kMiB, 12288ull * kMiB);
+  return std::clamp<std::size_t>(total_bytes / 5u, 256ull * kMiB, 12288ull * kMiB);
 }
 
 std::size_t compute_evict_high_water_bytes(std::size_t total_bytes,

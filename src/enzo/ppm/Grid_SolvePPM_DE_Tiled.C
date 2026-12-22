@@ -439,7 +439,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
   sp.min_pressure = tiny_number;
   sp.color_floor_val = Real(1.0e-35);
   sp.min_color_val = Real(1.0e-5) * tiny_number;
-  sp.twoshock_tol = (sizeof(Real) == 4) ? Real(1.0e-7) : Real(1.0e-14);
+  sp.twoshock_tol = (sizeof(Real) == 4) ? Real(1.0e-6) : Real(1.0e-14);
   sp.rank = 3;
   sp.dual_energy = DualEnergyFormalism;
   sp.gravity_on = 0;

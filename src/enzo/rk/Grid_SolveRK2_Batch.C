@@ -82,9 +82,11 @@ void RkOverlapSession::release() noexcept {
 
 namespace {
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 inline std::size_t align_up_64(std::size_t n) noexcept {
   return (n + std::size_t(63)) & ~std::size_t(63);
 }
+#endif
 
 inline int compute_species_renorm_count_host() noexcept {
   if (NoMultiSpeciesButColors) {
@@ -425,6 +427,7 @@ bool populate_grid_desc(grid *g, const RkStageParams &sp, int level, bool on_dev
 
 ENZO_BEGIN_DECLARE_TARGET
 
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 inline int find_segment_rk(const std::size_t *offs, int nseg, std::size_t idx) noexcept {
   return static_cast<int>(
       enzo::batch::upper_bound_segment(offs, static_cast<std::size_t>(nseg), idx));
@@ -489,6 +492,7 @@ inline bool is_face_strictly_interior_only(const RkGridDesc &gd, int axis, int f
   }
   return true;
 }
+#endif
 
 ENZO_RK_NOINLINE inline void eval_interface_species_flux_outofline(
     const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,

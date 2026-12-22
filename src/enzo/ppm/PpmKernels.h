@@ -48,7 +48,7 @@ struct PpmSweepParams {
   Real min_pressure = Real(1.0e-20);
   Real color_floor_val = Real(1.0e-35);
   Real min_color_val = Real(1.0e-25);
-  Real twoshock_tol = (sizeof(Real) == 4) ? Real(1.0e-7) : Real(1.0e-14);
+  Real twoshock_tol = (sizeof(Real) == 4) ? Real(1.0e-6) : Real(1.0e-14);
   int rank = 3;
   int dual_energy = 0;
   int gravity_on = 0;
@@ -785,26 +785,23 @@ inline PpmRiemannOut ppm_riemann_twoshock(const PpmInterfaceHydro &st, Real d_m,
     Real ubr = st.urs;
     Real dpdul = -Real(1.0);
     Real dpdur = Real(1.0);
-    bool active = true;
     for (int n = 2; n <= 8; ++n) {
-      if (active) {
-        const Real zl = cl * enzo::sqrt(Real(1.0) + qa * (ps / st_pls - Real(1.0)));
-        const Real zr = cr * enzo::sqrt(Real(1.0) + qa * (ps / st_prs - Real(1.0)));
-        ubl = st.uls - (ps - st_pls) / zl;
-        ubr = st.urs + (ps - st_prs) / zr;
-        dpdul = (-Real(4.0) * zl * zl * zl / st.dls) /
-                (Real(4.0) * zl * zl / st.dls - (sp.gamma + Real(1.0)) * (ps - st_pls));
-        dpdur = (Real(4.0) * zr * zr * zr / st.drs) /
-                (Real(4.0) * zr * zr / st.drs - (sp.gamma + Real(1.0)) * (ps - st_prs));
-        ps = ps + (ubr - ubl) * dpdur * dpdul / (dpdur - dpdul);
-        if (ps < pmin) {
-          ps = pmin;
-        }
-        const Real delta_ps = ps - old_ps;
-        old_ps = ps;
-        if (enzo::abs(delta_ps / ps) < sp.twoshock_tol) {
-          active = false;
-        }
+      const Real zl = cl * enzo::sqrt(Real(1.0) + qa * (ps / st_pls - Real(1.0)));
+      const Real zr = cr * enzo::sqrt(Real(1.0) + qa * (ps / st_prs - Real(1.0)));
+      ubl = st.uls - (ps - st_pls) / zl;
+      ubr = st.urs + (ps - st_prs) / zr;
+      dpdul = (-Real(4.0) * zl * zl * zl / st.dls) /
+              (Real(4.0) * zl * zl / st.dls - (sp.gamma + Real(1.0)) * (ps - st_pls));
+      dpdur = (Real(4.0) * zr * zr * zr / st.drs) /
+              (Real(4.0) * zr * zr / st.drs - (sp.gamma + Real(1.0)) * (ps - st_prs));
+      ps = ps + (ubr - ubl) * dpdur * dpdul / (dpdur - dpdul);
+      if (ps < pmin) {
+        ps = pmin;
+      }
+      const Real delta_ps = ps - old_ps;
+      old_ps = ps;
+      if (enzo::abs(delta_ps / ps) < sp.twoshock_tol) {
+        break;
       }
     }
     if (ps < pmin) {
