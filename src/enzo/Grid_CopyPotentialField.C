@@ -246,7 +246,7 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
-                                     bool use_fast_sib, LevelPotentialExchangePlan &plan) {
+                                     LevelPotentialExchangePlan &plan) {
   plan = LevelPotentialExchangePlan{};
   if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 || MetaData->TopGridRank != 3) {
     return;
@@ -268,6 +268,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   };
   std::map<int, std::vector<RawRemoteFace>> send_by_peer;
   std::map<int, std::vector<RawRemoteFace>> recv_by_peer;
+  int local_recv_xrank_overlaps = 0;
 
   auto record_dest = [&](std::unordered_map<grid *, std::size_t> &idx_map,
                          std::vector<PotDestDesc> &dests,
@@ -291,7 +292,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     grid *dst = Grids[g1]->GridData;
     const int dst_proc = dst->ReturnProcessorNumber();
-    const int nsib = use_fast_sib ? SiblingList[g1].NumberOfSiblings : NumberOfGrids;
+    const int nsib = SiblingList[g1].NumberOfSiblings;
 
     auto process_src = [&](grid *src) {
       const int src_proc = src->ReturnProcessorNumber();
@@ -311,7 +312,6 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
               return;
             }
             if (dst_proc != src_proc) {
-              plan.global_xrank_overlaps++;
               const std::size_t elems = static_cast<std::size_t>(Dim[0]) *
                                         static_cast<std::size_t>(Dim[1]) *
                                         static_cast<std::size_t>(Dim[2]);
@@ -320,6 +320,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                     {dst_proc, dst, src, Start[0], Start[1], Start[2], Dim[0], Dim[1], Dim[2],
                      StartOther[0], StartOther[1], StartOther[2], OtherDim[0], OtherDim[1], elems});
               } else if (dst_proc == MyProcessorNumber) {
+                ++local_recv_xrank_overlaps;
                 recv_by_peer[src_proc].push_back(
                     {src_proc, dst, src, Start[0], Start[1], Start[2], Dim[0], Dim[1], Dim[2],
                      StartOther[0], StartOther[1], StartOther[2], OtherDim[0], OtherDim[1], elems});
@@ -350,13 +351,21 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     };
 
     for (int s2 = 0; s2 < nsib; ++s2) {
-      grid *src = use_fast_sib ? SiblingList[g1].GridList[s2] : Grids[s2]->GridData;
-      process_src(src);
+      process_src(SiblingList[g1].GridList[s2]);
     }
-    if (use_fast_sib) {
-      process_src(dst);
-    }
+    process_src(dst);
   }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&local_recv_xrank_overlaps, &plan.global_xrank_overlaps, 1, enzo::mpi_type<int>(),
+                  MPI_SUM, MPI_COMM_WORLD);
+  } else {
+    plan.global_xrank_overlaps = local_recv_xrank_overlaps;
+  }
+#else
+  plan.global_xrank_overlaps = local_recv_xrank_overlaps;
+#endif
 
   plan.local_dest_grids.clear();
   for (const auto &kv : loc_idx) {

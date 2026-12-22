@@ -32,10 +32,6 @@
 
 /* function prototypes */
 
-#ifndef FAST_SIB
-int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
-                                      LevelHierarchyEntry *LevelArray[], int level);
-#endif
 int DepositBaryons(HierarchyEntry *Grid, FLOAT When);
 
 /* EvolveHierarchy function */
@@ -83,15 +79,8 @@ int PrepareGravitatingMassField1(HierarchyEntry *Grid) {
 
 /************************************************************************/
 
-#ifdef FAST_SIB
 int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1, SiblingGridList SiblingList[],
-                                  TopGridData *MetaData, int level, FLOAT When)
-#else
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-                                  LevelHierarchyEntry *LevelArray[], int level, FLOAT When)
-#endif
-{
-
+                                  TopGridData *MetaData, FLOAT When) {
   /* declarations */
 
   int grid2;
@@ -119,25 +108,12 @@ int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
 
   //  fprintf(stderr, "  PGMF - CopyOverlappingParticleMassField\n");
 
-#ifdef FAST_SIB
   for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
     if (CurrentGrid->CheckForOverlap(
             SiblingList[grid1].GridList[grid2], MetaData->LeftFaceBoundaryCondition,
             MetaData->RightFaceBoundaryCondition, &grid::AddOverlappingParticleMassField) == FAIL) {
       enzo::print(stderr, "Error in grid->AddOverlappingParticleMassFields.\n");
     }
-  //  for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
-  //fprintf(stderr,"grid %" ISYM " %" ISYM "\n", grid1, grid2);
-
-#else
-  if (CopyOverlappingParticleMassFields(CurrentGrid, MetaData, LevelArray, level) == FAIL) {
-    if (enzo_omp::in_parallel()) {
-      enzo::print(stderr, "Error in CopyOverlappingParticleMassFields.\n");
-      return FAIL;
-    }
-    ENZO_FAIL("Error in CopyOverlappingParticleMassFields.\n");
-  }
-#endif
 
   /* If we are using comoving coordinates, we must adjust the source term. */
 

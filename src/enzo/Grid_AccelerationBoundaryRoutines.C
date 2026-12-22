@@ -16,15 +16,9 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-#ifdef FAST_SIB
 int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
                           int level, TopGridData *MetaData, ExternalBoundary *Exterior,
                           LevelHierarchyEntry *Level);
-#else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-#endif
 
 // Begin the pointer juggle to set the boundary on the acceleration field.
 // Save all BaryonField pointers in temporary array, and set them to be Acceleration Field
@@ -127,13 +121,8 @@ int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
     }
   }
 
-#ifdef FAST_SIB
   if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, NULL, NULL) == FAIL)
     ENZO_FAIL("SetBoundaryConditions() failed!\n");
-#else
-  if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, NULL, NULL) == FAIL)
-    ENZO_FAIL("SetBoundaryConditions() failed!\n");
-#endif
 
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     if (Grids[grid1]->GridData->DetachAcceleration() == FAIL) {

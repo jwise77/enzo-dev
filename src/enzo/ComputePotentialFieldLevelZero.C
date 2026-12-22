@@ -76,35 +76,16 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, int DomainDim[],
                                   TopGridData *MetaData);
 
-#ifdef FAST_SIB
 int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
                                       HierarchyEntry *Grids[], int NumberOfGrids);
-#else
-int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                      int NumberOfGrids);
-#endif
-
-#ifdef FAST_SIB
 
 int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
-                                   HierarchyEntry *Grids[], int NumberOfGrids)
-#else
-int ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                   int NumberOfGrids)
-#endif
-{
-
+                                   HierarchyEntry *Grids[], int NumberOfGrids) {
   /* call the periodic solver */
 
-#ifdef FAST_SIB
   if (ComputePotentialFieldLevelZeroPer(MetaData, SiblingList, Grids, NumberOfGrids) == FAIL) {
     ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
   }
-#else
-  if (ComputePotentialFieldLevelZeroPer(MetaData, Grids, NumberOfGrids) == FAIL) {
-    ENZO_FAIL("Error in ComputePotentialFieldLevelZeroPer.");
-  }
-#endif
 
   return SUCCESS;
 }
@@ -116,15 +97,8 @@ int ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[
 /*  the pre-existing code that Greg Bryan wrote.                  */
 /******************************************************************/
 
-#ifdef FAST_SIB
 int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
-                                      HierarchyEntry *Grids[], int NumberOfGrids)
-#else
-int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                      int NumberOfGrids)
-#endif
-{
-
+                                      HierarchyEntry *Grids[], int NumberOfGrids) {
   /* Static declarations (for Green's function). */
 
   static int FirstCall = TRUE, NumberOfGreensRegions = 0;
@@ -324,21 +298,12 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gri
   CommunicationReceiveIndex = 0;
   CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
-#ifdef FAST_SIB
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
       if (Grids[grid1]->GridData->CheckForOverlap(SiblingList[grid1].GridList[grid2], BCTempLeft,
                                                   BCTempRight, &grid::CopyPotentialField) == FAIL) {
         ENZO_FAIL("Error in grid->CopyPotentialField.");
       }
-#else
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData, BCTempLeft, BCTempRight,
-                                                  &grid::CopyPotentialField) == FAIL) {
-        ENZO_FAIL("Error in grid->CopyPotentialField.");
-      }
-#endif
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();
@@ -348,21 +313,12 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, HierarchyEntry *Gri
 
   CommunicationDirection = COMMUNICATION_SEND;
 
-#ifdef FAST_SIB
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
     for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++)
       if (Grids[grid1]->GridData->CheckForOverlap(SiblingList[grid1].GridList[grid2], BCTempLeft,
                                                   BCTempRight, &grid::CopyPotentialField) == FAIL) {
         ENZO_FAIL("Error in grid->CopyPotentialField.");
       }
-#else
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-    for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-      if (Grids[grid1]->GridData->CheckForOverlap(Grids[grid2]->GridData, BCTempLeft, BCTempRight,
-                                                  &grid::CopyPotentialField) == FAIL) {
-        ENZO_FAIL("Error in grid->CopyPotentialField.");
-      }
-#endif
 
 #ifdef FORCE_MSG_PROGRESS
   CommunicationBarrier();

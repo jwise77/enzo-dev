@@ -89,12 +89,6 @@ int CreateSmoothedDarkMatterFields(TopGridData &MetaData, HierarchyEntry *TopGri
 int CreateGriddedStarParticleFields(TopGridData &MetaData, HierarchyEntry *TopGrid);
 int mt_save(char *fname);
 
-#ifndef FAST_SIB
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-#endif
-
 #ifdef TRANSFER
 extern char RTSuffix[];
 #endif
@@ -766,18 +760,6 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY];
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     LevelArray[level] = NULL;
-
-#ifndef FAST_SIB
-  if (VelAnyl == 1 || BAnyl == 1) {
-    AddLevel(LevelArray, TempTopGrid, 0);
-    for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-      HierarchyEntry **Grids;
-      int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
-      if (LevelArray[level] != NULL)
-        SetBoundaryConditions(Grids, NumberOfGrids, level, &MetaData, Exterior, LevelArray[level]);
-    }
-  }
-#endif
 
   // Output Data Hierarchy
 

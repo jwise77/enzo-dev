@@ -366,8 +366,7 @@ class SiblingHaloSession {
   SiblingHaloSession &operator=(const SiblingHaloSession &) = delete;
 
   int begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid, SiblingGridList SiblingList[],
-            int NumberOfGrids, TopGridData *MetaData, bool use_fast_sib, int level = 0,
-            bool async_local_d2d = false);
+            TopGridData *MetaData, int level = 0, bool async_local_d2d = false);
   bool has_inflight_mpi() const noexcept;
   int finish();
   void release() noexcept;
@@ -379,8 +378,8 @@ class SiblingHaloSession {
 // O(n_cell^2) rank-coalesced MPI super-buffer sibling halo exchange overlapped with
 // batched local D2D sibling copies (for non-shearing, !UseMHDCT levels).
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                  SiblingGridList SiblingList[], int NumberOfGrids,
-                                  TopGridData *MetaData, bool use_fast_sib, int level = 0);
+                                  SiblingGridList SiblingList[], TopGridData *MetaData,
+                                  int level = 0);
 
 }  // namespace enzo::amr
 

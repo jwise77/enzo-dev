@@ -135,15 +135,9 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
 #endif
                        FLOAT WriteTime = -1, int RestartDump = FALSE);
 
-#ifdef FAST_SIB
 int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
                           int level, TopGridData *MetaData, ExternalBoundary *Exterior,
                           LevelHierarchyEntry *Level);
-#else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-#endif
 
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);

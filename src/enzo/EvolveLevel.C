@@ -148,84 +148,21 @@ int WriteStreamData(LevelHierarchyEntry *LevelArray[], int level, TopGridData *M
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
 
-#ifdef FAST_SIB
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
-#else   // !FAST_SIB
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When);
-#endif  // end FAST_SIB
 
-#ifdef FAST_SIB
 int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
                           int level, TopGridData *MetaData, ExternalBoundary *Exterior,
                           LevelHierarchyEntry *Level);
-#else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-#endif
 
 #ifdef SAB
-#ifdef FAST_SIB
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                             int CycleNumber);
-#else
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                            TopGridData *MetaData, ExternalBoundary *Exterior,
-                            LevelHierarchyEntry *Level, int CycleNumber);
-#endif
 #endif
 
 namespace {
-#ifdef FAST_SIB
-inline int InvokeSetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
-                                       SiblingGridList SiblingList[], int level,
-                                       TopGridData *MetaData, ExternalBoundary *Exterior,
-                                       LevelHierarchyEntry *Level) {
-  return SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior, Level);
-}
-
-inline int InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], int level,
-                                     TopGridData *MetaData, FLOAT When,
-                                     SiblingGridList **SiblingGridListStorage) {
-  return PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
-}
-#else
-inline int InvokeSetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids,
-                                       SiblingGridList *, int level, TopGridData *MetaData,
-                                       ExternalBoundary *Exterior, LevelHierarchyEntry *Level) {
-  return SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level);
-}
-
-inline int InvokePrepareDensityField(LevelHierarchyEntry *LevelArray[], int level,
-                                     TopGridData *MetaData, FLOAT When, SiblingGridList **) {
-  return PrepareDensityField(LevelArray, level, MetaData, When);
-}
-#endif
-
-#ifdef SAB
-#ifdef FAST_SIB
-inline int InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                                         SiblingGridList SiblingList[], int level,
-                                         TopGridData *MetaData, ExternalBoundary *Exterior,
-                                         LevelHierarchyEntry *Level, int CycleNumber) {
-  return SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                 Level, CycleNumber);
-}
-#else
-inline int InvokeSetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                                         SiblingGridList *, int level, TopGridData *MetaData,
-                                         ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                                         int CycleNumber) {
-  return SetAccelerationBoundary(Grids, NumberOfGrids, level, MetaData, Exterior, Level,
-                                 CycleNumber);
-}
-#endif
-#endif
-
 inline bool IsRungeKuttaHydro(int method) noexcept {
   return method == HD_RK || method == MHD_RK;
 }
@@ -265,19 +202,6 @@ inline void AdvanceGridHydroStage(grid *this_grid, int stage, int cycle_number,
 }
 }  // namespace
 
-#ifdef SAB
-#ifdef FAST_SIB
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
-                            SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                            int CycleNumber);
-#else
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                            TopGridData *MetaData, ExternalBoundary *Exterior,
-                            LevelHierarchyEntry *Level, int CycleNumber);
-#endif
-#endif
-
 int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
                          int NumberOfSubgrids[], fluxes **SubgridFluxesEstimate[],
                          LevelHierarchyEntry *SUBlingList[], TopGridData *MetaData);
@@ -306,13 +230,8 @@ int ClusterSMBHSumGasMass(HierarchyEntry *Grids[], int NumberOfGrids, int level)
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int level);
 
-#ifdef FAST_SIB
 int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
                       SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList);
-#else
-int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                      LevelHierarchyEntry ***SUBlingList);
-#endif /* FAST_SIB */
 int DeleteSUBlingList(int NumberOfGrids, LevelHierarchyEntry **SUBlingList);
 
 int ActiveParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
@@ -563,13 +482,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                     b) copy any overlapping zones.  */
 
   if (CheckpointRestart == FALSE) {
-    if (InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                    LevelArray[level]) == FAIL) {
-#ifdef FAST_SIB
-      ENZO_FAIL("Error in SetBoundaryConditions (FastSib)");
-#else
-      ENZO_FAIL("Error in SetBoundaryConditions (SlowSib)");
-#endif
+    if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                              LevelArray[level]) == FAIL) {
+      ENZO_FAIL("Error in SetBoundaryConditions");
     }
   }
 
@@ -717,7 +632,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Prepare the density field (including particle density). */
 
       When = 0.5;
-      InvokePrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
+      PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
 
       /* Prepare normalization for random forcing. Involves top grid only. */
 
@@ -746,8 +661,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 #ifdef SAB
           {
             enzo_omp::ScopedProfile prof_sab(enzo_omp::PROF_EL_SAB, level);
-            InvokeSetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData,
-                                          Exterior, LevelArray[level], LevelCycleCount[level]);
+            SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                    LevelArray[level], LevelCycleCount[level]);
           }
 #endif  // SAB
 
@@ -1014,8 +929,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       EXTRA_OUTPUT_MACRO(2, "After SolveHydroEquations grid loop")
 
-      InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                  LevelArray[level]);
+      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                            LevelArray[level]);
 
       int any_cleaned = 0;
       enzo::mpi::AsyncReduction<int> clean_red;
@@ -1057,8 +972,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         clean_red.wait();
 #endif
         if (any_cleaned > 0) {
-          InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                      LevelArray[level]);
+          SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                                LevelArray[level]);
         }
       }
 
@@ -1146,11 +1061,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     SUBlingList = new LevelHierarchyEntry *[NumberOfGrids];
     {
       enzo_omp::ScopedProfile prof_sib(enzo_omp::PROF_EL_SIB, level);
-#ifdef FAST_SIB
       CreateSUBlingList(MetaData, LevelArray, level, SiblingList, &SUBlingList);
-#else
-      CreateSUBlingList(MetaData, LevelArray, level, &SUBlingList);
-#endif /* FAST_SIB */
     }
 
     EXTRA_OUTPUT_MACRO(3, "Before UFG")
@@ -1179,8 +1090,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
      (Note: this must be done after CorrectForRefinedFluxes). */
 
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-      InvokeSetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                  LevelArray[level]);
+      SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
+                            LevelArray[level]);
     }
 
     EXTRA_OUTPUT_MACRO(51, "After SBC")
@@ -1201,12 +1112,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
     //     if (SelfGravity && WritePotential) {
     //       CopyGravPotential = TRUE;
     //       When = 0.0;
-
-    // #ifdef FAST_SIB
-    //       PrepareDensityField(LevelArray, SiblingList, level, MetaData, When);
-    // #else   // !FAST_SIB
-    //       PrepareDensityField(LevelArray, level, MetaData, When);
-    // #endif  // end FAST_SIB
+    //       PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
 
     //       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     //         if (level <= MaximumGravityRefinementLevel) {

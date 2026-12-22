@@ -707,8 +707,7 @@ bool SiblingHaloSession::has_inflight_mpi() const noexcept {
 }
 
 int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                              SiblingGridList SiblingList[], int NumberOfGrids,
-                              TopGridData *MetaData, bool use_fast_sib, int level,
+                              SiblingGridList SiblingList[], TopGridData *MetaData, int level,
                               [[maybe_unused]] bool async_local_d2d) {
   release();
   auto *st = new SiblingHaloSessionImpl();
@@ -753,9 +752,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
     grid *dst = Grids[g1]->GridData;
     const int dst_proc = dst->ReturnProcessorNumber();
-    const int nsib = use_fast_sib ? SiblingList[g1].NumberOfSiblings : NumberOfGrids;
+    const int nsib = SiblingList[g1].NumberOfSiblings;
     for (int g2 = 0; g2 < nsib; ++g2) {
-      grid *src = use_fast_sib ? SiblingList[g1].GridList[g2] : Grids[g2]->GridData;
+      grid *src = SiblingList[g1].GridList[g2];
       const int src_proc = src->ReturnProcessorNumber();
       if (dst_proc != MyProcessorNumber && src_proc != MyProcessorNumber) {
         continue;
@@ -955,11 +954,10 @@ int SiblingHaloSession::finish() {
 }
 
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                  SiblingGridList SiblingList[], int NumberOfGrids,
-                                  TopGridData *MetaData, bool use_fast_sib, int level) {
+                                  SiblingGridList SiblingList[], TopGridData *MetaData, int level) {
   SiblingHaloSession sess;
-  if (sess.begin(Grids, StartGrid, EndGrid, SiblingList, NumberOfGrids, MetaData, use_fast_sib,
-                 level, /*async_local_d2d=*/false) == FAIL) {
+  if (sess.begin(Grids, StartGrid, EndGrid, SiblingList, MetaData, level,
+                 /*async_local_d2d=*/false) == FAIL) {
     return FAIL;
   }
   return sess.finish();

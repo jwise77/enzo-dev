@@ -64,23 +64,13 @@ int ActiveParticleDepositMass(HierarchyEntry *Grids[], TopGridData *MetaData, in
                               LevelHierarchyEntry *LevelArray[], int level);
 
 int PrepareGravitatingMassField1(HierarchyEntry *Grid);
-#ifdef FAST_SIB
 int PrepareGravitatingMassField2a(HierarchyEntry *Grid, int grid1, SiblingGridList SiblingList[],
-                                  TopGridData *MetaData, int level, FLOAT When);
-#else
-int PrepareGravitatingMassField2a(HierarchyEntry *Grid, TopGridData *MetaData,
-                                  LevelHierarchyEntry *LevelArray[], int level, FLOAT When);
-#endif
+                                  TopGridData *MetaData, FLOAT When);
 
 int PrepareGravitatingMassField2b(HierarchyEntry *Grid, int level);
 
-#ifdef FAST_SIB
 int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
                                    HierarchyEntry *Grids[], int NumberOfGrids);
-#else
-int ComputePotentialFieldLevelZero(TopGridData *MetaData, HierarchyEntry *Grids[],
-                                   int NumberOfGrids);
-#endif
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
@@ -190,15 +180,8 @@ static int DepositLocalBaryonSubtree(HierarchyEntry *DepositGrid, HierarchyEntry
   return SUCCESS;
 }
 
-#ifdef FAST_SIB
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When, SiblingGridList **SiblingGridListStorage)
-#else   // !FAST_SIB
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When)
-#endif  // end FAST_SIB
-{
-
+                        FLOAT When, SiblingGridList **SiblingGridListStorage) {
   /* Return if this does not concern us */
   if (!SelfGravity)
     return SUCCESS;
@@ -616,7 +599,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   {
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_PGMF2A, level);
     bool pgmf2a_done = false;
-#if defined(FAST_SIB) && !defined(BITWISE_IDENTICALITY)
+#ifndef BITWISE_IDENTICALITY
     if (use_gpu_pdf && enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(
                            Grids, 0, NumberOfGrids, SiblingList, MetaData, level, When)) {
       pgmf2a_done = true;
@@ -634,27 +617,17 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
 #endif
 
-#ifdef FAST_SIB
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         if (NumberOfProcessors == 1 ||
             Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-          PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level, When);
+          PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, When);
         }
       }
-#else
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        if (NumberOfProcessors == 1 ||
-            Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-          PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
-        }
-      }
-#endif
 
 #ifndef BITWISE_IDENTICALITY
       /* Next, send data and process grids on the same processor. */
 
       CommunicationDirection = COMMUNICATION_SEND;
-#ifdef FAST_SIB
       if (NumberOfProcessors == 1) {
         enzo_omp::ScopedNestedGuard nested_guard(NumberOfGrids, 1);
         enzo_omp::ParallelExceptionGuard exc_guard;
@@ -663,8 +636,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           exc_guard.run([&]() -> int {
-            return PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, level,
-                                                 When);
+            return PrepareGravitatingMassField2a(Grids[grid1], grid1, SiblingList, MetaData, When);
           });
         }
         if (exc_guard.check_or_rethrow() == FAIL) {
@@ -793,24 +765,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
         }
       }
-#else
-      {
-        enzo_omp::ScopedNestedGuard nested_guard(NumberOfGrids, 1);
-        enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (NumberOfProcessors == 1 && NumberOfGrids > 1 && !use_gpu_pdf) \
-    schedule(dynamic, 1)
-#endif
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          exc_guard.run([&]() -> int {
-            return PrepareGravitatingMassField2a(Grids[grid1], MetaData, LevelArray, level, When);
-          });
-        }
-        if (exc_guard.check_or_rethrow() == FAIL) {
-          return FAIL;
-        }
-      }
-#endif
 
       CommunicationReceiveHandler();
 #endif /* BITWISE_IDENTICALITY */
@@ -900,18 +854,15 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   {
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_COMF, level);
     bool comf_done = false;
-#ifdef FAST_SIB
     if (use_gpu_pdf && enzo::level::LevelPipeline::CopyOverlappingMassFieldLevelDevice(
                            Grids, 0, NumberOfGrids, SiblingList, MetaData, level)) {
       comf_done = true;
     }
-#endif
     if (!comf_done) {
       CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       CommunicationReceiveIndex = 0;
       CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
-#ifdef FAST_SIB
       for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
         if (NumberOfProcessors > 1 &&
             Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -927,26 +878,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
                                                   &grid::CopyOverlappingMassField);
         }
       }
-#else
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-        if (NumberOfProcessors > 1 &&
-            Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
-          continue;
-        }
-        for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-          if (NumberOfProcessors > 1 &&
-              Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-            continue;
-          }
-          Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyOverlappingMassField);
-        }
-      }
-#endif
 
       CommunicationDirection = COMMUNICATION_SEND;
-#ifdef FAST_SIB
       if (NumberOfProcessors > 1) {
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           const int p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
@@ -989,13 +922,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           return FAIL;
         }
       }
-#else
-      for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-        for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-          Grids[grid1]->GridData->CheckForOverlap(
-              Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-              MetaData->RightFaceBoundaryCondition, &grid::CopyOverlappingMassField);
-#endif
 
       CommunicationReceiveHandler();
     }
@@ -1030,11 +956,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     if (traceMPI)
       enzo::print(tracePtr, "PrepareDensityField: P({}): CPFLZero (send-receive)\n",
                   MyProcessorNumber);
-#ifdef FAST_SIB
     ComputePotentialFieldLevelZero(MetaData, SiblingList, Grids, NumberOfGrids);
-#else
-    ComputePotentialFieldLevelZero(MetaData, Grids, NumberOfGrids);
-#endif
     TIMER_STOP("ComputePotentialFieldLevelZero");
     LCAPERF_STOP("ComputePotentialFieldLevelZero");
   }
@@ -1122,13 +1044,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           pg->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
         }
       }
-#ifdef FAST_SIB
-      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData, true,
+      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
                                                   pot_plan);
-#else
-      enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, nullptr, MetaData, false,
-                                                  pot_plan);
-#endif
     }
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
@@ -1272,7 +1189,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
         CommunicationReceiveIndex = 0;
         CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-#ifdef FAST_SIB
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           if (NumberOfProcessors > 1 &&
               Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -1299,23 +1215,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           }
 #endif
         }  // ENDFOR grid1
-#else
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-          if (NumberOfProcessors > 1 &&
-              Grids[grid1]->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
-            continue;
-          }
-          for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-            if (NumberOfProcessors > 1 &&
-                Grids[grid2]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-              continue;
-            }
-            Grids[grid1]->GridData->CheckForOverlap(
-                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-          }
-        }
-#endif
 
 #ifndef BITWISE_IDENTICALITY
 #ifdef FORCE_MSG_PROGRESS
@@ -1327,7 +1226,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 
         CommunicationDirection = COMMUNICATION_SEND;
 
-#ifdef FAST_SIB
         if (NumberOfProcessors > 1) {
           for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
             const int p1 = Grids[grid1]->GridData->ReturnProcessorNumber();
@@ -1377,19 +1275,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         if (use_gpu_pdf) {
           grid::FlushCopyPotentialBatch();
         }
-#else
-        if (use_gpu_pdf) {
-          grid::BeginCopyPotentialBatch();
-        }
-        for (grid1 = 0; grid1 < NumberOfGrids; grid1++)
-          for (grid2 = 0; grid2 < NumberOfGrids; grid2++)
-            Grids[grid1]->GridData->CheckForOverlap(
-                Grids[grid2]->GridData, MetaData->LeftFaceBoundaryCondition,
-                MetaData->RightFaceBoundaryCondition, &grid::CopyPotentialField);
-        if (use_gpu_pdf) {
-          grid::FlushCopyPotentialBatch();
-        }
-#endif
 
         CommunicationReceiveHandler();
 #endif

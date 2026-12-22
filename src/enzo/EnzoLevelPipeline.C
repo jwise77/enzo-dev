@@ -48,30 +48,16 @@ int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
                                   SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                                   ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                                   enzo::amr::SiblingHaloSession *defer_sibling_session);
-#ifdef FAST_SIB
 int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
                           int level, TopGridData *MetaData, ExternalBoundary *Exterior,
                           LevelHierarchyEntry *Level);
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
-#else
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                          TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When);
-#endif
 #ifdef SAB
-#ifdef FAST_SIB
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                             int CycleNumber);
-#else
-int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids, int level,
-                            TopGridData *MetaData, ExternalBoundary *Exterior,
-                            LevelHierarchyEntry *Level, int CycleNumber);
-#endif
 #endif
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep);
@@ -734,42 +720,23 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       return FAIL;
     }
   } else {
-#ifdef FAST_SIB
     if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                               Level) == FAIL) {
       return FAIL;
     }
-#else
-    if (SetBoundaryConditions(Grids, NumberOfGrids, level, MetaData, Exterior, Level) == FAIL) {
-      return FAIL;
-    }
-#endif
     if (need_stage1_grav) {
       const FLOAT When = enzo::rk::rk_stage_weights(TimeStepping, stage).when;
-#ifdef FAST_SIB
       if (PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage) == FAIL) {
         return FAIL;
       }
-#else
-      if (PrepareDensityField(LevelArray, level, MetaData, When) == FAIL) {
-        return FAIL;
-      }
-#endif
       ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
                           top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
                           /*call_problem_specific=*/false);
 #ifdef SAB
-#ifdef FAST_SIB
       if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                   Level, LevelCycleCount[level]) == FAIL) {
         return FAIL;
       }
-#else
-      if (SetAccelerationBoundary(Grids, NumberOfGrids, level, MetaData, Exterior, Level,
-                                  LevelCycleCount[level]) == FAIL) {
-        return FAIL;
-      }
-#endif
 #endif
     }
     if (nloc > 0) {
@@ -833,8 +800,8 @@ void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int Num
 }
 
 bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                            SiblingGridList SiblingList[], int NumberOfGrids,
-                                            TopGridData *MetaData, bool use_fast_sib, int level) {
+                                            SiblingGridList SiblingList[], TopGridData *MetaData,
+                                            int level) {
 #ifdef BITWISE_IDENTICALITY
   if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 ||
       enzo::hydro::is_mhd_ct(HydroMethod)) {
@@ -845,9 +812,8 @@ bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGr
     return false;
   }
 #endif
-  if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid,
-                                               use_fast_sib ? SiblingList : nullptr, NumberOfGrids,
-                                               MetaData, use_fast_sib, level) == FAIL) {
+  if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, SiblingList, MetaData,
+                                               level) == FAIL) {
     ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
   }
   return true;

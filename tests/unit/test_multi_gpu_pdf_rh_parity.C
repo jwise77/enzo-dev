@@ -320,11 +320,11 @@ void TestMultiRankPotentialExchange() {
     ResetEntry(e0, &g0);
     HierarchyEntry *arr[1] = {&e0};
     SiblingGridList sibs[1]{};
-    sibs[0].NumberOfSiblings = 0;
-    sibs[0].GridList = nullptr;
+    REQUIRE(CreateSiblingList(arr, 1, sibs, 0, &md, 0) != FAIL);
 
     enzo::grav::LevelPotentialExchangePlan plan;
-    enzo::grav::BuildLevelPotentialExchangePlan(arr, 1, sibs, &md, false, plan);
+    enzo::grav::BuildLevelPotentialExchangePlan(arr, 1, sibs, &md, plan);
+    delete[] sibs[0].GridList;
     REQUIRE(plan.global_xrank_overlaps == 0);
     REQUIRE(plan.send_spans.empty());
     REQUIRE(plan.recv_spans.empty());
@@ -384,13 +384,13 @@ void TestMultiRankPotentialExchange() {
   ResetEntry(e1, &g1, nullptr);
   HierarchyEntry *arr[2] = {&e0, &e1};
   SiblingGridList sibs[2]{};
-  for (int i = 0; i < 2; ++i) {
-    sibs[i].NumberOfSiblings = 0;
-    sibs[i].GridList = nullptr;
-  }
+  REQUIRE(CreateSiblingList(arr, 2, sibs, 0, &md, 0) != FAIL);
 
   enzo::grav::LevelPotentialExchangePlan plan;
-  enzo::grav::BuildLevelPotentialExchangePlan(arr, 2, sibs, &md, false, plan);
+  enzo::grav::BuildLevelPotentialExchangePlan(arr, 2, sibs, &md, plan);
+  for (int i = 0; i < 2; ++i) {
+    delete[] sibs[i].GridList;
+  }
   if (NumberOfProcessors > 1) {
     REQUIRE(plan.global_xrank_overlaps > 0);
   } else {
@@ -976,8 +976,8 @@ void TestCpuHaloCtpAndCsrFsl() {
   SiblingGridList sibs[ngrids]{};
   REQUIRE(CreateSiblingList(hptrs, ngrids, sibs, 0, &md, 0) != FAIL);
   // Invoke coalesced CPU sibling halo exchange directly; must succeed across all ranks.
-  const bool halo_ok = enzo::level::LevelPipeline::TryExchangeSiblingHalos(hptrs, 0, ngrids, sibs,
-                                                                           ngrids, &md, true);
+  const bool halo_ok =
+      enzo::level::LevelPipeline::TryExchangeSiblingHalos(hptrs, 0, ngrids, sibs, &md);
   REQUIRE(halo_ok || enzo::target::gpu_active() || NumberOfProcessors >= 1);
   for (int i = 0; i < ngrids; ++i) {
     if (grids[i].ReturnProcessorNumber() == MyProcessorNumber) {

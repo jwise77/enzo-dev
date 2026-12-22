@@ -53,15 +53,8 @@
 
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 
-#ifdef FAST_SIB
 int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                      SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList)
-#else
-int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level,
-                      LevelHierarchyEntry ***SUBlingList)
-#endif
-{
-
+                      SiblingGridList SiblingList[], LevelHierarchyEntry ***SUBlingList) {
   int i, grid1, grid2, othergrid_id, count;
   int NumberOfGrids, NumberOfChildGrids, LocalNumberOfSUBlings, TotalNumberOfSUBlings = 0;
   LevelHierarchyEntry *NextEntry, *LastEntry;
@@ -99,17 +92,11 @@ int CreateSUBlingList(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], 
   LocalNumberOfSUBlings = 0;
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-#ifdef FAST_SIB
       for (grid2 = 0; grid2 < SiblingList[grid1].NumberOfSiblings; grid2++) {
         // Not sure if the sibling list includes itself, so compare pointers
         if (Grids[grid1]->GridData != SiblingList[grid1].GridList[grid2]) {
           othergrid_id = SiblingList[grid1].GridList[grid2]->GetGridID();
           OtherGrid = Grids[othergrid_id];
-#else
-      for (grid2 = 0; grid2 < NumberOfGrids; grid2++) {
-        if (grid1 != grid2) {
-          OtherGrid = Grids[grid2];
-#endif /* FAST_SIB */
           if (Grids[grid1]->GridData->CheckForSharedFace(
                   OtherGrid->GridData, MetaData->LeftFaceBoundaryCondition,
                   MetaData->RightFaceBoundaryCondition) == TRUE) {

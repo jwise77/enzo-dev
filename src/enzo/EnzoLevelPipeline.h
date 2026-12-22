@@ -133,8 +133,8 @@ struct LevelPipeline {
 
   // ---- Halo exchange facade (SetBoundaryConditions) ----
   static bool TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                      SiblingGridList SiblingList[], int NumberOfGrids,
-                                      TopGridData *MetaData, bool use_fast_sib, int level = 0);
+                                      SiblingGridList SiblingList[], TopGridData *MetaData,
+                                      int level = 0);
 
   // ---- Low-level device batch operations (implemented in Grid_*.C) ----
   static bool FindSubgridsLevelDevice(HierarchyEntry *Grids[], int count, int level,

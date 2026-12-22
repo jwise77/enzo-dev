@@ -62,7 +62,6 @@ option(ENZO_TRANSFER "Enable adaptive ray tracing for radiative transfer" ON)
 option(ENZO_USE_HYPRE "Enable HYPRE bindings for implicit solvers" OFF)
 option(ENZO_EMISSIVITY "Enable emissivity field allocation" OFF)
 option(ENZO_NEW_GRID_IO "Enable new simpler grid IO routines" ON)
-option(ENZO_FAST_SIB "Enable fast sibling locator" ON)
 option(ENZO_USE_HDF4 "Use HDF4 instead of HDF5" OFF)
 option(ENZO_BITWISE_IDENTICALITY "Use blocking potential solves for bitwise identicality" OFF)
 option(ENZO_GRAVITY_4S "Use 4th order gravity solver" OFF)
@@ -182,10 +181,6 @@ endif()
 
 if (ENZO_NEW_GRID_IO)
     list(APPEND ENZO_COMPILE_DEFINITIONS NEW_GRID_IO)
-endif()
-
-if (ENZO_FAST_SIB)
-    list(APPEND ENZO_COMPILE_DEFINITIONS FAST_SIB)
 endif()
 
 if (ENZO_USE_HDF4)

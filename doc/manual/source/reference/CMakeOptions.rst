@@ -82,7 +82,6 @@ Physics & Algorithmic Options
 Option                  Default      Description
 ======================  ===========  ==============================================================
 **ENZO_TRANSFER**       ``ON``       Enable radiative transfer (adaptive ray-tracing / ray-casting).
-**ENZO_FAST_SIB**       ``ON``       Enable fast sibling grid search algorithm.
 **ENZO_SAB**            ``ON``       Enable SAB (Subgrid Aggregation for Boundaries).
 ======================  ===========  ==============================================================
 

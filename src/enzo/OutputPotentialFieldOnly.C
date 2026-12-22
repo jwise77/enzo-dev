@@ -42,15 +42,10 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
                        FLOAT WriteTime = -1, int CheckpointDump = FALSE);
 
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
-#ifdef FAST_SIB
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int level);
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
-#else   // !FAST_SIB
-int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
-                        FLOAT When);
-#endif  // end FAST_SIB
 
 int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArray[],
                              HierarchyEntry *TopGrid, TopGridData &MetaData,
@@ -118,7 +113,6 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     if (LevelArray[level] != NULL) {
-#ifdef FAST_SIB
       int NumberOfGrids = GenerateGridArray(LevelArray, level, &Grids);
       SiblingGridList *SiblingList = new SiblingGridList[NumberOfGrids];
       CreateSiblingList(Grids, NumberOfGrids, SiblingList, FALSE, &MetaData, level);
@@ -126,9 +120,6 @@ int OutputPotentialFieldOnly(char *ParameterFile, LevelHierarchyEntry *LevelArra
       PrepareDensityField(LevelArray, level, &MetaData, When, SiblingGridListStorage);
       delete[] SiblingList;
       delete[] Grids;
-#else
-      PrepareDensityField(LevelArray, level, &MetaData, When);
-#endif
 
       if (level > 0)
         for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
