@@ -1025,6 +1025,7 @@ set(ENZO_CORE_SOURCES
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleKernels.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C
@@ -1199,6 +1200,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     star/Grid_StarFormationDevice.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
+    particles/RankParticleKernels.C
 )
 
 if (ENZO_TRANSFER)

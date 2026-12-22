@@ -226,8 +226,8 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_DEPPART, level);
     bool dep_done = false;
 #ifndef BITWISE_IDENTICALITY
-    if (use_gpu_pdf && enzo::level::LevelPipeline::DepositParticleMassFieldLevelDevice(
-                           Grids, 0, NumberOfGrids, EvaluateTime)) {
+    if (enzo::level::LevelPipeline::DepositRankParticlesLevel(Grids, 0, NumberOfGrids, level,
+                                                              EvaluateTime)) {
       dep_done = true;
     }
 #endif

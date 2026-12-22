@@ -126,8 +126,10 @@ struct LevelPipeline {
                                   SiblingGridList **SiblingGridListStorage, Real *norm,
                                   Real top_grid_dt, bool allow_halo_overlap = true);
 
-  static int RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,
+  static int RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                      PhysicsBatchState &state_out);
+
+  static void FlushLevelParticleMutations(int level);
 
   static void ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int NumberOfGrids);
 
@@ -141,6 +143,8 @@ struct LevelPipeline {
                                       std::int64_t &TotalFlaggedCells, int &FlaggedGrids);
   static void InitProtoSubgridFromMask(ProtoSubgrid *ps, const grid *g, const std::uint8_t *mask);
 
+  static bool DepositRankParticlesLevel(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                        int level, FLOAT EvaluateTime);
   static bool DepositParticleMassFieldLevelDevice(HierarchyEntry *Grids[], int StartGrid,
                                                   int EndGrid, FLOAT EvaluateTime);
   static bool PrepareGMF1LevelDevice(HierarchyEntry *Grids[], int StartGrid, int EndGrid);
@@ -160,15 +164,11 @@ struct LevelPipeline {
   static void ScanNewStarParticleCandidatesDevice(grid *const *grids, int ngrids,
                                                   std::uint8_t *out_status);
 
-  static bool UpdateParticlePositionsLevelDevice(HierarchyEntry *Grids[], int NumberOfGrids);
   static bool ComovingExpansionTermsLevelDevice(HierarchyEntry *Grids[], int NumberOfGrids);
   static bool AddToBoundaryFluxesLevelDevice(HierarchyEntry *Grids[],
                                              fluxes **SubgridFluxesEstimate[], int NumberOfGrids,
                                              int NumberOfSubgrids[]);
 
-  static bool DepositParticleMassFlaggingFieldLevelDevice(LevelHierarchyEntry *LevelArray[],
-                                                          int level, int ParticleMassMethod,
-                                                          int MustRefineMethod);
   static bool TryConsumeDevicePMFFBitmask(int level, grid *const *grids, int ngrids,
                                           const std::uint32_t *&d_bits_out,
                                           std::int64_t *per_grid_word_off_out);

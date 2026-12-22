@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -94,7 +95,7 @@ int grid::CompactMarkedParticles() {
         store.mark_deleted_slot(slice_begin + i, nullptr, false);
       }
     }
-    if (any_deleted) {
+    if (any_deleted && !enzo_omp::in_parallel()) {
       store.flush_mutations(lvl);
     }
     return SUCCESS;
@@ -193,7 +194,9 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
       TempGrid->DeleteParticles();
       NewStarScanDirty = true;
       StarParticlesDirty = true;
-      store.flush_mutations(store_lvl);
+      if (!enzo_omp::in_parallel()) {
+        store.flush_mutations(store_lvl);
+      }
       return SUCCESS;
     }
 

@@ -229,7 +229,29 @@ add_executable(test_rank_particle_rebin_nbx unit/test_rank_particle_rebin_nbx.C)
 target_link_libraries(test_rank_particle_rebin_nbx PRIVATE enzo_lib)
 add_test(NAME test_rank_particle_rebin_nbx COMMAND test_rank_particle_rebin_nbx)
 
+add_executable(test_rank_particle_kernels unit/test_rank_particle_kernels.C)
+target_link_libraries(test_rank_particle_kernels PRIVATE enzo_lib)
+add_test(NAME test_rank_particle_kernels COMMAND test_rank_particle_kernels)
+
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_rank_particle_kernels_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rank_particle_kernels>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rank_particle_kernels_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_rank_particle_kernels_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rank_particle_kernels>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_rank_particle_kernels_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
     add_test(
         NAME test_rank_particle_rebin_nbx_mpi2
         COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
@@ -325,6 +347,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_particle_true_deletion_ids PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rank_particle_io PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_rank_particle_rebin_nbx PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_rank_particle_kernels PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

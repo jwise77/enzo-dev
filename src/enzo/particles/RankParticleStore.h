@@ -73,6 +73,25 @@ struct PendingMirrorPatchPOD {
   int slot;
   int type;
 };
+
+struct DeviceAppendRecordPOD {
+  Coord pos[3];
+  Real vel[3];
+  Real attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+  Real mass;
+  PINT id;
+  int type;
+  int level;
+  int local_grid_idx;
+};
+
+struct DeviceSpliceGridRangePOD {
+  int old_begin;
+  int old_count;
+  int new_begin;
+  int app_begin;
+  int app_count;
+};
 ENZO_END_DECLARE_TARGET
 
 struct GridParticleGeomPOD {
@@ -105,11 +124,18 @@ struct RankParticleSoAView {
   int num_attrs;
 };
 
-// Device scatter kernel entry point implemented in RankParticleDeviceOps.C.
+// Device scatter & append-splice kernel entry points implemented in RankParticleDeviceOps.C.
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,
                                      int ndim, int nattr, Coord *d_px, Coord *d_py, Coord *d_pz,
                                      Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, int *d_type,
                                      Real *d_a0, Real *d_a1, Real *d_a2);
+
+void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
+                                  int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
+                                  int num_ranges, const DeviceAppendRecordPOD *h_ordered_appends,
+                                  int num_appends, Coord *d_px, Coord *d_py, Coord *d_pz,
+                                  Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, PINT *d_id,
+                                  int *d_type, Real *const *d_attrs);
 
 inline bool is_special_indexed_particle_type(int ptype) noexcept {
   return ptype != kDeletedParticleType && ptype != PARTICLE_TYPE_DARK_MATTER &&
@@ -126,10 +152,12 @@ inline bool is_star_counter_particle_type(int ptype) noexcept {
 }
 
 class RankParticleRebinAccess;
+class RankParticleKernelsAccess;
 
 class RankParticleStore {
  public:
   friend class RankParticleRebinAccess;
+  friend class RankParticleKernelsAccess;
   static RankParticleStore &instance() noexcept;
 
   void initialize(int ndim, int num_attrs);
@@ -167,6 +195,15 @@ class RankParticleStore {
   void mark_level_device_dirty(int level) noexcept;
   enzo::target::Residency level_residency(int level) const noexcept;
 
+  // Store-backed ParticleAcceleration SoA channels & per-level residency.
+  void ensure_accel_capacity(bool include_pot, bool need_device);
+  void bind_grid_accel_slice(grid *g, int count, bool include_pot, bool zero_init);
+  void require_accel_level_on_device(int level, enzo::target::AccessMode mode);
+  void require_accel_level_on_host(int level, enzo::target::AccessMode mode);
+  void mark_accel_level_host_dirty(int level) noexcept;
+  void mark_accel_level_device_dirty(int level) noexcept;
+  enzo::target::Residency accel_level_residency(int level) const noexcept;
+
   RankParticleSoAView host_view() noexcept;
   RankParticleSoAView device_view() noexcept;
   const GridParticleGeomPOD *host_grid_geom() const noexcept { return grid_geom_.data(); }
@@ -174,6 +211,10 @@ class RankParticleStore {
   // Mid-step mutations (tracks births & tombstone deletions independently).
   int append_host_particle(int level, int local_grid_idx, const Coord pos[3], const Real vel[3],
                            Real mass, PINT id, int type, const Real *attrs);
+  void prepare_device_append_buffer(int level, int min_extra_slots,
+                                    DeviceAppendRecordPOD *&d_records_out,
+                                    std::int32_t *&d_count_out, int &capacity_out);
+  void sync_assigned_ids_to_device(int level, int slice_begin, int count);
   void mark_deleted_slot(int global_slot, const DeletedParticleRecordPOD *ledger_entry = nullptr,
                          bool track_count_delta = true);
   bool delete_special_particle_by_id(PINT identifier, const DeletedParticleRecordPOD &ledger_entry,
@@ -258,8 +299,11 @@ class RankParticleStore {
   void ensure_host_capacity(int needed);
   void ensure_device_capacity();
   void ensure_device_capacity_locked();
+  void ensure_accel_capacity_locked(bool include_pot, bool need_device);
   void require_level_on_device_locked(int level, enzo::target::AccessMode mode);
   void require_level_on_host_locked(int level, enzo::target::AccessMode mode);
+  void require_accel_level_on_device_locked(int level, enzo::target::AccessMode mode);
+  void require_accel_level_on_host_locked(int level, enzo::target::AccessMode mode);
   void flush_pending_device_mirrors_locked();
   void free_all_buffers() noexcept;
   void rebuild_special_table_from_range(int begin_slot, int end_slot);
@@ -272,6 +316,7 @@ class RankParticleStore {
   int dev_capacity_ = 0;
   int accel_capacity_ = 0;
   int dev_accel_capacity_ = 0;
+  int accel_num_comp_ = 0;
   int num_particles_ = 0;
   int num_local_grids_ = 0;
   Coord prev_deleted_output_time_ = Coord(0);
@@ -314,6 +359,7 @@ class RankParticleStore {
   std::size_t d_acc_bytes_ = 0;
 
   enzo::target::Residency level_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
+  enzo::target::Residency accel_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
   int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   int level_first_grid_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   std::vector<int> grid_offsets_;
@@ -322,7 +368,14 @@ class RankParticleStore {
 
   // Mutations, special-ID hash table, pending GPU mirrors, and deleted-particle graveyard.
   mutable std::mutex residency_mtx_;
+  mutable std::mutex mutation_mtx_;
   std::vector<StagedParticle> append_buffer_;
+  DeviceAppendRecordPOD *d_append_records_ = nullptr;
+  std::int32_t *d_append_count_ = nullptr;
+  std::size_t d_append_records_bytes_ = 0;
+  int d_append_capacity_ = 0;
+  bool d_append_is_device_slab_ = false;
+  bool has_device_appends_ = false;
   bool has_tombstones_ = false;
   int lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
   SpecialSlotTable special_id_to_slot_;

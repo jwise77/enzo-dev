@@ -72,6 +72,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
 
   LCAPERF_START("StarParticleFinalize");
 
+  /* Flush any deferred host or GPU-native particle births/tombstones on this level
+     before counting and assigning monotonic 64-bit particle IDs. */
+  enzo::particles::RankParticleStore::instance().flush_mutations(level, LevelArray);
+
   /* Update the star particle counters. */
 
   const PINT prev_nsp = NumberOfStarParticles;

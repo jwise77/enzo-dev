@@ -1082,9 +1082,15 @@ void grid::BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice
     ParticleAttribute[a] = (a < nattr && attr != NULL) ? attr[a] : NULL;
     ParticleAttrOffsetBytes_[a] = 0;
   }
+  if (ParticleAccelIsStoreSlice_) {
+    this->ReleaseParticleAccelSlab();
+  }
 }
 
 void grid::UnbindParticleStoreSlice() noexcept {
+  if (ParticleAccelIsStoreSlice_) {
+    this->ReleaseParticleAccelSlab();
+  }
   ParticleStoreLocalGridIdx_ = -1;
   ParticleSliceBegin_ = 0;
   ParticleSliceCount_ = 0;
@@ -1111,6 +1117,19 @@ void grid::MarkStoreParticlesHostDirty() noexcept {
 void grid::MarkStoreParticlesDeviceDirty() noexcept {
   if (IsStoreBackedParticleSlice()) {
     enzo::particles::RankParticleStore::instance().mark_level_device_dirty(ParticleStoreLevel_);
+  }
+}
+
+void grid::MarkStoreParticleAccelHostDirty() noexcept {
+  if (ParticleAccelIsStoreSlice_ && IsStoreBackedParticleSlice()) {
+    enzo::particles::RankParticleStore::instance().mark_accel_level_host_dirty(ParticleStoreLevel_);
+  }
+}
+
+void grid::MarkStoreParticleAccelDeviceDirty() noexcept {
+  if (ParticleAccelIsStoreSlice_ && IsStoreBackedParticleSlice()) {
+    enzo::particles::RankParticleStore::instance().mark_accel_level_device_dirty(
+        ParticleStoreLevel_);
   }
 }
 
@@ -1161,6 +1180,27 @@ Real *grid::GetStoreDeviceParticleAttribute(int attr) const noexcept {
   }
   Real *base = enzo::particles::RankParticleStore::instance().device_view().attr[attr];
   return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+Real *grid::GetStoreDeviceParticleAcceleration(int dim) const noexcept {
+  if (!ParticleAccelIsStoreSlice_ || !IsStoreBackedParticleSlice() || ParticleSliceCount_ <= 0 ||
+      dim < 0 || dim >= ParticleAccelNumComponents_) {
+    return NULL;
+  }
+  Real *base = enzo::particles::RankParticleStore::instance().device_view().acc[dim];
+  return (base != NULL) ? (base + ParticleSliceBegin_) : NULL;
+}
+
+void grid::BindStoreParticleAccelSlice(int ncomp, Real *acc_ptrs[]) noexcept {
+  ParticleAccelIsStoreSlice_ = true;
+  ParticleAccelSlab_ = NULL;
+  ParticleAccelSlabEnd_ = NULL;
+  ParticleAccelSlabBytes_ = 0;
+  ParticleAccelStride_ = ParticleSliceCount_;
+  ParticleAccelNumComponents_ = ncomp;
+  for (int c = 0; c < MAX_DIMENSION + 1; ++c) {
+    ParticleAcceleration[c] = (c < ncomp && acc_ptrs != NULL) ? acc_ptrs[c] : NULL;
+  }
 }
 
 void grid::AllocateParticleSlab(int capacity) {
@@ -1566,6 +1606,11 @@ void grid::AllocateParticleAccelSlab(int count, bool include_pot, bool zero_init
   if (count <= 0 || ncomp <= 0) {
     return;
   }
+  if (IsStoreBackedParticleSlice() && count == ParticleSliceCount_) {
+    enzo::particles::RankParticleStore::instance().bind_grid_accel_slice(this, count, include_pot,
+                                                                         zero_init);
+    return;
+  }
   MultiFieldSlabRef ref{
       ParticleAcceleration,         MAX_DIMENSION + 1,
       ParticleAccelSlab_,           ParticleAccelSlabEnd_,
@@ -1575,6 +1620,15 @@ void grid::AllocateParticleAccelSlab(int count, bool include_pot, bool zero_init
 }
 
 void grid::ReleaseParticleAccelSlab() noexcept {
+  if (ParticleAccelIsStoreSlice_) {
+    ParticleAccelIsStoreSlice_ = false;
+    ParticleAccelStride_ = 0;
+    ParticleAccelNumComponents_ = 0;
+    for (int c = 0; c < MAX_DIMENSION + 1; ++c) {
+      ParticleAcceleration[c] = NULL;
+    }
+    return;
+  }
   MultiFieldSlabRef ref{
       ParticleAcceleration,         MAX_DIMENSION + 1,
       ParticleAccelSlab_,           ParticleAccelSlabEnd_,
@@ -1739,8 +1793,16 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     }
   }
   if ((group_mask & enzo::target::kParticleAccel) != 0) {
-    sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kParticleAccel, mode,
-                         ParticleAccelSlab_, ParticleAccelSlabBytes_, GridLevel);
+    if (ParticleAccelIsStoreSlice_ && IsStoreBackedParticleSlice()) {
+      const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                                ? enzo::target::AccessMode::kReadWrite
+                                : mode;
+      enzo::particles::RankParticleStore::instance().require_accel_level_on_device(
+          ParticleStoreLevel_, eff_mode);
+    } else {
+      sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kParticleAccel, mode,
+                           ParticleAccelSlab_, ParticleAccelSlabBytes_, GridLevel);
+    }
   }
   if ((group_mask & enzo::target::kFlagging) != 0) {
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kFlagging, mode,
@@ -1834,6 +1896,14 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
     enzo::particles::RankParticleStore::instance().require_level_on_host(ParticleStoreLevel_,
                                                                          eff_mode);
   }
+  if ((group_mask & enzo::target::kParticleAccel) != 0 && ParticleAccelIsStoreSlice_ &&
+      IsStoreBackedParticleSlice()) {
+    const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                              ? enzo::target::AccessMode::kReadWrite
+                              : mode;
+    enzo::particles::RankParticleStore::instance().require_accel_level_on_host(ParticleStoreLevel_,
+                                                                               eff_mode);
+  }
 
   struct PlainHostGroup {
     std::uint32_t bit;
@@ -1854,8 +1924,8 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
        GravMassParticlesSlab_, GravMassParticlesSlabBytes_},
       {IsStoreBackedParticleSlice() ? 0u : enzo::target::kParticles,
        enzo::target::FieldGroupIndex::kParticles, ParticleSlab_, ParticleSlabBytes_},
-      {enzo::target::kParticleAccel, enzo::target::FieldGroupIndex::kParticleAccel,
-       ParticleAccelSlab_, ParticleAccelSlabBytes_},
+      {ParticleAccelIsStoreSlice_ ? 0u : enzo::target::kParticleAccel,
+       enzo::target::FieldGroupIndex::kParticleAccel, ParticleAccelSlab_, ParticleAccelSlabBytes_},
       {enzo::target::kFlagging, enzo::target::FieldGroupIndex::kFlagging, FlaggingSlab_,
        FlaggingSlabBytes_},
   };

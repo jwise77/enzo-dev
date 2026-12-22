@@ -39,6 +39,7 @@
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
 #include "StarTypeDescriptors.h"
+#include "particles/RankParticleStore.h"
 
 #include "phys_constants.h"
 
@@ -421,9 +422,9 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     }
 
     std::int32_t cand_count = 0;
+    std::vector<enzo::star::SubgridBox> sub_boxes;
     if (this->MakeStars || !StarFormationOncePerRootGridTimeStep) {
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-      std::vector<enzo::star::SubgridBox> sub_boxes;
       for (HierarchyEntry *Subgrid = SubgridPointer; Subgrid;
            Subgrid = Subgrid->NextGridThisLevel) {
         grid *sg = Subgrid->GridData;
@@ -485,7 +486,138 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), fprm, sub_boxes, cands, true);
     }
 
-    if (cand_count == 0) {
+    const bool dual_metal = (MetalNum != -1 && SNColourNum != -1);
+    const bool can_create_on_gpu =
+        this->IsStoreBackedParticleSlice() && !dual_metal && EOSType == 0 &&
+        !GadgetEquilibriumCooling && ProblemType != 60 && ProblemType != 61 &&
+        !(ProblemType == 31 && this->_GalaxySimulationInitialization == 1) && MultiSpecies <= 1 &&
+        StarMakerH2Crit == 0 && StarMakerThermalCrit == 0;
+
+    if ((cand_count == 0 || can_create_on_gpu) && !dual_metal) {
+      std::int32_t app_begin = 0;
+      std::int32_t app_created = 0;
+      enzo::particles::DeviceAppendRecordPOD *d_app_recs = nullptr;
+
+      if (cand_count > 0) {
+        Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+             VelocityUnits = 1;
+        if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                     Time) == FAIL) {
+          ENZO_FAIL("Error in GetUnits.");
+        }
+
+        enzo::star::NormalStarFormationParams sf_prm;
+        sf_prm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+        sf_prm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+        sf_prm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+        sf_prm.gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
+        sf_prm.ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
+        sf_prm.gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
+        sf_prm.ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
+        sf_prm.gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
+        sf_prm.ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
+        sf_prm.xstart = CellLeftEdge[0][0];
+        sf_prm.ystart = CellLeftEdge[1][0];
+        sf_prm.zstart = CellLeftEdge[2][0];
+        sf_prm.dx = Real(CellWidth[0][0]);
+        sf_prm.time = Time;
+        sf_prm.dt = StarFormationOncePerRootGridTimeStep ? TopGridTimeStep : dtFixed;
+        sf_prm.d1 = DensityUnits;
+        sf_prm.x1 = LengthUnits;
+        sf_prm.v1 = VelocityUnits;
+        sf_prm.t1 = TimeUnits;
+        sf_prm.temp_units = TemperatureUnits;
+        sf_prm.gamma = Gamma;
+        sf_prm.mu = (ProblemType == 7) ? Real(1.0) : Mu;
+        sf_prm.min_temp = (ProblemType == 7) ? tiny_number : Real(1.0);
+        sf_prm.tiny_val = tiny_number;
+        sf_prm.odthresh = StarMakerOverDensityThreshold;
+        sf_prm.masseff = StarMakerMassEfficiency;
+        sf_prm.smthresh = StarMakerMinimumMass;
+        sf_prm.mintdyn = StarMakerMinimumDynamicalTime;
+        sf_prm.level = static_cast<std::int32_t>(this->GetStoreGridLevel());
+        sf_prm.local_grid_idx = static_cast<std::int32_t>(this->GetParticleStoreLocalGridIdx());
+        sf_prm.star_type = PARTICLE_TYPE_STAR;
+        sf_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
+        sf_prm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
+        sf_prm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+        sf_prm.multi_species = static_cast<std::int32_t>(MultiSpecies);
+        const int active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
+        sf_prm.imetal = (active_metal != -1) ? 1 : 0;
+        sf_prm.tindsf = static_cast<std::int32_t>(StarMakerTimeIndependentFormation);
+        sf_prm.vel_div_crit = static_cast<std::int32_t>(StarMakerVelDivCrit);
+        sf_prm.self_bound_crit = static_cast<std::int32_t>(StarMakerSelfBoundCrit);
+        sf_prm.use_jeans = static_cast<std::int32_t>(StarMakerUseJeansMass);
+        sf_prm.f_dens = static_cast<std::int16_t>(DensNum);
+        sf_prm.f_te = static_cast<std::int16_t>(TENum);
+        sf_prm.f_ge = static_cast<std::int16_t>(GENum);
+        sf_prm.f_vx = static_cast<std::int16_t>(Vel1Num);
+        sf_prm.f_vy = static_cast<std::int16_t>(Vel2Num);
+        sf_prm.f_vz = static_cast<std::int16_t>(Vel3Num);
+        if (enzo::hydro::is_mhd(HydroMethod)) {
+          sf_prm.f_bx = static_cast<std::int16_t>(B1Num);
+          sf_prm.f_by = static_cast<std::int16_t>(B2Num);
+          sf_prm.f_bz = static_cast<std::int16_t>(B3Num);
+        }
+        sf_prm.f_metal = static_cast<std::int16_t>(active_metal);
+        if (MultiSpecies > 0) {
+          int DeN = 0, HIN = 0, HIIN = 0, HeIN = 0, HeIIN = 0, HeIIIN = 0;
+          int HMN = 0, H2IN = 0, H2IIN = 0, DIN = 0, DIIN = 0, HDIN = 0;
+          if (this->IdentifySpeciesFields(DeN, HIN, HIIN, HeIN, HeIIN, HeIIIN, HMN, H2IN, H2IIN,
+                                          DIN, DIIN, HDIN) == FAIL) {
+            ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+          }
+          sf_prm.f_de = static_cast<std::int16_t>(DeN);
+          sf_prm.f_hi = static_cast<std::int16_t>(HIN);
+          sf_prm.f_hii = static_cast<std::int16_t>(HIIN);
+          sf_prm.f_hei = static_cast<std::int16_t>(HeIN);
+          sf_prm.f_heii = static_cast<std::int16_t>(HeIIN);
+          sf_prm.f_heiii = static_cast<std::int16_t>(HeIIIN);
+        }
+        std::int32_t ndr = 0;
+        for (int f = 0; f < NumberOfBaryonFields && ndr < 24; ++f) {
+          if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
+              FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+            sf_prm.drain_fields[ndr++] = static_cast<std::int16_t>(f);
+          }
+        }
+        sf_prm.n_drain_fields = ndr;
+
+        const Real *d_dm_grav = nullptr;
+        if (level <= MaximumGravityRefinementLevel && GravitatingMassFieldParticles != NULL) {
+          this->RequireOnDevice(enzo::target::kGravMassParticles,
+                                enzo::target::AccessMode::kReadOnly);
+          d_dm_grav = this->GetDeviceGravitatingMassFieldParticles();
+          sf_prm.dm_dim0 = static_cast<std::int32_t>(GravitatingMassFieldParticlesDimension[0]);
+          sf_prm.dm_dim1 = static_cast<std::int32_t>(GravitatingMassFieldParticlesDimension[1]);
+          sf_prm.dm_dim2 = static_cast<std::int32_t>(GravitatingMassFieldParticlesDimension[2]);
+          sf_prm.dm_off0 = static_cast<std::int32_t>(
+              enzo::nint((CellLeftEdge[0][0] - GravitatingMassFieldParticlesLeftEdge[0]) /
+                         GravitatingMassFieldParticlesCellSize));
+          sf_prm.dm_off1 = static_cast<std::int32_t>(
+              enzo::nint((CellLeftEdge[1][0] - GravitatingMassFieldParticlesLeftEdge[1]) /
+                         GravitatingMassFieldParticlesCellSize));
+          sf_prm.dm_off2 = static_cast<std::int32_t>(
+              enzo::nint((CellLeftEdge[2][0] - GravitatingMassFieldParticlesLeftEdge[2]) /
+                         GravitatingMassFieldParticlesCellSize));
+        }
+
+        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        std::int32_t *d_app_cnt = nullptr;
+        int app_cap = 0;
+        enzo::particles::RankParticleStore::instance().prepare_device_append_buffer(
+            this->GetStoreGridLevel(), static_cast<int>(cand_count) + 16, d_app_recs, d_app_cnt,
+            app_cap);
+        app_created = enzo::star::RunNormalStarFormationDevice(
+            this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), d_dm_grav, sf_prm, sub_boxes,
+            d_app_recs, d_app_cnt, static_cast<std::int32_t>(app_cap), app_begin, true);
+        if (app_created > 0) {
+          this->MarkHasNewParticlesForIndex();
+          NewStarScanDirty = true;
+          StarParticlesDirty = true;
+        }
+      }
+
       if (StarFormationOncePerRootGridTimeStep)
         this->MakeStars = 0;
 
@@ -498,85 +630,87 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
             this->GetDeviceParticleAttribute(0), this->GetDeviceParticleAttribute(1),
             static_cast<std::int32_t>(NumberOfParticles), Time, PARTICLE_TYPE_STAR, true);
       }
+      const bool need_app_fb = STARFEED_METHOD(NORMAL_STAR) && app_created > 0;
 
-      if (active_fb == 0) {
+      if (active_fb == 0 && !need_app_fb) {
         LCAPERF_STOP("grid_StarParticleHandler");
         return SUCCESS;
       }
 
-      // Execute star_feedback2 natively on GPU when single/no metal field (0 B baryon/particle D2H)
-      const bool dual_metal = (MetalNum != -1 && SNColourNum != -1);
-      if (!dual_metal) {
-        Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
-             VelocityUnits = 1;
-        if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
-                     Time) == FAIL) {
-          ENZO_FAIL("Error in GetUnits.");
+      Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+           VelocityUnits = 1;
+      if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                   Time) == FAIL) {
+        ENZO_FAIL("Error in GetUnits.");
+      }
+      const std::uint32_t req_mask = (active_fb > 0)
+                                         ? (enzo::target::kBaryons | enzo::target::kParticles)
+                                         : enzo::target::kBaryons;
+      this->RequireOnDevice(req_mask, enzo::target::AccessMode::kReadWrite);
+      enzo::star::NormalStarFeedbackParams fb_prm;
+      fb_prm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
+      fb_prm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
+      fb_prm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
+      fb_prm.gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
+      fb_prm.ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
+      fb_prm.gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
+      fb_prm.ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
+      fb_prm.gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
+      fb_prm.ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
+      fb_prm.ghost_zones = static_cast<std::int32_t>(NumberOfGhostZones);
+      fb_prm.xstart = CellLeftEdge[0][0];
+      fb_prm.ystart = CellLeftEdge[1][0];
+      fb_prm.zstart = CellLeftEdge[2][0];
+      fb_prm.dx = CellWidth[0][0];
+      fb_prm.time = Time;
+      fb_prm.dt = dtFixed;
+      fb_prm.velocity_units = VelocityUnits;
+      fb_prm.sn_param = StarEnergyToThermalFeedback;
+      fb_prm.m_eject = StarMassEjectionFraction;
+      fb_prm.yield = StarMetalYield;
+      fb_prm.cr_feedback = CRFeedback;
+      fb_prm.distrad = static_cast<std::int32_t>(StarFeedbackDistRadius);
+      fb_prm.diststep = static_cast<std::int32_t>(StarFeedbackDistCellStep);
+      fb_prm.distcells = static_cast<std::int32_t>(StarFeedbackDistTotalCells);
+      fb_prm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
+      fb_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
+      fb_prm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
+      const int active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
+      fb_prm.imetal = (active_metal != -1) ? 1 : 0;
+      fb_prm.crmodel = static_cast<std::int32_t>(CRModel);
+      fb_prm.star_type = PARTICLE_TYPE_STAR;
+      fb_prm.f_dens = static_cast<std::int16_t>(DensNum);
+      fb_prm.f_te = static_cast<std::int16_t>(TENum);
+      fb_prm.f_ge = static_cast<std::int16_t>(GENum);
+      fb_prm.f_vx = static_cast<std::int16_t>(Vel1Num);
+      fb_prm.f_vy = static_cast<std::int16_t>(Vel2Num);
+      fb_prm.f_vz = static_cast<std::int16_t>(Vel3Num);
+      if (enzo::hydro::is_mhd(HydroMethod)) {
+        fb_prm.f_bx = static_cast<std::int16_t>(B1Num);
+        fb_prm.f_by = static_cast<std::int16_t>(B2Num);
+        fb_prm.f_bz = static_cast<std::int16_t>(B3Num);
+      }
+      fb_prm.f_metal = static_cast<std::int16_t>(active_metal);
+      if (CRModel) {
+        const int crn = FindField(CRDensity, FieldType, NumberOfBaryonFields);
+        fb_prm.f_cr = static_cast<std::int16_t>(crn);
+      }
+      std::int32_t nsc = 0;
+      for (int f = 0; f < NumberOfBaryonFields && nsc < 20; f++) {
+        if (f == active_metal)
+          continue;
+        if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
+            FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
+          fb_prm.scale_fields[nsc++] = static_cast<std::int16_t>(f);
         }
-        this->RequireOnDevice(enzo::target::kBaryons | enzo::target::kParticles,
-                              enzo::target::AccessMode::kReadWrite);
-        enzo::star::NormalStarFeedbackParams fb_prm;
-        fb_prm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
-        fb_prm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
-        fb_prm.dim2 = static_cast<std::int32_t>(GridDimension[2]);
-        fb_prm.gs0 = static_cast<std::int32_t>(GridStartIndex[0]);
-        fb_prm.ge0 = static_cast<std::int32_t>(GridEndIndex[0]);
-        fb_prm.gs1 = static_cast<std::int32_t>(GridStartIndex[1]);
-        fb_prm.ge1 = static_cast<std::int32_t>(GridEndIndex[1]);
-        fb_prm.gs2 = static_cast<std::int32_t>(GridStartIndex[2]);
-        fb_prm.ge2 = static_cast<std::int32_t>(GridEndIndex[2]);
-        fb_prm.ghost_zones = static_cast<std::int32_t>(NumberOfGhostZones);
-        fb_prm.xstart = CellLeftEdge[0][0];
-        fb_prm.ystart = CellLeftEdge[1][0];
-        fb_prm.zstart = CellLeftEdge[2][0];
-        fb_prm.dx = CellWidth[0][0];
-        fb_prm.time = Time;
-        fb_prm.dt = dtFixed;
-        fb_prm.velocity_units = VelocityUnits;
-        fb_prm.sn_param = StarEnergyToThermalFeedback;
-        fb_prm.m_eject = StarMassEjectionFraction;
-        fb_prm.yield = StarMetalYield;
-        fb_prm.cr_feedback = CRFeedback;
-        fb_prm.distrad = static_cast<std::int32_t>(StarFeedbackDistRadius);
-        fb_prm.diststep = static_cast<std::int32_t>(StarFeedbackDistCellStep);
-        fb_prm.distcells = static_cast<std::int32_t>(StarFeedbackDistTotalCells);
-        fb_prm.dual_energy = static_cast<std::int32_t>(DualEnergyFormalism);
-        fb_prm.hydro_method = static_cast<std::int32_t>(HydroMethod);
-        fb_prm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
-        const int active_metal = (MetalNum != -1) ? MetalNum : SNColourNum;
-        fb_prm.imetal = (active_metal != -1) ? 1 : 0;
-        fb_prm.crmodel = static_cast<std::int32_t>(CRModel);
-        fb_prm.star_type = PARTICLE_TYPE_STAR;
-        fb_prm.f_dens = static_cast<std::int16_t>(DensNum);
-        fb_prm.f_te = static_cast<std::int16_t>(TENum);
-        fb_prm.f_ge = static_cast<std::int16_t>(GENum);
-        fb_prm.f_vx = static_cast<std::int16_t>(Vel1Num);
-        fb_prm.f_vy = static_cast<std::int16_t>(Vel2Num);
-        fb_prm.f_vz = static_cast<std::int16_t>(Vel3Num);
-        if (enzo::hydro::is_mhd(HydroMethod)) {
-          fb_prm.f_bx = static_cast<std::int16_t>(B1Num);
-          fb_prm.f_by = static_cast<std::int16_t>(B2Num);
-          fb_prm.f_bz = static_cast<std::int16_t>(B3Num);
-        }
-        fb_prm.f_metal = static_cast<std::int16_t>(active_metal);
-        if (CRModel) {
-          const int crn = FindField(CRDensity, FieldType, NumberOfBaryonFields);
-          fb_prm.f_cr = static_cast<std::int16_t>(crn);
-        }
-        std::int32_t nsc = 0;
-        for (int f = 0; f < NumberOfBaryonFields && nsc < 20; f++) {
-          if (f == active_metal)
-            continue;
-          if ((FieldType[f] >= ElectronDensity && FieldType[f] <= ExtraType1) ||
-              FieldType[f] == MetalSNIaDensity || FieldType[f] == MetalSNIIDensity) {
-            fb_prm.scale_fields[nsc++] = static_cast<std::int16_t>(f);
-          }
-        }
-        fb_prm.n_scale_fields = nsc;
+      }
+      fb_prm.n_scale_fields = nsc;
 
+      Real gpu_justburn = Real(0.0);
+      if (active_fb > 0) {
         const Real *d_pattr2 =
             (NumberOfParticleAttributes >= 3) ? this->GetDeviceParticleAttribute(2) : nullptr;
-        const Real gpu_justburn = enzo::star::RunNormalStarFeedbackDevice(
+        gpu_justburn += enzo::star::RunNormalStarFeedbackDevice(
             this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(),
             this->GetDeviceParticlePosition(0), this->GetDeviceParticlePosition(1),
             this->GetDeviceParticlePosition(2), this->GetDeviceParticleVelocity(0),
@@ -584,16 +718,21 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
             this->GetDeviceParticleMass(), this->GetDeviceParticleType(),
             this->GetDeviceParticleAttribute(0), this->GetDeviceParticleAttribute(1), d_pattr2,
             static_cast<std::int32_t>(NumberOfParticles), fb_prm, true);
-        if (gpu_justburn != Real(0.0)) {
+      }
+      if (need_app_fb) {
+        gpu_justburn += enzo::star::RunNormalStarFeedbackAppendedDevice(
+            this->GetDeviceBaryonSlab(), this->GetBaryonFieldStride(), d_app_recs, app_begin,
+            app_begin + app_created, fb_prm, true);
+      }
+      if (gpu_justburn != Real(0.0)) {
 #ifdef _OPENMP
 #pragma omp atomic
 #endif
-          RadiationData.IntegratedStarFormation += gpu_justburn;
-        }
-
-        LCAPERF_STOP("grid_StarParticleHandler");
-        return SUCCESS;
+        RadiationData.IntegratedStarFormation += gpu_justburn;
       }
+
+      LCAPERF_STOP("grid_StarParticleHandler");
+      return SUCCESS;
     }
     LCAPERF_STOP("grid_StarParticleHandler");
   }
@@ -1536,6 +1675,26 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       /* Move Particles into this grid (set cell size) using the fake grid. */
 
       tg->NumberOfParticles = NumberOfNewParticles;
+      if (enzo_omp::in_parallel() && this->IsStoreBackedParticleSlice() &&
+          STARFEED_METHOD(NORMAL_STAR)) {
+        strip_mhd_energy();
+        Real tg_justburn = Real(0.0);
+        FORTRAN_NAME(star_feedback2)(
+            GridDimension, GridDimension + 1, GridDimension + 2, BaryonField[DensNum], dmfield,
+            BaryonField[TENum], BaryonField[GENum], BaryonField[Vel1Num], BaryonField[Vel2Num],
+            BaryonField[Vel3Num], MetalPointer, &DualEnergyFormalism, &MetallicityField,
+            &HydroMethod, &dtFixed, BaryonField[NumberOfBaryonFields], &CellWidthTemp, &Time, &zred,
+            &DensityUnits, &LengthUnits, &VelocityUnits, &TimeUnits, &StarEnergyToThermalFeedback,
+            &StarMassEjectionFraction, &StarMetalYield, &StarFeedbackDistRadius,
+            &StarFeedbackDistCellStep, &StarFeedbackDistTotalCells, &NumberOfNewParticles,
+            CellLeftEdge[0], CellLeftEdge[1], CellLeftEdge[2], &GhostZones, tg->ParticlePosition[0],
+            tg->ParticlePosition[1], tg->ParticlePosition[2], tg->ParticleVelocity[0],
+            tg->ParticleVelocity[1], tg->ParticleVelocity[2], tg->ParticleMass,
+            tg->ParticleAttribute[1], tg->ParticleAttribute[0], tg->ParticleAttribute[2],
+            tg->ParticleType, &tg_justburn, &CRModel, &CRFeedback,
+            (CRModel ? BaryonField[CRNum] : NULL));
+        justburn += tg_justburn;
+      }
       for (dim = 0; dim < GridRank; dim++) {
         tg->CellWidth[dim] = new FLOAT[1];
         tg->CellWidth[dim][0] = CellWidth[dim][0];

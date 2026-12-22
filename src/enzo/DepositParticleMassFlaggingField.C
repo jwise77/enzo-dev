@@ -38,6 +38,7 @@
 #include "SortCompareFunctions.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "particles/RankParticleKernels.h"
 
 void my_exit(int status);
 double ReturnWallTime(void);
@@ -78,13 +79,15 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
     return SUCCESS;
   }
 
+  if (enzo::particles::DepositRankParticleFlaggingLevel(LevelArray, level, ParticleMassMethod,
+                                                        MustRefineMethod,
+                                                        AllLocal || NumberOfProcessors == 1)) {
+    return SUCCESS;
+  }
+
   LevelHierarchyEntry *Temp;
 
   if (NumberOfProcessors == 1 || AllLocal) {
-    if (enzo::level::LevelPipeline::DepositParticleMassFlaggingFieldLevelDevice(
-            LevelArray, level, ParticleMassMethod, MustRefineMethod)) {
-      return SUCCESS;
-    }
     CommunicationDirection = COMMUNICATION_SEND;
     std::vector<grid *> local_grids;
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {

@@ -39,6 +39,8 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "BrickBatch.h"
+#include "particles/RankParticleKernels.h"
+#include "particles/RankParticleStore.h"
 
 extern int RK2SecondStepBaryonDeposit;
 
@@ -751,11 +753,15 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
   return apply_final_stage_diffusion();
 }
 
-int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids,
+int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                            PhysicsBatchState &state_out) {
   state_out.batched_rate_cool = false;
   state_out.batched_update_particles = false;
   state_out.skip_star_handler.clear();
+
+  // Direct rank-slice kick-drift-kick particle advance (executes on both GPU and OpenMP CPU).
+  state_out.batched_update_particles =
+      enzo::particles::AdvanceRankParticlesLevel(Grids, NumberOfGrids, level);
 
   if (!enzo::target::gpu_active()) {
     return SUCCESS;
@@ -783,9 +789,21 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
     state_out.batched_rate_cool = true;
   }
 
-  state_out.batched_update_particles = UpdateParticlePositionsLevelDevice(Grids, NumberOfGrids);
   EnzoBatchPreFilterPop3Cluster(Grids, NumberOfGrids, state_out.skip_star_handler);
   return SUCCESS;
+}
+
+void LevelPipeline::FlushLevelParticleMutations(int level) {
+  auto &store = enzo::particles::RankParticleStore::instance();
+  if (store.is_initialized()) {
+    store.flush_mutations(level);
+  }
+}
+
+bool LevelPipeline::DepositRankParticlesLevel(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
+                                              int level, FLOAT EvaluateTime) {
+  return enzo::particles::DepositRankParticlesToLevel(Grids, StartGrid, EndGrid, level,
+                                                      EvaluateTime);
 }
 
 void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int NumberOfGrids) {

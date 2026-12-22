@@ -1977,7 +1977,11 @@ class RankParticleRebinAccess {
           enzo::device_pool::memcpy_d2d(store.d_attr_[a] + sb, d_tmp, n_new_sz * sizeof(Real));
         }
 
-        // Update host/device local_grid_idx and level metadata for suffix.
+        // Update host/device local_grid_idx, level, and compact host id/type metadata for suffix.
+        enzo::device_pool::memcpy_d2h(store.h_id_ + sb, store.d_id_ + sb, n_new_sz * sizeof(PINT),
+                                      min_lvl, grp);
+        enzo::device_pool::memcpy_d2h(store.h_type_ + sb, store.d_type_ + sb,
+                                      n_new_sz * sizeof(int), min_lvl, grp);
         std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
         std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
         enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
@@ -2106,6 +2110,7 @@ class RankParticleRebinAccess {
         store.level_offsets_[l] = new_level_offsets[l];
       }
       for (int l = min_lvl; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+        store.accel_residency_[l] = enzo::target::Residency::kUnallocated;
         const int lcnt = store.level_offsets_[l + 1] - store.level_offsets_[l];
         if (lcnt <= 0) {
           store.level_residency_[l] = enzo::target::Residency::kUnallocated;

@@ -43,6 +43,7 @@
 #include "RadiativeTransferParameters.h"
 #include "EnzoCFLHost.h"
 #include "EnzoScratchPool.h"
+#include "particles/RankParticleKernels.h"
 #include "phys_constants.h"
 
 /* function prototypes */
@@ -1191,6 +1192,13 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   }
 
   /* Particles & scalar level constraints across local grids. */
+  Real rank_dtp = huge_v;
+  const bool rank_cfl_done = enzo::particles::ComputeRankParticleCflTimestepLevel(
+      Grids, NumberOfGrids, level, a, rank_dtp);
+  if (rank_cfl_done && rank_dtp < dtMin) {
+    dtMin = rank_dtp;
+  }
+
   const bool use_gpu = enzo::target::gpu_active();
   struct PartCflSlot {
     const Real *pv0 = nullptr;
@@ -1203,7 +1211,7 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     int rank = 1;
   };
   std::vector<PartCflSlot> gpu_part_slots;
-  if (use_gpu) {
+  if (use_gpu && !rank_cfl_done) {
     gpu_part_slots.reserve(static_cast<std::size_t>(NumberOfGrids));
   }
 
@@ -1213,10 +1221,10 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     grid *gd = Grids[g]->GridData;
     if (gd->ReturnProcessorNumber() != MyProcessorNumber)
       continue;
-    if (gd->NumberOfParticles > 0 || gd->NumberOfActiveParticles > 0) {
+    if ((!rank_cfl_done && gd->NumberOfParticles > 0) || gd->NumberOfActiveParticles > 0) {
       Real dtp = huge_v;
       const int rank = gd->GridRank;
-      if (gd->NumberOfParticles > 0) {
+      if (!rank_cfl_done && gd->NumberOfParticles > 0) {
         const Real dc0 = static_cast<Real>(gd->CellWidth[0][0] * a);
         const Real dc1 = (rank > 1) ? static_cast<Real>(gd->CellWidth[1][0] * a) : Real(1.0);
         const Real dc2 = (rank > 2) ? static_cast<Real>(gd->CellWidth[2][0] * a) : Real(1.0);

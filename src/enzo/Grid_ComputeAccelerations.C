@@ -31,6 +31,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
+#include "particles/RankParticleKernels.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
 
@@ -199,17 +200,6 @@ struct GravPotAccelGridDesc {
   Real dx, dy, dz;
 };
 
-struct GravPartGatherGridDesc {
-  const FLOAT *px, *py, *pz;
-  const Real *vx, *vy, *vz;
-  const Real *ax_f, *ay_f, *az_f;
-  Real *pax, *pay, *paz;
-  FLOAT le0, le1, le2, fact;
-  Real half_coef;
-  int dim0, dim1, dim2;
-  int npart;
-};
-
 struct GravRadPresGridDesc {
   Real *d_acc;
   const Real *d_baryon;
@@ -287,13 +277,11 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
   std::vector<GravPotAccelGridDesc> h_pot_grids;
   std::vector<enzo::batch::BatchTile> h_pot_tiles;
-  std::vector<GravPartGatherGridDesc> h_part_grids;
-  std::vector<enzo::batch::BatchTile> h_part_tiles;
   std::vector<GravRadPresGridDesc> h_rp_grids;
   std::vector<enzo::batch::BatchTile> h_rp_tiles;
+  bool any_particles = false;
 
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
-  h_part_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 #ifdef TRANSFER
   const bool do_rpres = (RadiativeTransfer && RadiationPressure);
   if (do_rpres)
@@ -388,40 +376,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       h_pot_grids.push_back(pd);
       enzo::batch::append_batch_tiles(h_pot_tiles, static_cast<std::int32_t>(pgi),
                                       static_cast<std::int32_t>(size));
-
       if (npart > 0) {
-        g->DeleteParticleAcceleration();
-        g->AllocateParticleAccelSlab(npart, false, false);
-        g->RequireOnDevice(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
-        g->RequireOnDevice(enzo::target::kParticleAccel, enzo::target::AccessMode::kWriteOverwrite);
-
-        GravPartGatherGridDesc gd{};
-        gd.px = g->GetDeviceParticlePosition(0);
-        gd.py = g->GetDeviceParticlePosition(1);
-        gd.pz = g->GetDeviceParticlePosition(2);
-        gd.vx = g->GetDeviceParticleVelocity(0);
-        gd.vy = g->GetDeviceParticleVelocity(1);
-        gd.vz = g->GetDeviceParticleVelocity(2);
-        gd.ax_f = d_acc;
-        gd.ay_f = d_acc + astride;
-        gd.az_f = d_acc + 2 * astride;
-        gd.pax = g->GetDeviceParticleAcceleration(0);
-        gd.pay = g->GetDeviceParticleAcceleration(1);
-        gd.paz = g->GetDeviceParticleAcceleration(2);
-        gd.le0 = cle0;
-        gd.le1 = cle1;
-        gd.le2 = cle2;
-        gd.fact = FLOAT(1.0) / gmf_cs;
-        gd.half_coef = static_cast<Real>((Real(0.5) * gdt) / a_half);
-        gd.dim0 = dims[0];
-        gd.dim1 = dims[1];
-        gd.dim2 = dims[2];
-        gd.npart = npart;
-
-        const int kgi = static_cast<int>(h_part_grids.size());
-        h_part_grids.push_back(gd);
-        enzo::batch::append_batch_tiles(h_part_tiles, static_cast<std::int32_t>(kgi),
-                                        static_cast<std::int32_t>(npart));
+        any_particles = true;
       }
     }
 
@@ -460,30 +416,24 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 #endif
   }
 
-  if (h_pot_tiles.empty() && h_part_tiles.empty() && h_rp_tiles.empty())
+  if (h_pot_tiles.empty() && !any_particles && h_rp_tiles.empty())
     return true;
 
-  /* Pack all 3 descriptor+tile tables into ONE staging buffer (1 H2D for entire level!). */
+  /* Pack Potential + RadPressure descriptor+tile tables into ONE staging buffer. */
   enzo::staging::StagingPack pack;
   const auto s_pg = pack.reserve(h_pot_grids);
   const auto s_pt = pack.reserve(h_pot_tiles);
-  const auto s_kg = pack.reserve(h_part_grids);
-  const auto s_kt = pack.reserve(h_part_tiles);
   const auto s_rg = pack.reserve(h_rp_grids);
   const auto s_rt = pack.reserve(h_rp_tiles);
   pack.allocate();
   pack.copy_in(s_pg, h_pot_grids);
   pack.copy_in(s_pt, h_pot_tiles);
-  pack.copy_in(s_kg, h_part_grids);
-  pack.copy_in(s_kt, h_part_tiles);
   pack.copy_in(s_rg, h_rp_grids);
   pack.copy_in(s_rt, h_rp_tiles);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_pg = pack.device_ptr(s_pg);
   const auto *d_pt = pack.device_ptr(s_pt);
-  const auto *d_kg = pack.device_ptr(s_kg);
-  const auto *d_kt = pack.device_ptr(s_kt);
   const auto *d_rg = pack.device_ptr(s_rg);
   const auto *d_rt = pack.device_ptr(s_rt);
 
@@ -507,19 +457,12 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
         });
   }
 
-  /* Kernel 2: Batched fused CIC particle acceleration gather */
-  if (!h_part_tiles.empty()) {
-    enzo::batch::for_each_tiled_batch<256>(
-        d_kt, h_part_tiles.size(), [d_kg](std::int32_t grid_idx, std::int32_t p_i32) noexcept {
-          const GravPartGatherGridDesc gd = d_kg[grid_idx];
-          const int p = static_cast<int>(p_i32);
-          if (p < gd.npart) {
-            enzo::cic::gather_cic_3d_vec3(gd.px[p], gd.py[p], gd.pz[p], gd.vx[p], gd.vy[p],
-                                          gd.vz[p], gd.half_coef, gd.le0, gd.le1, gd.le2, gd.fact,
-                                          gd.dim0, gd.dim1, gd.dim2, gd.ax_f, gd.ay_f, gd.az_f,
-                                          gd.pax[p], gd.pay[p], gd.paz[p]);
-          }
-        });
+  /* Kernel 2: Direct rank-slice CIC particle acceleration gather onto RankParticleStore */
+  if (any_particles) {
+    if (!enzo::particles::InterpolateRankParticleAccelerationsLevel(Grids, NumberOfGrids, level,
+                                                                    DIFFERENCE_TYPE_NORMAL)) {
+      return false;
+    }
   }
 
   /* Kernel 3: Batched AddRadiationPressureAcceleration (gas AccelerationField) */

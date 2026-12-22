@@ -170,6 +170,7 @@ grid::grid() {
   ParticleAccelSlabBytes_ = 0;
   ParticleAccelStride_ = 0;
   ParticleAccelNumComponents_ = 0;
+  ParticleAccelIsStoreSlice_ = false;
   FlaggingSlab_ = NULL;
   FlaggingSlabEnd_ = NULL;
   FlaggingSlabBytes_ = 0;

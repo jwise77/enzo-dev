@@ -186,6 +186,7 @@ class grid {
   std::size_t ParticleAccelSlabBytes_;
   int ParticleAccelStride_;
   int ParticleAccelNumComponents_;
+  bool ParticleAccelIsStoreSlice_;
   int *FlaggingSlab_;
   int *FlaggingSlabEnd_;
   std::size_t FlaggingSlabBytes_;
@@ -1333,6 +1334,15 @@ gradient force to gravitational force for one-zone collapse test. */
     return GravitatingMassFieldLeftEdge[dim];
   }
   FLOAT ReturnGravitatingMassFieldCellSize() const { return GravitatingMassFieldCellSize; }
+  int ReturnGravitatingMassFieldParticlesDimension(int dim) const noexcept {
+    return GravitatingMassFieldParticlesDimension[dim];
+  }
+  FLOAT ReturnGravitatingMassFieldParticlesLeftEdge(int dim) const noexcept {
+    return GravitatingMassFieldParticlesLeftEdge[dim];
+  }
+  FLOAT ReturnGravitatingMassFieldParticlesCellSize() const noexcept {
+    return GravitatingMassFieldParticlesCellSize;
+  }
 
   /* Gravity: Delete AccelerationField. */
 
@@ -2583,7 +2593,11 @@ iveParticles;
 
   void AllocateParticleAccelSlab(int count, bool include_pot = false, bool zero_init = false);
   void ReleaseParticleAccelSlab() noexcept;
+  bool IsStoreBackedParticleAccelSlice() const noexcept { return ParticleAccelIsStoreSlice_; }
+  void BindStoreParticleAccelSlice(int ncomp, Real *acc_ptrs[]) noexcept;
   bool IsSlabOwnedParticleAccelPtr(const Real *ptr) const noexcept {
+    if (ParticleAccelIsStoreSlice_)
+      return true;
     return ptr != NULL && ParticleAccelSlab_ != NULL && ptr >= ParticleAccelSlab_ &&
            ptr < ParticleAccelSlabEnd_;
   }
@@ -2605,6 +2619,10 @@ iveParticles;
       this->MarkStoreParticlesHostDirty();
       return;
     }
+    if (idx == enzo::target::FieldGroupIndex::kParticleAccel && ParticleAccelIsStoreSlice_) {
+      this->MarkStoreParticleAccelHostDirty();
+      return;
+    }
     DeviceState_.mark_host_dirty(idx);
   }
   void MarkDeviceDirty(enzo::target::FieldGroupIndex idx) noexcept {
@@ -2612,10 +2630,16 @@ iveParticles;
       this->MarkStoreParticlesDeviceDirty();
       return;
     }
+    if (idx == enzo::target::FieldGroupIndex::kParticleAccel && ParticleAccelIsStoreSlice_) {
+      this->MarkStoreParticleAccelDeviceDirty();
+      return;
+    }
     DeviceState_.mark_device_dirty(idx);
   }
   void MarkStoreParticlesHostDirty() noexcept;
   void MarkStoreParticlesDeviceDirty() noexcept;
+  void MarkStoreParticleAccelHostDirty() noexcept;
+  void MarkStoreParticleAccelDeviceDirty() noexcept;
 
   int GetBaryonFieldStride() const noexcept { return BaryonFieldStride_; }
   int GetOldBaryonFieldStride() const noexcept { return OldBaryonFieldStride_; }
@@ -2632,6 +2656,22 @@ iveParticles;
     return GravitatingMassFieldParticles;
   }
   Real *GetAccelSlabHost() const noexcept { return AccelSlab_; }
+  Real *GetAccelerationFieldHost(int dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION) ? AccelerationField[dim] : NULL;
+  }
+  Real *GetParticleAccelerationHost(int dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION + 1) ? ParticleAcceleration[dim] : NULL;
+  }
+  Real *GetParticleMassFlaggingFieldHost() const noexcept { return ParticleMassFlaggingField; }
+  void DeleteParticleMassFlaggingField() noexcept {
+    delete[] ParticleMassFlaggingField;
+    ParticleMassFlaggingField = NULL;
+  }
+  FLOAT GetCellLeftEdgeOrigin(int dim) const noexcept {
+    return (dim >= 0 && dim < GridRank && CellLeftEdge[dim] != NULL) ? CellLeftEdge[dim][0]
+                                                                     : FLOAT(0);
+  }
+  Real GetCourantSafetyNumber() const noexcept { return CourantSafetyNumber; }
   Real *GetOldAccelSlabHost() const noexcept { return OldAccelSlab_; }
   int *GetFlaggingFieldHost() const noexcept { return FlaggingField; }
   FLOAT *GetParticlePositionHost(int dim) const noexcept {
@@ -2690,6 +2730,7 @@ iveParticles;
   PINT *GetStoreDeviceParticleNumber() const noexcept;
   int *GetStoreDeviceParticleType() const noexcept;
   Real *GetStoreDeviceParticleAttribute(int attr) const noexcept;
+  Real *GetStoreDeviceParticleAcceleration(int dim) const noexcept;
   std::uint8_t *GetDeviceParticleSlab() const noexcept {
     return static_cast<std::uint8_t *>(
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticles));
@@ -2741,6 +2782,8 @@ iveParticles;
         DeviceState_.device_ptr(enzo::target::FieldGroupIndex::kParticleAccel));
   }
   Real *GetDeviceParticleAcceleration(int dim) const noexcept {
+    if (ParticleAccelIsStoreSlice_)
+      return GetStoreDeviceParticleAcceleration(dim);
     Real *base = GetDeviceParticleAccelSlab();
     if (base == NULL || dim < 0 || dim >= ParticleAccelNumComponents_ || ParticleAccelStride_ <= 0)
       return NULL;

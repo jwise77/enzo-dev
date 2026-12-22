@@ -787,8 +787,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         enzo_omp::ScopedProfile prof_phys(enzo_omp::PROF_EL_PHYS_OTHER, level);
 
         enzo::level::PhysicsBatchState phys_batch;
-        loop_status =
-            enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(Grids, NumberOfGrids, phys_batch);
+        loop_status = enzo::level::LevelPipeline::RunLevelPhysicsPreBatch(Grids, NumberOfGrids,
+                                                                          level, phys_batch);
         const bool defer_comoving_to_level = ComovingCoordinates &&
                                              enzo::level::LevelPipeline::DeviceOffloadActive() &&
                                              EOSType == 0;
@@ -892,6 +892,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         };
 
         phys_part.Execute(run_phys_grid, true);
+        enzo::level::LevelPipeline::FlushLevelParticleMutations(level);
         if (G_TotalNumberOfStars > 0) {
           bool any_local_stars = false;
           for (int g1 = 0; g1 < NumberOfGrids; g1++) {

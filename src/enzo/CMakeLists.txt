@@ -234,6 +234,7 @@ if (ENZO_UNITY_BUILD)
         particles/RankParticleStore.C
         particles/RankParticleDeviceOps.C
         particles/RankParticleRebin.C
+        particles/RankParticleKernels.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )

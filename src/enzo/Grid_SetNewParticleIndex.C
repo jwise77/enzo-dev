@@ -31,7 +31,9 @@ void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   NewOtherCount = 0;
   if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
     return;
-  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  if (!this->IsStoreBackedParticleSlice()) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
   for (int n = 0; n < NumberOfParticles; n++) {
     if (ParticleType[n] == enzo::particles::kDeletedParticleType) {
       continue;
@@ -52,9 +54,13 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
   RecordedNumberOfParticles = NumberOfParticles;
   if (NumberOfParticles <= 0)
     return;
-  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   const bool store_backed = this->IsStoreBackedParticleSlice();
+  if (!store_backed) {
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
+  }
   const int slice_begin = this->GetParticleSliceBegin();
+  int first_assigned = -1;
+  int last_assigned = -1;
   for (int n = 0; n < NumberOfParticles; n++) {
     if (ParticleType[n] == enzo::particles::kDeletedParticleType) {
       continue;
@@ -62,6 +68,10 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
     if (ParticleNumber[n] == INT_UNDEFINED) {
       const PINT assigned_id = NextID++;
       ParticleNumber[n] = assigned_id;
+      if (first_assigned < 0) {
+        first_assigned = n;
+      }
+      last_assigned = n;
       if (enzo::particles::is_star_counter_particle_type(ParticleType[n]))
         NumberCount1++;
       else
@@ -71,6 +81,10 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
             assigned_id, slice_begin + n, ParticleType[n]);
       }
     }
+  }
+  if (store_backed && first_assigned >= 0) {
+    enzo::particles::RankParticleStore::instance().sync_assigned_ids_to_device(
+        ParticleStoreLevel_, slice_begin + first_assigned, last_assigned - first_assigned + 1);
   }
   return;
 }

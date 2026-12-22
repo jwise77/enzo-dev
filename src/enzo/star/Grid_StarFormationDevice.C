@@ -29,6 +29,7 @@
 #include "EnzoTarget.h"
 #include "EnzoTraits.h"
 #include "macros_and_parameters.h"
+#include "particles/RankParticleStore.h"
 #include "phys_constants.h"
 #include "star/StarFeedbackKernels.h"
 
@@ -151,18 +152,17 @@ inline void sf_accum_delta(enzo::Real &dst, enzo::Real val) noexcept {
 }
 
 template <bool UseAtomic>
-inline double sf_deposit_normal_star_particle(
-    std::int32_t p, enzo::Real *delta, std::int64_t ds, const enzo::Coord *ppos0,
-    const enzo::Coord *ppos1, const enzo::Coord *ppos2, const enzo::Real *pvel0,
-    const enzo::Real *pvel1, const enzo::Real *pvel2, enzo::Real *pmass, const int *ptype,
-    const enzo::Real *pattr0, const enzo::Real *pattr1, const enzo::Real *pattr2,
-    const enzo::Real *f_dens, const NormalStarFeedbackParams &prm, enzo::Real inv_distcells,
-    enzo::Real energy_coeff, enzo::Real dx3) noexcept {
-  if (ptype[p] != prm.star_type || pmass[p] <= enzo::Real(0) || pattr0[p] <= enzo::Real(0)) {
+inline double sf_deposit_normal_star_values(enzo::Coord px, enzo::Coord py, enzo::Coord pz,
+                                            enzo::Real vx, enzo::Real vy, enzo::Real vz,
+                                            enzo::Real &mp_ref, int ptype_val, enzo::Real tcp,
+                                            enzo::Real tdp, enzo::Real metalf_p, enzo::Real *delta,
+                                            std::int64_t ds, const enzo::Real *f_dens,
+                                            const NormalStarFeedbackParams &prm,
+                                            enzo::Real inv_distcells, enzo::Real energy_coeff,
+                                            enzo::Real dx3) noexcept {
+  if (ptype_val != prm.star_type || mp_ref <= enzo::Real(0) || tcp <= enzo::Real(0)) {
     return 0.0;
   }
-  const enzo::Real tcp = pattr0[p];
-  const enzo::Real tdp = pattr1[p];
   const enzo::Real xv1 = static_cast<enzo::Real>(prm.time - static_cast<enzo::Coord>(tcp)) / tdp;
   if (xv1 > enzo::Real(12.0)) {
     return 0.0;
@@ -172,7 +172,7 @@ inline double sf_deposit_normal_star_particle(
                          tdp;
   const enzo::Real e1 = std::exp(-xv1);
   const enzo::Real e2 = std::exp(-xv2);
-  const enzo::Real mp_val = pmass[p];
+  const enzo::Real mp_val = mp_ref;
   const enzo::Real minitial =
       mp_val / (enzo::Real(1.0) - prm.m_eject * (enzo::Real(1.0) - (enzo::Real(1.0) + xv1) * e1));
   enzo::Real mform = minitial * ((enzo::Real(1.0) + xv1) * e1 - (enzo::Real(1.0) + xv2) * e2);
@@ -181,9 +181,9 @@ inline double sf_deposit_normal_star_particle(
   const std::int32_t nx = prm.dim0;
   const std::int32_t ny = prm.dim1;
   const std::int32_t nz = prm.dim2;
-  std::int32_t i = static_cast<std::int32_t>((ppos0[p] - prm.xstart) / prm.dx);
-  std::int32_t j = static_cast<std::int32_t>((ppos1[p] - prm.ystart) / prm.dx);
-  std::int32_t k = static_cast<std::int32_t>((ppos2[p] - prm.zstart) / prm.dx);
+  std::int32_t i = static_cast<std::int32_t>((px - prm.xstart) / prm.dx);
+  std::int32_t j = static_cast<std::int32_t>((py - prm.ystart) / prm.dx);
+  std::int32_t k = static_cast<std::int32_t>((pz - prm.zstart) / prm.dx);
   if (i < 0 || i >= nx || j < 0 || j >= ny || k < 0 || k >= nz) {
     return 0.0;
   }
@@ -202,21 +202,20 @@ inline double sf_deposit_normal_star_particle(
     k = enzo::max(ibuff + drad, enzo::min(nz - 1 - ibuff - drad, k));
   }
 
-  pmass[p] = mp_val - mform * prm.m_eject;
+  mp_ref = mp_val - mform * prm.m_eject;
   const double jb = static_cast<double>(mform * prm.dt * dx3);
 
   const enzo::Real energy = energy_coeff * mform;
   const enzo::Real e_th =
       (prm.crmodel > 0) ? (energy * (enzo::Real(1.0) - prm.cr_feedback)) : energy;
   const enzo::Real e_cr = (prm.crmodel > 0) ? (energy * prm.cr_feedback) : enzo::Real(0.0);
-  const enzo::Real metalf_p = (pattr2 != nullptr) ? pattr2[p] : enzo::Real(0.0);
   const enzo::Real z_add =
       (prm.imetal == 1) ? ((mform * inv_distcells) *
                            (prm.yield * (enzo::Real(1.0) - metalf_p) + prm.m_eject * metalf_p))
                         : enzo::Real(0.0);
-  const enzo::Real px_add = distmass * pvel0[p];
-  const enzo::Real py_add = distmass * pvel1[p];
-  const enzo::Real pz_add = distmass * pvel2[p];
+  const enzo::Real px_add = distmass * vx;
+  const enzo::Real py_add = distmass * vy;
+  const enzo::Real pz_add = distmass * vz;
 
   for (std::int32_t kc = k - drad; kc <= k + drad; kc++) {
     const std::int32_t sk = (kc >= k) ? (kc - k) : (k - kc);
@@ -242,6 +241,213 @@ inline double sf_deposit_normal_star_particle(
     }
   }
   return jb;
+}
+
+template <bool UseAtomic>
+inline double sf_deposit_normal_star_particle(
+    std::int32_t p, enzo::Real *delta, std::int64_t ds, const enzo::Coord *ppos0,
+    const enzo::Coord *ppos1, const enzo::Coord *ppos2, const enzo::Real *pvel0,
+    const enzo::Real *pvel1, const enzo::Real *pvel2, enzo::Real *pmass, const int *ptype,
+    const enzo::Real *pattr0, const enzo::Real *pattr1, const enzo::Real *pattr2,
+    const enzo::Real *f_dens, const NormalStarFeedbackParams &prm, enzo::Real inv_distcells,
+    enzo::Real energy_coeff, enzo::Real dx3) noexcept {
+  const enzo::Real metalf_p = (pattr2 != nullptr) ? pattr2[p] : enzo::Real(0.0);
+  return sf_deposit_normal_star_values<UseAtomic>(
+      ppos0[p], ppos1[p], ppos2[p], pvel0[p], pvel1[p], pvel2[p], pmass[p], ptype[p], pattr0[p],
+      pattr1[p], metalf_p, delta, ds, f_dens, prm, inv_distcells, energy_coeff, dx3);
+}
+
+inline void sf_eval_normal_star_formation_cell(
+    enzo::Real *bslab, std::int64_t fs, const enzo::Real *dm_grav_slab,
+    const NormalStarFormationParams &prm, const SubgridBox *subs, std::int32_t nsub,
+    const std::int16_t *drain_fields, std::int32_t i, std::int32_t j, std::int32_t k,
+    enzo::particles::DeviceAppendRecordPOD *d_out, std::int32_t *d_count,
+    std::int32_t append_capacity) noexcept {
+  if (sf_cell_in_subgrids(i, j, k, subs, 0, nsub)) {
+    return;
+  }
+  const std::int32_t idx = (k * prm.dim1 + j) * prm.dim0 + i;
+  enzo::Real *const f_d = bslab + static_cast<std::int64_t>(prm.f_dens) * fs;
+  const enzo::Real rho = f_d[idx];
+  if (rho < prm.odthresh) {
+    return;
+  }
+
+  const bool is_zeus = (prm.hydro_method == static_cast<std::int32_t>(Zeus_Hydro));
+  const enzo::Real *const f_u = bslab + static_cast<std::int64_t>(prm.f_vx) * fs;
+  const enzo::Real *const f_v =
+      (prm.f_vy >= 0) ? (bslab + static_cast<std::int64_t>(prm.f_vy) * fs) : f_u;
+  const enzo::Real *const f_w =
+      (prm.f_vz >= 0) ? (bslab + static_cast<std::int64_t>(prm.f_vz) * fs) : f_u;
+
+  enzo::Real dvx = enzo::Real(0);
+  enzo::Real dvy = enzo::Real(0);
+  enzo::Real dvz = enzo::Real(0);
+  enzo::Real div = enzo::Real(0);
+  if (prm.vel_div_crit == 1 || prm.self_bound_crit == 1) {
+    const std::int32_t off_y = prm.dim0;
+    const std::int32_t off_z = prm.dim0 * prm.dim1;
+    if (is_zeus) {
+      dvx = f_u[idx + 1] - f_u[idx];
+      dvy = f_v[idx + off_y] - f_v[idx];
+      dvz = f_w[idx + off_z] - f_w[idx];
+    } else {
+      dvx = f_u[idx + 1] - f_u[idx - 1];
+      dvy = f_v[idx + off_y] - f_v[idx - off_y];
+      dvz = f_w[idx + off_z] - f_w[idx - off_z];
+    }
+    div = dvx + dvy + dvz;
+    if (prm.vel_div_crit == 1 && div >= enzo::Real(0)) {
+      return;
+    }
+  }
+
+  enzo::Real rho_dm = enzo::Real(0);
+  if (dm_grav_slab != nullptr && prm.dm_dim0 > 0 && prm.dm_dim1 > 0 && prm.dm_dim2 > 0) {
+    const std::int32_t idm = i + prm.dm_off0;
+    const std::int32_t jdm = j + prm.dm_off1;
+    const std::int32_t kdm = k + prm.dm_off2;
+    if (idm >= 0 && idm < prm.dm_dim0 && jdm >= 0 && jdm < prm.dm_dim1 && kdm >= 0 &&
+        kdm < prm.dm_dim2) {
+      rho_dm = dm_grav_slab[(kdm * prm.dm_dim1 + jdm) * prm.dm_dim0 + idm];
+    }
+  }
+
+  // Pointwise ideal-gas temperature matching Grid::ComputeTemperatureField.
+  const enzo::Real te_val = sf_load_field(bslab, fs, prm.f_te, idx);
+  const enzo::Real ge_in = sf_load_field(bslab, fs, prm.f_ge, idx);
+  const enzo::Real bx =
+      (prm.use_mhd != 0) ? sf_load_field(bslab, fs, prm.f_bx, idx) : enzo::Real(0);
+  const enzo::Real by =
+      (prm.use_mhd != 0) ? sf_load_field(bslab, fs, prm.f_by, idx) : enzo::Real(0);
+  const enzo::Real bz =
+      (prm.use_mhd != 0) ? sf_load_field(bslab, fs, prm.f_bz, idx) : enzo::Real(0);
+  const enzo::Real ge_val =
+      enzo::eos::extract_internal_energy(te_val, ge_in, rho, f_u[idx], f_v[idx], f_w[idx], bx, by,
+                                         bz, prm.dual_energy != 0, prm.use_mhd != 0, is_zeus);
+  const enzo::Real pressure =
+      enzo::eos::apply_floor((prm.gamma - enzo::Real(1.0)) * rho * ge_val, prm.tiny_val);
+  const enzo::Real metal_dens = (prm.imetal == 1 && prm.f_metal >= 0)
+                                    ? sf_load_field(bslab, fs, prm.f_metal, idx)
+                                    : enzo::Real(0);
+
+  enzo::Real temp_cell = enzo::Real(1.0);
+  if (prm.multi_species == 0) {
+    temp_cell = enzo::eos::apply_floor(
+        prm.temp_units * pressure * prm.mu / enzo::eos::apply_floor(rho, prm.tiny_val),
+        prm.min_temp);
+  } else {
+    enzo::Real num_dens = enzo::Real(0.25) * (sf_load_field(bslab, fs, prm.f_hei, idx) +
+                                              sf_load_field(bslab, fs, prm.f_heii, idx) +
+                                              sf_load_field(bslab, fs, prm.f_heiii, idx)) +
+                          sf_load_field(bslab, fs, prm.f_hi, idx) +
+                          sf_load_field(bslab, fs, prm.f_hii, idx) +
+                          sf_load_field(bslab, fs, prm.f_de, idx);
+    if (prm.f_metal >= 0) {
+      num_dens += sf_load_field(bslab, fs, prm.f_metal, idx) * (enzo::Real(1.0) / enzo::Real(16.0));
+    }
+    temp_cell = enzo::eos::apply_floor(
+        pressure * prm.temp_units / enzo::eos::apply_floor(num_dens, prm.tiny_val),
+        enzo::Real(1.0));
+  }
+
+  // sm_tdyn_and_jeans (star_maker_common.F90)
+  const enzo::Real dtot = (rho + rho_dm) * prm.d1;
+  enzo::Real tdyn =
+      std::sqrt(enzo::Real(3.0) * static_cast<enzo::Real>(enzo::phys::pi) / enzo::Real(32.0) /
+                static_cast<enzo::Real>(enzo::phys::GravConst) / dtot) /
+      prm.t1;
+  const double dx_cgs = static_cast<double>(prm.x1 * prm.dx);
+  const enzo::Real bmass =
+      static_cast<enzo::Real>(static_cast<double>(rho) * static_cast<double>(prm.d1) *
+                              (dx_cgs * dx_cgs * dx_cgs) / enzo::phys::SolarMass);
+  if (prm.use_jeans == 1) {
+    const double isosndsp2 =
+        enzo::phys::isothermal_sound_speed_const * static_cast<double>(temp_cell);
+    const double cs_term = enzo::phys::pi * isosndsp2 / enzo::phys::GravConst;
+    const enzo::Real jeanmass = static_cast<enzo::Real>(
+        enzo::phys::pi / (6.0 * std::sqrt(static_cast<double>(rho) * static_cast<double>(prm.d1))) *
+        (cs_term * std::sqrt(cs_term)) / enzo::phys::SolarMass);
+    if (bmass < jeanmass) {
+      return;
+    }
+  }
+
+  // sm_hopkins_selfbound (Hopkins et al. 2013 eq. 3)
+  if (prm.self_bound_crit == 1) {
+    const enzo::Real v_dx = prm.v1 / (prm.x1 * prm.dx);
+    const enzo::Real gradscale = is_zeus ? (v_dx * v_dx) : (enzo::Real(0.25) * v_dx * v_dx);
+    const enzo::Real divvel2 = div * div * gradscale;
+    const enzo::Real curlvel2 =
+        enzo::Real(2.0) * gradscale *
+        (dvx * dvx + dvy * dvy + dvz * dvz - dvy * dvz - dvx * dvz - dvy * dvx);
+    const enzo::Real alpha = enzo::Real(0.5) * (divvel2 + curlvel2) /
+                             (static_cast<enzo::Real>(enzo::phys::GravConst) * rho * prm.d1);
+    if (alpha >= enzo::Real(1.0)) {
+      return;
+    }
+  }
+
+  enzo::Real starfraction = enzo::Real(0);
+  if (prm.tindsf == 1) {
+    starfraction = prm.masseff;
+    tdyn = prm.mintdyn * enzo::Real(3.15e7) / prm.t1;
+  } else {
+    starfraction = enzo::min(prm.masseff * prm.dt / tdyn, enzo::Real(0.9));
+    tdyn = enzo::max(tdyn, prm.mintdyn * static_cast<enzo::Real>(enzo::phys::yr_s) / prm.t1);
+  }
+  if (starfraction * bmass < prm.smthresh) {
+    return;
+  }
+
+  const std::int32_t slot = enzo::batch::atomic_claim_slot(d_count);
+  if (slot >= append_capacity) {
+    return;
+  }
+
+  // Write directly to global device memory slot (zero thread-local struct stack/local spill).
+  enzo::particles::DeviceAppendRecordPOD &out = d_out[slot];
+  const enzo::Coord fdx = static_cast<enzo::Coord>(prm.dx);
+  out.pos[0] = prm.xstart + (static_cast<enzo::Coord>(i) + enzo::Coord(0.5)) * fdx;
+  out.pos[1] = prm.ystart + (static_cast<enzo::Coord>(j) + enzo::Coord(0.5)) * fdx;
+  out.pos[2] = prm.zstart + (static_cast<enzo::Coord>(k) + enzo::Coord(0.5)) * fdx;
+  if (is_zeus) {
+    out.vel[0] = enzo::Real(0.5) * (f_u[idx] + f_u[idx + 1]);
+    out.vel[1] = enzo::Real(0.5) * (f_v[idx] + f_v[idx + prm.dim0]);
+    out.vel[2] = enzo::Real(0.5) * (f_w[idx] + f_w[idx + prm.dim0 * prm.dim1]);
+  } else {
+    out.vel[0] = f_u[idx];
+    out.vel[1] = f_v[idx];
+    out.vel[2] = f_w[idx];
+  }
+  out.mass = starfraction * rho;
+  out.id = INT_UNDEFINED;
+  out.type = prm.star_type;
+  out.level = prm.level;
+  out.local_grid_idx = prm.local_grid_idx;
+  out.attr[0] = static_cast<enzo::Real>(prm.time);
+  out.attr[1] = tdyn;
+  out.attr[2] = (prm.imetal == 1 && rho > enzo::Real(0)) ? (metal_dens / rho) : enzo::Real(0);
+  for (int a = 3; a < MAX_NUMBER_OF_PARTICLE_ATTRIBUTES; ++a) {
+    out.attr[a] = enzo::Real(0);
+  }
+
+  // Drain cell gas & species/color densities at fixed fractions and fixed 0.5*B^2.
+  const enzo::Real keep_frac = enzo::Real(1.0) - starfraction;
+  const enzo::Real rho_new = keep_frac * rho;
+  f_d[idx] = rho_new;
+  for (std::int32_t s = 0; s < prm.n_drain_fields; ++s) {
+    const std::int16_t df = drain_fields[s];
+    if (df >= 0) {
+      bslab[static_cast<std::int64_t>(df) * fs + idx] *= keep_frac;
+    }
+  }
+  if (prm.use_mhd != 0 && !is_zeus && prm.f_te >= 0 && prm.f_bx >= 0 && prm.f_by >= 0 &&
+      prm.f_bz >= 0 && rho_new > enzo::Real(0)) {
+    const enzo::Real b2_half = enzo::Real(0.5) * (bx * bx + by * by + bz * bz);
+    bslab[static_cast<std::int64_t>(prm.f_te) * fs + idx] +=
+        b2_half * (enzo::Real(1.0) / rho_new - enzo::Real(1.0) / rho);
+  }
 }
 
 inline void sf_apply_normal_feedback_cell(enzo::Real *bslab, std::int64_t fs, std::int64_t ds,
@@ -903,6 +1109,206 @@ void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &
 
   pack.download_into(sl_flags, has_candidate_out.data(), ng, 0,
                      enzo::target::FieldGroupIndex::kCount);
+}
+
+std::int32_t RunNormalStarFormationDevice(
+    enzo::Real *bslab, std::size_t fstride, const enzo::Real *dm_grav_slab,
+    const NormalStarFormationParams &prm, const std::vector<SubgridBox> &subgrids,
+    enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t *d_append_count,
+    std::int32_t append_capacity, std::int32_t &app_begin_out, bool on_device) {
+  app_begin_out = 0;
+  const std::int32_t nx = prm.ge0 - prm.gs0 + 1;
+  const std::int32_t ny = prm.ge1 - prm.gs1 + 1;
+  const std::int32_t nz = prm.ge2 - prm.gs2 + 1;
+  const std::int32_t nact = nx * ny * nz;
+  if (nact <= 0 || bslab == nullptr || prm.f_dens < 0 || d_append_records == nullptr ||
+      d_append_count == nullptr || append_capacity <= 0) {
+    return 0;
+  }
+
+  const std::int32_t nsub = static_cast<std::int32_t>(subgrids.size());
+  const std::int64_t fs = static_cast<std::int64_t>(fstride);
+  const bool discrete_gpu =
+      on_device && enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+
+  if (discrete_gpu) {
+    enzo::device_pool::memcpy_d2h(&app_begin_out, d_append_count, sizeof(std::int32_t), prm.level,
+                                  enzo::target::FieldGroupIndex::kParticles);
+  } else {
+    app_begin_out = *d_append_count;
+  }
+
+  if (!on_device) {
+    const SubgridBox *subs = subgrids.empty() ? nullptr : subgrids.data();
+    for (std::int32_t k = prm.gs2; k <= prm.ge2; ++k) {
+      for (std::int32_t j = prm.gs1; j <= prm.ge1; ++j) {
+        for (std::int32_t i = prm.gs0; i <= prm.ge0; ++i) {
+          sf_eval_normal_star_formation_cell(bslab, fs, dm_grav_slab, prm, subs, nsub,
+                                             prm.drain_fields, i, j, k, d_append_records,
+                                             d_append_count, append_capacity);
+        }
+      }
+    }
+    const std::int32_t end_cnt = std::min(*d_append_count, append_capacity);
+    return std::max<std::int32_t>(0, end_cnt - app_begin_out);
+  }
+
+  enzo::staging::StagingPack pack;
+  const auto sl_subs = pack.reserve<SubgridBox>(subgrids.empty() ? 1 : subgrids.size());
+  const std::size_t ndrain =
+      static_cast<std::size_t>(prm.n_drain_fields > 0 ? prm.n_drain_fields : 1);
+  const auto sl_drain = pack.reserve<std::int16_t>(ndrain);
+  pack.allocate();
+  if (!subgrids.empty()) {
+    pack.copy_in(sl_subs, subgrids);
+  } else {
+    pack.zero_in(sl_subs);
+  }
+  if (prm.n_drain_fields > 0) {
+    pack.copy_in(sl_drain, prm.drain_fields, static_cast<std::size_t>(prm.n_drain_fields));
+  } else {
+    pack.zero_in(sl_drain);
+  }
+  pack.upload(prm.level, enzo::target::FieldGroupIndex::kCount);
+
+  const SubgridBox *d_subs = pack.device_ptr(sl_subs);
+  const std::int16_t *d_drain = pack.device_ptr(sl_drain);
+  const std::int32_t nxy = nx * ny;
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (dm_grav_slab != nullptr) {
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(bslab, dm_grav_slab, d_subs, d_drain, d_append_records, d_append_count)
+    for (std::int32_t c = 0; c < nact; ++c) {
+      std::int32_t ii, jj, kk;
+      enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
+      sf_eval_normal_star_formation_cell(bslab, fs, dm_grav_slab, prm, d_subs, nsub, d_drain,
+                                         ii + prm.gs0, jj + prm.gs1, kk + prm.gs2, d_append_records,
+                                         d_append_count, append_capacity);
+    }
+  } else {
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(bslab, d_subs, d_drain, d_append_records, d_append_count)
+    for (std::int32_t c = 0; c < nact; ++c) {
+      std::int32_t ii, jj, kk;
+      enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
+      sf_eval_normal_star_formation_cell(bslab, fs, nullptr, prm, d_subs, nsub, d_drain,
+                                         ii + prm.gs0, jj + prm.gs1, kk + prm.gs2, d_append_records,
+                                         d_append_count, append_capacity);
+    }
+  }
+#else
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::int32_t c = 0; c < nact; ++c) {
+    std::int32_t ii, jj, kk;
+    enzo::geo::unflatten_3d_plane(c, nx, nxy, ii, jj, kk);
+    sf_eval_normal_star_formation_cell(bslab, fs, dm_grav_slab, prm, d_subs, nsub, d_drain,
+                                       ii + prm.gs0, jj + prm.gs1, kk + prm.gs2, d_append_records,
+                                       d_append_count, append_capacity);
+  }
+#endif
+
+  std::int32_t raw_end = 0;
+  if (discrete_gpu) {
+    enzo::device_pool::memcpy_d2h(&raw_end, d_append_count, sizeof(std::int32_t), prm.level,
+                                  enzo::target::FieldGroupIndex::kParticles);
+  } else {
+    raw_end = *d_append_count;
+  }
+  const std::int32_t end_cnt = std::min(raw_end, append_capacity);
+  return std::max<std::int32_t>(0, end_cnt - app_begin_out);
+}
+
+enzo::Real RunNormalStarFeedbackAppendedDevice(
+    enzo::Real *bslab, std::size_t fstride,
+    enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t app_begin,
+    std::int32_t app_end, const NormalStarFeedbackParams &prm, bool on_device) {
+  const std::int32_t npart = app_end - app_begin;
+  const std::int32_t size = prm.dim0 * prm.dim1 * prm.dim2;
+  if (npart <= 0 || app_begin < 0 || size <= 0 || bslab == nullptr || d_append_records == nullptr) {
+    return enzo::Real(0);
+  }
+
+  const std::size_t dstride = (static_cast<std::size_t>(size) + 31u) & ~std::size_t(31u);
+  const std::size_t delta_elems = 7u * dstride;
+  const std::size_t delta_bytes = delta_elems * sizeof(enzo::Real);
+  const std::int64_t fs = static_cast<std::int64_t>(fstride);
+  const std::int64_t ds = static_cast<std::int64_t>(dstride);
+
+  std::vector<enzo::Real> h_delta_vec;
+  enzo::Real *delta = nullptr;
+  if (on_device) {
+    delta = static_cast<enzo::Real *>(enzo::device_pool::alloc_device_slab(delta_bytes));
+    enzo::device_pool::zero_device_slab(delta, delta_bytes);
+  } else {
+    h_delta_vec.assign(delta_elems, enzo::Real(0));
+    delta = h_delta_vec.data();
+  }
+
+  const std::int32_t nsc = prm.n_scale_fields;
+  const std::size_t sc_bytes = static_cast<std::size_t>((nsc > 0) ? nsc : 1) * sizeof(std::int16_t);
+  std::int16_t *d_scale_fields = nullptr;
+  if (on_device) {
+    d_scale_fields = static_cast<std::int16_t *>(enzo::device_pool::alloc_device_slab(sc_bytes));
+    if (nsc > 0) {
+      enzo::device_pool::memcpy_h2d(d_scale_fields, prm.scale_fields, sc_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kCount);
+    }
+  }
+
+  const enzo::Real inv_distcells = enzo::Real(1.0) / static_cast<enzo::Real>(prm.distcells);
+  const enzo::Real c_over_v1 = enzo::Real(clight) / prm.velocity_units;
+  const enzo::Real energy_coeff = prm.sn_param * (c_over_v1 * c_over_v1) * inv_distcells;
+  const enzo::Real dx3 = static_cast<enzo::Real>(prm.dx * prm.dx * prm.dx);
+  const enzo::Real *const f_dens = bslab + static_cast<std::int64_t>(prm.f_dens) * fs;
+
+  double justburn_sum = 0.0;
+  if (on_device) {
+    constexpr enzo::exec::ExecPolicy kPolicy{true, 4096, 0};
+    justburn_sum = enzo::exec::parallel_reduce_sum(
+        static_cast<int>(npart), 0.0, kPolicy,
+        [delta, d_append_records, app_begin, f_dens, prm, inv_distcells, energy_coeff, dx3,
+         ds](int idx_in) noexcept {
+          enzo::particles::DeviceAppendRecordPOD &rec =
+              d_append_records[app_begin + static_cast<std::int32_t>(idx_in)];
+          return sf_deposit_normal_star_values<true>(
+              rec.pos[0], rec.pos[1], rec.pos[2], rec.vel[0], rec.vel[1], rec.vel[2], rec.mass,
+              rec.type, rec.attr[0], rec.attr[1], rec.attr[2], delta, ds, f_dens, prm,
+              inv_distcells, energy_coeff, dx3);
+        });
+  } else {
+    for (std::int32_t idx = 0; idx < npart; ++idx) {
+      enzo::particles::DeviceAppendRecordPOD &rec = d_append_records[app_begin + idx];
+      justburn_sum += sf_deposit_normal_star_values<false>(
+          rec.pos[0], rec.pos[1], rec.pos[2], rec.vel[0], rec.vel[1], rec.vel[2], rec.mass,
+          rec.type, rec.attr[0], rec.attr[1], rec.attr[2], delta, ds, f_dens, prm, inv_distcells,
+          energy_coeff, dx3);
+    }
+  }
+
+  if (on_device) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) \
+    is_device_ptr(bslab, delta, d_scale_fields)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+    for (std::int32_t idx = 0; idx < size; ++idx) {
+      sf_apply_normal_feedback_cell(bslab, fs, ds, delta, prm, d_scale_fields, idx);
+    }
+  } else {
+    for (std::int32_t idx = 0; idx < size; ++idx) {
+      sf_apply_normal_feedback_cell(bslab, fs, ds, delta, prm, prm.scale_fields, idx);
+    }
+  }
+
+  if (on_device) {
+    enzo::device_pool::free_device_slab(d_scale_fields, sc_bytes);
+    enzo::device_pool::free_device_slab(delta, delta_bytes);
+  }
+  return static_cast<enzo::Real>(justburn_sum);
 }
 
 }  // namespace enzo::star

@@ -19,6 +19,7 @@
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "star/StarFeedbackKernels.h"
 #include "typedefs.h"
@@ -271,7 +272,9 @@ int grid::ActiveParticleHandler_Convert(HierarchyEntry *SubgridPointer, int leve
           store.mark_deleted_slot(slice_begin + i, nullptr, false);
         }
       }
-      store.flush_mutations(this->GetStoreGridLevel());
+      if (!enzo_omp::in_parallel()) {
+        store.flush_mutations(this->GetStoreGridLevel());
+      }
     } else {
       int ii = 0;
       /* Destroy particles that are now active particles */

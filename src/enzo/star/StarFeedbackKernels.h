@@ -24,6 +24,10 @@
 
 #include "EnzoTypes.h"
 
+namespace enzo::particles {
+struct DeviceAppendRecordPOD;
+}
+
 namespace enzo::star {
 
 inline constexpr std::int32_t kMaxCompactCandidates = 64;
@@ -205,6 +209,71 @@ struct StarCandidateBatchGrid {
 void FilterStarCandidatesBatchDevice(const std::vector<StarCandidateBatchGrid> &grids,
                                      const std::vector<SubgridBox> &all_subgrids,
                                      std::vector<std::uint8_t> &has_candidate_out);
+
+struct NormalStarFormationParams {
+  std::int32_t dim0 = 0, dim1 = 0, dim2 = 0;
+  std::int32_t gs0 = 0, ge0 = 0;
+  std::int32_t gs1 = 0, ge1 = 0;
+  std::int32_t gs2 = 0, ge2 = 0;
+  std::int32_t dm_dim0 = 0, dm_dim1 = 0, dm_dim2 = 0;
+  std::int32_t dm_off0 = 0, dm_off1 = 0, dm_off2 = 0;
+  enzo::Coord xstart = enzo::Coord(0);
+  enzo::Coord ystart = enzo::Coord(0);
+  enzo::Coord zstart = enzo::Coord(0);
+  enzo::Real dx = enzo::Real(1);
+  enzo::Coord time = enzo::Coord(0);
+  enzo::Real dt = enzo::Real(0);
+  enzo::Real d1 = enzo::Real(1);
+  enzo::Real x1 = enzo::Real(1);
+  enzo::Real v1 = enzo::Real(1);
+  enzo::Real t1 = enzo::Real(1);
+  enzo::Real temp_units = enzo::Real(1);
+  enzo::Real gamma = enzo::Real(5.0 / 3.0);
+  enzo::Real mu = enzo::Real(0.6);
+  enzo::Real min_temp = enzo::Real(1.0);
+  enzo::Real tiny_val = enzo::Real(1.0e-20);
+  enzo::Real odthresh = enzo::Real(0);
+  enzo::Real masseff = enzo::Real(0);
+  enzo::Real smthresh = enzo::Real(0);
+  enzo::Real mintdyn = enzo::Real(0);
+  std::int32_t level = 0;
+  std::int32_t local_grid_idx = 0;
+  std::int32_t star_type = 2;
+  std::int32_t hydro_method = 0;
+  std::int32_t dual_energy = 0;
+  std::int32_t use_mhd = 0;
+  std::int32_t multi_species = 0;
+  std::int32_t imetal = 0;
+  std::int32_t tindsf = 0;
+  std::int32_t vel_div_crit = 1;
+  std::int32_t self_bound_crit = 1;
+  std::int32_t use_jeans = 1;
+  std::int16_t f_dens = -1, f_te = -1, f_ge = -1;
+  std::int16_t f_vx = -1, f_vy = -1, f_vz = -1;
+  std::int16_t f_bx = -1, f_by = -1, f_bz = -1;
+  std::int16_t f_de = -1, f_hi = -1, f_hii = -1;
+  std::int16_t f_hei = -1, f_heii = -1, f_heiii = -1;
+  std::int16_t f_metal = -1;
+  std::int16_t drain_fields[24] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+                                   -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
+  std::int32_t n_drain_fields = 0;
+};
+
+// 6. Execute direct GPU/CPU NORMAL_STAR (star_maker2) formation into RankParticleStore's
+//    atomic DeviceAppendRecordPOD buffer without host baryon/particle D2H bounce.
+//    Returns number of new stars appended by this grid (`[app_begin_out, app_begin_out + ret)`).
+std::int32_t RunNormalStarFormationDevice(
+    enzo::Real *bslab, std::size_t fstride, const enzo::Real *dm_grav_slab,
+    const NormalStarFormationParams &prm, const std::vector<SubgridBox> &subgrids,
+    enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t *d_append_count,
+    std::int32_t append_capacity, std::int32_t &app_begin_out, bool on_device);
+
+// 7. Execute birth-step NORMAL_STAR (star_feedback2) feedback for newly appended
+//    DeviceAppendRecordPOD records in `[app_begin, app_end)`, updating their mass in-place.
+enzo::Real RunNormalStarFeedbackAppendedDevice(
+    enzo::Real *bslab, std::size_t fstride,
+    enzo::particles::DeviceAppendRecordPOD *d_append_records, std::int32_t app_begin,
+    std::int32_t app_end, const NormalStarFeedbackParams &prm, bool on_device);
 
 }  // namespace enzo::star
 
