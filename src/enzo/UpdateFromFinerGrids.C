@@ -359,11 +359,22 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
   }
   LCAPERF_STOP("ProjectSolutionToParentGrid");
 
-  /* -------------- Face Projection.  Still with blocking receive. ----------------- */
+  /* -------------- 3-Phase Non-Blocking MHD-CT Face Projection ----------------- */
 
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-    CommunicationDirection = COMMUNICATION_SEND;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      NextSubgrid = SUBlingList[grid1];
+      while (NextSubgrid != NULL) {
+        if (NextSubgrid->GridData->MHD_ProjectFace(*Grids[grid1]->GridData,
+                                                   MetaData->LeftFaceBoundaryCondition,
+                                                   MetaData->RightFaceBoundaryCondition) == FAIL)
+          ENZO_FAIL("Error in grid->MHD_ProjectFace, PostReceive Pass.");
+        NextSubgrid = NextSubgrid->NextGridThisLevel;
+      }
+    }
 
+    CommunicationDirection = COMMUNICATION_SEND;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       NextSubgrid = SUBlingList[grid1];
       while (NextSubgrid != NULL) {
@@ -371,22 +382,16 @@ int UpdateFromFinerGrids(int level, HierarchyEntry *Grids[], int NumberOfGrids,
                                                    MetaData->LeftFaceBoundaryCondition,
                                                    MetaData->RightFaceBoundaryCondition) == FAIL)
           ENZO_FAIL("Error in grid->MHD_ProjectFace, Send Pass.");
-
         NextSubgrid = NextSubgrid->NextGridThisLevel;
       }
     }
-    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-      NextSubgrid = SUBlingList[grid1];
-      while (NextSubgrid != NULL) {
-        if (NextSubgrid->GridData->MHD_ProjectFace(*Grids[grid1]->GridData,
-                                                   MetaData->LeftFaceBoundaryCondition,
-                                                   MetaData->RightFaceBoundaryCondition) == FAIL)
-          ENZO_FAIL("Error in grid->MHD_ProjectFace, Receive Pass.");
 
-        NextSubgrid = NextSubgrid->NextGridThisLevel;
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL) {
+        ENZO_FAIL("CommunicationReceiveHandler() error in MHD_ProjectFace.\n");
       }
-    }  //2nd grid loop
+    }
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
   }  //MHD Used
 
 #ifdef FORCE_MSG_PROGRESS

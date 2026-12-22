@@ -65,9 +65,20 @@
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiCollectives.h"
+#include "mpi/EnzoMpiFOF.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "mpi/EnzoMpiAsyncRT.h"
+#include "particles/RankActiveParticleTable.h"
+
+int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
+                           int NumberOfToRegions, int TransposeOrder);
+void CommunicationTransposeResetCache() noexcept;
+int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **NewHierarchyPointer,
+                              FLOAT WriteTime, int RestartDump = FALSE);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -1150,6 +1161,675 @@ void test_scoped_neighborhood_and_persistent() {
 #endif
 }
 
+struct TestFofPart {
+  double Pos[3];
+  PINT PartID;
+  int Tag;
+};
+
+struct TestFofGroup {
+  int Len;
+  int Tag;
+};
+
+void test_fof_nonblocking_primitives() {
+  // 1. exchange_slab_halos with asymmetric left/right counts (explicitly tests P = 2
+  //    where leftTask == rightTask, plus 0-count edge handling).
+  {
+    const int left_task = (g_rank + g_size - 1) % g_size;
+    const int right_task = (g_rank + 1) % g_size;
+    const std::size_t n_to_left =
+        (g_rank == 0 && g_size > 2) ? 0u : static_cast<std::size_t>(1 + g_rank);
+    const std::size_t n_to_right = static_cast<std::size_t>(3 + 2 * g_rank);
+    const std::size_t n_from_right =
+        (right_task == 0 && g_size > 2) ? 0u : static_cast<std::size_t>(1 + right_task);
+    const std::size_t n_from_left = static_cast<std::size_t>(3 + 2 * left_task);
+
+    std::vector<TestFofPart> to_left(n_to_left), to_right(n_to_right);
+    for (std::size_t i = 0; i < n_to_left; ++i) {
+      to_left[i] = {
+          {0.1, 0.2, 0.3}, static_cast<PINT>(1000 * g_rank + 100 + static_cast<int>(i)), g_rank};
+    }
+    for (std::size_t i = 0; i < n_to_right; ++i) {
+      to_right[i] = {
+          {0.7, 0.8, 0.9}, static_cast<PINT>(1000 * g_rank + 500 + static_cast<int>(i)), g_rank};
+    }
+    std::vector<TestFofPart> recv_buf(n_from_right + n_from_left + 1);
+    const std::size_t got = enzo::mpi::fof::exchange_slab_halos(
+        to_left.data(), n_to_left, to_right.data(), n_to_right, recv_buf.data(), n_from_right,
+        n_from_left, left_task, right_task, g_size);
+    check(got == n_from_right + n_from_left, "exchange_slab_halos total count matches");
+    bool halo_ok = true;
+    for (std::size_t i = 0; i < n_from_right; ++i) {
+      if (recv_buf[i].PartID != static_cast<PINT>(1000 * right_task + 100 + static_cast<int>(i))) {
+        halo_ok = false;
+      }
+    }
+    for (std::size_t i = 0; i < n_from_left; ++i) {
+      if (recv_buf[n_from_right + i].PartID !=
+          static_cast<PINT>(1000 * left_task + 500 + static_cast<int>(i))) {
+        halo_ok = false;
+      }
+    }
+    check(halo_ok, "exchange_slab_halos dual-tag ordering exact (including P=2 left==right)");
+  }
+
+  // 2. gather_group_particles_nbx onto both dest = 0 and dest = g_size - 1 with an empty rank.
+  for (int dest : {0, g_size - 1}) {
+    const int nlocal = (g_size >= 3 && g_rank == 1) ? 0 : (2 + g_rank);
+    std::vector<TestFofPart> loc(static_cast<std::size_t>(nlocal));
+    for (int i = 0; i < nlocal; ++i) {
+      loc[static_cast<std::size_t>(i)] = {
+          {static_cast<double>(g_rank), static_cast<double>(i), 0.0},
+          static_cast<PINT>(g_rank * 100 + i),
+          g_rank};
+    }
+    int total_expected = 0;
+    for (int r = 0; r < g_size; ++r) {
+      total_expected += (g_size >= 3 && r == 1) ? 0 : (2 + r);
+    }
+    std::vector<TestFofPart> out(static_cast<std::size_t>((g_rank == dest) ? total_expected : 1));
+    const int gathered = enzo::mpi::fof::gather_group_particles_nbx(
+        dest, loc.data(), nlocal, (g_rank == dest) ? out.data() : nullptr, g_rank, g_size);
+    if (g_rank == dest) {
+      check(gathered == total_expected, "gather_group_particles_nbx gathered count exact");
+      std::vector<PINT> exp_ids;
+      const int n_dest = (g_size >= 3 && dest == 1) ? 0 : (2 + dest);
+      for (int i = 0; i < n_dest; ++i) {
+        exp_ids.push_back(static_cast<PINT>(dest * 100 + i));
+      }
+      for (int r = 0; r < g_size; ++r) {
+        if (r == dest) {
+          continue;
+        }
+        const int nr = (g_size >= 3 && r == 1) ? 0 : (2 + r);
+        for (int i = 0; i < nr; ++i) {
+          exp_ids.push_back(static_cast<PINT>(r * 100 + i));
+        }
+      }
+      bool order_ok = (static_cast<int>(exp_ids.size()) == gathered);
+      for (int k = 0; order_ok && k < gathered; ++k) {
+        if (out[static_cast<std::size_t>(k)].PartID != exp_ids[static_cast<std::size_t>(k)]) {
+          order_ok = false;
+        }
+      }
+      check(order_ok, "gather_group_particles_nbx preserves [dest, ascending remote] order");
+    }
+  }
+
+  // 3. gather_catalogue_root + bcast_elems with zero-group ranks.
+  {
+    const int my_ng = (g_rank % 2 == 0) ? (g_rank + 2) : 0;
+    std::vector<TestFofGroup> my_groups(static_cast<std::size_t>(my_ng));
+    for (int i = 0; i < my_ng; ++i) {
+      my_groups[static_cast<std::size_t>(i)] = {10 * (g_rank + 1) + i, 1000 * g_rank + i};
+    }
+    std::vector<int> ng_list(static_cast<std::size_t>(g_size), 0);
+    int ng_all = 0;
+    for (int r = 0; r < g_size; ++r) {
+      ng_list[static_cast<std::size_t>(r)] = (r % 2 == 0) ? (r + 2) : 0;
+      ng_all += ng_list[static_cast<std::size_t>(r)];
+    }
+    std::vector<TestFofGroup> all_groups(static_cast<std::size_t>(ng_all));
+    enzo::mpi::fof::gather_catalogue_root(my_groups.data(), my_ng, ng_list.data(),
+                                          all_groups.data(), g_rank, g_size);
+#ifdef USE_MPI
+    enzo::mpi::fof::bcast_elems(all_groups.data(), static_cast<std::size_t>(ng_all), 0,
+                                MPI_COMM_WORLD);
+#endif
+    bool cat_ok = true;
+    int cursor = 0;
+    for (int r = 0; r < g_size; ++r) {
+      for (int i = 0; i < ng_list[static_cast<std::size_t>(r)]; ++i) {
+        const auto &g = all_groups[static_cast<std::size_t>(cursor++)];
+        if (g.Len != 10 * (r + 1) + i || g.Tag != 1000 * r + i) {
+          cat_ok = false;
+        }
+      }
+    }
+    check(cat_ok && cursor == ng_all, "gather_catalogue_root + bcast_elems exact");
+  }
+
+  // 4. gather_subfind_batch_root with mixed nsubs == 0 and nsubs > 0 workers.
+  {
+    const int batch_tasks = g_size;
+    std::vector<int> batch_lens(static_cast<std::size_t>(batch_tasks));
+    for (int t = 0; t < batch_tasks; ++t) {
+      batch_lens[static_cast<std::size_t>(t)] = 4 + t;
+    }
+    const int my_len = batch_lens[static_cast<std::size_t>(g_rank)];
+    const int my_nsubs = (g_rank == 1 && g_size > 2) ? 0 : (1 + (g_rank % 2));
+    std::vector<int> my_sublen(static_cast<std::size_t>(enzo::max(1, my_nsubs)), 0);
+    std::vector<int> my_suboff(static_cast<std::size_t>(enzo::max(1, my_nsubs)), 0);
+    for (int s = 0; s < my_nsubs; ++s) {
+      my_sublen[static_cast<std::size_t>(s)] = 2 + s;
+      my_suboff[static_cast<std::size_t>(s)] = s * 2;
+    }
+    std::vector<TestFofPart> my_pbuf(static_cast<std::size_t>(my_len));
+    for (int i = 0; i < my_len; ++i) {
+      my_pbuf[static_cast<std::size_t>(i)] = {
+          {0.25 * i, 0.5, 0.75}, static_cast<PINT>(5000 * g_rank + i), g_rank};
+    }
+
+    int seen_tasks = 0;
+    bool sub_ok = true;
+    enzo::mpi::fof::gather_subfind_batch_root(
+        batch_tasks, g_rank, my_nsubs, my_sublen.data(), my_suboff.data(), my_pbuf.data(),
+        batch_lens.data(),
+        [&](int task_idx, int grp_nsubs, int *grp_sublen, int *grp_suboff, TestFofPart *grp_pbuf,
+            int grp_len) {
+          if (task_idx != seen_tasks) {
+            sub_ok = false;
+          }
+          ++seen_tasks;
+          const int exp_nsubs = (task_idx == 1 && g_size > 2) ? 0 : (1 + (task_idx % 2));
+          if (grp_nsubs != exp_nsubs || grp_len != 4 + task_idx) {
+            sub_ok = false;
+          }
+          for (int s = 0; s < grp_nsubs; ++s) {
+            if (grp_sublen[s] != 2 + s || grp_suboff[s] != s * 2) {
+              sub_ok = false;
+            }
+          }
+          for (int i = 0; i < grp_len; ++i) {
+            if (grp_pbuf[i].PartID != static_cast<PINT>(5000 * task_idx + i)) {
+              sub_ok = false;
+            }
+          }
+        });
+    if (g_rank == 0) {
+      check(sub_ok && seen_tasks == batch_tasks, "gather_subfind_batch_root deterministic & exact");
+    }
+  }
+
+  // 5. scatter_input_slabs_nbx with tiny buffer size (3) forcing bounded 2*NTask slot pool
+  //    recycling AND pos_x == BoxSize clamping to slab NTask - 1.
+  {
+    const double box_size = 10.0;
+    const int total_input = 37 * g_size;
+    std::vector<TestFofPart> local_out(static_cast<std::size_t>(total_input + 8));
+    const int got_local = enzo::mpi::fof::scatter_input_slabs_nbx<TestFofPart>(
+        local_out.data(), total_input + 8, box_size, g_rank, g_size, /*slab_buf_size=*/3,
+        [&](auto &emit) {
+          for (int p = 0; p < total_input; ++p) {
+            double x = 0.0;
+            if (p == total_input - 1) {
+              x = box_size;  // Exact right-edge boundary particle -> must clamp to g_size - 1!
+            } else if (p == 0) {
+              x = -1e-12;  // Slight negative roundoff -> must clamp to 0!
+            } else {
+              const int target_slab = p % g_size;
+              x = (static_cast<double>(target_slab) + 0.5) *
+                  (box_size / static_cast<double>(g_size));
+            }
+            TestFofPart part{{x, 1.0, 2.0}, static_cast<PINT>(90000 + p), p};
+            emit(part);
+          }
+        });
+
+    int global_scattered = got_local;
+#ifdef USE_MPI
+    MPI_Allreduce(MPI_IN_PLACE, &global_scattered, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+#endif
+    check(global_scattered == total_input,
+          "scatter_input_slabs_nbx conserves total particle count");
+    bool slab_ok = true;
+    bool saw_right_boundary = false;
+    for (int i = 0; i < got_local; ++i) {
+      const int cl = enzo::mpi::fof::compute_slab_index(
+          local_out[static_cast<std::size_t>(i)].Pos[0], box_size, g_size);
+      if (cl != g_rank) {
+        slab_ok = false;
+      }
+      if (local_out[static_cast<std::size_t>(i)].PartID ==
+          static_cast<PINT>(90000 + total_input - 1)) {
+        saw_right_boundary = true;
+      }
+    }
+    check(slab_ok, "scatter_input_slabs_nbx delivers every particle to its clamped slab");
+    if (g_rank == g_size - 1) {
+      check(saw_right_boundary, "pos_x == BoxSize clamped to rank NTask - 1");
+    }
+  }
+}
+
+void test_unified_communication_transpose() {
+  const int saved_ut = UnigridTranspose;
+  const int saved_fp = First_Pass;
+
+  // Test all 3 UnigridTranspose modes (0, 1, 2):
+  //   (a) Full periodic 3D NORMAL_ORDER -> TRANSPOSE_FORWARD -> TRANSPOSE_REVERSE -> NORMAL_ORDER
+  //       round-trip reconstruction.
+  //   (b) Isolated padded 3D layout where FromRegion only covers [0..4)^3 inside [0..8)^3
+  //       ToRegion (causing zero-overlap strips on higher ranks when g_size >= 2 and padded
+  //       regions that require ToRegion zero-initialization).
+  const int nx = 10, ny = 8, nz = 8;  // nx even for copy3dft / copy3drt complex pairs
+  auto val_fn = [](int ix, int iy, int iz) -> Real {
+    return static_cast<Real>(1000 * iz + 30 * iy + ix + 1);
+  };
+
+  for (int mode : {0, 1, 2}) {
+    UnigridTranspose = mode;
+    First_Pass = 0;
+
+    // Build initial z-slab decomposition across g_size ranks.
+    std::vector<region> in_reg(static_cast<std::size_t>(g_size));
+    std::vector<region> strip1(static_cast<std::size_t>(g_size));
+    std::vector<region> strip0(static_cast<std::size_t>(g_size));
+    for (int r = 0; r < g_size; ++r) {
+      const int z0 = (r * nz) / g_size;
+      const int z1 = ((r + 1) * nz) / g_size;
+      in_reg[static_cast<std::size_t>(r)].StartIndex[0] = 0;
+      in_reg[static_cast<std::size_t>(r)].StartIndex[1] = 0;
+      in_reg[static_cast<std::size_t>(r)].StartIndex[2] = z0;
+      in_reg[static_cast<std::size_t>(r)].RegionDim[0] = nx;
+      in_reg[static_cast<std::size_t>(r)].RegionDim[1] = ny;
+      in_reg[static_cast<std::size_t>(r)].RegionDim[2] = z1 - z0;
+      in_reg[static_cast<std::size_t>(r)].Processor = r;
+      in_reg[static_cast<std::size_t>(r)].Data = nullptr;
+
+      const int y0 = (r * ny) / g_size;
+      const int y1 = ((r + 1) * ny) / g_size;
+      strip1[static_cast<std::size_t>(r)].StartIndex[0] = 0;
+      strip1[static_cast<std::size_t>(r)].StartIndex[1] = y0;
+      strip1[static_cast<std::size_t>(r)].StartIndex[2] = 0;
+      strip1[static_cast<std::size_t>(r)].RegionDim[0] = nx;
+      strip1[static_cast<std::size_t>(r)].RegionDim[1] = y1 - y0;
+      strip1[static_cast<std::size_t>(r)].RegionDim[2] = nz;
+      strip1[static_cast<std::size_t>(r)].Processor = r;
+      strip1[static_cast<std::size_t>(r)].Data = nullptr;
+
+      const int half_nx = nx / 2;
+      const int x0 = ((r * half_nx) / g_size) * 2;
+      const int x1 = (((r + 1) * half_nx) / g_size) * 2;
+      strip0[static_cast<std::size_t>(r)].StartIndex[0] = x0;
+      strip0[static_cast<std::size_t>(r)].StartIndex[1] = 0;
+      strip0[static_cast<std::size_t>(r)].StartIndex[2] = 0;
+      strip0[static_cast<std::size_t>(r)].RegionDim[0] = x1 - x0;
+      strip0[static_cast<std::size_t>(r)].RegionDim[1] = ny;
+      strip0[static_cast<std::size_t>(r)].RegionDim[2] = nz;
+      strip0[static_cast<std::size_t>(r)].Processor = r;
+      strip0[static_cast<std::size_t>(r)].Data = nullptr;
+    }
+
+    // Populate owned in_reg[g_rank].Data.
+    {
+      region &mine = in_reg[static_cast<std::size_t>(g_rank)];
+      const int dz = mine.RegionDim[2];
+      mine.Data = new Real[static_cast<std::size_t>(nx * ny * dz)];
+      for (int k = 0; k < dz; ++k) {
+        for (int j = 0; j < ny; ++j) {
+          for (int i = 0; i < nx; ++i) {
+            mine.Data[(k * ny + j) * nx + i] = val_fn(i, j, mine.StartIndex[2] + k);
+          }
+        }
+      }
+    }
+
+    check(CommunicationTranspose(in_reg.data(), g_size, strip1.data(), g_size, NORMAL_ORDER) ==
+              SUCCESS,
+          "CommunicationTranspose in->strip1 NORMAL_ORDER succeeds");
+    check(CommunicationTranspose(strip1.data(), g_size, strip0.data(), g_size, TRANSPOSE_FORWARD) ==
+              SUCCESS,
+          "CommunicationTranspose strip1->strip0 TRANSPOSE_FORWARD succeeds");
+    check(CommunicationTranspose(strip0.data(), g_size, strip1.data(), g_size, TRANSPOSE_REVERSE) ==
+              SUCCESS,
+          "CommunicationTranspose strip0->strip1 TRANSPOSE_REVERSE succeeds");
+    check(CommunicationTranspose(strip1.data(), g_size, in_reg.data(), g_size, NORMAL_ORDER) ==
+              SUCCESS,
+          "CommunicationTranspose strip1->in NORMAL_ORDER succeeds");
+
+    bool roundtrip_ok = (in_reg[static_cast<std::size_t>(g_rank)].Data != nullptr);
+    if (roundtrip_ok) {
+      const region &mine = in_reg[static_cast<std::size_t>(g_rank)];
+      for (int k = 0; k < mine.RegionDim[2]; ++k) {
+        for (int j = 0; j < ny; ++j) {
+          for (int i = 0; i < nx; ++i) {
+            if (mine.Data[(k * ny + j) * nx + i] != val_fn(i, j, mine.StartIndex[2] + k)) {
+              roundtrip_ok = false;
+            }
+          }
+        }
+      }
+    }
+    check(roundtrip_ok, "CommunicationTranspose 4-step forward/reverse roundtrip exact");
+    if (mode == 1) {
+      check(First_Pass == 4, "UnigridTranspose=1 increments First_Pass per call");
+    }
+    delete[] in_reg[static_cast<std::size_t>(g_rank)].Data;
+    in_reg[static_cast<std::size_t>(g_rank)].Data = nullptr;
+
+    // (b) Isolated padded layout: single source region on rank 0 covering [0..4, 0..4, 0..4)
+    //     transposed into [0..8, 0..8, 0..8) z-striped across all ranks.
+    region src_iso{};
+    src_iso.StartIndex[0] = 0;
+    src_iso.StartIndex[1] = 0;
+    src_iso.StartIndex[2] = 0;
+    src_iso.RegionDim[0] = 4;
+    src_iso.RegionDim[1] = 4;
+    src_iso.RegionDim[2] = 4;
+    src_iso.Processor = 0;
+    src_iso.Data = nullptr;
+    if (g_rank == 0) {
+      src_iso.Data = new Real[64];
+      for (int k = 0; k < 4; ++k) {
+        for (int j = 0; j < 4; ++j) {
+          for (int i = 0; i < 4; ++i) {
+            src_iso.Data[(k * 4 + j) * 4 + i] = Real(100 + (k * 4 + j) * 4 + i);
+          }
+        }
+      }
+    }
+    std::vector<region> dst_iso(static_cast<std::size_t>(g_size));
+    for (int r = 0; r < g_size; ++r) {
+      const int z0 = (r * 8) / g_size;
+      const int z1 = ((r + 1) * 8) / g_size;
+      dst_iso[static_cast<std::size_t>(r)].StartIndex[0] = 0;
+      dst_iso[static_cast<std::size_t>(r)].StartIndex[1] = 0;
+      dst_iso[static_cast<std::size_t>(r)].StartIndex[2] = z0;
+      dst_iso[static_cast<std::size_t>(r)].RegionDim[0] = 8;
+      dst_iso[static_cast<std::size_t>(r)].RegionDim[1] = 8;
+      dst_iso[static_cast<std::size_t>(r)].RegionDim[2] = z1 - z0;
+      dst_iso[static_cast<std::size_t>(r)].Processor = r;
+      dst_iso[static_cast<std::size_t>(r)].Data = nullptr;
+    }
+
+    check(CommunicationTranspose(&src_iso, 1, dst_iso.data(), g_size, NORMAL_ORDER) == SUCCESS,
+          "CommunicationTranspose isolated padded layout succeeds");
+    const region &my_dst = dst_iso[static_cast<std::size_t>(g_rank)];
+    if (my_dst.StartIndex[2] >= 4) {
+      check(my_dst.Data == nullptr, "zero-overlap isolated strip leaves Data null");
+    } else {
+      bool pad_ok = (my_dst.Data != nullptr);
+      for (int k = 0; pad_ok && k < my_dst.RegionDim[2]; ++k) {
+        const int gz = my_dst.StartIndex[2] + k;
+        for (int j = 0; j < 8; ++j) {
+          for (int i = 0; i < 8; ++i) {
+            const Real got = my_dst.Data[(k * 8 + j) * 8 + i];
+            const Real exp =
+                (i < 4 && j < 4 && gz < 4) ? Real(100 + (gz * 4 + j) * 4 + i) : Real(0);
+            if (got != exp) {
+              pad_ok = false;
+            }
+          }
+        }
+      }
+      check(pad_ok,
+            "isolated padded ToRegion interior exact and padding strictly zero-initialized");
+    }
+    delete[] dst_iso[static_cast<std::size_t>(g_rank)].Data;
+    dst_iso[static_cast<std::size_t>(g_rank)].Data = nullptr;
+  }
+
+  CommunicationTransposeResetCache();
+  UnigridTranspose = saved_ut;
+  First_Pass = saved_fp;
+}
+
+void test_pr10f_nonblocking_combine_and_failfast() {
+  // 1. Cross-rank COMMUNICATION_SEND_RECEIVE must fail fast on retired blocking branches.
+#ifdef USE_MPI
+  if (g_size >= 2) {
+    int dims[3] = {10, 10, 10};
+    FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+    grid g0, g1;
+    g0.SetProcessorNumber(0);
+    g1.SetProcessorNumber(1);
+    g0.PrepareGrid(3, dims, left, right, 0);
+    g1.PrepareGrid(3, dims, left, right, 0);
+    int ftypes[1] = {Density};
+    int nbf_one = 1;
+    if (g_rank == 0) {
+      g0.AddFields(ftypes, 1);
+      g0.AllocateGrids();
+    } else {
+      g0.SetNumberOfBaryonFields(nbf_one);
+    }
+    if (g_rank == 1) {
+      g1.AddFields(ftypes, 1);
+      g1.AllocateGrids();
+    } else {
+      g1.SetNumberOfBaryonFields(nbf_one);
+    }
+
+    int local_threw = 0;
+    if (g_rank == 0 || g_rank == 1) {
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      int start_zero[3] = {3, 3, 3};
+      int rdim[3] = {4, 4, 4};
+      try {
+        (void)g0.CommunicationSendRegion(&g1, 1, ALL_FIELDS, NEW_ONLY, start_zero, rdim);
+      } catch (const EnzoFatalException &) {
+        local_threw = 1;
+      }
+    } else {
+      local_threw = 1;
+    }
+    int min_threw = 0;
+    MPI_Allreduce(&local_threw, &min_threw, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    check(min_threw == 1, "cross-rank CommunicationSendRegion SEND_RECEIVE fails fast");
+  }
+#endif
+
+  // 2. Non-blocking CommunicationCombineGrids with ParallelRootGridIO = FALSE and asymmetric
+  //    rank-local post-birth/deletion NumberOfParticles skew across level-0 grids.
+  {
+    const int saved_prgio = ParallelRootGridIO;
+    const int saved_npa = NumberOfParticleAttributes;
+    const int saved_ngh = NumberOfGhostZones;
+    const FLOAT saved_dle[3] = {DomainLeftEdge[0], DomainLeftEdge[1], DomainLeftEdge[2]};
+    const FLOAT saved_dre[3] = {DomainRightEdge[0], DomainRightEdge[1], DomainRightEdge[2]};
+    ParallelRootGridIO = FALSE;
+    NumberOfParticleAttributes = 0;
+    NumberOfGhostZones = 3;
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = FLOAT(0.0);
+      DomainRightEdge[d] = FLOAT(1.0);
+    }
+
+    std::vector<grid> old_grids(static_cast<std::size_t>(g_size));
+    std::vector<HierarchyEntry> old_entries(static_cast<std::size_t>(g_size));
+    int ftypes[1] = {Density};
+    int nbf_one = 1;
+
+    for (int r = 0; r < g_size; ++r) {
+      const int nx_loc = 4;
+      int gdims[3] = {nx_loc + 2 * NumberOfGhostZones, 4 + 2 * NumberOfGhostZones,
+                      4 + 2 * NumberOfGhostZones};
+      FLOAT gle[3] = {FLOAT(r) / FLOAT(g_size), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT gre[3] = {FLOAT(r + 1) / FLOAT(g_size), FLOAT(1.0), FLOAT(1.0)};
+      grid &og = old_grids[static_cast<std::size_t>(r)];
+      og.SetProcessorNumber(r);
+      og.PrepareGrid(3, gdims, gle, gre, 0);
+      if (g_rank == r) {
+        og.AddFields(ftypes, 1);
+        og.AllocateGrids();
+        const int sz = gdims[0] * gdims[1] * gdims[2];
+        Real *dens = og.AccessDensity();
+        for (int q = 0; q < sz; ++q) {
+          dens[q] = Real(10.0 * (r + 1));
+        }
+        // Deliberately mutate NumberOfParticles ONLY on owning rank r (simulating mid-step
+        // star birth/deletion without a prior RebuildHierarchy metadata sync)!
+        const int np_true = r + 1;
+        og.AllocateNewParticles(np_true);
+        og.SetNumberOfParticles(np_true);
+        for (int p = 0; p < np_true; ++p) {
+          og.GetParticlePositionHost(0)[p] = gle[0] + FLOAT(0.5) * (gre[0] - gle[0]);
+          og.GetParticlePositionHost(1)[p] = FLOAT(0.25);
+          og.GetParticlePositionHost(2)[p] = FLOAT(0.75);
+          og.GetParticleVelocityHost(0)[p] = Real(r);
+          og.GetParticleVelocityHost(1)[p] = Real(p);
+          og.GetParticleVelocityHost(2)[p] = Real(1.0);
+          og.GetParticleMassHost()[p] = Real(2.5);
+          og.GetParticleNumberHost()[p] = static_cast<PINT>(100 * r + p);
+          og.GetParticleTypeHost()[p] = PARTICLE_TYPE_DARK_MATTER;
+        }
+      } else {
+        og.SetNumberOfBaryonFields(nbf_one);
+        // Stale remote count (0 instead of r + 1) to test pre-exchange MPI_Allreduce sync!
+        og.SetNumberOfParticles(0);
+      }
+
+      old_entries[static_cast<std::size_t>(r)].GridData = &old_grids[static_cast<std::size_t>(r)];
+      old_entries[static_cast<std::size_t>(r)].ParentGrid = nullptr;
+      old_entries[static_cast<std::size_t>(r)].NextGridNextLevel = nullptr;
+      old_entries[static_cast<std::size_t>(r)].NextGridThisLevel =
+          (r + 1 < g_size) ? &old_entries[static_cast<std::size_t>(r + 1)] : nullptr;
+    }
+
+    HierarchyEntry *combined = nullptr;
+    check(CommunicationCombineGrids(&old_entries[0], &combined, FLOAT(-1.0)) == SUCCESS,
+          "non-blocking CommunicationCombineGrids succeeds");
+    const int exp_total_np = g_size * (g_size + 1) / 2;
+    check(combined != nullptr && combined->GridData != nullptr &&
+              combined->GridData->ReturnNumberOfParticles() == exp_total_np,
+          "CommunicationCombineGrids synchronizes total particle count across all ranks");
+
+    if (combined != nullptr && combined->GridData != nullptr &&
+        g_rank == combined->GridData->ReturnProcessorNumber()) {
+      grid *cg = combined->GridData;
+      const Real *cdens = cg->AccessDensity();
+      const int d0 = cg->GetGridDimension(0);
+      const int d1 = cg->GetGridDimension(1);
+      const int ngh = NumberOfGhostZones;
+      bool dens_ok = (cdens != nullptr);
+      for (int r = 0; dens_ok && r < g_size; ++r) {
+        const int ix = ngh + r * 4 + 1;
+        const int iy = ngh + 1;
+        const int iz = ngh + 1;
+        if (cdens[(iz * d1 + iy) * d0 + ix] != Real(10.0 * (r + 1))) {
+          dens_ok = false;
+        }
+      }
+      check(dens_ok, "CommunicationCombineGrids gathers all level-0 baryon tiles accurately");
+
+      bool part_ok = true;
+      int idx_cursor = 0;
+      for (int r = 0; r < g_size; ++r) {
+        for (int p = 0; p < r + 1; ++p) {
+          if (cg->GetParticleNumberAt(idx_cursor) != static_cast<PINT>(100 * r + p)) {
+            part_ok = false;
+          }
+          ++idx_cursor;
+        }
+      }
+      check(part_ok && idx_cursor == exp_total_np,
+            "CommunicationCombineGrids gathers skewed level-0 particle slices in deterministic "
+            "order");
+    }
+
+    if (combined != nullptr && combined != &old_entries[0]) {
+      delete combined->GridData;
+      delete combined;
+    }
+    enzo::particles::RankActiveParticleTable::instance().clear();
+    ParallelRootGridIO = saved_prgio;
+    NumberOfParticleAttributes = saved_npa;
+    NumberOfGhostZones = saved_ngh;
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = saved_dle[d];
+      DomainRightEdge[d] = saved_dre[d];
+    }
+  }
+
+  // 3. Non-blocking MHD_ProjectFace across ranks.
+  if (g_size >= 1) {
+    const hydro_method saved_hm = HydroMethod;
+    const int saved_rb = RefineBy;
+    const int saved_ngh = NumberOfGhostZones;
+    const int saved_pe = MHD_ProjectE;
+    const int saved_pb = MHD_ProjectB;
+    const FLOAT saved_dle[3] = {DomainLeftEdge[0], DomainLeftEdge[1], DomainLeftEdge[2]};
+    const FLOAT saved_dre[3] = {DomainRightEdge[0], DomainRightEdge[1], DomainRightEdge[2]};
+    HydroMethod = MHD_Li;
+    RefineBy = 2;
+    NumberOfGhostZones = 3;
+    MHD_ProjectE = FALSE;
+    MHD_ProjectB = TRUE;
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = FLOAT(0.0);
+      DomainRightEdge[d] = FLOAT(1.0);
+    }
+
+    const int p_coarse = 0;
+    const int p_fine = (g_size > 1) ? 1 : 0;
+    const int ngh = NumberOfGhostZones;
+    int cdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+    int fdims[3] = {4 + 2 * ngh, 4 + 2 * ngh, 4 + 2 * ngh};
+    // Face-adjacent SUBling geometry: coarse_g covers x in [0.0, 0.5], fine_g covers
+    // x in [0.5, 0.75] (cell width 0.0625 == coarse dx 0.125 / 2), sharing face x = 0.5.
+    FLOAT cle[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT cre[3] = {FLOAT(0.5), FLOAT(1.0), FLOAT(1.0)};
+    FLOAT fle[3] = {FLOAT(0.5), FLOAT(0.25), FLOAT(0.25)};
+    FLOAT fre[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+
+    grid coarse_g, fine_g;
+    coarse_g.SetProcessorNumber(p_coarse);
+    fine_g.SetProcessorNumber(p_fine);
+    coarse_g.PrepareGrid(3, cdims, cle, cre, 0);
+    fine_g.PrepareGrid(3, fdims, fle, fre, 0);
+    int ftypes[1] = {Density};
+    int nbf_one = 1;
+    if (g_rank == p_coarse) {
+      coarse_g.AddFields(ftypes, 1);
+      coarse_g.AllocateGrids();
+      for (int field = 0; field < 3; ++field) {
+        const int msz = coarse_g.MagneticSize[field];
+        for (int q = 0; q < msz; ++q) {
+          coarse_g.MagneticField[field][q] = Real(1.0);
+        }
+      }
+    } else {
+      coarse_g.SetNumberOfBaryonFields(nbf_one);
+    }
+    if (g_rank == p_fine) {
+      fine_g.AddFields(ftypes, 1);
+      fine_g.AllocateGrids();
+      for (int field = 0; field < 3; ++field) {
+        const int msz = fine_g.MagneticSize[field];
+        for (int q = 0; q < msz; ++q) {
+          fine_g.MagneticField[field][q] = Real(7.5);
+        }
+      }
+    } else {
+      fine_g.SetNumberOfBaryonFields(nbf_one);
+    }
+
+    boundary_type lbc[3] = {reflecting, reflecting, reflecting};
+    boundary_type rbc[3] = {reflecting, reflecting, reflecting};
+    CommunicationReceiveIndex = 0;
+    CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    check(fine_g.MHD_ProjectFace(coarse_g, lbc, rbc) == SUCCESS,
+          "MHD_ProjectFace POST_RECEIVE succeeds");
+    CommunicationDirection = COMMUNICATION_SEND;
+    check(fine_g.MHD_ProjectFace(coarse_g, lbc, rbc) == SUCCESS, "MHD_ProjectFace SEND succeeds");
+    check(CommunicationReceiveHandler() == SUCCESS, "MHD_ProjectFace receive handler succeeds");
+
+    if (g_rank == p_coarse) {
+      // Fine grid x_left = 0.5 touches coarse grid x_right = 0.5 (face x = ngh + 4),
+      // spanning coarse y, z active cells [1..2] -> indices [ngh + 1 .. ngh + 2].
+      const int md0 = coarse_g.MagneticDims[0][0];
+      const int md1 = coarse_g.MagneticDims[0][1];
+      const Real bx = coarse_g.MagneticField[0][((ngh + 1) * md1 + (ngh + 1)) * md0 + (ngh + 4)];
+      check(std::fabs(bx - Real(7.5)) < Real(1e-5),
+            "non-blocking MHD_ProjectFace projects fine face B onto coarse face across ranks");
+    }
+
+    RefineBy = saved_rb;
+    HydroMethod = saved_hm;
+    NumberOfGhostZones = saved_ngh;
+    MHD_ProjectE = saved_pe;
+    MHD_ProjectB = saved_pb;
+    for (int d = 0; d < 3; ++d) {
+      DomainLeftEdge[d] = saved_dle[d];
+      DomainRightEdge[d] = saved_dre[d];
+    }
+  }
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -1176,6 +1856,9 @@ int main(int argc, char *argv[]) {
   test_pr8_collectives_and_vector_norms();
   test_star_cache_and_sparse_counts();
   test_scoped_neighborhood_and_persistent();
+  test_fof_nonblocking_primitives();
+  test_unified_communication_transpose();
+  test_pr10f_nonblocking_combine_and_failfast();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();

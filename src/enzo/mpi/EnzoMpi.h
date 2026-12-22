@@ -102,8 +102,10 @@ class Topology {
 };
 
 // ---------------------------------------------------------------------------
-// Thread-safe MPI_Datatype registry with clean teardown before MPI_Finalize
+// Thread-safe MPI_Datatype & pre-MPI_Finalize teardown registries
 // ---------------------------------------------------------------------------
+void register_finalize_callback(void (*fn)() noexcept);
+
 #ifdef USE_MPI
 void register_committed_type(MPI_Datatype dt);
 void free_registered_types() noexcept;
@@ -129,12 +131,6 @@ int isend_large(const void *buf, std::size_t count, MPI_Datatype type, int dest,
 
 int irecv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag, MPI_Comm comm,
                 std::vector<MPI_Request> &reqs_out, std::size_t chunk_limit = kLargeChunkLimit);
-
-int send_large(const void *buf, std::size_t count, MPI_Datatype type, int dest, int tag,
-               MPI_Comm comm, std::size_t chunk_limit = kLargeChunkLimit);
-
-int recv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag, MPI_Comm comm,
-               std::size_t chunk_limit = kLargeChunkLimit);
 
 int bcast_large(void *buf, std::size_t count, MPI_Datatype type, int root, MPI_Comm comm,
                 std::size_t chunk_limit = kLargeChunkLimit);

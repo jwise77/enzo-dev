@@ -46,6 +46,15 @@ inline void ValidatePhotonPacketTime(int phase, int from_proc, int to_proc, int 
 
 int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToNumber,
                                           int FromNumber) {
+  if (ProcessorNumber != ToProcessor && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "grid::CommunicationSendPhotonPackages (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        ProcessorNumber, ToProcessor);
+  }
+
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
@@ -81,7 +90,6 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
 
 #ifdef USE_MPI
   if (ProcessorNumber != ToProcessor) {
-    MPI_Status status;
     const MPI_Datatype photon_buffer_type = enzo_rt::MpiPacketType<PhotonBuffer>();
     const int Count = enzo::mpi_count(FromNumber);
     const int Source = static_cast<int>(ProcessorNumber);
@@ -105,22 +113,14 @@ int grid::CommunicationSendPhotonPackages(grid *ToGrid, int ToProcessor, int ToN
                                                            FromNumber);
             });
       }
-
-      if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
-        if (MPI_Recv(buffer, Count, photon_buffer_type, Source, MPI_PHOTON_TAG, MPI_COMM_WORLD,
-                     &status) != MPI_SUCCESS) {
-          char errstr[MPI_MAX_ERROR_STRING];
-          std::int32_t errlen;
-          MPI_Error_string(status.MPI_ERROR, errstr, &errlen);
-          ENZO_VFAIL("MPI Error {}\n", errstr)
-        }
-      }
     }
   }
 #endif /* USE_MPI */
 
-  if (MyProcessorNumber == ToProcessor && (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
-                                           CommunicationDirection == COMMUNICATION_RECEIVE)) {
+  if (MyProcessorNumber == ToProcessor &&
+      (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
+       CommunicationDirection == COMMUNICATION_RECEIVE ||
+       (CommunicationDirection == COMMUNICATION_SEND && ProcessorNumber == ToProcessor))) {
     PhotonPackageSoA &dst_soa = ToGrid->ReturnPhotonPackages();
     const std::size_t base_off = dst_soa.size();
     dst_soa.resize_uninit(base_off + static_cast<std::size_t>(FromNumber));

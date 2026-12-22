@@ -15,8 +15,11 @@
 #include "typedefs.h"
 #include "global_data.h"
 
+#include <vector>
+
 #include "FOF_allvars.h"
 #include "FOF_proto.h"
+#include "mpi/EnzoMpiFOF.h"
 
 /************************************************************************/
 
@@ -26,14 +29,11 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
   hsize_t hdims[2];
 
   int i, k, Index, dim, gr, task, head = 0, len = 0, nsubs = 0;
-  int start = 0;
-  int parent;
   Real cm[3], cmv[3], AM[3], mtot, mstars, redshift, spin, vrms;
   Real mvir, rvir;
   Real corner[3];
   FOF_particle_data *Pbuf = NULL;
   int *sublen = NULL, *suboffset = NULL;
-  int *fsuboffset = NULL;
 
   const char *FOF_dirname = "FOF";
   char catalogue_fname[200];
@@ -42,14 +42,6 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
 
   PINT *TempPINT = NULL;
   double *temp = NULL;
-  Real *msub = NULL;
-
-#ifdef USE_MPI
-  MPI_Status status;
-  FOF_particle_data *partbuf = NULL;
-  int *bufsublen = NULL, *bufsuboffset = NULL, *fbufsuboffset = NULL;
-  Real *bufmsub = NULL;
-#endif
 
   D.NSubGroupsAll = 0;
 
@@ -146,30 +138,25 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
     ENZO_FAIL("Unable to open FOF subfind output file(s).");
   }
 
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
-#endif
-
   for (gr = D.NgroupsAll - 1; gr >= 0;) {
-    for (task = 0; task < NumberOfProcessors && (gr - task) >= 0; task++) {
+    const int batch_tasks = enzo::min(NumberOfProcessors, gr + 1);
+    std::vector<int> batch_lens(static_cast<std::size_t>(batch_tasks), 0);
+    for (task = 0; task < batch_tasks; task++) {
+      batch_lens[static_cast<std::size_t>(task)] = D.GroupDatAll[gr - task].Len;
       if (MyProcessorNumber == task) {
         head = D.GroupDatAll[gr - task].Tag;
         len = D.GroupDatAll[gr - task].Len;
-
-        sublen = new int[len / D.DesLinkNgb];
-        suboffset = new int[len / D.DesLinkNgb];
-        fsuboffset = new int[len / D.DesLinkNgb];
-        msub = new Real[len / D.DesLinkNgb];
+        const int max_subs = enzo::max(1, len / D.DesLinkNgb);
+        sublen = new int[max_subs];
+        suboffset = new int[max_subs];
         Pbuf = new FOF_particle_data[len];
-      }  // ENDIF this task
+      }
 
       get_particles(task, head, len, Pbuf, D);
+    }
 
-    }  // ENDFOR task
-
-    /* ok, this process got a group */
-
-    if (gr - MyProcessorNumber >= 0) {
+    nsubs = 0;
+    if (MyProcessorNumber < batch_tasks) {
       len = D.GroupDatAll[gr - MyProcessorNumber].Len;
 
       for (k = 0; k < 3; k++)
@@ -184,55 +171,48 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
       for (i = 0; i < len; i++)
         for (k = 0; k < 3; k++)
           Pbuf[i].Pos[k] = FOF_periodic_wrap(Pbuf[i].Pos[k] + corner[k], D.BoxSize);
+    }
 
-    }  // ENDIF got a group
+    enzo::mpi::fof::gather_subfind_batch_root(
+        batch_tasks, MyProcessorNumber, nsubs, sublen, suboffset, Pbuf, batch_lens.data(),
+        [&](int task_idx, int grp_nsubs, int *grp_sublen, int *grp_suboffset,
+            FOF_particle_data *grp_pbuf, int grp_len) {
+          const int parent = D.NgroupsAll - (gr - task_idx) - 1;
+          std::vector<Real> grp_msub(static_cast<std::size_t>(enzo::max(0, grp_nsubs)),
+                                     static_cast<Real>(0));
 
-    for (task = 0; task < NumberOfProcessors && gr - task >= 0; task++) {
-      parent = D.NgroupsAll - (gr - task) - 1;
-
-      if (MyProcessorNumber == ROOT_PROCESSOR) {
-        if (task == 0) {
-          for (i = 0; i < nsubs; i++) {
-            get_properties(D, Pbuf + suboffset[i], sublen[i], true, cm, cmv, &mtot, &mstars, &mvir,
-                           &rvir, AM, &vrms, &spin);
-            msub[i] = mtot;
+          for (i = 0; i < grp_nsubs; i++) {
+            get_properties(D, grp_pbuf + grp_suboffset[i], grp_sublen[i], true, cm, cmv, &mtot,
+                           &mstars, &mvir, &rvir, AM, &vrms, &spin);
+            grp_msub[static_cast<std::size_t>(i)] = mtot;
 
             enzo::print(fd,
                         "{:12} {:12} {:12} {:12d} {:12d} {:12d} {:12d} {:12} {:12} {:12} {:12} "
                         "{:12} {:12} {:12} {:12} {:12} {:12}\n",
                         enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), i,
-                        parent, suboffset[i], sublen[i], enzo::full_prec(mtot),
+                        parent, grp_suboffset[i], grp_sublen[i], enzo::full_prec(mtot),
                         enzo::full_prec(mstars), enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]),
                         enzo::full_prec(cmv[2]), enzo::full_prec(vrms), enzo::full_prec(AM[0]),
                         enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
-
-          }  // ENDFOR subgroups
-
-          for (i = 0; i < nsubs; i++) {
-            fsuboffset[i] = suboffset[i];
-            suboffset[i] += start;
           }
-          start += D.GroupDatAll[gr - task].Len;
 
           if (HaloFinderOutputParticleList) {
-            len = D.GroupDatAll[gr - task].Len;
-            ;
-
-            temp = new double[3 * len];
-            TempPINT = new PINT[len];
+            temp = new double[3 * grp_len];
+            TempPINT = new PINT[grp_len];
             Index = 0;
             for (dim = 0; dim < 3; dim++)
-              for (i = 0; i < len; i++, Index++)
-                temp[Index] = Pbuf[i].Pos[dim] / D.BoxSize;
-            for (i = 0; i < len; i++)
-              TempPINT[i] = Pbuf[i].PartID;
+              for (i = 0; i < grp_len; i++, Index++)
+                temp[Index] = grp_pbuf[i].Pos[dim] / D.BoxSize;
+            for (i = 0; i < grp_len; i++)
+              TempPINT[i] = grp_pbuf[i].PartID;
 
-            get_properties(D, Pbuf, len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM, &vrms,
-                           &spin);
+            get_properties(D, grp_pbuf, grp_len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM,
+                           &vrms, &spin);
 
             enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
             group_id = H5Gcreate(file_id, halo_name, 0);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "NumberOfSubhalos", &nsubs);
+            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "NumberOfSubhalos",
+                                 &grp_nsubs);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
             writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
@@ -244,14 +224,14 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
             writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3,
                                 "Angular momentum [Mpc * km/s]", AM);
 
-            if (nsubs > 0) {
-              hdims[0] = (hsize_t)nsubs;
+            if (grp_nsubs > 0) {
+              hdims[0] = static_cast<hsize_t>(grp_nsubs);
               hdims[1] = 1;
               dspace_id = H5Screate_simple(1, hdims, NULL);
               dset_id = H5Dcreate(group_id, "Subhalo Mass", enzo::hdf5_mem_type<Real>(), dspace_id,
                                   H5P_DEFAULT);
               H5Dwrite(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)msub);
+                       static_cast<void *>(grp_msub.data()));
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
 
@@ -259,7 +239,7 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
               dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<int>(), dspace_id,
                                   H5P_DEFAULT);
               H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)sublen);
+                       static_cast<void *>(grp_sublen));
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
 
@@ -267,159 +247,28 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
               dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<int>(), dspace_id,
                                   H5P_DEFAULT);
               H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)fsuboffset);
+                       static_cast<void *>(grp_suboffset));
               H5Sclose(dspace_id);
               H5Dclose(dset_id);
-
-            }  // ENDIF nsubs>0
-
-            hdims[0] = 3;
-            hdims[1] = (hsize_t)len;
-            dspace_id = H5Screate_simple(2, hdims, NULL);
-            dset_id =
-                H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-            H5Sclose(dspace_id);
-            H5Dclose(dset_id);
-
-            hdims[0] = (hsize_t)len;
-            hdims[1] = 1;
-            dspace_id = H5Screate_simple(1, hdims, NULL);
-            dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
-                                H5P_DEFAULT);
-            H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                     (void *)TempPINT);
-            H5Sclose(dspace_id);
-            H5Dclose(dset_id);
-
-            H5Gclose(group_id);
-
-            delete[] temp;
-            delete[] TempPINT;
-
-          }  // ENDIF output particle list
-
-          D.NSubGroupsAll += nsubs;
-        }  // ENDIF task == 0
-
-        // task != 0
-        else {
-#ifdef USE_MPI
-          MPI_Recv(&nsubs, 1, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD, &status);
-          if (nsubs > 0) {
-            bufmsub = new Real[nsubs];
-            bufsublen = new int[nsubs];
-            bufsuboffset = new int[nsubs];
-            fbufsuboffset = new int[nsubs];
-
-            MPI_Recv(bufsublen, nsubs, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD, &status);
-            MPI_Recv(bufsuboffset, nsubs, enzo::mpi_type<int>(), task, task, MPI_COMM_WORLD,
-                     &status);
-
-            for (i = 0; i < nsubs; i++) {
-              fbufsuboffset[i] = bufsuboffset[i];
-              bufsuboffset[i] += start;
             }
 
-          }  // ENDIF subgroups
-
-          parent = D.NgroupsAll - (gr - task) - 1;
-
-          len = D.GroupDatAll[gr - task].Len;
-          partbuf = new FOF_particle_data[len];
-
-          MPI_Recv(partbuf, enzo::mpi_count(len), mpi_fof_part.type, task, task, MPI_COMM_WORLD,
-                   &status);
-
-          for (i = 0; i < nsubs; i++) {
-            get_properties(D, partbuf + bufsuboffset[i] - start, bufsublen[i], true, cm, cmv, &mtot,
-                           &mstars, &mvir, &rvir, AM, &vrms, &spin);
-            bufmsub[i] = mtot;
-
-            enzo::print(fd,
-                        "{:12} {:12} {:12} {:12d} {:12d} {:12d} {:12d} {:12} {:12} {:12} {:12} "
-                        "{:12} {:12} {:12} {:12} {:12} {:12}\n",
-                        enzo::full_prec(cm[0]), enzo::full_prec(cm[1]), enzo::full_prec(cm[2]), i,
-                        parent, bufsuboffset[i], bufsublen[i], enzo::full_prec(mtot),
-                        enzo::full_prec(mstars), enzo::full_prec(cmv[0]), enzo::full_prec(cmv[1]),
-                        enzo::full_prec(cmv[2]), enzo::full_prec(vrms), enzo::full_prec(AM[0]),
-                        enzo::full_prec(AM[1]), enzo::full_prec(AM[2]), enzo::full_prec(spin));
-          }  // ENDFOR subgroups
-
-          if (HaloFinderOutputParticleList) {
-            temp = new double[3 * len];
-            TempPINT = new PINT[len];
-            Index = 0;
-            for (dim = 0; dim < 3; dim++)
-              for (i = 0; i < len; i++, Index++)
-                temp[Index] = partbuf[i].Pos[dim] / D.BoxSize;
-            for (i = 0; i < len; i++)
-              TempPINT[i] = partbuf[i].PartID;
-
-            get_properties(D, partbuf, len, true, cm, cmv, &mtot, &mstars, &mvir, &rvir, AM, &vrms,
-                           &spin);
-
-            enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
-            group_id = H5Gcreate(file_id, halo_name, 0);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<int>(), "NumberOfSubhalos", &nsubs);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Total Mass", &mtot);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Stellar Mass", &mstars);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Spin parameter", &spin);
-            writeScalarAttribute(group_id, enzo::hdf5_mem_type<Real>(), "Velocity dispersion",
-                                 &vrms);
-            writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Center of mass", cm);
-            writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3, "Mean velocity [km/s]",
-                                cmv);
-            writeArrayAttribute(group_id, enzo::hdf5_mem_type<Real>(), 3,
-                                "Angular momentum [Mpc * km/s]", AM);
-
-            if (nsubs > 0) {
-              hdims[0] = (hsize_t)nsubs;
-              hdims[1] = 1;
-              dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Mass", enzo::hdf5_mem_type<Real>(), dspace_id,
-                                  H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)bufmsub);
-              H5Sclose(dspace_id);
-              H5Dclose(dset_id);
-
-              dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Size", enzo::hdf5_mem_type<int>(), dspace_id,
-                                  H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)bufsublen);
-              H5Sclose(dspace_id);
-              H5Dclose(dset_id);
-
-              hdims[0] = (hsize_t)nsubs;
-              hdims[1] = 1;
-              dspace_id = H5Screate_simple(1, hdims, NULL);
-              dset_id = H5Dcreate(group_id, "Subhalo Offset", enzo::hdf5_mem_type<int>(), dspace_id,
-                                  H5P_DEFAULT);
-              H5Dwrite(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                       (void *)fbufsuboffset);
-              H5Sclose(dspace_id);
-              H5Dclose(dset_id);
-
-            }  // ENDIF nsubs>0
-
             hdims[0] = 3;
-            hdims[1] = (hsize_t)len;
+            hdims[1] = static_cast<hsize_t>(grp_len);
             dspace_id = H5Screate_simple(2, hdims, NULL);
             dset_id =
                 H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
+            H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     static_cast<void *>(temp));
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
-            hdims[0] = (hsize_t)len;
+            hdims[0] = static_cast<hsize_t>(grp_len);
             hdims[1] = 1;
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
                                 H5P_DEFAULT);
             H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                     (void *)TempPINT);
+                     static_cast<void *>(TempPINT));
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
@@ -427,57 +276,21 @@ void subfind(FOFData &D, int CycleNumber, FLOAT EnzoTime) {
 
             delete[] temp;
             delete[] TempPINT;
-
-          }  // ENDIF output particle list
-
-          start += D.GroupDatAll[gr - task].Len;
-
-          if (nsubs > 0) {
-            delete[] fbufsuboffset;
-            delete[] bufsuboffset;
-            delete[] bufsublen;
-            delete[] bufmsub;
           }
 
-          delete[] partbuf;
+          D.NSubGroupsAll += grp_nsubs;
+        });
 
-          D.NSubGroupsAll += nsubs;
+    if (MyProcessorNumber < batch_tasks) {
+      delete[] Pbuf;
+      Pbuf = NULL;
+      delete[] suboffset;
+      suboffset = NULL;
+      delete[] sublen;
+      sublen = NULL;
+    }
 
-#endif /* USE_MPI */
-
-        }  // ENDELSE (task == 0)
-      }  // ENDIF ROOT_PROCESSOR
-
-      // other processors
-      else {
-#ifdef USE_MPI
-        if (MyProcessorNumber == task) {
-          MPI_Ssend(&nsubs, 1, enzo::mpi_type<int>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
-          if (nsubs) {
-            MPI_Ssend(sublen, nsubs, enzo::mpi_type<int>(), 0, MyProcessorNumber, MPI_COMM_WORLD);
-            MPI_Ssend(suboffset, nsubs, enzo::mpi_type<int>(), 0, MyProcessorNumber,
-                      MPI_COMM_WORLD);
-          }
-          MPI_Ssend(Pbuf, enzo::mpi_count(D.GroupDatAll[gr - task].Len), mpi_fof_part.type, 0,
-                    MyProcessorNumber, MPI_COMM_WORLD);
-        }  // ENDIF proc == task
-
-#endif /* USE_MPI */
-
-      }  // ENDIF other processors
-    }  // ENDFOR tasks
-
-    for (task = 0; task < NumberOfProcessors && (gr - task) >= 0; task++)
-      if (MyProcessorNumber == task) {
-        delete[] Pbuf;
-        delete[] fsuboffset;
-        delete[] suboffset;
-        delete[] sublen;
-        delete[] msub;
-      }
-
-    gr -= task;
-
+    gr -= batch_tasks;
   }  // ENDFOR groups
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {

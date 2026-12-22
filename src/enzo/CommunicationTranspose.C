@@ -1,22 +1,31 @@
 /***********************************************************************
 /
-/  COPY A SET OF REGIONS BETWEEN PROCESSORS (TRANSPOSE)
+/  COPY A SET OF REGIONS BETWEEN PROCESSORS (UNIFIED NON-BLOCKING TRANSPOSE)
 /
 /  written by: Greg Bryan
 /  date:       January, 1998
-/  modified1:
+/  modified:   Enzo 4.0 unified non-blocking MPI-3 transpose engine
 /
 /  PURPOSE:
+/    Transposes distributed 3D FFT regions across processors for all
+/    UnigridTranspose modes (0, 1, 2), supporting periodic and isolated
+/    top-grid gravity layouts, pooled SendRecvSlab staging, local self-copy
+/    overlap with in-flight non-blocking MPI transfers, and rank-symmetric
+/    LRU plan caching with pre-MPI_Finalize communicator teardown.
 /
 ************************************************************************/
 
 #ifdef USE_MPI
-#include "mpi.h"
-#endif /* USE_MPI */
+#include <mpi.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 #include "EnzoTiming.h"
-#include <stdio.h>
-#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -30,6 +39,8 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "mpi/EnzoMpi.h"
+#include "mpi/EnzoMpiNeighborhood.h"
 
 extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
                                      int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
@@ -43,1027 +54,454 @@ extern "C" void FORTRAN_NAME(copy3drt)(Real *source, Real *dest, int *sdim1, int
                                        int *sstart2, int *sstart3, int *dstart1, int *dstart2,
                                        int *dststart3);
 
-#ifdef USE_MPI
-int CommunicationBufferPurge(void);
-#endif
+namespace {
 
-int TransposeRegionOverlap(region *FromRegion, region *ToRegion, int i, int j, region *Sends,
-                           region *Receives, int &nrecv, int &nsend, int &SendSize,
-                           int &ReceiveSize);
+inline constexpr std::size_t kTransposePlanCacheCapacity = 16;
 
-int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
-                                     int NumberOfToRegions, int TransposeOrder);
-int OptimizedUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
-                                           region *ToRegion, int NumberOfToRegions,
-                                           int TransposeOrder);
-int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
-                                      int NumberOfToRegions, int TransposeOrder);
+struct TransposeSlice {
+  int from_idx = 0;
+  int to_idx = 0;
+  int overlap_dim[MAX_DIMENSION] = {0, 0, 0};
+  int send_start[MAX_DIMENSION] = {0, 0, 0};
+  int recv_start[MAX_DIMENSION] = {0, 0, 0};
+  std::size_t elems = 0;
+  std::size_t slab_offset = 0;
+};
 
-#define DEBUG_NONBLOCKCT_OFF
-commSndRcv *cSndRcv; /* Used in optimized transpose */
+struct TransposeLayoutKey {
+  int num_from = 0;
+  int num_to = 0;
+  int transpose_order = 0;
+  int num_procs = 1;
+  std::uint64_t fnv_hash = 0;
+  std::vector<int> raw_meta;
+
+  bool operator==(const TransposeLayoutKey &other) const noexcept {
+    return num_from == other.num_from && num_to == other.num_to &&
+           transpose_order == other.transpose_order && num_procs == other.num_procs &&
+           fnv_hash == other.fnv_hash && raw_meta == other.raw_meta;
+  }
+};
+
+struct TransposeAxisPlan {
+  TransposeLayoutKey key;
+  std::uint64_t last_use_tick = 0;
+
+  std::vector<TransposeSlice> local_slices;
+  std::size_t max_local_slice_elems = 0;
+
+  std::vector<TransposeSlice> send_slices;
+  std::vector<TransposeSlice> recv_slices;
+
+  std::vector<int> dst_peers;
+  std::vector<std::size_t> send_counts;
+  std::vector<std::size_t> send_displs;
+  std::size_t total_send_elems = 0;
+
+  std::vector<int> src_peers;
+  std::vector<std::size_t> recv_counts;
+  std::vector<std::size_t> recv_displs;
+  std::size_t total_recv_elems = 0;
+
+  enzo::mpi::NeighborhoodGraphPlan nb_graph;
+};
+
+inline std::uint64_t Fnv1aMixInt(std::uint64_t h, int v) noexcept {
+  const auto u = static_cast<std::uint32_t>(v);
+  for (int b = 0; b < 4; ++b) {
+    const auto byte = static_cast<std::uint8_t>((u >> (8 * b)) & 0xFFu);
+    h ^= static_cast<std::uint64_t>(byte);
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+TransposeLayoutKey MakeLayoutKey(const region *from_reg, int num_from, const region *to_reg,
+                                 int num_to, int transpose_order, int num_procs) {
+  TransposeLayoutKey key;
+  key.num_from = num_from;
+  key.num_to = num_to;
+  key.transpose_order = transpose_order;
+  key.num_procs = num_procs;
+
+  const std::size_t meta_ints =
+      static_cast<std::size_t>(1 + 2 * MAX_DIMENSION) *
+      static_cast<std::size_t>(enzo::max(0, num_from) + enzo::max(0, num_to));
+  key.raw_meta.reserve(meta_ints);
+
+  std::uint64_t h = 14695981039346656037ULL;
+  h = Fnv1aMixInt(h, num_from);
+  h = Fnv1aMixInt(h, num_to);
+  h = Fnv1aMixInt(h, transpose_order);
+  h = Fnv1aMixInt(h, num_procs);
+
+  auto append_regions = [&](const region *regs, int count) {
+    for (int r = 0; r < count; ++r) {
+      key.raw_meta.push_back(regs[r].Processor);
+      h = Fnv1aMixInt(h, regs[r].Processor);
+      for (int d = 0; d < MAX_DIMENSION; ++d) {
+        key.raw_meta.push_back(regs[r].StartIndex[d]);
+        key.raw_meta.push_back(regs[r].RegionDim[d]);
+        h = Fnv1aMixInt(h, regs[r].StartIndex[d]);
+        h = Fnv1aMixInt(h, regs[r].RegionDim[d]);
+      }
+    }
+  };
+
+  append_regions(from_reg, num_from);
+  append_regions(to_reg, num_to);
+  key.fnv_hash = h;
+  return key;
+}
+
+bool ComputeOverlapSlice(const region *from_reg, int j, const region *to_reg, int i,
+                         TransposeSlice &out) noexcept {
+  out.from_idx = j;
+  out.to_idx = i;
+  std::size_t elems = 1;
+  for (int dim = 0; dim < MAX_DIMENSION; ++dim) {
+    const int left = enzo::max(from_reg[j].StartIndex[dim], to_reg[i].StartIndex[dim]);
+    const int right = enzo::min(from_reg[j].StartIndex[dim] + from_reg[j].RegionDim[dim],
+                                to_reg[i].StartIndex[dim] + to_reg[i].RegionDim[dim]) -
+                      1;
+    const int ext = right - left + 1;
+    if (ext <= 0) {
+      out.elems = 0;
+      return false;
+    }
+    out.overlap_dim[dim] = ext;
+    out.send_start[dim] = left - from_reg[j].StartIndex[dim];
+    out.recv_start[dim] = left - to_reg[i].StartIndex[dim];
+    elems *= static_cast<std::size_t>(ext);
+  }
+  out.elems = elems;
+  out.slab_offset = 0;
+  return elems > 0;
+}
+
+void BuildTransposeAxisPlan(const region *from_reg, int num_from, const region *to_reg, int num_to,
+                            int my_proc, int num_procs, TransposeLayoutKey &&key,
+                            TransposeAxisPlan &plan) {
+  plan = TransposeAxisPlan{};
+  plan.key = std::move(key);
+
+  const int nprocs = enzo::max(1, num_procs);
+  std::vector<std::vector<TransposeSlice>> per_dst(static_cast<std::size_t>(nprocs));
+  std::vector<std::vector<TransposeSlice>> per_src(static_cast<std::size_t>(nprocs));
+
+  // Iterate strictly in ascending (j, i) order so sender packing and receiver
+  // unpacking across every ordered (src_proc, dst_proc) pair match 1-to-1.
+  for (int j = 0; j < num_from; ++j) {
+    const int from_proc = (nprocs > 1) ? from_reg[j].Processor : 0;
+    const bool i_am_sender = (nprocs <= 1) || (from_proc == my_proc);
+    for (int i = 0; i < num_to; ++i) {
+      const int to_proc = (nprocs > 1) ? to_reg[i].Processor : 0;
+      const bool i_am_receiver = (nprocs <= 1) || (to_proc == my_proc);
+      if (!i_am_sender && !i_am_receiver) {
+        continue;
+      }
+
+      TransposeSlice slice;
+      if (!ComputeOverlapSlice(from_reg, j, to_reg, i, slice)) {
+        continue;
+      }
+
+      if (i_am_sender && i_am_receiver) {
+        plan.max_local_slice_elems = enzo::max(plan.max_local_slice_elems, slice.elems);
+        plan.local_slices.push_back(slice);
+      } else if (i_am_sender) {
+        if (to_proc >= 0 && to_proc < nprocs) {
+          per_dst[static_cast<std::size_t>(to_proc)].push_back(slice);
+        }
+      } else if (i_am_receiver) {
+        if (from_proc >= 0 && from_proc < nprocs) {
+          per_src[static_cast<std::size_t>(from_proc)].push_back(slice);
+        }
+      }
+    }
+  }
+
+  for (int p = 0; p < nprocs; ++p) {
+    auto &slices = per_dst[static_cast<std::size_t>(p)];
+    if (slices.empty()) {
+      continue;
+    }
+    const std::size_t peer_disp = plan.total_send_elems;
+    std::size_t peer_count = 0;
+    for (TransposeSlice &s : slices) {
+      s.slab_offset = plan.total_send_elems;
+      plan.total_send_elems += s.elems;
+      peer_count += s.elems;
+      plan.send_slices.push_back(s);
+    }
+    plan.dst_peers.push_back(p);
+    plan.send_counts.push_back(peer_count);
+    plan.send_displs.push_back(peer_disp);
+  }
+
+  for (int p = 0; p < nprocs; ++p) {
+    auto &slices = per_src[static_cast<std::size_t>(p)];
+    if (slices.empty()) {
+      continue;
+    }
+    const std::size_t peer_disp = plan.total_recv_elems;
+    std::size_t peer_count = 0;
+    for (TransposeSlice &s : slices) {
+      s.slab_offset = plan.total_recv_elems;
+      plan.total_recv_elems += s.elems;
+      peer_count += s.elems;
+      plan.recv_slices.push_back(s);
+    }
+    plan.src_peers.push_back(p);
+    plan.recv_counts.push_back(peer_count);
+    plan.recv_displs.push_back(peer_disp);
+  }
+}
+
+struct TransposePlanCache {
+  std::vector<TransposeAxisPlan> entries;
+  std::uint64_t tick = 0;
+  int cached_my_proc = -1;
+  bool finalize_registered = false;
+};
+
+TransposePlanCache &GetPlanCache() noexcept {
+  static TransposePlanCache cache;
+  return cache;
+}
+
+void ResetTransposePlanCacheHook() noexcept {
+  TransposePlanCache &cache = GetPlanCache();
+  for (TransposeAxisPlan &entry : cache.entries) {
+    entry.nb_graph.reset();
+  }
+  cache.entries.clear();
+  cache.tick = 0;
+  cache.cached_my_proc = -1;
+}
+
+TransposeAxisPlan &AcquireTransposePlan(const region *from_reg, int num_from, const region *to_reg,
+                                        int num_to, int transpose_order, int my_proc,
+                                        int num_procs) {
+  TransposePlanCache &cache = GetPlanCache();
+  if (!cache.finalize_registered) {
+    enzo::mpi::register_finalize_callback(&ResetTransposePlanCacheHook);
+    cache.finalize_registered = true;
+  }
+  if (cache.cached_my_proc != my_proc) {
+    for (TransposeAxisPlan &entry : cache.entries) {
+      entry.nb_graph.reset();
+    }
+    cache.entries.clear();
+    cache.cached_my_proc = my_proc;
+  }
+
+  TransposeLayoutKey key =
+      MakeLayoutKey(from_reg, num_from, to_reg, num_to, transpose_order, num_procs);
+  const std::uint64_t now = ++cache.tick;
+
+  for (TransposeAxisPlan &entry : cache.entries) {
+    if (entry.key == key) {
+      entry.last_use_tick = now;
+      return entry;
+    }
+  }
+
+  if (cache.entries.size() < kTransposePlanCacheCapacity) {
+    cache.entries.emplace_back();
+    TransposeAxisPlan &slot = cache.entries.back();
+    BuildTransposeAxisPlan(from_reg, num_from, to_reg, num_to, my_proc, num_procs, std::move(key),
+                           slot);
+    slot.last_use_tick = now;
+    return slot;
+  }
+
+  // Every rank issues identical CommunicationTranspose layout sequences, so
+  // least-recently-used eviction selects the exact same slot index on all ranks.
+  std::size_t victim = 0;
+  for (std::size_t idx = 1; idx < cache.entries.size(); ++idx) {
+    if (cache.entries[idx].last_use_tick < cache.entries[victim].last_use_tick) {
+      victim = idx;
+    }
+  }
+  cache.entries[victim].nb_graph.reset();
+  BuildTransposeAxisPlan(from_reg, num_from, to_reg, num_to, my_proc, num_procs, std::move(key),
+                         cache.entries[victim]);
+  cache.entries[victim].last_use_tick = now;
+  return cache.entries[victim];
+}
+
+inline std::size_t RegionVolume(const region &reg) noexcept {
+  if (reg.RegionDim[0] <= 0 || reg.RegionDim[1] <= 0 || reg.RegionDim[2] <= 0) {
+    return 0;
+  }
+  return static_cast<std::size_t>(reg.RegionDim[0]) * static_cast<std::size_t>(reg.RegionDim[1]) *
+         static_cast<std::size_t>(reg.RegionDim[2]);
+}
+
+void PackTransposeSlice(const region &src_reg, const TransposeSlice &slice, Real *dst_buf,
+                        int transpose_order) {
+  if (slice.elems == 0) {
+    return;
+  }
+  if (src_reg.Data == nullptr) {
+    std::fill_n(dst_buf, slice.elems, static_cast<Real>(0));
+    return;
+  }
+  int zero[3] = {0, 0, 0};
+  int sdim[3] = {src_reg.RegionDim[0], src_reg.RegionDim[1], src_reg.RegionDim[2]};
+  int ddim[3] = {slice.overlap_dim[0], slice.overlap_dim[1], slice.overlap_dim[2]};
+  int dstart[3] = {slice.send_start[0], slice.send_start[1], slice.send_start[2]};
+  if (transpose_order == TRANSPOSE_REVERSE) {
+    FORTRAN_NAME(copy3drt)(src_reg.Data, dst_buf, &sdim[0], &sdim[1], &sdim[2], &ddim[0], &ddim[1],
+                           &ddim[2], &zero[0], &zero[1], &zero[2], &dstart[0], &dstart[1],
+                           &dstart[2]);
+  } else {
+    FORTRAN_NAME(copy3d)(src_reg.Data, dst_buf, &sdim[0], &sdim[1], &sdim[2], &ddim[0], &ddim[1],
+                         &ddim[2], &zero[0], &zero[1], &zero[2], &dstart[0], &dstart[1],
+                         &dstart[2]);
+  }
+}
+
+void UnpackTransposeSlice(Real *src_buf, const TransposeSlice &slice, region &dst_reg,
+                          int transpose_order) {
+  if (slice.elems == 0) {
+    return;
+  }
+  if (dst_reg.Data == nullptr) {
+    const std::size_t vol = RegionVolume(dst_reg);
+    if (vol == 0) {
+      return;
+    }
+    dst_reg.Data = new Real[vol]();
+  }
+  int zero[3] = {0, 0, 0};
+  int sdim[3] = {slice.overlap_dim[0], slice.overlap_dim[1], slice.overlap_dim[2]};
+  int ddim[3] = {dst_reg.RegionDim[0], dst_reg.RegionDim[1], dst_reg.RegionDim[2]};
+  int sstart[3] = {slice.recv_start[0], slice.recv_start[1], slice.recv_start[2]};
+  if (transpose_order == TRANSPOSE_FORWARD) {
+    FORTRAN_NAME(copy3dft)(src_buf, dst_reg.Data, &sdim[0], &sdim[1], &sdim[2], &ddim[0], &ddim[1],
+                           &ddim[2], &sstart[0], &sstart[1], &sstart[2], &zero[0], &zero[1],
+                           &zero[2]);
+  } else {
+    FORTRAN_NAME(copy3d)(src_buf, dst_reg.Data, &sdim[0], &sdim[1], &sdim[2], &ddim[0], &ddim[1],
+                         &ddim[2], &sstart[0], &sstart[1], &sstart[2], &zero[0], &zero[1],
+                         &zero[2]);
+  }
+}
+
+}  // namespace
+
+void CommunicationTransposeResetCache() noexcept {
+  ResetTransposePlanCacheHook();
+}
 
 int CommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
                            int NumberOfToRegions, int TransposeOrder) {
   TIMER_START("CommunicationTranspose");
-  int retval;
-  switch (UnigridTranspose) {
-    case 0:
-      retval = NonUnigridCommunicationTranspose(FromRegion, NumberOfFromRegions, ToRegion,
-                                                NumberOfToRegions, TransposeOrder);
-      break;
-    case 1:
-      retval = OptimizedUnigridCommunicationTranspose(FromRegion, NumberOfFromRegions, ToRegion,
-                                                      NumberOfToRegions, TransposeOrder);
-      break;
-    case 2:
-      retval = NonBlockingCommunicationTranspose(FromRegion, NumberOfFromRegions, ToRegion,
-                                                 NumberOfToRegions, TransposeOrder);
-      break;
-    default:
-      ENZO_VFAIL("Invalid value for UnigridTranspose = {}", UnigridTranspose);
-  }  // ENDSWITCH
-  TIMER_STOP("CommunicationTranspose");
-  return retval;
-}
 
-int NonUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
-                                     int NumberOfToRegions, int TransposeOrder) {
-  /* Declarations. */
-
-  int n, i, j, index, Zero[] = {0, 0, 0};
-  Real *ReceiveBuffer, *SendBuffer;
-
-  //  fprintf(stderr, "CT(%" ISYM"): start From=%" ISYM"  To=%" ISYM"\n", MyProcessorNumber,
-  //	  NumberOfFromRegions, NumberOfToRegions);
-
-  int local_from = 0, local_to = 0;
-  for (j = 0; j < NumberOfFromRegions; j++) {
-    if (MyProcessorNumber == FromRegion[j].Processor) {
-      local_from++;
-    }
+  if (UnigridTranspose < 0 || UnigridTranspose > 2) {
+    ENZO_VFAIL("Invalid value for UnigridTranspose = {}", UnigridTranspose);
   }
-  for (i = 0; i < NumberOfToRegions; i++) {
-    if (MyProcessorNumber == ToRegion[i].Processor) {
-      local_to++;
-    }
-  }
-  int MaxSends = enzo::max<int>(1, local_from) * enzo::max<int>(1, NumberOfToRegions);
-  int MaxReceives = enzo::max<int>(1, local_to) * enzo::max<int>(1, NumberOfFromRegions);
-  region *Sends = new region[MaxSends];
-  region *Receives = new region[MaxReceives];
-
-  //  if (NumberOfProcessors == 1) return SUCCESS;
-
-  /* Loop over processor jumps (number of processors ahead to send). */
-
-  for (n = 0; n < NumberOfProcessors; n++) {
-    /* Copy regions into communication buffer (or just set buffer
-       if there is only one FromRegion per processor). */
-
-    int sends = 0, receives = 0;
-    int SendSize = 0, ReceiveSize = 0;
-
-    for (j = 0; j < NumberOfFromRegions; j++)
-      for (i = 0; i < NumberOfToRegions; i++)
-        if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                    NumberOfProcessors ==
-                n &&
-            (MyProcessorNumber == FromRegion[j].Processor ||
-             MyProcessorNumber == ToRegion[i].Processor)) {
-          TransposeRegionOverlap(FromRegion, ToRegion, i, j, Sends, Receives, receives, sends,
-                                 SendSize, ReceiveSize);
-
-        }  // end: if (proc jump == n)
-
-    /* Allocate buffer and copy data into buffer. */
-
-    ReceiveBuffer = NULL;
-    SendBuffer = new Real[SendSize];
-
-    index = 0;
-
-    //  fprintf(stderr, "CT(%" ISYM"): sends = %" ISYM"  SendSize = %" ISYM"\n", MyProcessorNumber,
-    //	    sends, SendSize);
-
-    for (i = 0; i < sends; i++) {
-      j = Sends[i].Processor;
-      if (FromRegion[j].Data == NULL) {
-        int ijk, rsize = FromRegion[j].RegionDim[0] * FromRegion[j].RegionDim[1] *
-                         FromRegion[j].RegionDim[2];
-        FromRegion[j].Data = new Real[rsize];  // allocate FROM field if not already done
-        for (ijk = 0; ijk < rsize; ijk++)
-          FromRegion[j].Data[ijk] = 0;
-      }
-      if (TransposeOrder == TRANSPOSE_REVERSE)
-        FORTRAN_NAME(copy3drt)(FromRegion[j].Data, SendBuffer + index, FromRegion[j].RegionDim,
-                               FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                               Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                               Zero, Zero + 1, Zero + 2, Sends[i].StartIndex,
-                               Sends[i].StartIndex + 1, Sends[i].StartIndex + 2);
-      else
-        FORTRAN_NAME(copy3d)(FromRegion[j].Data, SendBuffer + index, FromRegion[j].RegionDim,
-                             FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                             Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                             Zero, Zero + 1, Zero + 2, Sends[i].StartIndex, Sends[i].StartIndex + 1,
-                             Sends[i].StartIndex + 2);
-      index += Sends[i].RegionDim[0] * Sends[i].RegionDim[1] * Sends[i].RegionDim[2];
-    }
-
-    /* shift buffer by n processors. */
-
-    if (n > 0) {
-      ReceiveBuffer = new Real[ReceiveSize];
 
 #ifdef USE_MPI
-
-      MPI_Request RequestHandle;
-      MPI_Status status;
-      MPI_Datatype DataType = enzo::mpi_type<Real>();
-      int Count;
-      int RecvCount;
-      int Source;
-      int Dest;
-
-      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
-
-#ifdef MPI_INSTRUMENTATION
-      starttime = MPI_Wtime();
-#endif
-
-      //      fprintf(stderr, "CT(%" ISYM"): MPI SS/RS = %" ISYM"/%" ISYM" From/To = %" ISYM" %" ISYM"\n",
-      //	      MyProcessorNumber, SendSize, ReceiveSize, FromProc, ToProc);
-
-      Count = SendSize;
-      RecvCount = ReceiveSize;
-      Source = FromProc;
-      Dest = ToProc;
-
-      //      if (MPI_Sendrecv((void*) SendBuffer, Count, DataType, Dest,
-      //	       MPI_TRANSPOSE_TAG, (void*) ReceiveBuffer, RecvCount,
-      //	       DataType, Source, MPI_TRANSPOSE_TAG, MPI_COMM_WORLD,
-      //	       &status) != MPI_SUCCESS) {
-      //	ENZO_VFAIL("Proc %" ISYM" MPI_Sendrecv error %" ISYM"\n", MyProcessorNumber,
-      //		status.MPI_ERROR)
-      //      }
-
-      MPI_Irecv((void *)ReceiveBuffer, RecvCount, DataType, Source, MPI_TRANSPOSE_TAG,
-                MPI_COMM_WORLD, &RequestHandle);
-      MPI_Send((void *)SendBuffer, Count, DataType, Dest, MPI_TRANSPOSE_TAG, MPI_COMM_WORLD);
-      MPI_Wait(&RequestHandle, &status);
-
-#ifdef MPI_INSTRUMENTATION
-      endtime = MPI_Wtime();
-      timer[14] += endtime - starttime;
-      counter[14]++;
-      CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
-
-#endif /* USE_MPI */
-
-    } else {
-      ReceiveBuffer = SendBuffer;
-      SendBuffer = NULL;
-    }
-
-    /* Copy from communication buffer back to regions. */
-
-    index = 0;
-
-    //    fprintf(stderr, "CT(%" ISYM"): receives = %" ISYM"\n", MyProcessorNumber, receives);
-
-    for (i = 0; i < receives; i++) {
-      j = Receives[i].Processor;
-
-      if (ToRegion[j].Data == NULL) {
-        int ijk,
-            rsize = ToRegion[j].RegionDim[0] * ToRegion[j].RegionDim[1] * ToRegion[j].RegionDim[2];
-        ToRegion[j].Data = new Real[rsize];
-        for (ijk = 0; ijk < rsize; ijk++)
-          ToRegion[j].Data[ijk] = 0;
-      }
-
-      if (TransposeOrder == TRANSPOSE_FORWARD)
-        FORTRAN_NAME(copy3dft)(
-            ReceiveBuffer + index, ToRegion[j].Data, Receives[i].RegionDim,
-            Receives[i].RegionDim + 1, Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-            ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2, Receives[i].StartIndex,
-            Receives[i].StartIndex + 1, Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-      else
-        FORTRAN_NAME(copy3d)(
-            ReceiveBuffer + index, ToRegion[j].Data, Receives[i].RegionDim,
-            Receives[i].RegionDim + 1, Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-            ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2, Receives[i].StartIndex,
-            Receives[i].StartIndex + 1, Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-      index += Receives[i].RegionDim[0] * Receives[i].RegionDim[1] * Receives[i].RegionDim[2];
-    }
-
-    /* Clean up. */
-
-    //    fprintf(stderr, "CT(%" ISYM"): end jump %" ISYM"\n", MyProcessorNumber, n);
-
-    delete[] SendBuffer;
-    delete[] ReceiveBuffer;
-
-  }  // end: loop over processors jumps
-
-  /* Delete FromRegion data. */
-
-  //  fprintf(stderr, "CT(%" ISYM"): Deleting FromRegions\n", MyProcessorNumber);
-
-  for (i = 0; i < NumberOfFromRegions; i++) {
-    delete[] FromRegion[i].Data;
-    FromRegion[i].Data = NULL;
-  }
-
-  /* Clean up. */
-
-  delete[] Sends;
-  delete[] Receives;
-
-  return SUCCESS;
-};
-
-// #endif
-
-int OptimizedUnigridCommunicationTranspose(region *FromRegion, int NumberOfFromRegions,
-                                           region *ToRegion, int NumberOfToRegions,
-                                           int TransposeOrder) {
-  int n, i, j, index, Zero[] = {0, 0, 0};
-  Real *ReceiveBuffer, *SendBuffer;
-
-  int sends, receives;
-  int SendSize, ReceiveSize;
-
-  // Declarations for static unigrid book-keeping
-
-  struct region *Sends, *Receives;
-  int oSet;
-
-  // Offset for each call - there are 6 axes
-
-  oSet = NumberOfProcessors * ((First_Pass + 6) % 6);
-
-  // The first time this routine is called in each of 6 axes,
-  // collect the static routing information for unigrid and
-  // create a static table of routing information
-
-  if (First_Pass == 0)
-    cSndRcv = new commSndRcv[6 * NumberOfProcessors];
-
-  if (First_Pass < 6) {
-    //    fprintf(stderr, "FFT Initialization Pass %" ISYM" on proc %" ISYM" : #FromRegions =  %" ISYM"  #ToRegions =  %" ISYM"\n",
-    //	    First_Pass, MyProcessorNumber, NumberOfFromRegions, NumberOfToRegions);
-
-    // Loop over processor jumps (number of processors ahead to send)
-
-    int *jtrue = new int[NumberOfFromRegions];
-    int *itrue = new int[NumberOfToRegions];
-
-    int *jfalse = new int[NumberOfFromRegions];
-    int *ifalse = new int[NumberOfToRegions];
-
-    int local_from = 0, local_to = 0;
-    for (j = 0; j < NumberOfFromRegions; j++) {
-      if (MyProcessorNumber == FromRegion[j].Processor) {
-        local_from++;
-      }
-    }
-    for (i = 0; i < NumberOfToRegions; i++) {
-      if (MyProcessorNumber == ToRegion[i].Processor) {
-        local_to++;
-      }
-    }
-    int MaxSends = enzo::max<int>(1, local_from) * enzo::max<int>(1, NumberOfToRegions);
-    int MaxReceives = enzo::max<int>(1, local_to) * enzo::max<int>(1, NumberOfFromRegions);
-
-    for (n = 0; n < NumberOfProcessors; n++) {
-      cSndRcv[oSet + n].Sends = new region[MaxSends];
-      cSndRcv[oSet + n].Receives = new region[MaxReceives];
-
-      // Initialization may be unnecessary
-
-      /*
-    cSndRcv[oSet+n].sends = 0;
-    cSndRcv[oSet+n].receives = 0;
-    cSndRcv[oSet+n].SendSize = 0;
-    cSndRcv[oSet+n].ReceiveSize = 0; 
-
-    for (j = 0; j < NumberOfFromRegions; j++) {
-      cSndRcv[oSet+n].Sends[j].Processor = 0;
-      for (dim = 0; dim < MAX_DIMENSION; dim++) {
-        cSndRcv[oSet+n].Sends[j].StartIndex[dim] = 0;
-        cSndRcv[oSet+n].Sends[j].RegionDim[dim] = 0;
-      }
-    }
-    for (i = 0; i < NumberOfToRegions; i++) {
-      cSndRcv[oSet+n].Receives[i].Processor = 0;
-      for (dim = 0; dim < MAX_DIMENSION; dim++) {
-        cSndRcv[oSet+n].Receives[i].StartIndex[dim] = 0;
-        cSndRcv[oSet+n].Receives[i].RegionDim[dim] = 0;
-      }
-    }
-*/
-
-      /* Copy regions into communication buffer (or just set buffer
-       if there is only one FromRegion per processor) */
-
-      sends = 0, receives = 0;
-      SendSize = 0, ReceiveSize = 0;
-
-      int jct = 0;
-      int jcf = 0;
-
-      for (j = 0; j < NumberOfFromRegions; j++) {
-        if (MyProcessorNumber == FromRegion[j].Processor) {
-          jtrue[jct] = j;
-          jct = jct + 1;
-        } else {
-          jfalse[jcf] = j;
-          jcf = jcf + 1;
-        }
-      }
-
-      int ict = 0;
-      int icf = 0;
-      for (i = 0; i < NumberOfToRegions; i++) {
-        if (MyProcessorNumber == ToRegion[i].Processor) {
-          itrue[ict] = i;
-          ict = ict + 1;
-        } else {
-          ifalse[icf] = i;
-          icf = icf + 1;
-        }
-      }
-
-      //    fprintf(stderr, "  Counter indices on proc %" ISYM" for n = %" ISYM": ict = %" ISYM", jct = %" ISYM"\n", MyProcessorNumber, n, ict, jct);
-
-      /*
-    for (j = 0; j < NumberOfFromRegions; j++) {
-      for (i = 0; i < NumberOfToRegions; i++) {
-
-        if ((ToRegion[i].Processor - FromRegion[j].Processor +
-             NumberOfProcessors) % NumberOfProcessors == n &&
-            (MyProcessorNumber == FromRegion[j].Processor ||
-             MyProcessorNumber ==   ToRegion[i].Processor)) {
-*/
-
-      int ii, ji;
-
-      for (ji = 0; ji < jct; ji++) {
-        j = jtrue[ji];
-        for (ii = 0; ii < ict; ii++) {
-          i = itrue[ii];
-
-          if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                  NumberOfProcessors ==
-              n) {
-            TransposeRegionOverlap(FromRegion, ToRegion, i, j, cSndRcv[oSet + n].Sends,
-                                   cSndRcv[oSet + n].Receives, receives, sends, SendSize,
-                                   ReceiveSize);
-
-          }  // end: if (proc jump == n)
-
-        }  // end: for ii
-
-      }  // end: for ji
-
-      for (ji = 0; ji < jct; ji++) {
-        j = jtrue[ji];
-        for (ii = 0; ii < icf; ii++) {
-          i = ifalse[ii];
-
-          if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                  NumberOfProcessors ==
-              n) {
-            TransposeRegionOverlap(FromRegion, ToRegion, i, j, cSndRcv[oSet + n].Sends,
-                                   cSndRcv[oSet + n].Receives, receives, sends, SendSize,
-                                   ReceiveSize);
-
-          }  // end: if (proc jump == n)
-
-        }  // end: for ii
-
-      }  // end: for ji
-
-      for (ji = 0; ji < jcf; ji++) {
-        j = jfalse[ji];
-        for (ii = 0; ii < ict; ii++) {
-          i = itrue[ii];
-
-          if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                  NumberOfProcessors ==
-              n) {
-            TransposeRegionOverlap(FromRegion, ToRegion, i, j, cSndRcv[oSet + n].Sends,
-                                   cSndRcv[oSet + n].Receives, receives, sends, SendSize,
-                                   ReceiveSize);
-
-          }  // end: if (proc jump == n)
-
-        }  // end: for ii
-
-      }  // end: for ji
-
-      /*
-    for ( ji = 0; ji < jcf; ji++ ) {               
-      j = jfalse[ji];
-      for ( ii = 0; ii < icf; ii++ ) {
-        i = ifalse[ii];
-      }
-    }
-*/
-
-      cSndRcv[oSet + n].SendSize = SendSize;
-      cSndRcv[oSet + n].ReceiveSize = ReceiveSize;
-      cSndRcv[oSet + n].sends = sends;
-      cSndRcv[oSet + n].receives = receives;
-
-    }  // end loop over NumberOfProcessors
-
-    delete[] itrue;
-    delete[] jtrue;
-    delete[] ifalse;
-    delete[] jfalse;
-
-  }  // end if First_Pass < 6
-
-  // This completes the collection and storage of the communication pattern
-  // after the first 6 calls on the first pass through the FFT
-
-  int m, l;
-
-  if (MyProcessorNumber == -4)
-    if (First_Pass == 5) {
-      for (n = 0; n < 6; n++) {
-        for (m = 0; m < NumberOfProcessors; m++) {
-          enzo::print(stderr, "  {}  {}  {}  {}\n", n, m,
-                      cSndRcv[n * NumberOfProcessors + m].ReceiveSize,
-                      cSndRcv[n * NumberOfProcessors + m].receives);
-        }
-
-        for (m = 0; m < NumberOfProcessors; m++) {
-          for (l = 0; l < NumberOfToRegions; l++) {
-            enzo::print(stderr, "  {}", cSndRcv[n * NumberOfProcessors + m].Receives[l].Processor);
-          }
-          enzo::print(stderr, "\n");
-        }
-        /*
-    for ( m = 0; m < NumberOfProcessors; m++ ) {
-      for ( l = 0; l < NumberOfToRegions; l++ ) {
-        for ( k = 0; k < MAX_DIMENSION; k++ ) {
-           fprintf(stderr, "  %" ISYM"  %" ISYM, cSndRcv[n*NumberOfProcessors+m].Receives[l].StartIndex[k], cSndRcv[n*NumberOfProcessors+m].Receives[l].RegionDim[k]);
-        }
-        fprintf(stderr, "\n");
-      }
-    }
-*/
-      }
-
-      /*
-    for ( m = 0; m < 6*NumberOfProcessors; m++ ) {
-      for ( l = 0; l < NumberOfToRegions; l++ ) {
-        for ( k = 0; k < MAX_DIMENSION; k++ ) {
-           fprintf(stderr, "  %" ISYM"  %" ISYM, cSndRcv[m].Receives[l].StartIndex[k], cSndRcv[m].Receives[l].RegionDim[k]);
-        }
-        fprintf(stderr, "  %" ISYM, cSndRcv[m].Receives[l].Processor);
-        fprintf(stderr, "\n");
-      }
-      fprintf(stderr, "  %" ISYM"\n", cSndRcv[m].ReceiveSize);
-      fprintf(stderr, "  %" ISYM"\n", cSndRcv[m].receives);
-    }
-
-    for ( m = 0; m < 6*NumberOfProcessors; m++ ) {
-      for ( l = 0; l < NumberOfFromRegions; l++ ) {
-        for ( k = 0; k < MAX_DIMENSION; k++ ) {
-          fprintf(stderr, "  %" ISYM"  %" ISYM, cSndRcv[m].Sends[l].StartIndex[k], cSndRcv[m].Sends[l].RegionDim[k]);
-        }
-        fprintf(stderr, "  %" ISYM, cSndRcv[m].Sends[l].Processor);
-        fprintf(stderr, "\n");
-      }
-      fprintf(stderr, "  %" ISYM"\n", cSndRcv[m].SendSize);
-      fprintf(stderr, "  %" ISYM"\n", cSndRcv[m].sends);
-    }
-*/
-    }
-
-  // cSndRcv[0, 6*Ncpu-1].Receives[0, NumberOfToRegions-1].StartIndex[0,2]
-  // cSndRcv[0, 6*Ncpu-1].Receives[0, NumberOfToRegions-1].RegionDim[0,2]
-  // cSndRcv[0, 6*Ncpu-1].Receives[0, NumberOfToRegions-1].Processor
-
-  // cSndRcv[0, 6*Ncpu-1].Sends[0, NumberOfFromRegions-1].StartIndex[0.2]
-  // cSndRcv[0, 6*Ncpu-1].Sends[0, NumberOfFromRegions-1].RegionDim[0.2]
-  // cSndRcv[0, 6*Ncpu-1].Sends[0, NumberOfFromRegions-1].Processor
-
-  // cSndRcv[0, 6*Ncpu-1].SendSize
-  // cSndRcv[0, 6*Ncpu-1].ReceiveSize
-  // cSndRcv[0, 6*Ncpu-1].sends
-  // cSndRcv[0, 6*Ncpu-1].receives
-
-  // Use the stored patterns in the first and all subsequent calls
-
-  for (n = 0; n < NumberOfProcessors; n++) {
-    SendSize = cSndRcv[oSet + n].SendSize;
-    ReceiveSize = cSndRcv[oSet + n].ReceiveSize;
-    sends = cSndRcv[oSet + n].sends;
-    receives = cSndRcv[oSet + n].receives;
-    Sends = cSndRcv[oSet + n].Sends;
-    Receives = cSndRcv[oSet + n].Receives;
-
-    /* Allocate buffer and copy data into buffer. */
-
-    ReceiveBuffer = NULL;
-    SendBuffer = new Real[SendSize];
-
-    index = 0;
-
-    //  fprintf(stderr, "CT(%" ISYM"): sends = %" ISYM"  SendSize = %" ISYM" receives = %" ISYM"  RecvSzs = %" ISYM"\n", MyProcessorNumber,
-    //	    sends, SendSize, receives, ReceiveSize);
-
-    for (i = 0; i < sends; i++) {
-      j = Sends[i].Processor;
-
-      if (TransposeOrder == TRANSPOSE_REVERSE)
-        FORTRAN_NAME(copy3drt)(FromRegion[j].Data, SendBuffer + index, FromRegion[j].RegionDim,
-                               FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                               Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                               Zero, Zero + 1, Zero + 2, Sends[i].StartIndex,
-                               Sends[i].StartIndex + 1, Sends[i].StartIndex + 2);
-      else
-        FORTRAN_NAME(copy3d)(FromRegion[j].Data, SendBuffer + index, FromRegion[j].RegionDim,
-                             FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                             Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                             Zero, Zero + 1, Zero + 2, Sends[i].StartIndex, Sends[i].StartIndex + 1,
-                             Sends[i].StartIndex + 2);
-
-      index += Sends[i].RegionDim[0] * Sends[i].RegionDim[1] * Sends[i].RegionDim[2];
-    }
-
-    /* shift buffer by n processors. */
-
-    if (n > 0) {
-      ReceiveBuffer = new Real[ReceiveSize];
-
-#ifdef USE_MPI
-
-      MPI_Request RequestHandle;
-      MPI_Status Status;
-      MPI_Datatype DataType = enzo::mpi_type<Real>();
-      int Count;
-      int RecvCount;
-      int Source;
-      int Dest;
-
-      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
-
-#ifdef MPI_INSTRUMENTATION
-      starttime = MPI_Wtime();
-#endif
-
-      //      fprintf(stderr, "CT(%" ISYM"): MPI SS/RS = %" ISYM"/%" ISYM" From/To = %" ISYM" %" ISYM"\n",
-      //	      MyProcessorNumber, SendSize, ReceiveSize, FromProc, ToProc);
-
-      Count = SendSize;
-      RecvCount = ReceiveSize;
-      Source = FromProc;
-      Dest = ToProc;
-
-      /* 
-      if (MPI_Sendrecv((void*) SendBuffer, Count, DataType, Dest,
-	       MPI_TRANSPOSE_TAG, (void*) ReceiveBuffer, RecvCount,
-	       DataType, Source, MPI_TRANSPOSE_TAG, MPI_COMM_WORLD,
-	       &Status) != MPI_SUCCESS) {
-	ENZO_VFAIL("Proc %" ISYM" MPI_Sendrecv error %" ISYM"\n", MyProcessorNumber,
-		Status.MPI_ERROR)
-      }
-*/
-
-      MPI_Irecv((void *)ReceiveBuffer, RecvCount, DataType, Source, MPI_TRANSPOSE_TAG,
-                MPI_COMM_WORLD, &RequestHandle);
-      MPI_Send((void *)SendBuffer, Count, DataType, Dest, MPI_TRANSPOSE_TAG, MPI_COMM_WORLD);
-      MPI_Wait(&RequestHandle, &Status);
-
-#ifdef MPI_INSTRUMENTATION
-      endtime = MPI_Wtime();
-      timer[14] += endtime - starttime;
-      counter[14]++;
-      CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
-
-#endif /* USE_MPI */
-
-    } else {
-      ReceiveBuffer = SendBuffer;
-      SendBuffer = NULL;
-    }
-
-    /* Copy from communication buffer back to regions. */
-
-    index = 0;
-
-    //fprintf(stderr, "CT(%" ISYM"): receives = %" ISYM"\n", MyProcessorNumber, receives);
-
-    for (i = 0; i < receives; i++) {
-      j = Receives[i].Processor;
-
-      if (ToRegion[j].Data == NULL)
-        ToRegion[j].Data = new Real[ToRegion[j].RegionDim[0] * ToRegion[j].RegionDim[1] *
-                                    ToRegion[j].RegionDim[2]];
-
-      if (TransposeOrder == TRANSPOSE_FORWARD)
-        FORTRAN_NAME(copy3dft)(
-            ReceiveBuffer + index, ToRegion[j].Data, Receives[i].RegionDim,
-            Receives[i].RegionDim + 1, Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-            ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2, Receives[i].StartIndex,
-            Receives[i].StartIndex + 1, Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-      else
-        FORTRAN_NAME(copy3d)(
-            ReceiveBuffer + index, ToRegion[j].Data, Receives[i].RegionDim,
-            Receives[i].RegionDim + 1, Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-            ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2, Receives[i].StartIndex,
-            Receives[i].StartIndex + 1, Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-
-      index += Receives[i].RegionDim[0] * Receives[i].RegionDim[1] * Receives[i].RegionDim[2];
-    }
-
-    /* Clean up. */
-
-    //fprintf(stderr, "CT(%" ISYM"): end jump %" ISYM"\n", MyProcessorNumber, n);
-
-    delete[] SendBuffer;
-    delete[] ReceiveBuffer;
-
-  }  // end: loop over processors jumps
-
-  /* Delete FromRegion data. */
-
-  //fprintf(stderr, "CT(%" ISYM"): Deleting FromRegions\n", MyProcessorNumber);
-
-  for (i = 0; i < NumberOfFromRegions; i++) {
-    delete[] FromRegion[i].Data;
-    FromRegion[i].Data = NULL;
-  }
-
-  First_Pass++;
-
-  return SUCCESS;
-}
-
-/* Non-blocking version of CommunicationTranspose where we process the
-   received data every batch_size cycles (dynamically sized, capped at 128). */
-
-int NonBlockingCommunicationTranspose(region *FromRegion, int NumberOfFromRegions, region *ToRegion,
-                                      int NumberOfToRegions, int TransposeOrder) {
-#ifdef USE_MPI
-  /* Declarations. */
-
-  const int batch_size = enzo::max(1, enzo::min(NumberOfProcessors, 128));
-  int n, ni, i, ii, j, jj, index, Zero[] = {0, 0, 0};
-  std::vector<Real *> ReceiveBuffer(static_cast<std::size_t>(batch_size), nullptr);
-  std::vector<Real *> SendBuffer(static_cast<std::size_t>(batch_size), nullptr);
-  bool ReceiveMode;
-  int sends, receives, request;
-  int SendSize, ReceiveSize;
-  int NumberOfRequests = 0;
-
-  std::vector<MPI_Request> RequestHandle(static_cast<std::size_t>(batch_size), MPI_REQUEST_NULL);
-  std::vector<MPI_Status> ListOfStatuses(static_cast<std::size_t>(batch_size));
-  std::vector<int> ListOfIndices(static_cast<std::size_t>(batch_size), 0);
-  MPI_Datatype DataType = enzo::mpi_type<Real>();
-  int Count;
-  int RecvCount;
-  int Source;
-  int Dest;
-
-#ifdef DEBUG_NONBLOCKCT
-  enzo::print(stderr, "CT({}): start From={}  To={}\n", MyProcessorNumber, NumberOfFromRegions,
-              NumberOfToRegions);
-#endif
-
-  std::vector<commSndRcv> commNB(static_cast<std::size_t>(batch_size));
-  region *Sends, *Receives;
-
-  //  if (NumberOfProcessors == 1) return SUCCESS;
-
-  /* Store which From/To Regions this processor will process */
-
-  int jct = 0, jcf = 0, ict = 0, icf = 0;
-  int *jtrue = new int[NumberOfFromRegions];
-  int *itrue = new int[NumberOfToRegions];
-  int *jfalse = new int[NumberOfFromRegions];
-  int *ifalse = new int[NumberOfToRegions];
-
-  for (j = 0; j < NumberOfFromRegions; j++)
-    if (MyProcessorNumber == FromRegion[j].Processor)
-      jtrue[jct++] = j;
-    else
-      jfalse[jcf++] = j;
-  for (i = 0; i < NumberOfToRegions; i++)
-    if (MyProcessorNumber == ToRegion[i].Processor)
-      itrue[ict++] = i;
-    else
-      ifalse[icf++] = i;
-
-  int MaxSends = enzo::max<int>(1, jct) * enzo::max<int>(1, NumberOfToRegions);
-  int MaxReceives = enzo::max<int>(1, ict) * enzo::max<int>(1, NumberOfFromRegions);
-  for (i = 0; i < batch_size; i++) {
-    commNB[i].Sends = new region[MaxSends];
-    commNB[i].Receives = new region[MaxReceives];
-    //MPI_Request_free(RequestHandle+i);
-  }
-
-  /* Loop over processor jumps (number of processors ahead to send). */
-
-  for (n = 0; n < NumberOfProcessors; n++) {
-    /* Receive every batch_size (and last) cycle.  The first cycle
-       is special because there is no communication. */
-
-    ni = (enzo::max(n - 1, 0)) % batch_size;
-    ReceiveMode = (ni == batch_size - 1 || n == NumberOfProcessors - 1 || n == 0);
-
-    sends = receives = 0;
-    SendSize = ReceiveSize = 0;
-    Sends = commNB[ni].Sends;
-    Receives = commNB[ni].Receives;
-
-    /* Copy regions into communication buffer (or just set buffer if
-       there is only one FromRegion per processor).  Check only
-       regions that involve this processor. */
-
-    //    for (j = 0; j < NumberOfFromRegions; j++)
-    //      for (i = 0; i < NumberOfToRegions; i++)
-    //        if ((ToRegion[i].Processor - FromRegion[j].Processor +
-    //             NumberOfProcessors) % NumberOfProcessors == n &&
-    //	    (MyProcessorNumber == FromRegion[j].Processor ||
-    //	     MyProcessorNumber ==   ToRegion[i].Processor)) {
-
-    for (jj = 0; jj < jct; jj++) {
-      j = jtrue[jj];
-      for (ii = 0; ii < ict; ii++) {
-        i = itrue[ii];
-        if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                NumberOfProcessors ==
-            n)
-          TransposeRegionOverlap(FromRegion, ToRegion, i, j, Sends, Receives, receives, sends,
-                                 SendSize, ReceiveSize);
-      }  // ENDFOR ii
-    }  // ENDFOR jj
-
-    for (jj = 0; jj < jct; jj++) {
-      j = jtrue[jj];
-      for (ii = 0; ii < icf; ii++) {
-        i = ifalse[ii];
-        if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                NumberOfProcessors ==
-            n)
-          TransposeRegionOverlap(FromRegion, ToRegion, i, j, Sends, Receives, receives, sends,
-                                 SendSize, ReceiveSize);
-      }  // ENDFOR ii
-    }  // ENDFOR jj
-
-    for (jj = 0; jj < jcf; jj++) {
-      j = jfalse[jj];
-      for (ii = 0; ii < ict; ii++) {
-        i = itrue[ii];
-        if ((ToRegion[i].Processor - FromRegion[j].Processor + NumberOfProcessors) %
-                NumberOfProcessors ==
-            n)
-          TransposeRegionOverlap(FromRegion, ToRegion, i, j, Sends, Receives, receives, sends,
-                                 SendSize, ReceiveSize);
-      }  // ENDFOR ii
-    }  // ENDFOR jj
-
-    /* Store data into structure for the last batch_size cycles */
-
-    commNB[ni].sends = sends;
-    commNB[ni].receives = receives;
-    commNB[ni].SendSize = SendSize;
-    commNB[ni].ReceiveSize = ReceiveSize;
-
-    /* Allocate buffer and copy data into buffer. */
-
-    ReceiveBuffer[ni] = NULL;
-    SendBuffer[ni] = new Real[SendSize];
-
-    index = 0;
-
-#ifdef DEBUG_NONBLOCKCT
-    enzo::print(stderr, "CT({}): sends = {}  SendSize = {}\n", MyProcessorNumber, sends, SendSize);
-#endif
-
-    for (i = 0; i < sends; i++) {
-      j = Sends[i].Processor;
-      if (FromRegion[j].Data == NULL) {
-        int ijk, rsize;
-        rsize =
-            FromRegion[j].RegionDim[0] * FromRegion[j].RegionDim[1] * FromRegion[j].RegionDim[2];
-
-        // allocate FROM field
-        FromRegion[j].Data = new Real[rsize];
-        for (ijk = 0; ijk < rsize; ijk++)
-          FromRegion[j].Data[ijk] = 0;
-      }
-      if (TransposeOrder == TRANSPOSE_REVERSE)
-        FORTRAN_NAME(copy3drt)(FromRegion[j].Data, SendBuffer[ni] + index, FromRegion[j].RegionDim,
-                               FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                               Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                               Zero, Zero + 1, Zero + 2, Sends[i].StartIndex,
-                               Sends[i].StartIndex + 1, Sends[i].StartIndex + 2);
-      else
-        FORTRAN_NAME(copy3d)(FromRegion[j].Data, SendBuffer[ni] + index, FromRegion[j].RegionDim,
-                             FromRegion[j].RegionDim + 1, FromRegion[j].RegionDim + 2,
-                             Sends[i].RegionDim, Sends[i].RegionDim + 1, Sends[i].RegionDim + 2,
-                             Zero, Zero + 1, Zero + 2, Sends[i].StartIndex, Sends[i].StartIndex + 1,
-                             Sends[i].StartIndex + 2);
-      index += Sends[i].RegionDim[0] * Sends[i].RegionDim[1] * Sends[i].RegionDim[2];
-    }
-
-    /* shift buffer by n processors. */
-
-    if (n > 0) {
-      ReceiveBuffer[ni] = new Real[ReceiveSize];
-
-      int ToProc = (MyProcessorNumber + n) % NumberOfProcessors;
-      int FromProc = (MyProcessorNumber - n + NumberOfProcessors) % NumberOfProcessors;
-
-#ifdef MPI_INSTRUMENTATION
-      starttime = MPI_Wtime();
-#endif
-
-#ifdef DEBUG_NONBLOCKCT
-      enzo::print(stderr, "CT({}): MPI SS/RS = {}/{} From/To = {} {}\n", MyProcessorNumber,
-                  SendSize, ReceiveSize, FromProc, ToProc);
-#endif
-
-      Count = SendSize;
-      RecvCount = ReceiveSize;
-      Source = FromProc;
-      Dest = ToProc;
-
-      //      if (MPI_Sendrecv((void*) SendBuffer, Count, DataType, Dest,
-      //	       MPI_TRANSPOSE_TAG, (void*) ReceiveBuffer, RecvCount,
-      //	       DataType, Source, MPI_TRANSPOSE_TAG, MPI_COMM_WORLD,
-      //	       &status) != MPI_SUCCESS) {
-      //	ENZO_VFAIL("Proc %" ISYM" MPI_Sendrecv error %" ISYM"\n", MyProcessorNumber,
-      //		status.MPI_ERROR)
-      //      }
-
-      /* Post receive call */
-
-      MPI_Irecv((void *)ReceiveBuffer[ni], RecvCount, DataType, Source, MPI_TRANSPOSE_TAG,
-                MPI_COMM_WORLD, &RequestHandle[ni]);
-
-      /* Buffered send of the data */
-
-      CommunicationBufferedSend(SendBuffer[ni], Count, DataType, Dest, MPI_TRANSPOSE_TAG,
-                                MPI_COMM_WORLD, BUFFER_IN_PLACE);
-
-      //      MPI_Send((void*) SendBuffer[ni], Count, DataType, Dest,
-      //	       MPI_TRANSPOSE_TAG, MPI_COMM_WORLD);
-      //      MPI_Wait(&RequestHandle, &status);
-
-#ifdef MPI_INSTRUMENTATION
-      endtime = MPI_Wtime();
-      timer[14] += endtime - starttime;
-      counter[14]++;
-      CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
-
-    } else {
-      //MPI_Request_free(RequestHandle+ni);
-      ReceiveBuffer[ni] = SendBuffer[ni];
-      SendBuffer[ni] = NULL;
-    }
-
-    // Every cycle has a request (valid or free)
-    NumberOfRequests++;
-
-    /* Copy from communication buffer back to regions if we're
-       processing receives this cycle. */
-
-    int TotalCompletedRequests, CompletedRequests;
-    if (ReceiveMode) {
-      TotalCompletedRequests = 0;
-
-#ifdef DEBUG_NONBLOCKCT
-      enzo::print("CT({}): TotalCompletedRequests = {}, NumberOfRequests = {}\n", MyProcessorNumber,
-                  TotalCompletedRequests, NumberOfRequests);
-#endif
-
-      while (TotalCompletedRequests < NumberOfRequests) {
-        if (n > 0) {
-          CompletedRequests = 0;
-          MPI_Waitsome(NumberOfRequests, RequestHandle.data(), &CompletedRequests,
-                       ListOfIndices.data(), ListOfStatuses.data());
-#ifdef DEBUG_NONBLOCKCT
-          enzo::print("P{}: CompletedRequests = {}/{}\n", MyProcessorNumber, CompletedRequests,
-                      NumberOfRequests);
-#endif
-
-        }  // ENDIF n > 0
-
-        for (request = 0; request < NumberOfRequests; request++) {
-          /* First cycle only has one call.  Break if we've already
-	     processed the first call, otherwise always process it. */
-
-          if (n == 0 && request > 0)
-            break;
-          if ((RequestHandle[request] == MPI_REQUEST_NULL && ReceiveBuffer[request] != NULL) ||
-              (n == 0 && request == 0)) {
-#ifdef DEBUG_NONBLOCKCT
-            enzo::print(stderr, "CT({}): request = {}, receives = {}\n", MyProcessorNumber, request,
-                        receives);
-#endif
-
-            index = 0;
-            Receives = commNB[request].Receives;
-            receives = commNB[request].receives;
-
-            for (i = 0; i < receives; i++) {
-              j = Receives[i].Processor;
-
-              if (ToRegion[j].Data == NULL) {
-                int ijk, rsize;
-                rsize =
-                    ToRegion[j].RegionDim[0] * ToRegion[j].RegionDim[1] * ToRegion[j].RegionDim[2];
-                ToRegion[j].Data = new Real[rsize];
-                for (ijk = 0; ijk < rsize; ijk++)
-                  ToRegion[j].Data[ijk] = 0;
-              }
-
-              if (TransposeOrder == TRANSPOSE_FORWARD)
-
-                FORTRAN_NAME(copy3dft)(ReceiveBuffer[request] + index, ToRegion[j].Data,
-                                       Receives[i].RegionDim, Receives[i].RegionDim + 1,
-                                       Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-                                       ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2,
-                                       Receives[i].StartIndex, Receives[i].StartIndex + 1,
-                                       Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-              else
-                FORTRAN_NAME(copy3d)(ReceiveBuffer[request] + index, ToRegion[j].Data,
-                                     Receives[i].RegionDim, Receives[i].RegionDim + 1,
-                                     Receives[i].RegionDim + 2, ToRegion[j].RegionDim,
-                                     ToRegion[j].RegionDim + 1, ToRegion[j].RegionDim + 2,
-                                     Receives[i].StartIndex, Receives[i].StartIndex + 1,
-                                     Receives[i].StartIndex + 2, Zero, Zero + 1, Zero + 2);
-              index +=
-                  Receives[i].RegionDim[0] * Receives[i].RegionDim[1] * Receives[i].RegionDim[2];
-            }  // ENDFOR receives
-
-            delete[] ReceiveBuffer[request];
-            ReceiveBuffer[request] = NULL;
-            TotalCompletedRequests++;
-
-          }  // ENDIF completed request
-        }  // ENDFOR requests
-#ifdef DEBUG_NONBLOCKCT
-        enzo::print("CT({}): (n={}) -- completed {} out of {} requests\n", MyProcessorNumber, n,
-                    TotalCompletedRequests, NumberOfRequests);
-#endif
-      }  // ENDWHILE
-
-      /* Clean up (SendBuffer will be deleted in CommunicationBufferedSend). */
-
-      //      delete [] SendBuffer;
-      //      for (i = 0; i < batch_size; i++)
-      //	MPI_Request_free(RequestHandle+i);
-      //	delete [] ReceiveBuffer[i];
-
-      NumberOfRequests = 0;
-
-    }  // ENDIF ReceiveMode
-
-#ifdef DEBUG_NONBLOCKCT
-    enzo::print(stderr, "CT({}): end jump {}\n", MyProcessorNumber, n);
-#endif
-
-  }  // end: loop over processors jumps
-
-  /* Delete FromRegion data. */
-
-  for (i = 0; i < NumberOfFromRegions; i++) {
-    delete[] FromRegion[i].Data;
-    FromRegion[i].Data = NULL;
-  }
-
-  /* Clean up. */
-
-  delete[] itrue;
-  delete[] jtrue;
-  delete[] ifalse;
-  delete[] jfalse;
-
-  for (i = 0; i < batch_size; i++) {
-    delete[] commNB[i].Sends;
-    delete[] commNB[i].Receives;
-  }
-
-  CommunicationBarrier();
-  CommunicationBufferPurge();
-
+  const int eff_procs = enzo::max(1, NumberOfProcessors);
+  const int eff_my_proc = (eff_procs > 1) ? MyProcessorNumber : 0;
 #else
-  ENZO_FAIL("UnigridTranspose = 2 can only be used with use-mpi-yes.");
-#endif /* USE_MPI */
+  const int eff_procs = 1;
+  const int eff_my_proc = 0;
+#endif
 
+  TransposeAxisPlan &plan =
+      AcquireTransposePlan(FromRegion, NumberOfFromRegions, ToRegion, NumberOfToRegions,
+                           TransposeOrder, eff_my_proc, eff_procs);
+
+  enzo::mpi::SendRecvSlab send_slab;
+  enzo::mpi::SendRecvSlab recv_slab;
+
+#ifdef USE_MPI
+  std::vector<MPI_Request> reqs;
+  if (eff_procs > 1) {
+    if (plan.total_send_elems > 0) {
+      send_slab = enzo::mpi::SendRecvSlab::alloc_host(plan.total_send_elems * sizeof(Real));
+      Real *send_ptr = send_slab.as<Real>();
+      for (const TransposeSlice &slice : plan.send_slices) {
+        PackTransposeSlice(FromRegion[slice.from_idx], slice, send_ptr + slice.slab_offset,
+                           TransposeOrder);
+      }
+    }
+    if (plan.total_recv_elems > 0) {
+      recv_slab = enzo::mpi::SendRecvSlab::alloc_host(plan.total_recv_elems * sizeof(Real));
+    }
+
+#ifdef MPI_INSTRUMENTATION
+    starttime = MPI_Wtime();
+#endif
+
+    if (UnigridTranspose == 1) {
+      if (!plan.nb_graph.valid()) {
+        plan.nb_graph.build(plan.src_peers, plan.dst_peers, MPI_COMM_WORLD, /*epoch=*/0,
+                            /*geometric_counts=*/true);
+      } else {
+        plan.nb_graph.record_hit();
+      }
+      plan.nb_graph.exchange_async(send_slab.data(), plan.send_counts, plan.send_displs,
+                                   recv_slab.data(), plan.recv_counts, plan.recv_displs,
+                                   enzo::mpi_type<Real>(), MPI_TRANSPOSE_TAG, reqs);
+    } else if (!plan.src_peers.empty() || !plan.dst_peers.empty()) {
+      enzo::mpi::post_peer_spans_p2p_async(
+          send_slab.data(), plan.dst_peers, plan.send_counts, plan.send_displs, recv_slab.data(),
+          plan.src_peers, plan.recv_counts, plan.recv_displs, enzo::mpi_type<Real>(),
+          MPI_TRANSPOSE_TAG, MPI_COMM_WORLD, reqs);
+    }
+  }
+#endif
+
+  // Overlap local self-transpose copies while non-blocking MPI transfers are in flight.
+  if (!plan.local_slices.empty()) {
+    enzo::mpi::SendRecvSlab local_tmp =
+        enzo::mpi::SendRecvSlab::alloc_host(plan.max_local_slice_elems * sizeof(Real));
+    Real *tmp_ptr = local_tmp.as<Real>();
+    for (const TransposeSlice &slice : plan.local_slices) {
+      PackTransposeSlice(FromRegion[slice.from_idx], slice, tmp_ptr, TransposeOrder);
+      UnpackTransposeSlice(tmp_ptr, slice, ToRegion[slice.to_idx], TransposeOrder);
+    }
+  }
+
+#ifdef USE_MPI
+  if (!reqs.empty()) {
+    const int err = MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+    if (err != MPI_SUCCESS) {
+      ENZO_FAIL("CommunicationTranspose: MPI_Waitall failed.\n");
+    }
+  }
+#ifdef MPI_INSTRUMENTATION
+  if (eff_procs > 1) {
+    endtime = MPI_Wtime();
+    timer[14] += endtime - starttime;
+    counter[14]++;
+    CommunicationTime += endtime - starttime;
+  }
+#endif
+
+  if (eff_procs > 1 && plan.total_recv_elems > 0) {
+    Real *recv_ptr = recv_slab.as<Real>();
+    for (const TransposeSlice &slice : plan.recv_slices) {
+      UnpackTransposeSlice(recv_ptr + slice.slab_offset, slice, ToRegion[slice.to_idx],
+                           TransposeOrder);
+    }
+  }
+#endif
+
+  for (int i = 0; i < NumberOfFromRegions; ++i) {
+    delete[] FromRegion[i].Data;
+    FromRegion[i].Data = NULL;
+  }
+
+  if (UnigridTranspose == 1) {
+    First_Pass++;
+  }
+
+  TIMER_STOP("CommunicationTranspose");
   return SUCCESS;
-};
+}

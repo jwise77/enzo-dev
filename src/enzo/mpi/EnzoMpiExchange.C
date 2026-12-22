@@ -75,12 +75,17 @@ void ExchangeContext::reset_receives() noexcept {
   mprobes_.clear();
   staged_meta_.reset();
 #endif
+  CommunicationReceiveIndex = 0;
+  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 }
 
 #ifdef USE_MPI
 
 int ExchangeContext::post_receive(MPI_Request req, SendRecvSlab slab, ReceiveMeta meta) {
   const int slot = static_cast<int>(receives_.size());
+  if (meta.depends_on == slot) {
+    meta.depends_on = COMMUNICATION_NO_DEPENDENCE;
+  }
   PendingReceive pr;
   pr.meta = std::move(meta);
   pr.slab = std::move(slab);
@@ -114,6 +119,9 @@ int ExchangeContext::commit_staged_receive(MPI_Request req, SendRecvSlab slab,
 
 int ExchangeContext::post_mprobe_receive(int source, int tag, MPI_Comm comm, ReceiveMeta meta) {
   const int slot = static_cast<int>(receives_.size());
+  if (meta.depends_on == slot) {
+    meta.depends_on = COMMUNICATION_NO_DEPENDENCE;
+  }
   // Reserve a placeholder receive slot so callers' depends_on indices remain stable.
   PendingReceive pr;
   pr.meta = std::move(meta);
@@ -434,6 +442,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
 
     reap_sends();
 
+    bool any_progress = false;
     bool made_progress = true;
     while (made_progress) {
       made_progress = false;
@@ -446,7 +455,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
           continue;
         }
         const int dep = pr.meta.depends_on;
-        if (dep != COMMUNICATION_NO_DEPENDENCE && dep >= 0 &&
+        if (dep != COMMUNICATION_NO_DEPENDENCE && dep >= 0 && dep < total_receives && dep != idx &&
             !receives_[static_cast<std::size_t>(dep)].done) {
           continue;
         }
@@ -461,6 +470,7 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
           finish_receive_slot(idx);
           completed++;
           made_progress = true;
+          any_progress = true;
         } else {
           ready_parallel.push_back(idx);
         }
@@ -547,13 +557,21 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
 
         ready_parallel.swap(next_ready);
         made_progress = true;
+        any_progress = true;
       }
+    }
+    if (!has_live_req && unmatched_mprobes == 0 && !any_progress && completed < total_receives) {
+      ENZO_VFAIL(
+          "ExchangeContext::wait_and_process_all: dependency cycle prevented completing {}/{} "
+          "receives.\n",
+          completed, total_receives);
     }
   }
 
   reset_receives();
   reap_sends();
   CommunicationReceiveIndex = 0;
+  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 #endif  // USE_MPI
 

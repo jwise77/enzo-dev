@@ -41,6 +41,9 @@ int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
 int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
                                       LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[],
                          int RegionStart[], int RegionEnd[], FLOAT RegionStartCoordinate[],
@@ -158,43 +161,77 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
   /* Loop over all the levels */
 
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    /* If SelfGravity, set all the particle mass fields. */
+    if (LevelArray[level] == NULL) {
+      continue;
+    }
+
+    /* If SelfGravity, compute all particle mass fields via level-wide 3-phase non-blocking passes. */
 
     LevelHierarchyEntry *Temp = LevelArray[level];
-    if (SelfGravity)
-      while (Temp != NULL) {
+    if (SelfGravity) {
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
         DepositParticleMassField(Temp->GridHierarchyEntry);
-        Temp = Temp->NextGridThisLevel;
       }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        DepositParticleMassField(Temp->GridHierarchyEntry);
+      }
+      if (NumberOfProcessors > 1) {
+        CommunicationReceiveHandler();
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
-    /* Loop over all the grids. */
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
+      }
+      if (NumberOfProcessors > 1) {
+        CommunicationReceiveHandler();
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
+      if (level > 0) {
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+          if (Temp->GridHierarchyEntry->ParentGrid != NULL) {
+            Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
+                Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
+                GRAVITATING_MASS_FIELD_PARTICLES);
+          }
+        }
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+          if (Temp->GridHierarchyEntry->ParentGrid != NULL) {
+            Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
+                Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
+                GRAVITATING_MASS_FIELD_PARTICLES);
+          }
+        }
+        if (NumberOfProcessors > 1) {
+          CommunicationReceiveHandler();
+        }
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      }
+    }
+
+    /* Local per-grid extraction pass on this level. */
 
     Temp = LevelArray[level];
     while (Temp != NULL) {
-      /* Allocate a new ListOfParticles for this grid. */
-
       for (i = 0; i < kNumOutputParticleCategories; i++) {
         ListOfParticles *TempList = ListOfParticlesHead[i];
         ListOfParticlesHead[i] = new ListOfParticles{};
         ListOfParticlesHead[i]->NextList = TempList;
       }
 
-      /* Set particle density. */
-
-      if (SelfGravity) {
-        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
-        if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-          Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(
-              Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(),
-              GRAVITATING_MASS_FIELD_PARTICLES);
-      }
-
       /* Initialize the UNDER_SUBGRID_FIELD for this grid. */
 
       Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-
-      /* Zero the solution (on this grid) which is underneath any subgrid
-	 (so we get only the high resolution solution from the subgrid). */
 
       LevelHierarchyEntry *Temp2 = LevelArray[level + 1];
       if (level < RegionLevel)
@@ -203,20 +240,14 @@ int OutputAsParticleData(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[
           Temp2 = Temp2->NextGridThisLevel;
         }
 
-      /* Generate particle list for this grid. */
-
       Temp->GridData->OutputAsParticleData(RegionLeft, RegionRight, ListOfParticlesHead,
                                            BaseRadius);
 
       for (i = 0; i < kNumOutputParticleCategories; i++)
         TotalNumberOfParticles[i] += ListOfParticlesHead[i]->NumberOfParticles;
 
-      /* Next grid on this level. */
-
       Temp = Temp->NextGridThisLevel;
-
     }  // end loop over grids
-
   }  // end loop over levels
 
   /* Write out the particles. */

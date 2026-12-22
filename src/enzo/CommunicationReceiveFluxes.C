@@ -58,6 +58,14 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
   }
 
 #ifdef USE_MPI
+  if (FromProc != MyProcessorNumber && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "CommunicationReceiveFluxes (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        FromProc, MyProcessorNumber);
+  }
 
   TotalSize *= NumberOfFields;
   if (CommunicationDirection == COMMUNICATION_RECEIVE)
@@ -67,7 +75,6 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
 
   /* Receive into buffer. */
 
-  MPI_Status status;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
 
 #ifdef MPI_INSTRUMENTATION
@@ -87,14 +94,6 @@ int CommunicationReceiveFluxes(fluxes *Fluxes, int FromProc, int NumberOfFields,
         req, enzo::mpi::SendRecvSlab::from_typed(buffer), CommunicationReceiveCurrentDependsOn);
     return SUCCESS;
   }
-
-  /* If in send-receive mode, then wait for the data to arrive now. */
-
-  if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-    if (MPI_Recv(buffer, Count, DataType, Source, MPI_FLUX_TAG, MPI_COMM_WORLD, &status) !=
-        MPI_SUCCESS) {
-      ENZO_VFAIL("Proc {} MPI_Recv error {}\n", MyProcessorNumber, status.MPI_ERROR)
-    }
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();

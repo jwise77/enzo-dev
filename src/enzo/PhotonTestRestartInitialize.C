@@ -32,6 +32,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "EnzoProblemInitHelpers.h"
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "fortran.def"
@@ -170,17 +171,17 @@ int PhotonTestRestartInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGr
   /* -------------------------------------------------------------------- */
   /* Loop over grid and project solution to parent to maintain consistency. */
 
-  for (level = MaximumRefinementLevel; level > 0; level--) {
+  if (enzo::init::ProjectHierarchyToParents(LevelArray, MaximumRefinementLevel) == FAIL) {
+    ENZO_FAIL("Error in enzo::init::ProjectHierarchyToParents.\n");
+  }
+  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
     Temp = LevelArray[level];
     while (Temp != NULL) {
-      if (Temp->GridData->ProjectSolutionToParentGrid(
-              *(Temp->GridHierarchyEntry->ParentGrid->GridData)) == FAIL) {
-        ENZO_FAIL("Error in grid->ProjectSolutionToParentGrid.\n");
-      }
       Temp2 = Temp->NextGridThisLevel;
-      delete Temp;  // clean up as we go along
+      delete Temp;
       Temp = Temp2;
     }
+    LevelArray[level] = NULL;
   }
 
   /* -------------------------------------------------------------------- */

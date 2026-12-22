@@ -225,6 +225,8 @@ int CommunicationInitialize(int *argc, char **argv[]) {
   CommunicationTime = 0;
 
   CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+  CommunicationReceiveIndex = 0;
+  CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
 
   return SUCCESS;
 }

@@ -33,6 +33,9 @@
 int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, Real dtFLD);
 int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, FLOAT FLDTime,
                           Real dtFLD);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                              ImplicitProblemABC *ImplicitSolver)
@@ -106,15 +109,30 @@ int RadiativeTransferCallFLD(LevelHierarchyEntry *LevelArray[], int level, TopGr
       for (Temp = LevelArray[0]; Temp; Temp = Temp->NextGridThisLevel)
         Temp->GridData->DeleteEmissivity();
 
-      /* For subgrids, we need to interpolate the radiation field from
-	 its parent */
+      /* For subgrids, interpolate the radiation field from its parent via
+         3-phase non-blocking ExchangeContext level by level. */
 
-      HierarchyEntry *Parent;
-      for (level = 1; level < MAX_DEPTH_OF_HIERARCHY; level++)
-        for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel) {
-          Parent = Temp->GridHierarchyEntry->ParentGrid;
-          Temp->GridData->InterpolateRadiationFromParent(Parent->GridData, FieldToCalculate);
+      for (int sub_lvl = 1; sub_lvl < MAX_DEPTH_OF_HIERARCHY; sub_lvl++) {
+        if (LevelArray[sub_lvl] == NULL) {
+          continue;
         }
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        for (Temp = LevelArray[sub_lvl]; Temp; Temp = Temp->NextGridThisLevel) {
+          Temp->GridData->InterpolateRadiationFromParent(
+              Temp->GridHierarchyEntry->ParentGrid->GridData, FieldToCalculate);
+        }
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (Temp = LevelArray[sub_lvl]; Temp; Temp = Temp->NextGridThisLevel) {
+          Temp->GridData->InterpolateRadiationFromParent(
+              Temp->GridHierarchyEntry->ParentGrid->GridData, FieldToCalculate);
+        }
+        if (NumberOfProcessors > 1) {
+          if (CommunicationReceiveHandler() == FAIL) {
+            ENZO_FAIL("CommunicationReceiveHandler() error in RadiativeTransferCallFLD.\n");
+          }
+        }
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      }
 
       MetaData->FLDTime += MetaData->dtFLD;
 

@@ -39,6 +39,21 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
     return SUCCESS;
   }
 
+  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+    if (MyProcessorNumber == ProcessorNumber) {
+      for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
+        grid *fg = FromGrid[gridcount];
+        if (fg->NumberOfPhotonPackages > 0 && fg->ProcessorNumber != ProcessorNumber) {
+          if (fg->CommunicationSendPhotonPackages(this, ProcessorNumber, NumberOfPhotonPackages,
+                                                  fg->NumberOfPhotonPackages) == FAIL) {
+            ENZO_FAIL("Error in grid->CommunicationSendPhotonPackages.\n");
+          }
+        }
+      }
+    }
+    return SUCCESS;
+  }
+
   for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++) {
     grid *fg = FromGrid[gridcount];
     if (fg->NumberOfPhotonPackages == 0)
@@ -53,17 +68,33 @@ int grid::MoveAllPhotonPackages(int NumberOfGrids, grid *FromGrid[]) {
         FinishedPhotonPackages.append_all(fg->FinishedPhotonPackages);
         fg->FinishedPhotonPackages.clear();
       }
-    } else if (MyProcessorNumber == ProcessorNumber || MyProcessorNumber == fg->ProcessorNumber) {
-      if (fg->CommunicationSendPhotonPackages(this, ProcessorNumber, NumberOfPhotonPackages,
-                                              fg->NumberOfPhotonPackages) == FAIL) {
-        ENZO_FAIL("Error in grid->CommunicationSendPhotonPackages.\n");
+    } else if (fg->ProcessorNumber != ProcessorNumber &&
+               (MyProcessorNumber == ProcessorNumber || MyProcessorNumber == fg->ProcessorNumber)) {
+      if (CommunicationDirection == COMMUNICATION_SEND) {
+        if (MyProcessorNumber == fg->ProcessorNumber) {
+          if (!fg->FinishedPhotonPackages.empty()) {
+            fg->PhotonPackages.append_all(fg->FinishedPhotonPackages);
+            fg->FinishedPhotonPackages.clear();
+          }
+          if (fg->CommunicationSendPhotonPackages(this, ProcessorNumber, NumberOfPhotonPackages,
+                                                  fg->NumberOfPhotonPackages) == FAIL) {
+            ENZO_FAIL("Error in grid->CommunicationSendPhotonPackages.\n");
+          }
+        }
+      } else {
+        if (fg->CommunicationSendPhotonPackages(this, ProcessorNumber, NumberOfPhotonPackages,
+                                                fg->NumberOfPhotonPackages) == FAIL) {
+          ENZO_FAIL("Error in grid->CommunicationSendPhotonPackages.\n");
+        }
       }
     }
   }
 
-  NumberOfPhotonPackages = TotalNumberOfPackages;
-  for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++)
-    FromGrid[gridcount]->SetNumberOfPhotonPackages(0);
+  if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    NumberOfPhotonPackages = TotalNumberOfPackages;
+    for (int gridcount = 0; gridcount < NumberOfGrids; gridcount++)
+      FromGrid[gridcount]->SetNumberOfPhotonPackages(0);
+  }
 
   return SUCCESS;
 }

@@ -45,8 +45,16 @@ extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *
 int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, int NewOrOld,
                                   int RegionStart[], int RegionDim[]) {
 #ifdef USE_MPI
-  MPI_Status Status;
   MPI_Datatype DataType = enzo::mpi_type<Real>();
+
+  if (ProcessorNumber != ToProcessor && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "grid::CommunicationSendRegion (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        ProcessorNumber, ToProcessor);
+  }
 
   /* Return if not on processor. */
 
@@ -284,12 +292,6 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
             req, enzo::mpi::SendRecvSlab::from_typed(buffer), CommunicationReceiveCurrentDependsOn);
       }
 
-      /* If in send-receive mode, then wait for the message now. */
-
-      if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-        MPI_Recv(buffer, TransferSize, DataType, ProcessorNumber, MPI_SENDREGION_TAG,
-                 MPI_COMM_WORLD, &Status);
-
     }  // ENDIF ToProcessor
 
 #ifdef MPI_INSTRUMENTATION
@@ -306,8 +308,10 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
   /* If this is the to processor, and we're either in send-receive mode
      or receive mode, then unpack the data. */
 
-  if (MyProcessorNumber == ToProcessor && (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
-                                           CommunicationDirection == COMMUNICATION_RECEIVE)) {
+  if (MyProcessorNumber == ToProcessor &&
+      (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
+       CommunicationDirection == COMMUNICATION_RECEIVE ||
+       (CommunicationDirection == COMMUNICATION_SEND && ProcessorNumber == ToProcessor))) {
     //    if (ToProcessor != ProcessorNumber)
     //      fprintf(stderr, "Received %" ISYM " floats at %" ISYM " from %" ISYM "\n", TransferSize,
     //	      MyProcessorNumber, ProcessorNumber);

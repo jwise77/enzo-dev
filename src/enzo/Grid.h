@@ -3152,8 +3152,6 @@ iveParticles;
                                      Real LengthUnits, Real VelocityUnits, Real TemperatureUnits,
                                      Real TimeUnits, double EjectaDensity, int &CellsModified);
 
-  int CommunicationSendActiveParticles(grid *ToGrid, int ToProcessor, bool DeleteParticles = true);
-
   int FindNewStarParticles(int level);
 
   int FindAllStarParticles(int level);
@@ -3465,8 +3463,12 @@ iveParticles;
   //for the prolongation (see Balsara's AMR MHD paper), which has no knowledge of the parent.
 
   Real *MHDParentTemp[3];
+  Real *MHDChildTemp[3];
   int MHDParentTempPermanent[3];
   int MHDRefinementFactors[3];
+  int MHDProlongOffset[3];
+  int MHDProlongTempDim[3];
+  bool MHDProlongActive;
   FLOAT ParentDx, ParentDy, ParentDz;
 
   Real *DyBx, *DzBx, *DyzBx;
@@ -3486,9 +3488,9 @@ iveParticles;
   }
   int MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int Offset[], int TempDim[],
               int Refinement[]);
+  int MHD_CIDFromParent(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid, TopGridData *MetaData);
   int MHD_CIDWorker(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]);
-  int MHD_SendOldFineGrids(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
-                           TopGridData *MetaData);
+  int MHD_ProlongFinalize(void);
   int MHD_ProlongAllocate(int *ChildDim);
   int MHD_DCheck(int *ChildDim, const char *mess);
   int MHD_ProlongFree();
@@ -3505,6 +3507,7 @@ iveParticles;
                               int TimeIsBeforeSetLevelTimestep);
   int MHD_ProjectFace(grid &ParentGrid, boundary_type LeftFaceBoundaryCondition[],
                       boundary_type RightFaceBoundaryCondition[]);
+  int MHD_ProjectFaceShift(grid &ParentGrid, const int shift[3]);
 
   //Test Problems
   int MHDBlastInitializeGrid(Real Density0, Real Density1, Real Energy0, Real Energy1,

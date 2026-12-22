@@ -113,21 +113,6 @@ int irecv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int
                               });
 }
 
-int send_large(const void *buf, std::size_t count, MPI_Datatype type, int dest, int tag,
-               MPI_Comm comm, std::size_t chunk_limit) {
-  return for_each_large_chunk(
-      static_cast<const std::uint8_t *>(buf), count, type, chunk_limit,
-      [&](const std::uint8_t *p, int c) { return MPI_Send(p, c, type, dest, tag, comm); });
-}
-
-int recv_large(void *buf, std::size_t count, MPI_Datatype type, int source, int tag, MPI_Comm comm,
-               std::size_t chunk_limit) {
-  return for_each_large_chunk(static_cast<std::uint8_t *>(buf), count, type, chunk_limit,
-                              [&](std::uint8_t *p, int c) {
-                                return MPI_Recv(p, c, type, source, tag, comm, MPI_STATUS_IGNORE);
-                              });
-}
-
 int bcast_large(void *buf, std::size_t count, MPI_Datatype type, int root, MPI_Comm comm,
                 std::size_t chunk_limit) {
   return for_each_large_chunk(
@@ -135,6 +120,26 @@ int bcast_large(void *buf, std::size_t count, MPI_Datatype type, int root, MPI_C
       [&](std::uint8_t *p, int c) { return MPI_Bcast(p, c, type, root, comm); });
 }
 #endif  // USE_MPI
+
+namespace {
+std::vector<void (*)() noexcept> &finalize_callbacks() {
+  static std::vector<void (*)() noexcept> cbs;
+  return cbs;
+}
+}  // namespace
+
+void register_finalize_callback(void (*fn)() noexcept) {
+  if (fn == nullptr) {
+    return;
+  }
+  auto &cbs = finalize_callbacks();
+  for (auto existing : cbs) {
+    if (existing == fn) {
+      return;
+    }
+  }
+  cbs.push_back(fn);
+}
 
 Topology &Topology::instance() noexcept {
   static Topology topo;
@@ -183,6 +188,11 @@ void Topology::initialize() {
 }
 
 void Topology::finalize() noexcept {
+  for (auto fn : finalize_callbacks()) {
+    if (fn != nullptr) {
+      fn();
+    }
+  }
   if (!initialized_) {
     return;
   }

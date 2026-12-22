@@ -2194,8 +2194,15 @@ class RankParticleRebinAccess {
   static int migrate_load_balanced_slices(RankParticleStore &store,
                                           HierarchyEntry *const GridHierarchyPointer[],
                                           const int *NewProcessorNumber, int NumberOfGrids) {
-    if (!store.is_initialized() || NumberOfProcessors <= 1 || NumberOfGrids <= 0 ||
-        GridHierarchyPointer == nullptr || NewProcessorNumber == nullptr) {
+    if (NumberOfProcessors <= 1 || NumberOfGrids <= 0 || GridHierarchyPointer == nullptr ||
+        NewProcessorNumber == nullptr) {
+      return SUCCESS;
+    }
+    if (!store.is_initialized()) {
+      if (EnabledActiveParticlesCount > 0) {
+        return RankActiveParticleTable::instance().migrate_load_balanced_slices(
+            GridHierarchyPointer, NewProcessorNumber, NumberOfGrids);
+      }
       return SUCCESS;
     }
 
@@ -2224,7 +2231,14 @@ class RankParticleRebinAccess {
     target_lvl = global_target_lvl;
 #endif
     if (target_lvl < 0 || target_lvl >= MAX_DEPTH_OF_HIERARCHY) {
-      // Standalone slabs only (e.g. pre-RankParticleStore startup); CommunicationMoveGrid handles.
+      // Standalone slabs only (e.g. pre-RankParticleStore startup); migrate ActiveParticles via NBX
+      // while CommunicationMoveGrid handles standalone regular particle slabs.
+      if (EnabledActiveParticlesCount > 0) {
+        if (RankActiveParticleTable::instance().migrate_load_balanced_slices(
+                GridHierarchyPointer, NewProcessorNumber, NumberOfGrids) == FAIL) {
+          return FAIL;
+        }
+      }
       return SUCCESS;
     }
 

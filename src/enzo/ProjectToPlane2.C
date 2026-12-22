@@ -50,6 +50,9 @@ int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
 int CopyOverlappingParticleMassFields(grid *CurrentGrid, TopGridData *MetaData,
                                       LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 #ifdef TRANSFER
 int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
                                 ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
@@ -196,50 +199,52 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
   /* Loop over the levels down to the requested one. */
 
   for (level = 0; level <= ProjectLevel; level++) {
-    /* If SelfGravity, set all the particle mass fields. */
+    if (LevelArray[level] == NULL) {
+      continue;
+    }
 
     LevelHierarchyEntry *Temp = LevelArray[level];
-
-#ifdef UNUSED
-    if (SelfGravity)
-      while (Temp != NULL) {
-        DepositParticleMassField(Temp->GridHierarchyEntry);
-        Temp = Temp->NextGridThisLevel;
+    if (level > 0) {
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        Temp->GridHierarchyEntry->ParentGrid->GridData->SetTime(Temp->GridData->ReturnTime());
       }
-#endif /* UNUSED */
 
-    /* Loop over all the grids. */
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        Temp->GridData->InterpolateBoundaryFromParent(
+            Temp->GridHierarchyEntry->ParentGrid->GridData);
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        Temp->GridData->InterpolateBoundaryFromParent(
+            Temp->GridHierarchyEntry->ParentGrid->GridData);
+      }
+      if (NumberOfProcessors > 1) {
+        CommunicationReceiveHandler();
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (Temp = LevelArray[level]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
+      }
+      if (NumberOfProcessors > 1) {
+        CommunicationReceiveHandler();
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+    } else {
+      for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+        Temp->GridData->SetExternalBoundaryValues(Exterior);
+      }
+    }
 
     Temp = LevelArray[level];
     while (Temp != NULL) {
-      /* Set particle density from parent (usually small effect). */
-
-#ifdef UNUSED
-      if (SelfGravity) {
-        CopyOverlappingParticleMassFields(Temp->GridData, &MetaData, LevelArray, level);
-        //      if (Temp->GridHierarchyEntry->ParentGrid != NULL)
-        //	  Temp->GridHierarchyEntry->ParentGrid->GridData->DepositParticlePositions(Temp->GridData, Temp->GridHierarchyEntry->ParentGrid->GridData->ReturnTime(), GRAVITATING_MASS_FIELD_PARTICLES);
-      }
-#endif
-
-      /* Initialize the UNDER_SUBGRID_FIELD for this grid. */
-
       Temp->GridData->ZeroSolutionUnderSubgrid(NULL, ZERO_UNDER_SUBGRID_FIELD);
-
-      /* Set boundary (interpolate from parent is good enough) . */
-
-      if (level > 0) {
-        /* the following line make sure the times are identical so no
-           time-interpolation is required. */
-        Temp->GridHierarchyEntry->ParentGrid->GridData->SetTime(Temp->GridData->ReturnTime());
-        Temp->GridData->InterpolateBoundaryFromParent(
-            Temp->GridHierarchyEntry->ParentGrid->GridData);
-        CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, level);
-      } else
-        Temp->GridData->SetExternalBoundaryValues(Exterior);
-
-      /* Zero the solution (on this grid) which is underneath any subgrid
-	 (so we get only the high resolution solution from the subgrid). */
 
       LevelHierarchyEntry *Temp2 = LevelArray[level + 1];
       if (level < ProjectLevel)
@@ -248,19 +253,13 @@ int ProjectToPlane2(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &M
           Temp2 = Temp2->NextGridThisLevel;
         }
 
-      /* Project to plane. */
-
       Temp->GridData->ProjectToPlane2(ProjectLeft, ProjectRight, ProjectDim, ProjectedField,
                                       ProjectionDimension, ProjectionSmooth,
                                       NumberOfProjectedFields, level, MetalLinesUseLookupTable,
                                       MetalLinesFilename);
 
-      /* Next grid on this level. */
-
       Temp = Temp->NextGridThisLevel;
-
     }  // end loop over grids
-
   }  // end loop over levels
 
   /* Loop over the rest of levels if doing star particle (to complete

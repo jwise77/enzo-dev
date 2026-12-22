@@ -47,6 +47,15 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
 #ifdef USE_MPI
   int i, j, dim, index;
 
+  if (ProcessorNumber != ToProcessor && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "grid::CommunicationSendParticles (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        ProcessorNumber, ToProcessor);
+  }
+
   if (CommunicationShouldExit(ProcessorNumber, ToProcessor))
     return SUCCESS;
 
@@ -134,7 +143,6 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
   /* only send if processor numbers are not identical */
 
   if (ProcessorNumber != ToProcessor) {
-    MPI_Status status;
     int Count = TransferSize;
     int Source = ProcessorNumber;
     int Dest = ToProcessor;
@@ -163,10 +171,6 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
             });
       }
 
-      if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-        MPI_Recv(buffer, Count, ParticleDataType, Source, MPI_SENDPART_TAG, MPI_COMM_WORLD,
-                 &status);
-
     }  // ENDIF (MyProcessorNumber == ToProcessor)
 
 #ifdef MPI_INSTRUMENTATION
@@ -181,8 +185,10 @@ int grid::CommunicationSendParticles(grid *ToGrid, int ToProcessor, int FromStar
 
   /* If this is the to processor, unpack fields. */
 
-  if (MyProcessorNumber == ToProcessor && (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
-                                           CommunicationDirection == COMMUNICATION_RECEIVE)) {
+  if (MyProcessorNumber == ToProcessor &&
+      (CommunicationDirection == COMMUNICATION_SEND_RECEIVE ||
+       CommunicationDirection == COMMUNICATION_RECEIVE ||
+       (CommunicationDirection == COMMUNICATION_SEND && ProcessorNumber == ToProcessor))) {
     int ToEnd = ToStart + FromNumber;
 
 #ifdef _OPENMP

@@ -39,6 +39,9 @@ char LastFileNameWritten[MAX_LINE_LENGTH];
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 /*  function */
 
@@ -83,18 +86,31 @@ int ReduceFragmentation(HierarchyEntry &TopGrid, TopGridData &MetaData, External
   AddLevel(LevelArray, &TopGrid, 0);
   enzo::print(stderr, "done\n");
 
-  /* Set top grid boundary conditions. */
+  /* Set top grid boundary conditions (3-phase non-blocking CopyOverlappingZones). */
 
-  Temp = LevelArray[0];
-  while (Temp != NULL) {
+  for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
     if (Temp->GridData->SetExternalBoundaryValues(Exterior) == FAIL) {
       ENZO_FAIL("Error in grid->SetExternalBoundaryValues.\n");
     }
-    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL) {
-      ENZO_FAIL("Error in CopyOverlappingZones.\n");
-    }
-    Temp = Temp->NextGridThisLevel;
   }
+  CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+  for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL) {
+      ENZO_FAIL("Error in CopyOverlappingZones (POST_RECEIVE).\n");
+    }
+  }
+  CommunicationDirection = COMMUNICATION_SEND;
+  for (Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
+    if (CopyOverlappingZones(Temp->GridData, &MetaData, LevelArray, 0) == FAIL) {
+      ENZO_FAIL("Error in CopyOverlappingZones (SEND).\n");
+    }
+  }
+  if (NumberOfProcessors > 1) {
+    if (CommunicationReceiveHandler() == FAIL) {
+      ENZO_FAIL("CommunicationReceiveHandler() error in ReduceFragmentation.\n");
+    }
+  }
+  CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
   /* Rebuild the grids from level 0. */
 

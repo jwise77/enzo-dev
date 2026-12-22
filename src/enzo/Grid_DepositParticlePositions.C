@@ -89,6 +89,15 @@ void post_deposit_particles_receive(MPI_Request req, Real *buf, grid *self, grid
 #endif /* USE_MPI */
 
 int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int DepositField) {
+  if (ProcessorNumber != TargetGrid->ProcessorNumber && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "grid::DepositParticlePositions (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        ProcessorNumber, TargetGrid->ProcessorNumber);
+  }
+
   /* Return if this doesn't concern us. */
 
   if (TargetGrid->CommunicationMethodShouldExit(this) ||
@@ -615,7 +624,6 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
   if (ProcessorNumber != TargetGrid->ProcessorNumber) {
 #ifdef USE_MPI
 
-    MPI_Status status;
     MPI_Datatype DataType = enzo::mpi_type<Real>();
     int Count = size;
     int Source = ProcessorNumber;
@@ -626,11 +634,6 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
     if (MyProcessorNumber == ProcessorNumber)
       CommunicationBufferedSend(DepositFieldPointer, Count, DataType, Dest, MPI_SENDREGION_TAG,
                                 MPI_COMM_WORLD, BUFFER_IN_PLACE);
-
-    if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
-        CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-      MPI_Recv(DepositFieldPointer, Count, DataType, Source, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
-               &status);
 
     if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
         CommunicationDirection == COMMUNICATION_POST_RECEIVE) {

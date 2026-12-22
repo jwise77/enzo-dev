@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include "mpi/EnzoMpiFOF.h"
 #include "allvars.h"
 #include "nrsrc/nrutil.h"
 #include "proto.h"
@@ -436,8 +437,7 @@ void save_groups(char *particles_fname, char *particles_fname5, char *catalogue_
 }
 
 int get_particles(int dest, int minid, int len, struct particle_data *buf) {
-  MPI_Status status;
-  int i, imin, imax, pp, nlocal, nrecv;
+  int i, imin, imax, pp, nlocal;
   struct particle_data *localbuf;
 
   if (NTask == 1) {
@@ -503,26 +503,7 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf) {
     }
   }
 
-  if (ThisTask == dest) {
-    for (i = 0; i < nlocal; i++)
-      buf[i] = localbuf[i];
-
-    for (i = 0; i < NTask; i++) {
-      if (i != ThisTask) {
-        MPI_Recv(&nrecv, 1, MPI_INT, i, i, MPI_COMM_WORLD, &status);
-        if (nrecv) {
-          MPI_Recv(&buf[nlocal], nrecv * sizeof(struct particle_data), MPI_BYTE, i, i,
-                   MPI_COMM_WORLD, &status);
-          nlocal += nrecv;
-        }
-      }
-    }
-  } else {
-    MPI_Ssend(&nlocal, 1, MPI_INT, dest, ThisTask, MPI_COMM_WORLD);
-    if (nlocal)
-      MPI_Ssend(localbuf, nlocal * sizeof(struct particle_data), MPI_BYTE, dest, ThisTask,
-                MPI_COMM_WORLD);
-  }
+  nlocal = enzo::mpi::fof::gather_group_particles_nbx(dest, localbuf, nlocal, buf, ThisTask, NTask);
 
   free(localbuf);
 
@@ -536,7 +517,6 @@ int get_particles(int dest, int minid, int len, struct particle_data *buf) {
 }
 
 int link_accross(void) {
-  MPI_Status status;
   struct particle_data *buftoleft, *buftoright, *buffer;
   int i, j, slab, nl, nr, nbuf;
   int leftTask, rightTask;
@@ -571,33 +551,11 @@ int link_accross(void) {
   if (leftTask < 0)
     leftTask = NTask - 1;
 
-  if (ThisTask & 1) {
-    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoLeft[rightTask];
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoRight[leftTask];
-  }
-
-  if (ThisTask & 1) {
-    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoRight[leftTask];
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoLeft[rightTask];
-  }
+  nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(NtoLeft[ThisTask]), buftoright,
+      static_cast<std::size_t>(NtoRight[ThisTask]), buffer,
+      static_cast<std::size_t>(NtoLeft[rightTask]), static_cast<std::size_t>(NtoRight[leftTask]),
+      leftTask, rightTask, NTask));
 
   iddat = static_cast<struct id_data *>(mymalloc(nbuf * sizeof(struct id_data)));
 
@@ -634,8 +592,7 @@ int link_accross(void) {
 }
 
 void compile_group_catalogue(void) {
-  MPI_Status status;
-  int i, n, count;
+  int i, n;
   int nbound, Nbound;
 
   for (n = 1, Ngroups = Ncontrib = nbound = 0; n <= Nlocal; n++) {
@@ -695,21 +652,8 @@ void compile_group_catalogue(void) {
     MPI_Allgather(&Ngroups, 1, MPI_INT, NgroupsList, 1, MPI_INT, MPI_COMM_WORLD);
 
   GroupDatAll = static_cast<struct gr_data *>(mymalloc(NgroupsAll * sizeof(struct gr_data)));
-
-  if (ThisTask == 0) {
-    for (i = 0; i < Ngroups; i++)
-      GroupDatAll[i] = GroupDat[i];
-
-    count = Ngroups;
-
-    for (i = 1; i < NTask; i++) {
-      MPI_Recv(&GroupDatAll[count], NgroupsList[i] * sizeof(struct gr_data), MPI_BYTE, i, 0,
-               MPI_COMM_WORLD, &status);
-      count += NgroupsList[i];
-    }
-  } else {
-    MPI_Ssend(&GroupDat[0], Ngroups * sizeof(struct gr_data), MPI_BYTE, 0, 0, MPI_COMM_WORLD);
-  }
+  enzo::mpi::fof::gather_catalogue_root(GroupDat, Ngroups, NgroupsList, GroupDatAll, ThisTask,
+                                        NTask);
 
   if (ThisTask == 0) {
     qsort(GroupDatAll, NgroupsAll, sizeof(struct gr_data), comp_func_gr);
@@ -725,7 +669,7 @@ void compile_group_catalogue(void) {
     enzo::print("--------------------------\n");
   }
 
-  MPI_Bcast(GroupDatAll, NgroupsAll * sizeof(struct gr_data), MPI_BYTE, 0, MPI_COMM_WORLD);
+  enzo::mpi::fof::bcast_elems(GroupDatAll, static_cast<std::size_t>(NgroupsAll), 0, MPI_COMM_WORLD);
 }
 
 void find_minids(void) {
@@ -760,7 +704,6 @@ void find_minids(void) {
 }
 
 void stitch_together(void) {
-  MPI_Status status;
   struct particle_data *buftoleft, *buftoright, *buffer;
   int i, slab, nl, nr, nbuf, len;
   int leftTask, rightTask;
@@ -796,33 +739,11 @@ void stitch_together(void) {
   if (leftTask < 0)
     leftTask = NTask - 1;
 
-  if (ThisTask & 1) {
-    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoLeft[rightTask];
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoRight[leftTask];
-  }
-
-  if (ThisTask & 1) {
-    MPI_Recv(&buffer[nbuf], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoRight[leftTask];
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    nbuf += NtoLeft[rightTask];
-  }
+  nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(NtoLeft[ThisTask]), buftoright,
+      static_cast<std::size_t>(NtoRight[ThisTask]), buffer,
+      static_cast<std::size_t>(NtoLeft[rightTask]), static_cast<std::size_t>(NtoRight[leftTask]),
+      leftTask, rightTask, NTask));
 
   iddat = static_cast<struct idmin_data *>(mymalloc(nbuf * sizeof(struct idmin_data)));
 
@@ -864,7 +785,6 @@ void stitch_together(void) {
 }
 
 void exchange_shadow(void) {
-  MPI_Status status;
   struct particle_data *buftoleft, *buftoright;
   int i, slab, nl, nr;
   int leftTask, rightTask;
@@ -915,33 +835,11 @@ void exchange_shadow(void) {
   if (leftTask < 0)
     leftTask = NTask - 1;
 
-  if (ThisTask & 1) {
-    MPI_Recv(&P[1 + Nlocal], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    Nlocal += NtoLeft[rightTask];
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&P[1 + Nlocal], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    Nlocal += NtoRight[leftTask];
-  }
-
-  if (ThisTask & 1) {
-    MPI_Recv(&P[1 + Nlocal], NtoRight[leftTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-             leftTask, MPI_COMM_WORLD, &status);
-    Nlocal += NtoRight[leftTask];
-    MPI_Ssend(buftoleft, NtoLeft[ThisTask] * sizeof(struct particle_data), MPI_BYTE, leftTask,
-              ThisTask, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoright, NtoRight[ThisTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-              ThisTask, MPI_COMM_WORLD);
-    MPI_Recv(&P[1 + Nlocal], NtoLeft[rightTask] * sizeof(struct particle_data), MPI_BYTE, rightTask,
-             rightTask, MPI_COMM_WORLD, &status);
-    Nlocal += NtoLeft[rightTask];
-  }
+  Nlocal += static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(NtoLeft[ThisTask]), buftoright,
+      static_cast<std::size_t>(NtoRight[ThisTask]), &P[1 + Nlocal],
+      static_cast<std::size_t>(NtoLeft[rightTask]), static_cast<std::size_t>(NtoRight[leftTask]),
+      leftTask, rightTask, NTask));
 
   free(buftoright);
   free(buftoleft);

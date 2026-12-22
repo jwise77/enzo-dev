@@ -39,6 +39,7 @@
 #include "FOF_allvars.h"
 #include "FOF_nrutil.h"
 #include "FOF_proto.h"
+#include "mpi/EnzoMpiFOF.h"
 
 /************************************************************************/
 void FOF_Initialize(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FOFData &D,
@@ -378,10 +379,6 @@ void save_groups(FOFData &AllVars, int CycleNumber, FLOAT EnzoTime) {
 /************************************************************************/
 
 int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData &AllVars) {
-#ifdef USE_MPI
-  MPI_Status status;
-  int nrecv;
-#endif
   int i, imin, imax, pp, nlocal;
   FOF_particle_data *localbuf;
 
@@ -450,28 +447,8 @@ int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData 
     }  // ENDIF
   }  // ENDELSE IF Ncontrib
 
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
-  if (MyProcessorNumber == dest) {
-    for (i = 0; i < nlocal; i++)
-      buf[i] = localbuf[i];
-    for (i = 0; i < NumberOfProcessors; i++) {
-      if (i != MyProcessorNumber) {
-        MPI_Recv(&nrecv, 1, enzo::mpi_type<int>(), i, i, MPI_COMM_WORLD, &status);
-        if (nrecv) {
-          MPI_Recv(&buf[nlocal], enzo::mpi_count(nrecv), mpi_fof_part.type, i, i, MPI_COMM_WORLD,
-                   &status);
-          nlocal += nrecv;
-        }  // ENDIF nrecv
-      }  // ENDIF other processor
-    }  // ENDFOR processors
-  } else {
-    MPI_Ssend(&nlocal, 1, enzo::mpi_type<int>(), dest, MyProcessorNumber, MPI_COMM_WORLD);
-    if (nlocal)
-      MPI_Ssend(localbuf, enzo::mpi_count(nlocal), mpi_fof_part.type, dest, MyProcessorNumber,
-                MPI_COMM_WORLD);
-  }  // ENDELSE
-#endif /* USE_MPI */
+  nlocal = enzo::mpi::fof::gather_group_particles_nbx(dest, localbuf, nlocal, buf,
+                                                      MyProcessorNumber, NumberOfProcessors);
 
   delete[] localbuf;
 
@@ -485,9 +462,6 @@ int get_particles(int dest, int minid, int len, FOF_particle_data *buf, FOFData 
 /************************************************************************/
 
 int link_across(FOFData &AllVars) {
-#ifdef USE_MPI
-  MPI_Status status;
-#endif
   FOF_particle_data *buftoleft, *buftoright, *buffer;
   int i, j, slab, nl, nr, nbuf;
   int leftTask, rightTask;
@@ -520,38 +494,12 @@ int link_across(FOFData &AllVars) {
   if (leftTask < 0)
     leftTask = NumberOfProcessors - 1;
 
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
-             rightTask, rightTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-  }  // ENDIF odd processors
-  else {
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
-             leftTask, leftTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoRight[leftTask];
-  }  // ENDELSE
-
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
-             leftTask, leftTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-  }  // ENDIF odd processors
-  else {
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
-             rightTask, rightTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoLeft[rightTask];
-  }  // ENDELSE
-#endif /* USE_MPI */
+  nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(AllVars.NtoLeft[MyProcessorNumber]), buftoright,
+      static_cast<std::size_t>(AllVars.NtoRight[MyProcessorNumber]), buffer,
+      static_cast<std::size_t>(AllVars.NtoLeft[rightTask]),
+      static_cast<std::size_t>(AllVars.NtoRight[leftTask]), leftTask, rightTask,
+      NumberOfProcessors));
 
   iddat = new id_data[nbuf];
 
@@ -590,10 +538,7 @@ int link_across(FOFData &AllVars) {
 }
 
 void compile_group_catalogue(FOFData &AllVars) {
-#ifdef USE_MPI
-  MPI_Status status;
-#endif
-  int i, n;
+  int n;
   int nbound, Nbound = 0;
 
   for (n = 1, AllVars.Ngroups = AllVars.Ncontrib = nbound = 0; n <= AllVars.Nlocal; n++) {
@@ -656,28 +601,8 @@ void compile_group_catalogue(FOFData &AllVars) {
 #endif /* USE_MPI */
 
   AllVars.GroupDatAll = new gr_data[AllVars.NgroupsAll];
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_gr_data(static_cast<int>(sizeof(gr_data)));
-#endif
-
-  if (MyProcessorNumber == ROOT_PROCESSOR) {
-    for (i = 0; i < AllVars.Ngroups; i++)
-      AllVars.GroupDatAll[i] = AllVars.GroupDat[i];
-
-#ifdef USE_MPI
-    int count = AllVars.Ngroups;
-    for (i = 1; i < NumberOfProcessors; i++) {
-      MPI_Recv(&AllVars.GroupDatAll[count], enzo::mpi_count(AllVars.NgroupsList[i]),
-               mpi_gr_data.type, i, 0, MPI_COMM_WORLD, &status);
-      count += AllVars.NgroupsList[i];
-    }
-#endif /* USE_MPI */
-  }  // ENDIF root
-#ifdef USE_MPI
-  else
-    MPI_Ssend(&AllVars.GroupDat[0], enzo::mpi_count(AllVars.Ngroups), mpi_gr_data.type, 0, 0,
-              MPI_COMM_WORLD);
-#endif /* USE_MPI */
+  enzo::mpi::fof::gather_catalogue_root(AllVars.GroupDat, AllVars.Ngroups, AllVars.NgroupsList,
+                                        AllVars.GroupDatAll, MyProcessorNumber, NumberOfProcessors);
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     qsort(AllVars.GroupDatAll, AllVars.NgroupsAll, sizeof(gr_data), comp_func_gr);
@@ -687,8 +612,8 @@ void compile_group_catalogue(FOFData &AllVars) {
   }
 
 #ifdef USE_MPI
-  MPI_Bcast(AllVars.GroupDatAll, enzo::mpi_count(AllVars.NgroupsAll), mpi_gr_data.type, 0,
-            MPI_COMM_WORLD);
+  enzo::mpi::fof::bcast_elems(AllVars.GroupDatAll, static_cast<std::size_t>(AllVars.NgroupsAll), 0,
+                              MPI_COMM_WORLD);
 #endif
 }
 
@@ -725,9 +650,6 @@ void find_minids(FOFData &AllVars) {
 }
 
 void stitch_together(FOFData &AllVars) {
-#ifdef USE_MPI
-  MPI_Status status;
-#endif
   FOF_particle_data *buftoleft, *buftoright, *buffer;
   int i, slab, nl, nr, nbuf, len;
   int leftTask, rightTask;
@@ -760,37 +682,12 @@ void stitch_together(FOFData &AllVars) {
   if (leftTask < 0)
     leftTask = NumberOfProcessors - 1;
 
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
-             rightTask, rightTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
-             leftTask, leftTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoRight[leftTask];
-  }  // ENDELSE
-
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoRight[leftTask]), mpi_fof_part.type,
-             leftTask, leftTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-  }  // ENDIF odd processor
-  else {
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&buffer[nbuf], enzo::mpi_count(AllVars.NtoLeft[rightTask]), mpi_fof_part.type,
-             rightTask, rightTask, MPI_COMM_WORLD, &status);
-    nbuf += AllVars.NtoLeft[rightTask];
-  }
-#endif /* USE_MPI */
+  nbuf = static_cast<int>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(AllVars.NtoLeft[MyProcessorNumber]), buftoright,
+      static_cast<std::size_t>(AllVars.NtoRight[MyProcessorNumber]), buffer,
+      static_cast<std::size_t>(AllVars.NtoLeft[rightTask]),
+      static_cast<std::size_t>(AllVars.NtoRight[leftTask]), leftTask, rightTask,
+      NumberOfProcessors));
 
   iddat = new idmin_data[nbuf];
 
@@ -832,9 +729,6 @@ void stitch_together(FOFData &AllVars) {
 /************************************************************************/
 
 void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData) {
-#ifdef USE_MPI
-  MPI_Status status;
-#endif
   FOF_particle_data *buftoleft, *buftoright;
   int i, slab, nl, nr, region, dim;
   int leftTask, rightTask;
@@ -919,36 +813,12 @@ void exchange_shadow(FOFData &AllVars, int TopGridResolution, bool SmoothData) {
   if (leftTask < 0)
     leftTask = NumberOfProcessors - 1;
 
-#ifdef USE_MPI
-  FOFScopedMpiType mpi_fof_part(static_cast<int>(sizeof(FOF_particle_data)));
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoLeft[rightTask]),
-             mpi_fof_part.type, rightTask, rightTask, MPI_COMM_WORLD, &status);
-    AllVars.Nlocal += AllVars.NtoLeft[rightTask];
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoRight[leftTask]),
-             mpi_fof_part.type, leftTask, leftTask, MPI_COMM_WORLD, &status);
-    AllVars.Nlocal += AllVars.NtoRight[leftTask];
-  }  // ENDELSE
-
-  if (MyProcessorNumber & 1) {
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoRight[leftTask]),
-             mpi_fof_part.type, leftTask, leftTask, MPI_COMM_WORLD, &status);
-    AllVars.Nlocal += AllVars.NtoRight[leftTask];
-    MPI_Ssend(buftoleft, enzo::mpi_count(AllVars.NtoLeft[MyProcessorNumber]), mpi_fof_part.type,
-              leftTask, MyProcessorNumber, MPI_COMM_WORLD);
-  } else {
-    MPI_Ssend(buftoright, enzo::mpi_count(AllVars.NtoRight[MyProcessorNumber]), mpi_fof_part.type,
-              rightTask, MyProcessorNumber, MPI_COMM_WORLD);
-    MPI_Recv(&AllVars.P[1 + AllVars.Nlocal], enzo::mpi_count(AllVars.NtoLeft[rightTask]),
-             mpi_fof_part.type, rightTask, rightTask, MPI_COMM_WORLD, &status);
-    AllVars.Nlocal += AllVars.NtoLeft[rightTask];
-  }  // ENDELSE
-#endif /* USE_MPI */
+  AllVars.Nlocal += static_cast<PINT>(enzo::mpi::fof::exchange_slab_halos(
+      buftoleft, static_cast<std::size_t>(AllVars.NtoLeft[MyProcessorNumber]), buftoright,
+      static_cast<std::size_t>(AllVars.NtoRight[MyProcessorNumber]), &AllVars.P[1 + AllVars.Nlocal],
+      static_cast<std::size_t>(AllVars.NtoLeft[rightTask]),
+      static_cast<std::size_t>(AllVars.NtoRight[leftTask]), leftTask, rightTask,
+      NumberOfProcessors));
 
   delete[] buftoright;
   delete[] buftoleft;

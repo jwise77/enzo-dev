@@ -138,6 +138,15 @@ class RankActiveParticleTable {
   int migrate_load_balanced_slices(HierarchyEntry *const GridHierarchyPointer[],
                                    const int *NewProcessorNumber, int NumberOfGrids);
 
+  // Standalone grid array migration during startup CommunicationPartitionGrid.
+  int migrate_standalone_grids(grid *const *Grids, const int *NewProcessorNumber,
+                               int NumberOfGrids);
+
+  // Non-destructive gather of ActiveParticles across `OldGrids` onto `NewGrid` (`NewProc`)
+  // for non-parallel root-grid output (`CommunicationCombineGrids`).
+  int gather_grids_to_target(grid *const *OldGrids, int NumberOfOldGrids, grid *NewGrid,
+                             int NewProc);
+
   // Re-routes any local active particles on `level` whose position moved outside their current
   // grid (e.g. after COM merging) to their covering grid on `level` via 1-hop SparseExchangeNBX.
   int relocate_moved_on_level(LevelHierarchyEntry *LevelArray[], int level, int enabled_type_id);

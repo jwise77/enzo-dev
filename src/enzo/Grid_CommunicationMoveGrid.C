@@ -53,15 +53,10 @@ int grid::CommunicationMoveGrid(int ToProcessor, int MoveParticles, int DeleteAl
     }
 
     /* Copy particles (standalone slabs only; store-backed slices migrate in batch via
-       MigrateLoadBalancedGridSlices). */
+       MigrateLoadBalancedGridSlices; ActiveParticles migrate via RankActiveParticleTable NBX). */
 
     if (NumberOfParticles > 0 && MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
       this->CommunicationSendParticles(this, ToProcessor, 0, NumberOfParticles, 0);
-    /* Copy active particles (standalone slabs only; store-backed grids migrate in batch via
-       MigrateLoadBalancedGridSlices -> RankActiveParticleTable::migrate_load_balanced_slices). */
-
-    if (MoveParticles == TRUE && !this->IsStoreBackedParticleSlice())
-      this->CommunicationSendActiveParticles(this, ToProcessor);
 
     /* Copy photon packages */
 

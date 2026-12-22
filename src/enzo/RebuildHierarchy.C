@@ -82,6 +82,9 @@ int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopG
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                           ChainingMeshStructure ChainingMesh);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 #ifdef TRANSFER
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly);
@@ -235,9 +238,18 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       parent_to_group.reserve(ngrids);
       int ngroups = 0;
 
+      int *child_phot_counts = level_scratch.alloc_zeroed<int>(ngrids);
       int g = 0;
       for (Temp = LevelArray[i]; Temp != NULL; Temp = Temp->NextGridThisLevel, g++) {
-        GridPointer[g] = Temp->GridData;
+        grid *cg = Temp->GridData;
+        GridPointer[g] = cg;
+        if (cg->ReturnProcessorNumber() == MyProcessorNumber) {
+          if (!cg->ReturnFinishedPhotonPackages().empty()) {
+            cg->ReturnPhotonPackages().append_all(cg->ReturnFinishedPhotonPackages());
+            cg->ReturnFinishedPhotonPackages().clear();
+          }
+          child_phot_counts[g] = static_cast<int>(cg->ReturnPhotonPackages().size());
+        }
         next_in_group[g] = -1;
         HierarchyEntry *parent = Temp->GridHierarchyEntry->ParentGrid;
         for (j = i - 1; j > level; j--) {
@@ -257,14 +269,29 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         }
       }
 
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, child_phot_counts, grids, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      for (int k = 0; k < grids; ++k) {
+        GridPointer[k]->SetNumberOfPhotonPackages(child_phot_counts[k]);
+      }
+
       const std::size_t ng_sz = static_cast<std::size_t>(ngroups);
       grid **mg_parents = level_scratch.alloc<grid *>(ng_sz);
       int *mg_offsets = level_scratch.alloc<int>(ng_sz);
       int *mg_counts = level_scratch.alloc<int>(ng_sz);
+      int *parent_phot_counts = level_scratch.alloc_zeroed<int>(ng_sz);
       grid **mg_children = level_scratch.alloc<grid *>(ngrids);
       int child_pos = 0;
       for (int grp = 0; grp < ngroups; ++grp) {
-        mg_parents[grp] = group_parents[grp]->GridData;
+        grid *pg = group_parents[grp]->GridData;
+        mg_parents[grp] = pg;
+        if (pg->ReturnProcessorNumber() == MyProcessorNumber) {
+          parent_phot_counts[grp] = static_cast<int>(pg->ReturnPhotonPackages().size() +
+                                                     pg->ReturnFinishedPhotonPackages().size());
+        }
         mg_offsets[grp] = child_pos;
         int cnt = 0;
         for (int k = group_head[grp]; k >= 0; k = next_in_group[k]) {
@@ -273,13 +300,47 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         }
         mg_counts[grp] = cnt;
       }
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1 && ngroups > 0) {
+        MPI_Allreduce(MPI_IN_PLACE, parent_phot_counts, ngroups, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      for (int grp = 0; grp < ngroups; ++grp) {
+        mg_parents[grp]->SetNumberOfPhotonPackages(parent_phot_counts[grp]);
+      }
 
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
       for (int gi = 0; gi < ngroups; gi++) {
-        const int nc = mg_counts[gi];
-        grid **clist = mg_children + mg_offsets[gi];
-        if (mg_parents[gi]->MoveAllPhotonPackages(nc, clist) == FAIL) {
+        if (mg_parents[gi]->MoveAllPhotonPackages(mg_counts[gi], mg_children + mg_offsets[gi]) ==
+            FAIL) {
           return FAIL;
         }
+      }
+      CommunicationDirection = COMMUNICATION_SEND;
+      for (int gi = 0; gi < ngroups; gi++) {
+        if (mg_parents[gi]->MoveAllPhotonPackages(mg_counts[gi], mg_children + mg_offsets[gi]) ==
+            FAIL) {
+          return FAIL;
+        }
+      }
+      if (NumberOfProcessors > 1) {
+        if (CommunicationReceiveHandler() == FAIL) {
+          ENZO_FAIL("CommunicationReceiveHandler() error in MoveAllPhotonPackages.\n");
+        }
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      for (int gi = 0; gi < ngroups; gi++) {
+        int tot_phot = mg_parents[gi]->ReturnNumberOfPhotonPackages();
+        grid **clist = mg_children + mg_offsets[gi];
+        for (int k = 0; k < mg_counts[gi]; ++k) {
+          tot_phot += clist[k]->ReturnNumberOfPhotonPackages();
+          clist[k]->SetNumberOfPhotonPackages(0);
+        }
+        if (mg_parents[gi]->ReturnProcessorNumber() == MyProcessorNumber) {
+          tot_phot = static_cast<int>(mg_parents[gi]->ReturnPhotonPackages().size() +
+                                      mg_parents[gi]->ReturnFinishedPhotonPackages().size());
+        }
+        mg_parents[gi]->SetNumberOfPhotonPackages(tot_phot);
       }
     }
   }
@@ -556,181 +617,225 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         Temp = Temp->NextGridThisLevel;
       }
 
-      //Old fine grids are necessary during the interpolation for ensuring DivB = 0 with MHDCT
-      //Note that this is a loop the size of N_{new sub grids} * N_{old sub grids}.  Fast Sib locator
-      //needs to be employed here.
-      if (enzo::hydro::is_mhd_ct(HydroMethod)) {
-        for (j = 0; j < subgrids; j++) {
-          if (SubgridHierarchyPointer[j]->GridData->MHD_SendOldFineGrids(
-                  TempLevelArray[i + 1], SubgridHierarchyPointer[j]->ParentGrid->GridData,
-                  MetaData) == FAIL) {
-            ENZO_FAIL("Error in SendOldFineGrids");
-          }
-        }
-        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-      }
-
-      /* 3e) For each new subgrid, interpolate from parent and then
-	 copy from old subgrids.  For each old subgrid, decrement the
-	 Overlap counter, deleting the grid which it reaches zero. */
+      /* 3e) Non-blocking 2-stage prolongation from parent grids (Stage 3e-A)
+             and MHD-CT old-fine-grid Balsara derivative exchange (Stage 3e-B). */
 
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
         const int interp_max_t = static_cast<int>(enzo_omp::max_threads());
         const bool use_gpu_rh = enzo::level::LevelPipeline::DeviceOffloadActive();
+        const bool is_mhdct = enzo::hydro::is_mhd_ct(HydroMethod);
 
-        auto run_interp = [&](int sg) -> int {
-          SubgridHierarchyPointer[sg]->ParentGrid->GridData->DebugCheck("Rebuild parent");
-
-          if (RandomForcing) {  //AK
-            SubgridHierarchyPointer[sg]->GridData->AppendForcingToBaryonFields();
-            SubgridHierarchyPointer[sg]->ParentGrid->GridData->AppendForcingToBaryonFields();
+        // Hoist and deduplicate RandomForcing field attachment across unique ParentGrids
+        // BEFORE COMMUNICATION_POST_RECEIVE so NumberOfBaryonFields stays fixed across
+        // multi-child parents and cross-rank transfers never hit MPI_ERR_TRUNCATE.
+        std::vector<grid *> unique_parents;
+        if (RandomForcing && subgrids > 0) {
+          unique_parents.reserve(static_cast<std::size_t>(subgrids));
+          for (j = 0; j < subgrids; j++) {
+            SubgridHierarchyPointer[j]->GridData->AppendForcingToBaryonFields();
+            unique_parents.push_back(SubgridHierarchyPointer[j]->ParentGrid->GridData);
           }
-
-          if (SubgridHierarchyPointer[sg]->GridData->InterpolateFieldValues(
-                  SubgridHierarchyPointer[sg]->ParentGrid->GridData, TempLevelArray[i + 1],
-                  MetaData) == FAIL) {
-            return FAIL;
+          std::sort(unique_parents.begin(), unique_parents.end());
+          unique_parents.erase(std::unique(unique_parents.begin(), unique_parents.end()),
+                               unique_parents.end());
+          for (grid *pg : unique_parents) {
+            pg->AppendForcingToBaryonFields();
           }
+        }
 
-          if (RandomForcing) {  //AK
-            SubgridHierarchyPointer[sg]->GridData->RemoveForcingFromBaryonFields();
-            SubgridHierarchyPointer[sg]->ParentGrid->GridData->RemoveForcingFromBaryonFields();
+        for (j = 0; j < subgrids; j++) {
+          SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");
+        }
+
+        // Stage 3e-A Pass 1: Post non-blocking cross-rank parent-to-child receives & sends.
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        for (j = 0; j < subgrids; j++) {
+          grid *child_g = SubgridHierarchyPointer[j]->GridData;
+          grid *parent_g = SubgridHierarchyPointer[j]->ParentGrid->GridData;
+          if (child_g->ReturnProcessorNumber() != parent_g->ReturnProcessorNumber()) {
+            if (child_g->InterpolateFieldValues(parent_g, TempLevelArray[i + 1], MetaData) ==
+                FAIL) {
+              return FAIL;
+            }
           }
+        }
 
-          SubgridHierarchyPointer[sg]->GridData->SetParentCost(
-              SubgridHierarchyPointer[sg]->ParentGrid->GridData);
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (j = 0; j < subgrids; j++) {
+          grid *child_g = SubgridHierarchyPointer[j]->GridData;
+          grid *parent_g = SubgridHierarchyPointer[j]->ParentGrid->GridData;
+          if (child_g->ReturnProcessorNumber() != parent_g->ReturnProcessorNumber()) {
+            if (child_g->InterpolateFieldValues(parent_g, TempLevelArray[i + 1], MetaData) ==
+                FAIL) {
+              return FAIL;
+            }
+          }
+        }
 
-          SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
-          return SUCCESS;
+        // Stage 3e-A Pass 2: Overlap strictly local (p_child == p_parent == MyProcessorNumber)
+        // prolongation while cross-rank parent slices are in flight.
+        std::vector<int> local_interp;
+        local_interp.reserve(subgrids);
+        double tot_interp_active = 0.0;
+        const bool use_gpu_interp_batch = (use_gpu_rh && !RandomForcing && !is_mhdct);
+        for (j = 0; j < subgrids; j++) {
+          const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
+          const int p_parent =
+              SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
+          if (p_child == MyProcessorNumber && p_parent == MyProcessorNumber) {
+            local_interp.push_back(j);
+            tot_interp_active +=
+                static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
+            if (!use_gpu_interp_batch) {
+              SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
+                  enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+            }
+          }
+        }
+
+        auto run_local_interp = [&](int sg) -> int {
+          // Keep CommunicationDirection == COMMUNICATION_SEND so MHD-CT defers MHD_CID to 3e-B
+          // whenever TempLevelArray[i + 1] != NULL.
+          return SubgridHierarchyPointer[sg]->GridData->InterpolateFieldValues(
+              SubgridHierarchyPointer[sg]->ParentGrid->GridData, TempLevelArray[i + 1], MetaData);
         };
 
-        /* Under MHD-CT (MHD_Li), MHD_SendOldFineGrids pre-posts cross-rank
-           MPI_Bsend messages in global subgrid order 0..subgrids-1 (including
-           subgrids where p_child == p_parent when OldFineGrid lives on another
-           rank), and MHD_CIDWorker mutates proxy OldFineGrid->MagneticField.
-           Run all subgrids sequentially in exact global index order. */
-        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+        const int nloc_interp = static_cast<int>(local_interp.size());
+        if (use_gpu_interp_batch && nloc_interp > 0) {
+          if (grid::InterpolateFieldValuesBatch(SubgridHierarchyPointer, local_interp.data(),
+                                                nloc_interp, TempLevelArray[i + 1],
+                                                MetaData) == FAIL) {
+            ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
+          }
+        } else if (is_mhdct) {
           enzo_omp::ScopedNestedGuard mhdct_guard(
               1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
-          for (j = 0; j < subgrids; j++) {
-            if (run_interp(j) == FAIL) {
+          for (int sg : local_interp) {
+            if (run_local_interp(sg) == FAIL) {
               return FAIL;
             }
           }
         } else {
-          /* Pass 1: Cross-rank subgrids must execute serially in deterministic global
-             index order so MPI_Bsend / MPI_Recv pairs match identically across ranks
-             and ParentGrid->BaryonField is never mutated concurrently across threads. */
-          {
-            enzo_omp::ScopedNestedGuard xrank_guard(
-                1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
-            for (j = 0; j < subgrids; j++) {
-              const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
-              const int p_parent =
-                  SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
-              if (p_child != p_parent) {
-                if (run_interp(j) == FAIL) {
-                  return FAIL;
-                }
-              }
+          if (nloc_interp > 1) {
+            std::sort(local_interp.begin(), local_interp.end(), [&](int a, int b) {
+              return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
+                     SubgridHierarchyPointer[b]->GridData->GetActiveSize();
+            });
+          }
+
+          std::vector<int> heavy_interp;
+          std::vector<int> light_interp;
+          heavy_interp.reserve(nloc_interp);
+          light_interp.reserve(nloc_interp);
+          const double heavy_interp_cut =
+              (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
+                                 : 1.0e30;
+          for (int idx = 0; idx < nloc_interp; idx++) {
+            const int sg = local_interp[idx];
+            const double asz =
+                static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
+            if (!RandomForcing && interp_max_t > 1 &&
+                (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
+              heavy_interp.push_back(sg);
+            } else {
+              light_interp.push_back(sg);
             }
           }
 
-          /* Pass 2: Strictly local subgrids (child and parent both on MyProcessorNumber)
-             require zero MPI communication and can use GPU batching or CPU OpenMP safely. */
-          std::vector<int> local_interp;
-          local_interp.reserve(subgrids);
-          double tot_interp_active = 0.0;
-          const bool use_gpu_interp_batch = (use_gpu_rh && !RandomForcing);
-          for (j = 0; j < subgrids; j++) {
-            const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
-            const int p_parent =
-                SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
-            if (p_child == MyProcessorNumber && p_parent == MyProcessorNumber) {
-              local_interp.push_back(j);
-              tot_interp_active +=
-                  static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
-              if (!use_gpu_interp_batch) {
-                SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
-                    enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-              }
-            }
-          }
-
-          const int nloc_interp = static_cast<int>(local_interp.size());
-          if (use_gpu_interp_batch && nloc_interp > 0) {
-            if (grid::InterpolateFieldValuesBatch(SubgridHierarchyPointer, local_interp.data(),
-                                                  nloc_interp, TempLevelArray[i + 1],
-                                                  MetaData) == FAIL) {
-              ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
-            }
-            for (int idx = 0; idx < nloc_interp; idx++) {
-              const int sg = local_interp[idx];
-              SubgridHierarchyPointer[sg]->GridData->SetParentCost(
-                  SubgridHierarchyPointer[sg]->ParentGrid->GridData);
-              SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
-            }
-          } else {
-            if (nloc_interp > 1) {
-              std::sort(local_interp.begin(), local_interp.end(), [&](int a, int b) {
-                return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
-                       SubgridHierarchyPointer[b]->GridData->GetActiveSize();
-              });
-            }
-
-            std::vector<int> heavy_interp;
-            std::vector<int> light_interp;
-            heavy_interp.reserve(nloc_interp);
-            light_interp.reserve(nloc_interp);
-            const double heavy_interp_cut =
-                (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
-                                   : 1.0e30;
-            for (int idx = 0; idx < nloc_interp; idx++) {
-              const int sg = local_interp[idx];
-              const double asz =
-                  static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
-              if (!RandomForcing && interp_max_t > 1 &&
-                  (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
-                heavy_interp.push_back(sg);
-              } else {
-                light_interp.push_back(sg);
-              }
-            }
-
-            if (!heavy_interp.empty()) {
-              enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
-              for (int sg : heavy_interp) {
-                if (run_interp(sg) == FAIL) {
-                  return FAIL;
-                }
-              }
-            }
-            const int nlight_interp = static_cast<int>(light_interp.size());
-            if (nlight_interp == 1) {
-              enzo_omp::ScopedNestedGuard single_guard(
-                  1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
-              if (run_interp(light_interp[0]) == FAIL) {
+          if (!heavy_interp.empty()) {
+            enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
+            for (int sg : heavy_interp) {
+              if (run_local_interp(sg) == FAIL) {
                 return FAIL;
               }
-            } else if (nlight_interp > 1) {
-              const bool par_interp_ok = (!RandomForcing && interp_max_t > 1);
-              const int interp_outer =
-                  par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t)
-                                : 1;
-              enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
-              enzo_omp::ParallelExceptionGuard exc_guard;
+            }
+          }
+          const int nlight_interp = static_cast<int>(light_interp.size());
+          if (nlight_interp == 1) {
+            enzo_omp::ScopedNestedGuard single_guard(
+                1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+            if (run_local_interp(light_interp[0]) == FAIL) {
+              return FAIL;
+            }
+          } else if (nlight_interp > 1) {
+            const bool par_interp_ok = (!RandomForcing && interp_max_t > 1);
+            const int interp_outer =
+                par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
+            enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
-              for (int idx = 0; idx < nlight_interp; idx++) {
-                exc_guard.run([&]() -> int { return run_interp(light_interp[idx]); });
-              }
-              if (exc_guard.check_or_rethrow() == FAIL) {
+            for (int idx = 0; idx < nlight_interp; idx++) {
+              exc_guard.run([&]() -> int { return run_local_interp(light_interp[idx]); });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
+            }
+          }
+        }
+
+        // Complete cross-rank Stage 3e-A receives.
+        if (NumberOfProcessors > 1) {
+          enzo_omp::ScopedNestedGuard recv_guard(
+              1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+          if (CommunicationReceiveHandler() == FAIL) {
+            ENZO_FAIL("CommunicationReceiveHandler() error in RebuildHierarchy Step 3e-A.\n");
+          }
+        }
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+
+        if (RandomForcing && subgrids > 0) {
+          for (j = 0; j < subgrids; j++) {
+            SubgridHierarchyPointer[j]->GridData->RemoveForcingFromBaryonFields();
+          }
+          for (grid *pg : unique_parents) {
+            pg->RemoveForcingFromBaryonFields();
+          }
+        }
+
+        // Stage 3e-B: Non-blocking MHD-CT Balsara fine-derivative exchange from OldFineLevel.
+        if (is_mhdct && TempLevelArray[i + 1] != NULL && subgrids > 0) {
+          CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+          for (j = 0; j < subgrids; j++) {
+            if (SubgridHierarchyPointer[j]->GridData->MHD_CIDFromParent(
+                    TempLevelArray[i + 1], SubgridHierarchyPointer[j]->ParentGrid->GridData,
+                    MetaData) == FAIL) {
+              return FAIL;
+            }
+          }
+          CommunicationDirection = COMMUNICATION_SEND;
+          for (j = 0; j < subgrids; j++) {
+            if (SubgridHierarchyPointer[j]->GridData->MHD_CIDFromParent(
+                    TempLevelArray[i + 1], SubgridHierarchyPointer[j]->ParentGrid->GridData,
+                    MetaData) == FAIL) {
+              return FAIL;
+            }
+          }
+          if (NumberOfProcessors > 1) {
+            if (CommunicationReceiveHandler() == FAIL) {
+              ENZO_FAIL("CommunicationReceiveHandler() error in RebuildHierarchy Step 3e-B.\n");
+            }
+          }
+          CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+          for (j = 0; j < subgrids; j++) {
+            grid *child_g = SubgridHierarchyPointer[j]->GridData;
+            if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
+              if (child_g->MHD_ProlongFinalize() == FAIL) {
                 return FAIL;
               }
             }
+          }
+        }
+
+        for (j = 0; j < subgrids; j++) {
+          grid *child_g = SubgridHierarchyPointer[j]->GridData;
+          grid *parent_g = SubgridHierarchyPointer[j]->ParentGrid->GridData;
+          child_g->SetParentCost(parent_g);
+          if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
+            child_g->DebugCheck("Rebuild child");
           }
         }
       }
@@ -887,15 +992,29 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       if (LevelArray[i] == NULL)
         break;
 
-      /* Set boundary conditions. */
+      /* Set boundary conditions (3-phase non-blocking InterpolateBoundaryFromParent). */
 
-      LevelHierarchyEntry *SubTemp = LevelArray[i + 1];
-      while (SubTemp != NULL) {
-        if (SubTemp->GridData->InterpolateBoundaryFromParent(
-                SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
-          ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
-
-        SubTemp = SubTemp->NextGridThisLevel;
+      if (LevelArray[i + 1] != NULL) {
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
+             SubTemp = SubTemp->NextGridThisLevel) {
+          if (SubTemp->GridData->InterpolateBoundaryFromParent(
+                  SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
+            ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
+        }
+        CommunicationDirection = COMMUNICATION_SEND;
+        for (LevelHierarchyEntry *SubTemp = LevelArray[i + 1]; SubTemp != NULL;
+             SubTemp = SubTemp->NextGridThisLevel) {
+          if (SubTemp->GridData->InterpolateBoundaryFromParent(
+                  SubTemp->GridHierarchyEntry->ParentGrid->GridData) == FAIL)
+            ENZO_FAIL("Error in grid->InterpolateBoundaryFromParent.");
+        }
+        if (NumberOfProcessors > 1) {
+          if (CommunicationReceiveHandler() == FAIL) {
+            ENZO_FAIL("CommunicationReceiveHandler() error in StaticHierarchy prolongation.\n");
+          }
+        }
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
       }
     }  // end: loop over levels
   }  // end: if (StaticHierarchy == TRUE)

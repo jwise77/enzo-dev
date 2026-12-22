@@ -274,55 +274,9 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define COMMUNICATION_SEND 2
 #define COMMUNICATION_RECEIVE 3
 
-/* MPI Tags (sequential, single source of truth; implicit int conversion) */
+/* MPI Tags (sequential, single source of truth in src/include/EnzoMpiTags.h) */
 
-namespace enzo::mpi::Tag {
-enum : int {
-  kTranspose = 10,
-  kSendRegion,
-  kFlux,
-  kPhoton,
-  kPhotonGroup,
-  kSendStar,
-  kSendPmFlag,
-  kSendPart,
-  kSendMarker,
-  kSendActiveParticle,
-  kCoalescedHalo,
-  kPotentialFace,
-  kDepositParticleMass,
-  kPrepareGmf1,
-  kPrepareGmf2aBaryon,
-  kPrepareGmf2aSibling,
-  kPrepareGmf2b,
-  kCopyOverlappingMass,
-  kCopyZonesFromOldGrids,
-  kParticleRebinNbx,
-  kParticleLoadBalanceNbx,
-  kShareStarsNbx,
-  kStarAccrOverflowNbx,
-  kShareActiveParticlesNbx,
-  kDepositPmFlagNbx,
-  kSphereRadialQueryNbx,
-  kSphereRadialReplyNbx,
-  kSphereSinkClaimNbx,
-  kSphereSinkReplyNbx,
-  kSphereSourceNbx,
-  kStarMergeHaloNbx,
-  kStarMergeChainNbx,
-  kLwLetRequestNbx,
-  kLwLetReplyNbx,
-  kFldEmissivityNbx,
-  kActiveParticleMergeHaloNbx,
-  kActiveParticleMergeMigrateNbx,
-  kActiveParticleAccrQueryNbx,
-  kActiveParticleAccrReplyNbx,
-  kEnzoVectorAll,
-  kEnzoVectorComponent,
-  // Multi-field base tag (kSendPartFieldBase + field); must remain last.
-  kSendPartFieldBase,
-};
-}  // namespace enzo::mpi::Tag
+#include "EnzoMpiTags.h"
 
 #define MPI_TRANSPOSE_TAG enzo::mpi::Tag::kTranspose
 #define MPI_SENDREGION_TAG enzo::mpi::Tag::kSendRegion

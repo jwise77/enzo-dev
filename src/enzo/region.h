@@ -10,18 +10,4 @@ struct region {
   Real *Data;
 };
 
-/*
-struct commSndRcv {
- struct region *Sends, *Receives;
- int sends, receives, SendSize, ReceiveSize;
-} *cSndRcv;
-*/
-
-struct commSndRcv {
-  struct region *Sends, *Receives;
-  int sends, receives, SendSize, ReceiveSize;
-};
-
-/* int first_pass = 0; */
-
 #endif

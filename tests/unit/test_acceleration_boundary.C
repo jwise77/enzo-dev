@@ -81,6 +81,9 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt);
 int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList *SiblingList,
                       int StaticLevelZero, TopGridData *MetaData, int level);
 void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 void my_exit(int status) {
   std::exit(status);
@@ -1011,12 +1014,40 @@ void test_critique_c1_c2_c3_and_2d(TopGridData &meta) {
       child0.AllocateAccelSlab(cd0 * cd1 * cd2, true);
     }
 
-    // First test direct COMMUNICATION_SEND_RECEIVE (C-1 + C-2):
-    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-    CHECK(child0.InterpolateBoundaryFromParent(
-              &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
+    // First verify same-rank local COMMUNICATION_SEND_RECEIVE vs cross-rank fail-fast
+    // retirement + 3-phase non-blocking prolongation & sibling copy (C-1 + C-2 + PR 10F):
     FLOAT zero_off[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
-    CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+    if (p0 == p1) {
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      CHECK(child0.InterpolateBoundaryFromParent(
+                &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
+      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+    } else {
+      if (MyProcessorNumber == p0 || MyProcessorNumber == p1) {
+        CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+        bool threw = false;
+        try {
+          (void)child0.InterpolateBoundaryFromParent(&parent,
+                                                     enzo::amr::BoundaryFieldTarget::Acceleration);
+        } catch (const EnzoFatalException &) {
+          threw = true;
+        }
+        CHECK(threw);
+      }
+      CommunicationReceiveIndex = 0;
+      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      CHECK(child0.InterpolateBoundaryFromParent(
+                &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
+      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+
+      CommunicationDirection = COMMUNICATION_SEND;
+      CHECK(child0.InterpolateBoundaryFromParent(
+                &parent, enzo::amr::BoundaryFieldTarget::Acceleration) == SUCCESS);
+      CHECK(child0.CopyAccelerationZonesFromGrid(&child1, zero_off) == SUCCESS);
+
+      CHECK(CommunicationReceiveHandler() == SUCCESS);
+    }
 
     if (MyProcessorNumber == p1) {
       child0.RequireOnHost(enzo::target::kAccel, enzo::target::AccessMode::kReadOnly);

@@ -13,11 +13,10 @@
 /         round-trip with VectorHandler (empty vectors, mixed-length
 /         vectors, negative-value sentinel safety, and negative-length
 /         validation).
-/      4. grid::CommunicationSendActiveParticles in local/serial 3-phase
-/         mode (no duplication; works with ENZO_USE_MPI=OFF) and across
-/         2 MPI ranks (multi-source -> single target preserving counts,
-/         and single-source -> multi-target with out-of-order DependsOn
-/         verifying zero dropped particles and zero tag collisions).
+/      4. RankActiveParticleTable::gather_grids_to_target (non-destructive
+/         CombineGrids NBX gather in local/serial and multi-rank MPI modes)
+/         and RankActiveParticleTable::migrate_standalone_grids (destructive
+/         startup PartitionGrid NBX migration preserving VectorHandler state).
 /
 ************************************************************************/
 
@@ -387,53 +386,56 @@ void TestHDF5VectorHandlerRoundTrip() {
 }
 #endif
 
-void TestCommunicationSendActiveParticles() {
+void TestRankActiveParticleGatherAndMigrate() {
   int dims[3] = {10, 10, 10};
   FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  auto &table = enzo::particles::RankActiveParticleTable::instance();
 
-  // 1. Local / non-MPI 3-phase POST_RECEIVE / SEND / RECEIVE with DeleteParticles=false
-  //    must copy particles exactly once (never no-op in non-MPI, never duplicate in 3-phase).
+  // 1. Same-rank non-destructive gather_grids_to_target (CombineGrids pattern, root = 0):
+  //    must clone particles onto dst once without deleting them from src, and sync counts
+  //    across all MPI ranks.
   {
     grid src, dst;
-    src.SetProcessorNumber(MyProcessorNumber);
-    dst.SetProcessorNumber(MyProcessorNumber);
+    src.SetProcessorNumber(0);
+    dst.SetProcessorNumber(0);
     src.SetGridID(10);
     dst.SetGridID(11);
     src.PrepareGrid(3, dims, left, right, 0);
     dst.PrepareGrid(3, dims, left, right, 0);
 
-    auto *p0 = MakeSampleSmartStar(501, Real(12.0), FLOAT(0.5), POPIII, {Real(1.0), Real(2.0)},
-                                   {Real(0.5), Real(0.6)});
-    src.AddActiveParticle(p0);
-    delete p0;
+    if (MyProcessorNumber == 0) {
+      auto *p0 = MakeSampleSmartStar(501, Real(12.0), FLOAT(0.5), POPIII, {Real(1.0), Real(2.0)},
+                                     {Real(0.5), Real(0.6)});
+      src.AddActiveParticle(p0);
+      delete p0;
+    }
     src.SetNumberOfActiveParticles(1);
     dst.SetNumberOfActiveParticles(0);
 
-    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-    REQUIRE(src.CommunicationSendActiveParticles(&dst, MyProcessorNumber, false) == SUCCESS);
-    CommunicationDirection = COMMUNICATION_SEND;
-    REQUIRE(src.CommunicationSendActiveParticles(&dst, MyProcessorNumber, false) == SUCCESS);
-    CommunicationDirection = COMMUNICATION_RECEIVE;
-    REQUIRE(src.CommunicationSendActiveParticles(&dst, MyProcessorNumber, false) == SUCCESS);
+    grid *old_grids[1] = {&src};
+    REQUIRE(table.gather_grids_to_target(old_grids, 1, &dst, 0) == SUCCESS);
 
     REQUIRE(dst.ReturnNumberOfActiveParticles() == 1);
-    REQUIRE(dst.ReturnActiveParticles().size() == 1);
     REQUIRE(src.ReturnNumberOfActiveParticles() == 1);
-    auto *got = static_cast<ActiveParticleType_SmartStar *>(dst.ReturnActiveParticles()[0]);
-    REQUIRE(got->ReturnID() == 501);
-    REQUIRE(got->AccretionRate.size() == 2);
+    if (MyProcessorNumber == 0) {
+      REQUIRE(dst.ReturnActiveParticles().size() == 1);
+      REQUIRE(src.ReturnActiveParticles().size() == 1);
+      auto *got = static_cast<ActiveParticleType_SmartStar *>(dst.ReturnActiveParticles()[0]);
+      REQUIRE(got->ReturnID() == 501);
+      REQUIRE(got->AccretionRate.size() == 2);
+    }
   }
 
 #ifdef USE_MPI
   if (NumberOfProcessors >= 2) {
-    // 2. Multi-source -> single target (CombineGrids pattern):
-    //    Rank 0 sends srcA (2 SmartStars) and srcB (3 SmartStars) to dst on Rank 1.
-    //    dst must end with NumberOfActiveParticles == 5 and ActiveParticles.size() == 5.
+    // 2. Multi-source -> single target non-destructive NBX gather (CombineGrids pattern):
+    //    Rank 0 owns srcA (2 SmartStars), Rank 1 owns srcB (3 SmartStars); gather all 5 onto
+    //    dst on Rank 1 while preserving srcA and srcB intact on their owners.
     {
       grid srcA, srcB, dst;
       srcA.SetProcessorNumber(0);
-      srcB.SetProcessorNumber(0);
+      srcB.SetProcessorNumber(1);
       dst.SetProcessorNumber(1);
       srcA.SetGridID(20);
       srcB.SetGridID(21);
@@ -450,7 +452,7 @@ void TestCommunicationSendActiveParticles() {
         srcA.AddActiveParticle(a1);
         delete a0;
         delete a1;
-
+      } else if (MyProcessorNumber == 1) {
         auto *b0 =
             MakeSampleSmartStar(2001, Real(30.0), FLOAT(0.3), BH, {Real(1.0), Real(2.0), Real(3.0)},
                                 {Real(0.3), Real(0.4), Real(0.5)});
@@ -470,21 +472,14 @@ void TestCommunicationSendActiveParticles() {
       srcB.SetNumberOfActiveParticles(3);
       dst.SetNumberOfActiveParticles(0);
 
-      CommunicationReceiveIndex = 0;
-      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      REQUIRE(srcA.CommunicationSendActiveParticles(&dst, 1, false) == SUCCESS);
-      REQUIRE(srcB.CommunicationSendActiveParticles(&dst, 1, false) == SUCCESS);
-
-      CommunicationDirection = COMMUNICATION_SEND;
-      REQUIRE(srcA.CommunicationSendActiveParticles(&dst, 1, false) == SUCCESS);
-      REQUIRE(srcB.CommunicationSendActiveParticles(&dst, 1, false) == SUCCESS);
-
-      REQUIRE(CommunicationReceiveHandler() == SUCCESS);
-      CommunicationBufferPurge();
-
+      grid *old_grids[2] = {&srcA, &srcB};
+      REQUIRE(table.gather_grids_to_target(old_grids, 2, &dst, 1) == SUCCESS);
+      REQUIRE(dst.ReturnNumberOfActiveParticles() == 5);
+      if (MyProcessorNumber == 0) {
+        REQUIRE(srcA.ReturnActiveParticles().size() == 2);
+      }
       if (MyProcessorNumber == 1) {
-        REQUIRE(dst.ReturnNumberOfActiveParticles() == 5);
+        REQUIRE(srcB.ReturnActiveParticles().size() == 3);
         REQUIRE(dst.ReturnActiveParticles().size() == 5);
         std::size_t total_vec_elems = 0;
         for (int i = 0; i < 5; i++) {
@@ -496,92 +491,63 @@ void TestCommunicationSendActiveParticles() {
       }
     }
 
-    // 3. Single source -> multiple targets with out-of-order DependsOn:
-    //    Rank 0 sends src1 -> dst1 (1 particle, 1-elem vector) and src1 -> dst2 (1 particle, 4-elem
-    //    vector) on Rank 1; on Rank 1, receive 0 (dst1) depends on receive 1 (dst2) so dst2 is
-    //    unpacked BEFORE dst1. Neither target may be dropped and payload tags must not collide.
+    // 3. Standalone grid array migration (PartitionGrid pattern):
+    //    Rank 0 owns sub0, sub1, sub2 initially; migrate sub1 -> Rank 1 and sub2 -> last rank,
+    //    verifying source deletion, target ownership, VectorHandler fidelity, and metadata sync.
     {
-      grid src1, src2, dst1, dst2;
-      src1.SetProcessorNumber(0);
-      src2.SetProcessorNumber(0);
-      dst1.SetProcessorNumber(1);
-      dst2.SetProcessorNumber(1);
-      src1.SetGridID(30);
-      src2.SetGridID(31);
-      dst1.SetGridID(32);
-      dst2.SetGridID(33);
-      src1.PrepareGrid(3, dims, left, right, 0);
-      src2.PrepareGrid(3, dims, left, right, 0);
-      dst1.PrepareGrid(3, dims, left, right, 0);
-      dst2.PrepareGrid(3, dims, left, right, 0);
+      const int last_rank = NumberOfProcessors - 1;
+      grid sub0, sub1, sub2;
+      sub0.SetProcessorNumber(0);
+      sub1.SetProcessorNumber(0);
+      sub2.SetProcessorNumber(0);
+      sub0.SetGridID(30);
+      sub1.SetGridID(31);
+      sub2.SetGridID(32);
+      sub0.PrepareGrid(3, dims, left, right, 0);
+      sub1.PrepareGrid(3, dims, left, right, 0);
+      sub2.PrepareGrid(3, dims, left, right, 0);
 
       if (MyProcessorNumber == 0) {
+        auto *p0 = MakeSampleSmartStar(3000, Real(9.0), FLOAT(0.05), POPIII, {}, {});
         auto *p1 =
             MakeSampleSmartStar(3001, Real(11.0), FLOAT(0.1), POPIII, {Real(1.25)}, {Real(0.1)});
-        src1.AddActiveParticle(p1);
-        delete p1;
-
         auto *p2 = MakeSampleSmartStar(3002, Real(22.0), FLOAT(0.2), BH,
                                        {Real(10.0), Real(20.0), Real(30.0), Real(40.0)},
                                        {Real(0.2), Real(0.3), Real(0.4), Real(0.5)});
-        src2.AddActiveParticle(p2);
+        sub0.AddActiveParticle(p0);
+        sub1.AddActiveParticle(p1);
+        sub2.AddActiveParticle(p2);
+        delete p0;
+        delete p1;
         delete p2;
       }
-      src1.SetNumberOfActiveParticles(1);
-      src2.SetNumberOfActiveParticles(1);
-      dst1.SetNumberOfActiveParticles(0);
-      dst2.SetNumberOfActiveParticles(0);
+      sub0.SetNumberOfActiveParticles(1);
+      sub1.SetNumberOfActiveParticles(1);
+      sub2.SetNumberOfActiveParticles(1);
 
-      // Part 3a: same grid_one (src1) sending to BOTH dst1 and dst2 (tests C2 item 2 fix)
-      CommunicationReceiveIndex = 0;
-      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst1, 1, false) == SUCCESS);
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst2, 1, false) == SUCCESS);
+      grid *subgrids[3] = {&sub0, &sub1, &sub2};
+      const int target_procs[3] = {0, 1, last_rank};
+      REQUIRE(table.migrate_standalone_grids(subgrids, target_procs, 3) == SUCCESS);
 
-      CommunicationDirection = COMMUNICATION_SEND;
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst1, 1, false) == SUCCESS);
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst2, 1, false) == SUCCESS);
-
-      REQUIRE(CommunicationReceiveHandler() == SUCCESS);
-      CommunicationBufferPurge();
-
-      if (MyProcessorNumber == 1) {
-        REQUIRE(dst1.ReturnNumberOfActiveParticles() == 1);
-        REQUIRE(dst1.ReturnActiveParticles().size() == 1);
-        REQUIRE(dst2.ReturnNumberOfActiveParticles() == 1);
-        REQUIRE(dst2.ReturnActiveParticles().size() == 1);
-        REQUIRE(dst1.ReturnActiveParticles()[0]->ReturnID() == 3001);
-        REQUIRE(dst2.ReturnActiveParticles()[0]->ReturnID() == 3001);
+      REQUIRE(sub0.ReturnNumberOfActiveParticles() == 1);
+      REQUIRE(sub1.ReturnNumberOfActiveParticles() == 1);
+      REQUIRE(sub2.ReturnNumberOfActiveParticles() == 1);
+      if (MyProcessorNumber == 0) {
+        REQUIRE(sub0.ReturnActiveParticles().size() == 1);
+        REQUIRE(sub1.ReturnActiveParticles().size() == 0);
+        if (last_rank != 0) {
+          REQUIRE(sub2.ReturnActiveParticles().size() == 0);
+        }
       }
-
-      // Part 3b: out-of-order receive forced via DependsOn (receive 0 waits for receive 1)
-      dst1.DeleteActiveParticles();
-      dst2.DeleteActiveParticles();
-      CommunicationReceiveIndex = 0;
-      CommunicationReceiveCurrentDependsOn = COMMUNICATION_NO_DEPENDENCE;
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst1, 1, false) == SUCCESS);
-      REQUIRE(src2.CommunicationSendActiveParticles(&dst2, 1, false) == SUCCESS);
       if (MyProcessorNumber == 1) {
-        // Force receive 0 (src1 -> dst1) to wait until receive 1 (src2 -> dst2) completes first!
-        enzo::mpi::ExchangeContext::global().set_receive_depends_on(0, 1);
-      }
-
-      CommunicationDirection = COMMUNICATION_SEND;
-      REQUIRE(src1.CommunicationSendActiveParticles(&dst1, 1, false) == SUCCESS);
-      REQUIRE(src2.CommunicationSendActiveParticles(&dst2, 1, false) == SUCCESS);
-
-      REQUIRE(CommunicationReceiveHandler() == SUCCESS);
-      CommunicationBufferPurge();
-
-      if (MyProcessorNumber == 1) {
-        REQUIRE(dst1.ReturnNumberOfActiveParticles() == 1);
-        REQUIRE(dst2.ReturnNumberOfActiveParticles() == 1);
-        auto *r1 = static_cast<ActiveParticleType_SmartStar *>(dst1.ReturnActiveParticles()[0]);
-        auto *r2 = static_cast<ActiveParticleType_SmartStar *>(dst2.ReturnActiveParticles()[0]);
+        REQUIRE(sub1.ReturnActiveParticles().size() == 1);
+        auto *r1 = static_cast<ActiveParticleType_SmartStar *>(sub1.ReturnActiveParticles()[0]);
         REQUIRE(r1->ReturnID() == 3001);
         REQUIRE(r1->AccretionRate.size() == 1);
+      }
+      if (MyProcessorNumber == last_rank) {
+        REQUIRE(sub2.ReturnActiveParticles().size() == 1);
+        auto *r2 = static_cast<ActiveParticleType_SmartStar *>(sub2.ReturnActiveParticles()[0]);
         REQUIRE(r2->ReturnID() == 3002);
         REQUIRE(r2->AccretionRate.size() == 4);
       }
@@ -590,6 +556,7 @@ void TestCommunicationSendActiveParticles() {
     MPI_Barrier(MPI_COMM_WORLD);
   }
 #endif
+  table.clear();
 }
 
 struct SmartStarArrayBridge : public ActiveParticleType_SmartStar {
@@ -1101,7 +1068,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
 #ifndef ENZO_NO_HDF5
   TestHDF5VectorHandlerRoundTrip();
 #endif
-  TestCommunicationSendActiveParticles();
+  TestRankActiveParticleGatherAndMigrate();
   TestStarAccreteCompactionAndSolarMass();
   TestUnalignedParticleAttributeHandler();
   TestMoveSubgridActiveParticles();

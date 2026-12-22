@@ -32,13 +32,18 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "ActiveParticle.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "particles/RankActiveParticleTable.h"
 
 // Function prototypes
 
 int Enzo_Dims_create(int nnodes, int ndims, int *dims);
 int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewProcessorNumber);
 int CommunicationSyncNumberOfParticles(grid *GridPointer[], int NumberOfGrids);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 #define USE_OLD_CPU_DISTRIBUTION
 
@@ -480,27 +485,29 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
 
   if (!ParallelRootGridIO) {
     const int old_np = OldGrid->ReturnNumberOfParticles();
+    Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
+    Real mass_inc = Real(1);
+    if (gridcounter > 0 && MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
+      OldGrid->ComputeRefinementFactorsFloat(SubGrids[0], ref_factors);
+      for (int d = 0; d < Rank; ++d) {
+        mass_inc *= ref_factors[d];
+      }
+    }
     if (old_np > 0 && gridcounter > 0) {
       if (MyProcessorNumber == OldGrid->ReturnProcessorNumber()) {
         OldGrid->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-        Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
-        OldGrid->ComputeRefinementFactorsFloat(SubGrids[0], ref_factors);
-        Real mass_inc = Real(1);
-        for (int d = 0; d < Rank; ++d) {
-          mass_inc *= ref_factors[d];
-        }
-
         const Real *sub_field = OldGrid->AccessBaryonField(OldGrid->ReturnNumberOfBaryonFields());
         if (sub_field == NULL) {
           ENZO_FAIL("CommunicationPartitionGrid: subgrid field not present.\n");
         }
         std::vector<int> p_to_sub(static_cast<std::size_t>(old_np), -1);
         std::vector<int> sub_cnt(static_cast<std::size_t>(gridcounter), 0);
+        const int clamped_rank = enzo::min(enzo::max(Rank, 0), MAX_DIMENSION);
         const int gd0 = OldGrid->GetGridDimension(0);
         const int gd1 = OldGrid->GetGridDimension(1);
         for (int pi = 0; pi < old_np; ++pi) {
-          int ci[3] = {0, 0, 0};
-          for (int d = 0; d < Rank; ++d) {
+          int ci[MAX_DIMENSION] = {0, 0, 0};
+          for (int d = 0; d < clamped_rank; ++d) {
             const FLOAT cw = OldGrid->GetCellWidthSafe(d);
             const FLOAT cle = OldGrid->GetGridLeftEdge(d) -
                               cw * static_cast<FLOAT>(OldGrid->GetGridStartIndex(d));
@@ -535,7 +542,7 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
           dst_g->GetParticleMassHost()[n] = OldGrid->GetParticleMassHost()[pi] * mass_inc;
           dst_g->GetParticleNumberHost()[n] = OldGrid->GetParticleNumberHost()[pi];
           dst_g->GetParticleTypeHost()[n] = OldGrid->GetParticleTypeHost()[pi];
-          for (int d = 0; d < Rank; ++d) {
+          for (int d = 0; d < clamped_rank; ++d) {
             dst_g->GetParticlePositionHost(d)[n] = OldGrid->GetParticlePositionHost(d)[pi];
             dst_g->GetParticleVelocityHost(d)[n] = OldGrid->GetParticleVelocityHost(d)[pi];
           }
@@ -546,8 +553,37 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
         }
         OldGrid->DeleteParticles();
         OldGrid->SetNumberOfParticles(0);
-        OldGrid->FreeBaryonFieldSlot(OldGrid->ReturnNumberOfBaryonFields());
       }
+    }
+    if (EnabledActiveParticlesCount > 0 && gridcounter > 0 &&
+        MyProcessorNumber == OldGrid->ReturnProcessorNumber() &&
+        OldGrid->ReturnNumberOfActiveParticles() > 0) {
+      auto &ap_list = OldGrid->ReturnActiveParticles();
+      for (int ai = 0; ai < ap_list.size(); ++ai) {
+        ActiveParticleType *ap = ap_list[ai];
+        if (ap == nullptr) {
+          continue;
+        }
+        for (int sg = 0; sg < gridcounter; ++sg) {
+          if (SubGrids[sg]->PointInGrid(ap->ReturnPosition())) {
+            ActiveParticleType *cl = ap->clone();
+            cl->AdjustMassByFactor(static_cast<double>(mass_inc));
+            cl->AssignCurrentGrid(SubGrids[sg]);
+            cl->SetGridID(SubGrids[sg]->GetGridID());
+            ActiveParticleList<ActiveParticleType> one(1);
+            one.copy_and_insert(*cl);
+            SubGrids[sg]->AddActiveParticles(one, 0, 1);
+            SubGrids[sg]->CorrectActiveParticleCounts();
+            SubGrids[sg]->ReallocateActiveParticleAcceleration();
+            delete cl;
+            break;
+          }
+        }
+      }
+      OldGrid->DeleteActiveParticles();
+    }
+    if (MyProcessorNumber == OldGrid->ReturnProcessorNumber() && gridcounter > 0) {
+      OldGrid->FreeBaryonFieldSlot(OldGrid->ReturnNumberOfBaryonFields());
     }
     CommunicationSyncNumberOfParticles(SubGrids, gridcounter);
   }
@@ -556,87 +592,115 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   if (LoadBalancing == 4)
     LoadBalanceHilbertCurve(SubGrids, gridcounter, PartitionProcessorNumbers);
 
-  delete[] SubGrids;
-
-  /* Distribute new grids amoung processors (and copy out fields). */
+  /* Distribute new grids among processors via 3-phase non-blocking CommunicationMoveGrid.
+     Note: SubGrids[0..gridcounter-1] is retained so SubGrids[m] aligns with
+     PartitionProcessorNumbers[m] while cyclic assignment preserves ThisGrid traversal order. */
 
   CommunicationBarrier();
-
-  gridcounter = 0;
-  ThisGrid = Grid;
 
   if (MyProcessorNumber == ROOT_PROCESSOR)
     enzo::print("Grid distribution\n");
 
-  for (k = 0; k < Layout[2]; k++)
-    for (j = 0; j < Layout[1]; j++)
-      for (i = 0; i < Layout[0]; i++) {
-        grid *NewGrid = ThisGrid->GridData;
-
-        /* Transfer from Old to New (which is still also on root processor) */
-
-        FLOAT Zero[] = {0, 0, 0};
-
-        if (ParallelRootGridIO == FALSE) {
-          if (MyProcessorNumber == ROOT_PROCESSOR)
-            NewGrid->AllocateGrids();
-
-          if (NewGrid->CopyZonesFromGrid(OldGrid, Zero) == FAIL) {
-            ENZO_FAIL("Error in grid->CopyZonesFromGrid.");
-          }
-
-        }  // ENDIF no PartitionNestedGrids
-
-        /* Set processor number of new grid.  Cyclic distribution. */
-
-        int NewProc = gridcounter % NumberOfProcessors;
-
-        if (NewGrid->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
-          ENZO_FAIL("Error in grid->ReturnGridInfo.");
+  std::vector<int> TargetProcs(static_cast<std::size_t>(gridcounter), ROOT_PROCESSOR);
+  if (PartitionProcessorNumbers != NULL) {
+    for (int m = 0; m < gridcounter; ++m) {
+      TargetProcs[static_cast<std::size_t>(m)] = PartitionProcessorNumbers[m];
+    }
+  } else {
+    int walk_ord = 0;
+    for (ThisGrid = Grid; ThisGrid != NULL && walk_ord < gridcounter;
+         ThisGrid = ThisGrid->NextGridThisLevel, ++walk_ord) {
+      for (int m = 0; m < gridcounter; ++m) {
+        if (SubGrids[m] == ThisGrid->GridData) {
+          TargetProcs[static_cast<std::size_t>(m)] = walk_ord % NumberOfProcessors;
+          break;
         }
+      }
+    }
+  }
 
-        if (PartitionProcessorNumbers != NULL)
-          NewProc = PartitionProcessorNumbers[gridcounter];
+  if (ParallelRootGridIO == FALSE) {
+    FLOAT Zero[] = {0, 0, 0};
+    for (int m = 0; m < gridcounter; ++m) {
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        SubGrids[m]->AllocateGrids();
+      }
+      if (SubGrids[m]->CopyZonesFromGrid(OldGrid, Zero) == FAIL) {
+        ENZO_FAIL("Error in grid->CopyZonesFromGrid.");
+      }
+      if (SubGrids[m]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
+        ENZO_FAIL("Error in grid->ReturnGridInfo.");
+      }
+    }
 
-    /* Move Grid from current processor to new Processor. */
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    for (int m = 0; m < gridcounter; ++m) {
+      SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
+    }
 
-#ifdef USE_OLD_CPU_DISTRIBUTION
-        if (!ParallelRootGridIO)
-          NewGrid->CommunicationMoveGrid(NewProc);
-        else
-          NewGrid->SetProcessorNumber(NewProc);
-#endif
+    CommunicationDirection = COMMUNICATION_SEND;
+    for (int m = 0; m < gridcounter; ++m) {
+      SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
+    }
 
-#ifdef USE_PERMUTED_CPU_DISTRIBUTION
-        if (!ParallelRootGridIO)
-          NewGrid->CommunicationMoveGrid(ProcMap);
-        else
-          NewGrid->SetProcessorNumber(ProcMap);
-#endif
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL) {
+        ENZO_FAIL("CommunicationReceiveHandler() error in CommunicationPartitionGrid.\n");
+      }
+    }
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
-    // TA introduced to be able to restart from large unigrid files
-    // but allow parallel rootgrid IO
+    if (EnabledActiveParticlesCount > 0 && NumberOfProcessors > 1) {
+      if (enzo::particles::RankActiveParticleTable::instance().migrate_standalone_grids(
+              SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
+        ENZO_FAIL("Error in RankActiveParticleTable::migrate_standalone_grids.\n");
+      }
+    }
+
+    for (int m = 0; m < gridcounter; ++m) {
+      SubGrids[m]->SetProcessorNumber(TargetProcs[static_cast<std::size_t>(m)]);
+      if (RandomForcing == 1) {
+        SubGrids[m]->RemoveForcingFromBaryonFields();
+      }
+    }
+  } else {
+    for (int m = 0; m < gridcounter; ++m) {
+      if (SubGrids[m]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge) == FAIL) {
+        ENZO_FAIL("Error in grid->ReturnGridInfo.");
+      }
 #ifdef USE_NEW_CPU_DISTRIBUTION
-        NewGrid->CommunicationMoveGrid(NewProc);
+      // Non-blocking 3-phase move when USE_NEW_CPU_DISTRIBUTION is enabled.
+      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+      SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
+      CommunicationDirection = COMMUNICATION_SEND;
+      SubGrids[m]->CommunicationMoveGrid(TargetProcs[static_cast<std::size_t>(m)]);
+      if (NumberOfProcessors > 1) {
+        CommunicationReceiveHandler();
+      }
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 #endif
+      SubGrids[m]->SetProcessorNumber(TargetProcs[static_cast<std::size_t>(m)]);
+    }
+  }
 
-        // some debug output
-        if (MyProcessorNumber == ROOT_PROCESSOR && debug1) {
-          enzo::print("Grid = {}, K J I: [{},{},{}] Proc = {}\n", gridcounter, k, j, i, NewProc);
+  if (MyProcessorNumber == ROOT_PROCESSOR && debug1) {
+    int gc = 0;
+    for (k = 0; k < Layout[2]; k++) {
+      for (j = 0; j < Layout[1]; j++) {
+        for (i = 0; i < Layout[0]; i++, ++gc) {
+          SubGrids[gc]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
+          const int NewProc = TargetProcs[static_cast<std::size_t>(gc)];
+          enzo::print("Grid = {}, K J I: [{},{},{}] Proc = {}\n", gc, k, j, i, NewProc);
           for (dim = 0; dim < Rank; dim++) {
             enzo::print("  {} ::  LeftEdge[{}] = {:8.4f}  RightEdge[{}] = {:8.4f}\n", NewProc, dim,
                         LeftEdge[dim], dim, RightEdge[dim]);
           }
         }
-
-        /* Detach ForcingFields from BaryonFields. */
-
-        if (RandomForcing == 1 && ParallelRootGridIO != 1)
-          NewGrid->RemoveForcingFromBaryonFields();  //AK
-
-        gridcounter++;
-        ThisGrid = ThisGrid->NextGridThisLevel;
       }
+    }
+  }
+
+  delete[] SubGrids;
 
   CommunicationBarrier();
 

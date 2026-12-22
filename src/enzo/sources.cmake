@@ -366,7 +366,6 @@ set(ENZO_CORE_SOURCES
     Grid_CommunicationMoveGrid1.C
     Grid_CommunicationMoveGrid2.C
     Grid_CommunicationReceiveRegion.C
-    Grid_CommunicationSendActiveParticles.C
     Grid_CommunicationSendParticles.C
     Grid_CommunicationSendRegion.C
     Grid_ComovingExpansionTerms.C
@@ -960,7 +959,6 @@ set(ENZO_CORE_SOURCES
     Grid_MHD_CID.C
     Grid_MHD_ProlongAllocate.C
     mhd_interpolate.F
-    Grid_MHD_SendOldFineGrids.C
     StochasticForcing_CommunicationBroadcastFlags.C
     StochasticForcing_CommunicationBroadcastSpectrum.C
     StochasticForcing_constructor.C

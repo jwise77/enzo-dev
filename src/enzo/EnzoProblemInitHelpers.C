@@ -17,6 +17,9 @@
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int level);
 void MHDCTSetupFieldLabels(void);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 
 void grid::ApplyFieldSchema(const enzo::init::FieldSchema &schema) {
   schema.apply_to_fields(FieldType, NumberOfBaryonFields);
@@ -364,15 +367,34 @@ void ClearLevelArray(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY]) {
 int ProjectHierarchyToParents(LevelHierarchyEntry *level_array[MAX_DEPTH_OF_HIERARCHY],
                               int max_level) {
   for (int level = max_level; level > 0; --level) {
-    LevelHierarchyEntry *temp = level_array[level];
-    while (temp != NULL) {
+    if (level_array[level] == NULL) {
+      continue;
+    }
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+    for (LevelHierarchyEntry *temp = level_array[level]; temp != NULL;
+         temp = temp->NextGridThisLevel) {
       if (temp->GridData->ProjectSolutionToParentGrid(
               *temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
-        enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid.\n");
+        enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid (POST_RECEIVE).\n");
         return FAIL;
       }
-      temp = temp->NextGridThisLevel;
     }
+    CommunicationDirection = COMMUNICATION_SEND;
+    for (LevelHierarchyEntry *temp = level_array[level]; temp != NULL;
+         temp = temp->NextGridThisLevel) {
+      if (temp->GridData->ProjectSolutionToParentGrid(
+              *temp->GridHierarchyEntry->ParentGrid->GridData) == FAIL) {
+        enzo::print(stderr, "Error in grid->ProjectSolutionToParentGrid (SEND).\n");
+        return FAIL;
+      }
+    }
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL) {
+        enzo::print(stderr, "Error in CommunicationReceiveHandler (ProjectHierarchyToParents).\n");
+        return FAIL;
+      }
+    }
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
   }
   return SUCCESS;
 }

@@ -653,9 +653,182 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
     dg->CorrectActiveParticleCounts();
     dg->ReallocateActiveParticleAcceleration();
   }
+
+  std::vector<int> lb_ap_counts(static_cast<std::size_t>(NumberOfGrids), 0);
+  for (int i = 0; i < NumberOfGrids; ++i) {
+    grid *g = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
+    if (g != nullptr && NewProcessorNumber[i] == MyProcessorNumber) {
+      lb_ap_counts[static_cast<std::size_t>(i)] = g->ReturnNumberOfActiveParticles();
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, lb_ap_counts.data(), NumberOfGrids, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  for (int i = 0; i < NumberOfGrids; ++i) {
+    grid *g = (GridHierarchyPointer[i] != nullptr) ? GridHierarchyPointer[i]->GridData : nullptr;
+    if (g != nullptr && NewProcessorNumber[i] != MyProcessorNumber) {
+      g->SetNumberOfActiveParticles(lb_ap_counts[static_cast<std::size_t>(i)]);
+    }
+  }
 #endif
 
   ++epoch_;
+  return SUCCESS;
+}
+
+int RankActiveParticleTable::migrate_standalone_grids(grid *const *Grids,
+                                                      const int *NewProcessorNumber,
+                                                      int NumberOfGrids) {
+  if (EnabledActiveParticlesCount <= 0 || NumberOfProcessors <= 1 || NumberOfGrids <= 0 ||
+      Grids == nullptr || NewProcessorNumber == nullptr) {
+    return SUCCESS;
+  }
+
+  std::map<int, std::vector<char>> peer_sends;
+  for (int i = 0; i < NumberOfGrids; ++i) {
+    grid *g = Grids[i];
+    if (g == nullptr) {
+      continue;
+    }
+    const int old_p = g->ReturnProcessorNumber();
+    const int new_p = NewProcessorNumber[i];
+    if (old_p == new_p) {
+      continue;
+    }
+    if (old_p == MyProcessorNumber && new_p != MyProcessorNumber) {
+      auto &ap_list = g->ReturnActiveParticles();
+      for (int k = 0; k < ap_list.size(); ++k) {
+        ActiveParticleType *ap = ap_list[k];
+        if (ap != nullptr) {
+          append_serialized_ap(ap->GetEnabledParticleID(), static_cast<std::int32_t>(i),
+                               ap->ReturnLevel(), ap->ReturnID(), ap, peer_sends[new_p]);
+        }
+      }
+      g->DeleteActiveParticles();
+    } else if (old_p != MyProcessorNumber && new_p == MyProcessorNumber) {
+      g->DeleteActiveParticles();
+    }
+  }
+
+#ifdef USE_MPI
+  std::unordered_set<grid *> touched_dst_grids;
+  enzo::mpi::SparseExchangeNBX<char>(
+      peer_sends, enzo::mpi::Tag::kShareActiveParticlesNbx, MPI_COMM_WORLD,
+      [&](int /*src_rank*/, const char *bytes, std::size_t nbytes) {
+        unpack_ap_wire_stream(bytes, nbytes,
+                              [&](const WireFrameHeaderPOD &hdr, ActiveParticleType *ap) {
+                                if (hdr.dst_index >= 0 && hdr.dst_index < NumberOfGrids &&
+                                    NewProcessorNumber[hdr.dst_index] == MyProcessorNumber &&
+                                    Grids[hdr.dst_index] != nullptr) {
+                                  grid *dst_g = Grids[hdr.dst_index];
+                                  ap->AssignCurrentGrid(dst_g);
+                                  ap->SetGridID(dst_g->GetGridID());
+                                  ActiveParticleList<ActiveParticleType> one(1);
+                                  one.copy_and_insert(*ap);
+                                  dst_g->AddActiveParticles(one, 0, 1);
+                                  touched_dst_grids.insert(dst_g);
+                                }
+                              });
+      });
+  for (grid *dg : touched_dst_grids) {
+    dg->CorrectActiveParticleCounts();
+    dg->ReallocateActiveParticleAcceleration();
+  }
+
+  std::vector<int> part_ap_counts(static_cast<std::size_t>(NumberOfGrids), 0);
+  for (int i = 0; i < NumberOfGrids; ++i) {
+    if (Grids[i] != nullptr && NewProcessorNumber[i] == MyProcessorNumber) {
+      part_ap_counts[static_cast<std::size_t>(i)] = Grids[i]->ReturnNumberOfActiveParticles();
+    }
+  }
+  MPI_Allreduce(MPI_IN_PLACE, part_ap_counts.data(), NumberOfGrids, MPI_INT, MPI_SUM,
+                MPI_COMM_WORLD);
+  for (int i = 0; i < NumberOfGrids; ++i) {
+    if (Grids[i] != nullptr && NewProcessorNumber[i] != MyProcessorNumber) {
+      Grids[i]->SetNumberOfActiveParticles(part_ap_counts[static_cast<std::size_t>(i)]);
+    }
+  }
+#endif
+
+  ++epoch_;
+  return SUCCESS;
+}
+
+int RankActiveParticleTable::gather_grids_to_target(grid *const *OldGrids, int NumberOfOldGrids,
+                                                    grid *NewGrid, int NewProc) {
+  if (EnabledActiveParticlesCount <= 0 || NumberOfOldGrids <= 0 || OldGrids == nullptr ||
+      NewGrid == nullptr) {
+    return SUCCESS;
+  }
+
+  std::map<int, std::vector<char>> peer_sends;
+  bool touched_local_target = false;
+  for (int i = 0; i < NumberOfOldGrids; ++i) {
+    grid *og = OldGrids[i];
+    if (og == nullptr || og->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    auto &ap_list = og->ReturnActiveParticles();
+    const int nap = ap_list.size();
+    if (nap <= 0) {
+      continue;
+    }
+    if (NewProc == MyProcessorNumber) {
+      ActiveParticleList<ActiveParticleType> cloned(nap);
+      for (int k = 0; k < nap; ++k) {
+        if (ap_list[k] != nullptr) {
+          cloned.copy_and_insert(*ap_list[k]);
+          cloned[cloned.size() - 1]->AssignCurrentGrid(NewGrid);
+          cloned[cloned.size() - 1]->SetGridID(NewGrid->GetGridID());
+        }
+      }
+      if (cloned.size() > 0) {
+        NewGrid->AddActiveParticles(cloned, 0, cloned.size());
+        touched_local_target = true;
+      }
+    } else if (NewProc >= 0 && NewProc < NumberOfProcessors) {
+      for (int k = 0; k < nap; ++k) {
+        ActiveParticleType *ap = ap_list[k];
+        if (ap != nullptr) {
+          append_serialized_ap(ap->GetEnabledParticleID(), static_cast<std::int32_t>(i),
+                               ap->ReturnLevel(), ap->ReturnID(), ap, peer_sends[NewProc]);
+        }
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBX<char>(
+        peer_sends, enzo::mpi::Tag::kShareActiveParticlesNbx, MPI_COMM_WORLD,
+        [&](int /*src_rank*/, const char *bytes, std::size_t nbytes) {
+          if (MyProcessorNumber != NewProc) {
+            return;
+          }
+          unpack_ap_wire_stream(bytes, nbytes,
+                                [&](const WireFrameHeaderPOD & /*hdr*/, ActiveParticleType *ap) {
+                                  ap->AssignCurrentGrid(NewGrid);
+                                  ap->SetGridID(NewGrid->GetGridID());
+                                  ActiveParticleList<ActiveParticleType> one(1);
+                                  one.copy_and_insert(*ap);
+                                  NewGrid->AddActiveParticles(one, 0, 1);
+                                  touched_local_target = true;
+                                });
+        });
+  }
+#endif
+
+  if (touched_local_target && MyProcessorNumber == NewProc) {
+    NewGrid->CorrectActiveParticleCounts();
+    NewGrid->ReallocateActiveParticleAcceleration();
+  }
+  int new_nap = (MyProcessorNumber == NewProc) ? NewGrid->ReturnNumberOfActiveParticles() : 0;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Bcast(&new_nap, 1, MPI_INT, NewProc, MPI_COMM_WORLD);
+  }
+#endif
+  if (MyProcessorNumber != NewProc) {
+    NewGrid->SetNumberOfActiveParticles(new_nap);
+  }
   return SUCCESS;
 }
 

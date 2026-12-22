@@ -4,15 +4,17 @@
 #include <string.h>
 #include <math.h>
 #include <unistd.h>
+#include <algorithm>
+#include <vector>
 #include "h5utilities.h"
 
+#include "mpi/EnzoMpiFOF.h"
 #include "allvars.h"
 #include "proto.h"
 
 void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
              char *parttypes_fname, char *partids_fname, char *subprop_fname, char *prop_fname,
              char *sparticles_fname5, char *scataloguetxt) {
-  MPI_Status status;
   FILE *fd = NULL, *fdpart = NULL, *fdlen = NULL, *fdoffset = NULL, *fdparent = NULL,
        *fdtypes = NULL, *fdids = NULL;
   FILE *fdsubcenter = NULL, *fdsubmtot = NULL, *fdsubmgas = NULL, *fdsubmstars = NULL,
@@ -26,19 +28,17 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
   char bufcenter[500], bufmtot[500], bufmgas[500], bufmstars[500], bufsfr[500], bufmcloud[500],
       commandprop[5000];
   int i, k, dim, gr, task, head = 0, len = 0, nsubs = 0, offset, start = 0, NSubGroupsAll = 0;
-  int parent, ntot, _idx;
+  int ntot, _idx;
   char ctype;
   float cm[3], cmv[3], AM[3], mtot, mgas, mstars, sfr, mcloud, redshift, spin, vrms;
   float mvir, rvir;
   float corner[3];
-  struct particle_data *Pbuf = NULL, *partbuf = NULL;
-  int *sublen = NULL, *suboffset = NULL, *bufsublen = NULL, *bufsuboffset = NULL;
-  int *fsuboffset = NULL, *fbufsuboffset = NULL;
+  struct particle_data *Pbuf = NULL;
+  int *sublen = NULL, *suboffset = NULL;
 
   char halo_name[200];
   PINT *TempPINT;
   double *temp;
-  float *msub = NULL, *bufmsub = NULL;
 
   hid_t file_id = -1, dset_id, dspace_id, group_id;
   hsize_t hdims[2];
@@ -274,21 +274,23 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
   }
 
   for (gr = NgroupsAll - 1; gr >= 0;) {
-    for (task = 0; task < NTask && (gr - task) >= 0; task++) {
+    const int batch_tasks = std::min(NTask, gr + 1);
+    std::vector<int> batch_lens(static_cast<std::size_t>(batch_tasks), 0);
+    for (task = 0; task < batch_tasks; task++) {
+      batch_lens[static_cast<std::size_t>(task)] = GroupDatAll[gr - task].Len;
       if (ThisTask == task) {
         head = GroupDatAll[gr - task].Tag;
         len = GroupDatAll[gr - task].Len;
-        sublen = static_cast<int *>(mymalloc(len / DesLinkNgb * sizeof(int)));
-        suboffset = static_cast<int *>(mymalloc(len / DesLinkNgb * sizeof(int)));
-        fsuboffset = static_cast<int *>(mymalloc(len / DesLinkNgb * sizeof(int)));
-        msub = static_cast<float *>(mymalloc(len / DesLinkNgb * sizeof(float)));
+        const int max_subs = std::max(1, len / DesLinkNgb);
+        sublen = static_cast<int *>(mymalloc(max_subs * sizeof(int)));
+        suboffset = static_cast<int *>(mymalloc(max_subs * sizeof(int)));
         Pbuf = static_cast<struct particle_data *>(mymalloc(sizeof(struct particle_data) * len));
       }
       get_particles(task, head, len, Pbuf);
     }
 
-    if ((gr - ThisTask) >= 0) /* ok, this process got a group */
-    {
+    nsubs = 0;
+    if (ThisTask < batch_tasks) {
       len = GroupDatAll[gr - ThisTask].Len;
 
       for (k = 0; k < 3; k++)
@@ -305,172 +307,44 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           Pbuf[i].Pos[k] = periodic_wrap(Pbuf[i].Pos[k] + corner[k]);
     }
 
-    for (task = 0; task < NTask && (gr - task) >= 0; task++) {
-      parent = NgroupsAll - (gr - task) - 1;
-      if (ThisTask == 0) {
-        if (task == 0) {
-          for (i = 0; i < nsubs; i++) {
-            get_properties(Pbuf + suboffset[i], sublen[i], cm, &mtot, &mgas, &mstars, &sfr, &mcloud,
-                           1, &cmv[0], &mvir, &rvir, AM, &vrms, &spin);
-            msub[i] = mtot;
-            fwrite(cm, sizeof(float), 3, fdsubcenter);
-            fwrite(&mtot, sizeof(float), 1, fdsubmtot);
-            fwrite(&mgas, sizeof(float), 1, fdsubmgas);
-            fwrite(&mstars, sizeof(float), 1, fdsubmstars);
-            fwrite(&sfr, sizeof(float), 1, fdsubsfr);
-            fwrite(&mcloud, sizeof(float), 1, fdsubmcloud);
+    enzo::mpi::fof::gather_subfind_batch_root(
+        batch_tasks, ThisTask, nsubs, sublen, suboffset, Pbuf, batch_lens.data(),
+        [&](int task_idx, int grp_nsubs, int *grp_sublen, int *grp_suboffset,
+            struct particle_data *grp_pbuf, int grp_len) {
+          std::vector<int> local_fsuboffset(static_cast<std::size_t>(std::max(0, grp_nsubs)), 0);
+          std::vector<int> global_suboffset(static_cast<std::size_t>(std::max(0, grp_nsubs)), 0);
+          std::vector<float> grp_msub(static_cast<std::size_t>(std::max(0, grp_nsubs)), 0.0f);
 
-            /* Write to ASCII halo catalog */
-
-            enzo::print(fdtxt,
-                        "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} "
-                        "{:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n",
-                        cm[0], cm[1], cm[2], i, parent, bufsuboffset[i], bufsublen[i], mtot, mstars,
-                        cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
-          }
-
-          for (i = 0; i < nsubs; i++) {
-            fsuboffset[i] = suboffset[i];
-            suboffset[i] += start;
-          }
-          start += GroupDatAll[gr - task].Len;
-
-          len = GroupDatAll[gr - task].Len;
-          temp = (double *)malloc(3 * len * sizeof(double));
-          TempPINT = (PINT *)malloc(len * sizeof(PINT));
-          _idx = 0;
-          for (dim = 0; dim < 3; dim++)
-            for (i = 0; i < len; i++, _idx++)
-              temp[_idx] = Pbuf[i].Pos[dim] / BoxSize;
-          for (i = 0; i < len; i++)
-            TempPINT[i] = Pbuf[i].PartID;
-
-          get_properties(Pbuf, GroupDatAll[gr - task].Len, cm, &mtot, &mgas, &mstars, &sfr, &mcloud,
-                         1, &cmv[0], &mvir, &rvir, AM, &vrms, &spin);
-          fwrite(cm, sizeof(float), 3, fdcenter);
-          fwrite(&mtot, sizeof(float), 1, fdmtot);
-          fwrite(&mgas, sizeof(float), 1, fdmgas);
-          fwrite(&mstars, sizeof(float), 1, fdmstars);
-          fwrite(&sfr, sizeof(float), 1, fdsfr);
-          fwrite(&mcloud, sizeof(float), 1, fdmcloud);
-
-          /* Write to HDF5 particle list */
-
-          enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
-          group_id = H5Gcreate(file_id, halo_name, 0);
-          writeScalarAttribute(group_id, H5T_NATIVE_INT, "NumberOfSubhalos", &nsubs);
-          writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
-          writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Stellar Mass", &mstars);
-          writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Spin parameter", &spin);
-          writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Velocity dispersion", &vrms);
-          writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Center of mass", cm);
-          writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
-          writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
-
-          if (nsubs > 0) {
-            hdims[0] = (hsize_t)nsubs;
-            hdims[1] = 1;
-            dspace_id = H5Screate_simple(1, hdims, NULL);
-            dset_id = H5Dcreate(group_id, "Subhalo Mass", H5T_NATIVE_FLOAT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)msub);
-            H5Sclose(dspace_id);
-            H5Dclose(dset_id);
-
-            dspace_id = H5Screate_simple(1, hdims, NULL);
-            dset_id = H5Dcreate(group_id, "Subhalo Size", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)bufsublen);
-            H5Sclose(dspace_id);
-            H5Dclose(dset_id);
-
-            dspace_id = H5Screate_simple(1, hdims, NULL);
-            dset_id = H5Dcreate(group_id, "Subhalo Offset", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fbufsuboffset);
-            H5Sclose(dspace_id);
-            H5Dclose(dset_id);
-
-          }  // ENDIF nsubs>0
-
-          hdims[0] = 3;
-          hdims[1] = (hsize_t)len;
-          dspace_id = H5Screate_simple(2, hdims, NULL);
-          dset_id =
-              H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id, H5P_DEFAULT);
-          H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
-          H5Sclose(dspace_id);
-          H5Dclose(dset_id);
-
-          hdims[0] = (hsize_t)len;
-          hdims[1] = 1;
-          dspace_id = H5Screate_simple(1, hdims, NULL);
-          dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
-                              H5P_DEFAULT);
-          H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                   (void *)TempPINT);
-          H5Sclose(dspace_id);
-          H5Dclose(dset_id);
-
-          H5Gclose(group_id);
-
-          free(temp);
-          free(TempPINT);
-
-          /* END HDF5 writing */
-
-          fwrite(sublen, sizeof(int), nsubs, fdlen);
-          fwrite(suboffset, sizeof(int), nsubs, fdoffset);
-          for (i = 0, parent = NgroupsAll - (gr - task); i < nsubs; i++)
-            fwrite(&parent, sizeof(int), 1, fdparent);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++)
-            fwrite(&Pbuf[i].Pos[0], sizeof(double), 3, fdpart);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++)
-            fwrite(&Pbuf[i].PartID, sizeof(PINT), 1, fdids);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++) {
-            ctype = Pbuf[i].Type;
-            fwrite(&ctype, sizeof(char), 1, fdtypes);
-          }
-
-          fwrite(&nsubs, sizeof(int), 1, fd);
-
-          NSubGroupsAll += nsubs;
-        } else {
-          MPI_Recv(&nsubs, 1, MPI_INT, task, task, MPI_COMM_WORLD, &status);
-          if (nsubs) {
-            bufmsub = static_cast<float *>(mymalloc(nsubs * sizeof(float)));
-            bufsublen = static_cast<int *>(mymalloc(nsubs * sizeof(int)));
-            bufsuboffset = static_cast<int *>(mymalloc(nsubs * sizeof(int)));
-            fbufsuboffset = static_cast<int *>(mymalloc(nsubs * sizeof(int)));
-            MPI_Recv(bufsublen, nsubs, MPI_INT, task, task, MPI_COMM_WORLD, &status);
-            MPI_Recv(bufsuboffset, nsubs, MPI_INT, task, task, MPI_COMM_WORLD, &status);
-            for (i = 0; i < nsubs; i++) {
-              fbufsuboffset[i] = bufsuboffset[i];
-              bufsuboffset[i] += start;
+          if (grp_nsubs > 0) {
+            for (i = 0; i < grp_nsubs; i++) {
+              local_fsuboffset[static_cast<std::size_t>(i)] = grp_suboffset[i];
+              global_suboffset[static_cast<std::size_t>(i)] = grp_suboffset[i] + start;
             }
-            fwrite(bufsublen, sizeof(int), nsubs, fdlen);
-            fwrite(bufsuboffset, sizeof(int), nsubs, fdoffset);
+            fwrite(grp_sublen, sizeof(int), grp_nsubs, fdlen);
+            fwrite(global_suboffset.data(), sizeof(int), grp_nsubs, fdoffset);
           }
 
-          for (i = 0, parent = NgroupsAll - (gr - task); i < nsubs; i++)
-            fwrite(&parent, sizeof(int), 1, fdparent);
+          const int bin_parent = NgroupsAll - (gr - task_idx);
+          for (i = 0; i < grp_nsubs; i++)
+            fwrite(&bin_parent, sizeof(int), 1, fdparent);
 
-          partbuf = static_cast<struct particle_data *>(
-              mymalloc(sizeof(struct particle_data) * GroupDatAll[gr - task].Len));
-          MPI_Recv(partbuf, GroupDatAll[gr - task].Len * sizeof(struct particle_data), MPI_BYTE,
-                   task, task, MPI_COMM_WORLD, &status);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++)
-            fwrite(&partbuf[i].Pos[0], sizeof(double), 3, fdpart);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++)
-            fwrite(&partbuf[i].PartID, sizeof(PINT), 1, fdids);
-          for (i = 0; i < GroupDatAll[gr - task].Len; i++) {
-            ctype = partbuf[i].Type;
+          for (i = 0; i < grp_len; i++)
+            fwrite(&grp_pbuf[i].Pos[0], sizeof(double), 3, fdpart);
+          for (i = 0; i < grp_len; i++)
+            fwrite(&grp_pbuf[i].PartID, sizeof(PINT), 1, fdids);
+          for (i = 0; i < grp_len; i++) {
+            ctype = grp_pbuf[i].Type;
             fwrite(&ctype, sizeof(char), 1, fdtypes);
           }
 
-          fwrite(&nsubs, sizeof(int), 1, fd);
+          fwrite(&grp_nsubs, sizeof(int), 1, fd);
 
-          for (i = 0; i < nsubs; i++) {
-            get_properties(partbuf + bufsuboffset[i] - start, bufsublen[i], cm, &mtot, &mgas,
-                           &mstars, &sfr, &mcloud, 1, cmv, &mvir, &rvir, AM, &vrms, &spin);
-            bufmsub[i] = mtot;
+          const int txt_parent = NgroupsAll - (gr - task_idx) - 1;
+          for (i = 0; i < grp_nsubs; i++) {
+            get_properties(grp_pbuf + local_fsuboffset[static_cast<std::size_t>(i)], grp_sublen[i],
+                           cm, &mtot, &mgas, &mstars, &sfr, &mcloud, 1, cmv, &mvir, &rvir, AM,
+                           &vrms, &spin);
+            grp_msub[static_cast<std::size_t>(i)] = mtot;
             fwrite(cm, sizeof(float), 3, fdsubcenter);
             fwrite(&mtot, sizeof(float), 1, fdsubmtot);
             fwrite(&mgas, sizeof(float), 1, fdsubmgas);
@@ -478,17 +352,16 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
             fwrite(&sfr, sizeof(float), 1, fdsubsfr);
             fwrite(&mcloud, sizeof(float), 1, fdsubmcloud);
 
-            /* Write to ASCII halo catalog */
-
             enzo::print(fdtxt,
                         "{:12.6g} {:12.6g} {:12.6g} {:12d} {:12d} {:12d} {:12d} {:12.6g} {:12.6g} "
                         "{:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g} {:12.6g}\n",
-                        cm[0], cm[1], cm[2], i, parent, bufsuboffset[i], bufsublen[i], mtot, mstars,
+                        cm[0], cm[1], cm[2], i, txt_parent,
+                        global_suboffset[static_cast<std::size_t>(i)], grp_sublen[i], mtot, mstars,
                         cmv[0], cmv[1], cmv[2], vrms, AM[0], AM[1], AM[2], spin);
           }
 
-          get_properties(partbuf, GroupDatAll[gr - task].Len, cm, &mtot, &mgas, &mstars, &sfr,
-                         &mcloud, 1, cmv, &mvir, &rvir, AM, &vrms, &spin);
+          get_properties(grp_pbuf, grp_len, cm, &mtot, &mgas, &mstars, &sfr, &mcloud, 1, cmv, &mvir,
+                         &rvir, AM, &vrms, &spin);
           fwrite(cm, sizeof(float), 3, fdcenter);
           fwrite(&mtot, sizeof(float), 1, fdmtot);
           fwrite(&mgas, sizeof(float), 1, fdmgas);
@@ -496,22 +369,18 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           fwrite(&sfr, sizeof(float), 1, fdsfr);
           fwrite(&mcloud, sizeof(float), 1, fdmcloud);
 
-          /* Write to HDF5 particle list */
-
-          len = GroupDatAll[gr - task].Len;
-          parent = NgroupsAll - (gr - task) - 1;
-          temp = (double *)malloc(3 * len * sizeof(double));
-          TempPINT = (PINT *)malloc(len * sizeof(PINT));
+          temp = static_cast<double *>(malloc(3 * grp_len * sizeof(double)));
+          TempPINT = static_cast<PINT *>(malloc(grp_len * sizeof(PINT)));
           _idx = 0;
           for (dim = 0; dim < 3; dim++)
-            for (i = 0; i < len; i++, _idx++)
-              temp[_idx] = Pbuf[i].Pos[dim] / BoxSize;
-          for (i = 0; i < len; i++)
-            TempPINT[i] = Pbuf[i].PartID;
+            for (i = 0; i < grp_len; i++, _idx++)
+              temp[_idx] = grp_pbuf[i].Pos[dim] / BoxSize;
+          for (i = 0; i < grp_len; i++)
+            TempPINT[i] = grp_pbuf[i].PartID;
 
-          enzo::format_to_buf(halo_name, "Halo{:08d}", parent);
+          enzo::format_to_buf(halo_name, "Halo{:08d}", txt_parent);
           group_id = H5Gcreate(file_id, halo_name, 0);
-          writeScalarAttribute(group_id, H5T_NATIVE_INT, "NumberOfSubhalos", &nsubs);
+          writeScalarAttribute(group_id, H5T_NATIVE_INT, "NumberOfSubhalos", &grp_nsubs);
           writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Total Mass", &mtot);
           writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Stellar Mass", &mstars);
           writeScalarAttribute(group_id, H5T_NATIVE_FLOAT, "Spin parameter", &spin);
@@ -520,45 +389,48 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Mean velocity [km/s]", cmv);
           writeArrayAttribute(group_id, H5T_NATIVE_FLOAT, 3, "Angular momentum [Mpc * km/s]", AM);
 
-          if (nsubs > 0) {
-            hdims[0] = (hsize_t)nsubs;
+          if (grp_nsubs > 0) {
+            hdims[0] = static_cast<hsize_t>(grp_nsubs);
             hdims[1] = 1;
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Mass", H5T_NATIVE_FLOAT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)bufmsub);
+            H5Dwrite(dset_id, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     static_cast<void *>(grp_msub.data()));
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Size", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)bufsublen);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     static_cast<void *>(grp_sublen));
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
 
             dspace_id = H5Screate_simple(1, hdims, NULL);
             dset_id = H5Dcreate(group_id, "Subhalo Offset", H5T_NATIVE_INT, dspace_id, H5P_DEFAULT);
-            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)fbufsuboffset);
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                     static_cast<void *>(local_fsuboffset.data()));
             H5Sclose(dspace_id);
             H5Dclose(dset_id);
-
-          }  // ENDIF nsubs>0
+          }
 
           hdims[0] = 3;
-          hdims[1] = (hsize_t)len;
+          hdims[1] = static_cast<hsize_t>(grp_len);
           dspace_id = H5Screate_simple(2, hdims, NULL);
           dset_id =
               H5Dcreate(group_id, "Particle Position", H5T_NATIVE_DOUBLE, dspace_id, H5P_DEFAULT);
-          H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT, (void *)temp);
+          H5Dwrite(dset_id, H5T_NATIVE_DOUBLE, H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                   static_cast<void *>(temp));
           H5Sclose(dspace_id);
           H5Dclose(dset_id);
 
-          hdims[0] = (hsize_t)len;
+          hdims[0] = static_cast<hsize_t>(grp_len);
           hdims[1] = 1;
           dspace_id = H5Screate_simple(1, hdims, NULL);
           dset_id = H5Dcreate(group_id, "Particle ID", enzo::hdf5_mem_type<PINT>(), dspace_id,
                               H5P_DEFAULT);
           H5Dwrite(dset_id, enzo::hdf5_mem_type<PINT>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
-                   (void *)TempPINT);
+                   static_cast<void *>(TempPINT));
           H5Sclose(dspace_id);
           H5Dclose(dset_id);
 
@@ -567,45 +439,20 @@ void subfind(char *particles_fname, char *catalogue_fname, char *subhalo_fname,
           free(temp);
           free(TempPINT);
 
-          /* END HDF5 writing */
+          start += grp_len;
+          NSubGroupsAll += grp_nsubs;
+        });
 
-          start += GroupDatAll[gr - task].Len;
-
-          if (nsubs) {
-            free(bufmsub);
-            free(bufsuboffset);
-            free(fbufsuboffset);
-            free(bufsublen);
-          }
-          free(partbuf);
-
-          NSubGroupsAll += nsubs;
-        }
-      }  // ENDIF ThisTask==0
-      else {
-        if (task == ThisTask) {
-          MPI_Ssend(&nsubs, 1, MPI_INT, 0, ThisTask, MPI_COMM_WORLD);
-          if (nsubs) {
-            MPI_Ssend(sublen, nsubs, MPI_INT, 0, ThisTask, MPI_COMM_WORLD);
-            MPI_Ssend(suboffset, nsubs, MPI_INT, 0, ThisTask, MPI_COMM_WORLD);
-          }
-          MPI_Ssend(Pbuf, GroupDatAll[gr - task].Len * sizeof(struct particle_data), MPI_BYTE, 0,
-                    ThisTask, MPI_COMM_WORLD);
-        }
-      }
+    if (ThisTask < batch_tasks) {
+      free(Pbuf);
+      Pbuf = NULL;
+      free(suboffset);
+      suboffset = NULL;
+      free(sublen);
+      sublen = NULL;
     }
 
-    for (task = 0; task < NTask && (gr - task) >= 0; task++) {
-      if (ThisTask == task) {
-        free(Pbuf);
-        free(suboffset);
-        free(fsuboffset);
-        free(sublen);
-        free(msub);
-      }
-    }
-
-    gr -= task;
+    gr -= batch_tasks;
   }
 
   if (ThisTask == 0) {

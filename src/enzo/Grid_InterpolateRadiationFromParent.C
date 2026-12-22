@@ -27,6 +27,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "mpi/EnzoMpiExchange.h"
 
 /* function prototypes */
 
@@ -61,10 +62,22 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field) {
   if (ProcessorNumber != MyProcessorNumber && ParentGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  if (MyProcessorNumber == ProcessorNumber) {
+  if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+      (ProcessorNumber == ParentGrid->ProcessorNumber || MyProcessorNumber != ProcessorNumber)) {
+    return SUCCESS;
+  }
+  if (CommunicationDirection == COMMUNICATION_SEND &&
+      ProcessorNumber != ParentGrid->ProcessorNumber &&
+      MyProcessorNumber != ParentGrid->ProcessorNumber) {
+    return SUCCESS;
+  }
+
+  if (MyProcessorNumber == ProcessorNumber &&
+      CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
-  if (MyProcessorNumber == ParentGrid->ProcessorNumber) {
+  if (MyProcessorNumber == ParentGrid->ProcessorNumber &&
+      CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     ParentGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   }
 
@@ -185,8 +198,26 @@ int grid::InterpolateRadiationFromParent(grid *ParentGrid, int Field) {
      the grid. */
 
   if (ProcessorNumber != ParentGrid->ProcessorNumber) {
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+      if (MyProcessorNumber == ProcessorNumber) {
+#ifdef USE_MPI
+        grid *self = this;
+        enzo::mpi::stage_grid_receive(
+            self, ParentGrid, 29, /*parallel_safe=*/false, /*g2_readonly=*/false,
+            [self, ParentGrid, Field](fluxes **[], int[], TopGridData *) -> int {
+              return self->InterpolateRadiationFromParent(ParentGrid, Field);
+            });
+#endif
+        ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, FieldNum, NEW_ONLY,
+                                            ParentStartIndex, ParentTempDim);
+      }
+      return SUCCESS;
+    }
     ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, FieldNum, NEW_ONLY,
                                         ParentStartIndex, ParentTempDim);
+    if (CommunicationDirection == COMMUNICATION_SEND) {
+      return SUCCESS;
+    }
     for (dim = 0; dim < GridRank; dim++) {
       ParentDim[dim] = ParentTempDim[dim];
       ParentStartIndex[dim] = 0;

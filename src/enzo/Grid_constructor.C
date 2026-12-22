@@ -256,7 +256,11 @@ grid::grid() {
     OldMagneticField[i] = NULL;
     OldElectricField[i] = NULL;
     MHDParentTemp[i] = NULL;
+    MHDChildTemp[i] = NULL;
+    MHDProlongOffset[i] = 0;
+    MHDProlongTempDim[i] = 1;
   }
+  MHDProlongActive = false;
   MHDCT_temp_conserved_energy = NULL;
   dtParent = -1;
 

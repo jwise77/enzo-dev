@@ -132,6 +132,14 @@ grid::~grid() {
 */
 
   // MHD stuff (unconditionally release slabs/slots even if UseMHDCT was toggled off)
+  for (i = 0; i < 3; i++) {
+    delete[] MHDParentTemp[i];
+    MHDParentTemp[i] = NULL;
+    delete[] MHDChildTemp[i];
+    MHDChildTemp[i] = NULL;
+  }
+  MHDProlongActive = false;
+  this->MHD_ProlongFree();
   this->ReleaseMHDSlab();
   this->ReleaseOldMHDSlab();
   delete[] MHDCT_temp_conserved_energy;

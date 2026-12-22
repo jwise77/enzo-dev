@@ -37,6 +37,9 @@
 
 int CopyOverlappingZones(grid *CurrentGrid, TopGridData *MetaData,
                          LevelHierarchyEntry *LevelArray[], int level);
+int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
+                                int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
+                                TopGridData *MetaData = NULL);
 void WriteListOfFloats(FILE *fptr, int N, FLOAT floats[]);
 void my_exit(int status);
 
@@ -161,12 +164,25 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
         my_exit(EXIT_FAILURE);
       }
 
-    /* Copy zones from other grids on this level. */
+    /* Copy zones from other grids on this level via 3-phase non-blocking ExchangeContext. */
 
+    CommunicationDirection = COMMUNICATION_POST_RECEIVE;
     if (CopyOverlappingZones(Grids[level], &MetaData, LevelArray, level) == FAIL) {
-      enzo::print(stderr, "Error in CopyOverlappingZones.\n");
+      enzo::print(stderr, "Error in CopyOverlappingZones (POST_RECEIVE).\n");
       my_exit(EXIT_FAILURE);
     }
+    CommunicationDirection = COMMUNICATION_SEND;
+    if (CopyOverlappingZones(Grids[level], &MetaData, LevelArray, level) == FAIL) {
+      enzo::print(stderr, "Error in CopyOverlappingZones (SEND).\n");
+      my_exit(EXIT_FAILURE);
+    }
+    if (NumberOfProcessors > 1) {
+      if (CommunicationReceiveHandler() == FAIL) {
+        enzo::print(stderr, "Error in CommunicationReceiveHandler (ExtractSection).\n");
+        my_exit(EXIT_FAILURE);
+      }
+    }
+    CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
 
     /* Set boundary values for the top grid (only for the top level and then
        only if it is the entire level). */

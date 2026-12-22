@@ -31,6 +31,11 @@
 #include "fortran.def"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "mpi/EnzoMpiExchange.h"
+
+extern "C" void FORTRAN_NAME(copy3d)(Real *source, Real *dest, int *sdim1, int *sdim2, int *sdim3,
+                                     int *ddim1, int *ddim2, int *ddim3, int *sstart1, int *sstart2,
+                                     int *sstart3, int *dstart1, int *dstart2, int *dstart3);
 
 extern "C" void FORTRAN_NAME(mhd_interpolate)(
     Real *parentx, Real *parenty, Real *parentz, int parentdim[], int refine[], Real *childx,
@@ -40,18 +45,113 @@ extern "C" void FORTRAN_NAME(mhd_interpolate)(
     int *DBxFlag, int *DByFlag, int *DBzFlag, FLOAT *cellsizex, FLOAT *cellsizey, FLOAT *cellsizez,
     int *face, int *step, int *counter);
 
-//In order to reuse CheckForOverlap, I need to get around it's fixed
-//signature by putting some extra parameters in this structure.
-struct CID_Parameters {
-  int Offset[MAX_DIMENSION];
-  int TempDim[MAX_DIMENSION];
-  int Refinement[MAX_DIMENSION];
-};
-static thread_local CID_Parameters CID_Params;
+void StageInterpolateFieldValuesReceive([[maybe_unused]] grid *child, [[maybe_unused]] grid *parent,
+                                        [[maybe_unused]] LevelHierarchyEntry *old_fine_level,
+                                        [[maybe_unused]] TopGridData *meta_data) {
+#ifdef USE_MPI
+  const bool par_safe = (!RandomForcing && !enzo::hydro::is_mhd_ct(HydroMethod));
+  enzo::mpi::stage_grid_receive(
+      child, parent, 24, par_safe, /*g2_readonly=*/false,
+      [child, parent, old_fine_level, meta_data](fluxes **[], int[], TopGridData *) -> int {
+        return child->InterpolateFieldValues(parent, old_fine_level, meta_data);
+      });
+#endif
+}
+
+int grid::MHD_ProlongFinalize(void) {
+  if (!MHDProlongActive) {
+    return SUCCESS;
+  }
+
+  int Zero = 0;
+  int ZeroVector[MAX_DIMENSION] = {0, 0, 0};
+  int One[3] = {1, 1, 1};
+  Real dummy_val = Real(1.0);
+  int MHDParentTempSize[3] = {1, 1, 1};
+  int MHDChildTempDims[3][3];
+  int MHDChildTempSize[3] = {1, 1, 1};
+
+  for (int field = 0; field < 3; ++field) {
+    for (int dim = 0; dim < 3; ++dim) {
+      const int pdim = MHDParentTempPermanent[dim] + MHDAdd[field][dim];
+      MHDChildTempDims[field][dim] = MHDProlongTempDim[dim] + MHDAdd[field][dim];
+      MHDParentTempSize[field] *= pdim;
+      MHDChildTempSize[field] *= MHDChildTempDims[field][dim];
+    }
+  }
+
+  if (MHD_DCheck(MHDProlongTempDim, "2") == FAIL) {
+    ENZO_FAIL("Error: fail at second MHD_DCheck, after MHD_CID");
+  }
+
+  for (int field = 0; field < 3; ++field) {
+    for (int i = 0; i < MHDParentTempSize[field]; ++i) {
+      if (MHDParentTemp[field][i] != MHDParentTemp[field][i]) {
+        enzo::print(stderr, "MHDParentTemp nan \n");
+      }
+    }
+    for (int i = 0; i < MHDChildTempSize[field]; ++i) {
+      if (MHDChildTemp[field][i] != MHDChildTemp[field][i]) {
+        enzo::print(stderr, "Error: nan. in MHDCHildTemp\n");
+      }
+    }
+  }
+
+  int Step = 2;
+  int mhd_interpolate_face = 0;
+  FORTRAN_NAME(mhd_interpolate)(
+      MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2], MHDParentTempPermanent,
+      MHDRefinementFactors, MHDChildTemp[0], MHDChildTemp[1], MHDChildTemp[2], MHDProlongTempDim,
+      ZeroVector, MHDProlongTempDim, &dummy_val, &dummy_val, &dummy_val, One, One, DyBx, DzBx,
+      DyzBx, DxBy, DzBy, DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx, &ParentDy,
+      &ParentDz, &mhd_interpolate_face, &Step, &Step);
+
+  for (int field = 0; field < 3; ++field) {
+    for (int i = 0; i < MHDChildTempSize[field]; ++i) {
+      if (MHDChildTemp[field][i] != MHDChildTemp[field][i]) {
+        enzo::print(stderr, "Nan in MHDChildTemp\n");
+      }
+    }
+  }
+
+  if (MHD_DCheck(MHDProlongTempDim, "I can't believe this thing doesnt work") == FAIL) {
+    ENZO_FAIL("Failure in MHD_DCheck");
+  }
+
+  MHD_ProlongFree();
+
+  for (int field = 0; field < 3; ++field) {
+    FORTRAN_NAME(copy3d)(MHDChildTemp[field], this->MagneticField[field], MHDChildTempDims[field],
+                         MHDChildTempDims[field] + 1, MHDChildTempDims[field] + 2,
+                         MagneticDims[field], MagneticDims[field] + 1, MagneticDims[field] + 2,
+                         &Zero, &Zero, &Zero, MHDProlongOffset, MHDProlongOffset + 1,
+                         MHDProlongOffset + 2);
+    delete[] MHDParentTemp[field];
+    MHDParentTemp[field] = NULL;
+    delete[] MHDChildTemp[field];
+    MHDChildTemp[field] = NULL;
+  }
+  MHDProlongActive = false;
+
+  int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
+  if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
+    ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
+  }
+  if (this->CenterMagneticField() == FAIL) {
+    ENZO_FAIL("error with CenterMagneticField");
+  }
+  if (DualEnergyFormalism) {
+    if (this->RestoreEnergyConsistency(ENTIRE_REGION) == FAIL) {
+      ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
+    }
+  }
+  return SUCCESS;
+}
 
 //MHD_ Calculate Interpolation Derivatives
 int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
-  if (MyProcessorNumber == ProcessorNumber) {
+  if (MyProcessorNumber == ProcessorNumber &&
+      CommunicationDirection != COMMUNICATION_POST_RECEIVE) {
     this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
   }
   //This is a flag for the interpolator.  Step = 1 tells mhd_interpolate to only take derivatives
@@ -66,14 +166,12 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   char Label[30] = "MHD_CID";
 
-  //In order to reuse CheckForOverlap, I need to get around it's fixed
-  //signature by putting some extra parameters in this structure.
   int Offset[MAX_DIMENSION] = {0, 0, 0};
   int TempDim[MAX_DIMENSION] = {1, 1, 1};
 
   for (dim = 0; dim < GridRank; dim++) {
-    Offset[dim] = CID_Params.Offset[dim];
-    TempDim[dim] = CID_Params.TempDim[dim];
+    Offset[dim] = MHDProlongOffset[dim];
+    TempDim[dim] = MHDProlongTempDim[dim];
   }
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Start[dim] = 0;
@@ -188,30 +286,30 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   for (dim = 0; dim < MAX_DIMENSION; dim++)
     Dim[dim] = End[dim] - Start[dim] + 1;  //dcf
 
-  //If the controlling processor doesn't own the Old Subgrid, allocate space for it.
-  if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
-    for (field = 0; field < 3; field++) {
-      if (OldFineGrid->MagneticField[field] != NULL)
-        enzo::print(stderr, "WTF? MHD_CID, there's a magnetic field where there shouldn't be.\n");
-
-      int Size = 1;
-      for (dim = 0; dim < 3; dim++)
-        Size *= Dim[dim] + ((field == dim) ? 1 : 0);
-
-      OldFineGrid->MagneticField[field] = new Real[Size];
-      for (i = 0; i < Size; i++)
-        OldFineGrid->MagneticField[field][i] = 0.0;
-    }
-  }
-
-  //Communicate, if I need to.
+  // Communicate cross-rank OldFineGrid slice via non-blocking 3-phase ExchangeContext.
   if (ProcessorNumber != OldFineGrid->ProcessorNumber) {
+#ifdef USE_MPI
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
+        MyProcessorNumber == ProcessorNumber) {
+      enzo::mpi::stage_grid_edge_offset_receive(
+          this, OldFineGrid, EdgeOffset, GridRank, 25, /*parallel_safe=*/false,
+          /*g2_readonly=*/false, [](grid *self, grid *other, FLOAT eo[3]) -> int {
+            return self->MHD_CIDWorker(other, eo);
+          });
+    }
+#endif
     OldFineGrid->CommunicationSendRegion(OldFineGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
                                          StartOther, Dim);
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
+        CommunicationDirection == COMMUNICATION_SEND) {
+      return SUCCESS;
+    }
     for (dim = 0; dim < GridRank; dim++) {
       OtherDim[dim] = Dim[dim];
       StartOther[dim] = 0;
     }
+  } else if (MyProcessorNumber == OldFineGrid->ProcessorNumber) {
+    OldFineGrid->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadOnly);
   }
 
   //The processor that doesn't have ThisGrid has nothing else to do.
@@ -381,7 +479,7 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   //Remove this delete.
   // set "OffProcessorHasRegion = TRUE "
   if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
-    for (field = 0; field < NumberOfBaryonFields; field++) {
+    for (field = 0; field < OldFineGrid->NumberOfBaryonFields; field++) {
       OldFineGrid->FreeBaryonFieldSlot(field);
     }
 
@@ -393,6 +491,31 @@ int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (ver == TRUE)
     enzo::print(stderr, "MHD_CID: OldFineLevel \n");
   return SUCCESS;
+}
+
+int grid::MHD_CIDFromParent(LevelHierarchyEntry *OldFineLevel, grid *ParentGrid,
+                            TopGridData *MetaData) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod) != TRUE || OldFineLevel == NULL || ParentGrid == NULL) {
+    return SUCCESS;
+  }
+  int Offset[MAX_DIMENSION] = {0, 0, 0};
+  int TempDim[MAX_DIMENSION] = {1, 1, 1};
+  int Refinement[MAX_DIMENSION] = {1, 1, 1};
+  ParentGrid->ComputeRefinementFactors(this, Refinement);
+  for (int dim = 0; dim < GridRank; ++dim) {
+    int sidx =
+        enzo::nint((CellLeftEdge[dim][0] - ParentGrid->CellLeftEdge[dim][0]) / CellWidth[dim][0]);
+    int eidx =
+        enzo::nint((CellLeftEdge[dim][GridDimension[dim] - 1] +
+                    CellWidth[dim][GridDimension[dim] - 1] - ParentGrid->CellLeftEdge[dim][0]) /
+                   CellWidth[dim][0]) -
+        1;
+    Offset[dim] = sidx - int(sidx / Refinement[dim]) * Refinement[dim];
+    sidx = int(sidx / Refinement[dim]) * Refinement[dim];
+    eidx = (int(eidx / Refinement[dim]) + 1) * Refinement[dim] - 1;
+    TempDim[dim] = eidx - sidx + 1;
+  }
+  return this->MHD_CID(OldFineLevel, MetaData, Offset, TempDim, Refinement);
 }
 
 int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int Offset[],
@@ -407,12 +530,10 @@ int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int 
 
   int dim;
 
-  //In order to reuse CheckForOverlap, I need to get around its fixed
-  //signature by putting some extra parameters in this structure.
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
-    CID_Params.Offset[dim] = (dim < GridRank) ? Offset[dim] : 0;
-    CID_Params.TempDim[dim] = (dim < GridRank) ? TempDim[dim] : 1;
-    CID_Params.Refinement[dim] = (dim < GridRank) ? Refinement[dim] : 1;
+    MHDProlongOffset[dim] = (dim < GridRank) ? Offset[dim] : 0;
+    MHDProlongTempDim[dim] = (dim < GridRank) ? TempDim[dim] : 1;
+    MHDRefinementFactors[dim] = (dim < GridRank) ? Refinement[dim] : 1;
   }
 
   if (ver == TRUE)
@@ -439,21 +560,21 @@ int grid::MHD_CID(LevelHierarchyEntry *OldFineLevel, TopGridData *MetaData, int 
       continue;
     }
 
-    //Before Interpolate Field Values:
-    //Run this routine if the procesors arent the same AND this processor has the OldGrid
-    //(the negation of the second clause: !(a || b ) <=> !a && !b)
-    if (CommunicationDirection == COMMUNICATION_SEND &&
-        (ProcessorNumber == OldFineGrid->ProcessorNumber ||
-         MyProcessorNumber != OldFineGrid->ProcessorNumber)) {
-      OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
-      continue;
-    }
-
-    //Inside Interpolate Field Values:
-    //Only run on the processor with the New Subgrid (this.)
-    if (CommunicationDirection == COMMUNICATION_RECEIVE && MyProcessorNumber != ProcessorNumber) {
-      OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
-      continue;
+    if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+      if (MyProcessorNumber != ProcessorNumber || OldFineGrid->ProcessorNumber == ProcessorNumber) {
+        OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
+        continue;
+      }
+    } else if (CommunicationDirection == COMMUNICATION_SEND) {
+      if (MyProcessorNumber != OldFineGrid->ProcessorNumber) {
+        OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
+        continue;
+      }
+    } else if (CommunicationDirection == COMMUNICATION_RECEIVE) {
+      if (MyProcessorNumber != ProcessorNumber) {
+        OldFineLevelIterator = OldFineLevelIterator->NextGridThisLevel;
+        continue;
+      }
     }
 
     FLOAT PeriodicOffset[3] = {0, 0, 0};

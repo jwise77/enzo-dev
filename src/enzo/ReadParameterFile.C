@@ -1998,21 +1998,6 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     HydroMethod = NoHydro;
   }
 
-#ifndef USE_MPI
-  if (UnigridTranspose == 2)
-    UnigridTranspose = 1;
-#endif
-
-  if ((MetaData.GravityBoundary != TopGridPeriodic) && (UnigridTranspose)) {
-    /* it turns out that Robert Harkness' unigrid transpose stuff is incompatible with the top
-       grid isolated gravity boundary conditions.  I'm not 100 percent sure why this is - in the
-       meantime, just double-check to make sure that if one tries to use the isolated boundary
-       conditions when the unigrid transpose stuff is on, the code crashes loudly.
-       -- BWO, 26 June 2008 */
-    ENZO_FAIL(
-        "Parameter mismatch: TopGridGravityBoundary = 1 only works with UnigridTranspose = 0");
-  }
-
   /* If the restart dump parameters were set to the previous defaults
      (dtRestartDump = 5 hours), then set back to current default,
      which is no restart dumps. */

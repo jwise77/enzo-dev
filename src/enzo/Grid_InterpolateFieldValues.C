@@ -44,6 +44,10 @@
 
 /* function prototypes */
 
+void StageInterpolateFieldValuesReceive(grid *child, grid *parent,
+                                        LevelHierarchyEntry *old_fine_level,
+                                        TopGridData *meta_data);
+
 extern "C" void FORTRAN_NAME(interpolate)(int *rank, Real *pfield, int pdim[], int pis[], int pie[],
                                           int r[], Real *field, int dim[], int is[], Real *work,
                                           interpolation_type *imethod, int *posflag, int *ierror);
@@ -757,12 +761,25 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
        the grid. */
 
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
+      if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+        if (MyProcessorNumber == ProcessorNumber) {
+          StageInterpolateFieldValuesReceive(this, ParentGrid, OldFineLevel, MetaData);
+          ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
+                                              ParentStartIndex, ParentTempDim);
+        }
+        return SUCCESS;
+      }
       ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
                                           ParentStartIndex, ParentTempDim);
+      if (CommunicationDirection == COMMUNICATION_SEND) {
+        return SUCCESS;
+      }
       for (dim = 0; dim < GridRank; dim++) {
         ParentDim[dim] = ParentTempDim[dim];
         ParentStartIndex[dim] = 0;
       }
+    } else if (CommunicationDirection == COMMUNICATION_POST_RECEIVE) {
+      return SUCCESS;
     }
 
     /* Return if this is not our concern. */
@@ -990,13 +1007,9 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
 
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       int MHDParentTempDims[3][3], MHDChildTempDims[3][3];
-
-      Real *MHDChildTemp[3] = {NULL, NULL, NULL};
       Real dummy_val = 1.0;
-
       int MHDParentTempSize[3] = {1, 1, 1}, MHDChildTempSize[3] = {1, 1, 1}, One[3] = {1, 1, 1};
       int i;
-      int DensNum, GENum, TENum, Vel1Num, Vel2Num, Vel3Num;
 
       ParentDx = (ParentGrid->CellWidth[0] != NULL)
                      ? ParentGrid->CellWidth[0][0]
@@ -1026,10 +1039,10 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       }
 
       for (field = 0; field < 3; field++) {
-        //save these values for use in the prolongation,
-        //called from Grid_CopyZonesFromGrid
         MHDParentTempPermanent[field] = ParentTempDim[field];
         MHDRefinementFactors[field] = Refinement[field];
+        MHDProlongOffset[field] = Offset[field];
+        MHDProlongTempDim[field] = TempDim[field];
 
         for (dim = 0; dim < 3; dim++) {
           MHDParentTempDims[field][dim] = ParentTempDim[dim] + MHDAdd[field][dim];
@@ -1037,12 +1050,10 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
           MHDParentTempSize[field] *= MHDParentTempDims[field][dim];
           MHDChildTempSize[field] *= MHDChildTempDims[field][dim];
         }
-        //	fprintf(stderr, "Parent Temp Size %" ISYM " \n ", MHDParentTempSize[field] );
 
-        if (MHDParentTemp[field] != NULL)
-          delete[] MHDParentTemp[field];
-
+        delete[] MHDParentTemp[field];
         MHDParentTemp[field] = new Real[MHDParentTempSize[field]];
+        delete[] MHDChildTemp[field];
         MHDChildTemp[field] = new Real[MHDChildTempSize[field]];
 
         if (MagneticField[field] == NULL) {
@@ -1064,24 +1075,11 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
             ParentGrid->MagneticDims[field] + 1, ParentGrid->MagneticDims[field] + 2,
             MHDParentTempDims[field], MHDParentTempDims[field] + 1, MHDParentTempDims[field] + 2,
             &Zero, &Zero, &Zero, ParentStartIndex, ParentStartIndex + 1, ParentStartIndex + 2);
-      }  //field loop
-
-      //Dimensions passed in refer to cell centered quantities.  This is done to
-      //minimize variables called.
-
-      //Allocates space for DxyBz, etc, derivatives.  The derivatives are currently not
-      //used in this stage, but space should be allocated anyway.  They will be used in
-      //the prolongation stuff later.
+      }
 
       MHD_ProlongAllocate(TempDim);
       MHD_DCheck(TempDim, "one");
 
-      //mhd_interpolate used to take derivatives and do the rest of the interpolation
-      //at the same time, right here.  I then realized that I needed all derivatives from all
-      //old fine grids before the new fine grid is actually filled.
-      //So now the code is called twice, with the flag "step" to split this one routine into two.
-
-      //Allocate derivatives on the parent grid.
       int Step = 1;
       int mhd_interpolate_face = 0;
       FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
@@ -1094,91 +1092,28 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
       if (MHD_DCheck(TempDim, "1") == FAIL)
         ENZO_FAIL("Error:  fail at mhd_interpolate, MHD_DCheck");
 
-      //calculate derivatives for the other, old fine grids.
-      //This is equivalent to the Prolongation
-      //described in Balsara, but here we simply calculate all
-      //fine grid derivatives and do a single
-      //interpolation.  This avoids any by-hand mucking about with grid
-      //ownership of face centered
-      //variables, one of the primary concerns of the MHD
-      //implementor.
+      MHDProlongActive = true;
 
-      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-      if (MHD_CID(OldFineLevel, MetaData, Offset, TempDim, Refinement) == FAIL)
-        ENZO_FAIL("Error: MHD_CID failed.");
-      if (MHD_DCheck(TempDim, "2") == FAIL)
-        ENZO_FAIL("Error: fail at second MHD_DCheck, after MHD_CID");
-
-      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
-      //Now do the actual interpolation with all derivatives found from all old fine grids and
-      //the parent grid.
-
-      Step = 2;
-      for (field = 0; field < 3; field++)
-        for (i = 0; i < MHDParentTempSize[field]; i++) {
-          if (MHDParentTemp[field][i] != MHDParentTemp[field][i]) {
-            enzo::print(stderr, "MHDParentTemp nan \n");
-          }
-        }
-
-      for (field = 0; field < 3; field++)
-        for (i = 0; i < MHDChildTempSize[field]; i++)
-          if (MHDChildTemp[field][i] != MHDChildTemp[field][i])
-            enzo::print(stderr, "Error: nan. in MHDCHildTemp\n");
-
-      mhd_interpolate_face = 0;
-      FORTRAN_NAME(mhd_interpolate)(MHDParentTemp[0], MHDParentTemp[1], MHDParentTemp[2],
-                                    ParentTempDim, Refinement, MHDChildTemp[0], MHDChildTemp[1],
-                                    MHDChildTemp[2], TempDim, ZeroVector, TempDim, &dummy_val,
-                                    &dummy_val, &dummy_val, One, One, DyBx, DzBx, DyzBx, DxBy, DzBy,
-                                    DxzBy, DxBz, DyBz, DxyBz, DBxFlag, DByFlag, DBzFlag, &ParentDx,
-                                    &ParentDy, &ParentDz, &mhd_interpolate_face, &Step, &Step);
-
-      for (field = 0; field < 3; field++) {
-        for (i = 0; i < MHDChildTempSize[field]; i++)
-          if (MHDChildTemp[field][i] != MHDChildTemp[field][i])
-            enzo::print(stderr, "Nan in MHDChildTemp\n");
-      }  //field
-
-      if (MHD_DCheck(TempDim, "I can't believe this thing doesnt work") == FAIL)
-        ENZO_FAIL("Failure in MHD_DCheck");
-
-      //free memory allocated for Interpolation Derivatives.
-      MHD_ProlongFree();
-
-      for (field = 0; field < 3; field++) {
-        FORTRAN_NAME(copy3d)(MHDChildTemp[field], this->MagneticField[field],
-                             MHDChildTempDims[field], MHDChildTempDims[field] + 1,
-                             MHDChildTempDims[field] + 2, MagneticDims[field],
-                             MagneticDims[field] + 1, MagneticDims[field] + 2, &Zero, &Zero, &Zero,
-                             Offset, Offset + 1, Offset + 2);
-
-        delete[] MHDParentTemp[field];
-        MHDParentTemp[field] = NULL;
-        delete[] MHDChildTemp[field];
-
-      }  //field
-      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) ==
-          FAIL)
-        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-
-      if (this->CenterMagneticField() == FAIL)
-        ENZO_FAIL("error with CenterMagneticField");
-
+      if (OldFineLevel == NULL) {
+        if (this->MHD_ProlongFinalize() == FAIL)
+          return FAIL;
+      } else if (CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+        // Standalone single-call path (e.g. serial / local caller outside 2-stage RebuildHierarchy).
+        if (MHD_CID(OldFineLevel, MetaData, Offset, TempDim, Refinement) == FAIL)
+          ENZO_FAIL("Error: MHD_CID failed.");
+        if (this->MHD_ProlongFinalize() == FAIL)
+          return FAIL;
+      }
     }  // UseMHDCT
 
-    /* Temporary scratch buffers are thread_local and reused across calls. */
-
     /* If using the dual energy formalism, then modify the total energy field
-       to maintain consistency between the total and internal energy fields.
-       This is necessary because the interpolation introduces small
-       descrepancies between the two fields which are normally kept in sync. */
+       to maintain consistency between the total and internal energy fields
+       (unless MHDProlongActive deferred finalization to Stage 3e-B). */
 
-    if (DualEnergyFormalism)
+    if (DualEnergyFormalism && !MHDProlongActive)
       if (this->RestoreEnergyConsistency(ENTIRE_REGION) == FAIL) {
         ENZO_FAIL("Error in grid->RestoreEnergyConsistency.");
       }
-    //      if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
 
   }  // end: if (NumberOfBaryonFields > 0)
 
@@ -1187,12 +1122,13 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
   this->MarkKdissH2IDirty();
 #endif
 
-  this->DebugCheck("InterpolateFieldValues (after)");
+  if (!MHDProlongActive) {
+    this->DebugCheck("InterpolateFieldValues (after)");
+  }
 
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != ParentGrid->ProcessorNumber)
-
     ParentGrid->DeleteAllFields();
 
   return SUCCESS;

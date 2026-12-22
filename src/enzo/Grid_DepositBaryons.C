@@ -94,6 +94,15 @@ void post_deposit_baryons_receive(MPI_Request req, Real *dens_field, grid *self,
 #endif /* USE_MPI */
 
 int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
+  if (ProcessorNumber != TargetGrid->ProcessorNumber && NumberOfProcessors > 1 &&
+      CommunicationDirection == COMMUNICATION_SEND_RECEIVE) {
+    ENZO_VFAIL(
+        "grid::DepositBaryons (P{} -> P{}): cross-rank blocking "
+        "COMMUNICATION_SEND_RECEIVE is retired; use COMMUNICATION_POST_RECEIVE + "
+        "COMMUNICATION_SEND + CommunicationReceiveHandler().\n",
+        ProcessorNumber, TargetGrid->ProcessorNumber);
+  }
+
   /* If this doesn't concern us, return. */
   if (TargetGrid->CommunicationMethodShouldExit(this) || NumberOfBaryonFields == 0)
     return SUCCESS;
@@ -538,7 +547,6 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
   if (ProcessorNumber != TargetGrid->ProcessorNumber) {
 #ifdef USE_MPI
 
-    MPI_Status status;
     MPI_Datatype DataType = enzo::mpi_type<Real>();
 
     double time1 = MPI_Wtime();
@@ -548,13 +556,6 @@ int grid::DepositBaryons(grid *TargetGrid, FLOAT DepositTime) {
     if (MyProcessorNumber == ProcessorNumber)
       CommunicationBufferedSend(dens_field, size, DataType, TargetGrid->ProcessorNumber,
                                 MPI_SENDREGION_TAG, MPI_COMM_WORLD, BUFFER_IN_PLACE);
-
-    /* Send/Recv Mode */
-
-    if (MyProcessorNumber == TargetGrid->ProcessorNumber &&
-        CommunicationDirection == COMMUNICATION_SEND_RECEIVE)
-      MPI_Recv(dens_field, size, DataType, ProcessorNumber, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
-               &status);
 
     /* Post receive call */
 
