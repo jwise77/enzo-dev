@@ -115,9 +115,8 @@ struct IfvSubDesc {
   int b1_f = -1, b2_f = -1, b3_f = -1;
 };
 
-bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc, int child_accel,
-                              int parent_accel, const int field_types[],
-                              const int SecondOrderBFlag[]) {
+bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc,
+                              const int field_types[], const int SecondOrderBFlag[]) {
   if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod) || RandomForcing) {
     return false;
   }
@@ -125,9 +124,6 @@ bool ifv_subgrid_gpu_eligible(int rank, int nbf, int child_proc, int parent_proc
     return false;
   }
   if (child_proc != MyProcessorNumber || parent_proc != MyProcessorNumber) {
-    return false;
-  }
-  if (child_accel != FALSE || parent_accel != FALSE) {
     return false;
   }
   for (int f = 0; f < nbf; ++f) {
@@ -201,9 +197,8 @@ int grid::InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *loc
     }
 
     if (!ifv_subgrid_gpu_eligible(child->GridRank, child->NumberOfBaryonFields,
-                                  child->ProcessorNumber, parent->ProcessorNumber,
-                                  child->AccelerationHack, parent->AccelerationHack,
-                                  child->FieldType, SecondOrderBFlag)) {
+                                  child->ProcessorNumber, parent->ProcessorNumber, child->FieldType,
+                                  SecondOrderBFlag)) {
       if (child->InterpolateFieldValues(parent, OldFineLevel, MetaData) == FAIL) {
         return FAIL;
       }

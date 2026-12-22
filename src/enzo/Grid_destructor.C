@@ -108,9 +108,7 @@ grid::~grid() {
     delete[] InterpolatedField[i];
   }
 
-#ifdef SAB
   this->ReleaseOldAccelSlab();
-#endif
 
   DeleteFluxes(BoundaryFluxes);
   delete BoundaryFluxes;

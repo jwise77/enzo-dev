@@ -39,7 +39,7 @@ extern "C" void FORTRAN_NAME(pde1dsolver_mhd_new)(
     Real *fluxcolour, Real *diffcoefx, Real *gamma, Real *csmin, Real *rhomin,
     int *MHDCTDualEnergyMethod, int *MHDCTSlopeLimiter, int *RiemannSolver,
     int *ReconstructionMethod, int *idiffusion, int *MHDCTPowellSource, Real *Theta, int *nhy,
-    int *gravityon, Real *gravityx, FLOAT *a, int *EquationOfState, Real *SoundSpeed, int *hack2);
+    int *gravityon, Real *gravityx, FLOAT *a, int *EquationOfState, Real *SoundSpeed);
 
 void TransverseMagneticFlux(Real *Vx, Real *Vy, Real *Vz, Real *Bx, Real *By, Real *Bz, Real *F1,
                             Real *F2, int *CellDims, int *FaceDims) {
@@ -74,7 +74,6 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
       GridEndIndex[1] - GridStartIndex[1] + 1,
       GridEndIndex[2] - GridStartIndex[2] + 1,
   };
-  int hack = 0;  // flag for testing the solver
   int nu = 6;
   Real csmin = TemperatureFloorExplicit ? enzo::sqrt(Gamma * TemperatureFloor / Mu) : Real(1e-13);
   Real rhomin = DensityFloorExplicit ? DensityFloor : Real(1e-6);
@@ -242,7 +241,7 @@ int grid::SolveMHD_Li(int CycleNumber, int NumberOfSubgrids, fluxes *SubgridFlux
             diffusion_line, &Gamma, &csmin, &rhomin, &MHDCTDualEnergyMethod, &MHDCTSlopeLimiter,
             &RiemannSolver, &ReconstructionMethod, &PPMDiffusionParameter, &MHDCTPowellSource,
             &Theta_Limiter, &CycleNumber, &GravityOn, gravity_line, a, &iso_eos,
-            &IsothermalSoundSpeed, &hack);
+            &IsothermalSoundSpeed);
 
         for (int s = 0; s < n0; ++s) {
           const int index_bf = cell_idx(s, c1, c2);

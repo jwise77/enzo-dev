@@ -40,15 +40,8 @@ int grid::CenterMagneticField(int *Start, int *End) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kMhdCt | enzo::target::kBaryons,
-      enzo::target::AccessMode::
-          kReadWrite);  //CenterMagneticField is called from Set Boundary Conditions.  Set Boundary Conditions is sometimes called from
-  //SetAccelerationBoundary, which does some pointer juggling in order to apply the proper boundary conditions
-  //to the acceleration field.
-
-  if (AccelerationHack == TRUE)
-    return SUCCESS;
+  this->RequireOnHost(enzo::target::kMhdCt | enzo::target::kBaryons,
+                      enzo::target::AccessMode::kReadWrite);
 
   //
   // Ensure that the centering method is appropriate:

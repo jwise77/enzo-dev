@@ -39,6 +39,11 @@
 #include "Grid.h"
 
 int grid::CopyBaryonFieldToOldBaryonField() {
+  return this->CopyBaryonFieldToOldBaryonField(GridLevel < MaximumRefinementLevel &&
+                                               AccelerationField[0] != NULL);
+}
+
+int grid::CopyBaryonFieldToOldBaryonField(bool copy_old_accel) {
   int i, field;
 
   /* update the old baryon field time */
@@ -87,8 +92,8 @@ int grid::CopyBaryonFieldToOldBaryonField() {
     this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kWriteOverwrite);
   }
 
-#ifdef SAB
-  const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
+  const bool copy_sab = copy_old_accel &&
+                        (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
                         (NumberOfBaryonFields > 0);
   bool d2d_sab = false;
   if (copy_sab) {
@@ -114,29 +119,21 @@ int grid::CopyBaryonFieldToOldBaryonField() {
       this->RequireOnHost(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
     }
   }
-#endif /* SAB */
 
   const int host_baryon_fields = d2d_baryons ? 0 : NumberOfBaryonFields;
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
-  const int total_fields = host_baryon_fields
-#ifdef SAB
-                           + ((copy_sab && !d2d_sab) ? GridRank : 0)
-#endif
-      ;
+  const int total_fields = host_baryon_fields + ((copy_sab && !d2d_sab) ? GridRank : 0);
 #ifdef _OPENMP
 #pragma omp parallel for if (inner_nt > 1 && size >= 16384 && total_fields > 1) schedule(static)
 #endif
   for (int f = 0; f < total_fields; f++) {
     if (f < host_baryon_fields) {
       memcpy(OldBaryonField[f], BaryonField[f], static_cast<std::size_t>(size) * sizeof(Real));
-    }
-#ifdef SAB
-    else {
+    } else {
       const int af = f - host_baryon_fields;
       memcpy(OldAccelerationField[af], AccelerationField[af],
              static_cast<std::size_t>(size) * sizeof(Real));
     }
-#endif
   }
 
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
@@ -158,14 +155,15 @@ int grid::CopyBaryonFieldToOldBaryonField() {
   return SUCCESS;
 }
 
-int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids) {
+int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
+                                               bool copy_old_accel) {
   if (num_grids <= 0 || grids == nullptr) {
     return SUCCESS;
   }
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
     for (int gi = 0; gi < num_grids; ++gi) {
-      if (grids[gi]->CopyBaryonFieldToOldBaryonField() == FAIL) {
+      if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
         return FAIL;
       }
     }
@@ -207,8 +205,8 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
         g->BaryonFieldStride_ == g->OldBaryonFieldStride_ &&
         static_cast<std::size_t>(g->BaryonFieldStride_) == expected_stride;
 
-#ifdef SAB
-    const bool copy_sab = (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
+    const bool copy_sab = copy_old_accel &&
+                          (SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) &&
                           (g->NumberOfBaryonFields > 0);
     bool d2d_sab = false;
     if (copy_sab) {
@@ -224,12 +222,9 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
                 static_cast<std::size_t>(g->AccelFieldStride_) == expected_stride;
     }
     const bool can_batch = d2d_baryons && (!copy_sab || d2d_sab);
-#else
-    const bool can_batch = d2d_baryons;
-#endif
 
     if (!can_batch) {
-      if (g->CopyBaryonFieldToOldBaryonField() == FAIL) {
+      if (g->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
         return FAIL;
       }
       continue;
@@ -246,7 +241,6 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
                                       static_cast<std::int32_t>(n_elems),
                                       static_cast<std::int32_t>(kTileElems));
     }
-#ifdef SAB
     if (copy_sab) {
       g->RequireOnDevice(enzo::target::kOldAccel, enzo::target::AccessMode::kWriteOverwrite);
       const std::size_t n_elems =
@@ -257,7 +251,6 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
                                       static_cast<std::int32_t>(n_elems),
                                       static_cast<std::int32_t>(kTileElems));
     }
-#endif
   }
 
   if (h_tiles.empty()) {
@@ -289,7 +282,7 @@ int grid::CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grid
   return SUCCESS;
 #else
   for (int gi = 0; gi < num_grids; ++gi) {
-    if (grids[gi]->CopyBaryonFieldToOldBaryonField() == FAIL) {
+    if (grids[gi]->CopyBaryonFieldToOldBaryonField(copy_old_accel) == FAIL) {
       return FAIL;
     }
   }

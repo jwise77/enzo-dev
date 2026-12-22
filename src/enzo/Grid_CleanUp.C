@@ -33,9 +33,7 @@ void grid::CleanUp() {
   this->ReleaseGravMassSlab();
   this->ReleaseGravMassParticlesSlab();
 
-#ifdef SAB
   this->ReleaseOldAccelSlab();
-#endif
 
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     this->ReleaseOldMHDSlab();

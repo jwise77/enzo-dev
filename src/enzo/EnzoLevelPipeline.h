@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "EnzoBoundaryTarget.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
@@ -134,9 +135,10 @@ struct LevelPipeline {
   static void ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int NumberOfGrids);
 
   // ---- Halo exchange facade (SetBoundaryConditions) ----
-  static bool TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                      SiblingGridList SiblingList[], TopGridData *MetaData,
-                                      int level = 0);
+  static bool TryExchangeSiblingHalos(
+      HierarchyEntry *Grids[], int StartGrid, int EndGrid, SiblingGridList SiblingList[],
+      TopGridData *MetaData, int level = 0,
+      enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
   // ---- Low-level device batch operations (implemented in Grid_*.C) ----
   static bool FindSubgridsLevelDevice(HierarchyEntry *Grids[], int count, int level,

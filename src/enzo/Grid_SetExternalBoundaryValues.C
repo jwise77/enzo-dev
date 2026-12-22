@@ -109,10 +109,10 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   bool handled_baryons_on_device = false;
 #ifndef OOC_BOUNDARY
-  if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
-      !enzo::hydro::is_mhd_ct(HydroMethod) && NumberOfBaryonFields > 0 && ProblemType != 2 &&
-      ProblemType != 3 && ProblemType != 4 && ProblemType != 9 && ProblemType != 31 &&
-      ProblemType != 201 && Exterior->BoundaryRank == GridRank) {
+  if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod) &&
+      NumberOfBaryonFields > 0 && ProblemType != 2 && ProblemType != 3 && ProblemType != 4 &&
+      ProblemType != 9 && ProblemType != 31 && ProblemType != 201 &&
+      Exterior->BoundaryRank == GridRank) {
     bool can_run_gpu = true;
     bool any_non_periodic = false;
     ExtBCFaceTable face_tbl[MAX_DIMENSION][2];
@@ -353,9 +353,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
 
   if (!handled_baryons_on_device) {
     if (enzo::target::gpu_active() && NumberOfBaryonFields > 0) {
-      const std::uint32_t grp =
-          (AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons;
-      this->RequireOnHost(grp, enzo::target::AccessMode::kReadWrite);
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
 
     int ext_bc_failed = FALSE;
@@ -391,8 +389,7 @@ int grid::SetExternalBoundaryValues(ExternalBoundary *Exterior) {
     The Pseudo-Vector nature of B poses a problem that I haven't sorted out all the way.
     Currently, it's being set as if it were a Plain vector.*/
 
-  if (enzo::hydro::is_mhd_ct(HydroMethod) && AccelerationHack == FALSE &&
-      NumberOfBaryonFields > 0) {
+  if (enzo::hydro::is_mhd_ct(HydroMethod) && NumberOfBaryonFields > 0) {
     if (enzo::target::gpu_active()) {
       this->RequireOnHost(enzo::target::kMhdCt, enzo::target::AccessMode::kReadWrite);
     }

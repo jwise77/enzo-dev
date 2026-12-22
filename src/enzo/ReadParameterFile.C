@@ -1523,6 +1523,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ReconstructionMethod = ZERO;
     deprecations.record(enzo::hydro::DeprecatedParamId::kReconstructionMethod7);
   }
+  if (ProblemType == 100 && (enzo::hydro::is_mhd_ct(HydroMethod) || legacy_use_mhd_ct == 1)) {
+    ProblemType = 500;
+    deprecations.record(enzo::hydro::DeprecatedParamId::kMHDCTLegacyProblemType100);
+  }
   if (!version_seen) {
     file_version = 2.6;
   }

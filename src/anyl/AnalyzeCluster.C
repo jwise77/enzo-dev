@@ -84,9 +84,10 @@ int AnalyzeClusterComputeClumpingFactor(LevelHierarchyEntry *LevelArray[], TopGr
                                         int NumberOfGridPoints, int NumberOfParticles,
                                         FLOAT SphereCenter[], Real SphereRadius, char *Name);
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
-                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
+int SetBoundaryConditions(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 int CommunicationInitialize(int *argc, char **argv[]);
 int CommunicationFinalize();
 void FindVirialRadius(LevelHierarchyEntry *LevelArray[], Real &rvir, Real &r500,

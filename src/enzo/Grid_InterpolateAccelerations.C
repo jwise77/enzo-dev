@@ -144,16 +144,15 @@ int grid::InterpolateAccelerations(grid *FromGrid) {
 
     this->UpdateParticlePosition(0.5 * dtFixed);
 
-    /* Interpolate the accelerations back to the grid and particles.
-       (this assumes that FromGrid's acdeleration fields have been copied
-        from the other processor in their entirety).  Also, note hack
-       to prevent error. */
+    /* Interpolate the accelerations back to the grid and particles
+       (FromGrid's AccelerationField was replicated onto this rank when
+       FromGrid->ProcessorNumber != MyProcessorNumber). */
 
-    int hold = FromGrid->ProcessorNumber;
-    FromGrid->ProcessorNumber = ProcessorNumber;
-    int DiffType = DIFFERENCE_TYPE_NORMAL;
-    this->InterpolateParticlePositions(FromGrid, DiffType);
-    FromGrid->ProcessorNumber = hold;
+    const int DiffType = DIFFERENCE_TYPE_NORMAL;
+    if (this->InterpolateParticlePositions(FromGrid, DiffType,
+                                           /*allow_replicated_source=*/true) == FAIL) {
+      ENZO_FAIL("Error in grid->InterpolateParticlePositions.\n");
+    }
 
     /* Move particles 1/2 step backwards to return to original positions. */
 
@@ -192,8 +191,7 @@ int grid::InterpolateAccelerations(grid *FromGrid) {
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != FromGrid->ProcessorNumber)
-
-    FromGrid->DeleteAllFields();
+    FromGrid->ReleaseAccelSlab();
 
   return SUCCESS;
 }

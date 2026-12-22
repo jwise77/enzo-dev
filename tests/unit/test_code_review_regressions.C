@@ -1848,7 +1848,7 @@ void test_round6_regressions() {
   }
 #endif
 
-  // 4. C-R6-4: CreateDensitySquaredField uses slab ownership.
+  // 4. C-R6-4: EnsureBaryonSlabCapacity preserves slab ownership on dynamic field append.
   {
     grid g;
     int dims[3] = {4, 4, 4};
@@ -1860,10 +1860,10 @@ void test_round6_regressions() {
     ENZO_TEST_REQUIRE(g.AddFields(ftypes, 1) != FAIL);
     const int gsize = dims[0] * dims[1] * dims[2];
     std::fill_n(g.AccessBaryonField(0), gsize, Real(3.0));
-    g.CreateDensitySquaredField();
-    ENZO_TEST_REQUIRE(g.ReturnNumberOfBaryonFields() == 2);
+    g.EnsureBaryonSlabCapacity(2, gsize, 1);
+    ENZO_TEST_REQUIRE(g.IsSlabOwnedBaryonPtr(g.AccessBaryonField(0)));
     ENZO_TEST_REQUIRE(g.IsSlabOwnedBaryonPtr(g.AccessBaryonField(1)));
-    ENZO_TEST_NEAR(g.AccessBaryonField(1)[0], Real(9.0), Real(10));
+    ENZO_TEST_NEAR(g.AccessBaryonField(0)[0], Real(3.0), Real(10));
   }
 
   // 5. C-R6-7: compute_h2_gamma_eff safe at ultra-high T (FP32 x -> 0), num_dens == 0, Gamma == 1.

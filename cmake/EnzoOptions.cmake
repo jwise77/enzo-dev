@@ -56,7 +56,6 @@ option(ENZO_LIBYT_RELOAD "Enable libyt reloading script feature" OFF)
 option(ENZO_LIBYT_JUPYTER "Enable libyt Jupyter Notebook feature" OFF)
 option(ENZO_NEW_PROBLEM_TYPES "Enable new problem initializers" OFF)
 option(ENZO_OOC_BOUNDARY "Enable out-of-core boundary conditions" OFF)
-option(ENZO_ACCELERATION_BOUNDARY "Enable setting acceleration boundary" ON)
 option(ENZO_TESTING "Enable hooks for test suites" OFF)
 option(ENZO_TRANSFER "Enable adaptive ray tracing for radiative transfer" ON)
 option(ENZO_USE_HYPRE "Enable HYPRE bindings for implicit solvers" OFF)
@@ -157,10 +156,6 @@ endif()
 
 if (ENZO_OOC_BOUNDARY)
     list(APPEND ENZO_COMPILE_DEFINITIONS OOC_BOUNDARY)
-endif()
-
-if (ENZO_ACCELERATION_BOUNDARY)
-    list(APPEND ENZO_COMPILE_DEFINITIONS SAB)
 endif()
 
 if (ENZO_TESTING)

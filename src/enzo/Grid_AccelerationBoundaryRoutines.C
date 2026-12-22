@@ -1,9 +1,16 @@
-#ifdef SAB
+/***********************************************************************
+/
+/  SET ACCELERATION BOUNDARY ROUTINE
+/
+/  PURPOSE:
+/    Synchronizes subgrid AccelerationField ghost zones (prolongation
+/    from parent OldAccelerationField/AccelerationField, sibling halo
+/    exchange, and external reflecting boundary sign negation) via the
+/    explicit BoundaryFieldTarget::Acceleration pipeline without mutating
+/    grid::BaryonField[], FieldType[], or ConservativeInterpolation.
+/
+************************************************************************/
 
-//  grid::AttachAcceleration  and grid::DetachAcceleration().
-// Pointer juggling for the boundary set of the acceleration field.
-
-#include <stdio.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -16,126 +23,25 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
-                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
-
-// Begin the pointer juggle to set the boundary on the acceleration field.
-// Save all BaryonField pointers in temporary array, and set them to be Acceleration Field
-// pointers.  This lets the SetBoundary condition machenery operate without heft code rewrite.
-
-int grid::AttachAcceleration() {
-  //This redundancy check is for the parent grid.  Multiple subgrids will have the same
-  //parent grid.
-
-  int field;
-
-  if (AccelerationHack == TRUE)
-    return SUCCESS;
-
-  if (MyProcessorNumber == ProcessorNumber && !enzo::target::gpu_active()) {
-    this->RequireOnHost(enzo::target::kAccel | enzo::target::kOldAccel,
-                        enzo::target::AccessMode::kReadWrite);
-  }
-  AccelerationHack = TRUE;
-
-  ActualNumberOfBaryonFields = NumberOfBaryonFields;
-  NumberOfBaryonFields = GridRank;
-
-  for (field = 0; field < ActualNumberOfBaryonFields; field++) {
-    ActualBaryonField[field] = BaryonField[field];
-    ActualOldBaryonField[field] = OldBaryonField[field];
-    ActualFieldType[field] = FieldType[field];
-
-    if (field < GridRank) {
-      BaryonField[field] = AccelerationField[field];
-      OldBaryonField[field] = OldAccelerationField[field];
-
-    } else {
-      BaryonField[field] = NULL;
-      OldBaryonField[field] = NULL;
-    }
-
-    FieldType[field] = FieldUndefined;
-  }
-
-  FieldType[0] = ((GridRank >= 1) ? Acceleration0 : FieldUndefined);
-  FieldType[1] = ((GridRank >= 2) ? Acceleration1 : FieldUndefined);
-  FieldType[2] = ((GridRank >= 3) ? Acceleration2 : FieldUndefined);
-
-  return SUCCESS;
-}
-
-// end pointer juggle for Boundary Set of AccelerationField.
-// Return saved BaryonField pointers to their rightful position.
-
-int grid::DetachAcceleration() {
-  int field;
-
-  if (AccelerationHack == FALSE)
-    return SUCCESS;  // the detachment has already been done.
-  else
-    AccelerationHack = FALSE;
-
-  NumberOfBaryonFields = ActualNumberOfBaryonFields;
-
-  for (field = 0; field < NumberOfBaryonFields; field++) {
-    BaryonField[field] = ActualBaryonField[field];
-    OldBaryonField[field] = ActualOldBaryonField[field];
-    FieldType[field] = ActualFieldType[field];
-  }
-
-  return SUCCESS;
-}
-
-//SetAccelerationBoundary ensures that all subgrids agree in the boundary.
-//Not a big deal for hydro, but essential for DivB = 0 in MHD runs.
-//Only called on level > 0 because the root grid is dealt with differently than SG's.
+int SetBoundaryConditions(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                            ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                            int CycleNumber) {
-  if (!((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) && level > 0))
-    return SUCCESS;
-
-  if (Grids[0]->GridData->ReturnNumberOfBaryonFields() == 0) {
+                            [[maybe_unused]] ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+                            [[maybe_unused]] int CycleNumber) {
+  if (!((SelfGravity || UniformGravity || PointSourceGravity || DiskGravity) && level > 0)) {
     return SUCCESS;
   }
-
-  //Set the boundary on the Acceleration field.  Reuse SetBoundaryConditions.
-  //Juggle pointers around.
-
-  int grid1, ConservativeTruth;
-
-  //We don't want conservative interpolation actually being done for the acceleration field.
-  ConservativeTruth = ConservativeInterpolation;
-  ConservativeInterpolation = FALSE;
-
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    if (Grids[grid1]->GridData->AttachAcceleration() == FAIL) {
-      ENZO_FAIL("Error in AttachAcceleration \n");
-    }
-    if (Grids[grid1]->ParentGrid->GridData->AttachAcceleration() == FAIL) {
-      ENZO_FAIL("Error in AttachAcceleration, Parent \n");
-    }
+  if (NumberOfGrids <= 0 || Grids[0] == nullptr || Grids[0]->GridData == nullptr ||
+      Grids[0]->GridData->ReturnNumberOfBaryonFields() == 0) {
+    return SUCCESS;
   }
-
-  if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, NULL, NULL) == FAIL)
-    ENZO_FAIL("SetBoundaryConditions() failed!\n");
-
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    if (Grids[grid1]->GridData->DetachAcceleration() == FAIL) {
-      ENZO_FAIL("Error in DetachAcceleration\n");
-    }
-    if (Grids[grid1]->ParentGrid->GridData->DetachAcceleration() == FAIL) {
-      ENZO_FAIL("Error in DetachAcceleration, parent\n");
-    }
+  if (SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, nullptr, Level,
+                            enzo::amr::BoundaryFieldTarget::Acceleration) == FAIL) {
+    ENZO_FAIL("SetBoundaryConditions(Acceleration) failed!\n");
   }
-
-  ConservativeInterpolation = ConservativeTruth;
-
   return SUCCESS;
 }
-
-#endif /* SAB */

@@ -21,6 +21,7 @@
 #include "StarParticleData.h"
 #include "ActiveParticleList.h"
 #include "GridDeviceState.h"
+#include "EnzoBoundaryTarget.h"
 #include "EnzoGridContextFwd.h"
 
 class SuperNova;
@@ -255,7 +256,8 @@ class grid {
   //  Gravity data
   //
   Real *PotentialField;
-  Real *AccelerationField[MAX_DIMENSION];  // cell cntr acceleration at n+1/2
+  Real *AccelerationField[MAX_DIMENSION];     // cell cntr acceleration at n+1/2
+  Real *OldAccelerationField[MAX_DIMENSION];  // previous-step acceleration for parent prolongation
   Real *GravitatingMassField;
   FLOAT GravitatingMassFieldLeftEdge[MAX_DIMENSION];
   int GravitatingMassFieldDimension[MAX_DIMENSION];
@@ -534,9 +536,11 @@ class grid {
             (returns success or fail).
     (for step #16) */
 
-  int InterpolateBoundaryFromParent(grid *ParentGrid);
-  static int InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int *local_indices,
-                                                int count);
+  int InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFieldTarget target =
+                                                          enzo::amr::BoundaryFieldTarget::Baryons);
+  static int InterpolateBoundaryFromParentBatch(
+      HierarchyEntry *Grids[], const int *local_indices, int count,
+      enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
   /* Member functions for dealing with thermal conduction */
   int ComputeHeat(Real dedt[]);             /* Compute Heat */
@@ -560,7 +564,9 @@ class grid {
     (for step #16) */
 
   int CopyBaryonFieldToOldBaryonField();
-  static int CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids);
+  int CopyBaryonFieldToOldBaryonField(bool copy_old_accel);
+  static int CopyBaryonFieldToOldBaryonFieldBatch(grid *const grids[], int num_grids,
+                                                  bool copy_old_accel = true);
   int CopyOldBaryonFieldToBaryonField();
 
   /* Copy potential field to baryon potential for output purposes. */
@@ -1123,8 +1129,9 @@ gradient force to gravitational force for one-zone collapse test. */
 
   /* baryons: check for subgrids adjacent to external boundary with reflecting BCs. */
 
-  int CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
-                                  boundary_type RightFaceBoundaryCondition[]);
+  int CheckForExternalReflections(
+      boundary_type LeftFaceBoundaryCondition[], boundary_type RightFaceBoundaryCondition[],
+      enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
   /* David Collins flux correction - July 2005 */
   int CheckForSharedFace(grid *OtherGrid, boundary_type LeftFaceBoundaryCondition[],
@@ -1142,7 +1149,10 @@ gradient force to gravitational force for one-zone collapse test. */
   /* baryons: copy coincident zone from the (old) grid in the argument
             (gg #7).  Return SUCCESS or FAIL. */
 
+  int CopyZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
+                        enzo::amr::BoundaryFieldTarget target);
   int CopyZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION]);
+  int CopyAccelerationZonesFromGrid(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION]);
   int CopyZonesFromGridFields(grid *GridOnSameLevel, FLOAT EdgeOffset[MAX_DIMENSION],
                               int FieldStart, int FieldEnd);
   struct LocalCopyPair {
@@ -1187,10 +1197,6 @@ gradient force to gravitational force for one-zone collapse test. */
   int FastSiblingLocatorFindSiblings(ChainingMeshStructure *mesh, SiblingGridList *list,
                                      boundary_type LeftBoundaryCondition[],
                                      boundary_type RightBoundaryCondition[]);
-
-  /* hack: add density squared field to grid (used in ExtractSection). */
-
-  void CreateDensitySquaredField();
 
   void PrintBaryonFieldValues(int field, int index) {
     enzo::print(stdout, "Baryonfield[field = {}][index = {}] = {:g}\n", field, index,
@@ -1312,12 +1318,13 @@ gradient force to gravitational force for one-zone collapse test. */
   /* Particles + Gravity: Interpolate the AccelerationField in FromGrid to
              ParticleAcceleration at the ParticlePositions in this grid. */
 
-  int InterpolateParticlePositions(grid *FromGrid, int DifferenceType);
+  int InterpolateParticlePositions(grid *FromGrid, int DifferenceType,
+                                   bool allow_replicated_source = false);
 
   /* Generic routine for interpolating particles/grid. */
 
   int InterpolatePositions(FLOAT *Positions[], int dim, Real *Field, int Number,
-                           FLOAT LeftEdgeOffset = FLOAT(0.0));
+                           FLOAT LeftEdgeOffset = FLOAT(0.0), bool allow_replicated_source = false);
 
   /* Gravity: Delete GravitatingMassField. */
 
@@ -2000,23 +2007,6 @@ iveParticles;
                Real *vls, Real *vrs, Real *wls, Real *wrs, int ncolors, Real *colslice, Real *colls,
                Real *colrs);
 
-  // AccelerationHack
-
-  int AccelerationHack;
-
-#ifdef SAB
-  //These should be moved later.
-  //Used for boundary condition set of AccelerationField.
-  int ActualNumberOfBaryonFields;
-  int AttachAcceleration();
-  int DetachAcceleration();
-
-  int ActualFieldType[MAX_NUMBER_OF_BARYON_FIELDS];
-  Real *ActualBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
-  Real *ActualOldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];
-  Real *OldAccelerationField[3];
-#endif
-
   // -------------------------------------------------------------------------
   // Functions for Specific problems (usually problem generator functions).
   //
@@ -2673,9 +2663,50 @@ iveParticles;
                                                                      : FLOAT(0);
   }
   Real GetCourantSafetyNumber() const noexcept { return CourantSafetyNumber; }
-  int GetAccelerationHack() const noexcept { return AccelerationHack; }
-  void SetAccelerationHack(int val) noexcept { AccelerationHack = val; }
   Real *GetOldAccelSlabHost() const noexcept { return OldAccelSlab_; }
+  Real *GetOldAccelerationFieldHost(int dim) const noexcept {
+    return (dim >= 0 && dim < MAX_DIMENSION) ? OldAccelerationField[dim] : NULL;
+  }
+  int GetBoundaryTargetNumFields(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? GridRank : NumberOfBaryonFields;
+  }
+  field_type GetBoundaryTargetFieldType(enzo::amr::BoundaryFieldTarget t, int f) const noexcept {
+    if (enzo::amr::is_accel_target(t)) {
+      return (f >= 0 && f < GridRank) ? enzo::amr::accel_component_field_type(f) : FieldUndefined;
+    }
+    return (f >= 0 && f < NumberOfBaryonFields) ? static_cast<field_type>(FieldType[f])
+                                                : FieldUndefined;
+  }
+  Real *GetBoundaryTargetFieldHost(enzo::amr::BoundaryFieldTarget t, int f) const noexcept {
+    if (enzo::amr::is_accel_target(t)) {
+      return (f >= 0 && f < MAX_DIMENSION) ? AccelerationField[f] : NULL;
+    }
+    return (f >= 0 && f < MAX_NUMBER_OF_BARYON_FIELDS) ? BaryonField[f] : NULL;
+  }
+  Real *GetBoundaryTargetOldFieldHost(enzo::amr::BoundaryFieldTarget t, int f) const noexcept {
+    if (enzo::amr::is_accel_target(t)) {
+      return (f >= 0 && f < MAX_DIMENSION) ? OldAccelerationField[f] : NULL;
+    }
+    return (f >= 0 && f < MAX_NUMBER_OF_BARYON_FIELDS) ? OldBaryonField[f] : NULL;
+  }
+  Real *GetBoundaryTargetSlabHost(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? AccelSlab_ : BaryonSlab_;
+  }
+  Real *GetBoundaryTargetOldSlabHost(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? OldAccelSlab_ : OldBaryonSlab_;
+  }
+  int GetBoundaryTargetStride(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? AccelFieldStride_ : BaryonFieldStride_;
+  }
+  int GetBoundaryTargetOldStride(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? OldAccelFieldStride_ : OldBaryonFieldStride_;
+  }
+  Real *GetDeviceBoundaryTargetSlab(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? GetDeviceAccelSlab() : GetDeviceBaryonSlab();
+  }
+  Real *GetDeviceBoundaryTargetOldSlab(enzo::amr::BoundaryFieldTarget t) const noexcept {
+    return enzo::amr::is_accel_target(t) ? GetDeviceOldAccelSlab() : GetDeviceOldBaryonSlab();
+  }
   int *GetFlaggingFieldHost() const noexcept { return FlaggingField; }
   FLOAT *GetParticlePositionHost(int dim) const noexcept {
     return (dim >= 0 && dim < MAX_DIMENSION) ? ParticlePosition[dim] : NULL;

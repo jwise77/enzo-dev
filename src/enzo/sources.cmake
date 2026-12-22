@@ -978,7 +978,6 @@ set(ENZO_CORE_SOURCES
     Grid_MHDOrszagTangInitGrid.C
     Grid_MHD_SetupDims.C
     MHDOrszagTangInit.C
-    MHDCT_ParameterJuggle.C
     MHDCTSetupFieldLabels.C
     Grid_CenterMagneticField.C
     Grid_ComputeElectricField.C

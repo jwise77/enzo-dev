@@ -46,21 +46,21 @@ extern int RK2SecondStepBaryonDeposit;
 
 int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid, int GridNum,
                                 Real *norm, Real TopGridTimeStep, int level, int LevelCycleCount[]);
-int SetBoundaryConditionsDeferred(HierarchyEntry *Grids[], int NumberOfGrids,
-                                  SiblingGridList SiblingList[], int level, TopGridData *MetaData,
-                                  ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
-                                  enzo::amr::SiblingHaloSession *defer_sibling_session);
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
-                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
+int SetBoundaryConditionsDeferred(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+    enzo::amr::SiblingHaloSession *defer_sibling_session,
+    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
+int SetBoundaryConditions(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
-#ifdef SAB
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                             int CycleNumber);
-#endif
 int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
                                        int RTCoupledSolverIntermediateStep);
 bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
@@ -222,9 +222,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       Grids[g1]->GridData->AddRadiationPressureAcceleration();
     }
 #endif
-#ifdef SAB
     END_LOAD_TIMER(Grids[g1]->GridData, 0);
-#endif
   };
 
   grav_part.Execute(run_grav_grid, false);
@@ -372,7 +370,8 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     for (int li = 0; li < n_flat_grids; ++li) {
       b_grids[li] = fgrids[li].g;
     }
-    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids) == FAIL) {
+    if (grid::CopyBaryonFieldToOldBaryonFieldBatch(b_grids.data(), n_flat_grids,
+                                                   level < MaximumRefinementLevel) == FAIL) {
       prep_fail = TRUE;
     }
     if (!prep_fail) {
@@ -417,7 +416,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     auto prep_host_ppm_grid = [&](FlatPPMGrid &fg) -> bool {
       fg.g->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
                           enzo::target::AccessMode::kReadWrite);
-      fg.g->CopyBaryonFieldToOldBaryonField();
+      fg.g->CopyBaryonFieldToOldBaryonField(level < MaximumRefinementLevel);
       if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
                                       fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn,
                                       fg.NumberOfColours, fg.colnum,
@@ -627,7 +626,8 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
           }
         }
       }
-      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(loc_grids.data(), nloc) == FAIL) {
+      if (grid::CopyBaryonFieldToOldBaryonFieldBatch(loc_grids.data(), nloc,
+                                                     level < MaximumRefinementLevel) == FAIL) {
         return FAIL;
       }
       if (UseMagneticSupernovaFeedback && level == MaximumRefinementLevel) {
@@ -734,12 +734,10 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       ComputeLevelGravity(Grids, hydro_order, NumberOfGrids, local_grids, level, MetaData, norm,
                           top_grid_dt, LevelCycleCount, /*copy_potential_to_baryon=*/false,
                           /*call_problem_specific=*/false);
-#ifdef SAB
       if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                   Level, LevelCycleCount[level]) == FAIL) {
         return FAIL;
       }
-#endif
     }
     if (nloc > 0) {
       if (grid::SolveRK2_Batch(loc_grids.data(), nloc, stage, level, loc_nsub.data(),
@@ -819,19 +817,20 @@ void LevelPipeline::ApplyLevelComovingExpansion(HierarchyEntry *Grids[], int Num
 
 bool LevelPipeline::TryExchangeSiblingHalos(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                                             SiblingGridList SiblingList[], TopGridData *MetaData,
-                                            int level) {
+                                            int level, enzo::amr::BoundaryFieldTarget target) {
+  const bool block_mhd_ct =
+      !enzo::amr::is_accel_target(target) && enzo::hydro::is_mhd_ct(HydroMethod);
 #ifdef BITWISE_IDENTICALITY
-  if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 ||
-      enzo::hydro::is_mhd_ct(HydroMethod)) {
+  if (!enzo::target::gpu_active() || ShearingBoundaryDirection != -1 || block_mhd_ct) {
     return false;
   }
 #else
-  if (ShearingBoundaryDirection != -1 || enzo::hydro::is_mhd_ct(HydroMethod)) {
+  if (ShearingBoundaryDirection != -1 || block_mhd_ct) {
     return false;
   }
 #endif
   if (enzo::amr::ExchangeSiblingHalosCoalesced(Grids, StartGrid, EndGrid, SiblingList, MetaData,
-                                               level) == FAIL) {
+                                               level, target) == FAIL) {
     ENZO_FAIL("ExchangeSiblingHalosCoalesced failed!\n");
   }
   return true;

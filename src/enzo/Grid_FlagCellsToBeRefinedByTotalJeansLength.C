@@ -38,11 +38,6 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
   }
-  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kPotential,
-                      enzo::target::AccessMode::kReadWrite);
-  /* declarations */
-
-  int i;
 
   /* error check */
 
@@ -53,6 +48,18 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
 
   if (NumberOfBaryonFields == 0)
     return SUCCESS;
+
+  std::uint32_t host_mask = enzo::target::kBaryons;
+  if (PotentialField != NULL) {
+    host_mask |= enzo::target::kPotential;
+  }
+  this->RequireOnHost(host_mask, enzo::target::AccessMode::kReadOnly);
+  if (enzo::target::gpu_active()) {
+    this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
+  }
+  /* declarations */
+
+  int i;
 
   const auto ctx =
       this->BuildPhysicsContext(enzo::ctx::PhysicsContextOptions::Hydro(true, false, true));
@@ -69,7 +76,6 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   const Real DensityUnits = ctx.units.DensityUnits;
   const Real LengthUnits = ctx.units.LengthUnits;
   const Real VelocityUnits = ctx.units.VelocityUnits;
-  int GPotNum = 0;
 
   enzo::ScratchScope scratch;
   const std::size_t n_cells = static_cast<std::size_t>(size);
@@ -100,30 +106,37 @@ int grid::FlagCellsToBeRefinedByTotalJeansLength() {
   int j, jj, k, index;
   Real rhox, rhoy, rhoz, rhoxy, rhoxz, rhoyz;
 
-  if ((GPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields)) < 0) {
-    ENZO_FAIL("Cannot find Gravitational Potential. Set WritePotential = 1 ... hack");
-  };
-
-  // make a copy
   Real *Phi = scratch.alloc<Real>(n_cells);
-  for (i = 0; i < size; i++)
-    Phi[i] = BaryonField[GPotNum][i];
-  //    Phi[i] = BaryonField[GPotNum][i];
-
-  int Off[MAX_DIMENSION] = {0, 0, 0};
-  for (int dim = 0; dim < GridRank; dim++)
-    Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
-
-  jj = 0;
-  if (PotentialField != NULL)
-    for (k = 0; k < GridDimension[2]; k++)
+  if (PotentialField != NULL) {
+    int Off[MAX_DIMENSION] = {0, 0, 0};
+    for (int dim = 0; dim < GridRank; dim++) {
+      Off[dim] = (GravitatingMassFieldDimension[dim] - GridDimension[dim]) / 2;
+      if (Off[dim] < 0 || GridDimension[dim] + Off[dim] > GravitatingMassFieldDimension[dim]) {
+        ENZO_FAIL("FlagCellsToBeRefinedByTotalJeansLength: invalid PotentialField dimensions.\n");
+      }
+    }
+    jj = 0;
+    for (k = 0; k < GridDimension[2]; k++) {
       for (j = 0; j < GridDimension[1]; j++) {
         index = (((k + Off[2]) * GravitatingMassFieldDimension[1]) + (j + Off[1])) *
                     GravitatingMassFieldDimension[0] +
                 Off[0];
-        for (i = 0; i < GridDimension[0]; i++, index++)
+        for (i = 0; i < GridDimension[0]; i++, index++) {
           Phi[jj++] = PotentialField[index];
+        }
       }
+    }
+  } else {
+    const int GPotNum = FindField(GravPotential, FieldType, NumberOfBaryonFields);
+    if (GPotNum < 0 || BaryonField[GPotNum] == NULL) {
+      ENZO_FAIL(
+          "FlagCellsToBeRefinedByTotalJeansLength requires PotentialField (enable SelfGravity = 1, "
+          "or set ComputePotential = 1 when refining above MaximumGravityRefinementLevel).\n");
+    }
+    for (i = 0; i < size; i++) {
+      Phi[i] = BaryonField[GPotNum][i];
+    }
+  }
 
   //  FORTRAN_NAME(smooth2)(BaryonField[GPotNum] ,Phi, &GridRank, GridDimension, GridDimension+1, GridDimension+2);
 

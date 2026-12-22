@@ -990,9 +990,8 @@ void grid::ReleaseAccelSlab() noexcept {
                      [this](const Real *p) noexcept { return IsSlabOwnedAccelPtr(p); });
 }
 
-void grid::AllocateOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]] bool zero_init) {
+void grid::AllocateOldAccelSlab(int grid_size, bool zero_init) {
   this->ReleaseOldAccelSlab();
-#ifdef SAB
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
@@ -1003,11 +1002,9 @@ void grid::AllocateOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]]
                         nullptr,
                         enzo::target::FieldGroupIndex::kOldAccel};
   allocate_uniform_multi_slab(ref, rank, grid_size, zero_init, true, DeviceState_);
-#endif
 }
 
-void grid::EnsureOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]] bool zero_init) {
-#ifdef SAB
+void grid::EnsureOldAccelSlab(int grid_size, bool zero_init) {
   const int rank = (GridRank > 0) ? GridRank : MAX_DIMENSION;
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
@@ -1020,18 +1017,14 @@ void grid::EnsureOldAccelSlab([[maybe_unused]] int grid_size, [[maybe_unused]] b
   ensure_accel_slab_impl(
       ref, rank, grid_size, zero_init, DeviceState_,
       [this, grid_size, zero_init]() { this->AllocateOldAccelSlab(grid_size, zero_init); });
-#endif
 }
 
-void grid::FreeOldAccelerationFieldSlot([[maybe_unused]] int dim) noexcept {
-#ifdef SAB
+void grid::FreeOldAccelerationFieldSlot(int dim) noexcept {
   free_slot_ptr(OldAccelerationField, dim, MAX_DIMENSION,
                 [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); });
-#endif
 }
 
 void grid::ReleaseOldAccelSlab() noexcept {
-#ifdef SAB
   MultiFieldSlabRef ref{OldAccelerationField,
                         MAX_DIMENSION,
                         OldAccelSlab_,
@@ -1042,16 +1035,6 @@ void grid::ReleaseOldAccelSlab() noexcept {
                         enzo::target::FieldGroupIndex::kOldAccel};
   release_multi_slab(ref, DeviceState_,
                      [this](const Real *p) noexcept { return IsSlabOwnedOldAccelPtr(p); });
-#else
-  if (OldAccelSlab_ != NULL) {
-    enzo::device_pool::free_host_slab(OldAccelSlab_, OldAccelSlabBytes_);
-    OldAccelSlab_ = NULL;
-    OldAccelSlabEnd_ = NULL;
-    OldAccelSlabBytes_ = 0;
-  }
-  OldAccelFieldStride_ = 0;
-  DeviceState_.release_group(enzo::target::FieldGroupIndex::kOldAccel);
-#endif
 }
 
 void grid::BindParticleStoreSlice(int local_grid_idx, int slice_begin, int slice_count, int rank,
@@ -1665,8 +1648,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
   }
   const int gsize = this->GetGridSize();
 
-  if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0 &&
-      AccelerationHack == FALSE) {
+  if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0) {
     MultiFieldSlabRef ref{BaryonField,
                           MAX_NUMBER_OF_BARYON_FIELDS,
                           BaryonSlab_,
@@ -1686,8 +1668,7 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                            BaryonSlab_, active_bytes, GridLevel);
     }
   }
-  if ((group_mask & enzo::target::kOldBaryons) != 0 && NumberOfBaryonFields > 0 &&
-      AccelerationHack == FALSE) {
+  if ((group_mask & enzo::target::kOldBaryons) != 0 && NumberOfBaryonFields > 0) {
     MultiFieldSlabRef ref{OldBaryonField,
                           MAX_NUMBER_OF_BARYON_FIELDS,
                           OldBaryonSlab_,
@@ -1738,7 +1719,6 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kAccel, mode,
                          AccelSlab_, AccelSlabBytes_, GridLevel);
   }
-#ifdef SAB
   if ((group_mask & enzo::target::kOldAccel) != 0) {
     MultiFieldSlabRef ref{OldAccelerationField,
                           MAX_DIMENSION,
@@ -1755,7 +1735,6 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
     sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kOldAccel, mode,
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
   }
-#endif
   if ((group_mask & enzo::target::kGravMass) != 0 && GravitatingMassField != NULL) {
     adopt_legacy_single_slab(
         SingleArraySlabRef<Real>{GravitatingMassField, GravMassSlab_, GravMassSlabEnd_,
@@ -1825,8 +1804,7 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
       !(mode == enzo::target::AccessMode::kReadOnly && enzo_omp::in_parallel());
   const int gsize = allow_adopt ? this->GetGridSize() : 0;
 
-  if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0 &&
-      AccelerationHack == FALSE) {
+  if ((group_mask & enzo::target::kBaryons) != 0 && NumberOfBaryonFields > 0) {
     if (allow_adopt) {
       MultiFieldSlabRef ref{BaryonField,
                             MAX_NUMBER_OF_BARYON_FIELDS,
@@ -1868,7 +1846,6 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
     sync_group_residency(DeviceState_, false, enzo::target::FieldGroupIndex::kAccel, mode,
                          AccelSlab_, AccelSlabBytes_, GridLevel);
   }
-#ifdef SAB
   if ((group_mask & enzo::target::kOldAccel) != 0) {
     if (allow_adopt) {
       MultiFieldSlabRef ref{OldAccelerationField,
@@ -1887,7 +1864,6 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
     sync_group_residency(DeviceState_, false, enzo::target::FieldGroupIndex::kOldAccel, mode,
                          OldAccelSlab_, OldAccelSlabBytes_, GridLevel);
   }
-#endif
 
   if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
     const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
@@ -1951,7 +1927,6 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
     freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldBaryons, OldBaryonSlab_,
                                         active_bytes, GridLevel, discard_device);
   }
-#ifdef SAB
   if ((group_mask & enzo::target::kOldAccel) != 0) {
     const std::size_t active_bytes =
         (OldAccelSlab_ != NULL && GridRank > 0 && OldAccelFieldStride_ > 0)
@@ -1961,7 +1936,6 @@ std::size_t grid::EvictFromDevice(std::uint32_t group_mask, bool discard_device)
     freed += DeviceState_.evict_to_host(enzo::target::FieldGroupIndex::kOldAccel, OldAccelSlab_,
                                         active_bytes, GridLevel, discard_device);
   }
-#endif
   if ((group_mask & enzo::target::kBaryons) != 0) {
     const std::size_t active_bytes =
         (BaryonSlab_ != NULL && NumberOfBaryonFields > 0 && BaryonFieldStride_ > 0)
@@ -2030,20 +2004,4 @@ void grid::CommitBaryonSubsetFromHost(const int *field_indices, int count) {
   sync_baryon_subset_impl(false, BaryonField, NumberOfBaryonFields, BaryonSlab_,
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);
-}
-
-void grid::CreateDensitySquaredField() {
-  if (NumberOfBaryonFields >= MAX_NUMBER_OF_BARYON_FIELDS) {
-    ENZO_FAIL("CreateDensitySquaredField: MAX_NUMBER_OF_BARYON_FIELDS exceeded.");
-  }
-  int size = 1;
-  for (int dim = 0; dim < GridRank; dim++) {
-    size *= GridDimension[dim];
-  }
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  this->EnsureBaryonSlabCapacity(NumberOfBaryonFields + 1, size, NumberOfBaryonFields);
-  for (int i = 0; i < size; i++) {
-    BaryonField[NumberOfBaryonFields][i] = BaryonField[0][i] * BaryonField[0][i];
-  }
-  FieldType[NumberOfBaryonFields++] = Density;
 }

@@ -1096,11 +1096,10 @@ void test_critique_c1_c2_and_nonuniform_descriptors() {
     CHECK(std::abs(g_l0a.GetParticleVelocityHost(0)[0] - Real(1.15)) < kTol);
     CHECK(std::abs(g_l0b.GetParticleVelocityHost(0)[0] - Real(2.40)) < kTol);
 
-    // C-2 regression: AccelerationHack = TRUE must prevent Path A from deleting PMFF!
+    // C-2 regression: Path A -> Path B fallback (g_l0b has NumberOfBaryonFields == 0)
+    // must preserve host PMFF on g_l0a and g_l0b!
     int ftypes[1] = {Density};
     g_l0a.AddFields(ftypes, 1);
-    g_l0b.AddFields(ftypes, 1);
-    g_l0a.SetAccelerationHack(TRUE);
     CellFlaggingMethod[0] = 4;
     MinimumMassForRefinement[0] = Real(1.0e-6);
     MinimumMassForRefinementLevelExponent[0] = Real(0.0);
@@ -1115,7 +1114,6 @@ void test_critique_c1_c2_and_nonuniform_descriptors() {
     CHECK(g_l0b.GetParticleMassFlaggingFieldHost() != nullptr);
     g_l0a.DeleteParticleMassFlaggingField();
     g_l0b.DeleteParticleMassFlaggingField();
-    g_l0a.SetAccelerationHack(FALSE);
     CellFlaggingMethod[0] = INT_UNDEFINED;
   }
 }

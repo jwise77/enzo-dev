@@ -33,9 +33,7 @@ void grid::DeleteAllButParticles() {
   this->ReleaseBaryonSlab();
   this->ReleaseOldBaryonSlab();
 
-#ifdef SAB
   this->ReleaseOldAccelSlab();
-#endif
 
   this->ReleaseMHDSlab();
   this->ReleaseOldMHDSlab();

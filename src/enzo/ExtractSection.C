@@ -95,31 +95,6 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       SetTopGridBoundary = FALSE;
   }
 
-#define NO_CREATE_DENSITY_SQUARED
-#ifdef CREATE_DENSITY_SQUARED
-
-  /* First, modify each grid to create a new field -- rho^2. */
-
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++) {
-    Temp = LevelArray[level];
-    while (Temp != NULL) {
-      Temp->GridData->CreateDensitySquaredField();
-      Temp = Temp->NextGridThisLevel;
-    }
-  }
-
-  /* Next, project data from high levels to low levels. */
-
-  for (level = MAX_DEPTH_OF_HIERARCHY - 1; level > 0; level--) {
-    Temp = LevelArray[level];
-    while (Temp != NULL) {
-      Temp->GridData->ProjectSolutionToParentGrid(*Temp->GridHierarchyEntry->ParentGrid->GridData);
-      Temp = Temp->NextGridThisLevel;
-    }
-  }
-
-#endif
-
   /* --------------------------------------------------------------- */
   /* Create and clear a set of grids. */
 

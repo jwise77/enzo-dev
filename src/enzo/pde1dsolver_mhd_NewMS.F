@@ -10,7 +10,7 @@
      $    theta,
      $     ncyc,
      $    gravityon, acc,
-     $    a, EquationOfState,SoundSpeed,hack)
+     $    a, EquationOfState,SoundSpeed)
         implicit none
 #include "fortran_types.def"
         integer(kind=4) ndx,nu,nxb,nxe,I1,I2,ie
@@ -26,7 +26,6 @@
         integer(kind=4) gravityon, extraCounter
         R_PREC acc(ndx)
         P_PREC a(0:3)
-        integer(kind=4) hack
 
 c----------------------------------------------------------
 c

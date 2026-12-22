@@ -259,6 +259,13 @@ void TestDeprecationTracker() {
     }
   }
 
+  const auto &mhd100 = enzo::hydro::deprecated_param_info(
+      enzo::hydro::DeprecatedParamId::kMHDCTLegacyProblemType100);
+  CheckTrue(std::string(mhd100.name) == "ProblemType = 100 (MHD-CT)",
+            "MHD-CT ProblemType=100 deprecation entry registered");
+  CheckTrue(std::string(mhd100.reason).find("500") != std::string::npos,
+            "MHD-CT ProblemType=100 reason mentions ProblemType = 500");
+
   /* Version >= 4.1: must throw EnzoFatalException. */
   bool threw = false;
   try {

@@ -300,7 +300,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     if (g->ProcessorNumber != MyProcessorNumber) {
       continue;
     }
-    if (g->GridRank != 3 || g->NumberOfBaryonFields <= 0 || g->AccelerationHack != FALSE) {
+    if (g->GridRank != 3 || g->NumberOfBaryonFields <= 0) {
       enzo::level::LevelPipeline::ReleaseDevicePMFFBitmask();
       return false;
     }

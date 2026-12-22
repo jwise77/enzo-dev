@@ -218,6 +218,7 @@ enum class DeprecatedParamId : int {
   kMixSpeciesAndColors,
   kReconstructionMethod7,
   kHydroMethodLegacyNoHydro,
+  kMHDCTLegacyProblemType100,
   kCount
 };
 
@@ -279,6 +280,9 @@ inline constexpr DeprecatedParamInfo kDeprecatedParamTable[] = {
      "(piecewise-constant reconstruction)."},
     {DeprecatedParamId::kHydroMethodLegacyNoHydro, "HydroMethod = -1",
      "Legacy sentinel replaced by HydroMethod = 5 (NoHydro) to disable hydrodynamics."},
+    {DeprecatedParamId::kMHDCTLegacyProblemType100, "ProblemType = 100 (MHD-CT)",
+     "Legacy MHD-CT blast problem number collided with StarMakerTestInitialize; remapped to "
+     "ProblemType = 500."},
 };
 
 inline constexpr const DeprecatedParamInfo &deprecated_param_info(DeprecatedParamId id) noexcept {

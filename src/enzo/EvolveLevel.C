@@ -151,16 +151,15 @@ int CallProblemSpecificRoutines(TopGridData *MetaData, HierarchyEntry *ThisGrid,
 int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridData *MetaData,
                         FLOAT When, SiblingGridList **SiblingGridListStorage);
 
-int SetBoundaryConditions(HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[],
-                          int level, TopGridData *MetaData, ExternalBoundary *Exterior,
-                          LevelHierarchyEntry *Level);
+int SetBoundaryConditions(
+    HierarchyEntry *Grids[], int NumberOfGrids, SiblingGridList SiblingList[], int level,
+    TopGridData *MetaData, ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
+    enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons);
 
-#ifdef SAB
 int SetAccelerationBoundary(HierarchyEntry *Grids[], int NumberOfGrids,
                             SiblingGridList SiblingList[], int level, TopGridData *MetaData,
                             ExternalBoundary *Exterior, LevelHierarchyEntry *Level,
                             int CycleNumber);
-#endif
 
 namespace {
 inline bool IsRungeKuttaHydro(int method) noexcept {
@@ -327,9 +326,7 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
     if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
       const auto &ds = g->GetDeviceState();
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldBaryons);
-#ifdef SAB
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldAccel);
-#endif
     }
   }
   if (resident_bytes == 0) {
@@ -345,11 +342,7 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
       return;
     }
   }
-  const std::uint32_t mask = enzo::target::kOldBaryons
-#ifdef SAB
-                             | enzo::target::kOldAccel
-#endif
-      ;
+  const std::uint32_t mask = enzo::target::kOldBaryons | enzo::target::kOldAccel;
   std::size_t freed_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -423,6 +416,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
   std::vector<int> HydroGridOrder(NumberOfGrids);
   for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
     HydroGridOrder[grid1] = grid1;
+    Grids[grid1]->GridData->SetLevel(level);
     if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       local_grids++;
       double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
@@ -658,13 +652,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                                                           local_grids, level, MetaData, &norm,
                                                           TopGridTimeStep, LevelCycleCount);
 
-#ifdef SAB
           {
             enzo_omp::ScopedProfile prof_sab(enzo_omp::PROF_EL_SAB, level);
-            SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
-                                    LevelArray[level], LevelCycleCount[level]);
+            if (SetAccelerationBoundary(Grids, NumberOfGrids, SiblingList, level, MetaData,
+                                        Exterior, LevelArray[level],
+                                        LevelCycleCount[level]) == FAIL) {
+              ENZO_FAIL("Error in SetAccelerationBoundary");
+            }
           }
-#endif  // SAB
 
           {
             if (enzo::target::gpu_active()) {
@@ -707,7 +702,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                   exc_guard.run([&]() -> int {
                     int g1 = rem_ppm_grids.empty() ? HydroGridOrder[idx] : rem_ppm_grids[idx];
                     START_LOAD_TIMER;
-                    Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField();
+                    Grids[g1]->GridData->CopyBaryonFieldToOldBaryonField(level <
+                                                                         MaximumRefinementLevel);
 
                     if (QuantumPressure == 1) {
                       if (Grids[g1]->GridData->SchrodingerSolver(LevelCycleCount[level]) == FAIL) {
@@ -864,15 +860,6 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
               }
             }
           }  // end CRModel if
-
-          /* Gravity: clean up AccelerationField. */
-
-#ifndef SAB
-          if ((level != MaximumGravityRefinementLevel ||
-               MaximumGravityRefinementLevel == MaximumRefinementLevel) &&
-              !PressureFree)
-            Grids[g1]->GridData->DeleteAccelerationField();
-#endif  //!SAB
 
           Grids[g1]->GridData->DeleteParticleAcceleration();
 

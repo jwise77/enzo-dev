@@ -65,7 +65,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       ((SendField == ALL_FIELDS) ? NumberOfBaryonFields : 1) * ((NewOrOld == NEW_AND_OLD) ? 2 : 1);
 
   if (SendField == ACCELERATION_FIELDS)
-    NumberOfFields = GridRank;
+    NumberOfFields = GridRank * ((NewOrOld == NEW_AND_OLD) ? 2 : 1);
 
   int RegionSize = RegionDim[0] * RegionDim[1] * RegionDim[2];
   int TransferSize = RegionSize * NumberOfFields;
@@ -112,14 +112,7 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
   if (MyProcessorNumber == ProcessorNumber) {
     // Ensure requested source slabs are coherent on host before MPI packing.
     std::uint32_t host_mask = enzo::target::kNone;
-    if (AccelerationHack == TRUE) {
-      if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
-        if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
-          host_mask |= enzo::target::kAccel;
-        if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
-          host_mask |= enzo::target::kOldAccel;
-      }
-    } else if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
+    if (SendField == ALL_FIELDS || (SendField >= 0 && SendField < NumberOfBaryonFields)) {
       if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
         host_mask |= enzo::target::kBaryons;
       if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
@@ -137,8 +130,12 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
       host_mask |= enzo::target::kGravMass;
     if (SendField == POTENTIAL_FIELD)
       host_mask |= enzo::target::kPotential;
-    if (SendField == ACCELERATION_FIELDS)
-      host_mask |= enzo::target::kAccel;
+    if (SendField == ACCELERATION_FIELDS) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY)
+        host_mask |= enzo::target::kAccel;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY)
+        host_mask |= enzo::target::kOldAccel;
+    }
     if (host_mask != enzo::target::kNone) {
       this->RequireOnHost(host_mask, enzo::target::AccessMode::kReadOnly);
     }
@@ -216,14 +213,32 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
                            RegionDim, RegionDim + 1, RegionDim + 2, Zero, Zero + 1, Zero + 2,
                            RegionStart, RegionStart + 1, RegionStart + 2);
 
-    if (SendField == ACCELERATION_FIELDS)
-      for (dim = 0; dim < GridRank; dim++) {
-        FORTRAN_NAME(copy3d)(AccelerationField[dim], &buffer[index], GridDimension,
-                             GridDimension + 1, GridDimension + 2, RegionDim, RegionDim + 1,
-                             RegionDim + 2, Zero, Zero + 1, Zero + 2, RegionStart, RegionStart + 1,
-                             RegionStart + 2);
-        index += RegionSize;
+    if (SendField == ACCELERATION_FIELDS) {
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+        for (dim = 0; dim < GridRank; dim++) {
+          if (AccelerationField[dim] == NULL) {
+            ENZO_VFAIL("CommunicationSendRegion: AccelerationField[{}] is NULL.\n", dim)
+          }
+          FORTRAN_NAME(copy3d)(AccelerationField[dim], &buffer[index], GridDimension,
+                               GridDimension + 1, GridDimension + 2, RegionDim, RegionDim + 1,
+                               RegionDim + 2, Zero, Zero + 1, Zero + 2, RegionStart,
+                               RegionStart + 1, RegionStart + 2);
+          index += RegionSize;
+        }
       }
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
+        for (dim = 0; dim < GridRank; dim++) {
+          if (OldAccelerationField[dim] == NULL) {
+            ENZO_VFAIL("CommunicationSendRegion: OldAccelerationField[{}] is NULL.\n", dim)
+          }
+          FORTRAN_NAME(copy3d)(OldAccelerationField[dim], &buffer[index], GridDimension,
+                               GridDimension + 1, GridDimension + 2, RegionDim, RegionDim + 1,
+                               RegionDim + 2, Zero, Zero + 1, Zero + 2, RegionStart,
+                               RegionStart + 1, RegionStart + 2);
+          index += RegionSize;
+        }
+      }
+    }
   }
 
   /* Send buffer */
@@ -383,13 +398,25 @@ int grid::CommunicationSendRegion(grid *ToGrid, int ToProcessor, int SendField, 
     }
 
     if (SendField == ACCELERATION_FIELDS) {
-      ToGrid->ReleaseAccelSlab();
-      for (dim = 0; dim < GridRank; dim++) {
-        ToGrid->AccelerationField[dim] = new Real[RegionSize];
-        FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->AccelerationField[dim], RegionDim,
-                             RegionDim + 1, RegionDim + 2, RegionDim, RegionDim + 1, RegionDim + 2,
-                             Zero, Zero + 1, Zero + 2, Zero, Zero + 1, Zero + 2);
-        index += RegionSize;
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == NEW_ONLY) {
+        ToGrid->ReleaseAccelSlab();
+        for (dim = 0; dim < GridRank; dim++) {
+          ToGrid->AccelerationField[dim] = new Real[RegionSize];
+          FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->AccelerationField[dim], RegionDim,
+                               RegionDim + 1, RegionDim + 2, RegionDim, RegionDim + 1,
+                               RegionDim + 2, Zero, Zero + 1, Zero + 2, Zero, Zero + 1, Zero + 2);
+          index += RegionSize;
+        }
+      }
+      if (NewOrOld == NEW_AND_OLD || NewOrOld == OLD_ONLY) {
+        ToGrid->ReleaseOldAccelSlab();
+        for (dim = 0; dim < GridRank; dim++) {
+          ToGrid->OldAccelerationField[dim] = new Real[RegionSize];
+          FORTRAN_NAME(copy3d)(&buffer[index], ToGrid->OldAccelerationField[dim], RegionDim,
+                               RegionDim + 1, RegionDim + 2, RegionDim, RegionDim + 1,
+                               RegionDim + 2, Zero, Zero + 1, Zero + 2, Zero, Zero + 1, Zero + 2);
+          index += RegionSize;
+        }
       }
     }
 

@@ -110,8 +110,7 @@ int grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
     }
   }
 
-  if (enzo::target::gpu_active() && AccelerationHack == FALSE &&
-      OtherGrid->AccelerationHack == FALSE) {
+  if (enzo::target::gpu_active()) {
     OtherGrid->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     const Real *src_slab = OtherGrid->GetDeviceBaryonSlab();
@@ -153,12 +152,8 @@ int grid::CopyZonesFromGridFields(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSIO
     }
   } else {
     if (enzo::target::gpu_active()) {
-      OtherGrid->RequireOnHost(
-          (OtherGrid->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
-          enzo::target::AccessMode::kReadOnly);
-      this->RequireOnHost(
-          (this->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
-          enzo::target::AccessMode::kReadWrite);
+      OtherGrid->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     }
     for (int field = f_begin; field < f_end; field++) {
       FORTRAN_NAME(copy3drel)(OtherGrid->BaryonField[field], BaryonField[field], Dim, Dim + 1,
@@ -236,8 +231,7 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
     if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 || dst->GridRank != 3 ||
-        src->GridRank != 3 || dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
-        src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
+        src->GridRank != 3 || src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
       return false;
     }
     FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
@@ -489,8 +483,7 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
     if (dst->NumberOfBaryonFields <= 0)
       continue;
 
-    if (dst->GridRank != 3 || dst->AccelerationHack != FALSE || src->AccelerationHack != FALSE ||
-        src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
+    if (dst->GridRank != 3 || src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
       dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
       continue;
     }
@@ -616,21 +609,35 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
 namespace {
 // Out-of-line helper so Clang 19 OpenMP offload keeps GPU lambda ordinals stable.
 void stage_copy_zones_receive(grid *self, grid *other_grid, FLOAT edge_offset[MAX_DIMENSION],
-                              int rank, bool g2_readonly) {
-  enzo::mpi::stage_grid_edge_offset_receive(
-      self, other_grid, edge_offset, rank, 2, /*parallel_safe=*/true, g2_readonly,
-      [](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) { return s->CopyZonesFromGrid(o, eo); });
+                              int rank, bool g2_readonly, enzo::amr::BoundaryFieldTarget target) {
+  enzo::mpi::stage_grid_edge_offset_receive(self, other_grid, edge_offset, rank, 2,
+                                            /*parallel_safe=*/true, g2_readonly,
+                                            [target](grid *s, grid *o, FLOAT eo[MAX_DIMENSION]) {
+                                              return s->CopyZonesFromGrid(o, eo, target);
+                                            });
 }
 }  // namespace
 #endif /* USE_MPI */
 
 int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+  return this->CopyZonesFromGrid(OtherGrid, EdgeOffset, enzo::amr::BoundaryFieldTarget::Baryons);
+}
+
+int grid::CopyAccelerationZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
+  return this->CopyZonesFromGrid(OtherGrid, EdgeOffset,
+                                 enzo::amr::BoundaryFieldTarget::Acceleration);
+}
+
+int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION],
+                            enzo::amr::BoundaryFieldTarget target) {
   /* Return if this doesn't involve us. */
 
   if (ProcessorNumber != MyProcessorNumber && OtherGrid->ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  if (NumberOfBaryonFields == 0)
+  const bool accel_mode = enzo::amr::is_accel_target(target);
+  const int nbf = this->GetBoundaryTargetNumFields(target);
+  if (nbf <= 0)
     return SUCCESS;
 
   this->DebugCheck("CopyZonesFromGrid (before)");
@@ -779,14 +786,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       ShearingCommunicationDims[dim] = Dim[dim] + 1;
   }
 
+  const bool can_direct_recv = !isShearing && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod));
+
   /* If posting a receive, then record details of call. */
 
 #ifdef USE_MPI
   if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
       ProcessorNumber != OtherGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
-    stage_copy_zones_receive(
-        this, OtherGrid, EdgeOffset, GridRank,
-        (!enzo::hydro::is_mhd_ct(HydroMethod) && ShearingBoundaryDirection == -1));
+    stage_copy_zones_receive(this, OtherGrid, EdgeOffset, GridRank, can_direct_recv, target);
   }
 #endif /* USE_MPI */
 
@@ -800,14 +807,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
   Real *direct_recv_buf = NULL;
   if (ProcessorNumber != OtherGrid->ProcessorNumber) {
+    const int send_field = accel_mode ? ACCELERATION_FIELDS : ALL_FIELDS;
 #ifdef USE_MPI
-    if (!isShearing && !enzo::hydro::is_mhd_ct(HydroMethod) &&
-        CommunicationDirection == COMMUNICATION_RECEIVE) {
+    if (can_direct_recv && CommunicationDirection == COMMUNICATION_RECEIVE) {
       direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
     } else
 #endif
     {
-      OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, ALL_FIELDS, NEW_ONLY,
+      OtherGrid->CommunicationSendRegion(OtherGrid, ProcessorNumber, send_field, NEW_ONLY,
                                          StartOther, ShearingCommunicationDims);
 
       if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
@@ -826,10 +833,14 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
+  if (accel_mode && AccelerationField[0] == NULL) {
+    this->AllocateAccelSlab(this->GetGridSize(), true);
+  }
+
   // If DualEnergyFormalism is turned off, subtract v and b from Etotal to get int
 
   int iden = 0, ivx = 0, ivy = 0, ivz = 0, ietot = 0, ieint = 0, iBx = 0, iBy = 0, iBz = 0;
-  if (isShearing) {
+  if (isShearing && !accel_mode) {
     iden = FindField(Density, FieldType, NumberOfBaryonFields);
     ivx = FindField(Velocity1, FieldType, NumberOfBaryonFields);
     ivy = FindField(Velocity2, FieldType, NumberOfBaryonFields);
@@ -846,30 +857,23 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     }
   }
 
-  //   PrintToScreenBoundaries(BaryonField[ieint], "int before a copy");
-  //   PrintToScreenBoundaries(BaryonField[ietot], "Etot before a copy");
-
   /* Copy zones */
 
   int addDim[3] = {1, OtherDim[0], OtherDim[0] * OtherDim[1]};
   int velocityTypes[3] = {Velocity1, Velocity2, Velocity3};
+  const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
 
   if (!isShearing) {
     const int RegionSize = OtherDim[0] * OtherDim[1] * OtherDim[2];
-    if (enzo::target::gpu_active() && !enzo::hydro::is_mhd_ct(HydroMethod) &&
-        AccelerationHack == OtherGrid->AccelerationHack) {
-      const bool accel_mode = (AccelerationHack != FALSE);
-      const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
+    if (enzo::target::gpu_active() && (accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod))) {
       const auto xfer_grp = accel_mode ? enzo::target::FieldGroupIndex::kAccel
                                        : enzo::target::FieldGroupIndex::kBaryons;
       this->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
-      Real *dst_slab = accel_mode ? this->GetDeviceAccelSlab() : this->GetDeviceBaryonSlab();
-      const int dst_stride =
-          accel_mode ? this->GetAccelFieldStride() : this->GetBaryonFieldStride();
+      Real *dst_slab = this->GetDeviceBoundaryTargetSlab(target);
+      const int dst_stride = this->GetBoundaryTargetStride(target);
       const int d0 = Dim[0];
       const int d1 = Dim[1];
       const int d2 = Dim[2];
-      const int nbf = NumberOfBaryonFields;
       const int sdim0 = OtherDim[0];
       const int sdim1 = OtherDim[1];
       const int ddim0 = GridDimension[0];
@@ -886,10 +890,8 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
 
       if (direct_recv_buf == NULL) {
         OtherGrid->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
-        const Real *src_slab =
-            accel_mode ? OtherGrid->GetDeviceAccelSlab() : OtherGrid->GetDeviceBaryonSlab();
-        const int src_stride =
-            accel_mode ? OtherGrid->GetAccelFieldStride() : OtherGrid->GetBaryonFieldStride();
+        const Real *src_slab = OtherGrid->GetDeviceBoundaryTargetSlab(target);
+        const int src_stride = OtherGrid->GetBoundaryTargetStride(target);
         if (total > 0 && src_slab != nullptr && dst_slab != nullptr) {
           enzo::exec::ExecPolicy pol;
           pol.allow_gpu = true;
@@ -943,21 +945,21 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
     } else {
       if (enzo::target::gpu_active()) {
         if (direct_recv_buf == NULL && OtherGrid->ProcessorNumber == MyProcessorNumber) {
-          OtherGrid->RequireOnHost((OtherGrid->AccelerationHack != FALSE) ? enzo::target::kAccel
-                                                                          : enzo::target::kBaryons,
-                                   enzo::target::AccessMode::kReadOnly);
+          OtherGrid->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
         }
-        this->RequireOnHost(
-            (this->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
-            enzo::target::AccessMode::kReadWrite);
+        this->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
       }
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        Real *src_field = (direct_recv_buf != NULL) ? &direct_recv_buf[field * RegionSize]
-                                                    : OtherGrid->BaryonField[field];
-        FORTRAN_NAME(copy3drel)(src_field, BaryonField[field], Dim, Dim + 1, Dim + 2, OtherDim,
-                                OtherDim + 1, OtherDim + 2, GridDimension, GridDimension + 1,
-                                GridDimension + 2, StartOther, StartOther + 1, StartOther + 2,
-                                Start, Start + 1, Start + 2);
+      for (field = 0; field < nbf; field++) {
+        Real *src_field = (direct_recv_buf != NULL)
+                              ? &direct_recv_buf[field * RegionSize]
+                              : OtherGrid->GetBoundaryTargetFieldHost(target, field);
+        Real *dst_field = this->GetBoundaryTargetFieldHost(target, field);
+        if (src_field != NULL && dst_field != NULL) {
+          FORTRAN_NAME(copy3drel)(src_field, dst_field, Dim, Dim + 1, Dim + 2, OtherDim,
+                                  OtherDim + 1, OtherDim + 2, GridDimension, GridDimension + 1,
+                                  GridDimension + 2, StartOther, StartOther + 1, StartOther + 2,
+                                  Start, Start + 1, Start + 2);
+        }
       }
       // direct_recv_buf is owned and freed by ExchangeContext after callback completes.
     }
@@ -966,15 +968,16 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   if (isShearing) {
     if (enzo::target::gpu_active()) {
       if (ProcessorNumber == OtherGrid->ProcessorNumber) {
-        OtherGrid->RequireOnHost(
-            (OtherGrid->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
-            enzo::target::AccessMode::kReadOnly);
+        OtherGrid->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
       }
-      this->RequireOnHost(
-          (this->AccelerationHack != FALSE) ? enzo::target::kAccel : enzo::target::kBaryons,
-          enzo::target::AccessMode::kReadWrite);
+      this->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
     }
-    for (field = 0; field < NumberOfBaryonFields; field++)
+    for (field = 0; field < nbf; field++) {
+      Real *other_field = OtherGrid->GetBoundaryTargetFieldHost(target, field);
+      Real *this_field = this->GetBoundaryTargetFieldHost(target, field);
+      if (other_field == NULL || this_field == NULL) {
+        continue;
+      }
       for (k = 0; k < Dim[2]; k++)
         for (j = 0; j < Dim[1]; j++) {
           thisindex = (0 + Start[0]) + (j + Start[1]) * GridDimension[0] +
@@ -984,10 +987,10 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
           for (i = 0; i < Dim[0]; i++, thisindex++, otherindex++) {
             otherindexB = otherindex + addDim[ShearingVelocityDirection];
 
-            val1 = OtherGrid->BaryonField[field][otherindex];
-            val2 = OtherGrid->BaryonField[field][otherindexB];
+            val1 = other_field[otherindex];
+            val2 = other_field[otherindexB];
 
-            if (DualEnergyFormalism == 0 && FieldType[field] == TotalEnergy) {
+            if (!accel_mode && DualEnergyFormalism == 0 && FieldType[field] == TotalEnergy) {
               for (loop = 0; loop < 2; loop++) {
                 iLoop = otherindex;
                 if (loop == 1)
@@ -1021,21 +1024,22 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
               }
             }
 
-            BaryonField[field][thisindex] = (Real)(b * val1 + a * val2);
+            this_field[thisindex] = static_cast<Real>(b * val1 + a * val2);
 
-            if (FieldType[field] == velocityTypes[ShearingVelocityDirection]) {
+            if (!accel_mode && FieldType[field] == velocityTypes[ShearingVelocityDirection]) {
               if (shiftNeg) {
-                BaryonField[field][thisindex] -= delta;
+                this_field[thisindex] -= delta;
               } else if (shiftPos) {
-                BaryonField[field][thisindex] += delta;
+                this_field[thisindex] += delta;
               }
             }
           }  // ENDFOR i
         }  // ENDFOR j
+    }
   }  // ENDIF isShearing
 
   //Update the energys due to sheared boundaries
-  if (isShearing) {
+  if (isShearing && !accel_mode) {
     for (k = 0; k < Dim[2]; k++)
       for (j = 0; j < Dim[1]; j++) {
         thisindex = (0 + Start[0]) + (j + Start[1]) * GridDimension[0] +
@@ -1072,7 +1076,7 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
       }
   }
 
-  if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+  if (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod)) {
     //
     // Face Centered Magnetic Field
     //
@@ -1127,17 +1131,24 @@ int grid::CopyZonesFromGrid(grid *OtherGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {
   /* Clean up if we have transfered data. */
 
   if (MyProcessorNumber != OtherGrid->ProcessorNumber &&
-      !(CommunicationDirection == COMMUNICATION_RECEIVE && !isShearing &&
-        !enzo::hydro::is_mhd_ct(HydroMethod)))
-    OtherGrid->DeleteAllFields();
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && can_direct_recv)) {
+    if (accel_mode) {
+      OtherGrid->ReleaseAccelSlab();
+      OtherGrid->ReleaseOldAccelSlab();
+    } else {
+      OtherGrid->DeleteAllFields();
+    }
+  }
 
 #ifdef TRANSFER
-  if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation ||
-      ProcessorNumber != OtherGrid->ProcessorNumber)
-    this->MarkRTFieldsDirty();
-  if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero ||
-      ProcessorNumber != OtherGrid->ProcessorNumber)
-    this->MarkKdissH2IDirty();
+  if (!accel_mode) {
+    if (OtherGrid->RTFieldsDirty || OtherGrid->HasRadiation ||
+        ProcessorNumber != OtherGrid->ProcessorNumber)
+      this->MarkRTFieldsDirty();
+    if (OtherGrid->kdissH2IDirty || OtherGrid->kdissH2IActiveNonZero ||
+        ProcessorNumber != OtherGrid->ProcessorNumber)
+      this->MarkKdissH2IDirty();
+  }
 #endif
 
   this->DebugCheck("CopyZonesFromGrid (after)");

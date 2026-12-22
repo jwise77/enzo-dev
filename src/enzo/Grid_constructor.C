@@ -32,6 +32,7 @@ grid::grid() {
   /* clear scalars */
 
   GridRank = 0;
+  GridLevel = 0;
   Time = 0.0;
   OldTime = 0.0;
   NumberOfBaryonFields = 0;
@@ -66,6 +67,7 @@ grid::grid() {
     ParticleAcceleration[i] = NULL;
     ActiveParticleAcceleration[i] = NULL;
     AccelerationField[i] = NULL;
+    OldAccelerationField[i] = NULL;
     GravitatingMassFieldDimension[i] = 0;
     RandomForcingField[i] = NULL;
     PhaseFctMultEven[i] = NULL;  // WS
@@ -184,14 +186,6 @@ grid::grid() {
     }
   }
 */
-
-#ifdef SAB
-  for (i = 0; i < MAX_DIMENSION; i++) {
-    OldAccelerationField[i] = NULL;
-  }
-#endif
-
-  AccelerationHack = FALSE;
 
   /* Clear miscelaneous pointers */
 

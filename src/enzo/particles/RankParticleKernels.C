@@ -1434,8 +1434,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
       if (g->ReturnProcessorNumber() != MyProcessorNumber) {
         continue;
       }
-      if (g->GetGridRank() != 3 || g->ReturnNumberOfBaryonFields() <= 0 ||
-          g->GetAccelerationHack() != FALSE) {
+      if (g->GetGridRank() != 3 || g->ReturnNumberOfBaryonFields() <= 0) {
         try_gpu_bitmask = false;
         break;
       }

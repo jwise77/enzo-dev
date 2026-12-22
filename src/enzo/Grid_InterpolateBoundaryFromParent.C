@@ -204,6 +204,7 @@ struct InterpPrepInput {
   grid *child = nullptr;
   grid *parent = nullptr;
   Real *direct_recv_buf = nullptr;
+  enzo::amr::BoundaryFieldTarget target = enzo::amr::BoundaryFieldTarget::Baryons;
   int ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
   int ParentTempStartIndex[MAX_DIMENSION] = {0, 0, 0};
   int ParentTempEndIndex[MAX_DIMENSION] = {0, 0, 0};
@@ -223,13 +224,11 @@ struct InterpPrepInput {
   std::uint8_t has_old[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
 };
 
-bool check_subgrid_gpu_eligible(int grid_rank, int nbf, int child_accel_hack, int parent_accel_hack,
+bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
                                 const int field_types[], const int SecondOrderBFlag[]) {
-  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod) || grid_rank != 3 ||
-      nbf <= 0) {
-    return false;
-  }
-  if (child_accel_hack != parent_accel_hack) {
+  const bool block_mhd_ct =
+      !enzo::amr::is_accel_target(target) && enzo::hydro::is_mhd_ct(HydroMethod);
+  if (!enzo::target::gpu_active() || block_mhd_ct || grid_rank != 3 || nbf <= 0) {
     return false;
   }
   for (int f = 0; f < nbf; ++f) {
@@ -285,15 +284,17 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     const InterpPrepInput &in = inputs[s];
     grid *child = in.child;
     grid *parent = in.parent;
-    const bool accel_mode = (child->AccelerationHack != FALSE);
+    const bool accel_mode = enzo::amr::is_accel_target(in.target);
     const bool same_time = (child->ReturnTime() == parent->ReturnTime());
-    const int nbf = child->ReturnNumberOfBaryonFields();
+    const int nbf = in.nbf;
 
+    if (accel_mode && child->GetAccelerationFieldHost(0) == NULL) {
+      child->AllocateAccelSlab(child->GetGridSize(), true);
+    }
     const std::uint32_t child_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
     child->RequireOnDevice(child_mask, enzo::target::AccessMode::kReadWrite);
-    Real *d_child_slab = accel_mode ? child->GetDeviceAccelSlab() : child->GetDeviceBaryonSlab();
-    const int child_stride =
-        accel_mode ? child->GetAccelFieldStride() : child->GetBaryonFieldStride();
+    Real *d_child_slab = child->GetDeviceBoundaryTargetSlab(in.target);
+    const int child_stride = child->GetBoundaryTargetStride(in.target);
 
     const Real *d_pnew = nullptr;
     const Real *d_pold = nullptr;
@@ -1182,7 +1183,7 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     grid *child = inputs[s].child;
 #ifdef TRANSFER
     grid *parent = inputs[s].parent;
-    if (child->AccelerationHack == FALSE) {
+    if (!enzo::amr::is_accel_target(inputs[s].target)) {
       if (parent->ReturnRTFieldsDirty() || parent->RadiationPresent() ||
           MyProcessorNumber != parent->ReturnProcessorNumber())
         child->MarkRTFieldsDirty();
@@ -1198,15 +1199,16 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 }  // namespace
 
 int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int *local_indices,
-                                             int count) {
+                                             int count, enzo::amr::BoundaryFieldTarget target) {
   if (count <= 0 || Grids == NULL || local_indices == NULL) {
     return SUCCESS;
   }
-  if (!enzo::target::gpu_active() || enzo::hydro::is_mhd_ct(HydroMethod)) {
+  const bool accel_mode = enzo::amr::is_accel_target(target);
+  if (!enzo::target::gpu_active() || (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod))) {
     for (int idx = 0; idx < count; ++idx) {
       const int g1 = local_indices[idx];
-      if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData) ==
-          FAIL) {
+      if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                             target) == FAIL) {
         return FAIL;
       }
     }
@@ -1223,9 +1225,11 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     if (child->CommunicationMethodShouldExit(parent)) {
       continue;
     }
-    if (child->NumberOfBaryonFields <= 0 || child->ProcessorNumber != MyProcessorNumber ||
+    const int nbf = child->GetBoundaryTargetNumFields(target);
+    if (child->NumberOfBaryonFields <= 0 || nbf <= 0 ||
+        child->ProcessorNumber != MyProcessorNumber ||
         parent->ProcessorNumber != MyProcessorNumber) {
-      if (child->InterpolateBoundaryFromParent(parent) == FAIL) {
+      if (child->InterpolateBoundaryFromParent(parent, target) == FAIL) {
         return FAIL;
       }
       continue;
@@ -1235,46 +1239,45 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     prep.child = child;
     prep.parent = parent;
     prep.direct_recv_buf = NULL;
+    prep.target = target;
+    prep.nbf = nbf;
     parent->ComputeRefinementFactors(child, prep.Refinement);
 
-    if (child->AccelerationHack != TRUE) {
+    if (!accel_mode) {
       if ((prep.densfield = FindField(Density, child->FieldType, child->NumberOfBaryonFields)) <
           0) {
         ENZO_FAIL("No density field!\n");
       }
     }
 
+    for (int f = 0; f < nbf; ++f) {
+      prep.FieldTypes[f] = child->GetBoundaryTargetFieldType(target, f);
+    }
+
     if (InterpolationMethod == SecondOrderB) {
-      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
+      for (int f = 0; f < nbf; ++f) {
         prep.SecondOrderBFlag[f] = 2;
       }
     }
     if (HydroMethod == Zeus_Hydro) {
-      for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
-        if ((child->FieldType[f] >= Velocity1 && child->FieldType[f] <= Velocity3) ||
-            (child->FieldType[f] >= Acceleration0 && child->FieldType[f] <= Acceleration2)) {
-          prep.SecondOrderBFlag[f] = child->FieldType[f] - Velocity1 + 1;
-        } else {
-          prep.SecondOrderBFlag[f] = 0;
-        }
+      for (int f = 0; f < nbf; ++f) {
+        prep.SecondOrderBFlag[f] =
+            enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(prep.FieldTypes[f]));
       }
     }
 
-    if (!check_subgrid_gpu_eligible(child->GridRank, child->NumberOfBaryonFields,
-                                    child->AccelerationHack, parent->AccelerationHack,
-                                    child->FieldType, prep.SecondOrderBFlag)) {
-      if (child->InterpolateBoundaryFromParent(parent) == FAIL) {
+    if (!check_subgrid_gpu_eligible(child->GridRank, nbf, target, prep.FieldTypes,
+                                    prep.SecondOrderBFlag)) {
+      if (child->InterpolateBoundaryFromParent(parent, target) == FAIL) {
         return FAIL;
       }
       continue;
     }
 
-    prep.nbf = child->NumberOfBaryonFields;
     const bool same_time = (child->Time == parent->Time);
-    for (int f = 0; f < child->NumberOfBaryonFields; ++f) {
-      prep.FieldTypes[f] = child->FieldType[f];
-      const bool hn = (parent->BaryonField[f] != NULL);
-      const bool ho = same_time ? hn : (parent->OldBaryonField[f] != NULL);
+    for (int f = 0; f < nbf; ++f) {
+      const bool hn = (parent->GetBoundaryTargetFieldHost(target, f) != NULL);
+      const bool ho = same_time ? hn : (parent->GetBoundaryTargetOldFieldHost(target, f) != NULL);
       prep.has_new[f] = hn ? 1 : 0;
       prep.has_old[f] = ho ? 1 : 0;
     }
@@ -1331,7 +1334,7 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   }
   return SUCCESS;
 }
-int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
+int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFieldTarget target) {
   /* Return if this doesn't involve us. */
 
   if (this->CommunicationMethodShouldExit(ParentGrid))
@@ -1349,8 +1352,21 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
   int i, j, k, dim, field, fieldindex, tempindex, interp_error;
   Real *TemporaryField, *TemporaryDensityField, *Work, *ParentTemp[MAX_NUMBER_OF_BARYON_FIELDS];
 
-  if (NumberOfBaryonFields > 0) {
+  const bool accel_mode = enzo::amr::is_accel_target(target);
+  const bool can_direct_recv = accel_mode || !enzo::hydro::is_mhd_ct(HydroMethod);
+  const int nbf = this->GetBoundaryTargetNumFields(target);
+
+  if (NumberOfBaryonFields > 0 && nbf > 0) {
     interp_error = FALSE;
+
+    if (accel_mode && ProcessorNumber == MyProcessorNumber && AccelerationField[0] == NULL) {
+      this->AllocateAccelSlab(this->GetGridSize(), true);
+    }
+
+    int TargetFieldTypes[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
+    for (field = 0; field < nbf; field++) {
+      TargetFieldTypes[field] = this->GetBoundaryTargetFieldType(target, field);
+    }
 
     /* Compute refinement factors and set zero. */
 
@@ -1362,7 +1378,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 
     int densfield = -1;
 
-    if (AccelerationHack != TRUE) {  //this code is also used to set the acceleration field.
+    if (!accel_mode) {
       if ((densfield = FindField(Density, FieldType, NumberOfBaryonFields)) < 0) {
         ENZO_FAIL("No density field!\n");
       }
@@ -1372,8 +1388,6 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
        method.  These flags indicate if the quantity must always by > 0.
        For Zeus interpolation, they are overloaded as cell vs. face flags. */
 
-    // Which interpolation method for AccelerationHack?
-
     int SecondOrderBFlag[MAX_NUMBER_OF_BARYON_FIELDS];
 
     for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
@@ -1381,23 +1395,13 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     }
 
     if (InterpolationMethod == SecondOrderB)
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        if (FieldType[field] == TotalEnergy || FieldType[field] == Pressure ||
-            FieldType[field] == InternalEnergy)
-          SecondOrderBFlag[field] = 2;  // enforce monotonicity
-        else
-          SecondOrderBFlag[field] = 2;  // enforce only positivity
-        if (FieldType[field] >= Velocity1 && FieldType[field] <= Velocity3)
-          SecondOrderBFlag[field] = 2;  //  no positivity for velocity
+      for (field = 0; field < nbf; field++) {
+        SecondOrderBFlag[field] = 2;
       }
     if (HydroMethod == Zeus_Hydro) {
-      for (field = 0; field < NumberOfBaryonFields; field++) {
-        if ((FieldType[field] >= Velocity1 && FieldType[field] <= Velocity3) ||
-            (FieldType[field] >= Acceleration0 && FieldType[field] <= Acceleration2)) {
-          SecondOrderBFlag[field] = FieldType[field] - Velocity1 + 1;
-        } else {
-          SecondOrderBFlag[field] = 0;
-        }
+      for (field = 0; field < nbf; field++) {
+        SecondOrderBFlag[field] =
+            enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(TargetFieldTypes[field]));
       }
     }
 
@@ -1510,11 +1514,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     if (CommunicationDirection == COMMUNICATION_POST_RECEIVE &&
         ProcessorNumber != ParentGrid->ProcessorNumber && MyProcessorNumber == ProcessorNumber) {
       grid *self = this;
-      enzo::mpi::stage_grid_receive(self, ParentGrid, 1, /*parallel_safe=*/true,
-                                    /*g2_readonly=*/!enzo::hydro::is_mhd_ct(HydroMethod),
-                                    [self, ParentGrid](fluxes **[], int[], TopGridData *) -> int {
-                                      return self->InterpolateBoundaryFromParent(ParentGrid);
-                                    });
+      enzo::mpi::stage_grid_receive(
+          self, ParentGrid, 1, /*parallel_safe=*/true,
+          /*g2_readonly=*/can_direct_recv,
+          [self, ParentGrid, target](fluxes **[], int[], TopGridData *) -> int {
+            return self->InterpolateBoundaryFromParent(ParentGrid, target);
+          });
     }
 #endif /* USE_MPI */
 
@@ -1525,13 +1530,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     Real *direct_recv_buf = NULL;
     if (ProcessorNumber != ParentGrid->ProcessorNumber) {
       int NewOrOld = (Time == ParentGrid->Time) ? NEW_ONLY : NEW_AND_OLD;
+      const int send_field = accel_mode ? ACCELERATION_FIELDS : ALL_FIELDS;
 #ifdef USE_MPI
-      if (!enzo::hydro::is_mhd_ct(HydroMethod) && CommunicationDirection == COMMUNICATION_RECEIVE) {
+      if (can_direct_recv && CommunicationDirection == COMMUNICATION_RECEIVE) {
         direct_recv_buf = static_cast<Real *>(enzo::mpi::ExchangeContext::current_receive_buffer());
       } else
 #endif
       {
-        ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, ALL_FIELDS, NewOrOld,
+        ParentGrid->CommunicationSendRegion(ParentGrid, ProcessorNumber, send_field, NewOrOld,
                                             ParentStartIndex, ParentTempDim);
         if (CommunicationDirection == COMMUNICATION_POST_RECEIVE ||
             CommunicationDirection == COMMUNICATION_SEND)
@@ -1548,12 +1554,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     if (ProcessorNumber != MyProcessorNumber)
       return SUCCESS;
 
-    if (check_subgrid_gpu_eligible(GridRank, NumberOfBaryonFields, AccelerationHack,
-                                   ParentGrid->AccelerationHack, FieldType, SecondOrderBFlag)) {
+    if (check_subgrid_gpu_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
       InterpPrepInput prep{};
       prep.child = this;
       prep.parent = ParentGrid;
       prep.direct_recv_buf = direct_recv_buf;
+      prep.target = target;
       for (dim = 0; dim < MAX_DIMENSION; ++dim) {
         prep.ParentStartIndex[dim] = ParentStartIndex[dim];
         prep.ParentTempStartIndex[dim] = ParentTempStartIndex[dim];
@@ -1566,16 +1572,19 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       prep.ParentTempSize = ParentTempSize;
       prep.WorkSize = WorkSize;
       prep.densfield = densfield;
-      prep.nbf = NumberOfBaryonFields;
+      prep.nbf = nbf;
       prep.coef1 = coef1;
       prep.coef2 = coef2;
       const bool same_time = (Time == ParentGrid->Time);
-      for (int f = 0; f < NumberOfBaryonFields; ++f) {
-        prep.FieldTypes[f] = FieldType[f];
+      for (int f = 0; f < nbf; ++f) {
+        prep.FieldTypes[f] = TargetFieldTypes[f];
         prep.SecondOrderBFlag[f] = SecondOrderBFlag[f];
-        const bool hn = (direct_recv_buf != NULL) || (ParentGrid->BaryonField[f] != NULL);
-        const bool ho =
-            same_time ? hn : ((direct_recv_buf != NULL) || (ParentGrid->OldBaryonField[f] != NULL));
+        const bool hn = (direct_recv_buf != NULL) ||
+                        (ParentGrid->GetBoundaryTargetFieldHost(target, f) != NULL);
+        const bool ho = same_time
+                            ? hn
+                            : ((direct_recv_buf != NULL) ||
+                               (ParentGrid->GetBoundaryTargetOldFieldHost(target, f) != NULL));
         prep.has_new[f] = hn ? 1 : 0;
         prep.has_old[f] = ho ? 1 : 0;
       }
@@ -1585,7 +1594,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     }
 
     if (enzo::target::gpu_active()) {
-      if (AccelerationHack == FALSE && ParentGrid->AccelerationHack == FALSE) {
+      if (!accel_mode) {
         if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
           const std::uint32_t pmask = (Time == ParentGrid->Time)
                                           ? enzo::target::kBaryons
@@ -1614,7 +1623,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     const std::size_t u_temp = static_cast<std::size_t>(TempSize);
     const std::size_t u_work = static_cast<std::size_t>(WorkSize);
     const std::size_t u_ptemp = static_cast<std::size_t>(ParentTempSize);
-    const std::size_t u_all_ptemp = u_ptemp * static_cast<std::size_t>(NumberOfBaryonFields);
+    const std::size_t u_all_ptemp = u_ptemp * static_cast<std::size_t>(nbf);
     if (ibfp_temp_field.size() < u_temp)
       ibfp_temp_field.resize(u_temp);
     if (ibfp_temp_dens.size() < u_temp)
@@ -1626,14 +1635,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     TemporaryField = ibfp_temp_field.data();
     TemporaryDensityField = ibfp_temp_dens.data();
     Work = ibfp_work.data();
-    for (field = 0; field < NumberOfBaryonFields; field++)
+    for (field = 0; field < nbf; field++)
       ParentTemp[field] = ibfp_parent_temp.data() + static_cast<std::size_t>(field) * u_ptemp;
 
     /* Copy just the required section from the parent fields to the temp
        space, doing the linear interpolation in time as we do it. */
 
     const int inner_nt = enzo_omp::inner_threads();
-    const bool parallel_fields = (inner_nt > 1 && NumberOfBaryonFields > 1 && TempSize >= 32768);
+    const bool parallel_fields = (inner_nt > 1 && nbf > 1 && TempSize >= 32768);
     thread_local std::vector<Real> ibfp_par_temp;
     thread_local std::vector<Real> ibfp_par_work;
     Real *ibfp_par_temp_ptr = nullptr;
@@ -1649,8 +1658,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       ibfp_par_work_ptr = ibfp_par_work.data();
     }
     int failed_field = -1;
+    const bool use_conservative = (!accel_mode && ConservativeInterpolation != FALSE);
     interpolation_type DensInterpolationMethod = InterpolationMethod;
-    if (HydroMethod == Zeus_Hydro && AccelerationHack != TRUE)
+    if (HydroMethod == Zeus_Hydro && !accel_mode)
       DensInterpolationMethod = (SecondOrderBFlag[densfield] == 0) ? SecondOrderA : SecondOrderC;
 
 #ifdef _OPENMP
@@ -1661,17 +1671,18 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-      for (int f = 0; f < NumberOfBaryonFields; f++) {
+      for (int f = 0; f < nbf; f++) {
         int VelocityShiftFlag = 0;
-        Real *ParentNew = (direct_recv_buf != NULL) ? &direct_recv_buf[f * ParentTempSize]
-                                                    : ParentGrid->BaryonField[f];
+        Real *ParentNew = (direct_recv_buf != NULL)
+                              ? &direct_recv_buf[f * ParentTempSize]
+                              : ParentGrid->GetBoundaryTargetFieldHost(target, f);
         Real *ParentOld =
             (direct_recv_buf != NULL)
-                ? ((Time == ParentGrid->Time)
+                ? ((Time == ParentGrid->Time) ? ParentNew
+                                              : &direct_recv_buf[(nbf + f) * ParentTempSize])
+                : ((Time == ParentGrid->Time)
                        ? ParentNew
-                       : &direct_recv_buf[(NumberOfBaryonFields + f) * ParentTempSize])
-                : ((Time == ParentGrid->Time) ? ParentGrid->BaryonField[f]
-                                              : ParentGrid->OldBaryonField[f]);
+                       : ParentGrid->GetBoundaryTargetOldFieldHost(target, f));
 
         if (ParentOld != NULL && ParentNew != NULL) {
           FORTRAN_NAME(combine3d)(ParentOld, &coef1, ParentNew, &coef2, ParentTemp[f], ParentDim,
@@ -1685,12 +1696,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       }
 
       /* Step 2: multiply non-density ParentTemp fields by ParentTemp[densfield] in parallel. */
-      if (ConservativeInterpolation) {
+      if (use_conservative) {
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
-        for (int f = 0; f < NumberOfBaryonFields; f++) {
-          if (MakeFieldConservative(FieldType[f])) {
+        for (int f = 0; f < nbf; f++) {
+          if (MakeFieldConservative(static_cast<field_type>(TargetFieldTypes[f]))) {
             FORTRAN_NAME(mult3d)(ParentTemp[densfield], ParentTemp[f], &ParentTempSize, &One, &One,
                                  &ParentTempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero,
                                  &Zero);
@@ -1699,7 +1710,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
       }
 
       /* Step 3: interpolate density field on one thread (must precede div3d on other fields). */
-      if (AccelerationHack != TRUE) {
+      if (!accel_mode) {
         const bool use_hp_dens = (DensInterpolationMethod == FourthOrderPPM5 ||
                                   DensInterpolationMethod == FifthOrderWENOZ);
 #ifdef _OPENMP
@@ -1740,27 +1751,27 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-        for (int f = 0; f < NumberOfBaryonFields; f++) {
+        for (int f = 0; f < nbf; f++) {
+          const field_type ft = static_cast<field_type>(TargetFieldTypes[f]);
           interpolation_type LocalInterpMethod = InterpolationMethod;
           if (HydroMethod == Zeus_Hydro)
             LocalInterpMethod = (SecondOrderBFlag[f] == 0) ? SecondOrderA : SecondOrderC;
-          if (FieldTypeNoInterpolate(FieldType[f]) == TRUE) {
+          if (FieldTypeNoInterpolate(ft) == TRUE) {
             LocalInterpMethod = FirstOrderA;
-            if (FieldType[f] == RaySegments)
+            if (ft == RaySegments)
               continue;
           }
 
           int local_err = FALSE;
-          if (FieldType[f] == DebugField) {
+          if (ft == DebugField) {
             std::fill_n(LocalTempField, u_temp, Real(0));
-          } else if (FieldType[f] != Density) {
+          } else if (accel_mode || ft != Density) {
             if (LocalInterpMethod == FourthOrderPPM5 || LocalInterpMethod == FifthOrderWENOZ) {
               int p_sub[3] = {0, 0, 0};
               for (int d = 0; d < GridRank; ++d) {
                 p_sub[d] = (ParentTempDim[d] - TempDim[d] / Refinement[d]) / 2;
               }
-              const bool pos_floor =
-                  (FieldType[f] == InternalEnergy || FieldType[f] == TotalEnergy);
+              const bool pos_floor = (ft == InternalEnergy || ft == TotalEnergy);
               enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                              Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                              pos_floor, Real(tiny_number));
@@ -1782,13 +1793,18 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
             }
           }
 
-          if (ConservativeInterpolation)
-            if (MakeFieldConservative(FieldType[f]))
+          if (use_conservative)
+            if (MakeFieldConservative(ft))
               FORTRAN_NAME(div3d)(TemporaryDensityField, LocalTempField, &TempSize, &One, &One,
                                   &TempSize, &One, &One, &Zero, &Zero, &Zero, &Zero, &Zero, &Zero,
                                   &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
 
-          Real *LocalFieldPtr = (FieldType[f] == Density) ? TemporaryDensityField : LocalTempField;
+          Real *LocalFieldPtr =
+              (!accel_mode && ft == Density) ? TemporaryDensityField : LocalTempField;
+          Real *DstField = this->GetBoundaryTargetFieldHost(target, f);
+          if (DstField == NULL) {
+            continue;
+          }
 
           /* Copy needed portion of temp field to current grid. */
 
@@ -1800,9 +1816,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
                   ((kk + Offset[2]) * TempDim[1] + (jj + Offset[1])) * TempDim[0] + (0 + Offset[0]);
               int fidx = (kk * GridDimension[1] + jj) * GridDimension[0];
               for (int ii = 0; ii < GridStartIndex[0]; ii++)
-                BaryonField[f][fidx + ii] = LocalFieldPtr[tidx + ii];
+                DstField[fidx + ii] = LocalFieldPtr[tidx + ii];
               for (int ii = GridEndIndex[0] + 1; ii < GridDimension[0]; ii++)
-                BaryonField[f][fidx + ii] = LocalFieldPtr[tidx + ii];
+                DstField[fidx + ii] = LocalFieldPtr[tidx + ii];
             }
 
           /* b) k/i slices. */
@@ -1813,7 +1829,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
                   ((kk + Offset[2]) * TempDim[1] + (jj + Offset[1])) * TempDim[0] + (0 + Offset[0]);
               int fidx = (kk * GridDimension[1] + jj) * GridDimension[0];
               for (int ii = 0; ii < GridDimension[0]; ii++, fidx++, tidx++)
-                BaryonField[f][fidx] = LocalFieldPtr[tidx];
+                DstField[fidx] = LocalFieldPtr[tidx];
             }
           for (int jj = GridEndIndex[1] + 1; jj < GridDimension[1]; jj++)
             for (int kk = 0; kk < GridDimension[2]; kk++) {
@@ -1821,7 +1837,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
                   ((kk + Offset[2]) * TempDim[1] + (jj + Offset[1])) * TempDim[0] + (0 + Offset[0]);
               int fidx = (kk * GridDimension[1] + jj) * GridDimension[0];
               for (int ii = 0; ii < GridDimension[0]; ii++, fidx++, tidx++)
-                BaryonField[f][fidx] = LocalFieldPtr[tidx];
+                DstField[fidx] = LocalFieldPtr[tidx];
             }
 
           /* c) i/j slices. */
@@ -1832,7 +1848,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
                   ((kk + Offset[2]) * TempDim[1] + (jj + Offset[1])) * TempDim[0] + (0 + Offset[0]);
               int fidx = (kk * GridDimension[1] + jj) * GridDimension[0];
               for (int ii = 0; ii < GridDimension[0]; ii++, fidx++, tidx++)
-                BaryonField[f][fidx] = LocalFieldPtr[tidx];
+                DstField[fidx] = LocalFieldPtr[tidx];
             }
           for (int kk = GridEndIndex[2] + 1; kk < GridDimension[2]; kk++)
             for (int jj = 0; jj < GridDimension[1]; jj++) {
@@ -1840,7 +1856,7 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
                   ((kk + Offset[2]) * TempDim[1] + (jj + Offset[1])) * TempDim[0] + (0 + Offset[0]);
               int fidx = (kk * GridDimension[1] + jj) * GridDimension[0];
               for (int ii = 0; ii < GridDimension[0]; ii++, fidx++, tidx++)
-                BaryonField[f][fidx] = LocalFieldPtr[tidx];
+                DstField[fidx] = LocalFieldPtr[tidx];
             }
         }  // end loop over fields
       }
@@ -1861,14 +1877,17 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
     }
 
     if (failed_field >= 0) {
+      const char *flabel = (!accel_mode && DataLabel[failed_field] != NULL)
+                               ? DataLabel[failed_field]
+                               : "Acceleration";
       enzo::print(
           "P{}: Error interpolating field {} ({}).\nParentGrid ID = {}\n\t LeftEdge  = {:f} "
           "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\nThisGrid ID = {}\n\t LeftEdge  = {:f} "
           "{:f} {:f}\n\t RightEdge = {:f} {:f} {:f}\n",
-          MyProcessorNumber, failed_field, DataLabel[failed_field], ParentGrid->ID,
-          ParentGrid->GridLeftEdge[0], ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2],
-          ParentGrid->GridRightEdge[0], ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2],
-          this->ID, this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2],
+          MyProcessorNumber, failed_field, flabel, ParentGrid->ID, ParentGrid->GridLeftEdge[0],
+          ParentGrid->GridLeftEdge[1], ParentGrid->GridLeftEdge[2], ParentGrid->GridRightEdge[0],
+          ParentGrid->GridRightEdge[1], ParentGrid->GridRightEdge[2], this->ID,
+          this->GridLeftEdge[0], this->GridLeftEdge[1], this->GridLeftEdge[2],
           this->GridRightEdge[0], this->GridRightEdge[1], this->GridRightEdge[2]);
       ENZO_FAIL("");
     }
@@ -1878,15 +1897,12 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
        This is necessary because the interpolation introduces small
        descrepancies between the two fields which are normally kept in sync. */
 
-#ifdef SAB
-    if (AccelerationHack != TRUE)
-#endif
-      if (DualEnergyFormalism)
-        if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
-          ENZO_FAIL("Error in grid->RestoreEnergyConsisitency.\n");
-        }
+    if (!accel_mode && DualEnergyFormalism)
+      if (this->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+        ENZO_FAIL("Error in grid->RestoreEnergyConsisitency.\n");
+      }
 
-    if (enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
+    if (!accel_mode && enzo::hydro::is_mhd_ct(HydroMethod) == TRUE) {
       Real *MHDChildTemp[3] = {NULL, NULL, NULL};
       Real dummy_val = 1.0;
 
@@ -2124,11 +2140,13 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
   }  // end: if (NumberOfBaryonFields > 0)
 
 #ifdef TRANSFER
-  if (ParentGrid->ReturnRTFieldsDirty() || ParentGrid->RadiationPresent() ||
-      MyProcessorNumber != ParentGrid->ProcessorNumber)
-    this->MarkRTFieldsDirty();
-  if (ParentGrid->ReturnKdissH2IDirty() || MyProcessorNumber != ParentGrid->ProcessorNumber)
-    this->MarkKdissH2IDirty();
+  if (!accel_mode) {
+    if (ParentGrid->ReturnRTFieldsDirty() || ParentGrid->RadiationPresent() ||
+        MyProcessorNumber != ParentGrid->ProcessorNumber)
+      this->MarkRTFieldsDirty();
+    if (ParentGrid->ReturnKdissH2IDirty() || MyProcessorNumber != ParentGrid->ProcessorNumber)
+      this->MarkKdissH2IDirty();
+  }
 #endif
 
   this->DebugCheck("InterpolateBoundaryFromParent (after)");
@@ -2136,8 +2154,14 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid) {
   /* Clean up if we have transfered data into ParentGrid. */
 
   if (MyProcessorNumber != ParentGrid->ProcessorNumber &&
-      !(CommunicationDirection == COMMUNICATION_RECEIVE && !enzo::hydro::is_mhd_ct(HydroMethod)))
-    ParentGrid->DeleteAllFields();
+      !(CommunicationDirection == COMMUNICATION_RECEIVE && can_direct_recv)) {
+    if (accel_mode) {
+      ParentGrid->ReleaseAccelSlab();
+      ParentGrid->ReleaseOldAccelSlab();
+    } else {
+      ParentGrid->DeleteAllFields();
+    }
+  }
 
   return SUCCESS;
 }

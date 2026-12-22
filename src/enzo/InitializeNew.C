@@ -203,7 +203,6 @@ int FreeExpansionInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
 int PoissonSolverTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                 TopGridData &MetaData);
 
-int MHDCT_ParameterJuggle();  //updates old style MHDCT parameter files to reflect new values
 int MHDBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
                        ExternalBoundary &Exterior);
 int MHDOrszagTangInit(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData,
@@ -253,11 +252,6 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
     ENZO_FAIL("Error in ReadParameterFile.");
-  }
-
-  //Ensure old style MHD_CT parameter files still work.
-  if (MHDCT_ParameterJuggle() == FAIL) {
-    ENZO_FAIL("Invalid parameter from old style MHD CT");
   }
 
   // Set the number of particle attributes, if left unset

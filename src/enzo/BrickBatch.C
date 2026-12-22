@@ -305,9 +305,9 @@ void BrickBatch::clear_error() {
 namespace {
 
 bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
-                                HaloCopyBlock &out) {
+                                BoundaryFieldTarget target, HaloCopyBlock &out) {
   const int rank = dst->GetGridRank();
-  const int nbf = dst->ReturnNumberOfBaryonFields();
+  const int nbf = dst->GetBoundaryTargetNumFields(target);
   if (nbf <= 0) {
     return false;
   }
@@ -380,7 +380,8 @@ bool compute_sibling_halo_block(grid *dst, grid *src, const FLOAT EdgeOffset[MAX
 template <typename CallbackT>
 void enumerate_periodic_overlaps(grid *dst, grid *src,
                                  const boundary_type LeftFaceBoundaryCondition[],
-                                 const boundary_type RightFaceBoundaryCondition[], CallbackT &&cb) {
+                                 const boundary_type RightFaceBoundaryCondition[],
+                                 BoundaryFieldTarget target, CallbackT &&cb) {
   const int rank = dst->GetGridRank();
   FLOAT dst_left[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   FLOAT dst_right[MAX_DIMENSION] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
@@ -393,7 +394,7 @@ void enumerate_periodic_overlaps(grid *dst, grid *src,
       rank, dst_left, dst_right, LeftFaceBoundaryCondition, RightFaceBoundaryCondition,
       DomainLeftEdge, DomainRightEdge, dst != src, [&](const FLOAT offset[MAX_DIMENSION]) {
         HaloCopyBlock blk;
-        if (compute_sibling_halo_block(dst, src, offset, blk)) {
+        if (compute_sibling_halo_block(dst, src, offset, target, blk)) {
           cb(blk);
         }
       });
@@ -708,7 +709,7 @@ bool SiblingHaloSession::has_inflight_mpi() const noexcept {
 
 int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
                               SiblingGridList SiblingList[], TopGridData *MetaData, int level,
-                              [[maybe_unused]] bool async_local_d2d) {
+                              [[maybe_unused]] bool async_local_d2d, BoundaryFieldTarget target) {
   release();
   auto *st = new SiblingHaloSessionImpl();
   impl_ = st;
@@ -717,21 +718,14 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   st->level = level;
 
   const bool on_dev = st->on_dev;
-  const bool accel_hack =
-      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL &&
-       Grids[StartGrid]->GridData->AccelerationHack != FALSE);
-  const std::uint32_t fg_mask = accel_hack ? enzo::target::kAccel : enzo::target::kBaryons;
+  const bool accel_mode = is_accel_target(target);
+  const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
   st->xfer_grp =
-      accel_hack ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
+      accel_mode ? enzo::target::FieldGroupIndex::kAccel : enzo::target::FieldGroupIndex::kBaryons;
   auto get_slab = [&](grid *g) -> Real * {
-    if (accel_hack) {
-      return on_dev ? g->GetDeviceAccelSlab() : g->GetAccelSlabHost();
-    }
-    return on_dev ? g->GetDeviceBaryonSlab() : g->GetBaryonSlabHost();
+    return on_dev ? g->GetDeviceBoundaryTargetSlab(target) : g->GetBoundaryTargetSlabHost(target);
   };
-  auto get_stride = [&](grid *g) -> int {
-    return accel_hack ? g->GetAccelFieldStride() : g->GetBaryonFieldStride();
-  };
+  auto get_stride = [&](grid *g) -> int { return g->GetBoundaryTargetStride(target); };
 
   struct PendingLocal {
     grid *dst;
@@ -762,13 +756,13 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
 
       enumerate_periodic_overlaps(
           dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
-          [&](HaloCopyBlock &blk) {
+          target, [&](HaloCopyBlock &blk) {
             if (dst_proc == MyProcessorNumber && src_proc == MyProcessorNumber) {
               local_pending.push_back({dst, src, blk});
               read_grids.insert(src);
               write_grids.insert(dst);
 #ifdef TRANSFER
-              if (!accel_hack) {
+              if (!accel_mode) {
                 if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
                   dst->MarkRTFieldsDirty();
                 }
@@ -784,7 +778,7 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
               recv_by_peer[src_proc].push_back({dst, blk});
               write_grids.insert(dst);
 #ifdef TRANSFER
-              if (!accel_hack) {
+              if (!accel_mode) {
                 dst->MarkRTFieldsDirty();
                 dst->MarkKdissH2IDirty();
               }
@@ -877,12 +871,11 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     st->send_slab.sync_d2h(0, st->xfer_grp);
   }
 
-  const auto slot_kind = accel_hack ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
+  const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
                                     : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
   const int key_nfields =
       (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
-          ? (accel_hack ? Grids[StartGrid]->GridData->GetGridRank()
-                        : Grids[StartGrid]->GridData->ReturnNumberOfBaryonFields())
+          ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
           : 0;
   const int key_gz =
       (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
@@ -954,10 +947,11 @@ int SiblingHaloSession::finish() {
 }
 
 int ExchangeSiblingHalosCoalesced(HierarchyEntry *Grids[], int StartGrid, int EndGrid,
-                                  SiblingGridList SiblingList[], TopGridData *MetaData, int level) {
+                                  SiblingGridList SiblingList[], TopGridData *MetaData, int level,
+                                  BoundaryFieldTarget target) {
   SiblingHaloSession sess;
   if (sess.begin(Grids, StartGrid, EndGrid, SiblingList, MetaData, level,
-                 /*async_local_d2d=*/false) == FAIL) {
+                 /*async_local_d2d=*/false, target) == FAIL) {
     return FAIL;
   }
   return sess.finish();

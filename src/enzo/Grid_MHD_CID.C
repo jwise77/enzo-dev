@@ -47,7 +47,7 @@ struct CID_Parameters {
   int TempDim[MAX_DIMENSION];
   int Refinement[MAX_DIMENSION];
 };
-CID_Parameters CID_Params;
+static thread_local CID_Parameters CID_Params;
 
 //MHD_ Calculate Interpolation Derivatives
 int grid::MHD_CIDWorker(grid *OldFineGrid, FLOAT EdgeOffset[MAX_DIMENSION]) {

@@ -702,109 +702,130 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           return SUCCESS;
         };
 
-        /* Pass 1: Cross-rank subgrids must execute serially in deterministic global
-           index order so MPI_Bsend / MPI_Recv pairs match identically across ranks
-           and ParentGrid->BaryonField is never mutated concurrently across threads. */
-        {
-          enzo_omp::ScopedNestedGuard xrank_guard(
+        /* Under MHD-CT (MHD_Li), MHD_SendOldFineGrids pre-posts cross-rank
+           MPI_Bsend messages in global subgrid order 0..subgrids-1 (including
+           subgrids where p_child == p_parent when OldFineGrid lives on another
+           rank), and MHD_CIDWorker mutates proxy OldFineGrid->MagneticField.
+           Run all subgrids sequentially in exact global index order. */
+        if (enzo::hydro::is_mhd_ct(HydroMethod)) {
+          enzo_omp::ScopedNestedGuard mhdct_guard(
               1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+          for (j = 0; j < subgrids; j++) {
+            if (run_interp(j) == FAIL) {
+              return FAIL;
+            }
+          }
+        } else {
+          /* Pass 1: Cross-rank subgrids must execute serially in deterministic global
+             index order so MPI_Bsend / MPI_Recv pairs match identically across ranks
+             and ParentGrid->BaryonField is never mutated concurrently across threads. */
+          {
+            enzo_omp::ScopedNestedGuard xrank_guard(
+                1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+            for (j = 0; j < subgrids; j++) {
+              const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
+              const int p_parent =
+                  SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
+              if (p_child != p_parent) {
+                if (run_interp(j) == FAIL) {
+                  return FAIL;
+                }
+              }
+            }
+          }
+
+          /* Pass 2: Strictly local subgrids (child and parent both on MyProcessorNumber)
+             require zero MPI communication and can use GPU batching or CPU OpenMP safely. */
+          std::vector<int> local_interp;
+          local_interp.reserve(subgrids);
+          double tot_interp_active = 0.0;
+          const bool use_gpu_interp_batch = (use_gpu_rh && !RandomForcing);
           for (j = 0; j < subgrids; j++) {
             const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
             const int p_parent =
                 SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
-            if (p_child != p_parent) {
-              run_interp(j);
-            }
-          }
-        }
-
-        /* Pass 2: Strictly local subgrids (child and parent both on MyProcessorNumber)
-           require zero MPI communication and can use GPU batching or CPU OpenMP safely. */
-        std::vector<int> local_interp;
-        local_interp.reserve(subgrids);
-        double tot_interp_active = 0.0;
-        const bool use_gpu_interp_batch =
-            (use_gpu_rh && !enzo::hydro::is_mhd_ct(HydroMethod) && !RandomForcing);
-        for (j = 0; j < subgrids; j++) {
-          const int p_child = SubgridHierarchyPointer[j]->GridData->ReturnProcessorNumber();
-          const int p_parent =
-              SubgridHierarchyPointer[j]->ParentGrid->GridData->ReturnProcessorNumber();
-          if (p_child == MyProcessorNumber && p_parent == MyProcessorNumber) {
-            local_interp.push_back(j);
-            tot_interp_active +=
-                static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
-            if (!use_gpu_interp_batch) {
-              SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
-                  enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-            }
-          }
-        }
-
-        const int nloc_interp = static_cast<int>(local_interp.size());
-        if (use_gpu_interp_batch && nloc_interp > 0) {
-          if (grid::InterpolateFieldValuesBatch(SubgridHierarchyPointer, local_interp.data(),
-                                                nloc_interp, TempLevelArray[i + 1],
-                                                MetaData) == FAIL) {
-            ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
-          }
-          for (int idx = 0; idx < nloc_interp; idx++) {
-            const int sg = local_interp[idx];
-            SubgridHierarchyPointer[sg]->GridData->SetParentCost(
-                SubgridHierarchyPointer[sg]->ParentGrid->GridData);
-            SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
-          }
-        } else {
-          if (nloc_interp > 1) {
-            std::sort(local_interp.begin(), local_interp.end(), [&](int a, int b) {
-              return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
-                     SubgridHierarchyPointer[b]->GridData->GetActiveSize();
-            });
-          }
-
-          std::vector<int> heavy_interp;
-          std::vector<int> light_interp;
-          heavy_interp.reserve(nloc_interp);
-          light_interp.reserve(nloc_interp);
-          const double heavy_interp_cut =
-              (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
-                                 : 1.0e30;
-          for (int idx = 0; idx < nloc_interp; idx++) {
-            const int sg = local_interp[idx];
-            const double asz =
-                static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
-            if (!RandomForcing && interp_max_t > 1 &&
-                (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
-              heavy_interp.push_back(sg);
-            } else {
-              light_interp.push_back(sg);
+            if (p_child == MyProcessorNumber && p_parent == MyProcessorNumber) {
+              local_interp.push_back(j);
+              tot_interp_active +=
+                  static_cast<double>(SubgridHierarchyPointer[j]->GridData->GetActiveSize());
+              if (!use_gpu_interp_batch) {
+                SubgridHierarchyPointer[j]->ParentGrid->GridData->RequireOnHost(
+                    enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+              }
             }
           }
 
-          if (!heavy_interp.empty()) {
-            enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
-            for (int sg : heavy_interp)
-              run_interp(sg);
-          }
-          const int nlight_interp = static_cast<int>(light_interp.size());
-          if (nlight_interp == 1) {
-            enzo_omp::ScopedNestedGuard single_guard(
-                1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
-            run_interp(light_interp[0]);
-          } else if (nlight_interp > 1) {
-            const bool par_interp_ok = (!RandomForcing && interp_max_t > 1 &&
-                                        (!use_gpu_rh || !enzo::hydro::is_mhd_ct(HydroMethod)));
-            const int interp_outer =
-                par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t) : 1;
-            enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
-            enzo_omp::ParallelExceptionGuard exc_guard;
+          const int nloc_interp = static_cast<int>(local_interp.size());
+          if (use_gpu_interp_batch && nloc_interp > 0) {
+            if (grid::InterpolateFieldValuesBatch(SubgridHierarchyPointer, local_interp.data(),
+                                                  nloc_interp, TempLevelArray[i + 1],
+                                                  MetaData) == FAIL) {
+              ENZO_FAIL("Error in grid::InterpolateFieldValuesBatch.");
+            }
+            for (int idx = 0; idx < nloc_interp; idx++) {
+              const int sg = local_interp[idx];
+              SubgridHierarchyPointer[sg]->GridData->SetParentCost(
+                  SubgridHierarchyPointer[sg]->ParentGrid->GridData);
+              SubgridHierarchyPointer[sg]->GridData->DebugCheck("Rebuild child");
+            }
+          } else {
+            if (nloc_interp > 1) {
+              std::sort(local_interp.begin(), local_interp.end(), [&](int a, int b) {
+                return SubgridHierarchyPointer[a]->GridData->GetActiveSize() >
+                       SubgridHierarchyPointer[b]->GridData->GetActiveSize();
+              });
+            }
+
+            std::vector<int> heavy_interp;
+            std::vector<int> light_interp;
+            heavy_interp.reserve(nloc_interp);
+            light_interp.reserve(nloc_interp);
+            const double heavy_interp_cut =
+                (interp_max_t > 1) ? (tot_interp_active / static_cast<double>(2 * interp_max_t))
+                                   : 1.0e30;
+            for (int idx = 0; idx < nloc_interp; idx++) {
+              const int sg = local_interp[idx];
+              const double asz =
+                  static_cast<double>(SubgridHierarchyPointer[sg]->GridData->GetActiveSize());
+              if (!RandomForcing && interp_max_t > 1 &&
+                  (nloc_interp == 1 || (asz >= 32768.0 && asz > heavy_interp_cut))) {
+                heavy_interp.push_back(sg);
+              } else {
+                light_interp.push_back(sg);
+              }
+            }
+
+            if (!heavy_interp.empty()) {
+              enzo_omp::ScopedNestedGuard heavy_guard(1, interp_max_t);
+              for (int sg : heavy_interp) {
+                if (run_interp(sg) == FAIL) {
+                  return FAIL;
+                }
+              }
+            }
+            const int nlight_interp = static_cast<int>(light_interp.size());
+            if (nlight_interp == 1) {
+              enzo_omp::ScopedNestedGuard single_guard(
+                  1, (!RandomForcing && interp_max_t > 1) ? interp_max_t : 1);
+              if (run_interp(light_interp[0]) == FAIL) {
+                return FAIL;
+              }
+            } else if (nlight_interp > 1) {
+              const bool par_interp_ok = (!RandomForcing && interp_max_t > 1);
+              const int interp_outer =
+                  par_interp_ok ? ((nlight_interp < interp_max_t) ? nlight_interp : interp_max_t)
+                                : 1;
+              enzo_omp::ScopedNestedGuard interp_guard(interp_outer, 1);
+              enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (interp_outer > 1) schedule(dynamic, 1)
 #endif
-            for (int idx = 0; idx < nlight_interp; idx++) {
-              exc_guard.run([&]() -> int { return run_interp(light_interp[idx]); });
-            }
-            if (exc_guard.check_or_rethrow() == FAIL) {
-              return FAIL;
+              for (int idx = 0; idx < nlight_interp; idx++) {
+                exc_guard.run([&]() -> int { return run_interp(light_interp[idx]); });
+              }
+              if (exc_guard.check_or_rethrow() == FAIL) {
+                return FAIL;
+              }
             }
           }
         }

@@ -29,10 +29,13 @@
 #include "Grid.h"
 
 int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
-                                      boundary_type RightFaceBoundaryCondition[]) {
+                                      boundary_type RightFaceBoundaryCondition[],
+                                      enzo::amr::BoundaryFieldTarget target) {
   /* Return if this doesn't involve us. */
 
-  if (MyProcessorNumber != ProcessorNumber || NumberOfBaryonFields <= 0)
+  const bool accel_mode = enzo::amr::is_accel_target(target);
+  const int nbf = this->GetBoundaryTargetNumFields(target);
+  if (MyProcessorNumber != ProcessorNumber || nbf <= 0)
     return SUCCESS;
 
   const int GhostZones = NumberOfGhostZones;
@@ -51,33 +54,21 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
   if (!any_reflect)
     return SUCCESS;
 
-  const bool accel_mode = (AccelerationHack != FALSE);
-  const bool use_gpu = enzo::target::gpu_active() && (NumberOfBaryonFields <= 128);
+  const bool use_gpu = enzo::target::gpu_active() && (nbf <= 128);
+  const std::uint32_t fg_mask = accel_mode ? enzo::target::kAccel : enzo::target::kBaryons;
   Real *slab = nullptr;
   int field_stride = 0;
-  if (NumberOfBaryonFields <= 128) {
-    if (accel_mode) {
-      if (use_gpu) {
-        this->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
-        slab = this->GetDeviceAccelSlab();
-        field_stride = this->GetAccelFieldStride();
-      } else {
-        slab = this->GetAccelSlabHost();
-        field_stride = this->GetAccelFieldStride();
-      }
+  if (nbf <= 128) {
+    if (use_gpu) {
+      this->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
+      slab = this->GetDeviceBoundaryTargetSlab(target);
+      field_stride = this->GetBoundaryTargetStride(target);
     } else {
-      if (use_gpu) {
-        this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-        slab = this->GetDeviceBaryonSlab();
-        field_stride = this->GetBaryonFieldStride();
-      } else {
-        slab = this->GetBaryonSlabHost();
-        field_stride = this->GetBaryonFieldStride();
-      }
+      slab = this->GetBoundaryTargetSlabHost(target);
+      field_stride = this->GetBoundaryTargetStride(target);
     }
   } else if (enzo::target::gpu_active()) {
-    this->RequireOnHost(accel_mode ? enzo::target::kAccel : enzo::target::kBaryons,
-                        enzo::target::AccessMode::kReadWrite);
+    this->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
   }
 
   const int d0 = GridDimension[0];
@@ -89,7 +80,6 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
   const int e0 = GridEndIndex[0];
   const int e1 = GridEndIndex[1];
   const int e2 = GridEndIndex[2];
-  const int nbf = NumberOfBaryonFields;
 
   if (slab != nullptr && field_stride > 0) {
     enzo::exec::ExecPolicy pol;
@@ -99,15 +89,16 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
       int vel_idx = -1;
       std::uint64_t ray_mask0 = 0;
       std::uint64_t ray_mask1 = 0;
-      const int vel_field = (dim == 0) ? Velocity1 : ((dim == 1) ? Velocity2 : Velocity3);
+      const field_type normal_ft = enzo::amr::reflecting_normal_field_type(target, dim);
       for (int f = 0; f < nbf; f++) {
-        if (FieldType[f] == RaySegments) {
+        const field_type ft = this->GetBoundaryTargetFieldType(target, f);
+        if (!accel_mode && ft == RaySegments) {
           if (f < 64) {
             ray_mask0 |= (std::uint64_t(1) << f);
           } else {
             ray_mask1 |= (std::uint64_t(1) << (f - 64));
           }
-        } else if (FieldType[f] == vel_field) {
+        } else if (ft == normal_ft) {
           vel_idx = f;
         }
       }
@@ -221,35 +212,35 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
 
   /* Fallback for non-slab legacy host grids */
   for (int dim = 0; dim < GridRank; dim++) {
+    const field_type normal_ft = enzo::amr::reflecting_normal_field_type(target, dim);
     if (LeftFaceBoundaryCondition[dim] == reflecting && GridLeftOffset[dim] < GhostZones) {
       for (int field = 0; field < nbf; field++) {
-        if (FieldType[field] == RaySegments)
+        const field_type ft = this->GetBoundaryTargetFieldType(target, field);
+        if (!accel_mode && ft == RaySegments)
           continue;
-        Real Sign = Real(1.0);
-        if ((dim == 0 && FieldType[field] == Velocity1) ||
-            (dim == 1 && FieldType[field] == Velocity2) ||
-            (dim == 2 && FieldType[field] == Velocity3)) {
-          Sign = Real(-1.0);
-        }
+        Real *f_ptr = this->GetBoundaryTargetFieldHost(target, field);
+        if (f_ptr == NULL)
+          continue;
+        const Real Sign = (ft == normal_ft) ? Real(-1.0) : Real(1.0);
         if (dim == 0) {
           for (int i = 0; i < s0 - GridLeftOffset[0]; i++)
             for (int j = 0; j < d1; j++)
               for (int k = 0; k < d2; k++) {
-                Real *idx = BaryonField[field] + i + j * d0 + k * d1 * d0;
+                Real *idx = f_ptr + i + j * d0 + k * d1 * d0;
                 *idx = Sign * (*(idx + (2 * s0 - 1 - 2 * i)));
               }
         } else if (dim == 1) {
           for (int j = 0; j < s1 - GridLeftOffset[1]; j++)
             for (int i = 0; i < d0; i++)
               for (int k = 0; k < d2; k++) {
-                Real *idx = BaryonField[field] + i + j * d0 + k * d1 * d0;
+                Real *idx = f_ptr + i + j * d0 + k * d1 * d0;
                 *idx = Sign * (*(idx + (2 * s1 - 1 - 2 * j) * d0));
               }
         } else {
           for (int k = 0; k < s2 - GridLeftOffset[2]; k++)
             for (int i = 0; i < d0; i++)
               for (int j = 0; j < d1; j++) {
-                Real *idx = BaryonField[field] + i + j * d0 + k * d1 * d0;
+                Real *idx = f_ptr + i + j * d0 + k * d1 * d0;
                 *idx = Sign * (*(idx + (2 * s2 - 1 - 2 * k) * d0 * d1));
               }
         }
@@ -257,33 +248,32 @@ int grid::CheckForExternalReflections(boundary_type LeftFaceBoundaryCondition[],
     }
     if (RightFaceBoundaryCondition[dim] == reflecting && GridRightOffset[dim] < GhostZones) {
       for (int field = 0; field < nbf; field++) {
-        if (FieldType[field] == RaySegments)
+        const field_type ft = this->GetBoundaryTargetFieldType(target, field);
+        if (!accel_mode && ft == RaySegments)
           continue;
-        Real Sign = Real(1.0);
-        if ((dim == 0 && FieldType[field] == Velocity1) ||
-            (dim == 1 && FieldType[field] == Velocity2) ||
-            (dim == 2 && FieldType[field] == Velocity3)) {
-          Sign = Real(-1.0);
-        }
+        Real *f_ptr = this->GetBoundaryTargetFieldHost(target, field);
+        if (f_ptr == NULL)
+          continue;
+        const Real Sign = (ft == normal_ft) ? Real(-1.0) : Real(1.0);
         if (dim == 0) {
           for (int i = 0; i < d0 - e0 - 1 - GridRightOffset[0]; i++)
             for (int j = 0; j < d1; j++)
               for (int k = 0; k < d2; k++) {
-                Real *idx = BaryonField[field] + d0 - 1 - i + j * d0 + k * d1 * d0;
+                Real *idx = f_ptr + d0 - 1 - i + j * d0 + k * d1 * d0;
                 *idx = Sign * (*(idx - 2 * (d0 - 1 - e0 - i) + 1));
               }
         } else if (dim == 1) {
           for (int j = 0; j < d1 - e1 - 1 - GridRightOffset[1]; j++)
             for (int i = 0; i < d0; i++)
               for (int k = 0; k < d2; k++) {
-                Real *idx = BaryonField[field] + i + (d1 - 1 - j) * d0 + k * d1 * d0;
+                Real *idx = f_ptr + i + (d1 - 1 - j) * d0 + k * d1 * d0;
                 *idx = Sign * (*(idx - (2 * (d1 - 1 - e1 - j) - 1) * d0));
               }
         } else {
           for (int k = 0; k < d2 - e2 - 1 - GridRightOffset[2]; k++)
             for (int i = 0; i < d0; i++)
               for (int j = 0; j < d1; j++) {
-                Real *idx = BaryonField[field] + i + j * d0 + (d2 - 1 - k) * d1 * d0;
+                Real *idx = f_ptr + i + j * d0 + (d2 - 1 - k) * d1 * d0;
                 *idx = Sign * (*(idx - (2 * (d2 - 1 - e2 - k) - 1) * d0 * d1));
               }
         }

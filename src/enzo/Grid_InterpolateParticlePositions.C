@@ -25,7 +25,8 @@
 
 #define APDEBUG 0
 
-int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType) {
+int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType,
+                                       bool allow_replicated_source) {
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kParticles | enzo::target::kParticleAccel,
                         enzo::target::AccessMode::kReadWrite);
@@ -44,7 +45,8 @@ int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType) {
 
     if (NumberOfParticles > 0)
       if (FromGrid->InterpolatePositions(ParticlePosition, dim, ParticleAcceleration[dim],
-                                         NumberOfParticles, offset) == FAIL) {
+                                         NumberOfParticles, offset,
+                                         allow_replicated_source) == FAIL) {
         ENZO_FAIL("Error in grid->InterpolatePositions.\n");
       }
 
@@ -56,7 +58,7 @@ int grid::InterpolateParticlePositions(grid *FromGrid, int DifferenceType) {
 
       if (FromGrid->InterpolatePositions(ActiveParticlePosition, dim,
                                          ActiveParticleAcceleration[dim], NumberOfActiveParticles,
-                                         offset) == FAIL) {
+                                         offset, allow_replicated_source) == FAIL) {
         ENZO_FAIL("Error in grid->InterpolatePositions.\n");
       }
       /* Reset Active Particle positions if required */

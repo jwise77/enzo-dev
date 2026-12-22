@@ -27,13 +27,13 @@
 /* function prototypes */
 
 int grid::InterpolatePositions(FLOAT *Position[], int dim, Real *Field, int Number,
-                               FLOAT LeftEdgeOffset) {
+                               FLOAT LeftEdgeOffset, bool allow_replicated_source) {
+  if (Number == 0 || (!allow_replicated_source && MyProcessorNumber != ProcessorNumber))
+    return SUCCESS;
   if (MyProcessorNumber == ProcessorNumber) {
     this->RequireOnHost(enzo::target::kAccel | enzo::target::kPotential,
-                        enzo::target::AccessMode::kReadWrite);
+                        enzo::target::AccessMode::kReadOnly);
   }
-  if (Number == 0 || MyProcessorNumber != ProcessorNumber)
-    return SUCCESS;
 
   if (dim < 0 || dim > GridRank) {
     ENZO_VFAIL("Invalid dimension {} in InterpolatePositions.\n", dim)
