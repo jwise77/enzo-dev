@@ -90,7 +90,9 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   std::unordered_map<PINT, int> id_to_slot;
   for (int slot = p_begin; slot < p_end; ++slot) {
     const int pt = hv.type[slot];
-    if (pt == enzo::particles::kDeletedParticleType || pt == PARTICLE_TYPE_DARK_MATTER) {
+    const bool is_sink_type = (pt == PARTICLE_TYPE_MUST_REFINE || pt == PARTICLE_TYPE_STAR ||
+                               pt == PARTICLE_TYPE_SIMPLE_SOURCE);
+    if (!is_sink_type) {
       continue;
     }
     enzo::particles::MergeCandidatePOD c{};

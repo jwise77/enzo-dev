@@ -77,8 +77,8 @@ int GatherMultiGridRadialShells(LevelHierarchyEntry *LevelArray[], int call_leve
 // =====================================================================
 
 enum class SinkDrainKinematics : std::uint8_t {
-  kComovingMomentumTransfer = 0,     // v_gas unchanged; drained momentum returned to sink
-  kLegacyMbhZeroMomentumBoost = 1,   // v_gas *= rho_old / rho_new (Grid_SubtractAccretedMass)
+  kComovingMomentumTransfer = 0,    // v_gas unchanged; drained momentum returned to sink
+  kLegacyMbhZeroMomentumBoost = 1,  // v_gas *= rho_old / rho_new (Grid_SubtractAccretedMass)
 };
 
 enum class SinkDrainProfile : std::uint8_t {
@@ -90,10 +90,11 @@ struct SphereSinkRequest {
   PINT sink_id = -1;
   Coord pos[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Real radius = static_cast<Real>(0);
-  Real drain_fraction = static_cast<Real>(0);   // used by kFractionalOfCellMass
-  Real uniform_drho = static_cast<Real>(0);     // used by kUniformDensityDelta [code density]
-  Real max_cell_fraction = static_cast<Real>(0.9);  // e.g., 0.1 for MBH max(1-Sub, 0.9), 0.9-1.0 general
-  Real rho_floor_override = static_cast<Real>(0);   // <= 0 uses max(DensityFloor, tiny_number)
+  Real drain_fraction = static_cast<Real>(0);  // used by kFractionalOfCellMass
+  Real uniform_drho = static_cast<Real>(0);    // used by kUniformDensityDelta [code density]
+  Real max_cell_fraction =
+      static_cast<Real>(0.9);  // e.g., 0.1 for MBH max(1-Sub, 0.9), 0.9-1.0 general
+  Real rho_floor_override = static_cast<Real>(0);  // <= 0 uses max(DensityFloor, tiny_number)
   int min_level = 0;
   int max_level = MAX_DEPTH_OF_HIERARCHY - 1;
   bool include_ghost_zones = true;

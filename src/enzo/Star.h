@@ -35,7 +35,7 @@ class Star {
   Real Mass;       // Msun (Real precision)
   Real FinalMass;  // Msun (Real precision)
   Real DeltaMass;  // Msun (to be added to ParticleMass[])
-  Real BirthTime;
+  FLOAT BirthTime;
   Real LifeTime;
   Real Metallicity;
   Real deltaZ;
@@ -79,7 +79,7 @@ class Star {
   void LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, int lvl, int gid,
                          const FLOAT p[3], const Real v[3], const Real dv[3], const Real angmom[3],
                          Real mass_msun, Real final_mass_msun, Real delta_mass_msun,
-                         Real not_ej_msun, Real birth_t, Real life_t, Real z_metal, Real dz_metal,
+                         Real not_ej_msun, FLOAT birth_t, Real life_t, Real z_metal, Real dz_metal,
                          Real last_mdot, bool added_emis, int nacc, const FLOAT *acc_t,
                          const Real *acc_r);
 
@@ -96,7 +96,7 @@ class Star {
   Real GetFinalMassValue(void) const noexcept { return FinalMass; }
   Real GetDeltaMassValue(void) const noexcept { return DeltaMass; }
   Real GetNotEjectedMassValue(void) const noexcept { return NotEjectedMass; }
-  Real GetBirthTimeValue(void) const noexcept { return BirthTime; }
+  FLOAT GetBirthTimeValue(void) const noexcept { return BirthTime; }
   Real GetLifetimeValue(void) const noexcept { return LifeTime; }
   Real GetMetallicityValue(void) const noexcept { return Metallicity; }
   Real GetDeltaZValue(void) const noexcept { return deltaZ; }
@@ -114,14 +114,14 @@ class Star {
   void SetID(PINT id) noexcept { Identifier = id; }
   Real ReturnMass(void) { return Mass; }
   void SetMass(Real value) noexcept { Mass = value; }
-  Real ReturnBirthTime(void) { return BirthTime; }
-  void SetBirthTime(Real value) noexcept { BirthTime = value; }
+  FLOAT ReturnBirthTime(void) { return BirthTime; }
+  void SetBirthTime(FLOAT value) noexcept { BirthTime = value; }
   Real ReturnFinalMass(void) { return FinalMass; }
   void AssignFinalMass(Real value) { FinalMass = value; }
-  Real ReturnAge(void) { return (Time - BirthTime); }
+  Real ReturnAge(void) { return static_cast<Real>(Time - BirthTime); }
   Real ReturnLifetime(void) { return LifeTime; }
   void SetLifetime(Real value) noexcept { LifeTime = value; }
-  Real ReturnBirthtime(void) { return BirthTime; }
+  FLOAT ReturnBirthtime(void) { return BirthTime; }
   Real ReturnMetallicity(void) const noexcept { return Metallicity; }
   void SetMetallicity(Real z) noexcept { Metallicity = z; }
   void SetDeltaZ(Real dz) noexcept { deltaZ = dz; }

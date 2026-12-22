@@ -93,7 +93,8 @@ struct StarRemovalAction {
   Real pre_death_mass_msun = static_cast<Real>(0);
   std::int32_t original_type = 0;
   ParticleDeletionReason reason = ParticleDeletionReason::kExplicitRemoval;
-  bool delete_backing_particle = false;  // false = passive demotion; true = true delete (or disable)
+  bool delete_backing_particle =
+      false;  // false = passive demotion; true = true delete (or disable)
 };
 
 struct MBHIORecordPOD {
@@ -116,6 +117,9 @@ class RankStarTable {
 
   const std::vector<StarRecordPOD> &records() const noexcept { return records_; }
   std::vector<StarRecordPOD> &mutable_records() noexcept { return records_; }
+  const StarAccretionSamplePOD *overflow_samples_data() const noexcept {
+    return overflow_samples_.empty() ? nullptr : overflow_samples_.data();
+  }
   const int *level_offsets() const noexcept { return level_offsets_; }
   const std::vector<int> &grid_offsets() const noexcept { return grid_offsets_; }
 
@@ -148,8 +152,9 @@ class RankStarTable {
   // Conversion helpers between StarRecordPOD (+ overflow table) and Star object.
   void record_to_star(int record_idx, Star &out_star) const;
   void star_to_record(const Star &in_star, int record_idx, bool mark_dirty = true);
-  StarRecordPOD make_record_from_star(const Star &in_star, int local_grid_idx,
-                                      std::vector<StarAccretionSamplePOD> *overflow_out = nullptr) const;
+  StarRecordPOD make_record_from_star(
+      const Star &in_star, int local_grid_idx,
+      std::vector<StarAccretionSamplePOD> *overflow_out = nullptr) const;
   void populate_star_from_record_pod(const StarRecordPOD &rec,
                                      const StarAccretionSamplePOD *overflow_base, grid *cur_grid,
                                      Star &out_star) const;

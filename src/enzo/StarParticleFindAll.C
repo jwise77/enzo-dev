@@ -58,11 +58,11 @@ Star *materialize_star_list(const std::vector<enzo::particles::StarRecordPOD> &r
   const int n = static_cast<int>(recs.size());
   for (int i = 0; i < n; ++i) {
     const auto &r = recs[static_cast<std::size_t>(i)];
-    grid *cg = (i >= local_offset && i < local_offset + local_count)
-                   ? table.local_grid(r.local_grid_idx)
-                   : NULL;
+    const bool is_local = (i >= local_offset && i < local_offset + local_count);
+    grid *cg = is_local ? table.local_grid(r.local_grid_idx) : NULL;
     Star *node = new Star();
-    table.populate_star_from_record_pod(r, nullptr, cg, *node);
+    table.populate_star_from_record_pod(r, is_local ? table.overflow_samples_data() : nullptr, cg,
+                                        *node);
     if (head == NULL) {
       head = node;
       tail = node;

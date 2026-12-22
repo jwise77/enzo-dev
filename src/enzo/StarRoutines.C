@@ -116,7 +116,7 @@ void Star::SetAccretionSchedule(int count, const FLOAT *times, const Real *rates
 void Star::LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, int lvl, int gid,
                              const FLOAT p[3], const Real v[3], const Real dv[3],
                              const Real angmom[3], Real mass_msun, Real final_mass_msun,
-                             Real delta_mass_msun, Real not_ej_msun, Real birth_t, Real life_t,
+                             Real delta_mass_msun, Real not_ej_msun, FLOAT birth_t, Real life_t,
                              Real z_metal, Real dz_metal, Real last_mdot, bool added_emis, int nacc,
                              const FLOAT *acc_t, const Real *acc_r) {
   CurrentGrid = cur_grid;
@@ -166,8 +166,9 @@ Star::Star(void) {
   PrevStar = NULL;
   CurrentGrid = NULL;
   Time = static_cast<FLOAT>(0);
-  Mass = FinalMass = DeltaMass = BirthTime = LifeTime = last_accretion_rate = NotEjectedMass =
-      Metallicity = deltaZ = static_cast<Real>(0);
+  BirthTime = static_cast<FLOAT>(0);
+  Mass = FinalMass = DeltaMass = LifeTime = last_accretion_rate = NotEjectedMass = Metallicity =
+      deltaZ = static_cast<Real>(0);
   FeedbackFlag = level = GridID = type = 0;
   Identifier = 0;
   AddedEmissivity = false;
@@ -210,8 +211,8 @@ Star::Star(grid *_grid, int _id, int _level) {
   Identifier = _grid->ParticleNumber[_id];
   Mass = FinalMass = _grid->ParticleMass[_id];
   BirthTime = (NumberOfParticleAttributes > 0 && _grid->ParticleAttribute[0] != NULL)
-                  ? _grid->ParticleAttribute[0][_id]
-                  : static_cast<Real>(0);
+                  ? static_cast<FLOAT>(_grid->ParticleAttribute[0][_id])
+                  : static_cast<FLOAT>(0);
   const Real raw_life = (NumberOfParticleAttributes > 1 && _grid->ParticleAttribute[1] != NULL)
                             ? _grid->ParticleAttribute[1][_id]
                             : static_cast<Real>(0);
@@ -395,7 +396,7 @@ void Star::CopyToGrid() {
 
 void Star::UpdatePositionVelocity(void) {
   LCAPERF_START("star_UpdatePositionVelocity");
-  if (CurrentGrid != NULL && type >= 0) {
+  if (CurrentGrid != NULL && type != 0 && type != enzo::particles::kDeletedParticleType) {
     if (CurrentGrid->IsStoreBackedParticleSlice() &&
         enzo::particles::RankParticleStore::instance().read_special_kinematics(
             Identifier, CurrentGrid, pos, vel)) {
@@ -428,7 +429,7 @@ void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
   level = _level;
   GridID = _grid->ID;
   BirthTime = (NumberOfParticleAttributes > 0 && _grid->ParticleAttribute[0] != NULL)
-                  ? _grid->ParticleAttribute[0][_id]
+                  ? static_cast<FLOAT>(_grid->ParticleAttribute[0][_id])
                   : BirthTime;
   if (NumberOfParticleAttributes > 1 && _grid->ParticleAttribute[1] != NULL) {
     LifeTime = enzo::star::ActiveStarLifetimeFactor(type, UseMagneticSupernovaFeedback != 0) *

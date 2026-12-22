@@ -243,12 +243,11 @@ void RankStarTable::populate_star_from_record_pod(const StarRecordPOD &rec,
   Real inline_rates[2] = {rec.accr_rate_inline[0], rec.accr_rate_inline[1]};
   if (rec.naccretions <= 2 || overflow_base == nullptr || rec.accr_overflow_offset < 0) {
     const int n = std::min<int>(std::max<int>(0, rec.naccretions), 2);
-    out_star.LoadFromPODFields(cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level,
-                               rec.grid_id, rec.pos, rec.vel, rec.delta_vel, rec.accreted_angmom,
-                               rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
-                               rec.not_ejected_mass_msun, static_cast<Real>(rec.birth_time),
-                               rec.lifetime, rec.metallicity, rec.delta_z, rec.last_accretion_rate,
-                               rec.added_emissivity != 0, n, inline_times, inline_rates);
+    out_star.LoadFromPODFields(
+        cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level, rec.grid_id, rec.pos, rec.vel,
+        rec.delta_vel, rec.accreted_angmom, rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
+        rec.not_ejected_mass_msun, rec.birth_time, rec.lifetime, rec.metallicity, rec.delta_z,
+        rec.last_accretion_rate, rec.added_emissivity != 0, n, inline_times, inline_rates);
   } else {
     std::vector<Coord> times(static_cast<std::size_t>(rec.naccretions));
     std::vector<Real> rates(static_cast<std::size_t>(rec.naccretions));
@@ -256,13 +255,12 @@ void RankStarTable::populate_star_from_record_pod(const StarRecordPOD &rec,
       times[static_cast<std::size_t>(i)] = overflow_base[rec.accr_overflow_offset + i].time;
       rates[static_cast<std::size_t>(i)] = overflow_base[rec.accr_overflow_offset + i].rate;
     }
-    out_star.LoadFromPODFields(cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level,
-                               rec.grid_id, rec.pos, rec.vel, rec.delta_vel, rec.accreted_angmom,
-                               rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
-                               rec.not_ejected_mass_msun, static_cast<Real>(rec.birth_time),
-                               rec.lifetime, rec.metallicity, rec.delta_z, rec.last_accretion_rate,
-                               rec.added_emissivity != 0, rec.naccretions, times.data(),
-                               rates.data());
+    out_star.LoadFromPODFields(
+        cur_grid, rec.id, rec.type, rec.feedback_flag, rec.level, rec.grid_id, rec.pos, rec.vel,
+        rec.delta_vel, rec.accreted_angmom, rec.mass_msun, rec.final_mass_msun, rec.delta_mass_msun,
+        rec.not_ejected_mass_msun, rec.birth_time, rec.lifetime, rec.metallicity, rec.delta_z,
+        rec.last_accretion_rate, rec.added_emissivity != 0, rec.naccretions, times.data(),
+        rates.data());
   }
 }
 
@@ -272,8 +270,8 @@ void RankStarTable::record_to_star(int record_idx, Star &out_star) const {
   }
   const StarRecordPOD &rec = records_[static_cast<std::size_t>(record_idx)];
   grid *cg = local_grid(rec.local_grid_idx);
-  populate_star_from_record_pod(
-      rec, overflow_samples_.empty() ? nullptr : overflow_samples_.data(), cg, out_star);
+  populate_star_from_record_pod(rec, overflow_samples_.empty() ? nullptr : overflow_samples_.data(),
+                                cg, out_star);
 }
 
 void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mark_dirty) {
@@ -326,20 +324,19 @@ void RankStarTable::rebuild_csr_partition(LevelHierarchyEntry *LevelArray[]) {
     if (g != nullptr) {
       rec.grid_id = g->GetGridID();
     }
-    rec.level = std::max<std::int32_t>(
-        0, std::min<std::int32_t>(MAX_DEPTH_OF_HIERARCHY - 1, rec.level));
+    rec.level =
+        std::max<std::int32_t>(0, std::min<std::int32_t>(MAX_DEPTH_OF_HIERARCHY - 1, rec.level));
   }
 
-  std::sort(records_.begin(), records_.end(),
-            [](const StarRecordPOD &a, const StarRecordPOD &b) {
-              if (a.level != b.level) {
-                return a.level < b.level;
-              }
-              if (a.local_grid_idx != b.local_grid_idx) {
-                return a.local_grid_idx < b.local_grid_idx;
-              }
-              return a.id < b.id;
-            });
+  std::sort(records_.begin(), records_.end(), [](const StarRecordPOD &a, const StarRecordPOD &b) {
+    if (a.level != b.level) {
+      return a.level < b.level;
+    }
+    if (a.local_grid_idx != b.local_grid_idx) {
+      return a.local_grid_idx < b.local_grid_idx;
+    }
+    return a.id < b.id;
+  });
 
   compact_overflow_pool();
 
@@ -547,7 +544,7 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
 
   for (StarRecordPOD &rec : records_) {
-    if (rec.local_grid_idx != lgi || rec.type <= 0) {
+    if (rec.local_grid_idx != lgi || rec.type == 0 || rec.type == kDeletedParticleType) {
       continue;
     }
     rec.level = level;
@@ -561,10 +558,9 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
           rec.pos[d] = hv.pos[d][slot];
           rec.vel[d] = hv.vel[d][slot];
         }
-        if (hv.num_attrs >= 3) {
+        if (rec.type > 0 && hv.num_attrs >= 3) {
           rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
-          rec.lifetime =
-              enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
+          rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
           rec.metallicity = hv.attr[2][slot];
         }
         if (rec.type == PARTICLE_TYPE_STAR) {
@@ -595,9 +591,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
 
   const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
                             (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE);
-  const bool can_create_star_objs =
-      ((StarParticleCreation & star_obj_mask) != 0 || BigStarFormation > 0 ||
-       StarParticleRadiativeFeedback == TRUE);
+  const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
+                                     BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
 
   if (records_.empty() && !can_create_star_objs) {
     return SUCCESS;
@@ -617,15 +612,15 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         continue;
       }
       rec.grid_id = cg->GetGridID();
-      if (rec.type > 0) {
+      if (rec.type != 0 && rec.type != kDeletedParticleType) {
         store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
         if (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty()) {
           const int slot = store.find_special_slot(rec.id);
           if (slot >= 0) {
             store.require_level_on_host(rec.level, enzo::target::AccessMode::kReadOnly);
             const RankParticleSoAView hv = store.host_view();
-            rec.mass_msun = static_cast<Real>(
-                static_cast<double>(hv.mass[slot]) * compute_grid_mass_conversion_msun(cg));
+            rec.mass_msun = static_cast<Real>(static_cast<double>(hv.mass[slot]) *
+                                              compute_grid_mass_conversion_msun(cg));
             if (hv.num_attrs >= 3) {
               rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
               rec.lifetime =
@@ -763,9 +758,10 @@ void RankStarTable::migrate_with_particles(
               static_cast<int>(overflow_samples_.size())) {
         auto &ov_vec = peer_overflow_sends[dst_proc];
         for (int s = 0; s < wire.naccretions; ++s) {
-          const auto &smp = overflow_samples_[static_cast<std::size_t>(wire.accr_overflow_offset + s)];
-          ov_vec.push_back(StarAccretionOverflowWirePOD{wire.id, s, wire.naccretions, smp.time,
-                                                        smp.rate});
+          const auto &smp =
+              overflow_samples_[static_cast<std::size_t>(wire.accr_overflow_offset + s)];
+          ov_vec.push_back(
+              StarAccretionOverflowWirePOD{wire.id, s, wire.naccretions, smp.time, smp.rate});
         }
       }
       wire.accr_overflow_offset = -1;
@@ -864,17 +860,8 @@ void RankStarTable::migrate_with_particles(
             rec.pos[d] = hv.pos[d][slot];
             rec.vel[d] = hv.vel[d][slot];
           }
-        } else {
-          for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
-            if (IsDomainPeriodicAxis(d)) {
-              const Coord dw = DomainRightEdge[d] - DomainLeftEdge[d];
-              if (rec.pos[d] < DomainLeftEdge[d]) {
-                rec.pos[d] += dw;
-              } else if (rec.pos[d] >= DomainRightEdge[d]) {
-                rec.pos[d] -= dw;
-              }
-            }
-          }
+        } else if (cg != nullptr) {
+          store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
         }
       }
       valid_recs.push_back(rec);
@@ -953,9 +940,9 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
       } else {
         // True physical deletion + DeletedParticleRecordPOD graveyard logging.
         const double mass_conv = compute_grid_mass_conversion_msun(cg);
-        const Real true_msun =
-            (act.pre_death_mass_msun > static_cast<Real>(0)) ? act.pre_death_mass_msun
-                                                             : rec.mass_msun;
+        const Real true_msun = (act.pre_death_mass_msun > static_cast<Real>(0))
+                                   ? act.pre_death_mass_msun
+                                   : rec.mass_msun;
         DeletedParticleRecordPOD ledger{};
         ledger.id = rec.id;
         ledger.merged_into_id = act.merged_into_id;
@@ -964,8 +951,7 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
           ledger.vel[d] = rec.vel[d];
         }
         ledger.birth_time = rec.birth_time;
-        ledger.death_time =
-            (cg != nullptr) ? cg->ReturnTime() : act.death_time;
+        ledger.death_time = (cg != nullptr) ? cg->ReturnTime() : act.death_time;
         ledger.stellar_mass_msun = true_msun;
         ledger.particle_mass = static_cast<Real>(static_cast<double>(true_msun) / mass_conv);
         ledger.lifetime = rec.lifetime;
@@ -1026,10 +1012,10 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
     MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
   }
 
-  // Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized when particles
-  // were physically deleted.
+  // Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized across removals,
+  // passive demotions, and StarParticleTrueDeletion == 0 disables.
 #ifdef USE_MPI
-  if (global_counts[2] > 0 && LevelArray != nullptr && NumberOfProcessors > 1) {
+  if (global_any != 0 && LevelArray != nullptr && NumberOfProcessors > 1) {
     int local_grid_count = 0;
     for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {

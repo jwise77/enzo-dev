@@ -81,8 +81,8 @@ std::uint64_t compute_level_fingerprint(LevelHierarchyEntry *head, int &count_ou
       rank_found = grank;
     }
     h = fnv1a_mix_u64(h, reinterpret_cast<std::uintptr_t>(g));
-    h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(
-                             g->ReturnProcessorNumber())));
+    h = fnv1a_mix_u64(
+        h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(g->ReturnProcessorNumber())));
     h = fnv1a_mix_u64(h, static_cast<std::uint64_t>(static_cast<std::uint32_t>(g->GetGridID())));
     for (int d = 0; d < grank && d < 3; ++d) {
       std::uint64_t bits_l = 0;
@@ -249,24 +249,34 @@ void HierarchyAABBIndex::ensure_built(LevelHierarchyEntry *const LevelArray[], i
     invalidate_all();
   }
 
-  for (int l = l0; l <= l1; ++l) {
-    LevelHierarchyEntry *head = LevelArray[l];
-    int count = 0;
-    int lvl_ndim = ndim_;
-    const std::uint64_t fp = compute_level_fingerprint(head, count, lvl_ndim);
-    const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
-    LevelTree &tree = levels_[l];
-    if (!tree.valid || tree.built_topology_epoch != topo_ep || tree.num_grids != count ||
-        tree.geometry_fingerprint != fp) {
-      rebuild_level(l, head);
-      tree.built_topology_epoch = topo_ep;
-      tree.geometry_fingerprint = fp;
+  // Invalidate any empty/derefined levels across the entire hierarchy depth so dangling grid_ptr
+  // leaves can never survive partial-range ensure_built calls, and refresh [l0, l1] trees.
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (LevelArray[l] == nullptr) {
+      if (levels_[l].valid) {
+        rebuild_level(l, nullptr);
+      }
+      continue;
+    }
+    if (l >= l0 && l <= l1) {
+      LevelHierarchyEntry *head = LevelArray[l];
+      int count = 0;
+      int lvl_ndim = ndim_;
+      const std::uint64_t fp = compute_level_fingerprint(head, count, lvl_ndim);
+      const std::uint64_t topo_ep = enzo::mpi::level_topology_epoch(l);
+      LevelTree &tree = levels_[l];
+      if (!tree.valid || tree.built_topology_epoch != topo_ep || tree.num_grids != count ||
+          tree.geometry_fingerprint != fp) {
+        rebuild_level(l, head);
+        tree.built_topology_epoch = topo_ep;
+        tree.geometry_fingerprint = fp;
+      }
     }
   }
 
   max_populated_level_ = -1;
   for (int l = MAX_DEPTH_OF_HIERARCHY - 1; l >= 0; --l) {
-    if (LevelArray[l] != nullptr && levels_[l].valid && levels_[l].num_grids > 0) {
+    if (LevelArray[l] != nullptr) {
       max_populated_level_ = l;
       break;
     }
@@ -506,8 +516,7 @@ void HierarchyAABBIndex::query_overlapping_grids(int level, const Coord pos[3], 
   }
 
   int stack[128];
-  const bool multi_shift =
-      (smin[0] != smax[0]) || (smin[1] != smax[1]) || (smin[2] != smax[2]);
+  const bool multi_shift = (smin[0] != smax[0]) || (smin[1] != smax[1]) || (smin[2] != smax[2]);
 
   for (int sx = smin[0]; sx <= smax[0]; ++sx) {
     for (int sy = smin[1]; sy <= smax[1]; ++sy) {
@@ -603,8 +612,8 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
   }
   const Coord reach = static_cast<Coord>(margin_factor) * static_cast<Coord>(radius);
 
-  const bool use_corners = (force_legacy_corners >= 0) ? (force_legacy_corners != 0)
-                                                       : legacy_sphere_corners_enabled();
+  const bool use_corners =
+      (force_legacy_corners >= 0) ? (force_legacy_corners != 0) : legacy_sphere_corners_enabled();
   if (use_corners) {
     const int ncorners = (1 << ndim_);
     for (int ic = 0; ic < ncorners; ++ic) {
@@ -688,8 +697,8 @@ bool HierarchyAABBIndex::sphere_contained(int level, const Coord pos[3], Real ra
   }
 
   const LevelTree &tree = levels_[level];
-  const Coord eps = static_cast<Coord>(16) * enzo::coord_epsilon *
-                    std::max(tree.dx0, static_cast<Coord>(1e-12));
+  const Coord eps =
+      static_cast<Coord>(16) * enzo::coord_epsilon * std::max(tree.dx0, static_cast<Coord>(1e-12));
 
   std::vector<int> candidates;
   query_overlapping_grids(level, pos, reach, /*include_ghost_reach=*/false, candidates);

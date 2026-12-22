@@ -81,6 +81,11 @@
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int NumberOfGrids,
+                           LevelHierarchyEntry *LevelArray[], int ThisLevel, Star *&AllStars,
+                           int TotalStarParticleCountPrevious[]);
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                         TopGridData *MetaData = nullptr);
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, Star *&AllStars);
 
 void my_exit(int status) {
@@ -210,22 +215,20 @@ struct TestHierarchy4 {
     Real *vx = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity1));
     Real *vy = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity2));
     Real *vz = gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity3));
-    Real *ge = with_mhd_and_metal
-                   ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))
-                   : nullptr;
+    Real *ge = with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))
+                                  : nullptr;
     Real *bx =
         with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield1)) : nullptr;
     Real *by =
         with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield2)) : nullptr;
     Real *bz =
         with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Bfield3)) : nullptr;
-    Real *met = with_mhd_and_metal
-                    ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))
-                    : nullptr;
+    Real *met =
+        with_mhd_and_metal ? gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity)) : nullptr;
 
     for (int k = 0; k < dims[2]; ++k) {
-      const Coord zc =
-          gd.GetGridLeftEdge(2) + (static_cast<Coord>(k - gs[2]) + Coord(0.5)) * gd.GetCellWidth(2, 0);
+      const Coord zc = gd.GetGridLeftEdge(2) +
+                       (static_cast<Coord>(k - gs[2]) + Coord(0.5)) * gd.GetCellWidth(2, 0);
       for (int j = 0; j < dims[1]; ++j) {
         const Coord yc = gd.GetGridLeftEdge(1) +
                          (static_cast<Coord>(j - gs[1]) + Coord(0.5)) * gd.GetCellWidth(1, 0);
@@ -236,8 +239,7 @@ struct TestHierarchy4 {
               static_cast<std::size_t>(i) +
               static_cast<std::size_t>(dims[0]) *
                   (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
-          const Real d_val =
-              Real(2.0) + static_cast<Real>(0.5 * xc + 0.3 * yc + 0.2 * zc);
+          const Real d_val = Real(2.0) + static_cast<Real>(0.5 * xc + 0.3 * yc + 0.2 * zc);
           const Real vx_val = static_cast<Real>(0.15 * xc - 0.05);
           const Real vy_val = static_cast<Real>(-0.10 * yc + 0.04);
           const Real vz_val = static_cast<Real>(0.08 * zc);
@@ -558,9 +560,9 @@ void test_execute_multigrid_sinks_conservation() {
               // Verify magnetic 0.5*B^2 preserved: te == ge + 0.5*v^2 + 0.5*B^2 / rho_new
               const Real ke =
                   Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
-              const Real me =
-                  Real(0.5) * (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) /
-                  rho[idx];
+              const Real me = Real(0.5) *
+                              (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) /
+                              rho[idx];
               check(std::abs(static_cast<double>(te[idx] - (ge_f[idx] + ke + me))) < kTol,
                     "ExecuteMultiGridSinks preserved fixed magnetic energy 0.5*B^2");
             }
@@ -693,9 +695,9 @@ void test_execute_multigrid_sources_commutativity_and_conservation() {
       }
     }
 
-    check(enzo::particles::ExecuteMultiGridSources(h.levels, 0, local_srcs, overlap_mode) ==
-              SUCCESS,
-          "ExecuteMultiGridSources succeeded");
+    check(
+        enzo::particles::ExecuteMultiGridSources(h.levels, 0, local_srcs, overlap_mode) == SUCCESS,
+        "ExecuteMultiGridSources succeeded");
 
     double local_mass = 0.0;
     double local_eth = 0.0;
@@ -732,8 +734,7 @@ void test_execute_multigrid_sources_commutativity_and_conservation() {
                     (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
             local_mass += static_cast<double>(rho[idx]) * vcell;
             local_eth += static_cast<double>(rho[idx] * ge_f[idx]) * vcell;
-            const Real ke =
-                Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
+            const Real ke = Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
             const Real me =
                 Real(0.5) * (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) / rho[idx];
             check(std::abs(static_cast<double>(te[idx] - (ge_f[idx] + ke + me))) < kTol,
@@ -862,7 +863,8 @@ void test_merge_clustered_candidates_spatial_hash() {
   enzo::particles::MergeRuleParams mbh_params{};
   mbh_params.kind = enzo::particles::MergeRuleKind::kMbhBoundPair;
   mbh_params.base_merge_radius = Real(0.035);
-  mbh_params.grav_vcirc_prefactor = 1.0e-2;  // v_circ^2 = 1e-2 * 100 / 0.02 = 50 -> 0.02^2 < 50 < 100^2
+  mbh_params.grav_vcirc_prefactor =
+      1.0e-2;  // v_circ^2 = 1e-2 * 100 / 0.02 = 50 -> 0.02^2 < 50 < 100^2
   mbh_params.min_level = 0;
   mbh_params.max_level = 0;
   mbh_params.periodic_wrap = true;
@@ -903,8 +905,7 @@ void test_rank_star_table_lifecycle_and_pisn_deletion() {
     } catch (const EnzoFatalException &) {
       threw_26 = true;
     }
-    check(!threw_26,
-          "PopIIISupernovaMustRefine emits non-fatal warning for VersionNumber <= 2.6");
+    check(!threw_26, "PopIIISupernovaMustRefine emits non-fatal warning for VersionNumber <= 2.6");
 
     enzo::hydro::DeprecationTracker dt_new;
     dt_new.record(enzo::hydro::DeprecatedParamId::kPopIIISupernovaMustRefine);
@@ -997,8 +998,8 @@ void test_rank_star_table_lifecycle_and_pisn_deletion() {
                          Real(80.0), Real(0.0), Real(0.0), Real(0.10), Real(0.20), Real(0.01),
                          Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
     s3.LoadFromPODFields(g0, PINT(3003), PopIII, /*fb_flag=*/DEATH, 0, g0->GetGridID(), p3, z3, z3,
-                         z3, Real(200.0), Real(200.0), Real(0.0), Real(0.0), Real(0.10),
-                         Real(0.20), Real(0.0), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+                         z3, Real(200.0), Real(200.0), Real(0.0), Real(0.0), Real(0.10), Real(0.20),
+                         Real(0.0), Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
     star_table.upsert_from_star(s2);
     star_table.upsert_from_star(s3);
   }
@@ -1016,9 +1017,12 @@ void test_rank_star_table_lifecycle_and_pisn_deletion() {
     bool saw_3001 = false, saw_3002 = false, saw_3003 = false;
     for (int i = 0; i < g0->ReturnNumberOfParticles(); ++i) {
       const PINT pid = g0->GetParticleNumberAt(i);
-      if (pid == PINT(3001)) saw_3001 = true;
-      if (pid == PINT(3002)) saw_3002 = true;
-      if (pid == PINT(3003)) saw_3003 = true;
+      if (pid == PINT(3001))
+        saw_3001 = true;
+      if (pid == PINT(3002))
+        saw_3002 = true;
+      if (pid == PINT(3003))
+        saw_3003 = true;
       check(g0->GetParticleMassHost()[i] > Real(1.0e-10),
             "Zero tiny_number zombie particles in RankParticleStore");
     }
@@ -1070,6 +1074,219 @@ void test_rank_star_table_lifecycle_and_pisn_deletion() {
   store.shutdown();
 }
 
+// ---------------------------------------------------------------------
+// Test 7: Code-Review Critique Regressions (C-1, C-2, C-3, C-4, C-5)
+// ---------------------------------------------------------------------
+void test_critique_regressions_c1_to_c5() {
+  // C-5: Full Coord/FLOAT precision round-trip for BirthTime (no float truncation under FP32).
+  if constexpr (sizeof(Coord) >= 8) {
+    auto &st_tbl = enzo::particles::RankStarTable::instance();
+    st_tbl.clear();
+    const Coord p0[3] = {Coord(0.25), Coord(0.25), Coord(0.25)};
+    const Real z3[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    const Coord exact_bt = static_cast<Coord>(1.0) + static_cast<Coord>(1.25e-11);
+    Star s_in, s_out;
+    s_in.LoadFromPODFields(nullptr, PINT(9901), PopIII, 0, 0, 1, p0, z3, z3, z3, Real(40.0),
+                           Real(40.0), Real(0.0), Real(0.0), exact_bt, Real(1.0), Real(0.0),
+                           Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+    const auto rec = st_tbl.make_record_from_star(s_in, 0, nullptr);
+    st_tbl.populate_star_from_record_pod(rec, nullptr, nullptr, s_out);
+    check(std::abs(static_cast<double>(s_out.ReturnBirthTime() - exact_bt)) < 1.0e-15,
+          "C-5: Star::BirthTime preserves full Coord precision without float truncation");
+  }
+
+  // C-2: Multi-rank kSinkSmallToBigAndFof halo small-sink symmetry (1P == 2P == 4P):
+  // Grid 0 (rank 0) owns [0.0, 0.5], Grid 1 (rank 1 % P) owns [0.5, 1.0], r_merge = 0.05.
+  // Big sink B1 (x = 0.445, rank 0) is > 0.05 from x = 0.50 (not in rank 1's halo).
+  // Small sink S (x = 0.480, rank 0) is closer to B1 (0.035) than B2 (x = 0.520, rank 1%P, 0.040).
+  // B1 and B2 must NEVER be unioned together!
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/false);
+    const int r0 = 0;
+    const int r1 = 1 % NumberOfProcessors;
+    std::vector<enzo::particles::MergeCandidatePOD> cands;
+    auto push_sink = [&](int owner, PINT id, Coord x, Real mass) {
+      if (MyProcessorNumber != owner) {
+        return;
+      }
+      enzo::particles::MergeCandidatePOD c{};
+      c.id = id;
+      c.pos[0] = x;
+      c.pos[1] = Coord(0.25);
+      c.pos[2] = Coord(0.25);
+      c.mass = mass;
+      c.search_radius = Real(0.05);
+      c.type = PARTICLE_TYPE_MUST_REFINE;
+      c.level = 0;
+      c.home_rank = owner;
+      cands.push_back(c);
+    };
+    push_sink(r0, PINT(4101), Coord(0.445), Real(100.0));  // B1 (> m_thresh=50)
+    push_sink(r0, PINT(4102), Coord(0.480), Real(10.0));   // S (<= m_thresh=50, attaches to B1)
+    push_sink(r1, PINT(4103), Coord(0.520), Real(200.0));  // B2 (> m_thresh=50, stays untouched!)
+
+    enzo::particles::MergeRuleParams sp{};
+    sp.kind = enzo::particles::MergeRuleKind::kSinkSmallToBigAndFof;
+    sp.base_merge_radius = Real(0.05);
+    sp.sink_merge_mass_threshold = Real(50.0);
+    sp.min_level = 0;
+    sp.max_level = 0;
+    sp.periodic_wrap = true;
+
+    std::vector<enzo::particles::MergedSurvivorUpdate> win;
+    std::vector<enzo::particles::MergedLoserOutcome> los;
+    check(enzo::particles::MergeClusteredCandidates(h.levels, cands, sp, win, los) == SUCCESS,
+          "C-2: kSinkSmallToBigAndFof succeeded");
+    int loc_w = static_cast<int>(win.size());
+    int loc_l = static_cast<int>(los.size());
+    if (MyProcessorNumber == r0) {
+      check(win.size() == 1 && win[0].winner_id == PINT(4101) &&
+                std::abs(static_cast<double>(win[0].mass) - 110.0) < kTol,
+            "C-2: S attached exclusively to closer B1 (mass 100+10=110; B2 never merged)");
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, &loc_w, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(MPI_IN_PLACE, &loc_l, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    check(loc_w == 1 && loc_l == 1,
+          "C-2: Exactly 1 winner (B1) and 1 loser (S) globally; B2 untouched across 1P/2P/4P");
+  }
+
+  // C-1, C-3, & C-4:
+  //   - C-3: Unborn -PopIII candidate drifts in RankParticleStore -> discover_and_sync_local +
+  //          StarParticleInitialize (with RadiativeTransfer = FALSE, C-1 asymmetric rank test!)
+  //          preserves evolved (pos, vel) without overwriting back to birth coordinates!
+  //   - C-4: Bound MBH pair across Grid 0 (rank 0, x=0.49, 10 Msun, PINT 5101) and Grid 1
+  //          (rank 1%P, x=0.52, 90 Msun, PINT 5102) merges to COM x=0.517 inside Grid 1 and
+  //          migrates winner PINT 5101 onto Grid 1 / rank (1%P)!
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/false);
+    NumberOfParticleAttributes = 3;
+    StarParticleCreation = (1 << POP3_STAR) | (1 << MBH_PARTICLE);
+    StarParticleFeedback = (1 << POP3_STAR) | (1 << MBH_PARTICLE);
+    RadiativeTransfer = FALSE;
+    RadiativeTransferFLD = FALSE;
+    PopIIIInitialMassFunction = FALSE;
+    MBHCombineRadius = Real(50.0);  // generous merge radius
+    h.meta.FirstTimestepAfterRestart = FALSE;
+
+    const double mass_conv =
+        (GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0)) / enzo::phys::SolarMass;
+    const double vcell0 = std::pow(1.0 / 16.0, 3.0);
+
+    grid *g0 = h.root_entries[0]->GridData;
+    grid *g1 = h.root_entries[1]->GridData;
+    if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+      g0->AllocateNewParticles(2);
+      g0->SetNumberOfParticles(2);
+      // Particle 0: unborn -PopIII born at x=0.10, later drifted to x=0.18:
+      g0->GetParticlePositionHost(0)[0] = Coord(0.10);
+      g0->GetParticlePositionHost(1)[0] = Coord(0.25);
+      g0->GetParticlePositionHost(2)[0] = Coord(0.25);
+      g0->GetParticleVelocityHost(0)[0] = Real(0.25);
+      g0->GetParticleVelocityHost(1)[0] = Real(0.0);
+      g0->GetParticleVelocityHost(2)[0] = Real(0.0);
+      g0->GetParticleMassHost()[0] = static_cast<Real>(30.0 / (mass_conv * vcell0));
+      g0->GetParticleNumberHost()[0] = PINT(5100);
+      g0->GetParticleTypeHost()[0] = -PARTICLE_TYPE_SINGLE_STAR;
+      g0->GetParticleAttributeHost(0)[0] = Real(0.10);
+      g0->GetParticleAttributeHost(1)[0] = Real(0.50);
+      g0->GetParticleAttributeHost(2)[0] = Real(0.0);
+      // Particle 1: light MBH at x=0.49 (PINT 5101, 10 Msun):
+      g0->GetParticlePositionHost(0)[1] = Coord(0.49);
+      g0->GetParticlePositionHost(1)[1] = Coord(0.25);
+      g0->GetParticlePositionHost(2)[1] = Coord(0.25);
+      g0->GetParticleVelocityHost(0)[1] = Real(0.0);
+      g0->GetParticleVelocityHost(1)[1] = Real(0.0);
+      g0->GetParticleVelocityHost(2)[1] = Real(0.0);
+      g0->GetParticleMassHost()[1] = static_cast<Real>(10.0 / (mass_conv * vcell0));
+      g0->GetParticleNumberHost()[1] = PINT(5101);
+      g0->GetParticleTypeHost()[1] = PARTICLE_TYPE_MBH;
+      g0->GetParticleAttributeHost(0)[1] = Real(0.10);
+      g0->GetParticleAttributeHost(1)[1] = Real(10.0);
+      g0->GetParticleAttributeHost(2)[1] = Real(0.0);
+      g0->MarkNewStarScanDirty();
+    }
+    if (g1->ReturnProcessorNumber() == MyProcessorNumber) {
+      g1->AllocateNewParticles(1);
+      g1->SetNumberOfParticles(1);
+      // Heavy MBH at x=0.52 (PINT 5102, 90 Msun -> COM = 0.517 inside Grid 1!):
+      g1->GetParticlePositionHost(0)[0] = Coord(0.52);
+      g1->GetParticlePositionHost(1)[0] = Coord(0.25);
+      g1->GetParticlePositionHost(2)[0] = Coord(0.25);
+      g1->GetParticleVelocityHost(0)[0] = Real(0.0);
+      g1->GetParticleVelocityHost(1)[0] = Real(0.0);
+      g1->GetParticleVelocityHost(2)[0] = Real(0.0);
+      g1->GetParticleMassHost()[0] = static_cast<Real>(90.0 / (mass_conv * vcell0));
+      g1->GetParticleNumberHost()[0] = PINT(5102);
+      g1->GetParticleTypeHost()[0] = PARTICLE_TYPE_MBH;
+      g1->GetParticleAttributeHost(0)[0] = Real(0.10);
+      g1->GetParticleAttributeHost(1)[0] = Real(10.0);
+      g1->GetParticleAttributeHost(2)[0] = Real(0.0);
+      g1->MarkNewStarScanDirty();
+    }
+    NumberOfStarParticles = 3;
+    NumberOfOtherParticles = 0;
+    NextParticleID = 5103;
+    h.meta.NumberOfParticles = 3;
+
+    auto &store = enzo::particles::RankParticleStore::instance();
+    auto &star_table = enzo::particles::RankStarTable::instance();
+    store.shutdown();
+    star_table.clear();
+    store.initialize(3, NumberOfParticleAttributes);
+    store.ingest_hierarchy(h.levels, 0);
+
+    // Discover initial records at x=0.10, then simulate KDK drift of unborn 5100 to x=0.18, vx=0.40:
+    check(star_table.discover_and_sync_local(h.levels, 0) == SUCCESS,
+          "Initial discover_and_sync_local succeeded");
+    if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+      store.require_level_on_host(0, enzo::target::AccessMode::kReadWrite);
+      const int slot_5100 = store.find_special_slot(PINT(5100));
+      check(slot_5100 >= 0, "Unborn 5100 registered in special_id_to_slot");
+      if (slot_5100 >= 0) {
+        store.host_view().pos[0][slot_5100] = Coord(0.18);
+        store.host_view().vel[0][slot_5100] = Real(0.40);
+      }
+    }
+
+    // Run StarParticleInitialize across all ranks with RadiativeTransfer=FALSE (ranks 2 & 3 own 0
+    // stars at 4P, directly testing C-1 deadlock freedom, C-3 unborn drift preservation, and C-4
+    // cross-rank MBH COM migration!).
+    HierarchyEntry *grid_arr[4] = {h.root_entries[0], h.root_entries[1], h.root_entries[2],
+                                   h.root_entries[3]};
+    int prev_star_cnt[4] = {0, 0, 0, 0};
+    Star *all_stars = nullptr;
+    check(StarParticleInitialize(grid_arr, &h.meta, 4, h.levels, 0, all_stars, prev_star_cnt) ==
+              SUCCESS,
+          "C-1: StarParticleInitialize completed deadlock-free with asymmetric rank star counts");
+    check(G_TotalNumberOfStars == 2,
+          "C-1: G_TotalNumberOfStars refreshed to 2 after MBH pair merged");
+
+    if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+      store.require_level_on_host(0, enzo::target::AccessMode::kReadOnly);
+      const int slot_5100 = store.find_special_slot(PINT(5100));
+      check(slot_5100 >= 0 &&
+                std::abs(static_cast<double>(store.host_view().pos[0][slot_5100]) - 0.18) < 1e-6 &&
+                std::abs(static_cast<double>(store.host_view().vel[0][slot_5100]) - 0.40) < 1e-5,
+            "C-3: Unborn -PopIII preserved KDK-evolved (pos, vel) across SetFeedbackFlag mirror");
+    }
+    if (g1->ReturnProcessorNumber() == MyProcessorNumber) {
+      const int idx_mbh = star_table.find_index_by_id(PINT(5101));
+      check(idx_mbh >= 0 && star_table.records()[idx_mbh].grid_id == g1->GetGridID(),
+            "C-4: Merged MBH winner 5101 migrated onto Grid 1 after COM shift across boundary");
+    }
+
+    MBHCombineRadius = Real(-1.0);
+    star_table.clear();
+    store.shutdown();
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1090,6 +1307,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_execute_multigrid_sources_commutativity_and_conservation();
   test_merge_clustered_candidates_spatial_hash();
   test_rank_star_table_lifecycle_and_pisn_deletion();
+  test_critique_regressions_c1_to_c5();
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
   enzo::particles::RankStarTable::instance().clear();

@@ -62,7 +62,7 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
       act.death_time = TimeNow;
       act.pre_death_mass_msun = pre_mass_msun;
       act.original_type = orig_type;
-      act.reason = enzo::particles::ParticleDeletionReason::kPairInstabilitySN;
+      act.reason = enzo::particles::ParticleDeletionReason::kExplicitRemoval;
       act.delete_backing_particle = false;
       removals.push_back(act);
     } else if (death == KILL_ALL) {

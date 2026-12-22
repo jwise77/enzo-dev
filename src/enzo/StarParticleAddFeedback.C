@@ -344,8 +344,9 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
       if (st.sphere_contained && fb == FORMATION && cum_mass[si] > 0.0) {
         if (star_type == PopII && st.star.ReturnMass() < StarClusterMinimumMass &&
-            Time - st.star.ReturnBirthTime() > static_cast<Real>(0.1) * tdyn_code) {
-          st.star.SetBirthTime(static_cast<Real>(Time));
+            static_cast<Real>(Time - st.star.ReturnBirthTime()) >
+                static_cast<Real>(0.1) * tdyn_code) {
+          st.star.SetBirthTime(Time);
           st.star.SetType(PopII);
         }
         const Real z_avg = static_cast<Real>((cum_z2[si] + cum_z3[si]) / cum_mass[si]);
@@ -357,8 +358,13 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         st.star.SetDeltaZ(z_avg);
         st.star.SetDeltaVelocity(v_avg);
 
-        const FLOAT sched_t[2] = {static_cast<FLOAT>(0.0), Time};
-        const Real denom_t = static_cast<Real>(Time) * TimeUnits;
+        const bool pos_time = (Time > static_cast<FLOAT>(0.0));
+        const FLOAT t0 =
+            pos_time ? static_cast<FLOAT>(0.0) : (Time - static_cast<FLOAT>(dtForThisStar));
+        const FLOAT sched_t[2] = {t0, Time};
+        const Real span_code =
+            pos_time ? static_cast<Real>(Time) : static_cast<Real>(dtForThisStar);
+        const Real denom_t = span_code * TimeUnits;
         const Real rate0 = (denom_t > static_cast<Real>(0))
                                ? (static_cast<Real>(1.0001) * accreted_mass[si] / denom_t)
                                : static_cast<Real>(0);

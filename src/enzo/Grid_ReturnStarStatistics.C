@@ -23,23 +23,46 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "StarTypeDescriptors.h"
+#include "particles/RankParticleStore.h"
 
 int grid::ReturnStarStatistics(int &Number, Real &minLife) {
-  if (MyProcessorNumber != ProcessorNumber)
+  if (MyProcessorNumber != ProcessorNumber) {
     return SUCCESS;
+  }
 
-  if (NumberOfParticles > 0)
+  if (NumberOfParticles > 0) {
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
 
-  int i;
+  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
 
-  for (i = 0; i < NumberOfParticles; i++)
-    if (ParticleType[i] != PARTICLE_TYPE_DARK_MATTER && ParticleType[i] != PARTICLE_TYPE_TRACER &&
-        ParticleType[i] != PARTICLE_TYPE_MUST_REFINE) {
-      if (this->Time < ParticleAttribute[0][i] + ParticleAttribute[1][i])
-        minLife = enzo::min(minLife, ParticleAttribute[1][i]);
+  for (int i = 0; i < NumberOfParticles; i++) {
+    const int pt = ParticleType[i];
+    if (pt == enzo::particles::kDeletedParticleType || pt == PARTICLE_TYPE_DARK_MATTER ||
+        pt == PARTICLE_TYPE_TRACER || pt == PARTICLE_TYPE_MUST_REFINE) {
+      continue;
+    }
+    const Coord birth_t = (NumberOfParticleAttributes > 0 && ParticleAttribute[0] != NULL)
+                              ? static_cast<Coord>(ParticleAttribute[0][i])
+                              : static_cast<Coord>(0);
+    const Real attr_life = (NumberOfParticleAttributes > 1 && ParticleAttribute[1] != NULL)
+                               ? ParticleAttribute[1][i]
+                               : static_cast<Real>(0);
+    const bool is_active = (pt < 0) ? enzo::star::IsRuntimeNewStarCandidate(
+                                          pt, this->Time, birth_t, attr_life, rad_fb, mag_sn)
+                                    : enzo::star::IsRestartActiveStarCandidate(
+                                          pt, this->Time, birth_t, attr_life, rad_fb, mag_sn);
+    if (is_active) {
+      const Real active_life =
+          enzo::star::ActiveStarLifetimeFactor(std::abs(pt), mag_sn) * attr_life;
+      if (active_life > static_cast<Real>(0)) {
+        minLife = enzo::min(minLife, active_life);
+      }
       Number++;
     }
+  }
 
   return SUCCESS;
 }

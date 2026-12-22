@@ -27,7 +27,8 @@
 int StarParticlePopIII_IMFInitialize(void);
 int StarParticleFindAll(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
 int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
-int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars);
+int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars,
+                         TopGridData *MetaData = nullptr);
 PINT FindTotalNumberOfParticles(LevelHierarchyEntry *LevelArray[]);
 void RecordTotalStarParticleCount(HierarchyEntry *Grids[], int NumberOfGrids,
                                   int TotalStarParticleCountPrevious[]);
@@ -61,7 +62,6 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     if (table.rebuild_from_restart(LevelArray) == FAIL) {
       ENZO_FAIL("Error in RankStarTable::rebuild_from_restart.");
     }
-    enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);
   } else {
     if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
       ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
@@ -71,7 +71,11 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) == FAIL) {
     ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime.");
   }
+  if (MetaData->FirstTimestepAfterRestart) {
+    enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0);
+  }
 
+  bool ran_prestep_merges = false;
   if (MetaData->FirstTimestepAfterRestart == FALSE && G_TotalNumberOfStars > 0) {
     // NextParticleID is updated only at rank-symmetric points and is identical on all MPI ranks:
     // skip MergeNew with 0 collectives when no new particles were born since last check.
@@ -80,16 +84,24 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
         ENZO_FAIL("Error in StarParticleMergeNew.");
       }
       table.set_last_merge_checked_next_id(NextParticleID);
+      ran_prestep_merges = true;
     }
 
     if (STARMAKE_METHOD(MBH_PARTICLE) || MBHCombineRadius > static_cast<Real>(0)) {
-      if (StarParticleMergeMBH(LevelArray, AllStars) == FAIL) {
+      if (StarParticleMergeMBH(LevelArray, AllStars, MetaData) == FAIL) {
         ENZO_FAIL("Error in StarParticleMergeMBH.\n");
       }
+      ran_prestep_merges = true;
     }
     MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
   } else if (MetaData->FirstTimestepAfterRestart == FALSE) {
     table.set_last_merge_checked_next_id(NextParticleID);
+  }
+
+  if (ran_prestep_merges) {
+    if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) == FAIL) {
+      ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime after merges.");
+    }
   }
 
   /* Record pre-hydro particle/star counts on ThisLevel AFTER pre-step merges/deletions so
@@ -127,9 +139,6 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   } else {
     if (AllStars != NULL) {
       DeleteStarList(AllStars);
-    }
-    if (local_flag_changed) {
-      enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray);
     }
   }
 
