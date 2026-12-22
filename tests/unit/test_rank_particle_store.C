@@ -18,6 +18,9 @@
 #ifdef USE_MPI
 #include <mpi.h>
 #endif
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 #include <cmath>
 #include <cstdint>
@@ -53,6 +56,7 @@
 #undef EXTERN
 
 #include "EnzoDevicePool.h"
+#include "EnzoParticleSlabLayout.h"
 #include "EnzoTarget.h"
 #include "particles/RankParticleStore.h"
 
@@ -245,8 +249,8 @@ void test_csr_growth_mutations_and_mirrors() {
             std::abs(static_cast<double>(rd_vel[2] - m_vel[2])) < 1e-6,
         "Mirrored kinematics match on host after device flush");
   const int s50600 = store.find_special_slot(50600);
-  check(s50600 >= 0 && std::abs(static_cast<double>(store.host_view().mass[s50600] - Real(42.0))) <
-                           1e-6,
+  check(s50600 >= 0 &&
+            std::abs(static_cast<double>(store.host_view().mass[s50600] - Real(42.0))) < 1e-6,
         "Mirrored mass matches on host after device flush");
 
   // Demote PINT 50600 to dark matter -> verify automatic unregistration from special table.
@@ -273,6 +277,148 @@ void test_csr_growth_mutations_and_mirrors() {
   free_hierarchy(h0);
 }
 
+void test_review_regressions_gpu_detach_and_omp() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  NumberOfParticleAttributes = 3;
+  StarParticleCreation = 1;
+  StarParticleFeedback = 1;
+
+  auto *h0 = new HierarchyEntry{};
+  auto *h1 = new HierarchyEntry{};
+  auto *h2 = new HierarchyEntry{};
+  h0->GridData = make_test_grid(1, 0, Coord(0.0), Coord(1.0), 12, 100, 4);
+  h1->GridData = make_test_grid(2, 1, Coord(0.0), Coord(0.5), 16, 1000, 4);
+  h2->GridData = make_test_grid(3, 1, Coord(0.5), Coord(1.0), 14, 2000, 4);
+  h0->NextGridNextLevel = h1;
+  h1->ParentGrid = h0;
+  h1->NextGridThisLevel = h2;
+  h2->ParentGrid = h0;
+
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  AddLevel(levels, h0, 0);
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.shutdown();
+  store.initialize(3, 3);
+  store.ingest_hierarchy(levels, 0);
+
+  // (Y3) Re-ingesting already-bound hierarchy at min_level=0 must fast-exit without reallocating.
+  const Coord *l0_ptr_before = h0->GridData->GetParticlePositionHost(0);
+  store.ingest_hierarchy(levels, 0);
+  check(h0->GridData->GetParticlePositionHost(0) == l0_ptr_before && store.num_particles() == 42,
+        "Idempotent ingest_hierarchy(0) fast-exits without double-copying bound grids");
+
+  // (C1) Duplicate-slot PendingMirrorPatchPOD coalescing & null-pointer preservation (Y8).
+  store.require_level_on_device(1, enzo::target::AccessMode::kReadWrite);
+  const Coord p_old[3] = {Coord(0.11), Coord(0.22), Coord(0.33)};
+  const Coord p_new[3] = {Coord(0.19), Coord(0.29), Coord(0.39)};
+  const Real v_old[3] = {Real(1.0), Real(2.0), Real(3.0)};
+  const Real v_new[3] = {Real(4.0), Real(5.0), Real(6.0)};
+  const Real a_first[3] = {Real(7.0), Real(8.0), Real(0.03)};
+  check(store.mirror_update_special(1000, h1->GridData, p_old, v_old, Real(11.0),
+                                    PARTICLE_TYPE_STAR, a_first),
+        "First mirror_update_special succeeded");
+  // Second update to the SAME slot (with nullptr attrs to test Y8 preservation!):
+  check(store.mirror_update_special(1000, h1->GridData, p_new, v_new, Real(22.0),
+                                    PARTICLE_TYPE_STAR, nullptr),
+        "Second mirror_update_special to same slot succeeded");
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    check(store.pending_device_mirror_count() == 1,
+          "Duplicate-slot mirror patches coalesced to 1 entry on discrete GPU");
+  }
+  store.flush_pending_device_mirrors();
+  store.require_level_on_host(1, enzo::target::AccessMode::kReadOnly);
+  const int s1000 = store.find_special_slot(1000);
+  check(s1000 >= 0 &&
+            std::abs(static_cast<double>(store.host_view().pos[0][s1000] - p_new[0])) < 1e-6 &&
+            std::abs(static_cast<double>(store.host_view().vel[2][s1000] - v_new[2])) < 1e-6 &&
+            std::abs(static_cast<double>(store.host_view().mass[s1000] - Real(22.0))) < 1e-6 &&
+            std::abs(static_cast<double>(store.host_view().attr[0][s1000] - a_first[0])) < 1e-6,
+        "Coalesced duplicate mirror patch retained latest kinematics/mass and preserved nullptr "
+        "attr");
+
+  // (C6) Concurrent OpenMP RequireOnHost(kParticles, kReadOnly) across grids sharing L1.
+  store.require_level_on_device(1, enzo::target::AccessMode::kReadWrite);
+  grid *l1_grids[2] = {h1->GridData, h2->GridData};
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(2)
+#endif
+  for (int gi = 0; gi < 2; ++gi) {
+    l1_grids[gi]->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  }
+  check(h1->GridData->GetParticleMassHost()[0] > Real(0.0) &&
+            h2->GridData->GetParticleMassHost()[0] > Real(0.0),
+        "Concurrent OpenMP RequireOnHost(kParticles, kReadOnly) synchronized cleanly");
+
+  // (C3) Dynamic NumberOfParticleAttributes growth (3 -> 4) zeroes newly allocated d_attr_[3].
+  store.require_level_on_device(1, enzo::target::AccessMode::kReadWrite);
+  NumberOfParticleAttributes = 4;
+  const Coord app_pos[3] = {Coord(0.15), Coord(0.25), Coord(0.35)};
+  const Real app_vel[3] = {Real(0.5), Real(0.5), Real(0.5)};
+  const Real app_attr[4] = {Real(1.0), Real(2.0), Real(3.0), Real(4.0)};
+  // Pass mismatched level=0 for an L1 grid to verify Y7 derives grid_geom_[lidx].level (=1)!
+  store.append_host_particle(0, h1->GridData->GetParticleStoreLocalGridIdx(), app_pos, app_vel,
+                             Real(3.0), PINT(77777), PARTICLE_TYPE_STAR, app_attr);
+  store.require_level_on_device(1, enzo::target::AccessMode::kReadOnly);
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    const auto dv = store.device_view();
+    check(dv.attr[3] != nullptr, "Dynamically added d_attr_[3] allocated on device");
+    if (dv.attr[3] != nullptr) {
+      Real sample_a3 = Real(999.0);
+      enzo::device_pool::memcpy_d2h(&sample_a3, dv.attr[3] + store.host_view().level_offsets[1],
+                                    sizeof(Real), 1, enzo::target::FieldGroupIndex::kParticles);
+      check(sample_a3 == Real(0.0), "Dynamically added d_attr_[3] zero-initialized on device");
+    }
+  }
+  store.flush_mutations(1, levels);
+  check(h1->GridData->ReturnNumberOfParticles() == 17 && store.find_special_slot(77777) >= 0,
+        "append_host_particle derived true grid level from local_grid_idx");
+
+  // (C2) Device-only ingest_hierarchy uploads d_local_grid_idx_ and d_level_.
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    store.require_level_on_device(1, enzo::target::AccessMode::kReadWrite);
+    store.unbind_to_standalone_slabs(levels, 1);
+    check(!h1->GridData->IsStoreBackedParticleSlice() &&
+              h1->GridData->GetDeviceState().residency(enzo::target::FieldGroupIndex::kParticles) ==
+                  enzo::target::Residency::kDeviceValid,
+          "Unbound L1 grids stayed device-resident");
+    store.ingest_hierarchy(levels, 1);
+    check(store.level_residency(1) == enzo::target::Residency::kDeviceValid,
+          "Device-only ingest_hierarchy kept L1 kDeviceValid");
+    const int l1_begin = store.host_view().level_offsets[1];
+    int dev_gidx = -1;
+    std::int8_t dev_lvl = -1;
+    enzo::device_pool::memcpy_d2h(&dev_gidx, store.device_view().local_grid_idx + l1_begin,
+                                  sizeof(int), 1, enzo::target::FieldGroupIndex::kParticles);
+    enzo::device_pool::memcpy_d2h(&dev_lvl, store.device_view().level + l1_begin,
+                                  sizeof(std::int8_t), 1,
+                                  enzo::target::FieldGroupIndex::kParticles);
+    check(dev_gidx == store.host_view().local_grid_idx[l1_begin] && dev_lvl == 1,
+          "Device-only ingest_hierarchy uploaded d_local_grid_idx_ and d_level_");
+  }
+
+  // (C4) Detaching a store-backed grid via EnsureParticleSlabCapacity must tombstone its backing
+  // slice so subsequent flush_mutations cannot resurrect duplicate particles or stale special IDs.
+  const int before_detach_total = store.num_particles();
+  const int h2_np = h2->GridData->ReturnNumberOfParticles();
+  h2->GridData->EnsureParticleSlabCapacity(h2_np + 32, false);
+  check(!h2->GridData->IsStoreBackedParticleSlice() &&
+            h2->GridData->ReturnNumberOfParticles() == h2_np,
+        "EnsureParticleSlabCapacity materialized standalone slab for h2");
+  check(store.find_special_slot(2000) == -1,
+        "Detached grid special IDs unregistered from RankParticleStore");
+  store.flush_mutations(0, levels);
+  check(store.num_particles() == before_detach_total - h2_np,
+        "flush_mutations compacted away detached grid slice without resurrecting duplicates");
+
+  store.shutdown();
+  NumberOfParticleAttributes = 3;
+  free_levels(levels);
+  free_hierarchy(h0);
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -289,6 +435,7 @@ int main(int argc, char *argv[]) {
   enzo::target::initialize_device_runtime(MyProcessorNumber);
 
   test_csr_growth_mutations_and_mirrors();
+  test_review_regressions_gpu_detach_and_omp();
 
   enzo::device_pool::shutdown();
 #ifdef USE_MPI

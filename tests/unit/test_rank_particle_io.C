@@ -19,6 +19,8 @@
 #endif
 
 #include <hdf5.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <cstdio>
@@ -87,7 +89,9 @@ Coord expected_pos(int gid, int p, int d) noexcept {
 Real expected_vel(int gid, int p, int d) noexcept {
   return Real(-2.0 * gid) + Real(0.25 * p) + Real(0.5 * d);
 }
-Real expected_mass(int gid, int p) noexcept { return Real(1.0 + 0.1 * gid + 0.01 * p); }
+Real expected_mass(int gid, int p) noexcept {
+  return Real(1.0 + 0.1 * gid + 0.01 * p);
+}
 PINT expected_id(int gid, int p) noexcept {
   return (PINT(1) << 33) + static_cast<PINT>(gid * 1000 + p);
 }
@@ -163,12 +167,25 @@ void test_rank_particles_m_to_n_roundtrip() {
   const int counts[6] = {7, 0, 11, 5, 9, 6};  // includes a 0-particle grid (G2)!
 
   // Step 1: Write a 3-file synthetic checkpoint (M = 3 writer tasks: .cpu0000, .cpu0001, .cpu0002)
-  // on rank 0 so we test true M=3 -> N={1,2,4} rank-count redistribution!
+  // on rank 0 inside a PID-unique directory so we test true M=3 -> N={1,2,4} rank-count
+  // redistribution AND moved-directory sibling path resolution (Y2)!
+  int root_pid = static_cast<int>(getpid());
+#ifdef USE_MPI
+  MPI_Bcast(&root_pid, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+#endif
+  const std::string run_dir = "/tmp/test_pr10a_rankio_np" + std::to_string(NumberOfProcessors) +
+                              "_pid" + std::to_string(root_pid);
+  if (MyProcessorNumber == 0) {
+    mkdir(run_dir.c_str(), 0700);
+  }
   const int writer_owners[6] = {0, 1, 0, 2, 1, 2};
   std::string cpu_files[3];
+  std::string stale_recorded_files[3];
   for (int m = 0; m < 3; ++m) {
-    cpu_files[m] = "/tmp/test_pr10a_rankio_np" + std::to_string(NumberOfProcessors) + ".cpu000" +
-                   std::to_string(m);
+    const std::string base = "data0001.cpu000" + std::to_string(m);
+    cpu_files[m] = run_dir + "/" + base;
+    // Simulate a moved restart directory where .hierarchy recorded an old directory prefix:
+    stale_recorded_files[m] = "/tmp/nonexistent_old_dir_pr10a/" + base;
   }
 
   if (MyProcessorNumber == 0) {
@@ -230,12 +247,14 @@ void test_rank_particles_m_to_n_roundtrip() {
   for (int i = 0; i < 6; ++i) {
     if (reader_owners[i] == MyProcessorNumber && counts[i] > 0) {
       store.remember_grid_input_source(r_nodes[i]->GridData, i + 1,
-                                       cpu_files[writer_owners[i]].c_str());
+                                       stale_recorded_files[writer_owners[i]].c_str());
     }
   }
 
-  check(store.read_rank_particles_hdf5_if_present(r_top, meta) == SUCCESS,
-        "M=3 -> N read_rank_particles_hdf5_if_present succeeded");
+  const std::string restart_param_path = run_dir + "/data0001";
+  check(
+      store.read_rank_particles_hdf5_if_present(r_top, meta, restart_param_path.c_str()) == SUCCESS,
+      "M=3 -> N read_rank_particles_hdf5_if_present (with moved-dir fallback) succeeded");
 
   int expected_local_np = 0;
   for (int i = 0; i < 6; ++i) {
@@ -284,6 +303,7 @@ void test_rank_particles_m_to_n_roundtrip() {
     for (int m = 0; m < 3; ++m) {
       std::remove(cpu_files[m].c_str());
     }
+    rmdir(run_dir.c_str());
   }
 }
 

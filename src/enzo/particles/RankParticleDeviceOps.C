@@ -18,6 +18,55 @@
 
 namespace enzo::particles {
 
+ENZO_BEGIN_DECLARE_TARGET
+namespace {
+
+inline void apply_single_mirror_patch(const PendingMirrorPatchPOD &p, int ndim, int nattr,
+                                      Coord *d_px, Coord *d_py, Coord *d_pz, Real *d_vx, Real *d_vy,
+                                      Real *d_vz, Real *d_mass, int *d_type, Real *d_a0, Real *d_a1,
+                                      Real *d_a2) noexcept {
+  const int s = p.slot;
+  if (s < 0) {
+    return;
+  }
+  if (d_px != nullptr && ndim > 0) {
+    d_px[s] = p.pos[0];
+  }
+  if (d_py != nullptr && ndim > 1) {
+    d_py[s] = p.pos[1];
+  }
+  if (d_pz != nullptr && ndim > 2) {
+    d_pz[s] = p.pos[2];
+  }
+  if (d_vx != nullptr && ndim > 0) {
+    d_vx[s] = p.vel[0];
+  }
+  if (d_vy != nullptr && ndim > 1) {
+    d_vy[s] = p.vel[1];
+  }
+  if (d_vz != nullptr && ndim > 2) {
+    d_vz[s] = p.vel[2];
+  }
+  if (d_mass != nullptr) {
+    d_mass[s] = p.mass;
+  }
+  if (d_type != nullptr) {
+    d_type[s] = p.type;
+  }
+  if (d_a0 != nullptr && nattr > 0) {
+    d_a0[s] = p.attr[0];
+  }
+  if (d_a1 != nullptr && nattr > 1) {
+    d_a1[s] = p.attr[1];
+  }
+  if (d_a2 != nullptr && nattr > 2) {
+    d_a2[s] = p.attr[2];
+  }
+}
+
+}  // namespace
+ENZO_END_DECLARE_TARGET
+
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,
                                      int ndim, int nattr, Coord *d_px, Coord *d_py, Coord *d_pz,
                                      Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, int *d_type,
@@ -33,44 +82,8 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
     if (enzo::target::unified_memory_compiled()) {
 #pragma omp target teams distribute parallel for
       for (int i = 0; i < num_patches; ++i) {
-        const PendingMirrorPatchPOD p = h_patches[i];
-        const int s = p.slot;
-        if (s < 0) {
-          continue;
-        }
-        if (d_px != nullptr && ndim > 0) {
-          d_px[s] = p.pos[0];
-        }
-        if (d_py != nullptr && ndim > 1) {
-          d_py[s] = p.pos[1];
-        }
-        if (d_pz != nullptr && ndim > 2) {
-          d_pz[s] = p.pos[2];
-        }
-        if (d_vx != nullptr && ndim > 0) {
-          d_vx[s] = p.vel[0];
-        }
-        if (d_vy != nullptr && ndim > 1) {
-          d_vy[s] = p.vel[1];
-        }
-        if (d_vz != nullptr && ndim > 2) {
-          d_vz[s] = p.vel[2];
-        }
-        if (d_mass != nullptr) {
-          d_mass[s] = p.mass;
-        }
-        if (d_type != nullptr) {
-          d_type[s] = p.type;
-        }
-        if (d_a0 != nullptr && nattr > 0) {
-          d_a0[s] = p.attr[0];
-        }
-        if (d_a1 != nullptr && nattr > 1) {
-          d_a1[s] = p.attr[1];
-        }
-        if (d_a2 != nullptr && nattr > 2) {
-          d_a2[s] = p.attr[2];
-        }
+        apply_single_mirror_patch(h_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy, d_vz,
+                                  d_mass, d_type, d_a0, d_a1, d_a2);
       }
       return;
     }
@@ -83,44 +96,8 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
 #pragma omp target teams distribute parallel for is_device_ptr( \
         d_patches, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_mass, d_type, d_a0, d_a1, d_a2)
     for (int i = 0; i < num_patches; ++i) {
-      const PendingMirrorPatchPOD p = d_patches[i];
-      const int s = p.slot;
-      if (s < 0) {
-        continue;
-      }
-      if (d_px != nullptr && ndim > 0) {
-        d_px[s] = p.pos[0];
-      }
-      if (d_py != nullptr && ndim > 1) {
-        d_py[s] = p.pos[1];
-      }
-      if (d_pz != nullptr && ndim > 2) {
-        d_pz[s] = p.pos[2];
-      }
-      if (d_vx != nullptr && ndim > 0) {
-        d_vx[s] = p.vel[0];
-      }
-      if (d_vy != nullptr && ndim > 1) {
-        d_vy[s] = p.vel[1];
-      }
-      if (d_vz != nullptr && ndim > 2) {
-        d_vz[s] = p.vel[2];
-      }
-      if (d_mass != nullptr) {
-        d_mass[s] = p.mass;
-      }
-      if (d_type != nullptr) {
-        d_type[s] = p.type;
-      }
-      if (d_a0 != nullptr && nattr > 0) {
-        d_a0[s] = p.attr[0];
-      }
-      if (d_a1 != nullptr && nattr > 1) {
-        d_a1[s] = p.attr[1];
-      }
-      if (d_a2 != nullptr && nattr > 2) {
-        d_a2[s] = p.attr[2];
-      }
+      apply_single_mirror_patch(d_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy, d_vz,
+                                d_mass, d_type, d_a0, d_a1, d_a2);
     }
     return;
   }
@@ -128,44 +105,8 @@ void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int
 
   // Host fallback when GPU target offload is inactive.
   for (int i = 0; i < num_patches; ++i) {
-    const PendingMirrorPatchPOD &p = h_patches[i];
-    const int s = p.slot;
-    if (s < 0) {
-      continue;
-    }
-    if (d_px != nullptr && ndim > 0) {
-      d_px[s] = p.pos[0];
-    }
-    if (d_py != nullptr && ndim > 1) {
-      d_py[s] = p.pos[1];
-    }
-    if (d_pz != nullptr && ndim > 2) {
-      d_pz[s] = p.pos[2];
-    }
-    if (d_vx != nullptr && ndim > 0) {
-      d_vx[s] = p.vel[0];
-    }
-    if (d_vy != nullptr && ndim > 1) {
-      d_vy[s] = p.vel[1];
-    }
-    if (d_vz != nullptr && ndim > 2) {
-      d_vz[s] = p.vel[2];
-    }
-    if (d_mass != nullptr) {
-      d_mass[s] = p.mass;
-    }
-    if (d_type != nullptr) {
-      d_type[s] = p.type;
-    }
-    if (d_a0 != nullptr && nattr > 0) {
-      d_a0[s] = p.attr[0];
-    }
-    if (d_a1 != nullptr && nattr > 1) {
-      d_a1[s] = p.attr[1];
-    }
-    if (d_a2 != nullptr && nattr > 2) {
-      d_a2[s] = p.attr[2];
-    }
+    apply_single_mirror_patch(h_patches[i], ndim, nattr, d_px, d_py, d_pz, d_vx, d_vy, d_vz, d_mass,
+                              d_type, d_a0, d_a1, d_a2);
   }
 }
 

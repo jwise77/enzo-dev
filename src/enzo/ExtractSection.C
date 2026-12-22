@@ -15,6 +15,7 @@
 //   and with the specified size.  The solution is taken from grids at that
 //   level where possible and interpolated from above otherwise.
 
+#include <limits>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -322,6 +323,12 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
   if (StarParticleCreation)
     StarFile = fopen("extract.stars", "wb");
   if (StarFile != NULL) {
+    if (NumberOfStarParticles > static_cast<PINT>(std::numeric_limits<int>::max())) {
+      fclose(StarFile);
+      ENZO_VFAIL(
+          "ExtractSection: NumberOfStarParticles ({}) exceeds 32-bit extract.stars header.\n",
+          NumberOfStarParticles);
+    }
     const int nsp32 = static_cast<int>(NumberOfStarParticles);
     if (fwrite((void *)&nsp32, sizeof(int), 1, StarFile) != 1)
       perror("error in fwrite1");

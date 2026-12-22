@@ -639,6 +639,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         H5Fclose(file_id);
       }
 #endif
+      if (sizeof(FLOAT) == 16) {
+        H5Tclose(FILE_type_id);
+      }
+      if (MyProcessorNumber == ProcessorNumber && io_log && log_fptr != NULL) {
+        fclose(log_fptr);
+      }
       return SUCCESS;
     }
     H5Dclose(pmass_probe);

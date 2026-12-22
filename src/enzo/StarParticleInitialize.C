@@ -91,6 +91,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
     if (StarParticleMergeMBH(LevelArray, AllStars) == FAIL) {
       ENZO_FAIL("Error in StarParticleMergeMBH.\n");
     }
+    MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
 
   }  // ENDIF !restart && AllStars != NULL
 

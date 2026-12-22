@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -179,12 +180,12 @@ class RankParticleStore {
   void register_special_slot(PINT identifier, int global_slot, int ptype);
   void unregister_special_id(PINT identifier) noexcept;
   void refresh_special_slots_for_grid(int local_grid_idx);
-  bool read_special_kinematics(PINT identifier, grid *hint_grid, Coord pos_out[3],
-                               Real vel_out[3]);
+  bool read_special_kinematics(PINT identifier, grid *hint_grid, Coord pos_out[3], Real vel_out[3]);
   bool mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                              const Real vel[3], Real code_mass, int ptype, const Real attrs[3]);
   void flush_pending_device_mirrors();
   std::size_t pending_device_mirror_count() const noexcept {
+    std::lock_guard<std::mutex> lock(residency_mtx_);
     return pending_device_mirrors_.size();
   }
   std::size_t pending_deleted_ledger_count() const noexcept { return deleted_ledger_.size(); }
@@ -196,7 +197,8 @@ class RankParticleStore {
   int write_rank_particles_hdf5(std::int64_t hdf5_file_id, HierarchyEntry *top_grid);
   void remember_grid_input_source(const grid *g, int global_grid_id, const char *data_filename);
   void clear_grid_input_sources() noexcept;
-  int read_rank_particles_hdf5_if_present(HierarchyEntry *top_grid, TopGridData &meta_data);
+  int read_rank_particles_hdf5_if_present(HierarchyEntry *top_grid, TopGridData &meta_data,
+                                          const char *restart_name = nullptr);
 
  private:
   RankParticleStore() = default;
@@ -246,8 +248,13 @@ class RankParticleStore {
     void rehash(std::size_t new_cap);
   };
 
+  void sync_num_attrs_host();
   void ensure_host_capacity(int needed);
   void ensure_device_capacity();
+  void ensure_device_capacity_locked();
+  void require_level_on_device_locked(int level, enzo::target::AccessMode mode);
+  void require_level_on_host_locked(int level, enzo::target::AccessMode mode);
+  void flush_pending_device_mirrors_locked();
   void free_all_buffers() noexcept;
   void rebuild_special_table_from_range(int begin_slot, int end_slot);
   void bind_single_grid_view(int local_grid_idx) noexcept;
@@ -308,11 +315,13 @@ class RankParticleStore {
   std::vector<GridParticleGeomPOD> grid_geom_;
 
   // Mutations, special-ID hash table, pending GPU mirrors, and deleted-particle graveyard.
+  mutable std::mutex residency_mtx_;
   std::vector<StagedParticle> append_buffer_;
   bool has_tombstones_ = false;
   int lowest_mutated_level_ = MAX_DEPTH_OF_HIERARCHY;
   SpecialSlotTable special_id_to_slot_;
   std::vector<PendingMirrorPatchPOD> pending_device_mirrors_;
+  std::unordered_map<int, std::size_t> pending_mirror_slot_idx_;
   std::vector<DeletedParticleRecordPOD> deleted_ledger_;
   std::unordered_map<const grid *, GridDeletionDelta> grid_deletion_deltas_;
   std::unordered_map<const grid *, GridInputSource> grid_input_sources_;

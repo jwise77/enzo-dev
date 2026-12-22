@@ -49,7 +49,7 @@ void grid::RemoveMergedParticles(ParticleEntry *List, const int &Size, int *Flag
   for (int i = 0; i < NumberOfParticles; i++) {
     /* for every particle, check the global list whether it will be merged */
 
-    int id = ParticleNumber[i];
+    const PINT id = ParticleNumber[i];
     for (int j = 0; j < Size; j++) {
       if (id == List[j].Number) {
         if (Flag[j] >= 0) {

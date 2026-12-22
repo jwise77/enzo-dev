@@ -112,6 +112,11 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   if (ReadParameterFile(fptr, MetaData, Initialdt) == FAIL) {
     ENZO_FAIL("Error in ReadParameterFile.");
   }
+  if (ParticleIOFormat != 0) {
+    fclose(fptr);
+    ENZO_VFAIL("ParticleIOFormat = {} requires packed HDF5 group I/O (Group_ReadAllData).\n",
+               ParticleIOFormat);
+  }
 
   /* Close main file. */
   enzo::print(stderr, "fclose: opening boundary condition file: {}\n",

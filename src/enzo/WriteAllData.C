@@ -98,6 +98,10 @@ int WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid, TopGri
                  ImplicitProblemABC *ImplicitSolver,
 #endif
                  FLOAT WriteTime = -1) {
+  if (ParticleIOFormat != 0) {
+    ENZO_VFAIL("ParticleIOFormat = {} requires packed HDF5 group I/O (Group_WriteAllData).\n",
+               ParticleIOFormat);
+  }
 
   char id[MAX_CYCLE_TAG_SIZE], *cptr, name[MAX_LINE_LENGTH] = "";
   char dumpdirname[MAX_LINE_LENGTH] = "";

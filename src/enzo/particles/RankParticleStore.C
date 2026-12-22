@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -51,6 +52,7 @@
 #include "EnzoDevicePool.h"
 #include "EnzoFormat.h"
 #include "EnzoParticleSlabLayout.h"
+#include "EnzoScratchPool.h"
 #include "EnzoTraits.h"
 #include "h5utilities.h"
 #include "mpi/EnzoMpi.h"
@@ -96,9 +98,10 @@ inline int compute_next_capacity(int current_cap, int needed) noexcept {
   const std::int64_t cur64 = static_cast<std::int64_t>(current_cap);
   const std::int64_t need64 = static_cast<std::int64_t>(needed);
   const std::int64_t grown = std::max<std::int64_t>(
-      need64, std::max<std::int64_t>((cur64 * 23) / 20,
-                                     (need64 >= 65536) ? (need64 + 65536)
-                                                       : std::max<std::int64_t>(need64 + 256, 512)));
+      need64,
+      std::max<std::int64_t>((cur64 * 23) / 20, (need64 >= 65536)
+                                                    ? (need64 + 65536)
+                                                    : std::max<std::int64_t>(need64 + 256, 512)));
   constexpr std::int64_t kMaxInt = static_cast<std::int64_t>(std::numeric_limits<int>::max() - 128);
   return static_cast<int>(std::min<std::int64_t>(grown, kMaxInt));
 }
@@ -193,10 +196,9 @@ std::string resolve_sibling_cpu_path(const char *sample_hierarchy_dir_prefix,
     return recorded_filename;
   }
   if (sample_hierarchy_dir_prefix != nullptr && sample_hierarchy_dir_prefix[0] != '\0') {
-    const std::string base =
-        (recorded_filename.rfind('/') != std::string::npos)
-            ? recorded_filename.substr(recorded_filename.rfind('/') + 1)
-            : recorded_filename;
+    const std::string base = (recorded_filename.rfind('/') != std::string::npos)
+                                 ? recorded_filename.substr(recorded_filename.rfind('/') + 1)
+                                 : recorded_filename;
     const std::string candidate = std::string(sample_hierarchy_dir_prefix) + "/" + base;
     probe = std::fopen(candidate.c_str(), "rb");
     if (probe != nullptr) {
@@ -340,11 +342,10 @@ RankParticleStore &RankParticleStore::instance() noexcept {
 void RankParticleStore::initialize(int ndim, int num_attrs) {
   const int clamped_ndim =
       (ndim <= 0) ? MAX_DIMENSION : ((ndim > MAX_DIMENSION) ? MAX_DIMENSION : ndim);
-  const int clamped_attrs =
-      (num_attrs < 0) ? 0
-                      : ((num_attrs > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
-                             ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
-                             : num_attrs);
+  const int clamped_attrs = (num_attrs < 0) ? 0
+                                            : ((num_attrs > MAX_NUMBER_OF_PARTICLE_ATTRIBUTES)
+                                                   ? MAX_NUMBER_OF_PARTICLE_ATTRIBUTES
+                                                   : num_attrs);
   if (initialized_) {
     if (clamped_ndim == rank_ndim_ && clamped_attrs == num_attrs_) {
       return;
@@ -370,6 +371,7 @@ void RankParticleStore::initialize(int ndim, int num_attrs) {
 }
 
 void RankParticleStore::shutdown() noexcept {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   for (grid *g : local_grids_) {
     if (g != nullptr && g->IsStoreBackedParticleSlice()) {
       g->UnbindParticleStoreSlice();
@@ -380,6 +382,7 @@ void RankParticleStore::shutdown() noexcept {
   grid_offsets_.clear();
   append_buffer_.clear();
   pending_device_mirrors_.clear();
+  pending_mirror_slot_idx_.clear();
   deleted_ledger_.clear();
   grid_deletion_deltas_.clear();
   grid_input_sources_.clear();
@@ -504,8 +507,7 @@ void RankParticleStore::free_all_buffers() noexcept {
   d_acc_bytes_ = 0;
 }
 
-void RankParticleStore::ensure_host_capacity(int needed) {
-  // Always detect dynamic increases in NumberOfParticleAttributes (e.g. AddParticleAttributes).
+void RankParticleStore::sync_num_attrs_host() {
   if (NumberOfParticleAttributes > num_attrs_ &&
       NumberOfParticleAttributes <= MAX_NUMBER_OF_PARTICLE_ATTRIBUTES) {
     const int old_attrs = num_attrs_;
@@ -520,8 +522,15 @@ void RankParticleStore::ensure_host_capacity(int needed) {
           }
         }
       }
+      for (int g = 0; g < num_local_grids_; ++g) {
+        bind_single_grid_view(g);
+      }
     }
   }
+}
+
+void RankParticleStore::ensure_host_capacity(int needed) {
+  sync_num_attrs_host();
   if (needed <= capacity_) {
     return;
   }
@@ -591,6 +600,12 @@ void RankParticleStore::ensure_host_capacity(int needed) {
 }
 
 void RankParticleStore::ensure_device_capacity() {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  ensure_device_capacity_locked();
+}
+
+void RankParticleStore::ensure_device_capacity_locked() {
+  sync_num_attrs_host();
   if (!enzo::target::gpu_active() || capacity_ <= 0) {
     return;
   }
@@ -611,11 +626,12 @@ void RankParticleStore::ensure_device_capacity() {
     return;
   }
 
-  // Ensure any newly enabled attribute channels exist on device.
+  // Ensure any newly enabled attribute channels exist and are zero-initialized on device.
   if (dev_capacity_ >= capacity_) {
     for (int a = 0; a < num_attrs_; ++a) {
       if (d_attr_[a] == nullptr && d_real_bytes_ > 0) {
         d_attr_[a] = static_cast<Real *>(enzo::device_pool::alloc_device_slab(d_real_bytes_));
+        enzo::device_pool::zero_device_slab(d_attr_[a], d_real_bytes_);
       }
     }
     return;
@@ -643,6 +659,8 @@ void RankParticleStore::ensure_device_capacity() {
     auto *new_d = static_cast<ElemT *>(enzo::device_pool::alloc_device_slab(new_bytes));
     if (dptr != nullptr && copy_n > 0) {
       enzo::device_pool::memcpy_d2d(new_d, dptr, copy_n * sizeof(ElemT));
+    } else if (dptr == nullptr && new_bytes > 0) {
+      enzo::device_pool::zero_device_slab(new_d, new_bytes);
     }
     if (dptr != nullptr) {
       enzo::device_pool::free_device_slab(dptr, old_bytes);
@@ -704,8 +722,7 @@ void RankParticleStore::bind_single_grid_view(int local_grid_idx) noexcept {
                             vel_slice, mass_slice, id_slice, type_slice, attr_slice);
 }
 
-void RankParticleStore::bind_all_local_grid_views(LevelHierarchyEntry *LevelArray[]) {
-  (void)LevelArray;
+void RankParticleStore::bind_all_local_grid_views(LevelHierarchyEntry * /*LevelArray*/[]) {
   for (int g = 0; g < num_local_grids_; ++g) {
     bind_single_grid_view(g);
   }
@@ -715,9 +732,42 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
   if (g == nullptr) {
     return;
   }
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   const int idx = g->GetParticleStoreLocalGridIdx();
   if (idx >= 0 && idx < static_cast<int>(local_grids_.size()) &&
       local_grids_[static_cast<std::size_t>(idx)] == g) {
+    if (idx + 1 < static_cast<int>(grid_offsets_.size())) {
+      const int b = grid_offsets_[static_cast<std::size_t>(idx)];
+      const int e = grid_offsets_[static_cast<std::size_t>(idx + 1)];
+      for (int s = b; s < e; ++s) {
+        auto pit = pending_mirror_slot_idx_.find(s);
+        if (pit != pending_mirror_slot_idx_.end()) {
+          if (pit->second < pending_device_mirrors_.size()) {
+            pending_device_mirrors_[pit->second].slot = -1;
+          }
+          pending_mirror_slot_idx_.erase(pit);
+        }
+        if (h_id_ != nullptr) {
+          const PINT pid = h_id_[s];
+          if (pid >= 0 && pid != INT_UNDEFINED) {
+            special_id_to_slot_.erase(pid);
+          }
+        }
+        if (h_type_ != nullptr) {
+          h_type_[s] = kDeletedParticleType;
+        }
+        if (h_mass_ != nullptr) {
+          h_mass_[s] = FLOAT_UNDEFINED;
+        }
+      }
+      if (e > b) {
+        has_tombstones_ = true;
+        const int lvl = (idx < static_cast<int>(grid_geom_.size()))
+                            ? grid_geom_[static_cast<std::size_t>(idx)].level
+                            : 0;
+        lowest_mutated_level_ = std::min(lowest_mutated_level_, std::max(0, lvl));
+      }
+    }
     local_grids_[static_cast<std::size_t>(idx)] = nullptr;
   }
   grid_deletion_deltas_.erase(g);
@@ -757,10 +807,9 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
   const int prefix_grids = level_first_grid_[clamped_min];
 
   for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
-    const enzo::target::Residency res = level_residency_[lvl];
-    const bool dev_only =
-        enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-        res == enzo::target::Residency::kDeviceValid;
+    const enzo::target::Residency res = level_residency(lvl);
+    const bool dev_only = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+                          res == enzo::target::Residency::kDeviceValid;
 
     for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
       grid *g = le->GridData;
@@ -870,6 +919,41 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
   }
 
   const int clamped_min = std::max(0, std::min(min_level, MAX_DEPTH_OF_HIERARCHY - 1));
+  // Fast exit when all owned local grids across the full hierarchy are already bound to this
+  // store in matching order and particle counts (e.g. immediately after /RankParticles restart).
+  if (clamped_min == 0 && initialized_ && append_buffer_.empty() && !has_tombstones_ &&
+      NumberOfParticleAttributes == num_attrs_) {
+    int check_idx = 0;
+    bool exact_match = true;
+    for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY && exact_match; ++lvl) {
+      for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
+        grid *g = le->GridData;
+        if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        if (check_idx >= num_local_grids_ ||
+            local_grids_[static_cast<std::size_t>(check_idx)] != g ||
+            !g->IsStoreBackedParticleSlice() || g->GetParticleStoreLocalGridIdx() != check_idx ||
+            std::max(0, g->ReturnNumberOfParticles()) !=
+                (grid_offsets_[static_cast<std::size_t>(check_idx + 1)] -
+                 grid_offsets_[static_cast<std::size_t>(check_idx)])) {
+          exact_match = false;
+          break;
+        }
+        ++check_idx;
+      }
+    }
+    if (exact_match && check_idx == num_local_grids_) {
+      for (int gi = 0; gi < num_local_grids_; ++gi) {
+        grid *gp = local_grids_[static_cast<std::size_t>(gi)];
+        if (gp != nullptr) {
+          grid_geom_[static_cast<std::size_t>(gi)].global_grid_id = gp->GetGridID();
+        }
+      }
+      return;
+    }
+  }
+
   // If any grids at >= clamped_min are already bound to this store, materialize them first
   // so re-ingesting at clamped_min is idempotent and never reads from aliased slices.
   bool any_already_bound = false;
@@ -942,8 +1026,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
 
     // Determine whether all non-empty local grids on this level are discrete-device-only.
     bool any_nonempty = false;
-    bool all_dev_only =
-        enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+    bool all_dev_only = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
     for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
       grid *g = le->GridData;
       if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -1103,6 +1186,13 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
     } else if (enzo::target::unified_memory_compiled()) {
       level_residency_[lvl] = enzo::target::Residency::kBothValid;
     } else if (ingest_on_device) {
+      const int lvl_begin = level_offsets_[lvl];
+      const std::size_t nsz = static_cast<std::size_t>(lvl_count);
+      const auto grp = enzo::target::FieldGroupIndex::kParticles;
+      enzo::device_pool::memcpy_h2d(d_local_grid_idx_ + lvl_begin, h_local_grid_idx_ + lvl_begin,
+                                    nsz * sizeof(int), lvl, grp);
+      enzo::device_pool::memcpy_h2d(d_level_ + lvl_begin, h_level_ + lvl_begin,
+                                    nsz * sizeof(std::int8_t), lvl, grp);
       level_residency_[lvl] = enzo::target::Residency::kDeviceValid;
     } else {
       level_residency_[lvl] = enzo::target::Residency::kHostValid;
@@ -1193,8 +1283,8 @@ void RankParticleStore::ensure_next_particle_id_initialized(LevelHierarchyEntry 
 
   const PINT cur_next = (NextParticleID == INT_UNDEFINED) ? PINT(0) : NextParticleID;
   const PINT cur_ap = (NextActiveParticleID == INT_UNDEFINED) ? PINT(0) : NextActiveParticleID;
-  const PINT live_sum = std::max<PINT>(0, NumberOfStarParticles) +
-                        std::max<PINT>(0, NumberOfOtherParticles);
+  const PINT live_sum =
+      std::max<PINT>(0, NumberOfStarParticles) + std::max<PINT>(0, NumberOfOtherParticles);
   const PINT meta_np = (meta_data != nullptr && meta_data->NumberOfParticles > 0)
                            ? meta_data->NumberOfParticles
                            : PINT(0);
@@ -1230,13 +1320,16 @@ void RankParticleStore::consume_grid_deletion_deltas(const grid *g, int &del_sta
   }
 }
 
-void RankParticleStore::clear_all_deletion_deltas() noexcept { grid_deletion_deltas_.clear(); }
+void RankParticleStore::clear_all_deletion_deltas() noexcept {
+  grid_deletion_deltas_.clear();
+}
 
 // ============================================================================
 // Residency & Views
 // ============================================================================
 
 enzo::target::Residency RankParticleStore::level_residency(int level) const noexcept {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return enzo::target::Residency::kUnallocated;
   }
@@ -1244,6 +1337,7 @@ enzo::target::Residency RankParticleStore::level_residency(int level) const noex
 }
 
 void RankParticleStore::mark_level_host_dirty(int level) noexcept {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return;
   }
@@ -1256,6 +1350,7 @@ void RankParticleStore::mark_level_host_dirty(int level) noexcept {
 }
 
 void RankParticleStore::mark_level_device_dirty(int level) noexcept {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return;
   }
@@ -1268,11 +1363,16 @@ void RankParticleStore::mark_level_device_dirty(int level) noexcept {
 }
 
 void RankParticleStore::require_level_on_device(int level, enzo::target::AccessMode mode) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  require_level_on_device_locked(level, mode);
+}
+
+void RankParticleStore::require_level_on_device_locked(int level, enzo::target::AccessMode mode) {
   if (!initialized_ || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return;
   }
   if (!pending_device_mirrors_.empty()) {
-    flush_pending_device_mirrors();
+    flush_pending_device_mirrors_locked();
   }
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
@@ -1288,7 +1388,7 @@ void RankParticleStore::require_level_on_device(int level, enzo::target::AccessM
     return;
   }
 
-  ensure_device_capacity();
+  ensure_device_capacity_locked();
   if (enzo::target::unified_memory_compiled()) {
     level_residency_[level] = enzo::target::Residency::kBothValid;
     return;
@@ -1328,11 +1428,16 @@ void RankParticleStore::require_level_on_device(int level, enzo::target::AccessM
 }
 
 void RankParticleStore::require_level_on_host(int level, enzo::target::AccessMode mode) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  require_level_on_host_locked(level, mode);
+}
+
+void RankParticleStore::require_level_on_host_locked(int level, enzo::target::AccessMode mode) {
   if (!initialized_ || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY) {
     return;
   }
   if (!pending_device_mirrors_.empty()) {
-    flush_pending_device_mirrors();
+    flush_pending_device_mirrors_locked();
   }
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
@@ -1379,16 +1484,18 @@ void RankParticleStore::require_level_on_host(int level, enzo::target::AccessMod
 }
 
 void RankParticleStore::require_on_device(int min_level, enzo::target::AccessMode mode) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   const int lo = std::max(0, min_level);
   for (int l = lo; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    require_level_on_device(l, mode);
+    require_level_on_device_locked(l, mode);
   }
 }
 
 void RankParticleStore::require_on_host(int min_level, enzo::target::AccessMode mode) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   const int lo = std::max(0, min_level);
   for (int l = lo; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    require_level_on_host(l, mode);
+    require_level_on_host_locked(l, mode);
   }
 }
 
@@ -1451,13 +1558,15 @@ RankParticleSoAView RankParticleStore::device_view() noexcept {
 // Mid-Step Mutations & Tombstone Deletion
 // ============================================================================
 
-int RankParticleStore::append_host_particle(int level, int local_grid_idx, const Coord pos[3],
+int RankParticleStore::append_host_particle(int /*level*/, int local_grid_idx, const Coord pos[3],
                                             const Real vel[3], Real mass, PINT id, int type,
                                             const Real *attrs) {
   if (local_grid_idx < 0 || local_grid_idx >= num_local_grids_) {
     ENZO_VFAIL("RankParticleStore::append_host_particle: invalid local_grid_idx {} (max {}).\n",
                local_grid_idx, num_local_grids_);
   }
+  sync_num_attrs_host();
+  const int grid_lvl = grid_geom_[static_cast<std::size_t>(local_grid_idx)].level;
   StagedParticle sp{};
   for (int d = 0; d < 3; ++d) {
     sp.pos[d] = (pos != nullptr && d < rank_ndim_) ? pos[d] : Coord(0);
@@ -1469,11 +1578,11 @@ int RankParticleStore::append_host_particle(int level, int local_grid_idx, const
   sp.mass = mass;
   sp.id = id;
   sp.type = type;
-  sp.level = level;
+  sp.level = grid_lvl;
   sp.local_grid_idx = local_grid_idx;
   const int staged_idx = static_cast<int>(append_buffer_.size());
   append_buffer_.push_back(sp);
-  lowest_mutated_level_ = std::min(lowest_mutated_level_, std::max(0, level));
+  lowest_mutated_level_ = std::min(lowest_mutated_level_, std::max(0, grid_lvl));
 
   grid *g = local_grids_[static_cast<std::size_t>(local_grid_idx)];
   if (g != nullptr && id == INT_UNDEFINED) {
@@ -1522,8 +1631,9 @@ void RankParticleStore::mark_deleted_slot(int global_slot,
   }
 }
 
-bool RankParticleStore::delete_special_particle_by_id(
-    PINT identifier, const DeletedParticleRecordPOD &ledger_entry, bool track_count_delta) {
+bool RankParticleStore::delete_special_particle_by_id(PINT identifier,
+                                                      const DeletedParticleRecordPOD &ledger_entry,
+                                                      bool track_count_delta) {
   int slot = find_special_slot(identifier);
   if (slot < 0 && h_id_ != nullptr) {
     // Fallback linear scan in case a DM/tracer or newly converted particle was targeted.
@@ -1546,21 +1656,18 @@ bool RankParticleStore::delete_special_particle_by_id(
   return true;
 }
 
-void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *LevelArray[]) {
-  (void)LevelArray;
+void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*LevelArray*/[]) {
   if (!initialized_) {
     return;
   }
-  if (!pending_device_mirrors_.empty()) {
-    flush_pending_device_mirrors();
-  }
+  flush_pending_device_mirrors();
 
   // Also scan levels >= min_level on host-valid levels for legacy in-place FLOAT_UNDEFINED markers
   // (e.g. sink_maker / RemoveMergedParticles marking ParticleMass[i] = FLOAT_UNDEFINED).
   const int eff_min = std::max(0, std::min(min_level, lowest_mutated_level_));
   if (eff_min < MAX_DEPTH_OF_HIERARCHY && h_mass_ != nullptr && h_type_ != nullptr) {
     for (int l = eff_min; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      if (!is_host_valid_state(level_residency_[l])) {
+      if (!is_host_valid_state(level_residency(l))) {
         continue;
       }
       const int b = level_offsets_[l];
@@ -1592,50 +1699,53 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *Leve
     return;
   }
 
-  // Bucket staged appends by local_grid_idx while preserving exact per-grid arrival order.
-  std::vector<int> append_counts(static_cast<std::size_t>(suffix_grid_count), 0);
+  enzo::ScratchScope scratch;
+  const std::size_t sg_sz = static_cast<std::size_t>(suffix_grid_count);
+  int *append_counts = scratch.alloc_zeroed<int>(sg_sz);
   for (const StagedParticle &sp : append_buffer_) {
-    if (sp.local_grid_idx >= first_grid && sp.local_grid_idx < num_local_grids_) {
+    if (sp.local_grid_idx >= first_grid && sp.local_grid_idx < num_local_grids_ &&
+        local_grids_[static_cast<std::size_t>(sp.local_grid_idx)] != nullptr) {
       ++append_counts[static_cast<std::size_t>(sp.local_grid_idx - first_grid)];
     }
   }
-  std::vector<int> append_heads(static_cast<std::size_t>(suffix_grid_count + 1), 0);
+  int *append_heads = scratch.alloc_zeroed<int>(sg_sz + 1);
+  int *append_cursors = scratch.alloc<int>(sg_sz + 1);
+  append_cursors[0] = 0;
   for (int i = 0; i < suffix_grid_count; ++i) {
-    append_heads[static_cast<std::size_t>(i + 1)] =
-        append_heads[static_cast<std::size_t>(i)] + append_counts[static_cast<std::size_t>(i)];
+    append_heads[i + 1] = append_heads[i] + append_counts[i];
+    append_cursors[i + 1] = append_heads[i + 1];
   }
-  std::vector<int> append_cursors = append_heads;
-  std::vector<int> append_order(static_cast<std::size_t>(append_heads.back()), -1);
+  const int total_appends = append_heads[suffix_grid_count];
+  int *append_order = scratch.alloc<int>(static_cast<std::size_t>(std::max(total_appends, 1)));
   for (std::size_t idx = 0; idx < append_buffer_.size(); ++idx) {
     const int gidx = append_buffer_[idx].local_grid_idx;
-    if (gidx >= first_grid && gidx < num_local_grids_) {
+    if (gidx >= first_grid && gidx < num_local_grids_ &&
+        local_grids_[static_cast<std::size_t>(gidx)] != nullptr) {
       const int rel = gidx - first_grid;
-      append_order[static_cast<std::size_t>(append_cursors[static_cast<std::size_t>(rel)]++)] =
-          static_cast<int>(idx);
+      append_order[append_cursors[rel]++] = static_cast<int>(idx);
     }
   }
 
-  // Count surviving + appended particles per suffix grid.
-  std::vector<int> new_grid_counts(static_cast<std::size_t>(suffix_grid_count), 0);
+  // Count surviving + appended particles per suffix grid (detached grids survive 0 particles).
   int new_suffix_total = 0;
   for (int g = first_grid; g < num_local_grids_; ++g) {
     const int rel = g - first_grid;
-    const int b = grid_offsets_[static_cast<std::size_t>(g)];
-    const int e = grid_offsets_[static_cast<std::size_t>(g + 1)];
     int survive = 0;
-    for (int s = b; s < e; ++s) {
-      if (h_type_[s] != kDeletedParticleType && h_mass_[s] != FLOAT_UNDEFINED &&
-          h_mass_[s] >= Real(0)) {
-        ++survive;
+    if (local_grids_[static_cast<std::size_t>(g)] != nullptr) {
+      const int b = grid_offsets_[static_cast<std::size_t>(g)];
+      const int e = grid_offsets_[static_cast<std::size_t>(g + 1)];
+      for (int s = b; s < e; ++s) {
+        if (h_type_[s] != kDeletedParticleType && h_mass_[s] != FLOAT_UNDEFINED &&
+            h_mass_[s] >= Real(0)) {
+          ++survive;
+        }
       }
     }
-    const int tot_g = survive + append_counts[static_cast<std::size_t>(rel)];
-    new_grid_counts[static_cast<std::size_t>(rel)] = tot_g;
-    new_suffix_total += tot_g;
+    new_suffix_total += survive + append_counts[rel];
   }
 
   // Fast in-place compaction if total suffix size did not grow AND zero appends exist.
-  if (append_heads.back() == 0) {
+  if (total_appends == 0) {
     int dst = prefix_particles;
     for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       const int g_begin = level_first_grid_[lvl];
@@ -1645,6 +1755,9 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *Leve
         const int old_b = grid_offsets_[static_cast<std::size_t>(g)];
         const int old_e = grid_offsets_[static_cast<std::size_t>(g + 1)];
         grid_offsets_[static_cast<std::size_t>(g)] = dst;
+        if (local_grids_[static_cast<std::size_t>(g)] == nullptr) {
+          continue;
+        }
         for (int s = old_b; s < old_e; ++s) {
           if (h_type_[s] == kDeletedParticleType || h_mass_[s] == FLOAT_UNDEFINED ||
               h_mass_[s] < Real(0)) {
@@ -1667,47 +1780,49 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *Leve
           ++dst;
         }
       }
-      level_residency_[lvl] = (dst > level_offsets_[lvl])
-                                  ? (enzo::target::unified_memory_compiled()
-                                         ? enzo::target::Residency::kBothValid
-                                         : enzo::target::Residency::kHostValid)
-                                  : enzo::target::Residency::kUnallocated;
+      level_residency_[lvl] =
+          (dst > level_offsets_[lvl])
+              ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
+                                                         : enzo::target::Residency::kHostValid)
+              : enzo::target::Residency::kUnallocated;
     }
     level_offsets_[MAX_DEPTH_OF_HIERARCHY] = dst;
     grid_offsets_[static_cast<std::size_t>(num_local_grids_)] = dst;
     num_particles_ = dst;
   } else {
-    // General splice + compaction using suffix-only temporary buffers.
+    // General splice + compaction using pooled scratch buffers.
     const int new_total = prefix_particles + new_suffix_total;
     ensure_host_capacity(std::max(new_total, 1));
 
     const std::size_t suf_sz = static_cast<std::size_t>(std::max(new_suffix_total, 1));
-    std::vector<Coord> tmp_pos[3];
-    std::vector<Real> tmp_vel[3];
+    Coord *tmp_pos[3] = {nullptr, nullptr, nullptr};
+    Real *tmp_vel[3] = {nullptr, nullptr, nullptr};
     for (int d = 0; d < rank_ndim_; ++d) {
-      tmp_pos[d].resize(suf_sz);
-      tmp_vel[d].resize(suf_sz);
+      tmp_pos[d] = scratch.alloc<Coord>(suf_sz);
+      tmp_vel[d] = scratch.alloc<Real>(suf_sz);
     }
-    std::vector<Real> tmp_mass(suf_sz);
-    std::vector<PINT> tmp_id(suf_sz);
-    std::vector<int> tmp_type(suf_sz);
-    std::vector<Real> tmp_attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    Real *tmp_mass = scratch.alloc<Real>(suf_sz);
+    PINT *tmp_id = scratch.alloc<PINT>(suf_sz);
+    int *tmp_type = scratch.alloc<int>(suf_sz);
+    Real *tmp_attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {nullptr};
     for (int a = 0; a < num_attrs_; ++a) {
-      tmp_attr[a].resize(suf_sz);
+      tmp_attr[a] = scratch.alloc<Real>(suf_sz);
     }
-    std::vector<int> tmp_gidx(suf_sz);
-    std::vector<std::int8_t> tmp_lvl(suf_sz);
+    int *tmp_gidx = scratch.alloc<int>(suf_sz);
+    std::int8_t *tmp_lvl = scratch.alloc<std::int8_t>(suf_sz);
+    int *new_suffix_offsets = scratch.alloc<int>(sg_sz + 1);
 
     int out = 0;
-    std::vector<int> new_suffix_offsets(static_cast<std::size_t>(suffix_grid_count + 1),
-                                        prefix_particles);
     for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       const int g_begin = level_first_grid_[lvl];
       const int g_end = level_first_grid_[lvl + 1];
       level_offsets_[lvl] = prefix_particles + out;
       for (int g = g_begin; g < g_end; ++g) {
         const int rel = g - first_grid;
-        new_suffix_offsets[static_cast<std::size_t>(rel)] = prefix_particles + out;
+        new_suffix_offsets[rel] = prefix_particles + out;
+        if (local_grids_[static_cast<std::size_t>(g)] == nullptr) {
+          continue;
+        }
         const int old_b = grid_offsets_[static_cast<std::size_t>(g)];
         const int old_e = grid_offsets_[static_cast<std::size_t>(g + 1)];
         for (int s = old_b; s < old_e; ++s) {
@@ -1729,11 +1844,10 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *Leve
           tmp_gidx[o] = g;
           tmp_lvl[o] = static_cast<std::int8_t>(lvl);
         }
-        const int app_b = append_heads[static_cast<std::size_t>(rel)];
-        const int app_e = append_heads[static_cast<std::size_t>(rel + 1)];
+        const int app_b = append_heads[rel];
+        const int app_e = append_heads[rel + 1];
         for (int ai = app_b; ai < app_e; ++ai) {
-          const StagedParticle &sp =
-              append_buffer_[static_cast<std::size_t>(append_order[static_cast<std::size_t>(ai)])];
+          const StagedParticle &sp = append_buffer_[static_cast<std::size_t>(append_order[ai])];
           const std::size_t o = static_cast<std::size_t>(out++);
           for (int d = 0; d < rank_ndim_; ++d) {
             tmp_pos[d][o] = sp.pos[d];
@@ -1749,34 +1863,33 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry *Leve
           tmp_lvl[o] = static_cast<std::int8_t>(lvl);
         }
       }
-      level_residency_[lvl] = ((prefix_particles + out) > level_offsets_[lvl])
-                                  ? (enzo::target::unified_memory_compiled()
-                                         ? enzo::target::Residency::kBothValid
-                                         : enzo::target::Residency::kHostValid)
-                                  : enzo::target::Residency::kUnallocated;
+      level_residency_[lvl] =
+          ((prefix_particles + out) > level_offsets_[lvl])
+              ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
+                                                         : enzo::target::Residency::kHostValid)
+              : enzo::target::Residency::kUnallocated;
     }
-    new_suffix_offsets[static_cast<std::size_t>(suffix_grid_count)] = prefix_particles + out;
+    new_suffix_offsets[suffix_grid_count] = prefix_particles + out;
     level_offsets_[MAX_DEPTH_OF_HIERARCHY] = prefix_particles + out;
 
     if (out > 0) {
       const std::size_t ncopy = static_cast<std::size_t>(out);
       for (int d = 0; d < rank_ndim_; ++d) {
-        std::memcpy(h_pos_[d] + prefix_particles, tmp_pos[d].data(), ncopy * sizeof(Coord));
-        std::memcpy(h_vel_[d] + prefix_particles, tmp_vel[d].data(), ncopy * sizeof(Real));
+        std::memcpy(h_pos_[d] + prefix_particles, tmp_pos[d], ncopy * sizeof(Coord));
+        std::memcpy(h_vel_[d] + prefix_particles, tmp_vel[d], ncopy * sizeof(Real));
       }
-      std::memcpy(h_mass_ + prefix_particles, tmp_mass.data(), ncopy * sizeof(Real));
-      std::memcpy(h_id_ + prefix_particles, tmp_id.data(), ncopy * sizeof(PINT));
-      std::memcpy(h_type_ + prefix_particles, tmp_type.data(), ncopy * sizeof(int));
+      std::memcpy(h_mass_ + prefix_particles, tmp_mass, ncopy * sizeof(Real));
+      std::memcpy(h_id_ + prefix_particles, tmp_id, ncopy * sizeof(PINT));
+      std::memcpy(h_type_ + prefix_particles, tmp_type, ncopy * sizeof(int));
       for (int a = 0; a < num_attrs_; ++a) {
-        std::memcpy(h_attr_[a] + prefix_particles, tmp_attr[a].data(), ncopy * sizeof(Real));
+        std::memcpy(h_attr_[a] + prefix_particles, tmp_attr[a], ncopy * sizeof(Real));
       }
-      std::memcpy(h_local_grid_idx_ + prefix_particles, tmp_gidx.data(), ncopy * sizeof(int));
-      std::memcpy(h_level_ + prefix_particles, tmp_lvl.data(), ncopy * sizeof(std::int8_t));
+      std::memcpy(h_local_grid_idx_ + prefix_particles, tmp_gidx, ncopy * sizeof(int));
+      std::memcpy(h_level_ + prefix_particles, tmp_lvl, ncopy * sizeof(std::int8_t));
     }
 
     for (int rel = 0; rel <= suffix_grid_count; ++rel) {
-      grid_offsets_[static_cast<std::size_t>(first_grid + rel)] =
-          new_suffix_offsets[static_cast<std::size_t>(rel)];
+      grid_offsets_[static_cast<std::size_t>(first_grid + rel)] = new_suffix_offsets[rel];
     }
     num_particles_ = prefix_particles + out;
   }
@@ -1850,6 +1963,7 @@ void RankParticleStore::refresh_special_slots_for_grid(int local_grid_idx) {
 
 bool RankParticleStore::read_special_kinematics(PINT identifier, grid *hint_grid, Coord pos_out[3],
                                                 Real vel_out[3]) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   if (!initialized_) {
     return false;
   }
@@ -1858,7 +1972,7 @@ bool RankParticleStore::read_special_kinematics(PINT identifier, grid *hint_grid
     const int gidx = hint_grid->GetParticleStoreLocalGridIdx();
     if (gidx >= 0 && gidx < num_local_grids_) {
       const int lvl = grid_geom_[static_cast<std::size_t>(gidx)].level;
-      require_level_on_host(lvl, enzo::target::AccessMode::kReadOnly);
+      require_level_on_host_locked(lvl, enzo::target::AccessMode::kReadOnly);
       const int b = grid_offsets_[static_cast<std::size_t>(gidx)];
       const int e = grid_offsets_[static_cast<std::size_t>(gidx + 1)];
       for (int s = b; s < e; ++s) {
@@ -1876,13 +1990,12 @@ bool RankParticleStore::read_special_kinematics(PINT identifier, grid *hint_grid
     return false;
   }
   const int lvl = static_cast<int>(h_level_[slot]);
-  if (!is_host_valid_state(level_residency_[lvl]) &&
-      is_device_valid_state(level_residency_[lvl]) &&
+  if (!is_host_valid_state(level_residency_[lvl]) && is_device_valid_state(level_residency_[lvl]) &&
       enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
     // Point-read just this single special particle's kinematics (48 B) rather than pulling
     // millions of dark-matter particles back to host.
     if (!pending_device_mirrors_.empty()) {
-      flush_pending_device_mirrors();
+      flush_pending_device_mirrors_locked();
     }
     const auto grp = enzo::target::FieldGroupIndex::kParticles;
     for (int d = 0; d < 3; ++d) {
@@ -1909,6 +2022,7 @@ bool RankParticleStore::read_special_kinematics(PINT identifier, grid *hint_grid
 bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                                               const Real vel[3], Real code_mass, int ptype,
                                               const Real attrs[3]) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
   if (!initialized_) {
     return false;
   }
@@ -1917,7 +2031,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
     const int gidx = hint_grid->GetParticleStoreLocalGridIdx();
     if (gidx >= 0 && gidx < num_local_grids_) {
       const int lvl = grid_geom_[static_cast<std::size_t>(gidx)].level;
-      require_level_on_host(lvl, enzo::target::AccessMode::kReadOnly);
+      require_level_on_host_locked(lvl, enzo::target::AccessMode::kReadOnly);
       const int b = grid_offsets_[static_cast<std::size_t>(gidx)];
       const int e = grid_offsets_[static_cast<std::size_t>(gidx + 1)];
       for (int s = b; s < e; ++s) {
@@ -1954,6 +2068,25 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
       register_special_slot(identifier, slot, ptype);
       return true;
     }
+  } else if (is_device_valid_state(res) && enzo::target::gpu_active() &&
+             !enzo::target::unified_memory_compiled() &&
+             (pos == nullptr || vel == nullptr || (attrs == nullptr && na > 0))) {
+    // Preserve un-overridden fields when device-only and caller omitted pos/vel/attrs.
+    flush_pending_device_mirrors_locked();
+    const auto grp = enzo::target::FieldGroupIndex::kParticles;
+    for (int d = 0; d < rank_ndim_; ++d) {
+      if (pos == nullptr) {
+        enzo::device_pool::memcpy_d2h(&h_pos_[d][slot], d_pos_[d] + slot, sizeof(Coord), lvl, grp);
+      }
+      if (vel == nullptr) {
+        enzo::device_pool::memcpy_d2h(&h_vel_[d][slot], d_vel_[d] + slot, sizeof(Real), lvl, grp);
+      }
+    }
+    if (attrs == nullptr) {
+      for (int a = 0; a < na; ++a) {
+        enzo::device_pool::memcpy_d2h(&h_attr_[a][slot], d_attr_[a] + slot, sizeof(Real), lvl, grp);
+      }
+    }
   }
 
   // Update host shadow slot unconditionally.
@@ -1975,7 +2108,7 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   register_special_slot(identifier, slot, ptype);
 
   // If this level is currently device-resident on a discrete GPU, queue a compact 64-byte patch
-  // instead of invalidating device residency or triggering a full-slab D2H/H2D bounce.
+  // (coalesced in-place per slot so no two GPU threads race on the same slot).
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
       is_device_valid_state(res)) {
     PendingMirrorPatchPOD patch{};
@@ -1983,19 +2116,31 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
     patch.type = ptype;
     patch.mass = code_mass;
     for (int d = 0; d < 3; ++d) {
-      patch.pos[d] = (pos != nullptr && d < rank_ndim_) ? pos[d] : Coord(0);
-      patch.vel[d] = (vel != nullptr && d < rank_ndim_) ? vel[d] : Real(0);
+      patch.pos[d] = (d < rank_ndim_) ? h_pos_[d][slot] : Coord(0);
+      patch.vel[d] = (d < rank_ndim_) ? h_vel_[d][slot] : Real(0);
     }
     for (int a = 0; a < 3; ++a) {
-      patch.attr[a] = (attrs != nullptr && a < na) ? attrs[a] : Real(0);
+      patch.attr[a] = (a < na) ? h_attr_[a][slot] : Real(0);
     }
-    pending_device_mirrors_.push_back(patch);
+    auto it = pending_mirror_slot_idx_.find(slot);
+    if (it != pending_mirror_slot_idx_.end()) {
+      pending_device_mirrors_[it->second] = patch;
+    } else {
+      pending_mirror_slot_idx_.emplace(slot, pending_device_mirrors_.size());
+      pending_device_mirrors_.push_back(patch);
+    }
   }
   return true;
 }
 
 void RankParticleStore::flush_pending_device_mirrors() {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  flush_pending_device_mirrors_locked();
+}
+
+void RankParticleStore::flush_pending_device_mirrors_locked() {
   if (pending_device_mirrors_.empty()) {
+    pending_mirror_slot_idx_.clear();
     return;
   }
   if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() && dev_capacity_ > 0) {
@@ -2008,6 +2153,7 @@ void RankParticleStore::flush_pending_device_mirrors() {
         (num_attrs_ > 2) ? d_attr_[2] : nullptr);
   }
   pending_device_mirrors_.clear();
+  pending_mirror_slot_idx_.clear();
 }
 
 // ============================================================================
@@ -2020,16 +2166,23 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
     return SUCCESS;
   }
 
-  const int local_n = static_cast<int>(deleted_ledger_.size());
-  int global_n = local_n;
+  const std::int64_t local_n64 = static_cast<std::int64_t>(deleted_ledger_.size());
+  std::int64_t global_n64 = local_n64;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_n64, &global_n64, 1, enzo::mpi_type<std::int64_t>(), MPI_SUM,
+                  MPI_COMM_WORLD);
   }
 #endif
+  if (local_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max()) ||
+      global_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+    ENZO_VFAIL(
+        "RankParticleStore: deleted-particle count ({}) exceeds single-output MPI_Gatherv limit.\n",
+        global_n64);
+  }
+  const int global_n = static_cast<int>(global_n64);
 
-  const Coord prev_out_time =
-      has_prev_deleted_output_time_ ? prev_deleted_output_time_ : Coord(0);
+  const Coord prev_out_time = has_prev_deleted_output_time_ ? prev_deleted_output_time_ : Coord(0);
   prev_deleted_output_time_ = meta_data.Time;
   has_prev_deleted_output_time_ = true;
 
@@ -2041,6 +2194,7 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
   std::vector<DeletedParticleRecordPOD> gathered;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
+    const int local_n = static_cast<int>(local_n64);
     std::vector<int> counts;
     std::vector<int> displs;
     if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -2097,18 +2251,24 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
 
       const PINT n_del64 = static_cast<PINT>(gathered.size());
       const Coord cur_time = meta_data.Time;
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<PINT>(), "NumberOfDeletedParticles", &n_del64);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "PreviousOutputTime", &prev_out_time);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "CurrentTime", &cur_time);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "Redshift", &redshift);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "DensityUnits", &dens_u);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "LengthUnits", &len_u);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "TimeUnits", &time_u);
-      writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "VelocityUnits", &vel_u);
-      writeStringAttribute(
-          fid, "ReasonLegend",
-          "1=MergedPreBirth,2=SuppressedBinaryCandidate,3=MergedMBH,4=MergedSink,"
-          "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval");
+      // Note: h5utilities functions return 0 on success and non-zero (1) on HDF5 error.
+      if (writeScalarAttribute(fid, enzo::hdf5_mem_type<PINT>(), "NumberOfDeletedParticles",
+                               &n_del64) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "PreviousOutputTime",
+                               &prev_out_time) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "CurrentTime", &cur_time) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Coord>(), "Redshift", &redshift) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "DensityUnits", &dens_u) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "LengthUnits", &len_u) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "TimeUnits", &time_u) != 0 ||
+          writeScalarAttribute(fid, enzo::hdf5_mem_type<Real>(), "VelocityUnits", &vel_u) != 0 ||
+          writeStringAttribute(
+              fid, "ReasonLegend",
+              "1=MergedPreBirth,2=SuppressedBinaryCandidate,3=MergedMBH,4=MergedSink,"
+              "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval") !=
+              0) {
+        root_ok = 0;
+      }
 
       const std::size_t n = gathered.size();
       const hsize_t hn = static_cast<hsize_t>(n);
@@ -2206,7 +2366,9 @@ void RankParticleStore::remember_grid_input_source(const grid *g, int global_gri
   grid_input_sources_[g] = GridInputSource{global_grid_id, std::string(data_filename)};
 }
 
-void RankParticleStore::clear_grid_input_sources() noexcept { grid_input_sources_.clear(); }
+void RankParticleStore::clear_grid_input_sources() noexcept {
+  grid_input_sources_.clear();
+}
 
 int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
                                                  HierarchyEntry *top_grid) {
@@ -2249,9 +2411,6 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
       } else {
         g->SortParticlesByNumber();
       }
-      if (g->IsStoreBackedParticleSlice()) {
-        refresh_special_slots_for_grid(g->GetParticleStoreLocalGridIdx());
-      }
     }
     if (!g->IsStoreBackedParticleSlice() || g->GetParticleSliceBegin() != total_np) {
       can_write_direct_from_store = false;
@@ -2268,11 +2427,15 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
   }
 
   const int n_local_grids = static_cast<int>(owned_grids.size());
-  writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticles", &total_np);
-  writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumLocalGrids", &n_local_grids);
-  writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "GridRank", &rank_dim);
-  writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticleAttributes", &nattr);
-  writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "ParticleTypeInFile", &ParticleTypeInFile);
+  if (writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticles", &total_np) != 0 ||
+      writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumLocalGrids", &n_local_grids) != 0 ||
+      writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "GridRank", &rank_dim) != 0 ||
+      writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticleAttributes", &nattr) != 0 ||
+      writeScalarAttribute(grp, enzo::hdf5_mem_type<int>(), "ParticleTypeInFile",
+                           &ParticleTypeInFile) != 0) {
+    H5Gclose(grp);
+    return FAIL;
+  }
 
   const hsize_t hg = static_cast<hsize_t>(n_local_grids);
   const hsize_t hgo = static_cast<hsize_t>(offsets.size());
@@ -2315,99 +2478,63 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
     }
   } else {
     // Fallback pack when TempTopGrid assembled a combined root grid outside RankParticleStore.
+    enzo::ScratchScope scratch;
     const std::size_t sz = static_cast<std::size_t>(std::max(total_np, 1));
-    std::vector<Coord> cbuf(sz);
-    std::vector<Real> rbuf(sz);
-    std::vector<PINT> pbuf(sz);
-    std::vector<int> ibuf(sz);
+    Coord *cbuf = scratch.alloc<Coord>(sz);
+    Real *rbuf = scratch.alloc<Real>(sz);
+    PINT *pbuf = scratch.alloc<PINT>(sz);
+    int *ibuf = scratch.alloc<int>(sz);
 
-    for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
+    auto pack_and_write = [&](auto *buf, const char *dset_name, hid_t ftype, hid_t mtype,
+                              auto getter) -> int {
+      using ElemT = std::remove_pointer_t<decltype(buf)>;
       std::size_t off = 0;
       for (grid *g : owned_grids) {
         const int np = g->ReturnNumberOfParticles();
         if (np > 0) {
-          std::memcpy(cbuf.data() + off, g->GetParticlePositionHost(d),
-                      static_cast<std::size_t>(np) * sizeof(Coord));
-          off += static_cast<std::size_t>(np);
-        }
-      }
-      rc = write_1d_hdf5_dataset(grp, kParticlePosLabels[d], enzo::hdf5_file_type<Coord>(),
-                                 enzo::hdf5_mem_type<Coord>(), hnp,
-                                 (total_np > 0) ? cbuf.data() : nullptr);
-    }
-    for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
-      std::size_t off = 0;
-      for (grid *g : owned_grids) {
-        const int np = g->ReturnNumberOfParticles();
-        if (np > 0) {
-          std::memcpy(rbuf.data() + off, g->GetParticleVelocityHost(d),
-                      static_cast<std::size_t>(np) * sizeof(Real));
-          off += static_cast<std::size_t>(np);
-        }
-      }
-      rc = write_1d_hdf5_dataset(grp, kParticleVelLabels[d], enzo::hdf5_file_type<Real>(),
-                                 enzo::hdf5_mem_type<Real>(), hnp,
-                                 (total_np > 0) ? rbuf.data() : nullptr);
-    }
-    if (rc == SUCCESS) {
-      std::size_t off = 0;
-      for (grid *g : owned_grids) {
-        const int np = g->ReturnNumberOfParticles();
-        if (np > 0) {
-          std::memcpy(rbuf.data() + off, g->GetParticleMassHost(),
-                      static_cast<std::size_t>(np) * sizeof(Real));
-          off += static_cast<std::size_t>(np);
-        }
-      }
-      rc = write_1d_hdf5_dataset(grp, "particle_mass", enzo::hdf5_file_type<Real>(),
-                                 enzo::hdf5_mem_type<Real>(), hnp,
-                                 (total_np > 0) ? rbuf.data() : nullptr);
-    }
-    if (rc == SUCCESS) {
-      std::size_t off = 0;
-      for (grid *g : owned_grids) {
-        const int np = g->ReturnNumberOfParticles();
-        if (np > 0) {
-          std::memcpy(pbuf.data() + off, g->GetParticleNumberHost(),
-                      static_cast<std::size_t>(np) * sizeof(PINT));
-          off += static_cast<std::size_t>(np);
-        }
-      }
-      rc = write_1d_hdf5_dataset(grp, "particle_index", enzo::hdf5_file_type<PINT>(),
-                                 enzo::hdf5_mem_type<PINT>(), hnp,
-                                 (total_np > 0) ? pbuf.data() : nullptr);
-    }
-    if (rc == SUCCESS && ParticleTypeInFile == TRUE) {
-      std::size_t off = 0;
-      for (grid *g : owned_grids) {
-        const int np = g->ReturnNumberOfParticles();
-        if (np > 0) {
-          std::memcpy(ibuf.data() + off, g->GetParticleTypeHost(),
-                      static_cast<std::size_t>(np) * sizeof(int));
-          off += static_cast<std::size_t>(np);
-        }
-      }
-      rc = write_1d_hdf5_dataset(grp, "particle_type", enzo::hdf5_file_type<int>(),
-                                 enzo::hdf5_mem_type<int>(), hnp,
-                                 (total_np > 0) ? ibuf.data() : nullptr);
-    }
-    for (int a = 0; a < nattr && rc == SUCCESS; ++a) {
-      std::size_t off = 0;
-      for (grid *g : owned_grids) {
-        const int np = g->ReturnNumberOfParticles();
-        if (np > 0) {
-          if (g->GetParticleAttributeHost(a) != nullptr) {
-            std::memcpy(rbuf.data() + off, g->GetParticleAttributeHost(a),
-                        static_cast<std::size_t>(np) * sizeof(Real));
+          const ElemT *src = getter(g);
+          const std::size_t bytes = static_cast<std::size_t>(np) * sizeof(ElemT);
+          if (src != nullptr) {
+            std::memcpy(buf + off, src, bytes);
           } else {
-            std::memset(rbuf.data() + off, 0, static_cast<std::size_t>(np) * sizeof(Real));
+            std::memset(buf + off, 0, bytes);
           }
           off += static_cast<std::size_t>(np);
         }
       }
-      rc = write_1d_hdf5_dataset(grp, kParticleAttrLabels[a], enzo::hdf5_file_type<Real>(),
-                                 enzo::hdf5_mem_type<Real>(), hnp,
-                                 (total_np > 0) ? rbuf.data() : nullptr);
+      return write_1d_hdf5_dataset(grp, dset_name, ftype, mtype, hnp,
+                                   (total_np > 0) ? buf : nullptr);
+    };
+
+    for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
+      rc = pack_and_write(cbuf, kParticlePosLabels[d], enzo::hdf5_file_type<Coord>(),
+                          enzo::hdf5_mem_type<Coord>(),
+                          [d](grid *g) { return g->GetParticlePositionHost(d); });
+    }
+    for (int d = 0; d < rank_dim && rc == SUCCESS; ++d) {
+      rc = pack_and_write(rbuf, kParticleVelLabels[d], enzo::hdf5_file_type<Real>(),
+                          enzo::hdf5_mem_type<Real>(),
+                          [d](grid *g) { return g->GetParticleVelocityHost(d); });
+    }
+    if (rc == SUCCESS) {
+      rc = pack_and_write(rbuf, "particle_mass", enzo::hdf5_file_type<Real>(),
+                          enzo::hdf5_mem_type<Real>(),
+                          [](grid *g) { return g->GetParticleMassHost(); });
+    }
+    if (rc == SUCCESS) {
+      rc = pack_and_write(pbuf, "particle_index", enzo::hdf5_file_type<PINT>(),
+                          enzo::hdf5_mem_type<PINT>(),
+                          [](grid *g) { return g->GetParticleNumberHost(); });
+    }
+    if (rc == SUCCESS && ParticleTypeInFile == TRUE) {
+      rc = pack_and_write(ibuf, "particle_type", enzo::hdf5_file_type<int>(),
+                          enzo::hdf5_mem_type<int>(),
+                          [](grid *g) { return g->GetParticleTypeHost(); });
+    }
+    for (int a = 0; a < nattr && rc == SUCCESS; ++a) {
+      rc = pack_and_write(rbuf, kParticleAttrLabels[a], enzo::hdf5_file_type<Real>(),
+                          enzo::hdf5_mem_type<Real>(),
+                          [a](grid *g) { return g->GetParticleAttributeHost(a); });
     }
   }
 
@@ -2416,9 +2543,19 @@ int RankParticleStore::write_rank_particles_hdf5(std::int64_t hdf5_file_id,
 }
 
 int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_grid,
-                                                           TopGridData &meta_data) {
+                                                           TopGridData &meta_data,
+                                                           const char *restart_name) {
   if (top_grid == nullptr || grid_input_sources_.empty()) {
     return SUCCESS;
+  }
+
+  std::string restart_dir_prefix;
+  if (restart_name != nullptr && restart_name[0] != '\0') {
+    const std::string rstr(restart_name);
+    const std::size_t slash_pos = rstr.rfind('/');
+    if (slash_pos != std::string::npos) {
+      restart_dir_prefix = rstr.substr(0, slash_pos);
+    }
   }
 
   // Build temporary LevelArray to size exact CSR slices in level-major order.
@@ -2466,6 +2603,11 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
         total_np64 += std::max(0, g->ReturnNumberOfParticles());
       }
     }
+  }
+  if (total_np64 > static_cast<std::int64_t>(std::numeric_limits<int>::max() - 128)) {
+    free_temp_levels();
+    ENZO_VFAIL("RankParticleStore: restart rank particle count ({}) exceeds 32-bit index limit.\n",
+               total_np64);
   }
   ensure_host_capacity(static_cast<int>(std::max<std::int64_t>(total_np64, 1)));
 
@@ -2554,11 +2696,11 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
       p_cursor += cnt;
       grid_offsets_.push_back(p_cursor);
     }
-    level_residency_[l] = (p_cursor > level_offsets_[l])
-                              ? (enzo::target::unified_memory_compiled()
-                                     ? enzo::target::Residency::kBothValid
-                                     : enzo::target::Residency::kHostValid)
-                              : enzo::target::Residency::kUnallocated;
+    level_residency_[l] =
+        (p_cursor > level_offsets_[l])
+            ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
+                                                       : enzo::target::Residency::kHostValid)
+            : enzo::target::Residency::kUnallocated;
   }
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = p_cursor;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = g_cursor;
@@ -2566,8 +2708,9 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
   num_local_grids_ = g_cursor;
 
   // Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles group.
+  const char *dir_prefix_ptr = restart_dir_prefix.empty() ? nullptr : restart_dir_prefix.c_str();
   for (auto &[fname, targets] : by_file) {
-    const std::string resolved = resolve_sibling_cpu_path(nullptr, fname);
+    const std::string resolved = resolve_sibling_cpu_path(dir_prefix_ptr, fname);
     const hid_t fid = H5Fopen(resolved.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     if (fid < 0) {
       free_temp_levels();
@@ -2584,18 +2727,43 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
       ENZO_VFAIL("RankParticleStore: missing /RankParticles group in {}.\n", resolved);
     }
 
-    int file_ngrids = 0;
-    int file_np = 0;
-    readAttribute(grp, enzo::hdf5_mem_type<int>(), "NumLocalGrids", &file_ngrids, false);
-    readAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticles", &file_np, false);
+    int file_ngrids = -1;
+    int file_np = -1;
+    if (readAttribute(grp, enzo::hdf5_mem_type<int>(), "NumLocalGrids", &file_ngrids, false) != 0 ||
+        readAttribute(grp, enzo::hdf5_mem_type<int>(), "NumParticles", &file_np, false) != 0 ||
+        file_ngrids < 0 || file_np < 0) {
+      H5Gclose(grp);
+      H5Fclose(fid);
+      free_temp_levels();
+      ENZO_VFAIL("RankParticleStore: invalid /RankParticles header attributes in {}.\n", resolved);
+    }
 
     std::vector<int> file_gids(static_cast<std::size_t>(std::max(file_ngrids, 0)));
     std::vector<int> file_offs(static_cast<std::size_t>(std::max(file_ngrids + 1, 1)), 0);
     if (file_ngrids > 0) {
-      read_1d_hdf5_hyperslab(grp, "grid_global_id", enzo::hdf5_mem_type<int>(), 0,
-                             static_cast<hsize_t>(file_ngrids), file_gids.data());
-      read_1d_hdf5_hyperslab(grp, "grid_particle_offsets", enzo::hdf5_mem_type<int>(), 0,
-                             static_cast<hsize_t>(file_ngrids + 1), file_offs.data());
+      if (read_1d_hdf5_hyperslab(grp, "grid_global_id", enzo::hdf5_mem_type<int>(), 0,
+                                 static_cast<hsize_t>(file_ngrids), file_gids.data()) == FAIL ||
+          read_1d_hdf5_hyperslab(grp, "grid_particle_offsets", enzo::hdf5_mem_type<int>(), 0,
+                                 static_cast<hsize_t>(file_ngrids + 1), file_offs.data()) == FAIL) {
+        H5Gclose(grp);
+        H5Fclose(fid);
+        free_temp_levels();
+        ENZO_VFAIL("RankParticleStore: failed reading grid offset table from {}.\n", resolved);
+      }
+      bool offs_valid =
+          (file_offs[0] == 0 && file_offs[static_cast<std::size_t>(file_ngrids)] == file_np);
+      for (int i = 0; i < file_ngrids && offs_valid; ++i) {
+        if (file_offs[static_cast<std::size_t>(i)] < 0 ||
+            file_offs[static_cast<std::size_t>(i)] > file_offs[static_cast<std::size_t>(i + 1)]) {
+          offs_valid = false;
+        }
+      }
+      if (!offs_valid) {
+        H5Gclose(grp);
+        H5Fclose(fid);
+        free_temp_levels();
+        ENZO_VFAIL("RankParticleStore: corrupt grid_particle_offsets in {}.\n", resolved);
+      }
     }
 
     std::unordered_map<int, std::pair<int, int>> gid_to_slice;
@@ -2612,8 +2780,8 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
       int dst_off;
       hsize_t count;
     };
-    std::vector<CoalescedSpan> spans;
-    spans.reserve(targets.size());
+    std::vector<CoalescedSpan> raw_spans;
+    raw_spans.reserve(targets.size());
     for (const LocalReadTarget &t : targets) {
       auto it = gid_to_slice.find(t.global_grid_id);
       if (it == gid_to_slice.end() || it->second.second != t.count) {
@@ -2623,19 +2791,29 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
         ENZO_VFAIL("RankParticleStore: GridID {} particle count mismatch in {}.\n",
                    t.global_grid_id, resolved);
       }
-      const hsize_t s_off = static_cast<hsize_t>(it->second.first);
-      const hsize_t cnt = static_cast<hsize_t>(t.count);
-      if (!spans.empty() && spans.back().src_off + spans.back().count == s_off &&
-          spans.back().dst_off + static_cast<int>(spans.back().count) == t.dst_begin) {
-        spans.back().count += cnt;
-      } else {
-        spans.push_back(CoalescedSpan{s_off, t.dst_begin, cnt});
-      }
+      raw_spans.push_back(CoalescedSpan{static_cast<hsize_t>(it->second.first), t.dst_begin,
+                                        static_cast<hsize_t>(t.count)});
     }
 
-    // Sort by source file offset for sequential HDF5 disk seeks.
-    std::sort(spans.begin(), spans.end(),
-              [](const CoalescedSpan &a, const CoalescedSpan &b) { return a.src_off < b.src_off; });
+    // Sort by source file offset BEFORE coalescing so out-of-order targets merge cleanly.
+    std::sort(raw_spans.begin(), raw_spans.end(),
+              [](const CoalescedSpan &a, const CoalescedSpan &b) {
+                if (a.src_off != b.src_off) {
+                  return a.src_off < b.src_off;
+                }
+                return a.dst_off < b.dst_off;
+              });
+
+    std::vector<CoalescedSpan> spans;
+    spans.reserve(raw_spans.size());
+    for (const CoalescedSpan &sp : raw_spans) {
+      if (!spans.empty() && spans.back().src_off + spans.back().count == sp.src_off &&
+          spans.back().dst_off + static_cast<int>(spans.back().count) == sp.dst_off) {
+        spans.back().count += sp.count;
+      } else {
+        spans.push_back(sp);
+      }
+    }
 
     hid_t type_probe = -1;
     H5E_BEGIN_TRY {

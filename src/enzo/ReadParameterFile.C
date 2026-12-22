@@ -1569,6 +1569,15 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ENZO_FAIL(
         "PositiveReconstruction is no longer supported; use RiemannSolverFallback = 1 instead.\n");
   }
+  if (ParticleIOFormat != 0 && ParticleIOFormat != 1) {
+    ENZO_VFAIL("ParticleIOFormat ({}) must be 0 or 1.\n", ParticleIOFormat);
+  }
+  if (StarParticleTrueDeletion != 0 && StarParticleTrueDeletion != 1) {
+    ENZO_VFAIL("StarParticleTrueDeletion ({}) must be 0 or 1.\n", StarParticleTrueDeletion);
+  }
+  if (StarOverlapMode != 0 && StarOverlapMode != 1) {
+    ENZO_VFAIL("StarOverlapMode ({}) must be 0 or 1.\n", StarOverlapMode);
+  }
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     if (!DensityFloorExplicit) {
       DensityFloor = Real(1.0e-6);

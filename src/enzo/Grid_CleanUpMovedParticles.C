@@ -41,20 +41,57 @@ int grid::CleanUpMovedParticles() {
     return SUCCESS;
 
   if (this->IsStoreBackedParticleSlice() && ProcessorNumber == MyProcessorNumber) {
-    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
     auto &store = enzo::particles::RankParticleStore::instance();
+    const int lvl = this->GetStoreGridLevel();
+#ifdef _OPENMP
+    const bool in_omp = (omp_in_parallel() != 0);
+#else
+    const bool in_omp = false;
+#endif
+    if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() && !in_omp &&
+        store.level_residency(lvl) == enzo::target::Residency::kDeviceValid) {
+      store.flush_pending_device_mirrors();
+      const Real *d_pm = this->GetDeviceParticleMass();
+      const int *d_pt = this->GetDeviceParticleType();
+      if (d_pm != nullptr && d_pt != nullptr) {
+        const int npart = NumberOfParticles;
+        const Real undef_v = static_cast<Real>(FLOAT_UNDEFINED);
+        const int del_type = enzo::particles::kDeletedParticleType;
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        const int n_deleted =
+            enzo::exec::parallel_reduce_sum<int>(npart, int(0), pol, [=](int idx) -> int {
+              return (d_pt[idx] == del_type || d_pm[idx] == undef_v || d_pm[idx] < Real(0))
+                         ? int(1)
+                         : int(0);
+            });
+        if (n_deleted == 0) {
+          return SUCCESS;
+        }
+      }
+    }
+
+    this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
     const int slice_begin = this->GetParticleSliceBegin();
     bool any_deleted = false;
     for (int i = 0; i < NumberOfParticles; i++) {
       if (ParticleType[i] == enzo::particles::kDeletedParticleType ||
           ParticleMass[i] == FLOAT_UNDEFINED || ParticleMass[i] < Real(0)) {
-        store.mark_deleted_slot(slice_begin + i, nullptr, false);
         any_deleted = true;
+        break;
       }
     }
-    if (any_deleted) {
-      store.flush_mutations(this->GetStoreGridLevel());
+    if (!any_deleted) {
+      return SUCCESS;
     }
+
+    for (int i = 0; i < NumberOfParticles; i++) {
+      if (ParticleType[i] == enzo::particles::kDeletedParticleType ||
+          ParticleMass[i] == FLOAT_UNDEFINED || ParticleMass[i] < Real(0)) {
+        store.mark_deleted_slot(slice_begin + i, nullptr, false);
+      }
+    }
+    store.flush_mutations(lvl);
     return SUCCESS;
   }
 

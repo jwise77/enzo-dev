@@ -140,6 +140,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   /* Check for any stellar deaths */
 
   StarParticleDeath(LevelArray, level, AllStars);
+  MetaData->NumberOfParticles = NumberOfStarParticles + NumberOfOtherParticles;
 
   /* 
      If the new particles are above a specified mass threshold,

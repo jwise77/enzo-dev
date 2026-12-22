@@ -108,7 +108,7 @@ int WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData
     HDF5_WriteAttribute(file_id, "NextParticleID", NextParticleID, log_fptr);
   }
 
-  if (StarParticleCreation) {
+  if (StarParticleCreation || StarParticleFeedback) {
     // Add NumberOfStarParticles attribute to the root group
     HDF5_WriteAttribute(file_id, "NumberOfStarParticles", NumberOfStarParticles, log_fptr);
 
@@ -120,7 +120,7 @@ int WriteHDF5HierarchyFile(char *base_name, HierarchyEntry *TopGrid, TopGridData
     // Add NumberOfActiveParticles attribute to the root group
     HDF5_WriteAttribute(file_id, "NumberOfActiveParticles", NumberOfActiveParticles, log_fptr);
 
-    if (!StarParticleCreation) {
+    if (!(StarParticleCreation || StarParticleFeedback)) {
       // Add NumberOfOtherParticles attribute to the root group
       HDF5_WriteAttribute(file_id, "NumberOfOtherParticles", NumberOfOtherParticles, log_fptr);
     }

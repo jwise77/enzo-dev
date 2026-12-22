@@ -15,12 +15,13 @@
 #include <cstring>
 
 #include "ErrorExceptions.h"
+#include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "EnzoDevicePool.h"
 #include "EnzoParticleSlabLayout.h"
+#include "EnzoScratchPool.h"
 #include "particles/RankParticleStore.h"
-#include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -1366,26 +1367,30 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
     const int nattr = NumberOfParticleAttributes;
     enzo::particles::RankParticleStore::instance().require_level_on_host(
         ParticleStoreLevel_, enzo::target::AccessMode::kReadOnly);
-    std::vector<FLOAT> sp[MAX_DIMENSION];
-    std::vector<Real> sv[MAX_DIMENSION];
-    std::vector<Real> sm(static_cast<std::size_t>(std::max(saved_np, 0)));
-    std::vector<PINT> sn(static_cast<std::size_t>(std::max(saved_np, 0)));
-    std::vector<int> st(static_cast<std::size_t>(std::max(saved_np, 0)));
-    std::vector<Real> sa[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+    enzo::ScratchScope scratch;
+    const std::size_t nsz = static_cast<std::size_t>(std::max(saved_np, 1));
+    FLOAT *sp[MAX_DIMENSION] = {NULL, NULL, NULL};
+    Real *sv[MAX_DIMENSION] = {NULL, NULL, NULL};
+    Real *sm = scratch.alloc<Real>(nsz);
+    PINT *sn = scratch.alloc<PINT>(nsz);
+    int *st = scratch.alloc<int>(nsz);
+    Real *sa[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {NULL};
     if (saved_np > 0) {
-      const std::size_t nsz = static_cast<std::size_t>(saved_np);
       for (int d = 0; d < rank; ++d) {
-        sp[d].assign(ParticlePosition[d], ParticlePosition[d] + nsz);
-        sv[d].assign(ParticleVelocity[d], ParticleVelocity[d] + nsz);
+        sp[d] = scratch.alloc<FLOAT>(nsz);
+        sv[d] = scratch.alloc<Real>(nsz);
+        std::memcpy(sp[d], ParticlePosition[d], nsz * sizeof(FLOAT));
+        std::memcpy(sv[d], ParticleVelocity[d], nsz * sizeof(Real));
       }
-      std::memcpy(sm.data(), ParticleMass, nsz * sizeof(Real));
-      std::memcpy(sn.data(), ParticleNumber, nsz * sizeof(PINT));
-      std::memcpy(st.data(), ParticleType, nsz * sizeof(int));
+      std::memcpy(sm, ParticleMass, nsz * sizeof(Real));
+      std::memcpy(sn, ParticleNumber, nsz * sizeof(PINT));
+      std::memcpy(st, ParticleType, nsz * sizeof(int));
       for (int a = 0; a < nattr; ++a) {
+        sa[a] = scratch.alloc<Real>(nsz);
         if (ParticleAttribute[a] != NULL) {
-          sa[a].assign(ParticleAttribute[a], ParticleAttribute[a] + nsz);
+          std::memcpy(sa[a], ParticleAttribute[a], nsz * sizeof(Real));
         } else {
-          sa[a].assign(nsz, Real(0));
+          std::memset(sa[a], 0, nsz * sizeof(Real));
         }
       }
     }
@@ -1393,16 +1398,15 @@ void grid::EnsureParticleSlabCapacity(int min_capacity, bool keep_on_device) {
     this->AllocateParticleSlab(min_capacity);
     NumberOfParticles = saved_np;
     if (saved_np > 0) {
-      const std::size_t nsz = static_cast<std::size_t>(saved_np);
       for (int d = 0; d < rank; ++d) {
-        std::memcpy(ParticlePosition[d], sp[d].data(), nsz * sizeof(FLOAT));
-        std::memcpy(ParticleVelocity[d], sv[d].data(), nsz * sizeof(Real));
+        std::memcpy(ParticlePosition[d], sp[d], nsz * sizeof(FLOAT));
+        std::memcpy(ParticleVelocity[d], sv[d], nsz * sizeof(Real));
       }
-      std::memcpy(ParticleMass, sm.data(), nsz * sizeof(Real));
-      std::memcpy(ParticleNumber, sn.data(), nsz * sizeof(PINT));
-      std::memcpy(ParticleType, st.data(), nsz * sizeof(int));
+      std::memcpy(ParticleMass, sm, nsz * sizeof(Real));
+      std::memcpy(ParticleNumber, sn, nsz * sizeof(PINT));
+      std::memcpy(ParticleType, st, nsz * sizeof(int));
       for (int a = 0; a < nattr; ++a) {
-        std::memcpy(ParticleAttribute[a], sa[a].data(), nsz * sizeof(Real));
+        std::memcpy(ParticleAttribute[a], sa[a], nsz * sizeof(Real));
       }
     }
     return;

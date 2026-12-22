@@ -349,7 +349,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
   if (LoadGridDataAtStart) {
     if (enzo::particles::RankParticleStore::instance().read_rank_particles_hdf5_if_present(
-            TopGrid, MetaData) == FAIL) {
+            TopGrid, MetaData, name) == FAIL) {
       delete[] InitialLBProcessors;
       delete[] RootGridProcessors;
       ENZO_FAIL("Error reading /RankParticles in Group_ReadAllData.\n");

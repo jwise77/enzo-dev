@@ -28,7 +28,13 @@ int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, int &Attribute
 int HDF5_ReadAttribute(hid_t group_id, const char *AttributeName, PINT &Attribute, FILE *log_fptr);
 
 int ReadStarParticleData(FILE *fptr, hid_t Hfile_id, FILE *log_fptr) {
-  if (StarParticleCreation == FALSE && EnabledActiveParticlesCount == 0)
+  if (!AddParticleAttributes && HierarchyFileInputFormat % 2 == 0 && Hfile_id >= 0) {
+    if (H5Aexists(Hfile_id, "NextParticleID") > 0) {
+      HDF5_ReadAttribute(Hfile_id, "NextParticleID", NextParticleID, log_fptr);
+    }
+  }
+  if (StarParticleCreation == FALSE && StarParticleFeedback == FALSE &&
+      EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
   /* read in number data. */

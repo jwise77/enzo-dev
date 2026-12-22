@@ -45,8 +45,10 @@ int Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
       Real dens_u = 1.0, len_u = 1.0, temp_u = 1.0, time_u = 1.0, vel_u = 1.0;
       GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, gd->ReturnTime());
       const double dx = static_cast<double>(len_u) * static_cast<double>(gd->GetCellWidthSafe(0));
-      const double mass_conv =
-          (dx > 0.0) ? (dx * dx * dx * static_cast<double>(dens_u) / SolarMass) : 1.0;
+      const double raw_conv = (dx > 0.0 && dens_u > Real(0))
+                                  ? (dx * dx * dx * static_cast<double>(dens_u) / SolarMass)
+                                  : 1.0;
+      const double mass_conv = (raw_conv > 0.0) ? raw_conv : 1.0;
       enzo::particles::DeletedParticleRecordPOD rec{};
       rec.id = this->Identifier;
       rec.merged_into_id = this->ReturnMergedIntoID();
@@ -62,7 +64,7 @@ int Star::DeleteParticle(LevelHierarchyEntry *LevelArray[]) {
       rec.metallicity = this->Metallicity;
       rec.particle_type = static_cast<std::int32_t>(this->ReturnOriginalTypeForLedger());
       rec.death_level = static_cast<std::int32_t>(this->level);
-      rec.death_cycle = 0;
+      rec.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
       rec.reason = (this->ReturnDeletionReason() != 0)
                        ? this->ReturnDeletionReason()
                        : static_cast<std::uint8_t>(

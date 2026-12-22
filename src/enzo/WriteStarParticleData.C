@@ -29,7 +29,8 @@
 #include "StarParticleData.h"
 
 int WriteStarParticleData(FILE *fptr, TopGridData &MetaData) {
-  if (StarParticleCreation == FALSE && EnabledActiveParticlesCount == 0)
+  if (StarParticleCreation == FALSE && StarParticleFeedback == FALSE &&
+      EnabledActiveParticlesCount == 0)
     return SUCCESS;
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {

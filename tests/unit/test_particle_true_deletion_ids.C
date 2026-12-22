@@ -21,6 +21,7 @@
 #endif
 
 #include <hdf5.h>
+#include <unistd.h>
 
 #include <cmath>
 #include <cstdio>
@@ -270,8 +271,13 @@ void test_simultaneous_births_deletions_and_hdf5_ledger() {
   }
 
   // Write single-file-per-output deleted-particle HDF5 archive across ranks!
-  const std::string base1 =
-      "/tmp/test_pr10a_del_np" + std::to_string(NumberOfProcessors) + "_dump1";
+  int root_pid = static_cast<int>(getpid());
+#ifdef USE_MPI
+  MPI_Bcast(&root_pid, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
+#endif
+  const std::string pid_tag =
+      "_np" + std::to_string(NumberOfProcessors) + "_pid" + std::to_string(root_pid);
+  const std::string base1 = "/tmp/test_pr10a_del" + pid_tag + "_dump1";
   const std::string del_file1 = base1 + ".deleted_particles";
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::remove(del_file1.c_str());
@@ -334,8 +340,7 @@ void test_simultaneous_births_deletions_and_hdf5_ledger() {
 
   // Consecutive output with 0 deletions must NOT create a second .deleted_particles file.
   meta.Time = Coord(0.6);
-  const std::string base2 =
-      "/tmp/test_pr10a_del_np" + std::to_string(NumberOfProcessors) + "_dump2";
+  const std::string base2 = "/tmp/test_pr10a_del" + pid_tag + "_dump2";
   const std::string del_file2 = base2 + ".deleted_particles";
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::remove(del_file2.c_str());
