@@ -1229,8 +1229,9 @@ void RankParticleStore::sync_standalone_grids_if_any(LevelHierarchyEntry *LevelA
   sync_num_attrs_host();
   const int clamped_min =
       (min_level < 0) ? 0 : ((min_level >= MAX_DEPTH_OF_HIERARCHY) ? 0 : min_level);
+  const int scan_min = (num_local_grids_ == 0) ? 0 : clamped_min;
   bool need_reingest = false;
-  for (int lvl = clamped_min; lvl < MAX_DEPTH_OF_HIERARCHY && !need_reingest; ++lvl) {
+  for (int lvl = scan_min; lvl < MAX_DEPTH_OF_HIERARCHY && !need_reingest; ++lvl) {
     for (LevelHierarchyEntry *le = LevelArray[lvl]; le != nullptr; le = le->NextGridThisLevel) {
       grid *g = le->GridData;
       if (g == nullptr) {
@@ -1238,22 +1239,22 @@ void RankParticleStore::sync_standalone_grids_if_any(LevelHierarchyEntry *LevelA
       }
       const bool is_local = (g->ReturnProcessorNumber() == MyProcessorNumber);
       const bool is_bound = g->IsStoreBackedParticleSlice();
-      if (is_local && !is_bound && g->ReturnNumberOfParticles() > 0 &&
-          g->GetParticleMassHost() != nullptr) {
+      const bool has_standalone_slab =
+          (g->GetParticleMassHost() != nullptr || g->GetDeviceParticlePosition(0) != nullptr);
+      if (is_local && !is_bound && g->ReturnNumberOfParticles() > 0 && has_standalone_slab) {
         // Standalone local particle slab created outside RankParticleStore (e.g. problem init,
         // FOF_Finalize, or unit test).
         need_reingest = true;
         break;
       }
-      if (!is_local && !is_bound && g->ReturnNumberOfParticles() > 0 &&
-          g->GetParticleMassHost() == nullptr) {
+      if (!is_local && !is_bound && g->ReturnNumberOfParticles() > 0 && !has_standalone_slab) {
         // Clear stale synced remote count before rebinning.
         g->SetNumberOfParticles(0);
       }
     }
   }
   if (need_reingest) {
-    ingest_hierarchy(LevelArray, clamped_min);
+    ingest_hierarchy(LevelArray, scan_min);
   }
 }
 

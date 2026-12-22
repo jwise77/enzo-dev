@@ -1529,6 +1529,7 @@ gradient force to gravitational force for one-zone collapse test. */
 
   int CompactMarkedParticles();
   int IngestNewParticlesFromTempGrid(grid *TempGrid);
+  int MoveAllActiveParticles(int NumberOfGrids, grid *FromGrid[]);
 
   /* Reallocate active particle acceleration. Useful when a particle
      is created in an adjacent grid after a merger. Needed when this

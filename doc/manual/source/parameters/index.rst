@@ -2088,6 +2088,16 @@ Particle Parameters
     a cell width that a particle is allowed to travel per timestep
     (i.e. it is a constant on the timestep somewhat along the lines of
     it's hydrodynamic brother). Default: 0.5
+``ParticleMortonSort`` (external)
+    Controls whether particles within each grid slice are sorted by a
+    30-bit 3D Morton (Z-order) space-filling curve key during hierarchy
+    rebuilds and particle re-binning (``1`` = enabled for grids with at
+    least 64 particles to maximize L1/L2 cache and GPU warp locality
+    during CIC mass deposition and force interpolation; ``0`` = disabled,
+    preserving deterministic rank-sorted arrival order). Automatically
+    defaults to ``0`` when compiled with ``BITWISE_IDENTICALITY``, and
+    can be overridden at runtime via the ``ENZO_PARTICLE_MORTON_SORT``
+    environment variable. Default: 1
 ``NumberOfParticles`` (obsolete)
     Currently ignored by all initializers, except for TestGravity and
     TestGravitySphere where it is the number of test points. Default: 0

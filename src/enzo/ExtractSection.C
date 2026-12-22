@@ -31,6 +31,7 @@
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "TopGridData.h"
+#include "particles/RankParticleStore.h"
 
 /* function prototypes */
 
@@ -238,7 +239,9 @@ void ExtractSection(HierarchyEntry &TopGrid, TopGridData &MetaData,
       }
       const int np = src_g->ReturnNumberOfParticles();
       for (int pi = 0; pi < np; pi++) {
-        if (src_g->GetParticleMassHost()[pi] == FLOAT_UNDEFINED) {
+        const Real pmass = src_g->GetParticleMassHost()[pi];
+        if (pmass == FLOAT_UNDEFINED || pmass < Real(0) ||
+            src_g->GetParticleTypeHost()[pi] == enzo::particles::kDeletedParticleType) {
           continue;
         }
         bool inside = true;

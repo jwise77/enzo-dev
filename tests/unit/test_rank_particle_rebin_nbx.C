@@ -60,6 +60,8 @@
 
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
+#include "ActiveParticle.h"
+#include "ActiveParticle_SmartStar.h"
 #include "mpi/EnzoMpi.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
@@ -819,6 +821,349 @@ void test_migrate_load_balanced_grid_slices() {
   store.shutdown();
 }
 
+// ============================================================================
+// Test 7 (C4 regression): 2D (GridRank == 2) min_level = 1 subcycle rebin with
+// non-empty coarse prefix (sb > 0) and cross-rank SparseExchangeNBX on CPU & GPU
+// ============================================================================
+void test_2d_subcycle_cross_rank_gpu_and_cpu(const TopGridData &base_meta) {
+  TopGridData meta2d = base_meta;
+  meta2d.TopGridRank = 2;
+  meta2d.TopGridDims[0] = 16;
+  meta2d.TopGridDims[1] = 16;
+  meta2d.TopGridDims[2] = 1;
+  NumberOfParticleAttributes = 2;
+
+  const int p0 = 0;
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+  const int ngh = NumberOfGhostZones;
+
+  LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  HierarchyEntry he_l0{}, he_l1a{}, he_l1b{};
+  LevelHierarchyEntry le_l0{}, le_l1a{}, le_l1b{};
+  grid g_l0, g_l1a, g_l1b;
+
+  auto prep2d = [&](grid &g, int proc, int gid, int nx, int ny, FLOAT lx, FLOAT ly, FLOAT rx,
+                    FLOAT ry) {
+    int dims[3] = {nx + 2 * ngh, ny + 2 * ngh, 1};
+    FLOAT left[3] = {lx, ly, FLOAT(0.0)};
+    FLOAT right[3] = {rx, ry, FLOAT(1.0)};
+    g.SetProcessorNumber(proc);
+    g.SetGridID(gid);
+    g.PrepareGrid(2, dims, left, right, 0);
+  };
+
+  prep2d(g_l0, p0, 0, 16, 16, FLOAT(0.0), FLOAT(0.0), FLOAT(1.0), FLOAT(1.0));
+  prep2d(g_l1a, p0, 0, 16, 16, FLOAT(0.0), FLOAT(0.0), FLOAT(0.5), FLOAT(0.5));
+  prep2d(g_l1b, p1, 1, 16, 16, FLOAT(0.5), FLOAT(0.0), FLOAT(1.0), FLOAT(0.5));
+
+  // Populate non-empty L0 prefix on rank p0 (so sb > 0 when min_level = 1!).
+  if (MyProcessorNumber == p0) {
+    g_l0.AllocateNewParticles(2);
+    g_l0.SetNumberOfParticles(2);
+    for (int i = 0; i < 2; ++i) {
+      g_l0.GetParticlePositionHost(0)[i] = FLOAT(0.2 + 0.5 * i);
+      g_l0.GetParticlePositionHost(1)[i] = FLOAT(0.8);
+      g_l0.GetParticleVelocityHost(0)[i] = Real(1.0);
+      g_l0.GetParticleVelocityHost(1)[i] = Real(2.0);
+      g_l0.GetParticleMassHost()[i] = Real(5.0);
+      g_l0.GetParticleNumberHost()[i] = 700 + i;
+      g_l0.GetParticleTypeHost()[i] = PARTICLE_TYPE_DARK_MATTER;
+      g_l0.GetParticleAttributeHost(0)[i] = Real(11.0);
+      g_l0.GetParticleAttributeHost(1)[i] = Real(22.0);
+    }
+
+    // Place 2 particles on g_l1a: one staying in g_l1a, one crossing into g_l1b on rank p1!
+    g_l1a.AllocateNewParticles(2);
+    g_l1a.SetNumberOfParticles(2);
+    g_l1a.GetParticlePositionHost(0)[0] = FLOAT(0.25);
+    g_l1a.GetParticlePositionHost(1)[0] = FLOAT(0.25);
+    g_l1a.GetParticlePositionHost(0)[1] = FLOAT(0.75);  // crosses into g_l1b!
+    g_l1a.GetParticlePositionHost(1)[1] = FLOAT(0.25);
+    for (int i = 0; i < 2; ++i) {
+      g_l1a.GetParticleVelocityHost(0)[i] = Real(3.0 + i);
+      g_l1a.GetParticleVelocityHost(1)[i] = Real(-4.0 - i);
+      g_l1a.GetParticleMassHost()[i] = Real(20.0);
+      g_l1a.GetParticleNumberHost()[i] = 800 + i;
+      g_l1a.GetParticleTypeHost()[i] = PARTICLE_TYPE_STAR;
+      g_l1a.GetParticleAttributeHost(0)[i] = Real(33.0 + i);
+      g_l1a.GetParticleAttributeHost(1)[i] = Real(44.0 + i);
+    }
+  }
+
+  he_l0.GridData = &g_l0;
+  he_l0.NextGridNextLevel = &he_l1a;
+  he_l1a.GridData = &g_l1a;
+  he_l1a.ParentGrid = &he_l0;
+  he_l1a.NextGridThisLevel = &he_l1b;
+  he_l1b.GridData = &g_l1b;
+  he_l1b.ParentGrid = &he_l0;
+
+  le_l0.GridData = &g_l0;
+  le_l0.GridHierarchyEntry = &he_l0;
+  le_l1a.GridData = &g_l1a;
+  le_l1a.GridHierarchyEntry = &he_l1a;
+  le_l1a.NextGridThisLevel = &le_l1b;
+  le_l1b.GridData = &g_l1b;
+  le_l1b.GridHierarchyEntry = &he_l1b;
+
+  LevelArray[0] = &le_l0;
+  LevelArray[1] = &le_l1a;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.initialize(2, NumberOfParticleAttributes);
+  store.ingest_hierarchy(LevelArray, 0);
+
+  if (enzo::target::gpu_active()) {
+    store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
+  }
+
+  enzo::particles::RebinOptions opts;
+  opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+  opts.force_morton_sort = 0;
+  opts.sync_remote_counts = true;
+  enzo::particles::RebinStats st{};
+  CHECK(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &meta2d, /*min_level=*/1, opts,
+                                                      &st) == SUCCESS);
+  if (enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      MyProcessorNumber == p0) {
+    CHECK(st.ran_on_device);
+  }
+
+  store.require_on_host(0, enzo::target::AccessMode::kReadOnly);
+  CHECK(g_l1a.ReturnNumberOfParticles() == 1);
+  CHECK(g_l1b.ReturnNumberOfParticles() == 1);
+  if (MyProcessorNumber == p0) {
+    CHECK(g_l0.ReturnNumberOfParticles() == 2);
+    CHECK(g_l1a.GetParticleNumberHost()[0] == 800);
+  }
+  if (MyProcessorNumber == p1) {
+    CHECK(g_l1b.GetParticleNumberHost()[0] == 801);
+    CHECK(std::abs(g_l1b.GetParticlePositionHost(0)[0] - FLOAT(0.75)) < FLOAT(1e-12));
+    CHECK(std::abs(g_l1b.GetParticlePositionHost(1)[0] - FLOAT(0.25)) < FLOAT(1e-12));
+    CHECK(std::abs(g_l1b.GetParticleVelocityHost(0)[0] - Real(4.0)) < Real(1e-12));
+    CHECK(std::abs(g_l1b.GetParticleVelocityHost(1)[0] - Real(-5.0)) < Real(1e-12));
+    CHECK(std::abs(g_l1b.GetParticleAttributeHost(1)[0] - Real(45.0)) < Real(1e-12));
+    CHECK(store.find_special_slot(801) >= 0);
+  }
+
+  store.shutdown();
+  NumberOfParticleAttributes = 3;
+}
+
+// ============================================================================
+// Test 8 (C3 regression): Subcycle min_level = 1 left-domain-edge ghost-zone
+// retention (unrefined opposite face) + boundary child AABB non-descent
+// ============================================================================
+void test_subcycle_boundary_ghost_retention_and_child_clamp(const TopGridData &meta) {
+  LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  HierarchyEntry he_l0{}, he_l1{}, he_l2{};
+  LevelHierarchyEntry le_l0{}, le_l1{}, le_l2{};
+  grid g_l0, g_l1, g_l2;
+
+  const int d16[3] = {16, 16, 16};
+  const int d8[3] = {8, 8, 8};
+  const FLOAT l0_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT l0_r[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  // L1 covers [0.0, 0.25]^3 touching DomainLeftEdge = 0; opposite face [0.75, 1.0] has NO L1 grid!
+  const FLOAT l1_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT l1_r[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  // L2 child covers [0.0, 0.125]^3 touching L1's left boundary face si[0] == par.start_index[0]!
+  const FLOAT l2_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT l2_r[3] = {FLOAT(0.125), FLOAT(0.125), FLOAT(0.125)};
+
+  init_grid_box(g_l0, 0, 0, d16, l0_l, l0_r);
+  init_grid_box(g_l1, 0, 0, d8, l1_l, l1_r);
+  init_grid_box(g_l2, 0, 0, d8, l2_l, l2_r);
+
+  if (MyProcessorNumber == 0) {
+    // Particle stepped from L1 into left ghost zone x = -0.002 across periodic x = 0 edge!
+    g_l1.AllocateNewParticles(1);
+    g_l1.SetNumberOfParticles(1);
+    g_l1.GetParticlePositionHost(0)[0] = FLOAT(-0.002);
+    g_l1.GetParticlePositionHost(1)[0] = FLOAT(0.0625);
+    g_l1.GetParticlePositionHost(2)[0] = FLOAT(0.0625);
+    for (int d = 0; d < 3; ++d) {
+      g_l1.GetParticleVelocityHost(d)[0] = Real(-0.1);
+    }
+    g_l1.GetParticleMassHost()[0] = Real(8.0);
+    g_l1.GetParticleNumberHost()[0] = 9001;
+    g_l1.GetParticleTypeHost()[0] = PARTICLE_TYPE_DARK_MATTER;
+    for (int a = 0; a < NumberOfParticleAttributes; ++a) {
+      g_l1.GetParticleAttributeHost(a)[0] = Real(0.0);
+    }
+  }
+
+  he_l0.GridData = &g_l0;
+  he_l0.NextGridNextLevel = &he_l1;
+  he_l1.GridData = &g_l1;
+  he_l1.ParentGrid = &he_l0;
+  he_l1.NextGridNextLevel = &he_l2;
+  he_l2.GridData = &g_l2;
+  he_l2.ParentGrid = &he_l1;
+
+  le_l0.GridData = &g_l0;
+  le_l0.GridHierarchyEntry = &he_l0;
+  le_l1.GridData = &g_l1;
+  le_l1.GridHierarchyEntry = &he_l1;
+  le_l2.GridData = &g_l2;
+  le_l2.GridHierarchyEntry = &he_l2;
+
+  LevelArray[0] = &le_l0;
+  LevelArray[1] = &le_l1;
+  LevelArray[2] = &le_l2;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  store.initialize(3, NumberOfParticleAttributes);
+  store.ingest_hierarchy(LevelArray, 0);
+
+  if (enzo::target::gpu_active()) {
+    store.require_on_device(0, enzo::target::AccessMode::kReadWrite);
+  }
+
+  // Subcycle rebin at min_level = 1: particle must stay on L1 with unwrapped x = -0.002 and mass 8!
+  enzo::particles::RebinOptions sub_opts;
+  sub_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+  sub_opts.sync_remote_counts = true;
+  CHECK(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &meta, /*min_level=*/1,
+                                                      sub_opts) == SUCCESS);
+
+  store.require_on_host(0, enzo::target::AccessMode::kReadOnly);
+  CHECK(g_l1.ReturnNumberOfParticles() == 1);
+  CHECK(g_l2.ReturnNumberOfParticles() == 0);
+  if (MyProcessorNumber == 0) {
+    CHECK(std::abs(g_l1.GetParticlePositionHost(0)[0] - FLOAT(-0.002)) < FLOAT(1e-12));
+    CHECK(std::abs(g_l1.GetParticleMassHost()[0] - Real(8.0)) < Real(1e-12));
+  }
+
+  // Subsequent root-level rebin at min_level = 0 MUST wrap x = -0.002 -> +0.998 onto L0 with mass 1!
+  CHECK(enzo::particles::RebinAndMigrateRankParticles(LevelArray, &meta, /*min_level=*/0,
+                                                      sub_opts) == SUCCESS);
+  store.require_on_host(0, enzo::target::AccessMode::kReadOnly);
+  CHECK(g_l0.ReturnNumberOfParticles() == 1);
+  CHECK(g_l1.ReturnNumberOfParticles() == 0);
+  CHECK(g_l2.ReturnNumberOfParticles() == 0);
+  if (MyProcessorNumber == 0) {
+    CHECK(std::abs(g_l0.GetParticlePositionHost(0)[0] - FLOAT(0.998)) < FLOAT(1e-12));
+    CHECK(std::abs(g_l0.GetParticleMassHost()[0] - Real(1.0)) < Real(1e-12));
+  }
+
+  store.shutdown();
+}
+
+// ============================================================================
+// Test 9 (C1 & C2 regression): MoveAllActiveParticles level collapse +
+// SyncRemoteGridParticleCounts for Particles, Stars, and ActiveParticles
+// ============================================================================
+struct SmartStarTestBridge : public ActiveParticleType_SmartStar {
+  static ActiveParticleType_SmartStar *Create(PINT id, int lvl, int gid, Real mass,
+                                              const FLOAT p[3]) {
+    auto *ss = new ActiveParticleType_SmartStar();
+    auto *acc = static_cast<SmartStarTestBridge *>(ss);
+    acc->type = ss->GetEnabledParticleID();
+    acc->Identifier = id;
+    acc->level = lvl;
+    acc->GridID = gid;
+    acc->Mass = mass;
+    acc->oldmass = mass;
+    acc->BirthTime = Real(0.0);
+    acc->ParticleClass = POPIII;
+    for (int d = 0; d < 3; ++d) {
+      acc->pos[d] = p[d];
+      acc->vel[d] = Real(0.0);
+    }
+    acc->AccretionRadius = FLOAT(0.02);
+    acc->InfluenceRadius = Real(0.04);
+    acc->RadiationLifetime = 1.0;
+    acc->StellarAge = 0.1;
+    acc->TimeIndex = -1;
+    return ss;
+  }
+};
+
+void test_move_all_active_particles_and_remote_count_sync() {
+  if (EnabledActiveParticlesCount == 0) {
+    SmartStarSpin = static_cast<Real>(0.674351);
+    PopIIIInitialMassFunction = 0;
+    PopIIISupernovaRadius = static_cast<Real>(10.0);
+    char ss_name[] = "SmartStar";
+    EnableActiveParticleType(ss_name);
+  }
+  CHECK(EnabledActiveParticlesCount >= 1);
+
+  const int p0 = 0;
+  const int p1 = (NumberOfProcessors > 1) ? 1 : 0;
+
+  LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  HierarchyEntry he_l0{}, he_l1{}, he_l2{};
+  LevelHierarchyEntry le_l0{}, le_l1{}, le_l2{};
+  grid g_l0, g_l1, g_l2;
+
+  const int d16[3] = {16, 16, 16};
+  const int d8[3] = {8, 8, 8};
+  const FLOAT l0_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT l0_r[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const FLOAT l1_l[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  const FLOAT l1_r[3] = {FLOAT(0.50), FLOAT(0.50), FLOAT(0.50)};
+  const FLOAT l2_l[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+  const FLOAT l2_r[3] = {FLOAT(0.375), FLOAT(0.375), FLOAT(0.375)};
+
+  // Place coarse ancestor g_l0 on rank p0 and fine grids g_l1, g_l2 on rank p1!
+  init_grid_box(g_l0, p0, 0, d16, l0_l, l0_r);
+  init_grid_box(g_l1, p1, 0, d8, l1_l, l1_r);
+  init_grid_box(g_l2, p1, 0, d8, l2_l, l2_r);
+
+  if (MyProcessorNumber == p1) {
+    g_l1.SetNumberOfStars(3);
+    const FLOAT ap_pos[3] = {FLOAT(0.30), FLOAT(0.30), FLOAT(0.30)};
+    auto *ap0 = SmartStarTestBridge::Create(5001, /*lvl=*/2, /*gid=*/0, Real(640.0), ap_pos);
+    auto *ap1 = SmartStarTestBridge::Create(5002, /*lvl=*/2, /*gid=*/0, Real(128.0), ap_pos);
+    g_l2.AddActiveParticle(ap0);
+    g_l2.AddActiveParticle(ap1);
+    delete ap0;
+    delete ap1;
+    CHECK(g_l2.ReturnNumberOfActiveParticles() == 2);
+  } else {
+    g_l1.SetNumberOfStars(0);
+    g_l2.SetNumberOfActiveParticles(0);
+  }
+
+  he_l0.GridData = &g_l0;
+  he_l0.NextGridNextLevel = &he_l1;
+  he_l1.GridData = &g_l1;
+  he_l1.ParentGrid = &he_l0;
+  he_l1.NextGridNextLevel = &he_l2;
+  he_l2.GridData = &g_l2;
+  he_l2.ParentGrid = &he_l1;
+
+  le_l0.GridData = &g_l0;
+  le_l0.GridHierarchyEntry = &he_l0;
+  le_l1.GridData = &g_l1;
+  le_l1.GridHierarchyEntry = &he_l1;
+  le_l2.GridData = &g_l2;
+  le_l2.GridHierarchyEntry = &he_l2;
+
+  LevelArray[0] = &le_l0;
+  LevelArray[1] = &le_l1;
+  LevelArray[2] = &le_l2;
+
+  // Verify SyncRemoteGridParticleCounts propagates Stars, ActiveParticles, and TypeCounts to p0!
+  CHECK(enzo::particles::SyncRemoteGridParticleCounts(LevelArray, 0) == SUCCESS);
+  CHECK(g_l1.ReturnNumberOfStars() == 3);
+  CHECK(g_l2.ReturnNumberOfActiveParticles() == 2);
+
+  // Verify MoveAllActiveParticles collapses L2 -> L1 (mass * 1/8, level 2 -> 1) on owner rank p1!
+  grid *from_list[1] = {&g_l2};
+  CHECK(g_l1.MoveAllActiveParticles(1, from_list) == SUCCESS);
+  if (MyProcessorNumber == p1) {
+    CHECK(g_l2.ReturnNumberOfActiveParticles() == 0);
+    CHECK(g_l1.ReturnNumberOfActiveParticles() == 2);
+    CHECK(g_l1.ReturnActiveParticles()[0]->ReturnLevel() == 1);
+    CHECK(std::abs(g_l1.ReturnActiveParticles()[0]->ReturnMass() - Real(80.0)) < Real(1e-10));
+    CHECK(std::abs(g_l1.ReturnActiveParticles()[1]->ReturnMass() - Real(16.0)) < Real(1e-10));
+    g_l1.DeleteActiveParticles();
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -848,6 +1193,9 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_split_phase_preplacement_and_static_staging(meta);
   test_morton_sort_and_gpu_residency(meta);
   test_migrate_load_balanced_grid_slices();
+  test_2d_subcycle_cross_rank_gpu_and_cpu(meta);
+  test_subcycle_boundary_ghost_retention_and_child_clamp(meta);
+  test_move_all_active_particles_and_remote_count_sync();
 
   if (MyProcessorNumber == 0) {
     std::printf("test_rank_particle_rebin_nbx: ALL TESTS PASSED (ranks=%d, gpu_active=%d)\n",

@@ -1600,6 +1600,13 @@ void grid::ReleaseFlaggingSlab() noexcept {
 
 void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mode) {
   if (ProcessorNumber != MyProcessorNumber) {
+    if ((group_mask & enzo::target::kParticles) != 0 && IsStoreBackedParticleSlice()) {
+      const auto eff_mode = (mode == enzo::target::AccessMode::kWriteOverwrite)
+                                ? enzo::target::AccessMode::kReadWrite
+                                : mode;
+      enzo::particles::RankParticleStore::instance().require_level_on_device(ParticleStoreLevel_,
+                                                                             eff_mode);
+    }
     return;
   }
   const int gsize = this->GetGridSize();

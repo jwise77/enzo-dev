@@ -174,10 +174,9 @@ int CommunicationCollectParticles(LevelHierarchyEntry *LevelArray[], int level,
         GridHierarchyPointer[gj]->GridData->TransferSubgridActiveParticles(
             SubgridPointers.data(), NumberOfSubgrids, aptm, APCounter, Zero, Zero, APSendList,
             KeepLocal, ParticlesAreLocal, COPY_OUT, FALSE, FALSE);
-      } else {
-        GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
-            GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
       }
+      GridHierarchyPointer[gj]->GridData->FreeBaryonFieldSlot(
+          GridHierarchyPointer[gj]->GridData->ReturnNumberOfBaryonFields());
     }
 
     if (KeepLocal) {
@@ -447,9 +446,8 @@ int CommunicationTransferSubgridSpecialObjects(LevelHierarchyEntry *LevelArray[]
     if (has_aps) {
       g->TransferSubgridActiveParticles(GridPointers.data(), NumberOfGrids, aptm, APCounter, Zero,
                                         Zero, APSendList, false, true, COPY_OUT, TRUE, FALSE);
-    } else {
-      g->FreeBaryonFieldSlot(g->ReturnNumberOfBaryonFields());
     }
+    g->FreeBaryonFieldSlot(g->ReturnNumberOfBaryonFields());
   }
 
   int StarNumberOfReceives = 0;

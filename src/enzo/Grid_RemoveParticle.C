@@ -227,3 +227,48 @@ int grid::IngestNewParticlesFromTempGrid(grid *TempGrid) {
 
   return SUCCESS;
 }
+
+int grid::MoveAllActiveParticles(int NumberOfGrids, grid *FromGrid[]) {
+  if (NumberOfGrids < 1) {
+    ENZO_VFAIL("NumberOfGrids({}) must be > 0.\n", NumberOfGrids);
+  }
+  int subgrid_aps = 0;
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    if (FromGrid[g] != NULL && MyProcessorNumber == FromGrid[g]->ProcessorNumber) {
+      subgrid_aps += FromGrid[g]->NumberOfActiveParticles;
+    }
+  }
+  if (subgrid_aps == 0) {
+    return SUCCESS;
+  }
+
+  Real ref_factors[MAX_DIMENSION] = {Real(1), Real(1), Real(1)};
+  this->ComputeRefinementFactorsFloat(FromGrid[0], ref_factors);
+  Real mass_decrease = Real(1.0);
+  for (int d = 0; d < GridRank; ++d) {
+    mass_decrease *= ref_factors[d];
+  }
+  mass_decrease = (mass_decrease > Real(0)) ? (Real(1.0) / mass_decrease) : Real(1.0);
+  const int dlevel = (ref_factors[0] > Real(0) && RefineBy > 1)
+                         ? enzo::nint(std::log(ref_factors[0]) / std::log(Real(RefineBy)))
+                         : 0;
+
+  ActiveParticleList<ActiveParticleType> move_ap(subgrid_aps);
+  for (int g = 0; g < NumberOfGrids; ++g) {
+    grid *fg = FromGrid[g];
+    if (fg == NULL || MyProcessorNumber != fg->ProcessorNumber ||
+        fg->NumberOfActiveParticles <= 0) {
+      continue;
+    }
+    for (int i = 0; i < fg->NumberOfActiveParticles; ++i) {
+      fg->ActiveParticles[i]->AdjustMassByFactor(mass_decrease);
+      fg->ActiveParticles[i]->ReduceLevel(dlevel);
+      fg->ActiveParticles[i]->AssignCurrentGrid(this);
+      fg->ActiveParticles[i]->SetGridID(this->ID);
+      move_ap.copy_and_insert(*(fg->ActiveParticles[i]));
+    }
+    fg->DeleteActiveParticles();
+  }
+  this->AddActiveParticles(move_ap, 0, subgrid_aps);
+  return SUCCESS;
+}

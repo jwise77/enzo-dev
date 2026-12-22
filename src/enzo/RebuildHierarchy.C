@@ -219,7 +219,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
   const bool has_special_objs =
       (G_TotalNumberOfStars > 0 || NumberOfStarParticles > 0 || EnabledActiveParticlesCount > 0);
-  bool need_moveup_loop = (G_TotalNumberOfStars > 0 || NumberOfStarParticles > 0);
+  bool need_moveup_loop = has_special_objs;
 #ifdef TRANSFER
   if (RadiativeTransfer) {
     need_moveup_loop = true;
@@ -295,6 +295,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         const int nc = mg_counts[0];
         grid **clist = mg_children + mg_offsets[0];
         mg_parents[0]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+        if (EnabledActiveParticlesCount > 0) {
+          mg_parents[0]->MoveAllActiveParticles(nc, clist);
+        }
 #ifdef TRANSFER
         mg_parents[0]->MoveAllPhotonPackages(nc, clist);
 #endif
@@ -309,7 +312,14 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           exc_guard.run([&]() -> int {
             const int nc = mg_counts[gi];
             grid **clist = mg_children + mg_offsets[gi];
-            return mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]);
+            if (mg_parents[gi]->MoveAllStars(nc, clist, MetaData->TopGridDims[0]) == FAIL) {
+              return FAIL;
+            }
+            if (EnabledActiveParticlesCount > 0 &&
+                mg_parents[gi]->MoveAllActiveParticles(nc, clist) == FAIL) {
+              return FAIL;
+            }
+            return SUCCESS;
           });
         }
         if (exc_guard.check_or_rethrow() == FAIL) {
@@ -465,6 +475,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       ncells_red.wait();
     }
 
+    bool flushed_static_proxies = (level > MaximumStaticSubgridLevel);
+
     for (i = level; i < MAX_DEPTH_OF_HIERARCHY - 1; i++) {
       /* If there are no grids on this level, exit. */
 
@@ -606,22 +618,25 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
              before LoadBalancing so particles jump directly to final post-LB
              subgrid owners in Phase B with zero double-hops. */
 
+      const bool need_subgrid_rebin = (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel);
       enzo::particles::SubgridClassifyState subgrid_classify_state;
-      tt0 = ReturnWallTime();
-      {
-        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
-        const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
-        if (enzo::particles::ClassifySubgridParticles(
-                LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
-          ENZO_FAIL("Error in ClassifySubgridParticles.\n");
+      if (need_subgrid_rebin) {
+        tt0 = ReturnWallTime();
+        {
+          enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
+          const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
+          if (enzo::particles::ClassifySubgridParticles(
+                  LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
+            ENZO_FAIL("Error in ClassifySubgridParticles.\n");
+          }
+          if (has_special_objs && LevelArray[i + 1] != NULL) {
+            CommunicationCollectParticles(LevelArray, i, ParticlesAreLocal, SyncNumberOfParticles,
+                                          MoveStars, SUBGRIDS_LOCAL);
+          }
         }
-        if (has_special_objs) {
-          CommunicationCollectParticles(LevelArray, i, ParticlesAreLocal, SyncNumberOfParticles,
-                                        MoveStars, SUBGRIDS_LOCAL);
-        }
+        tt1 = ReturnWallTime();
+        RHperf[7] += tt1 - tt0;
       }
-      tt1 = ReturnWallTime();
-      RHperf[7] += tt1 - tt0;
 
       /* 3d) Create an array of the new subgrids. */
 
@@ -865,26 +880,31 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
          subgrid owners in one SparseExchangeNBX hop (or retain locally until
          reaching MaximumStaticSubgridLevel). */
 
-      tt0 = ReturnWallTime();
-      {
-        enzo_omp::ScopedProfile prof_rh_commit(enzo_omp::PROF_RH_COLLECT, i + 1);
-        const bool keep_static_local = (i < MaximumStaticSubgridLevel);
-        if (enzo::particles::CommitClassifiedParticles(
-                LevelArray, MetaData, i, subgrid_classify_state, keep_static_local, nullptr,
-                /*sync_remote_counts=*/false) == FAIL) {
-          ENZO_FAIL("Error in CommitClassifiedParticles.\n");
-        }
-        if (has_special_objs && i == MaximumStaticSubgridLevel) {
-          for (j = level; j <= MaximumStaticSubgridLevel + 1; j++) {
-            if (LevelArray[j] != NULL) {
-              CommunicationCollectParticles(LevelArray, j, ParticlesAreLocal, SyncNumberOfParticles,
-                                            MoveStars, SIBLINGS_ONLY);
+      if (need_subgrid_rebin) {
+        tt0 = ReturnWallTime();
+        {
+          enzo_omp::ScopedProfile prof_rh_commit(enzo_omp::PROF_RH_COLLECT, i + 1);
+          const bool keep_static_local = (i < MaximumStaticSubgridLevel);
+          if (enzo::particles::CommitClassifiedParticles(
+                  LevelArray, MetaData, i, subgrid_classify_state, keep_static_local, nullptr,
+                  /*sync_remote_counts=*/false) == FAIL) {
+            ENZO_FAIL("Error in CommitClassifiedParticles.\n");
+          }
+          if (i == MaximumStaticSubgridLevel) {
+            flushed_static_proxies = true;
+            if (has_special_objs) {
+              for (j = level; j <= MaximumStaticSubgridLevel + 1; j++) {
+                if (LevelArray[j] != NULL) {
+                  CommunicationCollectParticles(LevelArray, j, ParticlesAreLocal,
+                                                SyncNumberOfParticles, MoveStars, SIBLINGS_ONLY);
+                }
+              }
             }
           }
         }
+        tt1 = ReturnWallTime();
+        RHperf[14] += tt1 - tt0;
       }
-      tt1 = ReturnWallTime();
-      RHperf[14] += tt1 - tt0;
 
       /* 3h) Clean up the LevelHierarchy entries for the old subgrids.
 	     Also, we can check to see if any old subgrids were missed. */
@@ -902,6 +922,32 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       }
 
     }  // end: loop over levels
+
+    if (!flushed_static_proxies) {
+      tt0 = ReturnWallTime();
+      {
+        enzo_omp::ScopedProfile prof_rh_flush(enzo_omp::PROF_RH_COLLECT, level);
+        enzo::particles::RebinOptions flush_opts;
+        flush_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
+        flush_opts.keep_local_on_static = false;
+        flush_opts.sync_remote_counts = false;
+        if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level,
+                                                          flush_opts) == FAIL) {
+          ENZO_FAIL("Error in RebinAndMigrateRankParticles (static proxy flush).\n");
+        }
+        if (has_special_objs) {
+          for (j = level; j <= enzo::min(MaximumStaticSubgridLevel + 1, MAX_DEPTH_OF_HIERARCHY - 1);
+               j++) {
+            if (LevelArray[j] != NULL) {
+              CommunicationCollectParticles(LevelArray, j, /*ParticlesAreLocal=*/false,
+                                            SyncNumberOfParticles, MoveStars, SIBLINGS_ONLY);
+            }
+          }
+        }
+      }
+      tt1 = ReturnWallTime();
+      RHperf[14] += tt1 - tt0;
+    }
 
   }  // end: if (StaticHierarchy == FALSE)
 
