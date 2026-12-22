@@ -1144,7 +1144,8 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]) {
   Real global_min_life = local_min_life;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_count, &global_count, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_count, &global_count, 1, enzo::mpi_type<std::int64_t>(), MPI_SUM,
+                  MPI_COMM_WORLD);
     MPI_Allreduce(&local_min_life, &global_min_life, 1, enzo::mpi_type<Real>(), MPI_MIN,
                   MPI_COMM_WORLD);
   }

@@ -2972,9 +2972,10 @@ Radiative Transfer (Ray Tracing) Parameters
     the distributed Locally Essential Tree (``DistributedSourceLET``) when
     evaluating optically thin :math:`1/r^2` Lyman-Werner (``RadiativeTransferOpticallyThinH2 = 1``)
     and infrared radiation fields across MPI ranks without gathering a global
-    star list. Uses quadrupole-bounded super-source node diameter
-    ``s_node = 4.5 * R_max`` so the default ``0.25`` bounds maximum cellwise
-    :math:`1/r^2` error below 1%; set to ``0.0`` (or ``ENZO_LW_OPENING_ANGLE=0.0``)
+    star list. Uses per-band luminosity-weighted multipole centers and a
+    quadrupole-bounded super-source node diameter ``s_node = 4.5 * R_max`` so
+    the default ``0.25`` bounds maximum cellwise :math:`1/r^2` error below 1%
+    across all spectral bands; set to ``0.0`` (or ``ENZO_LW_OPENING_ANGLE=0.0``)
     for exact point-to-point parity. Default: 0.25
 ``RadiativeTransferPhotonMergeRadius`` (external)
     The radius at which the rays will merge from their SuperSource,

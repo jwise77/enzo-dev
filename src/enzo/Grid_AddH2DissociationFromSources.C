@@ -19,6 +19,7 @@
 #include <math.h>
 #include <cstdint>
 #include <cstring>
+#include <mutex>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -136,8 +137,17 @@ int grid::AddH2DissociationFromSources(void) {
 
   auto &let = enzo::rt::DistributedSourceLET::instance();
   if (ProblemType != 50 && let.generation() == 0) {
-    grid *self_ptr = this;
-    let.ensure_built(&self_ptr, 1, PhotonTime, Real(-1.0), /*collective_exchange=*/false);
+    if (NumberOfProcessors > 1) {
+      ENZO_FAIL(
+          "DistributedSourceLET::ensure_built must be called collectively before "
+          "AddH2DissociationFromSources under MPI.\n");
+    }
+    static std::mutex s_let_lazy_mtx;
+    std::lock_guard<std::mutex> lk(s_let_lazy_mtx);
+    if (let.generation() == 0) {
+      grid *self_ptr = this;
+      let.ensure_built(&self_ptr, 1, PhotonTime, Real(-1.0), /*collective_exchange=*/false);
+    }
   }
 
   if (ProblemType != 50 && let.global_source_count() == 0 && kdissH2IActiveNonZero == FALSE &&
@@ -545,9 +555,14 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     return SUCCESS;
 
   auto &let = enzo::rt::DistributedSourceLET::instance();
-  if (ProblemType != 50 &&
-      !(RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10) &&
-      let.generation() == 0) {
+  const bool use_gpu_tree_csr = (RadiativeTransferOpticallyThinSourceClustering == TRUE &&
+                                 NumberOfSources >= 10 && SourceClusteringTree != NULL);
+  if (ProblemType != 50 && !use_gpu_tree_csr && let.generation() == 0) {
+    if (NumberOfProcessors > 1) {
+      ENZO_FAIL(
+          "DistributedSourceLET::ensure_built must be called collectively before "
+          "AddH2DissociationBatch under MPI.\n");
+    }
     let.ensure_built(Grids, NumberOfGrids, PhotonTime, Real(-1.0), /*collective_exchange=*/false);
   }
 
@@ -555,10 +570,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
      optically thin 1/r^2 LW field). Keep the batched GPU path active for both
      DistributedSourceLET CSR evaluations and SourceClusteringTree CSR evaluations
      so baryon slabs never bounce to host. */
-  const bool use_tree =
-      (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
   if (!enzo::target::gpu_active() || ProblemType == 50 || EnabledActiveParticlesCount > 0 ||
-      let.has_ir_or_h2ii() || enzo::rt::NeedsH2IIRadiationField()) {
+      (!use_gpu_tree_csr && let.has_ir_or_h2ii()) || enzo::rt::NeedsH2IIRadiationField()) {
     for (int gi = 0; gi < NumberOfGrids; ++gi) {
       if (Grids[gi] != NULL)
         Grids[gi]->AddH2Dissociation(NumberOfSources);
@@ -594,7 +607,6 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
   const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
 
-  const bool use_gpu_tree_csr = (use_tree && SourceClusteringTree != NULL);
   const bool any_luminous_sources =
       use_gpu_tree_csr ? (NumberOfSources > 0) : (let.global_source_count() > 0);
   const Real tree_dil_r = Real(10.0) * pc_cm / static_cast<double>(LengthUnits);

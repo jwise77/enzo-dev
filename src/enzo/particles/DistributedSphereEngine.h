@@ -155,13 +155,13 @@ int GatherMultiGridAccretionSpheres(LevelHierarchyEntry *LevelArray[], int level
 ENZO_BEGIN_DECLARE_TARGET
 
 enum class DistributedSourceMode : std::int32_t {
-  kSupernova = 0,        // SUPERNOVA or CONT_SUPERNOVA
-  kMbhThermal = 1,       // MBH_THERMAL (volumetric thermal energy d(rho*e_int))
-  kStroemgren = 2,       // STROEMGREN
-  kFormation = 3,        // FORMATION
-  kColorField = 4,       // COLOR_FIELD
-  kThermalSpecific = 5,  // Specific thermal energy injection d(e_int) = ramp * factor * u_spec
-  kThermalFloor = 6,     // Thermal floor e_int = min(max_ge, u_floor) inside 1.2 * radius
+  kSupernova = 0,         // SUPERNOVA or CONT_SUPERNOVA
+  kMbhThermal = 1,        // MBH_THERMAL (volumetric thermal energy d(rho*e_int))
+  kStroemgren = 2,        // STROEMGREN
+  kFormation = 3,         // FORMATION
+  kColorField = 4,        // COLOR_FIELD
+  kThermalSpecific = 5,   // Specific thermal energy injection d(e_int) = ramp * factor * u_spec
+  kThermalOverwrite = 6,  // Legacy HII thermal overwrite e_int = min(max_ge, u_target) inside 1.2*R
 };
 
 struct SphereSourceProxyPOD {

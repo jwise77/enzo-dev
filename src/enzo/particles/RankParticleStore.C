@@ -3152,7 +3152,10 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
               fid, "ReasonLegend",
               "1=MergedPreBirth,2=SuppressedBinaryCandidate,3=MergedMBH,4=MergedSink,"
               "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval") !=
-              0) {
+              0 ||
+          writeStringAttribute(fid, "ParticleTypeLegend",
+                               "Standard particles record PARTICLE_TYPE_*; ActiveParticles record "
+                               "-(1000 + enabled_active_particle_id)") != 0) {
         root_ok = 0;
       }
 

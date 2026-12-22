@@ -23,6 +23,7 @@ extern "C" {
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
+#include "rt/DistributedSourceLET.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "RadiationSource.h"
@@ -74,12 +75,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferH2ShieldType = 0;
   RadiativeTransferH2IIDiss = TRUE;
   RadiativeTransferHubbleTimeFraction = 0.1;
-  RadiativeTransferLWOpeningAngle = 0.25;
-  if (const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE")) {
-    if (env_lw[0] != '\0') {
-      RadiativeTransferLWOpeningAngle = static_cast<Real>(std::atof(env_lw));
-    }
-  }
+  RadiativeTransferLWOpeningAngle = enzo::rt::ResolveLWOpeningAngleFromEnv(static_cast<Real>(0.25));
 
   if (MultiSpecies == 0)
     RadiativeTransferOpticallyThinH2 = FALSE;

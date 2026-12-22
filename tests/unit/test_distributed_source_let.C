@@ -62,7 +62,12 @@
 #undef EXTERN
 
 #include "ActiveParticle.h"
+#include "ActiveParticle_AccretingParticle.h"
+#include "ActiveParticle_GalaxyParticle.h"
 #include "ActiveParticle_SmartStar.h"
+#ifdef TRANSFER
+#include "ActiveParticle_RadiationParticle.h"
+#endif
 #include "EnzoDevicePool.h"
 #include "EnzoTarget.h"
 #include "Star.h"
@@ -82,6 +87,8 @@
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
 void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
+int InitializeCosmologyTable();
+int CosmologyComputeTimeFromRedshift(FLOAT Redshift, FLOAT *TimeCodeUnits);
 #ifdef TRANSFER
 int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, Real dtFLD);
 int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], int level, FLOAT FLDTime,
@@ -142,6 +149,153 @@ struct SmartStarTestAccess : public ActiveParticleType_SmartStar {
     return ss;
   }
 };
+
+struct GalaxyParticleTestAccess : public ActiveParticleType_GalaxyParticle {
+  static ActiveParticleType_GalaxyParticle *Create(PINT id, int type_id, int lvl, int gid,
+                                                   double code_mass, Real birth_t, Real dyn_t,
+                                                   Real met, Real rad, int init_flag,
+                                                   const FLOAT p[3], const Real v[3]) {
+    auto *gp = new ActiveParticleType_GalaxyParticle();
+    auto *acc = static_cast<GalaxyParticleTestAccess *>(gp);
+    acc->type = type_id;
+    acc->Identifier = id;
+    acc->level = lvl;
+    acc->GridID = gid;
+    acc->Mass = code_mass;
+    acc->BirthTime = birth_t;
+    acc->DynamicalTime = dyn_t;
+    acc->Metallicity = met;
+    acc->Radius = rad;
+    acc->initialized = init_flag;
+    acc->WillDelete = FALSE;
+    for (int d = 0; d < 3; ++d) {
+      acc->pos[d] = p[d];
+      acc->vel[d] = v[d];
+    }
+    return gp;
+  }
+};
+
+struct AccretingParticleTestAccess : public ActiveParticleType_AccretingParticle {
+  static ActiveParticleType_AccretingParticle *Create(PINT id, int type_id, int lvl, int gid,
+                                                      double code_mass, Real birth_t,
+                                                      const FLOAT p[3], const Real v[3]) {
+    auto *ap = new ActiveParticleType_AccretingParticle();
+    auto *acc = static_cast<AccretingParticleTestAccess *>(ap);
+    acc->type = type_id;
+    acc->Identifier = id;
+    acc->level = lvl;
+    acc->GridID = gid;
+    acc->Mass = code_mass;
+    acc->BirthTime = birth_t;
+    acc->DynamicalTime = Real(1.0);
+    acc->Metallicity = Real(0.01);
+    acc->AccretionRate = Real(0.0);
+    acc->WillDelete = FALSE;
+    for (int d = 0; d < 3; ++d) {
+      acc->pos[d] = p[d];
+      acc->vel[d] = v[d];
+    }
+    return ap;
+  }
+};
+
+#ifdef TRANSFER
+struct RadiationParticleTestAccess : public ActiveParticleType_RadiationParticle {
+  static ActiveParticleType_RadiationParticle *Create(PINT id, int type_id, int lvl, int gid,
+                                                      Real birth_t, const FLOAT p[3]) {
+    auto *rp = new ActiveParticleType_RadiationParticle();
+    auto *acc = static_cast<RadiationParticleTestAccess *>(rp);
+    acc->type = type_id;
+    acc->Identifier = id;
+    acc->level = lvl;
+    acc->GridID = gid;
+    acc->Mass = 0.0;
+    acc->BirthTime = birth_t;
+    acc->DynamicalTime = Real(1.0e10);
+    acc->Metallicity = Real(0.0);
+    acc->WillDelete = FALSE;
+    for (int d = 0; d < 3; ++d) {
+      acc->pos[d] = p[d];
+      acc->vel[d] = Real(0.0);
+    }
+    return rp;
+  }
+};
+#endif
+
+struct EnabledTestAPRegistry {
+  ActiveParticleType_info *infos[4] = {nullptr, nullptr, nullptr, nullptr};
+  int count = 0;
+  int smartstar_id = -1;
+  int galaxy_id = -1;
+  int accreting_id = -1;
+  int radiation_id = -1;
+
+  void ensure_enabled() {
+    if (count == 0) {
+      SmartStarSpin = static_cast<Real>(0.674351);
+      PopIIIInitialMassFunction = 0;
+      PopIIISupernovaRadius = static_cast<Real>(10.0);
+      AccretingParticleRadiation = FALSE;
+      AccretingParticleLuminosity = 0.0;
+
+      char ss_name[] = "SmartStar";
+      EnableActiveParticleType(ss_name);
+      smartstar_id = EnabledActiveParticlesCount - 1;
+      infos[smartstar_id] = EnabledActiveParticles[smartstar_id];
+
+      char gp_name[] = "GalaxyParticle";
+      EnableActiveParticleType(gp_name);
+      galaxy_id = EnabledActiveParticlesCount - 1;
+      infos[galaxy_id] = EnabledActiveParticles[galaxy_id];
+
+      char ap_name[] = "AccretingParticle";
+      EnableActiveParticleType(ap_name);
+      accreting_id = EnabledActiveParticlesCount - 1;
+      infos[accreting_id] = EnabledActiveParticles[accreting_id];
+
+#ifdef TRANSFER
+      const char *rad_fname = "/tmp/enzo_test_rad_particle_sources.txt";
+      if (MyProcessorNumber == 0) {
+        FILE *fp = std::fopen(rad_fname, "w");
+        if (fp != nullptr) {
+          std::fprintf(fp, "0.25 0.25 0.25 10.0 -1.0\n");
+          std::fclose(fp);
+        }
+      }
+      RadiativeTransfer = TRUE;
+      NumberOfRadiationParticles = 1;
+      NumberOfEnergyBins = 2;
+      RadiationEnergyInBin[0] = Real(2.0);
+      RadiationEnergyInBin[1] = Real(12.8);
+      RadiationBinSED[0] = Real(0.5);
+      RadiationBinSED[1] = Real(0.5);
+      PhotonsPerSecond = Real(1.0e50);
+      RadiationSourcesFileName = const_cast<char *>(rad_fname);
+
+      char rp_name[] = "RadiationParticle";
+      EnableActiveParticleType(rp_name);
+      radiation_id = EnabledActiveParticlesCount - 1;
+      infos[radiation_id] = EnabledActiveParticles[radiation_id];
+      if (MyProcessorNumber == 0) {
+        std::remove(rad_fname);
+      }
+#endif
+      count = EnabledActiveParticlesCount;
+    } else {
+      for (int i = 0; i < count; ++i) {
+        EnabledActiveParticles[i] = infos[i];
+      }
+      EnabledActiveParticlesCount = count;
+    }
+  }
+};
+
+EnabledTestAPRegistry &test_ap_registry() {
+  static EnabledTestAPRegistry reg;
+  return reg;
+}
 
 struct FourRootHierarchy {
   TopGridData meta{};
@@ -499,12 +653,59 @@ void test_distributed_source_let_accuracy_and_empty_ranks() {
     eval_and_check(Real(0.0), kRelTolExact, /*expect_compression=*/false);
     eval_and_check(Real(0.25), 0.01, /*expect_compression=*/true);
 
+    if (asymmetric == 0) {
+      // C-4 & >256-rank staging coverage:
+      // 1) Force the >256-rank hierarchical `Topology::node_leader_comm()` summary path on all
+      //    multi-rank runs (`min_ranks = 1`) and verify target-box change invalidates the LET cache
+      //    at identical PhotonTime and star/AP epochs!
+      let.set_hierarchical_summary_min_ranks_for_testing(1);
+      grid *subset_grid0 = all_grids[0];
+      let.ensure_built(&subset_grid0, 1, PhotonTime, Real(0.25), /*collective_exchange=*/true);
+      const std::uint64_t gen_subset = let.generation();
+      // Calling again with identical target grid subset must hit cache:
+      let.ensure_built(&subset_grid0, 1, PhotonTime, Real(0.25), /*collective_exchange=*/true);
+      check(let.generation() == gen_subset,
+            "DistributedSourceLET: identical target grid boxes hit cache");
+      // Calling with all 4 grids changes target boxes on every rank owning grids outside Grid 0,
+      // forcing a collective rebuild:
+      let.ensure_built(all_grids, 4, PhotonTime, Real(0.25), /*collective_exchange=*/true);
+      check(let.generation() > gen_subset,
+            "DistributedSourceLET (C-4 + node_leader_comm): target-box change invalidated cache");
+      let.set_hierarchical_summary_min_ranks_for_testing(257);
+
+      // C-2 coverage: RadiativeTransferOpticallyThinSourceClustering == TRUE with
+      // SourceClusteringTree == NULL must fall back to DistributedSourceLET (both Batch and CPU
+      // per-grid paths) rather than silently dropping LW emission!
+      RadiativeTransferOpticallyThinSourceClustering = TRUE;
+      SourceClusteringTree = nullptr;
+      eval_and_check(Real(0.25), 0.01, /*expect_compression=*/true);
+      for (int gi = 0; gi < 4; ++gi) {
+        grid *g = all_grids[gi];
+        if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+          g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          const int kdiss_f = g->FindBaryonFieldIndex(kdissH2I);
+          for (int c = 0; c < g->GetGridSize(); ++c) {
+            g->AccessBaryonField(kdiss_f)[c] = Real(0.0);
+          }
+          check(g->AddH2Dissociation(48) == SUCCESS,
+                "CPU grid::AddH2Dissociation succeeded with SourceClusteringTree == NULL");
+          const int mid = g->GetIndex(g->GetGridStartIndex(0) + 2, g->GetGridStartIndex(1) + 2,
+                                      g->GetGridStartIndex(2) + 2);
+          check(g->AccessBaryonField(kdiss_f)[mid] > Real(0.0),
+                "C-2: LW emission preserved when SourceClusteringTree == NULL");
+        }
+      }
+      RadiativeTransferOpticallyThinSourceClustering = FALSE;
+    }
+
     star_table.clear();
     let.invalidate();
   }
 
-  // Verify ActiveParticle multi-band IR + LW source in GlobalRadiationSources propagates across
-  // MPI ranks via DistributedSourceLET into kdissH2I, kphHM, and kdissH2II!
+  // Verify C-1 multi-band dipole cancellation: mixed LW-only Pop III stars + IR/LW ActiveParticle
+  // sources inside a single compact octree cluster in Grid 0 evaluated on distant Grid 3 at
+  // theta_LW = 0.25 must achieve < 1% relative error across ALL THREE bands (kdissH2I, kphHM,
+  // and kdissH2II) simultaneously while compressing into multipole super-sources!
   {
     FourRootHierarchy h;
     h.build(/*with_subgrid=*/false, /*with_rt_fields=*/true);
@@ -512,64 +713,176 @@ void test_distributed_source_let_accuracy_and_empty_ranks() {
     RadiativeTransferOpticallyThinH2 = TRUE;
     RadiativeTransferPeriodicBoundary = TRUE;
     RadiativeTransferH2IIDiss = TRUE;
-    RadiativeTransferLWOpeningAngle = Real(0.0);
+    RadiativeTransferH2ShieldType = 0;
+    RadiativeTransferLWOpeningAngle = Real(0.25);
     PhotonTime = Coord(0.5);
+    StarParticleCreation = (1 << POP3_STAR);
+    StarParticleRadiativeFeedback = TRUE;
+
+    auto &star_table = enzo::particles::RankStarTable::instance();
+    auto &let = enzo::rt::DistributedSourceLET::instance();
+    star_table.clear();
+    let.invalidate();
 
     DeleteGlobalRadiationSources();
     GlobalRadiationSources = new RadiationSourceEntry();
     GlobalRadiationSources->NextSource = nullptr;
     GlobalRadiationSources->PreviousSource = nullptr;
 
-    // Only Rank 0 inserts an ActiveParticle IR+LW source; all ranks must receive kphHM & kdissH2II!
-    if (MyProcessorNumber == 0) {
-      auto *rs = new RadiationSourceEntry();
-      rs->PreviousSource = GlobalRadiationSources;
-      rs->NextSource = nullptr;
-      rs->SuperSource = nullptr;
-      rs->GridID = INT_UNDEFINED;
-      rs->GridLevel = INT_UNDEFINED;
-      rs->Type = Isotropic;
-      rs->Luminosity = Real(1.0e20);
-      rs->LWLuminosity = Real(0.0);
-      rs->CreationTime = Coord(0.1);
-      rs->LifeTime = Real(5.0);
-      rs->RampTime = Real(0.0);
-      rs->EnergyBins = 2;
-      rs->Energy = new Real[2]{Real(2.0), Real(12.8)};
-      rs->SED = new Real[2]{Real(0.6), Real(0.4)};
-      rs->Position = new Coord[3]{Coord(0.25), Coord(0.25), Coord(0.25)};
-      rs->Orientation = nullptr;
-      rs->AddedEmissivity = false;
-      rs->IsActiveParticle = true;
-      GlobalRadiationSources->NextSource = rs;
+    struct MultiBandRef {
+      Coord pos[3];
+      double kdr2_lw;
+      double kdr2_hm;
+      double kdr2_h2ii;
+    };
+    std::vector<MultiBandRef> refs;
+
+    const double unit_sig = GlobalTimeUnits / (GlobalLengthUnits * GlobalLengthUnits);
+    const double h2_sig = 3.71e-18 * unit_sig;
+    const double inv_4pi = 1.0 / (4.0 * enzo::phys::pi);
+    const double lconv =
+        GlobalTimeUnits / (GlobalLengthUnits * GlobalLengthUnits * GlobalLengthUnits);
+    const double dil_r = 4.848e-6 * enzo::phys::pc_cm / GlobalLengthUnits;
+    const double dil_r2 = dil_r * dil_r;
+    auto ir_sig_fn = [&](double e_ev) {
+      const double x = e_ev / 0.74;
+      return (x > 1.0) ? (3.486e-16 * std::pow(x - 1.0, 1.5) / std::pow(x, 3.11)) * unit_sig : 0.0;
+    };
+    auto h2ii_sig_fn = [&](double e_ev) {
+      const double x = std::log(e_ev / 8.0);
+      return 3.35485518 * std::pow(10.0, -0.93891875 * x * x) * std::exp(0.01176537 * x) * 1.0e-18 *
+             unit_sig;
+    };
+
+    // Sub-cluster A (LW-only Pop III stars near [0.16, 0.16, 0.20] on Grid 0 / Rank 0):
+    grid *g0 = h.root_entries[0]->GridData;
+    const Real v0[3] = {Real(0), Real(0), Real(0)};
+    for (int s = 0; s < 6; ++s) {
+      const Coord pos[3] = {Coord(0.160 + 0.001 * (s % 3)), Coord(0.160 + 0.001 * (s / 3)),
+                            Coord(0.200)};
+      Star tmp;
+      tmp.LoadFromPODFields(g0, PINT(2100 + s), PopIII, 0, 0, 0, pos, v0, v0, v0, Real(120.0),
+                            Real(120.0), Real(0), Real(0), Real(0.1), Real(2.0), Real(0), Real(0),
+                            Real(0), false, 0, nullptr, nullptr);
+      int nbins = 0;
+      Real e_bins[MAX_ENERGY_BINS] = {};
+      double q_rates[MAX_ENERGY_BINS] = {};
+      tmp.ComputePhotonRates(GlobalTimeUnits, nbins, e_bins, q_rates);
+      refs.push_back(
+          MultiBandRef{{pos[0], pos[1], pos[2]}, q_rates[3] * h2_sig * inv_4pi, 0.0, 0.0});
+      if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+        star_table.upsert_from_star(tmp);
+      }
+    }
+    star_table.rebuild_csr_partition(h.levels);
+
+    // Sub-cluster B (IR-dominated ActiveParticle sources offset by ~0.045 inside the same cluster
+    // near [0.195, 0.195, 0.225] on Rank 0 so joint-COM dipole offset would have been ~8% without
+    // C-1 per-band centers!):
+    for (int s = 0; s < 6; ++s) {
+      const Coord pos[3] = {Coord(0.195 + 0.001 * (s % 3)), Coord(0.195 + 0.001 * (s / 3)),
+                            Coord(0.225)};
+      const double lum_tot = 2.0e20;
+      const double ir_l = 0.9 * lum_tot / lconv;
+      const double lw_l = 0.1 * lum_tot / lconv;
+      const double klw = lw_l * h2_sig * inv_4pi;
+      const double khm = ir_l * ir_sig_fn(2.0) * inv_4pi;
+      const double kh2ii = ir_l * h2ii_sig_fn(2.0) * inv_4pi + lw_l * h2ii_sig_fn(12.8) * inv_4pi;
+      refs.push_back(MultiBandRef{{pos[0], pos[1], pos[2]}, klw, khm, kh2ii});
+
+      if (MyProcessorNumber == 0) {
+        auto *rs = new RadiationSourceEntry();
+        rs->PreviousSource = GlobalRadiationSources;
+        rs->NextSource = GlobalRadiationSources->NextSource;
+        if (GlobalRadiationSources->NextSource != nullptr) {
+          GlobalRadiationSources->NextSource->PreviousSource = rs;
+        }
+        GlobalRadiationSources->NextSource = rs;
+        rs->SuperSource = nullptr;
+        rs->GridID = INT_UNDEFINED;
+        rs->GridLevel = INT_UNDEFINED;
+        rs->Type = Isotropic;
+        rs->Luminosity = static_cast<Real>(lum_tot);
+        rs->LWLuminosity = Real(0.0);
+        rs->CreationTime = Coord(0.1);
+        rs->LifeTime = Real(5.0);
+        rs->RampTime = Real(0.0);
+        rs->EnergyBins = 2;
+        rs->Energy = new Real[2]{Real(2.0), Real(12.8)};
+        rs->SED = new Real[2]{Real(0.9), Real(0.1)};
+        rs->Position = new Coord[3]{pos[0], pos[1], pos[2]};
+        rs->Orientation = nullptr;
+        rs->AddedEmissivity = false;
+        rs->IsActiveParticle = true;
+      }
     }
 
     grid *all_grids[4] = {h.root_entries[0]->GridData, h.root_entries[1]->GridData,
                           h.root_entries[2]->GridData, h.root_entries[3]->GridData};
-    auto &let = enzo::rt::DistributedSourceLET::instance();
     let.invalidate();
-    let.ensure_built(all_grids, 4, PhotonTime, Real(0.0), /*collective_exchange=*/true);
-    check(let.has_ir_or_h2ii(), "LET detected multi-band IR/H2II ActiveParticle source globally");
-    check(grid::AddH2DissociationBatch(all_grids, 4, 1) == SUCCESS,
-          "Multi-band IR+LW AddH2DissociationBatch succeeded");
+    let.ensure_built(all_grids, 4, PhotonTime, Real(0.25), /*collective_exchange=*/true);
+    check(let.has_ir_or_h2ii(), "LET detected mixed LW + IR/H2II cluster globally");
+    check(grid::AddH2DissociationBatch(all_grids, 4, 12) == SUCCESS,
+          "Mixed LW+IR cluster AddH2DissociationBatch at theta_LW = 0.25 succeeded");
 
-    for (int gi = 0; gi < 4; ++gi) {
-      grid *g = all_grids[gi];
-      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
+    double loc_err[3] = {0.0, 0.0, 0.0};
+    int loc_compressed_g3 = 0;
+    grid *g3 = all_grids[3];
+    if (g3->ReturnProcessorNumber() == MyProcessorNumber) {
+      std::vector<enzo::rt::LETSourceProxyPOD> g3_prx;
+      let.collect_for_grid(g3, g3_prx);
+      if (g3_prx.size() < 12) {
+        loc_compressed_g3 = 1;
       }
-      const int f_lw = g->FindBaryonFieldIndex(kdissH2I);
-      const int f_hm = g->FindBaryonFieldIndex(kphHM);
-      const int f_h2ii = g->FindBaryonFieldIndex(kdissH2II);
-      const int mid = g->GetIndex(g->GetGridStartIndex(0) + 2, g->GetGridStartIndex(1) + 2,
-                                  g->GetGridStartIndex(2) + 2);
-      check(g->AccessBaryonField(f_lw)[mid] > Real(0.0) &&
-                g->AccessBaryonField(f_hm)[mid] > Real(0.0) &&
-                g->AccessBaryonField(f_h2ii)[mid] > Real(0.0),
-            "Every rank's local grids received positive kdissH2I, kphHM, and kdissH2II");
+      g3->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *f_lw = g3->AccessBaryonField(g3->FindBaryonFieldIndex(kdissH2I));
+      const Real *f_hm = g3->AccessBaryonField(g3->FindBaryonFieldIndex(kphHM));
+      const Real *f_h2ii = g3->AccessBaryonField(g3->FindBaryonFieldIndex(kdissH2II));
+      for (int k = g3->GetGridStartIndex(2); k <= g3->GetGridEndIndex(2); ++k) {
+        const Coord cz = g3->GetCellLeftEdge(2, k) + Coord(0.5) * g3->GetCellWidth(2, k);
+        for (int j = g3->GetGridStartIndex(1); j <= g3->GetGridEndIndex(1); ++j) {
+          const Coord cy = g3->GetCellLeftEdge(1, j) + Coord(0.5) * g3->GetCellWidth(1, j);
+          for (int i = g3->GetGridStartIndex(0); i <= g3->GetGridEndIndex(0); ++i) {
+            const Coord cx = g3->GetCellLeftEdge(0, i) + Coord(0.5) * g3->GetCellWidth(0, i);
+            double exact_lw = 0.0, exact_hm = 0.0, exact_h2ii = 0.0;
+            for (const auto &rf : refs) {
+              double dx_p = std::abs(static_cast<double>(cx - rf.pos[0]));
+              dx_p = std::min(dx_p, 1.0 - dx_p);
+              double dy_p = std::abs(static_cast<double>(cy - rf.pos[1]));
+              dy_p = std::min(dy_p, 1.0 - dy_p);
+              double dz_p = std::abs(static_cast<double>(cz - rf.pos[2]));
+              dz_p = std::min(dz_p, 1.0 - dz_p);
+              const double r2 = std::max(dil_r2, dx_p * dx_p + dy_p * dy_p + dz_p * dz_p);
+              exact_lw += rf.kdr2_lw / r2;
+              exact_hm += rf.kdr2_hm / r2;
+              exact_h2ii += rf.kdr2_h2ii / r2;
+            }
+            const int idx = g3->GetIndex(i, j, k);
+            loc_err[0] = std::max(loc_err[0],
+                                  std::abs(static_cast<double>(f_lw[idx]) - exact_lw) / exact_lw);
+            loc_err[1] = std::max(loc_err[1],
+                                  std::abs(static_cast<double>(f_hm[idx]) - exact_hm) / exact_hm);
+            loc_err[2] = std::max(
+                loc_err[2], std::abs(static_cast<double>(f_h2ii[idx]) - exact_h2ii) / exact_h2ii);
+          }
+        }
+      }
     }
+    double glb_err[3] = {loc_err[0], loc_err[1], loc_err[2]};
+    int glb_compressed_g3 = loc_compressed_g3;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(loc_err, glb_err, 3, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+      MPI_Allreduce(&loc_compressed_g3, &glb_compressed_g3, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    check(glb_compressed_g3 == 1,
+          "C-1: mixed LW+IR cluster closed into multipole super-sources on distant Grid 3");
+    check(glb_err[0] < 0.01 && glb_err[1] < 0.01 && glb_err[2] < 0.01,
+          "C-1: per-band multipole COMs bound error < 1% across kdissH2I, kphHM, and kdissH2II");
 
     DeleteGlobalRadiationSources();
+    star_table.clear();
     let.invalidate();
     RadiativeTransferH2IIDiss = FALSE;
   }
@@ -613,16 +926,72 @@ void test_fld_root_emissivity_nbx_and_delta_impulses() {
         "PopulateRootEmissivityLW succeeded");
 
   grid *root0 = h.root_entries[0]->GridData;
+  double first_eta_sum = 0.0;
   if (root0->ReturnProcessorNumber() == MyProcessorNumber) {
     const int eta_f = root0->FindBaryonFieldIndex(Emissivity0);
     check(eta_f >= 0, "Root grid 0 has Emissivity0");
-    double eta_sum = 0.0;
     for (int c = 0; c < root0->GetGridSize(); ++c) {
-      eta_sum += static_cast<double>(root0->AccessBaryonField(eta_f)[c]);
+      first_eta_sum += static_cast<double>(root0->AccessBaryonField(eta_f)[c]);
     }
-    check(eta_sum > 0.0,
+    check(first_eta_sum > 0.0,
           "Cross-rank subgrid star deposited positive LW Emissivity0 onto Root Grid 0");
+    // Pre-fill Emissivity0 with stale sentinel 999.0 to verify I-4 zeroing on re-entry:
+    for (int c = 0; c < root0->GetGridSize(); ++c) {
+      root0->AccessBaryonField(eta_f)[c] = Real(999.0);
+    }
   }
+
+  // Insert a future ActiveParticle source (CreationTime > time_fld + dt_fld); I-4 must ignore it!
+  DeleteGlobalRadiationSources();
+  GlobalRadiationSources = new RadiationSourceEntry();
+  GlobalRadiationSources->NextSource = nullptr;
+  GlobalRadiationSources->PreviousSource = nullptr;
+  if (MyProcessorNumber == 0) {
+    auto *rs = new RadiationSourceEntry();
+    rs->PreviousSource = GlobalRadiationSources;
+    rs->NextSource = nullptr;
+    rs->SuperSource = nullptr;
+    rs->GridID = INT_UNDEFINED;
+    rs->GridLevel = INT_UNDEFINED;
+    rs->Type = Isotropic;
+    rs->Luminosity = Real(1.0e30);
+    rs->LWLuminosity = Real(0.0);
+    rs->CreationTime = time_fld + static_cast<Coord>(2.0 * dt_fld);
+    rs->LifeTime = Real(5.0);
+    rs->RampTime = Real(0.0);
+    rs->EnergyBins = 1;
+    rs->Energy = new Real[1]{Real(12.8)};
+    rs->SED = new Real[1]{Real(1.0)};
+    rs->Position = new Coord[3]{Coord(0.20), Coord(0.20), Coord(0.20)};
+    rs->Orientation = nullptr;
+    rs->AddedEmissivity = false;
+    rs->IsActiveParticle = true;
+    GlobalRadiationSources->NextSource = rs;
+  }
+
+  check(PopulateRootEmissivityLW(h.levels, time_fld, dt_fld) == SUCCESS,
+        "PopulateRootEmissivityLW second pass (pre-existing Emissivity0 + future AP) succeeded");
+  if (root0->ReturnProcessorNumber() == MyProcessorNumber) {
+    const int eta_f = root0->FindBaryonFieldIndex(Emissivity0);
+    double second_eta_sum = 0.0;
+    for (int c = 0; c < root0->GetGridSize(); ++c) {
+      second_eta_sum += static_cast<double>(root0->AccessBaryonField(eta_f)[c]);
+    }
+    check(std::abs(second_eta_sum - first_eta_sum) <= 1.0e-12 * first_eta_sum,
+          "I-4: PopulateRootEmissivityLW zeroed pre-existing Emissivity0 and filtered future AP");
+  }
+  DeleteGlobalRadiationSources();
+
+  // Insert a future-born star (birth_time = time_fld + 0.5 * dt_fld) to test I-3:
+  if (sub_g->ReturnProcessorNumber() == MyProcessorNumber) {
+    Star fut_st;
+    fut_st.LoadFromPODFields(sub_g, PINT(3002), PopIII, 1, 0, 0, s_pos, v0, v0, v0, Real(100.0),
+                             Real(100.0), Real(0), Real(0),
+                             static_cast<Real>(time_fld + Coord(0.5) * dt_fld), Real(2.0), Real(0),
+                             Real(0), Real(0), /*added_emiss=*/false, 0, nullptr, nullptr);
+    star_table.upsert_from_star(fut_st);
+  }
+  star_table.rebuild_csr_partition(h.levels);
 
   // Test delta-only FLDCorrectForImpulses on kdissH2I:
   PhotonTime = time_fld;
@@ -633,6 +1002,9 @@ void test_fld_root_emissivity_nbx_and_delta_impulses() {
     const int idx = star_table.find_index_by_id(PINT(3001));
     check(idx >= 0 && star_table.records()[static_cast<std::size_t>(idx)].added_emissivity != 0,
           "FLDCorrectForImpulses marked RankStarTable::added_emissivity = 1");
+    const int fidx = star_table.find_index_by_id(PINT(3002));
+    check(fidx >= 0 && star_table.records()[static_cast<std::size_t>(fidx)].added_emissivity == 0,
+          "I-3: future-born star 3002 left added_emissivity == 0 at time_fld");
   }
   double kdiss_after_first = 0.0;
   if (root0->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -656,6 +1028,25 @@ void test_fld_root_emissivity_nbx_and_delta_impulses() {
           "FLDCorrectForImpulses skipped already-emitted star on second call");
   }
 
+  // Advancing to time_fld + dt_fld must now emit star 3002 and mark added_emissivity == 1!
+  PhotonTime = time_fld + dt_fld;
+  check(FLDCorrectForImpulses(kdissH2I, h.levels, 0, time_fld + dt_fld, dt_fld) == SUCCESS,
+        "FLDCorrectForImpulses advanced window succeeded");
+  if (sub_g->ReturnProcessorNumber() == MyProcessorNumber) {
+    const int fidx = star_table.find_index_by_id(PINT(3002));
+    check(fidx >= 0 && star_table.records()[static_cast<std::size_t>(fidx)].added_emissivity != 0,
+          "I-3: future-born star 3002 emitted once FLDTime advanced past birth_time");
+  }
+  if (root0->ReturnProcessorNumber() == MyProcessorNumber) {
+    const int kdiss_f = root0->FindBaryonFieldIndex(kdissH2I);
+    double kdiss_after_third = 0.0;
+    for (int c = 0; c < root0->GetGridSize(); ++c) {
+      kdiss_after_third += static_cast<double>(root0->AccessBaryonField(kdiss_f)[c]);
+    }
+    check(kdiss_after_third > kdiss_after_first,
+          "I-3: star 3002 deposited positive impulse in subsequent FLD step");
+  }
+
   RadiativeTransferFLD = 0;
   star_table.clear();
   store.shutdown();
@@ -666,19 +1057,10 @@ void test_rank_active_particle_table_and_smartstar_lifecycle() {
   FourRootHierarchy h;
   h.build(/*with_subgrid=*/false, /*with_rt_fields=*/false);
 
-  static ActiveParticleType_info *s_smartstar_info = nullptr;
-  SmartStarSpin = static_cast<Real>(0.674351);
-  PopIIIInitialMassFunction = 0;
-  PopIIISupernovaRadius = static_cast<Real>(10.0);
-  if (s_smartstar_info == nullptr) {
-    char ss_name[] = "SmartStar";
-    EnableActiveParticleType(ss_name);
-    s_smartstar_info = EnabledActiveParticles[0];
-  } else {
-    EnabledActiveParticles[0] = s_smartstar_info;
-    EnabledActiveParticlesCount = 1;
-  }
-  const int ss_type_id = s_smartstar_info->GetEnabledParticleID();
+  auto &reg = test_ap_registry();
+  reg.ensure_enabled();
+  const int ss_type_id = reg.smartstar_id;
+  LevelCycleCount[0] = 42;
   MaximumRefinementLevel = 0;
   SmartStarFeedback = TRUE;
   SmartStarAccretion = SPHERICAL_BONDI_HOYLE_FORMALISM;
@@ -775,7 +1157,10 @@ void test_rank_active_particle_table_and_smartstar_lifecycle() {
   for (const auto &rec : store.pending_deleted_ledger()) {
     if (rec.id == PINT(7001) && rec.merged_into_id == PINT(7002) &&
         rec.reason ==
-            static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedSink)) {
+            static_cast<std::uint8_t>(enzo::particles::ParticleDeletionReason::kMergedSink) &&
+        rec.death_cycle == 42 && rec.particle_type == -(1000 + ss_type_id) &&
+        std::abs(static_cast<double>(rec.stellar_mass_msun) - 20.0) < 1.0e-3 &&
+        std::abs(static_cast<double>(rec.birth_time) - 0.20) < 1.0e-5) {
       found_graveyard_7001 = 1;
     }
   }
@@ -902,6 +1287,237 @@ void test_rank_active_particle_table_and_smartstar_lifecycle() {
   store.shutdown();
 }
 
+void test_galaxy_accreting_and_radiation_active_particles() {
+  FourRootHierarchy h;
+  h.build(/*with_subgrid=*/false, /*with_rt_fields=*/true);
+
+  auto &reg = test_ap_registry();
+  reg.ensure_enabled();
+  MaximumRefinementLevel = 0;
+  StarParticleTrueDeletion = TRUE;
+  LevelCycleCount[0] = 17;
+
+  auto &store = enzo::particles::RankParticleStore::instance();
+  auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
+  store.shutdown();
+  store.clear_deleted_ledger();
+  ap_table.clear();
+  store.initialize(3, 3);
+  store.ingest_hierarchy(h.levels, 0);
+
+  // 1. C-3: GalaxyParticle::GatherGlobalGalaxyParticles full attribute round-trip across ranks!
+  grid *g0 = h.root_entries[0]->GridData;
+  grid *g3 = h.root_entries[3]->GridData;
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    const FLOAT p[3] = {FLOAT(0.22), FLOAT(0.23), FLOAT(0.24)};
+    const Real v[3] = {Real(1.25), Real(-2.5), Real(3.75)};
+    auto *gp0 = GalaxyParticleTestAccess::Create(PINT(8101), reg.galaxy_id, 0, 0, 12.5, Real(0.125),
+                                                 Real(0.75), Real(0.02), Real(0.0625), 7, p, v);
+    g0->AddActiveParticle(gp0);
+    delete gp0;
+  }
+  if (g3->ReturnProcessorNumber() == MyProcessorNumber) {
+    const FLOAT p[3] = {FLOAT(0.72), FLOAT(0.73), FLOAT(0.74)};
+    const Real v[3] = {Real(-0.5), Real(1.5), Real(-2.0)};
+    auto *gp3 = GalaxyParticleTestAccess::Create(PINT(8102), reg.galaxy_id, 0, 3, 25.0, Real(0.375),
+                                                 Real(1.5), Real(0.04), Real(0.09375), 9, p, v);
+    g3->AddActiveParticle(gp3);
+    delete gp3;
+  }
+  NumberOfActiveParticles = 2;
+  enzo::particles::SyncRemoteGridParticleCounts(h.levels, 0);
+
+  ActiveParticleList<ActiveParticleType> gathered_gps;
+  ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(h.levels, reg.galaxy_id,
+                                                                 gathered_gps);
+  check(gathered_gps.size() == 2,
+        "C-3: GatherGlobalGalaxyParticles gathered both GalaxyParticles across all ranks");
+  if (gathered_gps.size() == 2) {
+    auto *a = static_cast<ActiveParticleType_GalaxyParticle *>(gathered_gps[0]);
+    auto *b = static_cast<ActiveParticleType_GalaxyParticle *>(gathered_gps[1]);
+    check(a->ReturnID() == PINT(8101) && b->ReturnID() == PINT(8102),
+          "C-3: GatherGlobalGalaxyParticles preserved sorted Identifier");
+    check(a->ReturnType() == reg.galaxy_id && b->ReturnType() == reg.galaxy_id,
+          "C-3: GatherGlobalGalaxyParticles preserved type");
+    check(std::abs(static_cast<double>(a->ReturnBirthTime()) - 0.125) < 1.0e-6 &&
+              std::abs(static_cast<double>(b->ReturnBirthTime()) - 0.375) < 1.0e-6 &&
+              std::abs(static_cast<double>(a->ReturnDynamicalTime()) - 0.75) < 1.0e-6 &&
+              std::abs(static_cast<double>(b->ReturnDynamicalTime()) - 1.5) < 1.0e-6 &&
+              std::abs(static_cast<double>(a->ReturnMetallicity()) - 0.02) < 1.0e-6 &&
+              std::abs(static_cast<double>(b->ReturnMetallicity()) - 0.04) < 1.0e-6,
+          "C-3: GatherGlobalGalaxyParticles preserved BirthTime, DynamicalTime, and Metallicity");
+    check(a->initialized == 7 && b->initialized == 9 &&
+              std::abs(static_cast<double>(a->Radius) - 0.0625) < 1.0e-6 &&
+              std::abs(static_cast<double>(b->Radius) - 0.09375) < 1.0e-6,
+          "C-3: GatherGlobalGalaxyParticles preserved Radius and initialized");
+    check(a->ReturnCurrentGrid() == g0 && b->ReturnCurrentGrid() == g3,
+          "C-3: GatherGlobalGalaxyParticles restored CurrentGrid pointers");
+  }
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    g0->DeleteActiveParticles();
+  }
+  if (g3->ReturnProcessorNumber() == MyProcessorNumber) {
+    g3->DeleteActiveParticles();
+  }
+
+  // 2. AccretingParticle cross-rank Double-FOF merge + multi-grid Gaussian accretion conservation:
+  const FLOAT dx = ActiveParticleType::FinestLevelCellWidth(&h.meta);
+  const double vcell = static_cast<double>(dx * dx * dx);
+  const double mconv_msun = vcell * GlobalMassUnits / enzo::phys::SolarMass;
+  grid *g1 = h.root_entries[1]->GridData;
+  const Real v_zero[3] = {Real(0), Real(0), Real(0)};
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    const FLOAT p1[3] = {FLOAT(0.49), FLOAT(0.25), FLOAT(0.50)};
+    auto *ap1 = AccretingParticleTestAccess::Create(PINT(8201), reg.accreting_id, 0, 0,
+                                                    15.0 / mconv_msun, Real(0.1), p1, v_zero);
+    g0->AddActiveParticle(ap1);
+    delete ap1;
+  }
+  if (g1->ReturnProcessorNumber() == MyProcessorNumber) {
+    const FLOAT p2[3] = {FLOAT(0.51), FLOAT(0.25), FLOAT(0.50)};
+    auto *ap2 = AccretingParticleTestAccess::Create(PINT(8202), reg.accreting_id, 0, 1,
+                                                    35.0 / mconv_msun, Real(0.2), p2, v_zero);
+    g1->AddActiveParticle(ap2);
+    delete ap2;
+  }
+  NumberOfActiveParticles = 2;
+  enzo::particles::SyncRemoteGridParticleCounts(h.levels, 0);
+
+  auto total_mass_accreting = [&]() -> double {
+    double loc_m = 0.0;
+    for (int gi = 0; gi < 4; ++gi) {
+      grid *g = h.root_entries[gi]->GridData;
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      for (int k = g->GetGridStartIndex(2); k <= g->GetGridEndIndex(2); ++k) {
+        for (int j = g->GetGridStartIndex(1); j <= g->GetGridEndIndex(1); ++j) {
+          for (int i = g->GetGridStartIndex(0); i <= g->GetGridEndIndex(0); ++i) {
+            loc_m +=
+                static_cast<double>(g->AccessBaryonField(0)[g->GetIndex(i, j, k)]) * mconv_msun;
+          }
+        }
+      }
+    }
+    ap_table.sync_from_hierarchy(h.levels);
+    for (ActiveParticleType *ap : ap_table.entries(reg.accreting_id)) {
+      if (ap != nullptr) {
+        loc_m += ap->ReturnMass() * mconv_msun;
+      }
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, &loc_m, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    return loc_m;
+  };
+
+  const double m_acc_before = total_mass_accreting();
+  HierarchyEntry *lvl0_arr[4] = {h.root_entries[0], h.root_entries[1], h.root_entries[2],
+                                 h.root_entries[3]};
+  int prev_cnt[1] = {0};
+  check(
+      ActiveParticleType_AccretingParticle::AfterEvolveLevel<ActiveParticleType_AccretingParticle>(
+          lvl0_arr, &h.meta, 4, h.levels, 0, prev_cnt, reg.accreting_id) == SUCCESS,
+      "AccretingParticle::AfterEvolveLevel (FOF merge + multi-grid accretion) succeeded");
+  const double m_acc_after = total_mass_accreting();
+  check(ap_table.global_count(h.levels, reg.accreting_id) == 1,
+        "AccretingParticle cross-rank Double-FOF merged 2 sinks into 1");
+  check(std::abs(m_acc_after - m_acc_before) <= kRelTolExact * m_acc_before,
+        "AccretingParticle multi-grid accretion conserved total gas + sink mass");
+  for (int gi = 0; gi < 4; ++gi) {
+    if (h.root_entries[gi]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      h.root_entries[gi]->GridData->DeleteActiveParticles();
+    }
+  }
+
+#ifdef TRANSFER
+  // 3. RadiationParticle rank-local BeforeEvolveLevel -> DistributedSourceLET propagation:
+  ComovingCoordinates = TRUE;
+  ComovingBoxSize = Real(1.0);
+  OmegaMatterNow = Real(0.3);
+  OmegaLambdaNow = Real(0.7);
+  OmegaRadiationNow = Real(0.0);
+  HubbleConstantNow = Real(0.7);
+  MaxExpansionRate = Real(0.01);
+  InitialRedshift = Real(9.0);
+  FinalRedshift = Real(0.0);
+  CosmologyTableNumberOfBins = 1000;
+  CosmologyTableLogaInitial = Real(-6.0);
+  CosmologyTableLogaFinal = Real(0.0);
+  CosmologyTableLogtIndex = 0;
+  delete[] CosmologyTableLoga;
+  delete[] CosmologyTableLogt;
+  CosmologyTableLoga = nullptr;
+  CosmologyTableLogt = nullptr;
+  check(InitializeCosmologyTable() == SUCCESS, "InitializeCosmologyTable succeeded");
+  check(CosmologyComputeTimeFromRedshift(InitialRedshift, &InitialTimeInCodeUnits) == SUCCESS,
+        "CosmologyComputeTimeFromRedshift succeeded");
+  for (int gi = 0; gi < 4; ++gi) {
+    h.root_entries[gi]->GridData->SetTime(InitialTimeInCodeUnits);
+  }
+
+  DeleteGlobalRadiationSources();
+  GlobalRadiationSources = new RadiationSourceEntry();
+  GlobalRadiationSources->NextSource = nullptr;
+  GlobalRadiationSources->PreviousSource = nullptr;
+  NumberOfRadiationParticles = 1;
+  RadiativeTransfer = TRUE;
+  RadiativeTransferOpticallyThinH2 = TRUE;
+  RadiativeTransferPeriodicBoundary = TRUE;
+  RadiativeTransferH2IIDiss = TRUE;
+  PhotonTime = InitialTimeInCodeUnits;
+
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    const FLOAT rp_pos[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    auto *rp = RadiationParticleTestAccess::Create(
+        PINT(8301), reg.radiation_id, 0, 0, static_cast<Real>(InitialTimeInCodeUnits), rp_pos);
+    g0->AddActiveParticle(rp);
+    delete rp;
+  }
+  NumberOfActiveParticles = 1;
+  enzo::particles::SyncRemoteGridParticleCounts(h.levels, 0);
+
+  check(
+      ActiveParticleType_RadiationParticle::BeforeEvolveLevel<ActiveParticleType_RadiationParticle>(
+          lvl0_arr, &h.meta, 4, h.levels, 0,
+          /*CallEvolvePhotons=*/true, prev_cnt, reg.radiation_id) == SUCCESS,
+      "RadiationParticle::BeforeEvolveLevel succeeded");
+
+  int loc_rad_src = 0;
+  for (RadiationSourceEntry *rs = GlobalRadiationSources->NextSource; rs != nullptr;
+       rs = rs->NextSource) {
+    if (rs->IsActiveParticle) {
+      ++loc_rad_src;
+    }
+  }
+  check(loc_rad_src == ((g0->ReturnProcessorNumber() == MyProcessorNumber) ? 1 : 0),
+        "RadiationParticle::BeforeEvolveLevel emitted strictly rank-local GlobalRadiationSource");
+
+  grid *all_grids[4] = {h.root_entries[0]->GridData, h.root_entries[1]->GridData,
+                        h.root_entries[2]->GridData, h.root_entries[3]->GridData};
+  auto &let = enzo::rt::DistributedSourceLET::instance();
+  let.invalidate();
+  let.ensure_built(all_grids, 4, PhotonTime, Real(0.25), /*collective_exchange=*/true);
+  check(let.global_source_count() == 1 && let.has_ir_or_h2ii(),
+        "DistributedSourceLET discovered rank-local RadiationParticle source globally");
+  if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+    g0->DeleteActiveParticles();
+  }
+  DeleteGlobalRadiationSources();
+  let.invalidate();
+  RadiativeTransferH2IIDiss = FALSE;
+  ComovingCoordinates = FALSE;
+  InitialTimeInCodeUnits = Coord(0.0);
+#endif
+
+  store.clear_deleted_ledger();
+  ap_table.clear();
+  store.shutdown();
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -921,6 +1537,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_fld_root_emissivity_nbx_and_delta_impulses();
 #endif
   test_rank_active_particle_table_and_smartstar_lifecycle();
+  test_galaxy_accreting_and_radiation_active_particles();
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
   enzo::particles::RankActiveParticleTable::instance().clear();

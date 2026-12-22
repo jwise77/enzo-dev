@@ -123,6 +123,14 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
         tot += cnts[static_cast<std::size_t>(r)];
       }
       if (tot <= 1) {
+        if (ReassignSuperSources(LevelArray) == FAIL) {
+          ENZO_FAIL("Error in ReassignSuperSources.\n");
+        }
+        if (OldSourceClusteringTree != NULL) {
+          DeleteSourceClusteringTree(OldSourceClusteringTree);
+        }
+        OldSourceClusteringTree = SourceClusteringTree;
+        SourceClusteringTree = NULL;
         return SUCCESS;
       }
       all_wires.resize(static_cast<std::size_t>(tot));
@@ -133,6 +141,14 @@ int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
 #endif
     {
       if (local_wires.size() <= 1) {
+        if (ReassignSuperSources(LevelArray) == FAIL) {
+          ENZO_FAIL("Error in ReassignSuperSources.\n");
+        }
+        if (OldSourceClusteringTree != NULL) {
+          DeleteSourceClusteringTree(OldSourceClusteringTree);
+        }
+        OldSourceClusteringTree = SourceClusteringTree;
+        SourceClusteringTree = NULL;
         return SUCCESS;
       }
       all_wires.swap(local_wires);

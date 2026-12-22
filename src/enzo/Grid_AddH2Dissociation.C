@@ -20,7 +20,8 @@
 #include "CosmologyParameters.h"
 
 int grid::AddH2Dissociation(int NumberOfSources) {
-  if (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10) {
+  if (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10 &&
+      SourceClusteringTree != NULL) {
     this->AddH2DissociationFromTree();
   } else {
     this->AddH2DissociationFromSources();

@@ -127,6 +127,10 @@ Coord wrap_coord_into_domain(Coord x, int dim) noexcept {
   return out;
 }
 
+inline std::int32_t encode_deleted_ap_particle_type(int enabled_type_id) noexcept {
+  return -static_cast<std::int32_t>(1000 + std::max(0, enabled_type_id));
+}
+
 double compute_grid_code_mass_to_msun(grid *g) {
   if (g == nullptr) {
     return 1.0;
@@ -624,6 +628,7 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
   }
 
 #ifdef USE_MPI
+  std::unordered_set<grid *> touched_dst_grids;
   enzo::mpi::SparseExchangeNBX<char>(
       peer_sends, enzo::mpi::Tag::kShareActiveParticlesNbx, MPI_COMM_WORLD,
       [&](int /*src_rank*/, const char *bytes, std::size_t nbytes) {
@@ -639,10 +644,15 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
                                     ActiveParticleList<ActiveParticleType> one(1);
                                     one.copy_and_insert(*ap);
                                     dst_g->AddActiveParticles(one, 0, 1);
+                                    touched_dst_grids.insert(dst_g);
                                   }
                                 }
                               });
       });
+  for (grid *dg : touched_dst_grids) {
+    dg->CorrectActiveParticleCounts();
+    dg->ReallocateActiveParticleAcceleration();
+  }
 #endif
 
   ++epoch_;
@@ -656,20 +666,29 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
     return SUCCESS;
   }
 
-  std::vector<grid *> lvl_grids;
-  for (LevelHierarchyEntry *cur = LevelArray[level]; cur != nullptr; cur = cur->NextGridThisLevel) {
-    if (cur->GridData != nullptr) {
-      lvl_grids.push_back(cur->GridData);
+  std::vector<std::vector<grid *>> grids_by_lvl(static_cast<std::size_t>(level + 1));
+  for (int l = 0; l <= level; ++l) {
+    for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+      if (cur->GridData != nullptr) {
+        grids_by_lvl[static_cast<std::size_t>(l)].push_back(cur->GridData);
+      }
     }
   }
+  const auto &lvl_grids = grids_by_lvl[static_cast<std::size_t>(level)];
   const int ngrids = static_cast<int>(lvl_grids.size());
   if (ngrids <= 0) {
     return SUCCESS;
   }
   const int ndim = std::clamp(lvl_grids[0]->GetGridRank(), 1, 3);
 
+  struct LocalRelocMove {
+    int dst_lvl;
+    int dst_gi;
+    ActiveParticleType *ap;
+  };
   std::map<int, std::vector<char>> peer_sends;
-  std::vector<std::pair<int, ActiveParticleType *>> local_moves;
+  std::vector<LocalRelocMove> local_moves;
+  int loc_min_touched_lvl = level;
 
   for (int gi = 0; gi < ngrids; ++gi) {
     grid *g = lvl_grids[static_cast<std::size_t>(gi)];
@@ -690,29 +709,51 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
       for (int d = 0; d < ndim; ++d) {
         wpos[d] = wrap_coord_into_domain(p[d], d);
       }
-      ap->SetPosition(wpos);
       if (g->PointInGrid(wpos)) {
+        ap->SetPosition(wpos);
         continue;
       }
 
+      int dst_lvl = -1;
       int dst_gi = -1;
-      for (int cand = 0; cand < ngrids; ++cand) {
-        if (lvl_grids[static_cast<std::size_t>(cand)]->PointInGrid(wpos)) {
-          dst_gi = cand;
-          break;
+      for (int cl = level; cl >= 0 && dst_gi < 0; --cl) {
+        const auto &cvec = grids_by_lvl[static_cast<std::size_t>(cl)];
+        for (int cand = 0; cand < static_cast<int>(cvec.size()); ++cand) {
+          if (cvec[static_cast<std::size_t>(cand)]->PointInGrid(wpos)) {
+            dst_lvl = cl;
+            dst_gi = cand;
+            break;
+          }
         }
       }
-      if (dst_gi < 0) {
-        continue;
+      if (dst_gi < 0 || dst_lvl < 0) {
+        ENZO_VFAIL(
+            "RankActiveParticleTable::relocate_moved_on_level: active particle ID {} "
+            "position ({}, {}, {}) lies outside all root grids.\n",
+            ap->ReturnID(), static_cast<double>(wpos[0]), static_cast<double>(wpos[1]),
+            static_cast<double>(wpos[2]));
       }
 
-      grid *dst_g = lvl_grids[static_cast<std::size_t>(dst_gi)];
+      ActiveParticleType *moved_ap = ap->clone();
+      moved_ap->SetPosition(wpos);
+      if (dst_lvl < level && RefineBy > 1) {
+        const double scale = 1.0 / std::pow(static_cast<double>(RefineBy),
+                                            static_cast<double>(ndim * (level - dst_lvl)));
+        moved_ap->AdjustMassByFactor(scale);
+      }
+      moved_ap->SetLevel(dst_lvl);
+      loc_min_touched_lvl = std::min(loc_min_touched_lvl, dst_lvl);
+
+      grid *dst_g =
+          grids_by_lvl[static_cast<std::size_t>(dst_lvl)][static_cast<std::size_t>(dst_gi)];
       const int dst_proc = dst_g->ReturnProcessorNumber();
       if (dst_proc == MyProcessorNumber) {
-        local_moves.emplace_back(dst_gi, ap->clone());
+        local_moves.push_back(LocalRelocMove{dst_lvl, dst_gi, moved_ap});
       } else {
-        append_serialized_ap(ap->GetEnabledParticleID(), static_cast<std::int32_t>(dst_gi), level,
-                             ap->ReturnID(), ap, peer_sends[dst_proc]);
+        append_serialized_ap(moved_ap->GetEnabledParticleID(), static_cast<std::int32_t>(dst_gi),
+                             static_cast<std::int32_t>(dst_lvl), moved_ap->ReturnID(), moved_ap,
+                             peer_sends[dst_proc]);
+        delete moved_ap;
       }
       ap_list.mark_for_deletion(i);
       removed_any = true;
@@ -724,39 +765,47 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
     }
   }
 
+  std::unordered_set<grid *> touched_dst_grids;
   for (auto &mv : local_moves) {
-    grid *dst_g = lvl_grids[static_cast<std::size_t>(mv.first)];
-    mv.second->AssignCurrentGrid(dst_g);
-    mv.second->SetLevel(level);
-    mv.second->SetGridID(dst_g->GetGridID());
+    grid *dst_g =
+        grids_by_lvl[static_cast<std::size_t>(mv.dst_lvl)][static_cast<std::size_t>(mv.dst_gi)];
+    mv.ap->AssignCurrentGrid(dst_g);
+    mv.ap->SetLevel(mv.dst_lvl);
+    mv.ap->SetGridID(dst_g->GetGridID());
     ActiveParticleList<ActiveParticleType> one(1);
-    one.copy_and_insert(*mv.second);
+    one.copy_and_insert(*mv.ap);
     dst_g->AddActiveParticles(one, 0, 1);
-    dst_g->ReallocateActiveParticleAcceleration();
-    delete mv.second;
+    touched_dst_grids.insert(dst_g);
+    delete mv.ap;
   }
 
+  int glb_min_touched_lvl = loc_min_touched_lvl;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    int loc_send = peer_sends.empty() ? 0 : 1;
-    int glb_send = loc_send;
-    MPI_Allreduce(&loc_send, &glb_send, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-    if (glb_send != 0) {
+    int loc_meta[2] = {peer_sends.empty() ? 0 : 1, -loc_min_touched_lvl};
+    int glb_meta[2] = {loc_meta[0], loc_meta[1]};
+    MPI_Allreduce(loc_meta, glb_meta, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    glb_min_touched_lvl = -glb_meta[1];
+    if (glb_meta[0] != 0) {
       enzo::mpi::SparseExchangeNBX<char>(
           peer_sends, enzo::mpi::Tag::kActiveParticleMergeMigrateNbx, MPI_COMM_WORLD,
           [&](int /*src_rank*/, const char *bytes, std::size_t nbytes) {
             unpack_ap_wire_stream(
                 bytes, nbytes, [&](const WireFrameHeaderPOD &hdr, ActiveParticleType *ap) {
-                  if (hdr.dst_index >= 0 && hdr.dst_index < ngrids) {
-                    grid *dst_g = lvl_grids[static_cast<std::size_t>(hdr.dst_index)];
-                    if (dst_g->ReturnProcessorNumber() == MyProcessorNumber) {
-                      ap->AssignCurrentGrid(dst_g);
-                      ap->SetLevel(level);
-                      ap->SetGridID(dst_g->GetGridID());
-                      ActiveParticleList<ActiveParticleType> one(1);
-                      one.copy_and_insert(*ap);
-                      dst_g->AddActiveParticles(one, 0, 1);
-                      dst_g->ReallocateActiveParticleAcceleration();
+                  const int dl = hdr.aux_int;
+                  if (dl >= 0 && dl <= level) {
+                    const auto &cvec = grids_by_lvl[static_cast<std::size_t>(dl)];
+                    if (hdr.dst_index >= 0 && hdr.dst_index < static_cast<int>(cvec.size())) {
+                      grid *dst_g = cvec[static_cast<std::size_t>(hdr.dst_index)];
+                      if (dst_g->ReturnProcessorNumber() == MyProcessorNumber) {
+                        ap->AssignCurrentGrid(dst_g);
+                        ap->SetLevel(dl);
+                        ap->SetGridID(dst_g->GetGridID());
+                        ActiveParticleList<ActiveParticleType> one(1);
+                        one.copy_and_insert(*ap);
+                        dst_g->AddActiveParticles(one, 0, 1);
+                        touched_dst_grids.insert(dst_g);
+                      }
                     }
                   }
                 });
@@ -765,9 +814,16 @@ int RankActiveParticleTable::relocate_moved_on_level(LevelHierarchyEntry *LevelA
   }
 #endif
 
+  for (grid *dg : touched_dst_grids) {
+    dg->CorrectActiveParticleCounts();
+    dg->ReallocateActiveParticleAcceleration();
+  }
+
   ++epoch_;
-  SyncRemoteGridParticleCounts(LevelArray, level);
-  return sync_from_hierarchy(LevelArray, level);
+  for (int sl = std::max(0, glb_min_touched_lvl); sl <= level; ++sl) {
+    SyncRemoteGridParticleCounts(LevelArray, sl);
+  }
+  return sync_from_hierarchy(LevelArray, (glb_min_touched_lvl < level) ? -1 : level);
 }
 
 int RankActiveParticleTable::apply_removals_collective(
@@ -824,8 +880,9 @@ int RankActiveParticleTable::apply_removals_collective(
           (act.death_time > static_cast<Coord>(0)) ? act.death_time : cg->ReturnTime();
       ledger.lifetime = ap->ReturnDynamicalTime();
       ledger.metallicity = ap->ReturnMetallicity();
-      ledger.particle_type = act.enabled_type_id;
+      ledger.particle_type = encode_deleted_ap_particle_type(act.enabled_type_id);
       ledger.death_level = ap->ReturnLevel();
+      ledger.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
       ledger.reason = static_cast<std::uint8_t>(act.reason);
       store.record_deleted_particle(ledger);
     }
@@ -844,7 +901,8 @@ int RankActiveParticleTable::apply_removals_collective(
   std::int64_t global_deleted_cnt = local_deleted_cnt;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_deleted_cnt, &global_deleted_cnt, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_deleted_cnt, &global_deleted_cnt, 1, enzo::mpi_type<std::int64_t>(),
+                  MPI_SUM, MPI_COMM_WORLD);
   }
 #endif
   if (global_deleted_cnt > 0) {
@@ -1107,14 +1165,39 @@ int RankActiveParticleTable::run_single_fof_pass(
   struct WinnerIdSwapPOD {
     PINT orig_winner_id;
     PINT final_survivor_id;
+    Coord orig_pos[3];
+    Real orig_vel[3];
+    Real orig_code_mass;
+    Real orig_mass_msun;
+    Coord orig_birth_time;
+    Real orig_lifetime;
+    Real orig_metallicity;
+    std::int32_t orig_level;
+    std::int32_t pad32;
   };
   std::vector<WinnerIdSwapPOD> local_id_swaps;
   Coord dom_w[3] = {DomainRightEdge[0] - DomainLeftEdge[0], DomainRightEdge[1] - DomainLeftEdge[1],
                     DomainRightEdge[2] - DomainLeftEdge[2]};
   for (auto &kv : winner_losers) {
-    ActiveParticleType *winner_ap = find_by_id(kv.first);
+    int w_lgi = -1;
+    ActiveParticleType *winner_ap = find_by_id(kv.first, nullptr, &w_lgi);
     auto &losers_vec = kv.second;
     if (winner_ap != nullptr && !losers_vec.empty()) {
+      grid *w_grid = local_grid(w_lgi);
+      const double w_mconv = compute_grid_code_mass_to_msun(w_grid);
+      WinnerIdSwapPOD pre_w{};
+      pre_w.orig_winner_id = kv.first;
+      for (int d = 0; d < 3; ++d) {
+        pre_w.orig_pos[d] = winner_ap->ReturnPosition()[d];
+        pre_w.orig_vel[d] = winner_ap->ReturnVelocity()[d];
+      }
+      pre_w.orig_code_mass = static_cast<Real>(winner_ap->ReturnMass());
+      pre_w.orig_mass_msun = static_cast<Real>(static_cast<double>(pre_w.orig_code_mass) * w_mconv);
+      pre_w.orig_birth_time = static_cast<Coord>(winner_ap->ReturnBirthTime());
+      pre_w.orig_lifetime = winner_ap->ReturnDynamicalTime();
+      pre_w.orig_metallicity = winner_ap->ReturnMetallicity();
+      pre_w.orig_level = winner_ap->ReturnLevel();
+
       std::sort(losers_vec.begin(), losers_vec.end(),
                 [](ActiveParticleType *a, ActiveParticleType *b) {
                   return a->ReturnID() < b->ReturnID();
@@ -1142,7 +1225,8 @@ int RankActiveParticleTable::run_single_fof_pass(
       }
       winner_ap->SetPosition(wpos);
       if (winner_ap->ReturnID() != kv.first) {
-        local_id_swaps.push_back(WinnerIdSwapPOD{kv.first, winner_ap->ReturnID()});
+        pre_w.final_survivor_id = winner_ap->ReturnID();
+        local_id_swaps.push_back(pre_w);
       }
     }
     for (ActiveParticleType *l_ap : losers_vec) {
@@ -1150,9 +1234,9 @@ int RankActiveParticleTable::run_single_fof_pass(
     }
   }
 
-  std::unordered_map<PINT, PINT> swapped_winner_map;
+  std::unordered_map<PINT, WinnerIdSwapPOD> swapped_winner_map;
   for (const auto &sw : local_id_swaps) {
-    swapped_winner_map[sw.orig_winner_id] = sw.final_survivor_id;
+    swapped_winner_map[sw.orig_winner_id] = sw;
   }
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
@@ -1172,7 +1256,7 @@ int RankActiveParticleTable::run_single_fof_pass(
       MPI_Allgatherv(loc_sw > 0 ? local_id_swaps.data() : nullptr, loc_sw, sw_dt, all_sw.data(),
                      cnts.data(), disp.data(), sw_dt, MPI_COMM_WORLD);
       for (const auto &sw : all_sw) {
-        swapped_winner_map[sw.orig_winner_id] = sw.final_survivor_id;
+        swapped_winner_map[sw.orig_winner_id] = sw;
       }
     }
   }
@@ -1198,33 +1282,49 @@ int RankActiveParticleTable::run_single_fof_pass(
 
     PINT final_survivor_id = lo.winner_id;
     PINT logged_deleted_id = lo.loser_id;
+    const WinnerIdSwapPOD *retired_winner_snap = nullptr;
     const auto sw_it = swapped_winner_map.find(lo.winner_id);
     if (sw_it != swapped_winner_map.end()) {
-      final_survivor_id = sw_it->second;
+      final_survivor_id = sw_it->second.final_survivor_id;
       if (lo.loser_id == final_survivor_id) {
-        // Winner adopted this loser's older ID, so the discarded ID is lo.winner_id!
+        // Winner adopted this loser's older ID, so the discarded particle/ID is lo.winner_id!
         logged_deleted_id = lo.winner_id;
+        retired_winner_snap = &sw_it->second;
       }
     }
 
     if (StarParticleTrueDeletion != FALSE) {
-      const double mass_conv = compute_grid_code_mass_to_msun(cg);
-      const Real code_m = static_cast<Real>(orig_loser->ReturnMass());
       DeletedParticleRecordPOD ledger{};
       ledger.id = logged_deleted_id;
       ledger.merged_into_id = final_survivor_id;
-      for (int d = 0; d < 3; ++d) {
-        ledger.pos[d] = orig_loser->ReturnPosition()[d];
-        ledger.vel[d] = orig_loser->ReturnVelocity()[d];
+      if (retired_winner_snap != nullptr) {
+        for (int d = 0; d < 3; ++d) {
+          ledger.pos[d] = retired_winner_snap->orig_pos[d];
+          ledger.vel[d] = retired_winner_snap->orig_vel[d];
+        }
+        ledger.particle_mass = retired_winner_snap->orig_code_mass;
+        ledger.stellar_mass_msun = retired_winner_snap->orig_mass_msun;
+        ledger.birth_time = retired_winner_snap->orig_birth_time;
+        ledger.lifetime = retired_winner_snap->orig_lifetime;
+        ledger.metallicity = retired_winner_snap->orig_metallicity;
+        ledger.death_level = retired_winner_snap->orig_level;
+      } else {
+        const double mass_conv = compute_grid_code_mass_to_msun(cg);
+        const Real code_m = static_cast<Real>(orig_loser->ReturnMass());
+        for (int d = 0; d < 3; ++d) {
+          ledger.pos[d] = orig_loser->ReturnPosition()[d];
+          ledger.vel[d] = orig_loser->ReturnVelocity()[d];
+        }
+        ledger.particle_mass = code_m;
+        ledger.stellar_mass_msun = static_cast<Real>(static_cast<double>(code_m) * mass_conv);
+        ledger.birth_time = static_cast<Coord>(orig_loser->ReturnBirthTime());
+        ledger.lifetime = orig_loser->ReturnDynamicalTime();
+        ledger.metallicity = orig_loser->ReturnMetallicity();
+        ledger.death_level = orig_loser->ReturnLevel();
       }
-      ledger.particle_mass = code_m;
-      ledger.stellar_mass_msun = static_cast<Real>(static_cast<double>(code_m) * mass_conv);
-      ledger.birth_time = static_cast<Coord>(orig_loser->ReturnBirthTime());
       ledger.death_time = time_now;
-      ledger.lifetime = orig_loser->ReturnDynamicalTime();
-      ledger.metallicity = orig_loser->ReturnMetallicity();
-      ledger.particle_type = enabled_type_id;
-      ledger.death_level = orig_loser->ReturnLevel();
+      ledger.death_cycle = static_cast<std::int32_t>(LevelCycleCount[0]);
+      ledger.particle_type = encode_deleted_ap_particle_type(enabled_type_id);
       ledger.reason = static_cast<std::uint8_t>(ParticleDeletionReason::kMergedSink);
       store.record_deleted_particle(ledger);
     }
@@ -1248,7 +1348,8 @@ int RankActiveParticleTable::run_single_fof_pass(
   std::int64_t global_deleted_cnt = local_deleted_cnt;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_deleted_cnt, &global_deleted_cnt, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(&local_deleted_cnt, &global_deleted_cnt, 1, enzo::mpi_type<std::int64_t>(),
+                  MPI_SUM, MPI_COMM_WORLD);
   }
 #endif
   if (global_deleted_cnt > 0) {

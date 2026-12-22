@@ -23,6 +23,9 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 #include "phys_constants.h"
+#ifdef TRANSFER
+#include "rt/DistributedSourceLET.h"
+#endif
 
 /* character strings */
 
@@ -1048,12 +1051,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   NumberOfDeletedParticles = 0;
   NumberOfActiveParticles = 0;
 #ifdef TRANSFER
-  RadiativeTransferLWOpeningAngle = 0.25;
-  if (const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE")) {
-    if (env_lw[0] != '\0') {
-      RadiativeTransferLWOpeningAngle = static_cast<Real>(std::atof(env_lw));
-    }
-  }
+  RadiativeTransferLWOpeningAngle = enzo::rt::ResolveLWOpeningAngleFromEnv(static_cast<Real>(0.25));
 #endif
   StarParticleTrueDeletion = TRUE;
   if (const char *env_del = std::getenv("ENZO_STAR_TRUE_DELETION")) {

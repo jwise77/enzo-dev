@@ -25,8 +25,10 @@
 #ifndef ENZO_RT_DISTRIBUTED_SOURCE_LET_H_
 #define ENZO_RT_DISTRIBUTED_SOURCE_LET_H_
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 #include "EnzoTarget.h"
@@ -36,6 +38,19 @@ class grid;
 struct LevelHierarchyEntry;
 
 namespace enzo::rt {
+
+inline Real ResolveLWOpeningAngleFromEnv(Real fallback) noexcept {
+  const char *env_lw = std::getenv("ENZO_LW_OPENING_ANGLE");
+  if (env_lw == nullptr || env_lw[0] == '\0') {
+    return fallback;
+  }
+  char *endptr = nullptr;
+  const double parsed = std::strtod(env_lw, &endptr);
+  if (endptr == env_lw || !std::isfinite(parsed) || parsed < 0.0) {
+    return fallback;
+  }
+  return static_cast<Real>(parsed);
+}
 
 ENZO_BEGIN_DECLARE_TARGET
 
@@ -52,9 +67,12 @@ ENZO_END_DECLARE_TARGET
 
 struct LETLocalOctreeNode {
   Coord com[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_lw[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_hm[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_h2ii[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Coord box_center[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Coord box_half[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Real eff_size = static_cast<Real>(0);  // 4.5 * max_p ||x_p - com||_2 (0 for single point source)
+  Real eff_size = static_cast<Real>(0);  // 4.5 * max_{c,p} ||x_p - com_c||_2 (0 for 1 point source)
   double kdr2_lw = 0.0;
   double kdr2_hm = 0.0;
   double kdr2_h2ii = 0.0;
@@ -67,6 +85,9 @@ struct LETLocalOctreeNode {
 
 struct LETRemoteNode {
   Coord com[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_lw[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_hm[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord com_h2ii[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Real eff_size = static_cast<Real>(0);
   double kdr2_lw = 0.0;
   double kdr2_hm = 0.0;
@@ -100,12 +121,24 @@ class DistributedSourceLET {
   bool has_ir_or_h2ii() const noexcept { return global_has_ir_or_h2ii_; }
   Real active_opening_angle() const noexcept { return theta_lw_; }
 
+  // Allows low-rank MPI tests to directly exercise the >256-rank hierarchical
+  // `Topology::node_leader_comm()` summary gather/broadcast path.
+  void set_hierarchical_summary_min_ranks_for_testing(int min_ranks) noexcept {
+    hierarchical_summary_min_ranks_ = min_ranks;
+    clear();
+  }
+
   // Appends the Locally Essential proxies (local octree + remote multipole/point proxies)
   // for `target_grid` to `out_proxies` and returns the number of proxies appended.
   int collect_for_grid(grid *target_grid, std::vector<LETSourceProxyPOD> &out_proxies) const;
 
  private:
   DistributedSourceLET() = default;
+
+  struct TargetBox3D {
+    Coord lo[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+    Coord hi[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  };
 
   struct LocalPointLeaf {
     Coord pos[3];
@@ -131,6 +164,9 @@ class DistributedSourceLET {
   bool valid_ = false;
   int global_source_count_ = 0;
   bool global_has_ir_or_h2ii_ = false;
+  int hierarchical_summary_min_ranks_ = 257;
+  int cached_num_target_boxes_ = -1;
+  TargetBox3D cached_target_boxes_[4] = {};
 
   Coord dom_w_[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
   bool per_[3] = {false, false, false};

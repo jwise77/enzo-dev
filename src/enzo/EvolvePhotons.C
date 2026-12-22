@@ -609,8 +609,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     START_PERF();
     if (RadiativeTransferOpticallyThinH2 && !retain_lw_step) {
       enzo_omp::ScopedProfile prof_rt_lw(enzo_omp::PROF_RT_LW, level);
-      const bool use_cluster_tree =
-          (RadiativeTransferOpticallyThinSourceClustering == TRUE && NumberOfSources >= 10);
+      const bool use_cluster_tree = (RadiativeTransferOpticallyThinSourceClustering == TRUE &&
+                                     NumberOfSources >= 10 && SourceClusteringTree != NULL);
       if (ProblemType != 50 && !use_cluster_tree) {
         // Build DistributedSourceLET collectively across all MPI ranks before the grid loop
         // so empty ranks (n_nottop == 0) participate symmetrically and OpenMP grid threads

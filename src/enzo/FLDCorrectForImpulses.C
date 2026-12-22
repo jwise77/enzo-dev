@@ -111,7 +111,8 @@ int FLDCorrectForImpulses(int field, LevelHierarchyEntry *LevelArray[], [[maybe_
 
   for (int i = 0; i < nloc; ++i) {
     auto &rec = mut_recs[static_cast<std::size_t>(i)];
-    if (rec.added_emissivity != 0U || rec.birth_time < FLDTime - dtFLD) {
+    if (rec.added_emissivity != 0U || rec.birth_time < FLDTime - dtFLD ||
+        rec.birth_time >= FLDTime) {
       continue;
     }
     Star s;

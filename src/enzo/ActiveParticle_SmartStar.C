@@ -707,7 +707,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     aabb.ensure_built(LevelArray, ThisLevel, ThisLevel);
     const FLOAT GridWidth = DomainRightEdge[0] - DomainLeftEdge[0];
 
-    for (int pass = 0; pass < 4; ++pass) {
+    while (true) {
       std::vector<enzo::particles::RadialShellRequest> shell_reqs;
       std::vector<std::size_t> req_cand_idx;
       for (std::size_t ci = 0; ci < lowres_cands.size(); ++ci) {
@@ -717,6 +717,15 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         }
         const FLOAT r_start = static_cast<FLOAT>(cand.shell_base) * dx;
         if (r_start >= GridWidth) {
+          enzo::particles::ActiveParticleRemovalAction act{};
+          act.id = cand.ss->ReturnID();
+          act.merged_into_id = -1;
+          act.death_time = Time;
+          act.pre_death_mass_msun = Real(0);
+          act.pre_death_code_mass = Real(0);
+          act.enabled_type_id = SmartStarID;
+          act.reason = enzo::particles::ParticleDeletionReason::kExplicitRemoval;
+          removals.push_back(act);
           cand.resolved = true;
           continue;
         }
@@ -838,7 +847,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           src.max_level = ThisLevel;
           formation_sources.push_back(src);
           cand.resolved = true;
-        } else if (hit_stop || pass == 3) {
+        } else if (hit_stop) {
           enzo::particles::ActiveParticleRemovalAction act{};
           act.id = SS->ReturnID();
           act.merged_into_id = -1;
@@ -1480,8 +1489,8 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
         const double u_floor =
             static_cast<double>(kboltz * hii_region_temp / ((Gamma - Real(1.0)) * Real(0.6) * mh)) /
             (static_cast<double>(VelocityUnits) * static_cast<double>(VelocityUnits));
-        push_source(enzo::particles::DistributedSourceMode::kThermalFloor, fb_radius, 0.0, u_floor,
-                    0.0);
+        push_source(enzo::particles::DistributedSourceMode::kThermalOverwrite, fb_radius, 0.0,
+                    u_floor, 0.0);
       }
       continue;
     }

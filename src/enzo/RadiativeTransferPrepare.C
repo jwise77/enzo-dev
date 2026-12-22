@@ -20,6 +20,7 @@
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
+#include "particles/RankStarTable.h"
 
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                      Real dtLevelAbove, int level);
@@ -38,9 +39,11 @@ int RadiativeTransferPrepare(LevelHierarchyEntry *LevelArray[], int level, TopGr
   /* Only prepare if we're on the finest level and entering EvolvePhotons */
   if (GridTime + dt > PhotonTime && LevelArray[level + 1] == NULL) {
     RadiativeTransferComputeTimestep(LevelArray, MetaData, dtLevelAbove, level);
-    if (ProblemType != 50 &&
-        (G_TotalNumberOfStars > 0 || StarParticleCreation || StarParticleFeedback)) {
-      StarParticleRadTransfer(LevelArray, level);
+    if (ProblemType != 50) {
+      enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray);
+      if (G_TotalNumberOfStars > 0 || StarParticleCreation || StarParticleFeedback) {
+        StarParticleRadTransfer(LevelArray, level);
+      }
     }
   }
 

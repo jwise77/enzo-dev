@@ -222,7 +222,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
       (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
        mode == DistributedSourceMode::kStroemgren ||
        mode == DistributedSourceMode::kThermalSpecific ||
-       mode == DistributedSourceMode::kThermalFloor);
+       mode == DistributedSourceMode::kThermalOverwrite);
   const double reach_mult = use_outer_1p2 ? 1.2 : 1.0;
   const double max_r2 = (reach_mult * static_cast<double>(prx.radius)) *
                         (reach_mult * static_cast<double>(prx.radius));
@@ -417,7 +417,7 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     bslab[static_cast<std::int64_t>(gd.f_color_forbid) * fs + idx] =
         bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
   } else if (mode == DistributedSourceMode::kThermalSpecific ||
-             mode == DistributedSourceMode::kThermalFloor) {
+             mode == DistributedSourceMode::kThermalOverwrite) {
     const Real old_rho = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
     const Real vx = dse_load_field(bslab, fs, gd.f_vx, idx);
     const Real vy = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
@@ -430,7 +430,8 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
     const Real old_ge = enzo::eos::extract_internal_energy(te_old, ge_in, old_rho, vx, vy, vz, bx,
                                                            by, bz, use_dual, is_mhd, is_zeus);
     Real new_ge = old_ge;
-    if (mode == DistributedSourceMode::kThermalFloor) {
+    if (mode == DistributedSourceMode::kThermalOverwrite) {
+      // Matches legacy Grid_ApplySphericalFeedbackToGrid.C:143 HII thermal assignment parity.
       new_ge = static_cast<Real>(prx.ejecta_thermal_energy);
     } else {
       const Real r1 = static_cast<Real>(std::sqrt(static_cast<double>(r2_c))) / prx.radius;
@@ -1506,7 +1507,9 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
       const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
       std::vector<double> cell_req_drho(static_cast<std::size_t>(nclaims), 0.0);
       std::vector<int> active_lc;
+      std::vector<double> active_r2;
       active_lc.reserve(static_cast<std::size_t>(nclaims));
+      active_r2.reserve(static_cast<std::size_t>(nclaims));
 
       for (int k = box_lo[2]; k <= box_hi[2]; ++k) {
         const bool active_k = (ndim <= 2) || (k >= lf.start_index[2] && k <= lf.end_index[2]);
@@ -1533,9 +1536,8 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                 lf.left_edge[0] +
                 (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
 
-            std::vector<double> active_r2;
-            active_r2.reserve(static_cast<std::size_t>(nclaims));
             active_lc.clear();
+            active_r2.clear();
             for (int lc = 0; lc < nclaims; ++lc) {
               const auto &c = all_claims[static_cast<std::size_t>(
                   w.claim_indices[static_cast<std::size_t>(lc)])];
@@ -1877,7 +1879,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         (mode == DistributedSourceMode::kSupernova || mode == DistributedSourceMode::kMbhThermal ||
          mode == DistributedSourceMode::kStroemgren ||
          mode == DistributedSourceMode::kThermalSpecific ||
-         mode == DistributedSourceMode::kThermalFloor)
+         mode == DistributedSourceMode::kThermalOverwrite)
             ? (static_cast<Coord>(1.2) * static_cast<Coord>(src.radius))
             : static_cast<Coord>(src.radius);
     const int l0 = std::max(0, static_cast<int>(src.min_level));
@@ -1958,7 +1960,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                            mode == DistributedSourceMode::kMbhThermal ||
                            mode == DistributedSourceMode::kStroemgren ||
                            mode == DistributedSourceMode::kThermalSpecific ||
-                           mode == DistributedSourceMode::kThermalFloor)
+                           mode == DistributedSourceMode::kThermalOverwrite)
                               ? (static_cast<Coord>(1.2) * static_cast<Coord>(prx.radius))
                               : static_cast<Coord>(prx.radius);
       aabb.query_overlapping_grids(l, prx.pos, reach, /*include_ghost_reach=*/true, leaves_buf);
@@ -2012,7 +2014,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                              mode == DistributedSourceMode::kMbhThermal ||
                              mode == DistributedSourceMode::kStroemgren ||
                              mode == DistributedSourceMode::kThermalSpecific ||
-                             mode == DistributedSourceMode::kThermalFloor)
+                             mode == DistributedSourceMode::kThermalOverwrite)
                                 ? (static_cast<Coord>(1.2) * static_cast<Coord>(prx.radius))
                                 : static_cast<Coord>(prx.radius);
         int plo[3] = {0, 0, 0};

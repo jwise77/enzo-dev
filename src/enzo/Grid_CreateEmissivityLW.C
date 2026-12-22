@@ -20,6 +20,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <unordered_map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -44,7 +45,7 @@ namespace {
 struct FLDEmissivityDepositPOD {
   Coord pos[3];
   double eta_erg_s;
-  std::int32_t root_grid_ord;
+  std::int32_t global_grid_id;
   std::int32_t pad32;
 };
 
@@ -206,8 +207,14 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
   }
 
   std::vector<grid *> root_grids;
+  std::unordered_map<int, grid *> local_root_by_id;
   for (LevelHierarchyEntry *Temp = LevelArray[0]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
-    root_grids.push_back(Temp->GridData);
+    if (Temp->GridData != nullptr) {
+      root_grids.push_back(Temp->GridData);
+      if (Temp->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+        local_root_by_id[Temp->GridData->GetGridID()] = Temp->GridData;
+      }
+    }
   }
   const int nroot = static_cast<int>(root_grids.size());
 
@@ -221,6 +228,60 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       }
       // Allocate & zero Emissivity0 without double-depositing local stars before NBX scatter.
       rg->CreateEmissivityLW(TimeFLD, Real(0.0));
+    } else if (rg->ReturnProcessorNumber() == MyProcessorNumber) {
+      rg->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      Real *eta_buf = rg->AccessBaryonField(eta_prev);
+      const int sz = rg->GetGridSize();
+      for (int c = 0; c < sz; ++c) {
+        eta_buf[c] = Real(0.0);
+      }
+      if (ProblemType == 50 && GlobalRadiationSources != NULL) {
+        Real DensityU = 1, LengthU = 1, TempU = 1, TimeU = 1, VelU = 1;
+        GetUnits(&DensityU, &LengthU, &TempU, &TimeU, &VelU, rg->ReturnTime());
+        const double LConv = static_cast<double>(TimeU) / std::pow(static_cast<double>(LengthU), 3);
+        for (RadiationSourceEntry *RS = GlobalRadiationSources->NextSource; RS != NULL;
+             RS = RS->NextSource) {
+          if (RS->Position == NULL || rg->PointInGrid(RS->Position) == FALSE) {
+            continue;
+          }
+          if (RS->CreationTime >= TimeFLD + dtFLD || RS->CreationTime + RS->LifeTime <= TimeFLD) {
+            continue;
+          }
+          Real TimeFraction = Real(1.0);
+          if (dtFLD > Real(0.0)) {
+            const FLOAT t0 = enzo::max(RS->CreationTime, TimeFLD);
+            const FLOAT t1 =
+                enzo::min(RS->CreationTime + static_cast<Coord>(RS->LifeTime), TimeFLD + dtFLD);
+            TimeFraction = std::clamp(static_cast<Real>((t1 - t0) / dtFLD), Real(0.0), Real(1.0));
+          }
+          if (TimeFraction <= Real(0.0)) {
+            continue;
+          }
+          int lw_bin = -1;
+          for (int ebin = 0; ebin < RS->EnergyBins; ++ebin) {
+            if (RS->Energy != NULL && RS->Energy[ebin] >= 11.2 && RS->Energy[ebin] < 13.6) {
+              lw_bin = ebin;
+              break;
+            }
+          }
+          Real E_LW = Real(12.8);
+          double L_LW = 0.0;
+          if (lw_bin >= 0 && RS->SED != NULL) {
+            E_LW = RS->Energy[lw_bin];
+            L_LW = RS->Luminosity * RS->SED[lw_bin] / LConv;
+          } else if (RS->EnergyBins > 3 && RS->Energy != NULL && RS->SED != NULL) {
+            E_LW = RS->Energy[3];
+            L_LW = RS->Luminosity * RS->SED[3] / LConv;
+          } else {
+            L_LW = RS->LWLuminosity / LConv;
+          }
+          const double eta_p50 =
+              L_LW * static_cast<double>(E_LW) * erg_eV * static_cast<double>(TimeFraction);
+          if (eta_p50 > 0.0) {
+            deposit_eta_into_local_grid(rg, RS->Position, eta_p50);
+          }
+        }
+      }
     }
   }
   if (ProblemType == 50) {
@@ -284,7 +345,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
           dep.pos[1] = rec.pos[1];
           dep.pos[2] = rec.pos[2];
           dep.eta_erg_s = eta;
-          dep.root_grid_ord = ri;
+          dep.global_grid_id = rg->GetGridID();
           peer_sends[owner].push_back(dep);
         }
         break;
@@ -301,10 +362,14 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
       if (!RS->IsActiveParticle || RS->Position == NULL) {
         continue;
       }
-      Real TimeFraction = Real(1.0);
-      if (RS->CreationTime + RS->LifeTime < TimeFLD + dtFLD) {
-        TimeFraction = (RS->CreationTime + RS->LifeTime - TimeFLD) / dtFLD;
+      if (RS->CreationTime >= TimeFLD + dtFLD || RS->CreationTime + RS->LifeTime <= TimeFLD) {
+        continue;
       }
+      const FLOAT t0 = enzo::max(RS->CreationTime, TimeFLD);
+      const FLOAT t1 =
+          enzo::min(RS->CreationTime + static_cast<Coord>(RS->LifeTime), TimeFLD + dtFLD);
+      const Real TimeFraction =
+          std::clamp(static_cast<Real>((t1 - t0) / dtFLD), Real(0.0), Real(1.0));
       if (TimeFraction <= Real(0.0)) {
         continue;
       }
@@ -340,7 +405,7 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
             dep.pos[1] = RS->Position[1];
             dep.pos[2] = RS->Position[2];
             dep.eta_erg_s = eta;
-            dep.root_grid_ord = ri;
+            dep.global_grid_id = rg->GetGridID();
             peer_sends[owner].push_back(dep);
           }
           break;
@@ -355,10 +420,22 @@ int PopulateRootEmissivityLW(LevelHierarchyEntry *LevelArray[], FLOAT TimeFLD, R
         peer_sends, enzo::mpi::Tag::kFldEmissivityNbx, MPI_COMM_WORLD,
         [&](int /*src_rank*/, const FLDEmissivityDepositPOD *deps, std::size_t count) {
           for (std::size_t c = 0; c < count; ++c) {
-            const int ri = deps[c].root_grid_ord;
-            if (ri >= 0 && ri < nroot) {
-              deposit_eta_into_local_grid(root_grids[static_cast<std::size_t>(ri)], deps[c].pos,
-                                          deps[c].eta_erg_s);
+            grid *target = nullptr;
+            const auto it = local_root_by_id.find(deps[c].global_grid_id);
+            if (it != local_root_by_id.end() &&
+                it->second->PointInGrid(const_cast<Coord *>(deps[c].pos))) {
+              target = it->second;
+            } else {
+              for (grid *rg : root_grids) {
+                if (rg != nullptr && rg->ReturnProcessorNumber() == MyProcessorNumber &&
+                    rg->PointInGrid(const_cast<Coord *>(deps[c].pos))) {
+                  target = rg;
+                  break;
+                }
+              }
+            }
+            if (target != nullptr) {
+              deposit_eta_into_local_grid(target, deps[c].pos, deps[c].eta_erg_s);
             }
           }
         });

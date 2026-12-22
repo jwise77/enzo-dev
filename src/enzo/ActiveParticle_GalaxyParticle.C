@@ -192,94 +192,101 @@ int ActiveParticleType_GalaxyParticle::SetFlaggingField(LevelHierarchyEntry *Lev
 void ActiveParticleType_GalaxyParticle::GatherGlobalGalaxyParticles(
     LevelHierarchyEntry *LevelArray[], int GalaxyParticleID,
     ActiveParticleList<ActiveParticleType> &OutList) {
-  struct GalaxyParticleWirePOD {
-    Coord pos[3];
-    Real vel[3];
-    double mass;
-    Real radius;
-    Real birth_time;
-    Real dyn_time;
-    Real metallicity;
-    PINT id;
-    int level;
-    int grid_id;
-    int type;
-  };
   OutList.clear();
+  if (GalaxyParticleID < 0 || GalaxyParticleID >= EnabledActiveParticlesCount ||
+      EnabledActiveParticles[GalaxyParticleID] == nullptr) {
+    return;
+  }
+  ActiveParticleType_info *info = EnabledActiveParticles[GalaxyParticleID];
+
   auto &ap_table = enzo::particles::RankActiveParticleTable::instance();
   ap_table.sync_from_hierarchy(LevelArray);
   const auto &local_gps = ap_table.entries(GalaxyParticleID);
-  std::vector<GalaxyParticleWirePOD> loc_wire;
-  loc_wire.reserve(local_gps.size());
+
+  ActiveParticleList<ActiveParticleType> local_list(static_cast<int>(local_gps.size()));
   for (ActiveParticleType *base_ap : local_gps) {
-    if (base_ap == nullptr) {
-      continue;
+    if (base_ap != nullptr) {
+      local_list.copy_and_insert(*base_ap);
     }
-    auto *gp = static_cast<ActiveParticleType_GalaxyParticle *>(base_ap);
-    GalaxyParticleWirePOD w{};
-    const FLOAT *p = gp->ReturnPosition();
-    const Real *v = gp->ReturnVelocity();
-    for (int d = 0; d < 3; ++d) {
-      w.pos[d] = p[d];
-      w.vel[d] = v[d];
-    }
-    w.mass = gp->ReturnMass();
-    w.radius = gp->Radius;
-    w.birth_time = gp->ReturnBirthTime();
-    w.dyn_time = gp->ReturnDynamicalTime();
-    w.metallicity = gp->ReturnMetallicity();
-    w.id = gp->ReturnID();
-    w.level = gp->ReturnLevel();
-    w.grid_id = gp->ReturnGridID();
-    w.type = gp->ReturnType();
-    loc_wire.push_back(w);
   }
-  std::vector<GalaxyParticleWirePOD> glb_wire;
+  const int loc_cnt = local_list.size();
+  const int loc_bytes = (loc_cnt > 0) ? info->ReturnListBufferSize(local_list, loc_cnt) : 0;
+  std::vector<char> loc_buf(static_cast<std::size_t>(std::max(0, loc_bytes)));
+  if (loc_cnt > 0 && loc_bytes > 0) {
+    info->FillBuffer(local_list, loc_cnt, loc_buf.data());
+  }
+
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    const int loc_bytes = static_cast<int>(loc_wire.size() * sizeof(GalaxyParticleWirePOD));
     std::vector<int> rcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
-    MPI_Allgather(&loc_bytes, 1, MPI_INT, rcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> rbytes(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_cnt, 1, MPI_INT, rcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    MPI_Allgather(&loc_bytes, 1, MPI_INT, rbytes.data(), 1, MPI_INT, MPI_COMM_WORLD);
     std::vector<int> rdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
     int tot_bytes = 0;
+    int tot_cnt = 0;
     for (int r = 0; r < NumberOfProcessors; ++r) {
       rdispls[static_cast<std::size_t>(r)] = tot_bytes;
-      tot_bytes += rcounts[static_cast<std::size_t>(r)];
+      tot_bytes += rbytes[static_cast<std::size_t>(r)];
+      tot_cnt += rcounts[static_cast<std::size_t>(r)];
     }
-    const std::size_t tot_cnt = static_cast<std::size_t>(tot_bytes) / sizeof(GalaxyParticleWirePOD);
-    glb_wire.resize(tot_cnt);
-    MPI_Allgatherv(loc_wire.data(), loc_bytes, MPI_BYTE, glb_wire.data(), rcounts.data(),
-                   rdispls.data(), MPI_BYTE, MPI_COMM_WORLD);
-  } else
-#endif
-  {
-    glb_wire = std::move(loc_wire);
-  }
-  std::sort(
-      glb_wire.begin(), glb_wire.end(),
-      [](const GalaxyParticleWirePOD &a, const GalaxyParticleWirePOD &b) { return a.id < b.id; });
-  OutList.reserve(static_cast<int>(glb_wire.size()));
-  for (const auto &w : glb_wire) {
-    auto *gp = new ActiveParticleType_GalaxyParticle();
-    Coord p[3] = {w.pos[0], w.pos[1], w.pos[2]};
-    Real v[3] = {w.vel[0], w.vel[1], w.vel[2]};
-    gp->SetPosition(p);
-    gp->SetVelocity(v);
-    gp->AddMass(w.mass);
-    gp->Radius = w.radius;
-    gp->SetLevel(w.level);
-    gp->SetGridID(w.grid_id);
-    if (w.level >= 0 && w.level < MAX_DEPTH_OF_HIERARCHY) {
-      int gi = 0;
-      for (LevelHierarchyEntry *cur = LevelArray[w.level]; cur != nullptr;
-           cur = cur->NextGridThisLevel, ++gi) {
-        if (gi == w.grid_id || cur->GridData->GetGridID() == w.grid_id) {
-          gp->AssignCurrentGrid(cur->GridData);
-          break;
+    if (tot_cnt > 0 && tot_bytes > 0) {
+      std::vector<char> glb_buf(static_cast<std::size_t>(tot_bytes));
+      MPI_Allgatherv(loc_bytes > 0 ? loc_buf.data() : nullptr, loc_bytes, enzo::mpi_type<char>(),
+                     glb_buf.data(), rbytes.data(), rdispls.data(), enzo::mpi_type<char>(),
+                     MPI_COMM_WORLD);
+      OutList.reserve(tot_cnt);
+      for (int r = 0; r < NumberOfProcessors; ++r) {
+        if (rcounts[static_cast<std::size_t>(r)] > 0) {
+          info->UnpackBuffer(glb_buf.data() + rdispls[static_cast<std::size_t>(r)], 0, OutList,
+                             rcounts[static_cast<std::size_t>(r)]);
         }
       }
     }
-    OutList.insert(*gp);
+  } else
+#endif
+  {
+    if (loc_cnt > 0 && loc_bytes > 0) {
+      OutList.reserve(loc_cnt);
+      info->UnpackBuffer(loc_buf.data(), 0, OutList, loc_cnt);
+    }
+  }
+
+  for (int i = 0; i < OutList.size(); ++i) {
+    auto *gp = static_cast<ActiveParticleType_GalaxyParticle *>(OutList[i]);
+    if (gp == nullptr) {
+      continue;
+    }
+    gp->type = GalaxyParticleID;
+    const int lvl = gp->ReturnLevel();
+    const int gid = gp->ReturnGridID();
+    if (LevelArray != nullptr && lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY) {
+      grid *matched = nullptr;
+      if (gid >= 0) {
+        for (LevelHierarchyEntry *cur = LevelArray[lvl]; cur != nullptr;
+             cur = cur->NextGridThisLevel) {
+          if (cur->GridData != nullptr && cur->GridData->GetGridID() == gid) {
+            matched = cur->GridData;
+            break;
+          }
+        }
+      }
+      if (matched == nullptr) {
+        for (LevelHierarchyEntry *cur = LevelArray[lvl]; cur != nullptr;
+             cur = cur->NextGridThisLevel) {
+          if (cur->GridData != nullptr && cur->GridData->PointInGrid(gp->ReturnPosition())) {
+            matched = cur->GridData;
+            break;
+          }
+        }
+      }
+      if (matched != nullptr) {
+        gp->AssignCurrentGrid(matched);
+      }
+    }
+  }
+  if (OutList.size() > 1) {
+    OutList.sort_number(0, OutList.size());
   }
 }
 
