@@ -144,9 +144,7 @@ class NeighborhoodGraphPlan {
         valid_(std::exchange(other.valid_, false)),
         has_any_edge_(std::exchange(other.has_any_edge_, false)),
         built_epoch_(std::exchange(other.built_epoch_, 0)),
-        hit_count_(std::exchange(other.hit_count_, 0)),
-        all_fit_i32_known_(std::exchange(other.all_fit_i32_known_, false)),
-        all_fit_i32_(std::exchange(other.all_fit_i32_, true))
+        hit_count_(std::exchange(other.hit_count_, 0))
 #ifdef USE_MPI
         ,
         graph_comm_(std::exchange(other.graph_comm_, MPI_COMM_NULL)),
@@ -173,8 +171,6 @@ class NeighborhoodGraphPlan {
       has_any_edge_ = std::exchange(other.has_any_edge_, false);
       built_epoch_ = std::exchange(other.built_epoch_, 0);
       hit_count_ = std::exchange(other.hit_count_, 0);
-      all_fit_i32_known_ = std::exchange(other.all_fit_i32_known_, false);
-      all_fit_i32_ = std::exchange(other.all_fit_i32_, true);
 #ifdef USE_MPI
       graph_comm_ = std::exchange(other.graph_comm_, MPI_COMM_NULL);
       base_comm_ = std::exchange(other.base_comm_, MPI_COMM_NULL);
@@ -236,8 +232,6 @@ class NeighborhoodGraphPlan {
     has_any_edge_ = false;
     built_epoch_ = 0;
     hit_count_ = 0;
-    all_fit_i32_known_ = false;
-    all_fit_i32_ = true;
   }
 
   bool valid() const noexcept { return valid_; }
@@ -322,13 +316,7 @@ class NeighborhoodGraphPlan {
     const bool use_nb_coll = (graph_comm_ != MPI_COMM_NULL && neighborhood_collectives_enabled());
     int all_fit_i32 = counts_fit_i32 ? 1 : 0;
     if (use_nb_coll) {
-      if (all_fit_i32_known_ && counts_fit_i32 == all_fit_i32_) {
-        all_fit_i32 = all_fit_i32_ ? 1 : 0;
-      } else {
-        MPI_Allreduce(MPI_IN_PLACE, &all_fit_i32, 1, MPI_INT, MPI_LAND, base_comm_);
-        all_fit_i32_known_ = true;
-        all_fit_i32_ = (all_fit_i32 != 0);
-      }
+      MPI_Allreduce(MPI_IN_PLACE, &all_fit_i32, 1, MPI_INT, MPI_LAND, base_comm_);
     }
 
     if (use_nb_coll && all_fit_i32 != 0) {
@@ -401,7 +389,7 @@ class NeighborhoodGraphPlan {
           rc[i] = static_cast<int>(recv_counts[i]);
           rd[i] = static_cast<int>(recv_displs[i]);
         }
-        char dummy_byte = 0;
+        static char dummy_byte = 0;
         const void *sp = (send_ptr != nullptr) ? send_ptr : &dummy_byte;
         void *rp = (recv_ptr != nullptr) ? recv_ptr : &dummy_byte;
         MPI_Request req = MPI_REQUEST_NULL;
@@ -532,8 +520,6 @@ class NeighborhoodGraphPlan {
   bool has_any_edge_ = false;
   std::uint64_t built_epoch_ = 0;
   mutable std::uint64_t hit_count_ = 0;
-  mutable bool all_fit_i32_known_ = false;
-  mutable bool all_fit_i32_ = true;
 #ifdef USE_MPI
   MPI_Comm graph_comm_ = MPI_COMM_NULL;
   MPI_Comm base_comm_ = MPI_COMM_NULL;
@@ -601,8 +587,9 @@ inline void invalidate_level_neighborhood_plans(int min_level = 0) noexcept {
 
 #ifdef USE_MPI
 // Collective-safe lookup/rebuild into neighborhood_plan_registry().
-// Fast path: when built_epoch matches the shared level topology epoch and peer
-// lists match, skip the per-exchange MPI_Allreduce entirely.
+// Always synchronizes rebuild decisions across all ranks in comm so
+// MPI_Dist_graph_create_adjacent can never deadlock even under asymmetric
+// per-node load-balance invalidations; plan reuse still avoids graph rebuilds.
 inline const NeighborhoodGraphPlan *get_or_build_collective_plan(const NeighborhoodPlanKey &key,
                                                                  const std::vector<int> &src_peers,
                                                                  const std::vector<int> &dst_peers,
@@ -610,10 +597,6 @@ inline const NeighborhoodGraphPlan *get_or_build_collective_plan(const Neighborh
   auto &reg = neighborhood_plan_registry();
   auto &ptr = reg[key];
   const std::uint64_t cur_epoch = level_topology_epoch(key.level);
-  if (ptr && ptr->built_epoch() == cur_epoch && ptr->matches(src_peers, dst_peers)) {
-    ptr->record_hit();
-    return ptr.get();
-  }
   const int loc_chg = (!ptr || !ptr->matches(src_peers, dst_peers)) ? 1 : 0;
   int any_chg = loc_chg;
   int size = 1;

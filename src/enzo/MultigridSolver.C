@@ -2189,17 +2189,20 @@ int MultigridSolverBatchDevice(int num_patches, [[maybe_unused]] Real *const d_R
     if (max_bot_half <= 0) {
       return;
     }
-    const int total_work = np * max_bot_half;
+    const std::int64_t total_work =
+        static_cast<std::int64_t>(np) * static_cast<std::int64_t>(max_bot_half);
     for (int sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
       for (int ipass = 0; ipass < 2; ++ipass) {
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev_id) \
     is_device_ptr(descs_p) firstprivate(np, max_bot_half, ipass, coef3, total_work)
-        for (int w = 0; w < total_work; ++w) {
-          const int p = w / max_bot_half;
+        for (std::int64_t w = 0; w < total_work; ++w) {
+          const int p = static_cast<int>(w / max_bot_half);
           const MGDevicePatchDesc &pd = descs_p[p];
           if (!pd.active)
             continue;
-          mg_relax_rbgs_cell_div_3d(pd, pd.bottom, ipass, w - p * max_bot_half, coef3);
+          mg_relax_rbgs_cell_div_3d(
+              pd, pd.bottom, ipass,
+              static_cast<int>(w - static_cast<std::int64_t>(p) * max_bot_half), coef3);
         }
       }
     }

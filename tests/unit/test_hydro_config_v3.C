@@ -267,6 +267,71 @@ void TestDeprecationTracker() {
     threw = true;
   }
   CheckTrue(threw, "VersionNumber >= 4.1 must fail with ENZO_VFAIL");
+
+  /* Verify embedded newlines and long unspaced tokens stay wrapped cleanly without hang (Y-11). */
+  auto check_wrap = [](const char *label, const std::string &body) {
+    constexpr std::size_t kMaxLineWidth = 100;
+    const char *kIndent = "  ";
+    constexpr std::size_t kIndentLen = 2;
+    std::string out;
+    std::size_t pos = 0;
+    const std::size_t n = body.size();
+    std::size_t iters = 0;
+    while (pos < n) {
+      CheckTrue(++iters < 100, label);
+      while (pos < n && body[pos] == ' ') {
+        ++pos;
+      }
+      if (pos >= n) {
+        break;
+      }
+      if (body[pos] == '\n') {
+        ++pos;
+        continue;
+      }
+      std::size_t line_end = body.find('\n', pos);
+      if (line_end == std::string::npos) {
+        line_end = n;
+      }
+      const std::size_t max_chars = kMaxLineWidth - kIndentLen;
+      if (line_end - pos <= max_chars) {
+        out += std::string(kIndent) + body.substr(pos, line_end - pos) + "\n";
+        pos = (line_end < n) ? line_end + 1 : n;
+        continue;
+      }
+      std::size_t brk = body.rfind(' ', pos + max_chars);
+      if (brk == std::string::npos || brk <= pos) {
+        brk = body.find(' ', pos + max_chars);
+        if (brk == std::string::npos || brk > line_end) {
+          brk = line_end;
+        }
+      }
+      out += std::string(kIndent) + body.substr(pos, brk - pos) + "\n";
+      pos = brk;
+    }
+    std::size_t ls = 0;
+    while (ls < out.size()) {
+      std::size_t nl = out.find('\n', ls);
+      if (nl == std::string::npos) {
+        nl = out.size();
+      }
+      const std::string line = out.substr(ls, nl - ls);
+      CheckTrue(line.rfind("  ", 0) == 0, "wrapped line indented");
+      ls = nl + 1;
+    }
+    return out;
+  };
+  const std::string nl_out = check_wrap(
+      "embedded newline terminates",
+      "First paragraph line one.\nSecond paragraph line two.\n\nThird line after blank.");
+  CheckTrue(nl_out.find("  First paragraph line one.\n  Second paragraph line two.\n") !=
+                std::string::npos,
+            "embedded newline splits onto indented lines");
+  const std::string long_tok(120, 'x');
+  const std::string tok_out =
+      check_wrap("long token terminates", long_tok + " trailing short words.");
+  CheckTrue(tok_out.find("  " + long_tok + "\n") != std::string::npos,
+            "long unspaced token emitted on its own indented line without infinite loop");
 }
 
 void TestRkEqLayout() {

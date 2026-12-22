@@ -188,6 +188,9 @@ int grid::CommunicationTransferStars(grid *Grids[], int NumberOfGrids, int ThisG
     /* Set new number of stars in this grid. */
 
     NumberOfStars = TotalNumberOfStars;
+    if (NumberOfNewStars > 0) {
+      this->MarkStarParticlesDirty();
+    }
 
   }  // end: if (COPY_IN)
 

@@ -128,6 +128,7 @@ int grid::CommunicationSendStars(grid *ToGrid, int ToProcessor) {
                                            CommunicationDirection == COMMUNICATION_RECEIVE)) {
     RecvStars = StarBufferToList(buffer, TransferSize);
     InsertStarAfter(ToGrid->Stars, RecvStars);
+    ToGrid->MarkStarParticlesDirty();
     for (cstar = ToGrid->Stars; cstar; cstar = cstar->NextStar)
       cstar->CurrentGrid = ToGrid;
     enzo::mpi::delete_if_not_receive(buffer);

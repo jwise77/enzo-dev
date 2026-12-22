@@ -209,6 +209,9 @@ int grid::TransferSubgridStars(grid *Subgrids[], int NumberOfSubgrids, int *&Num
     /* Set new number of stars in this grid. */
 
     NumberOfStars = TotalNumberOfStars;
+    if (NumberOfNewStars > 0) {
+      this->MarkStarParticlesDirty();
+    }
 
   }  // end: if (COPY_IN)
 

@@ -498,12 +498,19 @@ struct LWStarCache {
   double dil_r2_d = -1.0;
   FLOAT dw0 = 0, dw1 = 0, dw2 = 0;
   bool p0 = false, p1 = false, p2 = false;
+  bool use_tree = false;
+  Real tree_angle = Real(0.0);
+  const SuperSourceEntry *tree_ptr = nullptr;
   std::vector<LWStarDesc> stars;
 
   std::uint64_t update(const std::vector<LWStarDesc> &cur, double cur_dil, FLOAT cdw0, FLOAT cdw1,
-                       FLOAT cdw2, bool cp0, bool cp1, bool cp2) {
+                       FLOAT cdw2, bool cp0, bool cp1, bool cp2, bool cur_use_tree,
+                       Real cur_tree_angle, const SuperSourceEntry *cur_tree_ptr) {
+    // When using the CSR tree path, always invalidate if tree pointer or opening angle changed.
     bool match = (gen > 0 && cur_dil == dil_r2_d && cdw0 == dw0 && cdw1 == dw1 && cdw2 == dw2 &&
-                  cp0 == p0 && cp1 == p1 && cp2 == p2 && cur.size() == stars.size());
+                  cp0 == p0 && cp1 == p1 && cp2 == p2 && cur_use_tree == use_tree &&
+                  (!cur_use_tree || (cur_tree_angle == tree_angle && cur_tree_ptr == tree_ptr)) &&
+                  cur.size() == stars.size());
     if (match && !cur.empty()) {
       match = (std::memcmp(cur.data(), stars.data(), cur.size() * sizeof(LWStarDesc)) == 0);
     }
@@ -516,6 +523,9 @@ struct LWStarCache {
       p0 = cp0;
       p1 = cp1;
       p2 = cp2;
+      use_tree = cur_use_tree;
+      tree_angle = cur_tree_angle;
+      tree_ptr = cur_tree_ptr;
       stars = cur;
     }
     return gen;
@@ -596,8 +606,10 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
   const bool p1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
   const bool p2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
 
-  const bool use_gpu_tree_csr =
-      (use_tree && static_cast<int>(h_stars.size()) > 2048 && SourceClusteringTree != NULL);
+  /* Match CPU AddH2DissociationFromTree softening (10 pc) whenever source
+     clustering is active (NumberOfSources >= 10), regardless of whether the
+     living LW count is <= 2048 or > 2048. */
+  const bool use_gpu_tree_csr = (use_tree && SourceClusteringTree != NULL);
   const Real tree_dil_r = Real(10.0) * pc_cm / static_cast<double>(LengthUnits);
   const double active_dil_r2 =
       use_gpu_tree_csr ? static_cast<double>(tree_dil_r * tree_dil_r) : dil_r2_d;
@@ -616,7 +628,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
 
   static LWStarCache s_lw_cache;
   const std::uint64_t current_gen =
-      h_stars.empty() ? 0u : s_lw_cache.update(h_stars, active_dil_r2, dw0, dw1, dw2, p0, p1, p2);
+      h_stars.empty() ? 0u
+                      : s_lw_cache.update(h_stars, active_dil_r2, dw0, dw1, dw2, p0, p1, p2,
+                                          use_gpu_tree_csr, tree_angle, SourceClusteringTree);
 
   std::vector<LWGridDesc> h_grids;
   std::vector<enzo::batch::BatchTile> h_tiles;
@@ -675,10 +689,15 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, Star *AllStars
     if (use_gpu_tree_csr && !h_stars.empty()) {
       const FLOAT gleft[3] = {g->GridLeftEdge[0], g->GridLeftEdge[1], g->GridLeftEdge[2]};
       const FLOAT gright[3] = {g->GridRightEdge[0], g->GridRightEdge[1], g->GridRightEdge[2]};
-      g_star_off = static_cast<int>(csr_stars.size());
+      const std::size_t off_sz = csr_stars.size();
       collect_lw_tree_for_grid(SourceClusteringTree, gleft, gright, dw_arr, per_arr, tree_angle,
                                csr_stars, tree_lw_factor);
-      g_star_cnt = static_cast<int>(csr_stars.size()) - g_star_off;
+      const std::size_t cnt_sz = csr_stars.size() - off_sz;
+      if (csr_stars.size() > static_cast<std::size_t>(INT_MAX)) {
+        ENZO_FAIL("AddH2DissociationBatch: CSR LW star buffer exceeded INT_MAX entries.");
+      }
+      g_star_off = static_cast<int>(off_sz);
+      g_star_cnt = static_cast<int>(cnt_sz);
     }
 
     if (g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {

@@ -80,9 +80,9 @@ inline void choose_grid_threads([[maybe_unused]] int local_grids, [[maybe_unused
   }
   int nt = (local_grids < max_t) ? local_grids : max_t;
   if (max_t >= 8 && total_work > 0.0 && max_work < min_inner_work) {
-    const int work_cap = static_cast<int>(total_work / 8192.0);
-    const int clamped_cap = (work_cap < 1) ? 1 : work_cap;
-    if (clamped_cap < nt) {
+    const double work_cap_d = total_work / 8192.0;
+    if (work_cap_d < static_cast<double>(nt)) {
+      const int clamped_cap = (work_cap_d < 1.0) ? 1 : static_cast<int>(work_cap_d);
       nt = clamped_cap;
     }
   }

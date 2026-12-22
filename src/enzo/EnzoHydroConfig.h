@@ -336,16 +336,25 @@ class DeprecationTracker {
           if (pos >= n) {
             break;
           }
+          if (body[pos] == '\n') {
+            ++pos;
+            continue;
+          }
+          std::size_t line_end = body.find('\n', pos);
+          if (line_end == std::string::npos) {
+            line_end = n;
+          }
           const std::size_t max_chars = kMaxLineWidth - kIndentLen;
-          if (n - pos <= max_chars) {
-            enzo::print(out, "{}{}\n", kIndent, body.substr(pos));
-            break;
+          if (line_end - pos <= max_chars) {
+            enzo::print(out, "{}{}\n", kIndent, body.substr(pos, line_end - pos));
+            pos = (line_end < n) ? line_end + 1 : n;
+            continue;
           }
           std::size_t brk = body.rfind(' ', pos + max_chars);
           if (brk == std::string::npos || brk <= pos) {
             brk = body.find(' ', pos + max_chars);
-            if (brk == std::string::npos) {
-              brk = n;
+            if (brk == std::string::npos || brk > line_end) {
+              brk = line_end;
             }
           }
           enzo::print(out, "{}{}\n", kIndent, body.substr(pos, brk - pos));

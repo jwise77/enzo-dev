@@ -53,12 +53,9 @@ int StarParticleMergeMBH(LevelHierarchyEntry *LevelArray[], Star *&AllStars) {
       break;
     }
 
-  if (!MBH_Exists)
-    if (any_modified) {
-      enzo::stars::InvalidateStarCache();
-    }
-
-  return SUCCESS;
+  if (!MBH_Exists) {
+    return SUCCESS;
+  }
 
   /* Get the time at the finest level */
 

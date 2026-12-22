@@ -25,6 +25,30 @@
 #include "Grid.h"
 #include "ActiveParticle.h"
 
+namespace {
+inline bool is_star_index_particle_type(int ptype) noexcept {
+  const int abstype = enzo::abs(ptype);
+  return abstype == PARTICLE_TYPE_STAR ||
+         (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH);
+}
+}  // namespace
+
+void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
+  NewStarCount = 0;
+  NewOtherCount = 0;
+  if (MyProcessorNumber != ProcessorNumber || NumberOfParticles <= 0)
+    return;
+  this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
+  for (int n = 0; n < NumberOfParticles; n++) {
+    if (ParticleNumber[n] == INT_UNDEFINED) {
+      if (is_star_index_particle_type(ParticleType[n]))
+        NewStarCount++;
+      else
+        NewOtherCount++;
+    }
+  }
+}
+
 void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
   if (MyProcessorNumber != ProcessorNumber)
     return;
@@ -33,12 +57,9 @@ void grid::SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2) {
   if (NumberOfParticles <= 0)
     return;
   this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
-  int n, abstype;
-  for (n = 0; n < NumberOfParticles; n++)
+  for (int n = 0; n < NumberOfParticles; n++)
     if (ParticleNumber[n] == INT_UNDEFINED) {
-      abstype = enzo::abs(ParticleType[n]);
-      if (abstype == PARTICLE_TYPE_STAR ||
-          (abstype >= PARTICLE_TYPE_MUST_REFINE && abstype != PARTICLE_TYPE_MBH))
+      if (is_star_index_particle_type(ParticleType[n]))
         ParticleNumber[n] = NumberCount1++ + NumberCount2;
       else
         ParticleNumber[n] = NumberCount1 + NumberCount2++;

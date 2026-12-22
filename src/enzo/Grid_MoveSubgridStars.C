@@ -95,6 +95,7 @@ int grid::MoveSubgridStars(int NumberOfSubgrids, grid *ToGrids[], int AllLocal) 
         if (ToGrids[subgrid]->ProcessorNumber == MyProcessorNumber) {
           InsertStarAfter(ToGrids[subgrid]->Stars, MoveStar);
           ToGrids[subgrid]->NumberOfStars++;
+          ToGrids[subgrid]->MarkStarParticlesDirty();
         } else {
           InsertStarAfter(remote_lists[static_cast<std::size_t>(subgrid)], MoveStar);
         }

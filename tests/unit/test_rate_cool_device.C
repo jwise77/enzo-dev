@@ -470,6 +470,77 @@ void test_case5_dirty_subset_staging() {
   REQUIRE(h2d == 2 * field_bytes);
 }
 
+void test_case6_compute_cooling_time() {
+  setup_units_and_rates(2);
+  CoolGridBundle g_ref = build_cool_grid(8, 8, 8, 2, Real(1.0e-3), false);
+  CoolGridBundle g_new = build_cool_grid(8, 8, 8, 2, Real(1.0e-3), false);
+  const int n_all =
+      g_ref.g->GetGridDimension(0) * g_ref.g->GetGridDimension(1) * g_ref.g->GetGridDimension(2);
+
+  /* Inject a zero-density ghost cell to verify no NaN/Inf in cooling-time path (Y-6). */
+  g_ref.g->GetBaryonSlabHost()[0] = Real(0.0);
+  g_new.g->GetBaryonSlabHost()[0] = Real(0.0);
+
+  for (int cool_only : {0, 1}) {
+    std::vector<Real> t_ref(static_cast<std::size_t>(n_all), Real(0.0));
+    std::vector<Real> t_new(static_cast<std::size_t>(n_all), Real(0.0));
+
+    enzo::cooling::SetForceLegacyFortranCooling(true);
+    REQUIRE(g_ref.g->ComputeCoolingTime(t_ref.data(), cool_only) == SUCCESS);
+
+    enzo::cooling::SetForceLegacyFortranCooling(false);
+    /* Ensure slab is device-resident on GPU to verify zero spurious baryon D2H bounce (C-5). */
+    const std::size_t b_slot = static_cast<std::size_t>(enzo::target::FieldGroupIndex::kBaryons);
+    if (enzo::target::gpu_active()) {
+      g_new.g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    }
+    const auto st0 = enzo::device_pool::stats();
+    REQUIRE(g_new.g->ComputeCoolingTime(t_new.data(), cool_only) == SUCCESS);
+    const auto st1 = enzo::device_pool::stats();
+    if (enzo::target::gpu_active()) {
+      const std::uint64_t d2h = st1.groups[b_slot].d2h_bytes - st0.groups[b_slot].d2h_bytes;
+      std::printf("[CASE 6] ComputeCoolingTime(cool_only=%d) GPU baryon D2H=%llu B\n", cool_only,
+                  static_cast<unsigned long long>(d2h));
+      REQUIRE(d2h == 0);
+    }
+
+    double max_rel = 0.0;
+    const int d0 = g_ref.g->GetGridDimension(0);
+    const int d1 = g_ref.g->GetGridDimension(1);
+    const int d2 = g_ref.g->GetGridDimension(2);
+    for (int k = 0; k < d2; ++k) {
+      for (int j = 0; j < d1; ++j) {
+        for (int i = 0; i < d0; ++i) {
+          const std::size_t idx =
+              (static_cast<std::size_t>(k) * d1 + static_cast<std::size_t>(j)) * d0 + i;
+          REQUIRE(std::isfinite(static_cast<double>(t_new[idx])));
+          REQUIRE(t_new[idx] >= Real(0.0));
+          /* Skip synthetic zero-density cell 0 for relative comparison vs Fortran. */
+          if (idx == 0) {
+            continue;
+          }
+          const bool in_interior = (i >= NumberOfGhostZones && i < d0 - NumberOfGhostZones &&
+                                    j >= NumberOfGhostZones && j < d1 - NumberOfGhostZones &&
+                                    k >= NumberOfGhostZones && k < d2 - NumberOfGhostZones);
+          if (!in_interior) {
+            continue;
+          }
+          const double vr = static_cast<double>(t_ref[idx]);
+          const double vn = static_cast<double>(t_new[idx]);
+          if (vr > 0.0 && vr < 1.0e15) {
+            const double rel = std::fabs(vn - vr) / std::max(vr, 1.0e-30);
+            if (rel > max_rel) {
+              max_rel = rel;
+            }
+          }
+        }
+      }
+    }
+    std::printf("[CASE 6] ComputeCoolingTime(cool_only=%d) max_rel=%.3e\n", cool_only, max_rel);
+    REQUIRE(max_rel <= cool_rel_tol());
+  }
+}
+
 void run_benchmark() {
   setup_units_and_rates(2);
   enzo::cooling::SetForceLegacyFortranCooling(false);
@@ -560,6 +631,7 @@ int main(int argc, char *argv[]) {
     test_case3_two_regime_stiff_compaction();
     test_case4_persistent_table_residency();
     test_case5_dirty_subset_staging();
+    test_case6_compute_cooling_time();
     std::printf("PASS: test_rate_cool_device (mode=%s, prec=%d-bit)\n",
                 enzo::target::gpu_active() ? "gpu" : "cpu", static_cast<int>(sizeof(Real) * 8));
   }

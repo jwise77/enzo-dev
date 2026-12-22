@@ -151,7 +151,7 @@ int CommunicationInitialize(int *argc, char **argv[]) {
       char *end = nullptr;
       const long v = std::strtol(env_am, &end, 10);
       if (end != env_am && v >= 0) {
-        arena_max = static_cast<int>(v);
+        arena_max = static_cast<int>(std::min<long>(v, static_cast<long>(INT_MAX)));
       }
     }
     if (arena_max > 0) {
@@ -208,7 +208,10 @@ int CommunicationInitialize(int *argc, char **argv[]) {
 
   if (MyProcessorNumber == ROOT_PROCESSOR && NumberOfProcessors > 1) {
     const int n_local = enzo::mpi::Topology::instance().node_size();
-    if (NumberOfProcessors == n_local && n_local >= 32 && std::getenv("UCX_TLS") == nullptr) {
+    const bool is_ompi_or_ucx = (std::getenv("OMPI_COMM_WORLD_SIZE") != nullptr ||
+                                 std::getenv("UCX_NET_DEVICES") != nullptr);
+    if (is_ompi_or_ucx && NumberOfProcessors == n_local && n_local >= 32 &&
+        std::getenv("UCX_TLS") == nullptr) {
       enzo::print(stderr,
                   "ADVISORY: Single-node run with {} MPI ranks and UCX_TLS unset. On "
                   "OpenMPI+UCX systems, setting UCX_TLS=self,sm (or self,sm,cma) avoids "

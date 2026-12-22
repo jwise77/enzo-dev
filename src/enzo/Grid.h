@@ -1655,6 +1655,7 @@ iveParticles;
 
   /* Particles: Set new star particle index. */
 
+  void CountUnindexedParticles(int &NewStarCount, int &NewOtherCount);
   void SetNewParticleIndex(int &NumberCount1, PINT &NumberCount2);
   void SetNewActiveParticleIndex(PINT &NumberCount);
 

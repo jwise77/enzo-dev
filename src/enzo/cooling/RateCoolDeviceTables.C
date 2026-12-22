@@ -235,7 +235,7 @@ inline Real rc_compute_ke_spec(const Real *bslab, std::size_t fstride, const Rat
 inline Real rc_compute_mag_spec(const Real *bslab, std::size_t fstride,
                                 const RateCoolFieldIdx &fidx, int use_mhd, Real d_raw,
                                 std::size_t cell) noexcept {
-  if (use_mhd == 0 || fidx.b1 < 0 || fidx.b2 < 0 || fidx.b3 < 0) {
+  if (use_mhd == 0 || fidx.b1 < 0 || fidx.b2 < 0 || fidx.b3 < 0 || !(d_raw > Real(0.0))) {
     return Real(0.0);
   }
   const Real bx = bslab[static_cast<std::size_t>(fidx.b1) * fstride + cell];
@@ -975,6 +975,33 @@ int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, Rate
   return SUCCESS;
 }
 
+ENZO_BEGIN_DECLARE_TARGET
+inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const RateCoolParams &p,
+                                         const RateCoolFieldIdx &fidx, const Real *bslab,
+                                         std::size_t fstride, Real *out_ct, int ax, int ay,
+                                         int cool_only, Real huge_val, std::size_t aidx) noexcept {
+  int ix = 0, iy = 0, iz = 0;
+  const std::size_t cell = rc_active_cell_coords(aidx, p, ax, ay, ix, iy, iz);
+  StiffCellWorkItem st{};
+  rc_load_cell_state(bslab, fstride, fidx, p, cell, ix, iy, iz, false, st);
+  const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, cell);
+  const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
+                                ? rc_load_field(bslab, fstride, fidx.photogamma, cell)
+                                : Real(0.0);
+  const CoolStepOut co = rc_eval_cool_multi_cell(
+      tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
+      st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, Real(0.0), 1);
+  const Real energy = enzo::max(co.p2d / (p.gamma - Real(1.0)), p.tiny_val);
+  if (cool_only == 1) {
+    out_ct[cell] =
+        (co.edot < 0.0) ? static_cast<Real>(-static_cast<double>(energy) / co.edot) : huge_val;
+  } else {
+    const double denom = (co.edot != 0.0) ? co.edot : static_cast<double>(p.tiny_val);
+    out_ct[cell] = static_cast<Real>(enzo::abs(static_cast<double>(energy) / denom));
+  }
+}
+ENZO_END_DECLARE_TARGET
+
 int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_time_host,
                         RateCoolFieldIdx fidx, RateCoolParams params, int cool_only,
                         bool on_device) {
@@ -985,29 +1012,7 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
   }
 
   const RateCoolTableView tv = get_table_view(on_device);
-
-  auto eval_cell = [&](const RateCoolTableView &ctv, const RateCoolParams &cp,
-                       const RateCoolFieldIdx &cf, std::size_t aidx, Real *out_ct) noexcept {
-    int ix = 0, iy = 0, iz = 0;
-    const std::size_t cell = rc_active_cell_coords(aidx, cp, ax, ay, ix, iy, iz);
-    StiffCellWorkItem st{};
-    rc_load_cell_state(bslab, fstride, cf, cp, cell, ix, iy, iz, false, st);
-    const Real ke_spec = rc_compute_ke_spec(bslab, fstride, cf, cp.rank, cell);
-    const Real photogamma_v = (cp.iradtrans == 1 && cf.photogamma >= 0)
-                                  ? rc_load_field(bslab, fstride, cf.photogamma, cell)
-                                  : Real(0.0);
-    const CoolStepOut co = rc_eval_cool_multi_cell(
-        ctv, cp, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, Real(0.0), 1);
-    const Real energy = enzo::max(co.p2d / (cp.gamma - Real(1.0)), cp.tiny_val);
-    if (cool_only == 1) {
-      out_ct[cell] = (co.edot < 0.0) ? static_cast<Real>(-static_cast<double>(energy) / co.edot)
-                                     : static_cast<Real>(huge_number);
-    } else {
-      const double denom = (co.edot != 0.0) ? co.edot : static_cast<double>(cp.tiny_val);
-      out_ct[cell] = static_cast<Real>(enzo::abs(static_cast<double>(energy) / denom));
-    }
-  };
+  const Real huge_val = static_cast<Real>(huge_number);
 
   if (!on_device) {
 #ifdef _OPENMP
@@ -1015,58 +1020,53 @@ int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_ti
 #pragma omp parallel for if (nt > 1 && n_active >= 256) num_threads(nt) schedule(static)
 #endif
     for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-      eval_cell(tv, params, fidx, aidx, cooling_time_host);
+      rc_eval_cool_multi_time_cell(tv, params, fidx, bslab, fstride, cooling_time_host, ax, ay,
+                                   cool_only, huge_val, aidx);
     }
     return SUCCESS;
   }
 
+  struct CoolTimeDevGuard {
+    Real *d_ct = nullptr;
+    RateCoolDeviceArgs *d_args = nullptr;
+    std::size_t ct_bytes = 0;
+    ~CoolTimeDevGuard() noexcept {
+      if (d_args != nullptr) {
+        enzo::device_pool::free_device_slab(d_args, sizeof(RateCoolDeviceArgs));
+      }
+      if (d_ct != nullptr) {
+        enzo::device_pool::free_device_slab(d_ct, ct_bytes);
+      }
+    }
+  } guard;
+
   const std::size_t n_total = static_cast<std::size_t>(params.dims[0]) *
                               static_cast<std::size_t>(params.dims[1]) *
                               static_cast<std::size_t>(params.dims[2]);
-  const std::size_t ct_bytes = n_total * sizeof(Real);
-  Real *d_ct = static_cast<Real *>(enzo::device_pool::alloc_device_slab(ct_bytes));
-  RateCoolDeviceArgs *d_args = static_cast<RateCoolDeviceArgs *>(
+  guard.ct_bytes = n_total * sizeof(Real);
+  guard.d_ct = static_cast<Real *>(enzo::device_pool::alloc_device_slab(guard.ct_bytes));
+  guard.d_args = static_cast<RateCoolDeviceArgs *>(
       enzo::device_pool::alloc_device_slab(sizeof(RateCoolDeviceArgs)));
   RateCoolDeviceArgs h_args{};
   h_args.tv = tv;
   h_args.params = params;
   h_args.fidx = fidx;
-  enzo::device_pool::memcpy_h2d(d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
+  enzo::device_pool::memcpy_h2d(guard.d_args, &h_args, sizeof(RateCoolDeviceArgs), 0,
                                 enzo::target::FieldGroupIndex::kCount);
 
+  Real *d_ct = guard.d_ct;
+  RateCoolDeviceArgs *d_args = guard.d_args;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(bslab, d_args, d_ct)
 #endif
   for (std::size_t aidx = 0; aidx < n_active; ++aidx) {
-    const RateCoolTableView &dtv = d_args->tv;
-    const RateCoolParams &dp = d_args->params;
-    const RateCoolFieldIdx &df = d_args->fidx;
-    int ix = 0, iy = 0, iz = 0;
-    const std::size_t cell = rc_active_cell_coords(aidx, dp, ax, ay, ix, iy, iz);
-    StiffCellWorkItem st{};
-    rc_load_cell_state(bslab, fstride, df, dp, cell, ix, iy, iz, false, st);
-    const Real ke_spec = rc_compute_ke_spec(bslab, fstride, df, dp.rank, cell);
-    const Real photogamma_v = (dp.iradtrans == 1 && df.photogamma >= 0)
-                                  ? rc_load_field(bslab, fstride, df.photogamma, cell)
-                                  : Real(0.0);
-    const CoolStepOut co = rc_eval_cool_multi_cell(
-        dtv, dp, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, 0.0, Real(0.0), 1);
-    const Real energy = enzo::max(co.p2d / (dp.gamma - Real(1.0)), dp.tiny_val);
-    if (cool_only == 1) {
-      d_ct[cell] = (co.edot < 0.0) ? static_cast<Real>(-static_cast<double>(energy) / co.edot)
-                                   : static_cast<Real>(huge_number);
-    } else {
-      const double denom = (co.edot != 0.0) ? co.edot : static_cast<double>(dp.tiny_val);
-      d_ct[cell] = static_cast<Real>(enzo::abs(static_cast<double>(energy) / denom));
-    }
+    rc_eval_cool_multi_time_cell(d_args->tv, d_args->params, d_args->fidx, bslab, fstride, d_ct, ax,
+                                 ay, cool_only, huge_val, aidx);
   }
 
-  enzo::device_pool::memcpy_d2h(cooling_time_host, d_ct, ct_bytes, 0,
+  enzo::device_pool::memcpy_d2h(cooling_time_host, d_ct, guard.ct_bytes, 0,
                                 enzo::target::FieldGroupIndex::kCount);
-  enzo::device_pool::free_device_slab(d_args, sizeof(RateCoolDeviceArgs));
-  enzo::device_pool::free_device_slab(d_ct, ct_bytes);
   return SUCCESS;
 }
 

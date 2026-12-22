@@ -63,7 +63,9 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
       grid *gd = Grids[g]->GridData;
       const int cur_np = gd->ReturnNumberOfParticles();
       const int prev_np = gd->ReturnRecordedNumberOfParticles();
-      if (cur_np != prev_np || gd->ReturnHasNewParticlesForIndex()) {
+      if (cur_np != prev_np ||
+          gd->ReturnNumberOfStarParticles() != TotalStarParticleCountPrevious[g] ||
+          gd->ReturnHasNewParticlesForIndex()) {
         gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
       }
     }
@@ -72,7 +74,10 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   }
 
   /* Collect only owned grids whose particle count, star count, or
-     new-particle index flag changed since RecordTotalStarParticleCount. */
+     new-particle index flag changed since RecordTotalStarParticleCount.
+     Count unindexed (ParticleNumber == INT_UNDEFINED) particles directly so
+     non-owners advance global ID high-water counters identically to owners
+     even when an already-indexed star changes type. */
   std::vector<GridParticleDelta> local_deltas;
   for (int g = 0; g < NumberOfGrids; g++) {
     grid *gd = Grids[g]->GridData;
@@ -84,12 +89,19 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
     const int prev_np = gd->ReturnRecordedNumberOfParticles();
     const int prev_nsp = TotalStarParticleCountPrevious[g];
     if (cur_np != prev_np || cur_nsp != prev_nsp || gd->ReturnHasNewParticlesForIndex()) {
-      GridParticleDelta d{};
-      d.grid_idx = static_cast<std::int32_t>(g);
-      d.new_np = static_cast<std::int32_t>(cur_np);
-      d.delta_star = static_cast<std::int32_t>(cur_nsp - prev_nsp);
-      d.delta_other = static_cast<std::int32_t>((cur_np - cur_nsp) - (prev_np - prev_nsp));
-      local_deltas.push_back(d);
+      int delta_star = 0;
+      int delta_other = 0;
+      gd->CountUnindexedParticles(delta_star, delta_other);
+      if (cur_np != prev_np || delta_star != 0 || delta_other != 0) {
+        GridParticleDelta d{};
+        d.grid_idx = static_cast<std::int32_t>(g);
+        d.new_np = static_cast<std::int32_t>(cur_np);
+        d.delta_star = static_cast<std::int32_t>(delta_star);
+        d.delta_other = static_cast<std::int32_t>(delta_other);
+        local_deltas.push_back(d);
+      } else {
+        gd->SetNewParticleIndex(NumberOfStarParticles, NumberOfOtherParticles);
+      }
     }
   }
 

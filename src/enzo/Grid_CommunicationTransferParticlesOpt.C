@@ -712,6 +712,10 @@ int grid::CommunicationTransferParticles(grid *Grids[], int NumberOfGrids, int T
         }
       }
       NumberOfParticles = TotalNumberOfParticles;
+      if (NumberOfNewParticles > 0) {
+        this->MarkNewStarScanDirty();
+        this->MarkStarParticlesDirty();
+      }
       return SUCCESS;
     }
 #ifdef USE_MPI

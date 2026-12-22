@@ -283,6 +283,17 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   if (CommunicationReceiveHandler() == FAIL)
     ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
 
+  /* Check globally whether ANY grid across all ranks moved (before SetProcessorNumber). */
+  bool any_grid_moved = (GridsMoved > 0);
+  if (!any_grid_moved) {
+    for (i = 0; i < NumberOfGrids; i++) {
+      if (GridHierarchyPointer[i]->GridData->ReturnProcessorNumber() != NewProcessorNumber[i]) {
+        any_grid_moved = true;
+        break;
+      }
+    }
+  }
+
   /* Update processor numbers */
 
   for (i = 0; i < NumberOfGrids; i++) {
@@ -317,7 +328,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   delete[] ComputeTime;
   delete[] ProcessorComputeTime;
 
-  if (GridsMoved > 0) {
+  if (any_grid_moved) {
     enzo::mpi::invalidate_level_neighborhood_plans();
   }
 

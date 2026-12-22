@@ -888,6 +888,36 @@ void test_star_cache_and_sparse_counts() {
   for (int i = 0; i < ngrids; ++i) {
     check(grid_objs[i].ReturnNumberOfParticles() == 1, "remote grid np synchronized");
   }
+  // Case C: star-disable / type-change at unchanged NumberOfParticles (cur_np == prev_np)
+  // for an already-indexed particle must not roll back or diverge global ID counters.
+  if (g_rank == 0) {
+    RecordTotalStarParticleCount(grid_ptrs.data(), ngrids, prev_star.data());
+    ptype[0] = PARTICLE_TYPE_DARK_MATTER;
+    mine.MarkStarParticlesDirty();
+  } else {
+    RecordTotalStarParticleCount(grid_ptrs.data(), ngrids, prev_star.data());
+  }
+  const int pre_c_stars = NumberOfStarParticles;
+  const PINT pre_c_other = NumberOfOtherParticles;
+  check(CommunicationUpdateStarParticleCount(grid_ptrs.data(), &meta, ngrids, prev_star.data()) ==
+            SUCCESS,
+        "sparse CommunicationUpdateStarParticleCount star-disable delta succeeds");
+  check(NumberOfStarParticles == pre_c_stars,
+        "star-disable at unchanged np preserves NumberOfStarParticles across all ranks");
+  check(NumberOfOtherParticles == pre_c_other,
+        "star-disable at unchanged np preserves NumberOfOtherParticles across all ranks");
+#ifdef USE_MPI
+  {
+    int min_s = NumberOfStarParticles, max_s = NumberOfStarParticles;
+    PINT min_o = NumberOfOtherParticles, max_o = NumberOfOtherParticles;
+    MPI_Allreduce(MPI_IN_PLACE, &min_s, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &max_s, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &min_o, 1, enzo::mpi_type<PINT>(), MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, &max_o, 1, enzo::mpi_type<PINT>(), MPI_MAX, MPI_COMM_WORLD);
+    check(min_s == max_s, "NumberOfStarParticles identical across all MPI ranks after Case C");
+    check(min_o == max_o, "NumberOfOtherParticles identical across all MPI ranks after Case C");
+  }
+#endif
   // Detach stack particle pointers before grid destructor runs.
   mine.SetNumberOfParticles(0);
   FLOAT *null_pos[3] = {nullptr, nullptr, nullptr};
@@ -957,6 +987,29 @@ void test_scoped_neighborhood_and_persistent() {
         check(recv_buf[i] == src * 100 + iter * 10 + i, "persistent exchange payload matches");
       }
     }
+    // Dynamic exchange_async reuse with varying counts (2 then 4) must not deadlock.
+    {
+      const int src = (g_rank + g_size - 1) % g_size;
+      for (const std::size_t n_elem : {std::size_t{2}, std::size_t{4}}) {
+        std::vector<int> dyn_send(n_elem, 0), dyn_recv(n_elem, -1);
+        for (std::size_t i = 0; i < n_elem; ++i) {
+          dyn_send[i] = g_rank * 1000 + static_cast<int>(n_elem) * 10 + static_cast<int>(i);
+        }
+        const std::vector<std::size_t> dcnt = {n_elem};
+        const std::vector<std::size_t> ddsp = {0};
+        std::vector<MPI_Request> reqs;
+        p0->exchange_async(dyn_send.data(), dcnt, ddsp, dyn_recv.data(), dcnt, ddsp, MPI_INT, 778,
+                           reqs);
+        if (!reqs.empty()) {
+          MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+        }
+        for (std::size_t i = 0; i < n_elem; ++i) {
+          check(dyn_recv[i] == src * 1000 + static_cast<int>(n_elem) * 10 + static_cast<int>(i),
+                "dynamic exchange_async varying-count payload matches");
+        }
+      }
+    }
+
     enzo::mpi::invalidate_level_neighborhood_plans(0);
     check(enzo::mpi::neighborhood_plan_registry().empty(), "full invalidation frees persistent");
   } else {
