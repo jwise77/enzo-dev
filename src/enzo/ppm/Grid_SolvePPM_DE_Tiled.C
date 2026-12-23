@@ -1654,7 +1654,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
       /* Pass 1b: finalize flat and diffcoef */
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_ws, d_base_sp)
 #endif
       for (std::size_t idx = 0; idx < total_cells; ++idx) {
@@ -1722,7 +1722,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
     if (base_sp.cons_rec == 1) {
       /* Pass 2a: characteristic slopes over [is - 2, ie + 2] into kWsDf..kWsWf */
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_ws, d_base_sp)
 #endif
       for (std::size_t idx = 0; idx < total_cells; ++idx) {
@@ -2047,7 +2047,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
        Reads read-only kWsDfOrig on left/right adjacent cells; early-exits for normal cells. */
     if (do_fb_stage) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_ws, d_base_sp)
 #endif
       for (std::size_t idx = 0; idx < total_cells; ++idx) {
@@ -2157,7 +2157,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
       /* Pass 4b: colour fluxes colf for [c0, c0 + nchunk) */
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_col_ql, d_col_qr, d_col_f, d_base_sp)
 #endif
       for (std::size_t idx = 0; idx < total_cells; ++idx) {
@@ -2293,7 +2293,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
        only when d_col_ws != nullptr or after reading d_col_f_base (use kWsDfOrig for d*e!). */
     const Real *d_fused_col_f = fuse_col_post ? d_col_f_base : nullptr;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_fused_col_f, d_err_flag, d_base_sp)
 #endif
     for (std::size_t idx = 0; idx < total_cells; ++idx) {
@@ -2391,7 +2391,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         PpmSubgridFaceDesc *d_sfd = d_subfaces[dir];
         std::size_t *d_sfo = d_subface_offs[dir];
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp)
 #endif
         for (std::size_t eidx = 0; eidx < n_fe; ++eidx) {

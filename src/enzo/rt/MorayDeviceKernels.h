@@ -490,18 +490,18 @@ ENZO_MORAY_INLINE enzo::Real DeviceEvalGeoCorrection(enzo::Coord oldr, enzo::Coo
   return sf2;
 }
 
-ENZO_MORAY_INLINE enzo::Coord DeviceAttenuatePhotons(enzo::Real r_phot, enzo::Real tau) noexcept {
+ENZO_MORAY_INLINE enzo::Real DeviceAttenuatePhotons(enzo::Real r_phot, enzo::Real tau) noexcept {
   return r_phot * FastOneMinusExpNeg(tau);
 }
 
-ENZO_MORAY_INLINE enzo::Coord DeviceAttenuatePhotonsXRay(enzo::Real r_phot,
-                                                         enzo::Real tau) noexcept {
+ENZO_MORAY_INLINE enzo::Real DeviceAttenuatePhotonsXRay(enzo::Real r_phot,
+                                                        enzo::Real tau) noexcept {
   return (tau > kTauThickLimit) ? ((enzo::Real(1.0) + RealEps()) * r_phot)
                                 : (r_phot * FastOneMinusExpNeg(tau));
 }
 
 struct DepositHIResult {
-  enzo::Coord dP = enzo::Coord(0);
+  enzo::Real dP = enzo::Real(0);
   enzo::Real dcol = enzo::Real(0);
 };
 
@@ -509,26 +509,27 @@ ENZO_MORAY_INLINE DepositHIResult DeviceDepositHIAndHeat(
     enzo::Real *dst_kph0, enzo::Real *dst_gamma, enzo::Real f_hi_val, enzo::Real convert_ndens,
     enzo::Coord ddr, enzo::Coord sig0, enzo::Real r_phot, enzo::Real sf2, enzo::Coord f1,
     enzo::Coord ex0, enzo::Real length_units) noexcept {
-  const enzo::Coord tdens = f_hi_val * convert_ndens;
-  const enzo::Real taua = static_cast<enzo::Real>(tdens * ddr * sig0);
-  const enzo::Coord dP = DeviceAttenuatePhotons(r_phot, taua);
-  const enzo::Coord dP1 = dP * sf2;
-  const enzo::Real dkph = static_cast<enzo::Real>(dP1 * f1);
-  const enzo::Real dgam = static_cast<enzo::Real>(dP1 * ex0);
+  const enzo::Real ddr_r = static_cast<enzo::Real>(ddr);
+  const enzo::Real tdens = f_hi_val * convert_ndens;
+  const enzo::Real taua = tdens * ddr_r * static_cast<enzo::Real>(sig0);
+  const enzo::Real dP = DeviceAttenuatePhotons(r_phot, taua);
+  const enzo::Real dP1 = dP * sf2;
+  const enzo::Real dkph = dP1 * static_cast<enzo::Real>(f1);
+  const enzo::Real dgam = dP1 * static_cast<enzo::Real>(ex0);
   DeviceAtomicAdd(dst_kph0, dkph);
   DeviceAtomicAdd(dst_gamma, dgam);
-  return {dP, static_cast<enzo::Real>(tdens * ddr * length_units)};
+  return {dP, tdens * ddr_r * length_units};
 }
 
 ENZO_MORAY_INLINE void DeviceDepositH2IIDiss(enzo::Real *dst_kdiss_h2ii, enzo::Real f_h2ii_val,
                                              enzo::Real convert_ndens, enzo::Coord ddr,
                                              enzo::Coord sig_h2ii, enzo::Real r_phot,
                                              enzo::Real sf2, enzo::Coord f1) noexcept {
-  const enzo::Coord d2 = f_h2ii_val * convert_ndens;
-  const enzo::Real t2 = static_cast<enzo::Real>(d2 * ddr * sig_h2ii);
-  const enzo::Coord dp2 = DeviceAttenuatePhotons(r_phot, t2) * sf2;
+  const enzo::Real d2 = f_h2ii_val * convert_ndens;
+  const enzo::Real t2 = d2 * static_cast<enzo::Real>(ddr) * static_cast<enzo::Real>(sig_h2ii);
+  const enzo::Real dp2 = DeviceAttenuatePhotons(r_phot, t2) * sf2;
   const enzo::Real dkd2 =
-      enzo::max<enzo::Real>(static_cast<enzo::Real>(dp2 * f1), enzo::Real(1.0e-20));
+      enzo::max<enzo::Real>(dp2 * static_cast<enzo::Real>(f1), enzo::Real(1.0e-20));
   DeviceAtomicAdd(dst_kdiss_h2ii, dkd2);
 }
 
@@ -1240,7 +1241,7 @@ inline void RunMorayWavefrontHIOnlyDevice(
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
+#pragma omp target teams distribute parallel for thread_limit(64) \
     is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_need_grid, d_grid_ray_segments)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic, 4)
@@ -1483,7 +1484,7 @@ inline void RunMorayWavefrontGeneralDevice(
     return;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256)                             \
+#pragma omp target teams distribute parallel for thread_limit(64)                              \
     is_device_ptr(d_prm, d_grid_ctx, d_counters, d_grid_touched, d_kdiss_touched, d_need_grid, \
                       d_grid_ray_segments)
 #elif defined(_OPENMP)
