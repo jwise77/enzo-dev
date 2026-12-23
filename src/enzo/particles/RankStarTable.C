@@ -801,15 +801,18 @@ void RankStarTable::migrate_with_particles(
 
 #ifdef USE_MPI
   if (do_mpi_exchange && NumberOfProcessors > 1) {
-    std::vector<StarRecordPOD> recvd;
-    enzo::mpi::SparseExchangeNBXCollect<StarRecordPOD>(peer_sends, enzo::mpi::Tag::kShareStarsNbx,
-                                                       MPI_COMM_WORLD, recvd);
+    int loc_flags[2] = {peer_sends.empty() ? 0 : 1, peer_overflow_sends.empty() ? 0 : 1};
+    int glb_flags[2] = {loc_flags[0], loc_flags[1]};
+    MPI_Allreduce(loc_flags, glb_flags, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
 
-    int local_has_ov = peer_overflow_sends.empty() ? 0 : 1;
-    int global_has_ov = local_has_ov;
-    MPI_Allreduce(&local_has_ov, &global_has_ov, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    std::vector<StarRecordPOD> recvd;
+    if (glb_flags[0] != 0) {
+      enzo::mpi::SparseExchangeNBXCollect<StarRecordPOD>(peer_sends, enzo::mpi::Tag::kShareStarsNbx,
+                                                         MPI_COMM_WORLD, recvd);
+    }
+
     std::unordered_map<PINT, std::vector<StarAccretionSamplePOD>> recvd_ov_map;
-    if (global_has_ov != 0) {
+    if (glb_flags[1] != 0) {
       std::vector<StarAccretionOverflowWirePOD> recvd_ov;
       enzo::mpi::SparseExchangeNBXCollect<StarAccretionOverflowWirePOD>(
           peer_overflow_sends, enzo::mpi::Tag::kStarAccrOverflowNbx, MPI_COMM_WORLD, recvd_ov);
