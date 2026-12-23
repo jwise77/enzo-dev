@@ -156,6 +156,27 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
     return;
   }
 
+  // When running with GPU offload and all MPI ranks share a single physical GPU domain
+  // (e.g., 2x4 or 8x1 on one GPU), cross-rank RT migration/replication cannot shorten GPU
+  // kernel execution and only amplifies host-device and MPI traffic.
+  if (cfg.hysteresis > 0.0 && topo.gpu_active && !topo.ranks.empty()) {
+    const int ref_node = topo.ranks[0].node_id;
+    const int ref_gpu = topo.ranks[0].gpu_domain_id;
+    bool all_same_gpu = (ref_gpu >= 0);
+    if (all_same_gpu) {
+      for (std::size_t r = 1; r < topo.ranks.size(); ++r) {
+        if (topo.ranks[r].node_id != ref_node || topo.ranks[r].gpu_domain_id != ref_gpu) {
+          all_same_gpu = false;
+          break;
+        }
+      }
+    }
+    if (all_same_gpu) {
+      out_plan.hysteresis_gated_off = true;
+      return;
+    }
+  }
+
   const int k_sub = std::max(1, cfg.expected_substeps);
   const double eta_rep = std::clamp(cfg.replica_threshold_eta, 0.25, 1.0);
   const bool allow_tier2 = (cfg.mode == 1);
