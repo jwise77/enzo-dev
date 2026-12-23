@@ -776,7 +776,127 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   if (g == nullptr || q_indices.empty()) {
     return;
   }
-  g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+  const int nbf = g->ReturnNumberOfBaryonFields();
+  const int dens_num = g->FindBaryonFieldIndex(Density);
+  const int vel1_num = g->FindBaryonFieldIndex(Velocity1);
+  const int ge_num = g->FindBaryonFieldIndex(InternalEnergy);
+  const int metal_num = g->FindBaryonFieldIndex(Metallicity);
+  const int sncol_num = g->FindBaryonFieldIndex(SNColour);
+  if (dens_num < 0) {
+    return;
+  }
+
+  int grid_size = 1;
+  for (int d = 0; d < ndim; ++d) {
+    grid_size *= leaf.dims[d];
+  }
+
+  const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
+  const int stride = g->GetBaryonFieldStride();
+  const Real *d_slab = g->GetDeviceBaryonSlab();
+  const bool use_point_pull =
+      (DualEnergyFormalism != 0 && ge_num >= 0 && enzo::target::gpu_active() &&
+       !enzo::target::unified_memory_compiled() && g->GetDeviceState().is_device_valid(kBaryons) &&
+       !g->GetDeviceState().is_host_valid(kBaryons) && d_slab != nullptr && stride >= grid_size &&
+       g->GetLevel() >= 0 && dens_num < nbf && ge_num < nbf &&
+       (vel1_num < 0 || vel1_num + ndim - 1 < nbf) && (metal_num < 0 || metal_num < nbf) &&
+       (sncol_num < 0 || sncol_num < nbf));
+
+  const Real *f_under = g->AccessBaryonField(nbf);
+
+  // Compute clamped query bounding boxes first so non-overlapping or fully covered grids
+  // trigger zero D2H transfers, and point-pulls transfer only the needed contiguous z-slab.
+  struct QueryBox {
+    int qi;
+    int nb;
+    int ilo[3];
+    int ihi[3];
+    double edge_sq[kMaxRadialBins + 1];
+  };
+  std::vector<QueryBox> active_boxes;
+  active_boxes.reserve(q_indices.size());
+  int u_klo = leaf.end_index[2] + 1;
+  int u_khi = leaf.start_index[2] - 1;
+  for (int qi : q_indices) {
+    const RadialQueryWirePOD &q = queries[static_cast<std::size_t>(qi)];
+    if (q.num_bins <= 0) {
+      continue;
+    }
+    QueryBox qb{};
+    qb.qi = qi;
+    qb.nb = std::min<int>(q.num_bins, kMaxRadialBins);
+    const Coord r_max = static_cast<Coord>(q.bin_edges[qb.nb]);
+    for (int b = 0; b <= qb.nb; ++b) {
+      const double e = static_cast<double>(q.bin_edges[b]);
+      qb.edge_sq[b] = e * e;
+    }
+    qb.ilo[0] = leaf.start_index[0];
+    qb.ilo[1] = (ndim > 1) ? leaf.start_index[1] : 0;
+    qb.ilo[2] = (ndim > 2) ? leaf.start_index[2] : 0;
+    qb.ihi[0] = leaf.end_index[0];
+    qb.ihi[1] = (ndim > 1) ? leaf.end_index[1] : 0;
+    qb.ihi[2] = (ndim > 2) ? leaf.end_index[2] : 0;
+    bool ok = true;
+    for (int d = 0; d < ndim; ++d) {
+      int span_lo = 0;
+      int span_hi = -1;
+      if (!compute_axis_cell_span(leaf.left_edge[d], leaf.dx[d], leaf.start_index[d], leaf.dims[d],
+                                  q.pos[d], r_max, DomainLeftEdge[d], DomainRightEdge[d], dom_w[d],
+                                  per[d], span_lo, span_hi)) {
+        ok = false;
+        break;
+      }
+      qb.ilo[d] = std::max(leaf.start_index[d], span_lo);
+      qb.ihi[d] = std::min(leaf.end_index[d], span_hi);
+      if (qb.ilo[d] > qb.ihi[d]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) {
+      continue;
+    }
+    // Refine z-span against f_under if available to skip completely covered planes/grids.
+    if (f_under != nullptr) {
+      int first_k = qb.ihi[2] + 1;
+      int last_k = qb.ilo[2] - 1;
+      for (int k = qb.ilo[2]; k <= qb.ihi[2]; ++k) {
+        bool any_uncovered = false;
+        for (int j = qb.ilo[1]; j <= qb.ihi[1] && !any_uncovered; ++j) {
+          int idx = (k * leaf.dims[1] + j) * leaf.dims[0] + qb.ilo[0];
+          for (int i = qb.ilo[0]; i <= qb.ihi[0]; ++i, ++idx) {
+            if (f_under[idx] == static_cast<Real>(0)) {
+              any_uncovered = true;
+              break;
+            }
+          }
+        }
+        if (any_uncovered) {
+          if (k < first_k) {
+            first_k = k;
+          }
+          if (k > last_k) {
+            last_k = k;
+          }
+        }
+      }
+      if (first_k > last_k) {
+        continue;
+      }
+      qb.ilo[2] = first_k;
+      qb.ihi[2] = last_k;
+    }
+    if (qb.ilo[2] < u_klo) {
+      u_klo = qb.ilo[2];
+    }
+    if (qb.ihi[2] > u_khi) {
+      u_khi = qb.ihi[2];
+    }
+    active_boxes.push_back(qb);
+  }
+  if (active_boxes.empty()) {
+    return;
+  }
 
   Real dens_u = static_cast<Real>(1.0);
   Real len_u = static_cast<Real>(1.0);
@@ -794,87 +914,70 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   }
   const double mass_conv = cell_vol_cgs * static_cast<double>(dens_u) / enzo::phys::SolarMass;
 
-  const int nbf = g->ReturnNumberOfBaryonFields();
-  const int dens_num = g->FindBaryonFieldIndex(Density);
-  const int vel1_num = g->FindBaryonFieldIndex(Velocity1);
-  const int ge_num = g->FindBaryonFieldIndex(InternalEnergy);
-  const int metal_num = g->FindBaryonFieldIndex(Metallicity);
-  const int sncol_num = g->FindBaryonFieldIndex(SNColour);
-  if (dens_num < 0) {
-    return;
-  }
-
-  int grid_size = 1;
-  for (int d = 0; d < ndim; ++d) {
-    grid_size *= leaf.dims[d];
-  }
-
   const Real cold_temp_k = (MultiSpecies > 1) ? static_cast<Real>(1.0e3) : static_cast<Real>(1.0e4);
   Real cold_thresh = cold_temp_k;
   const Real *thresh_field = nullptr;
+  const Real *f_dens = nullptr;
+  const Real *f_vel[3] = {nullptr, nullptr, nullptr};
+  const Real *f_metal = nullptr;
+  const Real *f_sncol = nullptr;
+  std::size_t pull_off = 0;
   enzo::ScratchScope temp_scratch;
-  if (DualEnergyFormalism != 0 && ge_num >= 0) {
+
+  if (use_point_pull) {
+    const std::size_t plane_elems =
+        static_cast<std::size_t>(leaf.dims[1]) * static_cast<std::size_t>(leaf.dims[0]);
+    pull_off = static_cast<std::size_t>(u_klo) * plane_elems;
+    const std::size_t pull_elems = static_cast<std::size_t>(u_khi - u_klo + 1) * plane_elems;
+    const std::size_t fbytes = pull_elems * sizeof(Real);
+    const int lvl = g->GetLevel();
+    auto pull_field = [&](int fidx) -> const Real * {
+      if (fidx < 0 || fidx >= nbf) {
+        return nullptr;
+      }
+      Real *buf = temp_scratch.alloc<Real>(pull_elems);
+      enzo::device_pool::memcpy_d2h(
+          buf, d_slab + static_cast<std::size_t>(fidx) * stride + pull_off, fbytes, lvl, kBaryons);
+      return buf;
+    };
     cold_thresh =
         cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
-    thresh_field = g->AccessBaryonField(ge_num);
+    f_dens = pull_field(dens_num);
+    thresh_field = pull_field(ge_num);
+    for (int d = 0; d < ndim && vel1_num >= 0; ++d) {
+      f_vel[d] = pull_field(vel1_num + d);
+    }
+    f_metal = pull_field(metal_num);
+    f_sncol = pull_field(sncol_num);
   } else {
-    Real *tbuf = temp_scratch.alloc<Real>(static_cast<std::size_t>(grid_size));
-    g->ComputeTemperatureField(tbuf);
-    thresh_field = tbuf;
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    if (DualEnergyFormalism != 0 && ge_num >= 0) {
+      cold_thresh =
+          cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+      thresh_field = g->AccessBaryonField(ge_num);
+    } else {
+      Real *tbuf = temp_scratch.alloc<Real>(static_cast<std::size_t>(grid_size));
+      g->ComputeTemperatureField(tbuf);
+      thresh_field = tbuf;
+    }
+    f_dens = g->AccessBaryonField(dens_num);
+    for (int d = 0; d < ndim && vel1_num >= 0; ++d) {
+      f_vel[d] = g->AccessBaryonField(vel1_num + d);
+    }
+    f_metal = (metal_num >= 0) ? g->AccessBaryonField(metal_num) : nullptr;
+    f_sncol = (sncol_num >= 0) ? g->AccessBaryonField(sncol_num) : nullptr;
   }
-
-  const Real *f_dens = g->AccessBaryonField(dens_num);
-  const Real *f_vel[3] = {
-      (vel1_num >= 0) ? g->AccessBaryonField(vel1_num) : nullptr,
-      (ndim > 1 && vel1_num >= 0) ? g->AccessBaryonField(vel1_num + 1) : nullptr,
-      (ndim > 2 && vel1_num >= 0) ? g->AccessBaryonField(vel1_num + 2) : nullptr,
-  };
-  const Real *f_metal = (metal_num >= 0) ? g->AccessBaryonField(metal_num) : nullptr;
-  const Real *f_sncol = (sncol_num >= 0) ? g->AccessBaryonField(sncol_num) : nullptr;
-  const Real *f_under = g->AccessBaryonField(nbf);
 
   const Coord cw0_sq4 = static_cast<Coord>(4.0) * leaf.dx[0] * leaf.dx[0];
 
-  for (int qi : q_indices) {
-    const RadialQueryWirePOD &q = queries[static_cast<std::size_t>(qi)];
-    if (q.num_bins <= 0) {
-      continue;
-    }
-    const int nb = std::min<int>(q.num_bins, kMaxRadialBins);
-    const Coord r_max = static_cast<Coord>(q.bin_edges[nb]);
-    double edge_sq[kMaxRadialBins + 1];
-    for (int b = 0; b <= nb; ++b) {
-      const double e = static_cast<double>(q.bin_edges[b]);
-      edge_sq[b] = e * e;
-    }
+  for (const QueryBox &qb : active_boxes) {
+    const RadialQueryWirePOD &q = queries[static_cast<std::size_t>(qb.qi)];
+    const int nb = qb.nb;
+    const double *edge_sq = qb.edge_sq;
+    const int *ilo = qb.ilo;
+    const int *ihi = qb.ihi;
 
-    // Clamp active-zone loop to tight bounding box around query sphere.
-    int ilo[3] = {leaf.start_index[0], (ndim > 1) ? leaf.start_index[1] : 0,
-                  (ndim > 2) ? leaf.start_index[2] : 0};
-    int ihi[3] = {leaf.end_index[0], (ndim > 1) ? leaf.end_index[1] : 0,
-                  (ndim > 2) ? leaf.end_index[2] : 0};
-    bool ok = true;
-    for (int d = 0; d < ndim; ++d) {
-      int span_lo = 0;
-      int span_hi = -1;
-      if (!compute_axis_cell_span(leaf.left_edge[d], leaf.dx[d], leaf.start_index[d], leaf.dims[d],
-                                  q.pos[d], r_max, DomainLeftEdge[d], DomainRightEdge[d], dom_w[d],
-                                  per[d], span_lo, span_hi)) {
-        ok = false;
-        break;
-      }
-      ilo[d] = std::max(leaf.start_index[d], span_lo);
-      ihi[d] = std::min(leaf.end_index[d], span_hi);
-      if (ilo[d] > ihi[d]) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) {
-      continue;
-    }
-
-    RadialShellHistogram &hist = accum_out[static_cast<std::size_t>(qi)];
+    RadialShellHistogram &hist = accum_out[static_cast<std::size_t>(qb.qi)];
     for (int k = ilo[2]; k <= ihi[2]; ++k) {
       Coord dz = static_cast<Coord>(0);
       if (ndim > 2) {
@@ -912,6 +1015,7 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
           if (f_under != nullptr && f_under[index] != static_cast<Real>(0)) {
             continue;
           }
+          const std::size_t fidx = static_cast<std::size_t>(index) - pull_off;
           const Coord cx =
               leaf.left_edge[0] +
               (static_cast<Coord>(i - leaf.start_index[0]) + static_cast<Coord>(0.5)) * leaf.dx[0];
@@ -940,21 +1044,21 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
             b = lo;
           }
 
-          const double gmass = static_cast<double>(f_dens[index]) * mass_conv;
+          const double gmass = static_cast<double>(f_dens[fidx]) * mass_conv;
           hist.mass_msun[b] += gmass;
-          if (thresh_field != nullptr && thresh_field[index] < cold_thresh) {
+          if (thresh_field != nullptr && thresh_field[fidx] < cold_thresh) {
             hist.cold_mass_msun[b] += gmass;
           }
           for (int d = 0; d < ndim; ++d) {
             if (f_vel[d] != nullptr) {
-              hist.mom_msun_codevel[d][b] += static_cast<double>(f_vel[d][index]) * gmass;
+              hist.mom_msun_codevel[d][b] += static_cast<double>(f_vel[d][fidx]) * gmass;
             }
           }
           if (f_metal != nullptr) {
-            hist.metal_z2_msun[b] += static_cast<double>(f_metal[index]) * mass_conv;
+            hist.metal_z2_msun[b] += static_cast<double>(f_metal[fidx]) * mass_conv;
           }
           if (f_sncol != nullptr) {
-            hist.colour_z3_msun[b] += static_cast<double>(f_sncol[index]) * mass_conv;
+            hist.colour_z3_msun[b] += static_cast<double>(f_sncol[fidx]) * mass_conv;
           }
           const double inv_r2_cap = 1.0 / std::max(static_cast<double>(cw0_sq4), 1.0e-60);
           const double inv_r2 = (dr2 > 0.0) ? std::min(1.0 / dr2, inv_r2_cap) : inv_r2_cap;

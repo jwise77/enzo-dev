@@ -100,7 +100,8 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
   if (RankParticleStore::instance().is_initialized()) {
     const auto &store_grids = RankParticleStore::instance().local_grids();
     const std::size_t n_store = store_grids.size();
-    bool same = (n_store == local_grids_.size()) && (grid_to_local_idx_.size() == n_store || n_store == 0);
+    bool same =
+        (n_store == local_grids_.size()) && (grid_to_local_idx_.size() == n_store || n_store == 0);
     if (same) {
       for (std::size_t i = 0; i < n_store; ++i) {
         if (store_grids[i] != local_grids_[i]) {
@@ -571,19 +572,24 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
     if (store_backed) {
       const int slot = store.find_special_slot(rec.id);
       if (slot >= 0) {
-        store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
-        const RankParticleSoAView hv = store.host_view();
-        for (int d = 0; d < hv.rank_ndim && d < 3; ++d) {
-          rec.pos[d] = hv.pos[d][slot];
-          rec.vel[d] = hv.vel[d][slot];
-        }
-        if (rec.type > 0 && hv.num_attrs >= 3) {
-          rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
-          rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
-          rec.metallicity = hv.attr[2][slot];
-        }
-        if (rec.type == PARTICLE_TYPE_STAR) {
-          rec.mass_msun = static_cast<Real>(static_cast<double>(hv.mass[slot]) * mass_conv);
+        Coord pos_tmp[3] = {0, 0, 0};
+        Real vel_tmp[3] = {0, 0, 0};
+        Real mass_tmp = 0;
+        Real attr_tmp[3] = {0, 0, 0};
+        int n_attrs = 0;
+        if (store.read_special_star_state(slot, pos_tmp, vel_tmp, mass_tmp, attr_tmp, n_attrs)) {
+          for (int d = 0; d < 3; ++d) {
+            rec.pos[d] = pos_tmp[d];
+            rec.vel[d] = vel_tmp[d];
+          }
+          if (rec.type > 0 && n_attrs >= 3) {
+            rec.birth_time = static_cast<Coord>(attr_tmp[0]);
+            rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * attr_tmp[1];
+            rec.metallicity = attr_tmp[2];
+          }
+          if (rec.type == PARTICLE_TYPE_STAR) {
+            rec.mass_msun = static_cast<Real>(static_cast<double>(mass_tmp) * mass_conv);
+          }
         }
       }
     } else if (g->ReturnNumberOfParticles() > 0) {
@@ -636,15 +642,20 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         if (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty()) {
           const int slot = store.find_special_slot(rec.id);
           if (slot >= 0) {
-            store.require_level_on_host(rec.level, enzo::target::AccessMode::kReadOnly);
-            const RankParticleSoAView hv = store.host_view();
-            rec.mass_msun = static_cast<Real>(static_cast<double>(hv.mass[slot]) *
-                                              compute_grid_mass_conversion_msun(cg));
-            if (hv.num_attrs >= 3) {
-              rec.birth_time = static_cast<Coord>(hv.attr[0][slot]);
-              rec.lifetime =
-                  enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * hv.attr[1][slot];
-              rec.metallicity = hv.attr[2][slot];
+            Coord pos_tmp[3] = {0, 0, 0};
+            Real vel_tmp[3] = {0, 0, 0};
+            Real mass_tmp = 0;
+            Real attr_tmp[3] = {0, 0, 0};
+            int n_attrs = 0;
+            if (store.read_special_star_state(slot, pos_tmp, vel_tmp, mass_tmp, attr_tmp,
+                                              n_attrs)) {
+              rec.mass_msun = static_cast<Real>(static_cast<double>(mass_tmp) *
+                                                compute_grid_mass_conversion_msun(cg));
+              if (n_attrs >= 3) {
+                rec.birth_time = static_cast<Coord>(attr_tmp[0]);
+                rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * attr_tmp[1];
+                rec.metallicity = attr_tmp[2];
+              }
             }
           }
         }

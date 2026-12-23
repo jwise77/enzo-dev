@@ -229,6 +229,8 @@ class RankParticleStore {
   void unregister_special_id(PINT identifier) noexcept;
   void refresh_special_slots_for_grid(int local_grid_idx);
   bool read_special_kinematics(PINT identifier, grid *hint_grid, Coord pos_out[3], Real vel_out[3]);
+  bool read_special_star_state(int slot, Coord pos_out[3], Real vel_out[3], Real &mass_out,
+                               Real attrs_out[3], int &num_attrs_out);
   bool mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                              const Real vel[3], Real code_mass, int ptype, const Real attrs[3]);
   void flush_pending_device_mirrors();

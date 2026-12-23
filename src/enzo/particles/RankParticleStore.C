@@ -1114,28 +1114,70 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
       const int lvl = (idx < static_cast<int>(grid_geom_.size()))
                           ? std::max(0, grid_geom_[static_cast<std::size_t>(idx)].level)
                           : 0;
-      if (e > b && !is_host_valid_state(level_residency_[lvl])) {
-        require_level_on_host_locked(lvl, enzo::target::AccessMode::kReadWrite);
-      }
-      for (int s = b; s < e; ++s) {
-        auto pit = pending_mirror_slot_idx_.find(s);
-        if (pit != pending_mirror_slot_idx_.end()) {
-          if (pit->second < pending_device_mirrors_.size()) {
-            pending_device_mirrors_[pit->second].slot = -1;
+      const bool dev_only_slice = (e > b) && !is_host_valid_state(level_residency_[lvl]) &&
+                                  is_device_valid_state(level_residency_[lvl]) &&
+                                  enzo::target::gpu_active() &&
+                                  !enzo::target::unified_memory_compiled();
+      if (dev_only_slice) {
+        if (!pending_device_mirrors_.empty()) {
+          flush_pending_device_mirrors_locked();
+        }
+        const std::size_t n_slice = static_cast<std::size_t>(e - b);
+        const auto grp = enzo::target::FieldGroupIndex::kParticles;
+        if (h_id_ != nullptr && d_id_ != nullptr) {
+          enzo::device_pool::memcpy_d2h(h_id_ + b, d_id_ + b, n_slice * sizeof(PINT), lvl, grp);
+        }
+        for (int s = b; s < e; ++s) {
+          auto pit = pending_mirror_slot_idx_.find(s);
+          if (pit != pending_mirror_slot_idx_.end()) {
+            if (pit->second < pending_device_mirrors_.size()) {
+              pending_device_mirrors_[pit->second].slot = -1;
+            }
+            pending_mirror_slot_idx_.erase(pit);
           }
-          pending_mirror_slot_idx_.erase(pit);
-        }
-        if (h_id_ != nullptr) {
-          const PINT pid = h_id_[s];
-          if (pid >= 0 && pid != INT_UNDEFINED) {
-            special_id_to_slot_.erase(pid);
+          if (h_id_ != nullptr) {
+            const PINT pid = h_id_[s];
+            if (pid >= 0 && pid != INT_UNDEFINED) {
+              special_id_to_slot_.erase(pid);
+            }
+          }
+          if (h_type_ != nullptr) {
+            h_type_[s] = kDeletedParticleType;
+          }
+          if (h_mass_ != nullptr) {
+            h_mass_[s] = FLOAT_UNDEFINED;
           }
         }
-        if (h_type_ != nullptr) {
-          h_type_[s] = kDeletedParticleType;
+        if (h_type_ != nullptr && d_type_ != nullptr) {
+          enzo::device_pool::memcpy_h2d(d_type_ + b, h_type_ + b, n_slice * sizeof(int), lvl, grp);
         }
-        if (h_mass_ != nullptr) {
-          h_mass_[s] = FLOAT_UNDEFINED;
+        if (h_mass_ != nullptr && d_mass_ != nullptr) {
+          enzo::device_pool::memcpy_h2d(d_mass_ + b, h_mass_ + b, n_slice * sizeof(Real), lvl, grp);
+        }
+      } else {
+        if (e > b && !is_host_valid_state(level_residency_[lvl])) {
+          require_level_on_host_locked(lvl, enzo::target::AccessMode::kReadWrite);
+        }
+        for (int s = b; s < e; ++s) {
+          auto pit = pending_mirror_slot_idx_.find(s);
+          if (pit != pending_mirror_slot_idx_.end()) {
+            if (pit->second < pending_device_mirrors_.size()) {
+              pending_device_mirrors_[pit->second].slot = -1;
+            }
+            pending_mirror_slot_idx_.erase(pit);
+          }
+          if (h_id_ != nullptr) {
+            const PINT pid = h_id_[s];
+            if (pid >= 0 && pid != INT_UNDEFINED) {
+              special_id_to_slot_.erase(pid);
+            }
+          }
+          if (h_type_ != nullptr) {
+            h_type_[s] = kDeletedParticleType;
+          }
+          if (h_mass_ != nullptr) {
+            h_mass_[s] = FLOAT_UNDEFINED;
+          }
         }
       }
       if (e > b) {
@@ -2902,6 +2944,52 @@ bool RankParticleStore::read_special_kinematics(PINT identifier, grid *hint_grid
   for (int d = 0; d < 3; ++d) {
     pos_out[d] = (d < rank_ndim_) ? h_pos_[d][slot] : Coord(0);
     vel_out[d] = (d < rank_ndim_) ? h_vel_[d][slot] : Real(0);
+  }
+  return true;
+}
+
+bool RankParticleStore::read_special_star_state(int slot, Coord pos_out[3], Real vel_out[3],
+                                                Real &mass_out, Real attrs_out[3],
+                                                int &num_attrs_out) {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  if (!initialized_ || slot < 0 || slot >= num_particles_) {
+    return false;
+  }
+  const int lvl = static_cast<int>(h_level_[slot]);
+  num_attrs_out = num_attrs_;
+  const int n_attr_read = (num_attrs_ < 3) ? num_attrs_ : 3;
+  if (!is_host_valid_state(level_residency_[lvl]) && is_device_valid_state(level_residency_[lvl]) &&
+      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled()) {
+    if (!pending_device_mirrors_.empty()) {
+      flush_pending_device_mirrors_locked();
+    }
+    const auto grp = enzo::target::FieldGroupIndex::kParticles;
+    for (int d = 0; d < 3; ++d) {
+      if (d < rank_ndim_) {
+        enzo::device_pool::memcpy_d2h(&h_pos_[d][slot], d_pos_[d] + slot, sizeof(Coord), lvl, grp);
+        enzo::device_pool::memcpy_d2h(&h_vel_[d][slot], d_vel_[d] + slot, sizeof(Real), lvl, grp);
+        pos_out[d] = h_pos_[d][slot];
+        vel_out[d] = h_vel_[d][slot];
+      } else {
+        pos_out[d] = Coord(0);
+        vel_out[d] = Real(0);
+      }
+    }
+    enzo::device_pool::memcpy_d2h(&h_mass_[slot], d_mass_ + slot, sizeof(Real), lvl, grp);
+    mass_out = h_mass_[slot];
+    for (int a = 0; a < n_attr_read; ++a) {
+      enzo::device_pool::memcpy_d2h(&h_attr_[a][slot], d_attr_[a] + slot, sizeof(Real), lvl, grp);
+      attrs_out[a] = h_attr_[a][slot];
+    }
+    return true;
+  }
+  for (int d = 0; d < 3; ++d) {
+    pos_out[d] = (d < rank_ndim_) ? h_pos_[d][slot] : Coord(0);
+    vel_out[d] = (d < rank_ndim_) ? h_vel_[d][slot] : Real(0);
+  }
+  mass_out = h_mass_[slot];
+  for (int a = 0; a < n_attr_read; ++a) {
+    attrs_out[a] = h_attr_[a][slot];
   }
   return true;
 }

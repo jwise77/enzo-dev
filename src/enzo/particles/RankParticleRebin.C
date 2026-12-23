@@ -738,13 +738,16 @@ class RankParticleRebinAccess {
       return false;
     }
     bool any_dev = false;
+    bool any_host_only = false;
     {
       std::lock_guard<std::mutex> lk(store.residency_mtx_);
       for (int l = min_level; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-        if (store.level_offsets_[l + 1] > store.level_offsets_[l] &&
-            is_dev_valid_res(store.level_residency_[l])) {
-          any_dev = true;
-          break;
+        if (store.level_offsets_[l + 1] > store.level_offsets_[l]) {
+          if (is_dev_valid_res(store.level_residency_[l])) {
+            any_dev = true;
+          } else if (store.level_residency_[l] == enzo::target::Residency::kHostValid) {
+            any_host_only = true;
+          }
         }
       }
       if (!any_dev) {
@@ -752,29 +755,33 @@ class RankParticleRebinAccess {
       }
       // Before uploading any host-dirty levels >= min_level to device, refresh special_id_to_slot_
       // on host so any direct host ParticleType/ParticleNumber edits are captured.
-      for (int l = min_level; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-        const int b = store.level_offsets_[l];
-        const int e = store.level_offsets_[l + 1];
-        if (e > b && store.level_residency_[l] == enzo::target::Residency::kHostValid) {
-          for (int p = b; p < e; ++p) {
-            const PINT pid = store.h_id_[p];
-            const int pt = store.h_type_[p];
-            if (pid >= 0 && pid != INT_UNDEFINED && is_special_indexed_particle_type(pt)) {
-              store.special_id_to_slot_.upsert(pid, p);
+      if (any_host_only) {
+        for (int l = min_level; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+          const int b = store.level_offsets_[l];
+          const int e = store.level_offsets_[l + 1];
+          if (e > b && store.level_residency_[l] == enzo::target::Residency::kHostValid) {
+            for (int p = b; p < e; ++p) {
+              const PINT pid = store.h_id_[p];
+              const int pt = store.h_type_[p];
+              if (pid >= 0 && pid != INT_UNDEFINED && is_special_indexed_particle_type(pt)) {
+                store.special_id_to_slot_.upsert(pid, p);
+              }
             }
           }
         }
       }
     }
     store.require_on_device(min_level, enzo::target::AccessMode::kReadWrite);
-    // Ensure d_local_grid_idx_ and d_level_ are also synchronized to device.
-    const int sb = store.level_offsets_[min_level];
-    const std::size_t nsz = static_cast<std::size_t>(n_suf);
-    const auto grp = enzo::target::FieldGroupIndex::kParticles;
-    enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
-                                  nsz * sizeof(int), min_level, grp);
-    enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
-                                  nsz * sizeof(std::int8_t), min_level, grp);
+    // Ensure d_local_grid_idx_ and d_level_ are synchronized when any level was host-only.
+    if (any_host_only) {
+      const int sb = store.level_offsets_[min_level];
+      const std::size_t nsz = static_cast<std::size_t>(n_suf);
+      const auto grp = enzo::target::FieldGroupIndex::kParticles;
+      enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
+                                    nsz * sizeof(int), min_level, grp);
+      enzo::device_pool::memcpy_h2d(store.d_level_ + sb, store.h_level_ + sb,
+                                    nsz * sizeof(std::int8_t), min_level, grp);
+    }
     return true;
   }
 

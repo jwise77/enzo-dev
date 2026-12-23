@@ -1694,146 +1694,228 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
   }
 
   if (n_lvl > 0 && num_store_lvl_grids > 0) {
-    store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
-    RankParticleSoAView hv = store.host_view();
-    const int ndim = store.rank_ndim();
+    const bool use_gpu_m4 = (!do_method8 && do_method4 && enzo::target::gpu_active() &&
+                             !enzo::target::unified_memory_compiled());
+    if (use_gpu_m4) {
+      std::vector<PmffRankGridDescPOD> h_descs(static_cast<std::size_t>(num_store_lvl_grids));
+      std::vector<std::size_t> pmff_off(static_cast<std::size_t>(num_store_lvl_grids), 0);
+      std::size_t total_elems = 0;
+      for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+        const FlagTargetSlot &sl = slots[rel];
+        PmffRankGridDescPOD &gd = h_descs[static_cast<std::size_t>(rel)];
+        gd = PmffRankGridDescPOD{};
+        if (sl.g == nullptr || sl.pmff == nullptr || sl.gsize <= 0) {
+          continue;
+        }
+        gd.valid = 1;
+        gd.gsize = sl.gsize;
+        gd.dp = sl.dp;
+        pmff_off[static_cast<std::size_t>(rel)] = total_elems;
+        total_elems +=
+            enzo::target::align_up_elements(static_cast<std::size_t>(sl.gsize), sizeof(Real));
+      }
+      if (total_elems > 0) {
+        store.require_level_on_device(level, enzo::target::AccessMode::kReadOnly);
+        RankParticleSoAView dv = store.device_view();
+        const Coord *px = dv.pos[0];
+        const Coord *py = dv.pos[1];
+        const Coord *pz = dv.pos[2];
+        const Real *pm = dv.mass;
+        const int *ptype = dv.type;
+        const int *pgidx = dv.local_grid_idx;
+        const int ndim = store.rank_ndim();
 
-    // Method 8: Must-refine particle flagging across each non-empty store slice.
-    if (do_method8) {
-      const int buf_sz = (ProblemType == 106 || ProblemType == 107) ? 16 : 1;
-      const bool keep_flag_field = (level == MustRefineParticlesRefineToLevel);
-      const Real uniform_pmass =
-          (ProblemType == 30 &&
-           (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
-              ? ((Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow)
-              : Real(0.0);
-      const bool has_antirule = (MustRefineParticlesCreateParticles == 4);
-      const Real mrp_mass = (ProblemType == 28) ? Real(0.0) : (Real(1.001) * thresh4);
-      const bool write_pmff_mrp =
-          !(ProblemType == 30 &&
+        const std::size_t pmff_bytes = total_elems * sizeof(Real);
+        auto *d_pmff_base = static_cast<Real *>(enzo::device_pool::alloc_device_slab(pmff_bytes));
+        enzo::device_pool::zero_device_slab(d_pmff_base, pmff_bytes);
+        for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+          if (h_descs[static_cast<std::size_t>(rel)].valid) {
+            h_descs[static_cast<std::size_t>(rel)].d_pmff =
+                d_pmff_base + pmff_off[static_cast<std::size_t>(rel)];
+          }
+        }
+        enzo::staging::StagingPack pack;
+        const auto s_descs = pack.reserve(h_descs);
+        pack.allocate();
+        pack.copy_in(s_descs, h_descs);
+        pack.upload(level, enzo::target::FieldGroupIndex::kCount);
+        const PmffRankGridDescPOD *d_descs = pack.device_ptr(s_descs);
+
+        enzo::exec::ExecPolicy pol;
+        pol.allow_gpu = true;
+        enzo::exec::parallel_for_1d(n_lvl, pol, [=](int i) {
+          const int p = lvl_begin + i;
+          if (ptype[p] == kDeletedParticleType) {
+            return;
+          }
+          const int rel = pgidx[p] - g_first;
+          if (rel < 0 || rel >= num_store_lvl_grids) {
+            return;
+          }
+          const PmffRankGridDescPOD gd = d_descs[rel];
+          if (!gd.valid || gd.d_pmff == nullptr) {
+            return;
+          }
+          const Coord py_v = (ndim > 1 && py != nullptr) ? py[p] : Coord(0);
+          const Coord pz_v = (ndim > 2 && pz != nullptr) ? pz[p] : Coord(0);
+          enzo::cic::deposit_particle_nd<true>(px[p], py_v, pz_v, Real(0.0), Real(0.0), Real(0.0),
+                                               pm[p], gd.dp, gd.d_pmff);
+        });
+        Real *h_pmff_base = scratch.alloc<Real>(total_elems);
+        enzo::device_pool::memcpy_d2h(h_pmff_base, d_pmff_base, pmff_bytes, level,
+                                      enzo::target::FieldGroupIndex::kFlagging);
+        enzo::device_pool::free_device_slab(d_pmff_base, pmff_bytes);
+        for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+          const FlagTargetSlot &sl = slots[rel];
+          if (sl.g != nullptr && sl.pmff != nullptr && sl.gsize > 0 &&
+              h_descs[static_cast<std::size_t>(rel)].valid) {
+            std::memcpy(sl.pmff, h_pmff_base + pmff_off[static_cast<std::size_t>(rel)],
+                        static_cast<std::size_t>(sl.gsize) * sizeof(Real));
+          }
+        }
+      }
+    } else {
+      store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
+      RankParticleSoAView hv = store.host_view();
+      const int ndim = store.rank_ndim();
+
+      // Method 8: Must-refine particle flagging across each non-empty store slice.
+      if (do_method8) {
+        const int buf_sz = (ProblemType == 106 || ProblemType == 107) ? 16 : 1;
+        const bool keep_flag_field = (level == MustRefineParticlesRefineToLevel);
+        const Real uniform_pmass =
+            (ProblemType == 30 &&
+             (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4))
+                ? ((Real(1.0) - enzo::real_epsilon) * OmegaDarkMatterNow / OmegaMatterNow)
+                : Real(0.0);
+        const bool has_antirule = (MustRefineParticlesCreateParticles == 4);
+        const Real mrp_mass = (ProblemType == 28) ? Real(0.0) : (Real(1.001) * thresh4);
+        const bool write_pmff_mrp = !(
+            ProblemType == 30 &&
             (MustRefineParticlesCreateParticles == 3 || MustRefineParticlesCreateParticles == 4) &&
             level == MustRefineParticlesRefineToLevel);
 
-      for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
-        FlagTargetSlot &sl = slots[rel];
-        if (sl.g == nullptr || sl.pmff == nullptr) {
-          continue;
-        }
-        const int sgidx = g_first + rel;
-        const int sb = store_goffs[static_cast<std::size_t>(sgidx)];
-        const int se = store_goffs[static_cast<std::size_t>(sgidx + 1)];
-        const int cnt = se - sb;
-        const bool is_owned = (sl.g->ReturnProcessorNumber() == MyProcessorNumber);
-        if ((is_owned && keep_flag_field) || cnt > 0) {
-          sl.mrp_flag = scratch.alloc_zeroed<int>(static_cast<std::size_t>(sl.gsize));
-        }
-        if (cnt <= 0 || sl.mrp_flag == nullptr) {
-          continue;
-        }
-
-        int *is_mrp = scratch.alloc<int>(static_cast<std::size_t>(cnt));
-        int *is_anti = has_antirule ? scratch.alloc<int>(static_cast<std::size_t>(cnt)) : nullptr;
-        for (int i = 0; i < cnt; ++i) {
-          const int s = sb + i;
-          const int pt = hv.type[s];
-          if (pt == kDeletedParticleType) {
-            is_mrp[i] = 0;
-            if (has_antirule) {
-              is_anti[i] = 0;
-            }
+        for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+          FlagTargetSlot &sl = slots[rel];
+          if (sl.g == nullptr || sl.pmff == nullptr) {
             continue;
           }
-          const Real m = hv.mass[s];
-          const bool orig_p =
-              (hv.num_attrs > 0 && hv.attr[0] != nullptr) ? (hv.attr[0][s] <= Real(0.0)) : true;
-          const bool rule0 = (pt == PARTICLE_TYPE_MUST_REFINE || pt == PARTICLE_TYPE_MBH) ||
-                             (m < uniform_pmass && pt == PARTICLE_TYPE_DARK_MATTER && orig_p);
-          const bool rule1 = (m > MustRefineParticlesMinimumMass);
-          is_mrp[i] = (rule0 && rule1) ? 1 : 0;
-          if (has_antirule) {
-            is_anti[i] = (!rule0) ? 1 : 0;
+          const int sgidx = g_first + rel;
+          const int sb = store_goffs[static_cast<std::size_t>(sgidx)];
+          const int se = store_goffs[static_cast<std::size_t>(sgidx + 1)];
+          const int cnt = se - sb;
+          const bool is_owned = (sl.g->ReturnProcessorNumber() == MyProcessorNumber);
+          if ((is_owned && keep_flag_field) || cnt > 0) {
+            sl.mrp_flag = scratch.alloc_zeroed<int>(static_cast<std::size_t>(sl.gsize));
           }
-        }
+          if (cnt <= 0 || sl.mrp_flag == nullptr) {
+            continue;
+          }
 
-        const Coord *pos_ptrs[3] = {
-            hv.pos[0] + sb, (ndim > 1 && hv.pos[1] != nullptr) ? (hv.pos[1] + sb) : nullptr,
-            (ndim > 2 && hv.pos[2] != nullptr) ? (hv.pos[2] + sb) : nullptr};
-        enzo::cic::cic_flag_nd(is_mrp, pos_ptrs, sl.g->GetGridRank(), cnt, sl.mrp_flag, sl.left,
-                               sl.dims, sl.cw0, buf_sz);
-
-        if (has_antirule) {
-          int *anti_field = scratch.alloc_zeroed<int>(static_cast<std::size_t>(sl.gsize));
-          enzo::cic::cic_flag_nd(is_anti, pos_ptrs, sl.g->GetGridRank(), cnt, anti_field, sl.left,
-                                 sl.dims, sl.cw0, buf_sz);
-          for (int c = 0; c < sl.gsize; ++c) {
-            if (anti_field[c] != 0) {
-              sl.mrp_flag[c] = 0;
+          int *is_mrp = scratch.alloc<int>(static_cast<std::size_t>(cnt));
+          int *is_anti = has_antirule ? scratch.alloc<int>(static_cast<std::size_t>(cnt)) : nullptr;
+          for (int i = 0; i < cnt; ++i) {
+            const int s = sb + i;
+            const int pt = hv.type[s];
+            if (pt == kDeletedParticleType) {
+              is_mrp[i] = 0;
+              if (has_antirule) {
+                is_anti[i] = 0;
+              }
+              continue;
+            }
+            const Real m = hv.mass[s];
+            const bool orig_p =
+                (hv.num_attrs > 0 && hv.attr[0] != nullptr) ? (hv.attr[0][s] <= Real(0.0)) : true;
+            const bool rule0 = (pt == PARTICLE_TYPE_MUST_REFINE || pt == PARTICLE_TYPE_MBH) ||
+                               (m < uniform_pmass && pt == PARTICLE_TYPE_DARK_MATTER && orig_p);
+            const bool rule1 = (m > MustRefineParticlesMinimumMass);
+            is_mrp[i] = (rule0 && rule1) ? 1 : 0;
+            if (has_antirule) {
+              is_anti[i] = (!rule0) ? 1 : 0;
             }
           }
-        }
 
-        if (write_pmff_mrp) {
-          for (int c = 0; c < sl.gsize; ++c) {
-            if (sl.mrp_flag[c] != 0) {
-              sl.pmff[c] = mrp_mass;
+          const Coord *pos_ptrs[3] = {
+              hv.pos[0] + sb, (ndim > 1 && hv.pos[1] != nullptr) ? (hv.pos[1] + sb) : nullptr,
+              (ndim > 2 && hv.pos[2] != nullptr) ? (hv.pos[2] + sb) : nullptr};
+          enzo::cic::cic_flag_nd(is_mrp, pos_ptrs, sl.g->GetGridRank(), cnt, sl.mrp_flag, sl.left,
+                                 sl.dims, sl.cw0, buf_sz);
+
+          if (has_antirule) {
+            int *anti_field = scratch.alloc_zeroed<int>(static_cast<std::size_t>(sl.gsize));
+            enzo::cic::cic_flag_nd(is_anti, pos_ptrs, sl.g->GetGridRank(), cnt, anti_field, sl.left,
+                                   sl.dims, sl.cw0, buf_sz);
+            for (int c = 0; c < sl.gsize; ++c) {
+              if (anti_field[c] != 0) {
+                sl.mrp_flag[c] = 0;
+              }
+            }
+          }
+
+          if (write_pmff_mrp) {
+            for (int c = 0; c < sl.gsize; ++c) {
+              if (sl.mrp_flag[c] != 0) {
+                sl.pmff[c] = mrp_mass;
+              }
             }
           }
         }
       }
-    }
 
-    // Method 4: Single flat rank-slice CIC mass deposit across [lvl_begin, lvl_end).
-    if (do_method4) {
-      const Coord *px = hv.pos[0];
-      const Coord *py = (ndim > 1) ? hv.pos[1] : nullptr;
-      const Coord *pz = (ndim > 2) ? hv.pos[2] : nullptr;
-      const Real *pm = hv.mass;
-      const int *ptype = hv.type;
-      const int *pgidx = hv.local_grid_idx;
-      const int max_t = enzo_omp::max_threads();
+      // Method 4: Single flat rank-slice CIC mass deposit across [lvl_begin, lvl_end).
+      if (do_method4) {
+        const Coord *px = hv.pos[0];
+        const Coord *py = (ndim > 1) ? hv.pos[1] : nullptr;
+        const Coord *pz = (ndim > 2) ? hv.pos[2] : nullptr;
+        const Real *pm = hv.mass;
+        const int *ptype = hv.type;
+        const int *pgidx = hv.local_grid_idx;
+        const int max_t = enzo_omp::max_threads();
 
-      if (max_t > 1 && n_lvl >= 1024) {
+        if (max_t > 1 && n_lvl >= 1024) {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
-        for (int i = 0; i < n_lvl; ++i) {
-          const int p = lvl_begin + i;
-          if (ptype[p] == kDeletedParticleType) {
-            continue;
+          for (int i = 0; i < n_lvl; ++i) {
+            const int p = lvl_begin + i;
+            if (ptype[p] == kDeletedParticleType) {
+              continue;
+            }
+            const int rel = pgidx[p] - g_first;
+            if (rel < 0 || rel >= num_store_lvl_grids || slots[rel].pmff == nullptr) {
+              continue;
+            }
+            const Coord py_v = (py != nullptr) ? py[p] : Coord(0);
+            const Coord pz_v = (pz != nullptr) ? pz[p] : Coord(0);
+            enzo::cic::deposit_particle_nd<true>(px[p], py_v, pz_v, Real(0.0), Real(0.0), Real(0.0),
+                                                 pm[p], slots[rel].dp, slots[rel].pmff);
           }
-          const int rel = pgidx[p] - g_first;
-          if (rel < 0 || rel >= num_store_lvl_grids || slots[rel].pmff == nullptr) {
-            continue;
+        } else {
+          for (int i = 0; i < n_lvl; ++i) {
+            const int p = lvl_begin + i;
+            if (ptype[p] == kDeletedParticleType) {
+              continue;
+            }
+            const int rel = pgidx[p] - g_first;
+            if (rel < 0 || rel >= num_store_lvl_grids || slots[rel].pmff == nullptr) {
+              continue;
+            }
+            const Coord py_v = (py != nullptr) ? py[p] : Coord(0);
+            const Coord pz_v = (pz != nullptr) ? pz[p] : Coord(0);
+            enzo::cic::deposit_particle_nd<false>(px[p], py_v, pz_v, Real(0.0), Real(0.0),
+                                                  Real(0.0), pm[p], slots[rel].dp, slots[rel].pmff);
           }
-          const Coord py_v = (py != nullptr) ? py[p] : Coord(0);
-          const Coord pz_v = (pz != nullptr) ? pz[p] : Coord(0);
-          enzo::cic::deposit_particle_nd<true>(px[p], py_v, pz_v, Real(0.0), Real(0.0), Real(0.0),
-                                               pm[p], slots[rel].dp, slots[rel].pmff);
         }
-      } else {
-        for (int i = 0; i < n_lvl; ++i) {
-          const int p = lvl_begin + i;
-          if (ptype[p] == kDeletedParticleType) {
-            continue;
-          }
-          const int rel = pgidx[p] - g_first;
-          if (rel < 0 || rel >= num_store_lvl_grids || slots[rel].pmff == nullptr) {
-            continue;
-          }
-          const Coord py_v = (py != nullptr) ? py[p] : Coord(0);
-          const Coord pz_v = (pz != nullptr) ? pz[p] : Coord(0);
-          enzo::cic::deposit_particle_nd<false>(px[p], py_v, pz_v, Real(0.0), Real(0.0), Real(0.0),
-                                                pm[p], slots[rel].dp, slots[rel].pmff);
-        }
-      }
 
-      if (and_flag) {
-        for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
-          FlagTargetSlot &sl = slots[rel];
-          if (sl.pmff != nullptr && sl.mrp_flag != nullptr) {
-            for (int c = 0; c < sl.gsize; ++c) {
-              if (sl.mrp_flag[c] == 0) {
-                sl.pmff[c] = Real(0.0);
+        if (and_flag) {
+          for (int rel = 0; rel < num_store_lvl_grids; ++rel) {
+            FlagTargetSlot &sl = slots[rel];
+            if (sl.pmff != nullptr && sl.mrp_flag != nullptr) {
+              for (int c = 0; c < sl.gsize; ++c) {
+                if (sl.mrp_flag[c] == 0) {
+                  sl.pmff[c] = Real(0.0);
+                }
               }
             }
           }
