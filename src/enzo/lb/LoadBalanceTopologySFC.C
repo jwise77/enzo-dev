@@ -74,9 +74,8 @@ void Partition1DPainters(const double *weights, int n_items, const double *bucke
     int prev_end = -1;
     for (int b = 0; b < n_buckets - 1; ++b) {
       cum_cap += cap[static_cast<std::size_t>(b)];
-      const int target_end = static_cast<int>(
-                                 std::llround((cum_cap / total_cap) * static_cast<double>(n_items))) -
-                             1;
+      const int target_end =
+          static_cast<int>(std::llround((cum_cap / total_cap) * static_cast<double>(n_items))) - 1;
       prev_end = std::clamp(target_end, prev_end, n_items - 1);
       bucket_end_indices[b] = prev_end;
     }
@@ -147,9 +146,8 @@ void Partition1DPainters(const double *weights, int n_items, const double *bucke
     auto it = std::lower_bound(pref_w.begin(), pref_w.begin() + req_end + 1, min_pref);
     int s = static_cast<int>(it - pref_w.begin());
     // Double check due to floating-point rounding.
-    while (s < req_end &&
-           (pref_w[static_cast<std::size_t>(req_end)] - pref_w[static_cast<std::size_t>(s)]) >
-               lim * (1.0 + 1.0e-12)) {
+    while (s < req_end && (pref_w[static_cast<std::size_t>(req_end)] -
+                           pref_w[static_cast<std::size_t>(s)]) > lim * (1.0 + 1.0e-12)) {
       ++s;
     }
     min_start[static_cast<std::size_t>(b)] = s;
@@ -268,8 +266,8 @@ void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
         if (!std::isfinite(raw)) {
           raw = 1.0e50;
         }
-        const double cur = (raw + shift) - u[static_cast<std::size_t>(i0)] -
-                           v[static_cast<std::size_t>(j)];
+        const double cur =
+            (raw + shift) - u[static_cast<std::size_t>(i0)] - v[static_cast<std::size_t>(j)];
         if (cur < minv[static_cast<std::size_t>(j)]) {
           minv[static_cast<std::size_t>(j)] = cur;
           way[static_cast<std::size_t>(j)] = j0;
@@ -354,6 +352,7 @@ struct IncrementalPartitionState {
   double node_cap = std::numeric_limits<double>::infinity();
 
   std::vector<int> proc;              // length num_grids
+  std::vector<int> rank_grid_count;   // length P (number of grids currently placed on rank p)
   std::vector<double> debt_sec;       // length P (pre-multiplied by kStragglerDebtWeight)
   std::vector<double> rank_comp_sec;  // length P
   std::vector<double> rank_sib_byte_sec;
@@ -364,10 +363,37 @@ struct IncrementalPartitionState {
   std::vector<double> rank_mem;
   std::vector<double> node_mem;
 
-  // Sparse peer active-edge & parent-phase counters (< 2 MB even at P = 16,384 ranks).
+  struct PeerPhaseHist {
+    std::vector<std::pair<int, int>> bins;  // (phases, active_grid_count)
+    int max_phases() const noexcept {
+      int m = 0;
+      for (const auto &kv : bins) {
+        if (kv.second > 0 && kv.first > m) {
+          m = kv.first;
+        }
+      }
+      return m;
+    }
+    int update(int phases, int delta) {
+      for (auto it = bins.begin(); it != bins.end(); ++it) {
+        if (it->first == phases) {
+          it->second = std::max(0, it->second + delta);
+          if (it->second == 0) {
+            bins.erase(it);
+          }
+          return max_phases();
+        }
+      }
+      if (delta > 0) {
+        bins.emplace_back(phases, delta);
+      }
+      return max_phases();
+    }
+  };
+
+  // Sparse peer active-edge & involutive parent-phase counters (< 2 MB even at P = 16,384 ranks).
   std::vector<std::unordered_map<int, int>> sib_peer_counts;
-  std::vector<std::unordered_map<int, int>> par_peer_counts;
-  std::vector<std::unordered_map<int, int>> par_peer_max_phases;
+  std::vector<std::unordered_map<int, PeerPhaseHist>> par_peer_hists;
   std::vector<std::unordered_map<int, int>> mig_peer_counts;
 
   double total_steady_comm_sec = 0.0;  // sum_p (T_sib,p + T_par,p)
@@ -390,18 +416,45 @@ struct IncrementalPartitionState {
     return rank_load(p) + debt_sec[static_cast<std::size_t>(p)];
   }
 
+  // Critical path evaluated over occupied ranks (`rank_grid_count[p] > 0`) so out-of-zoom / empty
+  // ranks carrying coarse straggler debt never mask fine-level stragglers or collapse Pass 2.
   double max_critical_path(int *argmax_out = nullptr) const noexcept {
     double hi = -std::numeric_limits<double>::infinity();
     int best_p = 0;
+    bool found_occupied = false;
     for (int p = 0; p < topo->num_ranks; ++p) {
+      if (num_grids > 0 && rank_grid_count[static_cast<std::size_t>(p)] <= 0) {
+        continue;
+      }
+      found_occupied = true;
       const double v = rank_eff_crit(p);
       if (v > hi) {
         hi = v;
         best_p = p;
       }
     }
+    if (!found_occupied) {
+      for (int p = 0; p < topo->num_ranks; ++p) {
+        const double v = rank_eff_crit(p);
+        if (v > hi) {
+          hi = v;
+          best_p = p;
+        }
+      }
+    }
     if (argmax_out != nullptr) {
       *argmax_out = best_p;
+    }
+    return hi;
+  }
+
+  double max_raw_rank_load() const noexcept {
+    double hi = 0.0;
+    for (int p = 0; p < topo->num_ranks; ++p) {
+      if (num_grids > 0 && rank_grid_count[static_cast<std::size_t>(p)] <= 0) {
+        continue;
+      }
+      hi = std::max(hi, rank_load(p));
     }
     return hi;
   }
@@ -442,8 +495,7 @@ struct IncrementalPartitionState {
       mp.emplace(q, new_cnt);
     }
     if ((old_cnt > 0) != (new_cnt > 0)) {
-      const double lat =
-          static_cast<double>(sib_msg_phases) * comm->alpha(tier(p, q));
+      const double lat = static_cast<double>(sib_msg_phases) * comm->alpha(tier(p, q));
       const double sign = (new_cnt > 0) ? 1.0 : -1.0;
       rank_sib_lat_sec[static_cast<std::size_t>(p)] =
           std::max(0.0, rank_sib_lat_sec[static_cast<std::size_t>(p)] + sign * lat);
@@ -456,32 +508,27 @@ struct IncrementalPartitionState {
       return;
     }
     const std::size_t pi = static_cast<std::size_t>(p);
-    auto &cnt_mp = par_peer_counts[pi];
-    auto &ph_mp = par_peer_max_phases[pi];
-    const int old_cnt = cnt_mp[par_p];
-    const int new_cnt = std::max(0, old_cnt + delta);
-    if (old_cnt == 0 && new_cnt > 0) {
-      cnt_mp[par_p] = new_cnt;
-      ph_mp[par_p] = phases;
-      const double lat = static_cast<double>(phases) * comm->alpha(tier(p, par_p));
-      rank_par_lat_sec[pi] += lat;
-      total_steady_comm_sec += lat;
-    } else if (old_cnt > 0 && new_cnt == 0) {
-      const int old_ph = ph_mp[par_p];
-      cnt_mp.erase(par_p);
-      ph_mp.erase(par_p);
-      const double lat = static_cast<double>(old_ph) * comm->alpha(tier(p, par_p));
-      rank_par_lat_sec[pi] = std::max(0.0, rank_par_lat_sec[pi] - lat);
-      total_steady_comm_sec = std::max(0.0, total_steady_comm_sec - lat);
-    } else {
-      cnt_mp[par_p] = new_cnt;
-      if (phases > ph_mp[par_p]) {
-        const int diff_ph = phases - ph_mp[par_p];
-        ph_mp[par_p] = phases;
-        const double lat = static_cast<double>(diff_ph) * comm->alpha(tier(p, par_p));
-        rank_par_lat_sec[pi] += lat;
-        total_steady_comm_sec += lat;
+    auto &mp = par_peer_hists[pi];
+    auto it = mp.find(par_p);
+    const int old_ph = (it != mp.end()) ? it->second.max_phases() : 0;
+    int new_ph = 0;
+    if (it == mp.end()) {
+      if (delta <= 0) {
+        return;
       }
+      PeerPhaseHist h;
+      new_ph = h.update(phases, delta);
+      mp.emplace(par_p, std::move(h));
+    } else {
+      new_ph = it->second.update(phases, delta);
+      if (it->second.bins.empty()) {
+        mp.erase(it);
+      }
+    }
+    if (new_ph != old_ph) {
+      const double dlat = static_cast<double>(new_ph - old_ph) * comm->alpha(tier(p, par_p));
+      rank_par_lat_sec[pi] = std::max(0.0, rank_par_lat_sec[pi] + dlat);
+      total_steady_comm_sec = std::max(0.0, total_steady_comm_sec + dlat);
     }
   }
 
@@ -551,11 +598,20 @@ struct IncrementalPartitionState {
     const int P = in_topo.num_ranks;
     const int N = in_topo.num_nodes;
     proc.assign(init_proc, init_proc + n_grids);
+    rank_grid_count.assign(static_cast<std::size_t>(P), 0);
+    double sum_work = 0.0;
+    for (int g = 0; g < n_grids; ++g) {
+      sum_work += std::max(0.0, items[g].work_sec);
+    }
+    const double mean_occ_work = sum_work / static_cast<double>(std::max(1, std::min(P, n_grids)));
+    const double max_debt_mag = std::max(1.0e-15, 2.0 * mean_occ_work);
+
     debt_sec.assign(static_cast<std::size_t>(P), 0.0);
     if (debt_in != nullptr) {
       for (int p = 0; p < P; ++p) {
         if (std::isfinite(debt_in[p])) {
-          debt_sec[static_cast<std::size_t>(p)] = kStragglerDebtWeight * debt_in[p];
+          debt_sec[static_cast<std::size_t>(p)] =
+              std::clamp(kStragglerDebtWeight * debt_in[p], -max_debt_mag, max_debt_mag);
         }
       }
     }
@@ -589,8 +645,7 @@ struct IncrementalPartitionState {
     }
 
     sib_peer_counts.assign(static_cast<std::size_t>(P), {});
-    par_peer_counts.assign(static_cast<std::size_t>(P), {});
-    par_peer_max_phases.assign(static_cast<std::size_t>(P), {});
+    par_peer_hists.assign(static_cast<std::size_t>(P), {});
     mig_peer_counts.assign(static_cast<std::size_t>(P), {});
     total_steady_comm_sec = 0.0;
 
@@ -600,6 +655,7 @@ struct IncrementalPartitionState {
       const std::size_t pi = static_cast<std::size_t>(p);
       const int nid = in_topo.ranks[pi].node_id;
 
+      ++rank_grid_count[pi];
       rank_comp_sec[pi] += std::max(0.0, it.work_sec);
       rank_mem[pi] += std::max(0.0, it.mem_bytes);
       node_mem[static_cast<std::size_t>(nid)] += std::max(0.0, it.mem_bytes);
@@ -652,7 +708,9 @@ struct IncrementalPartitionState {
     const int old_n = topo->ranks[opi].node_id;
     const int new_n = topo->ranks[npi].node_id;
 
-    // 1. Compute & memory.
+    // 1. Compute, grid count & memory.
+    rank_grid_count[opi] = std::max(0, rank_grid_count[opi] - 1);
+    ++rank_grid_count[npi];
     const double w = std::max(0.0, it.work_sec);
     const double m = std::max(0.0, it.mem_bytes);
     rank_comp_sec[opi] = std::max(0.0, rank_comp_sec[opi] - w);
@@ -795,9 +853,9 @@ void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
   const double mean_cum_rank = (total_base_rank_mem + total_level_mem) / static_cast<double>(P);
   // Pigeonhole-feasible relative headroom: discrete grid packing requires at least one rank to
   // hold up to `mean_cum_rank + max_single_item_mem`; physical min_vram still clamps below!
-  const double rel_rank_cap = std::max(
-      {std::max(1.0, cfg.rank_memory_headroom) * std::max(1024.0, mean_cum_rank),
-       mean_cum_rank + max_single_item_mem * 1.001, small_rank_floor});
+  const double rel_rank_cap =
+      std::max({std::max(1.0, cfg.rank_memory_headroom) * std::max(1024.0, mean_cum_rank),
+                mean_cum_rank + max_single_item_mem * 1.001, small_rank_floor});
 
   // Hybrid physical/relative VRAM cap (RT-12): enforce hard VRAM ceiling when aggregate memory
   // fits in physical VRAM (< 0.95 * vram_usable); smoothly fall back to relative headroom when
@@ -888,8 +946,7 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
     }
   }
   tel.max_rank_load_sec = max_load;
-  tel.mean_active_load_sec =
-      (active_M > 0) ? (sum_load / static_cast<double>(active_M)) : sum_load;
+  tel.mean_active_load_sec = (active_M > 0) ? (sum_load / static_cast<double>(active_M)) : sum_load;
   tel.critical_path_imbalance =
       (tel.mean_active_load_sec > 0.0) ? (max_load / tel.mean_active_load_sec) : 1.0;
 
@@ -900,10 +957,11 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
         tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += st.sib_msg_phases;
       }
     }
-    for (const auto &kv : st.par_peer_max_phases[static_cast<std::size_t>(p)]) {
-      if (kv.second > 0) {
+    for (const auto &kv : st.par_peer_hists[static_cast<std::size_t>(p)]) {
+      const int mph = kv.second.max_phases();
+      if (mph > 0) {
         const int d = st.tier(p, kv.first);
-        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += kv.second;
+        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += mph;
       }
     }
   }
@@ -942,7 +1000,8 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
         const int pv = st.proc[static_cast<std::size_t>(v)];
         if (pv != p) {
           const int d = st.tier(p, pv);
-          tel.tier_comm_bytes[static_cast<std::size_t>(d)] += std::max(0.0, st.sib_edges[e].comm_bytes);
+          tel.tier_comm_bytes[static_cast<std::size_t>(d)] +=
+              std::max(0.0, st.sib_edges[e].comm_bytes);
         }
       }
     }
@@ -955,17 +1014,13 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
 // 4. Full Two-Tier Hybrid Assignment Solver
 // ============================================================================
 
-void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
-                                    const SiblingCommEdge *sib_edges, int num_sib_edges,
-                                    int sibling_exchange_phases_per_subcycle,
-                                    const enzo::topo::TopologyInfo &topo,
-                                    const enzo::topo::TierCommModel &comm_model,
-                                    const double *base_rank_mem_bytes,
-                                    const double *base_node_mem_bytes,
-                                    const double *rank_straggler_debt_sec,
-                                    int expected_subcycles_per_rebuild,
-                                    const LoadBalanceConfig &cfg, int *out_proc,
-                                    AssignmentTelemetry *telemetry_out) {
+void ComputeTopologyAwareAssignment(
+    const GridBalanceItem *items, int num_grids, const SiblingCommEdge *sib_edges,
+    int num_sib_edges, int sibling_exchange_phases_per_subcycle,
+    const enzo::topo::TopologyInfo &topo, const enzo::topo::TierCommModel &comm_model,
+    const double *base_rank_mem_bytes, const double *base_node_mem_bytes,
+    const double *rank_straggler_debt_sec, int expected_subcycles_per_rebuild,
+    const LoadBalanceConfig &cfg, int *out_proc, AssignmentTelemetry *telemetry_out) {
   if (out_proc == nullptr || num_grids <= 0 || items == nullptr) {
     return;
   }
@@ -1020,17 +1075,21 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
   const double mean_comp_all = total_work_sec / static_cast<double>(P);
   const double anch_crit = anch_state.max_critical_path();
   double anch_mean_load = 0.0;
+  int anch_occupied = 0;
   for (int p = 0; p < P; ++p) {
     anch_mean_load += anch_state.rank_load(p);
+    if (anch_state.rank_grid_count[static_cast<std::size_t>(p)] > 0) {
+      ++anch_occupied;
+    }
   }
-  anch_mean_load /= static_cast<double>(P);
+  const int target_min_occ = std::max(1, std::min(P, num_grids));
+  anch_mean_load /= static_cast<double>(target_min_occ);
 
-  if (anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
+  if (anch_occupied >= target_min_occ && anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
       anch_crit <= (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * anch_mean_load) {
     std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
     if (telemetry_out != nullptr) {
-      populate_telemetry(anch_state, std::min(P, num_grids), /*kept_hysteresis=*/true, 0, 0,
-                         *telemetry_out);
+      populate_telemetry(anch_state, anch_occupied, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
     }
     return;
   }
@@ -1124,14 +1183,13 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
     const double est_bytes =
         (mean_sib_bytes_per_grid + (has_any_anchor ? mean_par_bytes_per_grid : 0.0)) *
         grids_per_rank;
-    const double est_comm =
-        kCommOverlapFactor *
-        ((sib_msgs + par_msgs) * comm_model.alpha(max_d) + est_bytes * comm_model.gamma(max_d));
+    const double est_comm = kCommOverlapFactor * ((sib_msgs + par_msgs) * comm_model.alpha(max_d) +
+                                                  est_bytes * comm_model.gamma(max_d));
     return comp_per_rank + est_comm;
   };
 
-  double best_scope_cost =
-      (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0) : std::numeric_limits<double>::infinity();
+  double best_scope_cost = (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0)
+                                                       : std::numeric_limits<double>::infinity();
   for (int m = 2; m <= max_M; ++m) {
     const int r_new = cand_ranks[static_cast<std::size_t>(m - 1)];
     cum_room += rank_room[static_cast<std::size_t>(r_new)];
@@ -1235,8 +1293,7 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
     for (int si = topo.group_switch_offsets[static_cast<std::size_t>(g)];
          si < topo.group_switch_offsets[static_cast<std::size_t>(g) + 1u]; ++si) {
       const int s = topo.group_switches[static_cast<std::size_t>(si)];
-      grp_active_ranks[static_cast<std::size_t>(g)] +=
-          sw_active_ranks[static_cast<std::size_t>(s)];
+      grp_active_ranks[static_cast<std::size_t>(g)] += sw_active_ranks[static_cast<std::size_t>(s)];
       grp_rem_mem[static_cast<std::size_t>(g)] += sw_rem_mem[static_cast<std::size_t>(s)];
       g_dsum += sw_debt_sum[static_cast<std::size_t>(s)];
     }
@@ -1368,9 +1425,8 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
       return;
     }
 
-    std::vector<double> cost_mat(static_cast<std::size_t>(n_chunks) *
-                                     static_cast<std::size_t>(n_dom),
-                                 0.0);
+    std::vector<double> cost_mat(
+        static_cast<std::size_t>(n_chunks) * static_cast<std::size_t>(n_dom), 0.0);
     for (int ci = 0; ci < n_chunks; ++ci) {
       const double chunk_w = [&]() {
         double sw = 0.0;
@@ -1461,19 +1517,17 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
   std::vector<double> lpt_load(static_cast<std::size_t>(P), 0.0);
   std::vector<double> lpt_mem(static_cast<std::size_t>(P), 0.0);
   for (int p = 0; p < P; ++p) {
-    if (rank_straggler_debt_sec != nullptr && std::isfinite(rank_straggler_debt_sec[p])) {
-      lpt_load[static_cast<std::size_t>(p)] = kStragglerDebtWeight * rank_straggler_debt_sec[p];
-    }
+    lpt_load[static_cast<std::size_t>(p)] = anch_state.debt_sec[static_cast<std::size_t>(p)];
     if (base_rank_mem_bytes != nullptr && std::isfinite(base_rank_mem_bytes[p]) &&
         base_rank_mem_bytes[p] > 0.0) {
       lpt_mem[static_cast<std::size_t>(p)] = base_rank_mem_bytes[p];
     }
   }
 
-  const double target_node_rank_load =
-      (best_M > 0) ? ((total_work_sec / static_cast<double>(best_M)) *
-                      (1.0 + std::max(0.02, cfg.imbalance_tolerance)))
-                   : total_work_sec;
+  const double target_node_rank_load = (best_M > 0)
+                                           ? ((total_work_sec / static_cast<double>(best_M)) *
+                                              (1.0 + std::max(0.02, cfg.imbalance_tolerance)))
+                                           : total_work_sec;
 
   for (int nid = 0; nid < topo.num_nodes; ++nid) {
     const auto [nb, ne] = node_hilbert_spans[static_cast<std::size_t>(nid)];
@@ -1764,8 +1818,7 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
         if (!q_vec.empty()) {
           const double gap = state.rank_eff_crit(p_hi) - state.rank_eff_crit(q);
           const double target_w2 = std::max(0.0, items[g1].work_sec - 0.5 * gap);
-          auto it_lb =
-              std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(target_w2, -1));
+          auto it_lb = std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(target_w2, -1));
           const int center = static_cast<int>(it_lb - q_vec.begin());
           const int k_lo = std::max(0, center - 3);
           const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center + 2);
@@ -1817,8 +1870,10 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
       mean_L += state.rank_load(cand_ranks[static_cast<std::size_t>(i)]);
     }
     mean_L /= static_cast<double>(std::max(1, best_M));
-    const double crit_ceiling =
-        std::max(state.max_critical_path() * (1.0 + 1.0e-9),
+    const double crit_ceiling = std::max(state.max_critical_path() * (1.0 + 1.0e-9),
+                                         (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
+    const double raw_load_ceiling =
+        std::max(state.max_raw_rank_load() * (1.0 + 1.0e-9),
                  (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
 
     for (int sweep = 0; sweep < 2; ++sweep) {
@@ -1856,6 +1911,7 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
           if (move_respects_caps(g1, q)) {
             state.move_grid(g1, q);
             if (state.max_critical_path() <= crit_ceiling &&
+                state.max_raw_rank_load() <= raw_load_ceiling &&
                 state.total_steady_comm_sec < best_comm) {
               best_comm = state.total_steady_comm_sec;
               best_dst = q;
@@ -1867,8 +1923,8 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
           // Equal-weight O(log(N/P)) 2-opt swap across inter-node / intra-node boundary seam.
           const auto &q_vec = rank_sorted[static_cast<std::size_t>(q)];
           if (!q_vec.empty()) {
-            auto it_lb = std::lower_bound(q_vec.begin(), q_vec.end(),
-                                          std::make_pair(it1.work_sec, -1));
+            auto it_lb =
+                std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(it1.work_sec, -1));
             const int center = static_cast<int>(it_lb - q_vec.begin());
             const int k_lo = std::max(0, center - 2);
             const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center + 2);
@@ -1880,6 +1936,7 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
               state.move_grid(g1, q);
               state.move_grid(g2, p1);
               if (state.max_critical_path() <= crit_ceiling &&
+                  state.max_raw_rank_load() <= raw_load_ceiling &&
                   state.total_steady_comm_sec < best_comm) {
                 best_comm = state.total_steady_comm_sec;
                 best_dst = q;
@@ -1928,18 +1985,15 @@ void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
   }
 }
 
-void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
-                                    const SiblingCommEdge *sib_edges, int num_sib_edges,
-                                    int sibling_exchange_phases_per_subcycle,
-                                    const enzo::topo::TopologyInfo &topo,
-                                    const double *base_rank_mem_bytes,
-                                    const double *base_node_mem_bytes,
-                                    const double *rank_straggler_debt_sec,
-                                    int expected_subcycles_per_rebuild,
-                                    const LoadBalanceConfig &cfg, int *out_proc) {
-  const enzo::topo::TierCommModel comm =
-      (EffectiveLoadBalanceCostModel(cfg) == 0) ? enzo::topo::MakeAnalyticalTierCommModel()
-                                                : enzo::topo::GlobalTierCommModel();
+void ComputeTopologyAwareAssignment(
+    const GridBalanceItem *items, int num_grids, const SiblingCommEdge *sib_edges,
+    int num_sib_edges, int sibling_exchange_phases_per_subcycle,
+    const enzo::topo::TopologyInfo &topo, const double *base_rank_mem_bytes,
+    const double *base_node_mem_bytes, const double *rank_straggler_debt_sec,
+    int expected_subcycles_per_rebuild, const LoadBalanceConfig &cfg, int *out_proc) {
+  const enzo::topo::TierCommModel comm = (EffectiveLoadBalanceCostModel(cfg) == 0)
+                                             ? enzo::topo::MakeAnalyticalTierCommModel()
+                                             : enzo::topo::GlobalTierCommModel();
   ComputeTopologyAwareAssignment(items, num_grids, sib_edges, num_sib_edges,
                                  sibling_exchange_phases_per_subcycle, topo, comm,
                                  base_rank_mem_bytes, base_node_mem_bytes, rank_straggler_debt_sec,

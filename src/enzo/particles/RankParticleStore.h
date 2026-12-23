@@ -256,6 +256,11 @@ class RankParticleStore {
   void snapshot_pre_rebuild_levels();
   void clear_pre_rebuild_levels() noexcept;
   bool has_pre_rebuild_levels() const noexcept { return !pre_rebuild_level_.empty(); }
+  int pre_rebuild_level_for_slot(int slot) const noexcept {
+    return (slot >= 0 && slot < static_cast<int>(pre_rebuild_level_.size()))
+               ? static_cast<int>(pre_rebuild_level_[static_cast<std::size_t>(slot)])
+               : -1;
+  }
   bool has_any_remote_proxy_slices(int min_level = 0) const noexcept;
 
  private:

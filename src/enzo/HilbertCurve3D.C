@@ -54,7 +54,8 @@ std::uint64_t HilbertKey3D_UnitU64(const double unit_coord[3]) noexcept {
 
   std::uint32_t c[3] = {0u, 0u, 0u};
   for (int dim = 0; dim < 3; ++dim) {
-    const double u = std::clamp(unit_coord[dim], 0.0, 1.0);
+    const double raw = std::isfinite(unit_coord[dim]) ? unit_coord[dim] : 0.0;
+    const double u = std::clamp(raw, 0.0, 1.0);
     const double scaled = u * kScale;
     c[dim] =
         (scaled >= static_cast<double>(kMaxCoord)) ? kMaxCoord : static_cast<std::uint32_t>(scaled);

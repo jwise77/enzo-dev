@@ -129,6 +129,15 @@ class RankActiveParticleTable {
   // sets LevelArray[collapse_level + 1 ..] = NULL so rebin_and_migrate preserves & rescales them.
   void stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray[], int collapse_level);
 
+  // Snapshots pre-rebuild level per active particle ID (and propagates across NBX rank transfers)
+  // so LoadBalancing = 5 attributes active sources exclusively to their true leaf level.
+  void snapshot_pre_rebuild_levels(LevelHierarchyEntry *LevelArray[], int min_level = 0);
+  void clear_pre_rebuild_levels() noexcept { pre_rebuild_ap_levels_.clear(); }
+  int pre_rebuild_level_for_id(PINT id) const noexcept {
+    auto it = pre_rebuild_ap_levels_.find(id);
+    return (it != pre_rebuild_ap_levels_.end()) ? it->second : -1;
+  }
+
   // Hierarchical re-binning + mass-scaling + single-hop SparseExchangeNBX migration using
   // RankParticleRebin's SubgridClassifyState.
   int rebin_and_migrate(LevelHierarchyEntry *LevelArray[], const SubgridClassifyState &state,
@@ -197,6 +206,7 @@ class RankActiveParticleTable {
   // Holds cloned active particles detached before finer-level HierarchyEntry teardown or
   // retained locally during static-nested keep_local_on_static startup.
   std::vector<StashedParticle> stashed_for_rebin_;
+  std::unordered_map<PINT, int> pre_rebuild_ap_levels_;
 };
 
 }  // namespace enzo::particles

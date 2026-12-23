@@ -32,7 +32,9 @@ inline constexpr int kMaxTrackedLevels = MAX_DEPTH_OF_HIERARCHY;
 inline constexpr double kRefCellSecCpu = 1.0e-7;
 inline constexpr double kRefCellSecGpu = 1.0e-8;
 
-inline double launch_equiv_cells(bool gpu_active) noexcept { return gpu_active ? 2048.0 : 64.0; }
+inline double launch_equiv_cells(bool gpu_active) noexcept {
+  return gpu_active ? 2048.0 : 64.0;
+}
 
 void update_scalar_kalman(double &theta, double &p_var, double count, double obs_time_sec,
                           double min_theta, double max_theta) noexcept {
@@ -42,8 +44,8 @@ void update_scalar_kalman(double &theta, double &p_var, double count, double obs
   const double q_proc = std::max(1.0e-20, 0.04 * theta * theta);
   const double p_pred = p_var + q_proc;
   const double pred_time = count * theta;
-  const double r_meas = std::max(1.0e-16, 0.04 * std::max(obs_time_sec, pred_time) *
-                                              std::max(obs_time_sec, pred_time));
+  const double r_meas = std::max(
+      1.0e-16, 0.04 * std::max(obs_time_sec, pred_time) * std::max(obs_time_sec, pred_time));
   const double s_inn = count * count * p_pred + r_meas;
   if (!(s_inn > 0.0)) {
     return;
@@ -59,6 +61,14 @@ struct PendingRankPhaseState {
   std::mutex mtx;
   std::array<RankPhaseSample, kMaxTrackedLevels> acc{};
   std::array<int, kMaxTrackedLevels> subcycles{};
+  // Level-wide global stiffness baselines updated across all ranks at each LoadBalancing = 5
+  // rebuild (1.0 = physical 1-substep/warp non-stiff cold-start baseline).
+  std::array<double, kMaxTrackedLevels> global_mean_wm{};
+  std::array<double, kMaxTrackedLevels> global_mean_host_spc{};
+  PendingRankPhaseState() noexcept {
+    global_mean_wm.fill(1.0);
+    global_mean_host_spc.fill(0.0);
+  }
 };
 
 PendingRankPhaseState &pending_phase_state() noexcept {
@@ -208,8 +218,8 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     // Tikhonov ratio prior: theta_0 - N_launch * theta_cell ~= 0
     // <=> x0 - (n_bar + N_launch) * x1 ~= 0.
     // Keeps 2x2 system 100% observable even when all patches have identical size (h1 == 0).
-    const double r_prior = std::max(1.0e-16, (1.50 * std::max(x0, 1.0e-8)) *
-                                                 (1.50 * std::max(x0, 1.0e-8)));
+    const double r_prior =
+        std::max(1.0e-16, (1.50 * std::max(x0, 1.0e-8)) * (1.50 * std::max(x0, 1.0e-8)));
     joseph_update_2d(1.0, -(n_bar + n_launch), 0.0, r_prior);
 
     // KKT projection onto {theta_cell >= kMinThetaCellSec, theta_0 = x0 - n_bar * x1 >= 0}
@@ -234,8 +244,8 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
   for (int p = 0; p < num_ranks; ++p) {
     const RankPhaseSample &s = samples[p];
     if (s.num_part_leaf > 0 && s.t_part_sec > 0.0) {
-      update_scalar_kalman(theta_part_, P_part_, static_cast<double>(s.num_part_leaf),
-                           s.t_part_sec, kMinThetaCellSec, 1.0e-1);
+      update_scalar_kalman(theta_part_, P_part_, static_cast<double>(s.num_part_leaf), s.t_part_sec,
+                           kMinThetaCellSec, 1.0e-1);
     }
     if (s.num_ap_leaf > 0 && s.t_ap_sec > 0.0) {
       update_scalar_kalman(theta_ap_, P_ap_, static_cast<double>(s.num_ap_leaf), s.t_ap_sec,
@@ -246,8 +256,8 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
 
 double LevelCostKalman::PredictGridComputeSec(double eta_g, double n_cell_eff, PINT n_part_leaf,
                                               int n_ap_leaf, PINT n_part_cic) const noexcept {
-  const double clamped_eta =
-      std::clamp(eta_g, static_cast<double>(kMinStiffnessEta), static_cast<double>(kMaxStiffnessEta));
+  const double clamped_eta = std::clamp(eta_g, static_cast<double>(kMinStiffnessEta),
+                                        static_cast<double>(kMaxStiffnessEta));
   const double ce = std::max(1.0, n_cell_eff);
   const double np_leaf = static_cast<double>(std::max<PINT>(0, n_part_leaf));
   const double nap_leaf = static_cast<double>(std::max(0, n_ap_leaf));
@@ -326,8 +336,8 @@ void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double 
       (std::isfinite(parent_eta) && parent_eta > 0.0f) ? static_cast<double>(parent_eta) : 1.0;
   const double pv =
       (std::isfinite(parent_var) && parent_var > 0.0f) ? static_cast<double>(parent_var) : 1.0;
-  out_eta = static_cast<float>(std::clamp(pe, static_cast<double>(kMinStiffnessEta),
-                                          static_cast<double>(kMaxStiffnessEta)));
+  out_eta = static_cast<float>(
+      std::clamp(pe, static_cast<double>(kMinStiffnessEta), static_cast<double>(kMaxStiffnessEta)));
   out_var = static_cast<float>(std::clamp(pv + 0.5, 0.01, 4.0));
 }
 
@@ -393,23 +403,43 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
     return;
   }
 
-  const double mean_wm =
-      (any_warp_obs && tot_act_cells > 0.0) ? std::max(1.0e-6, tot_warp_weighted / tot_act_cells)
-                                            : 1.0;
-  const double mean_host_spc =
+  const double local_mean_wm = (any_warp_obs && tot_act_cells > 0.0)
+                                   ? std::max(1.0e-6, tot_warp_weighted / tot_act_cells)
+                                   : 1.0;
+  const double local_mean_host_spc =
       (any_host_obs && tot_act_cells > 0.0) ? (tot_host_sec / tot_act_cells) : 0.0;
 
-  if ((any_warp_obs || mean_host_spc > 1.0e-12) &&
+  double cached_global_wm = 1.0;
+  double cached_global_host_spc = 0.0;
+  if (level >= 0 && level < kMaxTrackedLevels) {
+    PendingRankPhaseState &pend = pending_phase_state();
+    std::lock_guard<std::mutex> lock(pend.mtx);
+    cached_global_wm = pend.global_mean_wm[static_cast<std::size_t>(level)];
+    cached_global_host_spc = pend.global_mean_host_spc[static_cast<std::size_t>(level)];
+  }
+
+  // On multi-rank runs (NumberOfProcessors > 1), normalize against the level-wide global baseline
+  // (1.0 physical 1-substep/warp cold-start prior, updated across all ranks on every rebuild) so
+  // isolating a stiff patch onto its own GPU (`nloc == 1`) never self-normalizes `eta_g -> 1.0`.
+  const bool multi_rank = (NumberOfProcessors > 1);
+  const double norm_wm = multi_rank
+                             ? std::max(1.0e-6, (cached_global_wm > 0.0) ? cached_global_wm : 1.0)
+                             : local_mean_wm;
+  const double norm_host_spc = (multi_rank && cached_global_host_spc > 1.0e-12)
+                                   ? cached_global_host_spc
+                                   : ((!multi_rank || nloc > 1) ? local_mean_host_spc : 0.0);
+  const bool use_host_norm = (any_host_obs && norm_host_spc > 1.0e-12);
+
+  if ((any_warp_obs || use_host_norm) &&
       EffectiveLoadBalanceCostModel(GlobalLoadBalanceConfig()) == 1) {
-    const double w_warp = any_warp_obs ? ((mean_host_spc > 1.0e-12) ? 0.5 : 1.0) : 0.0;
-    const double w_host = (mean_host_spc > 1.0e-12) ? (any_warp_obs ? 0.5 : 1.0) : 0.0;
+    const double w_warp = any_warp_obs ? (use_host_norm ? 0.5 : 1.0) : 0.0;
+    const double w_host = use_host_norm ? (any_warp_obs ? 0.5 : 1.0) : 0.0;
 
     for (int k = 0; k < nloc; ++k) {
       grid *g = Grids[loc_indices[static_cast<std::size_t>(k)]]->GridData;
-      const double rel_warp = warp_mult[static_cast<std::size_t>(k)] / mean_wm;
-      const double rel_host = (mean_host_spc > 1.0e-12)
-                                  ? (host_sec_per_cell[static_cast<std::size_t>(k)] / mean_host_spc)
-                                  : 1.0;
+      const double rel_warp = warp_mult[static_cast<std::size_t>(k)] / norm_wm;
+      const double rel_host =
+          use_host_norm ? (host_sec_per_cell[static_cast<std::size_t>(k)] / norm_host_spc) : 1.0;
       const double z_obs = w_warp * rel_warp + w_host * rel_host;
       float eta = g->GetLoadBalanceStiffnessEta();
       float pvar = g->GetLoadBalanceStiffnessVar();
@@ -418,17 +448,19 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
     }
   }
 
-  // Record rank-local phase sample for Scale-1 centered Kalman update at next LoadBalancing = 5.
+  // Record rank-local phase sample for Scale-1 centered Kalman & level-wide stiffness baseline.
   RankPhaseSample sample{};
   sample.t_mesh_sec = std::max(0.0, t_mesh_sec);
   sample.t_part_sec = std::max(0.0, t_part_sec);
   sample.t_ap_sec = std::max(0.0, t_ap_sec);
+  sample.sum_act_cells = tot_act_cells;
+  sample.sum_warp_weighted = any_warp_obs ? tot_warp_weighted : 0.0;
+  sample.sum_host_phys_sec = any_host_obs ? tot_host_sec : 0.0;
   sample.num_grids = nloc;
 
   auto &star_tbl = enzo::particles::RankStarTable::instance();
   auto &ap_tbl = enzo::particles::RankActiveParticleTable::instance();
-  const int n_live_stars_lvl =
-      std::max(0, star_tbl.level_end(level) - star_tbl.level_begin(level));
+  const int n_live_stars_lvl = std::max(0, star_tbl.level_end(level) - star_tbl.level_begin(level));
   int n_live_aps_lvl = 0;
   for (int tid = 0; tid < EnabledActiveParticlesCount; ++tid) {
     n_live_aps_lvl += std::max(0, ap_tbl.level_end(tid, level) - ap_tbl.level_begin(tid, level));
@@ -444,11 +476,10 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
     sample.sum_eta_eff_cells += static_cast<double>(g->GetLoadBalanceStiffnessEta()) * eff_cells;
     sample.num_part_leaf += std::max(0, g->ReturnNumberOfParticles());
   }
-  // Subtract live active star/AP count from total leaf particles so active sources are not
-  // double-billed in both theta_part and theta_ap.
-  if (sample.num_part_leaf >= sample.num_ap_leaf) {
-    sample.num_part_leaf -= sample.num_ap_leaf;
-  }
+  // Subtract ONLY store-backed live RankStarTable stars (not non-store ActiveParticles) from total
+  // leaf particles so active stars are not double-billed while DM counts stay exact.
+  const auto store_backed_stars = static_cast<std::int64_t>(n_live_stars_lvl);
+  sample.num_part_leaf = std::max<std::int64_t>(0, sample.num_part_leaf - store_backed_stars);
 
   AccumulateLocalRankPhaseSample(level, sample);
 }
@@ -463,14 +494,15 @@ void ResetAllLevelCostModels() noexcept {
   const LoadBalanceConfig &cfg = GlobalLoadBalanceConfig();
   auto &tbl = level_kalman_table();
   for (int l = 0; l < kMaxTrackedLevels; ++l) {
-    tbl[static_cast<std::size_t>(l)].Reset(gpu_on, cfg.particle_weight,
-                                           cfg.active_particle_weight);
+    tbl[static_cast<std::size_t>(l)].Reset(gpu_on, cfg.particle_weight, cfg.active_particle_weight);
   }
   PendingRankPhaseState &pend = pending_phase_state();
   std::lock_guard<std::mutex> lock(pend.mtx);
   for (int l = 0; l < kMaxTrackedLevels; ++l) {
     pend.acc[static_cast<std::size_t>(l)] = RankPhaseSample{};
     pend.subcycles[static_cast<std::size_t>(l)] = 0;
+    pend.global_mean_wm[static_cast<std::size_t>(l)] = 1.0;
+    pend.global_mean_host_spc[static_cast<std::size_t>(l)] = 0.0;
   }
 }
 
@@ -486,6 +518,9 @@ void AccumulateLocalRankPhaseSample(int level, const RankPhaseSample &sample) no
   dst.t_part_sec += sample.t_part_sec;
   dst.t_ap_sec += sample.t_ap_sec;
   dst.sum_eta_eff_cells += sample.sum_eta_eff_cells;
+  dst.sum_act_cells += sample.sum_act_cells;
+  dst.sum_warp_weighted += sample.sum_warp_weighted;
+  dst.sum_host_phys_sec += sample.sum_host_phys_sec;
   dst.num_grids += sample.num_grids;
   dst.num_part_leaf += sample.num_part_leaf;
   dst.num_ap_leaf += sample.num_ap_leaf;
@@ -509,14 +544,52 @@ RankPhaseSample ConsumeLocalRankPhaseSample(int level) noexcept {
     out.t_part_sec *= inv;
     out.t_ap_sec *= inv;
     out.sum_eta_eff_cells *= inv;
-    out.num_grids = std::max<std::int64_t>(
-        1, static_cast<std::int64_t>(std::llround(static_cast<double>(out.num_grids) * inv)));
+    out.sum_act_cells *= inv;
+    out.sum_warp_weighted *= inv;
+    out.sum_host_phys_sec *= inv;
+    if (out.num_grids > 0) {
+      out.num_grids = std::max<std::int64_t>(
+          1, static_cast<std::int64_t>(std::llround(static_cast<double>(out.num_grids) * inv)));
+    }
     out.num_part_leaf =
         static_cast<std::int64_t>(std::llround(static_cast<double>(out.num_part_leaf) * inv));
     out.num_ap_leaf =
         static_cast<std::int64_t>(std::llround(static_cast<double>(out.num_ap_leaf) * inv));
   }
   return out;
+}
+
+void UpdateLevelGlobalStiffnessBaseline(int level, const RankPhaseSample *all_samples,
+                                        int num_ranks) noexcept {
+  if (level < 0 || level >= kMaxTrackedLevels || all_samples == nullptr || num_ranks <= 0) {
+    return;
+  }
+  double tot_warp_cells = 0.0;
+  double tot_warp_weighted = 0.0;
+  double tot_host_cells = 0.0;
+  double tot_host_sec = 0.0;
+  for (int p = 0; p < num_ranks; ++p) {
+    const RankPhaseSample &s = all_samples[p];
+    if (s.sum_act_cells > 0.0 && std::isfinite(s.sum_act_cells)) {
+      if (s.sum_warp_weighted > 0.0 && std::isfinite(s.sum_warp_weighted)) {
+        tot_warp_cells += s.sum_act_cells;
+        tot_warp_weighted += s.sum_warp_weighted;
+      }
+      if (s.sum_host_phys_sec > 0.0 && std::isfinite(s.sum_host_phys_sec)) {
+        tot_host_cells += s.sum_act_cells;
+        tot_host_sec += s.sum_host_phys_sec;
+      }
+    }
+  }
+  PendingRankPhaseState &pend = pending_phase_state();
+  std::lock_guard<std::mutex> lock(pend.mtx);
+  const std::size_t lv = static_cast<std::size_t>(level);
+  if (tot_warp_cells > 0.0 && tot_warp_weighted > 0.0) {
+    pend.global_mean_wm[lv] = std::max(1.0, tot_warp_weighted / tot_warp_cells);
+  }
+  if (tot_host_cells > 0.0 && tot_host_sec > 0.0) {
+    pend.global_mean_host_spc[lv] = tot_host_sec / tot_host_cells;
+  }
 }
 
 // ============================================================================
@@ -532,6 +605,14 @@ void StragglerDebtTracker::Reset(int num_ranks) noexcept {
   num_ranks_ = std::max(0, num_ranks);
   for (auto &vec : level_excess_sec_) {
     vec.assign(static_cast<std::size_t>(num_ranks_), 0.0);
+  }
+}
+
+void StragglerDebtTracker::ClearLevelsAbove(int max_live_level) noexcept {
+  const int start_lvl = std::max(0, max_live_level + 1);
+  for (int l = start_lvl; l < kMaxLevels; ++l) {
+    std::fill(level_excess_sec_[static_cast<std::size_t>(l)].begin(),
+              level_excess_sec_[static_cast<std::size_t>(l)].end(), 0.0);
   }
 }
 

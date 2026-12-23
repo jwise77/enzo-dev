@@ -1589,8 +1589,9 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     if (n_stiff > 0) {
       const std::size_t ns = static_cast<std::size_t>(n_stiff);
       const std::size_t ns_padded = ((ns + 31u) / 32u) * 32u;
+      [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(128) \
+#pragma omp target teams distribute parallel for num_teams(n_teams_stiff) thread_limit(128) \
     is_device_ptr(d_tv, d_items, d_queue, d_wsub)
 #endif
       for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {

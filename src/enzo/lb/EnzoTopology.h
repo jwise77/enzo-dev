@@ -34,8 +34,8 @@ inline constexpr int kNumCommTiers = 6;
 //   3: same leaf switch / Cray EX chassis / Fat-Tree rack
 //   4: same Dragonfly electrical group / Fat-Tree pod
 //   5: inter-group / global fabric hop
-inline constexpr std::array<double, kNumCommTiers> kCruxTierDistanceWeights = {
-    0.0, 1.0, 2.0, 4.0, 8.0, 16.0};
+inline constexpr std::array<double, kNumCommTiers> kCruxTierDistanceWeights = {0.0, 1.0, 2.0,
+                                                                               4.0, 8.0, 16.0};
 
 struct RankLocation {
   int mpi_rank = 0;
@@ -100,14 +100,13 @@ struct TopologyInfo {
 
 struct TierCommModel {
   // Coalesced per-peer-message latency alpha_d [seconds/msg], alpha_0 = 0.
-  std::array<double, kNumCommTiers> alpha_sec = {0.0,    1.0e-6, 2.0e-6,
-                                                 4.0e-6, 8.0e-6, 16.0e-6};
+  std::array<double, kNumCommTiers> alpha_sec = {0.0, 1.0e-6, 2.0e-6, 4.0e-6, 8.0e-6, 16.0e-6};
 
   // Decomposed inverse bandwidth: gamma_d = gamma_stage + gamma_wire[d] [seconds/byte].
   // Updating only gamma_stage online guarantees strict tier monotonicity d = 1..5.
   double gamma_stage_sec_per_byte = 2.5e-11;
-  std::array<double, kNumCommTiers> gamma_wire_sec_per_byte = {
-      0.0, 1.0e-11, 3.0e-11, 8.0e-11, 1.6e-10, 3.2e-10};
+  std::array<double, kNumCommTiers> gamma_wire_sec_per_byte = {0.0,     1.0e-11, 3.0e-11,
+                                                               8.0e-11, 1.6e-10, 3.2e-10};
 
   bool calibrated = false;
   bool deterministic = false;

@@ -52,11 +52,13 @@ struct WireFrameHeaderPOD {
   std::int32_t aux_int;    // e.g. dst_level or component root indicator
   std::int32_t count;
   std::int32_t byte_len;
-  PINT aux_id;  // e.g. winner_id for merge payload routing
+  std::int32_t pre_rebuild_level;  // -1 when unset, >= 0 during RebuildHierarchy
+  PINT aux_id;                     // e.g. winner_id for merge payload routing
 };
 
 void append_serialized_ap(int type_id, std::int32_t dst_index, std::int32_t aux_int, PINT aux_id,
-                          ActiveParticleType *ap, std::vector<char> &out_buf) {
+                          ActiveParticleType *ap, std::vector<char> &out_buf,
+                          std::int32_t pre_rebuild_lvl = -1) {
   if (ap == nullptr || type_id < 0 || type_id >= EnabledActiveParticlesCount ||
       EnabledActiveParticles[type_id] == nullptr) {
     return;
@@ -71,6 +73,7 @@ void append_serialized_ap(int type_id, std::int32_t dst_index, std::int32_t aux_
   hdr.aux_int = aux_int;
   hdr.count = 1;
   hdr.byte_len = static_cast<std::int32_t>(payload_bytes);
+  hdr.pre_rebuild_level = pre_rebuild_lvl;
   hdr.aux_id = aux_id;
 
   const std::size_t off = out_buf.size();
@@ -412,6 +415,34 @@ int RankActiveParticleTable::global_count(LevelHierarchyEntry *LevelArray[], int
   return static_cast<int>(glb);
 }
 
+void RankActiveParticleTable::snapshot_pre_rebuild_levels(LevelHierarchyEntry *LevelArray[],
+                                                          int min_level) {
+  pre_rebuild_ap_levels_.clear();
+  if (EnabledActiveParticlesCount <= 0 || LevelArray == nullptr) {
+    return;
+  }
+  for (const StashedParticle &sp : stashed_for_rebin_) {
+    if (sp.ptr != nullptr) {
+      pre_rebuild_ap_levels_[sp.ptr->ReturnID()] = sp.old_level;
+    }
+  }
+  for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+      grid *g = cur->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      auto &ap_list = g->ReturnActiveParticles();
+      const int nap = ap_list.size();
+      for (int i = 0; i < nap; ++i) {
+        if (ap_list[i] != nullptr) {
+          pre_rebuild_ap_levels_[ap_list[i]->ReturnID()] = l;
+        }
+      }
+    }
+  }
+}
+
 void RankActiveParticleTable::stash_levels_for_rebuild(LevelHierarchyEntry *LevelArray[],
                                                        int collapse_level) {
   if (EnabledActiveParticlesCount <= 0 || LevelArray == nullptr) {
@@ -540,9 +571,12 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
       stashed_for_rebin_.push_back(StashedParticle{ap, new_lvl});
     } else {
       const int tid = ap->GetEnabledParticleID();
+      const PINT ap_id = ap->ReturnID();
+      const int pre_lvl = pre_rebuild_level_for_id(ap_id);
+      pre_rebuild_ap_levels_.erase(ap_id);
       append_serialized_ap(tid, static_cast<std::int32_t>(dst_loc_idx),
-                           static_cast<std::int32_t>(new_lvl), ap->ReturnID(), ap,
-                           peer_sends[target_proc]);
+                           static_cast<std::int32_t>(new_lvl), ap_id, ap, peer_sends[target_proc],
+                           static_cast<std::int32_t>(pre_lvl));
       delete ap;
     }
   }
@@ -558,6 +592,10 @@ int RankActiveParticleTable::rebin_and_migrate(LevelHierarchyEntry *LevelArray[]
                     hdr.dst_index < static_cast<std::int32_t>(state.grid_ptrs.size())) {
                   grid *dst_g = state.grid_ptrs[static_cast<std::size_t>(hdr.dst_index)];
                   if (dst_g != nullptr && dst_g->ReturnProcessorNumber() == MyProcessorNumber) {
+                    if (hdr.pre_rebuild_level >= 0) {
+                      pre_rebuild_ap_levels_[ap->ReturnID()] =
+                          static_cast<int>(hdr.pre_rebuild_level);
+                    }
                     ap->SetLevel(hdr.aux_int);
                     ap->SetGridID(dst_g->GetGridID());
                     ap->AssignCurrentGrid(dst_g);
@@ -617,8 +655,12 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
       for (int k = 0; k < nap; ++k) {
         ActiveParticleType *ap = ap_list[k];
         if (ap != nullptr) {
+          const PINT ap_id = ap->ReturnID();
+          const int pre_lvl = pre_rebuild_level_for_id(ap_id);
+          pre_rebuild_ap_levels_.erase(ap_id);
           append_serialized_ap(ap->GetEnabledParticleID(), static_cast<std::int32_t>(i),
-                               ap->ReturnLevel(), ap->ReturnID(), ap, peer_sends[new_p]);
+                               ap->ReturnLevel(), ap_id, ap, peer_sends[new_p],
+                               static_cast<std::int32_t>(pre_lvl));
         }
       }
       g->DeleteActiveParticles();
@@ -639,6 +681,10 @@ int RankActiveParticleTable::migrate_load_balanced_slices(
                                     GridHierarchyPointer[hdr.dst_index] != nullptr) {
                                   grid *dst_g = GridHierarchyPointer[hdr.dst_index]->GridData;
                                   if (dst_g != nullptr) {
+                                    if (hdr.pre_rebuild_level >= 0) {
+                                      pre_rebuild_ap_levels_[ap->ReturnID()] =
+                                          static_cast<int>(hdr.pre_rebuild_level);
+                                    }
                                     ap->AssignCurrentGrid(dst_g);
                                     ap->SetGridID(dst_g->GetGridID());
                                     ActiveParticleList<ActiveParticleType> one(1);

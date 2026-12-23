@@ -48,7 +48,8 @@ namespace enzo::lb {
 struct SubgridDynamicReducePOD {
   std::int64_t leaf_particles = 0;
   std::int64_t cic_particles = 0;
-  std::int64_t active_records = 0;
+  std::int64_t leaf_stars = 0;
+  std::int64_t leaf_aps = 0;
   double max_rank_overlap_cells = 0.0;
   int best_old_proc = -1;
   int pad_i32 = 0;

@@ -59,7 +59,6 @@ struct RawGridMeta {
   FLOAT right_edge[MAX_DIMENSION] = {FLOAT(1), FLOAT(1), FLOAT(1)};
   int nbf = 0;
   int npart = 0;
-  std::int64_t particle_rank_offset = -1;
   int next_sib = 0;
   int first_child = 0;
   bool has_left = false;
@@ -216,11 +215,6 @@ bool scan_ascii_hierarchy(FILE *fptr, std::vector<RawGridMeta> &grids, int &max_
       cur.nbf = val;
     } else if (enzo::read_param(p, "NumberOfParticles", val) > 0) {
       cur.npart = val;
-    } else {
-      std::int64_t poff = -1;
-      if (enzo::read_param(p, "ParticleRankOffset", poff) > 0) {
-        cur.particle_rank_offset = poff;
-      }
     }
   }
 
@@ -262,18 +256,6 @@ bool scan_hdf5_hierarchy(hid_t Hfile_id, std::vector<RawGridMeta> &grids, int &m
     g.has_left = true;
     g.has_right = true;
     HDF5_ReadDataset(group_id, "NumberOfParticles", g.npart, nullptr);
-    hid_t poff_attr = -1;
-    H5E_BEGIN_TRY {
-      poff_attr = H5Aopen(group_id, "ParticleRankOffset", H5P_DEFAULT);
-    }
-    H5E_END_TRY
-    if (poff_attr >= 0) {
-      std::int64_t poff = -1;
-      if (H5Aread(poff_attr, H5T_NATIVE_INT64, &poff) >= 0) {
-        g.particle_rank_offset = poff;
-      }
-      H5Aclose(poff_attr);
-    }
     H5Gclose(group_id);
   }
   return true;

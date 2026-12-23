@@ -51,6 +51,9 @@ struct RankPhaseSample {
   double t_part_sec = 0.0;
   double t_ap_sec = 0.0;
   double sum_eta_eff_cells = 0.0;
+  double sum_act_cells = 0.0;
+  double sum_warp_weighted = 0.0;
+  double sum_host_phys_sec = 0.0;
   std::int64_t num_grids = 0;
   std::int64_t num_part_leaf = 0;
   std::int64_t num_ap_leaf = 0;
@@ -104,8 +107,7 @@ class LevelCostKalman {
 // communication share consistent units without any wall-clock dependence.
 double PredictDeterministicStructuralSec(double n_cell_eff, enzo::ParticleID n_part_leaf,
                                          int n_ap_leaf, enzo::ParticleID n_part_cic,
-                                         bool gpu_active,
-                                         const LoadBalanceConfig &cfg) noexcept;
+                                         bool gpu_active, const LoadBalanceConfig &cfg) noexcept;
 
 // Scale 2: Innovation-triggered 1D Kalman update for per-grid relative stiffness (eta_g, P_g).
 void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs) noexcept;
@@ -127,10 +129,12 @@ void FinalizeLocalSubcycleStiffnessAndPhaseSample(HierarchyEntry *const Grids[],
 LevelCostKalman &GetLevelCostKalman(int level) noexcept;
 void ResetAllLevelCostModels() noexcept;
 
-// Rank-local pending subcycle phase accumulator (consumed during LoadBalancing = 5 without adding
-// per-subcycle MPI collectives).
+// Rank-local pending subcycle phase accumulator & level-global stiffness normalization baselines
+// (updated from SolveTopologyLoadBalanceLevel's existing MPI_Allgather with zero extra collectives).
 void AccumulateLocalRankPhaseSample(int level, const RankPhaseSample &sample) noexcept;
 RankPhaseSample ConsumeLocalRankPhaseSample(int level) noexcept;
+void UpdateLevelGlobalStiffnessBaseline(int level, const RankPhaseSample *all_samples,
+                                        int num_ranks) noexcept;
 
 // Subcycle-weighted cumulative straggler debt tracker across levels 0..Lmax (RT-9).
 class StragglerDebtTracker {
@@ -138,6 +142,7 @@ class StragglerDebtTracker {
   static StragglerDebtTracker &instance() noexcept;
 
   void Reset(int num_ranks) noexcept;
+  void ClearLevelsAbove(int max_live_level) noexcept;
   void SetLevelExcessLoad(int level, const double *rank_load_sec, int num_ranks,
                           int subcycle_weight) noexcept;
   void ComputeCumulativeDebtBelow(int max_coarse_level, int num_ranks,

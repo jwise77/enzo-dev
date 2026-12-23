@@ -931,7 +931,8 @@ bool discover_slingshot_hsn_ama(int &group_out, int &switch_out) {
     char path[128];
     std::snprintf(path, sizeof(path), "/sys/class/net/hsn%d/address", nic);
     std::string mac;
-    if (read_first_line_file(path, mac) && ParseSlingshotAmaMac(mac.c_str(), group_out, switch_out)) {
+    if (read_first_line_file(path, mac) &&
+        ParseSlingshotAmaMac(mac.c_str(), group_out, switch_out)) {
       return true;
     }
   }
@@ -1143,26 +1144,22 @@ const TopologyInfo &DiscoverHardwareTopology(int ranks_per_numa_override,
         }
       }
 
-      const bool valid_hostname_racks =
-          all_hostname && num_nodes > 2 && static_cast<int>(rack_set.size()) > 1 &&
-          static_cast<int>(rack_set.size()) < num_nodes;
+      const bool valid_hostname_racks = all_hostname && num_nodes > 2 &&
+                                        static_cast<int>(rack_set.size()) > 1 &&
+                                        static_cast<int>(rack_set.size()) < num_nodes;
 
       std::map<std::string, int> grp_map;
       std::map<std::string, int> sw_map;
       for (int n = 0; n < num_nodes; ++n) {
         const NodeStringKeys &nk = all_nkeys[static_cast<std::size_t>(n)];
         if (all_explicit) {
-          auto [git, g_ins] =
-              grp_map.emplace(nk.group_key, static_cast<int>(grp_map.size()));
-          auto [sit, s_ins] =
-              sw_map.emplace(nk.switch_key, static_cast<int>(sw_map.size()));
+          auto [git, g_ins] = grp_map.emplace(nk.group_key, static_cast<int>(grp_map.size()));
+          auto [sit, s_ins] = sw_map.emplace(nk.switch_key, static_cast<int>(sw_map.size()));
           node_group_ids[static_cast<std::size_t>(n)] = git->second;
           node_switch_ids[static_cast<std::size_t>(n)] = sit->second;
         } else if (valid_hostname_racks) {
-          auto [git, g_ins] =
-              grp_map.emplace(nk.host_group_key, static_cast<int>(grp_map.size()));
-          auto [sit, s_ins] =
-              sw_map.emplace(nk.host_rack_key, static_cast<int>(sw_map.size()));
+          auto [git, g_ins] = grp_map.emplace(nk.host_group_key, static_cast<int>(grp_map.size()));
+          auto [sit, s_ins] = sw_map.emplace(nk.host_rack_key, static_cast<int>(sw_map.size()));
           node_group_ids[static_cast<std::size_t>(n)] = git->second;
           node_switch_ids[static_cast<std::size_t>(n)] = sit->second;
         } else {
@@ -1487,9 +1484,9 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
         model.gamma_wire_sec_per_byte[static_cast<std::size_t>(d)] =
             std::max(model.gamma_wire_sec_per_byte[static_cast<std::size_t>(d - 1)],
                      (g_min - model.gamma_stage_sec_per_byte) * ratio);
-        model.alpha_sec[static_cast<std::size_t>(d)] = std::max(
-            model.alpha_sec[static_cast<std::size_t>(d - 1)],
-            model.alpha_sec[static_cast<std::size_t>(min_measured_tier)] * ratio);
+        model.alpha_sec[static_cast<std::size_t>(d)] =
+            std::max(model.alpha_sec[static_cast<std::size_t>(d - 1)],
+                     model.alpha_sec[static_cast<std::size_t>(min_measured_tier)] * ratio);
       }
     }
     model.calibrated = true;

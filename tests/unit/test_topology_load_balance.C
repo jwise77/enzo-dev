@@ -84,7 +84,9 @@ void AddLevel(LevelHierarchyEntry *LevelArray[], HierarchyEntry *Grid, int level
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
-void my_exit(int status) { std::exit(status); }
+void my_exit(int status) {
+  std::exit(status);
+}
 
 #define CHECK(cond)                                                                 \
   do {                                                                              \
@@ -440,10 +442,9 @@ void test_dragonfly_jv_and_coalesced_crux_solver() {
   const std::vector<double> z_rmem(8, 0.0), z_nmem(4, 0.0), z_debt(8, 0.0);
   int tiny_out[4] = {-1, -1, -1, -1};
   enzo::lb::AssignmentTelemetry tel{};
-  enzo::lb::ComputeTopologyAwareAssignment(tiny, 4, nullptr, 0, 4, topo8,
-                                           enzo::topo::MakeDefaultCalibratedPriorModel(),
-                                           z_rmem.data(), z_nmem.data(), z_debt.data(), 2, cfg,
-                                           tiny_out, &tel);
+  enzo::lb::ComputeTopologyAwareAssignment(
+      tiny, 4, nullptr, 0, 4, topo8, enzo::topo::MakeDefaultCalibratedPriorModel(), z_rmem.data(),
+      z_nmem.data(), z_debt.data(), 2, cfg, tiny_out, &tel);
   for (int i = 0; i < 4; ++i) {
     CHECK(tiny_out[i] == 3);
   }
@@ -471,11 +472,10 @@ void test_dragonfly_jv_and_coalesced_crux_solver() {
     heavy[static_cast<std::size_t>(i)].sib_edge_end = static_cast<int>(edges.size());
   }
   int heavy_out[16] = {};
-  enzo::lb::ComputeTopologyAwareAssignment(heavy.data(), 16, edges.data(),
-                                           static_cast<int>(edges.size()), 4, topo8,
-                                           enzo::topo::MakeDefaultCalibratedPriorModel(),
-                                           z_rmem.data(), z_nmem.data(), z_debt.data(), 2, cfg,
-                                           heavy_out, &tel);
+  enzo::lb::ComputeTopologyAwareAssignment(
+      heavy.data(), 16, edges.data(), static_cast<int>(edges.size()), 4, topo8,
+      enzo::topo::MakeDefaultCalibratedPriorModel(), z_rmem.data(), z_nmem.data(), z_debt.data(), 2,
+      cfg, heavy_out, &tel);
   CHECK(tel.max_rank_cum_mem_bytes <= 10.0e6 + 1.0);
   CHECK(tel.critical_path_imbalance <= 1.20);
 }
@@ -493,10 +493,10 @@ void test_commutative_overlap_op_and_hyperslab_coalescing() {
   r3.best_old_proc = 3;
   r3.leaf_particles = 5;
 
-  const auto lhs = enzo::lb::ReduceSubgridDynamicPair(
-      enzo::lb::ReduceSubgridDynamicPair(r0, r1), enzo::lb::ReduceSubgridDynamicPair(r2, r3));
-  const auto rhs = enzo::lb::ReduceSubgridDynamicPair(
-      enzo::lb::ReduceSubgridDynamicPair(r3, r1), enzo::lb::ReduceSubgridDynamicPair(r0, r2));
+  const auto lhs = enzo::lb::ReduceSubgridDynamicPair(enzo::lb::ReduceSubgridDynamicPair(r0, r1),
+                                                      enzo::lb::ReduceSubgridDynamicPair(r2, r3));
+  const auto rhs = enzo::lb::ReduceSubgridDynamicPair(enzo::lb::ReduceSubgridDynamicPair(r3, r1),
+                                                      enzo::lb::ReduceSubgridDynamicPair(r0, r2));
   CHECK(lhs.best_old_proc == 2 && rhs.best_old_proc == 2);
   CHECK(std::abs(lhs.max_rank_overlap_cells - 600.0) < 1.0e-9);
   CHECK(lhs.leaf_particles == 40 && rhs.leaf_particles == 40);
@@ -504,9 +504,12 @@ void test_commutative_overlap_op_and_hyperslab_coalescing() {
   // Also test live MPI collective ReduceSubgridDynamicMetadata when P >= 2!
   enzo::lb::SubgridDynamicReducePOD loc_in{}, glob_out{};
   if (NumberOfProcessors >= 3) {
-    if (MyProcessorNumber == 1) loc_in = r1;
-    if (MyProcessorNumber == 2) loc_in = r2;
-    if (MyProcessorNumber == 3) loc_in = r3;
+    if (MyProcessorNumber == 1)
+      loc_in = r1;
+    if (MyProcessorNumber == 2)
+      loc_in = r2;
+    if (MyProcessorNumber == 3)
+      loc_in = r3;
     enzo::lb::ReduceSubgridDynamicMetadata(&loc_in, &glob_out, 1, /*all_ranks=*/true);
     CHECK(glob_out.best_old_proc == 2 && std::abs(glob_out.max_rank_overlap_cells - 600.0) < 1e-9);
   } else if (NumberOfProcessors == 2) {
@@ -606,12 +609,12 @@ void test_cross_rank_prolongation_and_scoped_epochs(TopGridData &MetaData) {
     const int peer = (MyProcessorNumber + 1) % NumberOfProcessors;
     const int prev = (MyProcessorNumber + NumberOfProcessors - 1) % NumberOfProcessors;
     std::vector<int> src_p = {prev}, dst_p = {peer};
-    const enzo::mpi::NeighborhoodPlanKey k_l0{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 0,
-                                              5, 3, 0};
-    const enzo::mpi::NeighborhoodPlanKey k_l1{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 1,
-                                              5, 3, 0};
-    const enzo::mpi::NeighborhoodPlanKey k_l2{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 2,
-                                              5, 3, 0};
+    const enzo::mpi::NeighborhoodPlanKey k_l0{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 0, 5,
+                                              3, 0};
+    const enzo::mpi::NeighborhoodPlanKey k_l1{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 1, 5,
+                                              3, 0};
+    const enzo::mpi::NeighborhoodPlanKey k_l2{enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon, 2, 5,
+                                              3, 0};
     const auto *p0 = enzo::mpi::get_or_build_collective_plan(k_l0, src_p, dst_p);
     const auto *p1 = enzo::mpi::get_or_build_collective_plan(k_l1, src_p, dst_p);
     const auto *p2 = enzo::mpi::get_or_build_collective_plan(k_l2, src_p, dst_p);
@@ -908,6 +911,125 @@ void test_proxy_bisection_and_multilevel_rebuild(TopGridData &MetaData) {
   MinimumMassForRefinement[0] = saved_mfd;
 }
 
+void test_critique_regressions() {
+  // 1. NaN-safe HilbertKey3D_UnitU64 (S3).
+  const double nan_coords[3] = {std::numeric_limits<double>::quiet_NaN(), -5.0, 2.5};
+  const double clamped_coords[3] = {0.0, 0.0, 1.0};
+  CHECK(HilbertKey3D_UnitU64(nan_coords) == HilbertKey3D_UnitU64(clamped_coords));
+
+  // 2. Coarse straggler debt on empty out-of-zoom ranks never collapses Pass 2 onto 1 rank (C4)
+  //    & mixed-phase parent/root_subtree trial moves remain involutive (C3).
+  const auto topo8 = enzo::topo::BuildSyntheticTopology(1, 2, 2, 1, 2);  // 4 nodes x 2 ranks = 8
+  const auto comm = enzo::topo::MakeAnalyticalTierCommModel();
+  enzo::lb::LoadBalanceConfig cfg;
+  enzo::lb::SetDefaultLoadBalanceConfig(cfg);
+  cfg.cost_model = 0;
+  cfg.imbalance_tolerance = 0.05;
+
+  // 4 zoom fine grids anchored to parent Rank 0 (Node 0, Switch 0) with strong sibling links and
+  // mixed parent_msg_phases (5) + root_subtree_proc (Rank 0, 1 phase).
+  enzo::lb::GridBalanceItem zitems[4];
+  std::vector<enzo::lb::SiblingCommEdge> zedges;
+  for (int g = 0; g < 4; ++g) {
+    zitems[g].hkey = static_cast<std::uint64_t>(g + 1) << 48;
+    zitems[g].work_sec = 2.0e-3;
+    zitems[g].mem_bytes = 256.0 * 1024.0;
+    zitems[g].current_proc = 0;
+    zitems[g].parent_proc = (g % 2 == 0) ? 0 : 1;
+    zitems[g].root_subtree_proc = 0;
+    zitems[g].old_proc = -1;
+    zitems[g].parent_comm_bytes = 64.0 * 1024.0;
+    zitems[g].parent_msg_phases = 5;
+    zitems[g].root_cic_bytes = 32.0 * 1024.0;
+    zitems[g].sib_edge_begin = static_cast<int>(zedges.size());
+    for (int v = 0; v < 4; ++v) {
+      if (v != g) {
+        zedges.push_back(enzo::lb::SiblingCommEdge{v, 512.0 * 1024.0});
+      }
+    }
+    zitems[g].sib_edge_end = static_cast<int>(zedges.size());
+  }
+  // Idle out-of-zoom ranks 4..7 carry huge coarse straggler debt (1.0 s >> 2.0e-3 s!).
+  const double huge_out_of_zoom_debt[8] = {0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0};
+  const std::vector<double> z_rmem(8, 0.0), z_nmem(4, 0.0);
+  int z_out[4] = {0, 0, 0, 0};
+  enzo::lb::AssignmentTelemetry z_tel{};
+  enzo::lb::ComputeTopologyAwareAssignment(
+      zitems, 4, zedges.data(), static_cast<int>(zedges.size()), 3, topo8, comm, z_rmem.data(),
+      z_nmem.data(), huge_out_of_zoom_debt, 4, cfg, z_out, &z_tel);
+  int per_rank_cnt[8] = {};
+  for (int g = 0; g < 4; ++g) {
+    CHECK(z_out[g] >= 0 && z_out[g] < 8);
+    ++per_rank_cnt[z_out[g]];
+  }
+  const int max_on_one_rank = *std::max_element(per_rank_cnt, per_rank_cnt + 8);
+  // Must NOT collapse all 4 grids onto a single rank despite 1.0 s debt on empty ranks 4..7!
+  CHECK(max_on_one_rank <= 2);
+
+  // StragglerDebtTracker::ClearLevelsAbove clears derefined tail levels cleanly.
+  auto &dt = enzo::lb::StragglerDebtTracker::instance();
+  dt.Reset(4);
+  const double l1_loads[4] = {4.0, 0.0, 0.0, 0.0};
+  const double l3_loads[4] = {0.0, 8.0, 0.0, 0.0};
+  dt.SetLevelExcessLoad(1, l1_loads, 4, 2);
+  dt.SetLevelExcessLoad(3, l3_loads, 4, 8);
+  dt.ClearLevelsAbove(1);
+  std::vector<double> rem_debt;
+  dt.ComputeCumulativeDebtBelow(3, 4, rem_debt, 1);
+  CHECK(rem_debt[0] > 0.0 && rem_debt[1] < 0.0);
+
+  // 3. SubgridDynamicReducePOD separate leaf_stars / leaf_aps reduction (C5).
+  enzo::lb::SubgridDynamicReducePOD a{}, b{};
+  a.leaf_particles = 20;
+  a.leaf_stars = 4;
+  a.leaf_aps = 2;
+  b.leaf_particles = 10;
+  b.leaf_stars = 1;
+  b.leaf_aps = 3;
+  const auto ab = enzo::lb::ReduceSubgridDynamicPair(a, b);
+  CHECK(ab.leaf_particles == 30 && ab.leaf_stars == 5 && ab.leaf_aps == 5);
+
+  // 4. Global stiffness baseline prevents isolated stiff patch (`nloc == 1`) from collapsing
+  //    `eta_g -> 1.0` on multi-rank runs (C6).
+  if (enzo::lb::EffectiveLoadBalanceCostModel(enzo::lb::GlobalLoadBalanceConfig()) == 1) {
+    enzo::lb::ResetAllLevelCostModels();
+    enzo::lb::RankPhaseSample quiescent_samples[2]{};
+    quiescent_samples[0].sum_act_cells = 16384.0;
+    quiescent_samples[0].sum_warp_weighted = 16384.0 * 1.0;
+    quiescent_samples[1].sum_act_cells = 4096.0;
+    quiescent_samples[1].sum_warp_weighted = 4096.0 * 2.0;
+    enzo::lb::UpdateLevelGlobalStiffnessBaseline(2, quiescent_samples, 2);
+
+    grid g_iso;
+    int pdims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                    16 + 2 * NumberOfGhostZones};
+    FLOAT le[3] = {0.0, 0.0, 0.0}, re[3] = {0.5, 0.5, 0.5};
+    g_iso.SetProcessorNumber(MyProcessorNumber);
+    g_iso.PrepareGrid(3, pdims, le, re, 0);
+    g_iso.SetLoadBalanceStiffness(8.0f, 0.1f);
+    // 4096 active cells -> 128 warps; 128 * 10 = 1280 warp-max substeps (10x stiffer than cold!).
+    g_iso.AddLoadBalanceGpuWarpSubsteps(1280u);
+    HierarchyEntry he_iso{};
+    he_iso.GridData = &g_iso;
+    HierarchyEntry *hes_iso[1] = {&he_iso};
+
+    const int saved_lb = LoadBalancing;
+    const int saved_nproc = NumberOfProcessors;
+    LoadBalancing = 5;
+    if (NumberOfProcessors < 2) {
+      NumberOfProcessors = 2;
+    }
+    enzo::lb::GlobalLoadBalanceConfig().cost_model = 1;
+    enzo::lb::FinalizeLocalSubcycleStiffnessAndPhaseSample(hes_iso, 1, 2, MyProcessorNumber,
+                                                           /*gpu_active=*/true, 2.0e-3, 0.0, 0.0);
+    NumberOfProcessors = saved_nproc;
+    LoadBalancing = saved_lb;
+    // Previously collapsed to ~1.1f when `nloc == 1`; must remain high (> 5.0f)!
+    CHECK(g_iso.GetLoadBalanceStiffnessEta() > 5.0f);
+    [[maybe_unused]] const auto drop_sample = enzo::lb::ConsumeLocalRankPhaseSample(2);
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -933,6 +1055,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_initial_hierarchy_zoom_subtree_hilbert_split();
   test_cross_rank_prolongation_and_scoped_epochs(MetaData);
   test_proxy_bisection_and_multilevel_rebuild(MetaData);
+  test_critique_regressions();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

@@ -1631,28 +1631,90 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   return converged;
 }
 
+#if defined(__NVPTX__)
+ENZO_RC_ALWAYS_INLINE std::uint32_t rc_nvptx_activemask() noexcept {
+  std::uint32_t mask = 0u;
+  asm volatile("activemask.b32 %0;" : "=r"(mask));
+  return mask;
+}
+#endif
+
 // SIMT warp-max ODE substep accumulator (RT-7):
-// In Regime 1 (full 32-lane warps within a single BatchTile / grid `li`), reduces the
-// 32-lane maximum ODE substep count and performs 1 atomic add per warp into `d_warp_substeps[li]`.
+// In Regime 1 (tiled active cells), reduces the active-warp maximum ODE substep count per grid `li`
+// safely across both full 32-lane warps and partial / tile-straddling warps (SM >= 7.0 ITS safe).
 inline void rc_accumulate_tile_warp_max_iters(std::uint32_t *d_warp_substeps, std::int32_t li,
                                               std::uint32_t lane_iters) noexcept {
   if (d_warp_substeps == nullptr) {
     return;
   }
 #if defined(__NVPTX__)
-  std::int32_t vmax = static_cast<std::int32_t>(lane_iters);
-  for (int mask = 16; mask >= 1; mask >>= 1) {
-    const std::int32_t other = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, mask, 31);
-    if (other > vmax) {
-      vmax = other;
-    }
+  const std::uint32_t active = rc_nvptx_activemask();
+  if (active == 0u) {
+    return;
   }
-  if (__nvvm_read_ptx_sreg_laneid() == 0 && vmax > 0 && li >= 0) {
-    const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+  const std::int32_t my_lane = __nvvm_read_ptx_sreg_laneid();
+  if (active == 0xFFFFFFFFu) {
+    std::int32_t vmax = static_cast<std::int32_t>(lane_iters);
+    std::int32_t li_min = li;
+    std::int32_t li_max = li;
+    for (int offset = 16; offset >= 1; offset >>= 1) {
+      const std::int32_t ov = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, offset, 31);
+      const std::int32_t omin = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, li_min, offset, 31);
+      const std::int32_t omax = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, li_max, offset, 31);
+      if (ov > vmax) {
+        vmax = ov;
+      }
+      if (omin < li_min) {
+        li_min = omin;
+      }
+      if (omax > li_max) {
+        li_max = omax;
+      }
+    }
+    if (li_min == li_max) {
+      if (my_lane == 0 && vmax > 0 && li >= 0) {
+        const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-    d_warp_substeps[li] += umax;
+        d_warp_substeps[li] += umax;
+      }
+      return;
+    }
+  }
+  // Partial warp or tile-straddling warp: lowest active lane scans active lanes via shfl.sync.idx.
+  const std::int32_t leader = __builtin_ctz(active);
+  const std::int32_t v_self = static_cast<std::int32_t>(lane_iters);
+  std::uint32_t rem = active;
+  std::int32_t cur_li = -1;
+  std::int32_t cur_max = 0;
+  while (rem != 0u) {
+    const std::int32_t src = __builtin_ctz(rem);
+    rem &= (rem - 1u);
+    const std::int32_t s_li = __nvvm_shfl_sync_idx_i32(active, li, src, 31);
+    const std::int32_t s_v = __nvvm_shfl_sync_idx_i32(active, v_self, src, 31);
+    if (my_lane == leader && s_li >= 0 && s_v > 0) {
+      if (s_li == cur_li) {
+        if (s_v > cur_max) {
+          cur_max = s_v;
+        }
+      } else {
+        if (cur_li >= 0 && cur_max > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+          d_warp_substeps[cur_li] += static_cast<std::uint32_t>(cur_max);
+        }
+        cur_li = s_li;
+        cur_max = s_v;
+      }
+    }
+  }
+  if (my_lane == leader && cur_li >= 0 && cur_max > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[cur_li] += static_cast<std::uint32_t>(cur_max);
   }
 #else
   if (lane_iters > 0u && li >= 0) {
@@ -1664,32 +1726,59 @@ inline void rc_accumulate_tile_warp_max_iters(std::uint32_t *d_warp_substeps, st
 #endif
 }
 
-// In Regime 2 (compacted stiff cells across mixed `li` padded to a 32-lane multiple), attributes
-// the warp's stalled extra ODE substeps `max_{lane} extra_iters` to the lane achieving that max
-// (breaking ties by lowest lane ID) via 1 atomic add per warp.
+// In Regime 2 (compacted stiff cells across mixed `li`), attributes the active warp's stalled
+// extra ODE substeps `max_{lane} extra_iters` to the lane achieving that max (breaking ties by
+// lowest lane ID) via 1 atomic add per warp, safely handling partial warps on SM >= 7.0.
 inline void rc_accumulate_stiff_warp_max_iters(std::uint32_t *d_warp_substeps, std::int32_t li,
                                                std::uint32_t extra_iters) noexcept {
   if (d_warp_substeps == nullptr) {
     return;
   }
 #if defined(__NVPTX__)
+  const std::uint32_t active = rc_nvptx_activemask();
+  if (active == 0u) {
+    return;
+  }
   const std::int32_t my_lane = __nvvm_read_ptx_sreg_laneid();
   std::int32_t vmax = static_cast<std::int32_t>(extra_iters);
   std::int32_t best_lane = my_lane;
-  for (int mask = 16; mask >= 1; mask >>= 1) {
-    const std::int32_t other_v = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, mask, 31);
-    const std::int32_t other_l = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, best_lane, mask, 31);
-    if (other_v > vmax || (other_v == vmax && other_l < best_lane)) {
-      vmax = other_v;
-      best_lane = other_l;
+  if (active == 0xFFFFFFFFu) {
+    for (int offset = 16; offset >= 1; offset >>= 1) {
+      const std::int32_t other_v = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, offset, 31);
+      const std::int32_t other_l = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, best_lane, offset, 31);
+      if (other_v > vmax || (other_v == vmax && other_l < best_lane)) {
+        vmax = other_v;
+        best_lane = other_l;
+      }
     }
-  }
-  if (vmax > 0 && my_lane == best_lane && li >= 0) {
-    const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+    if (vmax > 0 && my_lane == best_lane && li >= 0) {
+      const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
-    d_warp_substeps[li] += umax;
+      d_warp_substeps[li] += umax;
+    }
+    return;
+  }
+  const std::int32_t leader = __builtin_ctz(active);
+  std::uint32_t rem = active;
+  std::int32_t win_v = 0;
+  std::int32_t win_li = -1;
+  while (rem != 0u) {
+    const std::int32_t src = __builtin_ctz(rem);
+    rem &= (rem - 1u);
+    const std::int32_t s_li = __nvvm_shfl_sync_idx_i32(active, li, src, 31);
+    const std::int32_t s_v = __nvvm_shfl_sync_idx_i32(active, vmax, src, 31);
+    if (my_lane == leader && s_v > win_v && s_li >= 0) {
+      win_v = s_v;
+      win_li = s_li;
+    }
+  }
+  if (my_lane == leader && win_v > 0 && win_li >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[win_li] += static_cast<std::uint32_t>(win_v);
   }
 #else
   if (extra_iters > 0u && li >= 0) {

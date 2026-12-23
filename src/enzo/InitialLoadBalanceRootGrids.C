@@ -108,8 +108,9 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
     RootProcessors = new int[NumberOfRootGrids];
 
     Workload = new int[NumberOfRootGrids];
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      GridCenters[dim] = new FLOAT[NumberOfRootGrids];
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      GridCenters[dim] = new FLOAT[NumberOfRootGrids]();
+    }
 
     for (i = 0; i < NumberOfRootGrids; i++)
       Workload[i] = 0;
