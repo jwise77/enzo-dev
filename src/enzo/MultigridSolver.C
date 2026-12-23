@@ -3179,16 +3179,24 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
   int iter = 0;
   int repeat = 0;
 
+  std::size_t total_fine_cells = 0;
+  for (int b = 0; b < num_patches; b++) {
+    total_fine_cells += static_cast<std::size_t>(Size[b][0]);
+  }
+  const int work_threads =
+      static_cast<int>(total_fine_cells / static_cast<std::size_t>(16384));
+  const int batch_t = enzo::max(1, enzo::min(max_t, work_threads));
+
   struct BatchAccum {
     double sq[kMaxBatch];
     double mean[kMaxBatch];
   };
-  const int max_batch_tacc = (max_t > 0) ? max_t : 1;
+  const int max_batch_tacc = (batch_t > 0) ? batch_t : 1;
   std::vector<BatchAccum> tacc_buf(static_cast<std::size_t>(max_batch_tacc), BatchAccum{{}, {}});
   BatchAccum *tacc = tacc_buf.data();
 
 #ifdef _OPENMP
-#pragma omp parallel num_threads(max_t)
+#pragma omp parallel if (batch_t > 1) num_threads(batch_t)
 #endif
   {
 #ifdef _OPENMP

@@ -8,8 +8,12 @@
 
 #include <cstdlib>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 #include <vector>
+#ifdef USE_MPI
+#include <unistd.h>
+#endif
 
 #include "ErrorExceptions.h"
 
@@ -163,6 +167,48 @@ void Topology::initialize() {
   }
   MPI_Comm_rank(node_comm_, &node_rank_);
   MPI_Comm_size(node_comm_, &node_size_);
+
+  // Some MPI builds (e.g., OpenMPI 4.1.x without shared-memory locality) return
+  // MPI_SUCCESS from MPI_COMM_TYPE_SHARED yet place every rank in a singleton
+  // communicator. Fall back to hostname-based grouping when that happens.
+  if (world_size_ > 1) {
+    int max_node_size = node_size_;
+    MPI_Allreduce(MPI_IN_PLACE, &max_node_size, 1, MPI_INT, MPI_MAX, world_);
+    if (max_node_size == 1) {
+      constexpr int kHostNameLen = 256;
+      char my_host[kHostNameLen] = {};
+      if (gethostname(my_host, kHostNameLen - 1) != 0) {
+        my_host[0] = '\0';
+      }
+      my_host[kHostNameLen - 1] = '\0';
+      std::vector<char> all_hosts(static_cast<std::size_t>(world_size_) * kHostNameLen, '\0');
+      MPI_Allgather(my_host, kHostNameLen, MPI_CHAR, all_hosts.data(), kHostNameLen, MPI_CHAR,
+                    world_);
+      int host_color = world_rank_;
+      int has_shared_host = 0;
+      if (my_host[0] != '\0') {
+        for (int r = 0; r < world_size_; ++r) {
+          const char *other = &all_hosts[static_cast<std::size_t>(r) * kHostNameLen];
+          if (std::strcmp(my_host, other) == 0) {
+            if (r < host_color) {
+              host_color = r;
+            }
+            if (r != world_rank_) {
+              has_shared_host = 1;
+            }
+          }
+        }
+      }
+      int any_shared_host = 0;
+      MPI_Allreduce(&has_shared_host, &any_shared_host, 1, MPI_INT, MPI_MAX, world_);
+      if (any_shared_host != 0) {
+        MPI_Comm_free(&node_comm_);
+        MPI_Comm_split(world_, host_color, world_rank_, &node_comm_);
+        MPI_Comm_rank(node_comm_, &node_rank_);
+        MPI_Comm_size(node_comm_, &node_size_);
+      }
+    }
+  }
 
   node_global_ranks_.resize(static_cast<std::size_t>(node_size_), world_rank_);
   MPI_Allgather(&world_rank_, 1, MPI_INT, node_global_ranks_.data(), 1, MPI_INT, node_comm_);
