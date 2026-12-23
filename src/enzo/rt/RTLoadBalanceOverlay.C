@@ -1322,16 +1322,28 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       append_array_bytes(buf, orig_ft, static_cast<std::size_t>(orig_nbf));
     }
 
-    // SubgridMarker -> int32 FlatIDs
-    sm_flat.assign(static_cast<std::size_t>(gsz), -1);
+    // SubgridMarker -> int32 FlatIDs (fast self-grid check avoids virtual/deref overhead)
+    sm_flat.resize(static_cast<std::size_t>(gsz));
     if (g->SubgridMarker != nullptr) {
+      grid *const *sm_ptr = g->SubgridMarker;
+      const std::int32_t self_fid = static_cast<std::int32_t>(fid);
       for (int c = 0; c < gsz; ++c) {
-        if (g->SubgridMarker[c] != nullptr) {
-          sm_flat[static_cast<std::size_t>(c)] =
-              static_cast<std::int32_t>(g->SubgridMarker[c]->GetRTGridFlatID());
-        }
+        grid *mg = sm_ptr[c];
+        sm_flat[static_cast<std::size_t>(c)] =
+            (mg == g) ? self_fid
+                      : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
       }
+    } else {
+      std::fill(sm_flat.begin(), sm_flat.end(), -1);
     }
+    const std::size_t est_bytes =
+        8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
+        static_cast<std::size_t>(std::max(0, orig_nbf)) * sizeof(int) +
+        static_cast<std::size_t>(gsz) * sizeof(std::int32_t) +
+        sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(act) * sizeof(enzo::Real) +
+        static_cast<std::size_t>(std::max(0, n_emit)) * sizeof(CoalescedEmitter) +
+        static_cast<std::size_t>(std::max(0, n_pkg)) * sizeof(PhotonBuffer);
+    buf.reserve(buf.size() + est_bytes);
     append_array_bytes(buf, sm_flat.data(), sm_flat.size());
 
     // Interior `nx * ny * nz` cells of wire-transferred input fields
