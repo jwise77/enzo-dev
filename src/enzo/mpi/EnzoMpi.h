@@ -172,7 +172,11 @@ inline std::size_t poll_improbe_mrecv(int source, int tag, MPI_Comm comm, MPI_Da
     }
     if (flag) {
       int count = 0;
-      MPI_Get_count(&status, dtype, &count);
+      const int grc = MPI_Get_count(&status, dtype, &count);
+      if (grc != MPI_SUCCESS || count == MPI_UNDEFINED || count < 0) {
+        ENZO_FAIL("enzo::mpi::poll_improbe_mrecv: invalid/mismatched MPI_Get_count (possible tag "
+                  "collision).\n");
+      }
       if (count > 0) {
         scratch.resize(static_cast<std::size_t>(count));
         const int mrc = MPI_Mrecv(scratch.data(), count, dtype, &msg, MPI_STATUS_IGNORE);

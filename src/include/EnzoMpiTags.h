@@ -64,6 +64,13 @@ enum : int {
   kEnzoVectorComponent,
   kTopologyCalibrate,
   kInterpolateCrossRankBatch,
+  kRtOverlayTier1SetupNbx,
+  kRtOverlayEmittersNbx,
+  kRtOverlayTier2AbsorbersNbx,
+  kRtOverlayTier2AbsorbersNodeNbx,
+  kRtOverlayTier2RatesNodeNbx,
+  kRtOverlayTier2RatesNbx,
+  kRtOverlayFinalizeNbx,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

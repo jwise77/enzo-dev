@@ -1349,7 +1349,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   }
 
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
+      peer_sends, enzo::mpi::Tag::kRtOverlayTier1SetupNbx, MPI_COMM_WORLD,
       [&](int /*src_rank*/, const std::uint8_t *data, std::size_t len) {
         std::size_t cur = 0;
         while (cur + 8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) <= len) {
@@ -1706,7 +1706,7 @@ int RTLoadBalanceOverlay::RefreshSubstepEmitters(
   }
 
   enzo::mpi::SparseExchangeNBX<CoalescedEmitter>(
-      peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
+      peer_sends, enzo::mpi::Tag::kRtOverlayEmittersNbx, MPI_COMM_WORLD,
       [&](int /*src*/, const CoalescedEmitter *arr, std::size_t cnt) {
         out_local_emitters.insert(out_local_emitters.end(), arr, arr + cnt);
       });
@@ -2155,14 +2155,14 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   };
 
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
+      peer_sends, enzo::mpi::Tag::kRtOverlayTier2AbsorbersNbx, MPI_COMM_WORLD,
       [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
         process_absorber_packet(data, len, /*allow_intra_forward=*/!world_to_node_rank.empty());
       });
 
   if (!world_to_node_rank.empty()) {
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-        intra_node_forwards, MPI_SENDREGION_TAG, mpi_topo.node_comm(),
+        intra_node_forwards, enzo::mpi::Tag::kRtOverlayTier2AbsorbersNodeNbx, mpi_topo.node_comm(),
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
           process_absorber_packet(data, len, /*allow_intra_forward=*/false);
         });
@@ -2692,7 +2692,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
   // aggregated reduction message per super-grid over inter-node fabric!
   if (use_node_leader_reduce) {
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-        intra_node_sends, MPI_SENDREGION_TAG, mpi_topo.node_comm(),
+        intra_node_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNodeNbx, mpi_topo.node_comm(),
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
           parse_contribs_from_buf(data, len, node_leader_local);
         });
@@ -2749,7 +2749,7 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
 
   std::vector<IncomingReplicaContrib> recvd;
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-      peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
+      peer_sends, enzo::mpi::Tag::kRtOverlayTier2RatesNbx, MPI_COMM_WORLD,
       [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
         parse_contribs_from_buf(data, len, recvd);
       });
@@ -3093,7 +3093,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     }
 
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
-        peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
+        peer_sends, enzo::mpi::Tag::kRtOverlayFinalizeNbx, MPI_COMM_WORLD,
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
           std::size_t cur = 0;
           while (cur + sizeof(ReturnHeaderPOD) <= len) {
