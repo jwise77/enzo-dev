@@ -30,6 +30,7 @@
 #include "RadiationSource.h"
 #include "PhotonPackage.h"
 #include "RadiativeTransferRayTables.h"
+#include "rt/SuperSourceBuilder.h"
 
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 FLOAT FindCrossSection(int type, Real energy);
@@ -62,18 +63,8 @@ int grid::Shine(RadiationSourceEntry *RadiationSource) {
     rand_init = 1;
   }
 
-  double RampPercent = 1.0;
-  if (RS->Type == Episodic) {
-    const Real sigma_inv = 4.0;
-    Real t = PhotonTime - RS->CreationTime + dtPhoton;
-    Real frac = 2.0 * fabs(t - round(t / RS->RampTime) * RS->RampTime) / RS->RampTime;
-    RampPercent = exp((frac - 1) * sigma_inv);
-  } else if (PhotonTime < (RS->CreationTime + RS->RampTime)) {
-    Real t = PhotonTime - RS->CreationTime + dtPhoton;
-    Real frac = t / (RS->RampTime + dtPhoton);
-    RampPercent = (std::exp(static_cast<double>(frac)) - 1.0) / (std::exp(1.0) - 1.0);
-    RampPercent = enzo::max(enzo::min(RampPercent, 1.0), 0.0);
-  }
+  const double RampPercent = enzo::rt::ComputeSourceRampPercent(
+      RS->Type, Episodic, PhotonTime, dtPhoton, RS->CreationTime, RS->RampTime);
 
   enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
   ray_table.EnsureBuilt(RadiativeTransferRaysPerCell);

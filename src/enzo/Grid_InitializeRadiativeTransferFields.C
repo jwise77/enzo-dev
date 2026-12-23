@@ -155,7 +155,7 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
         add_slot(RPresNum2);
         add_slot(RPresNum3);
       }
-      if (RadiativeTransferLoadBalance) {
+      if (RadiativeTransferOutputRaySegments) {
         const int RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         add_slot(RaySegNum);
       }
@@ -253,9 +253,10 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
       memset(BaryonField[RPresNum3], 0, nbytes);
     }
 
-    if (RadiativeTransferLoadBalance) {
+    if (RadiativeTransferOutputRaySegments) {
       int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
-      memset(BaryonField[RaySegNum], 0, nbytes);
+      if (RaySegNum >= 0)
+        memset(BaryonField[RaySegNum], 0, nbytes);
     }
 
     RTFieldsDirty = FALSE;

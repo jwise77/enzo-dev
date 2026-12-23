@@ -101,6 +101,30 @@ if (ENZO_TRANSFER)
     add_executable(test_photon_soa_dda unit/test_photon_soa_dda.C)
     target_link_libraries(test_photon_soa_dda PRIVATE enzo_lib)
     add_test(NAME test_photon_soa_dda COMMAND test_photon_soa_dda)
+
+    add_executable(test_rt_load_balance unit/test_rt_load_balance.C)
+    target_link_libraries(test_rt_load_balance PRIVATE enzo_lib)
+    add_test(NAME test_rt_load_balance COMMAND test_rt_load_balance)
+    if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+        add_test(
+            NAME test_rt_load_balance_mpi2
+            COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rt_load_balance>
+                    ${MPIEXEC_POSTFLAGS}
+        )
+        set_tests_properties(test_rt_load_balance_mpi2 PROPERTIES
+            ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+        )
+        add_test(
+            NAME test_rt_load_balance_mpi4
+            COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                    ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_rt_load_balance>
+                    ${MPIEXEC_POSTFLAGS}
+        )
+        set_tests_properties(test_rt_load_balance_mpi4 PROPERTIES
+            ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+        )
+    endif()
 endif()
 
 add_executable(test_omp_target_pool_residency unit/test_omp_target_pool_residency.C)
@@ -408,7 +432,11 @@ target_sources(test_hp_sensor_and_halos PRIVATE
 if (ENZO_OMP_OFFLOAD)
     if (ENZO_TRANSFER)
         target_sources(test_photon_soa_dda PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
-        enzo_mark_offload_sources(unit/test_photon_soa_dda.C)
+        target_sources(test_rt_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+        enzo_mark_offload_sources(
+            unit/test_photon_soa_dda.C
+            unit/test_rt_load_balance.C
+        )
     endif()
     target_sources(test_omp_target_pool_residency PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_multigrid_cic_device PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)

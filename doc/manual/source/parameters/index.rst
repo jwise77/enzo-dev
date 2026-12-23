@@ -67,7 +67,7 @@ common convention of 0 meaning false or off and 1 for true or on.
    
    * `Magnetohydrodynamics (CT) Parameters`_
    
-   * `Magnetohydrodynamics (Dedner) Parameters`_
+   * `Unified Hydrodynamics, EOS, Floors, & Dedner MHD Parameters (Enzo 4.0)`_
 
 * `Cooling Parameters`_
    
@@ -1783,7 +1783,7 @@ with Enzo version 4.1.
     Viscosity coefficient when ``UseViscosity = 1``. Default: 0.0
 
 Hybrid *hp*-Refinement Parameters (``HD_RK`` and ``MHD_RK``)
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 The following parameters control dynamic hybrid *h*- and *p*-refinement
 across ``HD_RK`` (``HydroMethod = 3``) and ``MHD_RK``
@@ -3051,7 +3051,52 @@ Radiative Transfer (Ray Tracing) Parameters
 ``RadiativeTransferAdaptiveTimestep`` (external)
     Must be 1 when RadiativeTransferHIIRestrictedTimestep is non-zero.  When RadiativeTransferHIIRestrictedTimestep is 0, then the radiative transfer timestep is set to the timestep of the finest AMR level.  Default: 0
 ``RadiativeTransferLoadBalance`` (external)
-    When turned on, the grids are load balanced based on the number of ray segments traced.  The grids are moved to different processors only for the radiative transfer solver.  Default: 0
+    Controls sparse-domain Moray adaptive ray-tracing and coupled photo-chemistry
+    load balancing across MPI ranks and GPUs:
+
+    - ``0``: Disabled (zero-move in-place ray forwarding via non-blocking MPI-3
+      ``PhotonAsyncSession``).
+    - ``1``: Two-Tier Adaptive Thin-Proxy & Hot-Patch Replication (``ATPHR``).
+      Remaps overloaded H II subtrees and coupled photo-chemistry once across
+      all photon substeps of ``EvolvePhotons`` without disturbing parked home
+      hydrodynamics slabs, and replicates residual near-field super-grid hotspots
+      across intra-node GPUs or shared-memory CPU ``MPI_Win_allocate_shared``
+      node windows with parallax-precomputed 48-cone sky sharding.
+    - ``2``: Tier-1 single-owner thin-proxy remapping only (no Tier-2 super-grid
+      replication).
+
+    Default: 0
+``RadiativeTransferLoadBalanceMaxReplicas`` (external)
+    Maximum Tier-2 replica count ``R_g`` per near-field super-grid hotspot when
+    ``RadiativeTransferLoadBalance = 1``. Setting ``0`` automatically caps
+    ``R_g <= min(NumberOfProcessors, 48)``. Default: 0
+``RadiativeTransferLoadBalanceHysteresis`` (external)
+    Minimum relative wall-clock savings threshold required by the seconds-calibrated
+    multi-substep critical-path gate before activating the ``ATPHR`` overlay
+    (automatically decaying to zero-move in-place ray forwarding on fast steps
+    or uniform late-reionization boxes; values ``<= 0`` force active placement
+    in integration tests). Default: 0.10
+``RadiativeTransferLoadBalanceCostModel`` (external)
+    Per-grid RT wall-clock cost predictor for ``RadiativeTransferLoadBalance > 0``:
+    ``0`` uses deterministic structural segment/cell weights; ``1`` enables the
+    2-state online RLS/Kalman estimator calibrated from rank-level transport and
+    coupled-chemistry timings. Default: 1
+``RadiativeTransferSubCellSourceClustering`` (external)
+    When set to ``1``, coalesces unresolved sub-cell co-located sources
+    (``Delta r <= 0.5 * dx_finest``) sharing matching spectral bins and beam
+    orientation weighted by instantaneous ramped luminosity prior to ``Shine()``,
+    and enforces a cell-scale merge-sphere floor ``r_merge >= 1.5 * dx_host``
+    when ``RadiativeTransferSourceClustering = 1``. Default: 1
+``RadiativeTransferGlobalClusterLeafThreshold`` (external)
+    Global active source count threshold separating exact single-tier leaf
+    allgather (``<= threshold``) from two-tier rank-local macro-cell subtree
+    clustering + coarse root exchange (``> threshold``) when
+    ``RadiativeTransferSourceClustering = 1``. Default: 16384
+``RadiativeTransferOutputRaySegments`` (external)
+    When set to ``1``, allocates and writes the optional 3D diagnostic
+    ``Ray_Segments`` baryon field. By default (``0``), scalar per-grid ray-segment
+    work is tracked in integer registers without allocating a 3D field.
+    Default: 0
 ``RadiativeTransferHydrogenOnly`` (external)
     When turned on, the photo-ionization fields are only created for hydrogen.  Default: 0
 ``RadiativeTransferRayMaximumLength`` (external)

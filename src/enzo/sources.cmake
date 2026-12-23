@@ -1054,7 +1054,6 @@ set(ENZO_CORE_SOURCES
 
 # Sources compiled only when radiative transfer (-DTRANSFER) is enabled
 set(ENZO_TRANSFER_SOURCES
-    CommunicationLoadBalancePhotonGrids.C
     CommunicationSyncNumberOfPhotons.C
     CommunicationTransferPhotons.C
     CreateSourceClusteringTree.C
@@ -1113,7 +1112,6 @@ set(ENZO_TRANSFER_SOURCES
     RadiativeTransferCallFLD.C
     RadiativeTransferComputeTimestep.C
     RadiativeTransferHealpixRoutines64.C
-    RadiativeTransferLoadBalanceRevert.C
     RadiativeTransferInitialize.C
     RadiativeTransferPrepare.C
     RadiativeTransferRayTables.C
@@ -1131,6 +1129,11 @@ set(ENZO_TRANSFER_SOURCES
     TestRadiatingStarParticleInitialize.C
     WritePhotonSources.C
     rt/DistributedSourceLET.C
+    rt/EnzoRTCostModel.C
+    rt/SuperSourceBuilder.C
+    rt/PausedRayMerger.C
+    rt/EnzoRTLoadBalance.C
+    rt/RTLoadBalanceOverlay.C
 )
 
 # Translation units compiled with OpenMP GPU target offloading flags (-fopenmp-targets / --offload-arch)
@@ -1188,5 +1191,7 @@ if (ENZO_TRANSFER)
         Grid_FinalizeRadiationFields.C
         Grid_InitializeRadiativeTransferFields.C
         Grid_WalkPhotonPackage.C
+        rt/PausedRayMerger.C
+        rt/RTLoadBalanceOverlay.C
     )
 endif()

@@ -55,6 +55,9 @@ void InvalidateStarCache() noexcept;
 #include "lb/EnzoCostModel.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoRebuildLoadBalance.h"
+#ifdef TRANSFER
+#include "rt/EnzoRTCostModel.h"
+#endif
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiNeighborhood.h"
@@ -960,6 +963,10 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COPYOLD, i + 1);
+#ifdef TRANSFER
+        enzo::rt::InheritRTRaySegmentsOnRebuild(TempLevelArray[i + 1], SubgridHierarchyPointer,
+                                                subgrids, MetaData, ChainingMesh);
+#endif
         CopyZonesFromOldGrids(TempLevelArray[i + 1], MetaData, ChainingMesh);
       }
       tt1 = ReturnWallTime();

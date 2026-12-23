@@ -151,8 +151,11 @@ void SortPhotonSoAInPlace(PhotonPackageSoA &soa) {
 }  // namespace enzo_rt
 
 Real grid::ReturnTotalNumberOfRaySegments(int RaySegNum) {
-  if (RaySegNum < 0 || MyProcessorNumber != ProcessorNumber) {
+  if (MyProcessorNumber != ProcessorNumber) {
     return Real(0.0);
+  }
+  if (RaySegNum < 0) {
+    return static_cast<Real>(RTRaySegmentsLastStep);
   }
   this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
   Real result = 0.0;

@@ -70,6 +70,12 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferTraceSpectrumTable = (char *)"spectrum_table.dat";
   RadiativeTransferSourceBeamAngle = 30.0;
   RadiativeTransferLoadBalance = FALSE;
+  RadiativeTransferLoadBalanceMaxReplicas = 0;
+  RadiativeTransferLoadBalanceHysteresis = static_cast<Real>(0.10);
+  RadiativeTransferLoadBalanceCostModel = 1;
+  RadiativeTransferSubCellSourceClustering = TRUE;
+  RadiativeTransferGlobalClusterLeafThreshold = 16384;
+  RadiativeTransferOutputRaySegments = FALSE;
   RadiativeTransferRayMaximumLength = 1.7320508;  //sqrt(3.0)
   RadiativeTransferUseH2Shielding = TRUE;
   RadiativeTransferH2ShieldType = 0;
@@ -149,6 +155,18 @@ int RadiativeTransferReadParameters(FILE *fptr) {
         enzo::read_param(line, "RadiativeTransferUseH2Shielding", RadiativeTransferUseH2Shielding);
     ret += enzo::read_param(line, "RadiativeTransferTraceSpectrum", RadiativeTransferTraceSpectrum);
     ret += enzo::read_param(line, "RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
+    ret += enzo::read_param(line, "RadiativeTransferLoadBalanceMaxReplicas",
+                            RadiativeTransferLoadBalanceMaxReplicas);
+    ret += enzo::read_param(line, "RadiativeTransferLoadBalanceHysteresis",
+                            RadiativeTransferLoadBalanceHysteresis);
+    ret += enzo::read_param(line, "RadiativeTransferLoadBalanceCostModel",
+                            RadiativeTransferLoadBalanceCostModel);
+    ret += enzo::read_param(line, "RadiativeTransferSubCellSourceClustering",
+                            RadiativeTransferSubCellSourceClustering);
+    ret += enzo::read_param(line, "RadiativeTransferGlobalClusterLeafThreshold",
+                            RadiativeTransferGlobalClusterLeafThreshold);
+    ret += enzo::read_param(line, "RadiativeTransferOutputRaySegments",
+                            RadiativeTransferOutputRaySegments);
     ret += enzo::read_param(line, "RadiativeTransferRayMaximumLength",
                             RadiativeTransferRayMaximumLength);
     ret += enzo::read_param(line, "RadiativeTransferHubbleTimeFraction",
@@ -263,6 +281,23 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                RadiativeTransferLWOpeningAngle);
   }
 
+  if (RadiativeTransferLoadBalance < 0 || RadiativeTransferLoadBalance > 2) {
+    ENZO_VFAIL("Error: RadiativeTransferLoadBalance = {} must be 0, 1, or 2!",
+               RadiativeTransferLoadBalance);
+  }
+  if (RadiativeTransferLoadBalanceMaxReplicas < 0) {
+    ENZO_VFAIL("Error: RadiativeTransferLoadBalanceMaxReplicas = {} must be >= 0!",
+               RadiativeTransferLoadBalanceMaxReplicas);
+  }
+  if (RadiativeTransferLoadBalanceCostModel < 0 || RadiativeTransferLoadBalanceCostModel > 1) {
+    ENZO_VFAIL("Error: RadiativeTransferLoadBalanceCostModel = {} must be 0 or 1!",
+               RadiativeTransferLoadBalanceCostModel);
+  }
+  if (RadiativeTransferGlobalClusterLeafThreshold < 2) {
+    ENZO_VFAIL("Error: RadiativeTransferGlobalClusterLeafThreshold = {} must be >= 2!",
+               RadiativeTransferGlobalClusterLeafThreshold);
+  }
+
   // Make sure source clustering is turned on if optically thin source clustering
   // is to be used. Throw an error just in case.
   if (!RadiativeTransferSourceClustering && RadiativeTransferOpticallyThinSourceClustering)
@@ -280,7 +315,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
 
 #ifdef USE_GRACKLE
   // Set some radiative transfer grackle parameters.
-  if (grackle_data->use_grackle == TRUE) {
+  if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {
     grackle_data->radiative_transfer_coupled_rate_solver =
         (std::int32_t)RadiativeTransferCoupledRateSolver;
     grackle_data->radiative_transfer_hydrogen_only = (std::int32_t)RadiativeTransferHydrogenOnly;

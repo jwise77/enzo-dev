@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <algorithm>
+#include <memory>
 #include <vector>
 #include "preincludes.h"
 #include "performance.h"
@@ -49,6 +50,9 @@
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "rt/DistributedSourceLET.h"
+#include "rt/EnzoRTCostModel.h"
+#include "rt/RTLoadBalanceOverlay.h"
+#include "rt/SuperSourceBuilder.h"
 
 /* function prototypes */
 void my_exit(int status);
@@ -56,9 +60,6 @@ void CommunicationZeroNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
 void *CommunicationBeginSyncNumberOfPhotons(LevelHierarchyEntry *LevelArray[]);
 int CommunicationFinishSyncNumberOfPhotons(void *handle, LevelHierarchyEntry *LevelArray[]);
 int RadiationFieldCalculateRates(FLOAT Time);
-int RadiativeTransferLoadBalanceRevert(HierarchyEntry **Grids[], int *NumberOfGrids);
-int CommunicationLoadBalancePhotonGrids(HierarchyEntry **Grids[], int *NumberOfGrids,
-                                        int FirstTimeAfterRestart);
 int GenerateGridArray(LevelHierarchyEntry *LevelArray[], int level, HierarchyEntry **Grids[]);
 RadiationSourceEntry *DeleteRadiationSource(RadiationSourceEntry *RS);
 int CreateSourceClusteringTree(int nShine, SuperSourceData *SourceList,
@@ -140,7 +141,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   RadiationFieldCalculateRates(PhotonTime + 0.5 * dtPhoton);
 
   int i, lvl, GridNum;
-  LevelHierarchyEntry *Temp;
   RadiationSourceEntry *RS;
 
   /* Find the finest grid that hosts each radiation source, and store
@@ -211,11 +211,88 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   }  // ENDFOR RS
 
-  /* Clear ray tracing timers */
-
-  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-    for (i = 0; i < nGrids[lvl]; i++)
+  /* Clear ray tracing timers and assign stable global FlatIDs across Grids[lvl][gi] */
+  int total_flat_grids = 0;
+  for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
+    for (i = 0; i < nGrids[lvl]; i++, total_flat_grids++) {
+      Grids[lvl][i]->GridData->SetRTGridFlatID(total_flat_grids);
       Grids[lvl][i]->GridData->ResetCost(2);
+    }
+  }
+
+  struct RTOverlayScopeGuard {
+    ~RTOverlayScopeGuard() noexcept {
+      enzo::rt::RTLoadBalanceOverlay::instance().TeardownIfActive();
+    }
+  } rt_overlay_guard;
+
+  auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
+  auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+  bool overlay_initialized = false;
+  std::vector<enzo::rt::RawEmitterInput> local_raw_sources;
+  std::vector<enzo::rt::CoalescedEmitter> local_emitters;
+  std::vector<std::uint8_t> grid_replicated_mask;
+
+  auto collect_local_raw_sources = [&](bool &out_has_many_bins) {
+    local_raw_sources.clear();
+    out_has_many_bins = false;
+    const int kLymanWernerBin = 3;
+    RadiationSourceEntry *cur_rs = GlobalRadiationSources->NextSource;
+    ThinGridList *cur_gl = RS_GridList->NextGrid;
+    while (cur_rs != NULL && cur_gl != NULL) {
+      grid *host_g = cur_gl->ThisGrid;
+      if (host_g != NULL && !(ProblemType != 50 && cur_rs->CreationTime > PhotonTime)) {
+        if (cur_rs->EnergyBins > enzo::rt::kMaxInlineEmitterBins) {
+          out_has_many_bins = true;
+        }
+        enzo::rt::RawEmitterInput raw{};
+        for (int d = 0; d < MAX_DIMENSION; ++d) {
+          raw.pos[d] = cur_rs->Position[d];
+          if (cur_rs->Orientation != NULL) {
+            raw.orientation[d] = cur_rs->Orientation[d];
+          }
+        }
+        const double ramp = enzo::rt::ComputeSourceRampPercent(
+            cur_rs->Type, Episodic, PhotonTime, dtPhoton, cur_rs->CreationTime, cur_rs->RampTime);
+        raw.base_luminosity = cur_rs->Luminosity;
+        raw.eff_luminosity = ramp * cur_rs->Luminosity;
+        int lw_bin = -1;
+        for (int eb = 0; eb < cur_rs->EnergyBins; ++eb) {
+          if (cur_rs->Energy[eb] >= 11.2 && cur_rs->Energy[eb] < 13.6) {
+            lw_bin = eb;
+            break;
+          }
+        }
+        if (lw_bin >= 0) {
+          raw.lw_luminosity = static_cast<Real>(cur_rs->Luminosity * cur_rs->SED[lw_bin]);
+        } else if (cur_rs->EnergyBins > kLymanWernerBin) {
+          raw.lw_luminosity = static_cast<Real>(cur_rs->Luminosity * cur_rs->SED[kLymanWernerBin]);
+        } else {
+          raw.lw_luminosity = cur_rs->LWLuminosity;
+        }
+        int r_tmp = 3, gd_tmp[MAX_DIMENSION] = {1, 1, 1};
+        FLOAT le_tmp[MAX_DIMENSION] = {}, re_tmp[MAX_DIMENSION] = {};
+        host_g->ReturnGridInfo(&r_tmp, gd_tmp, le_tmp, re_tmp);
+        const int nact0 = enzo::max(1, gd_tmp[0] - 2 * NumberOfGhostZones);
+        raw.host_dx = static_cast<Real>((re_tmp[0] - le_tmp[0]) / FLOAT(nact0));
+        raw.host_level = cur_rs->GridLevel;
+        raw.host_grid_id = cur_rs->GridID;
+        raw.host_flat_id = host_g->GetRTGridFlatID();
+        raw.owner_rank = MyProcessorNumber;
+        raw.src_type = cur_rs->Type;
+        raw.energy_bins = cur_rs->EnergyBins;
+        const int inline_n = enzo::min<int>(cur_rs->EnergyBins, enzo::rt::kMaxInlineEmitterBins);
+        for (int eb = 0; eb < inline_n; ++eb) {
+          raw.energy[static_cast<std::size_t>(eb)] = cur_rs->Energy[eb];
+          raw.sed[static_cast<std::size_t>(eb)] = cur_rs->SED[eb];
+        }
+        raw.raw_rs = cur_rs;
+        local_raw_sources.push_back(std::move(raw));
+      }
+      cur_rs = cur_rs->NextSource;
+      cur_gl = cur_gl->NextGrid;
+    }
+  };
 
   /**********************************************************************
                        MAIN RADIATION TRANSPORT LOOP
@@ -300,13 +377,38 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       continue;
     }
 
-    /* Temporarily load balance grids according to the number of ray
-     segments.  We'll move the grids back at the end of this
-     routine */
-
-    if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
-      CommunicationLoadBalancePhotonGrids(Grids, nGrids, MetaData->FirstTimestepAfterRestart);
-      lw_retained_this_call = false;
+    /* Collect rank-local raw emitters (with instantaneous source ramping) and set up or refresh
+       the hoisted Two-Tier ATPHR load-balancing overlay (keeping parked home BaryonSlabs intact,
+       preserving PR 9 neighborhood plans, and retaining optically thin LW across substeps 2+!). */
+    bool local_many_bins = false;
+    collect_local_raw_sources(local_many_bins);
+    int global_many_bins = local_many_bins ? 1 : 0;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(MPI_IN_PLACE, &global_many_bins, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    if (!overlay_initialized) {
+      if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
+        if (rt_overlay.SetupForEvolvePhotons(Grids, nGrids, MetaData, local_raw_sources, GridTime,
+                                             LoopTime, local_emitters) == FAIL) {
+          ENZO_FAIL("Error in RTLoadBalanceOverlay::SetupForEvolvePhotons.\n");
+        }
+        if (rt_overlay.has_tier1_moves()) {
+          lw_retained_this_call = false;
+        }
+      } else {
+        if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources, true,
+                                              local_emitters) == FAIL) {
+          ENZO_FAIL("Error in RTLoadBalanceOverlay::RefreshSubstepEmitters.\n");
+        }
+      }
+      overlay_initialized = true;
+    } else {
+      if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources,
+                                            sources_changed_this_step, local_emitters) == FAIL) {
+        ENZO_FAIL("Error in RTLoadBalanceOverlay::RefreshSubstepEmitters.\n");
+      }
     }
 
     /* Build flat list of local grids sorted by descending active size (LPT)
@@ -382,50 +484,72 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(0);
 
-    /* create temperature fields for Compton heating */
+    /* create temporary temperature fields in parallel over AllLocalGrids */
 
     const bool dev_moray_temp = MorayCanComputeTempOnDevice();
     if (RadiationXRayComptonHeating && !dev_moray_temp) {
       rt_status = SUCCESS;
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-        enzo_omp::ParallelExceptionGuard comp_exc;
+      enzo_omp::ParallelExceptionGuard comp_exc;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-        for (i = 0; i < nGrids[lvl]; i++)
-          if (comp_exc.run([&]() {
-                return Grids[lvl][i]->GridData->InitializeTemperatureFieldForComptonHeating();
-              }) == FAIL) {
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (comp_exc.run([&]() {
+              return AllLocalGrids[gi]->InitializeTemperatureFieldForComptonHeating();
+            }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            rt_status = FAIL;
-          }
-        if (comp_exc.check_or_rethrow() == FAIL) {
           rt_status = FAIL;
         }
       }
-      if (rt_status == FAIL) {
+      if (comp_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
         ENZO_FAIL("Error in InitializeTemperatureFieldForComptonHeating.\n");
       }
     }
     /* Initialize Temperature Field for H2 shielding approximation */
     if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->InitializeTemperatureFieldForH2Shield() == FAIL) {
-            ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
-          }
+      rt_status = SUCCESS;
+      enzo_omp::ParallelExceptionGuard h2s_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (h2s_exc.run([&]() {
+              return AllLocalGrids[gi]->InitializeTemperatureFieldForH2Shield();
+            }) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          rt_status = FAIL;
+        }
+      }
+      if (h2s_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+        ENZO_FAIL("Error in InitializeTemperatureFieldForH2Shield.\n");
+      }
     }
 
 #if USE_H2II_LOOKUP
     /* Initialize Temperature Field for H2II cross section approximation */
     if (enzo::rt::NeedsH2IIRadiationField()) {
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->InitializeTemperatureFieldForH2IICrossSection() == FAIL) {
-            ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
-          }
+      rt_status = SUCCESS;
+      enzo_omp::ParallelExceptionGuard h2ii_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (h2ii_exc.run([&]() {
+              return AllLocalGrids[gi]->InitializeTemperatureFieldForH2IICrossSection();
+            }) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          rt_status = FAIL;
+        }
+      }
+      if (h2ii_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+        ENZO_FAIL("Error in InitializeTemperatureFieldForH2II.\n");
+      }
     }
 #endif
 
@@ -437,27 +561,52 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       continue;
     }
 
-    /* Create tree that clusters the sources if requested.  While
-       creating tree (type SuperSource), compute position of the super
-       source in each leaf. */
+    /* Broadcast thin read-only interior absorbers to any active Tier-2 secondary replicas */
+    if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
+      if (rt_overlay.BroadcastTier2AbsorbersForSubstep(Grids, nGrids) == FAIL) {
+        ENZO_FAIL("Error in RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep.\n");
+      }
+    }
 
+    /* Build (or reuse substep-cached) flat Morton/LBVH SuperSourceTable */
     START_PERF();
     if (RadiativeTransferSourceClustering == TRUE) {
-      CreateSourceClusteringTree(0, NULL, LevelArray);
+      grid_replicated_mask.assign(static_cast<std::size_t>(std::max(1, total_flat_grids)), 0);
+      if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
+        for (int fid = 0; fid < total_flat_grids; ++fid) {
+          if (rt_overlay.ReplicaCount(fid) > 1) {
+            grid_replicated_mask[static_cast<std::size_t>(fid)] = 1;
+          }
+        }
+      }
+      const bool force_ss_rebuild = FirstTime || sources_changed_this_step;
+      if (ss_mgr.EnsureBuiltForSubstep(local_emitters, &local_raw_sources,
+                                       grid_replicated_mask.data(), total_flat_grids, LevelArray,
+                                       force_ss_rebuild) == FAIL) {
+        ENZO_FAIL("Error in SuperSourceManager::EnsureBuiltForSubstep.\n");
+      }
     }
     END_PERF(1);
 
-    // first identify sources and let them radiate
-    RS = GlobalRadiationSources->NextSource;
-    TempGridList = RS_GridList->NextGrid;
-
+    /* Emit initial HEALPix rays (sub-cell coalesced + parallax-aware 48-cone Tier-2 sharded) */
     START_PERF();
-    while (RS != NULL) {
-      if (TempGridList->ThisGrid != NULL)
-        TempGridList->ThisGrid->Shine(RS);
-      TempGridList = TempGridList->NextGrid;
-      RS = RS->NextSource;
-    }  // while still sources
+    if (global_many_bins != 0 && !rt_overlay.is_active()) {
+      RS = GlobalRadiationSources->NextSource;
+      TempGridList = RS_GridList->NextGrid;
+      while (RS != NULL) {
+        if (TempGridList->ThisGrid != NULL)
+          TempGridList->ThisGrid->Shine(RS);
+        TempGridList = TempGridList->NextGrid;
+        RS = RS->NextSource;
+      }
+    } else {
+      const enzo_rt::SuperSourceTable *ss_ptr =
+          (RadiativeTransferSourceClustering == TRUE && ss_mgr.valid()) ? &ss_mgr.current_table()
+                                                                        : nullptr;
+      if (rt_overlay.EmitSubstepPhotons(Grids, nGrids, local_emitters, ss_ptr) == FAIL) {
+        ENZO_FAIL("Error in RTLoadBalanceOverlay::EmitSubstepPhotons.\n");
+      }
+    }
     END_PERF(2);
 
     enzo::mpi::AsyncReduction<int> fields_interp_red;
@@ -486,12 +635,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     START_PERF();
     TIMER_START("RayTracing");
+    const double t_trans_start = ReturnWallTime();
     {
       enzo_omp::ScopedProfile prof_rt_tr(enzo_omp::PROF_RT_TRANSPORT, level);
       if (grid::EvolvePhotonsSoADDA(Grids, nGrids) == FAIL) {
         ENZO_FAIL("Error in grid::EvolvePhotonsSoADDA.\n");
       }
     }
+    const double t_transport_substep = ReturnWallTime() - t_trans_start;
     TIMER_STOP("RayTracing");
     END_PERF(4);
 
@@ -541,20 +692,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(11);
 
-    /* Delete baryon fields on temporary "fake" grid on
-       ProcessorNumber and revert it back to OriginalProcessorNumber,
-       which was saved in CommunicationLoadBalancePhotonGrids.  Photon
-       packages must be moved back, too. */
-
-    if (RadiativeTransferLoadBalance && NumberOfSources > 0) {
-      if (photon_sync_handle != nullptr) {
-        CommunicationFinishSyncNumberOfPhotons(photon_sync_handle, LevelArray);
-        photon_sync_handle = nullptr;
-      }
-      RadiativeTransferLoadBalanceRevert(Grids, nGrids);
-      rebuild_local_grid_lists();
-      lw_retained_this_call = false;
-    }
+    /* Keep Tier-1 thin-proxy ownership active across FinalizeRadiationFields, AddH2Dissociation
+       (preserving lw_retained_this_call across substeps!), and coupled photo-chemistry so stiff
+       H II rate/energy solves execute on balanced primary_proc[g] ranks! */
 
     /************************************************************************/
     /********************* Coupled rate & energy solver *********************/
@@ -638,6 +778,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     END_PERF(10);
 
     START_PERF();
+    const double t_cpl_start = ReturnWallTime();
     if (RadiativeTransferCoupledRateSolver) {
       enzo_omp::ScopedProfile prof_rt_cpl(enzo_omp::PROF_RT_COUPLED, level);
       std::vector<grid *> rad_grids;
@@ -652,7 +793,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       const int nrad = static_cast<int>(rad_grids.size());
       int cpl_status = SUCCESS;
 #ifdef USE_GRACKLE
-      if (grackle_data->use_grackle == TRUE) {
+      if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {
         if (nrad > 0) {
           if (grid::GrackleWrapperCoupledBatch(rad_grids.data(), nrad) == FAIL)
             cpl_status = FAIL;
@@ -719,47 +860,71 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         ENZO_FAIL("Error in coupled rate/chemistry solver.\n");
       }
     }
+    const double t_coupled_substep = ReturnWallTime() - t_cpl_start;
     END_PERF(9);
 
-    /* Clean up temperature field */
+    /* Clean up temporary temperature fields in parallel over AllLocalGrids */
 
     if (RadiationXRayComptonHeating && !dev_moray_temp) {
       rt_status = SUCCESS;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++) {
-        enzo_omp::ParallelExceptionGuard fin_comp_exc;
+      enzo_omp::ParallelExceptionGuard fin_comp_exc;
 #ifdef _OPENMP
-#pragma omp parallel for schedule(static)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
-        for (i = 0; i < nGrids[lvl]; i++)
-          if (fin_comp_exc.run([&]() {
-                return Grids[lvl][i]->GridData->FinalizeTemperatureFieldForComptonHeating();
-              }) == FAIL) {
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (fin_comp_exc.run([&]() {
+              return AllLocalGrids[gi]->FinalizeTemperatureFieldForComptonHeating();
+            }) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
-            rt_status = FAIL;
-          }
-        if (fin_comp_exc.check_or_rethrow() == FAIL) {
           rt_status = FAIL;
         }
       }
-      if (rt_status == FAIL) {
+      if (fin_comp_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
         ENZO_FAIL("Error in FinalizeTemperatureFieldForComptonHeating.\n");
       }
     }
-    if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp)
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->FinalizeTemperatureFieldForH2Shield() == FAIL) {
-            ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
-          }
+    if ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_moray_temp) {
+      rt_status = SUCCESS;
+      enzo_omp::ParallelExceptionGuard fin_h2s_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (fin_h2s_exc.run([&]() {
+              return AllLocalGrids[gi]->FinalizeTemperatureFieldForH2Shield();
+            }) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          rt_status = FAIL;
+        }
+      }
+      if (fin_h2s_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+        ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
+      }
+    }
 #if USE_H2II_LOOKUP
     if (enzo::rt::NeedsH2IIRadiationField()) {
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-          if (Temp->GridData->FinalizeTemperatureFieldForH2IICrossSection() == FAIL) {
-            ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
-          }
+      rt_status = SUCCESS;
+      enzo_omp::ParallelExceptionGuard fin_h2ii_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
+#endif
+      for (int gi = 0; gi < n_all_loc; gi++) {
+        if (fin_h2ii_exc.run([&]() {
+              return AllLocalGrids[gi]->FinalizeTemperatureFieldForH2IICrossSection();
+            }) == FAIL) {
+#ifdef _OPENMP
+#pragma omp atomic write
+#endif
+          rt_status = FAIL;
+        }
+      }
+      if (fin_h2ii_exc.check_or_rethrow() == FAIL || rt_status == FAIL) {
+        ENZO_FAIL("Error in FinalizeTemperatureFieldForH2Shield.\n");
+      }
     }
 #endif
     debug = debug_store;
@@ -780,9 +945,23 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(12);
 
+    /* Update 2-state RLS/Kalman RT cost predictor and check mid-loop breakout re-tiering */
+    if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
+      bool retiered = false;
+      if (rt_overlay.RecordSubstepTimingsAndMaybeRetier(
+              Grids, nGrids, MetaData, local_raw_sources, t_transport_substep, t_coupled_substep,
+              GridTime, LoopTime, local_emitters, retiered) == FAIL) {
+        ENZO_FAIL("Error in RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier.\n");
+      }
+      if (retiered) {
+        lw_retained_this_call = false;
+        sources_changed_this_step = true;
+      }
+    }
+
 #ifdef DEBUG
     for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
+      for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
         Temp->GridData->ErrorCheckPhotonNumber(lvl);
 #endif
 
@@ -792,6 +971,13 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     FirstTime = false;
 
   }  // ENDWHILE GridTime >= PhotonTime
+
+  /* 1-shot Tier-1 / Tier-2 overlay teardown once at EvolvePhotons exit */
+  if (rt_overlay.is_active()) {
+    if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {
+      ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown.\n");
+    }
+  }
 
 #ifdef REPORT_PERF
   if (debug)

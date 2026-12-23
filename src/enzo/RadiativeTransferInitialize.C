@@ -199,7 +199,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
         TypesToAdd[FieldsToAdd++] = Metallicity;
         AddedMetallicity = true;
       }
-      if (RadiativeTransferLoadBalance)
+      if (RadiativeTransferOutputRaySegments)
         TypesToAdd[FieldsToAdd++] = RaySegments;
     }
     // Add metallicity if Pop II star feedback
@@ -356,7 +356,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
     ObsoleteFields[NumberOfObsoleteFields++] = kphHeI;
     ObsoleteFields[NumberOfObsoleteFields++] = kphHeII;
   }
-  if (RadiativeTransferLoadBalance == FALSE)
+  if (RadiativeTransferOutputRaySegments == FALSE)
     ObsoleteFields[NumberOfObsoleteFields++] = RaySegments;
   if (!enzo::rt::NeedsHMRadiationField())
     ObsoleteFields[NumberOfObsoleteFields++] = kphHM;

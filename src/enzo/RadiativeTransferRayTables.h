@@ -477,6 +477,7 @@ struct SuperSourceDeviceView {
   const enzo::Real *__restrict__ ClusteringRadius = nullptr;
   const std::int32_t *__restrict__ ParentID = nullptr;
   const std::uint8_t *__restrict__ Valid = nullptr;
+  const std::uint8_t *__restrict__ IsRankLocal = nullptr;
   std::int32_t count = 0;
 };
 
@@ -594,15 +595,26 @@ class SuperSourceTable {
     PosZ.clear();
     ClusteringRadius.clear();
     ParentID.clear();
+    Child0.clear();
+    Child1.clear();
+    LWLuminosity.clear();
+    ValidFlag.clear();
+    IsRankLocal.clear();
     LeafPtr.clear();
   }
 
   void Build(SuperSourceEntry *root);
 
-  inline bool Empty() const noexcept { return LeafPtr.empty(); }
+  inline std::int32_t Count() const noexcept { return static_cast<std::int32_t>(PosX.size()); }
+
+  inline bool Empty() const noexcept { return PosX.empty(); }
 
   inline bool Valid(std::int32_t id) const noexcept {
-    return id >= 0 && id < static_cast<std::int32_t>(LeafPtr.size()) && LeafPtr[id] != nullptr;
+    if (id < 0 || id >= static_cast<std::int32_t>(PosX.size()))
+      return false;
+    if (!ValidFlag.empty())
+      return ValidFlag[static_cast<std::size_t>(id)] != 0;
+    return id < static_cast<std::int32_t>(LeafPtr.size()) && LeafPtr[id] != nullptr;
   }
 
   std::vector<enzo::Coord> PosX;
@@ -610,6 +622,11 @@ class SuperSourceTable {
   std::vector<enzo::Coord> PosZ;
   std::vector<enzo::Real> ClusteringRadius;
   std::vector<std::int32_t> ParentID;
+  std::vector<std::int32_t> Child0;
+  std::vector<std::int32_t> Child1;
+  std::vector<enzo::Real> LWLuminosity;
+  std::vector<std::uint8_t> ValidFlag;
+  std::vector<std::uint8_t> IsRankLocal;
   std::vector<SuperSourceEntry *> LeafPtr;
 };
 

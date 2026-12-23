@@ -1053,6 +1053,13 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   NumberOfDeletedParticles = 0;
   NumberOfActiveParticles = 0;
 #ifdef TRANSFER
+  RadiativeTransferLoadBalance = FALSE;
+  RadiativeTransferLoadBalanceMaxReplicas = 0;
+  RadiativeTransferLoadBalanceHysteresis = static_cast<Real>(0.10);
+  RadiativeTransferLoadBalanceCostModel = 1;
+  RadiativeTransferSubCellSourceClustering = TRUE;
+  RadiativeTransferGlobalClusterLeafThreshold = 16384;
+  RadiativeTransferOutputRaySegments = FALSE;
   RadiativeTransferLWOpeningAngle = enzo::rt::ResolveLWOpeningAngleFromEnv(static_cast<Real>(0.25));
 #endif
   StarParticleTrueDeletion = TRUE;

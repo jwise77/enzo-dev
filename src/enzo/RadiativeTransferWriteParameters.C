@@ -26,6 +26,17 @@
 int RadiativeTransferWriteParameters(FILE *fptr) {
   enzo::write_param_full(fptr, "dtPhoton", dtPhoton);
   enzo::write_param(fptr, "RadiativeTransferLoadBalance", RadiativeTransferLoadBalance);
+  enzo::write_param(fptr, "RadiativeTransferLoadBalanceMaxReplicas",
+                    RadiativeTransferLoadBalanceMaxReplicas);
+  enzo::write_param(fptr, "RadiativeTransferLoadBalanceHysteresis",
+                    RadiativeTransferLoadBalanceHysteresis);
+  enzo::write_param(fptr, "RadiativeTransferLoadBalanceCostModel",
+                    RadiativeTransferLoadBalanceCostModel);
+  enzo::write_param(fptr, "RadiativeTransferSubCellSourceClustering",
+                    RadiativeTransferSubCellSourceClustering);
+  enzo::write_param(fptr, "RadiativeTransferGlobalClusterLeafThreshold",
+                    RadiativeTransferGlobalClusterLeafThreshold);
+  enzo::write_param(fptr, "RadiativeTransferOutputRaySegments", RadiativeTransferOutputRaySegments);
   enzo::write_param(fptr, "RadiativeTransferRadiationPressure", RadiationPressure);
   enzo::write_param(fptr, "RadiativeTransferRadiationPressureScale", RadiationPressureScale);
   enzo::write_param(fptr, "RadiativeTransferSourceRadius", RadiativeTransferSourceRadius);

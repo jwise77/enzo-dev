@@ -92,9 +92,13 @@ class ActiveParticle_AccretingParticle;
 namespace enzo::level {
 struct LevelPipeline;
 }
+namespace enzo::rt {
+class RTLoadBalanceOverlay;
+}
 
 class grid {
   friend struct enzo::level::LevelPipeline;
+  friend class enzo::rt::RTLoadBalanceOverlay;
 #ifdef NEW_PROBLEM_TYPES
  protected:
 #else

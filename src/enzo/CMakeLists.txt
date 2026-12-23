@@ -214,7 +214,6 @@ if (ENZO_UNITY_BUILD)
         FOF_sort_int.C
         CommunicationCombineGrids.C
         CommunicationLoadBalanceGrids.C
-        CommunicationLoadBalancePhotonGrids.C
         CommunicationPartitionGrid.C
         ComputePotentialFieldLevelZero.C
         ConstructFeedbackZone.C
@@ -229,7 +228,6 @@ if (ENZO_UNITY_BUILD)
         OutputAsParticleData.C
         PrepareDensityField.C
         RadiativeTransferCallFLD.C
-        RadiativeTransferLoadBalanceRevert.C
         RebuildHierarchy.C
         ReduceFragmentation.C
         SetBoundaryConditions.C
@@ -253,6 +251,11 @@ if (ENZO_UNITY_BUILD)
         lb/EnzoCostModel.C
         lb/LoadBalanceTopologySFC.C
         lb/EnzoRebuildLoadBalance.C
+        rt/EnzoRTCostModel.C
+        rt/SuperSourceBuilder.C
+        rt/PausedRayMerger.C
+        rt/EnzoRTLoadBalance.C
+        rt/RTLoadBalanceOverlay.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )

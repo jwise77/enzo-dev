@@ -34,6 +34,17 @@
 #include "GroupPhotonList.h"
 #include "mpi/EnzoMpi.h"
 
+class grid;
+namespace enzo::rt {
+#ifdef TRANSFER
+bool IsOverlayLocalTransportGridPtr(const grid *g, int my_proc) noexcept;
+#else
+inline bool IsOverlayLocalTransportGridPtr(const grid *, int) noexcept {
+  return false;
+}
+#endif
+}  // namespace enzo::rt
+
 namespace enzo::mpi {
 
 inline bool rt_async_mpi_enabled() noexcept {
@@ -69,7 +80,9 @@ inline void unpack_remote_photon_packet(const GroupPhotonList &gp, HierarchyT *G
     return;
   }
   auto *dst = Grids[lvl][gi]->GridData;
-  if (dst->ReturnProcessorNumber() != my_proc) {
+  const bool allow_sec_replica =
+      (gp.PausedPhoton == FALSE) && enzo::rt::IsOverlayLocalTransportGridPtr(dst, my_proc);
+  if (dst->ReturnProcessorNumber() != my_proc && !allow_sec_replica) {
     if (warn_invalid) {
       enzo::print(
           "P{}: WARNING: CommunicationTransferPhotonsSoA: Grid {}/{} owned by P{}, not P{}. "

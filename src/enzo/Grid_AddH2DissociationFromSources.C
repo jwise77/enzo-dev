@@ -181,7 +181,8 @@ int grid::AddH2DissociationFromSources(void) {
   Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
-  double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+  const double len_u = static_cast<double>(LengthUnits);
+  double LConv = static_cast<double>(TimeUnits) / (len_u * len_u * len_u);
 
   /* Loop over radiation sources or star particles in the grid */
 
@@ -449,10 +450,11 @@ static double CalculateIRCrossSection(Real Energy) {
 */
 
 static double JeansLength(Real T, Real dens, Real density_units) {
-  Real jeans_length = 0.0;
-
-  jeans_length = 15 * kboltz * T / (4.0 * pi * GravConst * mh * dens * density_units);
-  return sqrt(jeans_length);
+  const double jeans_length2 =
+      15.0 * static_cast<double>(kboltz) * static_cast<double>(T) /
+      (4.0 * pi * static_cast<double>(GravConst) * static_cast<double>(mh) *
+       static_cast<double>(dens) * static_cast<double>(density_units));
+  return std::sqrt(jeans_length2);
 }
 
 namespace {

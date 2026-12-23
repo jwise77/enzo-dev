@@ -21,8 +21,9 @@
 #include "GridList.h"
 #include "Grid.h"
 #include "PhotonPackage.h"
-#include "PhotonSort.h"
 #include "RadiativeTransferRayTables.h"
+#include "rt/PausedRayMerger.h"
+#include "rt/SuperSourceBuilder.h"
 
 int grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_in) {
   const std::size_t nphotons = PausedPhotonPackages.size();
@@ -32,71 +33,19 @@ int grid::MergePausedPhotonPackages(const enzo_rt::SuperSourceTable *ss_table_in
   enzo_rt::SuperSourceTable local_ss;
   const enzo_rt::SuperSourceTable *ss_tbl = ss_table_in;
   if (ss_tbl == nullptr) {
-    local_ss.Build(SourceClusteringTree);
-    ss_tbl = &local_ss;
-  }
-
-  const PhotonSoAConstView pv = PausedPhotonPackages.const_view();
-  std::vector<std::int32_t> perm;
-  enzo_rt::BuildPhotonSortPermutation(pv, nphotons, perm);
-
-  int merges = 0;
-  PhotonRaySlot cur;
-  bool has_cur = false;
-  std::int32_t prev_ss = -2;
-  std::int32_t prev_lvl = -1;
-  std::int64_t prev_ipix = -1;
-  std::int32_t prev_type = -1;
-
-  auto flush_merged_ray = [&]() {
-    if (!has_cur)
-      return;
-    if (cur.Photons > Real(0.0)) {
-      cur.EmissionTimeInterval /= cur.Photons;
-      cur.ColumnDensity /= cur.Photons;
-    }
-    PhotonPackages.append(cur);
-  };
-
-  for (std::size_t i = 0; i < nphotons; i++) {
-    const std::size_t idx = static_cast<std::size_t>(perm[i]);
-    const std::int32_t ssid = pv.SuperSourceID[idx];
-    const std::int32_t lvl = pv.level[idx];
-    const std::int64_t pix = pv.ipix[idx];
-    const std::int32_t typ = pv.Type[idx];
-
-    const bool match = has_cur && (ssid == prev_ss) && (lvl == prev_lvl) && (pix == prev_ipix) &&
-                       (typ == prev_type);
-
-    if (match) {
-      const Real weight = pv.Photons[idx];
-      cur.Photons += weight;
-      cur.EmissionTimeInterval += pv.EmissionTimeInterval[idx] * weight;
-      cur.ColumnDensity += pv.ColumnDensity[idx] * weight;
+    auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+    if (SourceClusteringTree != NULL && ss_mgr.valid() &&
+        ss_mgr.OwnsTreePointer(SourceClusteringTree)) {
+      ss_tbl = &ss_mgr.current_table();
     } else {
-      flush_merged_ray();
-
-      cur.load(pv, idx);
-      const Real weight = cur.Photons;
-      cur.EmissionTimeInterval *= weight;
-      cur.ColumnDensity *= weight;
-      cur.SourcePositionDiff = Real(0.0);
-      cur.SuperSourceID = ss_tbl->Valid(ssid) ? ss_tbl->ParentID[ssid] : -1;
-      cur.GridFlatID = -1;
-
-      prev_ss = ssid;
-      prev_lvl = lvl;
-      prev_ipix = pix;
-      prev_type = typ;
-      has_cur = true;
-      merges++;
+      local_ss.Build(SourceClusteringTree);
+      ss_tbl = &local_ss;
     }
   }
 
-  flush_merged_ray();
-
-  PausedPhotonPackages.clear();
+  thread_local enzo::rt::FlatMergeHashTable tls_merger;
+  const int merges = tls_merger.MergePausedSoA(PausedPhotonPackages, PhotonPackages, *ss_tbl,
+                                               /*clear_grid_flat_id=*/true);
   NumberOfPhotonPackages = static_cast<int>(PhotonPackages.size() + FinishedPhotonPackages.size());
-
   return merges;
 }

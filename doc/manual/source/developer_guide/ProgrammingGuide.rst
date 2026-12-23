@@ -39,7 +39,7 @@ Two more rules:
    comments are worse than no comments.
 
 Explicit precision aliases
-------------------------
+--------------------------
 
 Enzo uses explicit type aliases (``Real``, ``Coord`` / ``FLOAT``, ``Eint``,
 ``Euint``, and ``PINT``) defined in ``src/include/EnzoTypes.h`` rather than

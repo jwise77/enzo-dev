@@ -108,9 +108,42 @@ EXTERN int RadiativeTransferTraceSpectrum;
 
 EXTERN char *RadiativeTransferTraceSpectrumTable;
 
-/* Flag for temporary load balancing for the ray tracing */
+/* Flag for temporary load balancing for the ray tracing:
+   0 = off (in-place Model B async ray forwarding),
+   1 = Two-Tier ATPHR (Tier-1 primary subtree thin-proxy overlay + Tier-2 hotspot replication),
+   2 = Tier-1 single-owner thin-proxy overlay only (R_g = 1). */
 
 EXTERN int RadiativeTransferLoadBalance;
+
+/* Maximum Tier-2 replicas per super-grid hotspot under RadiativeTransferLoadBalance = 1
+   (0 = auto min(NumberOfProcessors, 48)). */
+
+EXTERN int RadiativeTransferLoadBalanceMaxReplicas;
+
+/* Relative wall-time savings threshold required by the Stage-0 multi-substep hysteresis gate
+   before activating Tier-1 / Tier-2 RT load balancing (<= 0 forces active placement in tests). */
+
+EXTERN Real RadiativeTransferLoadBalanceHysteresis;
+
+/* Cost predictor for RadiativeTransferLoadBalance > 0:
+   0 = deterministic structural weights, 1 = online 2-state RLS/Kalman seconds-calibrated model. */
+
+EXTERN int RadiativeTransferLoadBalanceCostModel;
+
+/* Enable ramped sub-cell birth coalescing (Delta r <= 0.5 * dx_finest) and cell-scale
+   SuperSource merge-sphere floor (r_merge >= 1.5 * dx_host) when source clustering is active. */
+
+EXTERN int RadiativeTransferSubCellSourceClustering;
+
+/* Global coalesced source count threshold above which SuperSourceBuilder switches from exact
+   all-source leaf gather to two-tier rank-local intra-halo LBVH + root super-source exchange. */
+
+EXTERN int RadiativeTransferGlobalClusterLeafThreshold;
+
+/* Opt-in diagnostic flag to allocate and output the 3D Ray_Segments baryon field (default 0;
+   RT load balancing uses zero-field scalar RTRaySegmentsLastStep counters). */
+
+EXTERN int RadiativeTransferOutputRaySegments;
 
 /* Flux threshold when rays are deleted in units of the UV background
    flux (RadiationFieldType > 0) */

@@ -1,0 +1,648 @@
+/***********************************************************************
+/
+/  TWO-TIER ADAPTIVE THIN-PROXY & HOT-PATCH REPLICATION (ATPHR) PLANNER
+/  FOR SPARSE-DOMAIN MORAY RADIATIVE TRANSFER (PR 12)
+/
+************************************************************************/
+
+#include "rt/EnzoRTLoadBalance.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <unordered_set>
+#include <vector>
+
+#include "lb/EnzoLoadBalanceConfig.h"
+#include "lb/LoadBalanceTopologySFC.h"
+
+namespace enzo::rt {
+
+namespace {
+
+inline void reset_inactive_plan(const RTGridPlanInput *grids, int num_grids,
+                                RTLoadBalancePlan &plan) {
+  plan = RTLoadBalancePlan{};
+  if (num_grids > 0 && grids != nullptr) {
+    plan.primary_proc.resize(static_cast<std::size_t>(num_grids));
+    plan.replica_group_index.assign(static_cast<std::size_t>(num_grids), -1);
+    for (int g = 0; g < num_grids; ++g) {
+      plan.primary_proc[static_cast<std::size_t>(g)] = grids[g].home_proc;
+    }
+  }
+}
+
+double estimate_tier1_comm_critical_path(const RTGridPlanInput *grids, int num_grids,
+                                         const std::vector<int> &primary_proc,
+                                         const enzo::topo::TopologyInfo &topo,
+                                         const enzo::topo::TierCommModel &comm_model) {
+  const int nranks = std::max(1, topo.num_ranks);
+  std::vector<double> rank_comm(static_cast<std::size_t>(nranks), 0.0);
+  // Coalesced peer-pair tracking so latency alpha_d is billed once per distinct (home, primary) pair!
+  std::unordered_set<std::uint64_t> seen_pairs;
+  seen_pairs.reserve(static_cast<std::size_t>(num_grids) * 2u);
+
+  for (int g = 0; g < num_grids; ++g) {
+    const int h = std::clamp(grids[g].home_proc, 0, nranks - 1);
+    const int p = std::clamp(primary_proc[static_cast<std::size_t>(g)], 0, nranks - 1);
+    if (h == p) {
+      continue;
+    }
+    const int tier = enzo::topo::RankPairTierDistance(topo, h, p);
+    const double bytes =
+        std::max(0.0, grids[g].tier1_setup_bytes) + std::max(0.0, grids[g].tier1_return_bytes);
+    double cost = comm_model.gamma(tier) * bytes;
+    const std::uint64_t pkey =
+        (static_cast<std::uint64_t>(static_cast<std::uint32_t>(std::min(h, p))) << 32) |
+        static_cast<std::uint64_t>(static_cast<std::uint32_t>(std::max(h, p)));
+    if (seen_pairs.insert(pkey).second) {
+      // One coalesced setup round + one coalesced teardown round.
+      cost += 2.0 * comm_model.alpha(tier);
+    }
+    rank_comm[static_cast<std::size_t>(h)] += cost;
+    rank_comm[static_cast<std::size_t>(p)] += cost;
+  }
+
+  double max_c = 0.0;
+  for (double c : rank_comm) {
+    max_c = std::max(max_c, c);
+  }
+  return max_c;
+}
+
+double estimate_tier2_comm_per_step(const RTGridPlanInput *grids,
+                                    const std::vector<RTReplicaGroupPlan> &groups,
+                                    const enzo::topo::TopologyInfo &topo,
+                                    const enzo::topo::TierCommModel &comm_model) {
+  if (groups.empty()) {
+    return 0.0;
+  }
+  const int nranks = std::max(1, topo.num_ranks);
+  const int nnodes = std::max(1, topo.num_nodes);
+  std::vector<double> rank_comm(static_cast<std::size_t>(nranks), 0.0);
+  std::vector<int> node_rep(static_cast<std::size_t>(nnodes), -1);
+
+  for (const RTReplicaGroupPlan &grp : groups) {
+    if (grp.num_replicas <= 1 || grp.replica_ranks.empty()) {
+      continue;
+    }
+    const RTGridPlanInput &gi = grids[grp.grid_flat_id];
+    const int prim = std::clamp(grp.replica_ranks[0], 0, nranks - 1);
+    const int prim_node =
+        (prim < static_cast<int>(topo.ranks.size())) ? topo.ranks[prim].node_id : 0;
+    const double abs_b = std::max(0.0, gi.tier2_absorber_bytes);
+    const double red_b = std::max(0.0, gi.tier2_reduce_bytes);
+
+    std::fill(node_rep.begin(), node_rep.end(), -1);
+    for (int r = 1; r < grp.num_replicas; ++r) {
+      const int q = std::clamp(grp.replica_ranks[static_cast<std::size_t>(r)], 0, nranks - 1);
+      const int q_node = (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+      if (q_node >= 0 && q_node < nnodes && node_rep[static_cast<std::size_t>(q_node)] < 0) {
+        node_rep[static_cast<std::size_t>(q_node)] = q;
+      }
+    }
+
+    // 1) Inter-node transfer: 1 absorber message + 1 summed rate reduction per participating remote
+    //    node (zero inter-node messages for same-node replicas!).
+    for (int nid = 0; nid < nnodes; ++nid) {
+      const int rep = node_rep[static_cast<std::size_t>(nid)];
+      if (rep < 0 || nid == prim_node) {
+        continue;
+      }
+      const int tier = enzo::topo::RankPairTierDistance(topo, prim, rep);
+      const double msg_cost =
+          2.0 * comm_model.alpha(tier) + comm_model.gamma(tier) * (abs_b + red_b);
+      rank_comm[static_cast<std::size_t>(prim)] += msg_cost;
+      rank_comm[static_cast<std::size_t>(rep)] += msg_cost;
+    }
+
+    // 2) Intra-node shared-memory / NVLink fan-out & reduction across local replicas.
+    for (int r = 1; r < grp.num_replicas; ++r) {
+      const int q = std::clamp(grp.replica_ranks[static_cast<std::size_t>(r)], 0, nranks - 1);
+      const int q_node = (q < static_cast<int>(topo.ranks.size())) ? topo.ranks[q].node_id : 0;
+      const int leader = (q_node == prim_node) ? prim : node_rep[static_cast<std::size_t>(q_node)];
+      if (q == leader) {
+        continue;
+      }
+      const int tier_loc =
+          std::min(2, std::max(1, enzo::topo::RankPairTierDistance(topo, leader, q)));
+      // On CPU shared memory (`!topo.gpu_active`), absorber broadcast is zero-copy!
+      const double fan_bytes = topo.gpu_active ? (abs_b + red_b) : red_b;
+      const double loc_cost = comm_model.alpha(tier_loc) + comm_model.gamma(tier_loc) * fan_bytes;
+      rank_comm[static_cast<std::size_t>(q)] += loc_cost;
+      rank_comm[static_cast<std::size_t>(leader)] += 0.5 * loc_cost;
+    }
+  }
+
+  double max_c = 0.0;
+  for (double c : rank_comm) {
+    max_c = std::max(max_c, c);
+  }
+  return max_c;
+}
+
+}  // namespace
+
+void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
+                                 const RTRayFluxEdge *edges, int num_edges,
+                                 const enzo::topo::TopologyInfo &topo,
+                                 const enzo::topo::TierCommModel &comm_model,
+                                 const double *base_rank_mem_bytes,
+                                 const double *base_node_mem_bytes, const RTLoadBalanceConfig &cfg,
+                                 RTLoadBalancePlan &out_plan) {
+  reset_inactive_plan(grids, num_grids, out_plan);
+  const int nranks = std::max(1, topo.num_ranks);
+  if (grids == nullptr || num_grids <= 0 || nranks <= 1 || cfg.mode <= 0) {
+    return;
+  }
+
+  const int k_sub = std::max(1, cfg.expected_substeps);
+  const double eta_rep = std::clamp(cfg.replica_threshold_eta, 0.25, 1.0);
+  const bool allow_tier2 = (cfg.mode == 1);
+
+  std::vector<int> act_fids;
+  act_fids.reserve(static_cast<std::size_t>(num_grids));
+  std::vector<int> fid_to_act(static_cast<std::size_t>(num_grids), -1);
+  std::vector<double> home_rank_load(static_cast<std::size_t>(nranks), 0.0);
+
+  double total_trans_sec = 0.0;
+  double total_rt_sec = 0.0;
+  for (int g = 0; g < num_grids; ++g) {
+    const double tt = std::max(0.0, grids[g].t_transport_sec);
+    const double tc = std::max(0.0, grids[g].t_coupled_sec);
+    const double trt = tt + tc;
+    const int hp = std::clamp(grids[g].home_proc, 0, nranks - 1);
+    home_rank_load[static_cast<std::size_t>(hp)] += trt;
+    if (trt > 0.0) {
+      fid_to_act[static_cast<std::size_t>(g)] = static_cast<int>(act_fids.size());
+      act_fids.push_back(g);
+      total_trans_sec += tt;
+      total_rt_sec += trt;
+    }
+  }
+
+  const int n_act = static_cast<int>(act_fids.size());
+  out_plan.active_rt_grids = n_act;
+  double t_home = 0.0;
+  for (double l : home_rank_load) {
+    t_home = std::max(t_home, l);
+  }
+  out_plan.t_home_per_step_sec = t_home;
+  out_plan.t_plan_compute_per_step_sec = t_home;
+  if (n_act == 0 || !(total_rt_sec > 0.0)) {
+    return;
+  }
+
+  // Note: under mode == 2 (single-owner Tier-1 only), 1 single active grid cannot be balanced.
+  if (n_act == 1 && !allow_tier2) {
+    return;
+  }
+
+  const double w_trans_target = total_trans_sec / static_cast<double>(nranks);
+  const double w_trans_cap = eta_rep * w_trans_target;
+  const int r_max = (cfg.max_replicas > 0) ? std::min({nranks, kMaxTier2Replicas, cfg.max_replicas})
+                                           : std::min(nranks, kMaxTier2Replicas);
+
+  // -------------------------------------------------------------------------
+  // Stage 1: Tier-1 Primary Subtree Assignment (via PR 11 ComputeTopologyAwareAssignment)
+  // -------------------------------------------------------------------------
+  std::vector<int> cand_primary = out_plan.primary_proc;
+  if (n_act >= 2) {
+    std::vector<std::vector<enzo::lb::SiblingCommEdge>> adj(static_cast<std::size_t>(n_act));
+    auto add_undirected_edge = [&](int au, int av, double bytes) {
+      if (au < 0 || av < 0 || au == av || !(bytes > 0.0)) {
+        return;
+      }
+      auto upsert = [](std::vector<enzo::lb::SiblingCommEdge> &lst, int nbr, double b) {
+        for (auto &e : lst) {
+          if (e.neighbor_grid == nbr) {
+            e.comm_bytes += b;
+            return;
+          }
+        }
+        lst.push_back({nbr, b});
+      };
+      upsert(adj[static_cast<std::size_t>(au)], av, bytes);
+      upsert(adj[static_cast<std::size_t>(av)], au, bytes);
+    };
+
+    if (edges != nullptr && num_edges > 0) {
+      for (int e = 0; e < num_edges; ++e) {
+        const int u = edges[e].u_flat_id;
+        const int v = edges[e].v_flat_id;
+        if (u >= 0 && u < num_grids && v >= 0 && v < num_grids) {
+          add_undirected_edge(fid_to_act[static_cast<std::size_t>(u)],
+                              fid_to_act[static_cast<std::size_t>(v)], edges[e].ray_comm_bytes);
+        }
+      }
+    }
+
+    // Also include multi-level parent-child ray-containment edges so H II subtrees stay together.
+    for (int a = 0; a < n_act; ++a) {
+      const int g = act_fids[static_cast<std::size_t>(a)];
+      const int pf = grids[g].parent_flat_id;
+      if (pf >= 0 && pf < num_grids) {
+        const int pa = fid_to_act[static_cast<std::size_t>(pf)];
+        if (pa >= 0) {
+          const double face_rays =
+              6.0 * std::cbrt(static_cast<double>(grids[g].geom.active_cells())) *
+              std::cbrt(static_cast<double>(grids[g].geom.active_cells())) * 96.0;
+          add_undirected_edge(a, pa, face_rays);
+        }
+      }
+    }
+
+    std::vector<enzo::lb::SiblingCommEdge> flat_edges;
+    std::vector<enzo::lb::GridBalanceItem> items(static_cast<std::size_t>(n_act));
+    for (int a = 0; a < n_act; ++a) {
+      const int g = act_fids[static_cast<std::size_t>(a)];
+      const RTGridPlanInput &gi = grids[g];
+      enzo::lb::GridBalanceItem &it = items[static_cast<std::size_t>(a)];
+      it.hkey = gi.hkey;
+      const double min_post_rep =
+          (r_max > 1) ? (std::max(0.0, gi.t_transport_sec) / static_cast<double>(r_max))
+                      : std::max(0.0, gi.t_transport_sec);
+      const double tt_capped =
+          (allow_tier2 && w_trans_cap > 0.0)
+              ? std::min(std::max(0.0, gi.t_transport_sec), std::max(w_trans_cap, min_post_rep))
+              : std::max(0.0, gi.t_transport_sec);
+      it.work_sec = std::max(1.0e-12, tt_capped + std::max(0.0, gi.t_coupled_sec));
+      it.mem_bytes = std::max(0.0, gi.tier1_mem_bytes);
+      it.num_particles = 0;
+      it.current_proc = std::clamp(gi.home_proc, 0, nranks - 1);
+      it.old_proc = it.current_proc;
+      if (gi.parent_flat_id >= 0 && gi.parent_flat_id < num_grids) {
+        it.parent_proc = std::clamp(grids[gi.parent_flat_id].home_proc, 0, nranks - 1);
+      } else {
+        it.parent_proc = -1;
+      }
+      it.root_subtree_proc = it.current_proc;
+      const double t1_bytes =
+          std::max(0.0, gi.tier1_setup_bytes) + std::max(0.0, gi.tier1_return_bytes);
+      // Amortize 1-shot Tier-1 overlay transfer across `k_sub` substeps inside the solver!
+      it.saved_old_bytes = t1_bytes / static_cast<double>(k_sub);
+      it.full_baryon_bytes = it.saved_old_bytes;
+      it.sib_edge_begin = static_cast<int>(flat_edges.size());
+      for (const auto &ed : adj[static_cast<std::size_t>(a)]) {
+        flat_edges.push_back(ed);
+      }
+      it.sib_edge_end = static_cast<int>(flat_edges.size());
+    }
+
+    enzo::lb::LoadBalanceConfig lb_cfg{};
+    lb_cfg.cost_model = (cfg.cost_model == 0 || IsDeterministicRTLB()) ? 0 : 1;
+    // Stage 0 below applies the full Two-Tier ATPHR multi-substep hysteresis gate.
+    lb_cfg.imbalance_tolerance = 0.0;
+    lb_cfg.rank_memory_headroom = 1.10;
+    lb_cfg.node_memory_headroom = 1.15;
+
+    std::vector<int> act_assigned(static_cast<std::size_t>(n_act), 0);
+    enzo::lb::ComputeTopologyAwareAssignment(
+        items.data(), n_act, flat_edges.empty() ? nullptr : flat_edges.data(),
+        static_cast<int>(flat_edges.size()), /*sibling_exchange_phases_per_subcycle=*/1, topo,
+        comm_model, base_rank_mem_bytes, base_node_mem_bytes, /*rank_straggler_debt_sec=*/nullptr,
+        k_sub, lb_cfg, act_assigned.data(), nullptr);
+
+    for (int a = 0; a < n_act; ++a) {
+      const int g = act_fids[static_cast<std::size_t>(a)];
+      cand_primary[static_cast<std::size_t>(g)] =
+          std::clamp(act_assigned[static_cast<std::size_t>(a)], 0, nranks - 1);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Stage 2: Tier-2 Near-Field Super-Grid Replication & 48-Cone Alignment
+  // -------------------------------------------------------------------------
+  std::vector<int> super_grids;
+  if (allow_tier2 && w_trans_cap > 0.0) {
+    for (int a = 0; a < n_act; ++a) {
+      const int g = act_fids[static_cast<std::size_t>(a)];
+      if (grids[g].t_transport_sec > w_trans_cap * (1.0 + 1.0e-9)) {
+        super_grids.push_back(g);
+      }
+    }
+    std::sort(super_grids.begin(), super_grids.end(), [&](int ga, int gb) {
+      if (grids[ga].t_transport_sec != grids[gb].t_transport_sec) {
+        return grids[ga].t_transport_sec > grids[gb].t_transport_sec;
+      }
+      return ga < gb;
+    });
+  }
+
+  // Track projected per-rank compute load and VRAM headroom.
+  std::vector<double> rank_load(static_cast<std::size_t>(nranks), 0.0);
+  std::vector<double> rank_mem(static_cast<std::size_t>(nranks), 0.0);
+  if (base_rank_mem_bytes != nullptr) {
+    for (int r = 0; r < nranks; ++r) {
+      rank_mem[static_cast<std::size_t>(r)] = std::max(0.0, base_rank_mem_bytes[r]);
+    }
+  }
+
+  std::vector<std::uint8_t> is_super(static_cast<std::size_t>(num_grids), 0);
+  for (int g : super_grids) {
+    is_super[static_cast<std::size_t>(g)] = 1;
+  }
+
+  // Accumulate non-super active grids onto `cand_primary[g]` first.
+  for (int a = 0; a < n_act; ++a) {
+    const int g = act_fids[static_cast<std::size_t>(a)];
+    const int p = cand_primary[static_cast<std::size_t>(g)];
+    if (p != grids[g].home_proc) {
+      rank_mem[static_cast<std::size_t>(p)] += std::max(0.0, grids[g].tier1_mem_bytes);
+    }
+    if (is_super[static_cast<std::size_t>(g)] == 0) {
+      rank_load[static_cast<std::size_t>(p)] +=
+          std::max(0.0, grids[g].t_transport_sec) + std::max(0.0, grids[g].t_coupled_sec);
+    }
+  }
+
+  std::vector<RTReplicaGroupPlan> cand_groups;
+  std::vector<int> cand_group_idx(static_cast<std::size_t>(num_grids), -1);
+
+  if (!super_grids.empty() && r_max > 1) {
+    cand_groups.reserve(super_grids.size());
+    for (int g : super_grids) {
+      const RTGridPlanInput &gi = grids[g];
+      const int desired_r =
+          std::clamp(static_cast<int>(std::ceil(gi.t_transport_sec / w_trans_cap)), 1, r_max);
+      const double per_rep_trans = gi.t_transport_sec / static_cast<double>(desired_r);
+
+      // If keeping `primary_proc[g] = home_proc[g]` avoids Tier-1 data movement without making
+      // `home_proc[g]` exceed target load after dividing transport by `desired_r`, keep it home!
+      const int home_p = std::clamp(gi.home_proc, 0, nranks - 1);
+      int prim_p = cand_primary[static_cast<std::size_t>(g)];
+      if (prim_p != home_p) {
+        const double home_proj =
+            rank_load[static_cast<std::size_t>(home_p)] + per_rep_trans + gi.t_coupled_sec;
+        const double target_tot = total_rt_sec / static_cast<double>(nranks);
+        if (home_proj <= std::max(target_tot * 1.10, rank_load[static_cast<std::size_t>(prim_p)] +
+                                                         per_rep_trans + gi.t_coupled_sec)) {
+          rank_mem[static_cast<std::size_t>(prim_p)] =
+              std::max(0.0, rank_mem[static_cast<std::size_t>(prim_p)] - gi.tier1_mem_bytes);
+          prim_p = home_p;
+          cand_primary[static_cast<std::size_t>(g)] = home_p;
+        }
+      }
+
+      if (desired_r <= 1) {
+        rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+        continue;
+      }
+
+      std::vector<int> chosen;
+      chosen.reserve(static_cast<std::size_t>(desired_r));
+      chosen.push_back(prim_p);
+      std::vector<std::uint8_t> taken(static_cast<std::size_t>(nranks), 0);
+      taken[static_cast<std::size_t>(prim_p)] = 1;
+      // Never pick a parked `home_proc` as a secondary replica of a moved Tier-1 grid!
+      if (prim_p != home_p) {
+        taken[static_cast<std::size_t>(home_p)] = 1;
+      }
+
+      const double t2_bytes =
+          std::max(0.0, gi.tier2_absorber_bytes) + std::max(0.0, gi.tier2_reduce_bytes);
+
+      for (int slot = 1; slot < desired_r; ++slot) {
+        int best_q = -1;
+        double best_score = 1.0e300;
+        for (int q = 0; q < nranks; ++q) {
+          if (taken[static_cast<std::size_t>(q)] != 0) {
+            continue;
+          }
+          if (topo.gpu_active && q < static_cast<int>(topo.per_rank_vram_usable_bytes.size())) {
+            const double vcap = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(q)];
+            if (vcap > 0.0 &&
+                rank_mem[static_cast<std::size_t>(q)] + gi.tier2_mem_bytes > 0.90 * vcap) {
+              continue;
+            }
+          }
+          const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, q);
+          // Marginal communication preference: strongly favors intra-node NVLink / shared-memory
+          // (`tier <= 2`), then same switch (`tier == 3`), then same group (`tier == 4`).
+          const double comm_pen =
+              comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes +
+              1.0e-7 * enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(tier)];
+          const double score = rank_load[static_cast<std::size_t>(q)] + per_rep_trans + comm_pen;
+          if (score < best_score) {
+            best_score = score;
+            best_q = q;
+          }
+        }
+        if (best_q < 0) {
+          break;
+        }
+
+        // Byte break-even check when hysteresis > 0: stop adding distant replicas if marginal
+        // replica comm exceeds marginal compute reduction. Because node-leader hierarchical
+        // broadcast/reduction transfers across inter-node fabric once per participating node,
+        // opening a new node amortizes that 1 inter-node transfer across up to `node_batch`
+        // available ranks on `q_node`.
+        if (cfg.hysteresis > 0.0 && static_cast<int>(chosen.size()) >= 2) {
+          const int cur_r = static_cast<int>(chosen.size());
+          const int tier = enzo::topo::RankPairTierDistance(topo, prim_p, best_q);
+          const int prim_node =
+              (prim_p < static_cast<int>(topo.ranks.size())) ? topo.ranks[prim_p].node_id : 0;
+          const int q_node =
+              (best_q < static_cast<int>(topo.ranks.size())) ? topo.ranks[best_q].node_id : 0;
+          bool node_already_present = (q_node == prim_node);
+          for (int prev_q : chosen) {
+            if (prev_q < static_cast<int>(topo.ranks.size()) &&
+                topo.ranks[prev_q].node_id == q_node) {
+              node_already_present = true;
+              break;
+            }
+          }
+          if (node_already_present) {
+            const double comp_gain = gi.t_transport_sec / static_cast<double>(cur_r) -
+                                     gi.t_transport_sec / static_cast<double>(cur_r + 1);
+            const double marginal_comm =
+                comm_model.gamma(std::min(2, tier)) * std::max(0.0, gi.tier2_reduce_bytes);
+            if (marginal_comm >= comp_gain) {
+              break;
+            }
+          } else {
+            int avail_on_q_node = 0;
+            for (int r = 0; r < nranks; ++r) {
+              if (taken[static_cast<std::size_t>(r)] == 0 &&
+                  r < static_cast<int>(topo.ranks.size()) && topo.ranks[r].node_id == q_node) {
+                ++avail_on_q_node;
+              }
+            }
+            const int node_batch = std::max(1, std::min(desired_r - cur_r, avail_on_q_node));
+            const double comp_gain_node =
+                gi.t_transport_sec / static_cast<double>(cur_r) -
+                gi.t_transport_sec / static_cast<double>(cur_r + node_batch);
+            const double node_comm =
+                2.0 * comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes +
+                static_cast<double>(node_batch - 1) * comm_model.gamma(std::min(2, tier)) *
+                    std::max(0.0, gi.tier2_reduce_bytes);
+            if (node_comm >= comp_gain_node) {
+              break;
+            }
+          }
+        }
+
+        taken[static_cast<std::size_t>(best_q)] = 1;
+        chosen.push_back(best_q);
+      }
+
+      const int actual_r = static_cast<int>(chosen.size());
+      if (actual_r <= 1) {
+        rank_load[static_cast<std::size_t>(prim_p)] += gi.t_transport_sec + gi.t_coupled_sec;
+      } else {
+        // Order secondary replicas by hardware topology distance from `prim_p` so same-node
+        // replicas hold contiguous 48-cone sky wedges.
+        std::sort(chosen.begin() + 1, chosen.end(), [&](int qa, int qb) {
+          const int ta = enzo::topo::RankPairTierDistance(topo, prim_p, qa);
+          const int tb = enzo::topo::RankPairTierDistance(topo, prim_p, qb);
+          if (ta != tb) {
+            return ta < tb;
+          }
+          const int ia = (qa < static_cast<int>(topo.mpi_to_topo_index.size()))
+                             ? topo.mpi_to_topo_index[static_cast<std::size_t>(qa)]
+                             : qa;
+          const int ib = (qb < static_cast<int>(topo.mpi_to_topo_index.size()))
+                             ? topo.mpi_to_topo_index[static_cast<std::size_t>(qb)]
+                             : qb;
+          return ia < ib;
+        });
+
+        rank_load[static_cast<std::size_t>(prim_p)] += gi.t_coupled_sec;
+
+        // Distribute the 48 discrete base cones as contiguous sky wedges, giving any remainder
+        // cones (`48 % actual_r`) to the replicas with the lowest pre-existing `rank_load`.
+        const int base_cones = 48 / actual_r;
+        const int rem_cones = 48 % actual_r;
+        std::vector<int> cones_per_rep(static_cast<std::size_t>(actual_r), base_cones);
+        if (rem_cones > 0) {
+          std::vector<int> order(static_cast<std::size_t>(actual_r));
+          std::iota(order.begin(), order.end(), 0);
+          std::sort(order.begin(), order.end(), [&](int a, int b) {
+            const double la = rank_load[static_cast<std::size_t>(chosen[a])];
+            const double lb = rank_load[static_cast<std::size_t>(chosen[b])];
+            if (la != lb) {
+              return la < lb;
+            }
+            return a > b;  // Break ties away from `prim_p` (index 0) first.
+          });
+          for (int k = 0; k < rem_cones; ++k) {
+            cones_per_rep[static_cast<std::size_t>(order[k])] += 1;
+          }
+        }
+
+        RTReplicaGroupPlan grp{};
+        grp.grid_flat_id = g;
+        grp.num_replicas = actual_r;
+        int cone_cursor = 0;
+        for (int r = 0; r < actual_r; ++r) {
+          const int q = chosen[static_cast<std::size_t>(r)];
+          const int nc = cones_per_rep[static_cast<std::size_t>(r)];
+          rank_load[static_cast<std::size_t>(q)] +=
+              gi.t_transport_sec * (static_cast<double>(nc) / 48.0);
+          if (r > 0) {
+            rank_mem[static_cast<std::size_t>(q)] += std::max(0.0, gi.tier2_mem_bytes);
+          }
+          for (int k = 0; k < nc && cone_cursor < 48; ++k) {
+            grp.cone_to_replica[static_cast<std::size_t>(cone_cursor++)] =
+                static_cast<std::uint8_t>(r);
+          }
+        }
+        grp.replica_ranks = std::move(chosen);
+        cand_group_idx[static_cast<std::size_t>(g)] = static_cast<int>(cand_groups.size());
+        cand_groups.push_back(std::move(grp));
+      }
+    }
+  } else {
+    for (int g : super_grids) {
+      const int p = cand_primary[static_cast<std::size_t>(g)];
+      rank_load[static_cast<std::size_t>(p)] +=
+          std::max(0.0, grids[g].t_transport_sec) + std::max(0.0, grids[g].t_coupled_sec);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Stage 0: Multi-Substep Critical-Path Hysteresis Gate
+  // -------------------------------------------------------------------------
+  int moved_t1 = 0;
+  for (int g = 0; g < num_grids; ++g) {
+    if (cand_primary[static_cast<std::size_t>(g)] != grids[g].home_proc) {
+      ++moved_t1;
+    }
+  }
+  int sec_replicas = 0;
+  for (const RTReplicaGroupPlan &grp : cand_groups) {
+    sec_replicas += std::max(0, grp.num_replicas - 1);
+  }
+
+  if (moved_t1 == 0 && sec_replicas == 0) {
+    return;
+  }
+
+  double t_plan_comp = 0.0;
+  double sum_plan_comp = 0.0;
+  for (double l : rank_load) {
+    t_plan_comp = std::max(t_plan_comp, l);
+    sum_plan_comp += l;
+  }
+  const double mean_plan_comp = sum_plan_comp / static_cast<double>(nranks);
+
+  const double tau_t1 = (moved_t1 > 0) ? estimate_tier1_comm_critical_path(
+                                             grids, num_grids, cand_primary, topo, comm_model)
+                                       : 0.0;
+  const double tau_t2 =
+      (sec_replicas > 0) ? estimate_tier2_comm_per_step(grids, cand_groups, topo, comm_model) : 0.0;
+
+  const double total_home_sec = static_cast<double>(k_sub) * t_home;
+  const double total_plan_sec = static_cast<double>(k_sub) * (t_plan_comp + tau_t2) + tau_t1;
+  const double savings_sec = total_home_sec - total_plan_sec;
+
+  bool pass_gate = false;
+  if (cfg.hysteresis <= 0.0) {
+    pass_gate = (t_plan_comp < t_home * (1.0 - 1.0e-9));
+  } else {
+    const double req_savings =
+        std::max(cfg.hysteresis * total_home_sec, std::max(0.0, cfg.min_benefit_sec));
+    pass_gate = (savings_sec > req_savings);
+  }
+
+  if (!pass_gate) {
+    out_plan.hysteresis_gated_off = true;
+    return;
+  }
+
+  out_plan.active = true;
+  out_plan.has_tier1_moves = (moved_t1 > 0);
+  out_plan.has_tier2_replicas = (sec_replicas > 0);
+  out_plan.primary_proc = std::move(cand_primary);
+  out_plan.replica_group_index = std::move(cand_group_idx);
+  out_plan.replica_groups = std::move(cand_groups);
+  out_plan.tier1_moved_grids = moved_t1;
+  out_plan.tier2_replicated_grids = static_cast<int>(out_plan.replica_groups.size());
+  out_plan.total_secondary_replicas = sec_replicas;
+  out_plan.t_plan_compute_per_step_sec = t_plan_comp;
+  out_plan.t_tier1_comm_total_sec = tau_t1;
+  out_plan.t_tier2_comm_per_step_sec = tau_t2;
+  out_plan.critical_path_imbalance = (mean_plan_comp > 0.0) ? (t_plan_comp / mean_plan_comp) : 1.0;
+}
+
+bool ShouldTriggerBreakoutRetier(const double *rank_rt_step_sec, int num_ranks,
+                                 int remaining_substeps, double hysteresis) noexcept {
+  if (rank_rt_step_sec == nullptr || num_ranks <= 1 || remaining_substeps < 3) {
+    return false;
+  }
+  double max_t = 0.0;
+  double sum_t = 0.0;
+  for (int r = 0; r < num_ranks; ++r) {
+    const double v = std::max(0.0, rank_rt_step_sec[r]);
+    max_t = std::max(max_t, v);
+    sum_t += v;
+  }
+  const double mean_t = sum_t / static_cast<double>(num_ranks);
+  if (!(mean_t > 1.0e-5)) {
+    return false;
+  }
+  const double eff_h = std::max(0.05, hysteresis);
+  return (max_t / mean_t) > (1.0 + 2.0 * eff_h);
+}
+
+}  // namespace enzo::rt

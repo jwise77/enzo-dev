@@ -29,6 +29,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -57,6 +58,10 @@
 #include "phys_constants.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiAsyncRT.h"
+#include "rt/EnzoRTCostModel.h"
+#include "rt/PausedRayMerger.h"
+#include "rt/RTLoadBalanceOverlay.h"
+#include "rt/SuperSourceBuilder.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
 
@@ -161,6 +166,7 @@ struct RTGridCtx {
   int grid_num = 0;
   int proc = 0;
   bool is_local = false;
+  bool is_secondary_replica = false;
   bool valid = false;
 
   int GridDimension[3] = {0, 0, 0};
@@ -211,6 +217,7 @@ struct ThrRTState {
   std::vector<uint8_t> direct_touched_flag;
   std::vector<int> kdiss_touched_fids;
   std::vector<uint8_t> kdiss_touched_flag;
+  std::vector<std::uint64_t> ray_seg_counts;
   std::vector<Real> arena;
   std::vector<uint8_t> ifront_arena;
   std::size_t arena_used = 0;
@@ -230,10 +237,12 @@ struct ThrRTState {
       direct_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
       kdiss_touched_flag.assign(static_cast<std::size_t>(ngrids), 0);
     }
+    ray_seg_counts.assign(static_cast<std::size_t>(ngrids), 0ull);
     touched_fids.clear();
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
+    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
     micro_stack.clear();
@@ -267,6 +276,7 @@ struct ThrRTState {
     ifront_touched_fids.clear();
     direct_touched_fids.clear();
     kdiss_touched_fids.clear();
+    std::fill(ray_seg_counts.begin(), ray_seg_counts.end(), 0ull);
     arena_used = 0;
     ifront_used = 0;
   }
@@ -375,10 +385,27 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
   }
 }
 
-inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, const RTGridCtx &dst_ctx,
-                             char paused_flag) {
+inline int ResolveRemotePacketDestRank(const PhotonRaySlot &ray, int dst_fid,
+                                       const RTGridCtx &dst_ctx, char paused_flag,
+                                       const enzo_rt::HealpixRayTable &ray_table) {
+  auto &overlay = enzo::rt::RTLoadBalanceOverlay::instance();
+  if (paused_flag == FALSE && overlay.has_tier2_replicas() && overlay.ReplicaCount(dst_fid) > 1) {
+    enzo_rt::RayDirData rd;
+    ray_table.GetRayDir(ray.level, ray.ipix, rd);
+    const int cone48 = enzo::rt::HealpixBaseCone48(rd.dir_vec[0], rd.dir_vec[1], rd.dir_vec[2]);
+    return overlay.ChooseIncomingReplicaRank(dst_fid, cone48, /*is_paused=*/false);
+  }
+  return dst_ctx.proc;
+}
+
+inline void EmitRemotePacket(ThrRTState &thr, const PhotonRaySlot &ray, int dst_fid,
+                             const RTGridCtx &dst_ctx, char paused_flag,
+                             const enzo_rt::HealpixRayTable &ray_table,
+                             bool force_primary = false) {
   RemotePhotonPacket rp;
-  rp.ToProcessor = dst_ctx.proc;
+  rp.ToProcessor = force_primary
+                       ? dst_ctx.proc
+                       : ResolveRemotePacketDestRank(ray, dst_fid, dst_ctx, paused_flag, ray_table);
   rp.pkt.PausedPhoton = paused_flag;
   rp.pkt.ToLevel = dst_ctx.level;
   rp.pkt.ToGrid = dst_ctx.grid_num;
@@ -529,11 +556,11 @@ struct SubgridMarkerDeviceCache {
       h = mix_u64(h, static_cast<std::uint64_t>(cursor));
       for (int k = 0; k < ng; ++k) {
         const RTGridCtx &ctx = grid_ctx[cursor + k];
+        const bool sm_owner = ctx.is_local && !ctx.is_secondary_replica;
         h = mix_u64(h, reinterpret_cast<std::uintptr_t>(ctx.g));
         h = mix_u64(h, reinterpret_cast<std::uintptr_t>(ctx.subgrid_marker));
         h = mix_u64(h, static_cast<std::uint64_t>(ctx.size));
-        h = mix_u64(h,
-                    static_cast<std::uint64_t>((ctx.is_local ? 1u : 0u) | (ctx.valid ? 2u : 0u)));
+        h = mix_u64(h, static_cast<std::uint64_t>((sm_owner ? 1u : 0u) | (ctx.valid ? 2u : 0u)));
       }
       lvl_hash[l] = h;
       cursor += ng;
@@ -581,7 +608,8 @@ struct SubgridMarkerDeviceCache {
 #endif
         for (int k = 0; k < ng; ++k) {
           const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (!ctx.is_local || !ctx.valid || ctx.subgrid_marker == nullptr)
+          if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+              ctx.subgrid_marker == nullptr)
             continue;
           grid *const g = ctx.g;
           grid *const *const sm = ctx.subgrid_marker;
@@ -596,7 +624,7 @@ struct SubgridMarkerDeviceCache {
         }
         for (int k = 0; k < ng; ++k) {
           const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (ctx.is_local && ctx.valid && lc.all_self[k] == 0) {
+          if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid && lc.all_self[k] == 0) {
             sl_grid[k] = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
           }
         }
@@ -610,7 +638,8 @@ struct SubgridMarkerDeviceCache {
 #endif
         for (int k = 0; k < ng; ++k) {
           const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (!ctx.is_local || !ctx.valid || lc.all_self[k] != 0 || sl_grid[k].empty())
+          if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid || lc.all_self[k] != 0 ||
+              sl_grid[k].empty())
             continue;
           std::int32_t *dst = stage.host_ptr(sl_grid[k]);
           grid *const *const sm = ctx.subgrid_marker;
@@ -636,57 +665,38 @@ struct SubgridMarkerDeviceCache {
 };
 
 #ifdef USE_MPI
-template <typename UnpackFn, typename MergePausedFn, typename GatherFn>
-bool step_async_rt_transport(enzo::mpi::PhotonAsyncSession &session, PhotonPackageSoA &queue_a,
-                             const std::vector<RemotePhotonPacket> &outgoing_remote,
-                             const std::vector<int> &grids_with_paused, std::int32_t &any_err,
-                             bool source_clustering, UnpackFn &&unpack_pkt,
-                             MergePausedFn &&merge_local_paused, GatherFn &&gather_local_rays) {
-  queue_a.clear();
+// Drains all active in-flight MPI packets across all ranks (`ConsensusStatus::kDone` when zero
+// active rays and zero unreceived packets remain anywhere in `MPI_COMM_WORLD`).
+// Non-rank-local / cross-rank paused rays wait for this global active-ray consensus before
+// advancing the global frontier so no parent `SuperSource` node ever flushes ahead of an in-flight
+// off-rank child ray!
+template <typename UnpackFn, typename HasActiveFn>
+bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
+                                const std::vector<RemotePhotonPacket> &outgoing_remote,
+                                std::int32_t &any_err, UnpackFn &&unpack_pkt,
+                                HasActiveFn &&has_active_rays) {
   if (any_err == 0 && !outgoing_remote.empty()) {
     session.post_outgoing(outgoing_remote);
   }
   session.poll_incoming(unpack_pkt);
-  if (any_err == 0) {
-    if (!queue_a.empty()) {
-      session.note_local_work();
-      return false;
-    }
-    if (source_clustering && !grids_with_paused.empty()) {
-      if (merge_local_paused() > 0) {
-        gather_local_rays(queue_a);
-        session.note_local_work();
-        return false;
-      }
-    }
+  if (any_err == 0 && has_active_rays()) {
+    session.note_local_work();
+    return false;
   }
-  bool done_transport = false;
   for (;;) {
-    const bool has_work =
-        (any_err == 0) && (!queue_a.empty() || (source_clustering && !grids_with_paused.empty()));
+    const bool has_work = (any_err == 0) && has_active_rays();
     const auto cs = session.step_consensus(has_work, any_err != 0 ? 1 : 0, unpack_pkt);
     if (cs == enzo::mpi::ConsensusStatus::kDone) {
-      done_transport = true;
-      break;
+      return true;
     }
     if (cs == enzo::mpi::ConsensusStatus::kError) {
       any_err = 1;
-      done_transport = true;
-      break;
+      return true;
     }
-    if (any_err == 0 && (!queue_a.empty() || (source_clustering && !grids_with_paused.empty()))) {
-      break;
-    }
-  }
-  if (done_transport) {
-    return true;
-  }
-  if (queue_a.empty() && source_clustering && !grids_with_paused.empty()) {
-    if (merge_local_paused() > 0) {
-      gather_local_rays(queue_a);
+    if (any_err == 0 && has_active_rays()) {
+      return false;
     }
   }
-  return false;
 }
 #endif  // USE_MPI
 
@@ -700,8 +710,10 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                PhotonTime) == FAIL) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
-  const double MassUnits = static_cast<double>(DensityUnits) * enzo::pow(LengthUnits, 3.0);
-  const double RT_Units = static_cast<double>(TimeUnits) * enzo::pow(LengthUnits, -3.0);
+  const double len_u = static_cast<double>(LengthUnits);
+  const double len_u3 = len_u * len_u * len_u;
+  const double MassUnits = static_cast<double>(DensityUnits) * len_u3;
+  const double RT_Units = static_cast<double>(TimeUnits) / len_u3;
   const Real LightSpeed = RadiativeTransferPropagationSpeedFraction * (clight / VelocityUnits);
   const Real c_inv = Real(1.0) / LightSpeed;
   const Real LightCrossingTime = RadiativeTransferRayMaximumLength * (VelocityUnits) /
@@ -724,11 +736,39 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   enzo_rt::HealpixRayTable &ray_table = enzo_rt::HealpixRayTable::Instance();
   ray_table.EnsureBuilt(RaysPerCell);
 
-  /* Flatten SourceClusteringTree once per photon step for pointer-free O(1) lookup */
-  enzo_rt::SuperSourceTable ss_table;
+  /* Reuse substep-cached flat SuperSourceTable when owned by SuperSourceManager */
+  enzo_rt::SuperSourceTable fallback_ss_table;
+  const enzo_rt::SuperSourceTable *ss_table_ptr = &fallback_ss_table;
+  bool using_cached_ss_mgr = false;
   if (RadiativeTransferSourceClustering) {
-    ss_table.Build(SourceClusteringTree);
+    auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+    if (SourceClusteringTree != NULL && ss_mgr.valid() &&
+        ss_mgr.OwnsTreePointer(SourceClusteringTree)) {
+      ss_table_ptr = &ss_mgr.current_table();
+      using_cached_ss_mgr = true;
+    } else {
+      fallback_ss_table.Build(SourceClusteringTree);
+    }
   }
+  const enzo_rt::SuperSourceTable &ss_table = *ss_table_ptr;
+  const std::int32_t ss_count = ss_table.Count();
+  std::vector<std::uint8_t> sid_tainted_remote(static_cast<std::size_t>(std::max(0, ss_count)), 0);
+  for (std::int32_t sid = 0; sid < ss_count; ++sid) {
+    if (static_cast<std::size_t>(sid) >= ss_table.IsRankLocal.size() ||
+        ss_table.IsRankLocal[static_cast<std::size_t>(sid)] == 0) {
+      sid_tainted_remote[static_cast<std::size_t>(sid)] = 1;
+    }
+  }
+  auto taint_remote_super_source = [&](std::int32_t sid) noexcept {
+    int guard = 0;
+    while (sid >= 0 && sid < ss_count && ++guard <= ss_count) {
+      if (sid_tainted_remote[static_cast<std::size_t>(sid)] != 0) {
+        break;
+      }
+      sid_tainted_remote[static_cast<std::size_t>(sid)] = 1;
+      sid = ss_table.ParentID[static_cast<std::size_t>(sid)];
+    }
+  };
 
   /* Resolve local micro-stack limit (0 = pure GPU ping-pong wavefront mode) */
   int eff_stack_limit = local_stack_limit;
@@ -779,6 +819,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   if (buf_kdiss)
     n_acc += 1;
 
+  auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
+  const bool overlay_active = rt_overlay.is_active();
+
   std::vector<RTGridCtx> grid_ctx(static_cast<std::size_t>(total_grids));
   {
     int fid = 0;
@@ -793,8 +836,13 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         ctx.level = lvl;
         ctx.grid_num = gi;
         ctx.proc = g->ProcessorNumber;
-        ctx.is_local = (g->ProcessorNumber == MyProcessorNumber);
+        ctx.is_secondary_replica =
+            overlay_active && rt_overlay.IsSecondaryReplica(fid, MyProcessorNumber);
+        ctx.is_local = (g->ProcessorNumber == MyProcessorNumber) || ctx.is_secondary_replica;
         ctx.valid = false;
+        if (g->ProcessorNumber == MyProcessorNumber) {
+          g->SetRTRaySegmentsLastStep(0);
+        }
       }
     }
 
@@ -805,17 +853,22 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     for (int fid = 0; fid < total_grids; fid++) {
       RTGridCtx &ctx = grid_ctx[fid];
       grid *g = ctx.g;
-      if (!ctx.is_local || g->NumberOfBaryonFields == 0 || MultiSpecies < 1 || g->GridRank != 3) {
+      if (g->GridRank != 3) {
         continue;
       }
+      // Always populate geometry & cell width `dx0` across ALL global grids (local + remote +
+      // secondary replicas) so canonical coarse-fine `RegridPaused` always knows `dst_dx0`!
       for (int d = 0; d < 3; d++) {
         ctx.GridDimension[d] = g->GridDimension[d];
         ctx.GridStartIndex[d] = g->GridStartIndex[d];
         ctx.GridEndIndex[d] = g->GridEndIndex[d];
         ctx.GridLeftEdge[d] = g->GridLeftEdge[d];
         ctx.GridRightEdge[d] = g->GridRightEdge[d];
-        ctx.dx[d] = g->CellWidth[d][0];
-        ctx.inv_dx[d] = FLOAT(1.0) / ctx.dx[d];
+        const int nact = enzo::max(1, ctx.GridEndIndex[d] - ctx.GridStartIndex[d] + 1);
+        ctx.dx[d] = (g->CellWidth[d] != NULL && g->CellWidth[d][0] > FLOAT(0))
+                        ? g->CellWidth[d][0]
+                        : ((ctx.GridRightEdge[d] - ctx.GridLeftEdge[d]) / FLOAT(nact));
+        ctx.inv_dx[d] = (ctx.dx[d] > FLOAT(0)) ? (FLOAT(1.0) / ctx.dx[d]) : FLOAT(1.0);
         ctx.dxhalf[d] = FLOAT(0.5) * ctx.dx[d];
       }
       ctx.size = ctx.GridDimension[0] * ctx.GridDimension[1] * ctx.GridDimension[2];
@@ -830,6 +883,45 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       ctx.Area_inv = FLOAT(1.0) / static_cast<FLOAT>(ctx.dx2);
       ctx.MinimumPhotonFlux = level_min_flux[ctx.level];
       ctx.use_thr_buf = (rt_max_t > 1 && ctx.size <= 524288);
+
+      if (!ctx.is_local || MultiSpecies < 1) {
+        continue;
+      }
+
+      if (ctx.is_secondary_replica) {
+        if (!enzo::target::gpu_active()) {
+          enzo::rt::Tier2HostReplicaView t2v;
+          if (rt_overlay.BindSecondaryReplicaCPU(fid, t2v)) {
+            ctx.density = t2v.density;
+            for (int f = 0; f < 7; ++f) {
+              ctx.fields[f] = t2v.fields[f];
+            }
+            ctx.de_field = t2v.de_field;
+            ctx.temp_h2_shield = t2v.temp_h2_shield;
+            ctx.temp_compton = t2v.temp_compton;
+#if USE_H2II_LOOKUP
+            ctx.temp_h2ii = t2v.temp_h2ii;
+#endif
+            for (int k = 0; k < 3; ++k) {
+              ctx.kph[k] = t2v.kph[k];
+              ctx.rpres[k] = t2v.rpres[k];
+            }
+            ctx.gamma = t2v.gamma;
+            ctx.kdissH2I = t2v.kdissH2I;
+            ctx.kphHM = t2v.kphHM;
+            ctx.kdissH2II = t2v.kdissH2II;
+            ctx.subgrid_marker = t2v.subgrid_marker;
+            ctx.valid = true;
+          }
+        } else {
+          ctx.valid = true;
+        }
+        continue;
+      }
+
+      if (g->NumberOfBaryonFields == 0) {
+        continue;
+      }
 
       int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
       if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum) == FAIL) {
@@ -870,7 +962,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         ctx.rpres[1] = g->BaryonField[RPresNum2];
         ctx.rpres[2] = g->BaryonField[RPresNum3];
       }
-      if (RadiativeTransferLoadBalance) {
+      if (RadiativeTransferOutputRaySegments) {
         const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         ctx.ray_segments = (rs_num >= 0) ? g->BaryonField[rs_num] : NULL;
       }
@@ -979,6 +1071,10 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     for (int fid = 0; fid < total_grids; fid++) {
       if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
         continue;
+      if (grid_ctx[fid].is_secondary_replica) {
+        grid_dev_ready[fid] = 1;
+        continue;
+      }
       if (!lazy_baryons || grid_ctx[fid].g->GetDeviceState().is_device_valid(
                                enzo::target::FieldGroupIndex::kBaryons)) {
         grid_ctx[fid].g->RequireOnDevice(enzo::target::kBaryons,
@@ -1044,41 +1140,50 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     prm.ray_table =
         enzo_rt::HealpixRayTableDeviceCache::Instance().EnsureOnDevice(ray_table, RaysPerCell);
 
-    // 3. Optional SuperSourceTable device upload
+    // 3. Cached or one-shot SuperSourceTable device view (0 H2D bytes on substeps 2..K_sub!)
     void *d_ss_slab = nullptr;
     std::size_t ss_slab_bytes = 0;
     if (RadiativeTransferSourceClustering && !ss_table.Empty()) {
-      const std::size_t ns = ss_table.LeafPtr.size();
-      const std::size_t o_px = 0;
-      const std::size_t o_py = enzo::staging::align128(o_px + ns * sizeof(FLOAT));
-      const std::size_t o_pz = enzo::staging::align128(o_py + ns * sizeof(FLOAT));
-      const std::size_t o_cr = enzo::staging::align128(o_pz + ns * sizeof(FLOAT));
-      const std::size_t o_pi = enzo::staging::align128(o_cr + ns * sizeof(Real));
-      const std::size_t o_va = enzo::staging::align128(o_pi + ns * sizeof(std::int32_t));
-      ss_slab_bytes = enzo::staging::align128(o_va + ns * sizeof(std::uint8_t));
-      d_ss_slab = enzo::device_pool::alloc_device_slab(ss_slab_bytes);
-      void *h_ss = enzo::device_pool::alloc_host_slab(ss_slab_bytes);
-      char *hb = static_cast<char *>(h_ss);
-      std::memcpy(hb + o_px, ss_table.PosX.data(), ns * sizeof(FLOAT));
-      std::memcpy(hb + o_py, ss_table.PosY.data(), ns * sizeof(FLOAT));
-      std::memcpy(hb + o_pz, ss_table.PosZ.data(), ns * sizeof(FLOAT));
-      std::memcpy(hb + o_cr, ss_table.ClusteringRadius.data(), ns * sizeof(Real));
-      std::memcpy(hb + o_pi, ss_table.ParentID.data(), ns * sizeof(std::int32_t));
-      auto *hval = reinterpret_cast<std::uint8_t *>(hb + o_va);
-      for (std::size_t s = 0; s < ns; s++)
-        hval[s] = (ss_table.LeafPtr[s] != nullptr) ? 1 : 0;
-      enzo::device_pool::memcpy_h2d(d_ss_slab, h_ss, ss_slab_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kRtFields);
-      enzo::device_pool::free_host_slab(h_ss, ss_slab_bytes);
+      if (using_cached_ss_mgr) {
+        prm.ss_table = enzo::rt::SuperSourceManager::instance().EnsureDeviceView();
+      } else {
+        const std::size_t ns = static_cast<std::size_t>(ss_table.Count());
+        const std::size_t o_px = 0;
+        const std::size_t o_py = enzo::staging::align128(o_px + ns * sizeof(FLOAT));
+        const std::size_t o_pz = enzo::staging::align128(o_py + ns * sizeof(FLOAT));
+        const std::size_t o_cr = enzo::staging::align128(o_pz + ns * sizeof(FLOAT));
+        const std::size_t o_pi = enzo::staging::align128(o_cr + ns * sizeof(Real));
+        const std::size_t o_va = enzo::staging::align128(o_pi + ns * sizeof(std::int32_t));
+        const std::size_t o_rl = enzo::staging::align128(o_va + ns * sizeof(std::uint8_t));
+        ss_slab_bytes = enzo::staging::align128(o_rl + ns * sizeof(std::uint8_t));
+        d_ss_slab = enzo::device_pool::alloc_device_slab(ss_slab_bytes);
+        void *h_ss = enzo::device_pool::alloc_host_slab(ss_slab_bytes);
+        char *hb = static_cast<char *>(h_ss);
+        std::memcpy(hb + o_px, ss_table.PosX.data(), ns * sizeof(FLOAT));
+        std::memcpy(hb + o_py, ss_table.PosY.data(), ns * sizeof(FLOAT));
+        std::memcpy(hb + o_pz, ss_table.PosZ.data(), ns * sizeof(FLOAT));
+        std::memcpy(hb + o_cr, ss_table.ClusteringRadius.data(), ns * sizeof(Real));
+        std::memcpy(hb + o_pi, ss_table.ParentID.data(), ns * sizeof(std::int32_t));
+        auto *hval = reinterpret_cast<std::uint8_t *>(hb + o_va);
+        auto *hrl = reinterpret_cast<std::uint8_t *>(hb + o_rl);
+        for (std::size_t s = 0; s < ns; s++) {
+          hval[s] = ss_table.Valid(static_cast<std::int32_t>(s)) ? 1 : 0;
+          hrl[s] = (s < ss_table.IsRankLocal.size()) ? ss_table.IsRankLocal[s] : 0;
+        }
+        enzo::device_pool::memcpy_h2d(d_ss_slab, h_ss, ss_slab_bytes, 0,
+                                      enzo::target::FieldGroupIndex::kRtFields);
+        enzo::device_pool::free_host_slab(h_ss, ss_slab_bytes);
 
-      char *db = static_cast<char *>(d_ss_slab);
-      prm.ss_table.PosX = reinterpret_cast<const FLOAT *>(db + o_px);
-      prm.ss_table.PosY = reinterpret_cast<const FLOAT *>(db + o_py);
-      prm.ss_table.PosZ = reinterpret_cast<const FLOAT *>(db + o_pz);
-      prm.ss_table.ClusteringRadius = reinterpret_cast<const Real *>(db + o_cr);
-      prm.ss_table.ParentID = reinterpret_cast<const std::int32_t *>(db + o_pi);
-      prm.ss_table.Valid = reinterpret_cast<const std::uint8_t *>(db + o_va);
-      prm.ss_table.count = static_cast<std::int32_t>(ns);
+        char *db = static_cast<char *>(d_ss_slab);
+        prm.ss_table.PosX = reinterpret_cast<const FLOAT *>(db + o_px);
+        prm.ss_table.PosY = reinterpret_cast<const FLOAT *>(db + o_py);
+        prm.ss_table.PosZ = reinterpret_cast<const FLOAT *>(db + o_pz);
+        prm.ss_table.ClusteringRadius = reinterpret_cast<const Real *>(db + o_cr);
+        prm.ss_table.ParentID = reinterpret_cast<const std::int32_t *>(db + o_pi);
+        prm.ss_table.Valid = reinterpret_cast<const std::uint8_t *>(db + o_va);
+        prm.ss_table.IsRankLocal = reinterpret_cast<const std::uint8_t *>(db + o_rl);
+        prm.ss_table.count = static_cast<std::int32_t>(ns);
+      }
     }
 
     // 4. Optional I-front mask slab & optional out-of-slab temp fields
@@ -1091,7 +1196,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
     for (int fid = 0; fid < total_grids; fid++) {
       const RTGridCtx &ctx = grid_ctx[fid];
-      if (!ctx.is_local || !ctx.valid)
+      if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid)
         continue;
       if (track_ifront) {
         ifront_off[fid] = ifront_total_bytes;
@@ -1139,7 +1244,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       std::vector<enzo::batch::BatchTile> h_ttiles;
       for (int fid = 0; fid < total_grids; fid++) {
         const RTGridCtx &ctx = grid_ctx[fid];
-        if (!ctx.is_local || !ctx.valid)
+        if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid)
           continue;
         if (dev_temp_off[fid] != kRTNoSlot) {
           grid *g = ctx.g;
@@ -1298,7 +1403,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         void *h_aux = enzo::device_pool::alloc_host_slab(aux_temp_bytes);
         for (int fid = 0; fid < total_grids; fid++) {
           const RTGridCtx &ctx = grid_ctx[fid];
-          if (!ctx.is_local || !ctx.valid || dev_temp_off[fid] != kRTNoSlot)
+          if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+              dev_temp_off[fid] != kRTNoSlot)
             continue;
           if (h2sh_off[fid] != kRTNoSlot) {
             std::memcpy(static_cast<char *>(h_aux) + h2sh_off[fid], ctx.temp_h2_shield,
@@ -1321,7 +1427,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
     }
 
-    // 5. Build and upload compact RTDeviceGridCtx descriptors
+    // 5. Build and upload compact RTDeviceGridCtx descriptors (populating geometry & dx0 on all
+    //    total_grids so canonical coarse-fine RegridPaused works for remote destination grids too)
     std::vector<enzo_rt::RTDeviceGridCtx> h_dctx(static_cast<std::size_t>(total_grids));
     for (int fid = 0; fid < total_grids; fid++) {
       const RTGridCtx &ctx = grid_ctx[fid];
@@ -1333,10 +1440,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           (ctx.parent != nullptr) ? static_cast<std::int32_t>(ctx.parent->RTGridFlatID) : -1;
       dc.is_local = ctx.is_local ? 1 : 0;
       dc.valid = ctx.valid ? 1 : 0;
-      if (!ctx.is_local || !ctx.valid)
-        continue;
-
-      grid *g = ctx.g;
       dc.size = static_cast<std::int32_t>(ctx.size);
       for (int d = 0; d < 3; d++) {
         dc.GridDimension[d] = static_cast<std::int32_t>(ctx.GridDimension[d]);
@@ -1354,6 +1457,18 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       dc.Volume_inv = ctx.Volume_inv;
       dc.Area_inv = ctx.Area_inv;
       dc.MinimumPhotonFlux = ctx.MinimumPhotonFlux;
+      if (!ctx.is_local || !ctx.valid)
+        continue;
+
+      grid *g = ctx.g;
+      dc.periodic_allowed = (g->GravityBoundaryType != SubGridIsolated && nGrids0 == 1) ? 1 : 0;
+      if (ctx.is_secondary_replica) {
+        if (!rt_overlay.BindSecondaryReplicaGPU(fid, dc)) {
+          dc.valid = 0;
+        }
+        continue;
+      }
+
       dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
       dc.d_baryon_slab = grid_dev_ready[fid] ? g->GetDeviceBaryonSlab() : nullptr;
       dc.all_self_marker = g_sm_cache.all_self[fid];
@@ -1371,7 +1486,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         dc.d_temp_compton =
             reinterpret_cast<const Real *>(static_cast<char *>(d_aux_temp_slab) + comp_off[fid]);
       }
-      dc.periodic_allowed = (g->GravityBoundaryType != SubGridIsolated && nGrids0 == 1) ? 1 : 0;
 
       int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
       g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum);
@@ -1411,7 +1525,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         dc.f_rpres1 = static_cast<std::int16_t>(RPresNum2);
         dc.f_rpres2 = static_cast<std::int16_t>(RPresNum3);
       }
-      if (RadiativeTransferLoadBalance) {
+      if (RadiativeTransferOutputRaySegments) {
         const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         dc.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
       }
@@ -1428,24 +1542,31 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *d_prm = meta_pack.device_ptr(sl_prm);
     auto *d_grid_ctx = meta_pack.device_ptr(sl_dctx);
 
-    // Control buffers (counters[6], grid_touched[N], kdiss_touched[N], need_grid[N]) in 1 slab
+    // Control buffers (counters[6], ray_segments[N], grid_touched[N], kdiss_touched[N], need_grid[N])
     enzo::staging::StagingPack ctrl_pack;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
+    const auto sl_rseg =
+        ctrl_pack.reserve<unsigned long long>(static_cast<std::size_t>(total_grids));
     const auto sl_gt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_kt = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
     const auto sl_need = ctrl_pack.reserve<std::uint8_t>(static_cast<std::size_t>(total_grids));
+    const auto sl_ss_hist =
+        ctrl_pack.reserve<std::int32_t>(static_cast<std::size_t>(std::max(1, 2 * ss_count)));
     ctrl_pack.allocate();
     std::memset(ctrl_pack.host_base(), 0, ctrl_pack.total_bytes());
     ctrl_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
     auto *d_counters = ctrl_pack.device_ptr(sl_cnt);
+    auto *d_grid_ray_seg = ctrl_pack.device_ptr(sl_rseg);
     auto *d_grid_touched = ctrl_pack.device_ptr(sl_gt);
     auto *d_kdiss_touched = ctrl_pack.device_ptr(sl_kt);
     auto *d_need_grid = ctrl_pack.device_ptr(sl_need);
+    auto *d_ss_hist = ctrl_pack.device_ptr(sl_ss_hist);
     auto *h_need_pinned = ctrl_pack.host_ptr(sl_need);
+    auto *h_ss_hist_pinned = ctrl_pack.host_ptr(sl_ss_hist);
 
     auto activate_grid_on_device = [&](int fid) -> bool {
       if (fid < 0 || fid >= total_grids || grid_dev_ready[fid] || !grid_ctx[fid].is_local ||
-          !grid_ctx[fid].valid) {
+          grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid) {
         return false;
       }
       grid *g = grid_ctx[fid].g;
@@ -1499,10 +1620,44 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     const std::size_t kMaxRaysPerLaunch = query_moray_max_rays_per_launch();
     auto *h_cnt_pinned = ctrl_pack.host_ptr(sl_cnt);
 
-    // 6. Main MPI-hop + source-clustering loop on GPU
+    // Keep paused rays device-resident in `d_paused_q` across inner wavefront hops AND MPI rounds
+    // (0 D2H/H2D paused-ray round-trips!). Any MPI-received paused packets stage in
+    // `gpu_recv_paused_host` and upload directly onto the tail of `d_paused_q`.
+    std::int32_t gpu_paused_cnt = 0;
+    bool d_cur_has_vram_rays = false;
+    std::size_t vram_cur_count = 0;
+    bool hi_only_step = (RadiativeTransferHydrogenOnly == TRUE);
+    PhotonPackageSoA gpu_recv_paused_host;
+    std::vector<std::uint8_t> gpu_ready_sid_mask;
+
+    auto drain_recv_paused_grids_to_vram = [&]() {
+      for (int fid : grids_with_paused) {
+        paused_grid_seen[fid] = 0;
+        PhotonPackageSoA &gpau = grid_ctx[fid].g->PausedPhotonPackages;
+        const std::size_t np = gpau.size();
+        for (std::size_t i = 0; i < np; ++i) {
+          PhotonRaySlot slot = gpau.load_slot(i);
+          slot.GridFlatID = static_cast<std::int32_t>(fid);
+          gpu_recv_paused_host.append(slot);
+        }
+        gpau.clear();
+      }
+      grids_with_paused.clear();
+      if (!gpu_recv_paused_host.empty()) {
+        d_paused_q.append_from_host(gpu_recv_paused_host, 0, gpu_recv_paused_host.size(),
+                                    static_cast<std::size_t>(gpu_paused_cnt));
+        gpu_paused_cnt += static_cast<std::int32_t>(gpu_recv_paused_host.size());
+        gpu_recv_paused_host.clear();
+      }
+    };
+
+    // 6. Main MPI-hop + in-VRAM source-clustering loop on GPU
 #ifdef USE_MPI
     const bool use_async_rt_gpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
-    enzo::mpi::PhotonAsyncSession rt_gpu_session;
+    std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_gpu_session;
+    if (use_async_rt_gpu) {
+      rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+    }
     auto unpack_gpu_async_pkt = [&](const GroupPhotonList &gp) {
       enzo::mpi::unpack_remote_photon_packet(gp, Grids, nGrids, MyProcessorNumber,
                                              RadiativeTransferSourceClustering != FALSE,
@@ -1515,45 +1670,74 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     };
 #endif
     for (;;) {
-      std::size_t n_active = g_queue_a.size();
+      std::size_t n_active = 0;
+      if (d_cur_has_vram_rays) {
+        if (!g_queue_a.empty()) {
+          for (std::size_t ri = 0; ri < g_queue_a.size(); ++ri) {
+            if (g_queue_a.Type[ri] != iHI) {
+              hi_only_step = false;
+            }
+            if (lazy_baryons) {
+              activate_grid_on_device(g_queue_a.GridFlatID[ri]);
+            }
+          }
+          if (lazy_baryons) {
+            sync_activated_dctx();
+          }
+          d_cur_q.append_from_host(g_queue_a, 0, g_queue_a.size(), vram_cur_count);
+          vram_cur_count += g_queue_a.size();
+          g_queue_a.clear();
+        }
+        n_active = vram_cur_count;
+      } else {
+        n_active = g_queue_a.size();
 #ifdef BITWISE_IDENTICALITY
-      if (n_active > 1) {
-        enzo_rt::SortPhotonSoAInPlace(g_queue_a);
-      }
+        if (n_active > 1) {
+          enzo_rt::SortPhotonSoAInPlace(g_queue_a);
+        }
 #endif
+      }
       outgoing_remote.clear();
 
       if (n_active > 0) {
-        if (lazy_baryons) {
-          bool pre_activated = false;
-          for (std::size_t ri = 0; ri < n_active; ri++) {
-            const int fid = g_queue_a.GridFlatID[ri];
-            if (activate_grid_on_device(fid)) {
-              pre_activated = true;
+        if (!d_cur_has_vram_rays) {
+          if (lazy_baryons) {
+            bool pre_activated = false;
+            for (std::size_t ri = 0; ri < n_active; ri++) {
+              const int fid = g_queue_a.GridFlatID[ri];
+              if (activate_grid_on_device(fid)) {
+                pre_activated = true;
+              }
+            }
+            if (pre_activated) {
+              sync_activated_dctx();
             }
           }
-          if (pre_activated) {
-            sync_activated_dctx();
-          }
-        }
-        bool hi_only_rays = (RadiativeTransferHydrogenOnly == TRUE);
-        if (hi_only_rays) {
-          for (std::size_t ri = 0; ri < n_active; ri++) {
-            if (g_queue_a.Type[ri] != iHI) {
-              hi_only_rays = false;
-              break;
+          if (hi_only_step) {
+            for (std::size_t ri = 0; ri < n_active; ri++) {
+              if (g_queue_a.Type[ri] != iHI) {
+                hi_only_step = false;
+                break;
+              }
             }
           }
         }
+        const bool hi_only_rays = hi_only_step;
         bool host_backed = (n_active > kMaxRaysPerLaunch);
-        if (!host_backed) {
+        if (d_cur_has_vram_rays) {
+          if (host_backed) {
+            d_cur_q.download_to_host(n_active, g_queue_a);
+          }
+          d_cur_has_vram_rays = false;
+          vram_cur_count = 0;
+        } else if (!host_backed) {
           d_cur_q.upload_from_host(g_queue_a, 0, n_active);
         }
 
         auto reset_aux_counters = [&]() {
           h_cnt_pinned[enzo_rt::kCntRemote] = 0;
           h_cnt_pinned[enzo_rt::kCntFinished] = 0;
-          h_cnt_pinned[enzo_rt::kCntPaused] = 0;
+          h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
           h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
@@ -1561,10 +1745,45 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         };
 
         auto reset_hop_counters = [&]() {
+          h_cnt_pinned[enzo_rt::kCntPaused] = gpu_paused_cnt;
           h_cnt_pinned[enzo_rt::kCntNext] = 0;
           h_cnt_pinned[enzo_rt::kCntErr] = 0;
           h_cnt_pinned[enzo_rt::kCntNeedGrid] = 0;
           ctrl_pack.upload_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+        };
+
+        auto ensure_paused_vram_capacity = [&](std::size_t extra_need) -> std::int32_t {
+          if (!RadiativeTransferSourceClustering) {
+            return 0;
+          }
+          const std::size_t need_pau =
+              static_cast<std::size_t>(gpu_paused_cnt) + std::max<std::size_t>(extra_need, 1024);
+          if (d_paused_q.capacity < need_pau ||
+              (gpu_paused_cnt > 0 && !d_paused_q.is_full_capacity_layout())) {
+            if (gpu_paused_cnt > 0) {
+              enzo_rt::DevicePhotonQueue grown;
+              grown.ensure_capacity(std::max<std::size_t>(need_pau, d_paused_q.capacity * 2));
+              grown.rebind_full_capacity();
+              const PhotonSoAConstView old_cv = enzo_rt::make_const_view(d_paused_q.d_view);
+              const PhotonSoAView new_v = grown.d_view;
+              const std::uint32_t live = static_cast<std::uint32_t>(gpu_paused_cnt);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for thread_limit(256) firstprivate(old_cv, new_v, live)
+#endif
+              for (std::uint32_t i = 0; i < live; ++i) {
+                enzo_rt::copy_photon_slot(new_v, static_cast<std::size_t>(i), old_cv,
+                                          static_cast<std::size_t>(i));
+              }
+              d_paused_q.swap_with(grown);
+              grown.release();
+            } else {
+              d_paused_q.ensure_capacity(need_pau);
+              d_paused_q.rebind_full_capacity();
+            }
+          } else {
+            d_paused_q.rebind_full_capacity();
+          }
+          return static_cast<std::int32_t>(d_paused_q.capacity);
         };
 
         auto ensure_aux_capacities = [&](std::size_t aux_cap, std::int32_t &rem_cap,
@@ -1582,11 +1801,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             d_finished_q.rebind_full_capacity();
             fin_cap = static_cast<std::int32_t>(d_finished_q.capacity);
           }
-          if (RadiativeTransferSourceClustering) {
-            d_paused_q.ensure_capacity(aux_cap);
-            d_paused_q.rebind_full_capacity();
-            pau_cap = static_cast<std::int32_t>(d_paused_q.capacity);
-          }
+          pau_cap = ensure_paused_vram_capacity(aux_cap);
         };
 
         auto prepare_gpu_step_queues = [&](std::size_t next_cap, std::size_t aux_cap,
@@ -1611,8 +1826,12 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                 dfid = -1 - dfid;
               }
               if (dfid >= 0 && dfid < total_grids) {
+                if (RadiativeTransferSourceClustering && slot.SuperSourceID >= 0) {
+                  taint_remote_super_source(slot.SuperSourceID);
+                }
                 RemotePhotonPacket rp;
-                rp.ToProcessor = grid_ctx[dfid].proc;
+                rp.ToProcessor =
+                    ResolveRemotePacketDestRank(slot, dfid, grid_ctx[dfid], pf, ray_table);
                 rp.pkt.PausedPhoton = pf;
                 rp.pkt.ToLevel = grid_ctx[dfid].level;
                 rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
@@ -1627,46 +1846,42 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
               PhotonRaySlot slot = h_tmp_q.load_slot(k);
               const int dfid = slot.GridFlatID;
-              slot.GridFlatID = -1;
-              if (dfid >= 0 && dfid < total_grids)
-                grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
-            }
-          }
-          if (h_cnt[enzo_rt::kCntPaused] > 0) {
-            d_paused_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntPaused]),
-                                        h_tmp_q);
-            for (std::size_t k = 0; k < h_tmp_q.size(); k++) {
-              PhotonRaySlot slot = h_tmp_q.load_slot(k);
-              const int dfid = slot.GridFlatID;
-              slot.GridFlatID = -1;
               if (dfid >= 0 && dfid < total_grids) {
-                grid_ctx[dfid].g->PausedPhotonPackages.append(slot);
-                if (paused_grid_seen[dfid] == 0) {
-                  paused_grid_seen[dfid] = 1;
-                  grids_with_paused.push_back(dfid);
+                if (grid_ctx[dfid].is_secondary_replica) {
+                  // Forward surviving carry-over ray on a Tier-2 secondary replica back to
+                  // `primary_proc[dfid]`, which immediately lands it in `FinishedPhotonPackages`!
+                  RemotePhotonPacket rp;
+                  rp.ToProcessor = grid_ctx[dfid].proc;
+                  rp.pkt.PausedPhoton = FALSE;
+                  rp.pkt.ToLevel = grid_ctx[dfid].level;
+                  rp.pkt.ToGrid = grid_ctx[dfid].grid_num;
+                  rp.pkt.buffer.pack_from(slot);
+                  outgoing_remote.push_back(rp);
+                } else {
+                  slot.GridFlatID = -1;
+                  grid_ctx[dfid].g->FinishedPhotonPackages.append(slot);
                 }
               }
             }
           }
         };
 
-        // Accumulate remote/finished/paused outputs on GPU across inner local wavefront
-        // hops and drain once per MPI hop (flushing early only if an aux queue nears cap).
+        // Accumulate remote/finished outputs on GPU across inner local wavefront hops and keep
+        // paused rays resident in VRAM (`d_paused_q[0..gpu_paused_cnt-1]`) for 2-kernel GPU merge!
         bool aux_initialized = false;
         bool aux_dirty = false;
         std::int32_t accum_rem_cap = 0, accum_fin_cap = 0, accum_pau_cap = 0;
-        std::int32_t accum_rem_cnt = 0, accum_fin_cnt = 0, accum_pau_cnt = 0;
+        std::int32_t accum_rem_cnt = 0, accum_fin_cnt = 0;
 
         auto flush_accumulated_outputs = [&]() {
           if (!aux_dirty) {
             return;
           }
-          std::int32_t tmp_cnt[enzo_rt::kNumCounters] = {0, accum_rem_cnt, accum_fin_cnt,
-                                                         accum_pau_cnt, 0};
+          std::int32_t tmp_cnt[enzo_rt::kNumCounters] = {
+              0, accum_rem_cnt, accum_fin_cnt, gpu_paused_cnt, 0, 0};
           drain_gpu_step_outputs(tmp_cnt);
           accum_rem_cnt = 0;
           accum_fin_cnt = 0;
-          accum_pau_cnt = 0;
           aux_dirty = false;
           reset_aux_counters();
         };
@@ -1688,10 +1903,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
               const bool fin_full =
                   (accum_fin_cap > 0 && static_cast<std::size_t>(accum_fin_cnt) + n_active >
                                             static_cast<std::size_t>(accum_fin_cap));
-              const bool pau_full =
-                  (accum_pau_cap > 0 && static_cast<std::size_t>(accum_pau_cnt) + n_active >
-                                            static_cast<std::size_t>(accum_pau_cap));
-              if (rem_full || fin_full || pau_full) {
+              if (rem_full || fin_full) {
                 if (aux_dirty) {
                   flush_accumulated_outputs();
                 } else {
@@ -1701,6 +1913,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                     kMaxRaysPerLaunch, std::max<std::size_t>(4 * n_active, 1024));
                 ensure_aux_capacities(need_aux, accum_rem_cap, accum_fin_cap, accum_pau_cap);
               } else {
+                accum_pau_cap = ensure_paused_vram_capacity(n_active);
                 reset_hop_counters();
               }
             }
@@ -1710,7 +1923,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                 prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(n_active), cur_cv, d_nxt_q.d_view,
                 static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, accum_rem_cap,
                 d_finished_q.d_view, accum_fin_cap, d_paused_q.d_view, accum_pau_cap, d_counters,
-                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid);
+                d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
 
             ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
             const std::int32_t *h_cnt = h_cnt_pinned;
@@ -1727,13 +1940,51 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             }
             accum_rem_cnt = h_cnt[enzo_rt::kCntRemote];
             accum_fin_cnt = h_cnt[enzo_rt::kCntFinished];
-            accum_pau_cnt = h_cnt[enzo_rt::kCntPaused];
-            if (accum_rem_cnt > 0 || accum_fin_cnt > 0 || accum_pau_cnt > 0) {
+            gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
+            if (accum_rem_cnt > 0 || accum_fin_cnt > 0) {
               aux_dirty = true;
             }
 
             d_cur_q.swap_with(d_nxt_q);
             n_active = static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]);
+
+            // Eager zero-MPI in-VRAM wavefront flush for rank-contained SuperSource subtrees!
+            if (RadiativeTransferSourceClustering && gpu_paused_cnt > 0 && n_active > 0 &&
+                ss_count > 0) {
+              if (accum_rem_cnt > 0 && aux_dirty) {
+                flush_accumulated_outputs();
+              }
+              std::memset(h_ss_hist_pinned, 0,
+                          static_cast<std::size_t>(2 * ss_count) * sizeof(std::int32_t));
+              ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_cur_q.d_view),
+                                                       static_cast<std::int32_t>(n_active),
+                                                       ss_count, d_ss_hist);
+              enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
+                                                       gpu_paused_cnt, ss_count,
+                                                       d_ss_hist + ss_count);
+              ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+              if (enzo::rt::ComputeEagerReadySuperSources(ss_table, h_ss_hist_pinned,
+                                                          h_ss_hist_pinned + ss_count,
+                                                          gpu_ready_sid_mask)) {
+                bool any_untainted_ready = false;
+                for (std::int32_t sid = 0; sid < ss_count; ++sid) {
+                  if (sid_tainted_remote[static_cast<std::size_t>(sid)] != 0) {
+                    gpu_ready_sid_mask[static_cast<std::size_t>(sid)] = 0;
+                  } else if (gpu_ready_sid_mask[static_cast<std::size_t>(sid)] != 0) {
+                    any_untainted_ready = true;
+                  }
+                }
+                if (any_untainted_ready) {
+                  std::int32_t new_n_active = static_cast<std::int32_t>(n_active);
+                  enzo::rt::MergePausedPhotonsDevice(
+                      d_paused_q, gpu_paused_cnt, d_cur_q, static_cast<std::int32_t>(n_active),
+                      new_n_active, ss_table, prm.ss_table, gpu_ready_sid_mask.data());
+                  n_active = static_cast<std::size_t>(new_n_active);
+                }
+              }
+            }
+
             if (n_active > kMaxRaysPerLaunch) {
               flush_accumulated_outputs();
               aux_initialized = false;
@@ -1756,7 +2007,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   prm, d_prm, d_grid_ctx, static_cast<std::int32_t>(chunk), cur_cv, d_nxt_q.d_view,
                   static_cast<std::int32_t>(d_nxt_q.capacity), d_remote_q.d_view, rem_cap,
                   d_finished_q.d_view, fin_cap, d_paused_q.d_view, pau_cap, d_counters,
-                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid);
+                  d_grid_touched, d_kdiss_touched, hi_only_rays, d_need_grid, d_grid_ray_seg);
 
               ctrl_pack.download_slice(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
               const std::int32_t *h_cnt = h_cnt_pinned;
@@ -1770,6 +2021,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   break;
                 }
               }
+              gpu_paused_cnt = h_cnt[enzo_rt::kCntPaused];
               if (h_cnt[enzo_rt::kCntNext] > 0) {
                 d_nxt_q.download_to_host(static_cast<std::size_t>(h_cnt[enzo_rt::kCntNext]),
                                          h_tmp_q);
@@ -1792,87 +2044,145 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         }
       }
 
+      if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
+        enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+      }
+
 #ifdef USE_MPI
       if (use_async_rt_gpu) {
-        auto merge_local_paused_gpu = [&]() -> int {
-          int local_merges = 0;
-          if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
-            const std::size_t npg = grids_with_paused.size();
-            for (std::size_t pgi = 0; pgi < npg; pgi++) {
-              const int fid = grids_with_paused[pgi];
-              paused_grid_seen[fid] = 0;
-              local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
-            }
-            grids_with_paused.clear();
-          }
-          return local_merges;
-        };
-        if (step_async_rt_transport(rt_gpu_session, g_queue_a, outgoing_remote, grids_with_paused,
-                                    any_err, RadiativeTransferSourceClustering != FALSE,
-                                    unpack_gpu_async_pkt, merge_local_paused_gpu,
-                                    gather_local_rays)) {
+        g_queue_a.clear();
+        const bool active_drained = drain_async_rt_active_rays(
+            *rt_gpu_session, outgoing_remote, any_err, unpack_gpu_async_pkt,
+            [&]() { return !g_queue_a.empty() || d_cur_has_vram_rays; });
+        if (!active_drained) {
+          continue;
+        }
+        if (any_err) {
           break;
         }
-        continue;
+      } else {
+        if (NumberOfProcessors > 1) {
+          int global_err = static_cast<int>(any_err);
+          CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
+          any_err = static_cast<std::int32_t>(global_err);
+        }
+        if (any_err)
+          break;
+
+        g_queue_a.clear();
+        if (NumberOfProcessors > 1) {
+          int global_moved = 0;
+          std::vector<int> recv_paused_fids;
+          if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
+                                              recv_paused_fids, global_moved) == FAIL) {
+            ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
+          }
+          for (int fid : recv_paused_fids) {
+            if (paused_grid_seen[fid] == 0) {
+              paused_grid_seen[fid] = 1;
+              grids_with_paused.push_back(fid);
+            }
+          }
+          if (global_moved > 0)
+            continue;
+        }
       }
-      if (NumberOfProcessors > 1) {
-        int global_err = static_cast<int>(any_err);
-        CommunicationAllReduceValues(&global_err, 1, MPI_MAX);
-        any_err = static_cast<std::int32_t>(global_err);
-      }
-#endif
+#else
       if (any_err)
         break;
-
       g_queue_a.clear();
-      if (NumberOfProcessors > 1) {
-        int global_moved = 0;
-        std::vector<int> recv_paused_fids;
-        if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
-                                            recv_paused_fids, global_moved) == FAIL) {
-          ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
-        }
-        for (int fid : recv_paused_fids) {
-          if (paused_grid_seen[fid] == 0) {
-            paused_grid_seen[fid] = 1;
-            grids_with_paused.push_back(fid);
+#endif
+
+      // All active in-flight rays across all ranks have drained; execute global frontier merge
+      // directly in GPU VRAM (`MergePausedPhotonsDevice`) with zero ray D2H/H2D!
+      int local_merges = 0;
+      if (RadiativeTransferSourceClustering) {
+        drain_recv_paused_grids_to_vram();
+        if (ss_count > 0) {
+          std::memset(h_ss_hist_pinned, 0,
+                      static_cast<std::size_t>(ss_count) * sizeof(std::int32_t));
+          if (gpu_paused_cnt > 0) {
+            ctrl_pack.upload_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+            enzo_rt::AccumulateSuperSourceHistDevice(enzo_rt::make_const_view(d_paused_q.d_view),
+                                                     gpu_paused_cnt, ss_count, d_ss_hist);
+            ctrl_pack.download_slice(sl_ss_hist, 0, enzo::target::FieldGroupIndex::kCount);
+          }
+#ifdef USE_MPI
+          if (NumberOfProcessors > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, h_ss_hist_pinned, ss_count, MPI_INT, MPI_SUM,
+                          MPI_COMM_WORLD);
+          }
+#endif
+          if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, h_ss_hist_pinned,
+                                                         gpu_ready_sid_mask) &&
+              gpu_paused_cnt > 0) {
+            std::int32_t merged_vram_cnt = 0;
+            local_merges = enzo::rt::MergePausedPhotonsDevice(
+                d_paused_q, gpu_paused_cnt, d_cur_q, 0, merged_vram_cnt, ss_table, prm.ss_table,
+                gpu_ready_sid_mask.data());
+            if (merged_vram_cnt > 0) {
+              d_cur_has_vram_rays = true;
+              vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
+            }
+          }
+        } else if (gpu_paused_cnt > 0) {
+          std::int32_t merged_vram_cnt = 0;
+          local_merges =
+              enzo::rt::MergePausedPhotonsDevice(d_paused_q, gpu_paused_cnt, d_cur_q, 0,
+                                                 merged_vram_cnt, ss_table, prm.ss_table, nullptr);
+          if (merged_vram_cnt > 0) {
+            d_cur_has_vram_rays = true;
+            vram_cur_count = static_cast<std::size_t>(merged_vram_cnt);
           }
         }
-        if (global_moved > 0)
-          continue;
       }
 
-      int local_merges = 0;
-      if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
-        const std::size_t npg = grids_with_paused.size();
-        for (std::size_t pgi = 0; pgi < npg; pgi++) {
-          const int fid = grids_with_paused[pgi];
-          paused_grid_seen[fid] = 0;
-          local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
-        }
-        grids_with_paused.clear();
-      }
       int global_merges = local_merges;
       if (NumberOfProcessors > 1 && RadiativeTransferSourceClustering) {
         global_merges = CommunicationMaxValue(local_merges);
       }
       if (global_merges > 0) {
-        gather_local_rays(g_queue_a);
+#ifdef USE_MPI
+        if (use_async_rt_gpu) {
+          rt_gpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+        }
+#endif
         continue;
       }
       break;
     }
 
-    // 7. Single coalesced pinned D2H readback of control flags (1 PCIe call)
+    // 7. Single coalesced pinned D2H readback of control flags & scalar ray segments (1 PCIe call)
     ctrl_pack.download_slice(
         enzo::staging::Slice<std::uint8_t>{0, ctrl_pack.total_bytes(), ctrl_pack.total_bytes()}, 0,
         enzo::target::FieldGroupIndex::kCount);
-    const auto *h_gt = ctrl_pack.host_ptr(sl_gt);
-    const auto *h_kt = ctrl_pack.host_ptr(sl_kt);
+    auto *h_gt = ctrl_pack.host_ptr(sl_gt);
+    auto *h_kt = ctrl_pack.host_ptr(sl_kt);
+    const auto *h_rseg = ctrl_pack.host_ptr(sl_rseg);
+
+    for (int fid = 0; fid < total_grids; fid++) {
+      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+        continue;
+      if (grid_ctx[fid].is_secondary_replica) {
+        rt_overlay.NoteSecondaryReplicaTouched(fid, h_gt[fid] != 0, h_kt[fid] != 0,
+                                               static_cast<std::uint64_t>(h_rseg[fid]));
+      } else {
+        grid_ctx[fid].g->SetRTRaySegmentsLastStep(static_cast<std::uint64_t>(h_rseg[fid]));
+      }
+    }
+
+    // Deterministic Tier-2 secondary-replica fan-in (`+=` rates, `|=` d_ifront_mask) onto
+    // `primary_proc[g]` strictly BEFORE `ReduceMorayIfrontMaxDevice`!
+    if (overlay_active && rt_overlay.has_tier2_replicas()) {
+      if (rt_overlay.ReduceTier2ReplicasAfterTransport(Grids, nGrids, /*gpu_transport_used=*/true,
+                                                       h_gt, h_kt, h_dctx.data()) == FAIL) {
+        ENZO_FAIL("Error in ReduceTier2ReplicasAfterTransport (GPU).\n");
+      }
+    }
 
     std::vector<enzo_rt::IfrontReduceSlot> if_slots;
     for (int fid = 0; fid < total_grids; fid++) {
-      if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid)
+      if (!grid_ctx[fid].is_local || grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid)
         continue;
       grid *g = grid_ctx[fid].g;
       if (h_gt[fid] != 0) {
@@ -1936,17 +2246,42 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   // ensure host BaryonField slabs are up-to-date before host transport.
   if (enzo::target::gpu_active()) {
     for (int fid = 0; fid < total_grids; fid++) {
-      if (grid_ctx[fid].is_local && grid_ctx[fid].valid) {
+      if (grid_ctx[fid].is_local && !grid_ctx[fid].is_secondary_replica && grid_ctx[fid].valid) {
         grid_ctx[fid].g->RequireOnHost(enzo::target::kBaryons,
                                        enzo::target::AccessMode::kReadWrite);
       }
     }
   }
 
-  /* Main MPI hop + source-clustering merge loop (tile buffers stay open!) */
+  /* Main MPI hop + O(M) hash source-clustering merge loop on CPU (tile buffers stay open!) */
+  static PhotonPackageSoA g_cpu_paused_q;
+  g_cpu_paused_q.clear();
+  enzo::rt::FlatMergeHashTable cpu_rank_merger;
+  std::vector<std::int32_t> cpu_paused_hist;
+  std::vector<std::int32_t> cpu_active_hist;
+  std::vector<std::uint8_t> cpu_ready_sid_mask;
+
+  auto drain_grid_paused_to_cpu_q = [&]() {
+    for (int fid : grids_with_paused) {
+      paused_grid_seen[fid] = 0;
+      PhotonPackageSoA &gpau = grid_ctx[fid].g->PausedPhotonPackages;
+      const std::size_t np = gpau.size();
+      for (std::size_t i = 0; i < np; ++i) {
+        PhotonRaySlot slot = gpau.load_slot(i);
+        slot.GridFlatID = static_cast<std::int32_t>(fid);
+        g_cpu_paused_q.append(slot);
+      }
+      gpau.clear();
+    }
+    grids_with_paused.clear();
+  };
+
 #ifdef USE_MPI
   const bool use_async_rt_cpu = (NumberOfProcessors > 1) && enzo::mpi::rt_async_mpi_enabled();
-  enzo::mpi::PhotonAsyncSession rt_cpu_session;
+  std::unique_ptr<enzo::mpi::PhotonAsyncSession> rt_cpu_session;
+  if (use_async_rt_cpu) {
+    rt_cpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+  }
   auto unpack_cpu_async_pkt = [&](const GroupPhotonList &gp) {
     enzo::mpi::unpack_remote_photon_packet(gp, Grids, nGrids, MyProcessorNumber,
                                            RadiativeTransferSourceClustering != FALSE,
@@ -2024,7 +2359,13 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                   has_ray = false;
                 } else if (cur_ray.CurrentTime >= TransportEndTime) {
                   if (!RadiativeTransferAdaptiveTimestep) {
-                    thr.finished_out.emplace_back(cur_ray, static_cast<int>(cur_ray.GridFlatID));
+                    const int rfid = static_cast<int>(cur_ray.GridFlatID);
+                    if (rfid >= 0 && rfid < total_grids && grid_ctx[rfid].is_secondary_replica) {
+                      EmitRemotePacket(thr, cur_ray, rfid, grid_ctx[rfid], FALSE, ray_table,
+                                       /*force_primary=*/true);
+                    } else {
+                      thr.finished_out.emplace_back(cur_ray, rfid);
+                    }
                   }
                   has_ray = false;
                 }
@@ -2156,7 +2497,10 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                     const RTGridCtx &ctx = grid_ctx[cur_fid];
                     if (!ctx.is_local) {
                       known_patch_entry = false;
-                      EmitRemotePacket(thr, cur_ray, ctx, FALSE);
+                      if (RadiativeTransferSourceClustering && cur_ray.SuperSourceID >= 0) {
+                        taint_remote_super_source(cur_ray.SuperSourceID);
+                      }
+                      EmitRemotePacket(thr, cur_ray, cur_fid, ctx, FALSE, ray_table);
                       ray_alive = false;
                       break;
                     }
@@ -2166,7 +2510,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       break;
                     }
                     grid *cur_grid = ctx.g;
-                    grid *const *const SubgridMarker = cur_grid->SubgridMarker;
+                    grid *const *const SubgridMarker = ctx.subgrid_marker;
 
                     /* Patch entry: compute initial voxel (gidx) and cell_left without CellLeftEdge */
                     FLOAT r[3], cell_left[3];
@@ -2571,6 +2915,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       if (ctx.ray_segments != NULL) {
                         AddScalarField(ctx.ray_segments, index, Real(1.0), (nthr == 1));
                       }
+                      thr.ray_seg_counts[static_cast<std::size_t>(cur_fid)] += 1ull;
 
                       cur_ray.CurrentTime += cdt;
                       cur_ray.Photons -= static_cast<Real>(dP);
@@ -2592,11 +2937,17 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                           const int dst_fid =
                               (MoveToGrid != NULL) ? MoveToGrid->RTGridFlatID : cur_fid;
                           if (dst_fid >= 0 && dst_fid < total_grids) {
-                            if (grid_ctx[dst_fid].is_local) {
-                              cur_ray.GridFlatID = -1;
+                            // Cross-rank paused rays always route to `primary_proc[dst_fid]`!
+                            if (!grid_ctx[dst_fid].is_secondary_replica &&
+                                grid_ctx[dst_fid].is_local) {
+                              cur_ray.GridFlatID = static_cast<std::int32_t>(dst_fid);
                               thr.paused_out.emplace_back(cur_ray, dst_fid);
                             } else {
-                              EmitRemotePacket(thr, cur_ray, grid_ctx[dst_fid], TRUE);
+                              if (cur_ray.SuperSourceID >= 0) {
+                                taint_remote_super_source(cur_ray.SuperSourceID);
+                              }
+                              EmitRemotePacket(thr, cur_ray, dst_fid, grid_ctx[dst_fid], TRUE,
+                                               ray_table);
                             }
                           }
                         }
@@ -2619,8 +2970,14 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
                       if (cur_ray.CurrentTime >= WalkEndTime) {
                         if (!RadiativeTransferAdaptiveTimestep) {
-                          cur_ray.GridFlatID = -1;
-                          thr.finished_out.emplace_back(cur_ray, cur_fid);
+                          if (ctx.is_secondary_replica) {
+                            // Forward carry-over ray back to `primary_proc[cur_fid]`.
+                            EmitRemotePacket(thr, cur_ray, cur_fid, ctx, FALSE, ray_table,
+                                             /*force_primary=*/true);
+                          } else {
+                            cur_ray.GridFlatID = -1;
+                            thr.finished_out.emplace_back(cur_ray, cur_fid);
+                          }
                         }
                         ray_alive = false;
                         break;
@@ -2679,6 +3036,57 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             std::swap(cur_q, nxt_q);
             n_active = cur_q->size();
             nxt_q->clear();
+
+            // Eager zero-MPI wavefront flush on CPU for rank-contained SuperSource subtrees!
+            if (RadiativeTransferSourceClustering && ss_count > 0) {
+              for (int t = 0; t < nthr; ++t) {
+                for (const RemotePhotonPacket &rp : g_thr_states[t].remote_out) {
+                  if (rp.pkt.buffer.SuperSourceID >= 0) {
+                    taint_remote_super_source(rp.pkt.buffer.SuperSourceID);
+                  }
+                }
+                for (const auto &pr : g_thr_states[t].paused_out) {
+                  PhotonRaySlot slot = pr.first;
+                  slot.GridFlatID = static_cast<std::int32_t>(pr.second);
+                  g_cpu_paused_q.append(slot);
+                }
+                g_thr_states[t].paused_out.clear();
+              }
+              if (!g_cpu_paused_q.empty() && n_active > 0) {
+                cpu_active_hist.assign(static_cast<std::size_t>(ss_count), 0);
+                cpu_paused_hist.assign(static_cast<std::size_t>(ss_count), 0);
+                for (std::size_t i = 0; i < n_active; ++i) {
+                  const std::int32_t sid = cur_q->SuperSourceID[i];
+                  if (sid >= 0 && sid < ss_count) {
+                    cpu_active_hist[static_cast<std::size_t>(sid)] += 1;
+                  }
+                }
+                for (std::size_t i = 0; i < g_cpu_paused_q.size(); ++i) {
+                  const std::int32_t sid = g_cpu_paused_q.SuperSourceID[i];
+                  if (sid >= 0 && sid < ss_count) {
+                    cpu_paused_hist[static_cast<std::size_t>(sid)] += 1;
+                  }
+                }
+                if (enzo::rt::ComputeEagerReadySuperSources(ss_table, cpu_active_hist.data(),
+                                                            cpu_paused_hist.data(),
+                                                            cpu_ready_sid_mask)) {
+                  bool any_untainted_ready = false;
+                  for (std::int32_t sid = 0; sid < ss_count; ++sid) {
+                    if (sid_tainted_remote[static_cast<std::size_t>(sid)] != 0) {
+                      cpu_ready_sid_mask[static_cast<std::size_t>(sid)] = 0;
+                    } else if (cpu_ready_sid_mask[static_cast<std::size_t>(sid)] != 0) {
+                      any_untainted_ready = true;
+                    }
+                  }
+                  if (any_untainted_ready) {
+                    cpu_rank_merger.MergeReadyPausedSoA(g_cpu_paused_q, *cur_q, ss_table,
+                                                        cpu_ready_sid_mask.data());
+                    n_active = cur_q->size();
+                  }
+                }
+              }
+            }
+
             if (n_active > 0) {
               next_cap =
                   std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
@@ -2703,82 +3111,84 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
       if (!ts.paused_out.empty()) {
         for (const auto &pr : ts.paused_out) {
-          const int dst_fid = pr.second;
-          grid_ctx[dst_fid].g->PausedPhotonPackages.append(pr.first);
-          if (paused_grid_seen[dst_fid] == 0) {
-            paused_grid_seen[dst_fid] = 1;
-            grids_with_paused.push_back(dst_fid);
-          }
+          PhotonRaySlot slot = pr.first;
+          slot.GridFlatID = static_cast<std::int32_t>(pr.second);
+          g_cpu_paused_q.append(slot);
         }
         ts.paused_out.clear();
       }
     }
 
+    if (RadiativeTransferSourceClustering && !outgoing_remote.empty()) {
+      enzo::rt::PrecombineOutgoingPausedPackets(outgoing_remote);
+    }
+
 #ifdef USE_MPI
     if (use_async_rt_cpu) {
-      auto merge_local_paused_cpu = [&]() -> int {
-        int local_merges = 0;
-        if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
-          const std::size_t npg = grids_with_paused.size();
-#ifdef _OPENMP
-#pragma omp parallel for if (rt_max_t > 1 && npg > 1) reduction(+ : local_merges) \
-    schedule(dynamic, 1)
-#endif
-          for (std::size_t pgi = 0; pgi < npg; pgi++) {
-            const int fid = grids_with_paused[pgi];
-            paused_grid_seen[fid] = 0;
-            local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
-          }
-          grids_with_paused.clear();
-        }
-        return local_merges;
-      };
-      if (step_async_rt_transport(rt_cpu_session, g_queue_a, outgoing_remote, grids_with_paused,
-                                  any_err, RadiativeTransferSourceClustering != FALSE,
-                                  unpack_cpu_async_pkt, merge_local_paused_cpu,
-                                  gather_local_rays)) {
+      g_queue_a.clear();
+      const bool active_drained =
+          drain_async_rt_active_rays(*rt_cpu_session, outgoing_remote, any_err,
+                                     unpack_cpu_async_pkt, [&]() { return !g_queue_a.empty(); });
+      if (!active_drained) {
+        continue;
+      }
+      if (any_err) {
         break;
       }
-      continue;
-    }
+    } else
 #endif
+    {
+      if (any_err)
+        break;
 
-    if (any_err)
-      break;
-
-    /* Exchange off-rank photons if running with MPI */
-    g_queue_a.clear();
-    if (NumberOfProcessors > 1) {
-      int global_moved = 0;
-      std::vector<int> recv_paused_fids;
-      if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
-                                          recv_paused_fids, global_moved) == FAIL) {
-        ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
-      }
-      for (int fid : recv_paused_fids) {
-        if (paused_grid_seen[fid] == 0) {
-          paused_grid_seen[fid] = 1;
-          grids_with_paused.push_back(fid);
+      /* Exchange off-rank photons if running with MPI */
+      g_queue_a.clear();
+      if (NumberOfProcessors > 1) {
+        int global_moved = 0;
+        std::vector<int> recv_paused_fids;
+        if (CommunicationTransferPhotonsSoA(Grids, nGrids, outgoing_remote, g_queue_a,
+                                            recv_paused_fids, global_moved) == FAIL) {
+          ENZO_FAIL("Error in CommunicationTransferPhotonsSoA.\n");
         }
+        for (int fid : recv_paused_fids) {
+          if (paused_grid_seen[fid] == 0) {
+            paused_grid_seen[fid] = 1;
+            grids_with_paused.push_back(fid);
+          }
+        }
+        if (global_moved > 0)
+          continue;
       }
-      if (global_moved > 0)
-        continue;
     }
 
-    /* All in-flight rays finished this round; merge paused rays if clustering is on */
+    /* All in-flight rays finished across all ranks; flush ready frontier in O(M) hash merge! */
     int local_merges = 0;
-    if (RadiativeTransferSourceClustering && !grids_with_paused.empty()) {
-      const std::size_t npg = grids_with_paused.size();
-#ifdef _OPENMP
-#pragma omp parallel for if (rt_max_t > 1 && npg > 1) reduction(+ : local_merges) \
-    schedule(dynamic, 1)
+    if (RadiativeTransferSourceClustering) {
+      drain_grid_paused_to_cpu_q();
+      if (ss_count > 0) {
+        cpu_paused_hist.assign(static_cast<std::size_t>(ss_count), 0);
+        for (std::size_t i = 0; i < g_cpu_paused_q.size(); ++i) {
+          const std::int32_t sid = g_cpu_paused_q.SuperSourceID[i];
+          if (sid >= 0 && sid < ss_count) {
+            cpu_paused_hist[static_cast<std::size_t>(sid)] += 1;
+          }
+        }
+#ifdef USE_MPI
+        if (NumberOfProcessors > 1) {
+          MPI_Allreduce(MPI_IN_PLACE, cpu_paused_hist.data(), ss_count, MPI_INT, MPI_SUM,
+                        MPI_COMM_WORLD);
+        }
 #endif
-      for (std::size_t pgi = 0; pgi < npg; pgi++) {
-        const int fid = grids_with_paused[pgi];
-        paused_grid_seen[fid] = 0;
-        local_merges += grid_ctx[fid].g->MergePausedPhotonPackages(&ss_table);
+        if (enzo::rt::ComputeFrontierReadySuperSources(ss_table, cpu_paused_hist.data(),
+                                                       cpu_ready_sid_mask) &&
+            !g_cpu_paused_q.empty()) {
+          local_merges = cpu_rank_merger.MergeReadyPausedSoA(g_cpu_paused_q, g_queue_a, ss_table,
+                                                             cpu_ready_sid_mask.data());
+        }
+      } else if (!g_cpu_paused_q.empty()) {
+        local_merges =
+            cpu_rank_merger.MergeReadyPausedSoA(g_cpu_paused_q, g_queue_a, ss_table, nullptr);
       }
-      grids_with_paused.clear();
     }
 
     int global_merges = local_merges;
@@ -2787,7 +3197,11 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
 
     if (global_merges > 0) {
-      gather_local_rays(g_queue_a);
+#ifdef USE_MPI
+      if (use_async_rt_cpu) {
+        rt_cpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+      }
+#endif
       continue;
     }
 
@@ -2799,18 +3213,31 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   std::vector<uint8_t> touched_seen(static_cast<std::size_t>(total_grids), 0);
   std::vector<int> contrib_threads;
   std::vector<ReduceChunk> red_chunks;
+  std::vector<std::uint8_t> sec_ray_touched(static_cast<std::size_t>(total_grids), 0);
+  std::vector<std::uint8_t> sec_kdiss_touched(static_cast<std::size_t>(total_grids), 0);
 
   for (int t = 0; t < rt_max_t; t++) {
     ThrRTState &ts = g_thr_states[t];
     for (int fid : ts.direct_touched_fids) {
-      grid_ctx[fid].g->HasRadiation = TRUE;
-      grid_ctx[fid].g->RTFieldsDirty = TRUE;
+      if (grid_ctx[fid].is_secondary_replica) {
+        sec_ray_touched[fid] = 1;
+      } else {
+        grid_ctx[fid].g->HasRadiation = TRUE;
+        grid_ctx[fid].g->RTFieldsDirty = TRUE;
+      }
     }
     for (int fid : ts.kdiss_touched_fids) {
-      grid_ctx[fid].g->kdissH2IDirty = TRUE;
-      grid_ctx[fid].g->kdissH2ICacheGen = 0;
+      if (grid_ctx[fid].is_secondary_replica) {
+        sec_kdiss_touched[fid] = 1;
+      } else {
+        grid_ctx[fid].g->kdissH2IDirty = TRUE;
+        grid_ctx[fid].g->kdissH2ICacheGen = 0;
+      }
     }
     for (int fid : ts.touched_fids) {
+      if (grid_ctx[fid].is_secondary_replica) {
+        sec_ray_touched[fid] = 1;
+      }
       if (touched_seen[fid] == 0) {
         touched_seen[fid] = 1;
         all_touched_fids.push_back(fid);
@@ -2825,8 +3252,10 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
   const int chunk_cells = 2048;
   for (int fid : all_touched_fids) {
-    grid_ctx[fid].g->HasRadiation = TRUE;
-    grid_ctx[fid].g->RTFieldsDirty = TRUE;
+    if (!grid_ctx[fid].is_secondary_replica) {
+      grid_ctx[fid].g->HasRadiation = TRUE;
+      grid_ctx[fid].g->RTFieldsDirty = TRUE;
+    }
     const int c_begin = static_cast<int>(contrib_threads.size());
     for (int t = 0; t < rt_max_t; t++) {
       if (g_thr_states[t].buf_off[fid] != kRTNoSlot)
@@ -2910,13 +3339,95 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
   }
 
+  /* Record lock-free per-grid scalar ray-segment totals and reduce Tier-2 secondary replicas
+     strictly BEFORE computing MaximumkphIfront / IndexOfMaximumkph! */
+  const bool has_tier2_cpu = overlay_active && rt_overlay.has_tier2_replicas();
+  std::vector<std::uint8_t> cpu_primary_ifront_masks;
+  std::vector<int> cpu_primary_ifront_offsets;
+  if (has_tier2_cpu && track_ifront) {
+    cpu_primary_ifront_offsets.assign(static_cast<std::size_t>(total_grids), -1);
+    std::size_t tot_if = 0;
+    for (int fid = 0; fid < total_grids; ++fid) {
+      if (grid_ctx[fid].is_local && !grid_ctx[fid].is_secondary_replica && grid_ctx[fid].valid &&
+          rt_overlay.ReplicaCount(fid) > 1) {
+        cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)] = static_cast<int>(tot_if);
+        tot_if += static_cast<std::size_t>(grid_ctx[fid].size);
+      }
+    }
+    cpu_primary_ifront_masks.assign(tot_if, 0);
+    for (int t = 0; t < rt_max_t; ++t) {
+      for (int fid : g_thr_states[t].ifront_touched_fids) {
+        const int off = cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)];
+        if (off >= 0) {
+          const std::uint8_t *src_m =
+              g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[fid];
+          std::uint8_t *dst_m = cpu_primary_ifront_masks.data() + off;
+          const int sz = grid_ctx[fid].size;
+          for (int c = 0; c < sz; ++c) {
+            dst_m[c] |= src_m[c];
+          }
+        }
+      }
+    }
+  }
+
+  std::vector<std::uint8_t> sec_ifront_tmp;
+  for (int fid = 0; fid < total_grids; ++fid) {
+    if (!grid_ctx[fid].is_local || !grid_ctx[fid].valid) {
+      continue;
+    }
+    std::uint64_t sum_seg = 0ull;
+    for (int t = 0; t < rt_max_t; ++t) {
+      sum_seg += g_thr_states[t].ray_seg_counts[static_cast<std::size_t>(fid)];
+    }
+    if (grid_ctx[fid].is_secondary_replica) {
+      const std::uint8_t *if_ptr = nullptr;
+      if (track_ifront && sec_ray_touched[fid] != 0) {
+        sec_ifront_tmp.assign(static_cast<std::size_t>(grid_ctx[fid].size), 0);
+        for (int t = 0; t < rt_max_t; ++t) {
+          if (g_thr_states[t].ifront_off[fid] != kRTNoSlot) {
+            const std::uint8_t *src_m =
+                g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[fid];
+            for (int c = 0; c < grid_ctx[fid].size; ++c) {
+              sec_ifront_tmp[static_cast<std::size_t>(c)] |= src_m[c];
+            }
+          }
+        }
+        if_ptr = sec_ifront_tmp.data();
+      }
+      rt_overlay.NoteSecondaryReplicaTouched(fid, sec_ray_touched[fid] != 0,
+                                             sec_kdiss_touched[fid] != 0, sum_seg, if_ptr,
+                                             grid_ctx[fid].size);
+    } else {
+      grid_ctx[fid].g->SetRTRaySegmentsLastStep(sum_seg);
+    }
+  }
+
+  if (has_tier2_cpu) {
+    if (rt_overlay.ReduceTier2ReplicasAfterTransport(
+            Grids, nGrids, /*gpu_transport_used=*/false, nullptr, nullptr, nullptr,
+            track_ifront ? &cpu_primary_ifront_masks : nullptr,
+            track_ifront ? cpu_primary_ifront_offsets.data() : nullptr) == FAIL) {
+      ENZO_FAIL("Error in ReduceTier2ReplicasAfterTransport (CPU).\n");
+    }
+  }
+
   /* Unified post-reduction I-front maximum across all CPU paths (matching GPU) */
   if (track_ifront) {
     std::vector<int> all_ifront_fids;
     std::vector<uint8_t> ifront_seen(static_cast<std::size_t>(total_grids), 0);
     for (int t = 0; t < rt_max_t; t++) {
       for (int fid : g_thr_states[t].ifront_touched_fids) {
-        if (ifront_seen[fid] == 0) {
+        if (!grid_ctx[fid].is_secondary_replica && ifront_seen[fid] == 0) {
+          ifront_seen[fid] = 1;
+          all_ifront_fids.push_back(fid);
+        }
+      }
+    }
+    if (has_tier2_cpu) {
+      for (int fid = 0; fid < total_grids; ++fid) {
+        if (cpu_primary_ifront_offsets[static_cast<std::size_t>(fid)] >= 0 &&
+            grid_ctx[fid].g->RadiationPresent() == TRUE && ifront_seen[fid] == 0) {
           ifront_seen[fid] = 1;
           all_ifront_fids.push_back(fid);
         }
@@ -2945,17 +3456,23 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       for (int ci = 0; ci < nif_chunks; ci++) {
         ReduceChunk &ic = ifront_chunks[ci];
         const Real *dst_kph0 = grid_ctx[ic.fid].kph[0];
+        const int prim_off =
+            has_tier2_cpu ? cpu_primary_ifront_offsets[static_cast<std::size_t>(ic.fid)] : -1;
+        const std::uint8_t *prim_mask =
+            (prim_off >= 0) ? (cpu_primary_ifront_masks.data() + prim_off) : nullptr;
         Real local_max = Real(0.0);
         int local_idx = INT_UNDEFINED;
         for (int c = ic.c0; c < ic.c1; c++) {
-          bool marked = false;
-          for (int k = 0; k < ic.contrib_count; k++) {
-            const int t = ifront_contrib_threads[ic.contrib_begin + k];
-            const uint8_t *imask =
-                g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[ic.fid];
-            if (imask[c] != 0) {
-              marked = true;
-              break;
+          bool marked = (prim_mask != nullptr && prim_mask[c] != 0);
+          if (!marked) {
+            for (int k = 0; k < ic.contrib_count; k++) {
+              const int t = ifront_contrib_threads[ic.contrib_begin + k];
+              const uint8_t *imask =
+                  g_thr_states[t].ifront_arena.data() + g_thr_states[t].ifront_off[ic.fid];
+              if (imask[c] != 0) {
+                marked = true;
+                break;
+              }
             }
           }
           if (marked && dst_kph0[c] > local_max) {
@@ -2984,7 +3501,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
   /* Synchronize per-grid package counts */
   for (int fid = 0; fid < total_grids; fid++) {
-    if (grid_ctx[fid].is_local) {
+    if (grid_ctx[fid].is_local && !grid_ctx[fid].is_secondary_replica) {
       grid *g = grid_ctx[fid].g;
       g->NumberOfPhotonPackages =
           static_cast<int>(g->PhotonPackages.size() + g->FinishedPhotonPackages.size());

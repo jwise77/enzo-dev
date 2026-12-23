@@ -13,6 +13,9 @@ void DeleteSubgridMarker() {
   delete[] SubgridMarker;
   SubgridMarker = NULL;
 };
+void SetSubgridMarkerBorrowed(grid **sm) noexcept {
+  SubgridMarker = sm;
+};
 
 /* Identify radiation pressure fields */
 
@@ -166,6 +169,15 @@ int GetRTGridFlatID(void) const {
 }
 void SetRTGridFlatID(int id) {
   RTGridFlatID = id;
+}
+std::uint64_t GetRTRaySegmentsLastStep(void) const noexcept {
+  return RTRaySegmentsLastStep;
+}
+void SetRTRaySegmentsLastStep(std::uint64_t segs) noexcept {
+  RTRaySegmentsLastStep = segs;
+}
+void AddRTRaySegmentsLastStep(std::uint64_t segs) noexcept {
+  RTRaySegmentsLastStep += segs;
 }
 static int EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids,
                                int local_stack_limit = -1);

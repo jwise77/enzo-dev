@@ -19,6 +19,7 @@ int kdissH2IDirty;
 int kdissH2IActiveNonZero;
 std::uint64_t kdissH2ICacheGen;
 int RTGridFlatID;
+std::uint64_t RTRaySegmentsLastStep;
 
 // For adaptive timestep control while restricting the change in HII
 // to 50%, we record the maximum kph for which a ray passes through

@@ -12,6 +12,7 @@
 #include "global_data.h"
 #include "RadiationSource.h"
 #include "PhotonPackage.h"
+#include "rt/SuperSourceBuilder.h"
 
 /* Find super source leaf in the binary tree, given a photon package.
    Search by position and photon radius. */
@@ -23,6 +24,15 @@
 
 int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
                               std::int32_t &OutLeafID) {
+  auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+  if (SourceClusteringTree != NULL && ss_mgr.valid() &&
+      ss_mgr.OwnsTreePointer(SourceClusteringTree)) {
+    OutLeafID = enzo::rt::SuperSourceManager::FindLeafIDInTable(
+        ss_mgr.current_table(), SourcePosition, Radius, RadiativeTransferPhotonMergeRadius,
+        DomainLeftEdge, DomainRightEdge, RadiativeTransferPeriodicBoundary != FALSE);
+    return SUCCESS;
+  }
+
   int dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real SearchRadius;  // min clustering search radius
@@ -72,6 +82,22 @@ int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT R
 // the input.  Using the new clustering tree.
 
 int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG) {
+  auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+  if (!DEBUG && SourceClusteringTree != NULL && ss_mgr.valid() &&
+      ss_mgr.OwnsTreePointer(SourceClusteringTree)) {
+    const auto &tbl = ss_mgr.current_table();
+    const std::int32_t sid = enzo::rt::SuperSourceManager::FindLeafIDInTable(
+        tbl, pos, FLOAT(0), RadiativeTransferPhotonMergeRadius, DomainLeftEdge, DomainRightEdge,
+        RadiativeTransferPeriodicBoundary != FALSE);
+    if (sid >= 0 && sid < tbl.Count() && static_cast<std::size_t>(sid) < tbl.LeafPtr.size() &&
+        tbl.LeafPtr[static_cast<std::size_t>(sid)] != nullptr) {
+      *result = tbl.LeafPtr[static_cast<std::size_t>(sid)];
+    } else {
+      *result = SourceClusteringTree;
+    }
+    return SUCCESS;
+  }
+
   int dim, dim_search;
   SuperSourceEntry *temp = SourceClusteringTree;
   Real merge_inv = 0.5 / RadiativeTransferPhotonMergeRadius;

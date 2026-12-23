@@ -150,12 +150,12 @@ accuracy is HLLC -> HLL -> LLF.
 ``ReconstructionMethod``: specifies the type of interpolation scheme
 used for the left and right states in the Riemann problem.
 
-0. PLM: **default** (2nd order)
-1. PPM: piecewise parabolic (Colella & Woodward 1984)
-3. WENO3: 3rd-order WENO3-Z (Don & Borges 2013; 3-cell fallback Yamaleev & Carpenter 2009)
-4. WENO5: 5th-order WENO5-Z (Borges et al. 2008)
-5. ZERO: 1st-order piecewise constant
-8. PPM5: 5th-order parabolic reconstruction (Mignone 2014)
+- ``0``: PLM (**default**, 2nd order)
+- ``1``: PPM, piecewise parabolic (Colella & Woodward 1984)
+- ``3``: WENO3, 3rd-order WENO3-Z (Don & Borges 2013; 3-cell fallback Yamaleev & Carpenter 2009)
+- ``4``: WENO5, 5th-order WENO5-Z (Borges et al. 2008)
+- ``5``: ZERO, 1st-order piecewise constant
+- ``8``: PPM5, 5th-order parabolic reconstruction (Mignone 2014)
 
 ``TimeStepping`` selects Forward Euler (``1``), two-stage SSP-RK2
 (``2``, **default**), or two-slab three-stage Shu-Osher SSPRK3
@@ -192,12 +192,12 @@ available
 ``ReconstructionMethod``: specifies the type of interpolation scheme
 used for the left and right states in the Riemann problem.
 
-0. PLM: **default** (2nd order)
-1. PPM: piecewise parabolic (Colella & Woodward 1984)
-3. WENO3: 3rd-order WENO3-Z (Don & Borges 2013; 3-cell fallback Yamaleev & Carpenter 2009)
-4. WENO5: 5th-order WENO5-Z (Borges et al. 2008)
-5. ZERO: 1st-order piecewise constant
-8. PPM5: 5th-order parabolic reconstruction (Mignone 2014)
+- ``0``: PLM (**default**, 2nd order)
+- ``1``: PPM, piecewise parabolic (Colella & Woodward 1984)
+- ``3``: WENO3, 3rd-order WENO3-Z (Don & Borges 2013; 3-cell fallback Yamaleev & Carpenter 2009)
+- ``4``: WENO5, 5th-order WENO5-Z (Borges et al. 2008)
+- ``5``: ZERO, 1st-order piecewise constant
+- ``8``: PPM5, 5th-order parabolic reconstruction (Mignone 2014)
 
 ``TimeStepping`` selects Forward Euler (``1``), two-stage SSP-RK2
 (``2``, **default**), or two-slab three-stage Shu-Osher SSPRK3

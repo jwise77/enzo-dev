@@ -69,7 +69,8 @@ int grid::AddH2DissociationFromTree(void) {
   Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
-  double LConv = (double)TimeUnits / pow(LengthUnits, 3);
+  const double len_u = static_cast<double>(LengthUnits);
+  double LConv = static_cast<double>(TimeUnits) / (len_u * len_u * len_u);
   double LConv_inv = 1.0 / LConv;
 
   /* Find sources in the tree that contribute to the cells */

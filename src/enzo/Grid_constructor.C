@@ -229,6 +229,7 @@ grid::grid() {
   kdissH2IActiveNonZero = TRUE;
   kdissH2ICacheGen = 0;
   RTGridFlatID = -1;
+  RTRaySegmentsLastStep = 0;
   SubgridMarker = NULL;
 
   MaximumkphIfront = 0;

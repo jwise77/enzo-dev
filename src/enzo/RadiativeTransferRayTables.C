@@ -13,6 +13,8 @@
 
 #include "RadiativeTransferRayTables.h"
 #include "macros_and_parameters.h"
+#include "typedefs.h"
+#include "global_data.h"
 #include "RadiationSource.h"
 
 namespace enzo_rt {
@@ -35,14 +37,22 @@ void FillSuperSourceTable(SuperSourceEntry *node, SuperSourceTable &tbl) {
   if (node == nullptr)
     return;
   const std::int32_t id = static_cast<std::int32_t>(node->LeafID);
-  if (id >= 0 && id < static_cast<std::int32_t>(tbl.LeafPtr.size())) {
+  if (id >= 0 && id < static_cast<std::int32_t>(tbl.PosX.size())) {
     tbl.PosX[id] = node->Position[0];
     tbl.PosY[id] = node->Position[1];
     tbl.PosZ[id] = node->Position[2];
     tbl.ClusteringRadius[id] = node->ClusteringRadius;
-    tbl.ParentID[id] = (node->ParentSource != nullptr)
+    tbl.ParentID[id] = (node->ParentSource != nullptr && node->ParentSource->LeafID >= 0)
                            ? static_cast<std::int32_t>(node->ParentSource->LeafID)
                            : -1;
+    tbl.Child0[id] = (node->ChildSource[0] != nullptr && node->ChildSource[0]->LeafID >= 0)
+                         ? static_cast<std::int32_t>(node->ChildSource[0]->LeafID)
+                         : -1;
+    tbl.Child1[id] = (node->ChildSource[1] != nullptr && node->ChildSource[1]->LeafID >= 0)
+                         ? static_cast<std::int32_t>(node->ChildSource[1]->LeafID)
+                         : -1;
+    tbl.LWLuminosity[id] = node->LWLuminosity;
+    tbl.ValidFlag[id] = 1;
     tbl.LeafPtr[id] = node;
   }
   for (int c = 0; c < MAX_LEAF; c++) {
@@ -117,6 +127,11 @@ void SuperSourceTable::Build(SuperSourceEntry *root) {
   PosZ.assign(n, enzo::Coord(0.0));
   ClusteringRadius.assign(n, enzo::Real(0.0));
   ParentID.assign(n, -1);
+  Child0.assign(n, -1);
+  Child1.assign(n, -1);
+  LWLuminosity.assign(n, enzo::Real(0.0));
+  ValidFlag.assign(n, 0);
+  IsRankLocal.assign(n, (NumberOfProcessors <= 1) ? 1 : 0);
   LeafPtr.assign(n, nullptr);
   FillSuperSourceTable(root, *this);
 }

@@ -212,7 +212,6 @@ Communication methods
 	CommunicationCombineGrids.C
 	CommunicationInitialize.C
 	CommunicationLoadBalanceGrids.C
-	CommunicationLoadBalancePhotonGrids.C
 	CommunicationNonblockingRoutines.C
 	CommunicationParallelFFT.C
 	CommunicationPartitionGrid.C
@@ -426,7 +425,6 @@ Adaptive ray tracing
 	RadiativeTransferComputeTimestep.C
 	RadiativeTransferHealpixRoutines.C
 	RadiativeTransferInitialize.C
-	RadiativeTransferLoadBalanceRevert.C
 	RadiativeTransferMoveLocalPhotons.C
 	RadiativeTransferPrepare.C
 	RadiativeTransferReadParameters.C

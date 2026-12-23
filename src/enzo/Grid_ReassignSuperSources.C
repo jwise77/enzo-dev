@@ -14,6 +14,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "rt/SuperSourceBuilder.h"
 
 int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
                               std::int32_t &OutLeafID);
@@ -25,10 +26,26 @@ int grid::ReassignSuperSources(void) {
   if (PhotonPackages.empty())
     return SUCCESS;
 
-  enzo_rt::SuperSourceTable old_tbl;
-  enzo_rt::SuperSourceTable new_tbl;
-  old_tbl.Build(OldSourceClusteringTree);
-  new_tbl.Build(SourceClusteringTree);
+  enzo_rt::SuperSourceTable local_old_tbl;
+  enzo_rt::SuperSourceTable local_new_tbl;
+  auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+  const enzo_rt::SuperSourceTable *old_ptr = nullptr;
+  const enzo_rt::SuperSourceTable *new_ptr = nullptr;
+  if (OldSourceClusteringTree != NULL && ss_mgr.OwnsTreePointer(OldSourceClusteringTree)) {
+    old_ptr = &ss_mgr.previous_table();
+  } else {
+    local_old_tbl.Build(OldSourceClusteringTree);
+    old_ptr = &local_old_tbl;
+  }
+  if (SourceClusteringTree != NULL && ss_mgr.valid() &&
+      ss_mgr.OwnsTreePointer(SourceClusteringTree)) {
+    new_ptr = &ss_mgr.current_table();
+  } else {
+    local_new_tbl.Build(SourceClusteringTree);
+    new_ptr = &local_new_tbl;
+  }
+  const enzo_rt::SuperSourceTable &old_tbl = *old_ptr;
+  const enzo_rt::SuperSourceTable &new_tbl = *new_ptr;
 
   PhotonSoAView v = PhotonPackages.view();
   const std::size_t n = PhotonPackages.size();

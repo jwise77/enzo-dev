@@ -112,13 +112,13 @@ to Fortran make any sense, so the developer is responsible for matching types.
 In Fortran routines, include ``fortran_types.def`` after ``implicit none``
 and declare variables using these specifiers:
 
-==================  ===================
-**Enzo C/C++**      **Enzo F/F90**
-``Real``            ``R_PREC``
-``int``             ``integer(kind=4)``
-``PINT``            ``PINT_PREC``
-``Coord``/``FLOAT`` ``P_PREC``
-==================  ===================
+====================  ===================
+**Enzo C/C++**        **Enzo F/F90**
+``Real``              ``R_PREC``
+``int``               ``integer(kind=4)``
+``PINT``              ``PINT_PREC``
+``Coord``/``FLOAT``   ``P_PREC``
+====================  ===================
 
 In addition, Fortran provides ``logical(kind=4)`` and ``CMPLX_PREC`` matching
 32-bit logicals and ``Real`` complex numbers. Three kind parameters are
