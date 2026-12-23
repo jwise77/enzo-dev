@@ -530,9 +530,24 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
     MPI_Comm_rank(node_comm, &nrank);
     const MPI_Aint loc_bytes = (nrank == 0) ? static_cast<MPI_Aint>(alloc_sz) : 0;
     void *loc_ptr = nullptr;
-    if (MPI_Win_allocate_shared(loc_bytes, static_cast<int>(alignof(double)), MPI_INFO_NULL,
-                                node_comm, &loc_ptr, &win_) == MPI_SUCCESS &&
-        win_ != MPI_WIN_NULL) {
+    // Temporarily switch node_comm to MPI_ERRORS_RETURN so MPI_ERR_RMA_SHARED (e.g., on
+    // non-shared communicators or constrained /dev/shm) triggers the fallback buffer cleanly
+    // instead of invoking Enzo's fatal MPI error handler.
+    MPI_Errhandler prev_eh = MPI_ERRHANDLER_NULL;
+    const bool have_eh = (MPI_Comm_get_errhandler(node_comm, &prev_eh) == MPI_SUCCESS);
+    if (have_eh) {
+      MPI_Comm_set_errhandler(node_comm, MPI_ERRORS_RETURN);
+    }
+    const int win_rc = MPI_Win_allocate_shared(loc_bytes, static_cast<int>(alignof(double)),
+                                               MPI_INFO_NULL, node_comm, &loc_ptr, &win_);
+    if (have_eh) {
+      MPI_Comm_set_errhandler(node_comm, prev_eh);
+      MPI_Errhandler_free(&prev_eh);
+    }
+    int local_ok = (win_rc == MPI_SUCCESS && win_ != MPI_WIN_NULL) ? 1 : 0;
+    int all_ok = local_ok;
+    MPI_Allreduce(&local_ok, &all_ok, 1, MPI_INT, MPI_MIN, node_comm);
+    if (all_ok) {
       MPI_Aint q_sz = 0;
       int disp_unit = 1;
       void *shared_base = nullptr;
@@ -548,6 +563,10 @@ void *NodeSharedArena::EnsureCollective(std::size_t total_bytes
       using_shared_win_ = true;
       bound_comm_ = node_comm;
       return base_ptr_;
+    }
+    if (win_ != MPI_WIN_NULL) {
+      MPI_Win_free(&win_);
+      win_ = MPI_WIN_NULL;
     }
   }
 #endif
@@ -1631,7 +1650,8 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
       max_node_bytes = static_cast<std::size_t>(glb_b);
     }
     if (max_node_bytes > 0) {
-      cpu_node_arena_.EnsureCollective(max_node_bytes, mpi_topo.node_comm());
+      MPI_Comm shm_comm = mpi_topo.node_comm_is_shared() ? mpi_topo.node_comm() : MPI_COMM_NULL;
+      cpu_node_arena_.EnsureCollective(max_node_bytes, shm_comm);
     }
     if (NumberOfProcessors > 1) {
       int loc_shm_ok = (mpi_topo.node_size() > 1 && max_node_bytes > 0 &&

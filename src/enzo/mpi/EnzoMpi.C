@@ -164,6 +164,9 @@ void Topology::initialize() {
       node_comm_ == MPI_COMM_NULL) {
     // Fallback to a singleton communicator if shared-memory split fails.
     MPI_Comm_split(world_, world_rank_, 0, &node_comm_);
+    node_comm_is_shared_ = false;
+  } else {
+    node_comm_is_shared_ = true;
   }
   MPI_Comm_rank(node_comm_, &node_rank_);
   MPI_Comm_size(node_comm_, &node_size_);
@@ -204,6 +207,7 @@ void Topology::initialize() {
       if (any_shared_host != 0) {
         MPI_Comm_free(&node_comm_);
         MPI_Comm_split(world_, host_color, world_rank_, &node_comm_);
+        node_comm_is_shared_ = false;
         MPI_Comm_rank(node_comm_, &node_rank_);
         MPI_Comm_size(node_comm_, &node_size_);
       }
@@ -256,6 +260,7 @@ void Topology::finalize() noexcept {
   }
   node_leader_comm_ = MPI_COMM_NULL;
   node_comm_ = MPI_COMM_NULL;
+  node_comm_is_shared_ = false;
 #endif
   node_global_ranks_.clear();
   initialized_ = false;

@@ -75,6 +75,7 @@ class Topology {
   int node_size() const noexcept { return node_size_; }
   int num_nodes() const noexcept { return num_nodes_; }
   int node_id() const noexcept { return node_id_; }
+  bool node_comm_is_shared() const noexcept { return node_comm_is_shared_; }
   const std::vector<int> &node_global_ranks() const noexcept { return node_global_ranks_; }
 
 #ifdef USE_MPI
@@ -87,6 +88,7 @@ class Topology {
   Topology() = default;
 
   bool initialized_ = false;
+  bool node_comm_is_shared_ = false;
   int world_rank_ = 0;
   int world_size_ = 1;
   int node_rank_ = 0;
