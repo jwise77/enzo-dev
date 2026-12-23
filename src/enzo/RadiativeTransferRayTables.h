@@ -595,8 +595,8 @@ class SuperSourceTable {
     PosZ.clear();
     ClusteringRadius.clear();
     ParentID.clear();
-    Child0.clear();
-    Child1.clear();
+    FirstChild.clear();
+    NextSibling.clear();
     LWLuminosity.clear();
     ValidFlag.clear();
     IsRankLocal.clear();
@@ -622,8 +622,8 @@ class SuperSourceTable {
   std::vector<enzo::Coord> PosZ;
   std::vector<enzo::Real> ClusteringRadius;
   std::vector<std::int32_t> ParentID;
-  std::vector<std::int32_t> Child0;
-  std::vector<std::int32_t> Child1;
+  std::vector<std::int32_t> FirstChild;
+  std::vector<std::int32_t> NextSibling;
   std::vector<enzo::Real> LWLuminosity;
   std::vector<std::uint8_t> ValidFlag;
   std::vector<std::uint8_t> IsRankLocal;

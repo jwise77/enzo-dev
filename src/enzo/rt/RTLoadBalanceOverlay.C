@@ -221,6 +221,9 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
     push_acc(RadPressure1);
     push_acc(RadPressure2);
   }
+  if (RadiativeTransferOutputRaySegments) {
+    push_acc(RaySegments);
+  }
 #endif
 }
 
@@ -838,7 +841,18 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                      ? std::max(Real(1.5) * em.host_dx, Real(0))
                      : Real(1.0e30);
     sp.host_grid = em.host_flat_id;
-    sp.cluster_id = RadiativeTransferSourceClustering ? 0 : -1;
+    if (RadiativeTransferSourceClustering != FALSE) {
+      constexpr int kPriorClusterDim = 32;
+      int mc[3] = {0, 0, 0};
+      for (int d = 0; d < 3; ++d) {
+        const double w = static_cast<double>(DomainRightEdge[d] - DomainLeftEdge[d]);
+        const double u = (w > 0.0) ? (static_cast<double>(em.pos[d] - DomainLeftEdge[d]) / w) : 0.0;
+        mc[d] = std::clamp(static_cast<int>(u * kPriorClusterDim), 0, kPriorClusterDim - 1);
+      }
+      sp.cluster_id = (mc[2] * kPriorClusterDim + mc[1]) * kPriorClusterDim + mc[0];
+    } else {
+      sp.cluster_id = -1;
+    }
     loc_priors.push_back(sp);
   }
 
@@ -1146,9 +1160,32 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     cfg.expected_substeps = 1;
   }
 
-  ComputeATPHRLoadBalancePlan(
-      plan_inputs.data(), total_grids_, flux_edges.empty() ? nullptr : flux_edges.data(),
-      static_cast<int>(flux_edges.size()), topo, comm_model, nullptr, nullptr, cfg, plan_);
+  // Compute deterministic parked home-rank and home-node memory baselines across all ranks so
+  // Stage-1 memory caps and Stage-2 `0.90 * vcap` GPU VRAM headroom include parked home slabs!
+  const int nranks_topo = std::max(1, topo.num_ranks);
+  const int nnodes_topo = std::max(1, topo.num_nodes);
+  std::vector<double> base_rank_mem(static_cast<std::size_t>(nranks_topo), 0.0);
+  std::vector<double> base_node_mem(static_cast<std::size_t>(nnodes_topo), 0.0);
+  for (int fid = 0; fid < total_grids_; ++fid) {
+    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
+    get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(fid)], dims, sidx, eidx, adims, gsz,
+                       act);
+    const double pad_real_b =
+        static_cast<double>(grid::ComputePaddedFieldStride(gsz)) * sizeof(Real);
+    const double home_bytes = static_cast<double>(std::max(0, canonical_nbf_)) * pad_real_b +
+                              static_cast<double>(gsz) * sizeof(grid *);
+    const int hp = std::clamp(home_procs_[static_cast<std::size_t>(fid)], 0, nranks_topo - 1);
+    base_rank_mem[static_cast<std::size_t>(hp)] += home_bytes;
+    const int hn = (hp < static_cast<int>(topo.ranks.size()))
+                       ? std::clamp(topo.ranks[hp].node_id, 0, nnodes_topo - 1)
+                       : 0;
+    base_node_mem[static_cast<std::size_t>(hn)] += home_bytes;
+  }
+
+  ComputeATPHRLoadBalancePlan(plan_inputs.data(), total_grids_,
+                              flux_edges.empty() ? nullptr : flux_edges.data(),
+                              static_cast<int>(flux_edges.size()), topo, comm_model,
+                              base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
 
   if (!plan_.active) {
     out_local_emitters = std::move(home_emitters);
@@ -1222,6 +1259,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
 #ifdef USE_MPI
   std::map<int, std::vector<std::uint8_t>> peer_sends;
   const bool carry_photons = (RadiativeTransferAdaptiveTimestep == FALSE);
+  std::vector<std::int32_t> sm_flat;
+  std::vector<enzo::Real> tight_tmp;
 
   for (int fid = 0; fid < total_grids_; ++fid) {
     const int hp = home_procs_[static_cast<std::size_t>(fid)];
@@ -1269,7 +1308,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     }
 
     // SubgridMarker -> int32 FlatIDs
-    std::vector<std::int32_t> sm_flat(static_cast<std::size_t>(gsz), -1);
+    sm_flat.assign(static_cast<std::size_t>(gsz), -1);
     if (g->SubgridMarker != nullptr) {
       for (int c = 0; c < gsz; ++c) {
         if (g->SubgridMarker[c] != nullptr) {
@@ -1281,7 +1320,7 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     append_array_bytes(buf, sm_flat.data(), sm_flat.size());
 
     // Interior `nx * ny * nz` cells of wire-transferred input fields
-    std::vector<enzo::Real> tight_tmp(static_cast<std::size_t>(act));
+    tight_tmp.resize(static_cast<std::size_t>(act));
     for (std::size_t w = 0; w < sel.wire_setup_orig_slots.size(); ++w) {
       const int orig_slot = sel.wire_setup_orig_slots[w];
       pack_interior_3d(g->AccessBaryonField(orig_slot), dims, sidx, adims, tight_tmp.data());
@@ -1330,6 +1369,9 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
           st.flat_id = fid;
           st.home_proc = home_procs_[static_cast<std::size_t>(fid)];
           st.orig_nbf = g->ReturnNumberOfBaryonFields();
+          st.orig_time = g->ReturnTime();
+          st.orig_old_time = g->OldTime;
+          st.orig_dt = g->ReturnTimeStep();
           int proxy_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
           g->ReturnFieldType(proxy_ft);
           for (int f = 0; f < st.orig_nbf; ++f) {
@@ -1349,9 +1391,11 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
           int dims[3], sidx[3], eidx[3], adims[3], check_gsz = 1, check_act = 1;
           get_grid_3d_layout(g, dims, sidx, eidx, adims, check_gsz, check_act);
 
-          // Switch processor ownership and synchronize time / dtFixed before slab allocation on `g`.
+          // Switch processor ownership and synchronize Time, OldTime, and dtFixed before slab
+          // allocation on `g` so `ComputePressure` never hits a stale `OldTime != Time`!
           g->SetProcessorNumber(MyProcessorNumber);
           g->SetTime(home_time);
+          g->OldTime = home_time;
           g->SetTimeStep(home_dt);
 
           // Reserve `compact_nbf + 3` slots for Compton / H2Shield / H2II temporary temp fields!
@@ -1380,8 +1424,13 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
           }
 
           // Unpack interior `nx * ny * nz` input fields into ghost-padded `BaryonField[cs]`.
+          // Seed `Density` ghost zones with `tiny_number` so full-volume `[0..gsz)` thermal-energy
+          // loops (e.g. `GrackleWrapperCoupledBatch` MHD `0.5 * B^2 / rho`) never divide `0 / 0`!
           for (int w = 0; w < n_wire; ++w) {
             const int cs = sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
+            if (g->FieldType[cs] == Density) {
+              std::fill_n(g->BaryonField[cs], gsz, static_cast<enzo::Real>(tiny_number));
+            }
             const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + cur);
             cur += static_cast<std::size_t>(act) * sizeof(enzo::Real);
             unpack_interior_3d(fsrc, dims, sidx, adims, g->BaryonField[cs]);
@@ -1472,10 +1521,12 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
     get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
 
+    std::size_t meta_off = 0;
     std::size_t sm_off = 0;
     std::array<std::size_t, 12> abs_offs{};
     if (!gpu_on && any_on_my_node) {
-      sm_off = enzo::staging::align128(node_shm_bytes);
+      meta_off = enzo::staging::align128(node_shm_bytes);
+      sm_off = enzo::staging::align128(meta_off + 128u);
       node_shm_bytes =
           enzo::staging::align128(sm_off + static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
       // Reserve extra optional temp absorber slots (+2 for temp_h2_shield & temp_compton)
@@ -1501,6 +1552,7 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
         sec.active_dims[d] = adims[d];
       }
       sec.active_cells = act;
+      sec.shm_meta_offset = meta_off;
       sec.shm_sm_offset = sm_off;
       sec.n_abs_fields = n_abs;
       sec.abs_field_types = abs_ft;
@@ -1539,7 +1591,9 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
   }
 
   // Collectively ensure the node-shared `MPI_Win_allocate_shared` arena across all ranks on
-  // `mpi_topo.node_comm()` when running on CPU!
+  // `mpi_topo.node_comm()` when running on CPU, and verify global shared-window health so any
+  // private-heap fallback on a node automatically falls back to per-rank absorber delivery!
+  all_nodes_shared_win_ok_ = true;
   if (!gpu_on) {
     std::size_t max_node_bytes = node_shm_bytes;
 #ifdef USE_MPI
@@ -1552,11 +1606,29 @@ int RTLoadBalanceOverlay::PrepareTier2Structures() {
     if (max_node_bytes > 0) {
       cpu_node_arena_.EnsureCollective(max_node_bytes, mpi_topo.node_comm());
     }
+    if (NumberOfProcessors > 1) {
+      int loc_shm_ok = (mpi_topo.node_size() > 1 && max_node_bytes > 0 &&
+                        !cpu_node_arena_.using_mpi_shared_win())
+                           ? 0
+                           : 1;
+      int glb_shm_ok = loc_shm_ok;
+      MPI_Allreduce(&loc_shm_ok, &glb_shm_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      all_nodes_shared_win_ok_ = (glb_shm_ok != 0);
+    }
 #else
     if (max_node_bytes > 0) {
       cpu_node_arena_.EnsureCollective(max_node_bytes);
     }
 #endif
+    if (!all_nodes_shared_win_ok_) {
+      for (auto &kv : tier2_sec_states_) {
+        Tier2SecondaryState &sec = kv.second;
+        sec.host_sm_ids_fallback.assign(static_cast<std::size_t>(sec.grid_size), -1);
+        sec.host_abs_fallback.assign(static_cast<std::size_t>(sec.n_abs_fields + 2) *
+                                         static_cast<std::size_t>(sec.grid_size),
+                                     enzo::Real(0));
+      }
+    }
   }
 #endif  // TRANSFER
   return SUCCESS;
@@ -1674,6 +1746,8 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     Tier2SecondaryState &sec = kv.second;
     sec.ray_touched = false;
     sec.kdiss_touched = false;
+    sec.has_temp_h2_shield = false;
+    sec.has_temp_compton = false;
     sec.ray_segments = 0;
     if (gpu_on) {
       const std::size_t acc_off = static_cast<std::size_t>(sec.n_abs_fields + 2) *
@@ -1698,13 +1772,15 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   const auto &hw_topo = enzo::topo::DiscoverHardwareTopology();
   const bool need_sm = !sm_broadcast_done_;
   const bool dev_temp = MorayCanComputeTempOnDevice();
-  const bool send_temp_h2 =
-      ((RadiativeTransferH2ShieldType == 1 || ProblemType == 50) && !dev_temp);
-  const bool send_temp_comp = (RadiationXRayComptonHeating && !dev_temp);
+  const bool want_temp_h2 = (RadiativeTransferH2ShieldType == 1);
+  const bool want_temp_comp = (RadiationXRayComptonHeating != FALSE);
+  const bool use_cpu_shm = (!gpu_on && all_nodes_shared_win_ok_);
 
-  // Helper writing packed absorber payload directly into `cpu_node_arena_` on CPU or into a local
+  // Helper writing packed absorber payload directly into `cpu_node_arena_` on CPU shared memory,
+  // into `host_abs_fallback` when CPU shared memory fell back to private heap, or into a local
   // secondary replica's GPU `d_slab` on GPU.
-  auto unpack_absorber_payload_on_node = [&](int fid, std::size_t shm_sm_off,
+  auto unpack_absorber_payload_on_node = [&](int fid, std::size_t shm_meta_off,
+                                             std::size_t shm_sm_off,
                                              const std::array<std::size_t, 12> &shm_abs_offs,
                                              int n_abs_f, std::uint8_t extra_temp_mask,
                                              const std::int32_t *sm_data,
@@ -1713,11 +1789,12 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
     get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
 
-    if (!gpu_on) {
+    if (use_cpu_shm) {
       char *shm_base = static_cast<char *>(cpu_node_arena_.base_ptr());
       if (shm_base == nullptr) {
         return;
       }
+      shm_base[shm_meta_off] = static_cast<char>(extra_temp_mask);
       if (need_sm && sm_data != nullptr) {
         std::memcpy(shm_base + shm_sm_off, sm_data,
                     static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
@@ -1743,12 +1820,47 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         std::memset(dst, 0, static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
         unpack_interior_3d(tight_abs_fields + f_cursor, dims, sidx, adims, dst);
       }
+    } else if (!gpu_on) {
+      auto it = tier2_sec_states_.find(fid);
+      if (it == tier2_sec_states_.end()) {
+        return;
+      }
+      Tier2SecondaryState &sec = it->second;
+      sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
+      sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
+      if (need_sm && sm_data != nullptr &&
+          sec.host_sm_ids_fallback.size() >= static_cast<std::size_t>(gsz)) {
+        std::memcpy(sec.host_sm_ids_fallback.data(), sm_data,
+                    static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
+      }
+      std::size_t f_cursor = 0;
+      const std::size_t ugsz = static_cast<std::size_t>(gsz);
+      for (int a = 0; a < n_abs_f; ++a) {
+        enzo::Real *dst = sec.host_abs_fallback.data() + static_cast<std::size_t>(a) * ugsz;
+        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+        unpack_interior_3d(tight_abs_fields + f_cursor, dims, sidx, adims, dst);
+        f_cursor += static_cast<std::size_t>(act);
+      }
+      if ((extra_temp_mask & 1u) != 0u) {
+        enzo::Real *dst = sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f) * ugsz;
+        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+        unpack_interior_3d(tight_abs_fields + f_cursor, dims, sidx, adims, dst);
+        f_cursor += static_cast<std::size_t>(act);
+      }
+      if ((extra_temp_mask & 2u) != 0u) {
+        enzo::Real *dst =
+            sec.host_abs_fallback.data() + static_cast<std::size_t>(n_abs_f + 1) * ugsz;
+        std::memset(dst, 0, ugsz * sizeof(enzo::Real));
+        unpack_interior_3d(tight_abs_fields + f_cursor, dims, sidx, adims, dst);
+      }
     } else {
       auto it = tier2_sec_states_.find(fid);
       if (it == tier2_sec_states_.end()) {
         return;
       }
       Tier2SecondaryState &sec = it->second;
+      sec.has_temp_h2_shield = ((extra_temp_mask & 1u) != 0u);
+      sec.has_temp_compton = ((extra_temp_mask & 2u) != 0u);
       if (need_sm && sm_data != nullptr && sec.d_subgrid_marker != nullptr) {
         enzo::device_pool::memcpy_h2d(sec.d_subgrid_marker, sm_data,
                                       static_cast<std::size_t>(gsz) * sizeof(std::int32_t), 0,
@@ -1786,18 +1898,34 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   };
 
-  // Precompute deterministic node-shared offsets on every rank for CPU mode so even `primary_proc`
-  // (slot 0!) can unpack directly into its own node's `cpu_node_arena_` with 0 intra-node MPI!
+  // Precompute deterministic node-shared offsets and node-representative secondary ranks on every
+  // rank so hierarchical 1-message-per-remote-node broadcast works identically on CPU and GPU!
   const int my_node = (MyProcessorNumber < static_cast<int>(hw_topo.ranks.size()))
                           ? hw_topo.ranks[MyProcessorNumber].node_id
                           : mpi_topo.node_id();
   struct LocalNodeGroupLayout {
+    std::size_t meta_off = 0;
     std::size_t sm_off = 0;
     std::array<std::size_t, 12> abs_offs{};
     bool has_sec_on_my_node = false;
     int rep_rank_on_my_node = -1;
+    std::vector<int> local_node_sec_comm_ranks;
   };
   std::vector<LocalNodeGroupLayout> my_node_layouts(plan_.replica_groups.size());
+  std::vector<int> world_to_node_rank;
+  if (!use_cpu_shm && mpi_topo.num_nodes() > 1 && mpi_topo.node_size() > 1 &&
+      mpi_topo.node_comm() != MPI_COMM_NULL) {
+    world_to_node_rank.assign(static_cast<std::size_t>(NumberOfProcessors), -1);
+    std::vector<int> node_world_ranks(static_cast<std::size_t>(mpi_topo.node_size()), -1);
+    const int my_wr = MyProcessorNumber;
+    MPI_Allgather(&my_wr, 1, MPI_INT, node_world_ranks.data(), 1, MPI_INT, mpi_topo.node_comm());
+    for (int nr = 0; nr < mpi_topo.node_size(); ++nr) {
+      const int wr = node_world_ranks[static_cast<std::size_t>(nr)];
+      if (wr >= 0 && wr < NumberOfProcessors) {
+        world_to_node_rank[static_cast<std::size_t>(wr)] = nr;
+      }
+    }
+  }
   {
     std::array<int, 12> abs_ft{}, acc_ft{};
     int n_abs = 0, n_acc = 0;
@@ -1814,6 +1942,10 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
           lay.has_sec_on_my_node = true;
           if (lay.rep_rank_on_my_node < 0) {
             lay.rep_rank_on_my_node = r;
+          } else if (!world_to_node_rank.empty() && r >= 0 && r < NumberOfProcessors &&
+                     world_to_node_rank[static_cast<std::size_t>(r)] >= 0) {
+            lay.local_node_sec_comm_ranks.push_back(
+                world_to_node_rank[static_cast<std::size_t>(r)]);
           }
         }
       }
@@ -1821,7 +1953,8 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
         int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
         get_grid_3d_layout(flat_grids_[static_cast<std::size_t>(grp.grid_flat_id)], dims, sidx,
                            eidx, adims, gsz, act);
-        lay.sm_off = enzo::staging::align128(cur_shm);
+        lay.meta_off = enzo::staging::align128(cur_shm);
+        lay.sm_off = enzo::staging::align128(lay.meta_off + 128u);
         cur_shm = enzo::staging::align128(lay.sm_off +
                                           static_cast<std::size_t>(gsz) * sizeof(std::int32_t));
         for (int a = 0; a < n_abs + 2 && a < 12; ++a) {
@@ -1834,6 +1967,11 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
   }
 
   std::map<int, std::vector<std::uint8_t>> peer_sends;
+  std::vector<std::int32_t> sm_flat;
+  std::vector<enzo::Real> tight_abs;
+  std::vector<enzo::Real> temp_scratch;
+  std::vector<int> abs_slots;
+
   for (std::size_t gi = 0; gi < plan_.replica_groups.size(); ++gi) {
     const RTReplicaGroupPlan &grp = plan_.replica_groups[gi];
     if (grp.num_replicas <= 1 || grp.replica_ranks[0] != MyProcessorNumber) {
@@ -1849,24 +1987,47 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     int n_abs = 0, n_acc = 0;
     select_tier2_fields(ft, nbf, abs_ft, n_abs, acc_ft, n_acc);
 
-    std::vector<int> abs_slots;
+    abs_slots.clear();
     abs_slots.reserve(static_cast<std::size_t>(n_abs + 2));
     for (int a = 0; a < n_abs; ++a) {
       abs_slots.push_back(FindField(abs_ft[static_cast<std::size_t>(a)], ft, nbf));
     }
+
+    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
+    get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
+
     std::uint8_t extra_temp_mask = 0;
-    int slot_h2sh = -1;
-    int slot_comp = -1;
-    if (send_temp_h2) {
-      slot_h2sh = g->GetTemperatureFieldNumberForH2Shield();
-      if (slot_h2sh >= 0 && g->BaryonField[slot_h2sh] != nullptr) {
-        extra_temp_mask |= 1u;
+    const enzo::Real *src_temp_h2 = nullptr;
+    const enzo::Real *src_temp_comp = nullptr;
+    if (!dev_temp) {
+      if (want_temp_h2) {
+        const int slot_h2sh = g->GetTemperatureFieldNumberForH2Shield();
+        if (slot_h2sh >= 0 && g->BaryonField[slot_h2sh] != nullptr) {
+          src_temp_h2 = g->BaryonField[slot_h2sh];
+          extra_temp_mask |= 1u;
+        }
       }
-    }
-    if (send_temp_comp) {
-      slot_comp = g->GetTemperatureFieldNumberForComptonHeating();
-      if (slot_comp >= 0 && g->BaryonField[slot_comp] != nullptr) {
-        extra_temp_mask |= 2u;
+      if (want_temp_comp) {
+        const int slot_comp = g->GetTemperatureFieldNumberForComptonHeating();
+        if (slot_comp >= 0 && g->BaryonField[slot_comp] != nullptr) {
+          src_temp_comp = g->BaryonField[slot_comp];
+          extra_temp_mask |= 2u;
+        }
+      }
+    } else if (want_temp_h2 || want_temp_comp) {
+      // When `MorayCanComputeTempOnDevice() == true`, `EvolvePhotons` skipped bulk host temp-field
+      // initialization; synthesize physical temperature once for this Tier-2 replicated super-grid
+      // so GPU secondary replicas never read zero-filled (`T = 0 K`) temperature slots!
+      temp_scratch.assign(static_cast<std::size_t>(gsz), enzo::Real(0));
+      if (g->ComputeTemperatureField(temp_scratch.data()) == SUCCESS) {
+        if (want_temp_h2) {
+          src_temp_h2 = temp_scratch.data();
+          extra_temp_mask |= 1u;
+        }
+        if (want_temp_comp) {
+          src_temp_comp = temp_scratch.data();
+          extra_temp_mask |= 2u;
+        }
       }
     }
 
@@ -1874,10 +2035,6 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       g->StageBaryonSubsetToHost(abs_slots.data(), static_cast<int>(abs_slots.size()));
     }
 
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
-
-    std::vector<std::int32_t> sm_flat;
     if (need_sm) {
       sm_flat.assign(static_cast<std::size_t>(gsz), -1);
       if (g->SubgridMarker != nullptr) {
@@ -1891,8 +2048,8 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
 
     const int n_extra = ((extra_temp_mask & 1u) ? 1 : 0) + ((extra_temp_mask & 2u) ? 1 : 0);
-    std::vector<enzo::Real> tight_abs(static_cast<std::size_t>(n_abs + n_extra) *
-                                      static_cast<std::size_t>(act));
+    tight_abs.assign(static_cast<std::size_t>(n_abs + n_extra) * static_cast<std::size_t>(act),
+                     enzo::Real(0));
     std::size_t cursor = 0;
     for (int a = 0; a < n_abs; ++a) {
       const int sl = abs_slots[static_cast<std::size_t>(a)];
@@ -1901,32 +2058,41 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
       }
       cursor += static_cast<std::size_t>(act);
     }
-    if ((extra_temp_mask & 1u) != 0u) {
-      pack_interior_3d(g->BaryonField[slot_h2sh], dims, sidx, adims, tight_abs.data() + cursor);
+    if ((extra_temp_mask & 1u) != 0u && src_temp_h2 != nullptr) {
+      pack_interior_3d(src_temp_h2, dims, sidx, adims, tight_abs.data() + cursor);
       cursor += static_cast<std::size_t>(act);
     }
-    if ((extra_temp_mask & 2u) != 0u) {
-      pack_interior_3d(g->BaryonField[slot_comp], dims, sidx, adims, tight_abs.data() + cursor);
+    if ((extra_temp_mask & 2u) != 0u && src_temp_comp != nullptr) {
+      pack_interior_3d(src_temp_comp, dims, sidx, adims, tight_abs.data() + cursor);
     }
 
-    // CPU zero-copy fast path for same-node secondary replicas: `primary_proc` writes directly into
-    // `my_node`'s shared-memory window (0 intra-node MPI messages!) and sends ONLY 1 message per
-    // remote participating node! On GPU, send to each secondary replica rank.
+    // Two-level hierarchical broadcast:
+    //   - CPU shared-memory (`use_cpu_shm`): `primary_proc` writes directly into `my_node`'s
+    //     shared-memory window (0 intra-node MPI!) and sends 1 message per remote node.
+    //   - GPU / CPU fallback (`!use_cpu_shm`): `primary_proc` sends directly to intra-node
+    //     secondary replicas on `my_node`, and sends ONLY 1 inter-node message per remote node
+    //     (which that remote node's representative fans out over intra-node `node_comm`!).
     std::unordered_set<int> sent_remote_nodes;
-    if (!gpu_on && my_node_layouts[gi].has_sec_on_my_node) {
-      unpack_absorber_payload_on_node(fid, my_node_layouts[gi].sm_off, my_node_layouts[gi].abs_offs,
-                                      n_abs, extra_temp_mask, need_sm ? sm_flat.data() : nullptr,
-                                      tight_abs.data());
+    if (use_cpu_shm && my_node_layouts[gi].has_sec_on_my_node) {
+      unpack_absorber_payload_on_node(fid, my_node_layouts[gi].meta_off, my_node_layouts[gi].sm_off,
+                                      my_node_layouts[gi].abs_offs, n_abs, extra_temp_mask,
+                                      need_sm ? sm_flat.data() : nullptr, tight_abs.data());
       sent_remote_nodes.insert(my_node);
     }
 
+    const bool use_remote_node_leaders =
+        use_cpu_shm || (!world_to_node_rank.empty() && mpi_topo.num_nodes() > 1);
     for (int s = 1; s < grp.num_replicas; ++s) {
       const int dst = grp.replica_ranks[static_cast<std::size_t>(s)];
-      if (!gpu_on) {
-        const int dst_node =
-            (dst < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[dst].node_id : dst;
+      const int dst_node =
+          (dst < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[dst].node_id : dst;
+      if (use_cpu_shm) {
         if (!sent_remote_nodes.insert(dst_node).second) {
-          continue;  // Already sent to this physical node's representative rank!
+          continue;
+        }
+      } else if (use_remote_node_leaders && dst_node != my_node) {
+        if (!sent_remote_nodes.insert(dst_node).second) {
+          continue;
         }
       }
       std::vector<std::uint8_t> &buf = peer_sends[dst];
@@ -1944,39 +2110,76 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
     }
   }
 
+  std::map<int, std::vector<std::uint8_t>> intra_node_forwards;
+  auto process_absorber_packet = [&](const std::uint8_t *data, std::size_t len,
+                                     bool allow_intra_forward) {
+    std::size_t cur = 0;
+    while (cur + 5 * sizeof(std::int32_t) + 2 <= len) {
+      const std::size_t pkt_begin = cur;
+      const int gi = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      const int fid = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      const int n_abs = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      const std::uint8_t extra_mask = read_pod_bytes<std::uint8_t>(data, cur, len);
+      const std::uint8_t has_sm = read_pod_bytes<std::uint8_t>(data, cur, len);
+      const int gsz = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      const int act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+
+      const std::int32_t *sm_ptr = nullptr;
+      if (has_sm != 0) {
+        sm_ptr = reinterpret_cast<const std::int32_t *>(data + cur);
+        cur += static_cast<std::size_t>(gsz) * sizeof(std::int32_t);
+      }
+      const int n_extra = ((extra_mask & 1u) ? 1 : 0) + ((extra_mask & 2u) ? 1 : 0);
+      const auto *abs_ptr = reinterpret_cast<const enzo::Real *>(data + cur);
+      cur += static_cast<std::size_t>(n_abs + n_extra) * static_cast<std::size_t>(act) *
+             sizeof(enzo::Real);
+      const std::size_t pkt_end = cur;
+
+      const LocalNodeGroupLayout &lay = my_node_layouts[static_cast<std::size_t>(gi)];
+      unpack_absorber_payload_on_node(fid, lay.meta_off, lay.sm_off, lay.abs_offs, n_abs,
+                                      extra_mask, sm_ptr, abs_ptr);
+
+      if (allow_intra_forward && !use_cpu_shm && lay.rep_rank_on_my_node == MyProcessorNumber &&
+          !lay.local_node_sec_comm_ranks.empty()) {
+        const int prim_r = plan_.replica_groups[static_cast<std::size_t>(gi)].replica_ranks[0];
+        const int prim_node =
+            (prim_r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[prim_r].node_id : 0;
+        if (prim_node != my_node) {
+          for (int dst_nr : lay.local_node_sec_comm_ranks) {
+            std::vector<std::uint8_t> &fbuf = intra_node_forwards[dst_nr];
+            fbuf.insert(fbuf.end(), data + pkt_begin, data + pkt_end);
+          }
+        }
+      }
+    }
+  };
+
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
       peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
       [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
-        std::size_t cur = 0;
-        while (cur + 5 * sizeof(std::int32_t) + 2 <= len) {
-          const int gi = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int fid = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int n_abs = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const std::uint8_t extra_mask = read_pod_bytes<std::uint8_t>(data, cur, len);
-          const std::uint8_t has_sm = read_pod_bytes<std::uint8_t>(data, cur, len);
-          const int gsz = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-
-          const std::int32_t *sm_ptr = nullptr;
-          if (has_sm != 0) {
-            sm_ptr = reinterpret_cast<const std::int32_t *>(data + cur);
-            cur += static_cast<std::size_t>(gsz) * sizeof(std::int32_t);
-          }
-          const int n_extra = ((extra_mask & 1u) ? 1 : 0) + ((extra_mask & 2u) ? 1 : 0);
-          const auto *abs_ptr = reinterpret_cast<const enzo::Real *>(data + cur);
-          cur += static_cast<std::size_t>(n_abs + n_extra) * static_cast<std::size_t>(act) *
-                 sizeof(enzo::Real);
-
-          unpack_absorber_payload_on_node(fid, my_node_layouts[static_cast<std::size_t>(gi)].sm_off,
-                                          my_node_layouts[static_cast<std::size_t>(gi)].abs_offs,
-                                          n_abs, extra_mask, sm_ptr, abs_ptr);
-        }
+        process_absorber_packet(data, len, /*allow_intra_forward=*/!world_to_node_rank.empty());
       });
 
-  if (!gpu_on) {
+  if (!world_to_node_rank.empty()) {
+    enzo::mpi::SparseExchangeNBX<std::uint8_t>(
+        intra_node_forwards, MPI_SENDREGION_TAG, mpi_topo.node_comm(),
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          process_absorber_packet(data, len, /*allow_intra_forward=*/false);
+        });
+  }
+
+  if (use_cpu_shm) {
     cpu_node_arena_.SyncWriteToReaders(mpi_topo.node_comm());
-    if (need_sm) {
-      const char *shm_base = static_cast<const char *>(cpu_node_arena_.base_ptr());
+    const char *shm_base = static_cast<const char *>(cpu_node_arena_.base_ptr());
+    if (shm_base != nullptr) {
+      for (auto &kv : tier2_sec_states_) {
+        Tier2SecondaryState &sec = kv.second;
+        const auto mask = static_cast<std::uint8_t>(shm_base[sec.shm_meta_offset]);
+        sec.has_temp_h2_shield = ((mask & 1u) != 0u);
+        sec.has_temp_compton = ((mask & 2u) != 0u);
+      }
+    }
+    if (need_sm && shm_base != nullptr) {
       for (auto &kv : tier2_sec_states_) {
         Tier2SecondaryState &sec = kv.second;
         const auto *sm_ids = reinterpret_cast<const std::int32_t *>(shm_base + sec.shm_sm_offset);
@@ -1991,6 +2194,21 @@ int RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep(
           sec_g->SubgridMarker = sec.host_subgrid_marker.data();
           sec.borrowed_grid_sm = true;
         }
+      }
+    }
+  } else if (!gpu_on && need_sm) {
+    for (auto &kv : tier2_sec_states_) {
+      Tier2SecondaryState &sec = kv.second;
+      for (int c = 0; c < sec.grid_size; ++c) {
+        const std::int32_t mfid = sec.host_sm_ids_fallback[static_cast<std::size_t>(c)];
+        sec.host_subgrid_marker[static_cast<std::size_t>(c)] =
+            (mfid >= 0 && mfid < total_grids_) ? flat_grids_[static_cast<std::size_t>(mfid)]
+                                               : nullptr;
+      }
+      grid *sec_g = flat_grids_[static_cast<std::size_t>(sec.flat_id)];
+      if (sec_g != nullptr && sec_g->SubgridMarker == nullptr) {
+        sec_g->SubgridMarker = sec.host_subgrid_marker.data();
+        sec.borrowed_grid_sm = true;
       }
     }
   }
@@ -2055,15 +2273,24 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
     return false;
   }
   Tier2SecondaryState &sec = it->second;
-  const char *shm_base = static_cast<const char *>(cpu_node_arena_.base_ptr());
-  if (shm_base == nullptr) {
+  const bool use_shm = all_nodes_shared_win_ok_;
+  const char *shm_base = use_shm ? static_cast<const char *>(cpu_node_arena_.base_ptr()) : nullptr;
+  if (use_shm && shm_base == nullptr) {
     return false;
   }
+  const std::size_t gsz = static_cast<std::size_t>(sec.grid_size);
 
-  // Bind read-only absorber fields directly to the node's shared-memory window (`1x` RAM/node!).
+  // Bind read-only absorber fields to the node's shared-memory window (`1x` RAM/node!) or to
+  // rank-private fallback storage if `MPI_Win_allocate_shared` fell back on any node.
+  auto resolve_abs_ptr = [&](int slot_idx) -> const enzo::Real * {
+    if (use_shm) {
+      return reinterpret_cast<const enzo::Real *>(
+          shm_base + sec.shm_abs_offsets[static_cast<std::size_t>(slot_idx)]);
+    }
+    return sec.host_abs_fallback.data() + static_cast<std::size_t>(slot_idx) * gsz;
+  };
   for (int a = 0; a < sec.n_abs_fields; ++a) {
-    const auto *ptr = reinterpret_cast<const enzo::Real *>(
-        shm_base + sec.shm_abs_offsets[static_cast<std::size_t>(a)]);
+    const enzo::Real *ptr = resolve_abs_ptr(a);
     const int ft = sec.abs_field_types[static_cast<std::size_t>(a)];
     if (ft == HIDensity)
       out_view.fields[0] = ptr;
@@ -2084,17 +2311,14 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
     else if (ft == Density)
       out_view.density = ptr;
   }
-  if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
-    out_view.temp_h2_shield = reinterpret_cast<const enzo::Real *>(
-        shm_base + sec.shm_abs_offsets[static_cast<std::size_t>(sec.n_abs_fields)]);
+  if (sec.has_temp_h2_shield) {
+    out_view.temp_h2_shield = resolve_abs_ptr(sec.n_abs_fields);
   }
-  if (RadiationXRayComptonHeating) {
-    out_view.temp_compton = reinterpret_cast<const enzo::Real *>(
-        shm_base + sec.shm_abs_offsets[static_cast<std::size_t>(sec.n_abs_fields + 1)]);
+  if (sec.has_temp_compton) {
+    out_view.temp_compton = resolve_abs_ptr(sec.n_abs_fields + 1);
   }
 
   // Bind write-only rate accumulators to rank-private zeroed buffers.
-  const std::size_t gsz = static_cast<std::size_t>(sec.grid_size);
   for (int k = 0; k < sec.n_acc_fields; ++k) {
     enzo::Real *ptr = sec.host_acc_slab.data() + static_cast<std::size_t>(k) * gsz;
     const int ft = sec.acc_field_types[static_cast<std::size_t>(k)];
@@ -2118,6 +2342,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaCPU([[maybe_unused]] int flat_id,
       out_view.rpres[1] = ptr;
     else if (ft == RadPressure2)
       out_view.rpres[2] = ptr;
+    else if (ft == RaySegments)
+      out_view.ray_segments = ptr;
   }
   out_view.ifront_mask = sec.host_ifront_mask.empty() ? nullptr : sec.host_ifront_mask.data();
   out_view.subgrid_marker = sec.host_subgrid_marker.data();
@@ -2184,14 +2410,14 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
   }
 
   const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
-  if (RadiativeTransferH2ShieldType == 1 || ProblemType == 50) {
-    io_dctx.d_temp_h2_shield =
-        io_dctx.d_baryon_slab + static_cast<std::size_t>(sec.n_abs_fields) * stride;
-  }
-  if (RadiationXRayComptonHeating) {
-    io_dctx.d_temp_compton =
-        io_dctx.d_baryon_slab + static_cast<std::size_t>(sec.n_abs_fields + 1) * stride;
-  }
+  io_dctx.d_temp_h2_shield =
+      sec.has_temp_h2_shield
+          ? (io_dctx.d_baryon_slab + static_cast<std::size_t>(sec.n_abs_fields) * stride)
+          : nullptr;
+  io_dctx.d_temp_compton =
+      sec.has_temp_compton
+          ? (io_dctx.d_baryon_slab + static_cast<std::size_t>(sec.n_abs_fields + 1) * stride)
+          : nullptr;
 
   io_dctx.f_kph0 = -1;
   io_dctx.f_kph1 = -1;
@@ -2228,6 +2454,8 @@ bool RTLoadBalanceOverlay::BindSecondaryReplicaGPU(
       io_dctx.f_rpres1 = sl;
     else if (ft == RadPressure2)
       io_dctx.f_rpres2 = sl;
+    else if (ft == RaySegments)
+      io_dctx.f_ray_seg = sl;
   }
   return true;
 #else
@@ -2273,7 +2501,89 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
 
 #ifdef USE_MPI
   const bool track_ifront = (RadiativeTransferHIIRestrictedTimestep != FALSE);
+  const auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
+  const auto &hw_topo = enzo::topo::DiscoverHardwareTopology();
+  const int my_node = (MyProcessorNumber < static_cast<int>(hw_topo.ranks.size()))
+                          ? hw_topo.ranks[MyProcessorNumber].node_id
+                          : mpi_topo.node_id();
+  const bool use_node_leader_reduce = (mpi_topo.num_nodes() > 1 && mpi_topo.node_size() > 1 &&
+                                       mpi_topo.node_comm() != MPI_COMM_NULL);
+  std::vector<int> world_to_node_rank;
+  if (use_node_leader_reduce) {
+    world_to_node_rank.assign(static_cast<std::size_t>(NumberOfProcessors), -1);
+    std::vector<int> node_world_ranks(static_cast<std::size_t>(mpi_topo.node_size()), -1);
+    const int my_wr = MyProcessorNumber;
+    MPI_Allgather(&my_wr, 1, MPI_INT, node_world_ranks.data(), 1, MPI_INT, mpi_topo.node_comm());
+    for (int nr = 0; nr < mpi_topo.node_size(); ++nr) {
+      const int wr = node_world_ranks[static_cast<std::size_t>(nr)];
+      if (wr >= 0 && wr < NumberOfProcessors) {
+        world_to_node_rank[static_cast<std::size_t>(wr)] = nr;
+      }
+    }
+  }
+
+  struct IncomingReplicaContrib {
+    int flat_id = -1;
+    int replica_slot = 0;
+    int primary_proc = 0;
+    bool ray_touched = false;
+    bool kdiss_touched = false;
+    std::uint64_t ray_segments = 0;
+    int n_acc = 0;
+    int act = 0;
+    std::vector<enzo::Real> tight_acc;
+    std::vector<std::uint8_t> tight_ifront;
+  };
+
+  auto append_contrib_to_buf = [&](std::vector<std::uint8_t> &buf,
+                                   const IncomingReplicaContrib &c) {
+    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(c.flat_id));
+    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(c.replica_slot));
+    append_pod_bytes<std::uint8_t>(buf, static_cast<std::uint8_t>(c.ray_touched ? 1 : 0));
+    append_pod_bytes<std::uint8_t>(buf, static_cast<std::uint8_t>(c.kdiss_touched ? 1 : 0));
+    append_pod_bytes<std::uint64_t>(buf, c.ray_segments);
+    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(c.n_acc));
+    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(c.act));
+    if (c.ray_touched || c.kdiss_touched) {
+      append_array_bytes(buf, c.tight_acc.data(), c.tight_acc.size());
+      if (track_ifront) {
+        append_array_bytes(buf, c.tight_ifront.data(), c.tight_ifront.size());
+      }
+    }
+  };
+
+  auto parse_contribs_from_buf = [&](const std::uint8_t *data, std::size_t len,
+                                     std::vector<IncomingReplicaContrib> &out_list) {
+    std::size_t cur = 0;
+    while (cur + 4 * sizeof(std::int32_t) + 2 + sizeof(std::uint64_t) <= len) {
+      IncomingReplicaContrib c{};
+      c.flat_id = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      c.replica_slot = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      c.ray_touched = (read_pod_bytes<std::uint8_t>(data, cur, len) != 0);
+      c.kdiss_touched = (read_pod_bytes<std::uint8_t>(data, cur, len) != 0);
+      c.ray_segments = read_pod_bytes<std::uint64_t>(data, cur, len);
+      c.n_acc = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      c.act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+      if (c.ray_touched || c.kdiss_touched) {
+        const std::size_t n_reals =
+            static_cast<std::size_t>(c.n_acc) * static_cast<std::size_t>(c.act);
+        c.tight_acc.resize(n_reals);
+        std::memcpy(c.tight_acc.data(), data + cur, n_reals * sizeof(enzo::Real));
+        cur += n_reals * sizeof(enzo::Real);
+        if (track_ifront) {
+          c.tight_ifront.resize(static_cast<std::size_t>(c.act));
+          std::memcpy(c.tight_ifront.data(), data + cur, static_cast<std::size_t>(c.act));
+          cur += static_cast<std::size_t>(c.act);
+        }
+      }
+      out_list.push_back(std::move(c));
+    }
+  };
+
   std::map<int, std::vector<std::uint8_t>> peer_sends;
+  std::map<int, std::vector<std::uint8_t>> intra_node_sends;
+  std::vector<IncomingReplicaContrib> node_leader_local;
+  std::vector<std::uint8_t> h_full_if;
 
   for (auto &kv : tier2_sec_states_) {
     Tier2SecondaryState &sec = kv.second;
@@ -2287,112 +2597,161 @@ int RTLoadBalanceOverlay::ReduceTier2ReplicasAfterTransport(
       }
     }
 
-    std::vector<std::uint8_t> &buf = peer_sends[sec.primary_proc];
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(fid));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(sec.replica_slot));
-    append_pod_bytes<std::uint8_t>(buf, static_cast<std::uint8_t>(sec.ray_touched ? 1 : 0));
-    append_pod_bytes<std::uint8_t>(buf, static_cast<std::uint8_t>(sec.kdiss_touched ? 1 : 0));
-    append_pod_bytes<std::uint64_t>(buf, sec.ray_segments);
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(sec.n_acc_fields));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(sec.active_cells));
+    IncomingReplicaContrib my_c{};
+    my_c.flat_id = fid;
+    my_c.replica_slot = sec.replica_slot;
+    my_c.primary_proc = sec.primary_proc;
+    my_c.ray_touched = sec.ray_touched;
+    my_c.kdiss_touched = sec.kdiss_touched;
+    my_c.ray_segments = sec.ray_segments;
+    my_c.n_acc = sec.n_acc_fields;
+    my_c.act = sec.active_cells;
 
     const bool has_payload = (sec.ray_touched || sec.kdiss_touched);
-    if (!has_payload) {
-      continue;
-    }
-
-    const std::size_t act = static_cast<std::size_t>(sec.active_cells);
-    std::vector<enzo::Real> tight_acc(static_cast<std::size_t>(sec.n_acc_fields) * act,
-                                      enzo::Real(0));
-    std::vector<std::uint8_t> tight_if;
-    if (track_ifront) {
-      tight_if.assign(act, 0);
-    }
-
-    if (gpu_transport_used && sec.d_slab != nullptr) {
-      const std::size_t tot_b = tight_acc.size() * sizeof(enzo::Real);
-      enzo::device_pool::ScopedStagingBuffer stg(tot_b);
-      auto *d_tight = reinterpret_cast<enzo::Real *>(stg.device());
-      const auto *d_base = static_cast<const enzo::Real *>(sec.d_slab);
-      const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
-      const int acc_base = sec.n_abs_fields + 2;
-      for (int k = 0; k < sec.n_acc_fields; ++k) {
-        PackInteriorFromDeviceSlabKernel(d_base + static_cast<std::size_t>(acc_base + k) * stride,
-                                         d_tight + static_cast<std::size_t>(k) * act, sec.dims[0],
-                                         sec.dims[1], sec.start_idx[0], sec.start_idx[1],
-                                         sec.start_idx[2], sec.active_dims[0], sec.active_dims[1],
-                                         sec.active_dims[2]);
+    if (has_payload) {
+      const std::size_t act = static_cast<std::size_t>(sec.active_cells);
+      my_c.tight_acc.assign(static_cast<std::size_t>(sec.n_acc_fields) * act, enzo::Real(0));
+      if (track_ifront) {
+        my_c.tight_ifront.assign(act, 0);
       }
-      stg.download(tot_b, 0, enzo::target::FieldGroupIndex::kRtFields);
-      std::memcpy(tight_acc.data(), stg.host(), tot_b);
 
-      if (track_ifront && sec.d_ifront_mask != nullptr) {
-        std::vector<std::uint8_t> h_full_if(static_cast<std::size_t>(sec.grid_size), 0);
-        enzo::device_pool::memcpy_d2h(h_full_if.data(), sec.d_ifront_mask,
-                                      static_cast<std::size_t>(sec.grid_size), 0,
-                                      enzo::target::FieldGroupIndex::kRtFields);
-        pack_interior_u8_3d(h_full_if.data(), sec.dims, sec.start_idx, sec.active_dims,
-                            tight_if.data());
+      if (gpu_transport_used && sec.d_slab != nullptr) {
+        const std::size_t tot_b = my_c.tight_acc.size() * sizeof(enzo::Real);
+        enzo::device_pool::ScopedStagingBuffer stg(tot_b);
+        auto *d_tight = reinterpret_cast<enzo::Real *>(stg.device());
+        const auto *d_base = static_cast<const enzo::Real *>(sec.d_slab);
+        const std::size_t stride = static_cast<std::size_t>(sec.d_field_stride);
+        const int acc_base = sec.n_abs_fields + 2;
+        for (int k = 0; k < sec.n_acc_fields; ++k) {
+          PackInteriorFromDeviceSlabKernel(d_base + static_cast<std::size_t>(acc_base + k) * stride,
+                                           d_tight + static_cast<std::size_t>(k) * act, sec.dims[0],
+                                           sec.dims[1], sec.start_idx[0], sec.start_idx[1],
+                                           sec.start_idx[2], sec.active_dims[0], sec.active_dims[1],
+                                           sec.active_dims[2]);
+        }
+        stg.download(tot_b, 0, enzo::target::FieldGroupIndex::kRtFields);
+        std::memcpy(my_c.tight_acc.data(), stg.host(), tot_b);
+
+        if (track_ifront && sec.d_ifront_mask != nullptr) {
+          h_full_if.assign(static_cast<std::size_t>(sec.grid_size), 0);
+          enzo::device_pool::memcpy_d2h(h_full_if.data(), sec.d_ifront_mask,
+                                        static_cast<std::size_t>(sec.grid_size), 0,
+                                        enzo::target::FieldGroupIndex::kRtFields);
+          pack_interior_u8_3d(h_full_if.data(), sec.dims, sec.start_idx, sec.active_dims,
+                              my_c.tight_ifront.data());
+        }
+      } else {
+        const std::size_t gsz = static_cast<std::size_t>(sec.grid_size);
+        for (int k = 0; k < sec.n_acc_fields; ++k) {
+          pack_interior_3d(sec.host_acc_slab.data() + static_cast<std::size_t>(k) * gsz, sec.dims,
+                           sec.start_idx, sec.active_dims,
+                           my_c.tight_acc.data() + static_cast<std::size_t>(k) * act);
+        }
+        if (track_ifront && !sec.host_ifront_mask.empty()) {
+          pack_interior_u8_3d(sec.host_ifront_mask.data(), sec.dims, sec.start_idx, sec.active_dims,
+                              my_c.tight_ifront.data());
+        }
+      }
+    }
+
+    int remote_node_rep = -1;
+    if (use_node_leader_reduce && sec.group_idx >= 0 &&
+        static_cast<std::size_t>(sec.group_idx) < plan_.replica_groups.size()) {
+      const int prim_node = (sec.primary_proc < static_cast<int>(hw_topo.ranks.size()))
+                                ? hw_topo.ranks[sec.primary_proc].node_id
+                                : 0;
+      if (my_node != prim_node) {
+        const RTReplicaGroupPlan &grp =
+            plan_.replica_groups[static_cast<std::size_t>(sec.group_idx)];
+        for (int s = 1; s < grp.num_replicas; ++s) {
+          const int r = grp.replica_ranks[static_cast<std::size_t>(s)];
+          const int r_node =
+              (r < static_cast<int>(hw_topo.ranks.size())) ? hw_topo.ranks[r].node_id : 0;
+          if (r_node == my_node) {
+            remote_node_rep = r;
+            break;
+          }
+        }
+      }
+    }
+
+    if (remote_node_rep >= 0 && remote_node_rep < NumberOfProcessors &&
+        world_to_node_rank[static_cast<std::size_t>(remote_node_rep)] >= 0) {
+      if (remote_node_rep == MyProcessorNumber) {
+        node_leader_local.push_back(std::move(my_c));
+      } else {
+        const int dst_nr = world_to_node_rank[static_cast<std::size_t>(remote_node_rep)];
+        append_contrib_to_buf(intra_node_sends[dst_nr], my_c);
       }
     } else {
-      const std::size_t gsz = static_cast<std::size_t>(sec.grid_size);
-      for (int k = 0; k < sec.n_acc_fields; ++k) {
-        pack_interior_3d(sec.host_acc_slab.data() + static_cast<std::size_t>(k) * gsz, sec.dims,
-                         sec.start_idx, sec.active_dims,
-                         tight_acc.data() + static_cast<std::size_t>(k) * act);
-      }
-      if (track_ifront && !sec.host_ifront_mask.empty()) {
-        pack_interior_u8_3d(sec.host_ifront_mask.data(), sec.dims, sec.start_idx, sec.active_dims,
-                            tight_if.data());
-      }
-    }
-
-    append_array_bytes(buf, tight_acc.data(), tight_acc.size());
-    if (track_ifront) {
-      append_array_bytes(buf, tight_if.data(), tight_if.size());
+      append_contrib_to_buf(peer_sends[sec.primary_proc], my_c);
     }
   }
 
-  struct IncomingReplicaContrib {
-    int flat_id = -1;
-    int replica_slot = 0;
-    bool ray_touched = false;
-    bool kdiss_touched = false;
-    std::uint64_t ray_segments = 0;
-    int n_acc = 0;
-    int act = 0;
-    std::vector<enzo::Real> tight_acc;
-    std::vector<std::uint8_t> tight_ifront;
-  };
-  std::vector<IncomingReplicaContrib> recvd;
+  // Stage A: Intra-node reduction onto remote-node leaders so each remote node sends ONLY 1
+  // aggregated reduction message per super-grid over inter-node fabric!
+  if (use_node_leader_reduce) {
+    enzo::mpi::SparseExchangeNBX<std::uint8_t>(
+        intra_node_sends, MPI_SENDREGION_TAG, mpi_topo.node_comm(),
+        [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          parse_contribs_from_buf(data, len, node_leader_local);
+        });
+    if (!node_leader_local.empty()) {
+      std::sort(node_leader_local.begin(), node_leader_local.end(),
+                [](const IncomingReplicaContrib &a, const IncomingReplicaContrib &b) {
+                  if (a.flat_id != b.flat_id)
+                    return a.flat_id < b.flat_id;
+                  return a.replica_slot < b.replica_slot;
+                });
+      std::size_t i = 0;
+      while (i < node_leader_local.size()) {
+        IncomingReplicaContrib agg = std::move(node_leader_local[i]);
+        const int gidx = plan_.replica_group_index[static_cast<std::size_t>(agg.flat_id)];
+        agg.primary_proc =
+            (gidx >= 0) ? plan_.replica_groups[static_cast<std::size_t>(gidx)].replica_ranks[0]
+                        : plan_.primary_proc[static_cast<std::size_t>(agg.flat_id)];
+        const std::size_t n_reals =
+            static_cast<std::size_t>(agg.n_acc) * static_cast<std::size_t>(agg.act);
+        if ((agg.ray_touched || agg.kdiss_touched) && agg.tight_acc.empty()) {
+          agg.tight_acc.assign(n_reals, enzo::Real(0));
+          if (track_ifront) {
+            agg.tight_ifront.assign(static_cast<std::size_t>(agg.act), 0);
+          }
+        }
+        ++i;
+        while (i < node_leader_local.size() && node_leader_local[i].flat_id == agg.flat_id) {
+          const IncomingReplicaContrib &nxt = node_leader_local[i];
+          agg.ray_segments += nxt.ray_segments;
+          if (nxt.ray_touched || nxt.kdiss_touched) {
+            if (!agg.ray_touched && !agg.kdiss_touched) {
+              agg.tight_acc = nxt.tight_acc;
+              agg.tight_ifront = nxt.tight_ifront;
+            } else {
+              for (std::size_t u = 0; u < n_reals && u < nxt.tight_acc.size(); ++u) {
+                agg.tight_acc[u] += nxt.tight_acc[u];
+              }
+              if (track_ifront) {
+                for (std::size_t u = 0; u < agg.tight_ifront.size() && u < nxt.tight_ifront.size();
+                     ++u) {
+                  agg.tight_ifront[u] |= nxt.tight_ifront[u];
+                }
+              }
+            }
+            agg.ray_touched = agg.ray_touched || nxt.ray_touched;
+            agg.kdiss_touched = agg.kdiss_touched || nxt.kdiss_touched;
+          }
+          ++i;
+        }
+        append_contrib_to_buf(peer_sends[agg.primary_proc], agg);
+      }
+    }
+  }
 
+  std::vector<IncomingReplicaContrib> recvd;
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
       peer_sends, MPI_SENDREGION_TAG, MPI_COMM_WORLD,
       [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
-        std::size_t cur = 0;
-        while (cur + 4 * sizeof(std::int32_t) + 2 + sizeof(std::uint64_t) <= len) {
-          IncomingReplicaContrib c{};
-          c.flat_id = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          c.replica_slot = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          c.ray_touched = (read_pod_bytes<std::uint8_t>(data, cur, len) != 0);
-          c.kdiss_touched = (read_pod_bytes<std::uint8_t>(data, cur, len) != 0);
-          c.ray_segments = read_pod_bytes<std::uint64_t>(data, cur, len);
-          c.n_acc = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          c.act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          if (c.ray_touched || c.kdiss_touched) {
-            const std::size_t n_reals =
-                static_cast<std::size_t>(c.n_acc) * static_cast<std::size_t>(c.act);
-            c.tight_acc.resize(n_reals);
-            std::memcpy(c.tight_acc.data(), data + cur, n_reals * sizeof(enzo::Real));
-            cur += n_reals * sizeof(enzo::Real);
-            if (track_ifront) {
-              c.tight_ifront.resize(static_cast<std::size_t>(c.act));
-              std::memcpy(c.tight_ifront.data(), data + cur, static_cast<std::size_t>(c.act));
-              cur += static_cast<std::size_t>(c.act);
-            }
-          }
-          recvd.push_back(std::move(c));
-        }
+        parse_contribs_from_buf(data, len, recvd);
       });
 
   if (recvd.empty()) {
@@ -2623,6 +2982,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 #endif
 
     std::map<int, std::vector<std::uint8_t>> peer_sends;
+    std::vector<enzo::Real> tight_tmp;
+    std::vector<int> ret_compact_slots;
+    std::vector<int> ret_orig_slots;
     for (auto &kv : tier1_primary_states_) {
       Tier1PrimarySavedState &st = kv.second;
       const int fid = st.flat_id;
@@ -2640,8 +3002,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       }
 
       // Select ONLY mutated interior fields to return to `home_proc[g]`!
-      std::vector<int> ret_compact_slots;
-      std::vector<int> ret_orig_slots;
+      ret_compact_slots.clear();
+      ret_orig_slots.clear();
       for (int cs = 0; cs < st.compact_nbf; ++cs) {
         const int ft = g->FieldType[cs];
         const int orig_sl = st.compact_to_orig_slot[static_cast<std::size_t>(cs)];
@@ -2692,7 +3054,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       append_pod_bytes(buf, hdr);
       if (!ret_orig_slots.empty()) {
         append_array_bytes(buf, ret_orig_slots.data(), ret_orig_slots.size());
-        std::vector<enzo::Real> tight_tmp(static_cast<std::size_t>(act));
+        tight_tmp.resize(static_cast<std::size_t>(act));
         for (int cs : ret_compact_slots) {
           pack_interior_3d(g->BaryonField[cs], dims, sidx, adims, tight_tmp.data());
           append_array_bytes(buf, tight_tmp.data(), tight_tmp.size());
@@ -2711,6 +3073,9 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       g->DeletePhotonPackages();
       g->ReleaseBaryonSlab();
       g->DeleteSubgridMarker();
+      g->SetTime(st.orig_time);
+      g->OldTime = st.orig_old_time;
+      g->SetTimeStep(st.orig_dt);
       g->SetNumberOfBaryonFields(st.orig_nbf);
       for (int f = 0; f < st.orig_nbf; ++f) {
         g->FieldType[f] = st.orig_field_types[static_cast<std::size_t>(f)];
@@ -2861,6 +3226,16 @@ void RTLoadBalanceOverlay::TeardownIfActive() noexcept {
     return;
   }
   ReleaseTier2Structures();
+  for (auto &kv : tier1_primary_states_) {
+    const Tier1PrimarySavedState &st = kv.second;
+    if (st.flat_id >= 0 && st.flat_id < static_cast<int>(flat_grids_.size()) &&
+        flat_grids_[static_cast<std::size_t>(st.flat_id)] != nullptr) {
+      grid *g = flat_grids_[static_cast<std::size_t>(st.flat_id)];
+      g->SetTime(st.orig_time);
+      g->OldTime = st.orig_old_time;
+      g->SetTimeStep(st.orig_dt);
+    }
+  }
   for (int fid = 0; fid < total_grids_ && fid < static_cast<int>(flat_grids_.size()); ++fid) {
     if (flat_grids_[static_cast<std::size_t>(fid)] != nullptr) {
       flat_grids_[static_cast<std::size_t>(fid)]->SetProcessorNumber(

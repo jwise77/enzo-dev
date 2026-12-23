@@ -45,12 +45,20 @@ void FillSuperSourceTable(SuperSourceEntry *node, SuperSourceTable &tbl) {
     tbl.ParentID[id] = (node->ParentSource != nullptr && node->ParentSource->LeafID >= 0)
                            ? static_cast<std::int32_t>(node->ParentSource->LeafID)
                            : -1;
-    tbl.Child0[id] = (node->ChildSource[0] != nullptr && node->ChildSource[0]->LeafID >= 0)
-                         ? static_cast<std::int32_t>(node->ChildSource[0]->LeafID)
-                         : -1;
-    tbl.Child1[id] = (node->ChildSource[1] != nullptr && node->ChildSource[1]->LeafID >= 0)
-                         ? static_cast<std::int32_t>(node->ChildSource[1]->LeafID)
-                         : -1;
+    std::int32_t prev_cid = -1;
+    for (int c = 0; c < MAX_LEAF; c++) {
+      if (node->ChildSource[c] != nullptr && node->ChildSource[c]->LeafID >= 0) {
+        const std::int32_t cid = static_cast<std::int32_t>(node->ChildSource[c]->LeafID);
+        if (cid >= 0 && cid < static_cast<std::int32_t>(tbl.PosX.size())) {
+          if (prev_cid < 0) {
+            tbl.FirstChild[id] = cid;
+          } else {
+            tbl.NextSibling[prev_cid] = cid;
+          }
+          prev_cid = cid;
+        }
+      }
+    }
     tbl.LWLuminosity[id] = node->LWLuminosity;
     tbl.ValidFlag[id] = 1;
     tbl.LeafPtr[id] = node;
@@ -127,8 +135,8 @@ void SuperSourceTable::Build(SuperSourceEntry *root) {
   PosZ.assign(n, enzo::Coord(0.0));
   ClusteringRadius.assign(n, enzo::Real(0.0));
   ParentID.assign(n, -1);
-  Child0.assign(n, -1);
-  Child1.assign(n, -1);
+  FirstChild.assign(n, -1);
+  NextSibling.assign(n, -1);
   LWLuminosity.assign(n, enzo::Real(0.0));
   ValidFlag.assign(n, 0);
   IsRankLocal.assign(n, (NumberOfProcessors <= 1) ? 1 : 0);

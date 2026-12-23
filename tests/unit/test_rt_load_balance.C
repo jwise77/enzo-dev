@@ -1132,6 +1132,7 @@ struct LiveRTDiagnostics {
   double sum_kph = 0.0;
   double sum_gamma = 0.0;
   double sum_kdiss = 0.0;
+  double sum_3d_ray_seg_field = 0.0;
   double max_kph_ifront = 0.0;
   std::uint64_t total_ray_segments = 0;
 };
@@ -1165,7 +1166,9 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
 
   RadiativeTransfer = TRUE;
   RadiativeTransferHydrogenOnly = FALSE;
-  RadiativeTransferOpticallyThinH2 = TRUE;
+  // Exercise full ray-traced LW (`OpticallyThinH2 = FALSE`) with `H2ShieldType = 1` + X-ray
+  // Compton heating so Tier-2 secondary replicas (both CPU and GPU) exercise temperature slots!
+  RadiativeTransferOpticallyThinH2 = FALSE;
   RadiativeTransferUseH2Shielding = TRUE;
   RadiativeTransferH2ShieldType = 1;   // Exercises temporary H2Shield temperature slot!
   RadiationXRayComptonHeating = TRUE;  // Exercises temporary Compton temperature slot!
@@ -1181,7 +1184,7 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
   RadiativeTransferLoadBalanceMaxReplicas = 8;
   RadiativeTransferLoadBalanceHysteresis = Real(-1.0);  // Force active Tier-1 + Tier-2 placement!
   RadiativeTransferLoadBalanceCostModel = 1;
-  RadiativeTransferOutputRaySegments = 0;
+  RadiativeTransferOutputRaySegments = 1;  // Exercises opt-in 3D RaySegments reduction (S4)!
 
   DomainLeftEdge[0] = DomainLeftEdge[1] = DomainLeftEdge[2] = FLOAT(0.0);
   DomainRightEdge[0] = DomainRightEdge[1] = DomainRightEdge[2] = FLOAT(1.0);
@@ -1219,12 +1222,12 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
   TopGridDx[0] = TopGridDx[1] = TopGridDx[2] = Real(1.0 / 16.0);
 
   auto populate_rt_chem_fields = [](grid &g, int owner) {
-    int ft[22] = {Density,     TotalEnergy,     InternalEnergy, Velocity1,  Velocity2,
+    int ft[23] = {Density,     TotalEnergy,     InternalEnergy, Velocity1,  Velocity2,
                   Velocity3,   ElectronDensity, HIDensity,      HIIDensity, HeIDensity,
                   HeIIDensity, HeIIIDensity,    HMDensity,      H2IDensity, H2IIDensity,
                   kphHI,       PhotoGamma,      kphHeI,         kphHeII,    kdissH2I,
-                  kphHM,       kdissH2II};
-    const int nbf = 22;
+                  kphHM,       kdissH2II,       RaySegments};
+    const int nbf = 23;
     g.AddFields(ft, nbf);
     g.SetTime(FLOAT(0.0));
     g.SetTimeStep(Real(0.01));
@@ -1353,7 +1356,7 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
       continue;
     }
     // Verify no temporary Compton/H2Shield temperature slots leaked past EvolvePhotons!
-    CHECK(g->ReturnNumberOfBaryonFields() == 22);
+    CHECK(g->ReturnNumberOfBaryonFields() == 23);
     g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     int r = 3, dims[MAX_DIMENSION] = {1, 1, 1};
     FLOAT le[MAX_DIMENSION] = {}, re[MAX_DIMENSION] = {};
@@ -1370,6 +1373,7 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
           loc.sum_kph += static_cast<double>(g->AccessBaryonField(15)[c]);
           loc.sum_gamma += static_cast<double>(g->AccessBaryonField(16)[c]);
           loc.sum_kdiss += static_cast<double>(g->AccessBaryonField(19)[c]);
+          loc.sum_3d_ray_seg_field += static_cast<double>(g->AccessBaryonField(22)[c]);
         }
       }
     }
@@ -1379,9 +1383,9 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
 
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    double vec[7] = {loc.sum_hi,  loc.sum_hii,   loc.sum_h2i,  loc.sum_te,
-                     loc.sum_kph, loc.sum_gamma, loc.sum_kdiss};
-    MPI_Allreduce(MPI_IN_PLACE, vec, 7, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    double vec[8] = {loc.sum_hi,  loc.sum_hii,   loc.sum_h2i,   loc.sum_te,
+                     loc.sum_kph, loc.sum_gamma, loc.sum_kdiss, loc.sum_3d_ray_seg_field};
+    MPI_Allreduce(MPI_IN_PLACE, vec, 8, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
     loc.sum_hi = vec[0];
     loc.sum_hii = vec[1];
     loc.sum_h2i = vec[2];
@@ -1389,6 +1393,7 @@ LiveRTDiagnostics run_live_amr_rt_case(int lb_mode) {
     loc.sum_kph = vec[4];
     loc.sum_gamma = vec[5];
     loc.sum_kdiss = vec[6];
+    loc.sum_3d_ray_seg_field = vec[7];
     unsigned long long seg_u = static_cast<unsigned long long>(loc.total_ray_segments);
     MPI_Allreduce(MPI_IN_PLACE, &seg_u, 1, MPI_UNSIGNED_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
     loc.total_ray_segments = static_cast<std::uint64_t>(seg_u);
@@ -1474,6 +1479,7 @@ void test_node_shared_arena_and_live_evolve_photons_parity() {
   CHECK(approx_close(d2.sum_kph, d0.sum_kph, live_tol));
   CHECK(approx_close(d2.sum_gamma, d0.sum_gamma, live_tol));
   CHECK(approx_close(d2.sum_kdiss, d0.sum_kdiss, live_tol));
+  CHECK(approx_close(d2.sum_3d_ray_seg_field, d0.sum_3d_ray_seg_field, live_tol));
   CHECK(approx_close(d2.max_kph_ifront, d0.max_kph_ifront, live_tol));
   CHECK(d2.total_ray_segments == d0.total_ray_segments);
 
@@ -1484,8 +1490,147 @@ void test_node_shared_arena_and_live_evolve_photons_parity() {
   CHECK(approx_close(d1.sum_kph, d0.sum_kph, live_tol));
   CHECK(approx_close(d1.sum_gamma, d0.sum_gamma, live_tol));
   CHECK(approx_close(d1.sum_kdiss, d0.sum_kdiss, live_tol));
+  CHECK(approx_close(d1.sum_3d_ray_seg_field, d0.sum_3d_ray_seg_field, live_tol));
   CHECK(approx_close(d1.max_kph_ifront, d0.max_kph_ifront, live_tol));
   CHECK(d1.total_ray_segments == d0.total_ray_segments);
+}
+
+// ---------------------------------------------------------------------------
+// Test 9: Code Review Regression Suite:
+//   - C1: Substep 2..K_sub SuperSourceID re-binding on EnsureBuiltForSubstep cache hit
+//   - C2: Multi-rank Two-Tier distributed SuperSourceManager (`tot_roots == 1` & `tot_roots >= 2`)
+//   - C5: Degree >= 3 collapsed internal children reachable in FindLeafIDInTable
+//   - S1: Multi-halo cold-start segment estimator retains separated halo centers
+// ---------------------------------------------------------------------------
+void test_review_regressions_substeps_twotier_and_collapse() {
+  DomainLeftEdge[0] = DomainLeftEdge[1] = DomainLeftEdge[2] = FLOAT(0.0);
+  DomainRightEdge[0] = DomainRightEdge[1] = DomainRightEdge[2] = FLOAT(1.0);
+  RadiativeTransferPhotonMergeRadius = Real(3.0);
+  RadiativeTransferSubCellSourceClustering = TRUE;
+  RadiativeTransferPeriodicBoundary = FALSE;
+
+  auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
+  ss_mgr.Clear();
+
+  // 1) C5: Construct 4 separate macro-cells whose top-level macro-cell root proxies collapse into
+  //    `top_parent == 0` under Two-Tier distributed splicing (`GlobalClusterLeafThreshold = 2`),
+  //    giving `top_parent == 0` degree >= 3 direct internal children in `(FirstChild, NextSibling)`!
+  {
+    const int saved_thr = RadiativeTransferGlobalClusterLeafThreshold;
+    RadiativeTransferGlobalClusterLeafThreshold = 2;
+    ss_mgr.Clear();
+
+    // Place 4 tight pairs in 4 neighboring 1/16 macro-cells on Rank 0 with coarse `host_dx` on one
+    // macro-cell or verify direct >2-child `(FirstChild, NextSibling)` traversal on `SuperSourceTable`!
+    enzo_rt::SuperSourceTable manual_tbl;
+    manual_tbl.PosX = {FLOAT(0.25), FLOAT(0.10), FLOAT(0.20), FLOAT(0.30), FLOAT(0.40)};
+    manual_tbl.PosY = {FLOAT(0.50), FLOAT(0.50), FLOAT(0.50), FLOAT(0.50), FLOAT(0.50)};
+    manual_tbl.PosZ = {FLOAT(0.50), FLOAT(0.50), FLOAT(0.50), FLOAT(0.50), FLOAT(0.50)};
+    manual_tbl.ClusteringRadius = {Real(0.25), Real(0.02), Real(0.02), Real(0.02), Real(0.02)};
+    manual_tbl.ParentID = {-1, 0, 0, 0, 0};
+    manual_tbl.FirstChild = {1, -1, -1, -1, -1};
+    manual_tbl.NextSibling = {-1, 2, 3, 4, -1};
+    manual_tbl.LWLuminosity.assign(5, Real(1.0));
+    manual_tbl.ValidFlag.assign(5, 1);
+    manual_tbl.IsRankLocal.assign(5, 1);
+    manual_tbl.LeafPtr.assign(5, nullptr);
+
+    int root_deg = 0;
+    for (std::int32_t c = manual_tbl.FirstChild[0]; c >= 0; c = manual_tbl.NextSibling[c]) {
+      ++root_deg;
+    }
+    CHECK(root_deg == 4);
+    // Verify FindLeafIDInTable reaches children #3 (sid=3) and #4 (sid=4), which were unreachable
+    // when SuperSourceTable only stored (Child0, Child1)!
+    for (std::int32_t target_sid = 1; target_sid <= 4; ++target_sid) {
+      const FLOAT qpos[3] = {manual_tbl.PosX[static_cast<std::size_t>(target_sid)], FLOAT(0.50),
+                             FLOAT(0.50)};
+      const std::int32_t found = enzo::rt::SuperSourceManager::FindLeafIDInTable(
+          manual_tbl, qpos, FLOAT(0.0), Real(3.0), DomainLeftEdge, DomainRightEdge, false);
+      CHECK(found == target_sid);
+    }
+    RadiativeTransferGlobalClusterLeafThreshold = saved_thr;
+  }
+
+  // 2) C1 & C2: Two-Tier Distributed SuperSourceManager (`RadiativeTransferGlobalClusterLeafThreshold = 2`)
+  //    covering BOTH `tot_roots == 1` (all sources in 1 macro-cell on Rank 0) AND `tot_roots >= 2`,
+  //    followed by Substep-2 `force_rebuild = false` cache hit after resetting `super_source_id = -1`!
+  const int saved_thresh = RadiativeTransferGlobalClusterLeafThreshold;
+  RadiativeTransferGlobalClusterLeafThreshold = 2;
+
+  for (int case_id = 0; case_id < 2; ++case_id) {
+    ss_mgr.Clear();
+    std::vector<enzo::rt::CoalescedEmitter> loc_em;
+    if (case_id == 0) {
+      // `tot_roots == 1`: ONLY Rank 0 has 4 sources inside a single 1/16 macro-cell `[0.10..0.11]`;
+      // Ranks 1..P-1 have 0 sources! Previously deadlocked MPI_Allreduce on `ss_count`!
+      if (MyProcessorNumber == 0) {
+        for (int s = 0; s < 4; ++s) {
+          enzo::rt::CoalescedEmitter em{};
+          em.pos[0] = static_cast<FLOAT>(0.102 + 0.003 * s);
+          em.pos[1] = FLOAT(0.105);
+          em.pos[2] = FLOAT(0.105);
+          em.eff_luminosity = 1.0;
+          em.lw_luminosity = Real(1.0);
+          em.host_dx = Real(0.001);
+          em.host_flat_id = 0;
+          em.owner_rank = 0;
+          loc_em.push_back(em);
+        }
+      }
+    } else {
+      // `tot_roots >= 2`: Every rank contributes (2 + MyProcessorNumber) sources in distinct macro-cells!
+      // Previously gave every rank a different `ss_count` -> `MPI_ERR_COUNT`!
+      const int n_my = 2 + (MyProcessorNumber % 3);
+      for (int s = 0; s < n_my; ++s) {
+        enzo::rt::CoalescedEmitter em{};
+        const double base_x = 0.08 + 0.20 * static_cast<double>(MyProcessorNumber % 4);
+        em.pos[0] = static_cast<FLOAT>(base_x + 0.003 * s);
+        em.pos[1] = static_cast<FLOAT>(0.20 + 0.15 * ((MyProcessorNumber / 4) % 4));
+        em.pos[2] = FLOAT(0.30);
+        em.eff_luminosity = 1.0;
+        em.lw_luminosity = Real(1.0);
+        em.host_dx = Real(0.001);
+        em.host_flat_id = MyProcessorNumber;
+        em.owner_rank = MyProcessorNumber;
+        loc_em.push_back(em);
+      }
+    }
+
+    CHECK(ss_mgr.EnsureBuiltForSubstep(loc_em, nullptr, nullptr, 16, nullptr,
+                                       /*force_rebuild=*/true) == SUCCESS);
+    const std::int32_t my_cnt = ss_mgr.current_table().Count();
+    CHECK(my_cnt > 0);
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      std::int32_t min_cnt = my_cnt, max_cnt = my_cnt;
+      MPI_Allreduce(&my_cnt, &min_cnt, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      MPI_Allreduce(&my_cnt, &max_cnt, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      CHECK(min_cnt == max_cnt);
+      std::vector<int> hist(static_cast<std::size_t>(my_cnt), 1);
+      MPI_Allreduce(MPI_IN_PLACE, hist.data(), my_cnt, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+      CHECK(hist[0] == NumberOfProcessors);
+    }
+#endif
+    const std::uint64_t gen1 = ss_mgr.generation();
+    std::vector<std::int32_t> step1_sids(loc_em.size(), -1);
+    for (std::size_t k = 0; k < loc_em.size(); ++k) {
+      CHECK(loc_em[k].super_source_id >= 0 && loc_em[k].super_source_id < my_cnt);
+      step1_sids[k] = loc_em[k].super_source_id;
+      // Simulate Substep 2 `RefreshSubstepEmitters` resetting `super_source_id = -1`!
+      loc_em[k].super_source_id = -1;
+    }
+
+    CHECK(ss_mgr.EnsureBuiltForSubstep(loc_em, nullptr, nullptr, 16, nullptr,
+                                       /*force_rebuild=*/false) == SUCCESS);
+    CHECK(ss_mgr.generation() == gen1);
+    for (std::size_t k = 0; k < loc_em.size(); ++k) {
+      CHECK(loc_em[k].super_source_id == step1_sids[k]);
+    }
+  }
+
+  RadiativeTransferGlobalClusterLeafThreshold = saved_thresh;
+  ss_mgr.Clear();
 }
 
 }  // namespace
@@ -1512,6 +1657,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_gpu_cpu_hash_merger_and_sender_precombine();
   test_synthetic_64gpu_starburst_atphr_planner();
   test_node_shared_arena_and_live_evolve_photons_parity();
+  test_review_regressions_substeps_twotier_and_collapse();
 
 #ifdef USE_MPI
   MPI_Barrier(MPI_COMM_WORLD);

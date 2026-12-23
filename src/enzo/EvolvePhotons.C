@@ -229,6 +229,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
   auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
   bool overlay_initialized = false;
+  bool force_ss_rebuild_next_substep = false;
   std::vector<enzo::rt::RawEmitterInput> local_raw_sources;
   std::vector<enzo::rt::CoalescedEmitter> local_emitters;
   std::vector<std::uint8_t> grid_replicated_mask;
@@ -236,7 +237,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   auto collect_local_raw_sources = [&](bool &out_has_many_bins) {
     local_raw_sources.clear();
     out_has_many_bins = false;
-    const int kLymanWernerBin = 3;
     RadiationSourceEntry *cur_rs = GlobalRadiationSources->NextSource;
     ThinGridList *cur_gl = RS_GridList->NextGrid;
     while (cur_rs != NULL && cur_gl != NULL) {
@@ -245,49 +245,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
         if (cur_rs->EnergyBins > enzo::rt::kMaxInlineEmitterBins) {
           out_has_many_bins = true;
         }
-        enzo::rt::RawEmitterInput raw{};
-        for (int d = 0; d < MAX_DIMENSION; ++d) {
-          raw.pos[d] = cur_rs->Position[d];
-          if (cur_rs->Orientation != NULL) {
-            raw.orientation[d] = cur_rs->Orientation[d];
-          }
-        }
-        const double ramp = enzo::rt::ComputeSourceRampPercent(
-            cur_rs->Type, Episodic, PhotonTime, dtPhoton, cur_rs->CreationTime, cur_rs->RampTime);
-        raw.base_luminosity = cur_rs->Luminosity;
-        raw.eff_luminosity = ramp * cur_rs->Luminosity;
-        int lw_bin = -1;
-        for (int eb = 0; eb < cur_rs->EnergyBins; ++eb) {
-          if (cur_rs->Energy[eb] >= 11.2 && cur_rs->Energy[eb] < 13.6) {
-            lw_bin = eb;
-            break;
-          }
-        }
-        if (lw_bin >= 0) {
-          raw.lw_luminosity = static_cast<Real>(cur_rs->Luminosity * cur_rs->SED[lw_bin]);
-        } else if (cur_rs->EnergyBins > kLymanWernerBin) {
-          raw.lw_luminosity = static_cast<Real>(cur_rs->Luminosity * cur_rs->SED[kLymanWernerBin]);
-        } else {
-          raw.lw_luminosity = cur_rs->LWLuminosity;
-        }
-        int r_tmp = 3, gd_tmp[MAX_DIMENSION] = {1, 1, 1};
-        FLOAT le_tmp[MAX_DIMENSION] = {}, re_tmp[MAX_DIMENSION] = {};
-        host_g->ReturnGridInfo(&r_tmp, gd_tmp, le_tmp, re_tmp);
-        const int nact0 = enzo::max(1, gd_tmp[0] - 2 * NumberOfGhostZones);
-        raw.host_dx = static_cast<Real>((re_tmp[0] - le_tmp[0]) / FLOAT(nact0));
-        raw.host_level = cur_rs->GridLevel;
-        raw.host_grid_id = cur_rs->GridID;
-        raw.host_flat_id = host_g->GetRTGridFlatID();
-        raw.owner_rank = MyProcessorNumber;
-        raw.src_type = cur_rs->Type;
-        raw.energy_bins = cur_rs->EnergyBins;
-        const int inline_n = enzo::min<int>(cur_rs->EnergyBins, enzo::rt::kMaxInlineEmitterBins);
-        for (int eb = 0; eb < inline_n; ++eb) {
-          raw.energy[static_cast<std::size_t>(eb)] = cur_rs->Energy[eb];
-          raw.sed[static_cast<std::size_t>(eb)] = cur_rs->SED[eb];
-        }
-        raw.raw_rs = cur_rs;
-        local_raw_sources.push_back(std::move(raw));
+        local_raw_sources.push_back(enzo::rt::BuildRawEmitterFromRadiationSource(
+            cur_rs, host_g, PhotonTime, dtPhoton, MyProcessorNumber));
       }
       cur_rs = cur_rs->NextSource;
       cur_gl = cur_gl->NextGrid;
@@ -579,12 +538,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
           }
         }
       }
-      const bool force_ss_rebuild = FirstTime || sources_changed_this_step;
+      const bool force_ss_rebuild =
+          FirstTime || sources_changed_this_step || force_ss_rebuild_next_substep;
       if (ss_mgr.EnsureBuiltForSubstep(local_emitters, &local_raw_sources,
                                        grid_replicated_mask.data(), total_flat_grids, LevelArray,
                                        force_ss_rebuild) == FAIL) {
         ENZO_FAIL("Error in SuperSourceManager::EnsureBuiltForSubstep.\n");
       }
+      force_ss_rebuild_next_substep = false;
     }
     END_PERF(1);
 
@@ -955,7 +916,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       }
       if (retiered) {
         lw_retained_this_call = false;
-        sources_changed_this_step = true;
+        force_ss_rebuild_next_substep = true;
       }
     }
 

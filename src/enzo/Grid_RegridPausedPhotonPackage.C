@@ -37,7 +37,7 @@ inline void EvalCanonicalPausedPixel(const enzo_rt::HealpixRayTable &ray_table,
   if (length2 > 0.0 && dx_val > Real(0)) {
     const double dx2_inv = 1.0 / (static_cast<double>(dx_val) * static_cast<double>(dx_val));
     new_lvl = static_cast<int>(0.5 * ln2_inv * std::log((3.0 / pi) * length2 * dx2_inv));
-    new_lvl = enzo::min(enzo::max(new_lvl, int(0)), static_cast<int>(enzo_rt::kMaxHealpixLevel));
+    new_lvl = enzo::min(enzo::max(new_lvl, 0), static_cast<int>(enzo_rt::kMaxHealpixLevel));
   }
   out_lvl = static_cast<std::int32_t>(new_lvl);
   out_ipix = enzo_rt::Vec2PixNest64Inline(enzo_rt::HealpixNside(out_lvl), vec[0], vec[1], vec[2]);
@@ -68,7 +68,7 @@ int grid::RegridPausedPhotonPackage(PhotonRaySlot &ray, const enzo_rt::SuperSour
       return static_cast<Real>(gp->CellWidth[0][0]);
     }
     const int nx = enzo::max(1, gp->GridEndIndex[0] - gp->GridStartIndex[0] + 1);
-    return static_cast<Real>((gp->GridRightEdge[0] - gp->GridLeftEdge[0]) / FLOAT(nx));
+    return static_cast<Real>((gp->GridRightEdge[0] - gp->GridLeftEdge[0]) / static_cast<FLOAT>(nx));
   };
 
   const std::int32_t sid = ray.SuperSourceID;

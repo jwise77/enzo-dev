@@ -809,8 +809,10 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           const Real bx = (c.iBx >= 0) ? g->BaryonField[c.iBx][idx] : Real(0);
           const Real by = (c.iBy >= 0) ? g->BaryonField[c.iBy][idx] : Real(0);
           const Real bz = (c.iBz >= 0) ? g->BaryonField[c.iBz][idx] : Real(0);
-          Real b2 = bx * bx + by * by + bz * bz;
-          e -= Real(0.5) * b2 / g->BaryonField[c.DensNum][idx];
+          const Real b2 = bx * bx + by * by + bz * bz;
+          const Real dens_val = g->BaryonField[c.DensNum][idx];
+          if (dens_val > Real(0))
+            e -= Real(0.5) * b2 / dens_val;
         }
         c.thermal_energy[idx] = e;
       }
@@ -1044,7 +1046,8 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           const Real bx = (bx_ptr != NULL) ? bx_ptr[idx] : Real(0);
           const Real by = (by_ptr != NULL) ? by_ptr[idx] : Real(0);
           const Real bz = (bz_ptr != NULL) ? bz_ptr[idx] : Real(0);
-          te += Real(0.5) * (bx * bx + by * by + bz * bz) / dens_chk[idx];
+          if (dens_chk[idx] > Real(0))
+            te += Real(0.5) * (bx * bx + by * by + bz * bz) / dens_chk[idx];
         }
         te_ptr[idx] = te;
       }

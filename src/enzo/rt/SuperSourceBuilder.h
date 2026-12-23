@@ -87,10 +87,14 @@ struct RawEmitterInput {
   int energy_bins = 0;
   std::array<enzo::Real, kMaxInlineEmitterBins> energy{};
   std::array<enzo::Real, kMaxInlineEmitterBins> sed{};
-  std::vector<enzo::Real> extra_energy;
-  std::vector<enzo::Real> extra_sed;
   RadiationSourceEntry *raw_rs = nullptr;
 };
+
+// Builds a normalized RawEmitterInput from a legacy RadiationSourceEntry with consistent
+// instantaneous source ramping applied to both `eff_luminosity` and `lw_luminosity`.
+RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, grid *host_grid,
+                                                   enzo::Coord photon_time, enzo::Real dt_photon,
+                                                   int owner_rank);
 
 // Fixed-size MPI-serializable coalesced emitter POD (supports up to 16 SED energy bins inline,
 // covering 100% of Enzo Pop II / Pop III / SmartStar / X-ray / multi-group SEDs).
@@ -145,6 +149,16 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
                                std::vector<std::int32_t> &out_leaf_super_source_id,
                                std::vector<SuperSourceEntry> *out_entry_arena = nullptr);
 
+// Shared span-based HEALPix ray emitter used by both `grid::Shine` (arbitrary bin counts) and
+// `ShineCoalescedEmitter` (coalesced inline bins + optional parallax-aware 48-cone sharding).
+int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], int src_type,
+                               const enzo::Real orientation[3], double eff_luminosity,
+                               int energy_bins, const enzo::Real *energy, const enzo::Real *sed,
+                               enzo::Real fallback_dx, std::int32_t ss_id,
+                               const enzo_rt::SuperSourceTable *ss_table, int num_replicas = 1,
+                               int my_replica_slot = 0,
+                               const std::uint8_t *cone_to_replica = nullptr);
+
 // Emits HEALPix rays for a CoalescedEmitter onto `host_grid->ReturnPhotonPackages()`.
 // When `num_replicas > 1`, emits ONLY rays whose post-parallax leaf merge-sphere base-48 cone
 // (when `emitter.super_source_id >= 0`) or initial direction base-48 cone maps to
@@ -195,12 +209,20 @@ class SuperSourceManager {
  private:
   SuperSourceManager() = default;
 
+  struct CachedEmitterBinding {
+    std::int32_t host_flat_id = -1;
+    enzo::Coord pos[3] = {static_cast<enzo::Coord>(0), static_cast<enzo::Coord>(0),
+                          static_cast<enzo::Coord>(0)};
+    std::int32_t super_source_id = -1;
+  };
+
   int ReassignCarryoverPhotons(LevelHierarchyEntry *LevelArray[]);
 
   enzo_rt::SuperSourceTable current_table_;
   enzo_rt::SuperSourceTable prev_table_;
   std::vector<SuperSourceEntry> current_arena_;
   std::vector<SuperSourceEntry> prev_arena_;
+  std::vector<CachedEmitterBinding> cached_bindings_;
 
   void *d_ss_slab_ = nullptr;
   std::size_t d_ss_bytes_ = 0;

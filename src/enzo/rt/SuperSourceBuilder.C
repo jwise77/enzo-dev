@@ -205,6 +205,66 @@ double ComputeSourceRampPercent(int src_type, int episodic_type_code, enzo::Coor
   return ramp_pct;
 }
 
+RawEmitterInput BuildRawEmitterFromRadiationSource(RadiationSourceEntry *rs, grid *host_grid,
+                                                   enzo::Coord photon_time, enzo::Real dt_photon,
+                                                   int owner_rank) {
+  RawEmitterInput ri{};
+  if (rs == nullptr) {
+    return ri;
+  }
+  constexpr int kLymanWernerBin = 3;
+  for (int d = 0; d < 3; ++d) {
+    ri.pos[d] = rs->Position[d];
+    if (rs->Orientation != nullptr) {
+      ri.orientation[d] = rs->Orientation[d];
+    }
+  }
+  const enzo::Real eff_dt = (dt_photon > enzo::Real(0)) ? dt_photon : enzo::Real(0);
+  const double ramp = ComputeSourceRampPercent(rs->Type, Episodic, photon_time, eff_dt,
+                                               rs->CreationTime, rs->RampTime);
+  ri.base_luminosity = rs->Luminosity;
+  ri.eff_luminosity = ramp * static_cast<double>(rs->Luminosity);
+
+  int lw_bin = -1;
+  for (int ebin = 0; ebin < rs->EnergyBins; ++ebin) {
+    if (rs->Energy[ebin] >= enzo::Real(11.2) && rs->Energy[ebin] < enzo::Real(13.6)) {
+      lw_bin = ebin;
+      break;
+    }
+  }
+  if (lw_bin >= 0) {
+    ri.lw_luminosity = static_cast<enzo::Real>(ri.eff_luminosity) * rs->SED[lw_bin];
+  } else if (rs->EnergyBins > kLymanWernerBin) {
+    ri.lw_luminosity = static_cast<enzo::Real>(ri.eff_luminosity) * rs->SED[kLymanWernerBin];
+  } else {
+    ri.lw_luminosity = static_cast<enzo::Real>(ramp) * rs->LWLuminosity;
+  }
+
+  ri.host_dx = (TopGridDx[0] > enzo::Real(0)) ? TopGridDx[0] : enzo::Real(1);
+  ri.host_level = rs->GridLevel;
+  ri.host_grid_id = rs->GridID;
+  if (host_grid != nullptr) {
+    int r = 3;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT le[MAX_DIMENSION] = {};
+    FLOAT re[MAX_DIMENSION] = {};
+    host_grid->ReturnGridInfo(&r, dims, le, re);
+    const int nact = std::max(1, dims[0] - 2 * NumberOfGhostZones);
+    ri.host_dx = static_cast<enzo::Real>((re[0] - le[0]) / static_cast<FLOAT>(nact));
+    ri.host_flat_id = host_grid->GetRTGridFlatID();
+  }
+  ri.owner_rank = owner_rank;
+  ri.src_type = rs->Type;
+  ri.energy_bins = rs->EnergyBins;
+  const int inline_n = std::clamp(rs->EnergyBins, 0, kMaxInlineEmitterBins);
+  for (int b = 0; b < inline_n; ++b) {
+    ri.energy[static_cast<std::size_t>(b)] = rs->Energy[b];
+    ri.sed[static_cast<std::size_t>(b)] = rs->SED[b];
+  }
+  ri.raw_rs = rs;
+  return ri;
+}
+
 void CoalesceSubCellSources(const std::vector<RawEmitterInput> &raw_sources, int beamed_type_code,
                             bool enable_subcell_coalescing,
                             std::vector<CoalescedEmitter> &out_emitters) {
@@ -665,8 +725,8 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   out_table.PosZ.resize(nk);
   out_table.ClusteringRadius.resize(nk);
   out_table.ParentID.assign(nk, -1);
-  out_table.Child0.assign(nk, -1);
-  out_table.Child1.assign(nk, -1);
+  out_table.FirstChild.assign(nk, -1);
+  out_table.NextSibling.assign(nk, -1);
   out_table.LWLuminosity.resize(nk);
   out_table.ValidFlag.assign(nk, 1);
   out_table.IsRankLocal.resize(nk);
@@ -691,17 +751,20 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
     }
   }
 
-  // Link direct surviving children (note: when sub-cell collapse merged a subtree into `fid`, a
-  // surviving node can have >= 0 surviving internal children; record the first two in Child0/1 for
-  // fast binary search descent).
+  // Link all direct surviving children via an intrusive `(FirstChild, NextSibling)` list in
+  // deterministic ascending ID order so collapsed parents with degree >= 3 never drop children!
+  std::vector<std::int32_t> last_child(nk, -1);
   for (std::size_t fsz = 1; fsz < nk; ++fsz) {
     const std::int32_t pid = out_table.ParentID[fsz];
-    if (pid >= 0) {
-      if (out_table.Child0[static_cast<std::size_t>(pid)] < 0) {
-        out_table.Child0[static_cast<std::size_t>(pid)] = static_cast<std::int32_t>(fsz);
-      } else if (out_table.Child1[static_cast<std::size_t>(pid)] < 0) {
-        out_table.Child1[static_cast<std::size_t>(pid)] = static_cast<std::int32_t>(fsz);
+    if (pid >= 0 && static_cast<std::size_t>(pid) < nk) {
+      const std::size_t up = static_cast<std::size_t>(pid);
+      const auto cid = static_cast<std::int32_t>(fsz);
+      if (last_child[up] < 0) {
+        out_table.FirstChild[up] = cid;
+      } else {
+        out_table.NextSibling[static_cast<std::size_t>(last_child[up])] = cid;
       }
+      last_child[up] = cid;
     }
   }
 
@@ -886,11 +949,15 @@ void BuildFlatSuperSourceTable(const SuperSourceLeafInput *leaves, int num_leave
   }
 }
 
-int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
-                          const enzo_rt::SuperSourceTable *ss_table, int num_replicas,
-                          int my_replica_slot, const std::uint8_t *cone_to_replica) {
+int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], int src_type,
+                               const enzo::Real orientation[3], double eff_luminosity,
+                               int energy_bins, const enzo::Real *energy_arr,
+                               const enzo::Real *sed_arr, enzo::Real fallback_dx,
+                               std::int32_t ss_id, const enzo_rt::SuperSourceTable *ss_table,
+                               int num_replicas, int my_replica_slot,
+                               const std::uint8_t *cone_to_replica) {
 #ifdef TRANSFER
-  if (host_grid == nullptr) {
+  if (host_grid == nullptr || energy_bins <= 0 || energy_arr == nullptr || sed_arr == nullptr) {
     return SUCCESS;
   }
 
@@ -903,17 +970,16 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
   const std::int64_t base_packages = enzo_rt::HealpixNpix(min_level);
 
   FLOAT min_beam_zvec = 0.0;
-  if (emitter.src_type == Beamed) {
+  if (src_type == Beamed) {
     min_beam_zvec = std::cos(pi * RadiativeTransferSourceBeamAngle / 180.0);
   }
 
-  const int stype = std::clamp<int>(emitter.energy_bins, 0, kMaxInlineEmitterBins);
   int grank = 3;
   int gdims[MAX_DIMENSION] = {1, 1, 1};
   FLOAT gle[MAX_DIMENSION] = {};
   FLOAT gre[MAX_DIMENSION] = {};
   host_grid->ReturnGridInfo(&grank, gdims, gle, gre);
-  FLOAT all_cw[3] = {emitter.host_dx, emitter.host_dx, emitter.host_dx};
+  FLOAT all_cw[3] = {fallback_dx, fallback_dx, fallback_dx};
   for (int dim = 0; dim < grank && dim < 3; ++dim) {
     const int nact = std::max(1, gdims[dim] - 2 * NumberOfGhostZones);
     all_cw[dim] = (gre[dim] - gle[dim]) / static_cast<FLOAT>(nact);
@@ -934,10 +1000,10 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
     std::int32_t type;
   };
   std::vector<EmitBin> active_bins;
-  active_bins.reserve(static_cast<std::size_t>(stype));
+  active_bins.reserve(static_cast<std::size_t>(energy_bins));
 
-  for (int ebin = 0; ebin < stype; ++ebin) {
-    const Real energy = emitter.energy[static_cast<std::size_t>(ebin)];
+  for (int ebin = 0; ebin < energy_bins; ++ebin) {
+    const Real energy = energy_arr[ebin];
     if (energy <= Real(0.0)) {
       continue;
     }
@@ -948,9 +1014,9 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
       continue;
     }
 
-    const Real photons_per_package = static_cast<Real>(
-        emitter.eff_luminosity * static_cast<double>(emitter.sed[static_cast<std::size_t>(ebin)]) *
-        static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
+    const Real photons_per_package =
+        static_cast<Real>(eff_luminosity * static_cast<double>(sed_arr[ebin]) *
+                          static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
 
     std::int32_t this_type = 0;
     if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
@@ -988,13 +1054,9 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
     return SUCCESS;
   }
 
-  const std::int32_t ss_id = (RadiativeTransferSourceClustering && ss_table != nullptr &&
-                              ss_table->Valid(emitter.super_source_id))
-                                 ? emitter.super_source_id
-                                 : -1;
-  const FLOAT src_x = emitter.pos[0];
-  const FLOAT src_y = emitter.pos[1];
-  const FLOAT src_z = emitter.pos[2];
+  const FLOAT src_x = src_pos[0];
+  const FLOAT src_y = src_pos[1];
+  const FLOAT src_z = src_pos[2];
   const FLOAT rad_scale_x = RadiativeTransferSourceRadius * all_cw[0];
   const FLOAT rad_scale_y = RadiativeTransferSourceRadius * all_cw[1];
   const FLOAT rad_scale_z = RadiativeTransferSourceRadius * all_cw[2];
@@ -1004,17 +1066,16 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
   // Filter eligible rays once across bins (handles both Beamed filtering and parallax-aware
   // 48-cone Tier-2 replica sharding!).
   std::vector<std::int64_t> selected_rays;
-  if (emitter.src_type == Beamed || shard_sectors) {
+  if (src_type == Beamed || shard_sectors) {
     selected_rays.reserve(
         static_cast<std::size_t>(shard_sectors ? (base_packages / std::max(1, num_replicas) + 64)
                                                : (base_packages / 4 + 16)));
     for (std::int64_t ray = 0; ray < base_packages; ++ray) {
       enzo_rt::RayDirData rd;
       ray_table.GetRayDir(min_level, ray, rd);
-      if (emitter.src_type == Beamed) {
-        const FLOAT dot_prod = emitter.orientation[0] * rd.dir_vec[0] +
-                               emitter.orientation[1] * rd.dir_vec[1] +
-                               emitter.orientation[2] * rd.dir_vec[2];
+      if (src_type == Beamed && orientation != nullptr) {
+        const FLOAT dot_prod = orientation[0] * rd.dir_vec[0] + orientation[1] * rd.dir_vec[1] +
+                               orientation[2] * rd.dir_vec[2];
         if (std::fabs(dot_prod) < min_beam_zvec) {
           continue;
         }
@@ -1075,7 +1136,7 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
   };
 
   const std::size_t nbins = active_bins.size();
-  if (emitter.src_type != Beamed && !shard_sectors) {
+  if (src_type != Beamed && !shard_sectors) {
     const std::size_t total_new = nbins * static_cast<std::size_t>(base_packages);
     const std::size_t base_off = pkg_soa.size();
     pkg_soa.resize_uninit(base_off + total_new);
@@ -1113,6 +1174,24 @@ int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
   return SUCCESS;
 }
 
+int ShineCoalescedEmitter(grid *host_grid, const CoalescedEmitter &emitter,
+                          const enzo_rt::SuperSourceTable *ss_table, int num_replicas,
+                          int my_replica_slot, const std::uint8_t *cone_to_replica) {
+#ifdef TRANSFER
+  const int stype = std::clamp<int>(emitter.energy_bins, 0, kMaxInlineEmitterBins);
+  const std::int32_t ss_id = (RadiativeTransferSourceClustering && ss_table != nullptr &&
+                              ss_table->Valid(emitter.super_source_id))
+                                 ? emitter.super_source_id
+                                 : -1;
+  return EmitPhotonRaysFromSpectrum(host_grid, emitter.pos, emitter.src_type, emitter.orientation,
+                                    emitter.eff_luminosity, stype, emitter.energy.data(),
+                                    emitter.sed.data(), emitter.host_dx, ss_id, ss_table,
+                                    num_replicas, my_replica_slot, cone_to_replica);
+#else
+  return SUCCESS;
+#endif
+}
+
 SuperSourceManager &SuperSourceManager::instance() noexcept {
   static SuperSourceManager s_mgr;
   return s_mgr;
@@ -1131,6 +1210,7 @@ void SuperSourceManager::Clear() noexcept {
   prev_table_.Clear();
   current_arena_.clear();
   prev_arena_.clear();
+  cached_bindings_.clear();
   ReleaseDeviceView();
   valid_ = false;
 }
@@ -1188,21 +1268,30 @@ std::int32_t SuperSourceManager::FindLeafIDInTable(const enzo_rt::SuperSourceTab
   };
 
   std::int32_t cur = 0;
-  for (int depth = 0; depth < 64; ++depth) {
-    const std::int32_t c0 = table.Child0[cur];
-    const std::int32_t c1 = table.Child1[cur];
-    std::int32_t best_c = -1;
-    if (c0 >= 0 && c1 >= 0) {
-      best_c = (dist_sq(c0) <= dist_sq(c1)) ? c0 : c1;
-    } else if (c0 >= 0) {
-      best_c = c0;
-    } else if (c1 >= 0) {
-      best_c = c1;
-    }
-    if (best_c < 0 || !table.Valid(best_c)) {
+  const std::int32_t n_nodes = table.Count();
+  for (int depth = 0; depth < 128; ++depth) {
+    if (cur < 0 || static_cast<std::size_t>(cur) >= table.FirstChild.size()) {
       break;
     }
-    if (static_cast<double>(table.ClusteringRadius[best_c]) < search_r) {
+    std::int32_t best_c = -1;
+    double best_d2 = 0.0;
+    int sib_guard = 0;
+    for (std::int32_t c = table.FirstChild[static_cast<std::size_t>(cur)];
+         c >= 0 && c < n_nodes && ++sib_guard <= n_nodes;
+         c = table.NextSibling[static_cast<std::size_t>(c)]) {
+      if (!table.Valid(c)) {
+        continue;
+      }
+      const double d2 = dist_sq(c);
+      if (best_c < 0 || d2 < best_d2) {
+        best_c = c;
+        best_d2 = d2;
+      }
+    }
+    if (best_c < 0) {
+      break;
+    }
+    if (static_cast<double>(table.ClusteringRadius[static_cast<std::size_t>(best_c)]) < search_r) {
       break;
     }
     cur = best_c;
@@ -1293,10 +1382,57 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
                                               LevelHierarchyEntry *LevelArray[], bool force_rebuild,
                                               [[maybe_unused]] bool emitters_are_rank_partitioned) {
 #ifdef TRANSFER
+  auto save_cached_bindings = [&]() {
+    cached_bindings_.resize(local_emitters.size());
+    for (std::size_t k = 0; k < local_emitters.size(); ++k) {
+      CachedEmitterBinding &cb = cached_bindings_[k];
+      cb.host_flat_id = local_emitters[k].host_flat_id;
+      cb.pos[0] = local_emitters[k].pos[0];
+      cb.pos[1] = local_emitters[k].pos[1];
+      cb.pos[2] = local_emitters[k].pos[2];
+      cb.super_source_id = local_emitters[k].super_source_id;
+    }
+  };
+
   if (!force_rebuild && valid_) {
-    // Fast substep cache hit: SuperSourceTable, SourceClusteringTree, and GPU d_ss_slab_ remain
-    // resident and valid across substeps 2..K_sub with zero sorting, heap, or MPI traffic!
-    return SUCCESS;
+    // Fast substep cache hit: verify emitter count/hosts/positions are unchanged across substeps
+    // 2..K_sub and re-bind `super_source_id` onto the refreshed `local_emitters` vector!
+    bool local_same = (cached_bindings_.size() == local_emitters.size());
+    if (local_same) {
+      for (std::size_t k = 0; k < local_emitters.size(); ++k) {
+        const CachedEmitterBinding &cb = cached_bindings_[k];
+        if (local_emitters[k].host_flat_id != cb.host_flat_id) {
+          local_same = false;
+          break;
+        }
+        const double tol =
+            1.0e-5 * std::max(1.0e-12, static_cast<double>(local_emitters[k].host_dx));
+        for (int d = 0; d < 3; ++d) {
+          if (std::fabs(static_cast<double>(local_emitters[k].pos[d] - cb.pos[d])) > tol) {
+            local_same = false;
+            break;
+          }
+        }
+        if (!local_same) {
+          break;
+        }
+      }
+    }
+    bool all_same = local_same;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1 && emitters_are_rank_partitioned) {
+      int loc_ok = local_same ? 1 : 0;
+      int glb_ok = loc_ok;
+      MPI_Allreduce(&loc_ok, &glb_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
+      all_same = (glb_ok != 0);
+    }
+#endif
+    if (all_same) {
+      for (std::size_t k = 0; k < local_emitters.size(); ++k) {
+        local_emitters[k].super_source_id = cached_bindings_[k].super_source_id;
+      }
+      return SUCCESS;
+    }
   }
 
   // Rotate current -> prev for O(N_grids + N_s) ReassignCarryoverPhotons.
@@ -1307,6 +1443,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
   prev_arena_ = std::move(current_arena_);
   current_table_.Clear();
   current_arena_.clear();
+  cached_bindings_.clear();
   OldSourceClusteringTree = prev_arena_.empty() ? nullptr : prev_arena_.data();
   SourceClusteringTree = nullptr;
 
@@ -1361,20 +1498,23 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
 
   if (glob_count <= 1) {
     ReassignCarryoverPhotons(LevelArray);
+    save_cached_bindings();
     ++generation_;
     valid_ = true;
     return SUCCESS;
   }
 
 #ifdef USE_MPI
-  const int leaf_thresh = (RadiativeTransferGlobalClusterLeafThreshold > 16)
+  const int leaf_thresh = (RadiativeTransferGlobalClusterLeafThreshold > 0)
                               ? RadiativeTransferGlobalClusterLeafThreshold
                               : 16384;
   if (need_mpi_gather && glob_count > leaf_thresh) {
-    // Two-Tier Distributed Assembly (> 16,384 global sources):
+    // Two-Tier Distributed Assembly (> RadiativeTransferGlobalClusterLeafThreshold global sources):
     //   Tier A: Build rank-local intra-halo LBVH subtrees inside 16^3 domain macro-cells.
-    //   Tier B: Allgatherv only macro-cell root proxies across ranks and splice rank-local
-    //           subtrees at [N_top .. N_top + N_loc - 1] preserving `0 <= ParentID[sid] < sid`!
+    //   Tier B: Allgatherv macro-cell root proxies AND compact rank-built subtree nodes across all
+    //           ranks so EVERY rank constructs the exact same global SuperSourceID table (`ss_count`
+    //           and `0 <= ParentID[sid] < sid`), eliminating cross-rank `sid` aliasing and
+    //           `MPI_Allreduce` count mismatches!
     constexpr int kMacroDim = 16;
     std::unordered_map<int, std::vector<int>> macro_buckets;
     macro_buckets.reserve(256);
@@ -1392,15 +1532,15 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
 
     struct LocalSubtreeRecord {
       enzo_rt::SuperSourceTable sub_tbl;
-      std::vector<int> emitter_indices;
+      std::vector<int> leaf_indices;
       std::vector<std::int32_t> leaf_sub_sid;
       int root_proxy_ord = -1;
     };
     std::vector<LocalSubtreeRecord> loc_subtrees;
     std::vector<SuperSourceLeafInput> loc_roots;
-    std::vector<int> singleton_emitter_for_root;
+    std::vector<int> singleton_leaf_for_root;
     loc_roots.reserve(macro_buckets.size());
-    singleton_emitter_for_root.reserve(macro_buckets.size());
+    singleton_leaf_for_root.reserve(macro_buckets.size());
 
     // Deterministic macro-cell order on this rank.
     std::vector<int> sorted_cids;
@@ -1413,11 +1553,11 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
     for (int cid : sorted_cids) {
       const std::vector<int> &idxs = macro_buckets[cid];
       if (idxs.size() == 1) {
-        const int ek = idxs[0];
-        SuperSourceLeafInput rt_lf = loc_leaves[static_cast<std::size_t>(ek)];
-        rt_lf.local_emitter_idx = ek;
+        const int lk = idxs[0];
+        SuperSourceLeafInput rt_lf = loc_leaves[static_cast<std::size_t>(lk)];
+        rt_lf.local_emitter_idx = lk;
         loc_roots.push_back(rt_lf);
-        singleton_emitter_for_root.push_back(ek);
+        singleton_leaf_for_root.push_back(lk);
       } else {
         std::vector<SuperSourceLeafInput> sub_in(idxs.size());
         double tot_lum = 0.0;
@@ -1432,7 +1572,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
           any_rep |= sub_in[m].is_replicated;
         }
         LocalSubtreeRecord rec{};
-        rec.emitter_indices = idxs;
+        rec.leaf_indices = idxs;
         BuildFlatSuperSourceTable(sub_in.data(), static_cast<int>(sub_in.size()), DomainLeftEdge,
                                   DomainRightEdge, RadiativeTransferPhotonMergeRadius, enable_floor,
                                   MyProcessorNumber, rec.sub_tbl, rec.leaf_sub_sid, nullptr);
@@ -1451,7 +1591,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
         rt_lf.is_replicated = any_rep;
         rec.root_proxy_ord = static_cast<int>(loc_roots.size());
         loc_roots.push_back(rt_lf);
-        singleton_emitter_for_root.push_back(-1);
+        singleton_leaf_for_root.push_back(-1);
         loc_subtrees.push_back(std::move(rec));
       }
     }
@@ -1465,10 +1605,13 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
       root_displs[static_cast<std::size_t>(r)] = tot_roots;
       tot_roots += root_cnts[static_cast<std::size_t>(r)];
     }
-    std::vector<SuperSourceLeafInput> all_roots(static_cast<std::size_t>(tot_roots));
-    const MPI_Datatype dt = enzo::mpi::contiguous_type<SuperSourceLeafInput>();
-    MPI_Allgatherv(n_loc_roots > 0 ? loc_roots.data() : nullptr, n_loc_roots, dt, all_roots.data(),
-                   root_cnts.data(), root_displs.data(), dt, MPI_COMM_WORLD);
+    std::vector<SuperSourceLeafInput> all_roots(static_cast<std::size_t>(std::max(0, tot_roots)));
+    const MPI_Datatype dt_leaf = enzo::mpi::contiguous_type<SuperSourceLeafInput>();
+    if (tot_roots > 0) {
+      MPI_Allgatherv(n_loc_roots > 0 ? loc_roots.data() : nullptr, n_loc_roots, dt_leaf,
+                     all_roots.data(), root_cnts.data(), root_displs.data(), dt_leaf,
+                     MPI_COMM_WORLD);
+    }
 
     std::vector<std::int32_t> root_top_sid;
     if (tot_roots >= 2) {
@@ -1476,52 +1619,257 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
                                 RadiativeTransferPhotonMergeRadius, enable_floor, MyProcessorNumber,
                                 current_table_, root_top_sid, &current_arena_);
     } else {
-      root_top_sid.assign(static_cast<std::size_t>(tot_roots), -1);
+      root_top_sid.assign(static_cast<std::size_t>(std::max(0, tot_roots)), -1);
     }
+
+    struct PackedSubtreeHeaderPOD {
+      std::int32_t root_global_ord = -1;
+      std::int32_t owner_rank = 0;
+      std::int32_t node_count = 0;
+      std::int32_t pad = 0;
+    };
+    struct PackedSubtreeNodePOD {
+      enzo::Coord pos[3] = {static_cast<enzo::Coord>(0), static_cast<enzo::Coord>(0),
+                            static_cast<enzo::Coord>(0)};
+      enzo::Real clustering_radius = static_cast<enzo::Real>(0);
+      enzo::Real lw_luminosity = static_cast<enzo::Real>(0);
+      std::int32_t parent_id = -1;
+      std::int32_t first_child = -1;
+      std::int32_t next_sibling = -1;
+      std::uint8_t sub_is_rank_local = 0;
+      std::uint8_t pad[3] = {0, 0, 0};
+    };
+    struct PackedRepBindingPOD {
+      enzo::Coord pos[3] = {static_cast<enzo::Coord>(0), static_cast<enzo::Coord>(0),
+                            static_cast<enzo::Coord>(0)};
+      std::int32_t host_flat_id = -1;
+      std::int32_t local_subtree_ord = -1;
+      std::int32_t owner_rank = 0;
+      std::int32_t leaf_sub_sid = -1;
+      std::int32_t singleton_root_global_ord = -1;
+      std::int32_t pad = 0;
+    };
 
     const int my_root_off = root_displs[static_cast<std::size_t>(MyProcessorNumber)];
+    std::vector<PackedSubtreeHeaderPOD> loc_hdrs;
+    std::vector<PackedSubtreeNodePOD> loc_nodes;
+    std::vector<PackedRepBindingPOD> loc_rep_binds;
+    loc_hdrs.reserve(loc_subtrees.size());
+
     for (int r_ord = 0; r_ord < n_loc_roots; ++r_ord) {
-      const int ek = singleton_emitter_for_root[static_cast<std::size_t>(r_ord)];
-      if (ek >= 0) {
-        local_emitters[static_cast<std::size_t>(ek)].super_source_id =
-            root_top_sid[static_cast<std::size_t>(my_root_off + r_ord)];
+      const int lk = singleton_leaf_for_root[static_cast<std::size_t>(r_ord)];
+      if (lk >= 0) {
+        const SuperSourceLeafInput &lf = loc_leaves[static_cast<std::size_t>(lk)];
+        if (lf.local_emitter_idx >= 0 &&
+            static_cast<std::size_t>(lf.local_emitter_idx) < local_emitters.size()) {
+          local_emitters[static_cast<std::size_t>(lf.local_emitter_idx)].super_source_id =
+              root_top_sid[static_cast<std::size_t>(my_root_off + r_ord)];
+        }
+        if (lf.is_replicated != 0) {
+          PackedRepBindingPOD rb{};
+          for (int d = 0; d < 3; ++d) {
+            rb.pos[d] = lf.pos[d];
+          }
+          rb.host_flat_id = lf.host_flat_id;
+          rb.local_subtree_ord = -1;
+          rb.owner_rank = MyProcessorNumber;
+          rb.leaf_sub_sid = -1;
+          rb.singleton_root_global_ord = my_root_off + r_ord;
+          loc_rep_binds.push_back(rb);
+        }
       }
     }
 
-    // Splice rank-local intra-halo subtrees at IDs >= N_top (preserving 0 <= ParentID[sid] < sid).
-    for (const LocalSubtreeRecord &rec : loc_subtrees) {
-      const std::int32_t top_parent =
-          root_top_sid[static_cast<std::size_t>(my_root_off + rec.root_proxy_ord)];
-      const std::int32_t base_id = current_table_.Count();
-      const std::int32_t sub_cnt = rec.sub_tbl.Count();
-      for (std::int32_t s = 0; s < sub_cnt; ++s) {
+    for (std::size_t si = 0; si < loc_subtrees.size(); ++si) {
+      const LocalSubtreeRecord &rec = loc_subtrees[si];
+      const std::int32_t sc = rec.sub_tbl.Count();
+      PackedSubtreeHeaderPOD hdr{};
+      hdr.root_global_ord = my_root_off + rec.root_proxy_ord;
+      hdr.owner_rank = MyProcessorNumber;
+      hdr.node_count = sc;
+      loc_hdrs.push_back(hdr);
+
+      for (std::int32_t s = 0; s < sc; ++s) {
         const std::size_t us = static_cast<std::size_t>(s);
-        current_table_.PosX.push_back(rec.sub_tbl.PosX[us]);
-        current_table_.PosY.push_back(rec.sub_tbl.PosY[us]);
-        current_table_.PosZ.push_back(rec.sub_tbl.PosZ[us]);
-        enzo::Real cr = rec.sub_tbl.ClusteringRadius[us];
+        PackedSubtreeNodePOD nd{};
+        nd.pos[0] = rec.sub_tbl.PosX[us];
+        nd.pos[1] = rec.sub_tbl.PosY[us];
+        nd.pos[2] = rec.sub_tbl.PosZ[us];
+        nd.clustering_radius = rec.sub_tbl.ClusteringRadius[us];
+        nd.lw_luminosity = rec.sub_tbl.LWLuminosity[us];
+        nd.parent_id = rec.sub_tbl.ParentID[us];
+        nd.first_child = rec.sub_tbl.FirstChild[us];
+        nd.next_sibling = rec.sub_tbl.NextSibling[us];
+        nd.sub_is_rank_local = rec.sub_tbl.IsRankLocal[us];
+        loc_nodes.push_back(nd);
+      }
+
+      for (std::size_t m = 0; m < rec.leaf_indices.size(); ++m) {
+        const SuperSourceLeafInput &lf = loc_leaves[static_cast<std::size_t>(rec.leaf_indices[m])];
+        if (lf.is_replicated != 0) {
+          PackedRepBindingPOD rb{};
+          for (int d = 0; d < 3; ++d) {
+            rb.pos[d] = lf.pos[d];
+          }
+          rb.host_flat_id = lf.host_flat_id;
+          rb.local_subtree_ord = static_cast<std::int32_t>(si);
+          rb.owner_rank = MyProcessorNumber;
+          rb.leaf_sub_sid = rec.leaf_sub_sid[m];
+          rb.singleton_root_global_ord = hdr.root_global_ord;
+          loc_rep_binds.push_back(rb);
+        }
+      }
+    }
+
+    int loc_meta[3] = {static_cast<int>(loc_hdrs.size()), static_cast<int>(loc_nodes.size()),
+                       static_cast<int>(loc_rep_binds.size())};
+    std::vector<int> all_meta(static_cast<std::size_t>(3 * NumberOfProcessors), 0);
+    MPI_Allgather(loc_meta, 3, MPI_INT, all_meta.data(), 3, MPI_INT, MPI_COMM_WORLD);
+
+    std::vector<int> hdr_cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> hdr_displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> node_cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> node_displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> rep_cnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    std::vector<int> rep_displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    int tot_hdrs = 0, tot_nodes = 0, tot_reps = 0;
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      const std::size_t ur = static_cast<std::size_t>(r);
+      hdr_cnts[ur] = all_meta[3 * ur + 0];
+      node_cnts[ur] = all_meta[3 * ur + 1];
+      rep_cnts[ur] = all_meta[3 * ur + 2];
+      hdr_displs[ur] = tot_hdrs;
+      node_displs[ur] = tot_nodes;
+      rep_displs[ur] = tot_reps;
+      tot_hdrs += hdr_cnts[ur];
+      tot_nodes += node_cnts[ur];
+      tot_reps += rep_cnts[ur];
+    }
+
+    std::vector<PackedSubtreeHeaderPOD> all_hdrs(static_cast<std::size_t>(std::max(0, tot_hdrs)));
+    std::vector<PackedSubtreeNodePOD> all_nodes(static_cast<std::size_t>(std::max(0, tot_nodes)));
+    std::vector<PackedRepBindingPOD> all_reps(static_cast<std::size_t>(std::max(0, tot_reps)));
+    if (tot_hdrs > 0) {
+      const MPI_Datatype dt_hdr = enzo::mpi::contiguous_type<PackedSubtreeHeaderPOD>();
+      MPI_Allgatherv(loc_meta[0] > 0 ? loc_hdrs.data() : nullptr, loc_meta[0], dt_hdr,
+                     all_hdrs.data(), hdr_cnts.data(), hdr_displs.data(), dt_hdr, MPI_COMM_WORLD);
+    }
+    if (tot_nodes > 0) {
+      const MPI_Datatype dt_nd = enzo::mpi::contiguous_type<PackedSubtreeNodePOD>();
+      MPI_Allgatherv(loc_meta[1] > 0 ? loc_nodes.data() : nullptr, loc_meta[1], dt_nd,
+                     all_nodes.data(), node_cnts.data(), node_displs.data(), dt_nd, MPI_COMM_WORLD);
+    }
+    if (tot_reps > 0) {
+      const MPI_Datatype dt_rb = enzo::mpi::contiguous_type<PackedRepBindingPOD>();
+      MPI_Allgatherv(loc_meta[2] > 0 ? loc_rep_binds.data() : nullptr, loc_meta[2], dt_rb,
+                     all_reps.data(), rep_cnts.data(), rep_displs.data(), dt_rb, MPI_COMM_WORLD);
+    }
+
+    // Splice ALL ranks' intra-halo subtrees deterministically in rank order so every rank gets
+    // the exact same `current_table_` (`ss_count` and global `SuperSourceID` space)!
+    std::vector<std::int32_t> subtree_base_id(static_cast<std::size_t>(tot_hdrs), -1);
+    std::size_t node_cursor = 0;
+    for (int h = 0; h < tot_hdrs; ++h) {
+      const PackedSubtreeHeaderPOD &hdr = all_hdrs[static_cast<std::size_t>(h)];
+      const std::int32_t top_parent =
+          (hdr.root_global_ord >= 0 && hdr.root_global_ord < tot_roots)
+              ? root_top_sid[static_cast<std::size_t>(hdr.root_global_ord)]
+              : -1;
+      const std::int32_t base_id = current_table_.Count();
+      subtree_base_id[static_cast<std::size_t>(h)] = base_id;
+
+      for (std::int32_t s = 0; s < hdr.node_count; ++s) {
+        const PackedSubtreeNodePOD &nd = all_nodes[node_cursor++];
+        current_table_.PosX.push_back(nd.pos[0]);
+        current_table_.PosY.push_back(nd.pos[1]);
+        current_table_.PosZ.push_back(nd.pos[2]);
+        enzo::Real cr = nd.clustering_radius;
         if (s == 0 && top_parent >= 0 && current_table_.Valid(top_parent) &&
-            cr >= current_table_.ClusteringRadius[top_parent]) {
-          cr = enzo::Real(0.9) * current_table_.ClusteringRadius[top_parent];
+            cr >= current_table_.ClusteringRadius[static_cast<std::size_t>(top_parent)]) {
+          cr = enzo::Real(0.9) *
+               current_table_.ClusteringRadius[static_cast<std::size_t>(top_parent)];
         }
         current_table_.ClusteringRadius.push_back(cr);
-        const std::int32_t pid =
-            (rec.sub_tbl.ParentID[us] >= 0) ? (base_id + rec.sub_tbl.ParentID[us]) : top_parent;
+        const std::int32_t pid = (nd.parent_id >= 0) ? (base_id + nd.parent_id) : top_parent;
         current_table_.ParentID.push_back(pid);
-        current_table_.Child0.push_back(
-            (rec.sub_tbl.Child0[us] >= 0) ? (base_id + rec.sub_tbl.Child0[us]) : -1);
-        current_table_.Child1.push_back(
-            (rec.sub_tbl.Child1[us] >= 0) ? (base_id + rec.sub_tbl.Child1[us]) : -1);
-        current_table_.LWLuminosity.push_back(rec.sub_tbl.LWLuminosity[us]);
+        current_table_.FirstChild.push_back((nd.first_child >= 0) ? (base_id + nd.first_child)
+                                                                  : -1);
+        std::int32_t next_sib = (nd.next_sibling >= 0) ? (base_id + nd.next_sibling) : -1;
+        if (s == 0 && top_parent >= 0 && current_table_.Valid(top_parent)) {
+          next_sib = current_table_.FirstChild[static_cast<std::size_t>(top_parent)];
+          current_table_.FirstChild[static_cast<std::size_t>(top_parent)] = base_id;
+        }
+        current_table_.NextSibling.push_back(next_sib);
+        current_table_.LWLuminosity.push_back(nd.lw_luminosity);
         current_table_.ValidFlag.push_back(1);
-        current_table_.IsRankLocal.push_back(rec.sub_tbl.IsRankLocal[us]);
+        current_table_.IsRankLocal.push_back(
+            (hdr.owner_rank == MyProcessorNumber) ? nd.sub_is_rank_local : 0);
         current_table_.LeafPtr.push_back(nullptr);
       }
-      for (std::size_t m = 0; m < rec.emitter_indices.size(); ++m) {
-        const int ek = rec.emitter_indices[m];
-        const std::int32_t sub_sid = rec.leaf_sub_sid[m];
-        local_emitters[static_cast<std::size_t>(ek)].super_source_id =
-            (sub_sid >= 0) ? (base_id + sub_sid) : top_parent;
+    }
+
+    // If `tot_roots == 1` (all > leaf_thresh sources fell inside a single macro-cell on one rank),
+    // populate a 1-node `current_arena_` root so legacy `SourceClusteringTree` consumers see the
+    // valid root monopole on every rank!
+    if (tot_roots == 1 && current_arena_.empty() && !current_table_.Empty()) {
+      current_arena_.assign(1, SuperSourceEntry{});
+      SuperSourceEntry &rt = current_arena_[0];
+      rt.Position[0] = current_table_.PosX[0];
+      rt.Position[1] = current_table_.PosY[0];
+      rt.Position[2] = current_table_.PosZ[0];
+      rt.LeafID = 0;
+      rt.ClusteringRadius = current_table_.ClusteringRadius[0];
+      rt.LWLuminosity = current_table_.LWLuminosity[0];
+      current_table_.LeafPtr[0] = &rt;
+    }
+
+    // Bind local primary subtree emitters using this rank's global subtree slice offsets.
+    const int my_hdr_off = hdr_displs[static_cast<std::size_t>(MyProcessorNumber)];
+    for (std::size_t si = 0; si < loc_subtrees.size(); ++si) {
+      const LocalSubtreeRecord &rec = loc_subtrees[si];
+      const std::int32_t base_id =
+          subtree_base_id[static_cast<std::size_t>(my_hdr_off + static_cast<int>(si))];
+      const std::int32_t top_parent =
+          root_top_sid[static_cast<std::size_t>(my_root_off + rec.root_proxy_ord)];
+      for (std::size_t m = 0; m < rec.leaf_indices.size(); ++m) {
+        const SuperSourceLeafInput &lf = loc_leaves[static_cast<std::size_t>(rec.leaf_indices[m])];
+        if (lf.local_emitter_idx >= 0 &&
+            static_cast<std::size_t>(lf.local_emitter_idx) < local_emitters.size()) {
+          const std::int32_t sub_sid = rec.leaf_sub_sid[m];
+          local_emitters[static_cast<std::size_t>(lf.local_emitter_idx)].super_source_id =
+              (sub_sid >= 0) ? (base_id + sub_sid) : top_parent;
+        }
+      }
+    }
+
+    // Bind Tier-2 secondary replica mirror emitters (`em.owner_rank != MyProcessorNumber`) to the
+    // exact global `SuperSourceID` assigned on `owner_rank`!
+    if (tot_reps > 0) {
+      for (CoalescedEmitter &em : local_emitters) {
+        if (em.super_source_id >= 0) {
+          continue;
+        }
+        for (const PackedRepBindingPOD &rb : all_reps) {
+          if (rb.host_flat_id == em.host_flat_id && rb.pos[0] == em.pos[0] &&
+              rb.pos[1] == em.pos[1] && rb.pos[2] == em.pos[2]) {
+            if (rb.local_subtree_ord >= 0 && rb.owner_rank >= 0 &&
+                rb.owner_rank < NumberOfProcessors) {
+              const int gh =
+                  hdr_displs[static_cast<std::size_t>(rb.owner_rank)] + rb.local_subtree_ord;
+              const std::int32_t base_id = subtree_base_id[static_cast<std::size_t>(gh)];
+              const std::int32_t top_p =
+                  (rb.singleton_root_global_ord >= 0 && rb.singleton_root_global_ord < tot_roots)
+                      ? root_top_sid[static_cast<std::size_t>(rb.singleton_root_global_ord)]
+                      : -1;
+              em.super_source_id = (rb.leaf_sub_sid >= 0) ? (base_id + rb.leaf_sub_sid) : top_p;
+            } else if (rb.singleton_root_global_ord >= 0 &&
+                       rb.singleton_root_global_ord < tot_roots) {
+              em.super_source_id =
+                  root_top_sid[static_cast<std::size_t>(rb.singleton_root_global_ord)];
+            }
+            break;
+          }
+        }
       }
     }
   } else
@@ -1602,6 +1950,7 @@ int SuperSourceManager::EnsureBuiltForSubstep(std::vector<CoalescedEmitter> &loc
   }
 
   ReassignCarryoverPhotons(LevelArray);
+  save_cached_bindings();
 
   ++generation_;
   valid_ = true;
@@ -1625,68 +1974,21 @@ int SuperSourceManager::BuildFromGlobalRadiationSources(LevelHierarchyEntry *Lev
     }
   }
 
-  constexpr int kLymanWernerBin = 3;
   std::vector<RawEmitterInput> raw_list;
   for (RadiationSourceEntry *rs = GlobalRadiationSources->NextSource; rs != nullptr;
        rs = rs->NextSource) {
     if (ProblemType != 50 && rs->CreationTime > PhotonTime) {
       continue;
     }
-    RawEmitterInput ri{};
-    for (int d = 0; d < 3; ++d) {
-      ri.pos[d] = rs->Position[d];
-      if (rs->Orientation != nullptr) {
-        ri.orientation[d] = rs->Orientation[d];
-      }
-    }
-    const double ramp = ComputeSourceRampPercent(rs->Type, Episodic, PhotonTime,
-                                                 (dtPhoton > 0) ? dtPhoton : Real(0),
-                                                 rs->CreationTime, rs->RampTime);
-    ri.base_luminosity = rs->Luminosity;
-    ri.eff_luminosity = ramp * static_cast<double>(rs->Luminosity);
-
-    int lw_bin = -1;
-    for (int ebin = 0; ebin < rs->EnergyBins; ++ebin) {
-      if (rs->Energy[ebin] >= Real(11.2) && rs->Energy[ebin] < Real(13.6)) {
-        lw_bin = ebin;
-        break;
-      }
-    }
-    if (lw_bin >= 0) {
-      ri.lw_luminosity = static_cast<Real>(ri.eff_luminosity) * rs->SED[lw_bin];
-    } else if (rs->EnergyBins > kLymanWernerBin) {
-      ri.lw_luminosity = static_cast<Real>(ri.eff_luminosity) * rs->SED[kLymanWernerBin];
-    } else {
-      ri.lw_luminosity = static_cast<Real>(ramp) * rs->LWLuminosity;
-    }
-
-    ri.host_dx = (TopGridDx[0] > Real(0)) ? TopGridDx[0] : Real(1);
-    ri.host_level = rs->GridLevel;
-    ri.host_grid_id = rs->GridID;
+    grid *hg = nullptr;
     if (rs->GridLevel >= 0 && rs->GridLevel < MAX_DEPTH_OF_HIERARCHY && rs->GridID >= 0 &&
         static_cast<std::size_t>(rs->GridID) <
             level_grids[static_cast<std::size_t>(rs->GridLevel)].size()) {
-      grid *hg = level_grids[static_cast<std::size_t>(rs->GridLevel)]
-                            [static_cast<std::size_t>(rs->GridID)];
-      if (hg != nullptr) {
-        int r = 3;
-        int dims[MAX_DIMENSION] = {1, 1, 1};
-        FLOAT le[MAX_DIMENSION] = {};
-        FLOAT re[MAX_DIMENSION] = {};
-        hg->ReturnGridInfo(&r, dims, le, re);
-        const int nact = std::max(1, dims[0] - 2 * NumberOfGhostZones);
-        ri.host_dx = static_cast<Real>((re[0] - le[0]) / static_cast<FLOAT>(nact));
-      }
+      hg = level_grids[static_cast<std::size_t>(rs->GridLevel)]
+                      [static_cast<std::size_t>(rs->GridID)];
     }
-    ri.owner_rank = MyProcessorNumber;
-    ri.src_type = rs->Type;
-    ri.energy_bins = std::clamp(rs->EnergyBins, 0, kMaxInlineEmitterBins);
-    for (int b = 0; b < ri.energy_bins; ++b) {
-      ri.energy[static_cast<std::size_t>(b)] = rs->Energy[b];
-      ri.sed[static_cast<std::size_t>(b)] = rs->SED[b];
-    }
-    ri.raw_rs = rs;
-    raw_list.push_back(ri);
+    raw_list.push_back(
+        BuildRawEmitterFromRadiationSource(rs, hg, PhotonTime, dtPhoton, MyProcessorNumber));
   }
 
   std::vector<CoalescedEmitter> coalesced;

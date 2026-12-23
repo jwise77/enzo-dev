@@ -910,6 +910,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             ctx.kdissH2I = t2v.kdissH2I;
             ctx.kphHM = t2v.kphHM;
             ctx.kdissH2II = t2v.kdissH2II;
+            ctx.ray_segments = t2v.ray_segments;
             ctx.subgrid_marker = t2v.subgrid_marker;
             ctx.valid = true;
           }
@@ -2497,9 +2498,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                     const RTGridCtx &ctx = grid_ctx[cur_fid];
                     if (!ctx.is_local) {
                       known_patch_entry = false;
-                      if (RadiativeTransferSourceClustering && cur_ray.SuperSourceID >= 0) {
-                        taint_remote_super_source(cur_ray.SuperSourceID);
-                      }
                       EmitRemotePacket(thr, cur_ray, cur_fid, ctx, FALSE, ray_table);
                       ray_alive = false;
                       break;
@@ -2943,9 +2941,6 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                               cur_ray.GridFlatID = static_cast<std::int32_t>(dst_fid);
                               thr.paused_out.emplace_back(cur_ray, dst_fid);
                             } else {
-                              if (cur_ray.SuperSourceID >= 0) {
-                                taint_remote_super_source(cur_ray.SuperSourceID);
-                              }
                               EmitRemotePacket(thr, cur_ray, dst_fid, grid_ctx[dst_fid], TRUE,
                                                ray_table);
                             }

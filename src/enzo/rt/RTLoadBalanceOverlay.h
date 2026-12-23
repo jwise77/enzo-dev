@@ -76,6 +76,7 @@ struct Tier2HostReplicaView {
   enzo::Real *kphHM = nullptr;
   enzo::Real *kdissH2II = nullptr;
   enzo::Real *rpres[3] = {nullptr, nullptr, nullptr};
+  enzo::Real *ray_segments = nullptr;
   std::uint8_t *ifront_mask = nullptr;
   grid *const *subgrid_marker = nullptr;
 };
@@ -217,6 +218,9 @@ class RTLoadBalanceOverlay {
     std::array<int, 128> orig_field_types{};
     int compact_nbf = 0;
     std::array<int, 128> compact_to_orig_slot{};
+    enzo::Coord orig_time = static_cast<enzo::Coord>(0);
+    enzo::Coord orig_old_time = static_cast<enzo::Coord>(0);
+    enzo::Real orig_dt = static_cast<enzo::Real>(0);
     bool ever_had_radiation = false;
   };
 
@@ -233,11 +237,16 @@ class RTLoadBalanceOverlay {
     int active_cells = 0;
 
     // Shared-memory offsets (bytes) in `cpu_node_arena_` for CPU mode:
+    std::size_t shm_meta_offset = 0;
     std::size_t shm_sm_offset = 0;
     int n_abs_fields = 0;
     std::array<int, 12> abs_field_types{};
     std::array<std::size_t, 12> shm_abs_offsets{};
     std::vector<grid *> host_subgrid_marker;
+
+    // Rank-private CPU absorber fallback when `MPI_Win_allocate_shared` is unavailable:
+    std::vector<std::int32_t> host_sm_ids_fallback;
+    std::vector<enzo::Real> host_abs_fallback;
 
     // Rank-private CPU rate accumulators (`n_acc_fields * grid_size`):
     int n_acc_fields = 0;
@@ -257,6 +266,8 @@ class RTLoadBalanceOverlay {
     bool ray_touched = false;
     bool kdiss_touched = false;
     bool borrowed_grid_sm = false;
+    bool has_temp_h2_shield = false;
+    bool has_temp_compton = false;
     std::uint64_t ray_segments = 0;
 
     void ReleaseDevice() noexcept;
@@ -270,6 +281,7 @@ class RTLoadBalanceOverlay {
 
   bool active_ = false;
   bool sm_broadcast_done_ = false;
+  bool all_nodes_shared_win_ok_ = true;
   int total_grids_ = 0;
   int canonical_nbf_ = 0;
   std::array<int, 128> canonical_ft_{};

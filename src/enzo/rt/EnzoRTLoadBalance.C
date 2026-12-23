@@ -452,11 +452,12 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
               break;
             }
           }
+          const double intra_fan_bytes =
+              topo.gpu_active ? t2_bytes : std::max(0.0, gi.tier2_reduce_bytes);
           if (node_already_present) {
             const double comp_gain = gi.t_transport_sec / static_cast<double>(cur_r) -
                                      gi.t_transport_sec / static_cast<double>(cur_r + 1);
-            const double marginal_comm =
-                comm_model.gamma(std::min(2, tier)) * std::max(0.0, gi.tier2_reduce_bytes);
+            const double marginal_comm = comm_model.gamma(std::min(2, tier)) * intra_fan_bytes;
             if (marginal_comm >= comp_gain) {
               break;
             }
@@ -472,10 +473,10 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
             const double comp_gain_node =
                 gi.t_transport_sec / static_cast<double>(cur_r) -
                 gi.t_transport_sec / static_cast<double>(cur_r + node_batch);
-            const double node_comm =
-                2.0 * comm_model.alpha(tier) + comm_model.gamma(tier) * t2_bytes +
-                static_cast<double>(node_batch - 1) * comm_model.gamma(std::min(2, tier)) *
-                    std::max(0.0, gi.tier2_reduce_bytes);
+            const double node_comm = 2.0 * comm_model.alpha(tier) +
+                                     comm_model.gamma(tier) * t2_bytes +
+                                     static_cast<double>(node_batch - 1) *
+                                         comm_model.gamma(std::min(2, tier)) * intra_fan_bytes;
             if (node_comm >= comp_gain_node) {
               break;
             }
