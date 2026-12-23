@@ -15,6 +15,7 @@ extern "C" {
 #endif
 
 #include "rt/RTLoadBalanceOverlay.h"
+#include "EnzoOpenMP.h"
 
 #include <algorithm>
 #include <cmath>
@@ -766,6 +767,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
     std::vector<CoalescedEmitter> &out_local_emitters) {
 #ifdef TRANSFER
+  const double t_ov_setup0 = enzo_omp::profile_wtime();
   register_rt_overlay_mpi_cleanup_once();
   TeardownIfActive();
   FlattenHierarchy(Grids, nGrids);
@@ -1140,18 +1142,24 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   const enzo::topo::TopologyInfo &topo = enzo::topo::DiscoverHardwareTopology();
   enzo::topo::TierCommModel comm_model =
       det_lb ? enzo::topo::MakeAnalyticalTierCommModel() : enzo::topo::GlobalTierCommModel();
+  double glb_ov_pair[2] = {comm_model.gamma_stage_sec_per_byte,
+                           det_lb ? 0.0 : measured_overlay_overhead_sec_};
 #ifdef USE_MPI
   if (!det_lb && NumberOfProcessors > 1) {
-    MPI_Allreduce(MPI_IN_PLACE, &comm_model.gamma_stage_sec_per_byte, 1, MPI_DOUBLE, MPI_MAX,
-                  MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, glb_ov_pair, 2, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
   }
 #endif
+  comm_model.gamma_stage_sec_per_byte = glb_ov_pair[0];
+  const double sync_overlay_overhead_sec = glb_ov_pair[1];
 
   RTLoadBalanceConfig cfg{};
   cfg.mode = RadiativeTransferLoadBalance;
   cfg.max_replicas = RadiativeTransferLoadBalanceMaxReplicas;
   cfg.cost_model = det_lb ? 0 : RadiativeTransferLoadBalanceCostModel;
   cfg.hysteresis = static_cast<double>(RadiativeTransferLoadBalanceHysteresis);
+  if (cfg.hysteresis > 0.0 && 1.25 * sync_overlay_overhead_sec > cfg.min_benefit_sec) {
+    cfg.min_benefit_sec = 1.25 * sync_overlay_overhead_sec;
+  }
   if (loop_time && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
     const double raw_k =
         std::ceil(static_cast<double>(grid_time - PhotonTime) / static_cast<double>(dtPhoton));
@@ -1188,6 +1196,12 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                               base_rank_mem.data(), base_node_mem.data(), cfg, plan_);
 
   if (!plan_.active) {
+    // Very slowly decay measured overhead when gated off so thrashing stays suppressed
+    // while genuinely larger future RT steps can still re-probe cleanly.
+    if (measured_overlay_overhead_sec_ > kDefaultMinHysteresisBenefitSec) {
+      measured_overlay_overhead_sec_ =
+          std::max(kDefaultMinHysteresisBenefitSec, measured_overlay_overhead_sec_ * 0.99);
+    }
     out_local_emitters = std::move(home_emitters);
     return SUCCESS;
   }
@@ -1219,6 +1233,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   }
 
   enzo_rt::InvalidateSubgridMarkerDeviceCache();
+  last_setup_wall_sec_ = std::max(0.0, enzo_omp::profile_wtime() - t_ov_setup0);
 #else
   out_local_emitters.clear();
 #endif
@@ -2955,6 +2970,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     return SUCCESS;
   }
 
+  const double t_ov_td0 = enzo_omp::profile_wtime();
   ReleaseTier2Structures();
 
   if (plan_.has_tier1_moves) {
@@ -3212,6 +3228,14 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   }
 
   enzo_rt::InvalidateSubgridMarkerDeviceCache();
+  const double obs_ov_sec =
+      last_setup_wall_sec_ + std::max(0.0, enzo_omp::profile_wtime() - t_ov_td0);
+  if (obs_ov_sec > 0.0) {
+    measured_overlay_overhead_sec_ =
+        (measured_overlay_overhead_sec_ <= 0.0)
+            ? obs_ov_sec
+            : (0.5 * measured_overlay_overhead_sec_ + 0.5 * obs_ov_sec);
+  }
   active_ = false;
   sm_broadcast_done_ = false;
   plan_ = RTLoadBalancePlan{};

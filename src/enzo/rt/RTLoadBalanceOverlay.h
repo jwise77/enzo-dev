@@ -297,6 +297,8 @@ class RTLoadBalanceOverlay {
   std::unordered_map<int, Tier2SecondaryState> tier2_sec_states_;
   std::vector<std::uint8_t> grid_replicated_flag_;
   NodeSharedArena cpu_node_arena_;
+  double measured_overlay_overhead_sec_ = 0.0;
+  double last_setup_wall_sec_ = 0.0;
 };
 
 }  // namespace enzo::rt
