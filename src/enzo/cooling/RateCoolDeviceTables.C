@@ -1459,11 +1459,16 @@ struct StiffBatchWorkItem {
 
 }  // namespace
 
-int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device) {
+int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device,
+                              std::uint32_t *warp_substeps_out) {
   if (n_items == 0 || items == nullptr)
     return SUCCESS;
 
-  if (!on_device || n_items == 1) {
+  if (warp_substeps_out != nullptr) {
+    std::fill_n(warp_substeps_out, n_items, 0u);
+  }
+
+  if (!on_device || (n_items == 1 && warp_substeps_out == nullptr)) {
     for (std::size_t i = 0; i < n_items; ++i) {
       if (run_solve_rate_cool(items[i].bslab, items[i].fstride, items[i].fidx, items[i].params,
                               on_device) == FAIL) {
@@ -1531,17 +1536,21 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     const auto sl_items = meta_pack.reserve<RateCoolBatchItem>(chunk_n);
     const auto sl_tiles = meta_pack.reserve(h_tiles);
     const auto sl_cnt = meta_pack.reserve<std::int32_t>(1);
+    const auto sl_wsub = meta_pack.reserve<std::uint32_t>(chunk_n);
     meta_pack.allocate();
     meta_pack.copy_in_scalar(sl_tv, tv);
     meta_pack.copy_in(sl_items, items + start_item, chunk_n);
     meta_pack.copy_in(sl_tiles, h_tiles);
     meta_pack.zero_in(sl_cnt);
+    meta_pack.zero_in(sl_wsub);
     meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     const RateCoolTableView *d_tv = meta_pack.device_ptr(sl_tv);
     const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
     const enzo::batch::BatchTile *d_tiles = meta_pack.device_ptr(sl_tiles);
     std::int32_t *d_stiff_cnt = meta_pack.device_ptr(sl_cnt);
+    std::uint32_t *d_wsub =
+        (warp_substeps_out != nullptr) ? meta_pack.device_ptr(sl_wsub) : nullptr;
 
     const std::size_t q_bytes = chunk_active * sizeof(StiffBatchWorkItem);
     StiffBatchWorkItem *d_queue =
@@ -1550,23 +1559,27 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
     enzo::batch::for_each_tiled_batch<kTile>(
         d_tiles, ntiles,
-        [d_tv, d_items, d_queue, d_stiff_cnt](std::int32_t li, std::int32_t aidx_i32) noexcept {
+        [d_tv, d_items, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
+                                                      std::int32_t aidx_i32) noexcept {
           const RateCoolBatchItem &it = d_items[li];
           const RateCoolParams &dp = it.params;
           int ax = 0, ay = 0, az = 0;
           const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
-          if (aidx_i32 < 0 || static_cast<std::size_t>(aidx_i32) >= n_act) {
-            return;
+          std::uint32_t lane_iters = 0u;
+          if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+            StiffCellWorkItem st{};
+            st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
+                                            st.iy, st.iz);
+            const bool conv = rc_run_rate_cool_cell(*d_tv, dp, it.fidx, it.bslab, it.fstride, st,
+                                                    true, 1, kFastMaxIters);
+            lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+            if (!conv) {
+              const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
+              d_queue[slot].item_idx = li;
+              d_queue[slot].st = st;
+            }
           }
-          StiffCellWorkItem st{};
-          st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
-                                          st.iy, st.iz);
-          if (!rc_run_rate_cool_cell(*d_tv, dp, it.fidx, it.bslab, it.fstride, st, true, 1,
-                                     kFastMaxIters)) {
-            const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
-            d_queue[slot].item_idx = li;
-            d_queue[slot].st = st;
-          }
+          rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
         });
 
     const std::int32_t n_stiff =
@@ -1575,17 +1588,31 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     /* Regime 2: compacted pure-SPMD over ONLY stiff cells across all batched grids */
     if (n_stiff > 0) {
       const std::size_t ns = static_cast<std::size_t>(n_stiff);
+      const std::size_t ns_padded = ((ns + 31u) / 32u) * 32u;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(128) \
-    is_device_ptr(d_tv, d_items, d_queue)
+    is_device_ptr(d_tv, d_items, d_queue, d_wsub)
 #endif
-      for (std::size_t sidx = 0; sidx < ns; ++sidx) {
-        const std::int32_t li = d_queue[sidx].item_idx;
-        const RateCoolBatchItem &it = d_items[li];
-        StiffCellWorkItem st = d_queue[sidx].st;
-        rc_run_rate_cool_cell(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st, false,
-                              kFastMaxIters + 1, kMaxSubcycleIters);
+      for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
+        std::int32_t li = -1;
+        std::uint32_t extra_iters = 0u;
+        if (sidx < ns) {
+          li = d_queue[sidx].item_idx;
+          const RateCoolBatchItem &it = d_items[li];
+          StiffCellWorkItem st = d_queue[sidx].st;
+          rc_run_rate_cool_cell(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st, false,
+                                kFastMaxIters + 1, kMaxSubcycleIters);
+          if (st.iter > kFastMaxIters) {
+            extra_iters = static_cast<std::uint32_t>(st.iter - kFastMaxIters);
+          }
+        }
+        rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
       }
+    }
+
+    if (warp_substeps_out != nullptr) {
+      meta_pack.download_into(sl_wsub, warp_substeps_out + start_item, chunk_n, 0,
+                              enzo::target::FieldGroupIndex::kCount);
     }
 
     enzo::device_pool::free_device_slab(d_queue, q_bytes);

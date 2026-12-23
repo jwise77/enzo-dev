@@ -23,6 +23,7 @@
 #include "TopGridData.h"
 #include "StarParticleData.h"
 #include "phys_constants.h"
+#include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
 #endif
@@ -130,6 +131,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ResetLoadBalancing = FALSE;
   LoadBalancingMinLevel = 0;                       // All Levels
   LoadBalancingMaxLevel = MAX_DEPTH_OF_HIERARCHY;  // All Levels
+  enzo::lb::SetDefaultLoadBalanceConfig(enzo::lb::GlobalLoadBalanceConfig());
 
   FileDirectedOutput = 1;
 

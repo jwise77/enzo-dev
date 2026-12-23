@@ -37,8 +37,6 @@ int grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryConditi
   if (this->CommunicationMethodShouldExit(OtherGrid))
     return SUCCESS;
 
-  START_GRID_TIMER;
-
   int i, j, k, dim;
   FLOAT EdgeOffset[MAX_DIMENSION] = {0.0, 0.0, 0.0};
 
@@ -198,6 +196,5 @@ int grid::CheckForOverlap(grid *OtherGrid, boundary_type LeftFaceBoundaryConditi
     }  // end: loop of j
   }  // end: loop of k
 
-  END_GRID_TIMER(0);
   return SUCCESS;
 }

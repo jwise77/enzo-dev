@@ -279,15 +279,17 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     }
   }
 
-  if (ResetLoadBalancing)
+  if (ResetLoadBalancing && LoadBalancing == 0)
     LoadBalancing = 1;
-
-  int *RootGridProcessors = NULL, NumberOfRootGrids = 1;
-  InitialLoadBalanceRootGrids(fptr, Hfile_id, NumberOfRootGrids, RootGridProcessors);
 
   int InitialLBNumGrids = 0;
   int *InitialLBProcessors = NULL;
   InitialLoadBalanceHierarchy(fptr, Hfile_id, InitialLBNumGrids, InitialLBProcessors);
+
+  int *RootGridProcessors = NULL, NumberOfRootGrids = 1;
+  if (InitialLBProcessors == NULL) {
+    InitialLoadBalanceRootGrids(fptr, Hfile_id, NumberOfRootGrids, RootGridProcessors);
+  }
 
   /* Read Data Hierarchy. */
 

@@ -81,6 +81,8 @@ struct WorkPartition {
 struct PhysicsBatchState {
   bool batched_rate_cool = false;
   bool batched_update_particles = false;
+  double t_part_sec = 0.0;
+  double t_cool_batch_sec = 0.0;
   std::vector<std::uint8_t> skip_star_handler;
 };
 

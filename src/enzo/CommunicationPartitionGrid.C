@@ -33,6 +33,8 @@
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
+#include "lb/EnzoLoadBalanceConfig.h"
+#include "lb/EnzoTopology.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankActiveParticleTable.h"
 
@@ -589,8 +591,22 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
   }
 
   int *PartitionProcessorNumbers = NULL;
-  if (LoadBalancing == 4)
+  if (LoadBalancing == 4 || LoadBalancing == 5) {
     LoadBalanceHilbertCurve(SubGrids, gridcounter, PartitionProcessorNumbers);
+    if (LoadBalancing == 5 && PartitionProcessorNumbers != NULL && NumberOfProcessors > 1) {
+      const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
+      const auto &hw_topo = enzo::topo::DiscoverHardwareTopology(
+          lb_cfg.ranks_per_numa, lb_cfg.nodes_per_switch, lb_cfg.switches_per_group, false);
+      if (static_cast<int>(hw_topo.topo_to_mpi_rank.size()) == NumberOfProcessors) {
+        for (int m = 0; m < gridcounter; ++m) {
+          const int blk = PartitionProcessorNumbers[m];
+          if (blk >= 0 && blk < NumberOfProcessors) {
+            PartitionProcessorNumbers[m] = hw_topo.topo_to_mpi_rank[static_cast<std::size_t>(blk)];
+          }
+        }
+      }
+    }
+  }
 
   /* Distribute new grids among processors via 3-phase non-blocking CommunicationMoveGrid.
      Note: SubGrids[0..gridcounter-1] is retained so SubGrids[m] aligns with

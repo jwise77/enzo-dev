@@ -259,7 +259,8 @@ struct RateCoolBatchItem {
   RateCoolParams params{};
 };
 
-int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device);
+int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device,
+                              std::uint32_t *warp_substeps_out = nullptr);
 int run_multi_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx, RateCoolParams params,
                    bool on_device, int *stiff_count_out = nullptr);
 int run_cool_multi_time(const Real *bslab, std::size_t fstride, Real *cooling_time_host,

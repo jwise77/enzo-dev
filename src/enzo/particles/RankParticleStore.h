@@ -252,6 +252,12 @@ class RankParticleStore {
   int read_rank_particles_hdf5_if_present(HierarchyEntry *top_grid, TopGridData &meta_data,
                                           const char *restart_name = nullptr);
 
+  // Staged RebuildHierarchy pre-rebuild level snapshot & transit-hold helpers (RT-1).
+  void snapshot_pre_rebuild_levels();
+  void clear_pre_rebuild_levels() noexcept;
+  bool has_pre_rebuild_levels() const noexcept { return !pre_rebuild_level_.empty(); }
+  bool has_any_remote_proxy_slices(int min_level = 0) const noexcept;
+
  private:
   RankParticleStore() = default;
   ~RankParticleStore() noexcept { shutdown(); }
@@ -394,7 +400,27 @@ class RankParticleStore {
   std::vector<DeletedParticleRecordPOD> deleted_ledger_;
   std::unordered_map<const grid *, GridDeletionDelta> grid_deletion_deltas_;
   std::unordered_map<const grid *, GridInputSource> grid_input_sources_;
+  std::vector<std::int8_t> pre_rebuild_level_;
 };
+
+// Pure helper coalescing adjacent [src_off, src_off + count) /RankParticles file intervals into
+// minimal sequential HDF5 hyperslab reads (even when memory destination slices are non-adjacent).
+struct RankParticleReadSlice {
+  std::uint64_t src_off = 0;
+  int dst_off = 0;
+  std::uint64_t count = 0;
+};
+
+struct CoalescedRankParticleHyperslab {
+  std::uint64_t src_off = 0;
+  std::uint64_t total_count = 0;
+  bool contiguous_dst = true;
+  int contiguous_dst_off = 0;
+  std::vector<RankParticleReadSlice> sub_slices;
+};
+
+std::vector<CoalescedRankParticleHyperslab> CoalesceRankParticleHyperslabSpans(
+    const std::vector<RankParticleReadSlice> &raw_slices);
 
 }  // namespace enzo::particles
 

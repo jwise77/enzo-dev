@@ -47,6 +47,7 @@ enum class RebinMode : std::uint8_t {
 struct RebinOptions {
   RebinMode mode = RebinMode::kFullHierarchy;
   bool keep_local_on_static = false;
+  bool hold_deep_transit = false;
   bool sync_remote_counts = true;
   int force_morton_sort = -1;  // -1: auto, 0: arrival order, 1: 30-bit Morton sort
 };
@@ -58,6 +59,7 @@ struct RebinStats {
   int relocated_local = 0;
   int sent_remote = 0;
   int received_remote = 0;
+  int held_deep_transit = 0;
   bool ran_on_device = false;
   bool morton_sorted = false;
 };
@@ -102,6 +104,7 @@ struct ParticleWirePOD {
   int type;
   int dst_loc_idx;
   std::uint32_t morton_key;
+  std::int32_t pre_rebuild_level;
 };
 
 ENZO_END_DECLARE_TARGET
@@ -131,9 +134,13 @@ struct SubgridClassifyState {
   std::vector<Real> mass_scale;
   std::vector<std::uint8_t> stayed_in_grid;
 
-  // Local particle count landing in each new subgrid on LevelArray[min_level + 1]
-  // (exposed for PR 11 topology/Kalman proxy pre-placement).
+  // Local particle count landing in each new subgrid on LevelArray[min_level + 1]:
+  //   - subgrid_local_particle_counts: leaf particles (pre_rebuild_level <= min_level + 1,
+  //     or all entrants when pre_rebuild_level snapshot is inactive).
+  //   - subgrid_local_cic_particle_counts: deep-descendant transit particles
+  //     (pre_rebuild_level > min_level + 1) billed strictly to cross-level CIC bytes/work (RT-1).
   std::vector<int> subgrid_local_particle_counts;
+  std::vector<int> subgrid_local_cic_particle_counts;
 };
 
 // Single-pass hierarchical spatial re-binner + single-hop SparseExchangeNBX migrator.
@@ -149,7 +156,7 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static = false, RebinStats *stats_out = nullptr,
-                              bool sync_remote_counts = true);
+                              bool sync_remote_counts = true, bool hold_deep_transit = false);
 
 // Single coalesced 1-int/grid MPI_Allreduce synchronizing metadata NumberOfParticles on
 // non-owning ranks for levels >= min_level (called once at the end of RebuildHierarchy).

@@ -168,6 +168,7 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
   if (use_grav_pot_batch) {
     std::vector<grid *> gbatch;
     gbatch.reserve(static_cast<std::size_t>(local_grids));
+    double tot_batch_cells = 0.0;
     for (int idx = 0; idx < NumberOfGrids; ++idx) {
       const int g1 = hydro_order[idx];
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
@@ -176,17 +177,27 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
                                       LevelCycleCount);
         }
         gbatch.push_back(Grids[g1]->GridData);
+        tot_batch_cells += std::max(1.0, static_cast<double>(Grids[g1]->GridData->GetGridSize()));
       }
     }
+    const double t_gb0 = ReturnWallTime();
     grid::SolveForPotentialBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
     if (use_gpu_grav && !gbatch.empty()) {
       batched_grav_accel =
           EnzoComputeLevelGravityAccelBatch(gbatch.data(), static_cast<int>(gbatch.size()), level);
     }
+    const double dt_gb =
+        std::max(0.0, ReturnWallTime() - t_gb0) * (use_gpu_grav ? 1.0 : std::max(1, grav_max_t));
+    if (dt_gb > 0.0 && tot_batch_cells > 0.0) {
+      for (grid *gb : gbatch) {
+        const double frac = std::max(1.0, static_cast<double>(gb->GetGridSize())) / tot_batch_cells;
+        gb->AddToCost(0, dt_gb * frac);
+      }
+    }
   }
 
   auto run_grav_grid = [&](int g1) {
-    START_LOAD_TIMER;
+    const double t_g0 = ReturnWallTime();
     const bool is_loc_g = (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber);
     if (call_problem_specific && (!use_grav_pot_batch || !is_loc_g)) {
       CallProblemSpecificRoutines(MetaData, Grids[g1], g1, norm, top_grid_dt, level,
@@ -209,7 +220,11 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
       Grids[g1]->GridData->AddRadiationPressureAcceleration();
     }
 #endif
-    END_LOAD_TIMER(Grids[g1]->GridData, 0);
+    if (is_loc_g) {
+      const double t_mult =
+          use_gpu_grav ? 1.0 : static_cast<double>(std::max<int>(1, enzo_omp::inner_threads()));
+      Grids[g1]->GridData->AddToCost(0, std::max(0.0, ReturnWallTime() - t_g0) * t_mult);
+    }
   };
 
   grav_part.Execute(run_grav_grid, false);
@@ -346,6 +361,7 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     }
   }
 
+  const double t_flat_ppm0 = ReturnWallTime();
   TIMER_START("SolveHydroEquations");
   const int ixyz = LevelCycleCount[level] % 3;
   int prep_fail = FALSE;
@@ -545,6 +561,14 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
   }
 
   TIMER_STOP("SolveHydroEquations");
+  const double dt_flat_ppm =
+      std::max(0.0, ReturnWallTime() - t_flat_ppm0) * (use_gpu_ppm ? 1.0 : std::max(1, max_t));
+  if (dt_flat_ppm > 0.0 && tot_p > 0) {
+    const double inv_tot_p = 1.0 / static_cast<double>(tot_p);
+    for (int li = 0; li < n_flat_grids; ++li) {
+      fgrids[li].g->AddToCost(0, dt_flat_ppm * static_cast<double>(fgrids[li].size) * inv_tot_p);
+    }
+  }
   if (prep_fail) {
     ENZO_FAIL("Error in PreparePPM_DE_Context.\n");
   }
@@ -696,6 +720,7 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
       !UseSGSModel &&
       !(HydroMethod == MHD_RK && (UseMagneticSupernovaFeedback || StellarWindFeedback)) && nloc > 0;
 
+  const double t_rk_stage0 = ReturnWallTime();
   if (can_overlap) {
     enzo::amr::SiblingHaloSession halo_sess;
     if (SetBoundaryConditionsDeferred(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
@@ -747,18 +772,43 @@ int LevelPipeline::AdvanceLevelRK2Stage(int stage, HierarchyEntry *Grids[],
     }
   }
 
-  return apply_final_stage_diffusion();
+  const int rk_rc = apply_final_stage_diffusion();
+  if (rk_rc != FAIL && nloc > 0) {
+    const double dt_rk = std::max(0.0, ReturnWallTime() - t_rk_stage0) *
+                         (enzo::target::gpu_active()
+                              ? 1.0
+                              : static_cast<double>(std::max<int>(1, enzo_omp::max_threads())));
+    double tot_rk_work = 0.0;
+    for (int k = 0; k < nloc; ++k) {
+      const double hpf =
+          HPParams.enabled ? static_cast<double>(loc_grids[k]->ComputeHPGridWorkFactor()) : 1.0;
+      tot_rk_work += std::max(1.0, static_cast<double>(loc_grids[k]->GetActiveSize()) * hpf);
+    }
+    if (dt_rk > 0.0 && tot_rk_work > 0.0) {
+      for (int k = 0; k < nloc; ++k) {
+        const double hpf =
+            HPParams.enabled ? static_cast<double>(loc_grids[k]->ComputeHPGridWorkFactor()) : 1.0;
+        const double w = std::max(1.0, static_cast<double>(loc_grids[k]->GetActiveSize()) * hpf);
+        loc_grids[k]->AddToCost(0, dt_rk * (w / tot_rk_work));
+      }
+    }
+  }
+  return rk_rc;
 }
 
 int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                            PhysicsBatchState &state_out) {
   state_out.batched_rate_cool = false;
   state_out.batched_update_particles = false;
+  state_out.t_part_sec = 0.0;
+  state_out.t_cool_batch_sec = 0.0;
   state_out.skip_star_handler.clear();
 
   // Direct rank-slice kick-drift-kick particle advance (executes on both GPU and OpenMP CPU).
+  const double t_p0 = ReturnWallTime();
   state_out.batched_update_particles =
       enzo::particles::AdvanceRankParticlesLevel(Grids, NumberOfGrids, level);
+  state_out.t_part_sec = std::max(0.0, ReturnWallTime() - t_p0);
 
   if (!enzo::target::gpu_active()) {
     return SUCCESS;
@@ -772,15 +822,25 @@ int LevelPipeline::RunLevelPhysicsPreBatch(HierarchyEntry *Grids[], int NumberOf
       ProblemType != 62) {
     std::vector<grid *> phys_grids;
     phys_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+    double tot_cool_cells = 0.0;
     for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
       if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         phys_grids.push_back(Grids[g1]->GridData);
+        tot_cool_cells += std::max(1.0, static_cast<double>(Grids[g1]->GridData->GetActiveSize()));
       }
     }
     if (!phys_grids.empty()) {
+      const double t_c0 = ReturnWallTime();
       if (EnzoSolveRateAndCoolEquationsBatch(phys_grids.data(), static_cast<int>(phys_grids.size()),
                                              FALSE) == FAIL) {
         return FAIL;
+      }
+      state_out.t_cool_batch_sec = std::max(0.0, ReturnWallTime() - t_c0);
+      if (state_out.t_cool_batch_sec > 0.0 && tot_cool_cells > 0.0) {
+        for (grid *pg : phys_grids) {
+          const double ac = std::max(1.0, static_cast<double>(pg->GetActiveSize()));
+          pg->AddToCost(0, state_out.t_cool_batch_sec * (ac / tot_cool_cells));
+        }
       }
     }
     state_out.batched_rate_cool = true;

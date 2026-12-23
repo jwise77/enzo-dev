@@ -1172,6 +1172,7 @@ class RankParticleRebinAccess {
       state.morton_key.clear();
     }
     state.subgrid_local_particle_counts.assign(static_cast<std::size_t>(state.num_subgrids), 0);
+    state.subgrid_local_cic_particle_counts.assign(static_cast<std::size_t>(state.num_subgrids), 0);
 
     if (n_suf <= 0 || state.grids.empty()) {
       state.ran_on_device = false;
@@ -1352,14 +1353,27 @@ class RankParticleRebinAccess {
       }
     }
 
-    // Tally subgrid_local_particle_counts for LevelArray[min_level + 1] (used by PR 11 pre-LB).
+    // Tally subgrid_local_particle_counts (pre_rebuild_level <= min_level + 1 leaf particles) and
+    // subgrid_local_cic_particle_counts (pre_rebuild_level > min_level + 1 deep-halo transit
+    // particles) for LevelArray[min_level + 1] (used by PR 11 pre-LB, RT-1).
     if (state.num_subgrids > 0) {
       const int sg_beg = state.level_grid_begin[state.min_level + 1];
       const int sg_end = sg_beg + state.num_subgrids;
+      const int target_sub_lvl = state.min_level + 1;
+      const bool have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_suf);
       for (int s = 0; s < n_suf; ++s) {
         const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
         if (dl >= sg_beg && dl < sg_end) {
-          ++state.subgrid_local_particle_counts[static_cast<std::size_t>(dl - sg_beg)];
+          const int sg_rel = dl - sg_beg;
+          const int pre_l =
+              have_pre_lvl
+                  ? static_cast<int>(store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)])
+                  : target_sub_lvl;
+          if (pre_l > target_sub_lvl && target_sub_lvl < MaximumRefinementLevel) {
+            ++state.subgrid_local_cic_particle_counts[static_cast<std::size_t>(sg_rel)];
+          } else {
+            ++state.subgrid_local_particle_counts[static_cast<std::size_t>(sg_rel)];
+          }
         }
       }
     }
@@ -1368,7 +1382,8 @@ class RankParticleRebinAccess {
 
   static int commit_classified(RankParticleStore &store, LevelHierarchyEntry *LevelArray[],
                                SubgridClassifyState &state, bool keep_local_on_static,
-                               [[maybe_unused]] bool sync_remote_counts, RebinStats *stats_out) {
+                               [[maybe_unused]] bool sync_remote_counts, RebinStats *stats_out,
+                               bool hold_deep_transit = false) {
     if (!state.valid) {
       return FAIL;
     }
@@ -1417,15 +1432,44 @@ class RankParticleRebinAccess {
       }
     }
 
+    const bool have_pre_lvl = (static_cast<int>(store.pre_rebuild_level_.size()) >= sb + n_old);
+    auto should_hold_particle_locally = [&](int s, int dl) noexcept -> bool {
+      if (keep_local_on_static) {
+        return true;
+      }
+      if (!hold_deep_transit || !have_pre_lvl || dl < 0 || dl >= num_loc_grids_table) {
+        return false;
+      }
+      const int pre_l =
+          static_cast<int>(store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)]);
+      const int dst_l = state.grids[static_cast<std::size_t>(dl)].level;
+      if (max_lvl == min_lvl) {
+        // Initial RebuildHierarchy collapse onto base level: hold deep descendants (pre_l > min_lvl)
+        // on p_old instead of migrating them back to p_coarse.
+        return (pre_l > min_lvl && min_lvl < MaximumRefinementLevel);
+      }
+      // Per-level subgrid commit (min_lvl -> min_lvl + 1): commit particles staying on min_lvl
+      // (including early de-refinements) AND leaf entrants (pre_l <= dst_l); hold only deep-halo
+      // transit particles (pre_l > dst_l) that have finer levels ahead.
+      return (dst_l > min_lvl && pre_l > dst_l && dst_l < MaximumRefinementLevel);
+    };
+
     int stayed_cnt = 0;
     int remote_send_cnt = 0;
+    int held_transit_cnt = 0;
     for (int s = 0; s < n_old; ++s) {
       stayed_cnt += static_cast<int>(state.stayed_in_grid[static_cast<std::size_t>(s)]);
       const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-      if (!keep_local_on_static && NumberOfProcessors > 1 && dl >= 0 && dl < num_loc_grids_table) {
+      if (NumberOfProcessors > 1 && dl >= 0 && dl < num_loc_grids_table) {
         const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
         if (dst_p != MyProcessorNumber) {
-          ++remote_send_cnt;
+          if (should_hold_particle_locally(s, dl)) {
+            if (!keep_local_on_static) {
+              ++held_transit_cnt;
+            }
+          } else {
+            ++remote_send_cnt;
+          }
         }
       }
     }
@@ -1448,6 +1492,9 @@ class RankParticleRebinAccess {
           h_rem_procs.reserve(static_cast<std::size_t>(remote_send_cnt));
           for (int s = 0; s < n_old; ++s) {
             const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
+            if (dl < 0 || dl >= num_loc_grids_table || should_hold_particle_locally(s, dl)) {
+              continue;
+            }
             const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
             if (dst_p != MyProcessorNumber && dst_p >= 0 && dst_p < NumberOfProcessors) {
               h_rem_slots.push_back(s);
@@ -1528,13 +1575,17 @@ class RankParticleRebinAccess {
               w.dst_loc_idx = state.dst_loc_idx[static_cast<std::size_t>(s)];
               w.morton_key =
                   state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
+              w.pre_rebuild_level =
+                  have_pre_lvl ? static_cast<std::int32_t>(
+                                     store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)])
+                               : state.grids[static_cast<std::size_t>(w.dst_loc_idx)].level;
               peer_sends[h_rem_procs[static_cast<std::size_t>(r)]].push_back(w);
             }
           }
         } else {
           for (int s = 0; s < n_old; ++s) {
             const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-            if (dl < 0 || dl >= num_loc_grids_table) {
+            if (dl < 0 || dl >= num_loc_grids_table || should_hold_particle_locally(s, dl)) {
               continue;
             }
             const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
@@ -1556,6 +1607,9 @@ class RankParticleRebinAccess {
             w.dst_loc_idx = dl;
             w.morton_key =
                 state.do_morton_sort ? state.morton_key[static_cast<std::size_t>(s)] : 0u;
+            w.pre_rebuild_level = have_pre_lvl
+                                      ? static_cast<std::int32_t>(store.pre_rebuild_level_[p])
+                                      : state.grids[static_cast<std::size_t>(dl)].level;
             peer_sends[dst_p].push_back(w);
           }
         }
@@ -1605,8 +1659,9 @@ class RankParticleRebinAccess {
       if (dl < 0 || dl >= num_loc_grids_table) {
         continue;
       }
-      if (!keep_local_on_static && NumberOfProcessors > 1 &&
-          state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber) {
+      if (NumberOfProcessors > 1 &&
+          state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
+          !should_hold_particle_locally(s, dl)) {
         continue;
       }
       ++loc_grid_counts[static_cast<std::size_t>(dl)];
@@ -1675,7 +1730,7 @@ class RankParticleRebinAccess {
         const LocatorGridPOD &lg = state.grids[static_cast<std::size_t>(li)];
         const int cnt = loc_grid_counts[static_cast<std::size_t>(li)];
         const bool is_owner = (lg.proc == MyProcessorNumber);
-        if (is_owner || (keep_local_on_static && cnt > 0)) {
+        if (is_owner || ((keep_local_on_static || hold_deep_transit) && cnt > 0)) {
           const int sidx = static_cast<int>(new_local_grids.size());
           loc_to_new_store_grid[static_cast<std::size_t>(li)] = sidx;
           new_local_grids.push_back(gp);
@@ -1767,6 +1822,11 @@ class RankParticleRebinAccess {
       for (int s = 0; s < n_old; ++s) {
         const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
         if (dl < 0 || dl >= num_loc_grids_table) {
+          continue;
+        }
+        if (NumberOfProcessors > 1 &&
+            state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
+            !should_hold_particle_locally(s, dl)) {
           continue;
         }
         const int sg_idx = loc_to_new_store_grid[static_cast<std::size_t>(dl)];
@@ -2110,6 +2170,33 @@ class RankParticleRebinAccess {
       }
     }
 
+    // Permute host pre_rebuild_level_ snapshot in lockstep with suffix permutation (RT-1).
+    if (!store.pre_rebuild_level_.empty()) {
+      std::vector<std::int8_t> new_pre(static_cast<std::size_t>(new_total_particles), 0);
+      const int copy_prefix = std::min(sb, static_cast<int>(store.pre_rebuild_level_.size()));
+      if (copy_prefix > 0) {
+        std::memcpy(new_pre.data(), store.pre_rebuild_level_.data(),
+                    static_cast<std::size_t>(copy_prefix) * sizeof(std::int8_t));
+      }
+      for (int s = 0; s < n_old; ++s) {
+        const int dst = local_perm_dst[s];
+        if (dst >= 0 && dst < n_new_suffix) {
+          const std::int8_t pl = have_pre_lvl
+                                     ? store.pre_rebuild_level_[static_cast<std::size_t>(sb + s)]
+                                     : new_lvl_for_slot[dst];
+          new_pre[static_cast<std::size_t>(sb + dst)] = pl;
+        }
+      }
+      for (int r = 0; r < n_recv; ++r) {
+        const int dst = recv_perm_dst[r];
+        if (dst >= 0 && dst < n_new_suffix) {
+          new_pre[static_cast<std::size_t>(sb + dst)] =
+              static_cast<std::int8_t>(recv_wire[static_cast<std::size_t>(r)].pre_rebuild_level);
+        }
+      }
+      store.pre_rebuild_level_.swap(new_pre);
+    }
+
     // Commit updated CSR tables & residency states on RankParticleStore.
     {
       std::lock_guard<std::mutex> lk(store.residency_mtx_);
@@ -2182,6 +2269,7 @@ class RankParticleRebinAccess {
       stats_out->stayed_in_grid = stayed_cnt;
       stats_out->sent_remote = remote_send_cnt;
       stats_out->received_remote = n_recv;
+      stats_out->held_deep_transit = held_transit_cnt;
       stats_out->relocated_local = std::max(0, (n_old - remote_send_cnt) - stayed_cnt);
       stats_out->ran_on_device = state.ran_on_device;
       stats_out->morton_sorted = state.do_morton_sort;
@@ -2659,7 +2747,7 @@ int ClassifySubgridParticles(LevelHierarchyEntry *LevelArray[], const TopGridDat
 int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                               int parent_level, SubgridClassifyState &state,
                               bool keep_local_on_static, RebinStats *stats_out,
-                              bool sync_remote_counts) {
+                              bool sync_remote_counts, bool hold_deep_transit) {
   if (!state.valid || state.min_level != parent_level) {
     return FAIL;
   }
@@ -2669,13 +2757,14 @@ int CommitClassifiedParticles(LevelHierarchyEntry *LevelArray[], const TopGridDa
        state.static_flush_min_level < parent_level && NumberOfProcessors > 1);
   if (RankParticleRebinAccess::commit_classified(store, LevelArray, state, keep_local_on_static,
                                                  sync_remote_counts && !need_static_flush,
-                                                 stats_out) == FAIL) {
+                                                 stats_out, hold_deep_transit) == FAIL) {
     return FAIL;
   }
   if (need_static_flush) {
     RebinOptions flush_opts;
     flush_opts.mode = RebinMode::kFullHierarchy;
     flush_opts.keep_local_on_static = false;
+    flush_opts.hold_deep_transit = hold_deep_transit;
     flush_opts.sync_remote_counts = sync_remote_counts;
     flush_opts.force_morton_sort = state.do_morton_sort ? 1 : 0;
     return RebinAndMigrateRankParticles(LevelArray, MetaData, state.static_flush_min_level,
@@ -2715,7 +2804,8 @@ int RebinAndMigrateRankParticles(LevelHierarchyEntry *LevelArray[], const TopGri
                                          do_morton, state, aux);
   RankParticleRebinAccess::execute_classification(store, state, aux);
   return RankParticleRebinAccess::commit_classified(
-      store, LevelArray, state, opts.keep_local_on_static, opts.sync_remote_counts, stats_out);
+      store, LevelArray, state, opts.keep_local_on_static, opts.sync_remote_counts, stats_out,
+      opts.hold_deep_transit);
 }
 
 int SyncRemoteGridParticleCounts(LevelHierarchyEntry *LevelArray[], int min_level) {

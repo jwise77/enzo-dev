@@ -39,6 +39,7 @@
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
+#include "lb/EnzoLoadBalanceConfig.h"
 
 /* This variable is declared here and only used in Grid_ReadGrid. */
 
@@ -226,6 +227,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "ResetLoadBalancing", ResetLoadBalancing);
     ret += enzo::read_param(line, "LoadBalancingMinLevel", LoadBalancingMinLevel);
     ret += enzo::read_param(line, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
+    ret += enzo::lb::ReadLoadBalanceConfigParam(line, enzo::lb::GlobalLoadBalanceConfig());
 
     ret += enzo::read_param(line, "ConductionDynamicRebuildHierarchy",
                             ConductionDynamicRebuildHierarchy);
@@ -2111,11 +2113,19 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
   /* Validate LoadBalancing (modes 2 and 3 have been removed). */
-  if (LoadBalancing != 0 && LoadBalancing != 1 && LoadBalancing != 4) {
+  if (LoadBalancing != 0 && LoadBalancing != 1 && LoadBalancing != 4 && LoadBalancing != 5) {
     ENZO_VFAIL(
         "Unsupported LoadBalancing = {} (valid values: 0 [off], 1 [global work balance], "
-        "4 [Hilbert space-filling curve]; modes 2 and 3 have been removed).\n",
+        "4 [Hilbert space-filling curve], 5 [topology- & tree-aware hybrid AMR + particle]; "
+        "modes 2 and 3 have been removed).\n",
         LoadBalancing);
+  }
+  if (LoadBalancingMaxLevel < LoadBalancingMinLevel) {
+    ENZO_VFAIL("LoadBalancingMaxLevel ({}) must be >= LoadBalancingMinLevel ({}).\n",
+               LoadBalancingMaxLevel, LoadBalancingMinLevel);
+  }
+  if (enzo::lb::ValidateLoadBalanceConfig(enzo::lb::GlobalLoadBalanceConfig()) == FAIL) {
+    return FAIL;
   }
 
   /* Turn off resetting LB if we're running serially */

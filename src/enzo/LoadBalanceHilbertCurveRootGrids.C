@@ -33,9 +33,9 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "HilbertCurve3D.h"
 #include "SortCompareFunctions.h"
 
-double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
 
 #define FUZZY_BOUNDARY 0.1
@@ -63,11 +63,20 @@ int LoadBalanceHilbertCurveRootGrids(FLOAT *GridCenters[], int *CellCount, int N
   // TODO: PARALLELIZE
 
   for (i = 0; i < NumberOfGrids; i++) {
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      ThisCenter[dim] = GridCenters[dim][i];
+    double unit_c[3] = {0.0, 0.0, 0.0};
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      ThisCenter[dim] = (GridCenters[dim] != NULL) ? GridCenters[dim][i] : FLOAT(0);
+      double u = static_cast<double>(ThisCenter[dim]);
+      const double width = static_cast<double>(DomainRightEdge[dim] - DomainLeftEdge[dim]);
+      if ((u < 0.0 || u > 1.0) && width > 0.0) {
+        u = static_cast<double>(ThisCenter[dim] - DomainLeftEdge[dim]) / width;
+      }
+      unit_c[dim] = std::clamp(u, 0.0, 1.0);
+    }
 
     HilbertData[i].grid_num = i;
-    HilbertData[i].hkey = HilbertCurve3D(ThisCenter);
+    HilbertData[i].hkey_u64 = HilbertKey3D_UnitU64(unit_c);
+    HilbertData[i].hkey = HilbertKeyU64ToUnitDouble(HilbertData[i].hkey_u64);
 
   }  // ENDFOR grids
 

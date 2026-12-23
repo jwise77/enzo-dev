@@ -52,6 +52,8 @@ void InvalidateStarCache() noexcept;
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "CommunicationUtilities.h"
+#include "lb/EnzoLoadBalanceConfig.h"
+#include "lb/EnzoRebuildLoadBalance.h"
 #include "mpi/EnzoMpiCollectives.h"
 #include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiNeighborhood.h"
@@ -72,11 +74,11 @@ int DepositActiveParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], in
 int CommunicationShareGrids(HierarchyEntry *GridHierarchyPointer[], int grids,
                             int ShareParticles = TRUE);
 int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
-                                  int MoveParticles = TRUE);
+                                  int MoveParticles = TRUE, int level = -1);
 int ComputeHPOrderAndImpedanceHierarchy(LevelHierarchyEntry *LevelArray[],
                                         const TopGridData *MetaData);
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
-                            int MoveParticles = TRUE);
+                            int MoveParticles = TRUE, int level = -1);
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
                                 int MaximumStaticSubgridLevel);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
@@ -378,6 +380,13 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     enzo::particles::RankActiveParticleTable::instance().stash_levels_for_rebuild(LevelArray,
                                                                                   level + 1);
+    const bool use_lb5_transit_hold =
+        (LoadBalancing == 5 && NumberOfProcessors > 1 && EnabledActiveParticlesCount <= 0 &&
+         DepositPositionsParticleSmoothRadius <= 0);
+    if (use_lb5_transit_hold) {
+      enzo::particles::RankParticleStore::instance().snapshot_pre_rebuild_levels();
+    }
+
     LevelHierarchyEntry *TempLevelArray[MAX_DEPTH_OF_HIERARCHY];
     for (i = level + 1; i < MAX_DEPTH_OF_HIERARCHY; i++) {
       TempLevelArray[i] = LevelArray[i];
@@ -391,9 +400,11 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       enzo::particles::RebinOptions top_rebin_opts;
       top_rebin_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
       top_rebin_opts.keep_local_on_static = (level <= MaximumStaticSubgridLevel);
+      top_rebin_opts.hold_deep_transit = use_lb5_transit_hold;
       top_rebin_opts.sync_remote_counts = false;
       if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level,
                                                         top_rebin_opts) == FAIL) {
+        enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
         ENZO_FAIL("Error in RebinAndMigrateRankParticles (collapse to base level).\n");
       }
     }
@@ -493,10 +504,23 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       ParticlesAreLocal = (i > MaximumStaticSubgridLevel);
       MoveParticles = (ParticlesAreLocal) ? TRUE : FALSE;
 
+      bool flag_particles_all_local = ParticlesAreLocal;
+      if (use_lb5_transit_hold && ParticlesAreLocal && NumberOfProcessors > 1) {
+        int loc_has_proxy =
+            enzo::particles::RankParticleStore::instance().has_any_remote_proxy_slices(i) ? 1 : 0;
+        int glob_has_proxy = loc_has_proxy;
+#ifdef USE_MPI
+        MPI_Allreduce(&loc_has_proxy, &glob_has_proxy, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+#endif
+        if (glob_has_proxy != 0) {
+          flag_particles_all_local = false;
+        }
+      }
+
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_FLAGDEP, i);
-        DepositParticleMassFlaggingField(LevelArray, i, ParticlesAreLocal);
+        DepositParticleMassFlaggingField(LevelArray, i, flag_particles_all_local);
       }
       tt1 = ReturnWallTime();
       RHperf[3] += tt1 - tt0;
@@ -588,14 +612,15 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
              subgrid owners in Phase B with zero double-hops. */
 
       const bool need_subgrid_rebin = (LevelArray[i + 1] != NULL || i == MaximumStaticSubgridLevel);
+      const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
       enzo::particles::SubgridClassifyState subgrid_classify_state;
       if (need_subgrid_rebin) {
         tt0 = ReturnWallTime();
         {
           enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_COLLECT, i);
-          const int static_flush_min = (i == MaximumStaticSubgridLevel) ? level : -1;
           if (enzo::particles::ClassifySubgridParticles(
                   LevelArray, MetaData, i, subgrid_classify_state, -1, static_flush_min) == FAIL) {
+            enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
             ENZO_FAIL("Error in ClassifySubgridParticles.\n");
           }
         }
@@ -603,7 +628,18 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         RHperf[7] += tt1 - tt0;
       }
 
-      /* 3d) Create an array of the new subgrids. */
+      const bool lb5_active = (LoadBalancing == 5 && LevelArray[i + 1] != NULL &&
+                               i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel);
+      if (lb5_active && NumberOfProcessors > 1) {
+        tt0 = ReturnWallTime();
+        enzo::lb::BisectOversizedProxySubgrids(LevelArray, MetaData, i, static_flush_min,
+                                               need_subgrid_rebin, subgrid_classify_state);
+        tt1 = ReturnWallTime();
+        RHperf[13] += tt1 - tt0;
+      }
+
+      /* 3d) Create an array of the new subgrids and build the single ChainingMesh
+             shared by LoadBalancing = 5 and CopyZonesFromOldGrids. */
 
       subgrids = 0;
       for (Temp = LevelArray[i + 1]; Temp != NULL; Temp = Temp->NextGridThisLevel) {
@@ -618,11 +654,70 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         Temp = Temp->NextGridThisLevel;
       }
 
+      tt0 = ReturnWallTime();
+      if (dbx)
+        enzo::print(stderr, "RH: Initialize FSL \n");
+      ChainingMeshStructure ChainingMesh;
+      FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
+      tt1 = ReturnWallTime();
+      RHperf[9] += tt1 - tt0;
+
+      if (dbx)
+        enzo::print(stderr, "RH: FSL AddGrid entry \n");
+      tt0 = ReturnWallTime();
+      {
+        enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, i + 1);
+        std::vector<grid *> subgrid_ptrs(static_cast<std::size_t>(subgrids));
+        for (j = 0; j < subgrids; j++)
+          subgrid_ptrs[static_cast<std::size_t>(j)] = SubgridHierarchyPointer[j]->GridData;
+        FastSiblingLocatorAddGrids(&ChainingMesh, subgrid_ptrs.data(), subgrids);
+      }
+      tt1 = ReturnWallTime();
+      RHperf[10] += tt1 - tt0;
+      if (dbx)
+        enzo::print(stderr, "RH: FSL AddGrid exit \n");
+
+      const bool lb5_pre_place =
+          (lb5_active && enzo::lb::GlobalLoadBalanceConfig().pre_place_rebuild != 0 &&
+           !enzo::hydro::is_mhd_ct(HydroMethod) && !RandomForcing);
+      std::vector<int> lb5_target_procs;
+      bool lb5_any_moved = false;
+      if (lb5_active && subgrids > 0) {
+        tt0 = ReturnWallTime();
+        if (enzo::lb::SolveTopologyLoadBalanceLevel(
+                LevelArray, TempLevelArray[i + 1], MetaData, SubgridHierarchyPointer, subgrids, i,
+                ChainingMesh, subgrid_classify_state, lb5_pre_place, lb5_target_procs,
+                lb5_any_moved) == FAIL) {
+          FastSiblingLocatorFinalize(&ChainingMesh);
+          enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
+          return FAIL;
+        }
+        tt1 = ReturnWallTime();
+        RHperf[13] += tt1 - tt0;
+      }
+
       /* 3e) Non-blocking 2-stage prolongation from parent grids (Stage 3e-A)
              and MHD-CT old-fine-grid Balsara derivative exchange (Stage 3e-B). */
 
       tt0 = ReturnWallTime();
-      {
+      if (lb5_pre_place && subgrids > 0) {
+        enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
+        for (j = 0; j < subgrids; j++) {
+          SubgridHierarchyPointer[j]->ParentGrid->GridData->DebugCheck("Rebuild parent");
+        }
+        if (grid::InterpolateFieldValuesCrossRankBatch(SubgridHierarchyPointer, subgrids,
+                                                       TempLevelArray[i + 1], MetaData) == FAIL) {
+          FastSiblingLocatorFinalize(&ChainingMesh);
+          enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
+          ENZO_FAIL("Error in grid::InterpolateFieldValuesCrossRankBatch.\n");
+        }
+        for (j = 0; j < subgrids; j++) {
+          grid *child_g = SubgridHierarchyPointer[j]->GridData;
+          if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
+            child_g->DebugCheck("Rebuild child");
+          }
+        }
+      } else {
         enzo_omp::ScopedProfile prof_rh(enzo_omp::PROF_RH_INTERP, i + 1);
         const int interp_max_t = static_cast<int>(enzo_omp::max_threads());
         const bool use_gpu_rh = enzo::level::LevelPipeline::DeviceOffloadActive();
@@ -837,7 +932,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
         for (j = 0; j < subgrids; j++) {
           grid *child_g = SubgridHierarchyPointer[j]->GridData;
           grid *parent_g = SubgridHierarchyPointer[j]->ParentGrid->GridData;
-          child_g->SetParentCost(parent_g);
+          if (!lb5_active) {
+            child_g->SetParentCost(parent_g);
+          }
           if (child_g->ReturnProcessorNumber() == MyProcessorNumber) {
             child_g->DebugCheck("Rebuild child");
           }
@@ -846,40 +943,8 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       tt1 = ReturnWallTime();
       RHperf[8] += tt1 - tt0;
 
-      /* 3f) Loop over the old grids and copy the data into the new grids.
-             This is done in two steps in order to speed up the search,
-             first we generate a chaining mesh with a linked list that lists
-	     all new subgrids by location.  Then, we use that to generate a
-	     sibling list for each of the old grids, and copy the data. */
-
-      tt0 = ReturnWallTime();
-      if (dbx)
-        enzo::print(stderr, "RH: Initialize FSL \n");
-      ChainingMeshStructure ChainingMesh;
-      FastSiblingLocatorInitialize(&ChainingMesh, MetaData->TopGridRank, MetaData->TopGridDims);
-      tt1 = ReturnWallTime();
-      RHperf[9] += tt1 - tt0;
-
-      /*  Add all the new subgrids to the chaining mesh. */
-
-      if (dbx)
-        enzo::print(stderr, "RH: FSL AddGrid entry \n");
-
-      tt0 = ReturnWallTime();
-      {
-        enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, i + 1);
-        std::vector<grid *> subgrid_ptrs(static_cast<std::size_t>(subgrids));
-        for (j = 0; j < subgrids; j++)
-          subgrid_ptrs[static_cast<std::size_t>(j)] = SubgridHierarchyPointer[j]->GridData;
-        FastSiblingLocatorAddGrids(&ChainingMesh, subgrid_ptrs.data(), subgrids);
-      }
-      tt1 = ReturnWallTime();
-      RHperf[10] += tt1 - tt0;
-
-      if (dbx)
-        enzo::print(stderr, "RH: FSL AddGrid exit \n");
-
-      /* Copy data from old to new grids */
+      /* 3f) Copy overlapping zones from old fine grids into the new subgrids,
+             reusing the single ChainingMesh built above. */
 
       tt0 = ReturnWallTime();
       {
@@ -898,11 +963,21 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       switch (LoadBalancing) {
         case 1:
           if (i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel)
-            CommunicationLoadBalanceGrids(SubgridHierarchyPointer, subgrids, MoveParticles);
+            CommunicationLoadBalanceGrids(SubgridHierarchyPointer, subgrids, MoveParticles, i + 1);
           break;
         case 4:
           if (i + 1 >= LoadBalancingMinLevel && i + 1 <= LoadBalancingMaxLevel)
-            LoadBalanceHilbertCurve(SubgridHierarchyPointer, subgrids, MoveParticles);
+            LoadBalanceHilbertCurve(SubgridHierarchyPointer, subgrids, MoveParticles, i + 1);
+          break;
+        case 5:
+          if (lb5_active && !lb5_pre_place && subgrids > 0) {
+            if (enzo::lb::MigratePostCopyLoadBalancedSubgrids(SubgridHierarchyPointer, subgrids,
+                                                              lb5_target_procs.data(),
+                                                              MoveParticles, i + 1) == FAIL) {
+              enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
+              return FAIL;
+            }
+          }
           break;
         default:
           break;
@@ -912,7 +987,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
       /* Commit classified particles (Phase B) directly to post-LoadBalancing
          subgrid owners in one SparseExchangeNBX hop (or retain locally until
-         reaching MaximumStaticSubgridLevel). */
+         reaching MaximumStaticSubgridLevel / leaf level under hold_deep_transit). */
 
       if (need_subgrid_rebin) {
         tt0 = ReturnWallTime();
@@ -921,7 +996,9 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
           const bool keep_static_local = (i < MaximumStaticSubgridLevel);
           if (enzo::particles::CommitClassifiedParticles(
                   LevelArray, MetaData, i, subgrid_classify_state, keep_static_local, nullptr,
-                  /*sync_remote_counts=*/false) == FAIL) {
+                  /*sync_remote_counts=*/false,
+                  /*hold_deep_transit=*/use_lb5_transit_hold) == FAIL) {
+            enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
             ENZO_FAIL("Error in CommitClassifiedParticles.\n");
           }
           if (i == MaximumStaticSubgridLevel) {
@@ -949,21 +1026,40 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 
     }  // end: loop over levels
 
-    if (!flushed_static_proxies) {
+    bool need_final_proxy_flush = !flushed_static_proxies;
+    if (use_lb5_transit_hold && !need_final_proxy_flush) {
+      int loc_has_proxy =
+          enzo::particles::RankParticleStore::instance().has_any_remote_proxy_slices(level) ? 1 : 0;
+      int glob_has_proxy = loc_has_proxy;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(&loc_has_proxy, &glob_has_proxy, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+      }
+#endif
+      need_final_proxy_flush = (glob_has_proxy != 0);
+    }
+
+    if (need_final_proxy_flush) {
       tt0 = ReturnWallTime();
       {
         enzo_omp::ScopedProfile prof_rh_flush(enzo_omp::PROF_RH_COLLECT, level);
         enzo::particles::RebinOptions flush_opts;
         flush_opts.mode = enzo::particles::RebinMode::kFullHierarchy;
         flush_opts.keep_local_on_static = false;
+        flush_opts.hold_deep_transit = false;
         flush_opts.sync_remote_counts = false;
         if (enzo::particles::RebinAndMigrateRankParticles(LevelArray, MetaData, level,
                                                           flush_opts) == FAIL) {
-          ENZO_FAIL("Error in RebinAndMigrateRankParticles (static proxy flush).\n");
+          enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
+          ENZO_FAIL("Error in RebinAndMigrateRankParticles (proxy flush).\n");
         }
       }
       tt1 = ReturnWallTime();
       RHperf[14] += tt1 - tt0;
+    }
+
+    if (use_lb5_transit_hold) {
+      enzo::particles::RankParticleStore::instance().clear_pre_rebuild_levels();
     }
 
   }  // end: if (StaticHierarchy == FALSE)

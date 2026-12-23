@@ -314,12 +314,17 @@ class grid {
   Real **freefall_pressure;
 
   //
-  // Performance counters for load balancing
+  // Performance counters & Scale-2 stiffness filter for load balancing
   //
   Real ParentCostPerCell[MAX_COMPUTE_TIMERS];
   Real ParentEstimatedCostPerCell[MAX_COMPUTE_TIMERS];
   Real ObservedCost[MAX_COMPUTE_TIMERS];
   Real EstimatedCost[MAX_COMPUTE_TIMERS];
+  float LoadBalanceStiffnessEta;
+  float LoadBalanceStiffnessVar;
+  double LoadBalanceHostPhysSec;
+  std::uint32_t LoadBalanceGpuWarpSubsteps;
+  std::int64_t LoadBalanceSubsphereCells;
 
   //
   // Friends
@@ -1113,6 +1118,9 @@ gradient force to gravitational force for one-zone collapse test. */
   static int InterpolateFieldValuesBatch(HierarchyEntry *Subgrids[], const int *local_indices,
                                          int count, LevelHierarchyEntry *OldFineLevel,
                                          TopGridData *MetaData);
+  static int InterpolateFieldValuesCrossRankBatch(HierarchyEntry *Subgrids[], int subgrid_count,
+                                                  LevelHierarchyEntry *OldFineLevel,
+                                                  TopGridData *MetaData);
 
   /* Interpolate one radiation field.  Based on InterpolateFieldValues
    but removed all of the conservative stuff. */
@@ -1756,6 +1764,33 @@ iveParticles;
   void AddToCost(int i, double a) {
     if (MyProcessorNumber == ProcessorNumber)
       ObservedCost[i] += a;
+  }
+  float GetLoadBalanceStiffnessEta() const noexcept { return LoadBalanceStiffnessEta; }
+  float GetLoadBalanceStiffnessVar() const noexcept { return LoadBalanceStiffnessVar; }
+  void SetLoadBalanceStiffness(float eta, float var) noexcept {
+    LoadBalanceStiffnessEta = eta;
+    LoadBalanceStiffnessVar = var;
+  }
+  double GetLoadBalanceHostPhysSec() const noexcept { return LoadBalanceHostPhysSec; }
+  void AddLoadBalanceHostPhysSec(double sec) noexcept {
+    if (sec > 0.0) {
+      LoadBalanceHostPhysSec += sec;
+    }
+  }
+  std::uint32_t GetLoadBalanceGpuWarpSubsteps() const noexcept {
+    return LoadBalanceGpuWarpSubsteps;
+  }
+  void AddLoadBalanceGpuWarpSubsteps(std::uint32_t w) noexcept { LoadBalanceGpuWarpSubsteps += w; }
+  std::int64_t GetLoadBalanceSubsphereCells() const noexcept { return LoadBalanceSubsphereCells; }
+  void AddLoadBalanceSubsphereCells(std::int64_t c) noexcept {
+    if (c > 0) {
+      LoadBalanceSubsphereCells += c;
+    }
+  }
+  void ResetLoadBalanceSubcycleMetrics() noexcept {
+    LoadBalanceHostPhysSec = 0.0;
+    LoadBalanceGpuWarpSubsteps = 0u;
+    LoadBalanceSubsphereCells = 0;
   }
   void SetParentCost(grid *Parent) {
     if (MyProcessorNumber == ProcessorNumber) {

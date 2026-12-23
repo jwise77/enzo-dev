@@ -99,7 +99,17 @@ int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
 void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
   local_grids_.clear();
   grid_to_local_idx_.clear();
-  if (LevelArray != nullptr) {
+  if (RankParticleStore::instance().is_initialized()) {
+    const auto &store_grids = RankParticleStore::instance().local_grids();
+    local_grids_.reserve(store_grids.size());
+    for (grid *g : store_grids) {
+      if (g != nullptr) {
+        const int idx = static_cast<int>(local_grids_.size());
+        local_grids_.push_back(g);
+        grid_to_local_idx_[g] = idx;
+      }
+    }
+  } else if (LevelArray != nullptr) {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
         grid *g = cur->GridData;
@@ -108,16 +118,6 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
           local_grids_.push_back(g);
           grid_to_local_idx_[g] = idx;
         }
-      }
-    }
-  } else if (RankParticleStore::instance().is_initialized()) {
-    const auto &store_grids = RankParticleStore::instance().local_grids();
-    local_grids_.reserve(store_grids.size());
-    for (grid *g : store_grids) {
-      if (g != nullptr) {
-        const int idx = static_cast<int>(local_grids_.size());
-        local_grids_.push_back(g);
-        grid_to_local_idx_[g] = idx;
       }
     }
   }

@@ -47,7 +47,7 @@ double ReturnWallTime(void);
 #define NO_SYNC_TIMING
 
 int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
-                                  int MoveParticles) {
+                                  int MoveParticles, int level) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
@@ -262,7 +262,7 @@ int CommunicationLoadBalanceGrids(HierarchyEntry *GridHierarchyPointer[], int Nu
   delete[] ProcessorComputeTime;
 
   if (any_grid_moved) {
-    enzo::mpi::invalidate_level_neighborhood_plans();
+    enzo::mpi::invalidate_level_neighborhood_plans(level);
   }
 
 #ifdef MPI_INSTRUMENTATION

@@ -2156,8 +2156,12 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       tile.nx = b_hi[0] - b_lo[0] + 1;
       tile.ny = (ndim > 1) ? (b_hi[1] - b_lo[1] + 1) : 1;
       tile.nz = (ndim > 2) ? (b_hi[2] - b_lo[2] + 1) : 1;
-      total_brick_cells += static_cast<std::int64_t>(tile.nx) * static_cast<std::int64_t>(tile.ny) *
-                           static_cast<std::int64_t>(tile.nz);
+      const std::int64_t brick_cells = static_cast<std::int64_t>(tile.nx) *
+                                       static_cast<std::int64_t>(tile.ny) *
+                                       static_cast<std::int64_t>(tile.nz);
+      total_brick_cells += brick_cells;
+      g->AddLoadBalanceSubsphereCells(brick_cells *
+                                      static_cast<std::int64_t>(gd.proxy_end - gd.proxy_begin));
       tiles.push_back(tile);
     }
 

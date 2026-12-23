@@ -1631,6 +1631,76 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   return converged;
 }
 
+// SIMT warp-max ODE substep accumulator (RT-7):
+// In Regime 1 (full 32-lane warps within a single BatchTile / grid `li`), reduces the
+// 32-lane maximum ODE substep count and performs 1 atomic add per warp into `d_warp_substeps[li]`.
+inline void rc_accumulate_tile_warp_max_iters(std::uint32_t *d_warp_substeps, std::int32_t li,
+                                              std::uint32_t lane_iters) noexcept {
+  if (d_warp_substeps == nullptr) {
+    return;
+  }
+#if defined(__NVPTX__)
+  std::int32_t vmax = static_cast<std::int32_t>(lane_iters);
+  for (int mask = 16; mask >= 1; mask >>= 1) {
+    const std::int32_t other = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, mask, 31);
+    if (other > vmax) {
+      vmax = other;
+    }
+  }
+  if (__nvvm_read_ptx_sreg_laneid() == 0 && vmax > 0 && li >= 0) {
+    const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[li] += umax;
+  }
+#else
+  if (lane_iters > 0u && li >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[li] += lane_iters;
+  }
+#endif
+}
+
+// In Regime 2 (compacted stiff cells across mixed `li` padded to a 32-lane multiple), attributes
+// the warp's stalled extra ODE substeps `max_{lane} extra_iters` to the lane achieving that max
+// (breaking ties by lowest lane ID) via 1 atomic add per warp.
+inline void rc_accumulate_stiff_warp_max_iters(std::uint32_t *d_warp_substeps, std::int32_t li,
+                                               std::uint32_t extra_iters) noexcept {
+  if (d_warp_substeps == nullptr) {
+    return;
+  }
+#if defined(__NVPTX__)
+  const std::int32_t my_lane = __nvvm_read_ptx_sreg_laneid();
+  std::int32_t vmax = static_cast<std::int32_t>(extra_iters);
+  std::int32_t best_lane = my_lane;
+  for (int mask = 16; mask >= 1; mask >>= 1) {
+    const std::int32_t other_v = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, vmax, mask, 31);
+    const std::int32_t other_l = __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, best_lane, mask, 31);
+    if (other_v > vmax || (other_v == vmax && other_l < best_lane)) {
+      vmax = other_v;
+      best_lane = other_l;
+    }
+  }
+  if (vmax > 0 && my_lane == best_lane && li >= 0) {
+    const std::uint32_t umax = static_cast<std::uint32_t>(vmax);
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[li] += umax;
+  }
+#else
+  if (extra_iters > 0u && li >= 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+    d_warp_substeps[li] += extra_iters;
+  }
+#endif
+}
+
 ENZO_END_DECLARE_TARGET
 
 }  // namespace enzo::cooling

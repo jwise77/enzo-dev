@@ -188,6 +188,11 @@ endif()
 
 if (ENZO_UNITY_BUILD)
     enzo_enable_unity_build(enzo_lib)
+    if (NOT ENZO_ENABLE_PCH)
+        set_target_properties(enzo_lib PROPERTIES
+            UNITY_BUILD_CODE_BEFORE_INCLUDE "#include \"performance.h\"\n"
+        )
+    endif()
     set(_enzo_unity_skip_sources
         MHD2DTestInitialize.C
         ImplosionInitialize.C
@@ -207,18 +212,26 @@ if (ENZO_UNITY_BUILD)
         FOF_sort2_flt_int.C
         FOF_sort2_int.C
         FOF_sort_int.C
+        CommunicationCombineGrids.C
         CommunicationLoadBalanceGrids.C
         CommunicationLoadBalancePhotonGrids.C
+        CommunicationPartitionGrid.C
         ComputePotentialFieldLevelZero.C
         ConstructFeedbackZone.C
         CopyZonesFromOldGrids.C
         CreateSmoothedDarkMatterFields.C
         DepositParticleMassFlaggingField.C
         DistributeFeedbackZone.C
+        EnzoProblemInitHelpers.C
         EvolveHierarchy.C
+        ExtractSection.C
         LoadBalanceHilbertCurve.C
+        OutputAsParticleData.C
         PrepareDensityField.C
+        RadiativeTransferCallFLD.C
         RadiativeTransferLoadBalanceRevert.C
+        RebuildHierarchy.C
+        ReduceFragmentation.C
         SetBoundaryConditions.C
         SetSubgridMarker.C
         UpdateFromFinerGrids.C
@@ -235,6 +248,11 @@ if (ENZO_UNITY_BUILD)
         particles/RankParticleDeviceOps.C
         particles/RankParticleRebin.C
         particles/RankParticleKernels.C
+        lb/EnzoTopology.C
+        lb/EnzoLoadBalanceConfig.C
+        lb/EnzoCostModel.C
+        lb/LoadBalanceTopologySFC.C
+        lb/EnzoRebuildLoadBalance.C
         ${ENZO_AUTOGEN_SOURCES}
         ${ENZO_CXX_COMPAT_C_SOURCES}
     )

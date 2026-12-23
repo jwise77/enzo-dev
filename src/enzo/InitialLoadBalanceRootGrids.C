@@ -32,6 +32,8 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "lb/EnzoLoadBalanceConfig.h"
+#include "lb/EnzoTopology.h"
 
 #define LOAD_BALANCE_RATIO 1.05
 
@@ -88,12 +90,19 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
   }  // ENDIF root processor
 
   // If we're doing normal load balancing, synchronize and exit.
-  if (LoadBalancing != 4) {
+  if (LoadBalancing != 4 && LoadBalancing != 5) {
 #ifdef USE_MPI
     MPI_Bcast(&NumberOfRootGrids, 1, enzo::mpi_type<int>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
 #endif /* USE_MPI */
     return SUCCESS;
-  }  // ENDIF LoadBalancing != 4
+  }  // ENDIF LoadBalancing != 4 && != 5
+
+  const enzo::topo::TopologyInfo *hw_topo = nullptr;
+  if (LoadBalancing == 5) {
+    const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
+    hw_topo = &enzo::topo::DiscoverHardwareTopology(lb_cfg.ranks_per_numa, lb_cfg.nodes_per_switch,
+                                                    lb_cfg.switches_per_group, false);
+  }
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     RootProcessors = new int[NumberOfRootGrids];
@@ -178,8 +187,9 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
 
       // Compute normalized grid center and cell count for Hilbert-curve balancing
       for (dim = 0, size = 1; dim < Rank; dim++) {
+        const FLOAT center = FLOAT(0.5) * (LeftEdge[dim] + RightEdge[dim]);
         GridCenters[dim][GridID - 1] =
-            (LeftEdge[dim] - DomainLeftEdge[dim]) / (DomainRightEdge[dim] - DomainLeftEdge[dim]);
+            (center - DomainLeftEdge[dim]) / (DomainRightEdge[dim] - DomainLeftEdge[dim]);
         size *= GridDims[dim];
       }
 
@@ -196,6 +206,15 @@ int InitialLoadBalanceRootGrids(FILE *fptr, hid_t Hfile_id, int &NumberOfRootGri
       rewind(fptr);
 
     LoadBalanceHilbertCurveRootGrids(GridCenters, Workload, NumberOfRootGrids, RootProcessors);
+    if (LoadBalancing == 5 && hw_topo != nullptr &&
+        static_cast<int>(hw_topo->topo_to_mpi_rank.size()) == NumberOfProcessors) {
+      for (i = 0; i < NumberOfRootGrids; i++) {
+        const int blk = RootProcessors[i];
+        if (blk >= 0 && blk < NumberOfProcessors) {
+          RootProcessors[i] = hw_topo->topo_to_mpi_rank[static_cast<std::size_t>(blk)];
+        }
+      }
+    }
 
     delete[] Workload;
     for (dim = 0; dim < MAX_DIMENSION; dim++)

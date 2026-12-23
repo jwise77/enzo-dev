@@ -62,6 +62,8 @@ enum : int {
   kFofInputScatterNbx,
   kEnzoVectorAll,
   kEnzoVectorComponent,
+  kTopologyCalibrate,
+  kInterpolateCrossRankBatch,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

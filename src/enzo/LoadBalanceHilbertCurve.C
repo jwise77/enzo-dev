@@ -35,11 +35,11 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "CommunicationUtilities.h"
+#include "HilbertCurve3D.h"
 #include "SortCompareFunctions.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankParticleRebin.h"
 
-double HilbertCurve3D(FLOAT *coord);
 std::int32_t compare_hkey(const void *a, const void *b);
 int CommunicationBufferPurge(void);
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
@@ -54,7 +54,7 @@ void fpcol(Real *x, int n, int m, FILE *fptr);
 #define NO_SYNC_TIMING
 
 int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOfGrids,
-                            int MoveParticles) {
+                            int MoveParticles, int level) {
   if (NumberOfProcessors == 1 || NumberOfGrids <= 1)
     return SUCCESS;
 
@@ -105,12 +105,13 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
   for (i = 0; i < NumberOfGrids; i++) {
     GridHierarchyPointer[i]->GridData->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
-    // Center relative to the bounding box
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      GridCenter[dim] = (dim < Rank) ? (0.5 * (LeftEdge[dim] + RightEdge[dim])) : FLOAT(0);
+    }
 
     HilbertData[i].grid_num = i;
-    HilbertData[i].hkey = HilbertCurve3D(GridCenter);
+    HilbertData[i].hkey_u64 = HilbertKey3D_U64(GridCenter, Rank);
+    HilbertData[i].hkey = HilbertKeyU64ToUnitDouble(HilbertData[i].hkey_u64);
 
   }  // ENDFOR grids
 
@@ -422,7 +423,7 @@ int LoadBalanceHilbertCurve(HierarchyEntry *GridHierarchyPointer[], int NumberOf
 
   delete[] NewProcessorNumber;
   if (GridsMoved > 0) {
-    enzo::mpi::invalidate_level_neighborhood_plans();
+    enzo::mpi::invalidate_level_neighborhood_plans(level);
   }
 
   return SUCCESS;
@@ -480,14 +481,13 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, int *&NewPr
   for (i = 0; i < NumberOfGrids; i++) {
     GridPointers[i]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
-    // Center relative to the bounding box
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
-    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      GridCenter[dim] = (dim < Rank) ? (0.5 * (LeftEdge[dim] + RightEdge[dim])) : FLOAT(0);
+    }
 
     HilbertData[i].grid_num = i;
-    HilbertData[i].hkey = HilbertCurve3D(GridCenter);
+    HilbertData[i].hkey_u64 = HilbertKey3D_U64(GridCenter, Rank);
+    HilbertData[i].hkey = HilbertKeyU64ToUnitDouble(HilbertData[i].hkey_u64);
 
   }  // ENDFOR grids
 
@@ -699,14 +699,13 @@ int LoadBalanceHilbertCurve(grid *GridPointers[], int NumberOfGrids, Real *Input
   for (i = 0; i < NumberOfGrids; i++) {
     GridPointers[i]->ReturnGridInfo(&Rank, Dims, LeftEdge, RightEdge);
 
-    // Center relative to the bounding box
-    for (dim = 0; dim < MAX_DIMENSION; dim++)
-      GridCenter[dim] = 0.5 * (LeftEdge[dim] + RightEdge[dim]);
-    //      GridCenter[dim] = (0.5 * (LeftEdge[dim] + RightEdge[dim]) -
-    //			 BoundingBox[0][dim]) * BoundingBoxWidthInv[dim];
+    for (dim = 0; dim < MAX_DIMENSION; dim++) {
+      GridCenter[dim] = (dim < Rank) ? (0.5 * (LeftEdge[dim] + RightEdge[dim])) : FLOAT(0);
+    }
 
     HilbertData[i].grid_num = i;
-    HilbertData[i].hkey = HilbertCurve3D(GridCenter);
+    HilbertData[i].hkey_u64 = HilbertKey3D_U64(GridCenter, Rank);
+    HilbertData[i].hkey = HilbertKeyU64ToUnitDouble(HilbertData[i].hkey_u64);
 
   }  // ENDFOR grids
 

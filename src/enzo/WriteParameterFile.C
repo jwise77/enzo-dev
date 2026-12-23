@@ -30,6 +30,7 @@
 #include "StochasticForcing.h"
 #include "TopGridData.h"
 #include "ActiveParticle.h"
+#include "lb/EnzoLoadBalanceConfig.h"
 
 /* function prototypes */
 
@@ -239,6 +240,7 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "ResetLoadBalancing", ResetLoadBalancing);
   enzo::write_param(fptr, "LoadBalancingMinLevel", LoadBalancingMinLevel);
   enzo::write_param(fptr, "LoadBalancingMaxLevel", LoadBalancingMaxLevel);
+  enzo::lb::WriteLoadBalanceConfigParams(fptr, enzo::lb::GlobalLoadBalanceConfig());
 
   enzo::write_param(fptr, "ConductionDynamicRebuildHierarchy", ConductionDynamicRebuildHierarchy);
   enzo::write_param(fptr, "ConductionDynamicRebuildMinLevel", ConductionDynamicRebuildMinLevel);

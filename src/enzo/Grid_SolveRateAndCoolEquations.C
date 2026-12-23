@@ -292,8 +292,10 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
     RTcoupled = 0;
 
   std::vector<enzo::cooling::RateCoolBatchItem> batch_items;
+  std::vector<grid *> batch_grids;
   std::vector<grid *> fallback_grids;
   batch_items.reserve(static_cast<std::size_t>(NumberOfGrids));
+  batch_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   bool have_time_cache = false;
   FLOAT cached_time = FLOAT(0.0);
@@ -448,12 +450,24 @@ int EnzoSolveRateAndCoolEquationsBatch(grid **Grids, int NumberOfGrids,
         enzo::hydro::is_mhd(HydroMethod), addRT, RTcoupled, RTCoupledSolverIntermediateStep,
         HIShieldFactor, HeIShieldFactor, HeIIShieldFactor, RadiativeCoolingModel);
     batch_items.push_back(item);
+    batch_grids.push_back(g);
   }
 
   if (!batch_items.empty()) {
-    if (enzo::cooling::run_solve_rate_cool_batch(batch_items.data(), batch_items.size(), true) ==
-        FAIL) {
+    const bool collect_warp_stats = (LoadBalancing == 5);
+    std::vector<std::uint32_t> warp_substeps;
+    if (collect_warp_stats) {
+      warp_substeps.assign(batch_items.size(), 0u);
+    }
+    if (enzo::cooling::run_solve_rate_cool_batch(
+            batch_items.data(), batch_items.size(), true,
+            collect_warp_stats ? warp_substeps.data() : nullptr) == FAIL) {
       return FAIL;
+    }
+    if (collect_warp_stats) {
+      for (std::size_t bi = 0; bi < batch_grids.size(); ++bi) {
+        batch_grids[bi]->AddLoadBalanceGpuWarpSubsteps(warp_substeps[bi]);
+      }
     }
   }
   for (grid *fg : fallback_grids) {

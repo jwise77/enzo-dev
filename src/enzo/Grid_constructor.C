@@ -50,6 +50,17 @@ grid::grid() {
   EffectiveGhostZones = NumberOfGhostZones;
   SmoothnessMetric = Real(0.0);
   TruncationErrorMetric = Real(0.0);
+  for (int ct = 0; ct < MAX_COMPUTE_TIMERS; ct++) {
+    ParentCostPerCell[ct] = Real(0.0);
+    ParentEstimatedCostPerCell[ct] = Real(0.0);
+    ObservedCost[ct] = Real(0.0);
+    EstimatedCost[ct] = Real(0.0);
+  }
+  LoadBalanceStiffnessEta = 1.0f;
+  LoadBalanceStiffnessVar = 1.0f;
+  LoadBalanceHostPhysSec = 0.0;
+  LoadBalanceGpuWarpSubsteps = 0u;
+  LoadBalanceSubsphereCells = 0;
 
   /* clear MAX_DIMENSION vectors */
 

@@ -226,6 +226,7 @@ struct particle_data {
 };
 
 struct hilbert_data {
+  std::uint64_t hkey_u64;
   double hkey;
   int grid_num;
 };

@@ -72,6 +72,11 @@ set(ENZO_CORE_SOURCES
     CollapseTestInitialize.C
     coll_rates.F
     CommunicationBroadcastValue.C
+    lb/EnzoTopology.C
+    lb/EnzoLoadBalanceConfig.C
+    lb/EnzoCostModel.C
+    lb/LoadBalanceTopologySFC.C
+    lb/EnzoRebuildLoadBalance.C
     mpi/EnzoMpi.C
     mpi/EnzoMpiExchange.C
     CommunicationBufferedSend.C

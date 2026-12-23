@@ -167,7 +167,7 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     }
 
     // If provided Hilbert-curve load balancing of root grids, use these instead.
-    if (LoadBalancing == 4 && RootGridProcessors != NULL) {
+    if ((LoadBalancing == 4 || LoadBalancing == 5) && RootGridProcessors != NULL) {
       if (GridID <= NumberOfRootGrids) {
         Task = RootGridProcessors[GridID - 1];
       } else if (StaticRefineRegionLevel[0] == INT_UNDEFINED) {

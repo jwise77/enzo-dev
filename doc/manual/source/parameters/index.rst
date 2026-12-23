@@ -1131,14 +1131,63 @@ Hierarchy Control Parameters
     Set to 0 to keep child grids on the same processor as their
     parents. Set to 1 to balance the work on one level over all
     processors. Set to 4 for load balancing along a Hilbert
-    space-filling curve on each level. (Legacy node-local modes 2 and 3
-    have been removed.) See :ref:`running_large_simulations`. Default: 1
+    space-filling curve on each level. Set to 5 for topology- and
+    tree-aware two-tier hybrid AMR + particle load balancing (inter-node
+    Painter's-Partition 63-bit Hilbert curve + hierarchical domain
+    matching + intra-node parent/NUMA-anchored LPT knapsack with per-GPU
+    VRAM / node RAM caps, CRUX-lite 1-opt/2-opt polish, and proxy
+    pre-placement). (Legacy node-local modes 2 and 3 have been removed.)
+    See :ref:`running_large_simulations`. Default: 1
 ``LoadBalancingMinLevel`` (external)
-    Load balance the grids in levels greater than this parameter.  Default: 0
+    Load balance the grids in levels greater than or equal to this parameter.  Default: 0
 ``LoadBalancingMaxLevel`` (external)
-    Load balance the grids in levels less than this parameter.  Default: MAX_DEPTH_OF_HIERARCHY
+    Load balance the grids in levels less than or equal to this parameter.  Default: MAX_DEPTH_OF_HIERARCHY
+``LoadBalancingCostModel`` (external)
+    Cost model for ``LoadBalancing = 5``: ``0`` uses deterministic
+    structural cell, *hp*-refinement, and particle weights with CRUX
+    analytical tier communication costs; ``1`` uses an online centered
+    two-scale Kalman compute regressor with SIMT warp-divergence cooling
+    stiffness tracking and contended network tier calibration (forced to
+    ``0`` when ``ENZO_DETERMINISTIC_LB=1``). Default: 1
+``LoadBalancingImbalanceTolerance`` (external)
+    Critical-path hysteresis threshold for ``LoadBalancing = 5`` below
+    which zero-migration anchored placement is retained. Default: 0.05
+``LoadBalancingRankMemoryHeadroom`` (external)
+    Maximum allowed per-rank cumulative memory factor relative to the
+    rank mean (capped by usable per-rank GPU VRAM when ``gpu_active``)
+    under ``LoadBalancing = 5``. Default: 1.10
+``LoadBalancingNodeMemoryHeadroom`` (external)
+    Maximum allowed per-node cumulative memory factor relative to the
+    node mean (capped by Slurm/cgroup usable node RAM) under
+    ``LoadBalancing = 5``. Default: 1.15
+``LoadBalancingParticleWeight`` (external)
+    Cell-equivalent compute weight assigned to each passive leaf
+    particle in ``LoadBalancing = 5`` (structural mode or initial Kalman
+    prior). Default: 2.0
+``LoadBalancingActiveParticleWeight`` (external)
+    Cell-equivalent compute weight assigned to each live active star or
+    active particle source in ``LoadBalancing = 5``. Default: 64.0
+``LoadBalancingPrePlaceRebuild`` (external)
+    When ``1``, ``LoadBalancing = 5`` pre-places newly refined proxy
+    subgrids on their target MPI ranks prior to prolongation and
+    fine-grid zone copying, eliminating double baryon and particle hops.
+    Default: 1
+``LoadBalancingRanksPerNUMA`` (external)
+    Optional manual override for MPI ranks per NUMA socket when ``> 0``
+    (``0`` uses automatic GPU PCI / MPI-4 ``HW_GUIDED`` / Linux sysfs
+    discovery). Default: 0
+``LoadBalancingNodesPerSwitch`` (external)
+    Optional manual override for compute nodes per leaf switch/chassis
+    when ``> 0`` (``0`` uses automatic Slurm / Cray EX / Slingshot / rack
+    discovery). Default: 0
+``LoadBalancingSwitchesPerGroup`` (external)
+    Optional manual override for leaf switches per Dragonfly group or
+    Fat-Tree pod when ``> 0``. Default: 0
+``LoadBalancingVerbosity`` (external)
+    Diagnostic telemetry verbosity for ``LoadBalancing = 5`` (``0`` =
+    quiet, ``1`` = summary, ``2`` = per-level detail). Default: 0
 ``ResetLoadBalancing`` (external)
-    When restarting a simulation, this parameter resets the processor number of each root grid to be sequential.  All child grids are assigned to the processor of their parent grid.  Only implemented for LoadBalancing = 1.  Default = 0
+    When restarting a simulation, resets load-balancing processor assignments (defaulting ``LoadBalancing = 0`` to ``1`` while preserving ``LoadBalancing = 4`` or ``5``).  Default = 0
 ``NumberOfRootGridTilesPerDimensionPerProcessor`` (external)
     Splits the root grid into 2^(dimensions*this parameter) grids per MPI process.  Default: 1
 ``UserDefinedRootGridLayout`` (external)

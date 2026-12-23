@@ -59,6 +59,9 @@
 #endif
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
+#include "lb/EnzoCostModel.h"
+#include "lb/EnzoLoadBalanceConfig.h"
+#include "lb/EnzoTopology.h"
 #include "particles/RankParticleStore.h"
 #ifdef USE_PYTHON
 int InitializePythonInterface(int argc, char **argv);
@@ -719,6 +722,29 @@ int MAIN_NAME(int argc, char *argv[]) {
 #endif
 
   MHDCT_EnergyToggle(TopGrid, MetaData, &Exterior, LevelArray);
+
+  // Initialize hardware topology, clean cold-start Kalman/straggler state, and run the gated
+  // < 5 ms concurrent multi-tier communication calibration when LoadBalancing == 5 & CostModel == 1.
+  {
+    const auto &lb_cfg = enzo::lb::GlobalLoadBalanceConfig();
+    const auto &hw_topo = enzo::topo::DiscoverHardwareTopology(
+        lb_cfg.ranks_per_numa, lb_cfg.nodes_per_switch, lb_cfg.switches_per_group,
+        /*force_rediscover=*/true);
+    enzo::lb::ResetAllLevelCostModels();
+    const bool calibrate_mpi =
+        (LoadBalancing == 5 && enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg) == 1 &&
+         NumberOfProcessors > 1);
+    enzo::topo::CalibrateTopologyTiers(hw_topo, enzo::topo::GlobalTierCommModel(), calibrate_mpi);
+    if (LoadBalancing == 5 && lb_cfg.verbosity >= 1 && MyProcessorNumber == ROOT_PROCESSOR) {
+      const auto &cm = enzo::topo::GlobalTierCommModel();
+      enzo::print(
+          "EnzoTopology: ranks={} (numas={}, nodes={}, switches={}, groups={}, gpu={}), "
+          "CostModel={}, calibrated={}\n",
+          hw_topo.num_ranks, hw_topo.num_numas, hw_topo.num_nodes, hw_topo.num_switches,
+          hw_topo.num_groups, hw_topo.gpu_active ? 1 : 0,
+          enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg), cm.calibrated ? 1 : 0);
+    }
+  }
 
   // Call the main evolution routine
   if (enzo_omp::profile_enabled()) {

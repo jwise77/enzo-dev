@@ -17,6 +17,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "communication.h"
+#include "lb/EnzoTopology.h"
 
 double ReturnWallTime(void);
 
@@ -372,8 +373,11 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
 
   auto run_slot = [&](int idx, bool update_global_idx) -> int {
     PendingReceive &pr = receives_[static_cast<std::size_t>(idx)];
+    const std::size_t nbytes = pr.slab.bytes();
+    const bool sample_staging = (LoadBalancing == 5 && nbytes >= 65536u);
+    const double t_stage0 = sample_staging ? ReturnWallTime() : 0.0;
     g_cur_recv_buf = pr.slab.data();
-    g_cur_recv_bytes = pr.slab.bytes();
+    g_cur_recv_bytes = nbytes;
     g_cur_recv_idx = idx;
     g_cur_recv_arg = pr.meta.user_arg;
     if (update_global_idx) {
@@ -383,6 +387,9 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     g_cur_recv_buf = nullptr;
     g_cur_recv_bytes = 0;
     g_cur_recv_arg = 0;
+    if (sample_staging && rc != FAIL) {
+      enzo::topo::RecordLocalStagingSample(nbytes, ReturnWallTime() - t_stage0);
+    }
     return rc;
   };
 

@@ -1,0 +1,1949 @@
+/***********************************************************************
+/
+/  TWO-TIER HYBRID PAINTER'S-HILBERT + HIERARCHICAL JONKER-VOLGENANT +
+/  CRUX-LITE 1-OPT/2-OPT TOPOLOGY & TREE-AWARE SOLVER (LoadBalancing = 5)
+/
+************************************************************************/
+
+#include "lb/LoadBalanceTopologySFC.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <numeric>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace enzo::lb {
+
+// ============================================================================
+// 1. Capacitated Minimax 1D Painter's Partition
+// ============================================================================
+
+void Partition1DPainters(const double *weights, int n_items, const double *bucket_capacities,
+                         int n_buckets, int *bucket_end_indices) {
+  if (bucket_end_indices == nullptr || n_buckets <= 0) {
+    return;
+  }
+  if (n_items <= 0 || weights == nullptr) {
+    for (int b = 0; b < n_buckets; ++b) {
+      bucket_end_indices[b] = -1;
+    }
+    return;
+  }
+  if (n_buckets == 1) {
+    bucket_end_indices[0] = n_items - 1;
+    return;
+  }
+
+  std::vector<double> w(static_cast<std::size_t>(n_items), 0.0);
+  double total_w = 0.0;
+  for (int i = 0; i < n_items; ++i) {
+    w[static_cast<std::size_t>(i)] =
+        (std::isfinite(weights[i]) && weights[i] > 0.0) ? weights[i] : 0.0;
+    total_w += w[static_cast<std::size_t>(i)];
+  }
+
+  std::vector<double> cap(static_cast<std::size_t>(n_buckets), 1.0);
+  double total_cap = 0.0;
+  double min_pos_cap = std::numeric_limits<double>::infinity();
+  for (int b = 0; b < n_buckets; ++b) {
+    const double cb = (bucket_capacities != nullptr && std::isfinite(bucket_capacities[b]) &&
+                       bucket_capacities[b] > 0.0)
+                          ? bucket_capacities[b]
+                          : 0.0;
+    cap[static_cast<std::size_t>(b)] = cb;
+    total_cap += cb;
+    if (cb > 0.0 && cb < min_pos_cap) {
+      min_pos_cap = cb;
+    }
+  }
+  if (!(total_cap > 0.0)) {
+    std::fill(cap.begin(), cap.end(), 1.0);
+    total_cap = static_cast<double>(n_buckets);
+    min_pos_cap = 1.0;
+  }
+
+  if (total_w <= 0.0) {
+    // Spread items evenly by count proportional to bucket capacity.
+    double cum_cap = 0.0;
+    int prev_end = -1;
+    for (int b = 0; b < n_buckets - 1; ++b) {
+      cum_cap += cap[static_cast<std::size_t>(b)];
+      const int target_end = static_cast<int>(
+                                 std::llround((cum_cap / total_cap) * static_cast<double>(n_items))) -
+                             1;
+      prev_end = std::clamp(target_end, prev_end, n_items - 1);
+      bucket_end_indices[b] = prev_end;
+    }
+    bucket_end_indices[n_buckets - 1] = n_items - 1;
+    return;
+  }
+
+  // Prefix sums of weights and suffix sums of capacities for O(1) feasibility lookahead.
+  std::vector<double> pref_w(static_cast<std::size_t>(n_items) + 1u, 0.0);
+  for (int i = 0; i < n_items; ++i) {
+    pref_w[static_cast<std::size_t>(i) + 1u] =
+        pref_w[static_cast<std::size_t>(i)] + w[static_cast<std::size_t>(i)];
+  }
+
+  // Test whether all items fit into n_buckets at max load-per-capacity ratio `tau`.
+  // Note: if a single indivisible item w[i] exceeds tau * cap[b], a bucket is allowed to hold
+  // that single item alone only when w[i] <= tau * cap[b]; thus binary search lower-bounds tau
+  // so every single item has at least one feasible sequence of buckets.
+  auto feasible = [&](double tau) -> bool {
+    int idx = 0;
+    for (int b = 0; b < n_buckets && idx < n_items; ++b) {
+      const double lim = tau * cap[static_cast<std::size_t>(b)];
+      if (!(lim > 0.0)) {
+        continue;
+      }
+      if (w[static_cast<std::size_t>(idx)] > lim) {
+        continue;
+      }
+      // Binary search furthest end_idx >= idx such that pref_w[end_idx + 1] - pref_w[idx] <= lim.
+      const double target_pref = pref_w[static_cast<std::size_t>(idx)] + lim * (1.0 + 1.0e-14);
+      auto it = std::upper_bound(pref_w.begin() + idx + 1, pref_w.end(), target_pref);
+      const int next_idx = static_cast<int>(it - pref_w.begin()) - 1;
+      idx = std::max(idx + 1, next_idx);
+    }
+    return (idx >= n_items);
+  };
+
+  double lo = total_w / total_cap;
+  double hi = total_w / min_pos_cap;
+  if (hi < lo) {
+    hi = lo;
+  }
+  for (int iter = 0; iter < 60; ++iter) {
+    const double mid = 0.5 * (lo + hi);
+    if (feasible(mid)) {
+      hi = mid;
+    } else {
+      lo = mid;
+    }
+  }
+  const double tau_star = hi * (1.0 + 1.0e-11);
+
+  // Suffix feasibility DP / minimum starting index `min_start[b]` that can fit into buckets
+  // [b .. n_buckets - 1] under `tau_star`, computed in O(n_buckets * log(n_items)) backwards!
+  // This allows forward reconstruction to target the remaining average ratio `rem_w / rem_cap`
+  // while guaranteeing suffix feasibility <= tau_star (preventing 1 giant item from causing
+  // greedy over-packing of earlier buckets).
+  std::vector<int> min_start(static_cast<std::size_t>(n_buckets) + 1u, n_items);
+  min_start[static_cast<std::size_t>(n_buckets)] = n_items;
+  for (int b = n_buckets - 1; b >= 0; --b) {
+    const int req_end = min_start[static_cast<std::size_t>(b) + 1u];
+    const double lim = tau_star * cap[static_cast<std::size_t>(b)];
+    if (req_end <= 0 || !(lim > 0.0)) {
+      min_start[static_cast<std::size_t>(b)] = req_end;
+      continue;
+    }
+    const double min_pref = pref_w[static_cast<std::size_t>(req_end)] - lim * (1.0 + 1.0e-13);
+    auto it = std::lower_bound(pref_w.begin(), pref_w.begin() + req_end + 1, min_pref);
+    int s = static_cast<int>(it - pref_w.begin());
+    // Double check due to floating-point rounding.
+    while (s < req_end &&
+           (pref_w[static_cast<std::size_t>(req_end)] - pref_w[static_cast<std::size_t>(s)]) >
+               lim * (1.0 + 1.0e-12)) {
+      ++s;
+    }
+    min_start[static_cast<std::size_t>(b)] = s;
+  }
+
+  std::vector<double> suf_cap(static_cast<std::size_t>(n_buckets) + 1u, 0.0);
+  for (int b = n_buckets - 1; b >= 0; --b) {
+    suf_cap[static_cast<std::size_t>(b)] =
+        suf_cap[static_cast<std::size_t>(b) + 1u] + cap[static_cast<std::size_t>(b)];
+  }
+
+  int cur = 0;
+  for (int b = 0; b < n_buckets - 1; ++b) {
+    const double cb = cap[static_cast<std::size_t>(b)];
+    if (cur >= n_items || !(cb > 0.0)) {
+      bucket_end_indices[b] = cur - 1;
+      continue;
+    }
+    const double lim = tau_star * cb * (1.0 + 1.0e-12);
+    // Max exclusive end `hi_next` allowed in bucket b under tau_star.
+    const double max_pref = pref_w[static_cast<std::size_t>(cur)] + lim;
+    auto it_hi = std::upper_bound(pref_w.begin() + cur, pref_w.end(), max_pref);
+    int hi_next = std::max(cur, static_cast<int>(it_hi - pref_w.begin()) - 1);
+    const int lo_next =
+        std::min(hi_next, std::max(cur, min_start[static_cast<std::size_t>(b) + 1u]));
+
+    // Target ideal weight for bucket b from remaining suffix average.
+    const double rem_w = total_w - pref_w[static_cast<std::size_t>(cur)];
+    const double rem_c = suf_cap[static_cast<std::size_t>(b)];
+    const double ideal_w = (rem_c > 0.0) ? (rem_w * (cb / rem_c)) : rem_w;
+    const double ideal_pref = pref_w[static_cast<std::size_t>(cur)] + ideal_w;
+
+    auto it_id =
+        std::lower_bound(pref_w.begin() + lo_next, pref_w.begin() + hi_next + 1, ideal_pref);
+    int cand1 = std::clamp(static_cast<int>(it_id - pref_w.begin()), lo_next, hi_next);
+    int cand0 = std::max(lo_next, cand1 - 1);
+
+    const double err0 =
+        std::abs((pref_w[static_cast<std::size_t>(cand0)] - pref_w[static_cast<std::size_t>(cur)]) -
+                 ideal_w);
+    const double err1 =
+        std::abs((pref_w[static_cast<std::size_t>(cand1)] - pref_w[static_cast<std::size_t>(cur)]) -
+                 ideal_w);
+    cur = (err0 <= err1) ? cand0 : cand1;
+    bucket_end_indices[b] = cur - 1;
+  }
+  bucket_end_indices[n_buckets - 1] = n_items - 1;
+}
+
+// ============================================================================
+// 2. Rectangular Jonker-Volgenant Min-Cost Bipartite Matching (RT-11)
+// ============================================================================
+
+void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
+                              int *row_to_col_out) {
+  if (row_to_col_out == nullptr || n_rows <= 0) {
+    return;
+  }
+  if (n_cols <= 0 || cost_matrix == nullptr) {
+    for (int i = 0; i < n_rows; ++i) {
+      row_to_col_out[i] = 0;
+    }
+    return;
+  }
+
+  // If n_rows > n_cols (unusual fallback), transpose / pad virtual columns so every row gets a
+  // valid assignment in [0, n_cols).
+  if (n_rows > n_cols) {
+    for (int r0 = 0; r0 < n_rows; r0 += n_cols) {
+      const int sub_r = std::min(n_cols, n_rows - r0);
+      SolveMinCostAssignmentJV(cost_matrix + static_cast<std::size_t>(r0) * n_cols, sub_r, n_cols,
+                               row_to_col_out + r0);
+    }
+    return;
+  }
+
+  // 1-indexed potentials u[0..n_rows], v[0..n_cols], column match p[0..n_cols], way[0..n_cols].
+  double min_c = 0.0;
+  for (int i = 0; i < n_rows; ++i) {
+    for (int j = 0; j < n_cols; ++j) {
+      const double c = cost_matrix[static_cast<std::size_t>(i) * n_cols + j];
+      if (std::isfinite(c) && c < min_c) {
+        min_c = c;
+      }
+    }
+  }
+  const double shift = (min_c < 0.0) ? (-min_c) : 0.0;
+  constexpr double kInf = 1.0e100;
+
+  std::vector<double> u(static_cast<std::size_t>(n_rows + 1), 0.0);
+  std::vector<double> v(static_cast<std::size_t>(n_cols + 1), 0.0);
+  std::vector<int> p(static_cast<std::size_t>(n_cols + 1), 0);
+  std::vector<int> way(static_cast<std::size_t>(n_cols + 1), 0);
+  std::vector<double> minv(static_cast<std::size_t>(n_cols + 1), kInf);
+  std::vector<std::uint8_t> used(static_cast<std::size_t>(n_cols + 1), 0);
+
+  for (int i = 1; i <= n_rows; ++i) {
+    p[0] = i;
+    int j0 = 0;
+    std::fill(minv.begin(), minv.end(), kInf);
+    std::fill(used.begin(), used.end(), 0);
+
+    do {
+      used[static_cast<std::size_t>(j0)] = 1;
+      const int i0 = p[static_cast<std::size_t>(j0)];
+      double delta = kInf;
+      int j1 = -1;
+      const double *row_ptr =
+          cost_matrix + static_cast<std::size_t>(i0 - 1) * static_cast<std::size_t>(n_cols);
+
+      for (int j = 1; j <= n_cols; ++j) {
+        if (used[static_cast<std::size_t>(j)] != 0) {
+          continue;
+        }
+        double raw = row_ptr[j - 1];
+        if (!std::isfinite(raw)) {
+          raw = 1.0e50;
+        }
+        const double cur = (raw + shift) - u[static_cast<std::size_t>(i0)] -
+                           v[static_cast<std::size_t>(j)];
+        if (cur < minv[static_cast<std::size_t>(j)]) {
+          minv[static_cast<std::size_t>(j)] = cur;
+          way[static_cast<std::size_t>(j)] = j0;
+        }
+        if (minv[static_cast<std::size_t>(j)] < delta || j1 < 0) {
+          delta = minv[static_cast<std::size_t>(j)];
+          j1 = j;
+        }
+      }
+
+      if (j1 < 0) {
+        break;
+      }
+      if (!std::isfinite(delta)) {
+        delta = 0.0;
+      }
+
+      for (int j = 0; j <= n_cols; ++j) {
+        if (used[static_cast<std::size_t>(j)] != 0) {
+          u[static_cast<std::size_t>(p[static_cast<std::size_t>(j)])] += delta;
+          v[static_cast<std::size_t>(j)] -= delta;
+        } else {
+          minv[static_cast<std::size_t>(j)] -= delta;
+        }
+      }
+      j0 = j1;
+    } while (p[static_cast<std::size_t>(j0)] != 0);
+
+    while (j0 != 0) {
+      const int j1 = way[static_cast<std::size_t>(j0)];
+      p[static_cast<std::size_t>(j0)] = p[static_cast<std::size_t>(j1)];
+      j0 = j1;
+    }
+  }
+
+  for (int i = 0; i < n_rows; ++i) {
+    row_to_col_out[i] = -1;
+  }
+  for (int j = 1; j <= n_cols; ++j) {
+    const int row1 = p[static_cast<std::size_t>(j)];
+    if (row1 >= 1 && row1 <= n_rows) {
+      row_to_col_out[row1 - 1] = j - 1;
+    }
+  }
+  // Defensive fallback if degenerate Inf inputs left any row unmatched.
+  std::vector<std::uint8_t> col_taken(static_cast<std::size_t>(n_cols), 0);
+  for (int i = 0; i < n_rows; ++i) {
+    if (row_to_col_out[i] >= 0 && row_to_col_out[i] < n_cols) {
+      col_taken[static_cast<std::size_t>(row_to_col_out[i])] = 1;
+    }
+  }
+  int free_c = 0;
+  for (int i = 0; i < n_rows; ++i) {
+    if (row_to_col_out[i] < 0) {
+      while (free_c < n_cols && col_taken[static_cast<std::size_t>(free_c)] != 0) {
+        ++free_c;
+      }
+      row_to_col_out[i] = (free_c < n_cols) ? free_c : (i % n_cols);
+      if (free_c < n_cols) {
+        col_taken[static_cast<std::size_t>(free_c)] = 1;
+      }
+    }
+  }
+}
+
+// ============================================================================
+// 3. Peer-Coalesced Critical-Path Evaluator & Incremental State (RT-8, RT-9)
+// ============================================================================
+
+namespace {
+
+struct IncrementalPartitionState {
+  const GridBalanceItem *items = nullptr;
+  int num_grids = 0;
+  const SiblingCommEdge *sib_edges = nullptr;
+  int num_sib_edges = 0;
+  int sib_msg_phases = 1;
+  const enzo::topo::TopologyInfo *topo = nullptr;
+  const enzo::topo::TierCommModel *comm = nullptr;
+  double inv_k_reb = 1.0;
+  double rank_cap = std::numeric_limits<double>::infinity();
+  double node_cap = std::numeric_limits<double>::infinity();
+
+  std::vector<int> proc;              // length num_grids
+  std::vector<double> debt_sec;       // length P (pre-multiplied by kStragglerDebtWeight)
+  std::vector<double> rank_comp_sec;  // length P
+  std::vector<double> rank_sib_byte_sec;
+  std::vector<double> rank_sib_lat_sec;
+  std::vector<double> rank_par_byte_sec;
+  std::vector<double> rank_par_lat_sec;
+  std::vector<double> rank_mig_sec;
+  std::vector<double> rank_mem;
+  std::vector<double> node_mem;
+
+  // Sparse peer active-edge & parent-phase counters (< 2 MB even at P = 16,384 ranks).
+  std::vector<std::unordered_map<int, int>> sib_peer_counts;
+  std::vector<std::unordered_map<int, int>> par_peer_counts;
+  std::vector<std::unordered_map<int, int>> par_peer_max_phases;
+  std::vector<std::unordered_map<int, int>> mig_peer_counts;
+
+  double total_steady_comm_sec = 0.0;  // sum_p (T_sib,p + T_par,p)
+
+  int tier(int u, int v) const noexcept { return enzo::topo::RankPairTierDistance(*topo, u, v); }
+
+  double rank_steady_comm(int p) const noexcept {
+    const std::size_t pi = static_cast<std::size_t>(p);
+    return rank_sib_byte_sec[pi] + rank_sib_lat_sec[pi] + rank_par_byte_sec[pi] +
+           rank_par_lat_sec[pi];
+  }
+
+  double rank_load(int p) const noexcept {
+    const std::size_t pi = static_cast<std::size_t>(p);
+    return rank_comp_sec[pi] + kCommOverlapFactor * rank_steady_comm(p) +
+           inv_k_reb * rank_mig_sec[pi];
+  }
+
+  double rank_eff_crit(int p) const noexcept {
+    return rank_load(p) + debt_sec[static_cast<std::size_t>(p)];
+  }
+
+  double max_critical_path(int *argmax_out = nullptr) const noexcept {
+    double hi = -std::numeric_limits<double>::infinity();
+    int best_p = 0;
+    for (int p = 0; p < topo->num_ranks; ++p) {
+      const double v = rank_eff_crit(p);
+      if (v > hi) {
+        hi = v;
+        best_p = p;
+      }
+    }
+    if (argmax_out != nullptr) {
+      *argmax_out = best_p;
+    }
+    return hi;
+  }
+
+  double objective() const noexcept {
+    return max_critical_path() + kNetworkTrafficWeight * total_steady_comm_sec;
+  }
+
+  bool all_caps_satisfied() const noexcept {
+    for (int p = 0; p < topo->num_ranks; ++p) {
+      if (rank_mem[static_cast<std::size_t>(p)] > rank_cap * (1.0 + 1.0e-9)) {
+        return false;
+      }
+    }
+    for (int n = 0; n < topo->num_nodes; ++n) {
+      if (node_mem[static_cast<std::size_t>(n)] > node_cap * (1.0 + 1.0e-9)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void adjust_sib_peer(int p, int q, int delta_edges) {
+    if (p == q || p < 0 || q < 0) {
+      return;
+    }
+    auto &mp = sib_peer_counts[static_cast<std::size_t>(p)];
+    auto it = mp.find(q);
+    const int old_cnt = (it != mp.end()) ? it->second : 0;
+    const int new_cnt = std::max(0, old_cnt + delta_edges);
+    if (new_cnt == 0) {
+      if (it != mp.end()) {
+        mp.erase(it);
+      }
+    } else if (it != mp.end()) {
+      it->second = new_cnt;
+    } else {
+      mp.emplace(q, new_cnt);
+    }
+    if ((old_cnt > 0) != (new_cnt > 0)) {
+      const double lat =
+          static_cast<double>(sib_msg_phases) * comm->alpha(tier(p, q));
+      const double sign = (new_cnt > 0) ? 1.0 : -1.0;
+      rank_sib_lat_sec[static_cast<std::size_t>(p)] =
+          std::max(0.0, rank_sib_lat_sec[static_cast<std::size_t>(p)] + sign * lat);
+      total_steady_comm_sec = std::max(0.0, total_steady_comm_sec + sign * lat);
+    }
+  }
+
+  void adjust_par_peer(int p, int par_p, int phases, int delta) {
+    if (p == par_p || p < 0 || par_p < 0 || phases <= 0) {
+      return;
+    }
+    const std::size_t pi = static_cast<std::size_t>(p);
+    auto &cnt_mp = par_peer_counts[pi];
+    auto &ph_mp = par_peer_max_phases[pi];
+    const int old_cnt = cnt_mp[par_p];
+    const int new_cnt = std::max(0, old_cnt + delta);
+    if (old_cnt == 0 && new_cnt > 0) {
+      cnt_mp[par_p] = new_cnt;
+      ph_mp[par_p] = phases;
+      const double lat = static_cast<double>(phases) * comm->alpha(tier(p, par_p));
+      rank_par_lat_sec[pi] += lat;
+      total_steady_comm_sec += lat;
+    } else if (old_cnt > 0 && new_cnt == 0) {
+      const int old_ph = ph_mp[par_p];
+      cnt_mp.erase(par_p);
+      ph_mp.erase(par_p);
+      const double lat = static_cast<double>(old_ph) * comm->alpha(tier(p, par_p));
+      rank_par_lat_sec[pi] = std::max(0.0, rank_par_lat_sec[pi] - lat);
+      total_steady_comm_sec = std::max(0.0, total_steady_comm_sec - lat);
+    } else {
+      cnt_mp[par_p] = new_cnt;
+      if (phases > ph_mp[par_p]) {
+        const int diff_ph = phases - ph_mp[par_p];
+        ph_mp[par_p] = phases;
+        const double lat = static_cast<double>(diff_ph) * comm->alpha(tier(p, par_p));
+        rank_par_lat_sec[pi] += lat;
+        total_steady_comm_sec += lat;
+      }
+    }
+  }
+
+  void adjust_mig_peer(int p, int old_p, int delta) {
+    if (p == old_p || p < 0 || old_p < 0) {
+      return;
+    }
+    const std::size_t pi = static_cast<std::size_t>(p);
+    auto &mp = mig_peer_counts[pi];
+    const int old_cnt = mp[old_p];
+    const int new_cnt = std::max(0, old_cnt + delta);
+    if (new_cnt == 0) {
+      mp.erase(old_p);
+    } else {
+      mp[old_p] = new_cnt;
+    }
+    if ((old_cnt > 0) != (new_cnt > 0)) {
+      const double lat = comm->alpha(tier(p, old_p));
+      const double sign = (new_cnt > 0) ? 1.0 : -1.0;
+      rank_mig_sec[pi] = std::max(0.0, rank_mig_sec[pi] + sign * lat);
+    }
+  }
+
+  double grid_non_sib_par_bytes_sec(const GridBalanceItem &it, int p) const noexcept {
+    double s = 0.0;
+    if (it.parent_proc >= 0 && it.parent_proc != p && it.parent_comm_bytes > 0.0) {
+      s += it.parent_comm_bytes * comm->gamma(tier(p, it.parent_proc));
+    }
+    if (it.root_subtree_proc >= 0 && it.root_subtree_proc != p && it.root_cic_bytes > 0.0) {
+      s += it.root_cic_bytes * comm->gamma(tier(p, it.root_subtree_proc));
+    }
+    return s;
+  }
+
+  double grid_mig_bytes_sec(const GridBalanceItem &it, int p) const noexcept {
+    double m = 0.0;
+    const double saved = std::max(0.0, std::min(it.saved_old_bytes, it.full_baryon_bytes));
+    const double rem = std::max(0.0, it.full_baryon_bytes - saved);
+    if (it.old_proc >= 0 && it.old_proc != p && saved > 0.0) {
+      m += saved * comm->gamma(tier(p, it.old_proc));
+    }
+    if (rem > 0.0) {
+      const int src = (it.parent_proc >= 0) ? it.parent_proc : it.current_proc;
+      if (src >= 0 && src != p) {
+        m += rem * comm->gamma(tier(p, src));
+      }
+    }
+    return m;
+  }
+
+  void init(const GridBalanceItem *in_items, int n_grids, const SiblingCommEdge *in_edges,
+            int n_edges, int sib_phases, const enzo::topo::TopologyInfo &in_topo,
+            const enzo::topo::TierCommModel &in_comm, const double *base_rank_mem,
+            const double *base_node_mem, const double *debt_in, int k_reb, double r_cap,
+            double n_cap, const int *init_proc) {
+    items = in_items;
+    num_grids = n_grids;
+    sib_edges = in_edges;
+    num_sib_edges = n_edges;
+    sib_msg_phases = std::max(1, sib_phases);
+    topo = &in_topo;
+    comm = &in_comm;
+    inv_k_reb = 1.0 / static_cast<double>(std::max(1, k_reb));
+    rank_cap = r_cap;
+    node_cap = n_cap;
+
+    const int P = in_topo.num_ranks;
+    const int N = in_topo.num_nodes;
+    proc.assign(init_proc, init_proc + n_grids);
+    debt_sec.assign(static_cast<std::size_t>(P), 0.0);
+    if (debt_in != nullptr) {
+      for (int p = 0; p < P; ++p) {
+        if (std::isfinite(debt_in[p])) {
+          debt_sec[static_cast<std::size_t>(p)] = kStragglerDebtWeight * debt_in[p];
+        }
+      }
+    }
+
+    rank_comp_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_sib_byte_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_sib_lat_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_par_byte_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_par_lat_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_mig_sec.assign(static_cast<std::size_t>(P), 0.0);
+    rank_mem.assign(static_cast<std::size_t>(P), 0.0);
+    node_mem.assign(static_cast<std::size_t>(N), 0.0);
+
+    for (int p = 0; p < P; ++p) {
+      if (base_rank_mem != nullptr && std::isfinite(base_rank_mem[p]) && base_rank_mem[p] > 0.0) {
+        rank_mem[static_cast<std::size_t>(p)] = base_rank_mem[p];
+      }
+    }
+    for (int n = 0; n < N; ++n) {
+      if (base_node_mem != nullptr && std::isfinite(base_node_mem[n]) && base_node_mem[n] > 0.0) {
+        node_mem[static_cast<std::size_t>(n)] = base_node_mem[n];
+      } else if (base_rank_mem != nullptr) {
+        double s = 0.0;
+        for (int ri = in_topo.node_rank_offsets[static_cast<std::size_t>(n)];
+             ri < in_topo.node_rank_offsets[static_cast<std::size_t>(n) + 1u]; ++ri) {
+          const int r = in_topo.node_ranks[static_cast<std::size_t>(ri)];
+          s += rank_mem[static_cast<std::size_t>(r)];
+        }
+        node_mem[static_cast<std::size_t>(n)] = s;
+      }
+    }
+
+    sib_peer_counts.assign(static_cast<std::size_t>(P), {});
+    par_peer_counts.assign(static_cast<std::size_t>(P), {});
+    par_peer_max_phases.assign(static_cast<std::size_t>(P), {});
+    mig_peer_counts.assign(static_cast<std::size_t>(P), {});
+    total_steady_comm_sec = 0.0;
+
+    for (int g = 0; g < n_grids; ++g) {
+      const GridBalanceItem &it = items[g];
+      const int p = proc[static_cast<std::size_t>(g)];
+      const std::size_t pi = static_cast<std::size_t>(p);
+      const int nid = in_topo.ranks[pi].node_id;
+
+      rank_comp_sec[pi] += std::max(0.0, it.work_sec);
+      rank_mem[pi] += std::max(0.0, it.mem_bytes);
+      node_mem[static_cast<std::size_t>(nid)] += std::max(0.0, it.mem_bytes);
+
+      const double pb = grid_non_sib_par_bytes_sec(it, p);
+      rank_par_byte_sec[pi] += pb;
+      total_steady_comm_sec += pb;
+
+      if (it.parent_proc >= 0 && it.parent_proc != p && it.parent_msg_phases > 0) {
+        adjust_par_peer(p, it.parent_proc, it.parent_msg_phases, +1);
+      }
+      if (it.root_subtree_proc >= 0 && it.root_subtree_proc != p &&
+          it.root_subtree_proc != it.parent_proc && it.root_cic_bytes > 0.0) {
+        adjust_par_peer(p, it.root_subtree_proc, 1, +1);
+      }
+
+      rank_mig_sec[pi] += grid_mig_bytes_sec(it, p);
+      if (it.old_proc >= 0 && it.old_proc != p && it.saved_old_bytes > 0.0) {
+        adjust_mig_peer(p, it.old_proc, +1);
+      }
+
+      const int eb = std::max(0, it.sib_edge_begin);
+      const int ee = std::min(num_sib_edges, it.sib_edge_end);
+      for (int e = eb; e < ee; ++e) {
+        const int v = sib_edges[e].neighbor_grid;
+        if (v < 0 || v >= n_grids || v == g) {
+          continue;
+        }
+        const int pv = proc[static_cast<std::size_t>(v)];
+        if (pv != p) {
+          const double sb = std::max(0.0, sib_edges[e].comm_bytes) * comm->gamma(tier(p, pv));
+          rank_sib_byte_sec[pi] += sb;
+          total_steady_comm_sec += sb;
+          adjust_sib_peer(p, pv, +1);
+        }
+      }
+    }
+  }
+
+  // Applies an in-place single-grid move `g: old_p -> new_p` in O(deg(g)) time.
+  // Reversible cleanly by calling `move_grid(g, old_p)` if rejected!
+  void move_grid(int g, int new_p) {
+    const int old_p = proc[static_cast<std::size_t>(g)];
+    if (old_p == new_p) {
+      return;
+    }
+    const GridBalanceItem &it = items[g];
+    const std::size_t opi = static_cast<std::size_t>(old_p);
+    const std::size_t npi = static_cast<std::size_t>(new_p);
+    const int old_n = topo->ranks[opi].node_id;
+    const int new_n = topo->ranks[npi].node_id;
+
+    // 1. Compute & memory.
+    const double w = std::max(0.0, it.work_sec);
+    const double m = std::max(0.0, it.mem_bytes);
+    rank_comp_sec[opi] = std::max(0.0, rank_comp_sec[opi] - w);
+    rank_comp_sec[npi] += w;
+    rank_mem[opi] = std::max(0.0, rank_mem[opi] - m);
+    rank_mem[npi] += m;
+    if (old_n != new_n) {
+      node_mem[static_cast<std::size_t>(old_n)] =
+          std::max(0.0, node_mem[static_cast<std::size_t>(old_n)] - m);
+      node_mem[static_cast<std::size_t>(new_n)] += m;
+    }
+
+    // 2. Parent / root-subtree communication.
+    const double old_pb = grid_non_sib_par_bytes_sec(it, old_p);
+    const double new_pb = grid_non_sib_par_bytes_sec(it, new_p);
+    rank_par_byte_sec[opi] = std::max(0.0, rank_par_byte_sec[opi] - old_pb);
+    rank_par_byte_sec[npi] += new_pb;
+    total_steady_comm_sec = std::max(0.0, total_steady_comm_sec + (new_pb - old_pb));
+
+    if (it.parent_proc >= 0 && it.parent_msg_phases > 0) {
+      if (it.parent_proc != old_p) {
+        adjust_par_peer(old_p, it.parent_proc, it.parent_msg_phases, -1);
+      }
+      if (it.parent_proc != new_p) {
+        adjust_par_peer(new_p, it.parent_proc, it.parent_msg_phases, +1);
+      }
+    }
+    if (it.root_subtree_proc >= 0 && it.root_subtree_proc != it.parent_proc &&
+        it.root_cic_bytes > 0.0) {
+      if (it.root_subtree_proc != old_p) {
+        adjust_par_peer(old_p, it.root_subtree_proc, 1, -1);
+      }
+      if (it.root_subtree_proc != new_p) {
+        adjust_par_peer(new_p, it.root_subtree_proc, 1, +1);
+      }
+    }
+
+    // 3. Migration cost.
+    const double old_mb = grid_mig_bytes_sec(it, old_p);
+    const double new_mb = grid_mig_bytes_sec(it, new_p);
+    rank_mig_sec[opi] = std::max(0.0, rank_mig_sec[opi] - old_mb);
+    rank_mig_sec[npi] += new_mb;
+    if (it.old_proc >= 0 && it.saved_old_bytes > 0.0) {
+      if (it.old_proc != old_p) {
+        adjust_mig_peer(old_p, it.old_proc, -1);
+      }
+      if (it.old_proc != new_p) {
+        adjust_mig_peer(new_p, it.old_proc, +1);
+      }
+    }
+
+    // 4. Symmetric 3D sibling edges (updates both endpoint g and neighbor v!).
+    const int eb = std::max(0, it.sib_edge_begin);
+    const int ee = std::min(num_sib_edges, it.sib_edge_end);
+    for (int e = eb; e < ee; ++e) {
+      const int v = sib_edges[e].neighbor_grid;
+      if (v < 0 || v >= num_grids || v == g) {
+        continue;
+      }
+      const int pv = proc[static_cast<std::size_t>(v)];
+      const std::size_t pvi = static_cast<std::size_t>(pv);
+      const double b = std::max(0.0, sib_edges[e].comm_bytes);
+
+      if (pv != old_p) {
+        const double sb_old = b * comm->gamma(tier(old_p, pv));
+        rank_sib_byte_sec[opi] = std::max(0.0, rank_sib_byte_sec[opi] - sb_old);
+        rank_sib_byte_sec[pvi] = std::max(0.0, rank_sib_byte_sec[pvi] - sb_old);
+        total_steady_comm_sec = std::max(0.0, total_steady_comm_sec - 2.0 * sb_old);
+        adjust_sib_peer(old_p, pv, -1);
+        adjust_sib_peer(pv, old_p, -1);
+      }
+      if (pv != new_p) {
+        const double sb_new = b * comm->gamma(tier(new_p, pv));
+        rank_sib_byte_sec[npi] += sb_new;
+        rank_sib_byte_sec[pvi] += sb_new;
+        total_steady_comm_sec += 2.0 * sb_new;
+        adjust_sib_peer(new_p, pv, +1);
+        adjust_sib_peer(pv, new_p, +1);
+      }
+    }
+
+    proc[static_cast<std::size_t>(g)] = new_p;
+  }
+};
+
+void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
+                                const enzo::topo::TopologyInfo &topo,
+                                const double *base_rank_mem_bytes,
+                                const double *base_node_mem_bytes, const LoadBalanceConfig &cfg,
+                                double &rank_cap_out, double &node_cap_out) noexcept {
+  const int P = topo.num_ranks;
+  const int N = topo.num_nodes;
+  double total_base_rank_mem = 0.0;
+  if (base_rank_mem_bytes != nullptr) {
+    for (int p = 0; p < P; ++p) {
+      if (std::isfinite(base_rank_mem_bytes[p]) && base_rank_mem_bytes[p] > 0.0) {
+        total_base_rank_mem += base_rank_mem_bytes[p];
+      }
+    }
+  }
+  double total_level_mem = 0.0;
+  double max_single_item_mem = 0.0;
+  for (int g = 0; g < num_grids; ++g) {
+    const double m = std::max(0.0, items[g].mem_bytes);
+    total_level_mem += m;
+    if (m > max_single_item_mem) {
+      max_single_item_mem = m;
+    }
+  }
+
+  double min_vram = std::numeric_limits<double>::infinity();
+  for (int p = 0; p < P; ++p) {
+    const double vp = topo.per_rank_vram_usable_bytes[static_cast<std::size_t>(p)];
+    if (vp > 0.0 && vp < min_vram) {
+      min_vram = vp;
+    }
+  }
+  double min_node_ram = std::numeric_limits<double>::infinity();
+  for (int n = 0; n < N; ++n) {
+    const double rn = topo.per_node_ram_usable_bytes[static_cast<std::size_t>(n)];
+    if (rn > 0.0 && rn < min_node_ram) {
+      min_node_ram = rn;
+    }
+  }
+
+  // Small absolute floor (min(64 MiB, 25% of per-rank VRAM or 10% of per-rank node RAM)) so tiny
+  // latency-bound fine-level patch sets (e.g. a few 16^3 patches = <1 MiB) are never artificially
+  // shattered across nodes by `1.10 * (tiny_bytes / P)`, while GB-scale levels and tight VRAM caps
+  // remain strictly bounded.
+  constexpr double kDefaultSmallRankFloor = 64.0 * 1024.0 * 1024.0;
+  double small_rank_floor = kDefaultSmallRankFloor;
+  if (std::isfinite(min_vram) && min_vram > 0.0) {
+    small_rank_floor = std::min(small_rank_floor, 0.25 * min_vram);
+  } else if (std::isfinite(min_node_ram) && min_node_ram > 0.0) {
+    const double ranks_per_node =
+        static_cast<double>(std::max(1, (P + std::max(1, N) - 1) / std::max(1, N)));
+    small_rank_floor = std::min(small_rank_floor, 0.10 * (min_node_ram / ranks_per_node));
+  }
+
+  const double mean_cum_rank = (total_base_rank_mem + total_level_mem) / static_cast<double>(P);
+  // Pigeonhole-feasible relative headroom: discrete grid packing requires at least one rank to
+  // hold up to `mean_cum_rank + max_single_item_mem`; physical min_vram still clamps below!
+  const double rel_rank_cap = std::max(
+      {std::max(1.0, cfg.rank_memory_headroom) * std::max(1024.0, mean_cum_rank),
+       mean_cum_rank + max_single_item_mem * 1.001, small_rank_floor});
+
+  // Hybrid physical/relative VRAM cap (RT-12): enforce hard VRAM ceiling when aggregate memory
+  // fits in physical VRAM (< 0.95 * vram_usable); smoothly fall back to relative headroom when
+  // intentionally oversubscribed (e.g., 2 GB workstation GTX 1050 with EnzoDevicePool eviction).
+  if (std::isfinite(min_vram) && min_vram > 0.0 && mean_cum_rank < 0.95 * min_vram) {
+    rank_cap_out = std::min(rel_rank_cap, min_vram);
+  } else {
+    rank_cap_out = rel_rank_cap;
+  }
+
+  double total_base_node_mem = 0.0;
+  if (base_node_mem_bytes != nullptr) {
+    for (int n = 0; n < N; ++n) {
+      if (std::isfinite(base_node_mem_bytes[n]) && base_node_mem_bytes[n] > 0.0) {
+        total_base_node_mem += base_node_mem_bytes[n];
+      }
+    }
+  } else {
+    total_base_node_mem = total_base_rank_mem;
+  }
+  const double ranks_per_node_est =
+      static_cast<double>(std::max(1, (P + std::max(1, N) - 1) / std::max(1, N)));
+  const double mean_cum_node = (total_base_node_mem + total_level_mem) / static_cast<double>(N);
+  const double rel_node_cap = std::max(
+      {std::max(1.0, cfg.node_memory_headroom) * std::max(1024.0, mean_cum_node),
+       mean_cum_node + max_single_item_mem * 1.001, small_rank_floor * ranks_per_node_est});
+
+  if (std::isfinite(min_node_ram) && min_node_ram > 0.0 && mean_cum_node < 0.95 * min_node_ram) {
+    node_cap_out = std::min(rel_node_cap, min_node_ram);
+  } else {
+    node_cap_out = rel_node_cap;
+  }
+
+  // Ensure caps can always accommodate at least the lightest existing rank/node + max single grid.
+  double min_base_r = (base_rank_mem_bytes != nullptr && P > 0) ? base_rank_mem_bytes[0] : 0.0;
+  for (int p = 1; p < P && base_rank_mem_bytes != nullptr; ++p) {
+    min_base_r = std::min(min_base_r, std::max(0.0, base_rank_mem_bytes[p]));
+  }
+  rank_cap_out = std::max(rank_cap_out, min_base_r + max_single_item_mem * 1.001);
+
+  double min_base_n = (base_node_mem_bytes != nullptr && N > 0) ? base_node_mem_bytes[0] : 0.0;
+  for (int n = 1; n < N && base_node_mem_bytes != nullptr; ++n) {
+    min_base_n = std::min(min_base_n, std::max(0.0, base_node_mem_bytes[n]));
+  }
+  node_cap_out = std::max(node_cap_out, min_base_n + max_single_item_mem * 1.001);
+}
+
+int choose_anchored_proc(const GridBalanceItem &it, int P) noexcept {
+  if (it.old_proc >= 0 && it.old_proc < P) {
+    return it.old_proc;
+  }
+  if (it.parent_proc >= 0 && it.parent_proc < P) {
+    return it.parent_proc;
+  }
+  if (it.root_subtree_proc >= 0 && it.root_subtree_proc < P) {
+    return it.root_subtree_proc;
+  }
+  return std::clamp(it.current_proc, 0, std::max(0, P - 1));
+}
+
+void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool kept_hysteresis,
+                        int pass1_cnt, int pass2_cnt, AssignmentTelemetry &tel) {
+  tel = AssignmentTelemetry{};
+  tel.hysteresis_kept_anchored = kept_hysteresis;
+  tel.active_target_ranks = active_M;
+  tel.pass1_moves_and_swaps = pass1_cnt;
+  tel.pass2_moves_and_swaps = pass2_cnt;
+  tel.rank_mem_cap_bytes = st.rank_cap;
+  tel.node_mem_cap_bytes = st.node_cap;
+  tel.total_comm_sec = st.total_steady_comm_sec;
+
+  const int P = st.topo->num_ranks;
+  double sum_load = 0.0;
+  double max_load = 0.0;
+  for (int p = 0; p < P; ++p) {
+    const double lp = st.rank_load(p);
+    sum_load += lp;
+    if (lp > max_load) {
+      max_load = lp;
+    }
+    if (st.rank_mem[static_cast<std::size_t>(p)] > tel.max_rank_cum_mem_bytes) {
+      tel.max_rank_cum_mem_bytes = st.rank_mem[static_cast<std::size_t>(p)];
+    }
+  }
+  for (int n = 0; n < st.topo->num_nodes; ++n) {
+    if (st.node_mem[static_cast<std::size_t>(n)] > tel.max_node_cum_mem_bytes) {
+      tel.max_node_cum_mem_bytes = st.node_mem[static_cast<std::size_t>(n)];
+    }
+  }
+  tel.max_rank_load_sec = max_load;
+  tel.mean_active_load_sec =
+      (active_M > 0) ? (sum_load / static_cast<double>(active_M)) : sum_load;
+  tel.critical_path_imbalance =
+      (tel.mean_active_load_sec > 0.0) ? (max_load / tel.mean_active_load_sec) : 1.0;
+
+  for (int p = 0; p < P; ++p) {
+    for (const auto &kv : st.sib_peer_counts[static_cast<std::size_t>(p)]) {
+      if (kv.second > 0) {
+        const int d = st.tier(p, kv.first);
+        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += st.sib_msg_phases;
+      }
+    }
+    for (const auto &kv : st.par_peer_max_phases[static_cast<std::size_t>(p)]) {
+      if (kv.second > 0) {
+        const int d = st.tier(p, kv.first);
+        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += kv.second;
+      }
+    }
+  }
+
+  for (int g = 0; g < st.num_grids; ++g) {
+    const GridBalanceItem &it = st.items[g];
+    const int p = st.proc[static_cast<std::size_t>(g)];
+    const int ref_p = choose_anchored_proc(it, P);
+    if (p != ref_p) {
+      ++tel.grids_moved_vs_old_or_parent;
+    }
+    if (it.parent_proc >= 0 && it.parent_proc < P) {
+      ++tel.total_with_parent;
+      const int d = st.tier(p, it.parent_proc);
+      if (d == 0) {
+        ++tel.same_rank_parents;
+      }
+      if (d <= 1) {
+        ++tel.same_numa_parents;
+      }
+      if (d <= 2) {
+        ++tel.same_node_parents;
+      }
+      if (d <= 3) {
+        ++tel.same_switch_parents;
+      }
+      if (d > 0 && it.parent_comm_bytes > 0.0) {
+        tel.tier_comm_bytes[static_cast<std::size_t>(d)] += it.parent_comm_bytes;
+      }
+    }
+    const int eb = std::max(0, it.sib_edge_begin);
+    const int ee = std::min(st.num_sib_edges, it.sib_edge_end);
+    for (int e = eb; e < ee; ++e) {
+      const int v = st.sib_edges[e].neighbor_grid;
+      if (v >= 0 && v < st.num_grids && v != g) {
+        const int pv = st.proc[static_cast<std::size_t>(v)];
+        if (pv != p) {
+          const int d = st.tier(p, pv);
+          tel.tier_comm_bytes[static_cast<std::size_t>(d)] += std::max(0.0, st.sib_edges[e].comm_bytes);
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+// ============================================================================
+// 4. Full Two-Tier Hybrid Assignment Solver
+// ============================================================================
+
+void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
+                                    const SiblingCommEdge *sib_edges, int num_sib_edges,
+                                    int sibling_exchange_phases_per_subcycle,
+                                    const enzo::topo::TopologyInfo &topo,
+                                    const enzo::topo::TierCommModel &comm_model,
+                                    const double *base_rank_mem_bytes,
+                                    const double *base_node_mem_bytes,
+                                    const double *rank_straggler_debt_sec,
+                                    int expected_subcycles_per_rebuild,
+                                    const LoadBalanceConfig &cfg, int *out_proc,
+                                    AssignmentTelemetry *telemetry_out) {
+  if (out_proc == nullptr || num_grids <= 0 || items == nullptr) {
+    return;
+  }
+  const int P = std::max(1, topo.num_ranks);
+  if (P == 1) {
+    for (int g = 0; g < num_grids; ++g) {
+      out_proc[g] = 0;
+    }
+    if (telemetry_out != nullptr) {
+      *telemetry_out = AssignmentTelemetry{};
+      telemetry_out->active_target_ranks = 1;
+    }
+    return;
+  }
+
+  double rank_cap = 0.0;
+  double node_cap = 0.0;
+  compute_hybrid_memory_caps(items, num_grids, topo, base_rank_mem_bytes, base_node_mem_bytes, cfg,
+                             rank_cap, node_cap);
+
+  // --------------------------------------------------------------------------
+  // Stage 0: Anchored Baseline & Critical-Path / Migration-Amortized Gate
+  // --------------------------------------------------------------------------
+  std::vector<int> anchored_proc(static_cast<std::size_t>(num_grids), 0);
+  double total_work_sec = 0.0;
+  double total_lvl_mem = 0.0;
+  double mean_sib_bytes_per_grid = 0.0;
+  double mean_par_bytes_per_grid = 0.0;
+  int max_par_msg_phases = 0;
+  for (int g = 0; g < num_grids; ++g) {
+    anchored_proc[static_cast<std::size_t>(g)] = choose_anchored_proc(items[g], P);
+    total_work_sec += std::max(0.0, items[g].work_sec);
+    total_lvl_mem += std::max(0.0, items[g].mem_bytes);
+    mean_par_bytes_per_grid +=
+        std::max(0.0, items[g].parent_comm_bytes) + std::max(0.0, items[g].root_cic_bytes);
+    max_par_msg_phases = std::max(max_par_msg_phases, items[g].parent_msg_phases);
+    const int eb = std::max(0, items[g].sib_edge_begin);
+    const int ee = std::min(num_sib_edges, items[g].sib_edge_end);
+    for (int e = eb; e < ee; ++e) {
+      mean_sib_bytes_per_grid += std::max(0.0, sib_edges[e].comm_bytes);
+    }
+  }
+  mean_sib_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
+  mean_par_bytes_per_grid /= static_cast<double>(std::max(1, num_grids));
+
+  IncrementalPartitionState anch_state;
+  anch_state.init(items, num_grids, sib_edges, num_sib_edges, sibling_exchange_phases_per_subcycle,
+                  topo, comm_model, base_rank_mem_bytes, base_node_mem_bytes,
+                  rank_straggler_debt_sec, expected_subcycles_per_rebuild, rank_cap, node_cap,
+                  anchored_proc.data());
+
+  const double mean_comp_all = total_work_sec / static_cast<double>(P);
+  const double anch_crit = anch_state.max_critical_path();
+  double anch_mean_load = 0.0;
+  for (int p = 0; p < P; ++p) {
+    anch_mean_load += anch_state.rank_load(p);
+  }
+  anch_mean_load /= static_cast<double>(P);
+
+  if (anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
+      anch_crit <= (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * anch_mean_load) {
+    std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
+    if (telemetry_out != nullptr) {
+      populate_telemetry(anch_state, std::min(P, num_grids), /*kept_hysteresis=*/true, 0, 0,
+                         *telemetry_out);
+    }
+    return;
+  }
+
+  // --------------------------------------------------------------------------
+  // Stage 1: Sparse & Latency-Bound Level Scoping Around Parent/Subtree Ranks
+  // --------------------------------------------------------------------------
+  // Select M_active <= min(P, num_grids) closest in hardware tier distance to parent/subtree
+  // footprints so latency-bound fine levels stay co-located on their parent GPU/node/switch
+  // rather than paying cross-switch latency that exceeds compute saved.
+  std::vector<double> anchor_affinity(static_cast<std::size_t>(P), 0.0);
+  bool has_any_anchor = false;
+  for (int g = 0; g < num_grids; ++g) {
+    const double wg = std::max(1.0e-12, items[g].work_sec);
+    if (items[g].parent_proc >= 0 && items[g].parent_proc < P) {
+      anchor_affinity[static_cast<std::size_t>(items[g].parent_proc)] += wg;
+      has_any_anchor = true;
+    } else if (items[g].root_subtree_proc >= 0 && items[g].root_subtree_proc < P) {
+      anchor_affinity[static_cast<std::size_t>(items[g].root_subtree_proc)] += 0.5 * wg;
+      has_any_anchor = true;
+    } else if (items[g].old_proc >= 0 && items[g].old_proc < P) {
+      anchor_affinity[static_cast<std::size_t>(items[g].old_proc)] += 0.25 * wg;
+      has_any_anchor = true;
+    }
+  }
+
+  // Minimum ranks required to satisfy cumulative rank memory caps.
+  std::vector<double> rank_room(static_cast<std::size_t>(P), 0.0);
+  for (int p = 0; p < P; ++p) {
+    const double b = (base_rank_mem_bytes != nullptr) ? std::max(0.0, base_rank_mem_bytes[p]) : 0.0;
+    rank_room[static_cast<std::size_t>(p)] = std::max(1024.0, rank_cap - b);
+  }
+
+  std::vector<int> cand_ranks(static_cast<std::size_t>(P));
+  std::iota(cand_ranks.begin(), cand_ranks.end(), 0);
+  if (has_any_anchor) {
+    // Score every rank by weighted tier proximity to active anchors, breaking ties by lower
+    // straggler debt and topology-canonical order.
+    std::vector<int> nonzero_anchors;
+    for (int p = 0; p < P; ++p) {
+      if (anchor_affinity[static_cast<std::size_t>(p)] > 0.0) {
+        nonzero_anchors.push_back(p);
+      }
+    }
+    std::vector<double> prox_cost(static_cast<std::size_t>(P), 0.0);
+    for (int p = 0; p < P; ++p) {
+      double cost = 0.0;
+      for (int a : nonzero_anchors) {
+        const int d = enzo::topo::RankPairTierDistance(topo, p, a);
+        cost += anchor_affinity[static_cast<std::size_t>(a)] *
+                enzo::topo::kCruxTierDistanceWeights[static_cast<std::size_t>(d)];
+      }
+      prox_cost[static_cast<std::size_t>(p)] = cost;
+    }
+    std::sort(cand_ranks.begin(), cand_ranks.end(), [&](int a, int b) {
+      const double ca = prox_cost[static_cast<std::size_t>(a)];
+      const double cb = prox_cost[static_cast<std::size_t>(b)];
+      if (std::abs(ca - cb) > 1.0e-15 * std::max(1.0, std::max(ca, cb))) {
+        return ca < cb;
+      }
+      const double da = anch_state.debt_sec[static_cast<std::size_t>(a)];
+      const double db = anch_state.debt_sec[static_cast<std::size_t>(b)];
+      if (std::abs(da - db) > 1.0e-15) {
+        return da < db;
+      }
+      return topo.mpi_to_topo_index[static_cast<std::size_t>(a)] <
+             topo.mpi_to_topo_index[static_cast<std::size_t>(b)];
+    });
+  } else {
+    cand_ranks = topo.topo_to_mpi_rank;
+  }
+
+  const int max_M = std::min(P, num_grids);
+  int best_M = 1;
+  double cum_room = rank_room[static_cast<std::size_t>(cand_ranks[0])];
+  int max_tier_in_scope = 0;
+  auto eval_scoped_cost = [&](int m, int max_d) -> double {
+    const double comp_per_rank = total_work_sec / static_cast<double>(m);
+    if (m <= 1 || max_d <= 0) {
+      return comp_per_rank;
+    }
+    const double sib_msgs =
+        (mean_sib_bytes_per_grid > 0.0)
+            ? (static_cast<double>(std::max(1, sibling_exchange_phases_per_subcycle)) *
+               std::min<double>(6.0, static_cast<double>(m - 1)))
+            : 0.0;
+    const double par_msgs =
+        (has_any_anchor && max_par_msg_phases > 0) ? static_cast<double>(max_par_msg_phases) : 0.0;
+    const double grids_per_rank =
+        std::max(1.0, static_cast<double>(num_grids) / static_cast<double>(m));
+    const double est_bytes =
+        (mean_sib_bytes_per_grid + (has_any_anchor ? mean_par_bytes_per_grid : 0.0)) *
+        grids_per_rank;
+    const double est_comm =
+        kCommOverlapFactor *
+        ((sib_msgs + par_msgs) * comm_model.alpha(max_d) + est_bytes * comm_model.gamma(max_d));
+    return comp_per_rank + est_comm;
+  };
+
+  double best_scope_cost =
+      (cum_room >= total_lvl_mem) ? eval_scoped_cost(1, 0) : std::numeric_limits<double>::infinity();
+  for (int m = 2; m <= max_M; ++m) {
+    const int r_new = cand_ranks[static_cast<std::size_t>(m - 1)];
+    cum_room += rank_room[static_cast<std::size_t>(r_new)];
+    max_tier_in_scope =
+        std::max(max_tier_in_scope, enzo::topo::RankPairTierDistance(topo, cand_ranks[0], r_new));
+    if (cum_room < total_lvl_mem && m < max_M) {
+      best_M = m;
+      continue;
+    }
+    const double c = eval_scoped_cost(m, max_tier_in_scope);
+    if (c < best_scope_cost * (1.0 - 1.0e-4) || !std::isfinite(best_scope_cost)) {
+      best_scope_cost = c;
+      best_M = m;
+    }
+  }
+  if (!has_any_anchor) {
+    best_M = max_M;
+  }
+
+  std::vector<std::uint8_t> rank_active(static_cast<std::size_t>(P), 0);
+  for (int i = 0; i < best_M; ++i) {
+    rank_active[static_cast<std::size_t>(cand_ranks[static_cast<std::size_t>(i)])] = 1;
+  }
+
+  // --------------------------------------------------------------------------
+  // Stage 2: Inter-Node Painter's 63-Bit Hilbert SFC + Hierarchical JV Matching
+  // --------------------------------------------------------------------------
+  // Sort grids by 63-bit Hilbert key (deterministic index tie-break).
+  std::vector<int> h_order(static_cast<std::size_t>(num_grids));
+  std::iota(h_order.begin(), h_order.end(), 0);
+  std::sort(h_order.begin(), h_order.end(), [&](int a, int b) {
+    if (items[a].hkey != items[b].hkey) {
+      return items[a].hkey < items[b].hkey;
+    }
+    return a < b;
+  });
+
+  std::vector<double> sorted_work(static_cast<std::size_t>(num_grids), 0.0);
+  std::vector<double> sorted_mem(static_cast<std::size_t>(num_grids), 0.0);
+  for (int i = 0; i < num_grids; ++i) {
+    const int g = h_order[static_cast<std::size_t>(i)];
+    sorted_work[static_cast<std::size_t>(i)] = std::max(1.0e-15, items[g].work_sec);
+    sorted_mem[static_cast<std::size_t>(i)] = std::max(0.0, items[g].mem_bytes);
+  }
+
+  // Active rank counts, remaining memory capacities, and mean straggler debts per Node, Switch,
+  // and Group.
+  std::vector<int> node_active_ranks(static_cast<std::size_t>(topo.num_nodes), 0);
+  std::vector<double> node_rem_mem(static_cast<std::size_t>(topo.num_nodes), 0.0);
+  std::vector<double> node_debt_sum(static_cast<std::size_t>(topo.num_nodes), 0.0);
+  std::vector<double> node_mean_debt(static_cast<std::size_t>(topo.num_nodes), 0.0);
+  for (int n = 0; n < topo.num_nodes; ++n) {
+    int act = 0;
+    double r_room_sum = 0.0;
+    double d_sum = 0.0;
+    for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(n)];
+         ri < topo.node_rank_offsets[static_cast<std::size_t>(n) + 1u]; ++ri) {
+      const int r = topo.node_ranks[static_cast<std::size_t>(ri)];
+      if (rank_active[static_cast<std::size_t>(r)] != 0) {
+        ++act;
+        r_room_sum += rank_room[static_cast<std::size_t>(r)];
+        d_sum += anch_state.debt_sec[static_cast<std::size_t>(r)];
+      }
+    }
+    node_active_ranks[static_cast<std::size_t>(n)] = act;
+    node_debt_sum[static_cast<std::size_t>(n)] = d_sum;
+    node_mean_debt[static_cast<std::size_t>(n)] =
+        (act > 0) ? (d_sum / static_cast<double>(act)) : 0.0;
+    const double base_n =
+        (base_node_mem_bytes != nullptr) ? std::max(0.0, base_node_mem_bytes[n]) : 0.0;
+    node_rem_mem[static_cast<std::size_t>(n)] =
+        (act > 0) ? std::min(r_room_sum, std::max(1024.0, node_cap - base_n)) : 0.0;
+  }
+
+  std::vector<int> sw_active_ranks(static_cast<std::size_t>(topo.num_switches), 0);
+  std::vector<double> sw_rem_mem(static_cast<std::size_t>(topo.num_switches), 0.0);
+  std::vector<double> sw_debt_sum(static_cast<std::size_t>(topo.num_switches), 0.0);
+  std::vector<double> sw_mean_debt(static_cast<std::size_t>(topo.num_switches), 0.0);
+  for (int s = 0; s < topo.num_switches; ++s) {
+    for (int ni = topo.switch_node_offsets[static_cast<std::size_t>(s)];
+         ni < topo.switch_node_offsets[static_cast<std::size_t>(s) + 1u]; ++ni) {
+      const int n = topo.switch_nodes[static_cast<std::size_t>(ni)];
+      sw_active_ranks[static_cast<std::size_t>(s)] +=
+          node_active_ranks[static_cast<std::size_t>(n)];
+      sw_rem_mem[static_cast<std::size_t>(s)] += node_rem_mem[static_cast<std::size_t>(n)];
+      sw_debt_sum[static_cast<std::size_t>(s)] += node_debt_sum[static_cast<std::size_t>(n)];
+    }
+    if (sw_active_ranks[static_cast<std::size_t>(s)] > 0) {
+      sw_mean_debt[static_cast<std::size_t>(s)] =
+          sw_debt_sum[static_cast<std::size_t>(s)] /
+          static_cast<double>(sw_active_ranks[static_cast<std::size_t>(s)]);
+    }
+  }
+
+  std::vector<int> grp_active_ranks(static_cast<std::size_t>(topo.num_groups), 0);
+  std::vector<double> grp_rem_mem(static_cast<std::size_t>(topo.num_groups), 0.0);
+  std::vector<double> grp_mean_debt(static_cast<std::size_t>(topo.num_groups), 0.0);
+  std::vector<int> active_groups;
+  for (int g = 0; g < topo.num_groups; ++g) {
+    double g_dsum = 0.0;
+    for (int si = topo.group_switch_offsets[static_cast<std::size_t>(g)];
+         si < topo.group_switch_offsets[static_cast<std::size_t>(g) + 1u]; ++si) {
+      const int s = topo.group_switches[static_cast<std::size_t>(si)];
+      grp_active_ranks[static_cast<std::size_t>(g)] +=
+          sw_active_ranks[static_cast<std::size_t>(s)];
+      grp_rem_mem[static_cast<std::size_t>(g)] += sw_rem_mem[static_cast<std::size_t>(s)];
+      g_dsum += sw_debt_sum[static_cast<std::size_t>(s)];
+    }
+    if (grp_active_ranks[static_cast<std::size_t>(g)] > 0) {
+      grp_mean_debt[static_cast<std::size_t>(g)] =
+          g_dsum / static_cast<double>(grp_active_ranks[static_cast<std::size_t>(g)]);
+      active_groups.push_back(g);
+    }
+  }
+
+  // Helper computing the cross-domain affinity penalty (in calibrated seconds) when Hilbert
+  // slice `[h_beg, h_end)` is placed onto a target domain (Group, Switch, or Node).
+  const double inv_k_reb = 1.0 / static_cast<double>(std::max(1, expected_subcycles_per_rebuild));
+  auto slice_mem_sum = [&](int h_beg, int h_end) -> double {
+    double m = 0.0;
+    for (int idx = h_beg; idx < h_end; ++idx) {
+      m += sorted_mem[static_cast<std::size_t>(idx)];
+    }
+    return m;
+  };
+
+  auto eval_domain_cost = [&](int h_beg, int h_end, int domain_tier, int domain_id,
+                              double dom_mem_cap) -> double {
+    const double chunk_m = slice_mem_sum(h_beg, h_end);
+    double penalty = 0.0;
+    if (chunk_m > dom_mem_cap) {
+      // Softly penalized huge infeasibility proportional to excess bytes so JV always picks a
+      // cap-feasible domain whenever one exists, or minimal-overflow domain otherwise.
+      penalty += 1.0e12 + 1.0e3 * (chunk_m - dom_mem_cap);
+    }
+    for (int idx = h_beg; idx < h_end; ++idx) {
+      const GridBalanceItem &it = items[h_order[static_cast<std::size_t>(idx)]];
+      auto tier_to_domain = [&](int ref_rank) -> int {
+        if (ref_rank < 0 || ref_rank >= P) {
+          return 0;
+        }
+        const enzo::topo::RankLocation &loc = topo.ranks[static_cast<std::size_t>(ref_rank)];
+        if (domain_tier == 0) {  // Group tier
+          return (loc.group_id == domain_id) ? 0 : 5;
+        }
+        if (domain_tier == 1) {  // Switch tier
+          if (loc.switch_id == domain_id) {
+            return 0;
+          }
+          return (loc.group_id == topo.switch_to_group[static_cast<std::size_t>(domain_id)]) ? 4
+                                                                                             : 5;
+        }
+        // Node tier
+        if (loc.node_id == domain_id) {
+          return 0;
+        }
+        if (loc.switch_id == topo.node_to_switch[static_cast<std::size_t>(domain_id)]) {
+          return 3;
+        }
+        return (loc.group_id == topo.node_to_group[static_cast<std::size_t>(domain_id)]) ? 4 : 5;
+      };
+
+      if (it.parent_proc >= 0) {
+        const int d = tier_to_domain(it.parent_proc);
+        if (d > 0) {
+          penalty += kCommOverlapFactor *
+                     (static_cast<double>(std::max(1, it.parent_msg_phases)) * comm_model.alpha(d) +
+                      it.parent_comm_bytes * comm_model.gamma(d));
+        }
+      }
+      if (it.root_subtree_proc >= 0 && it.root_cic_bytes > 0.0) {
+        const int d = tier_to_domain(it.root_subtree_proc);
+        if (d > 0) {
+          penalty += kCommOverlapFactor * it.root_cic_bytes * comm_model.gamma(d);
+        }
+      }
+      if (it.old_proc >= 0 && it.saved_old_bytes > 0.0) {
+        const int d = tier_to_domain(it.old_proc);
+        if (d > 0) {
+          penalty += inv_k_reb * (comm_model.alpha(d) + it.saved_old_bytes * comm_model.gamma(d));
+        }
+      }
+    }
+    return penalty;
+  };
+
+  // Top-down hierarchical Painter's-Partition + Jonker-Volgenant matching:
+  //   Groups -> Switches -> Nodes (RT-11, < 0.5 ms even at 4,096-8,192 nodes).
+  std::vector<std::pair<int, int>> node_hilbert_spans(static_cast<std::size_t>(topo.num_nodes),
+                                                      {0, 0});
+
+  auto run_tier_split = [&](int h_beg, int h_end, const std::vector<int> &dom_ids,
+                            const std::vector<int> &all_dom_rank_counts,
+                            const std::vector<double> &all_dom_mem_caps,
+                            const std::vector<double> &all_dom_mean_debt, int domain_tier,
+                            std::vector<std::pair<int, int>> &spans_by_dom) {
+    const int n_sub = h_end - h_beg;
+    const int n_dom = static_cast<int>(dom_ids.size());
+    if (n_sub <= 0 || n_dom <= 0) {
+      return;
+    }
+    if (n_dom == 1) {
+      spans_by_dom[static_cast<std::size_t>(dom_ids[0])] = {h_beg, h_end};
+      return;
+    }
+
+    std::vector<double> caps(static_cast<std::size_t>(n_dom), 1.0);
+    for (int k = 0; k < n_dom; ++k) {
+      const int did = dom_ids[static_cast<std::size_t>(k)];
+      caps[static_cast<std::size_t>(k)] =
+          static_cast<double>(std::max(1, all_dom_rank_counts[static_cast<std::size_t>(did)]));
+    }
+
+    std::vector<int> end_idx(static_cast<std::size_t>(n_dom), -1);
+    Partition1DPainters(sorted_work.data() + h_beg, n_sub, caps.data(), n_dom, end_idx.data());
+
+    struct ChunkSpan {
+      int beg;
+      int end;
+      double orig_cap;
+    };
+    std::vector<ChunkSpan> chunks;
+    chunks.reserve(static_cast<std::size_t>(n_dom));
+    int prev = 0;
+    for (int k = 0; k < n_dom; ++k) {
+      const int e = end_idx[static_cast<std::size_t>(k)];
+      if (e >= prev) {
+        chunks.push_back({h_beg + prev, h_beg + e + 1, caps[static_cast<std::size_t>(k)]});
+        prev = e + 1;
+      }
+    }
+    const int n_chunks = static_cast<int>(chunks.size());
+    if (n_chunks == 0) {
+      return;
+    }
+
+    std::vector<double> cost_mat(static_cast<std::size_t>(n_chunks) *
+                                     static_cast<std::size_t>(n_dom),
+                                 0.0);
+    for (int ci = 0; ci < n_chunks; ++ci) {
+      const double chunk_w = [&]() {
+        double sw = 0.0;
+        for (int idx = chunks[static_cast<std::size_t>(ci)].beg;
+             idx < chunks[static_cast<std::size_t>(ci)].end; ++idx) {
+          sw += sorted_work[static_cast<std::size_t>(idx)];
+        }
+        return sw;
+      }();
+      for (int dj = 0; dj < n_dom; ++dj) {
+        const int did = dom_ids[static_cast<std::size_t>(dj)];
+        const double d_cap = caps[static_cast<std::size_t>(dj)];
+        double c = eval_domain_cost(chunks[static_cast<std::size_t>(ci)].beg,
+                                    chunks[static_cast<std::size_t>(ci)].end, domain_tier, did,
+                                    all_dom_mem_caps[static_cast<std::size_t>(did)]);
+        // Penalize permuting a heavy chunk onto a domain with fewer active ranks than the bucket
+        // capacity Painter's Partition sized it for.
+        const double chunk_per_rank = chunk_w / d_cap;
+        if (d_cap < chunks[static_cast<std::size_t>(ci)].orig_cap) {
+          c += chunk_per_rank - (chunk_w / chunks[static_cast<std::size_t>(ci)].orig_cap);
+        }
+        // Supermodular cross-term pairing heavier Painter's chunks with lower-straggler-debt
+        // domains so uneven patch counts anti-stack across Nodes, Switches, and Groups (RT-9).
+        const double dom_debt = all_dom_mean_debt[static_cast<std::size_t>(did)];
+        if (dom_debt != 0.0) {
+          c += (2.0 * chunk_per_rank * dom_debt) / std::max(1.0e-12, mean_comp_all);
+        }
+        // Gentle canonical Hilbert-order tie-breaker (1e-11 s) when no parent/old affinity exists.
+        c += 1.0e-11 * static_cast<double>(std::abs(ci - dj));
+        cost_mat[static_cast<std::size_t>(ci) * static_cast<std::size_t>(n_dom) +
+                 static_cast<std::size_t>(dj)] = c;
+      }
+    }
+
+    std::vector<int> match(static_cast<std::size_t>(n_chunks), 0);
+    SolveMinCostAssignmentJV(cost_mat.data(), n_chunks, n_dom, match.data());
+    for (int ci = 0; ci < n_chunks; ++ci) {
+      const int dj = match[static_cast<std::size_t>(ci)];
+      const int did = dom_ids[static_cast<std::size_t>(dj)];
+      spans_by_dom[static_cast<std::size_t>(did)] = {chunks[static_cast<std::size_t>(ci)].beg,
+                                                     chunks[static_cast<std::size_t>(ci)].end};
+    }
+  };
+
+  std::vector<std::pair<int, int>> grp_spans(static_cast<std::size_t>(topo.num_groups), {0, 0});
+  std::vector<std::pair<int, int>> sw_spans(static_cast<std::size_t>(topo.num_switches), {0, 0});
+  run_tier_split(0, num_grids, active_groups, grp_active_ranks, grp_rem_mem, grp_mean_debt,
+                 /*domain_tier=*/0, grp_spans);
+
+  for (int gid : active_groups) {
+    const auto [gb, ge] = grp_spans[static_cast<std::size_t>(gid)];
+    if (ge <= gb) {
+      continue;
+    }
+    std::vector<int> act_sw;
+    for (int si = topo.group_switch_offsets[static_cast<std::size_t>(gid)];
+         si < topo.group_switch_offsets[static_cast<std::size_t>(gid) + 1u]; ++si) {
+      const int sid = topo.group_switches[static_cast<std::size_t>(si)];
+      if (sw_active_ranks[static_cast<std::size_t>(sid)] > 0) {
+        act_sw.push_back(sid);
+      }
+    }
+    run_tier_split(gb, ge, act_sw, sw_active_ranks, sw_rem_mem, sw_mean_debt, /*domain_tier=*/1,
+                   sw_spans);
+
+    for (int sid : act_sw) {
+      const auto [sb, se] = sw_spans[static_cast<std::size_t>(sid)];
+      if (se <= sb) {
+        continue;
+      }
+      std::vector<int> act_nodes;
+      for (int ni = topo.switch_node_offsets[static_cast<std::size_t>(sid)];
+           ni < topo.switch_node_offsets[static_cast<std::size_t>(sid) + 1u]; ++ni) {
+        const int nid = topo.switch_nodes[static_cast<std::size_t>(ni)];
+        if (node_active_ranks[static_cast<std::size_t>(nid)] > 0) {
+          act_nodes.push_back(nid);
+        }
+      }
+      run_tier_split(sb, se, act_nodes, node_active_ranks, node_rem_mem, node_mean_debt,
+                     /*domain_tier=*/2, node_hilbert_spans);
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Stage 3A: Intra-Node Parent/Old/Subtree/NUMA-Anchored LPT Knapsack
+  // --------------------------------------------------------------------------
+  std::vector<int> init_assign(static_cast<std::size_t>(num_grids), 0);
+  std::vector<double> lpt_load(static_cast<std::size_t>(P), 0.0);
+  std::vector<double> lpt_mem(static_cast<std::size_t>(P), 0.0);
+  for (int p = 0; p < P; ++p) {
+    if (rank_straggler_debt_sec != nullptr && std::isfinite(rank_straggler_debt_sec[p])) {
+      lpt_load[static_cast<std::size_t>(p)] = kStragglerDebtWeight * rank_straggler_debt_sec[p];
+    }
+    if (base_rank_mem_bytes != nullptr && std::isfinite(base_rank_mem_bytes[p]) &&
+        base_rank_mem_bytes[p] > 0.0) {
+      lpt_mem[static_cast<std::size_t>(p)] = base_rank_mem_bytes[p];
+    }
+  }
+
+  const double target_node_rank_load =
+      (best_M > 0) ? ((total_work_sec / static_cast<double>(best_M)) *
+                      (1.0 + std::max(0.02, cfg.imbalance_tolerance)))
+                   : total_work_sec;
+
+  for (int nid = 0; nid < topo.num_nodes; ++nid) {
+    const auto [nb, ne] = node_hilbert_spans[static_cast<std::size_t>(nid)];
+    if (ne <= nb) {
+      continue;
+    }
+    std::vector<int> loc_ranks;
+    for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(nid)];
+         ri < topo.node_rank_offsets[static_cast<std::size_t>(nid) + 1u]; ++ri) {
+      const int r = topo.node_ranks[static_cast<std::size_t>(ri)];
+      if (rank_active[static_cast<std::size_t>(r)] != 0) {
+        loc_ranks.push_back(r);
+      }
+    }
+    if (loc_ranks.empty()) {
+      loc_ranks.push_back(topo.node_ranks[static_cast<std::size_t>(
+          topo.node_rank_offsets[static_cast<std::size_t>(nid)])]);
+    }
+
+    std::vector<int> node_grids;
+    node_grids.reserve(static_cast<std::size_t>(ne - nb));
+    for (int idx = nb; idx < ne; ++idx) {
+      node_grids.push_back(h_order[static_cast<std::size_t>(idx)]);
+    }
+    // Descending work_sec LPT order (Hilbert key tie-break).
+    std::sort(node_grids.begin(), node_grids.end(), [&](int a, int b) {
+      if (items[a].work_sec != items[b].work_sec) {
+        return items[a].work_sec > items[b].work_sec;
+      }
+      if (items[a].hkey != items[b].hkey) {
+        return items[a].hkey < items[b].hkey;
+      }
+      return a < b;
+    });
+
+    for (int g : node_grids) {
+      const GridBalanceItem &it = items[g];
+      const double wg = std::max(0.0, it.work_sec);
+      const double mg = std::max(0.0, it.mem_bytes);
+
+      auto on_this_node_and_fits = [&](int cand_p) -> bool {
+        if (cand_p < 0 || cand_p >= P || rank_active[static_cast<std::size_t>(cand_p)] == 0) {
+          return false;
+        }
+        if (topo.ranks[static_cast<std::size_t>(cand_p)].node_id != nid) {
+          return false;
+        }
+        if (lpt_mem[static_cast<std::size_t>(cand_p)] + mg > rank_cap) {
+          return false;
+        }
+        return (lpt_load[static_cast<std::size_t>(cand_p)] + wg <= target_node_rank_load);
+      };
+
+      int chosen = -1;
+      // Priority: parent_proc (d=0, ancestor_local_idx >= 0) -> old_proc -> root_subtree_proc
+      // -> lightest cap-feasible rank on preferred NUMA -> lightest cap-feasible rank on node.
+      if (on_this_node_and_fits(it.parent_proc)) {
+        chosen = it.parent_proc;
+      } else if (on_this_node_and_fits(it.old_proc)) {
+        chosen = it.old_proc;
+      } else if (on_this_node_and_fits(it.root_subtree_proc)) {
+        chosen = it.root_subtree_proc;
+      }
+
+      if (chosen < 0) {
+        int pref_numa = -1;
+        if (it.parent_proc >= 0 && it.parent_proc < P &&
+            topo.ranks[static_cast<std::size_t>(it.parent_proc)].node_id == nid) {
+          pref_numa = topo.ranks[static_cast<std::size_t>(it.parent_proc)].numa_id;
+        } else if (it.old_proc >= 0 && it.old_proc < P &&
+                   topo.ranks[static_cast<std::size_t>(it.old_proc)].node_id == nid) {
+          pref_numa = topo.ranks[static_cast<std::size_t>(it.old_proc)].numa_id;
+        }
+        double best_score = std::numeric_limits<double>::infinity();
+        for (int r : loc_ranks) {
+          if (lpt_mem[static_cast<std::size_t>(r)] + mg > rank_cap) {
+            continue;
+          }
+          double sc = lpt_load[static_cast<std::size_t>(r)];
+          if (pref_numa >= 0 && topo.ranks[static_cast<std::size_t>(r)].numa_id == pref_numa) {
+            sc -= 0.02 * std::max(wg, mean_comp_all);
+          }
+          if (sc < best_score) {
+            best_score = sc;
+            chosen = r;
+          }
+        }
+      }
+
+      if (chosen < 0) {
+        // All ranks on this node would exceed rank_cap: pick minimum-(memory, load+debt) active
+        // rank (locally on node first, or globally across active ranks if another node has room).
+        std::pair<double, double> best_ml{std::numeric_limits<double>::infinity(),
+                                          std::numeric_limits<double>::infinity()};
+        for (int r : loc_ranks) {
+          const std::pair<double, double> cur_ml{lpt_mem[static_cast<std::size_t>(r)],
+                                                 lpt_load[static_cast<std::size_t>(r)]};
+          if (cur_ml < best_ml) {
+            best_ml = cur_ml;
+            chosen = r;
+          }
+        }
+        if (lpt_mem[static_cast<std::size_t>(chosen)] + mg > rank_cap) {
+          std::pair<double, double> best_glob_ml{std::numeric_limits<double>::infinity(),
+                                                 std::numeric_limits<double>::infinity()};
+          for (int i = 0; i < best_M; ++i) {
+            const int r = cand_ranks[static_cast<std::size_t>(i)];
+            if (lpt_mem[static_cast<std::size_t>(r)] + mg <= rank_cap) {
+              const std::pair<double, double> cur_ml{lpt_load[static_cast<std::size_t>(r)],
+                                                     lpt_mem[static_cast<std::size_t>(r)]};
+              if (cur_ml < best_glob_ml) {
+                best_glob_ml = cur_ml;
+                chosen = r;
+              }
+            }
+          }
+        }
+      }
+
+      init_assign[static_cast<std::size_t>(g)] = chosen;
+      lpt_load[static_cast<std::size_t>(chosen)] += wg;
+      lpt_mem[static_cast<std::size_t>(chosen)] += mg;
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Stage 3B: O(N log(N/P) + E) Inter/Intra-Node CRUX-Lite 1-opt / 2-opt Polish
+  // --------------------------------------------------------------------------
+  IncrementalPartitionState state;
+  state.init(items, num_grids, sib_edges, num_sib_edges, sibling_exchange_phases_per_subcycle, topo,
+             comm_model, base_rank_mem_bytes, base_node_mem_bytes, rank_straggler_debt_sec,
+             expected_subcycles_per_rebuild, rank_cap, node_cap, init_assign.data());
+
+  // Maintain per-rank weight-sorted grid lists for O(log(N/P)) 2-opt partner lookup (RT-11).
+  std::vector<std::vector<std::pair<double, int>>> rank_sorted(static_cast<std::size_t>(P));
+  for (int g = 0; g < num_grids; ++g) {
+    const int p = state.proc[static_cast<std::size_t>(g)];
+    rank_sorted[static_cast<std::size_t>(p)].emplace_back(items[g].work_sec, g);
+  }
+  for (int p = 0; p < P; ++p) {
+    std::sort(rank_sorted[static_cast<std::size_t>(p)].begin(),
+              rank_sorted[static_cast<std::size_t>(p)].end());
+  }
+
+  auto sorted_remove = [&](int p, int g) {
+    auto &vec = rank_sorted[static_cast<std::size_t>(p)];
+    const std::pair<double, int> key{items[g].work_sec, g};
+    auto it = std::lower_bound(vec.begin(), vec.end(), key);
+    if (it != vec.end() && *it == key) {
+      vec.erase(it);
+    }
+  };
+  auto sorted_insert = [&](int p, int g) {
+    auto &vec = rank_sorted[static_cast<std::size_t>(p)];
+    const std::pair<double, int> key{items[g].work_sec, g};
+    auto it = std::lower_bound(vec.begin(), vec.end(), key);
+    vec.insert(it, key);
+  };
+
+  auto build_candidate_ranks = [&](int g, std::vector<int> &cands) {
+    cands.clear();
+    const GridBalanceItem &it = items[g];
+    const int cur_p = state.proc[static_cast<std::size_t>(g)];
+    auto push_cand = [&](int q) {
+      if (q >= 0 && q < P && q != cur_p && rank_active[static_cast<std::size_t>(q)] != 0) {
+        cands.push_back(q);
+      }
+    };
+    push_cand(it.parent_proc);
+    push_cand(it.old_proc);
+    push_cand(it.root_subtree_proc);
+    const int eb = std::max(0, it.sib_edge_begin);
+    const int ee = std::min(num_sib_edges, it.sib_edge_end);
+    for (int e = eb; e < ee; ++e) {
+      const int v = sib_edges[e].neighbor_grid;
+      if (v >= 0 && v < num_grids) {
+        push_cand(state.proc[static_cast<std::size_t>(v)]);
+      }
+    }
+    const int cur_node = topo.ranks[static_cast<std::size_t>(cur_p)].node_id;
+    for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(cur_node)];
+         ri < topo.node_rank_offsets[static_cast<std::size_t>(cur_node) + 1u]; ++ri) {
+      push_cand(topo.node_ranks[static_cast<std::size_t>(ri)]);
+    }
+    std::sort(cands.begin(), cands.end());
+    cands.erase(std::unique(cands.begin(), cands.end()), cands.end());
+  };
+
+  auto move_respects_caps = [&](int g, int dst_p) -> bool {
+    const int src_p = state.proc[static_cast<std::size_t>(g)];
+    const double mg = std::max(0.0, items[g].mem_bytes);
+    if (state.rank_mem[static_cast<std::size_t>(dst_p)] + mg > rank_cap) {
+      return false;
+    }
+    const int src_n = topo.ranks[static_cast<std::size_t>(src_p)].node_id;
+    const int dst_n = topo.ranks[static_cast<std::size_t>(dst_p)].node_id;
+    if (src_n != dst_n && state.node_mem[static_cast<std::size_t>(dst_n)] + mg > node_cap) {
+      return false;
+    }
+    return true;
+  };
+
+  auto swap_respects_caps = [&](int g1, int g2) -> bool {
+    const int p1 = state.proc[static_cast<std::size_t>(g1)];
+    const int p2 = state.proc[static_cast<std::size_t>(g2)];
+    const double m1 = std::max(0.0, items[g1].mem_bytes);
+    const double m2 = std::max(0.0, items[g2].mem_bytes);
+    if (state.rank_mem[static_cast<std::size_t>(p1)] - m1 + m2 > rank_cap ||
+        state.rank_mem[static_cast<std::size_t>(p2)] - m2 + m1 > rank_cap) {
+      return false;
+    }
+    const int n1 = topo.ranks[static_cast<std::size_t>(p1)].node_id;
+    const int n2 = topo.ranks[static_cast<std::size_t>(p2)].node_id;
+    if (n1 != n2) {
+      if (state.node_mem[static_cast<std::size_t>(n1)] - m1 + m2 > node_cap ||
+          state.node_mem[static_cast<std::size_t>(n2)] - m2 + m1 > node_cap) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  int pass1_changes = 0;
+  int pass2_changes = 0;
+  std::vector<int> cands;
+  cands.reserve(64);
+
+  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 3 sweeps).
+  for (int sweep = 0; sweep < 3; ++sweep) {
+    bool improved_sweep = false;
+    int p_hi = 0;
+    double cur_crit = state.max_critical_path(&p_hi);
+    double cur_obj = cur_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
+
+    // Copy straggler's current grid list (from heaviest to lightest).
+    std::vector<int> hi_grids;
+    const auto &hi_vec = rank_sorted[static_cast<std::size_t>(p_hi)];
+    hi_grids.reserve(hi_vec.size());
+    for (auto it = hi_vec.rbegin(); it != hi_vec.rend(); ++it) {
+      hi_grids.push_back(it->second);
+    }
+
+    for (int g1 : hi_grids) {
+      if (state.proc[static_cast<std::size_t>(g1)] != p_hi) {
+        continue;
+      }
+      build_candidate_ranks(g1, cands);
+      // Also include the globally lightest active rank so severely trapped stragglers can shed.
+      int p_light = cand_ranks[0];
+      double min_eff = state.rank_eff_crit(p_light);
+      for (int i = 1; i < best_M; ++i) {
+        const int r = cand_ranks[static_cast<std::size_t>(i)];
+        const double e = state.rank_eff_crit(r);
+        if (e < min_eff) {
+          min_eff = e;
+          p_light = r;
+        }
+      }
+      if (p_light != p_hi && std::find(cands.begin(), cands.end(), p_light) == cands.end()) {
+        cands.push_back(p_light);
+      }
+
+      int best_dst = -1;
+      int best_swap_g2 = -1;
+      double best_obj = cur_obj * (1.0 - 1.0e-7);
+      double best_crit = cur_crit;
+
+      for (int q : cands) {
+        if (state.rank_eff_crit(q) >= state.rank_eff_crit(p_hi)) {
+          continue;
+        }
+        // 1-opt move check.
+        if (move_respects_caps(g1, q)) {
+          state.move_grid(g1, q);
+          const double new_crit = state.max_critical_path();
+          const double new_obj = new_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
+          if (new_crit <= best_crit * (1.0 + 1.0e-12) && new_obj < best_obj) {
+            best_obj = new_obj;
+            best_crit = new_crit;
+            best_dst = q;
+            best_swap_g2 = -1;
+          }
+          state.move_grid(g1, p_hi);
+        }
+
+        // 2-opt weight-windowed swap via std::lower_bound in O(log(N/P)) (RT-11).
+        const auto &q_vec = rank_sorted[static_cast<std::size_t>(q)];
+        if (!q_vec.empty()) {
+          const double gap = state.rank_eff_crit(p_hi) - state.rank_eff_crit(q);
+          const double target_w2 = std::max(0.0, items[g1].work_sec - 0.5 * gap);
+          auto it_lb =
+              std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(target_w2, -1));
+          const int center = static_cast<int>(it_lb - q_vec.begin());
+          const int k_lo = std::max(0, center - 3);
+          const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center + 2);
+          for (int k = k_lo; k <= k_hi; ++k) {
+            const int g2 = q_vec[static_cast<std::size_t>(k)].second;
+            if (items[g2].work_sec >= items[g1].work_sec || !swap_respects_caps(g1, g2)) {
+              continue;
+            }
+            state.move_grid(g1, q);
+            state.move_grid(g2, p_hi);
+            const double new_crit = state.max_critical_path();
+            const double new_obj = new_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
+            if (new_crit <= best_crit * (1.0 + 1.0e-12) && new_obj < best_obj) {
+              best_obj = new_obj;
+              best_crit = new_crit;
+              best_dst = q;
+              best_swap_g2 = g2;
+            }
+            state.move_grid(g2, q);
+            state.move_grid(g1, p_hi);
+          }
+        }
+      }
+
+      if (best_dst >= 0) {
+        sorted_remove(p_hi, g1);
+        state.move_grid(g1, best_dst);
+        sorted_insert(best_dst, g1);
+        if (best_swap_g2 >= 0) {
+          sorted_remove(best_dst, best_swap_g2);
+          state.move_grid(best_swap_g2, p_hi);
+          sorted_insert(p_hi, best_swap_g2);
+        }
+        ++pass1_changes;
+        improved_sweep = true;
+        cur_crit = state.max_critical_path(&p_hi);
+        cur_obj = cur_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
+      }
+    }
+    if (!improved_sweep) {
+      break;
+    }
+  }
+
+  // Pass 2: CRUX Stage 2 Load-Preserving Inter/Intra-Node Topology Communication Polish.
+  {
+    double mean_L = 0.0;
+    for (int i = 0; i < best_M; ++i) {
+      mean_L += state.rank_load(cand_ranks[static_cast<std::size_t>(i)]);
+    }
+    mean_L /= static_cast<double>(std::max(1, best_M));
+    const double crit_ceiling =
+        std::max(state.max_critical_path() * (1.0 + 1.0e-9),
+                 (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
+
+    for (int sweep = 0; sweep < 2; ++sweep) {
+      bool improved_comm = false;
+      for (int g1 = 0; g1 < num_grids; ++g1) {
+        const int p1 = state.proc[static_cast<std::size_t>(g1)];
+        const GridBalanceItem &it1 = items[g1];
+
+        // Only inspect grids that actually have a cross-rank sibling, parent, or old-grid edge.
+        bool is_boundary =
+            (it1.parent_proc >= 0 && it1.parent_proc != p1) ||
+            (it1.old_proc >= 0 && it1.old_proc != p1 && it1.saved_old_bytes > 0.0) ||
+            (it1.root_subtree_proc >= 0 && it1.root_subtree_proc != p1 && it1.root_cic_bytes > 0.0);
+        if (!is_boundary) {
+          const int eb = std::max(0, it1.sib_edge_begin);
+          const int ee = std::min(num_sib_edges, it1.sib_edge_end);
+          for (int e = eb; e < ee; ++e) {
+            const int v = sib_edges[e].neighbor_grid;
+            if (v >= 0 && v < num_grids && state.proc[static_cast<std::size_t>(v)] != p1) {
+              is_boundary = true;
+              break;
+            }
+          }
+        }
+        if (!is_boundary) {
+          continue;
+        }
+
+        build_candidate_ranks(g1, cands);
+        double best_comm = state.total_steady_comm_sec * (1.0 - 1.0e-6);
+        int best_dst = -1;
+        int best_swap_g2 = -1;
+
+        for (int q : cands) {
+          if (move_respects_caps(g1, q)) {
+            state.move_grid(g1, q);
+            if (state.max_critical_path() <= crit_ceiling &&
+                state.total_steady_comm_sec < best_comm) {
+              best_comm = state.total_steady_comm_sec;
+              best_dst = q;
+              best_swap_g2 = -1;
+            }
+            state.move_grid(g1, p1);
+          }
+
+          // Equal-weight O(log(N/P)) 2-opt swap across inter-node / intra-node boundary seam.
+          const auto &q_vec = rank_sorted[static_cast<std::size_t>(q)];
+          if (!q_vec.empty()) {
+            auto it_lb = std::lower_bound(q_vec.begin(), q_vec.end(),
+                                          std::make_pair(it1.work_sec, -1));
+            const int center = static_cast<int>(it_lb - q_vec.begin());
+            const int k_lo = std::max(0, center - 2);
+            const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center + 2);
+            for (int k = k_lo; k <= k_hi; ++k) {
+              const int g2 = q_vec[static_cast<std::size_t>(k)].second;
+              if (!swap_respects_caps(g1, g2)) {
+                continue;
+              }
+              state.move_grid(g1, q);
+              state.move_grid(g2, p1);
+              if (state.max_critical_path() <= crit_ceiling &&
+                  state.total_steady_comm_sec < best_comm) {
+                best_comm = state.total_steady_comm_sec;
+                best_dst = q;
+                best_swap_g2 = g2;
+              }
+              state.move_grid(g2, q);
+              state.move_grid(g1, p1);
+            }
+          }
+        }
+
+        if (best_dst >= 0) {
+          sorted_remove(p1, g1);
+          state.move_grid(g1, best_dst);
+          sorted_insert(best_dst, g1);
+          if (best_swap_g2 >= 0) {
+            sorted_remove(best_dst, best_swap_g2);
+            state.move_grid(best_swap_g2, p1);
+            sorted_insert(p1, best_swap_g2);
+          }
+          ++pass2_changes;
+          improved_comm = true;
+        }
+      }
+      if (!improved_comm) {
+        break;
+      }
+    }
+  }
+
+  // Final Stage-0 migration-amortized check: if anchored baseline already satisfied all memory
+  // caps AND our new assignment does not improve the full amortized objective J(p) (which already
+  // prices migration bytes/latency via 1 / K_reb!), keep zero-churn anchored placement.
+  if (anch_state.all_caps_satisfied() && state.objective() >= anch_state.objective()) {
+    std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
+    if (telemetry_out != nullptr) {
+      populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
+    }
+    return;
+  }
+
+  std::copy(state.proc.begin(), state.proc.end(), out_proc);
+  if (telemetry_out != nullptr) {
+    populate_telemetry(state, best_M, /*kept_hysteresis=*/false, pass1_changes, pass2_changes,
+                       *telemetry_out);
+  }
+}
+
+void ComputeTopologyAwareAssignment(const GridBalanceItem *items, int num_grids,
+                                    const SiblingCommEdge *sib_edges, int num_sib_edges,
+                                    int sibling_exchange_phases_per_subcycle,
+                                    const enzo::topo::TopologyInfo &topo,
+                                    const double *base_rank_mem_bytes,
+                                    const double *base_node_mem_bytes,
+                                    const double *rank_straggler_debt_sec,
+                                    int expected_subcycles_per_rebuild,
+                                    const LoadBalanceConfig &cfg, int *out_proc) {
+  const enzo::topo::TierCommModel comm =
+      (EffectiveLoadBalanceCostModel(cfg) == 0) ? enzo::topo::MakeAnalyticalTierCommModel()
+                                                : enzo::topo::GlobalTierCommModel();
+  ComputeTopologyAwareAssignment(items, num_grids, sib_edges, num_sib_edges,
+                                 sibling_exchange_phases_per_subcycle, topo, comm,
+                                 base_rank_mem_bytes, base_node_mem_bytes, rank_straggler_debt_sec,
+                                 expected_subcycles_per_rebuild, cfg, out_proc, nullptr);
+}
+
+}  // namespace enzo::lb

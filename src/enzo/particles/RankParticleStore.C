@@ -388,6 +388,7 @@ void RankParticleStore::shutdown() noexcept {
   deleted_ledger_.clear();
   grid_deletion_deltas_.clear();
   grid_input_sources_.clear();
+  pre_rebuild_level_.clear();
   special_id_to_slot_.clear();
   free_all_buffers();
   num_particles_ = 0;
@@ -3669,8 +3670,8 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
       int dst_off;
       hsize_t count;
     };
-    std::vector<CoalescedSpan> raw_spans;
-    raw_spans.reserve(targets.size());
+    std::vector<RankParticleReadSlice> raw_slices;
+    raw_slices.reserve(targets.size());
     for (const LocalReadTarget &t : targets) {
       auto it = gid_to_slice.find(t.global_grid_id);
       if (it == gid_to_slice.end() || it->second.second != t.count) {
@@ -3680,29 +3681,12 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
         ENZO_VFAIL("RankParticleStore: GridID {} particle count mismatch in {}.\n",
                    t.global_grid_id, resolved);
       }
-      raw_spans.push_back(CoalescedSpan{static_cast<hsize_t>(it->second.first), t.dst_begin,
-                                        static_cast<hsize_t>(t.count)});
+      raw_slices.push_back(RankParticleReadSlice{static_cast<std::uint64_t>(it->second.first),
+                                                 t.dst_begin, static_cast<std::uint64_t>(t.count)});
     }
 
-    // Sort by source file offset BEFORE coalescing so out-of-order targets merge cleanly.
-    std::sort(raw_spans.begin(), raw_spans.end(),
-              [](const CoalescedSpan &a, const CoalescedSpan &b) {
-                if (a.src_off != b.src_off) {
-                  return a.src_off < b.src_off;
-                }
-                return a.dst_off < b.dst_off;
-              });
-
-    std::vector<CoalescedSpan> spans;
-    spans.reserve(raw_spans.size());
-    for (const CoalescedSpan &sp : raw_spans) {
-      if (!spans.empty() && spans.back().src_off + spans.back().count == sp.src_off &&
-          spans.back().dst_off + static_cast<int>(spans.back().count) == sp.dst_off) {
-        spans.back().count += sp.count;
-      } else {
-        spans.push_back(sp);
-      }
-    }
+    const std::vector<CoalescedRankParticleHyperslab> spans =
+        CoalesceRankParticleHyperslabSpans(raw_slices);
 
     hid_t type_probe = -1;
     H5E_BEGIN_TRY {
@@ -3729,44 +3713,75 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
       }
     }
 
-    for (const CoalescedSpan &sp : spans) {
+    auto read_coalesced_channel = [&](const char *dset_name, hid_t mem_type, void *dst_base,
+                                      std::size_t elem_bytes,
+                                      const CoalescedRankParticleHyperslab &sp) -> int {
+      if (sp.total_count == 0) {
+        return SUCCESS;
+      }
+      if (sp.contiguous_dst) {
+        return read_1d_hdf5_hyperslab(
+            grp, dset_name, mem_type, static_cast<hsize_t>(sp.src_off),
+            static_cast<hsize_t>(sp.total_count),
+            static_cast<std::uint8_t *>(dst_base) +
+                static_cast<std::size_t>(sp.contiguous_dst_off) * elem_bytes);
+      }
+      enzo::ScratchScope scratch;
+      auto *tmp =
+          scratch.alloc<std::uint8_t>(static_cast<std::size_t>(sp.total_count) * elem_bytes);
+      if (read_1d_hdf5_hyperslab(grp, dset_name, mem_type, static_cast<hsize_t>(sp.src_off),
+                                 static_cast<hsize_t>(sp.total_count), tmp) == FAIL) {
+        return FAIL;
+      }
+      for (const RankParticleReadSlice &sub : sp.sub_slices) {
+        const std::size_t rel_off = static_cast<std::size_t>(sub.src_off - sp.src_off) * elem_bytes;
+        std::memcpy(static_cast<std::uint8_t *>(dst_base) +
+                        static_cast<std::size_t>(sub.dst_off) * elem_bytes,
+                    tmp + rel_off, static_cast<std::size_t>(sub.count) * elem_bytes);
+      }
+      return SUCCESS;
+    };
+
+    for (const CoalescedRankParticleHyperslab &sp : spans) {
       for (int d = 0; d < rank_ndim_; ++d) {
-        if (read_1d_hdf5_hyperslab(grp, kParticlePosLabels[d], enzo::hdf5_mem_type<Coord>(),
-                                   sp.src_off, sp.count, h_pos_[d] + sp.dst_off) == FAIL ||
-            read_1d_hdf5_hyperslab(grp, kParticleVelLabels[d], enzo::hdf5_mem_type<Real>(),
-                                   sp.src_off, sp.count, h_vel_[d] + sp.dst_off) == FAIL) {
+        if (read_coalesced_channel(kParticlePosLabels[d], enzo::hdf5_mem_type<Coord>(), h_pos_[d],
+                                   sizeof(Coord), sp) == FAIL ||
+            read_coalesced_channel(kParticleVelLabels[d], enzo::hdf5_mem_type<Real>(), h_vel_[d],
+                                   sizeof(Real), sp) == FAIL) {
           H5Gclose(grp);
           H5Fclose(fid);
           free_temp_levels();
           ENZO_VFAIL("RankParticleStore: failed reading kinematics from {}.\n", resolved);
         }
       }
-      if (read_1d_hdf5_hyperslab(grp, "particle_mass", enzo::hdf5_mem_type<Real>(), sp.src_off,
-                                 sp.count, h_mass_ + sp.dst_off) == FAIL ||
-          read_1d_hdf5_hyperslab(grp, "particle_index", enzo::hdf5_mem_type<PINT>(), sp.src_off,
-                                 sp.count, h_id_ + sp.dst_off) == FAIL) {
+      if (read_coalesced_channel("particle_mass", enzo::hdf5_mem_type<Real>(), h_mass_,
+                                 sizeof(Real), sp) == FAIL ||
+          read_coalesced_channel("particle_index", enzo::hdf5_mem_type<PINT>(), h_id_, sizeof(PINT),
+                                 sp) == FAIL) {
         H5Gclose(grp);
         H5Fclose(fid);
         free_temp_levels();
         ENZO_VFAIL("RankParticleStore: failed reading mass/index from {}.\n", resolved);
       }
       if (ParticleTypeInFile == TRUE && has_type_dset) {
-        if (read_1d_hdf5_hyperslab(grp, "particle_type", enzo::hdf5_mem_type<int>(), sp.src_off,
-                                   sp.count, h_type_ + sp.dst_off) == FAIL) {
+        if (read_coalesced_channel("particle_type", enzo::hdf5_mem_type<int>(), h_type_,
+                                   sizeof(int), sp) == FAIL) {
           H5Gclose(grp);
           H5Fclose(fid);
           free_temp_levels();
           ENZO_VFAIL("RankParticleStore: failed reading particle_type from {}.\n", resolved);
         }
       } else {
-        for (hsize_t i = 0; i < sp.count; ++i) {
-          h_type_[sp.dst_off + static_cast<int>(i)] = PARTICLE_TYPE_DARK_MATTER;
+        for (const RankParticleReadSlice &sub : sp.sub_slices) {
+          for (std::uint64_t i = 0; i < sub.count; ++i) {
+            h_type_[sub.dst_off + static_cast<int>(i)] = PARTICLE_TYPE_DARK_MATTER;
+          }
         }
       }
       for (int a = 0; a < num_attrs_; ++a) {
         if (!AddParticleAttributes && has_attr_dset[a]) {
-          if (read_1d_hdf5_hyperslab(grp, kParticleAttrLabels[a], enzo::hdf5_mem_type<Real>(),
-                                     sp.src_off, sp.count, h_attr_[a] + sp.dst_off) == FAIL) {
+          if (read_coalesced_channel(kParticleAttrLabels[a], enzo::hdf5_mem_type<Real>(),
+                                     h_attr_[a], sizeof(Real), sp) == FAIL) {
             H5Gclose(grp);
             H5Fclose(fid);
             free_temp_levels();
@@ -3774,8 +3789,10 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
                        kParticleAttrLabels[a], resolved);
           }
         } else {
-          std::memset(h_attr_[a] + sp.dst_off, 0,
-                      static_cast<std::size_t>(sp.count) * sizeof(Real));
+          for (const RankParticleReadSlice &sub : sp.sub_slices) {
+            std::memset(h_attr_[a] + sub.dst_off, 0,
+                        static_cast<std::size_t>(sub.count) * sizeof(Real));
+          }
         }
       }
     }
@@ -3808,6 +3825,84 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
 
   free_temp_levels();
   return SUCCESS;
+}
+
+void RankParticleStore::snapshot_pre_rebuild_levels() {
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  if (!initialized_ || num_particles_ <= 0 || h_level_ == nullptr) {
+    pre_rebuild_level_.clear();
+    return;
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    if (level_offsets_[l + 1] > level_offsets_[l]) {
+      require_level_on_host_locked(l, enzo::target::AccessMode::kReadOnly);
+    }
+  }
+  pre_rebuild_level_.assign(h_level_, h_level_ + num_particles_);
+}
+
+void RankParticleStore::clear_pre_rebuild_levels() noexcept {
+  pre_rebuild_level_.clear();
+}
+
+bool RankParticleStore::has_any_remote_proxy_slices(int min_level) const noexcept {
+  if (!initialized_ || num_local_grids_ <= 0) {
+    return false;
+  }
+  const int start_l = std::clamp(min_level, 0, MAX_DEPTH_OF_HIERARCHY);
+  const int first_g = level_first_grid_[start_l];
+  for (int g = first_g; g < num_local_grids_; ++g) {
+    grid *gp = local_grids_[static_cast<std::size_t>(g)];
+    if (gp != nullptr && gp->ReturnProcessorNumber() != MyProcessorNumber &&
+        grid_offsets_[static_cast<std::size_t>(g + 1)] >
+            grid_offsets_[static_cast<std::size_t>(g)]) {
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<CoalescedRankParticleHyperslab> CoalesceRankParticleHyperslabSpans(
+    const std::vector<RankParticleReadSlice> &raw_slices) {
+  std::vector<RankParticleReadSlice> sorted;
+  sorted.reserve(raw_slices.size());
+  for (const RankParticleReadSlice &s : raw_slices) {
+    if (s.count > 0) {
+      sorted.push_back(s);
+    }
+  }
+  std::sort(sorted.begin(), sorted.end(),
+            [](const RankParticleReadSlice &a, const RankParticleReadSlice &b) {
+              if (a.src_off != b.src_off) {
+                return a.src_off < b.src_off;
+              }
+              return a.dst_off < b.dst_off;
+            });
+
+  std::vector<CoalescedRankParticleHyperslab> out;
+  out.reserve(sorted.size());
+  for (const RankParticleReadSlice &s : sorted) {
+    if (!out.empty() && out.back().src_off + out.back().total_count == s.src_off) {
+      CoalescedRankParticleHyperslab &cur = out.back();
+      const RankParticleReadSlice &prev_sub = cur.sub_slices.back();
+      if (cur.contiguous_dst && prev_sub.dst_off + static_cast<int>(prev_sub.count) == s.dst_off) {
+        cur.sub_slices.back().count += s.count;
+      } else {
+        cur.contiguous_dst = false;
+        cur.sub_slices.push_back(s);
+      }
+      cur.total_count += s.count;
+    } else {
+      CoalescedRankParticleHyperslab sp;
+      sp.src_off = s.src_off;
+      sp.total_count = s.count;
+      sp.contiguous_dst = true;
+      sp.contiguous_dst_off = s.dst_off;
+      sp.sub_slices.push_back(s);
+      out.push_back(std::move(sp));
+    }
+  }
+  return out;
 }
 
 }  // namespace enzo::particles
