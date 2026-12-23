@@ -230,7 +230,8 @@ namespace enzo::stars {
 
 void InvalidateStarCache() noexcept;
 std::uint64_t StarCacheEpoch() noexcept;
-int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[],
+                                         bool sync_local = true);
 
 }  // namespace enzo::stars
 

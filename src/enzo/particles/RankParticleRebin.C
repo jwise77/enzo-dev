@@ -1457,19 +1457,23 @@ class RankParticleRebinAccess {
     int stayed_cnt = 0;
     int remote_send_cnt = 0;
     int held_transit_cnt = 0;
+    std::vector<int> loc_grid_counts(static_cast<std::size_t>(num_loc_grids_table), 0);
     for (int s = 0; s < n_old; ++s) {
       stayed_cnt += static_cast<int>(state.stayed_in_grid[static_cast<std::size_t>(s)]);
       const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-      if (NumberOfProcessors > 1 && dl >= 0 && dl < num_loc_grids_table) {
-        const int dst_p = state.grids[static_cast<std::size_t>(dl)].proc;
-        if (dst_p != MyProcessorNumber) {
+      if (dl >= 0 && dl < num_loc_grids_table) {
+        if (NumberOfProcessors > 1 &&
+            state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber) {
           if (should_hold_particle_locally(s, dl)) {
             if (!keep_local_on_static) {
               ++held_transit_cnt;
             }
+            ++loc_grid_counts[static_cast<std::size_t>(dl)];
           } else {
             ++remote_send_cnt;
           }
+        } else {
+          ++loc_grid_counts[static_cast<std::size_t>(dl)];
         }
       }
     }
@@ -1653,19 +1657,6 @@ class RankParticleRebinAccess {
     //     MyProcessorNumber PLUS any remote proxy grid holding > 0 local particles on this rank
     //     (so DepositParticleMassFlaggingField(AllLocal=false) reads zero-copy CSR slices without
     //     centralizing zoom-in particles onto Rank 0!).
-    std::vector<int> loc_grid_counts(static_cast<std::size_t>(num_loc_grids_table), 0);
-    for (int s = 0; s < n_old; ++s) {
-      const int dl = state.dst_loc_idx[static_cast<std::size_t>(s)];
-      if (dl < 0 || dl >= num_loc_grids_table) {
-        continue;
-      }
-      if (NumberOfProcessors > 1 &&
-          state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-          !should_hold_particle_locally(s, dl)) {
-        continue;
-      }
-      ++loc_grid_counts[static_cast<std::size_t>(dl)];
-    }
     for (int r = 0; r < n_recv; ++r) {
       const int dl = recv_wire[static_cast<std::size_t>(r)].dst_loc_idx;
       if (dl >= 0 && dl < num_loc_grids_table) {
@@ -1871,12 +1862,18 @@ class RankParticleRebinAccess {
           }
         }
         if (max_grid_cnt >= kMortonSortMinGridParticles) {
+#ifdef _OPENMP
+          const int sort_max_t = enzo_omp::max_threads();
+#pragma omp parallel for if (suffix_store_grids > 2 && n_new_suffix >= 4096 && sort_max_t > 1) \
+    schedule(dynamic, 1)
+#endif
           for (int rg = 0; rg < suffix_store_grids; ++rg) {
             const int gbeg = new_grid_offsets[static_cast<std::size_t>(prefix_grids + rg)] - sb;
             const int gend = new_grid_offsets[static_cast<std::size_t>(prefix_grids + rg + 1)] - sb;
             const int gcnt = gend - gbeg;
             if (gcnt >= kMortonSortMinGridParticles) {
-              int *rad_scratch = perm_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
+              enzo::ScratchScope sort_scratch;
+              int *rad_scratch = sort_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
               sort_grid_indices_by_morton(stage_a_order + gbeg, gcnt, unified_keys, rad_scratch);
             }
           }
@@ -1884,6 +1881,11 @@ class RankParticleRebinAccess {
       }
 
       // Invert stage_a_order -> local_perm_dst / recv_perm_dst & fill grid/level metadata.
+#ifdef _OPENMP
+      const int inv_max_t = enzo_omp::max_threads();
+#pragma omp parallel for if (suffix_store_grids > 2 && n_new_suffix >= 4096 && inv_max_t > 1) \
+    schedule(dynamic, 1)
+#endif
       for (int rg = 0; rg < suffix_store_grids; ++rg) {
         const int store_gidx = prefix_grids + rg;
         const std::int8_t glvl =
@@ -2155,18 +2157,33 @@ class RankParticleRebinAccess {
           }
         }
 
+        struct CopyDesc {
+          void *dst;
+          const void *src;
+          std::size_t bytes;
+        };
+        CopyDesc copies[2 * MAX_DIMENSION + 5 + MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+        int n_copies = 0;
         for (int d = 0; d < ndim; ++d) {
-          std::memcpy(store.h_pos_[d] + sb, tmp_pos[d], n_new_sz * sizeof(Coord));
-          std::memcpy(store.h_vel_[d] + sb, tmp_vel[d], n_new_sz * sizeof(Real));
+          copies[n_copies++] = {store.h_pos_[d] + sb, tmp_pos[d], n_new_sz * sizeof(Coord)};
+          copies[n_copies++] = {store.h_vel_[d] + sb, tmp_vel[d], n_new_sz * sizeof(Real)};
         }
-        std::memcpy(store.h_mass_ + sb, tmp_mass, n_new_sz * sizeof(Real));
-        std::memcpy(store.h_id_ + sb, tmp_id, n_new_sz * sizeof(PINT));
-        std::memcpy(store.h_type_ + sb, tmp_type, n_new_sz * sizeof(int));
+        copies[n_copies++] = {store.h_mass_ + sb, tmp_mass, n_new_sz * sizeof(Real)};
+        copies[n_copies++] = {store.h_id_ + sb, tmp_id, n_new_sz * sizeof(PINT)};
+        copies[n_copies++] = {store.h_type_ + sb, tmp_type, n_new_sz * sizeof(int)};
         for (int a = 0; a < nattr; ++a) {
-          std::memcpy(store.h_attr_[a] + sb, tmp_attr[a], n_new_sz * sizeof(Real));
+          copies[n_copies++] = {store.h_attr_[a] + sb, tmp_attr[a], n_new_sz * sizeof(Real)};
         }
-        std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
-        std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
+        copies[n_copies++] = {store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot,
+                              n_new_sz * sizeof(int)};
+        copies[n_copies++] = {store.h_level_ + sb, new_lvl_for_slot,
+                              n_new_sz * sizeof(std::int8_t)};
+#ifdef _OPENMP
+#pragma omp parallel for if (n_new_sz >= 8192 && max_t > 1) schedule(static)
+#endif
+        for (int ci = 0; ci < n_copies; ++ci) {
+          std::memcpy(copies[ci].dst, copies[ci].src, copies[ci].bytes);
+        }
       }
     }
 

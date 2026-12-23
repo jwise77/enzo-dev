@@ -97,11 +97,25 @@ int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
 }
 
 void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
-  local_grids_.clear();
-  grid_to_local_idx_.clear();
   if (RankParticleStore::instance().is_initialized()) {
     const auto &store_grids = RankParticleStore::instance().local_grids();
-    local_grids_.reserve(store_grids.size());
+    const std::size_t n_store = store_grids.size();
+    bool same = (n_store == local_grids_.size()) && (grid_to_local_idx_.size() == n_store || n_store == 0);
+    if (same) {
+      for (std::size_t i = 0; i < n_store; ++i) {
+        if (store_grids[i] != local_grids_[i]) {
+          same = false;
+          break;
+        }
+      }
+    }
+    if (same) {
+      return;
+    }
+    local_grids_.clear();
+    grid_to_local_idx_.clear();
+    local_grids_.reserve(n_store);
+    grid_to_local_idx_.reserve(n_store);
     for (grid *g : store_grids) {
       if (g != nullptr) {
         const int idx = static_cast<int>(local_grids_.size());
@@ -110,6 +124,8 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
       }
     }
   } else if (LevelArray != nullptr) {
+    local_grids_.clear();
+    grid_to_local_idx_.clear();
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
       for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
         grid *g = cur->GridData;
@@ -120,6 +136,9 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
         }
       }
     }
+  } else {
+    local_grids_.clear();
+    grid_to_local_idx_.clear();
   }
   num_local_grids_ = static_cast<int>(local_grids_.size());
 }
@@ -1125,10 +1144,12 @@ std::uint64_t StarCacheEpoch() noexcept {
   return g_star_cache_epoch.load(std::memory_order_acquire);
 }
 
-int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]) {
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool sync_local) {
   auto &table = enzo::particles::RankStarTable::instance();
-  if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
-    return FAIL;
+  if (sync_local) {
+    if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
+      return FAIL;
+    }
   }
 
   const auto &recs = table.records();

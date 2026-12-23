@@ -48,10 +48,6 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
-namespace enzo::stars {
-int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[]);
-}
-
 namespace {
 
 // Distributed spatial-hash sink merger on MaximumRefinementLevel replacing
@@ -291,7 +287,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
   }
   if (NextParticleID != prev_next_id || G_TotalNumberOfStars > 0) {
-    enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray);
+    enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false);
   }
 
   OutputNow = FALSE;

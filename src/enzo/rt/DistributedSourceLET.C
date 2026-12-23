@@ -676,7 +676,70 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   global_has_ir_or_h2ii_ = (glb_meta[1] > 0);
 
 #ifdef USE_MPI
-  if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0) {
+  if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
+      global_source_count_ <= 32) {
+    // Fast direct-leaf path for small global source counts: avoid building/exchanging
+    // 73-node top-tree summaries and two SparseExchangeNBX (MPI_Ibarrier) rounds.
+    const int my_cnt = static_cast<int>(local_leaves_.size());
+    std::vector<TopTreeSummaryWirePOD> my_wire(static_cast<std::size_t>(my_cnt));
+    for (int i = 0; i < my_cnt; ++i) {
+      const auto &lf = local_leaves_[static_cast<std::size_t>(i)];
+      TopTreeSummaryWirePOD w{};
+      for (int d = 0; d < 3; ++d) {
+        w.com[d] = lf.pos[d];
+        w.com_lw[d] = lf.pos[d];
+        w.com_hm[d] = lf.pos[d];
+        w.com_h2ii[d] = lf.pos[d];
+      }
+      w.eff_size = static_cast<Real>(0.0);
+      w.kdr2_lw = lf.kdr2_lw;
+      w.kdr2_hm = lf.kdr2_hm;
+      w.kdr2_h2ii = lf.kdr2_h2ii;
+      w.single_sort_id = lf.sort_id;
+      w.owner_rank = MyProcessorNumber;
+      w.node_idx = lf.local_ord;
+      for (int c = 0; c < 8; ++c) {
+        w.children[c] = -1;
+      }
+      w.is_terminal_in_full_tree = 1U;
+      my_wire[static_cast<std::size_t>(i)] = w;
+    }
+    const MPI_Datatype sum_dt = enzo::mpi::contiguous_type<TopTreeSummaryWirePOD>();
+    std::vector<int> icnts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&my_cnt, 1, MPI_INT, icnts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    int glb_tot = 0;
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      displs[static_cast<std::size_t>(r)] = glb_tot;
+      glb_tot += icnts[static_cast<std::size_t>(r)];
+    }
+    if (glb_tot > 0) {
+      std::vector<TopTreeSummaryWirePOD> all_wire(static_cast<std::size_t>(glb_tot));
+      MPI_Allgatherv(my_cnt > 0 ? my_wire.data() : nullptr, my_cnt, sum_dt, all_wire.data(),
+                     icnts.data(), displs.data(), sum_dt, MPI_COMM_WORLD);
+      remote_essential_nodes_.reserve(static_cast<std::size_t>(glb_tot));
+      for (const auto &sw : all_wire) {
+        if (sw.owner_rank == MyProcessorNumber) {
+          continue;
+        }
+        LETRemoteNode rn{};
+        for (int d = 0; d < 3; ++d) {
+          rn.com[d] = sw.com[d];
+          rn.com_lw[d] = sw.com_lw[d];
+          rn.com_hm[d] = sw.com_hm[d];
+          rn.com_h2ii[d] = sw.com_h2ii[d];
+        }
+        rn.eff_size = sw.eff_size;
+        rn.kdr2_lw = sw.kdr2_lw;
+        rn.kdr2_hm = sw.kdr2_hm;
+        rn.kdr2_h2ii = sw.kdr2_h2ii;
+        rn.sort_id = sw.single_sort_id;
+        rn.src_rank = sw.owner_rank;
+        rn.src_ord = sw.node_idx;
+        remote_essential_nodes_.push_back(rn);
+      }
+    }
+  } else if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0) {
     // 1. Export compact depth <= 2 top-tree summary (<= 73 nodes per rank).
     std::vector<TopTreeSummaryWirePOD> my_summary;
     if (!local_nodes_.empty()) {
