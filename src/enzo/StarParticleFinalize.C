@@ -61,7 +61,7 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   }
   store.flush_pending_device_mirrors();
   store.flush_mutations(level, LevelArray);
-  store.require_level_on_host(level, enzo::target::AccessMode::kReadWrite);
+  store.require_level_on_host(level, enzo::target::AccessMode::kReadOnly);
 
   const FLOAT TimeNow = LevelArray[level]->GridData->ReturnTime();
   Real dens_u = 1, len_u = 1, temp_u = 1, time_u = 1, vel_u = 1;
@@ -124,6 +124,9 @@ int MergeSinkParticlesMaxLevel(LevelHierarchyEntry *LevelArray[], TopGridData *M
   }
 
   bool local_changed = false;
+  if (!survivors.empty() || !losers.empty()) {
+    store.require_level_on_host(level, enzo::target::AccessMode::kReadWrite);
+  }
   for (const auto &upd : survivors) {
     const auto it = id_to_slot.find(upd.winner_id);
     if (it != id_to_slot.end()) {

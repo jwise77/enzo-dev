@@ -39,12 +39,11 @@ int grid::AnalyzeTrackPeaks(int level, int ReportLevel) {
   if (MyProcessorNumber != ProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(
-      enzo::target::kBaryons | enzo::target::kGravMassParticles,
-      enzo::target::AccessMode::kReadWrite); /* ReportLevel == 0 means no reporting. */
-
-  if (ReportLevel == 0 || NumberOfBaryonFields == 0)
+  if (ReportLevel == 0 || NumberOfBaryonFields == 0 || GridRank != 3)
     return SUCCESS;
+
+  this->RequireOnHost(enzo::target::kBaryons | enzo::target::kGravMassParticles,
+                      enzo::target::AccessMode::kReadOnly);
 
   /* For ReportLevel > 1, ignore level 0. */
 

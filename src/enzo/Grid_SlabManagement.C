@@ -469,15 +469,105 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
         }
       }
       if (any_new) {
-        this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-        for (int f = 0; f < required_fields; ++f) {
-          if (BaryonField[f] == NULL) {
-            BaryonField[f] =
-                BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
-            std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+        const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
+        const bool on_gpu = enzo::target::gpu_active() &&
+                            !enzo::target::unified_memory_compiled() &&
+                            DeviceState_.is_device_valid(kBaryons);
+        const std::size_t req_bytes = static_cast<std::size_t>(required_fields) *
+                                      static_cast<std::size_t>(stride) * sizeof(Real);
+        void *d_slab = on_gpu ? DeviceState_.device_ptr(kBaryons) : nullptr;
+        const bool d_fits =
+            on_gpu && d_slab != nullptr && DeviceState_.device_bytes(kBaryons) >= req_bytes;
+        if (d_fits) {
+          const bool h_valid = DeviceState_.is_host_valid(kBaryons);
+          Real *d_base = static_cast<Real *>(d_slab);
+          for (int f = 0; f < required_fields; ++f) {
+            if (BaryonField[f] == NULL) {
+              const std::size_t off_elems =
+                  static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+              BaryonField[f] = BaryonSlab_ + off_elems;
+              enzo::device_pool::zero_device_slab(
+                  d_base + off_elems, static_cast<std::size_t>(grid_size) * sizeof(Real));
+              if (h_valid) {
+                std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+              }
+            }
+          }
+          if (!h_valid) {
+            DeviceState_.mark_device_dirty(kBaryons);
+          }
+        } else {
+          this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          for (int f = 0; f < required_fields; ++f) {
+            if (BaryonField[f] == NULL) {
+              BaryonField[f] =
+                  BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+              std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+            }
           }
         }
       }
+      return;
+    }
+  }
+
+  const auto kBaryons = enzo::target::FieldGroupIndex::kBaryons;
+  const int copy_count = (preserve < required_fields) ? preserve : required_fields;
+  const std::size_t total_elems =
+      static_cast<std::size_t>(required_fields) * static_cast<std::size_t>(stride);
+  const std::size_t new_bytes = total_elems * sizeof(Real);
+
+  // Fast path: if the old slab is contiguous and currently valid on device, grow directly
+  // on the GPU via D2D copy instead of pulling all fields D2H and later re-uploading H2D.
+  bool old_contiguous_on_slab = (BaryonSlab_ != NULL && BaryonFieldStride_ == stride);
+  if (old_contiguous_on_slab) {
+    for (int f = 0; f < copy_count; ++f) {
+      Real *expected = BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+      if (BaryonField[f] != expected) {
+        old_contiguous_on_slab = false;
+        break;
+      }
+    }
+  }
+  const bool d_grow_ok = old_contiguous_on_slab && enzo::target::gpu_active() &&
+                         !enzo::target::unified_memory_compiled() &&
+                         DeviceState_.is_device_valid(kBaryons) &&
+                         DeviceState_.device_ptr(kBaryons) != nullptr;
+  if (d_grow_ok) {
+    void *old_d_ptr = DeviceState_.device_ptr(kBaryons);
+    const std::size_t old_d_bytes = DeviceState_.device_bytes(kBaryons);
+    const std::size_t copy_slab_bytes =
+        static_cast<std::size_t>(copy_count) * static_cast<std::size_t>(stride) * sizeof(Real);
+    if (old_d_bytes >= copy_slab_bytes) {
+      void *new_d_slab = enzo::device_pool::alloc_device_slab(new_bytes);
+      if (copy_slab_bytes > 0) {
+        enzo::device_pool::memcpy_d2d(new_d_slab, old_d_ptr, copy_slab_bytes);
+      }
+      if (new_bytes > copy_slab_bytes) {
+        enzo::device_pool::zero_device_slab(static_cast<char *>(new_d_slab) + copy_slab_bytes,
+                                            new_bytes - copy_slab_bytes);
+      }
+      Real *new_slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(new_bytes));
+      for (int f = 0; f < required_fields; ++f) {
+        if (f >= copy_count && BaryonField[f] != NULL && !IsSlabOwnedBaryonPtr(BaryonField[f]) &&
+            !IsRandomForcingAlias(BaryonField[f])) {
+          delete[] BaryonField[f];
+        }
+        BaryonField[f] = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
+      }
+      for (int f = required_fields; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+        if (BaryonField[f] != NULL && IsSlabOwnedBaryonPtr(BaryonField[f])) {
+          BaryonField[f] = NULL;
+        }
+      }
+      enzo::device_pool::free_host_slab(BaryonSlab_, BaryonSlabBytes_);
+      BaryonSlab_ = new_slab;
+      BaryonSlabEnd_ = new_slab + total_elems;
+      BaryonSlabBytes_ = new_bytes;
+      BaryonFieldStride_ = stride;
+      BaryonSlabCapacityFields_ = required_fields;
+      DeviceState_.adopt_device_slab(kBaryons, new_d_slab, new_bytes,
+                                     enzo::target::Residency::kDeviceValid);
       return;
     }
   }
@@ -487,13 +577,9 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
 
-  const std::size_t total_elems =
-      static_cast<std::size_t>(required_fields) * static_cast<std::size_t>(stride);
-  const std::size_t new_bytes = total_elems * sizeof(Real);
   Real *new_slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(new_bytes));
   enzo::device_pool::zero_host_slab_numa(new_slab, total_elems);
 
-  const int copy_count = (preserve < required_fields) ? preserve : required_fields;
   const std::size_t copy_bytes = static_cast<std::size_t>(grid_size) * sizeof(Real);
   for (int f = 0; f < copy_count; ++f) {
     Real *dst = new_slab + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);

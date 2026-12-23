@@ -29,13 +29,13 @@ int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
   if (ProcessorNumber != MyProcessorNumber)
     return SUCCESS;
 
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   int i, dim;
   Real *ForcingField[MAX_DIMENSION] = {NULL};
   Real levelNorm = (*norm) * dtFixed / dtTopGrid;
 
   // use original RandomForcing field
   if (RandomForcing) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     for (dim = 0; dim < GridRank; dim++)
       ForcingField[dim] = RandomForcingField[dim];
 
@@ -47,6 +47,7 @@ int grid::AddRandomForcing(Real *norm, Real dtTopGrid) {
     // (RK2 solvers apply DrivingField inside src/enzo/rk/RkKernels.h)
   } else if (UseDrivingField && enzo::hydro::is_active(HydroMethod) &&
              !enzo::hydro::is_rk(HydroMethod)) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
     int Drive1Num, Drive2Num, Drive3Num;
     if (this->IdentifyDrivingFields(Drive1Num, Drive2Num, Drive3Num) == FAIL) {
       enzo::print("grid::AddRandomForcing: canot identify driving fields.\n");
