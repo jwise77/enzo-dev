@@ -539,6 +539,12 @@ class grid {
       type[i] = FieldType[i];
     return SUCCESS;
   };
+  void SetFieldTypes(int num, const int types[]) {
+    const int n = (num > MAX_NUMBER_OF_BARYON_FIELDS) ? MAX_NUMBER_OF_BARYON_FIELDS : num;
+    NumberOfBaryonFields = (n > 0) ? n : 0;
+    for (int i = 0; i < NumberOfBaryonFields; i++)
+      FieldType[i] = types[i];
+  };
 
   /* Baryons: Interpolate (parental) grid in argument to current grid.
             (returns success or fail).
@@ -2031,6 +2037,33 @@ iveParticles;
     if (a >= 0 && a < NumberOfParticleAttributes && ParticleAttribute[a] != NULL) {
       ParticleAttribute[a][i] = val;
     }
+  }
+  void SetParticleAt(int i, Real mass, PINT num, int type, const FLOAT pos[], const Real vel[],
+                     const Real attr[], int n_attr) noexcept {
+    if (ParticleMass != NULL) {
+      ParticleMass[i] = mass;
+    }
+    if (ParticleNumber != NULL) {
+      ParticleNumber[i] = num;
+    }
+    if (ParticleType != NULL) {
+      ParticleType[i] = type;
+    }
+    for (int dim = 0; dim < GridRank; dim++) {
+      if (ParticlePosition[dim] != NULL) {
+        ParticlePosition[dim][i] = pos[dim];
+      }
+      if (ParticleVelocity[dim] != NULL) {
+        ParticleVelocity[dim][i] = vel[dim];
+      }
+    }
+    for (int a = 0; a < n_attr && a < NumberOfParticleAttributes; a++) {
+      if (ParticleAttribute[a] != NULL) {
+        ParticleAttribute[a][i] = attr[a];
+      }
+    }
+    NewStarScanDirty = true;
+    StarParticlesDirty = true;
   }
 
   /* Protostellar Collapse problem: initialize grid (returns SUCCESS or FAIL) */

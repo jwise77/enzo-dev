@@ -59,6 +59,11 @@ std::vector<DiskRootGridMeta> &DiskRootMetaCache() {
   return cache;
 }
 
+std::string &PendingRootGridFilename() {
+  static std::string pending;
+  return pending;
+}
+
 class FileHandleCache {
  public:
   ~FileHandleCache() {
@@ -425,6 +430,15 @@ void AttachOrSplitL1(HierarchyEntry *l1, const std::vector<HierarchyEntry *> &ne
 
 void ClearDiskRootGridMetadata() noexcept {
   DiskRootMetaCache().clear();
+  PendingRootGridFilename().clear();
+}
+
+void SetPendingRootGridFilename(const char *filename) {
+  if (filename != nullptr) {
+    PendingRootGridFilename() = filename;
+  } else {
+    PendingRootGridFilename().clear();
+  }
 }
 
 void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *data_filename) {
@@ -445,7 +459,11 @@ void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *
     g->ReturnFieldType(m.field_type);
   }
   m.npart = g->ReturnNumberOfParticles();
-  if (data_filename != nullptr) {
+  std::string &pending = PendingRootGridFilename();
+  if (!pending.empty()) {
+    m.data_filename = pending;
+    pending.clear();
+  } else if (data_filename != nullptr) {
     m.data_filename = data_filename;
   }
   DiskRootMetaCache().push_back(std::move(m));
