@@ -541,7 +541,109 @@ struct CudaPinRuntime {
       }
     }
 
-    // Pass 2: stream all H2D copies continuously over PCIe DMA through the pinned bounce ring.
+    // Pass 2: stream all H2D copies continuously over PCIe DMA through the 4-slot pinned
+    // bounce ring. Accumulate up to kBounceSlotBytes of sub-requests per slot, fill the
+    // entire slot in ONE OpenMP-parallel host->pinned memcpy, then submit all cuMemcpyHtoDAsync
+    // back-to-back so the DMA engine never stalls waiting on per-request CPU memcpys.
+    struct SlotChunk {
+      const unsigned char *src;
+      std::size_t slot_off;
+      std::uint64_t dptr;
+      std::size_t len;
+    };
+    thread_local std::vector<SlotChunk> slot_chunks;
+    slot_chunks.clear();
+
+    auto dispatch_cur_slot = [&]() noexcept -> bool {
+      if (slot_chunks.empty()) {
+        return true;
+      }
+      if (slot_busy[cur_slot]) {
+        if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
+          return false;
+        }
+        slot_busy[cur_slot] = false;
+      }
+      auto *slot_base = static_cast<unsigned char *>(bounce_buf[cur_slot]);
+      const std::size_t n_chunks = slot_chunks.size();
+      const SlotChunk *chunks_ptr = slot_chunks.data();
+#ifdef _OPENMP
+      const int copy_nt = std::min(8, enzo_omp::max_threads());
+      if (cur_off >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
+        if (n_chunks == 1) {
+          const SlotChunk c0 = chunks_ptr[0];
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t beg =
+                (c0.len * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t end =
+                (c0.len * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (end > beg) {
+              std::memcpy(slot_base + c0.slot_off + beg, c0.src + beg, end - beg);
+            }
+          }
+        } else {
+          // Partition total slot bytes evenly across copy_nt threads using binary search on
+          // chunk slot_off so both many-small-slab batches (4,673 L1 grids) and mixed-size
+          // batches achieve full multi-core host->pinned bandwidth in one single fork/join.
+          const std::size_t tot_bytes = cur_off;
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t my_beg =
+                (tot_bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t my_end =
+                (tot_bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (my_end > my_beg) {
+              std::size_t lo = 0;
+              std::size_t hi = n_chunks;
+              while (lo + 1 < hi) {
+                const std::size_t mid = lo + ((hi - lo) >> 1);
+                if (chunks_ptr[mid].slot_off <= my_beg) {
+                  lo = mid;
+                } else {
+                  hi = mid;
+                }
+              }
+              for (std::size_t ci = lo; ci < n_chunks; ++ci) {
+                const SlotChunk &c = chunks_ptr[ci];
+                if (c.slot_off >= my_end) {
+                  break;
+                }
+                const std::size_t c_end = c.slot_off + c.len;
+                const std::size_t seg_beg = (my_beg > c.slot_off) ? my_beg : c.slot_off;
+                const std::size_t seg_end = (my_end < c_end) ? my_end : c_end;
+                if (seg_end > seg_beg) {
+                  const std::size_t rel = seg_beg - c.slot_off;
+                  std::memcpy(slot_base + seg_beg, c.src + rel, seg_end - seg_beg);
+                }
+              }
+            }
+          }
+        }
+      } else {
+        for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+          std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
+        }
+      }
+#else
+      for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+        std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
+      }
+#endif
+      for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+        const SlotChunk &c = chunks_ptr[ci];
+        if (fn_memcpy_htod_async(c.dptr, slot_base + c.slot_off, c.len, bounce_stream) != 0) {
+          return false;
+        }
+      }
+      slot_chunks.clear();
+      return flush_cur_slot();
+    };
+
     for (std::size_t i = 0; i < count; ++i) {
       const BounceH2DReq &r = reqs[i];
       if (r.bytes == 0 || r.d_dst == nullptr || r.h_src == nullptr) {
@@ -550,6 +652,10 @@ struct CudaPinRuntime {
       const std::uint64_t dptr =
           static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(r.d_dst));
       if (r.is_pinned) {
+        if (!dispatch_cur_slot()) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
         if (fn_memcpy_htod_async(dptr, r.h_src, r.bytes, bounce_stream) != 0) {
           (void)fn_stream_sync(bounce_stream);
           return false;
@@ -560,47 +666,20 @@ struct CudaPinRuntime {
       std::size_t off = 0;
       while (off < r.bytes) {
         if (cur_off == kBounceSlotBytes) {
-          if (!flush_cur_slot()) {
+          if (!dispatch_cur_slot()) {
             (void)fn_stream_sync(bounce_stream);
             return false;
           }
-        }
-        if (cur_off == 0 && slot_busy[cur_slot]) {
-          if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
-            (void)fn_stream_sync(bounce_stream);
-            return false;
-          }
-          slot_busy[cur_slot] = false;
         }
         const std::size_t chunk = std::min(r.bytes - off, kBounceSlotBytes - cur_off);
-        auto *dst_host = static_cast<unsigned char *>(bounce_buf[cur_slot]) + cur_off;
-#ifdef _OPENMP
-        const int copy_nt = std::min(8, enzo_omp::max_threads());
-        if (chunk >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
-#pragma omp parallel num_threads(copy_nt)
-          {
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-            const std::size_t beg = (chunk * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
-            const std::size_t end =
-                (chunk * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
-            if (end > beg) {
-              std::memcpy(dst_host + beg, src_b + off + beg, end - beg);
-            }
-          }
-        } else {
-          std::memcpy(dst_host, src_b + off, chunk);
-        }
-#else
-        std::memcpy(dst_host, src_b + off, chunk);
-#endif
-        if (fn_memcpy_htod_async(dptr + off, dst_host, chunk, bounce_stream) != 0) {
-          (void)fn_stream_sync(bounce_stream);
-          return false;
-        }
+        slot_chunks.push_back(SlotChunk{src_b + off, cur_off, dptr + off, chunk});
         cur_off += chunk;
         off += chunk;
       }
+    }
+    if (!dispatch_cur_slot()) {
+      (void)fn_stream_sync(bounce_stream);
+      return false;
     }
     return fn_stream_sync(bounce_stream) == 0;
   }
