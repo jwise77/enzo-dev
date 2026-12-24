@@ -92,6 +92,7 @@ struct DeferredReadBatch {
   bool active = false;
   std::vector<std::string> files;
   std::unordered_map<std::string, int> file_map;
+  std::vector<std::pair<void *, std::size_t>> zero_slabs;
   std::vector<DeferredBaryonRead> baryons;
   std::vector<DeferredFlatRead> flats;
 
@@ -110,6 +111,7 @@ struct DeferredReadBatch {
     active = false;
     files.clear();
     file_map.clear();
+    zero_slabs.clear();
     baryons.clear();
     flats.clear();
   }
@@ -174,7 +176,7 @@ int FlushDeferredGroupReads() {
   if (!b.active) {
     return SUCCESS;
   }
-  if (b.baryons.empty() && b.flats.empty()) {
+  if (b.zero_slabs.empty() && b.baryons.empty() && b.flats.empty()) {
     b.clear();
     return SUCCESS;
   }
@@ -208,13 +210,24 @@ int FlushDeferredGroupReads() {
   int io_err = 0;
   int bad_ptype = 0;
   int bad_ptype_idx = -1;
+  const std::size_t nz = b.zero_slabs.size();
   const std::size_t nb = b.baryons.size();
   const std::size_t nf = b.flats.size();
 
 #ifdef _OPENMP
-#pragma omp parallel if (nb + nf >= 64)
+#pragma omp parallel if (nz + nb + nf >= 64)
 #endif
   {
+    /* Parallel first-touch zeroing of deferred host baryon slabs before pread scatter. */
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 16)
+#endif
+    for (std::size_t idx = 0; idx < nz; ++idx) {
+      if (b.zero_slabs[idx].first != nullptr && b.zero_slabs[idx].second > 0) {
+        std::memset(b.zero_slabs[idx].first, 0, b.zero_slabs[idx].second);
+      }
+    }
+
     std::vector<Real> t_buf;
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 32)
@@ -664,7 +677,17 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
       cap_fields = MAX_NUMBER_OF_BARYON_FIELDS;
     }
-    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true, cap_fields);
+    auto &def_batch = deferred_read_batch();
+    const bool defer_zero_slab =
+        (def_batch.active && ReadOnlyActive == TRUE && GridRank == 3 && active_size > 0);
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, !defer_zero_slab, cap_fields);
+    bool slab_zero_pending = false;
+    std::size_t zero_slab_idx = 0;
+    if (defer_zero_slab && BaryonSlab_ != NULL && BaryonSlabBytes_ > 0) {
+      zero_slab_idx = def_batch.zero_slabs.size();
+      def_batch.zero_slabs.emplace_back(static_cast<void *>(BaryonSlab_), BaryonSlabBytes_);
+      slab_zero_pending = true;
+    }
     if (ReadOnlyActive == FALSE) {
       this->AllocateOldBaryonSlab(NumberOfBaryonFields, size, true);
     }
@@ -704,7 +727,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     const std::size_t src_stride_z = src_stride_y * static_cast<std::size_t>(ActiveDim[1]);
     const std::size_t active_bytes = static_cast<std::size_t>(active_size) * sizeof(Real);
 
-    auto &def_batch = deferred_read_batch();
     const bool use_deferred_bary =
         (def_batch.active && ReadOnlyActive == TRUE && GridRank == 3 && active_bytes > 0);
     const int def_fidx = use_deferred_bary ? def_batch.get_file_idx(procfilename) : -1;
@@ -745,6 +767,12 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
             def_batch.baryons.push_back(dr);
             continue;
           }
+        }
+        if (slab_zero_pending) {
+          std::memset(BaryonSlab_, 0, BaryonSlabBytes_);
+          def_batch.zero_slabs[zero_slab_idx].first = nullptr;
+          def_batch.zero_slabs[zero_slab_idx].second = 0;
+          slab_zero_pending = false;
         }
         this->read_dataset(GridRank, OutDims, DataLabel[field], group_id,
                            enzo::hdf5_mem_type<Real>(), (void *)temp, FALSE, NULL, NULL);
