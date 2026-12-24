@@ -1038,22 +1038,29 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_POT, level);
     LCAPERF_START("SolveForPotential");
     TIMER_START("SolveForPotential");
-    /* Order local grids by descending active size and choose outer/inner threads. */
+    auto pot_work_of = [&](int g1) -> double {
+      grid *pg = Grids[g1]->GridData;
+      const double gd0 = static_cast<double>(pg->ReturnGravitatingMassFieldDimension(0));
+      const double gd1 = static_cast<double>(pg->ReturnGravitatingMassFieldDimension(1));
+      const double gd2 = static_cast<double>(pg->ReturnGravitatingMassFieldDimension(2));
+      const double gmf = gd0 * gd1 * gd2;
+      return (gmf > 0.0) ? gmf : static_cast<double>(pg->GetActiveSize());
+    };
+    /* Order local grids by descending true GravitatingMassField size and choose
+       outer/inner threads so large ghost-padded patches never sit at the tail. */
     std::vector<int> local_pot_grids;
     local_pot_grids.reserve(NumberOfGrids);
     double pot_total_work = 0.0;
     for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
       if (Grids[grid1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         local_pot_grids.push_back(grid1);
-        double w = static_cast<double>(Grids[grid1]->GridData->GetActiveSize());
-        pot_total_work += w;
+        pot_total_work += pot_work_of(grid1);
       }
     }
     const int nloc_pot = static_cast<int>(local_pot_grids.size());
     if (nloc_pot > 1) {
-      std::sort(local_pot_grids.begin(), local_pot_grids.end(), [&](int a, int b) {
-        return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
-      });
+      std::sort(local_pot_grids.begin(), local_pot_grids.end(),
+                [&](int a, int b) { return pot_work_of(a) > pot_work_of(b); });
     }
     /* Use outer-grid parallelism when >= 2 local patches exist (zero barriers per V-cycle
        and full CACHE_AWARE smoothing), except when 1 dominant patch holds >50% of work
@@ -1067,7 +1074,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     const double pot_heavy_thresh = (pot_max_t > 1) ? (pot_total_work * 0.25) : 1.0e30;
     for (int idx = 0; idx < nloc_pot; idx++) {
       int g1 = local_pot_grids[idx];
-      double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+      double w = pot_work_of(g1);
       if (pot_max_t > 1 && (nloc_pot == 1 || (w >= 65536.0 && w > pot_heavy_thresh) ||
                             (w >= 32768.0 && w > pot_total_work * 0.50))) {
         heavy_pot_grids.push_back(g1);
