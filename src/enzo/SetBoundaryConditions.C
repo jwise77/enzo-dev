@@ -55,6 +55,11 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
 
+namespace enzo::amr {
+bool ExchangeAndInterpolateParentBoundariesHost(HierarchyEntry *Grids[], int NumberOfGrids,
+                                                int level, BoundaryFieldTarget target);
+}  // namespace enzo::amr
+
 static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList SiblingList[], int level,
                                      TopGridData *MetaData, ExternalBoundary *Exterior,
@@ -91,8 +96,13 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
 
       LCAPERF_START("SetBC_Parent");
 
-      CommunicationDirection = COMMUNICATION_POST_RECEIVE;
-      CommunicationReceiveIndex = 0;
+      const bool used_coalesced_parent_host =
+          (level > 0) && enzo::amr::ExchangeAndInterpolateParentBoundariesHost(
+                             Grids, NumberOfGrids, level, target);
+
+      if (!used_coalesced_parent_host) {
+        CommunicationDirection = COMMUNICATION_POST_RECEIVE;
+        CommunicationReceiveIndex = 0;
 
       if (level == 0) {
         if (!accel_mode && Exterior != nullptr) {
@@ -220,10 +230,11 @@ static int SetBoundaryConditionsImpl(HierarchyEntry *Grids[], int NumberOfGrids,
          then match them to the methods which generate the receive
          handle. */
 
-      if (NumberOfProcessors > 1) {
-        if (CommunicationReceiveHandler() == FAIL)
-          ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
-      }
+        if (NumberOfProcessors > 1) {
+          if (CommunicationReceiveHandler() == FAIL)
+            ENZO_FAIL("CommunicationReceiveHandler() failed!\n");
+        }
+      }  // if (!used_coalesced_parent_host)
 
       LCAPERF_STOP("SetBC_Parent");
     }

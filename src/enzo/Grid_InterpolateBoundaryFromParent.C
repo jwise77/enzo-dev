@@ -224,11 +224,11 @@ struct InterpPrepInput {
   std::uint8_t has_old[MAX_NUMBER_OF_BARYON_FIELDS] = {0};
 };
 
-bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
-                                const int field_types[], const int SecondOrderBFlag[]) {
+bool check_subgrid_shell_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
+                                  const int field_types[], const int SecondOrderBFlag[]) {
   const bool block_mhd_ct =
       !enzo::amr::is_accel_target(target) && enzo::hydro::is_mhd_ct(HydroMethod);
-  if (!enzo::target::gpu_active() || block_mhd_ct || grid_rank != 3 || nbf <= 0) {
+  if (block_mhd_ct || grid_rank != 3 || nbf <= 0) {
     return false;
   }
   for (int f = 0; f < nbf; ++f) {
@@ -254,6 +254,326 @@ bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryField
     }
   }
   return true;
+}
+
+bool check_subgrid_gpu_eligible(int grid_rank, int nbf, enzo::amr::BoundaryFieldTarget target,
+                                const int field_types[], const int SecondOrderBFlag[]) {
+  return enzo::target::gpu_active() &&
+         check_subgrid_shell_eligible(grid_rank, nbf, target, field_types, SecondOrderBFlag);
+}
+
+template <typename LoaderT>
+inline void prolong_shell_field_host_3d(const LoaderT &load_p, Real *__restrict__ dst_f,
+                                        std::uint8_t method, std::uint8_t posflag, int gd0, int gd1,
+                                        int gd2, int gs0, int gs1, int gs2, int ge0, int ge1,
+                                        int ge2, int ps0, int ps1, int ps2, int psc0, int psc1,
+                                        int psc2, int pts_i0, int pts_i1, int pts_i2, int cdim0,
+                                        int cdim1, int cdim2, int r0, int r1, int r2, int off0,
+                                        int off1, int off2, Real tiny_val, Real eps_denom,
+                                        std::int32_t &err_out) noexcept {
+  const std::size_t gd0_s = static_cast<std::size_t>(gd0);
+  const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
+  const Real inv_r0 = Real(1.0) / static_cast<Real>(r0);
+  const Real inv_r1 = Real(1.0) / static_cast<Real>(r1);
+  const Real inv_r2 = Real(1.0) / static_cast<Real>(r2);
+  const int right_skip_i = (ge0 + 1 + off0) / r0;
+
+  for (int k = 0; k < cdim2; ++k) {
+    const int ck_lo = k * r2 - off2;
+    const int ck_hi = ck_lo + r2 - 1;
+    if (ck_hi < 0 || ck_lo >= gd2) {
+      continue;
+    }
+    const bool k_all_in = (ck_lo >= gs2 && ck_hi <= ge2);
+    const int pk_c = ps2 + psc2 + k;
+    for (int j = 0; j < cdim1; ++j) {
+      const int cj_lo = j * r1 - off1;
+      const int cj_hi = cj_lo + r1 - 1;
+      if (cj_hi < 0 || cj_lo >= gd1) {
+        continue;
+      }
+      const bool kj_all_in = k_all_in && (cj_lo >= gs1 && cj_hi <= ge1);
+      const int pj_c = ps1 + psc1 + j;
+      for (int i = 0; i < cdim0; ++i) {
+        const int ci_lo = i * r0 - off0;
+        const int ci_hi = ci_lo + r0 - 1;
+        if (ci_hi < 0 || ci_lo >= gd0) {
+          continue;
+        }
+        if (kj_all_in && ci_lo >= gs0 && ci_hi <= ge0) {
+          if (right_skip_i > i) {
+            i = right_skip_i - 1;
+          }
+          continue;
+        }
+        const int pi_c = ps0 + psc0 + i;
+
+        if (method == kMethodSecondOrderA) {
+          Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+          enzo::prolong::compute_second_order_a_slopes_3d(load_p, pi_c, pj_c, pk_c, tiny_val,
+                                                          eps_denom, &err_out, fbar, fx, fy, fz);
+          for (int k1 = 0; k1 < r2; ++k1) {
+            const int ck = ck_lo + k1;
+            if (ck < 0 || ck >= gd2) {
+              continue;
+            }
+            const bool k_in = (ck >= gs2 && ck <= ge2);
+            const Real wz =
+                (static_cast<Real>(k1) + Real(0.5) - Real(0.5) * static_cast<Real>(r2)) * inv_r2 *
+                fz;
+            for (int j1 = 0; j1 < r1; ++j1) {
+              const int cj = cj_lo + j1;
+              if (cj < 0 || cj >= gd1) {
+                continue;
+              }
+              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
+              const Real wy =
+                  (static_cast<Real>(j1) + Real(0.5) - Real(0.5) * static_cast<Real>(r1)) * inv_r1 *
+                  fy;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (int i1 = 0; i1 < r0; ++i1) {
+                const int ci = ci_lo + i1;
+                if (ci < 0 || ci >= gd0) {
+                  continue;
+                }
+                if (kj_in && ci >= gs0 && ci <= ge0) {
+                  continue;
+                }
+                const Real wx =
+                    (static_cast<Real>(i1) + Real(0.5) - Real(0.5) * static_cast<Real>(r0)) *
+                    inv_r0 * fx;
+                dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+              }
+            }
+          }
+        } else if (method == kMethodCIC) {
+          const Real xshift = (posflag == 1) ? Real(1.0) : Real(0.5);
+          const Real yshift = (posflag == 2) ? Real(1.0) : Real(0.5);
+          const Real zshift = (posflag == 3) ? Real(1.0) : Real(0.5);
+          for (int k1 = 0; k1 < r2; ++k1) {
+            const int ck = ck_lo + k1;
+            if (ck < 0 || ck >= gd2) {
+              continue;
+            }
+            const bool k_in = (ck >= gs2 && ck <= ge2);
+            const int kf = k * r2 + k1;
+            const Real zpos = (static_cast<Real>(pts_i2 + 1 + kf) - zshift) * inv_r2 + Real(1.0);
+            const int kp1 = static_cast<int>(zpos - (Real(1.0) - zshift));
+            const Real dz = static_cast<Real>(kp1) - zpos + Real(2.0) - zshift;
+            const int kp = ps2 + kp1 - 1;
+            for (int j1 = 0; j1 < r1; ++j1) {
+              const int cj = cj_lo + j1;
+              if (cj < 0 || cj >= gd1) {
+                continue;
+              }
+              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
+              const int jf = j * r1 + j1;
+              const Real ypos = (static_cast<Real>(pts_i1 + 1 + jf) - yshift) * inv_r1 + Real(1.0);
+              const int jp1 = static_cast<int>(ypos - (Real(1.0) - yshift));
+              const Real dy = static_cast<Real>(jp1) - ypos + Real(2.0) - yshift;
+              const int jp = ps1 + jp1 - 1;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (int i1 = 0; i1 < r0; ++i1) {
+                const int ci = ci_lo + i1;
+                if (ci < 0 || ci >= gd0) {
+                  continue;
+                }
+                if (kj_in && ci >= gs0 && ci <= ge0) {
+                  continue;
+                }
+                const int if_ = i * r0 + i1;
+                const Real xpos =
+                    (static_cast<Real>(pts_i0 + 1 + if_) - xshift) * inv_r0 + Real(1.0);
+                const int ip1 = static_cast<int>(xpos - (Real(1.0) - xshift));
+                const Real dx = static_cast<Real>(ip1) - xpos + Real(2.0) - xshift;
+                const int ip = ps0 + ip1 - 1;
+                dst_f[row + static_cast<std::size_t>(ci)] =
+                    enzo::prolong::eval_trilinear_3d(load_p, ip, jp, kp, dx, dy, dz);
+              }
+            }
+          }
+        } else {
+          for (int k1 = 0; k1 < r2; ++k1) {
+            const int ck = ck_lo + k1;
+            if (ck < 0 || ck >= gd2) {
+              continue;
+            }
+            const bool k_in = (ck >= gs2 && ck <= ge2);
+            const int kp = ps2 + (pts_i2 + k * r2 + k1) / r2;
+            for (int j1 = 0; j1 < r1; ++j1) {
+              const int cj = cj_lo + j1;
+              if (cj < 0 || cj >= gd1) {
+                continue;
+              }
+              const bool kj_in = k_in && (cj >= gs1 && cj <= ge1);
+              const int jp = ps1 + (pts_i1 + j * r1 + j1) / r1;
+              const std::size_t row =
+                  static_cast<std::size_t>(ck) * gplane + static_cast<std::size_t>(cj) * gd0_s;
+              for (int i1 = 0; i1 < r0; ++i1) {
+                const int ci = ci_lo + i1;
+                if (ci < 0 || ci >= gd0) {
+                  continue;
+                }
+                if (kj_in && ci >= gs0 && ci <= ge0) {
+                  continue;
+                }
+                const int ip = ps0 + (pts_i0 + i * r0 + i1) / r0;
+                dst_f[row + static_cast<std::size_t>(ci)] = load_p(ip, jp, kp);
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+int run_interp_boundary_host_shell_only(
+    grid *child, grid *parent, const Real *direct_recv_buf, bool recv_is_preblended,
+    enzo::amr::BoundaryFieldTarget target, const int ParentStartIndex[MAX_DIMENSION],
+    const int ParentTempStartIndex[MAX_DIMENSION], const int ParentTempEndIndex[MAX_DIMENSION],
+    const int ParentDim[MAX_DIMENSION], const int Refinement[MAX_DIMENSION],
+    const int Offset[MAX_DIMENSION], int ParentTempSize, int nbf, const int TargetFieldTypes[],
+    const int SecondOrderBFlag[], Real coef1, Real coef2, bool same_time, int inner_nt) {
+  const bool accel_mode = enzo::amr::is_accel_target(target);
+  const int gd0 = child->GetGridDimension(0);
+  const int gd1 = child->GetGridDimension(1);
+  const int gd2 = child->GetGridDimension(2);
+  const int gs0 = child->GetGridStartIndex(0);
+  const int gs1 = child->GetGridStartIndex(1);
+  const int gs2 = child->GetGridStartIndex(2);
+  const int ge0 = child->GetGridEndIndex(0);
+  const int ge1 = child->GetGridEndIndex(1);
+  const int ge2 = child->GetGridEndIndex(2);
+  const int ps0 = ParentStartIndex[0];
+  const int ps1 = ParentStartIndex[1];
+  const int ps2 = ParentStartIndex[2];
+  const int r0 = Refinement[0];
+  const int r1 = Refinement[1];
+  const int r2 = Refinement[2];
+  const int off0 = Offset[0];
+  const int off1 = Offset[1];
+  const int off2 = Offset[2];
+  const int pts_i0 = ParentTempStartIndex[0];
+  const int pts_i1 = ParentTempStartIndex[1];
+  const int pts_i2 = ParentTempStartIndex[2];
+  const int psc0 = pts_i0 / r0;
+  const int psc1 = pts_i1 / r1;
+  const int psc2 = pts_i2 / r2;
+  const int cdim0 = (ParentTempEndIndex[0] - pts_i0 + 1) / r0;
+  const int cdim1 = (ParentTempEndIndex[1] - pts_i1 + 1) / r1;
+  const int cdim2 = (ParentTempEndIndex[2] - pts_i2 + 1) / r2;
+  const std::size_t pd0_s = static_cast<std::size_t>(ParentDim[0]);
+  const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(ParentDim[1]);
+  const std::size_t ptsz_s = static_cast<std::size_t>(ParentTempSize);
+  const std::size_t gd0_s = static_cast<std::size_t>(gd0);
+  const std::size_t gplane = gd0_s * static_cast<std::size_t>(gd1);
+  const Real tiny_val = static_cast<Real>(tiny_number);
+  const Real eps_denom = static_cast<Real>(1.0e-35);
+
+  const bool par_fields = (inner_nt > 1 && nbf > 1 && cdim0 * cdim1 * cdim2 >= 256);
+  int failed_field = -1;
+
+#ifdef _OPENMP
+#pragma omp parallel for if (par_fields) num_threads(inner_nt) schedule(dynamic, 1)
+#endif
+  for (int f = 0; f < nbf; ++f) {
+    const field_type ft = static_cast<field_type>(TargetFieldTypes[f]);
+    if (ft == RaySegments && FieldTypeNoInterpolate(ft) == TRUE) {
+      continue;
+    }
+    Real *dst_f = child->GetBoundaryTargetFieldHost(target, f);
+    if (dst_f == nullptr) {
+      continue;
+    }
+
+    const Real *pnew_f = (direct_recv_buf != nullptr)
+                             ? (direct_recv_buf + static_cast<std::size_t>(f) * ptsz_s)
+                             : parent->GetBoundaryTargetFieldHost(target, f);
+    const Real *pold_f =
+        (direct_recv_buf != nullptr)
+            ? ((same_time || recv_is_preblended)
+                   ? pnew_f
+                   : (direct_recv_buf + static_cast<std::size_t>(nbf + f) * ptsz_s))
+            : (same_time ? pnew_f : parent->GetBoundaryTargetOldFieldHost(target, f));
+    if (accel_mode && pold_f == nullptr) {
+      pold_f = pnew_f;
+    }
+
+    if (ft == DebugField || pnew_f == nullptr || pold_f == nullptr) {
+      for (int kk = 0; kk < gd2; ++kk) {
+        const bool k_in = (kk >= gs2 && kk <= ge2);
+        for (int jj = 0; jj < gd1; ++jj) {
+          const bool kj_in = k_in && (jj >= gs1 && jj <= ge1);
+          const std::size_t row =
+              static_cast<std::size_t>(kk) * gplane + static_cast<std::size_t>(jj) * gd0_s;
+          if (!kj_in) {
+            std::fill_n(dst_f + row, gd0_s, Real(0.0));
+          } else {
+            std::fill_n(dst_f + row, static_cast<std::size_t>(gs0), Real(0.0));
+            std::fill_n(dst_f + row + static_cast<std::size_t>(ge0 + 1),
+                        static_cast<std::size_t>(gd0 - ge0 - 1), Real(0.0));
+          }
+        }
+      }
+      continue;
+    }
+
+    std::uint8_t method = kMethodNGP;
+    if (FieldTypeNoInterpolate(ft) != TRUE) {
+      interpolation_type lm = InterpolationMethod;
+      if (HydroMethod == Zeus_Hydro) {
+        lm = (SecondOrderBFlag[f] == 0) ? SecondOrderA : SecondOrderC;
+      }
+      if (lm == SecondOrderA || (lm == SecondOrderB && SecondOrderBFlag[f] == 2)) {
+        method = kMethodSecondOrderA;
+      } else if (lm == SecondOrderC) {
+        method = kMethodCIC;
+      } else {
+        method = kMethodNGP;
+      }
+    }
+
+    std::int32_t loc_err = 0;
+    const std::uint8_t pflag = static_cast<std::uint8_t>(SecondOrderBFlag[f]);
+    if (pold_f == pnew_f) {
+      const InterpField3DLoader load_p{pnew_f, pd0_s, pplane_s};
+      prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
+                                  ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1, pts_i2,
+                                  cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2, tiny_val,
+                                  eps_denom, loc_err);
+    } else {
+      const InterpTemporalParentLoader load_p{pold_f, pnew_f, coef1, coef2, pd0_s, pplane_s};
+      prolong_shell_field_host_3d(load_p, dst_f, method, pflag, gd0, gd1, gd2, gs0, gs1, gs2, ge0,
+                                  ge1, ge2, ps0, ps1, ps2, psc0, psc1, psc2, pts_i0, pts_i1, pts_i2,
+                                  cdim0, cdim1, cdim2, r0, r1, r2, off0, off1, off2, tiny_val,
+                                  eps_denom, loc_err);
+    }
+    if (loc_err != 0) {
+#ifdef _OPENMP
+#pragma omp critical(interp_boundary_host_shell_err)
+#endif
+      {
+        if (failed_field < 0 || f < failed_field) {
+          failed_field = f;
+        }
+      }
+    }
+  }
+
+  if (failed_field >= 0) {
+    ENZO_VFAIL("P{}: NaN/error interpolating field {} in shell-only host prolongation.\n",
+               MyProcessorNumber, failed_field);
+  }
+
+  if (!accel_mode && DualEnergyFormalism) {
+    if (child->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
+      ENZO_FAIL("Error in grid->RestoreEnergyConsistency.\n");
+    }
+  }
+  return SUCCESS;
 }
 
 int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
@@ -1599,6 +1919,33 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
       return ret;
     }
 
+    const bool shell_conservative = (!accel_mode && ConservativeInterpolation != FALSE);
+    if (!shell_conservative && !enzo::target::gpu_active() &&
+        (ParentGrid->ProcessorNumber == MyProcessorNumber || direct_recv_buf != NULL) &&
+        check_subgrid_shell_eligible(GridRank, nbf, target, TargetFieldTypes, SecondOrderBFlag)) {
+      const int ret = run_interp_boundary_host_shell_only(
+          this, ParentGrid, direct_recv_buf, /*recv_is_preblended=*/false, target, ParentStartIndex,
+          ParentTempStartIndex, ParentTempEndIndex, ParentDim, Refinement, Offset, ParentTempSize,
+          nbf, TargetFieldTypes, SecondOrderBFlag, coef1, coef2, (Time == ParentGrid->Time),
+          enzo_omp::inner_threads());
+      if (ret == FAIL) {
+        return FAIL;
+      }
+#ifdef TRANSFER
+      if (!accel_mode) {
+        if (ParentGrid->ReturnRTFieldsDirty() || ParentGrid->RadiationPresent() ||
+            MyProcessorNumber != ParentGrid->ProcessorNumber) {
+          this->MarkRTFieldsDirty();
+        }
+        if (ParentGrid->ReturnKdissH2IDirty() || MyProcessorNumber != ParentGrid->ProcessorNumber) {
+          this->MarkKdissH2IDirty();
+        }
+      }
+#endif
+      this->DebugCheck("InterpolateBoundaryFromParent (after)");
+      return SUCCESS;
+    }
+
     if (enzo::target::gpu_active()) {
       if (!accel_mode) {
         if (direct_recv_buf == NULL && ParentGrid->ProcessorNumber == MyProcessorNumber) {
@@ -2175,3 +2522,438 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
 
   return SUCCESS;
 }
+
+namespace enzo::amr {
+
+bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry *Grids[],
+                                                [[maybe_unused]] int NumberOfGrids,
+                                                [[maybe_unused]] int level,
+                                                [[maybe_unused]] BoundaryFieldTarget target) {
+#if defined(BITWISE_IDENTICALITY) || defined(FORCE_MSG_PROGRESS)
+  return false;
+#else
+  if (NumberOfGrids <= 0 || enzo::target::gpu_active()) {
+    return false;
+  }
+  const bool accel_mode = is_accel_target(target);
+  if (!accel_mode && (enzo::hydro::is_mhd_ct(HydroMethod) || ConservativeInterpolation != FALSE)) {
+    return false;
+  }
+
+  grid *probe_g = nullptr;
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    if (Grids[g1] != nullptr && Grids[g1]->GridData != nullptr &&
+        Grids[g1]->ParentGrid != nullptr && Grids[g1]->ParentGrid->GridData != nullptr) {
+      probe_g = Grids[g1]->GridData;
+      break;
+    }
+  }
+  if (probe_g == nullptr || probe_g->GetGridRank() != 3) {
+    return false;
+  }
+  const int probe_nbf = probe_g->GetBoundaryTargetNumFields(target);
+  if (probe_g->ReturnNumberOfBaryonFields() <= 0 || probe_nbf <= 0) {
+    return false;
+  }
+  int probe_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int probe_s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  for (int f = 0; f < probe_nbf; ++f) {
+    probe_ft[f] = probe_g->GetBoundaryTargetFieldType(target, f);
+    if (InterpolationMethod == SecondOrderB) {
+      probe_s2b[f] = 2;
+    } else if (HydroMethod == Zeus_Hydro) {
+      probe_s2b[f] = zeus_stagger_shift_flag(static_cast<field_type>(probe_ft[f]));
+    }
+  }
+  if (!check_subgrid_shell_eligible(3, probe_nbf, target, probe_ft, probe_s2b)) {
+    return false;
+  }
+
+  struct RemoteParentItem {
+    grid *child = nullptr;
+    grid *parent = nullptr;
+    int peer_proc = 0;
+    int nbf = 0;
+    int ParentStartIndex[MAX_DIMENSION] = {0, 0, 0};
+    int ParentTempStartIndex[MAX_DIMENSION] = {0, 0, 0};
+    int ParentTempEndIndex[MAX_DIMENSION] = {0, 0, 0};
+    int ParentTempDim[MAX_DIMENSION] = {1, 1, 1};
+    int ParentDim[MAX_DIMENSION] = {1, 1, 1};
+    int Refinement[MAX_DIMENSION] = {1, 1, 1};
+    int Offset[MAX_DIMENSION] = {0, 0, 0};
+    int ParentTempSize = 1;
+    Real coef1 = Real(0.0);
+    Real coef2 = Real(1.0);
+    bool same_time = true;
+    std::size_t buf_offset = 0;
+    std::size_t total_elems = 0;
+  };
+
+  auto compute_item_geom = [&](grid *child, grid *parent, int peer_proc,
+                               RemoteParentItem &item) -> bool {
+    const int nbf = child->GetBoundaryTargetNumFields(target);
+    if (child->ReturnNumberOfBaryonFields() <= 0 || nbf <= 0) {
+      return false;
+    }
+    item.child = child;
+    item.parent = parent;
+    item.peer_proc = peer_proc;
+    item.nbf = nbf;
+    parent->ComputeRefinementFactors(child, item.Refinement);
+    item.same_time = (child->ReturnTime() == parent->ReturnTime());
+    if (!item.same_time) {
+      if (parent->ReturnTime() <= parent->ReturnOldTime()) {
+        ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
+      }
+      item.coef1 = enzo::max(
+          (parent->ReturnTime() - child->ReturnTime()) /
+              (parent->ReturnTime() - parent->ReturnOldTime()),
+          Real(0.0));
+      item.coef2 = Real(1.0) - item.coef1;
+    } else {
+      item.coef1 = Real(0.0);
+      item.coef2 = Real(1.0);
+    }
+
+    int ptsz = 1;
+    for (int dim = 0; dim < 3; ++dim) {
+      int sidx = enzo::nint((child->GetCellLeftEdge(dim, 0) - parent->GetCellLeftEdge(dim, 0)) /
+                            child->GetCellWidth(dim, 0));
+      int eidx = enzo::nint((child->GetCellLeftEdge(dim, child->GetGridDimension(dim) - 1) +
+                             child->GetCellWidth(dim, child->GetGridDimension(dim) - 1) -
+                             parent->GetCellLeftEdge(dim, 0)) /
+                            child->GetCellWidth(dim, 0)) -
+                 1;
+      const int rf = item.Refinement[dim];
+      item.Offset[dim] = sidx - (sidx / rf) * rf;
+      sidx = (sidx / rf) * rf;
+      eidx = (eidx / rf + 1) * rf - 1;
+      const int n_coarse = (eidx - sidx + 1) / rf;
+      item.ParentStartIndex[dim] = sidx / rf - 1;
+      item.ParentTempDim[dim] = n_coarse + 2;
+      item.ParentDim[dim] = parent->GetGridDimension(dim);
+      item.ParentTempStartIndex[dim] = rf;
+      item.ParentTempEndIndex[dim] = rf * (n_coarse + 1) - 1;
+      if (item.ParentStartIndex[dim] < 0 ||
+          item.ParentStartIndex[dim] + item.ParentTempDim[dim] > parent->GetGridDimension(dim)) {
+        ENZO_VFAIL(
+            "Parent grid not big enough for interpolation!  ParentStartIndex[{}] = {}  "
+            "ParentTempDim = {}ParentGrid->GridDimension = {}\n",
+            dim, item.ParentStartIndex[dim], item.ParentTempDim[dim],
+            parent->GetGridDimension(dim));
+      }
+      ptsz *= item.ParentTempDim[dim];
+    }
+    item.ParentTempSize = ptsz;
+    item.total_elems = static_cast<std::size_t>(nbf) * static_cast<std::size_t>(ptsz);
+    return item.total_elems > 0;
+  };
+
+  std::vector<int> local_grids;
+  local_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  double tot_loc_w = 0.0;
+
+  const int nranks = std::max(1, NumberOfProcessors);
+  std::vector<std::vector<RemoteParentItem>> send_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<std::vector<RemoteParentItem>> recv_by_peer(static_cast<std::size_t>(nranks));
+  std::vector<int> send_peers;
+  std::vector<int> recv_peers;
+
+  for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+    grid *child = Grids[g1]->GridData;
+    grid *parent = Grids[g1]->ParentGrid->GridData;
+    const int child_proc = child->ReturnProcessorNumber();
+    const int parent_proc = parent->ReturnProcessorNumber();
+    if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
+      local_grids.push_back(g1);
+      tot_loc_w += static_cast<double>(child->GetActiveSize());
+    } else if (parent_proc == MyProcessorNumber && child_proc != MyProcessorNumber) {
+      RemoteParentItem item{};
+      if (compute_item_geom(child, parent, child_proc, item)) {
+        auto &vec = send_by_peer[static_cast<std::size_t>(child_proc)];
+        if (vec.empty()) {
+          send_peers.push_back(child_proc);
+        }
+        vec.push_back(item);
+      }
+    } else if (child_proc == MyProcessorNumber && parent_proc != MyProcessorNumber) {
+      RemoteParentItem item{};
+      if (compute_item_geom(child, parent, parent_proc, item)) {
+        auto &vec = recv_by_peer[static_cast<std::size_t>(parent_proc)];
+        if (vec.empty()) {
+          recv_peers.push_back(parent_proc);
+        }
+        vec.push_back(item);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  std::sort(send_peers.begin(), send_peers.end());
+  std::sort(recv_peers.begin(), recv_peers.end());
+
+  struct PeerSpan {
+    int peer = 0;
+    std::size_t offset = 0;
+    std::size_t count = 0;
+  };
+  std::vector<PeerSpan> send_spans;
+  std::vector<RemoteParentItem> flat_sends;
+  std::size_t total_send_elems = 0;
+  send_spans.reserve(send_peers.size());
+  for (int p : send_peers) {
+    const std::size_t p_off = total_send_elems;
+    for (RemoteParentItem &it : send_by_peer[static_cast<std::size_t>(p)]) {
+      it.buf_offset = total_send_elems;
+      total_send_elems += it.total_elems;
+      flat_sends.push_back(it);
+    }
+    send_spans.push_back({p, p_off, total_send_elems - p_off});
+  }
+
+  std::vector<PeerSpan> recv_spans;
+  std::vector<RemoteParentItem> flat_recvs;
+  std::size_t total_recv_elems = 0;
+  recv_spans.reserve(recv_peers.size());
+  for (int p : recv_peers) {
+    const std::size_t p_off = total_recv_elems;
+    for (RemoteParentItem &it : recv_by_peer[static_cast<std::size_t>(p)]) {
+      it.buf_offset = total_recv_elems;
+      total_recv_elems += it.total_elems;
+      flat_recvs.push_back(it);
+    }
+    recv_spans.push_back({p, p_off, total_recv_elems - p_off});
+  }
+
+  static std::vector<Real> s_parent_send_buf;
+  static std::vector<Real> s_parent_recv_buf;
+  if (s_parent_send_buf.size() < total_send_elems) {
+    s_parent_send_buf.resize(total_send_elems);
+  }
+  if (s_parent_recv_buf.size() < total_recv_elems) {
+    s_parent_recv_buf.resize(total_recv_elems);
+  }
+
+  const int n_sends = static_cast<int>(flat_sends.size());
+  if (n_sends > 0) {
+    Real *const send_base = s_parent_send_buf.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (n_sends > 1) schedule(dynamic, 1)
+#endif
+    for (int idx = 0; idx < n_sends; ++idx) {
+      const RemoteParentItem &it = flat_sends[static_cast<std::size_t>(idx)];
+      grid *parent = it.parent;
+      const int nbf = it.nbf;
+      const int ptd0 = it.ParentTempDim[0];
+      const int ptd1 = it.ParentTempDim[1];
+      const int ptd2 = it.ParentTempDim[2];
+      const std::size_t pd0_s = static_cast<std::size_t>(it.ParentDim[0]);
+      const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(it.ParentDim[1]);
+      const int ps0 = it.ParentStartIndex[0];
+      const int ps1 = it.ParentStartIndex[1];
+      const int ps2 = it.ParentStartIndex[2];
+      const std::size_t ptsz_s = static_cast<std::size_t>(it.ParentTempSize);
+      const std::size_t ptd0_s = static_cast<std::size_t>(ptd0);
+      const Real c1 = it.coef1;
+      const Real c2 = it.coef2;
+      Real *dst_base = send_base + it.buf_offset;
+
+      for (int f = 0; f < nbf; ++f) {
+        Real *dst_f = dst_base + static_cast<std::size_t>(f) * ptsz_s;
+        const Real *pnew = parent->GetBoundaryTargetFieldHost(target, f);
+        const Real *pold = it.same_time ? pnew : parent->GetBoundaryTargetOldFieldHost(target, f);
+        if (accel_mode && pold == nullptr) {
+          pold = pnew;
+        }
+        if (pnew == nullptr || pold == nullptr) {
+          std::fill_n(dst_f, ptsz_s, Real(0.0));
+          continue;
+        }
+        std::size_t out_off = 0;
+        if (pold == pnew) {
+          for (int k = 0; k < ptd2; ++k) {
+            const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
+            for (int j = 0; j < ptd1; ++j) {
+              const std::size_t row = kbase + static_cast<std::size_t>(ps1 + j) * pd0_s +
+                                      static_cast<std::size_t>(ps0);
+              std::memcpy(dst_f + out_off, pnew + row, ptd0_s * sizeof(Real));
+              out_off += ptd0_s;
+            }
+          }
+        } else {
+          for (int k = 0; k < ptd2; ++k) {
+            const std::size_t kbase = static_cast<std::size_t>(ps2 + k) * pplane_s;
+            for (int j = 0; j < ptd1; ++j) {
+              const std::size_t row = kbase + static_cast<std::size_t>(ps1 + j) * pd0_s +
+                                      static_cast<std::size_t>(ps0);
+              const Real *__restrict__ r_old = pold + row;
+              const Real *__restrict__ r_new = pnew + row;
+              Real *__restrict__ r_dst = dst_f + out_off;
+              for (int i = 0; i < ptd0; ++i) {
+                r_dst[i] = c1 * r_old[i] + c2 * r_new[i];
+              }
+              out_off += ptd0_s;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  std::vector<MPI_Request> reqs;
+  reqs.reserve(send_spans.size() + recv_spans.size());
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  constexpr int kTag = MPI_SENDREGION_TAG;
+
+  for (const PeerSpan &rs : recv_spans) {
+    std::size_t rem = rs.count;
+    std::size_t off = rs.offset;
+    while (rem > 0) {
+      const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Irecv(s_parent_recv_buf.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kTag,
+                MPI_COMM_WORLD, &req);
+      reqs.push_back(req);
+      off += chunk;
+      rem -= chunk;
+    }
+  }
+  for (const PeerSpan &ss : send_spans) {
+    std::size_t rem = ss.count;
+    std::size_t off = ss.offset;
+    while (rem > 0) {
+      const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Isend(s_parent_send_buf.data() + off, enzo::mpi_count(chunk), mpi_real, ss.peer, kTag,
+                MPI_COMM_WORLD, &req);
+      reqs.push_back(req);
+      off += chunk;
+      rem -= chunk;
+    }
+  }
+#endif  // USE_MPI
+
+  const int nlocal = static_cast<int>(local_grids.size());
+  if (nlocal > 0) {
+    if (nlocal > 1) {
+      std::sort(local_grids.begin(), local_grids.end(), [&](int a, int b) {
+        return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
+      });
+    }
+    const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
+    std::vector<int> heavy_sbc;
+    std::vector<int> light_sbc;
+    heavy_sbc.reserve(static_cast<std::size_t>(nlocal));
+    light_sbc.reserve(static_cast<std::size_t>(nlocal));
+    const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_loc_w * 0.45) : 1.0e30;
+    for (int idx = 0; idx < nlocal; ++idx) {
+      const int g1 = local_grids[static_cast<std::size_t>(idx)];
+      const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
+      if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
+        heavy_sbc.push_back(g1);
+      } else {
+        light_sbc.push_back(g1);
+      }
+    }
+    if (!heavy_sbc.empty()) {
+      enzo_omp::ScopedNestedGuard heavy_guard(1, sbc_max_t);
+      for (int g1 : heavy_sbc) {
+        if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                               target) == FAIL) {
+          ENZO_FAIL("Error in local heavy InterpolateBoundaryFromParent.");
+        }
+      }
+    }
+    const int nlight = static_cast<int>(light_sbc.size());
+    if (nlight == 1) {
+      enzo_omp::ScopedNestedGuard single_guard(1, sbc_max_t);
+      const int g1 = light_sbc[0];
+      if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                             target) == FAIL) {
+        ENZO_FAIL("Error in local single InterpolateBoundaryFromParent.");
+      }
+    } else if (nlight > 1) {
+      const int sbc_outer = (nlight < sbc_max_t) ? nlight : sbc_max_t;
+      enzo_omp::ScopedNestedGuard light_guard(sbc_outer, 1);
+      enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
+#endif
+      for (int idx = 0; idx < nlight; ++idx) {
+        const int g1 = light_sbc[static_cast<std::size_t>(idx)];
+        exc_guard.run([&]() -> int {
+          return Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                                    target);
+        });
+      }
+      if (exc_guard.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in local parallel InterpolateBoundaryFromParent.");
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (!reqs.empty()) {
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
+  }
+
+  const int n_recvs = static_cast<int>(flat_recvs.size());
+  if (n_recvs > 0) {
+    if (accel_mode) {
+      for (int idx = 0; idx < n_recvs; ++idx) {
+        grid *child = flat_recvs[static_cast<std::size_t>(idx)].child;
+        if (child->GetAccelerationFieldHost(0) == nullptr) {
+          child->AllocateAccelSlab(child->GetGridSize(), true);
+        }
+      }
+    }
+    const Real *const recv_base = s_parent_recv_buf.data();
+    const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
+    const int r_outer = (n_recvs < sbc_max_t) ? n_recvs : sbc_max_t;
+    const int r_inner = (n_recvs == 1 && sbc_max_t > 1) ? sbc_max_t : 1;
+    enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (r_outer > 1) num_threads(r_outer) schedule(dynamic, 1)
+#endif
+    for (int idx = 0; idx < n_recvs; ++idx) {
+      const RemoteParentItem &it = flat_recvs[static_cast<std::size_t>(idx)];
+      exc_guard.run([&]() -> int {
+        int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        int s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+        for (int f = 0; f < it.nbf; ++f) {
+          ft[f] = it.child->GetBoundaryTargetFieldType(target, f);
+          if (InterpolationMethod == SecondOrderB) {
+            s2b[f] = 2;
+          } else if (HydroMethod == Zeus_Hydro) {
+            s2b[f] = zeus_stagger_shift_flag(static_cast<field_type>(ft[f]));
+          }
+        }
+        const int zero_ps[MAX_DIMENSION] = {0, 0, 0};
+        const int ret = run_interp_boundary_host_shell_only(
+            it.child, it.parent, recv_base + it.buf_offset, /*recv_is_preblended=*/true, target,
+            zero_ps, it.ParentTempStartIndex, it.ParentTempEndIndex, it.ParentTempDim,
+            it.Refinement, it.Offset, it.ParentTempSize, it.nbf, ft, s2b, Real(0.0), Real(1.0),
+            /*same_time=*/true, r_inner);
+        if (ret == FAIL) {
+          return FAIL;
+        }
+#ifdef TRANSFER
+        if (!accel_mode) {
+          it.child->MarkRTFieldsDirty();
+          it.child->MarkKdissH2IDirty();
+        }
+#endif
+        return SUCCESS;
+      });
+    }
+    if (exc_guard.check_or_rethrow() == FAIL) {
+      ENZO_FAIL("Error in parallel remote InterpolateBoundaryFromParent.");
+    }
+  }
+#endif  // USE_MPI
+
+  return true;
+#endif
+}
+
+}  // namespace enzo::amr
