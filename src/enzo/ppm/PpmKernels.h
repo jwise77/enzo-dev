@@ -163,6 +163,7 @@ struct PpmGridDesc {
   int color_offset = 0;
   int subgrid_offset[MAX_DIMENSION] = {0, 0, 0};
   int subgrid_count[MAX_DIMENSION] = {0, 0, 0};
+  int uniform_dx[MAX_DIMENSION] = {0, 0, 0};
   enzo::eos::FieldIndexBundle fb{};
   enzo::eos::EOSParams eos_p{};
   Real dt = Real(0.0);
@@ -176,6 +177,20 @@ inline constexpr int kPpmRiemannHLLC = 2;
 
 inline Real fortran_sign(Real mag, Real s) noexcept {
   return (s >= Real(0.0)) ? enzo::abs(mag) : -enzo::abs(mag);
+}
+
+inline PpmInterpCoeff ppm_uniform_interp_coeff(Real dx, Real dt) noexcept {
+  PpmInterpCoeff c{};
+  c.c1 = Real(0.5);
+  c.c2 = Real(0.5);
+  c.c3 = Real(0.5);
+  c.c4 = Real(0.5);
+  c.c5 = Real(1.0) / Real(6.0);
+  c.c6 = -Real(1.0) / Real(6.0);
+  const Real inv_2dx = Real(0.5) / dx;
+  c.dx2i = inv_2dx;
+  c.dxdt2 = dt * inv_2dx;
+  return c;
 }
 
 inline PpmInterpCoeff ppm_compute_interp_coeff(Real dx_m2, Real dx_m1, Real dx_0, Real dx_p1,
