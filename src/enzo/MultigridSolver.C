@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && defined(__clang__) && defined(__unix__)
 #include <dlfcn.h>
@@ -1408,6 +1409,11 @@ int MultigridSolverPersistentDevice(
   std::vector<PotShellTile> h_shell_tiles;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
+    std::unordered_map<const Real *, int> sol_to_patch;
+    sol_to_patch.reserve(static_cast<std::size_t>(num_patches) * 2u);
+    for (int p = 0; p < num_patches; ++p) {
+      sol_to_patch[h_descs[static_cast<std::size_t>(p)].sol[0]] = p;
+    }
     h_shell_tiles.reserve(static_cast<std::size_t>(num_pot_dests) * 4u);
     for (int d = 0; d < num_pot_dests; ++d) {
       const int nsh = h_pot_dests[d].n_shell;
@@ -1415,25 +1421,24 @@ int MultigridSolverPersistentDevice(
         for (int sh0 = 0; sh0 < nsh; sh0 += kShellTile) {
           h_shell_tiles.push_back({d, sh0});
         }
-        const Real *dst_ptr = h_pot_dests[d].d_dst;
-        for (int p = 0; p < num_patches; ++p) {
-          if (h_descs[static_cast<std::size_t>(p)].sol[0] == dst_ptr) {
-            h_descs[static_cast<std::size_t>(p)].has_shell_overlap = 1;
-            break;
-          }
+        auto it = sol_to_patch.find(h_pot_dests[d].d_dst);
+        if (it != sol_to_patch.end()) {
+          h_descs[static_cast<std::size_t>(it->second)].has_shell_overlap = 1;
         }
       }
     }
   }
 
   /* Hybrid Light + Heavy dispatch for L1-cached, zero-spin-barrier pure-SPMD GPU multigrid:
-     - Light patches (size[0] <= kHeavyCellThreshold || fine_bottom == 0): 1 team per patch,
+     - Light patches (size[0] <= heavy_cell_threshold || fine_bottom == 0): 1 team per patch,
        full SM L1 cache, zero cross-SM barriers, independent per-patch early convergence.
-     - Heavy patches (size[0] > kHeavyCellThreshold && fine_bottom > 0): compact 256-thread
+     - Heavy patches (size[0] > heavy_cell_threshold && fine_bottom > 0): compact 256-thread
        tiled all-SM fine depths + 1-team-per-patch coarse sub-V-cycle + GPU-side convergence
        check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
-       stalling 79 SMs on a single SM! */
-  constexpr int kHeavyCellThreshold = 32768;
+       stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
+       heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
+  const int heavy_cell_threshold =
+      (num_patches >= 80) ? 262144 : ((num_patches >= 24) ? 131072 : 32768);
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;
@@ -1443,7 +1448,7 @@ int MultigridSolverPersistentDevice(
   int max_heavy_fine_bottom = 0;
   for (int p = 0; p < num_patches; ++p) {
     MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(p)];
-    if (pd.size[0] > kHeavyCellThreshold && pd.fine_bottom > 0) {
+    if (pd.size[0] > heavy_cell_threshold && pd.fine_bottom > 0) {
       h_heavy_patches.push_back(static_cast<int>(p));
       if (pd.fine_bottom > max_heavy_fine_bottom) {
         max_heavy_fine_bottom = pd.fine_bottom;
