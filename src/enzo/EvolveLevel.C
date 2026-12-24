@@ -313,6 +313,10 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device && evict_mode == 0) {
     return;
   }
+  const std::uint32_t mask = discard_device
+                                 ? (enzo::target::kOldBaryons | enzo::target::kOldAccel |
+                                    enzo::target::kGravMass)
+                                 : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
   std::size_t resident_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -320,6 +324,9 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
       const auto &ds = g->GetDeviceState();
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldBaryons);
       resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kOldAccel);
+      if (discard_device) {
+        resident_bytes += ds.device_bytes(enzo::target::FieldGroupIndex::kGravMass);
+      }
     }
   }
   if (resident_bytes == 0) {
@@ -328,14 +335,23 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device) {
     static bool s_pressure_evict_active = false;
     std::size_t free_bytes = 0, total_bytes = 0;
-    const bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    bool probe_state = s_pressure_evict_active;
+    if (vram_ok &&
+        enzo::device_pool::should_pressure_evict_old_fields(
+            evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
+            env_low_water_mb, &probe_state) &&
+        enzo::device_pool::stats().dev_cached_bytes >= (64ull * 1024ull * 1024ull)) {
+      // Reclaim idle cached device slabs before deciding to D2H-evict live parent fields.
+      enzo::device_pool::trim_device_free_caches();
+      vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    }
     if (!enzo::device_pool::should_pressure_evict_old_fields(
             evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
             env_low_water_mb, &s_pressure_evict_active)) {
       return;
     }
   }
-  const std::uint32_t mask = enzo::target::kOldBaryons | enzo::target::kOldAccel;
   std::size_t freed_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -346,8 +362,8 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (freed_bytes > 0) {
     if (!discard_device) {
       enzo::device_pool::record_pressure_eviction(freed_bytes);
+      enzo::device_pool::trim_device_free_caches();
     }
-    enzo::device_pool::trim_free_caches();
   }
 }
 

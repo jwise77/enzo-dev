@@ -269,6 +269,7 @@ class ScopedStagingBuffer {
   std::size_t capacity_ = 0;
 };
 
+void trim_device_free_caches() noexcept;
 void trim_free_caches() noexcept;
 void shutdown() noexcept;
 

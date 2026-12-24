@@ -362,9 +362,9 @@ std::size_t vram_headroom_bytes() noexcept {
         return static_cast<std::size_t>(mb) * 1024ull * 1024ull;
       }
     }
-    // Keep 4 GiB physical HBM headroom (capped at 25% of total VRAM) so CUDA UVM
-    // page migration and libomptarget runtime buffers never starve or livelock.
-    return 4096ull * 1024ull * 1024ull;
+    // Keep 1.5 GiB physical HBM headroom (capped at 25% of total VRAM) so CUDA driver
+    // and libomptarget runtime buffers never starve while maximizing native VRAM residency.
+    return 1536ull * 1024ull * 1024ull;
   }();
   return bytes;
 }
@@ -1729,11 +1729,8 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
   const std::size_t max_reuse = bin + (bin >> 1);  // <= 1.5x best-fit reuse
 #if defined(__unix__)
   const bool want_managed = force_managed_device_slabs();
-  const bool prefer_managed_fast =
-      want_managed || cuda_pin_runtime().vram_pressure_active.load(std::memory_order_relaxed);
 #else
   const bool want_managed = false;
-  const bool prefer_managed_fast = false;
 #endif
   DevicePoolState &pool = device_pool_state();
 
@@ -1803,14 +1800,13 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
                         pool.native_cached_bytes, kDevArenaMaxSlabBytes, false);
   };
 
-  // Prefer native VRAM bins when cached; under pressure check managed bins/arenas
-  // before issuing cuMemGetInfo_v2().
+  // Always prefer native VRAM bins when cached; only fall back to managed slabs
+  // if explicitly requested or if native VRAM headroom check below fails.
   if (!want_managed) {
     if (void *np = try_pop_native()) {
       return np;
     }
-  }
-  if (prefer_managed_fast) {
+  } else {
     if (void *mp = try_pop_managed()) {
       return mp;
     }
@@ -1882,6 +1878,10 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
     {
       std::lock_guard<std::mutex> lock(pool.native_mtx);
       pool.release_native_locked(/*release_arenas=*/false);
+    }
+    {
+      std::lock_guard<std::mutex> lock(pool.managed_mtx);
+      pool.release_managed_locked(/*release_arenas=*/false, /*free_managed_cuda=*/true);
     }
     if (!has_vram_headroom(bin)) {
       spill_to_managed = true;
@@ -2527,12 +2527,7 @@ void ScopedStagingBuffer::download_slice(std::size_t offset, std::size_t bytes, 
   memcpy_d2h_impl(host_ + offset, device_ + offset, bytes, level, group, /*try_pin=*/false);
 }
 
-void trim_free_caches() noexcept {
-  {
-    HostPoolState &hp = host_pool();
-    std::lock_guard<std::mutex> lock(hp.mtx);
-    hp.release_all_locked(/*unregister_cuda=*/true);
-  }
+void trim_device_free_caches() noexcept {
   DevicePoolState &dp = device_pool_state();
   {
     std::lock_guard<std::mutex> lock(dp.native_mtx);
@@ -2547,6 +2542,15 @@ void trim_free_caches() noexcept {
   cuda_pin_runtime().invalidate_vram_cache();
   cuda_pin_runtime().vram_pressure_active.store(false, std::memory_order_relaxed);
 #endif
+}
+
+void trim_free_caches() noexcept {
+  {
+    HostPoolState &hp = host_pool();
+    std::lock_guard<std::mutex> lock(hp.mtx);
+    hp.release_all_locked(/*unregister_cuda=*/true);
+  }
+  trim_device_free_caches();
 }
 
 void shutdown() noexcept {
