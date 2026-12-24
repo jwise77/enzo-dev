@@ -37,7 +37,7 @@ namespace {
 // Active-cell subgrid floors/ceilings tuned separately for CPU (L2/L3 cache +
 // OpenMP/MPI balance + tight AMR fill on deep subcycled levels) vs GPU offload
 // (SM occupancy, ghost-cell VRAM, fewer launches).
-inline constexpr std::int64_t kCpuMinSubgridSize = 2048;   // ~12.7^3 (fewer ghost-padded L6+ patches)
+inline constexpr std::int64_t kCpuMinSubgridSize = 1024;   // ~10^3 (tight deep AMR)
 inline constexpr std::int64_t kCpuMaxSubgridSize = 16384;  // ~25^3 (L2-friendly, fewer grids)
 inline constexpr int kCpuMinSubgridEdge = 4;
 
