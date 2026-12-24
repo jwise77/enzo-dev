@@ -86,13 +86,16 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
                   ? tiny_number
                   : 0.0;
       if (value == Real(0.0)) {
-        if (defer_host_zero && n < 64 && IsSlabOwnedBaryonPtr(BaryonField[n])) {
+        const bool is_appended_rt =
+            (old_num_fields > 0) && (FieldTypeIsRadiation(TypesToAdd[i]) == TRUE);
+        if (is_appended_rt && defer_host_zero && n < 64 && IsSlabOwnedBaryonPtr(BaryonField[n])) {
           const std::uint64_t bit = std::uint64_t(1) << n;
           ZeroBaryonFieldMask_ |= bit;
           ZeroBaryonFieldHostPendingMask_ |= bit;
         } else {
           std::memset(BaryonField[n], 0, static_cast<std::size_t>(size) * sizeof(Real));
-          if (n < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[n]) &&
+          if (is_appended_rt && n < 64 && BaryonSlab_ != NULL &&
+              IsSlabOwnedBaryonPtr(BaryonField[n]) &&
               !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
             ZeroBaryonFieldMask_ |= (std::uint64_t(1) << n);
           }
@@ -108,13 +111,13 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
   NumberOfBaryonFields += NumberOfFields;
 
 #ifdef TRANSFER
-  /* Freshly appended zero RT fields do not need a redundant host-side
+  /* Freshly appended zero RT fields on existing grids do not need a redundant host-side
      memset pass in InitializeRadiativeTransferFields before first ray walk. */
-  if (!had_any_ray_rt_field && added_kph_hi) {
+  if (old_num_fields > 0 && !had_any_ray_rt_field && added_kph_hi) {
     RTFieldsDirty = FALSE;
     HasRadiation = FALSE;
   }
-  if (added_kdiss_h2i) {
+  if (old_num_fields > 0 && added_kdiss_h2i) {
     kdissH2IDirty = FALSE;
     kdissH2IActiveNonZero = FALSE;
     kdissH2ICacheGen = 0;

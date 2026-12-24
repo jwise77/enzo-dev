@@ -137,34 +137,6 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     return SUCCESS;
   }
 
-  // Small-level fast path: skip allocating/zeroing/scanning the 64^3 CSR chaining mesh
-  // (~3 MiB) when NumberOfGrids <= 64; FindSiblings checks OutsideGrids directly in O(N^2).
-  if (NumberOfGrids <= 64) {
-    delete[] Mesh->ChainOffsets;
-    delete[] Mesh->ChainGrids;
-    delete[] Mesh->OutsideGrids;
-    Mesh->ChainOffsets = NULL;
-    Mesh->ChainGrids = NULL;
-    int non_null = 0;
-    for (int g = 0; g < NumberOfGrids; ++g) {
-      if (Grids[g] != NULL) {
-        if (Grids[g]->ReturnGravitatingMassFieldCellSize() == FLOAT_UNDEFINED) {
-          Grids[g]->InitializeGravitatingMassField(RefineBy);
-        }
-        ++non_null;
-      }
-    }
-    Mesh->OutsideCount = non_null;
-    Mesh->OutsideGrids = (non_null > 0) ? new grid *[static_cast<std::size_t>(non_null)] : NULL;
-    int pos = 0;
-    for (int g = NumberOfGrids - 1; g >= 0; --g) {
-      if (Grids[g] != NULL) {
-        Mesh->OutsideGrids[pos++] = Grids[g];
-      }
-    }
-    return SUCCESS;
-  }
-
   struct GridBoxBounds {
     int istart[3] = {0, 0, 0};
     int iend[3] = {0, 0, 0};

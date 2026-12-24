@@ -1676,8 +1676,8 @@ class RankParticleRebinAccess {
 
     // Tally subgrid_local_particle_counts (pre_rebuild_level <= min_level + 1 leaf particles) and
     // subgrid_local_cic_particle_counts (pre_rebuild_level > min_level + 1 deep-halo transit
-    // particles) for LevelArray[min_level + 1] (only consumed by LoadBalancing == 5 pre-LB).
-    if (state.num_subgrids > 0 && LoadBalancing == 5) {
+    // particles) for LevelArray[min_level + 1].
+    if (state.num_subgrids > 0) {
       const int sg_beg = state.level_grid_begin[state.min_level + 1];
       const int sg_end = sg_beg + state.num_subgrids;
       const int target_sub_lvl = state.min_level + 1;

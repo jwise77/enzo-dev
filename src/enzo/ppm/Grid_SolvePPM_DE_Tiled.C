@@ -2002,8 +2002,10 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
   /* Precompute exact active-subbox tile offsets for every sweep step so GPU kernels
      never launch wasted threads on ghost cells and prune dead transverse ghost planes
-     along already-completed sweep axes (bit-exact on all active cells and subgrid fluxes). */
-  const bool can_prune_transverse = (base_sp.ppm_diffusion == 0);
+     along already-completed sweep axes (bit-exact on all active cells and subgrid fluxes;
+     disabled for single-grid SolvePPM_DE_SingleSource calls where callers may invoke
+     consecutive cycles without refreshing ghost boundaries). */
+  const bool can_prune_transverse = (base_sp.ppm_diffusion == 0 && ng > 1);
   bool all_unif_dir_arr[MAX_DIMENSION] = {true, true, true};
   for (int d = 0; d < max_rank; ++d) {
     for (int g = 0; g < ng; ++g) {

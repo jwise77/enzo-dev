@@ -230,23 +230,21 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
     size *= static_cast<std::size_t>(GridDimension[dim]);
   const std::size_t nbytes = size * sizeof(Real);
 
-  /* On discrete GPU builds, grids not yet uploaded to device can defer zeroing
-     slab-owned RT fields: RequireOnDevice zeroes them on GPU via cuMemsetD8
-     (skipping both host memset and PCIe H2D of zeros), while RequireOnHost /
-     PrepareHostBaryonFieldWrite materializes zeros on demand if host reads them. */
-  const bool defer_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-                          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-                          BaryonSlab_ != NULL;
+  /* Always zero host buffer immediately so direct AccessBaryonField() callers observe zeros,
+     while tagging slab-owned RT fields in ZeroBaryonFieldMask_ so discrete-GPU RequireOnDevice
+     still skips PCIe H2D of zero fields and zeroes them via cuMemsetD8Async. */
+  const bool tag_dev_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+                            !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+                            BaryonSlab_ != NULL;
   auto zero_rt_field = [&](int fidx) noexcept {
     if (fidx < 0 || BaryonField[fidx] == NULL) {
       return;
     }
-    if (defer_zero && fidx < 64 && IsSlabOwnedBaryonPtr(BaryonField[fidx])) {
+    memset(BaryonField[fidx], 0, nbytes);
+    if (tag_dev_zero && fidx < 64 && IsSlabOwnedBaryonPtr(BaryonField[fidx])) {
       const std::uint64_t bit = std::uint64_t(1) << fidx;
       ZeroBaryonFieldMask_ |= bit;
-      ZeroBaryonFieldHostPendingMask_ |= bit;
-    } else {
-      memset(BaryonField[fidx], 0, nbytes);
+      ZeroBaryonFieldHostPendingMask_ &= ~bit;
     }
   };
 
