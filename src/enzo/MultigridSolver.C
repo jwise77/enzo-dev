@@ -3139,9 +3139,12 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     int k;
     int j;
   };
-  std::vector<BatchLine> fine_int_lines;
-  std::vector<BatchLine> fine_all_lines;
-  std::vector<BatchLine> coarse_int_lines;
+  static std::vector<BatchLine> fine_int_lines;
+  static std::vector<BatchLine> fine_all_lines;
+  static std::vector<BatchLine> coarse_int_lines;
+  fine_int_lines.clear();
+  fine_all_lines.clear();
+  coarse_int_lines.clear();
   std::size_t n_fi = 0, n_fa = 0, n_ci = 0;
   for (int b = 0; b < num_patches; b++) {
     n_fi += static_cast<std::size_t>(Dims[b][2][0] - 2) * (Dims[b][1][0] - 2);
@@ -3194,7 +3197,10 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     double mean[kMaxBatch];
   };
   const int max_batch_tacc = (batch_t > 0) ? batch_t : 1;
-  std::vector<BatchAccum> tacc_buf(static_cast<std::size_t>(max_batch_tacc), BatchAccum{{}, {}});
+  static std::vector<BatchAccum> tacc_buf;
+  if (static_cast<int>(tacc_buf.size()) < max_batch_tacc) {
+    tacc_buf.resize(static_cast<std::size_t>(max_batch_tacc));
+  }
   BatchAccum *tacc = tacc_buf.data();
 
 #ifdef _OPENMP
