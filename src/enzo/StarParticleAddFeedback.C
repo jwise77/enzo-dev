@@ -187,7 +187,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     std::vector<Real> dyn_time(ns, static_cast<Real>(0));
     std::vector<std::uint8_t> done(ns, 0U);
 
-    for (int pass = 0; pass < 8; ++pass) {
+    // Progressive radial shell batch sizes (4, 8, 16, 16, ...) cover >= 128 cells across up to
+    // 10 passes with bit-exact shell boundaries while avoiding 64x wasted outer-shell volume scans
+    // when spheres converge within the first 1..4 cells!
+    for (int pass = 0; pass < 10; ++pass) {
+      const int pass_max_bins =
+          (pass == 0) ? 4 : ((pass == 1) ? 8 : enzo::particles::kMaxRadialBins);
       std::vector<enzo::particles::RadialShellRequest> reqs;
       std::vector<std::size_t> req_owner;
       for (std::size_t si = 0; si < ns; ++si) {
@@ -199,7 +204,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
         // Pre-filter maximum contained shell bin using zero-MPI LBVH SphereContained!
         int max_contained_bins = 0;
-        for (int b = 1; b <= enzo::particles::kMaxRadialBins; ++b) {
+        for (int b = 1; b <= pass_max_bins; ++b) {
           const Real r_try = st.radius + static_cast<Real>(b) * cell_width_lvl;
           if (!aabb.sphere_contained(level, p, r_try)) {
             break;
@@ -220,6 +225,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         q.min_level = level;
         q.max_level = max_pop;
         q.num_bins = max_contained_bins;
+        q.need_inv_r2 = false;
         q.bin_edges[0] = (pass == 0) ? static_cast<Real>(0) : st.radius;
         for (int b = 1; b <= max_contained_bins; ++b) {
           q.bin_edges[b] = st.radius + static_cast<Real>(b) * cell_width_lvl;
@@ -296,7 +302,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         }
 
         if (!satisfied) {
-          if (q.num_bins < enzo::particles::kMaxRadialBins) {
+          if (q.num_bins < pass_max_bins) {
             // Next radial bin already failed SphereContained!
             st.sphere_contained = false;
             done[si] = 1U;

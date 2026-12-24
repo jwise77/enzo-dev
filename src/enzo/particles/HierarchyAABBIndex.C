@@ -353,6 +353,7 @@ void HierarchyAABBIndex::rebuild_level(int level, LevelHierarchyEntry *head) {
     }
     leaf.morton_key = morton3d_from_centroid(centroid, domain_left_, domain_width_, grank);
     leaf.grid_ptr = g;
+    leaf.lhe_ptr = cur;
     tree.leaves.push_back(leaf);
   }
 

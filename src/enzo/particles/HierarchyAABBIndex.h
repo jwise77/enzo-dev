@@ -46,6 +46,7 @@ struct HierarchyGridLeafPOD {
   int local_grid_idx;  // >= 0 if owner_proc == MyProcessorNumber, else -1
   std::uint32_t morton_key;
   grid *grid_ptr;
+  LevelHierarchyEntry *lhe_ptr;
 };
 
 struct FlatBVHNodePOD {

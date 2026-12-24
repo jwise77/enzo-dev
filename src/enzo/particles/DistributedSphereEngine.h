@@ -54,6 +54,7 @@ struct RadialShellRequest {
   int max_level = MAX_DEPTH_OF_HIERARCHY - 1;
   int num_bins = 0;  // 1 .. kMaxRadialBins; bin b covers [bin_edges[b], bin_edges[b+1])
   Real bin_edges[kMaxRadialBins + 1] = {};
+  bool need_inv_r2 = true;  // set false when caller does not read inv_r2_sum[]
 };
 
 struct RadialShellHistogram {
