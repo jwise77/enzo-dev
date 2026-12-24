@@ -1230,6 +1230,23 @@ int grid::SolvePPM_DE_SingleSource(int CycleNumber, int NumberOfSubgrids, fluxes
                                  &MinimumSupportEnergyCoefficient);
 }
 
+namespace {
+
+int solve_ppm_de_batch_chunk(grid *const *Grids, int NumberOfGrids, int CycleNumber,
+                             const int *NumberOfSubgridsPerGrid,
+                             fluxes *const *const *SubgridFluxesPerGrid,
+                             const std::int64_t *const *GridGlobalStartPerGrid,
+                             const Real *const *const *CellWidthTempPerGrid,
+                             const int *GravityOnPerGrid, const int *NumberOfColoursPerGrid,
+                             const int *const *ColnumPerGrid, const Real *MinSupportCoeffPerGrid) {
+  return grid::SolvePPM_DE_Batch(Grids, NumberOfGrids, CycleNumber, NumberOfSubgridsPerGrid,
+                                 SubgridFluxesPerGrid, GridGlobalStartPerGrid, CellWidthTempPerGrid,
+                                 GravityOnPerGrid, NumberOfColoursPerGrid, ColnumPerGrid,
+                                 MinSupportCoeffPerGrid);
+}
+
+}  // namespace
+
 int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumber,
                             const int *NumberOfSubgridsPerGrid,
                             fluxes *const *const *SubgridFluxesPerGrid,
@@ -1243,6 +1260,95 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
   }
 
   const bool use_gpu = enzo::target::gpu_active();
+  if (use_gpu && NumberOfGrids > 1) {
+    // Bound transient GPU PPM workspace (d_ws + d_col_ws) so large AMR levels never spill
+    // into CUDA managed-memory fallback or trigger VRAM pressure evictions, while keeping
+    // color_chunk == max_ncolors so fused color post-update kernels stay active.
+    constexpr std::size_t kMaxWsBytes = std::size_t(512) * 1024u * 1024u;
+    constexpr std::size_t kMaxColBytes = std::size_t(512) * 1024u * 1024u;
+    std::size_t ws_budget = kMaxWsBytes;
+    std::size_t col_budget = kMaxColBytes;
+    std::size_t free_vram = 0;
+    std::size_t total_vram = 0;
+    if (enzo::device_pool::query_vram_info(&free_vram, &total_vram) && free_vram > 0) {
+      const std::size_t half_avail = free_vram / 4u;
+      if (half_avail < ws_budget) {
+        ws_budget = enzo::max<std::size_t>(std::size_t(128) * 1024u * 1024u, half_avail);
+        col_budget = ws_budget;
+      }
+    }
+    const std::size_t ws_cell_cap =
+        enzo::max<std::size_t>(1, ws_budget / (kWsTotalFields * sizeof(Real)));
+
+    int max_cols_all = 0;
+    std::size_t all_cells = 0;
+    for (int gidx = 0; gidx < NumberOfGrids; ++gidx) {
+      grid *g = Grids[gidx];
+      if (g == nullptr || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields <= 0) {
+        continue;
+      }
+      std::size_t gc = 1;
+      for (int d = 0; d < g->GridRank; ++d) {
+        gc *= static_cast<std::size_t>(g->GridDimension[d]);
+      }
+      all_cells += gc;
+      const int nc = (NumberOfColoursPerGrid != nullptr) ? NumberOfColoursPerGrid[gidx] : 0;
+      if (nc > max_cols_all) {
+        max_cols_all = nc;
+      }
+    }
+    std::size_t chunk_cell_cap = ws_cell_cap;
+    if (max_cols_all > 4) {
+      const std::size_t col_cell_cap = enzo::max<std::size_t>(
+          1, col_budget / (std::size_t(3) * static_cast<std::size_t>(max_cols_all) * sizeof(Real)));
+      chunk_cell_cap = enzo::min<std::size_t>(chunk_cell_cap, col_cell_cap);
+    }
+
+    if (all_cells > chunk_cell_cap) {
+      int start = 0;
+      while (start < NumberOfGrids) {
+        std::size_t chunk_cells = 0;
+        int end = start;
+        while (end < NumberOfGrids) {
+          grid *g = Grids[end];
+          std::size_t gc = 0;
+          if (g != nullptr && g->ProcessorNumber == MyProcessorNumber &&
+              g->NumberOfBaryonFields > 0) {
+            gc = 1;
+            for (int d = 0; d < g->GridRank; ++d) {
+              gc *= static_cast<std::size_t>(g->GridDimension[d]);
+            }
+          }
+          if (end > start && chunk_cells + gc > chunk_cell_cap) {
+            break;
+          }
+          chunk_cells += gc;
+          ++end;
+        }
+        const int n_chunk = end - start;
+        if (start == 0 && n_chunk == NumberOfGrids) {
+          break;
+        }
+        if (solve_ppm_de_batch_chunk(
+                Grids + start, n_chunk, CycleNumber,
+                (NumberOfSubgridsPerGrid != nullptr) ? (NumberOfSubgridsPerGrid + start) : nullptr,
+                (SubgridFluxesPerGrid != nullptr) ? (SubgridFluxesPerGrid + start) : nullptr,
+                (GridGlobalStartPerGrid != nullptr) ? (GridGlobalStartPerGrid + start) : nullptr,
+                (CellWidthTempPerGrid != nullptr) ? (CellWidthTempPerGrid + start) : nullptr,
+                (GravityOnPerGrid != nullptr) ? (GravityOnPerGrid + start) : nullptr,
+                (NumberOfColoursPerGrid != nullptr) ? (NumberOfColoursPerGrid + start) : nullptr,
+                (ColnumPerGrid != nullptr) ? (ColnumPerGrid + start) : nullptr,
+                (MinSupportCoeffPerGrid != nullptr) ? (MinSupportCoeffPerGrid + start) : nullptr) ==
+            FAIL) {
+          return FAIL;
+        }
+        start = end;
+      }
+      if (start >= NumberOfGrids) {
+        return SUCCESS;
+      }
+    }
+  }
   int batch_ppm_diff = 0;
   int batch_ppm_flat = 0;
   int batch_ppm_steep = 0;
