@@ -1227,19 +1227,37 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
 #ifdef _OPENMP
     const int nt_max = enzo_omp::in_parallel() ? 1 : enzo_omp::max_threads();
+    const int pres_work_t =
+        static_cast<int>(total_cells / static_cast<std::size_t>(32768));
+    const int pres_nt = enzo::max(1, enzo::min(nt_max, pres_work_t));
 #endif
 
-    /* Compute initial pressure once (read-only across all sweeps) */
+    /* Compute initial pressure once (read-only across all sweeps) without per-cell bsearch */
+    if (ng == 1) {
+      const PpmGridDesc &gd = h_descs[0];
+      const std::size_t gcells = h_cell_offsets[1] - h_cell_offsets[0];
 #ifdef _OPENMP
-#pragma omp parallel for if (nt_max > 1 && total_cells >= 4096) num_threads(nt_max) schedule(static)
+#pragma omp parallel for if (pres_nt > 1 && gcells >= 32768) num_threads(pres_nt) schedule(static)
 #endif
-    for (std::size_t idx = 0; idx < total_cells; ++idx) {
-      const int g = find_grid_index(h_cell_offsets.data(), ng, idx);
-      const PpmGridDesc &gd = h_descs[g];
-      const std::size_t cell = idx - gd.cell_offset;
-      pres_all[idx] =
-          ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
-                                    base_sp.problem_type, base_sp.self_gravity);
+      for (std::size_t cell = 0; cell < gcells; ++cell) {
+        pres_all[cell] =
+            ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
+                                      base_sp.problem_type, base_sp.self_gravity);
+      }
+    } else {
+#ifdef _OPENMP
+#pragma omp parallel for if (pres_nt > 1 && ng >= 2) num_threads(pres_nt) schedule(dynamic, 1)
+#endif
+      for (int g = 0; g < ng; ++g) {
+        const PpmGridDesc &gd = h_descs[g];
+        Real *const dst = pres_all + gd.cell_offset;
+        const std::size_t gcells = h_cell_offsets[g + 1] - h_cell_offsets[g];
+        for (std::size_t cell = 0; cell < gcells; ++cell) {
+          dst[cell] =
+              ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
+                                        base_sp.problem_type, base_sp.self_gravity);
+        }
+      }
     }
 
     struct CpuSliceTask {
@@ -1302,7 +1320,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       /* Precompute race-free 3D diffcoef snapshot before any pencil writes v/w (GPU Pass 1) */
       if (base_sp.ppm_diffusion != 0) {
 #ifdef _OPENMP
-#pragma omp parallel if (nt_max > 1 && ntasks >= 4) num_threads(nt_max)
+      const int sweep_work_t = static_cast<int>(ntasks / static_cast<std::size_t>(4));
+      const int sweep_nt = enzo::max(1, enzo::min(nt_max, sweep_work_t));
+#pragma omp parallel if (sweep_nt > 1 && ntasks >= 8) num_threads(sweep_nt)
 #endif
         {
 #ifdef _OPENMP
@@ -1418,7 +1438,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       }
 
 #ifdef _OPENMP
-#pragma omp parallel if (nt_max > 1 && ntasks >= 4) num_threads(nt_max)
+      const int sweep_work_t = static_cast<int>(ntasks / static_cast<std::size_t>(4));
+      const int sweep_nt = enzo::max(1, enzo::min(nt_max, sweep_work_t));
+#pragma omp parallel if (sweep_nt > 1 && ntasks >= 8) num_threads(sweep_nt)
 #endif
       {
 #ifdef _OPENMP

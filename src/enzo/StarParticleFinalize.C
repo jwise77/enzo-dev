@@ -289,7 +289,10 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   if (table.discover_and_sync_local(LevelArray, level) == FAIL) {
     ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
   }
-  if (NextParticleID != prev_next_id || G_TotalNumberOfStars > 0) {
+  /* Refresh global star count/min-lifetime only when particles were born or deleted
+     during this level's step; StarParticleInitialize already synchronized them at step start. */
+  if (NextParticleID != prev_next_id || NumberOfStarParticles != prev_nsp ||
+      NumberOfOtherParticles != prev_nop) {
     enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false);
   }
 
@@ -384,13 +387,9 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     }
   }
 
-  int any_changed_globally = local_changed ? 1 : 0;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(MPI_IN_PLACE, &any_changed_globally, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
-#endif
-  if (any_changed_globally != 0) {
+  /* DistributedSourceLET::ensure_built already performs a global MPI_MIN cache-hit check
+     on StarCacheEpoch(), so invalidating locally avoids a redundant MPI_Allreduce barrier. */
+  if (local_changed) {
     enzo::stars::InvalidateStarCache();
   }
 

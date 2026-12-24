@@ -1179,10 +1179,32 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
   Real global_min_life = local_min_life;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&local_count, &global_count, 1, enzo::mpi_type<std::int64_t>(), MPI_SUM,
+    struct StarCountMinLifePair {
+      std::int64_t count;
+      double min_life;
+    };
+    static MPI_Op op_count_min = MPI_OP_NULL;
+    if (op_count_min == MPI_OP_NULL) {
+      MPI_Op_create(
+          [](void *invec, void *inoutvec, int *len, MPI_Datatype *) {
+            const auto *in = static_cast<const StarCountMinLifePair *>(invec);
+            auto *io = static_cast<StarCountMinLifePair *>(inoutvec);
+            for (int i = 0; i < *len; ++i) {
+              io[i].count += in[i].count;
+              if (in[i].min_life < io[i].min_life) {
+                io[i].min_life = in[i].min_life;
+              }
+            }
+          },
+          /*commute=*/1, &op_count_min);
+    }
+    StarCountMinLifePair loc_pair{local_count, static_cast<double>(local_min_life)};
+    StarCountMinLifePair glb_pair = loc_pair;
+    MPI_Allreduce(&loc_pair, &glb_pair, 1,
+                  enzo::mpi::contiguous_type<StarCountMinLifePair>(), op_count_min,
                   MPI_COMM_WORLD);
-    MPI_Allreduce(&local_min_life, &global_min_life, 1, enzo::mpi_type<Real>(), MPI_MIN,
-                  MPI_COMM_WORLD);
+    global_count = glb_pair.count;
+    global_min_life = static_cast<Real>(glb_pair.min_life);
   }
 #endif
   G_TotalNumberOfStars = static_cast<int>(global_count);

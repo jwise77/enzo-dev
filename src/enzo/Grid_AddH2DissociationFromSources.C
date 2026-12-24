@@ -623,6 +623,10 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const bool per_arr[3] = {p0, p1, p2};
 
   std::vector<LWStarDesc> csr_stars;
+  if (any_luminous_sources) {
+    csr_stars.reserve(static_cast<std::size_t>(NumberOfGrids) * 16u);
+  }
+  std::vector<enzo::rt::LETSourceProxyPOD> g_let;
   const std::uint64_t current_gen =
       !any_luminous_sources ? 0u : (use_gpu_tree_csr ? 0u : let.generation());
 
@@ -689,9 +693,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
         collect_lw_tree_for_grid(SourceClusteringTree, gleft, gright, dw_arr, per_arr, tree_angle,
                                  csr_stars, tree_lw_factor);
       } else {
-        std::vector<enzo::rt::LETSourceProxyPOD> g_let;
+        g_let.clear();
         let.collect_for_grid(g, g_let);
-        csr_stars.reserve(csr_stars.size() + g_let.size());
         for (const auto &prx : g_let) {
           csr_stars.push_back(LWStarDesc{prx.px, prx.py, prx.pz, prx.kdr2_lw});
         }

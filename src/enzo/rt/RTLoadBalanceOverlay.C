@@ -1362,7 +1362,10 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
         sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(act) * sizeof(enzo::Real) +
         static_cast<std::size_t>(std::max(0, n_emit)) * sizeof(CoalescedEmitter) +
         static_cast<std::size_t>(std::max(0, n_pkg)) * sizeof(PhotonBuffer);
-    buf.reserve(buf.size() + est_bytes);
+    const std::size_t need = buf.size() + est_bytes;
+    if (need > buf.capacity()) {
+      buf.reserve(std::max(need, buf.capacity() * 2u));
+    }
     append_array_bytes(buf, sm_flat.data(), sm_flat.size());
 
     // Interior `nx * ny * nz` cells of wire-transferred input fields

@@ -2377,7 +2377,10 @@ class RankParticleRebinAccess {
         const int cnt = g->ReturnNumberOfParticles();
         if (cnt > 0 && new_p >= 0 && new_p < NumberOfProcessors) {
           auto &vec = peer_sends[new_p];
-          vec.reserve(vec.size() + static_cast<std::size_t>(cnt));
+          const std::size_t need = vec.size() + static_cast<std::size_t>(cnt);
+          if (need > vec.capacity()) {
+            vec.reserve(std::max(need, vec.capacity() * 2u));
+          }
           for (int k = 0; k < cnt; ++k) {
             const int slot = b + k;
             ParticleWirePOD w{};

@@ -13,6 +13,7 @@
 #include "mpi.h"
 #endif /* USE_MPI */
 
+#include <algorithm>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,7 +70,10 @@ int CommunicationTransferPhotonsSoA(
           if (recv_buf[i].PausedPhoton == FALSE)
             n_active_recv++;
         }
-        recv_active_out.reserve(recv_active_out.size() + n_active_recv);
+        const std::size_t need = recv_active_out.size() + n_active_recv;
+        if (need > recv_active_out.capacity()) {
+          recv_active_out.reserve(std::max(need, recv_active_out.capacity() * 2u));
+        }
 
         for (std::size_t i = 0; i < count; i++) {
           enzo::mpi::unpack_remote_photon_packet(
