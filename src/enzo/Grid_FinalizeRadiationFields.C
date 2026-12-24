@@ -202,25 +202,25 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     return SUCCESS;
 
   constexpr std::int32_t kTile = 256;
-  const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+  const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
       ng, [&](std::size_t i) { return descs[i].nx * descs[i].ny * descs[i].nz; }, kTile);
 
   enzo::staging::StagingPack pack;
   auto s_descs = pack.reserve(descs);
-  auto s_tiles = pack.reserve(h_tiles);
+  auto s_toffs = pack.reserve(h_toffs);
   auto s_hi_max = pack.reserve<Real>(ng);
   pack.allocate();
   pack.copy_in(s_descs, descs);
-  pack.copy_in(s_tiles, h_tiles);
+  pack.copy_in(s_toffs, h_toffs);
   pack.zero_in(s_hi_max);
   pack.upload();
 
   const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
   auto *d_hi_max = pack.device_ptr(s_hi_max);
 
-  enzo::batch::for_each_tiled_batch<kTile>(
-      d_tiles, h_tiles.size(), [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+  enzo::batch::for_each_tile_offsets_batch<kTile>(
+      d_toffs, ng, h_toffs.back(), [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
         const RTFinalizeGridDesc &d = d_descs[lo];
         const std::int32_t nxy = d.nx * d.ny;
         const std::int32_t nact = nxy * d.nz;

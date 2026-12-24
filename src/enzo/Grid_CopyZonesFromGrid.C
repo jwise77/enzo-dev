@@ -839,9 +839,13 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
     return SUCCESS;
   }
 
-  std::vector<CopyZoneBoxDesc> h_boxes;
-  std::vector<enzo::batch::BatchTile> h_tiles;
+  static thread_local std::vector<CopyZoneBoxDesc> h_boxes;
+  static thread_local std::vector<std::int32_t> h_toffs;
+  h_boxes.clear();
+  h_toffs.clear();
   h_boxes.reserve(static_cast<std::size_t>(count));
+  h_toffs.reserve(static_cast<std::size_t>(count) + 1);
+  h_toffs.push_back(0);
 
   {
     enzo::device_pool::ScopedBatchH2D batch_h2d;
@@ -938,31 +942,29 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
     if (bd.total <= 0)
       continue;
 
-    const int bi = static_cast<int>(h_boxes.size());
     h_boxes.push_back(bd);
-    enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
-                                    static_cast<std::int32_t>(bd.box));
+    enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(bd.box), 256);
     }
     batch_h2d.flush();
   }
 
-  if (h_tiles.empty()) {
+  if (h_boxes.empty() || h_toffs.back() <= 0) {
     return SUCCESS;
   }
 
   enzo::staging::StagingPack pack;
   const auto s_boxes = pack.reserve<CopyZoneBoxDesc>(h_boxes);
-  const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
+  const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
   pack.allocate();
   pack.copy_in(s_boxes, h_boxes);
-  pack.copy_in(s_tiles, h_tiles);
+  pack.copy_in(s_toffs, h_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_boxes = pack.device_ptr(s_boxes);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_tiled_batch<256>(
-      d_tiles, h_tiles.size(), [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, h_boxes.size(), h_toffs.back(), [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
         const CopyZoneBoxDesc bd = d_boxes[box_idx];
         const int cell_idx = static_cast<int>(cell_idx_i32);
         if (cell_idx >= bd.box)

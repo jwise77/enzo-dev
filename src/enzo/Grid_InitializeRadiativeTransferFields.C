@@ -41,29 +41,30 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (jobs.empty())
     return;
   constexpr std::int32_t kTile = 256;
-  const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+  const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
       jobs.size(), [&](std::size_t i) { return jobs[i].size; }, kTile);
-  if (h_tiles.empty())
+  if (h_toffs.back() <= 0)
     return;
 
   enzo::staging::StagingPack pack;
   auto s_jobs = pack.reserve(jobs);
-  auto s_tiles = pack.reserve(h_tiles);
+  auto s_toffs = pack.reserve(h_toffs);
   pack.allocate();
   pack.copy_in(s_jobs, jobs);
-  pack.copy_in(s_tiles, h_tiles);
+  pack.copy_in(s_toffs, h_toffs);
   pack.upload();
 
   const auto *d_jobs = pack.device_ptr(s_jobs);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_tiled_batch<kTile>(d_tiles, h_tiles.size(),
-                                           [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
-                                             const RTZeroFieldJob job = d_jobs[job_idx];
-                                             if (c < job.size) {
-                                               job.d_ptr[c] = Real(0.0);
-                                             }
-                                           });
+  enzo::batch::for_each_tile_offsets_batch<kTile>(
+      d_toffs, jobs.size(), h_toffs.back(),
+      [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
+        const RTZeroFieldJob job = d_jobs[job_idx];
+        if (c < job.size) {
+          job.d_ptr[c] = Real(0.0);
+        }
+      });
 }
 
 }  // namespace

@@ -56,6 +56,94 @@ inline std::vector<BatchTile> build_batch_tiles(std::size_t num_items, CountFn &
   return tiles;
 }
 
+inline void append_tile_offset(std::vector<std::int32_t> &tile_offs, std::int64_t elem_count,
+                               std::int64_t tile_size = 256) {
+  if (tile_offs.empty()) {
+    tile_offs.push_back(0);
+  }
+  const std::int32_t prev = tile_offs.back();
+  const std::int32_t nt =
+      (elem_count > 0) ? static_cast<std::int32_t>((elem_count + tile_size - 1) / tile_size) : 0;
+  tile_offs.push_back(prev + nt);
+}
+
+template <typename CountFn>
+inline std::vector<std::int32_t> build_tile_offsets(std::size_t num_items, CountFn &&count_fn,
+                                                    std::int64_t tile_size = 256) {
+  std::vector<std::int32_t> offs;
+  offs.reserve(num_items + 1);
+  offs.push_back(0);
+  for (std::size_t i = 0; i < num_items; ++i) {
+    append_tile_offset(offs, static_cast<std::int64_t>(count_fn(i)), tile_size);
+  }
+  return offs;
+}
+
+// Compact prefix-offset tiled dispatch: replaces O(N_cells/kTile) BatchTile arrays (16 B/tile)
+// with an O(N_items) int32_t tile-offset array (4 B/item — ~250x smaller CPU & H2D footprint!).
+// Every warp executes the same `tile_id`, so the O(log N_items) binary search is 100% uniform.
+template <std::int32_t kTile = 256, std::int64_t kTileStride = kTile, typename KernelT>
+inline void for_each_tile_offsets_batch(const std::int32_t *d_tile_offs, std::size_t num_items,
+                                        std::int32_t total_tiles, KernelT kernel) {
+  static_assert(kTile > 0 && kTileStride > 0, "Tile size and stride must be positive");
+  static_assert(std::is_trivially_copyable_v<KernelT>,
+                "Offloadable tiled batch kernels must be TriviallyCopyable");
+  if (num_items == 0 || total_tiles <= 0 || d_tile_offs == nullptr) {
+    return;
+  }
+  const std::size_t nthr = static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(kTile);
+  const std::int32_t n_descs = static_cast<std::int32_t>(num_items);
+  const std::int32_t *toffs = d_tile_offs;
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+    const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
+#pragma omp target teams distribute parallel for thread_limit(kTile) device(dev) \
+    is_device_ptr(toffs) firstprivate(fn, nthr, n_descs)
+    for (std::size_t wi = 0; wi < nthr; ++wi) {
+      const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
+      const std::int32_t tid = static_cast<std::int32_t>(
+          wi - static_cast<std::size_t>(bid) * static_cast<std::size_t>(kTile));
+      std::int32_t lo = 0;
+      std::int32_t hi = n_descs;
+      while (lo + 1 < hi) {
+        const std::int32_t mid = lo + ((hi - lo) >> 1);
+        if (toffs[mid] <= bid) {
+          lo = mid;
+        } else {
+          hi = mid;
+        }
+      }
+      const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[lo]) * kTileStride;
+      fn.get()(lo, static_cast<std::int32_t>(elem_start + tid));
+    }
+    return;
+  }
+#endif
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+  for (std::size_t wi = 0; wi < nthr; ++wi) {
+    const std::int32_t bid = static_cast<std::int32_t>(wi / static_cast<std::size_t>(kTile));
+    const std::int32_t tid = static_cast<std::int32_t>(
+        wi - static_cast<std::size_t>(bid) * static_cast<std::size_t>(kTile));
+    std::int32_t lo = 0;
+    std::int32_t hi = n_descs;
+    while (lo + 1 < hi) {
+      const std::int32_t mid = lo + ((hi - lo) >> 1);
+      if (toffs[mid] <= bid) {
+        lo = mid;
+      } else {
+        hi = mid;
+      }
+    }
+    const std::int64_t elem_start = static_cast<std::int64_t>(bid - toffs[lo]) * kTileStride;
+    kernel(lo, static_cast<std::int32_t>(elem_start + tid));
+  }
+}
+
 // Flat tiled dispatch: maps each thread `wi` in `[0, num_tiles * kTile)` to
 // `(tile.item_idx, tile.elem_start + tid)`. Captures in `kernel` must be POD
 // structs / raw device pointers (passed firstprivate to offload regions).

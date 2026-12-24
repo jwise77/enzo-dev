@@ -391,8 +391,12 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
 
   std::vector<FlagGridDesc> h_grids(static_cast<std::size_t>(nloc));
   std::vector<std::uint32_t> h_pmff_bits;
-  std::vector<enzo::batch::BatchTile> h_tiles1;
-  std::vector<enzo::batch::BatchTile> h_tiles2;
+  std::vector<std::int32_t> h_toffs1;
+  std::vector<std::int32_t> h_toffs2;
+  h_toffs1.reserve(static_cast<std::size_t>(nloc) + 1);
+  h_toffs2.reserve(static_cast<std::size_t>(nloc) + 1);
+  h_toffs1.push_back(0);
+  h_toffs2.push_back(0);
 
   std::size_t total_raw_bytes = 0;
   std::size_t total_act_bytes = 0;
@@ -541,34 +545,35 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     if (!k1_all_zero) {
       gd.raw_off = total_raw_bytes;
       total_raw_bytes += static_cast<std::size_t>(gd.gsize);
-      enzo::batch::append_batch_tiles(h_tiles1, static_cast<std::int32_t>(gi),
-                                      static_cast<std::int32_t>(gd.gsize));
+      enzo::batch::append_tile_offset(h_toffs1, static_cast<std::int64_t>(gd.gsize), 256);
+    } else {
+      enzo::batch::append_tile_offset(h_toffs1, 0, 256);
     }
 
     if (!k1_all_zero || gd.n_static > 0) {
       gd.act_off = total_act_bytes;
       total_act_bytes += static_cast<std::size_t>(gd.nact);
-      enzo::batch::append_batch_tiles(h_tiles2, static_cast<std::int32_t>(gi),
-                                      static_cast<std::int32_t>(gd.nact));
+      enzo::batch::append_tile_offset(h_toffs2, static_cast<std::int64_t>(gd.nact), 256);
+    } else {
+      enzo::batch::append_tile_offset(h_toffs2, 0, 256);
     }
   }
 
-  if (h_tiles2.empty()) {
+  if (h_toffs2.back() <= 0) {
     return true;
   }
 
   enzo::staging::StagingPack h2d_pack;
   const auto s_grids = h2d_pack.reserve(h_grids);
   const auto s_bits = h2d_pack.reserve<std::uint32_t>(h_pmff_bits.empty() ? 1 : h_pmff_bits.size());
-  const auto s_t1 =
-      h2d_pack.reserve<enzo::batch::BatchTile>(h_tiles1.empty() ? 1 : h_tiles1.size());
-  const auto s_t2 = h2d_pack.reserve(h_tiles2);
+  const auto s_t1 = h2d_pack.reserve(h_toffs1);
+  const auto s_t2 = h2d_pack.reserve(h_toffs2);
   const auto s_counts = h2d_pack.reserve<int>(static_cast<std::size_t>(nloc));
   h2d_pack.allocate();
   h2d_pack.copy_in(s_grids, h_grids);
   h2d_pack.copy_in(s_bits, h_pmff_bits);
-  h2d_pack.copy_in(s_t1, h_tiles1);
-  h2d_pack.copy_in(s_t2, h_tiles2);
+  h2d_pack.copy_in(s_t1, h_toffs1);
+  h2d_pack.copy_in(s_t2, h_toffs2);
   h2d_pack.zero_in(s_counts);
   h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
@@ -587,7 +592,7 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   auto *d_act = scratch_pack.device_ptr(s_act);
 
   /* Kernel 1: Evaluate Methods 2, 4, 6, 8 into compact 1-byte d_raw (0 B Baryons D2H!). */
-  if (!h_tiles1.empty()) {
+  if (h_toffs1.back() > 0) {
     const Real gamma_m1 = static_cast<Real>(Gamma - 1.0);
     const Real gamma_inv = Real(1.0) / gamma_m1;
     const Real mu_val = static_cast<Real>(Mu);
@@ -601,8 +606,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     const int do_m4_or = run_m4_or ? 1 : 0;
     const int do_m4_and = run_m4_and ? 1 : 0;
 
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t1, h_tiles1.size(), [=](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t1, static_cast<std::size_t>(nloc), h_toffs1.back(),
+        [=](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
           const FlagGridDesc gd = d_grids[grid_idx];
           const int idx = static_cast<int>(idx_i32);
           if (idx >= gd.gsize) {
@@ -713,8 +719,9 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
     const FLOAT rr_r1 = RefineRegionRightEdge[1];
     const FLOAT rr_r2 = RefineRegionRightEdge[2];
 
-    enzo::batch::for_each_tiled_batch<256>(
-        d_t2, h_tiles2.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_t2, static_cast<std::size_t>(nloc), h_toffs2.back(),
+        [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
           const FlagGridDesc gd = d_grids[grid_idx];
           const int aidx = static_cast<int>(aidx_i32);
           if (aidx >= gd.nact) {

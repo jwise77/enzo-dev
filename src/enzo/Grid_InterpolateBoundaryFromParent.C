@@ -919,33 +919,34 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       }
     }
 
-    const auto h_tiles = enzo::batch::build_batch_tiles(
+    const auto h_toffs = enzo::batch::build_tile_offsets(
         static_cast<std::size_t>(nb), [&](std::size_t s) { return h_subs[s].n_coarse_shell; },
         256);
 
-    if (!h_tiles.empty()) {
+    if (h_toffs.back() > 0) {
       enzo::staging::StagingPack pack;
       const auto s_err = pack.reserve<std::int32_t>(1);
       const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
       const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
-      const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
+      const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
       pack.allocate();
       pack.zero_in(s_err);
       pack.copy_in(s_subs, h_subs);
       pack.copy_in(s_metas, h_metas);
-      pack.copy_in(s_tiles, h_tiles);
+      pack.copy_in(s_toffs, h_toffs);
       pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
       auto *d_err = pack.device_ptr(s_err);
       const auto *d_subs = pack.device_ptr(s_subs);
       const auto *d_metas = pack.device_ptr(s_metas);
-      const auto *d_tiles = pack.device_ptr(s_tiles);
+      const auto *d_toffs = pack.device_ptr(s_toffs);
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
 
       if (all_fast_r2) {
-        enzo::batch::for_each_tiled_batch<256>(
-            d_tiles, h_tiles.size(), [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
+            [=](std::int32_t sub_idx, std::int32_t sh_i32) {
               const InterpSubDesc sd = d_subs[sub_idx];
               const int sh = static_cast<int>(sh_i32);
               if (sh >= sd.n_coarse_shell) {
@@ -1091,8 +1092,9 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
               }
             });
       } else {
-        enzo::batch::for_each_tiled_batch<256>(
-            d_tiles, h_tiles.size(), [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
+            [=](std::int32_t sub_idx, std::int32_t sh_i32) {
               const InterpSubDesc sd = d_subs[sub_idx];
               const int sh = static_cast<int>(sh_i32);
               if (sh >= sd.n_coarse_shell) {
