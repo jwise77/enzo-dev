@@ -198,6 +198,75 @@ class GridDeviceState {
     return d_ptr_[s];
   }
 
+  /* Variant of require_on_device for uniform-stride multi-field slabs where
+     bits set in zero_field_mask identify fields known to be identically 0.0:
+     uploads contiguous non-zero runs via H2D and zeroes contiguous zero runs
+     directly on GPU via zero_device_slab (cuMemsetD8), avoiding PCIe traffic
+     for newly appended zero fields (e.g., restart RT fields). */
+  void *require_on_device_masked(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
+                                 int num_fields, std::size_t field_bytes,
+                                 std::uint64_t zero_field_mask, bool host_has_uninit_zeros,
+                                 int level = 0) {
+    const std::size_t active_bytes = static_cast<std::size_t>(num_fields) * field_bytes;
+    if (active_bytes == 0 || h_slab == nullptr) {
+      return nullptr;
+    }
+    if (zero_field_mask == 0 || !target::gpu_active() || target::unified_memory_compiled() ||
+        mode == target::AccessMode::kWriteOverwrite) {
+      return require_on_device(idx, mode, h_slab, active_bytes, level);
+    }
+
+    std::unique_lock<std::mutex> lock(mtx_);
+    const std::size_t s = slot(idx);
+    if (is_device_valid_locked(s)) {
+      if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
+        lock.unlock();
+        return require_on_device(idx, mode, h_slab, active_bytes, level);
+      }
+      if (mode == target::AccessMode::kReadWrite) {
+        set_state_locked(s, target::Residency::kDeviceValid);
+      }
+      return d_ptr_[s];
+    }
+
+    if (d_ptr_[s] == nullptr || d_bytes_[s] < active_bytes) {
+      void *new_d = device_pool::alloc_device_slab(active_bytes);
+      if (d_ptr_[s] != nullptr) {
+        device_pool::free_device_slab(d_ptr_[s], d_bytes_[s]);
+      }
+      d_ptr_[s] = new_d;
+      d_bytes_[s] = active_bytes;
+    }
+
+    int f = 0;
+    while (f < num_fields) {
+      const bool is_zero = (f < 64) && (((zero_field_mask >> f) & std::uint64_t(1)) != 0);
+      int f_end = f + 1;
+      while (f_end < num_fields) {
+        const bool next_zero =
+            (f_end < 64) && (((zero_field_mask >> f_end) & std::uint64_t(1)) != 0);
+        if (next_zero != is_zero) {
+          break;
+        }
+        ++f_end;
+      }
+      const std::size_t off = static_cast<std::size_t>(f) * field_bytes;
+      const std::size_t len = static_cast<std::size_t>(f_end - f) * field_bytes;
+      if (is_zero) {
+        device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + off, len);
+      } else {
+        device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + off,
+                                static_cast<const char *>(h_slab) + off, len, level, idx);
+      }
+      f = f_end;
+    }
+
+    set_state_locked(s, (mode == target::AccessMode::kReadOnly && !host_has_uninit_zeros)
+                            ? target::Residency::kBothValid
+                            : target::Residency::kDeviceValid);
+    return d_ptr_[s];
+  }
+
   void require_on_host(target::FieldGroupIndex idx, target::AccessMode mode, void *h_slab,
                        std::size_t active_bytes, int level = 0) {
     if (active_bytes == 0 || h_slab == nullptr) {

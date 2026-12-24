@@ -739,7 +739,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
                                       static_cast<std::int32_t>(nact));
     } else {
-      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      g->PrepareHostBaryonFieldWrite(kdissH2INum);
       Real *h_kdiss = g->BaryonField[kdissH2INum];
       if (h_kdiss == nullptr)
         continue;

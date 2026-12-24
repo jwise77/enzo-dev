@@ -1788,11 +1788,22 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   }
 
   std::size_t total_ct = 0;
-  for (int b = 0; b < 12; ++b) {
-    total_ct += h_buckets[b].size();
+  std::size_t max_ct_per_parent = 0;
+  {
+    std::unordered_map<const Real *, std::size_t> parent_counts;
+    parent_counts.reserve(touched_parents.size() * 2u + 8u);
+    for (int b = 0; b < 12; ++b) {
+      total_ct += h_buckets[b].size();
+      for (const UfgCellEntry &ent : h_buckets[b]) {
+        const std::size_t c = ++parent_counts[ent.task.d_slab];
+        if (c > max_ct_per_parent) {
+          max_ct_per_parent = c;
+        }
+      }
+    }
   }
   std::vector<std::vector<UfgCellTask>> h_waves;
-  if (total_ct <= 512u) {
+  if (max_ct_per_parent <= 128u) {
     /* Coalesce the 12 buckets into minimal order-preserving, strictly race-free GPU waves:
        any two tasks touching different parents OR disjoint 3D target cell boxes share a wave,
        while any overlapping tasks execute in strictly increasing wave order matching b = 0..11. */
