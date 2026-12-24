@@ -31,7 +31,7 @@
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]) {
   /* Fill out structure. */
 
-  int dim, i, size = 1;
+  int dim, size = 1;
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
     Mesh->Dimension[dim] = 1;
   }
@@ -60,11 +60,10 @@ int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopG
     size *= Mesh->Dimension[dim];
   }
 
-  /* Generate empty head-of-chain stubs for each point in mesh. */
+  /* Defer legacy linked-list HeadOfChain allocation to grid::FastSiblingLocatorAddGrid()
+     so CSR FastSiblingLocatorAddGrids() avoids allocating/zeroing 2+ MiB per call. */
 
-  Mesh->HeadOfChain = new ChainingMeshLink *[size];
-  for (i = 0; i < size; i++)
-    Mesh->HeadOfChain[i] = NULL;
+  Mesh->HeadOfChain = NULL;
   Mesh->OutsideMesh = NULL;
   Mesh->MeshSize = size;
   Mesh->ChainOffsets = NULL;

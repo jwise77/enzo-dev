@@ -93,6 +93,9 @@ int grid::FastSiblingLocatorAddGrid(ChainingMeshStructure *Mesh) {
      to this grid. */
 
   if (InsideMesh) {
+    if (Mesh->HeadOfChain == NULL && Mesh->MeshSize > 0) {
+      Mesh->HeadOfChain = new ChainingMeshLink *[Mesh->MeshSize]();
+    }
     for (k = istart[2]; k <= iend[2]; k++) {
       k1 = (GridRank > 2) ? k % Mesh->Dimension[2] : k;
       for (j = istart[1]; j <= iend[1]; j++) {
@@ -134,6 +137,34 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     return SUCCESS;
   }
 
+  // Small-level fast path: skip allocating/zeroing/scanning the 64^3 CSR chaining mesh
+  // (~3 MiB) when NumberOfGrids <= 64; FindSiblings checks OutsideGrids directly in O(N^2).
+  if (NumberOfGrids <= 64) {
+    delete[] Mesh->ChainOffsets;
+    delete[] Mesh->ChainGrids;
+    delete[] Mesh->OutsideGrids;
+    Mesh->ChainOffsets = NULL;
+    Mesh->ChainGrids = NULL;
+    int non_null = 0;
+    for (int g = 0; g < NumberOfGrids; ++g) {
+      if (Grids[g] != NULL) {
+        if (Grids[g]->ReturnGravitatingMassFieldCellSize() == FLOAT_UNDEFINED) {
+          Grids[g]->InitializeGravitatingMassField(RefineBy);
+        }
+        ++non_null;
+      }
+    }
+    Mesh->OutsideCount = non_null;
+    Mesh->OutsideGrids = (non_null > 0) ? new grid *[static_cast<std::size_t>(non_null)] : NULL;
+    int pos = 0;
+    for (int g = NumberOfGrids - 1; g >= 0; --g) {
+      if (Grids[g] != NULL) {
+        Mesh->OutsideGrids[pos++] = Grids[g];
+      }
+    }
+    return SUCCESS;
+  }
+
   struct GridBoxBounds {
     int istart[3] = {0, 0, 0};
     int iend[3] = {0, 0, 0};
@@ -142,9 +173,13 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     std::uint8_t outside = 0;
   };
 
-  std::vector<GridBoxBounds> boxes(static_cast<std::size_t>(NumberOfGrids));
-  std::vector<int> cell_counts(static_cast<std::size_t>(msize), 0);
+  static thread_local std::vector<GridBoxBounds> boxes;
+  static thread_local std::vector<int> cell_counts;
+  static thread_local std::vector<int> write_pos;
+  boxes.resize(static_cast<std::size_t>(NumberOfGrids));
+  cell_counts.assign(static_cast<std::size_t>(msize), 0);
   int outside_total = 0;
+  GridBoxBounds *const boxes_ptr = boxes.data();
 
 #ifdef _OPENMP
   const bool par_build = (NumberOfGrids >= 32 && enzo_omp::max_threads() > 1);
@@ -186,7 +221,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
     }
     b.inside = static_cast<std::uint8_t>(inside);
     b.outside = static_cast<std::uint8_t>(outside);
-    boxes[static_cast<std::size_t>(g)] = b;
+    boxes_ptr[g] = b;
   }
 
   for (int g = 0; g < NumberOfGrids; ++g) {
@@ -228,7 +263,7 @@ int FastSiblingLocatorAddGrids(ChainingMeshStructure *Mesh, grid *const *Grids, 
   Mesh->OutsideGrids =
       (outside_total > 0) ? new grid *[static_cast<std::size_t>(outside_total)] : NULL;
 
-  std::vector<int> write_pos(Mesh->ChainOffsets, Mesh->ChainOffsets + msize);
+  write_pos.assign(Mesh->ChainOffsets, Mesh->ChainOffsets + msize);
   int out_pos = 0;
 
   // Deterministic reverse fill preserves legacy linked-list LIFO prepend order.
