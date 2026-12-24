@@ -515,7 +515,89 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
 
   if (LayoutMatchesDisk(disk_meta, layout, MetaData.TopGridDims, DomainLeftEdge, DomainRightEdge)) {
     if (MyProcessorNumber == ROOT_PROCESSOR) {
-      enzo::print("RepartitionRootGrids: on-disk L0 layout already matches target.\n");
+      enzo::print("RepartitionRootGrids: on-disk L0 layout already matches target; "
+                  "loading deferred L0 data directly.\n");
+    }
+    // Group_ReadDataHierarchy deferred L0 data reads (ReadData = FALSE). Load
+    // baryon fields and particles directly into the existing TopGrid chain so
+    // InitialLoadBalanceHierarchy's spatial ownership is preserved 100%.
+    FileHandleCache fcache_match;
+    std::size_t mi = 0;
+    for (HierarchyEntry *r = TopGrid; r != nullptr && mi < disk_meta.size();
+         r = r->NextGridThisLevel, ++mi) {
+      grid *g = r->GridData;
+      if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      const DiskRootGridMeta &dm = disk_meta[mi];
+      if (dm.nbf > 0) {
+        g->AllocateGrids();
+        const int d_act[3] = {
+            dm.end[0] - dm.start[0] + 1,
+            dm.end[1] - dm.start[1] + 1,
+            dm.end[2] - dm.start[2] + 1,
+        };
+        const int zero3[3] = {0, 0, 0};
+        for (int f = 0; f < dm.nbf; ++f) {
+          const char *label = DataLabel[f];
+          if (label == nullptr) {
+            continue;
+          }
+          Real *dst = g->AccessBaryonField(f);
+          if (!ReadBaryonHyperslab(fcache_match, dm.data_filename, dm.grid_id, label, dm.dims,
+                                   d_act, dm.start, zero3, d_act, dm.dims, dm.start, dst)) {
+            ENZO_VFAIL("RepartitionRootGrids: failed direct load for {} in grid {}\n", label,
+                       dm.grid_id);
+          }
+        }
+      }
+      if (dm.npart > 0) {
+        hid_t fid = fcache_match.get(dm.data_filename);
+        if (fid < 0) {
+          ENZO_VFAIL("RepartitionRootGrids: failed opening {} for particles in grid {}\n",
+                     dm.data_filename, dm.grid_id);
+        }
+        char grp_name[64];
+        enzo::format_to_buf(grp_name, sizeof(grp_name), "/Grid{:08d}", dm.grid_id);
+        hid_t gid = H5Gopen(fid, grp_name);
+        if (gid < 0) {
+          ENZO_VFAIL("RepartitionRootGrids: failed opening {} in {}\n", grp_name, dm.data_filename);
+        }
+        std::vector<FLOAT> px, py, pz;
+        std::vector<Real> vx, vy, vz, pm;
+        std::vector<PINT> pid;
+        std::vector<int> ptype;
+        std::vector<Real> pattr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES];
+        bool ok = ReadParticleDataset(gid, kParticlePositionLabel[0], dm.npart, px) &&
+                  ReadParticleDataset(gid, kParticlePositionLabel[1], dm.npart, py) &&
+                  ReadParticleDataset(gid, kParticlePositionLabel[2], dm.npart, pz) &&
+                  ReadParticleDataset(gid, kParticleVelocityLabel[0], dm.npart, vx) &&
+                  ReadParticleDataset(gid, kParticleVelocityLabel[1], dm.npart, vy) &&
+                  ReadParticleDataset(gid, kParticleVelocityLabel[2], dm.npart, vz) &&
+                  ReadParticleDataset(gid, "particle_mass", dm.npart, pm) &&
+                  ReadParticleDataset(gid, "particle_index", dm.npart, pid) &&
+                  ReadParticleDataset(gid, "particle_type", dm.npart, ptype, false);
+        for (int a = 0; ok && a < NumberOfParticleAttributes; ++a) {
+          ok = ReadParticleDataset(gid, kParticleAttributeLabel[a], dm.npart, pattr[a], false);
+        }
+        H5Gclose(gid);
+        if (!ok) {
+          ENZO_VFAIL("RepartitionRootGrids: failed reading particles for grid {}\n", dm.grid_id);
+        }
+        g->SetNumberOfParticles(dm.npart);
+        g->AllocateNewParticles(dm.npart);
+        for (int p = 0; p < dm.npart; ++p) {
+          const std::size_t sp = static_cast<std::size_t>(p);
+          const FLOAT pos[MAX_DIMENSION] = {px[sp], py[sp], pz[sp]};
+          const Real vel[MAX_DIMENSION] = {vx[sp], vy[sp], vz[sp]};
+          Real attr[MAX_NUMBER_OF_PARTICLE_ATTRIBUTES] = {};
+          for (int a = 0; a < NumberOfParticleAttributes; ++a) {
+            attr[a] = pattr[a][sp];
+          }
+          g->SetParticleAt(p, pm[sp], pid[sp], ptype[sp], pos, vel, attr,
+                           NumberOfParticleAttributes);
+        }
+      }
     }
     ClearDiskRootGridMetadata();
     return SUCCESS;
