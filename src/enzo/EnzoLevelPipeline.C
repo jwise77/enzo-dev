@@ -526,6 +526,16 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
                   return SUCCESS;
                 });
               }
+            } else if (n_flat_grids >= max_t && nt >= 4 * max_t) {
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 4)
+#endif
+              for (int ti = 0; ti < nt; ++ti) {
+                exc_guard.run([&]() -> int {
+                  run_sweep_slice(dir, ti);
+                  return SUCCESS;
+                });
+              }
             } else {
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
