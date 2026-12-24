@@ -95,6 +95,7 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 #ifdef TRANSFER
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly);
+void MarkSubgridMarkerDirtyFromLevel(int level) noexcept;
 #endif
 double ReturnWallTime(void);
 
@@ -444,8 +445,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
       const int n_clean = static_cast<int>(cleanup_grids.size());
       enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-      const bool use_gpu_clean = enzo::level::LevelPipeline::DeviceOffloadActive();
-#pragma omp parallel for if (n_clean > 1 && !use_gpu_clean) schedule(dynamic, 1)
+#pragma omp parallel for if (n_clean >= 16) schedule(dynamic, 8)
 #endif
       for (int ci = 0; ci < n_clean; ci++) {
         exc_guard.run([&]() -> int {
@@ -1167,7 +1167,7 @@ int RebuildHierarchy(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], i
 #ifdef TRANSFER
   {
     enzo_omp::ScopedProfile prof_rh_oth(enzo_omp::PROF_RH_OTHER, level);
-    SetSubgridMarker(*MetaData, LevelArray, level, FALSE);
+    MarkSubgridMarkerDirtyFromLevel(level);
   }
 #endif /* TRANSFER  */
 
