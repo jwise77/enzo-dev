@@ -244,6 +244,7 @@ class ExchangeContext {
     SendRecvSlab slab;
     MPI_Request req = MPI_REQUEST_NULL;
     int tag = 0;
+    int active_pos = -1;
     bool active = false;
   };
 
@@ -261,7 +262,9 @@ class ExchangeContext {
 
   std::vector<PendingSend> sends_;
   std::vector<int> free_send_slots_;
-  int send_call_count_ = 0;
+  std::vector<int> active_send_slots_;
+  std::size_t send_call_count_ = 0;
+  std::size_t next_reap_send_call_ = 64;
 
   // Reusable scratch buffers for MPI_Testsome / MPI_Waitsome.
   void collect_active_send_reqs();
