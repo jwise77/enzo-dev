@@ -476,7 +476,9 @@ int run_interp_boundary_host_shell_only(
 
   const int fb = enzo::max(0, f_begin);
   const int fe = (f_end < 0 || f_end > nbf) ? nbf : f_end;
+#ifdef _OPENMP
   const bool par_fields = (inner_nt > 1 && (fe - fb) > 1 && cdim0 * cdim1 * cdim2 >= 256);
+#endif
   int failed_field = -1;
 
 #ifdef _OPENMP
