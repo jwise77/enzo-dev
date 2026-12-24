@@ -30,6 +30,8 @@
 /
 ************************************************************************/
 #include "preincludes.h"
+#include "lb/EnzoLB5Diag.h"
+#include "lb/EnzoTopology.h"
 
 #ifdef USE_MPI
 #include <mpi.h>
@@ -281,6 +283,16 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
   if (MetaData.FirstTimestepAfterRestart == TRUE && ResetMagneticField == TRUE)
     MagneticFieldResetter(LevelArray, 0, &MetaData);
+
+  if (enzo::lb5diag::enabled()) {
+    const auto &topo = enzo::topo::DiscoverHardwareTopology(0, 0, 0, false);
+    const int my_numa =
+        (MyProcessorNumber >= 0 && MyProcessorNumber < static_cast<int>(topo.ranks.size()))
+            ? topo.ranks[static_cast<std::size_t>(MyProcessorNumber)].numa_id
+            : 0;
+    enzo::lb5diag::set_context(MyProcessorNumber, my_numa, MetaData.CycleNumber,
+                               static_cast<double>(MetaData.Time));
+  }
 
   /* Open the OutputLevelInformation file. */
 
@@ -738,6 +750,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     enzo::print("StopTime = {:9f}   StopCycle   = {:6d}\n", MetaData.StopTime, MetaData.StopCycle);
     enzo_omp::profile_report();
   }
+  enzo::lb5diag::flush_all();
 
   /* If we are running problem 23, TestGravity, then check the results. */
 

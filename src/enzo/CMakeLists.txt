@@ -249,6 +249,7 @@ if (ENZO_UNITY_BUILD)
         lb/EnzoTopology.C
         lb/EnzoLoadBalanceConfig.C
         lb/EnzoCostModel.C
+        lb/EnzoLB5Diag.C
         lb/LoadBalanceTopologySFC.C
         lb/EnzoRebuildLoadBalance.C
         rt/EnzoRTCostModel.C

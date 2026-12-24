@@ -46,6 +46,7 @@
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
 #include "lb/EnzoCostModel.h"
+#include "lb/EnzoLB5Diag.h"
 #include "lb/LoadBalanceTopologySFC.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiNeighborhood.h"
@@ -1071,15 +1072,75 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     RankPhaseSample local_sample = ConsumeLocalRankPhaseSample(fine_level);
     std::vector<RankPhaseSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
 #ifdef USE_MPI
+    const double diag_ag0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
     MPI_Allgather(&local_sample, static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
                   all_samples.data(), static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
                   MPI_COMM_WORLD);
+    if (enzo::lb5diag::enabled()) {
+      enzo::lb5diag::add_comm_stat(
+          enzo::lb5diag::COMM_MPI_ALLGATHER, fine_level, ReturnWallTime() - diag_ag0,
+          static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(RankPhaseSample));
+    }
 #else
     all_samples[0] = local_sample;
 #endif
+    KalmanUpdateTrace ktrace{};
+    const bool log_kalman = enzo::lb5diag::enabled() && (MyProcessorNumber == ROOT_PROCESSOR);
     GetLevelCostKalman(fine_level)
         .UpdateFromRankSamples(all_samples.data(), NumberOfProcessors, gpu_on, cfg.particle_weight,
-                               cfg.active_particle_weight);
+                               cfg.active_particle_weight, log_kalman ? &ktrace : nullptr);
+    if (log_kalman) {
+      enzo::lb5diag::KalmanTraceRow krow{};
+      krow.cycle = (MetaData != nullptr) ? MetaData->CycleNumber : 0;
+      krow.level = fine_level;
+      krow.sim_time =
+          (SubgridHierarchyPointer[0]->GridData != nullptr)
+              ? static_cast<double>(SubgridHierarchyPointer[0]->GridData->ReturnTime())
+              : 0.0;
+      krow.update_idx = enzo::lb5diag::next_kalman_update_idx(fine_level);
+      krow.num_samples = ktrace.num_samples;
+      krow.calibrated = enzo::topo::GlobalTierCommModel().calibrated ? 1 : 0;
+      krow.cold_started = ktrace.cold_started;
+      krow.n_bar = ktrace.n_bar;
+      krow.tot_grids = ktrace.tot_grids;
+      krow.tot_eff_cells = ktrace.tot_eff_cells;
+      krow.theta_0_before = ktrace.theta_0_before;
+      krow.theta_cell_before = ktrace.theta_cell_before;
+      krow.theta_part_before = ktrace.theta_part_before;
+      krow.theta_ap_before = ktrace.theta_ap_before;
+      krow.last_mean_cells_before = ktrace.last_mean_cells_before;
+      krow.p00_before = ktrace.p00_before;
+      krow.p01_before = ktrace.p01_before;
+      krow.p11_before = ktrace.p11_before;
+      krow.p_part_before = ktrace.p_part_before;
+      krow.p_ap_before = ktrace.p_ap_before;
+      krow.theta_0_after = ktrace.theta_0_after;
+      krow.theta_cell_after = ktrace.theta_cell_after;
+      krow.theta_part_after = ktrace.theta_part_after;
+      krow.theta_ap_after = ktrace.theta_ap_after;
+      krow.last_mean_cells_after = ktrace.last_mean_cells_after;
+      krow.p00_after = ktrace.p00_after;
+      krow.p01_after = ktrace.p01_after;
+      krow.p11_after = ktrace.p11_after;
+      krow.p_part_after = ktrace.p_part_after;
+      krow.p_ap_after = ktrace.p_ap_after;
+      krow.pred_mesh_sec = ktrace.pred_mesh_sec;
+      krow.meas_mesh_sec = ktrace.meas_mesh_sec;
+      krow.innov_mesh_sec = ktrace.innov_mesh_sec;
+      krow.last_k0_mesh = ktrace.last_k0_mesh;
+      krow.last_k1_mesh = ktrace.last_k1_mesh;
+      krow.pred_part_sec = ktrace.pred_part_sec;
+      krow.meas_part_sec = ktrace.meas_part_sec;
+      krow.innov_part_sec = ktrace.innov_part_sec;
+      krow.last_k_part = ktrace.last_k_part;
+      krow.pred_ap_sec = ktrace.pred_ap_sec;
+      krow.meas_ap_sec = ktrace.meas_ap_sec;
+      krow.innov_ap_sec = ktrace.innov_ap_sec;
+      krow.last_k_ap = ktrace.last_k_ap;
+      krow.num_part_leaf = ktrace.num_part_leaf;
+      krow.num_ap_leaf = ktrace.num_ap_leaf;
+      enzo::lb5diag::record_kalman_trace(krow);
+    }
     UpdateLevelGlobalStiffnessBaseline(fine_level, all_samples.data(), NumberOfProcessors);
     enzo::topo::SyncTierCommStagingRate(enzo::topo::GlobalTierCommModel());
   }
@@ -1368,12 +1429,169 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
     AssignmentTelemetry telemetry{};
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
-    const double t_solve0 = (cfg.verbosity >= 1) ? ReturnWallTime() : 0.0;
+    const double t_solve0 =
+        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? ReturnWallTime() : 0.0;
     ComputeTopologyAwareAssignment(
         items.data(), num_subgrids, sib_edges.data(), static_cast<int>(sib_edges.size()),
         sib_msg_phases, topo, comm_model, base_rank_mem.data(), base_node_mem.data(),
         straggler_debt.data(), expected_subcycles, cfg, solved_proc.data(), &telemetry);
-    const double solve_ms = (cfg.verbosity >= 1) ? (ReturnWallTime() - t_solve0) * 1.0e3 : 0.0;
+    const double solve_ms =
+        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? (ReturnWallTime() - t_solve0) * 1.0e3
+                                                         : 0.0;
+
+    if (enzo::lb5diag::enabled()) {
+      const int call_idx = enzo::lb5diag::next_rebalance_call_idx(fine_level);
+      const int cyc = (MetaData != nullptr) ? MetaData->CycleNumber : 0;
+      const double sim_t =
+          (SubgridHierarchyPointer[0]->GridData != nullptr)
+              ? static_cast<double>(SubgridHierarchyPointer[0]->GridData->ReturnTime())
+              : 0.0;
+
+      auto eval_comm = [&](bool use_after, int &pc_r, int &pc_n, int &pc_nd, int &sc_r, int &sc_n,
+                           int &sc_nd, double &cb_r, double &cb_n, double &cb_nd,
+                           double &est_sec) {
+        pc_r = pc_n = pc_nd = sc_r = sc_n = sc_nd = 0;
+        cb_r = cb_n = cb_nd = est_sec = 0.0;
+        auto rank_of = [&](int sg) -> int {
+          if (use_after) {
+            return solved_proc[static_cast<std::size_t>(sg)];
+          }
+          const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
+          return (it.old_proc >= 0)
+                     ? it.old_proc
+                     : ((it.parent_proc >= 0) ? it.parent_proc : it.current_proc);
+        };
+        for (int sg = 0; sg < num_subgrids; ++sg) {
+          const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
+          const int pu = rank_of(sg);
+          if (it.parent_proc >= 0 && pu >= 0 && pu < topo.num_ranks &&
+              it.parent_proc < topo.num_ranks) {
+            const int d = enzo::topo::RankPairTierDistance(topo, pu, it.parent_proc);
+            if (d >= 1) {
+              ++pc_r;
+              cb_r += it.parent_comm_bytes;
+              est_sec += static_cast<double>(it.parent_msg_phases) * comm_model.alpha(d) +
+                         it.parent_comm_bytes * comm_model.gamma(d);
+            }
+            if (d >= 2) {
+              ++pc_n;
+              cb_n += it.parent_comm_bytes;
+            }
+            if (d >= 3) {
+              ++pc_nd;
+              cb_nd += it.parent_comm_bytes;
+            }
+          }
+          for (int ei = it.sib_edge_begin; ei < it.sib_edge_end; ++ei) {
+            const int v = sib_edges[static_cast<std::size_t>(ei)].neighbor_grid;
+            if (v <= sg || v >= num_subgrids) {
+              continue;
+            }
+            const int pv = rank_of(v);
+            const double eb = sib_edges[static_cast<std::size_t>(ei)].comm_bytes;
+            if (pu >= 0 && pu < topo.num_ranks && pv >= 0 && pv < topo.num_ranks) {
+              const int d = enzo::topo::RankPairTierDistance(topo, pu, pv);
+              if (d >= 1) {
+                ++sc_r;
+                cb_r += eb;
+                est_sec += static_cast<double>(sib_msg_phases) * comm_model.alpha(d) +
+                           eb * comm_model.gamma(d);
+              }
+              if (d >= 2) {
+                ++sc_n;
+                cb_n += eb;
+              }
+              if (d >= 3) {
+                ++sc_nd;
+                cb_nd += eb;
+              }
+            }
+          }
+        }
+      };
+
+      enzo::lb5diag::RebalanceEventRow ev{};
+      ev.cycle = cyc;
+      ev.level = fine_level;
+      ev.sim_time = sim_t;
+      ev.call_idx = call_idx;
+      ev.num_grids = num_subgrids;
+      ev.m_active = telemetry.active_target_ranks;
+      ev.total_ranks = topo.num_ranks;
+      ev.imb_est = telemetry.critical_path_imbalance;
+      ev.max_load = telemetry.max_rank_load_sec;
+      ev.mean_load = telemetry.mean_active_load_sec;
+      ev.moved = telemetry.grids_moved_vs_old_or_parent;
+      ev.parent_coloc_rank = (telemetry.total_with_parent > 0)
+                                 ? (100.0 * static_cast<double>(telemetry.same_rank_parents) /
+                                    static_cast<double>(telemetry.total_with_parent))
+                                 : 100.0;
+      ev.parent_coloc_numa = (telemetry.total_with_parent > 0)
+                                 ? (100.0 * static_cast<double>(telemetry.same_numa_parents) /
+                                    static_cast<double>(telemetry.total_with_parent))
+                                 : 100.0;
+      ev.parent_coloc_node = (telemetry.total_with_parent > 0)
+                                 ? (100.0 * static_cast<double>(telemetry.same_node_parents) /
+                                    static_cast<double>(telemetry.total_with_parent))
+                                 : 100.0;
+      ev.pre_place = apply_pre_placement ? 1 : 0;
+      ev.solve_ms = solve_ms;
+      ev.move_ms = 0.0;
+      if (telemetry.hysteresis_kept_anchored) {
+        ev.fallback_reason = "hysteresis_anchored";
+      } else if (!apply_pre_placement) {
+        ev.fallback_reason = "post_copy_fallback";
+      } else {
+        ev.fallback_reason = "none";
+      }
+      eval_comm(false, ev.parent_cut_rank_before, ev.parent_cut_numa_before,
+                ev.parent_cut_node_before, ev.sib_cut_rank_before, ev.sib_cut_numa_before,
+                ev.sib_cut_node_before, ev.comm_bytes_rank_before, ev.comm_bytes_numa_before,
+                ev.comm_bytes_node_before, ev.est_comm_sec_before);
+      eval_comm(true, ev.parent_cut_rank_after, ev.parent_cut_numa_after, ev.parent_cut_node_after,
+                ev.sib_cut_rank_after, ev.sib_cut_numa_after, ev.sib_cut_node_after,
+                ev.comm_bytes_rank_after, ev.comm_bytes_numa_after, ev.comm_bytes_node_after,
+                ev.est_comm_sec_after);
+      enzo::lb5diag::record_rebalance_event(ev);
+
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        HierarchyEntry *he = SubgridHierarchyPointer[sg];
+        grid *g = he->GridData;
+        grid *pg = (he->ParentGrid != nullptr) ? he->ParentGrid->GridData : nullptr;
+        const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
+        const BroadcastDecisionPOD &dec = decisions[static_cast<std::size_t>(sg)];
+        const int owner = solved_proc[static_cast<std::size_t>(sg)];
+        const int owner_numa = (owner >= 0 && owner < static_cast<int>(topo.ranks.size()))
+                                   ? topo.ranks[static_cast<std::size_t>(owner)].numa_id
+                                   : -1;
+        const int owner_node = (owner >= 0 && owner < static_cast<int>(topo.ranks.size()))
+                                   ? topo.ranks[static_cast<std::size_t>(owner)].node_id
+                                   : -1;
+        const int anchor_prev = (it.old_proc >= 0) ? it.old_proc : it.current_proc;
+        enzo::lb5diag::GridPlacementRow pr{};
+        pr.cycle = cyc;
+        pr.level = fine_level;
+        pr.call_idx = call_idx;
+        pr.grid_id = (g != nullptr) ? g->GetGridID() : sg;
+        pr.owner_rank = owner;
+        pr.numa_id = owner_numa;
+        pr.node_id = owner_node;
+        pr.old_proc = it.old_proc;
+        pr.parent_id = (pg != nullptr) ? pg->GetGridID() : -1;
+        pr.parent_rank = it.parent_proc;
+        pr.root_subtree_proc = it.root_subtree_proc;
+        pr.active_cells = (g != nullptr) ? static_cast<std::int64_t>(g->GetActiveSize()) : 0;
+        pr.num_particles = static_cast<std::int64_t>(it.num_particles);
+        pr.num_stars =
+            static_cast<std::int64_t>(std::max<std::int64_t>(0, root_dyn[static_cast<std::size_t>(sg)].leaf_stars));
+        pr.eta_inh = static_cast<double>(dec.eta);
+        pr.var_inh = static_cast<double>(dec.var);
+        pr.predicted_work_sec = it.work_sec;
+        pr.mem_bytes = it.mem_bytes;
+        pr.moved = (owner != anchor_prev) ? 1 : 0;
+        enzo::lb5diag::record_grid_placement(pr);
+      }
+    }
 
     // Record subcycle-weighted compute+comm load excess on `fine_level` into StragglerDebtTracker.
     std::vector<double> level_rank_load(static_cast<std::size_t>(topo.num_ranks), 0.0);
@@ -1428,6 +1646,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   {
     const int nbytes =
         static_cast<int>(static_cast<std::size_t>(num_subgrids) * sizeof(BroadcastDecisionPOD));
+    const double diag_bc0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
     auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
     if (mpi_topo.num_nodes() > 1 && mpi_topo.num_nodes() < mpi_topo.world_size()) {
       if (mpi_topo.node_rank() == 0) {
@@ -1439,8 +1658,27 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     } else {
       MPI_Bcast(decisions.data(), nbytes, MPI_BYTE, ROOT_PROCESSOR, MPI_COMM_WORLD);
     }
+    if (enzo::lb5diag::enabled()) {
+      enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_BCAST, fine_level,
+                                   ReturnWallTime() - diag_bc0,
+                                   static_cast<std::uint64_t>(std::max(0, nbytes)));
+    }
   }
 #endif
+
+  if (enzo::lb5diag::enabled()) {
+    const LevelCostKalman &kalman_loc = GetLevelCostKalman(fine_level);
+    for (int sg = 0; sg < num_subgrids; ++sg) {
+      const BroadcastDecisionPOD &dec = decisions[static_cast<std::size_t>(sg)];
+      grid *g = SubgridHierarchyPointer[sg]->GridData;
+      const int moved = (g->ReturnProcessorNumber() != dec.proc) ? 1 : 0;
+      const double pred = kalman_loc.PredictGridComputeSec(
+          static_cast<double>(dec.eta), static_cast<double>(std::max<int>(1, g->GetActiveSize())),
+          static_cast<PINT>(std::max<int>(0, g->ReturnNumberOfParticles())),
+          std::max<int>(0, g->ReturnNumberOfStars()), static_cast<PINT>(0));
+      enzo::lb5diag::set_grid_lb_meta(g->GetGridID(), pred, moved);
+    }
+  }
 
   bool any_moved = false;
   for (int sg = 0; sg < num_subgrids; ++sg) {

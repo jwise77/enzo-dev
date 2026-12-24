@@ -17,6 +17,7 @@
 #include "typedefs.h"
 #include "global_data.h"
 #include "communication.h"
+#include "lb/EnzoLB5Diag.h"
 #include "lb/EnzoTopology.h"
 
 double ReturnWallTime(void);
@@ -174,6 +175,10 @@ int ExchangeContext::poll_mprobes() {
       if (mrc != MPI_SUCCESS) {
         ENZO_FAIL("ExchangeContext: MPI_Imrecv failed.\n");
       }
+      if (enzo::lb5diag::enabled()) {
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_IMRECV, enzo::lb5diag::current_level(),
+                                     0.0, bytes);
+      }
       receives_[static_cast<std::size_t>(pm.recv_slot)].slab = std::move(slab);
       recv_reqs_[static_cast<std::size_t>(pm.recv_slot)] = req;
       pm.matched = true;
@@ -285,7 +290,12 @@ void ExchangeContext::drain_all_sends() {
       break;
     }
     const int nact = static_cast<int>(test_reqs_.size());
+    const double diag_t0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
     const int rc = MPI_Waitall(nact, test_reqs_.data(), MPI_STATUSES_IGNORE);
+    if (enzo::lb5diag::enabled()) {
+      enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_WAITALL, enzo::lb5diag::current_level(),
+                                   ReturnWallTime() - diag_t0, 0);
+    }
     if (rc != MPI_SUCCESS) {
       ENZO_FAIL("ExchangeContext::drain_all_sends: MPI_Waitall failed.\n");
     }
@@ -319,6 +329,14 @@ int ExchangeContext::post_send(SendRecvSlab slab, int count, MPI_Datatype type, 
     ps.slab.reset();
     free_send_slots_.push_back(slot);
     ENZO_FAIL("ExchangeContext::post_send: MPI_Isend failed.\n");
+  }
+  if (enzo::lb5diag::enabled()) {
+    int type_size = 1;
+    MPI_Type_size(type, &type_size);
+    const std::uint64_t bytes = static_cast<std::uint64_t>(std::max(0, count)) *
+                                static_cast<std::uint64_t>(std::max(0, type_size));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ISEND, enzo::lb5diag::current_level(), 0.0,
+                                 bytes);
   }
   ps.active = true;
   active_send_count_++;

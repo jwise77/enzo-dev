@@ -10,6 +10,7 @@
 #include "fortran.def"
 #include "EnzoDevicePool.h"
 #include "EnzoOpenMP.h"
+#include "lb/EnzoLB5Diag.h"
 
 double ReturnWallTime(void);
 
@@ -58,6 +59,36 @@ void profile_add(ProfSection sec, int level, double dt) {
 #pragma omp atomic
 #endif
   g_prof_calls[sec][lv] += 1;
+  if (enzo::lb5diag::enabled()) {
+    switch (sec) {
+      case PROF_EL_SBC_PARENT:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_SBC_PARENT, lv, dt);
+        break;
+      case PROF_EL_SBC_SIB:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_SBC_SIB, lv, dt);
+        break;
+      case PROF_PDF_POT:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_PDF_POT_LOCAL, lv, dt);
+        break;
+      case PROF_RH_COLLECT:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RH_COLLECT, lv, dt);
+        break;
+      case PROF_RH_COPYOLD:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RH_COPYOLD, lv, dt);
+        break;
+      case PROF_EL_HYDRO:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_HYDRO, lv, dt);
+        break;
+      case PROF_RT_TOTAL:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_TOTAL, lv, dt);
+        break;
+      case PROF_RT_TRANSPORT:
+        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_TRANSPORT, lv, dt);
+        break;
+      default:
+        break;
+    }
+  }
 }
 
 void profile_add_bytes(ProfSection sec, std::size_t bytes) {

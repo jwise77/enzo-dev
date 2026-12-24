@@ -37,7 +37,8 @@ inline double launch_equiv_cells(bool gpu_active) noexcept {
 }
 
 void update_scalar_kalman(double &theta, double &p_var, double count, double obs_time_sec,
-                          double min_theta, double max_theta) noexcept {
+                          double min_theta, double max_theta, double *pred_out = nullptr,
+                          double *innov_out = nullptr, double *k_out = nullptr) noexcept {
   if (!(count > 0.0) || !(obs_time_sec >= 0.0) || !std::isfinite(obs_time_sec)) {
     return;
   }
@@ -52,6 +53,9 @@ void update_scalar_kalman(double &theta, double &p_var, double count, double obs
   }
   const double k_gain = (p_pred * count) / s_inn;
   const double innov = obs_time_sec - pred_time;
+  if (pred_out != nullptr) *pred_out += pred_time;
+  if (innov_out != nullptr) *innov_out = innov;
+  if (k_out != nullptr) *k_out = k_gain;
   theta = std::clamp(theta + k_gain * innov, min_theta, max_theta);
   const double one_minus_kh = 1.0 - k_gain * count;
   p_var = std::max(1.0e-24, one_minus_kh * one_minus_kh * p_pred + k_gain * k_gain * r_meas);
@@ -109,12 +113,27 @@ void LevelCostKalman::Reset(bool gpu_active, double particle_weight,
 
 void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int num_ranks,
                                             bool gpu_active, double particle_weight,
-                                            double active_particle_weight) noexcept {
+                                            double active_particle_weight,
+                                            KalmanUpdateTrace *trace_out) noexcept {
   if (!initialized_) {
     Reset(gpu_active, particle_weight, active_particle_weight);
   }
   if (samples == nullptr || num_ranks <= 0) {
     return;
+  }
+
+  if (trace_out != nullptr) {
+    *trace_out = KalmanUpdateTrace{};
+    trace_out->theta_0_before = theta_0_;
+    trace_out->theta_cell_before = theta_cell_;
+    trace_out->theta_part_before = theta_part_;
+    trace_out->theta_ap_before = theta_ap_;
+    trace_out->last_mean_cells_before = last_mean_cells_;
+    trace_out->p00_before = P00_;
+    trace_out->p01_before = P01_;
+    trace_out->p11_before = P11_;
+    trace_out->p_part_before = P_part_;
+    trace_out->p_ap_before = P_ap_;
   }
 
   double tot_grids = 0.0;
@@ -133,9 +152,19 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     }
   }
 
+  if (trace_out != nullptr) {
+    trace_out->num_samples = active_mesh_ranks;
+    trace_out->tot_grids = tot_grids;
+    trace_out->tot_eff_cells = tot_eff_cells;
+    trace_out->meas_mesh_sec = tot_mesh_time;
+  }
+
   if (active_mesh_ranks > 0 && tot_grids > 0.0 && tot_eff_cells > 0.0) {
     const double n_bar = std::max(1.0, tot_eff_cells / tot_grids);
     const double n_launch = launch_equiv_cells(gpu_active);
+    if (trace_out != nullptr) {
+      trace_out->n_bar = n_bar;
+    }
 
     // Cold-start anchor on very first real measurement so initial scale matches hardware speed
     // immediately on subcycle 1 rather than crawling from arbitrary nominal priors.
@@ -155,6 +184,9 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       P_part_ = 0.5 * theta_part_ * theta_part_;
       P_ap_ = 0.5 * theta_ap_ * theta_ap_;
       last_mean_cells_ = n_bar;
+      if (trace_out != nullptr) {
+        trace_out->cold_started = 1;
+      }
     }
 
     // Re-center state x = [theta_bar, theta_cell]^T at the current level mean grid size n_bar
@@ -171,7 +203,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     p00 += std::max(1.0e-18, 0.03 * x0 * x0);
     p11 += std::max(1.0e-22, 0.03 * x1 * x1);
 
-    auto joseph_update_2d = [&](double h0, double h1, double z, double r_var) {
+    auto joseph_update_2d = [&](double h0, double h1, double z, double r_var, bool is_meas) {
       const double ph0 = p00 * h0 + p01 * h1;
       const double ph1 = p01 * h0 + p11 * h1;
       const double s = h0 * ph0 + h1 * ph1 + r_var;
@@ -180,7 +212,14 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       }
       const double k0 = ph0 / s;
       const double k1 = ph1 / s;
-      const double innov = z - (h0 * x0 + h1 * x1);
+      const double pred = h0 * x0 + h1 * x1;
+      const double innov = z - pred;
+      if (trace_out != nullptr && is_meas) {
+        trace_out->pred_mesh_sec += pred;
+        trace_out->innov_mesh_sec += innov;
+        trace_out->last_k0_mesh = k0;
+        trace_out->last_k1_mesh = k1;
+      }
       x0 += k0 * innov;
       x1 += k1 * innov;
 
@@ -212,7 +251,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
       const double h1 = s.sum_eta_eff_cells - gp * n_bar;
       const double scale_t = std::max(s.t_mesh_sec, 0.25 * mean_rank_t);
       const double r_var = std::max(1.0e-16, (0.10 * scale_t) * (0.10 * scale_t));
-      joseph_update_2d(h0, h1, s.t_mesh_sec, r_var);
+      joseph_update_2d(h0, h1, s.t_mesh_sec, r_var, true);
     }
 
     // Tikhonov ratio prior: theta_0 - N_launch * theta_cell ~= 0
@@ -220,7 +259,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
     // Keeps 2x2 system 100% observable even when all patches have identical size (h1 == 0).
     const double r_prior =
         std::max(1.0e-16, (1.50 * std::max(x0, 1.0e-8)) * (1.50 * std::max(x0, 1.0e-8)));
-    joseph_update_2d(1.0, -(n_bar + n_launch), 0.0, r_prior);
+    joseph_update_2d(1.0, -(n_bar + n_launch), 0.0, r_prior, false);
 
     // KKT projection onto {theta_cell >= kMinThetaCellSec, theta_0 = x0 - n_bar * x1 >= 0}
     // while keeping centered x0 = theta_bar invariant so sum_p T_hat_p == x0 * sum_p N_grids_p
@@ -244,13 +283,42 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
   for (int p = 0; p < num_ranks; ++p) {
     const RankPhaseSample &s = samples[p];
     if (s.num_part_leaf > 0 && s.t_part_sec > 0.0) {
-      update_scalar_kalman(theta_part_, P_part_, static_cast<double>(s.num_part_leaf), s.t_part_sec,
-                           kMinThetaCellSec, 1.0e-1);
+      if (trace_out != nullptr) {
+        trace_out->num_part_leaf += static_cast<double>(s.num_part_leaf);
+        trace_out->meas_part_sec += s.t_part_sec;
+      }
+      update_scalar_kalman(
+          theta_part_, P_part_, static_cast<double>(s.num_part_leaf), s.t_part_sec,
+          kMinThetaCellSec, 1.0e-1,
+          (trace_out != nullptr) ? &trace_out->pred_part_sec : nullptr,
+          (trace_out != nullptr) ? &trace_out->innov_part_sec : nullptr,
+          (trace_out != nullptr) ? &trace_out->last_k_part : nullptr);
     }
     if (s.num_ap_leaf > 0 && s.t_ap_sec > 0.0) {
-      update_scalar_kalman(theta_ap_, P_ap_, static_cast<double>(s.num_ap_leaf), s.t_ap_sec,
-                           kMinThetaCellSec, 1.0);
+      if (trace_out != nullptr) {
+        trace_out->num_ap_leaf += static_cast<double>(s.num_ap_leaf);
+        trace_out->meas_ap_sec += s.t_ap_sec;
+      }
+      update_scalar_kalman(
+          theta_ap_, P_ap_, static_cast<double>(s.num_ap_leaf), s.t_ap_sec,
+          kMinThetaCellSec, 1.0,
+          (trace_out != nullptr) ? &trace_out->pred_ap_sec : nullptr,
+          (trace_out != nullptr) ? &trace_out->innov_ap_sec : nullptr,
+          (trace_out != nullptr) ? &trace_out->last_k_ap : nullptr);
     }
+  }
+
+  if (trace_out != nullptr) {
+    trace_out->theta_0_after = theta_0_;
+    trace_out->theta_cell_after = theta_cell_;
+    trace_out->theta_part_after = theta_part_;
+    trace_out->theta_ap_after = theta_ap_;
+    trace_out->last_mean_cells_after = last_mean_cells_;
+    trace_out->p00_after = P00_;
+    trace_out->p01_after = P01_;
+    trace_out->p11_after = P11_;
+    trace_out->p_part_after = P_part_;
+    trace_out->p_ap_after = P_ap_;
   }
 }
 
