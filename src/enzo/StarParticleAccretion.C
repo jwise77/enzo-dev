@@ -100,13 +100,21 @@ int StarParticleAccretion([[maybe_unused]] TopGridData *MetaData, LevelHierarchy
       continue;
     }
     Star &s = active_stars[static_cast<std::size_t>(i)];
+    const auto &prev = table.records()[static_cast<std::size_t>(i)];
     if (s.Accrete() == FAIL) {
       ENZO_FAIL("Error in star::Accrete.\n");
     }
     if (s.AccreteAngularMomentum() == FAIL) {
       ENZO_FAIL("Error in star::AccreteAngularMomentum.\n");
     }
-    table.star_to_record(s, i, /*mark_dirty=*/true);
+    const bool changed = (s.GetMassValue() != prev.mass_msun) ||
+                         (s.GetDeltaMassValue() != prev.delta_mass_msun) ||
+                         (s.GetNumAccretions() != prev.naccretions) ||
+                         (s.GetLastAccretionRateValue() != prev.last_accretion_rate) ||
+                         (s.GetMetallicityValue() != prev.metallicity);
+    if (changed) {
+      table.star_to_record(s, i, /*mark_dirty=*/true);
+    }
   }
 
   LCAPERF_STOP("StarParticleAccretion");

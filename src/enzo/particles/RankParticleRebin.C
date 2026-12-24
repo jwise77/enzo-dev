@@ -1611,6 +1611,7 @@ class RankParticleRebinAccess {
         for (int l = state.min_level; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
           if (store.level_offsets_[l + 1] > store.level_offsets_[l]) {
             store.level_residency_[l] = enzo::target::Residency::kDeviceValid;
+            ++store.level_kinematics_epoch_[l];
           }
         }
       }
@@ -1667,6 +1668,7 @@ class RankParticleRebinAccess {
             store.level_residency_[l] = enzo::target::unified_memory_compiled()
                                             ? enzo::target::Residency::kBothValid
                                             : enzo::target::Residency::kHostValid;
+            ++store.level_kinematics_epoch_[l];
           }
         }
       }
@@ -3094,7 +3096,9 @@ class RankParticleRebinAccess {
         } else {
           store.level_residency_[l] = enzo::target::Residency::kHostValid;
         }
+        ++store.level_kinematics_epoch_[l];
       }
+      ++store.grid_layout_epoch_;
 
       if (!state.ran_on_device || enzo::target::unified_memory_compiled()) {
         if (min_lvl == 0) {
@@ -3537,7 +3541,9 @@ class RankParticleRebinAccess {
                                                 : (enzo::target::unified_memory_compiled()
                                                        ? enzo::target::Residency::kBothValid
                                                        : enzo::target::Residency::kHostValid);
+        ++store.level_kinematics_epoch_[l];
       }
+      ++store.grid_layout_epoch_;
 
       for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {
         const PINT k = store.special_id_to_slot_.keys[i];

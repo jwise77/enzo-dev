@@ -222,6 +222,8 @@ class RankStarTable {
   std::vector<StarAccretionSamplePOD> overflow_samples_;
   std::unordered_map<PINT, int> id_to_idx_;
   PINT last_merge_checked_next_id_ = -1;
+  std::uint64_t last_grid_layout_epoch_ = 0u;
+  std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
 };
 
 }  // namespace enzo::particles

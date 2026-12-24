@@ -402,9 +402,11 @@ void RankParticleStore::shutdown() noexcept {
   for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
     level_residency_[l] = enzo::target::Residency::kUnallocated;
     accel_residency_[l] = enzo::target::Residency::kUnallocated;
+    ++level_kinematics_epoch_[l];
     level_offsets_[l] = 0;
     level_first_grid_[l] = 0;
   }
+  ++grid_layout_epoch_;
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = 0;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = 0;
   initialized_ = false;
@@ -1295,9 +1297,11 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
 
     level_residency_[lvl] = enzo::target::Residency::kUnallocated;
     accel_residency_[lvl] = enzo::target::Residency::kUnallocated;
+    ++level_kinematics_epoch_[lvl];
     level_offsets_[lvl + 1] = prefix_particles;
     level_first_grid_[lvl + 1] = prefix_grids;
   }
+  ++grid_layout_epoch_;
 
   // Prune special-ID hash table entries and staged mutations belonging to unbound suffix slots.
   if (clamped_min == 0) {
@@ -1663,12 +1667,14 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
     } else {
       level_residency_[lvl] = enzo::target::Residency::kHostValid;
     }
+    ++level_kinematics_epoch_[lvl];
   }
 
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = particle_cursor;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = grid_cursor;
   num_particles_ = particle_cursor;
   num_local_grids_ = grid_cursor;
+  ++grid_layout_epoch_;
 
   rebuild_special_table_from_range(prefix_particles, num_particles_);
   for (int g = prefix_grids; g < num_local_grids_; ++g) {
@@ -1860,6 +1866,7 @@ void RankParticleStore::mark_level_host_dirty(int level) noexcept {
   level_residency_[level] = enzo::target::unified_memory_compiled()
                                 ? enzo::target::Residency::kBothValid
                                 : enzo::target::Residency::kHostValid;
+  ++level_kinematics_epoch_[level];
 }
 
 void RankParticleStore::mark_level_device_dirty(int level) noexcept {
@@ -1873,6 +1880,7 @@ void RankParticleStore::mark_level_device_dirty(int level) noexcept {
   level_residency_[level] = enzo::target::unified_memory_compiled()
                                 ? enzo::target::Residency::kBothValid
                                 : enzo::target::Residency::kDeviceValid;
+  ++level_kinematics_epoch_[level];
 }
 
 void RankParticleStore::require_level_on_device(int level, enzo::target::AccessMode mode) {
@@ -1909,6 +1917,7 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
 
   if (mode == enzo::target::AccessMode::kWriteOverwrite) {
     level_residency_[level] = enzo::target::Residency::kDeviceValid;
+    ++level_kinematics_epoch_[level];
     return;
   }
 
@@ -1937,8 +1946,12 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
     level_residency_[level] = (mode == enzo::target::AccessMode::kReadOnly)
                                   ? enzo::target::Residency::kBothValid
                                   : enzo::target::Residency::kDeviceValid;
+    if (mode != enzo::target::AccessMode::kReadOnly) {
+      ++level_kinematics_epoch_[level];
+    }
   } else if (mode == enzo::target::AccessMode::kReadWrite) {
     level_residency_[level] = enzo::target::Residency::kDeviceValid;
+    ++level_kinematics_epoch_[level];
   }
 }
 
@@ -1970,6 +1983,7 @@ void RankParticleStore::require_level_on_host_locked(int level, enzo::target::Ac
 
   if (mode == enzo::target::AccessMode::kWriteOverwrite) {
     level_residency_[level] = enzo::target::Residency::kHostValid;
+    ++level_kinematics_epoch_[level];
     return;
   }
 
@@ -1993,8 +2007,12 @@ void RankParticleStore::require_level_on_host_locked(int level, enzo::target::Ac
     level_residency_[level] = (mode == enzo::target::AccessMode::kReadOnly)
                                   ? enzo::target::Residency::kBothValid
                                   : enzo::target::Residency::kHostValid;
+    if (mode != enzo::target::AccessMode::kReadOnly) {
+      ++level_kinematics_epoch_[level];
+    }
   } else if (mode == enzo::target::AccessMode::kReadWrite) {
     level_residency_[level] = enzo::target::Residency::kHostValid;
+    ++level_kinematics_epoch_[level];
   }
 }
 
@@ -2562,6 +2580,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
         level_residency_[lvl] = (lvl_end > level_offsets_[lvl])
                                     ? enzo::target::Residency::kDeviceValid
                                     : enzo::target::Residency::kUnallocated;
+        ++level_kinematics_epoch_[lvl];
       }
       level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_total;
       num_particles_ = new_total;
@@ -2700,6 +2719,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
               ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
                                                          : enzo::target::Residency::kHostValid)
               : enzo::target::Residency::kUnallocated;
+      ++level_kinematics_epoch_[lvl];
     }
     level_offsets_[MAX_DEPTH_OF_HIERARCHY] = dst;
     grid_offsets_[static_cast<std::size_t>(num_local_grids_)] = dst;
@@ -2813,6 +2833,7 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
       for (int lvl = flush_lvl; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
         level_offsets_[lvl] = new_level_offsets[lvl];
         level_residency_[lvl] = new_level_res[lvl];
+        ++level_kinematics_epoch_[lvl];
       }
       level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_level_offsets[MAX_DEPTH_OF_HIERARCHY];
       num_particles_ = prefix_particles + out;
@@ -3756,11 +3777,13 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
             ? (enzo::target::unified_memory_compiled() ? enzo::target::Residency::kBothValid
                                                        : enzo::target::Residency::kHostValid)
             : enzo::target::Residency::kUnallocated;
+    ++level_kinematics_epoch_[l];
   }
   level_offsets_[MAX_DEPTH_OF_HIERARCHY] = p_cursor;
   level_first_grid_[MAX_DEPTH_OF_HIERARCHY] = g_cursor;
   num_particles_ = p_cursor;
   num_local_grids_ = g_cursor;
+  ++grid_layout_epoch_;
 
   // Read coalesced hyperslabs from each distinct source .cpuSSSS /RankParticles group.
   const char *dir_prefix_ptr = restart_dir_prefix.empty() ? nullptr : restart_dir_prefix.c_str();

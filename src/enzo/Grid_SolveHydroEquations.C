@@ -540,71 +540,119 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
   int dim, i, j;
   FLOAT a = 1, dadt;
 
-  NumberOfColours = 0;
-  int ColourNum;
-
-  if (MultiSpecies > 0 && RadiativeTransferFLD != 2) {
-    NumberOfColours = 6 + 3 * (MultiSpecies - 1);
-    if ((ColourNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0)
-      return FAIL;
-    for (i = 0; i < NumberOfColours; i++)
-      colnum[i] = ColourNum + i;
-  }
-  if (RadiativeTransferFLD == 2 && ImplicitProblem < 4) {
-    if ((ColourNum = FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0)
-      return FAIL;
-    colnum[0] = ColourNum;
-    const field_type fld_species[] = {ElectronDensity, HIDensity,    HIIDensity, HeIDensity,
-                                      HeIIDensity,     HeIIIDensity, HMDensity,  H2IDensity,
-                                      H2IIDensity,     DIDensity,    DIIDensity, HDIDensity};
-    for (field_type ft : fld_species) {
-      if ((ColourNum = FindField(ft, FieldType, NumberOfBaryonFields)) >= 0)
-        colnum[++NumberOfColours] = ColourNum;
+  struct PpmColorCache {
+    bool valid = false;
+    int nbf = -1;
+    int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int ms = 0;
+    int rt_fld = 0;
+    int imp_prob = 0;
+    int multi_metals = 0;
+    int test_multi_metals = 0;
+    int cr_model = 0;
+    int shock_method = 0;
+    int store_preshock = 0;
+    int ncols = 0;
+    int colnum[MAX_COLOR] = {};
+  };
+  thread_local PpmColorCache col_cache;
+  if (col_cache.valid && col_cache.nbf == NumberOfBaryonFields &&
+      col_cache.ms == MultiSpecies && col_cache.rt_fld == RadiativeTransferFLD &&
+      col_cache.imp_prob == ImplicitProblem && col_cache.multi_metals == MultiMetals &&
+      col_cache.test_multi_metals == TestProblemData.MultiMetals &&
+      col_cache.cr_model == CRModel && col_cache.shock_method == ShockMethod &&
+      col_cache.store_preshock == StorePreShockFields &&
+      std::memcmp(col_cache.ft, FieldType,
+                  static_cast<std::size_t>(NumberOfBaryonFields) * sizeof(int)) == 0) {
+    NumberOfColours = col_cache.ncols;
+    if (NumberOfColours > 0) {
+      std::memcpy(colnum, col_cache.colnum, static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
-    NumberOfColours++;
-  }
+  } else {
+    NumberOfColours = 0;
+    int ColourNum;
 
-  int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
-      MetalIINum;
-  if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
-                                 Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
-    return FAIL;
-  if (MetalNum != -1) {
-    colnum[NumberOfColours++] = MetalNum;
-    if (MultiMetals || TestProblemData.MultiMetals) {
-      colnum[NumberOfColours++] = MetalNum + 1;
-      colnum[NumberOfColours++] = MetalNum + 2;
+    if (MultiSpecies > 0 && RadiativeTransferFLD != 2) {
+      NumberOfColours = 6 + 3 * (MultiSpecies - 1);
+      if ((ColourNum = FindField(ElectronDensity, FieldType, NumberOfBaryonFields)) < 0)
+        return FAIL;
+      for (i = 0; i < NumberOfColours; i++)
+        colnum[i] = ColourNum + i;
     }
-  }
-  if (MetalIaNum != -1)
-    colnum[NumberOfColours++] = MetalIaNum;
-  if (MetalIINum != -1)
-    colnum[NumberOfColours++] = MetalIINum;
-  if (SNColourNum != -1)
-    colnum[NumberOfColours++] = SNColourNum;
-  if (MBHColourNum != -1)
-    colnum[NumberOfColours++] = MBHColourNum;
-  if (Galaxy1ColourNum != -1)
-    colnum[NumberOfColours++] = Galaxy1ColourNum;
-  if (Galaxy2ColourNum != -1)
-    colnum[NumberOfColours++] = Galaxy2ColourNum;
+    if (RadiativeTransferFLD == 2 && ImplicitProblem < 4) {
+      if ((ColourNum = FindField(RadiationFreq0, FieldType, NumberOfBaryonFields)) < 0)
+        return FAIL;
+      colnum[0] = ColourNum;
+      const field_type fld_species[] = {ElectronDensity, HIDensity,    HIIDensity, HeIDensity,
+                                        HeIIDensity,     HeIIIDensity, HMDensity,  H2IDensity,
+                                        H2IIDensity,     DIDensity,    DIIDensity, HDIDensity};
+      for (field_type ft : fld_species) {
+        if ((ColourNum = FindField(ft, FieldType, NumberOfBaryonFields)) >= 0)
+          colnum[++NumberOfColours] = ColourNum;
+      }
+      NumberOfColours++;
+    }
 
-  if (CRModel) {
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
-    if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum) ==
-        FAIL)
+    int SNColourNum, MetalNum, MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum, MetalIaNum,
+        MetalIINum;
+    if (this->IdentifyColourFields(SNColourNum, MetalNum, MetalIaNum, MetalIINum, MBHColourNum,
+                                   Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
       return FAIL;
-    colnum[NumberOfColours++] = CRNum;
-  }
+    if (MetalNum != -1) {
+      colnum[NumberOfColours++] = MetalNum;
+      if (MultiMetals || TestProblemData.MultiMetals) {
+        colnum[NumberOfColours++] = MetalNum + 1;
+        colnum[NumberOfColours++] = MetalNum + 2;
+      }
+    }
+    if (MetalIaNum != -1)
+      colnum[NumberOfColours++] = MetalIaNum;
+    if (MetalIINum != -1)
+      colnum[NumberOfColours++] = MetalIINum;
+    if (SNColourNum != -1)
+      colnum[NumberOfColours++] = SNColourNum;
+    if (MBHColourNum != -1)
+      colnum[NumberOfColours++] = MBHColourNum;
+    if (Galaxy1ColourNum != -1)
+      colnum[NumberOfColours++] = Galaxy1ColourNum;
+    if (Galaxy2ColourNum != -1)
+      colnum[NumberOfColours++] = Galaxy2ColourNum;
 
-  if (ShockMethod) {
-    int MachNum, PSTempNum, PSDenNum;
-    if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL)
-      return FAIL;
-    colnum[NumberOfColours++] = MachNum;
-    if (StorePreShockFields) {
-      colnum[NumberOfColours++] = PSTempNum;
-      colnum[NumberOfColours++] = PSDenNum;
+    if (CRModel) {
+      int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, CRNum;
+      if (this->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum,
+                                           CRNum) == FAIL)
+        return FAIL;
+      colnum[NumberOfColours++] = CRNum;
+    }
+
+    if (ShockMethod) {
+      int MachNum, PSTempNum, PSDenNum;
+      if (IdentifyShockSpeciesFields(MachNum, PSTempNum, PSDenNum) == FAIL)
+        return FAIL;
+      colnum[NumberOfColours++] = MachNum;
+      if (StorePreShockFields) {
+        colnum[NumberOfColours++] = PSTempNum;
+        colnum[NumberOfColours++] = PSDenNum;
+      }
+    }
+
+    col_cache.valid = true;
+    col_cache.nbf = NumberOfBaryonFields;
+    std::memcpy(col_cache.ft, FieldType,
+                static_cast<std::size_t>(NumberOfBaryonFields) * sizeof(int));
+    col_cache.ms = MultiSpecies;
+    col_cache.rt_fld = RadiativeTransferFLD;
+    col_cache.imp_prob = ImplicitProblem;
+    col_cache.multi_metals = MultiMetals;
+    col_cache.test_multi_metals = TestProblemData.MultiMetals;
+    col_cache.cr_model = CRModel;
+    col_cache.shock_method = ShockMethod;
+    col_cache.store_preshock = StorePreShockFields;
+    col_cache.ncols = NumberOfColours;
+    if (NumberOfColours > 0) {
+      std::memcpy(col_cache.colnum, colnum,
+                  static_cast<std::size_t>(NumberOfColours) * sizeof(int));
     }
   }
 
@@ -646,8 +694,19 @@ int grid::PreparePPM_DE_Context(int NumberOfSubgrids, fluxes *SubgridFluxes[], i
   }
 
   if (ComovingCoordinates) {
-    if (CosmologyComputeExpansionFactor(Time + 0.5 * dtFixed, &a, &dadt) == FAIL)
-      return FAIL;
+    const FLOAT t_half = Time + 0.5 * dtFixed;
+    thread_local bool a_cache_valid = false;
+    thread_local FLOAT a_cache_t = FLOAT(0.0);
+    thread_local FLOAT a_cache_val = FLOAT(1.0);
+    if (a_cache_valid && t_half == a_cache_t) {
+      a = a_cache_val;
+    } else {
+      if (CosmologyComputeExpansionFactor(t_half, &a, &dadt) == FAIL)
+        return FAIL;
+      a_cache_valid = true;
+      a_cache_t = t_half;
+      a_cache_val = a;
+    }
   }
 
   for (dim = 0; dim < MAX_DIMENSION; dim++) {
