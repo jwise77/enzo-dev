@@ -191,15 +191,18 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                                                  static_cast<int>(gpu_pairs.size()));
         }
       } else {
+        const int copy_max_t = enzo_omp::max_threads();
+        const bool allow_field_split =
+            (copy_max_t > 1 && static_cast<int>(dest_list.size()) < 2 * copy_max_t);
         std::vector<CopyTask> tasks;
-        tasks.reserve(dest_list.size() * 4);
+        tasks.reserve(dest_list.size() * (allow_field_split ? 4 : 1));
         for (grid *dst : dest_list) {
           const auto &srcs = local_by_dest[dst];
           const int nbf = dst->ReturnNumberOfBaryonFields();
           const int gsz = dst->GetGridSize();
           if (nbf <= 0)
             continue;
-          if (gsz >= 16384 && nbf > 2) {
+          if (allow_field_split && gsz >= 16384 && nbf > 2) {
             const int chunk = (gsz >= 65536) ? 2 : 5;
             for (int fs = 0; fs < nbf; fs += chunk) {
               const int fe = enzo::min(fs + chunk, nbf);
