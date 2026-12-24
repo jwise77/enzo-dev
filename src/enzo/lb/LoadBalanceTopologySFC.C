@@ -1756,7 +1756,7 @@ void ComputeTopologyAwareAssignment(
     vec.insert(it, key);
   };
 
-  auto build_candidate_ranks = [&](int g, std::vector<int> &cands) {
+  auto build_candidate_ranks = [&](int g, std::vector<int> &cands, bool affinity_only = false) {
     cands.clear();
     const GridBalanceItem &it = items[g];
     const int cur_p = state.proc[static_cast<std::size_t>(g)];
@@ -1776,13 +1776,17 @@ void ComputeTopologyAwareAssignment(
         push_cand(state.proc[static_cast<std::size_t>(v)]);
       }
     }
-    const int cur_node = topo.ranks[static_cast<std::size_t>(cur_p)].node_id;
-    for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(cur_node)];
-         ri < topo.node_rank_offsets[static_cast<std::size_t>(cur_node) + 1u]; ++ri) {
-      push_cand(topo.node_ranks[static_cast<std::size_t>(ri)]);
+    if (!affinity_only) {
+      const int cur_node = topo.ranks[static_cast<std::size_t>(cur_p)].node_id;
+      for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(cur_node)];
+           ri < topo.node_rank_offsets[static_cast<std::size_t>(cur_node) + 1u]; ++ri) {
+        push_cand(topo.node_ranks[static_cast<std::size_t>(ri)]);
+      }
     }
-    std::sort(cands.begin(), cands.end());
-    cands.erase(std::unique(cands.begin(), cands.end()), cands.end());
+    if (cands.size() > 1) {
+      std::sort(cands.begin(), cands.end());
+      cands.erase(std::unique(cands.begin(), cands.end()), cands.end());
+    }
   };
 
   auto move_respects_caps = [&](int g, int dst_p) -> bool {
@@ -1945,7 +1949,9 @@ void ComputeTopologyAwareAssignment(
         std::max(state.max_raw_rank_load() * (1.0 + 1.0e-9),
                  (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
 
-    for (int sweep = 0; sweep < 2; ++sweep) {
+    const int max_pass2_sweeps = (num_grids > 1000) ? 1 : 2;
+    const bool allow_pass2_2opt = (num_grids <= 2000 || topo.num_nodes > 1);
+    for (int sweep = 0; sweep < max_pass2_sweeps; ++sweep) {
       bool improved_comm = false;
       for (int g1 = 0; g1 < num_grids; ++g1) {
         const int p1 = state.proc[static_cast<std::size_t>(g1)];
@@ -1971,13 +1977,17 @@ void ComputeTopologyAwareAssignment(
           continue;
         }
 
-        build_candidate_ranks(g1, cands);
+        // Only evaluate communication-linked ranks (moving to an unrelated rank cannot reduce
+        // steady-state communication!).
+        build_candidate_ranks(g1, cands, /*affinity_only=*/true);
         double best_comm = state.total_steady_comm_sec * (1.0 - 1.0e-6);
         int best_dst = -1;
         int best_swap_g2 = -1;
 
+        const double w1 = std::max(0.0, it1.work_sec);
         for (int q : cands) {
-          if (move_respects_caps(g1, q)) {
+          if (state.rank_comp_sec[static_cast<std::size_t>(q)] + w1 <= raw_load_ceiling &&
+              move_respects_caps(g1, q)) {
             state.move_grid(g1, q);
             if (state.max_critical_path() <= crit_ceiling &&
                 state.max_raw_rank_load() <= raw_load_ceiling &&
@@ -1989,17 +1999,24 @@ void ComputeTopologyAwareAssignment(
             state.move_grid(g1, p1);
           }
 
+          if (!allow_pass2_2opt) {
+            continue;
+          }
           // Equal-weight O(log(N/P)) 2-opt swap across inter-node / intra-node boundary seam.
           const auto &q_vec = rank_sorted[static_cast<std::size_t>(q)];
           if (!q_vec.empty()) {
-            auto it_lb =
-                std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(it1.work_sec, -1));
+            auto it_lb = std::lower_bound(q_vec.begin(), q_vec.end(), std::make_pair(w1, -1));
             const int center = static_cast<int>(it_lb - q_vec.begin());
-            const int k_lo = std::max(0, center - 2);
-            const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center + 2);
+            const int k_lo = std::max(0, center - 1);
+            const int k_hi = std::min(static_cast<int>(q_vec.size()) - 1, center);
             for (int k = k_lo; k <= k_hi; ++k) {
               const int g2 = q_vec[static_cast<std::size_t>(k)].second;
               if (!swap_respects_caps(g1, g2)) {
+                continue;
+              }
+              const double w2 = std::max(0.0, items[g2].work_sec);
+              if (state.rank_comp_sec[static_cast<std::size_t>(q)] - w2 + w1 > raw_load_ceiling ||
+                  state.rank_comp_sec[static_cast<std::size_t>(p1)] - w1 + w2 > raw_load_ceiling) {
                 continue;
               }
               state.move_grid(g1, q);
