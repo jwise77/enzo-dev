@@ -3055,7 +3055,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
   }
 #endif
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  static constexpr int kMaxBatch = 16;
+  static constexpr int kMaxBatch = 32;
   const int max_t = enzo_omp::max_threads();
   if (max_t <= 1 || num_patches < 2 || num_patches > kMaxBatch) {
     int Rank = 3;
@@ -3186,7 +3186,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     total_fine_cells += static_cast<std::size_t>(Size[b][0]);
   }
   const int work_threads =
-      static_cast<int>(total_fine_cells / static_cast<std::size_t>(65536));
+      static_cast<int>(total_fine_cells / static_cast<std::size_t>(16384));
   const int batch_t = enzo::max(1, enzo::min(max_t, work_threads));
 
   struct BatchAccum {

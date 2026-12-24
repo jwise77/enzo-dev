@@ -382,7 +382,7 @@ int grid::SolveForPotentialBatch(grid *Grids[], int NumberOfGrids, int level, FL
   }
 #endif
 
-  static constexpr int kMaxBatch = 16;
+  static constexpr int kMaxBatch = 32;
   if (NumberOfGrids < 2 || NumberOfGrids > kMaxBatch) {
     for (int g = 0; g < NumberOfGrids; g++) {
       if (Grids[g]->SolveForPotential(level, PotentialTime) == FAIL)

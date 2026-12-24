@@ -35,14 +35,13 @@
 
 namespace {
 // Active-cell subgrid floors/ceilings tuned separately for CPU (L2/L3 cache +
-// OpenMP/MPI balance + tight AMR fill on deep subcycled levels) vs GPU offload
-// (SM occupancy, ghost-cell VRAM, fewer launches).
-inline constexpr std::int64_t kCpuMinSubgridSize = 1024;   // ~10^3 (tight deep AMR)
-inline constexpr std::int64_t kCpuMaxSubgridSize = 16384;  // ~25^3 (L2-friendly, fewer grids)
-inline constexpr int kCpuMinSubgridEdge = 4;
+// OpenMP/MPI balance) vs GPU offload (SM occupancy, ghost-cell VRAM, fewer launches).
+inline constexpr std::int64_t kCpuMinSubgridSize = 4096;     // 16^3
+inline constexpr std::int64_t kCpuMaxSubgridSize = 131072;   // ~50^3
+inline constexpr int kCpuMinSubgridEdge = 8;
 
-inline constexpr std::int64_t kGpuMinSubgridSize = 32768;   // 32^3
-inline constexpr std::int64_t kGpuMaxSubgridSize = 262144;  // 64^3 (~48 MiB FP32 / 35 fields)
+inline constexpr std::int64_t kGpuMinSubgridSize = 32768;    // 32^3
+inline constexpr std::int64_t kGpuMaxSubgridSize = 262144;   // 64^3 (~48 MiB FP32 / 35 fields)
 inline constexpr int kGpuMinSubgridEdge = 12;
 inline constexpr int kGpuMaxSubgridEdge = 16;  // guard against over-refining empty volume
 }  // namespace
@@ -58,11 +57,11 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
 
   const int grids_per_rank =
       gpu_mode ? (is_dynamic ? 8 : 4)
-               : (is_dynamic ? enzo::max(2, OptimalSubgridsPerProcessor / 2) : 4);
+               : (is_dynamic ? enzo::max(1, OptimalSubgridsPerProcessor / 4) : 4);
   const std::int64_t target_units =
       gpu_mode ? static_cast<std::int64_t>(enzo::max(1, NumberOfProcessors))
                : static_cast<std::int64_t>(
-                     enzo::max(NumberOfProcessors, enzo::max(1, NumberOfCores / 4)));
+                     enzo::max(NumberOfProcessors, enzo::max(1, NumberOfCores / 8)));
   const std::int64_t target_grids =
       enzo::max<std::int64_t>(1, target_units * static_cast<std::int64_t>(grids_per_rank));
 
