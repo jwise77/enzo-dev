@@ -805,21 +805,68 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   std::vector<std::uint8_t> h_masks;
   std::vector<std::size_t> mask_offs(flagged_idx.size(), 0);
   if (!flagged_idx.empty()) {
-    h_masks.resize(flagged_mask_bytes);
-    std::size_t cur = 0;
-    for (std::size_t k = 0; k < flagged_idx.size(); ++k) {
-      const int gi = flagged_idx[k];
-      const std::size_t sz = static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
-      mask_offs[k] = cur;
-      if (enzo::target::unified_memory_compiled()) {
-        std::memcpy(h_masks.data() + cur, d_act + h_grids[static_cast<std::size_t>(gi)].act_off,
-                    sz);
-      } else {
-        enzo::device_pool::memcpy_d2h(h_masks.data() + cur,
-                                      d_act + h_grids[static_cast<std::size_t>(gi)].act_off, sz, 0,
-                                      enzo::target::FieldGroupIndex::kFlagging);
+    const std::size_t n_fl = flagged_idx.size();
+    if (enzo::target::unified_memory_compiled() || n_fl == 1) {
+      h_masks.resize(flagged_mask_bytes);
+      std::size_t cur = 0;
+      for (std::size_t k = 0; k < n_fl; ++k) {
+        const int gi = flagged_idx[k];
+        const std::size_t sz = static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
+        mask_offs[k] = cur;
+        if (enzo::target::unified_memory_compiled()) {
+          std::memcpy(h_masks.data() + cur, d_act + h_grids[static_cast<std::size_t>(gi)].act_off,
+                      sz);
+        } else {
+          enzo::device_pool::memcpy_d2h(h_masks.data() + cur,
+                                        d_act + h_grids[static_cast<std::size_t>(gi)].act_off, sz,
+                                        0, enzo::target::FieldGroupIndex::kFlagging);
+        }
+        cur += sz;
       }
-      cur += sz;
+    } else if (total_act_bytes <= flagged_mask_bytes + std::size_t(262144)) {
+      /* Nearly all active cells belong to flagged grids: single contiguous D2H of d_act. */
+      h_masks.resize(total_act_bytes);
+      enzo::device_pool::memcpy_d2h(h_masks.data(), d_act, total_act_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kFlagging);
+      for (std::size_t k = 0; k < n_fl; ++k) {
+        mask_offs[k] = h_grids[static_cast<std::size_t>(flagged_idx[k])].act_off;
+      }
+    } else {
+      /* Compact only flagged grids on GPU into dead d_raw scratch (or temp slab), then 1 D2H. */
+      h_masks.resize(flagged_mask_bytes);
+      std::vector<std::size_t> h_src_offs(n_fl);
+      std::vector<std::size_t> h_dst_offs(n_fl + 1, 0);
+      for (std::size_t k = 0; k < n_fl; ++k) {
+        const int gi = flagged_idx[k];
+        h_src_offs[k] = h_grids[static_cast<std::size_t>(gi)].act_off;
+        mask_offs[k] = h_dst_offs[k];
+        h_dst_offs[k + 1] =
+            h_dst_offs[k] + static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
+      }
+      enzo::staging::StagingPack cpack;
+      const auto s_so = cpack.reserve(h_src_offs);
+      const auto s_do = cpack.reserve(h_dst_offs);
+      cpack.allocate();
+      cpack.copy_in(s_so, h_src_offs);
+      cpack.copy_in(s_do, h_dst_offs);
+      cpack.upload(0, enzo::target::FieldGroupIndex::kCount);
+      const std::size_t *d_so = cpack.device_ptr(s_so);
+      const std::size_t *d_do = cpack.device_ptr(s_do);
+
+      const bool reuse_raw = (total_raw_bytes >= flagged_mask_bytes);
+      std::uint8_t *d_compact =
+          reuse_raw ? d_raw
+                    : static_cast<std::uint8_t *>(
+                          enzo::device_pool::alloc_device_slab(flagged_mask_bytes));
+      enzo::batch::for_each_segmented(
+          d_do, n_fl, flagged_mask_bytes, [=](std::size_t k, std::size_t local_i) noexcept {
+            d_compact[d_do[k] + local_i] = d_act[d_so[k] + local_i];
+          });
+      enzo::device_pool::memcpy_d2h(h_masks.data(), d_compact, flagged_mask_bytes, 0,
+                                    enzo::target::FieldGroupIndex::kFlagging);
+      if (!reuse_raw) {
+        enzo::device_pool::free_device_slab(d_compact, flagged_mask_bytes);
+      }
     }
   }
 

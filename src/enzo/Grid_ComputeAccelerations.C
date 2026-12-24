@@ -358,7 +358,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
 
     if (npart > 0 || nbary > 0) {
-      g->AllocateAccelSlab(size, false);
+      g->EnsureAccelSlab(size, false);
       g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
       const Real *d_pot = g->GetDevicePotentialField();

@@ -164,7 +164,7 @@ struct CudaPinRuntime {
   using CuMemcpyDtoHAsyncFn = int (*)(void *, std::uint64_t, std::size_t, void *);
 
   static constexpr int kBounceSlots = 4;
-  static constexpr std::size_t kBounceSlotBytes = 4ull * 1024ull * 1024ull;
+  static constexpr std::size_t kBounceSlotBytes = 8ull * 1024ull * 1024ull;
 
   struct BounceH2DReq {
     void *d_dst;
@@ -552,8 +552,8 @@ struct CudaPinRuntime {
         const std::size_t chunk = std::min(r.bytes - off, kBounceSlotBytes - cur_off);
         auto *dst_host = static_cast<unsigned char *>(bounce_buf[cur_slot]) + cur_off;
 #ifdef _OPENMP
-        const int copy_nt = std::min(4, enzo_omp::max_threads());
-        if (chunk >= 524288u && copy_nt > 1 && !omp_in_parallel()) {
+        const int copy_nt = std::min(8, enzo_omp::max_threads());
+        if (chunk >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
 #pragma omp parallel num_threads(copy_nt)
           {
             const int tid = omp_get_thread_num();
@@ -631,8 +631,8 @@ struct CudaPinRuntime {
         unsigned char *dst_slot = dst_b + inflight[drain_slot].off;
         const auto *src_slot = static_cast<const unsigned char *>(bounce_buf[drain_slot]);
 #ifdef _OPENMP
-        const int copy_nt = std::min(4, enzo_omp::max_threads());
-        if (copy_len >= 524288u && copy_nt > 1 && !omp_in_parallel()) {
+        const int copy_nt = std::min(8, enzo_omp::max_threads());
+        if (copy_len >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
 #pragma omp parallel num_threads(copy_nt)
           {
             const int tid = omp_get_thread_num();
