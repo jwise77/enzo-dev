@@ -502,30 +502,37 @@ inline bool RoutePhotonAtPatchBoundary(const RTGridCtx &ctx, int cindex, const i
 }
 
 // Persistent per-level epoch-keyed device cache for packed SubgridMarkerFlatID arrays.
-// Only levels >= StartLevel (or whose neighborhood grid pointers/flat IDs changed)
-// are repacked and uploaded when SetSubgridMarker runs after fine-level RebuildHierarchy.
+// Lazy per-grid device cache for SubgridMarkerFlatID arrays.
+// Only grids actually entered by photons are scanned and uploaded (instead of all N_grids
+// across the hierarchy), while still retaining cached slabs across steps when a level's
+// epoch and neighborhood signature are unchanged.
 struct SubgridMarkerDeviceCache {
   struct LevelCache {
     std::uint64_t cached_epoch = 0;
     std::uint64_t cached_sig = 0;
     int cached_dev = -1;
-    enzo::staging::PersistentDeviceBuffer d_slab;
-    std::vector<std::uint8_t> all_self;
+    std::vector<std::uint8_t> cached_state;  // 0=unknown(lazy), 1=all_self, 2=has_slab
     std::vector<const std::int32_t *> d_ptr;
+    std::vector<std::pair<void *, std::size_t>> slabs;
 
     void Release() noexcept {
-      d_slab.release();
+      for (const auto &s : slabs) {
+        if (s.first != nullptr) {
+          enzo::device_pool::free_device_slab(s.first, s.second);
+        }
+      }
+      slabs.clear();
       cached_epoch = 0;
       cached_sig = 0;
       cached_dev = -1;
-      all_self.clear();
+      cached_state.clear();
       d_ptr.clear();
     }
   };
 
   LevelCache levels[MAX_DEPTH_OF_HIERARCHY];
-  std::vector<std::uint8_t> all_self;
-  std::vector<const std::int32_t *> d_ptr;
+  int fid_start[MAX_DEPTH_OF_HIERARCHY] = {};
+  int total_grids_cached = 0;
 
   void Release() noexcept {
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l)
@@ -541,12 +548,10 @@ struct SubgridMarkerDeviceCache {
     return h;
   }
 
-  void EnsureUpToDate(const std::vector<RTGridCtx> &grid_ctx, int total_grids, const int *nGrids) {
+  void PrepareForStep(const std::vector<RTGridCtx> &grid_ctx, int total_grids, const int *nGrids) {
     const int dev = enzo::target::target_device();
-    all_self.assign(static_cast<std::size_t>(total_grids), 1);
-    d_ptr.assign(static_cast<std::size_t>(total_grids), nullptr);
+    total_grids_cached = total_grids;
 
-    int fid_start[MAX_DEPTH_OF_HIERARCHY];
     std::uint64_t lvl_hash[MAX_DEPTH_OF_HIERARCHY];
     int cursor = 0;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -570,14 +575,13 @@ struct SubgridMarkerDeviceCache {
       const int ng = nGrids[l];
       LevelCache &lc = levels[l];
       if (ng <= 0) {
-        if (!lc.d_slab.empty())
+        if (!lc.slabs.empty() || !lc.cached_state.empty())
           lc.Release();
         continue;
       }
 
       const std::uint64_t ep =
           enzo_rt::SubgridMarkerLevelEpoch(l).load(std::memory_order_relaxed) + 1ull;
-      // Combine level hashes for l-1, l, l+1 (all levels a grid on level l can reference).
       std::uint64_t sig = lvl_hash[l];
       if (l > 0)
         sig = mix_u64(sig, lvl_hash[l - 1]);
@@ -586,81 +590,108 @@ struct SubgridMarkerDeviceCache {
       if (total_grids <= 1)
         sig = mix_u64(sig, 1ull);
 
-      const int f0 = fid_start[l];
       if (lc.cached_epoch == ep && lc.cached_sig == sig && lc.cached_dev == dev &&
-          static_cast<int>(lc.all_self.size()) == ng) {
-        for (int k = 0; k < ng; ++k) {
-          all_self[f0 + k] = lc.all_self[k];
-          d_ptr[f0 + k] = lc.d_ptr[k];
-        }
+          static_cast<int>(lc.cached_state.size()) == ng) {
         continue;
       }
 
       lc.Release();
-      lc.all_self.assign(static_cast<std::size_t>(ng), 1);
+      lc.cached_state.assign(static_cast<std::size_t>(ng), 0u);
       lc.d_ptr.assign(static_cast<std::size_t>(ng), nullptr);
-
-      enzo::staging::StagingPack stage;
-      std::vector<enzo::staging::Slice<std::int32_t>> sl_grid(static_cast<std::size_t>(ng));
-      if (total_grids > 1) {
-#ifdef _OPENMP
-#pragma omp parallel for if (ng >= 4) schedule(dynamic, 1)
-#endif
-        for (int k = 0; k < ng; ++k) {
-          const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
-              ctx.subgrid_marker == nullptr)
-            continue;
-          grid *const g = ctx.g;
-          grid *const *const sm = ctx.subgrid_marker;
-          bool self_only = true;
-          for (int c = 0; c < ctx.size; c++) {
-            if (sm[c] != g) {
-              self_only = false;
-              break;
-            }
-          }
-          lc.all_self[k] = self_only ? 1 : 0;
-        }
-        for (int k = 0; k < ng; ++k) {
-          const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (ctx.is_local && !ctx.is_secondary_replica && ctx.valid && lc.all_self[k] == 0) {
-            sl_grid[k] = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
-          }
-        }
-      }
-
-      if (stage.total_bytes() > 0) {
-        void *d_slab_ptr = lc.d_slab.ensure_bytes(stage.total_bytes());
-        stage.allocate();
-#ifdef _OPENMP
-#pragma omp parallel for if (ng >= 4) schedule(dynamic, 1)
-#endif
-        for (int k = 0; k < ng; ++k) {
-          const RTGridCtx &ctx = grid_ctx[f0 + k];
-          if (!ctx.is_local || ctx.is_secondary_replica || !ctx.valid || lc.all_self[k] != 0 ||
-              sl_grid[k].empty())
-            continue;
-          std::int32_t *dst = stage.host_ptr(sl_grid[k]);
-          grid *const *const sm = ctx.subgrid_marker;
-          for (int c = 0; c < ctx.size; c++) {
-            dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
-          }
-          lc.d_ptr[k] = reinterpret_cast<const std::int32_t *>(static_cast<char *>(d_slab_ptr) +
-                                                               sl_grid[k].offset);
-        }
-        lc.d_slab.upload(stage.host_base(), stage.total_bytes(), 0,
-                         enzo::target::FieldGroupIndex::kRtFields);
-      }
-
       lc.cached_epoch = ep;
       lc.cached_sig = sig;
       lc.cached_dev = dev;
-      for (int k = 0; k < ng; ++k) {
-        all_self[f0 + k] = lc.all_self[k];
-        d_ptr[f0 + k] = lc.d_ptr[k];
+    }
+  }
+
+  void LookupGrid(int fid, const RTGridCtx &ctx, std::uint8_t &out_all_self,
+                  const std::int32_t *&out_d_ptr) const noexcept {
+    if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+        ctx.subgrid_marker == nullptr || ctx.level < 0 || ctx.level >= MAX_DEPTH_OF_HIERARCHY) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+    const LevelCache &lc = levels[ctx.level];
+    const int k = fid - fid_start[ctx.level];
+    if (k < 0 || k >= static_cast<int>(lc.cached_state.size())) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+    const std::uint8_t st = lc.cached_state[static_cast<std::size_t>(k)];
+    if (st == 1u) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+    } else if (st == 2u) {
+      out_all_self = 0;
+      out_d_ptr = lc.d_ptr[static_cast<std::size_t>(k)];
+    } else {
+      out_all_self = 2;  // lazy: defer scan & upload until a ray actually enters this grid
+      out_d_ptr = nullptr;
+    }
+  }
+
+  void EnsureGrid(int fid, const RTGridCtx &ctx, std::uint8_t &out_all_self,
+                  const std::int32_t *&out_d_ptr) {
+    if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
+        ctx.subgrid_marker == nullptr || ctx.level < 0 || ctx.level >= MAX_DEPTH_OF_HIERARCHY) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+    LevelCache &lc = levels[ctx.level];
+    const int k = fid - fid_start[ctx.level];
+    if (k < 0 || k >= static_cast<int>(lc.cached_state.size())) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+    if (lc.cached_state[static_cast<std::size_t>(k)] == 1u) {
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+    if (lc.cached_state[static_cast<std::size_t>(k)] == 2u) {
+      out_all_self = 0;
+      out_d_ptr = lc.d_ptr[static_cast<std::size_t>(k)];
+      return;
+    }
+
+    grid *const g = ctx.g;
+    grid *const *const sm = ctx.subgrid_marker;
+    bool self_only = true;
+    for (int c = 0; c < ctx.size; ++c) {
+      if (sm[c] != g) {
+        self_only = false;
+        break;
       }
     }
+    if (self_only) {
+      lc.cached_state[static_cast<std::size_t>(k)] = 1u;
+      lc.d_ptr[static_cast<std::size_t>(k)] = nullptr;
+      out_all_self = 1;
+      out_d_ptr = nullptr;
+      return;
+    }
+
+    const std::size_t bytes = static_cast<std::size_t>(ctx.size) * sizeof(std::int32_t);
+    enzo::staging::StagingPack stage;
+    const auto sl = stage.reserve<std::int32_t>(static_cast<std::size_t>(ctx.size));
+    stage.allocate();
+    std::int32_t *dst = stage.host_ptr(sl);
+    for (int c = 0; c < ctx.size; ++c) {
+      dst[c] = (sm[c] != nullptr) ? static_cast<std::int32_t>(sm[c]->GetRTGridFlatID()) : -1;
+    }
+    void *d_ptr_raw = enzo::device_pool::alloc_device_slab(bytes);
+    enzo::device_pool::memcpy_h2d(d_ptr_raw, dst, bytes, ctx.level,
+                                  enzo::target::FieldGroupIndex::kRtFields);
+    lc.slabs.emplace_back(d_ptr_raw, bytes);
+    const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_ptr_raw);
+    lc.cached_state[static_cast<std::size_t>(k)] = 2u;
+    lc.d_ptr[static_cast<std::size_t>(k)] = d_typed;
+    out_all_self = 0;
+    out_d_ptr = d_typed;
   }
 };
 
@@ -1122,9 +1153,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       }
     }
 
-    // 2. Persistent HealpixRayTable & per-level epoch-cached SubgridMarkerFlatID on device.
+    // 2. Persistent HealpixRayTable & lazy per-grid epoch-cached SubgridMarkerFlatID on device.
     static SubgridMarkerDeviceCache g_sm_cache;
-    g_sm_cache.EnsureUpToDate(grid_ctx, total_grids, nGrids);
+    g_sm_cache.PrepareForStep(grid_ctx, total_grids, nGrids);
 
     enzo_rt::MorayStepParams prm;
     prm.LengthUnits = LengthUnits;
@@ -1510,10 +1541,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
       dc.field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
       dc.d_baryon_slab = grid_dev_ready[fid] ? g->GetDeviceBaryonSlab() : nullptr;
-      dc.all_self_marker = g_sm_cache.all_self[fid];
-      if (!dc.all_self_marker) {
-        dc.d_subgrid_marker = g_sm_cache.d_ptr[fid];
-      }
+      g_sm_cache.LookupGrid(fid, ctx, dc.all_self_marker, dc.d_subgrid_marker);
       if (track_ifront && d_ifront_slab != nullptr) {
         dc.d_ifront_mask = static_cast<std::uint8_t *>(d_ifront_slab) + ifront_off[fid];
       }
@@ -1603,26 +1631,53 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *h_need_pinned = ctrl_pack.host_ptr(sl_need);
     auto *h_ss_hist_pinned = ctrl_pack.host_ptr(sl_ss_hist);
 
+    std::vector<int> dirty_dctx_fids;
     auto activate_grid_on_device = [&](int fid) -> bool {
-      if (fid < 0 || fid >= total_grids || grid_dev_ready[fid] || !grid_ctx[fid].is_local ||
+      if (fid < 0 || fid >= total_grids || !grid_ctx[fid].is_local ||
           grid_ctx[fid].is_secondary_replica || !grid_ctx[fid].valid) {
         return false;
       }
-      grid *g = grid_ctx[fid].g;
-      g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-      Real *d_slab = g->GetDeviceBaryonSlab();
-      if (d_slab == nullptr) {
-        return false;
+      bool changed = false;
+      if (!grid_dev_ready[fid]) {
+        grid *g = grid_ctx[fid].g;
+        g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+        Real *d_slab = g->GetDeviceBaryonSlab();
+        if (d_slab != nullptr) {
+          h_dctx[fid].d_baryon_slab = d_slab;
+          h_dctx[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
+          grid_dev_ready[fid] = 1;
+          changed = true;
+        }
       }
-      h_dctx[fid].d_baryon_slab = d_slab;
-      h_dctx[fid].field_stride = static_cast<std::int64_t>(g->GetBaryonFieldStride());
-      grid_dev_ready[fid] = 1;
-      return true;
+      if (h_dctx[fid].all_self_marker == 2) {
+        g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx[fid].all_self_marker,
+                              h_dctx[fid].d_subgrid_marker);
+        changed = true;
+      }
+      if (changed) {
+        dirty_dctx_fids.push_back(fid);
+      }
+      return changed;
     };
 
     auto sync_activated_dctx = [&]() {
-      meta_pack.copy_in(sl_dctx, h_dctx);
-      meta_pack.upload_slice(sl_dctx, 0, enzo::target::FieldGroupIndex::kCount);
+      if (dirty_dctx_fids.empty()) {
+        return;
+      }
+      if (dirty_dctx_fids.size() * 8u >= static_cast<std::size_t>(total_grids)) {
+        meta_pack.copy_in(sl_dctx, h_dctx);
+        meta_pack.upload_slice(sl_dctx, 0, enzo::target::FieldGroupIndex::kCount);
+      } else {
+        auto *h_dctx_pinned = meta_pack.host_ptr(sl_dctx);
+        enzo::device_pool::ScopedBatchH2D patch_h2d;
+        for (int fid : dirty_dctx_fids) {
+          h_dctx_pinned[fid] = h_dctx[fid];
+          enzo::device_pool::memcpy_h2d(d_grid_ctx + fid, h_dctx_pinned + fid,
+                                        sizeof(enzo_rt::RTDeviceGridCtx), 0,
+                                        enzo::target::FieldGroupIndex::kCount);
+        }
+      }
+      dirty_dctx_fids.clear();
     };
 
     auto service_needed_grids = [&]() -> bool {
@@ -1712,15 +1767,16 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       std::size_t n_active = 0;
       if (d_cur_has_vram_rays) {
         if (!g_queue_a.empty()) {
+          bool pre_act_vram = false;
           for (std::size_t ri = 0; ri < g_queue_a.size(); ++ri) {
             if (g_queue_a.Type[ri] != iHI) {
               hi_only_step = false;
             }
-            if (lazy_baryons) {
-              activate_grid_on_device(g_queue_a.GridFlatID[ri]);
+            if (activate_grid_on_device(g_queue_a.GridFlatID[ri])) {
+              pre_act_vram = true;
             }
           }
-          if (lazy_baryons) {
+          if (pre_act_vram) {
             sync_activated_dctx();
           }
           d_cur_q.append_from_host(g_queue_a, 0, g_queue_a.size(), vram_cur_count);
@@ -1740,17 +1796,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 
       if (n_active > 0) {
         if (!d_cur_has_vram_rays) {
-          if (lazy_baryons) {
-            bool pre_activated = false;
-            for (std::size_t ri = 0; ri < n_active; ri++) {
-              const int fid = g_queue_a.GridFlatID[ri];
-              if (activate_grid_on_device(fid)) {
-                pre_activated = true;
-              }
+          bool pre_activated = false;
+          for (std::size_t ri = 0; ri < n_active; ri++) {
+            const int fid = g_queue_a.GridFlatID[ri];
+            if (activate_grid_on_device(fid)) {
+              pre_activated = true;
             }
-            if (pre_activated) {
-              sync_activated_dctx();
-            }
+          }
+          if (pre_activated) {
+            sync_activated_dctx();
           }
           if (hi_only_step) {
             for (std::size_t ri = 0; ri < n_active; ri++) {

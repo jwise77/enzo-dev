@@ -71,13 +71,11 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   const Real RootCellWidth = static_cast<Real>(1.0) / static_cast<Real>(MetaData->TopGridDims[0]);
   const Real dtForThisStar = LevelArray[level]->GridData->ReturnTimeStep();
 
+  // Evaluate eligibility BEFORE building HierarchyAABBIndex so steps with no active
+  // feedback stars (the common case) skip walking all hierarchy grids.
   Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, Time);
 
-  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
-  aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
-  const Real cell_width_lvl = static_cast<Real>(aabb.level_cell_width(level));
-  const int max_pop = std::max(level, aabb.max_populated_level());
   const Real tdyn_code = StarClusterMinDynamicalTime / (TimeUnits / static_cast<Real>(yr_s));
 
   struct LocalCandidateState {
@@ -96,6 +94,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   std::vector<LocalCandidateState> cands(static_cast<std::size_t>(nloc));
   std::vector<int> mbh_recal_slots;
   std::vector<int> shell_search_slots;
+  bool any_eligible = false;
 
   for (int i = 0; i < nloc; ++i) {
     LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
@@ -118,6 +117,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                                         DensityUnits, LengthUnits, TemperatureUnits, TimeUnits,
                                         VelocityUnits, dtForThisStar, Time, st.sphere_check);
     st.eligible = true;
+    any_eligible = true;
 
     if (st.sphere_check) {
       if (fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
@@ -133,6 +133,21 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         shell_search_slots.push_back(i);
       }
     }
+  }
+
+  if (NumberOfProcessors == 1 && !any_eligible &&
+      !(MBHFeedback == 1 && MBHFeedbackThermalRadius < 0)) {
+    LCAPERF_STOP("StarParticleAddFeedback");
+    return SUCCESS;
+  }
+
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  Real cell_width_lvl = static_cast<Real>(0);
+  int max_pop = level;
+  if (any_eligible) {
+    aabb.ensure_built(LevelArray, level, MAX_DEPTH_OF_HIERARCHY - 1);
+    cell_width_lvl = static_cast<Real>(aabb.level_cell_width(level));
+    max_pop = std::max(level, aabb.max_populated_level());
   }
 
   // 1. Optional constant-mass MBH thermal radius recalibration (gated on globally identical params).
