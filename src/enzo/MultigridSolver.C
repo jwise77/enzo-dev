@@ -1093,6 +1093,77 @@ ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real 
   return (p_norm <= rhs_tol);
 }
 
+ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int team_id,
+                                                    int tid, int actual_nth, int pit_base,
+                                                    int scr_stride) noexcept {
+  const int p =
+      (pit_base == 0) ? d_ctrl->light_patches[team_id] : d_ctrl->light_shell_patches[team_id];
+
+  /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
+  if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
+    const enzo::grav::MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
+    const int sz = static_cast<int>(sl.sz);
+#pragma clang loop unroll(disable)
+    for (int cell = tid; cell < sz; cell += actual_nth) {
+      sl.rhs[cell] = sl.gmf[cell] * sl.c;
+    }
+    mg_team_sync();
+  }
+
+  MGDevicePatchDesc &pd = d_ctrl->descs[p];
+  const int max_it = d_ctrl->max_iter;
+  Real *t_sq = d_ctrl->team_scr +
+               static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * scr_stride);
+  Real *t_mn = t_sq + scr_stride;
+
+  /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
+        On subsequent Schwarz iterations (pit_base > 0) or single-pass re-solves
+        (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
+        step == -1 first so patches already within tol skip the V-cycle entirely. */
+  const int start_step =
+      ((pit_base > 0 || d_ctrl->pot_dests == nullptr) && d_ctrl->num_light <= 1500) ? -1 : 0;
+  bool converged = false;
+#pragma clang loop unroll(disable)
+  for (int step = start_step; step < max_it + 200; ++step) {
+    Real loc_sq = Real(0.0);
+    Real loc_mn = Real(0.0);
+    bool have_norm = false;
+    if (step >= 0) {
+      const bool is_vcycle = (step < max_it);
+      if (is_vcycle) {
+        have_norm = mg_team_sub_vcycle<false, true>(pd, 0, (pit_base == 0 && step == 0), tid,
+                                                    actual_nth, loc_sq, loc_mn);
+      } else {
+        for (int hp = 0; hp < 2; ++hp) {
+          mg_relax_1d_slice<false>(pd, 0, hp & 1, 0u, 32768u, tid, actual_nth);
+          mg_team_sync();
+        }
+      }
+    }
+
+    if (!have_norm) {
+      mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
+    }
+    Real s_sq = Real(0.0);
+    Real s_mn = Real(0.0);
+    mg_team_reduce_sq_mn(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, s_sq, s_mn);
+    if (tid == 0) {
+      d_ctrl->nm[2 * p] = s_sq;
+      d_ctrl->nm[2 * p + 1] = s_mn;
+      t_sq[0] = mg_patch_converged(pd, s_sq, s_mn) ? Real(0.0) : Real(1.0);
+    }
+    mg_team_sync();
+    if (t_sq[0] == Real(0.0)) {
+      converged = true;
+      break;
+    }
+  }
+  if (!converged && tid == 0) {
+#pragma omp atomic write
+    d_ctrl->unconverged = 1;
+  }
+}
+
 #endif
 
 #undef ENZO_MG_NO_UNROLL
@@ -1721,8 +1792,7 @@ int MultigridSolverPersistentDevice(
        check (4-byte pinned any_active D2H), preventing giant L4-L7 straggler patches from
        stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
        heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
-  const int heavy_cell_threshold =
-      (num_patches >= 80) ? 2097152 : ((num_patches >= 24) ? 131072 : 32768);
+  const int heavy_cell_threshold = (num_patches >= 80) ? 2097152 : 524288;
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;
@@ -2020,80 +2090,22 @@ int MultigridSolverPersistentDevice(
     if (active_light <= 0) {
       return;
     }
-    const int total_threads = active_light * kLightTPB;
     const int pit_base = outer_it;
-    ENZO_MG_TARGET_DEP(light_dep_tok,
-                       teams distribute parallel for num_teams(active_light) num_threads(kLightTPB)
-                           thread_limit(kLightTPB) dist_schedule(static, kLightTPB)
-                               schedule(static, 1) device(dev) is_device_ptr(d_ctrl)
-                                   firstprivate(total_threads, pit_base, active_light))
+    const int total_threads = active_light * kLightTPB;
+    ENZO_MG_TARGET_DEP(
+        light_dep_tok,
+        teams distribute parallel for num_teams(active_light) num_threads(kLightTPB)
+            thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1)
+                device(dev) is_device_ptr(d_ctrl)
+                    firstprivate(total_threads, pit_base, active_light))
     for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
       const int actual_nth = omp_get_num_threads();
       const int team_id = omp_get_team_num();
       const int tid = omp_get_thread_num();
-      if (raw_id != team_id * kLightTPB + tid) {
+      if (raw_id != team_id * kLightTPB + tid || team_id >= active_light) {
         continue;
       }
-      if (team_id >= active_light) {
-        continue;
-      }
-      const int p = (pit_base == 0) ? d_ctrl->light_patches[team_id]
-                                    : d_ctrl->light_shell_patches[team_id];
-
-      /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
-      if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
-        const MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
-        const int sz = static_cast<int>(sl.sz);
-#pragma clang loop unroll(disable)
-        for (int cell = tid; cell < sz; cell += actual_nth) {
-          sl.rhs[cell] = sl.gmf[cell] * sl.c;
-        }
-        mg_team_sync();
-      }
-
-      MGDevicePatchDesc &pd = d_ctrl->descs[p];
-      const int max_it = d_ctrl->max_iter;
-      Real *t_sq = d_ctrl->team_scr +
-                   static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * kLightTPB);
-      Real *t_mn = t_sq + kLightTPB;
-      bool converged = false;
-#pragma clang loop unroll(disable)
-      for (int step = 0; step < max_it + 200; ++step) {
-        const bool is_vcycle = (step < max_it);
-        Real loc_sq = Real(0.0);
-        Real loc_mn = Real(0.0);
-        bool have_norm = false;
-        if (is_vcycle) {
-          have_norm = mg_team_sub_vcycle<false, true>(pd, 0, (pit_base == 0 && step == 0), tid,
-                                                      actual_nth, loc_sq, loc_mn);
-        } else {
-          for (int hp = 0; hp < 2; ++hp) {
-            mg_relax_1d_slice<false>(pd, 0, hp & 1, 0u, 32768u, tid, actual_nth);
-            mg_team_sync();
-          }
-        }
-
-        if (!have_norm) {
-          mg_norm_1d_slice<false>(pd, 0u, 32768u, tid, actual_nth, loc_sq, loc_mn);
-        }
-        Real s_sq = Real(0.0);
-        Real s_mn = Real(0.0);
-        mg_team_reduce_sq_mn(t_sq, t_mn, loc_sq, loc_mn, tid, actual_nth, s_sq, s_mn);
-        if (tid == 0) {
-          d_ctrl->nm[2 * p] = s_sq;
-          d_ctrl->nm[2 * p + 1] = s_mn;
-          t_sq[0] = mg_patch_converged(pd, s_sq, s_mn) ? Real(0.0) : Real(1.0);
-        }
-        mg_team_sync();
-        if (t_sq[0] == Real(0.0)) {
-          converged = true;
-          break;
-        }
-      }
-      if (!converged && tid == 0) {
-#pragma omp atomic write
-        d_ctrl->unconverged = 1;
-      }
+      mg_light_patch_team_body(d_ctrl, team_id, tid, actual_nth, pit_base, kLightTPB);
     }
   };
 
