@@ -1057,6 +1057,169 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
         src, s00 + i1, s01 + i1, s10 + i1, s11 + i1, dx, om_dx, dy, om_dy, dz, om_dz);
   }
 }
+
+inline void mg_relax_3d_serial_host(Real *__restrict__ sol, const Real *__restrict__ rhs, int d1,
+                                    int d2, int d3) noexcept {
+  if (d1 <= 2 || d2 <= 2 || d3 <= 2) {
+    return;
+  }
+  const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
+  const Real coef3 = Real(1.0) / Real(6.0);
+  const int plane = d1 * d2;
+
+  // Cache-aware fused red-black Gauss-Seidel sweep (streams memory once per sweep).
+  for (int j = 1; j < d2 - 1; ++j) {
+    const int base = plane + j * d1;
+    const int istart = 1 + ((1 + j) & 1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+    for (int ii = istart; ii < d1 - 1; ii += 2) {
+      mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
+    }
+  }
+  for (int k = 2; k < d3 - 1; ++k) {
+    for (int j = 1; j < d2 - 1; ++j) {
+      const int base_k = (k * d2 + j) * d1;
+      const int base_km1 = base_k - plane;
+      const int istart = 1 + ((k + j) & 1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int ii = istart; ii < d1 - 1; ii += 2) {
+        mg_rbgs_cell_3d<false, int>(sol, rhs, base_k + ii, d1, plane, h3, coef3);
+        mg_rbgs_cell_3d<false, int>(sol, rhs, base_km1 + ii, d1, plane, h3, coef3);
+      }
+    }
+  }
+  const int k_last = d3 - 2;
+  for (int j = 1; j < d2 - 1; ++j) {
+    const int base = (k_last * d2 + j) * d1;
+    const int istart = 1 + ((k_last + j + 1) & 1);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+    for (int ii = istart; ii < d1 - 1; ii += 2) {
+      mg_rbgs_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3, coef3);
+    }
+  }
+}
+
+inline void mg_calc_defect_3d_serial_host(const Real *__restrict__ sol,
+                                          const Real *__restrict__ rhs, Real *__restrict__ def,
+                                          int d1, int d2, int d3) noexcept {
+  const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
+  const int plane = d1 * d2;
+  for (int k = 1; k < d3 - 1; ++k) {
+    for (int j = 1; j < d2 - 1; ++j) {
+      const int base = (k * d2 + j) * d1;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int ii = 1; ii < d1 - 1; ++ii) {
+        def[base + ii] = mg_defect_cell_3d<false, int>(sol, rhs, base + ii, d1, plane, h3);
+      }
+    }
+  }
+}
+
+inline void mg_calc_norm_mean_3d_serial_host(const Real *__restrict__ sol,
+                                             const Real *__restrict__ rhs, int d1, int d2, int d3,
+                                             Real &norm_out, Real &mean_out) noexcept {
+  const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
+  const int plane = d1 * d2;
+  double ssq = 0.0;
+  double smn = 0.0;
+  for (int k = 0; k < d3; ++k) {
+    const bool k_in = (k > 0 && k < d3 - 1);
+    for (int j = 0; j < d2; ++j) {
+      const bool kj_in = k_in && (j > 0 && j < d2 - 1);
+      const int base = (k * d2 + j) * d1;
+      if (kj_in) {
+        smn += std::fabs(static_cast<double>(sol[base])) +
+               std::fabs(static_cast<double>(sol[base + d1 - 1]));
+#ifdef _OPENMP
+#pragma omp simd reduction(+ : ssq, smn)
+#endif
+        for (int ii = 1; ii < d1 - 1; ++ii) {
+          const int idx = base + ii;
+          smn += std::fabs(static_cast<double>(sol[idx]));
+          const double dv =
+              static_cast<double>(mg_defect_cell_3d<false, int>(sol, rhs, idx, d1, plane, h3));
+          ssq += dv * dv;
+        }
+      } else {
+        for (int ii = 0; ii < d1; ++ii) {
+          smn += std::fabs(static_cast<double>(sol[base + ii]));
+        }
+      }
+    }
+  }
+  const double inv_sz = 1.0 / static_cast<double>(d1 * d2 * d3);
+  norm_out = static_cast<Real>(std::sqrt(ssq) * inv_sz);
+  mean_out = static_cast<Real>(smn * inv_sz);
+}
+
+inline void mg_restrict_3d_serial_host(const Real *src, Real *dst, int sd1, int sd2, int sd3,
+                                       int dd1, int dd2, int dd3) noexcept {
+  const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+  const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+  const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+  const int splane = sd1 * sd2;
+  const int dplane = dd1 * dd2;
+  for (int k = 1; k < dd3 - 1; ++k) {
+    for (int j = 1; j < dd2 - 1; ++j) {
+      mg_restrict_interior_row_host(src, dst, sd1, splane, dd1, dplane, k, j, fact1, fact2, fact3);
+    }
+    mg_restrict_y_faces_k_row(src, dst, sd1, sd2, splane, dd1, dd2, dplane, k, fact1, fact3);
+  }
+  for (int j = 0; j < dd2; ++j) {
+    mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1, fact2);
+  }
+}
+
+inline void mg_prolong_add_3d_serial_host(const Real *src, Real *dst, int sd1, int sd2, int sd3,
+                                          int dd1, int dd2, int dd3) noexcept {
+  const Real fact1 = Real(sd1 - 1) / Real(dd1 - 1);
+  const Real fact2 = Real(sd2 - 1) / Real(dd2 - 1);
+  const Real fact3 = Real(sd3 - 1) / Real(dd3 - 1);
+  const int dplane = dd1 * dd2;
+  for (int k = 0; k < dd3; ++k) {
+    for (int j = 0; j < dd2; ++j) {
+      mg_prolong_add_row_host(src, dst, sd1, sd2, sd3, dd1, dplane, k, j, fact1, fact2, fact3);
+    }
+  }
+}
+
+inline void mg_coarse_sub_vcycle_3d_serial_host(Real *const Sol[], Real *const Rhs[],
+                                                Real *const Def[],
+                                                const int Dims[MAX_DIMENSION][MAX_DEPTH],
+                                                const int Sz[], int start_dep,
+                                                int bottom) noexcept {
+  for (int dep = start_dep; dep < bottom; ++dep) {
+    const int d1 = Dims[0][dep];
+    const int d2 = Dims[1][dep];
+    const int d3 = Dims[2][dep];
+    for (int sm = 0; sm < PRE_SMOOTH; ++sm) {
+      mg_relax_3d_serial_host(Sol[dep], Rhs[dep], d1, d2, d3);
+    }
+    mg_calc_defect_3d_serial_host(Sol[dep], Rhs[dep], Def[dep], d1, d2, d3);
+    mg_restrict_3d_serial_host(Def[dep], Rhs[dep + 1], d1, d2, d3, Dims[0][dep + 1],
+                               Dims[1][dep + 1], Dims[2][dep + 1]);
+    std::memset(Sol[dep + 1], 0, static_cast<std::size_t>(Sz[dep + 1]) * sizeof(Real));
+  }
+  for (int sm = 0; sm < 3 * PRE_SMOOTH; ++sm) {
+    mg_relax_3d_serial_host(Sol[bottom], Rhs[bottom], Dims[0][bottom], Dims[1][bottom],
+                            Dims[2][bottom]);
+  }
+  for (int dep = bottom - 1; dep >= start_dep; --dep) {
+    mg_prolong_add_3d_serial_host(Sol[dep + 1], Sol[dep], Dims[0][dep + 1], Dims[1][dep + 1],
+                                  Dims[2][dep + 1], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
+    for (int sm = 0; sm < POST_SMOOTH; ++sm) {
+      mg_relax_3d_serial_host(Sol[dep], Rhs[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
+    }
+  }
+}
 #endif
 
 }  // namespace
@@ -2842,36 +3005,11 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
                 mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j,
                                           fact1, fact2);
               }
-              for (int ii = 0; ii < Size[par_bottom]; ii++)
-                Solution[par_bottom][ii] = 0;
+              std::memset(Solution[par_bottom], 0,
+                          static_cast<std::size_t>(Size[par_bottom]) * sizeof(Real));
             }
-            for (int dep = par_bottom; dep < bottom; dep++) {
-              for (int sm = 0; sm < PRE_SMOOTH; sm++)
-                FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep], &Dims[1][dep],
-                                       &Dims[2][dep]);
-              Real dummy_norm = 0.0;
-              FORTRAN_NAME(mg_calc_defect)(Solution[dep], RHS[dep], defect[dep], &Rank,
-                                           &Dims[0][dep], &Dims[1][dep], &Dims[2][dep],
-                                           &dummy_norm);
-              FORTRAN_NAME(mg_restrict)(defect[dep], RHS[dep + 1], &Rank, &Dims[0][dep],
-                                        &Dims[1][dep], &Dims[2][dep], &Dims[0][dep + 1],
-                                        &Dims[1][dep + 1], &Dims[2][dep + 1]);
-              for (int ii = 0; ii < Size[dep + 1]; ii++)
-                Solution[dep + 1][ii] = 0;
-            }
-            for (int sm = 0; sm < 3 * PRE_SMOOTH; sm++)
-              FORTRAN_NAME(mg_relax)(Solution[bottom], RHS[bottom], &Rank, &Dims[0][bottom],
-                                     &Dims[1][bottom], &Dims[2][bottom]);
-            for (int dep = bottom - 1; dep >= par_bottom; dep--) {
-              FORTRAN_NAME(mg_prolong)(Solution[dep + 1], defect[dep], &Rank, &Dims[0][dep + 1],
-                                       &Dims[1][dep + 1], &Dims[2][dep + 1], &Dims[0][dep],
-                                       &Dims[1][dep], &Dims[2][dep]);
-              for (int ii = 0; ii < Size[dep]; ii++)
-                Solution[dep][ii] += defect[dep][ii];
-              for (int sm = 0; sm < POST_SMOOTH; sm++)
-                FORTRAN_NAME(mg_relax)(Solution[dep], RHS[dep], &Rank, &Dims[0][dep], &Dims[1][dep],
-                                       &Dims[2][dep]);
-            }
+            mg_coarse_sub_vcycle_3d_serial_host(Solution, RHS, defect, Dims, Size, par_bottom,
+                                                bottom);
           }
 
           // Parallel up-sweep from par_bottom - 1 down to 0
@@ -2891,6 +3029,31 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
       }
     }
 
+    if (tol_check > tolerance) {
+      ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
+    }
+    return SUCCESS;
+  } else if (Rank == 3) {
+    for (int dep = 0; dep < bottom; ++dep) {
+      zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
+    }
+    while (iter < max_iter && tol_check > tolerance) {
+      for (cycle = 0; cycle < NUM_CYCLES; ++cycle) {
+        mg_coarse_sub_vcycle_3d_serial_host(Solution, RHS, defect, Dims, Size, 0, bottom);
+      }
+      mg_calc_norm_mean_3d_serial_host(Solution[0], RHS[0], Dims[0][0], Dims[1][0], Dims[2][0],
+                                       norm, mean);
+      ++iter;
+      tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
+    }
+    int repeat = 0;
+    while (repeat < 200 && tol_check > tolerance) {
+      mg_relax_3d_serial_host(Solution[0], RHS[0], Dims[0][0], Dims[1][0], Dims[2][0]);
+      mg_calc_norm_mean_3d_serial_host(Solution[0], RHS[0], Dims[0][0], Dims[1][0], Dims[2][0],
+                                       norm, mean);
+      tol_check = (mean > enzo::real_epsilon) ? (norm / mean) : norm;
+      ++repeat;
+    }
     if (tol_check > tolerance) {
       ENZO_VFAIL("Too many iterations ({}): tol={:g}, check={:g}\n", iter, tolerance, tol_check)
     }
@@ -3129,9 +3292,9 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
       ws_ptr += Size[b][d + 1];
       Solution[b][d + 1] = ws_ptr;
       ws_ptr += Size[b][d + 1];
+      // Pre-zero defect[b][d] boundary faces once across all depths.
+      zero_3d_boundary_faces(defect[b][d], Dims[b][0][d], Dims[b][1][d], Dims[b][2][d]);
     }
-    // Pre-zero defect[b][0] boundary faces once.
-    zero_3d_boundary_faces(defect[b][0], Dims[b][0][0], Dims[b][1][0], Dims[b][2][0]);
   }
 
   struct BatchLine {
@@ -3172,7 +3335,6 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
   int n_coarse_int = static_cast<int>(coarse_int_lines.size());
 
   const Real coef3 = Real(1.0) / Real(6.0);
-  int Rank = 3;
 
   Real tol_check[kMaxBatch];
   bool active[kMaxBatch];
@@ -3406,38 +3568,9 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
             mg_restrict_z_faces_j_row(src, dst, sd1, sd2, sd3, splane, dd1, dd3, dplane, j, fact1,
                                       fact2);
           }
-          for (int ii = 0; ii < Size[b][1]; ii++)
-            Solution[b][1][ii] = 0;
-
-          const int bot = Bottom[b];
-          for (int dep = 1; dep < bot; dep++) {
-            for (int sm = 0; sm < PRE_SMOOTH; sm++)
-              FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
-                                     &Dims[b][1][dep], &Dims[b][2][dep]);
-            Real dummy_norm = 0.0;
-            FORTRAN_NAME(mg_calc_defect)(Solution[b][dep], RHS[b][dep], defect[b][dep], &Rank,
-                                         &Dims[b][0][dep], &Dims[b][1][dep], &Dims[b][2][dep],
-                                         &dummy_norm);
-            FORTRAN_NAME(mg_restrict)(defect[b][dep], RHS[b][dep + 1], &Rank, &Dims[b][0][dep],
-                                      &Dims[b][1][dep], &Dims[b][2][dep], &Dims[b][0][dep + 1],
-                                      &Dims[b][1][dep + 1], &Dims[b][2][dep + 1]);
-            for (int ii = 0; ii < Size[b][dep + 1]; ii++)
-              Solution[b][dep + 1][ii] = 0;
-          }
-          for (int sm = 0; sm < 3 * PRE_SMOOTH; sm++)
-            FORTRAN_NAME(mg_relax)(Solution[b][bot], RHS[b][bot], &Rank, &Dims[b][0][bot],
-                                   &Dims[b][1][bot], &Dims[b][2][bot]);
-          for (int dep = bot - 1; dep >= 1; dep--) {
-            FORTRAN_NAME(mg_prolong)(Solution[b][dep + 1], defect[b][dep], &Rank,
-                                     &Dims[b][0][dep + 1], &Dims[b][1][dep + 1],
-                                     &Dims[b][2][dep + 1], &Dims[b][0][dep], &Dims[b][1][dep],
-                                     &Dims[b][2][dep]);
-            for (int ii = 0; ii < Size[b][dep]; ii++)
-              Solution[b][dep][ii] += defect[b][dep][ii];
-            for (int sm = 0; sm < POST_SMOOTH; sm++)
-              FORTRAN_NAME(mg_relax)(Solution[b][dep], RHS[b][dep], &Rank, &Dims[b][0][dep],
-                                     &Dims[b][1][dep], &Dims[b][2][dep]);
-          }
+          std::memset(Solution[b][1], 0, static_cast<std::size_t>(Size[b][1]) * sizeof(Real));
+          mg_coarse_sub_vcycle_3d_serial_host(Solution[b], RHS[b], defect[b], Dims[b], Size[b], 1,
+                                              Bottom[b]);
         }
 
         // Parallel prolong_add into Solution[b][0] across all active patches

@@ -1293,8 +1293,26 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
 #ifdef USE_MPI
   std::map<int, std::vector<std::uint8_t>> peer_sends;
   const bool carry_photons = (RadiativeTransferAdaptiveTimestep == FALSE);
-  std::vector<std::int32_t> sm_flat;
-  std::vector<enzo::Real> tight_tmp;
+  const bool gpu_on = enzo::target::gpu_active();
+
+  struct Tier1SendTask {
+    int fid = -1;
+    int pp = 0;
+    int orig_nbf = 0;
+    int dims[3] = {1, 1, 1};
+    int sidx[3] = {0, 0, 0};
+    int adims[3] = {1, 1, 1};
+    int gsz = 1;
+    int act = 1;
+    std::int32_t n_emit = 0;
+    std::int32_t n_pkg = 0;
+    int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    Tier1FieldSelection sel{};
+    std::size_t peer_offset = 0;
+    std::size_t pkt_bytes = 0;
+  };
+  std::vector<Tier1SendTask> send_tasks;
+  std::map<int, std::size_t> peer_sizes;
 
   for (int fid = 0; fid < total_grids_; ++fid) {
     const int hp = home_procs_[static_cast<std::size_t>(fid)];
@@ -1304,94 +1322,115 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     }
 
     grid *g = flat_grids_[static_cast<std::size_t>(fid)];
-    int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-    const int orig_nbf = g->ReturnNumberOfBaryonFields();
-    g->ReturnFieldType(orig_ft);
-    const Tier1FieldSelection sel = select_tier1_compact_fields(orig_ft, orig_nbf);
+    Tier1SendTask task{};
+    task.fid = fid;
+    task.pp = pp;
+    task.orig_nbf = g->ReturnNumberOfBaryonFields();
+    g->ReturnFieldType(task.orig_ft);
+    task.sel = select_tier1_compact_fields(task.orig_ft, task.orig_nbf);
 
     // Stage only wire-transferred input fields to host if device-only resident (Rule #1 / #2).
-    if (!sel.wire_setup_orig_slots.empty()) {
-      g->StageBaryonSubsetToHost(sel.wire_setup_orig_slots.data(),
-                                 static_cast<int>(sel.wire_setup_orig_slots.size()));
+    if (gpu_on && !task.sel.wire_setup_orig_slots.empty()) {
+      g->StageBaryonSubsetToHost(task.sel.wire_setup_orig_slots.data(),
+                                 static_cast<int>(task.sel.wire_setup_orig_slots.size()));
     }
 
-    int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-    get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
-
-    std::vector<std::uint8_t> &buf = peer_sends[pp];
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(fid));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(orig_nbf));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(sel.compact_nbf));
-    append_pod_bytes<std::int32_t>(buf,
-                                   static_cast<std::int32_t>(sel.wire_setup_compact_slots.size()));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(gsz));
-    append_pod_bytes<std::int32_t>(buf, static_cast<std::int32_t>(act));
+    int eidx[3] = {0, 0, 0};
+    get_grid_3d_layout(g, task.dims, task.sidx, eidx, task.adims, task.gsz, task.act);
 
     const auto emit_it = emitters_by_fid.find(fid);
-    const std::int32_t n_emit =
+    task.n_emit =
         (emit_it != emitters_by_fid.end()) ? static_cast<std::int32_t>(emit_it->second.size()) : 0;
-    append_pod_bytes<std::int32_t>(buf, n_emit);
-
     const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
-    const std::int32_t n_pkg = carry_photons ? static_cast<std::int32_t>(pkgs.size()) : 0;
-    append_pod_bytes<std::int32_t>(buf, n_pkg);
-    append_pod_bytes<enzo::Coord>(buf, g->ReturnTime());
-    append_pod_bytes<enzo::Real>(buf, g->ReturnTimeStep());
-    if (orig_nbf > 0) {
-      append_array_bytes(buf, orig_ft, static_cast<std::size_t>(orig_nbf));
+    task.n_pkg = carry_photons ? static_cast<std::int32_t>(pkgs.size()) : 0;
+
+    task.pkt_bytes =
+        8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
+        static_cast<std::size_t>(std::max(0, task.orig_nbf)) * sizeof(int) +
+        static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t) +
+        task.sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(task.act) *
+            sizeof(enzo::Real) +
+        static_cast<std::size_t>(std::max(0, task.n_emit)) * sizeof(CoalescedEmitter) +
+        static_cast<std::size_t>(std::max(0, task.n_pkg)) * sizeof(PhotonBuffer);
+    std::size_t &ps = peer_sizes[pp];
+    task.peer_offset = ps;
+    ps += task.pkt_bytes;
+    send_tasks.push_back(std::move(task));
+  }
+
+  for (const auto &kv : peer_sizes) {
+    peer_sends[kv.first].resize(kv.second);
+  }
+
+  const int n_send_tasks = static_cast<int>(send_tasks.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (!gpu_on && n_send_tasks >= 2) schedule(dynamic, 1)
+#endif
+  for (int ti = 0; ti < n_send_tasks; ++ti) {
+    const Tier1SendTask &task = send_tasks[static_cast<std::size_t>(ti)];
+    grid *g = flat_grids_[static_cast<std::size_t>(task.fid)];
+    std::uint8_t *dst = peer_sends.at(task.pp).data() + task.peer_offset;
+    std::size_t cur = 0;
+    auto write_pod = [&](const auto &v) noexcept {
+      std::memcpy(dst + cur, &v, sizeof(v));
+      cur += sizeof(v);
+    };
+    write_pod(static_cast<std::int32_t>(task.fid));
+    write_pod(static_cast<std::int32_t>(task.orig_nbf));
+    write_pod(static_cast<std::int32_t>(task.sel.compact_nbf));
+    write_pod(static_cast<std::int32_t>(task.sel.wire_setup_compact_slots.size()));
+    write_pod(static_cast<std::int32_t>(task.gsz));
+    write_pod(static_cast<std::int32_t>(task.act));
+    write_pod(task.n_emit);
+    write_pod(task.n_pkg);
+    write_pod(g->ReturnTime());
+    write_pod(g->ReturnTimeStep());
+    if (task.orig_nbf > 0) {
+      const std::size_t ft_b = static_cast<std::size_t>(task.orig_nbf) * sizeof(int);
+      std::memcpy(dst + cur, task.orig_ft, ft_b);
+      cur += ft_b;
     }
 
-    // SubgridMarker -> int32 FlatIDs (fast self-grid check avoids virtual/deref overhead)
-    sm_flat.resize(static_cast<std::size_t>(gsz));
+    // SubgridMarker -> int32 FlatIDs written directly into wire buffer
+    auto *sm_out = reinterpret_cast<std::int32_t *>(dst + cur);
     if (g->SubgridMarker != nullptr) {
       grid *const *sm_ptr = g->SubgridMarker;
-      const std::int32_t self_fid = static_cast<std::int32_t>(fid);
-      for (int c = 0; c < gsz; ++c) {
+      const std::int32_t self_fid = static_cast<std::int32_t>(task.fid);
+      for (int c = 0; c < task.gsz; ++c) {
         grid *mg = sm_ptr[c];
-        sm_flat[static_cast<std::size_t>(c)] =
-            (mg == g) ? self_fid
-                      : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
+        sm_out[c] = (mg == g) ? self_fid
+                              : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID())
+                                                 : -1);
       }
     } else {
-      std::fill(sm_flat.begin(), sm_flat.end(), -1);
+      std::fill_n(sm_out, task.gsz, -1);
     }
-    const std::size_t est_bytes =
-        8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
-        static_cast<std::size_t>(std::max(0, orig_nbf)) * sizeof(int) +
-        static_cast<std::size_t>(gsz) * sizeof(std::int32_t) +
-        sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(act) * sizeof(enzo::Real) +
-        static_cast<std::size_t>(std::max(0, n_emit)) * sizeof(CoalescedEmitter) +
-        static_cast<std::size_t>(std::max(0, n_pkg)) * sizeof(PhotonBuffer);
-    const std::size_t need = buf.size() + est_bytes;
-    if (need > buf.capacity()) {
-      buf.reserve(std::max(need, buf.capacity() * 2u));
-    }
-    append_array_bytes(buf, sm_flat.data(), sm_flat.size());
+    cur += static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t);
 
-    // Interior `nx * ny * nz` cells of wire-transferred input fields
-    tight_tmp.resize(static_cast<std::size_t>(act));
-    for (std::size_t w = 0; w < sel.wire_setup_orig_slots.size(); ++w) {
-      const int orig_slot = sel.wire_setup_orig_slots[w];
-      pack_interior_3d(g->AccessBaryonField(orig_slot), dims, sidx, adims, tight_tmp.data());
-      append_array_bytes(buf, tight_tmp.data(), tight_tmp.size());
+    // Interior `nx * ny * nz` cells packed directly into wire buffer
+    for (std::size_t w = 0; w < task.sel.wire_setup_orig_slots.size(); ++w) {
+      const int orig_slot = task.sel.wire_setup_orig_slots[w];
+      pack_interior_3d(g->BaryonField[orig_slot], task.dims, task.sidx, task.adims,
+                       reinterpret_cast<enzo::Real *>(dst + cur));
+      cur += static_cast<std::size_t>(task.act) * sizeof(enzo::Real);
     }
 
-    // Hosted CoalescedEmitters
-    if (n_emit > 0) {
+    if (task.n_emit > 0) {
+      const auto emit_it = emitters_by_fid.find(task.fid);
       for (std::size_t idx : emit_it->second) {
         CoalescedEmitter moved_em = home_emitters[idx];
-        moved_em.owner_rank = pp;
-        append_pod_bytes(buf, moved_em);
+        moved_em.owner_rank = task.pp;
+        write_pod(moved_em);
       }
     }
 
-    // Carry-over PhotonPackages (`!RadiativeTransferAdaptiveTimestep`)
-    if (n_pkg > 0) {
+    if (task.n_pkg > 0) {
+      const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
       const PhotonSoAConstView pv = pkgs.const_view();
-      for (std::int32_t pi = 0; pi < n_pkg; ++pi) {
+      for (std::int32_t pi = 0; pi < task.n_pkg; ++pi) {
         PhotonBuffer pb{};
         pb.pack_from(pv, static_cast<std::size_t>(pi));
-        append_pod_bytes(buf, pb);
+        write_pod(pb);
       }
       g->DeletePhotonPackages();
     }
@@ -1400,23 +1439,44 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
   enzo::mpi::SparseExchangeNBX<std::uint8_t>(
       peer_sends, enzo::mpi::Tag::kRtOverlayTier1SetupNbx, MPI_COMM_WORLD,
       [&](int /*src_rank*/, const std::uint8_t *data, std::size_t len) {
+        struct RecvTask {
+          int fid = -1;
+          int compact_nbf = 0;
+          int n_wire = 0;
+          int gsz = 1;
+          int act = 1;
+          int n_pkg = 0;
+          int dims[3] = {1, 1, 1};
+          int sidx[3] = {0, 0, 0};
+          int adims[3] = {1, 1, 1};
+          enzo::Coord home_time = 0;
+          enzo::Real home_dt = 0;
+          Tier1FieldSelection sel{};
+          std::size_t sm_off = 0;
+          std::size_t wire_off = 0;
+          std::size_t pkg_off = 0;
+        };
+        std::vector<RecvTask> rtasks;
         std::size_t cur = 0;
-        while (cur + 8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) <= len) {
-          const int fid = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+        constexpr std::size_t kHdrBytes =
+            8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real);
+        while (cur + kHdrBytes <= len) {
+          RecvTask rt{};
+          rt.fid = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
           const int home_orig_nbf = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int compact_nbf = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int n_wire = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int gsz = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+          rt.compact_nbf = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+          rt.n_wire = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+          rt.gsz = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+          rt.act = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
           const int n_emit = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const int n_pkg = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
-          const enzo::Coord home_time = read_pod_bytes<enzo::Coord>(data, cur, len);
-          const enzo::Real home_dt = read_pod_bytes<enzo::Real>(data, cur, len);
+          rt.n_pkg = static_cast<int>(read_pod_bytes<std::int32_t>(data, cur, len));
+          rt.home_time = read_pod_bytes<enzo::Coord>(data, cur, len);
+          rt.home_dt = read_pod_bytes<enzo::Real>(data, cur, len);
 
-          grid *g = flat_grids_[static_cast<std::size_t>(fid)];
+          grid *g = flat_grids_[static_cast<std::size_t>(rt.fid)];
           Tier1PrimarySavedState st{};
-          st.flat_id = fid;
-          st.home_proc = home_procs_[static_cast<std::size_t>(fid)];
+          st.flat_id = rt.fid;
+          st.home_proc = home_procs_[static_cast<std::size_t>(rt.fid)];
           st.orig_nbf = g->ReturnNumberOfBaryonFields();
           st.orig_time = g->ReturnTime();
           st.orig_old_time = g->OldTime;
@@ -1433,82 +1493,98 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
             std::memcpy(home_ft, data + cur, static_cast<std::size_t>(home_orig_nbf) * sizeof(int));
             cur += static_cast<std::size_t>(home_orig_nbf) * sizeof(int);
           }
-          const Tier1FieldSelection sel = select_tier1_compact_fields(home_ft, home_orig_nbf);
-          st.compact_nbf = sel.compact_nbf;
-          st.compact_to_orig_slot = sel.compact_to_orig;
+          rt.sel = select_tier1_compact_fields(home_ft, home_orig_nbf);
+          st.compact_nbf = rt.sel.compact_nbf;
+          st.compact_to_orig_slot = rt.sel.compact_to_orig;
 
-          int dims[3], sidx[3], eidx[3], adims[3], check_gsz = 1, check_act = 1;
-          get_grid_3d_layout(g, dims, sidx, eidx, adims, check_gsz, check_act);
+          int eidx[3] = {0, 0, 0}, check_gsz = 1, check_act = 1;
+          get_grid_3d_layout(g, rt.dims, rt.sidx, eidx, rt.adims, check_gsz, check_act);
 
-          // Switch processor ownership and synchronize Time, OldTime, and dtFixed before slab
-          // allocation on `g` so `ComputePressure` never hits a stale `OldTime != Time`!
-          g->SetProcessorNumber(MyProcessorNumber);
-          g->SetTime(home_time);
-          g->OldTime = home_time;
-          g->SetTimeStep(home_dt);
-
-          // Reserve `compact_nbf + 3` slots for Compton / H2Shield / H2II temporary temp fields!
-          const int cap_fields = std::min<int>(MAX_NUMBER_OF_BARYON_FIELDS, compact_nbf + 3);
-          g->EnsureBaryonSlabCapacity(cap_fields, gsz, 0);
-          int mut_nbf = compact_nbf;
-          g->SetNumberOfBaryonFields(mut_nbf);
-          for (int f = 0; f < compact_nbf; ++f) {
-            g->FieldType[f] = sel.compact_ft[static_cast<std::size_t>(f)];
-          }
-          for (int f = compact_nbf; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
-            g->FieldType[f] = FieldUndefined;
-            g->BaryonField[f] = nullptr;
-          }
-
-          // Unpack SubgridMarkerFlatID -> grid*
-          delete[] g->SubgridMarker;
-          g->SubgridMarker = new grid *[static_cast<std::size_t>(gsz)];
-          const auto *sm_src = reinterpret_cast<const std::int32_t *>(data + cur);
-          cur += static_cast<std::size_t>(gsz) * sizeof(std::int32_t);
-          for (int c = 0; c < gsz; ++c) {
-            const std::int32_t mfid = sm_src[c];
-            g->SubgridMarker[c] = (mfid >= 0 && mfid < total_grids_)
-                                      ? flat_grids_[static_cast<std::size_t>(mfid)]
-                                      : nullptr;
-          }
-
-          // Unpack interior `nx * ny * nz` input fields into ghost-padded `BaryonField[cs]`.
-          // Seed `Density` ghost zones with `tiny_number` so full-volume `[0..gsz)` thermal-energy
-          // loops (e.g. `GrackleWrapperCoupledBatch` MHD `0.5 * B^2 / rho`) never divide `0 / 0`!
-          for (int w = 0; w < n_wire; ++w) {
-            const int cs = sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
-            if (g->FieldType[cs] == Density) {
-              std::fill_n(g->BaryonField[cs], gsz, static_cast<enzo::Real>(tiny_number));
-            }
-            const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + cur);
-            cur += static_cast<std::size_t>(act) * sizeof(enzo::Real);
-            unpack_interior_3d(fsrc, dims, sidx, adims, g->BaryonField[cs]);
-          }
-          g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
-
-          g->SetRadiation(FALSE);
-          g->MarkRTFieldsDirty();
-          g->MarkKdissH2IDirty();
-          g->SetRTRaySegmentsLastStep(0);
-
+          rt.sm_off = cur;
+          cur += static_cast<std::size_t>(rt.gsz) * sizeof(std::int32_t);
+          rt.wire_off = cur;
+          cur += static_cast<std::size_t>(rt.n_wire) * static_cast<std::size_t>(rt.act) *
+                 sizeof(enzo::Real);
           for (int e = 0; e < n_emit; ++e) {
             out_primary_emitters.push_back(read_pod_bytes<CoalescedEmitter>(data, cur, len));
           }
+          rt.pkg_off = cur;
+          cur += static_cast<std::size_t>(rt.n_pkg) * sizeof(PhotonBuffer);
 
-          if (n_pkg > 0) {
-            PhotonPackageSoA &dst_soa = g->ReturnPhotonPackages();
-            dst_soa.reserve(static_cast<std::size_t>(n_pkg));
-            for (int pi = 0; pi < n_pkg; ++pi) {
-              const PhotonBuffer pb = read_pod_bytes<PhotonBuffer>(data, cur, len);
-              PhotonRaySlot slot;
-              pb.unpack_to(slot, RadiativeTransferSourceClustering != FALSE, -1);
-              dst_soa.append(slot);
-            }
-            g->SetNumberOfPhotonPackages(n_pkg);
-          }
-
-          tier1_primary_states_.emplace(fid, st);
+          tier1_primary_states_.emplace(rt.fid, st);
+          rtasks.push_back(std::move(rt));
         }
+
+        const int n_rt = static_cast<int>(rtasks.size());
+        enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (!gpu_on && n_rt >= 2) schedule(dynamic, 1)
+#endif
+        for (int ri = 0; ri < n_rt; ++ri) {
+          exc_guard.run([&]() -> int {
+            const RecvTask &rt = rtasks[static_cast<std::size_t>(ri)];
+            grid *g = flat_grids_[static_cast<std::size_t>(rt.fid)];
+
+            g->SetProcessorNumber(MyProcessorNumber);
+            g->SetTime(rt.home_time);
+            g->OldTime = rt.home_time;
+            g->SetTimeStep(rt.home_dt);
+
+            const int cap_fields = std::min<int>(MAX_NUMBER_OF_BARYON_FIELDS, rt.compact_nbf + 3);
+            g->EnsureBaryonSlabCapacity(cap_fields, rt.gsz, 0);
+            int mut_nbf = rt.compact_nbf;
+            g->SetNumberOfBaryonFields(mut_nbf);
+            for (int f = 0; f < rt.compact_nbf; ++f) {
+              g->FieldType[f] = rt.sel.compact_ft[static_cast<std::size_t>(f)];
+            }
+            for (int f = rt.compact_nbf; f < MAX_NUMBER_OF_BARYON_FIELDS; ++f) {
+              g->FieldType[f] = FieldUndefined;
+              g->BaryonField[f] = nullptr;
+            }
+
+            delete[] g->SubgridMarker;
+            g->SubgridMarker = new grid *[static_cast<std::size_t>(rt.gsz)];
+            const auto *sm_src = reinterpret_cast<const std::int32_t *>(data + rt.sm_off);
+            for (int c = 0; c < rt.gsz; ++c) {
+              const std::int32_t mfid = sm_src[c];
+              g->SubgridMarker[c] = (mfid >= 0 && mfid < total_grids_)
+                                        ? flat_grids_[static_cast<std::size_t>(mfid)]
+                                        : nullptr;
+            }
+
+            std::size_t wcur = rt.wire_off;
+            for (int w = 0; w < rt.n_wire; ++w) {
+              const int cs = rt.sel.wire_setup_compact_slots[static_cast<std::size_t>(w)];
+              if (g->FieldType[cs] == Density) {
+                std::fill_n(g->BaryonField[cs], rt.gsz, static_cast<enzo::Real>(tiny_number));
+              }
+              const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + wcur);
+              wcur += static_cast<std::size_t>(rt.act) * sizeof(enzo::Real);
+              unpack_interior_3d(fsrc, rt.dims, rt.sidx, rt.adims, g->BaryonField[cs]);
+            }
+            g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+
+            g->SetRadiation(FALSE);
+            g->MarkRTFieldsDirty();
+            g->MarkKdissH2IDirty();
+            g->SetRTRaySegmentsLastStep(0);
+
+            if (rt.n_pkg > 0) {
+              std::size_t pcur = rt.pkg_off;
+              PhotonPackageSoA &dst_soa = g->ReturnPhotonPackages();
+              dst_soa.reserve(static_cast<std::size_t>(rt.n_pkg));
+              for (int pi = 0; pi < rt.n_pkg; ++pi) {
+                const PhotonBuffer pb = read_pod_bytes<PhotonBuffer>(data, pcur, len);
+                PhotonRaySlot slot;
+                pb.unpack_to(slot, RadiativeTransferSourceClustering != FALSE, -1);
+                dst_soa.append(slot);
+              }
+              g->SetNumberOfPhotonPackages(rt.n_pkg);
+            }
+            return SUCCESS;
+          });
+        }
+        exc_guard.check_or_rethrow();
       });
 #endif  // USE_MPI
 
@@ -3032,10 +3108,22 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     }
 #endif
 
+    const bool gpu_on = enzo::target::gpu_active();
     std::map<int, std::vector<std::uint8_t>> peer_sends;
-    std::vector<enzo::Real> tight_tmp;
-    std::vector<int> ret_compact_slots;
-    std::vector<int> ret_orig_slots;
+    struct TeardownSendTask {
+      Tier1PrimarySavedState *st = nullptr;
+      ReturnHeaderPOD hdr{};
+      int dims[3] = {1, 1, 1};
+      int sidx[3] = {0, 0, 0};
+      int adims[3] = {1, 1, 1};
+      std::vector<int> ret_compact_slots;
+      std::vector<int> ret_orig_slots;
+      std::size_t peer_offset = 0;
+    };
+    std::vector<TeardownSendTask> td_tasks;
+    td_tasks.reserve(tier1_primary_states_.size());
+    std::map<int, std::size_t> td_peer_sizes;
+
     for (auto &kv : tier1_primary_states_) {
       Tier1PrimarySavedState &st = kv.second;
       const int fid = st.flat_id;
@@ -3052,9 +3140,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
         st.ever_had_radiation = true;
       }
 
-      // Select ONLY mutated interior fields to return to `home_proc[g]`!
-      ret_compact_slots.clear();
-      ret_orig_slots.clear();
+      TeardownSendTask task{};
+      task.st = &st;
       for (int cs = 0; cs < st.compact_nbf; ++cs) {
         const int ft = g->FieldType[cs];
         const int orig_sl = st.compact_to_orig_slot[static_cast<std::size_t>(cs)];
@@ -3075,48 +3162,77 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           need_ret = true;
         }
         if (need_ret) {
-          ret_compact_slots.push_back(cs);
-          ret_orig_slots.push_back(orig_sl);
+          task.ret_compact_slots.push_back(cs);
+          task.ret_orig_slots.push_back(orig_sl);
         }
       }
 
-      if (!ret_compact_slots.empty()) {
-        g->StageBaryonSubsetToHost(ret_compact_slots.data(),
-                                   static_cast<int>(ret_compact_slots.size()));
+      if (gpu_on && !task.ret_compact_slots.empty()) {
+        g->StageBaryonSubsetToHost(task.ret_compact_slots.data(),
+                                   static_cast<int>(task.ret_compact_slots.size()));
       }
 
-      int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
-      get_grid_3d_layout(g, dims, sidx, eidx, adims, gsz, act);
+      int eidx[3] = {0, 0, 0}, gsz = 1, act = 1;
+      get_grid_3d_layout(g, task.dims, task.sidx, eidx, task.adims, gsz, act);
 
       const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
-      ReturnHeaderPOD hdr{};
+      ReturnHeaderPOD &hdr = task.hdr;
       hdr.flat_id = static_cast<std::int32_t>(fid);
       hdr.has_radiation = g->RadiationPresent();
       hdr.ever_had_radiation = st.ever_had_radiation ? 1 : 0;
       hdr.kdiss_dirty = g->ReturnKdissH2IDirty();
       hdr.max_kph_idx = (g->RadiationPresent() == TRUE) ? g->IndexOfMaximumkph : INT_UNDEFINED;
-      hdr.n_returned_fields = static_cast<std::int32_t>(ret_compact_slots.size());
+      hdr.n_returned_fields = static_cast<std::int32_t>(task.ret_compact_slots.size());
       hdr.act_cells = static_cast<std::int32_t>(act);
       hdr.n_carry_photons = carry_photons ? static_cast<std::int32_t>(pkgs.size()) : 0;
       hdr.max_kph_ifront = g->ReturnMaximumkphIfront();
       hdr.ray_segments = g->GetRTRaySegmentsLastStep();
 
-      std::vector<std::uint8_t> &buf = peer_sends[st.home_proc];
-      append_pod_bytes(buf, hdr);
-      if (!ret_orig_slots.empty()) {
-        append_array_bytes(buf, ret_orig_slots.data(), ret_orig_slots.size());
-        tight_tmp.resize(static_cast<std::size_t>(act));
-        for (int cs : ret_compact_slots) {
-          pack_interior_3d(g->BaryonField[cs], dims, sidx, adims, tight_tmp.data());
-          append_array_bytes(buf, tight_tmp.data(), tight_tmp.size());
+      const std::size_t pkt_bytes =
+          sizeof(ReturnHeaderPOD) +
+          task.ret_orig_slots.size() *
+              (sizeof(int) + static_cast<std::size_t>(act) * sizeof(enzo::Real)) +
+          static_cast<std::size_t>(std::max(0, hdr.n_carry_photons)) * sizeof(PhotonBuffer);
+      std::size_t &ps = td_peer_sizes[st.home_proc];
+      task.peer_offset = ps;
+      ps += pkt_bytes;
+      td_tasks.push_back(std::move(task));
+    }
+
+    for (const auto &kv : td_peer_sizes) {
+      peer_sends[kv.first].resize(kv.second);
+    }
+
+    const int n_td_tasks = static_cast<int>(td_tasks.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (!gpu_on && n_td_tasks >= 2) schedule(dynamic, 1)
+#endif
+    for (int ti = 0; ti < n_td_tasks; ++ti) {
+      const TeardownSendTask &task = td_tasks[static_cast<std::size_t>(ti)];
+      const Tier1PrimarySavedState &st = *task.st;
+      grid *g = flat_grids_[static_cast<std::size_t>(st.flat_id)];
+      std::uint8_t *dst = peer_sends.at(st.home_proc).data() + task.peer_offset;
+      std::size_t cur = 0;
+      std::memcpy(dst + cur, &task.hdr, sizeof(ReturnHeaderPOD));
+      cur += sizeof(ReturnHeaderPOD);
+      if (!task.ret_orig_slots.empty()) {
+        const std::size_t sl_b = task.ret_orig_slots.size() * sizeof(int);
+        std::memcpy(dst + cur, task.ret_orig_slots.data(), sl_b);
+        cur += sl_b;
+        for (int cs : task.ret_compact_slots) {
+          pack_interior_3d(g->BaryonField[cs], task.dims, task.sidx, task.adims,
+                           reinterpret_cast<enzo::Real *>(dst + cur));
+          cur += static_cast<std::size_t>(task.hdr.act_cells) * sizeof(enzo::Real);
         }
       }
-      if (hdr.n_carry_photons > 0) {
+      if (task.hdr.n_carry_photons > 0) {
+        const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
         const PhotonSoAConstView pv = pkgs.const_view();
-        for (std::int32_t pi = 0; pi < hdr.n_carry_photons; ++pi) {
+        for (std::int32_t pi = 0; pi < task.hdr.n_carry_photons; ++pi) {
           PhotonBuffer pb{};
           pb.pack_from(pv, static_cast<std::size_t>(pi));
-          append_pod_bytes(buf, pb);
+          std::memcpy(dst + cur, &pb, sizeof(PhotonBuffer));
+          cur += sizeof(PhotonBuffer);
         }
       }
 
@@ -3127,7 +3243,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
       g->SetTime(st.orig_time);
       g->OldTime = st.orig_old_time;
       g->SetTimeStep(st.orig_dt);
-      g->SetNumberOfBaryonFields(st.orig_nbf);
+      int orig_nbf_tmp = st.orig_nbf;
+      g->SetNumberOfBaryonFields(orig_nbf_tmp);
       for (int f = 0; f < st.orig_nbf; ++f) {
         g->FieldType[f] = st.orig_field_types[static_cast<std::size_t>(f)];
       }
@@ -3146,9 +3263,35 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     enzo::mpi::SparseExchangeNBX<std::uint8_t>(
         peer_sends, enzo::mpi::Tag::kRtOverlayFinalizeNbx, MPI_COMM_WORLD,
         [&](int /*src*/, const std::uint8_t *data, std::size_t len) {
+          struct TdRecvTask {
+            ReturnHeaderPOD hdr{};
+            std::size_t slots_off = 0;
+            std::size_t fields_off = 0;
+            std::size_t pkg_off = 0;
+          };
+          std::vector<TdRecvTask> rtasks;
           std::size_t cur = 0;
           while (cur + sizeof(ReturnHeaderPOD) <= len) {
-            const ReturnHeaderPOD hdr = read_pod_bytes<ReturnHeaderPOD>(data, cur, len);
+            TdRecvTask rt{};
+            rt.hdr = read_pod_bytes<ReturnHeaderPOD>(data, cur, len);
+            rt.slots_off = cur;
+            cur += static_cast<std::size_t>(std::max(0, rt.hdr.n_returned_fields)) * sizeof(int);
+            rt.fields_off = cur;
+            cur += static_cast<std::size_t>(std::max(0, rt.hdr.n_returned_fields)) *
+                   static_cast<std::size_t>(std::max(0, rt.hdr.act_cells)) * sizeof(enzo::Real);
+            rt.pkg_off = cur;
+            cur += static_cast<std::size_t>(std::max(0, rt.hdr.n_carry_photons)) *
+                   sizeof(PhotonBuffer);
+            rtasks.push_back(rt);
+          }
+
+          const int n_rt = static_cast<int>(rtasks.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (!gpu_on && n_rt >= 2) schedule(dynamic, 1)
+#endif
+          for (int ri = 0; ri < n_rt; ++ri) {
+            const TdRecvTask &rt = rtasks[static_cast<std::size_t>(ri)];
+            const ReturnHeaderPOD &hdr = rt.hdr;
             grid *g = flat_grids_[static_cast<std::size_t>(hdr.flat_id)];
 
             int dims[3], sidx[3], eidx[3], adims[3], gsz = 1, act = 1;
@@ -3157,13 +3300,10 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             std::vector<int> updated_slots;
             if (hdr.n_returned_fields > 0) {
               updated_slots.resize(static_cast<std::size_t>(hdr.n_returned_fields));
-              std::memcpy(updated_slots.data(), data + cur,
+              std::memcpy(updated_slots.data(), data + rt.slots_off,
                           static_cast<std::size_t>(hdr.n_returned_fields) * sizeof(int));
-              cur += static_cast<std::size_t>(hdr.n_returned_fields) * sizeof(int);
             }
 
-            // If `g` previously had non-zero ionizing rates on `home_proc` (`RadiationPresent` or
-            // `RTFieldsDirty`), zero any unreturned RT rate fields locally on `home_proc` (0 wire B!).
             int orig_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
             const int orig_nbf = g->ReturnNumberOfBaryonFields();
             g->ReturnFieldType(orig_ft);
@@ -3181,13 +3321,14 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 
             std::vector<int> all_touch = updated_slots;
             all_touch.insert(all_touch.end(), zero_rt_slots.begin(), zero_rt_slots.end());
-            if (!all_touch.empty()) {
+            if (gpu_on && !all_touch.empty()) {
               g->StageBaryonSubsetToHost(all_touch.data(), static_cast<int>(all_touch.size()));
             }
 
+            std::size_t fcur = rt.fields_off;
             for (int orig_sl : updated_slots) {
-              const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + cur);
-              cur += static_cast<std::size_t>(hdr.act_cells) * sizeof(enzo::Real);
+              const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + fcur);
+              fcur += static_cast<std::size_t>(hdr.act_cells) * sizeof(enzo::Real);
               if (is_rt_rate_or_output_field(orig_ft[orig_sl])) {
                 std::memset(g->BaryonField[orig_sl], 0,
                             static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
@@ -3200,7 +3341,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             }
 
             if (!all_touch.empty()) {
-              if (enzo::target::gpu_active() &&
+              if (gpu_on &&
                   g->GetDeviceState().is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
                 enzo::Real *d_slab = g->GetDeviceBaryonSlab();
                 const std::size_t stride = static_cast<std::size_t>(g->GetBaryonFieldStride());
@@ -3227,11 +3368,12 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
             g->SetRTRaySegmentsLastStep(hdr.ray_segments);
 
             if (hdr.n_carry_photons > 0) {
+              std::size_t pcur = rt.pkg_off;
               PhotonPackageSoA &dst_soa = g->ReturnPhotonPackages();
               dst_soa.clear();
               dst_soa.reserve(static_cast<std::size_t>(hdr.n_carry_photons));
               for (int pi = 0; pi < hdr.n_carry_photons; ++pi) {
-                const PhotonBuffer pb = read_pod_bytes<PhotonBuffer>(data, cur, len);
+                const PhotonBuffer pb = read_pod_bytes<PhotonBuffer>(data, pcur, len);
                 PhotonRaySlot slot;
                 pb.unpack_to(slot, RadiativeTransferSourceClustering != FALSE, -1);
                 dst_soa.append(slot);
@@ -3243,17 +3385,17 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
           }
         });
 
-    // Synchronize `RadiationPresent` flags across remote proxy grid objects (mirrors legacy
-    // RadiativeTransferLoadBalanceRevert metadata invariant).
-    std::vector<int> loc_rad(static_cast<std::size_t>(total_grids_), 0);
+    // Synchronize `RadiationPresent` flags across remote proxy grid objects (1 byte/grid).
+    std::vector<std::uint8_t> loc_rad(static_cast<std::size_t>(total_grids_), 0u);
     for (int fid = 0; fid < total_grids_; ++fid) {
       if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
         loc_rad[static_cast<std::size_t>(fid)] =
-            flat_grids_[static_cast<std::size_t>(fid)]->RadiationPresent();
+            static_cast<std::uint8_t>(flat_grids_[static_cast<std::size_t>(fid)]->RadiationPresent());
       }
     }
-    std::vector<int> glb_rad(static_cast<std::size_t>(total_grids_), 0);
-    MPI_Allreduce(loc_rad.data(), glb_rad.data(), total_grids_, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    std::vector<std::uint8_t> glb_rad(static_cast<std::size_t>(total_grids_), 0u);
+    MPI_Allreduce(loc_rad.data(), glb_rad.data(), total_grids_, MPI_UNSIGNED_CHAR, MPI_MAX,
+                  MPI_COMM_WORLD);
     for (int fid = 0; fid < total_grids_; ++fid) {
       flat_grids_[static_cast<std::size_t>(fid)]->SetRadiation(
           static_cast<char>(glb_rad[static_cast<std::size_t>(fid)]));
