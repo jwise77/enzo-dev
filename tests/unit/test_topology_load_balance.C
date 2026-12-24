@@ -1030,6 +1030,139 @@ void test_critique_regressions() {
   }
 }
 
+void test_kalman_cpu_robustness() {
+  // 1. CPU theta_cell lower bound prevents collapse under collinear / noisy samples.
+  enzo::lb::LevelCostKalman kf;
+  kf.Reset(/*gpu_active=*/false, 2.0, 64.0);
+  const double n_pad = 4096.0;
+  for (int step = 0; step < 6; ++step) {
+    enzo::lb::RankPhaseSample samples[4];
+    for (int r = 0; r < 4; ++r) {
+      samples[r].num_grids = 4;
+      samples[r].sum_eta_eff_cells = (r % 2 == 0) ? (4.0 * n_pad) : (4.0 * 1.2 * n_pad);
+      // Deliberately inverted noise: smaller-cell ranks take slightly longer.
+      samples[r].t_mesh_sec = (r % 2 == 0) ? 0.012 : 0.010;
+      samples[r].num_part_leaf = 40;  // total = 160 < 256 -> must NOT blow up theta_part!
+      samples[r].t_part_sec = 0.05;
+      samples[r].num_ap_leaf = 2;     // total = 8 < 16 -> must NOT blow up theta_ap!
+      samples[r].t_ap_sec = 0.25;
+    }
+    const double tp_prev = kf.theta_part();
+    const double tap_prev = kf.theta_ap();
+    kf.UpdateFromRankSamples(samples, 4, /*gpu_active=*/false, 2.0, 64.0);
+    // After cold-start (step >= 1), min-count gates hold theta_part and theta_ap unchanged.
+    if (step >= 1) {
+      CHECK(std::abs(kf.theta_part() - tp_prev) < 1.0e-18);
+      CHECK(std::abs(kf.theta_ap() - tap_prev) < 1.0e-18);
+    }
+  }
+  const double x0 = kf.theta_0() + kf.mean_eff_cells() * kf.theta_cell();
+  CHECK(kf.theta_cell() >= 0.199 * (x0 / kf.mean_eff_cells()));
+
+  // 2. Huber outlier clamp rejects a 10x transient mesh spike after cold-start.
+  const double tc_before = kf.theta_cell();
+  const double t0_before = kf.theta_0();
+  {
+    enzo::lb::RankPhaseSample spike[4];
+    for (int r = 0; r < 4; ++r) {
+      spike[r].num_grids = 4;
+      spike[r].sum_eta_eff_cells = 4.0 * n_pad;
+      spike[r].t_mesh_sec = 0.12;  // ~11x transient stall
+    }
+    kf.UpdateFromRankSamples(spike, 4, /*gpu_active=*/false, 2.0, 64.0);
+  }
+  const double bar_before = t0_before + n_pad * tc_before;
+  const double bar_after = kf.theta_0() + n_pad * kf.theta_cell();
+  CHECK(bar_after < 2.5 * bar_before);
+
+  // 3. Scale-2 stiffness decoupling from theta_0_ & CPU [0.7, 3.0] cap on tiny boxes.
+  const double pred_eta1 = kf.PredictGridComputeSec(1.0, 200.0, 0, 0, 0);
+  const double pred_eta3 = kf.PredictGridComputeSec(3.0, 200.0, 0, 0, 0);
+  // Only the cooling share of cell work scales with eta, NEVER theta_0_!
+  const double expected_delta = kf.cool_fraction() * 2.0 * kf.theta_cell() * 200.0;
+  CHECK(std::abs((pred_eta3 - pred_eta1) - expected_delta) < 1.0e-12);
+
+  float eta_cpu = 1.0f;
+  float var_cpu = 0.05f;
+  // Tiny box (108 active cells) on CPU must NOT trigger >3-sigma shock jump or exceed 3.0f.
+  enzo::lb::UpdateGridStiffnessKalman(eta_cpu, var_cpu, 15.0, /*gpu_active=*/false, 108.0);
+  CHECK(eta_cpu <= enzo::lb::kMaxStiffnessEtaCpu && eta_cpu < 1.8f);
+
+  // 4. Clean phase timer accumulators round-trip and reset on consume.
+  enzo::lb::RecordSubcycleDepPartSec(3, 0.015);
+  enzo::lb::RecordSubcycleStarBarrierSec(3, 0.250);
+  CHECK(std::abs(enzo::lb::ConsumeSubcycleDepPartSec(3) - 0.015) < 1.0e-12);
+  CHECK(enzo::lb::ConsumeSubcycleDepPartSec(3) == 0.0);
+  CHECK(std::abs(enzo::lb::ConsumeSubcycleStarBarrierSec(3) - 0.250) < 1.0e-12);
+  CHECK(enzo::lb::ConsumeSubcycleStarBarrierSec(3) == 0.0);
+
+  // 5. Single-node 6-NUMA 24-rank (Granite Rapids) Stage-2 NUMA-tier partitioning & discrete-floor
+  //    Stage-0 hysteresis skip check.
+  const auto topo_gnr = enzo::topo::BuildSyntheticTopology(1, 1, 1, 6, 4);
+  CHECK(topo_gnr.num_nodes == 1 && topo_gnr.num_numas == 6 && topo_gnr.num_ranks == 24);
+  enzo::lb::LoadBalanceConfig cfg;
+  enzo::lb::SetDefaultLoadBalanceConfig(cfg);
+  cfg.cost_model = 1;
+  cfg.imbalance_tolerance = 0.05;
+  const std::vector<double> z_rmem(24, 0.0), z_nmem(1, 0.0), z_debt(24, 0.0);
+
+  // 5a. 144 grids arranged along a 1D Hilbert chain with sibling edges: NUMA-tier split should
+  //     keep > 80% of sibling edges intra-NUMA!
+  constexpr int kNG = 144;
+  std::vector<enzo::lb::GridBalanceItem> gitems(kNG);
+  std::vector<enzo::lb::SiblingCommEdge> gedges;
+  for (int i = 0; i < kNG; ++i) {
+    gitems[i].hkey = static_cast<std::uint64_t>(i + 1) << 40;
+    gitems[i].work_sec = 0.01 + 0.002 * static_cast<double>(i % 5);
+    gitems[i].mem_bytes = 1.0e6;
+    gitems[i].current_proc = i % 24;
+    gitems[i].old_proc = -1;
+    gitems[i].parent_proc = -1;
+    gitems[i].root_subtree_proc = -1;
+    gitems[i].sib_edge_begin = static_cast<int>(gedges.size());
+    if (i > 0) gedges.push_back({i - 1, 5.0e5});
+    if (i + 1 < kNG) gedges.push_back({i + 1, 5.0e5});
+    gitems[i].sib_edge_end = static_cast<int>(gedges.size());
+  }
+  std::vector<int> g_out(kNG, 0);
+  enzo::lb::AssignmentTelemetry g_tel{};
+  enzo::lb::ComputeTopologyAwareAssignment(
+      gitems.data(), kNG, gedges.data(), static_cast<int>(gedges.size()), 2, topo_gnr,
+      enzo::topo::MakeDefaultCalibratedPriorModel(), z_rmem.data(), z_nmem.data(), z_debt.data(),
+      4, cfg, g_out.data(), &g_tel);
+  int total_edges = 0, xnuma_edges = 0;
+  for (int i = 0; i + 1 < kNG; ++i) {
+    ++total_edges;
+    if (topo_gnr.ranks[static_cast<std::size_t>(g_out[i])].numa_id !=
+        topo_gnr.ranks[static_cast<std::size_t>(g_out[i + 1])].numa_id) {
+      ++xnuma_edges;
+    }
+  }
+  CHECK(static_cast<double>(xnuma_edges) / static_cast<double>(total_edges) < 0.25);
+
+  // 5b. Discrete-floor Stage-0 skip: 1 heavy box (0.05s) + 23 small boxes (0.01s) already on
+  //     24 distinct ranks -> imb = 0.05 / 0.01167 = 4.28x, unavoidable floor = max_single_work.
+  //     Discrete-floor hysteresis must keep anchored with 0 churn!
+  std::vector<enzo::lb::GridBalanceItem> fitems(24);
+  for (int i = 0; i < 24; ++i) {
+    fitems[i].hkey = static_cast<std::uint64_t>(i + 1) << 40;
+    fitems[i].work_sec = (i == 0) ? 0.05 : 0.01;
+    fitems[i].mem_bytes = 1.0e6;
+    fitems[i].current_proc = i;
+    fitems[i].old_proc = i;
+    fitems[i].parent_proc = i;
+  }
+  std::vector<int> f_out(24, -1);
+  enzo::lb::AssignmentTelemetry f_tel{};
+  enzo::lb::ComputeTopologyAwareAssignment(
+      fitems.data(), 24, nullptr, 0, 1, topo_gnr, enzo::topo::MakeDefaultCalibratedPriorModel(),
+      z_rmem.data(), z_nmem.data(), z_debt.data(), 4, cfg, f_out.data(), &f_tel);
+  CHECK(f_tel.hysteresis_kept_anchored);
+  for (int i = 0; i < 24; ++i) {
+    CHECK(f_out[i] == i);
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1056,6 +1189,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_cross_rank_prolongation_and_scoped_epochs(MetaData);
   test_proxy_bisection_and_multilevel_rebuild(MetaData);
   test_critique_regressions();
+  test_kalman_cpu_robustness();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

@@ -15,9 +15,11 @@
 #include <vector>
 
 #include "EnzoDebugFlag.h"
+#include "EnzoTiming.h"
 #include "ErrorExceptions.h"
 #include "performance.h"
 #include "macros_and_parameters.h"
+#include "lb/EnzoCostModel.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -276,8 +278,13 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   const PINT prev_nsp = NumberOfStarParticles;
   const PINT prev_nop = NumberOfOtherParticles;
   const PINT prev_next_id = NextParticleID;
+  const double t_lb_star_bar0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
+  if (LoadBalancing == 5) {
+    enzo::lb::RecordSubcycleStarBarrierSec(level,
+                                           std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
+  }
 
   if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
       NextParticleID != prev_next_id) {

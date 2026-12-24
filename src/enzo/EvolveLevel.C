@@ -814,6 +814,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                                              enzo::level::LevelPipeline::DeviceOffloadActive() &&
                                              EOSType == 0;
         const double t_phys_loop0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
+        double lb_local_star_thread_sec = 0.0;
 
         auto run_phys_grid = [&](int g1) {
           if (loop_status == FAIL)
@@ -849,7 +850,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           /* Include 'star' particle creation and feedback. */
 
-          const double diag_st0 = (diag_on && is_loc_pg) ? ReturnWallTime() : 0.0;
+          const double diag_st0 =
+              ((diag_on || LoadBalancing == 5) && is_loc_pg) ? ReturnWallTime() : 0.0;
           if (phys_batch.skip_star_handler.empty() ||
               phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
             Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
@@ -858,8 +860,17 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           Grids[g1]->GridData->ActiveParticleHandler(Grids[g1]->NextGridNextLevel, level,
                                                      dtLevelAbove, NumberOfNewActiveParticles[g1]);
-          if (diag_on && is_loc_pg) {
-            diag_star_s[static_cast<std::size_t>(g1)] += std::max(0.0, ReturnWallTime() - diag_st0);
+          if ((diag_on || LoadBalancing == 5) && is_loc_pg) {
+            const double dt_st = std::max(0.0, ReturnWallTime() - diag_st0);
+            if (diag_on) {
+              diag_star_s[static_cast<std::size_t>(g1)] += dt_st;
+            }
+            if (LoadBalancing == 5) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+              lb_local_star_thread_sec += dt_st * t_mult_pg;
+            }
           }
 
           /* Include shock-finding */
@@ -937,7 +948,14 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
         phys_part.Execute(run_phys_grid, true);
         if (LoadBalancing == 5) {
-          t_lb_phys_mesh_sec += std::max(0.0, ReturnWallTime() - t_phys_loop0);
+          const double t_phys_wall = std::max(0.0, ReturnWallTime() - t_phys_loop0);
+          const double eff_t =
+              (!enzo::target::gpu_active())
+                  ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
+                  : 1.0;
+          const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
+          t_lb_phys_ap_sec += t_star_local_wall;
+          t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
         }
         enzo::level::LevelPipeline::FlushLevelParticleMutations(level);
         if (G_TotalNumberOfStars > 0) {
@@ -963,7 +981,6 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
 
       /* Finalize (accretion, feedback etc) for Active particles. */
-      const double t_lb_ap0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
       ActiveParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                              NumberOfNewActiveParticles);
       /* Finalize (accretion, feedback, etc.) star particles */
@@ -978,11 +995,18 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
       if (LoadBalancing == 5) {
-        t_lb_phys_ap_sec += std::max(0.0, ReturnWallTime() - t_lb_ap0);
+        const double t_dep_part = enzo::lb::ConsumeSubcycleDepPartSec(level);
+        [[maybe_unused]] const double t_star_barrier = enzo::lb::ConsumeSubcycleStarBarrierSec(level);
+        const double t_mesh_clean =
+            std::max(0.0, t_lb_pdf_sec - t_dep_part) + t_lb_hydro_sec + t_lb_phys_mesh_sec;
+        const double t_part_clean = t_dep_part + t_lb_phys_part_sec;
+        // Use barrier-free local StarParticleHandler + ActiveParticleHandler wall-time for t_ap
+        // (StarParticleFinalize contains multiple all-rank MPI_Allreduce barriers uncorrelated
+        // with per-rank star counts).
+        const double t_ap_clean = std::max(0.0, t_lb_phys_ap_sec);
         enzo::lb::FinalizeLocalSubcycleStiffnessAndPhaseSample(
             Grids, NumberOfGrids, level, MyProcessorNumber, enzo::target::gpu_active(),
-            0.75 * t_lb_pdf_sec + t_lb_hydro_sec + t_lb_phys_mesh_sec,
-            0.25 * t_lb_pdf_sec + t_lb_phys_part_sec, t_lb_phys_ap_sec);
+            t_mesh_clean, t_part_clean, t_ap_clean);
       }
 
       /* For each grid: a) interpolate boundaries from the parent grid.
@@ -1067,7 +1091,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           const int gid = g->GetGridID();
           double pred_c = 0.0;
           int moved_lb = 0;
-          enzo::lb5diag::get_grid_lb_meta(gid, pred_c, moved_lb);
+          enzo::lb5diag::get_grid_lb_meta(g, pred_c, moved_lb);
           grid *pg = (Grids[dg]->ParentGrid != NULL) ? Grids[dg]->ParentGrid->GridData : NULL;
           const double w_frac = static_cast<double>(act_c) * inv_act_sum;
           enzo::lb5diag::GridTimingRow row{};
@@ -1089,8 +1113,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           row.actual_cool_s = diag_cool_s[dgi];
           row.actual_star_s = diag_star_s[dgi];
           row.actual_total_s =
-              (diag_phys_s[dgi] + diag_hydro_s[dgi] > 0.0)
-                  ? (diag_hydro_s[dgi] + diag_phys_s[dgi] + t_lb_pdf_sec * w_frac)
+              (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
+                  ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
                   : (diag_step_tot * w_frac);
           row.moved_last_lb = moved_lb;
           enzo::lb5diag::record_grid_timing(row);

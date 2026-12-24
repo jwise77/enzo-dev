@@ -1154,8 +1154,18 @@ void ComputeTopologyAwareAssignment(
   const int target_min_occ = std::max(1, std::min(P, num_grids));
   anch_mean_load /= static_cast<double>(target_min_occ);
 
-  if (anch_occupied >= target_min_occ && anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
-      anch_crit <= (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * anch_mean_load) {
+  double max_single_work = 0.0;
+  for (int g = 0; g < num_grids; ++g) {
+    max_single_work = std::max(max_single_work, std::max(0.0, items[g].work_sec));
+  }
+  const double discrete_floor =
+      (anch_mean_load > 0.0) ? (1.05 * (max_single_work / anch_mean_load)) : 1.0;
+  const double eff_tol_mult =
+      std::max(1.0 + std::max(0.0, cfg.imbalance_tolerance), discrete_floor);
+  const int req_occ = (num_grids < 4 * P) ? std::max(1, (target_min_occ * 3) / 4) : target_min_occ;
+
+  if (anch_occupied >= req_occ && anch_state.all_caps_satisfied() && anch_mean_load > 0.0 &&
+      anch_crit <= eff_tol_mult * anch_mean_load) {
     std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
     if (telemetry_out != nullptr) {
       populate_telemetry(anch_state, anch_occupied, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
@@ -1304,8 +1314,32 @@ void ComputeTopologyAwareAssignment(
     sorted_mem[static_cast<std::size_t>(i)] = std::max(0.0, items[g].mem_bytes);
   }
 
-  // Active rank counts, remaining memory capacities, and mean straggler debts per Node, Switch,
-  // and Group.
+  // Active rank counts, remaining memory capacities, and mean straggler debts per NUMA, Node,
+  // Switch, and Group.
+  std::vector<int> numa_active_ranks(static_cast<std::size_t>(topo.num_numas), 0);
+  std::vector<double> numa_rem_mem(static_cast<std::size_t>(topo.num_numas), 0.0);
+  std::vector<double> numa_mean_debt(static_cast<std::size_t>(topo.num_numas), 0.0);
+  for (int nu = 0; nu < topo.num_numas; ++nu) {
+    int act = 0;
+    double r_room_sum = 0.0;
+    double d_sum = 0.0;
+    if (nu + 1 < static_cast<int>(topo.numa_rank_offsets.size())) {
+      for (int ri = topo.numa_rank_offsets[static_cast<std::size_t>(nu)];
+           ri < topo.numa_rank_offsets[static_cast<std::size_t>(nu) + 1u]; ++ri) {
+        const int r = topo.numa_ranks[static_cast<std::size_t>(ri)];
+        if (r >= 0 && r < P && rank_active[static_cast<std::size_t>(r)] != 0) {
+          ++act;
+          r_room_sum += rank_room[static_cast<std::size_t>(r)];
+          d_sum += anch_state.debt_sec[static_cast<std::size_t>(r)];
+        }
+      }
+    }
+    numa_active_ranks[static_cast<std::size_t>(nu)] = act;
+    numa_rem_mem[static_cast<std::size_t>(nu)] = (act > 0) ? std::max(1024.0, r_room_sum) : 0.0;
+    numa_mean_debt[static_cast<std::size_t>(nu)] =
+        (act > 0) ? (d_sum / static_cast<double>(act)) : 0.0;
+  }
+
   std::vector<int> node_active_ranks(static_cast<std::size_t>(topo.num_nodes), 0);
   std::vector<double> node_rem_mem(static_cast<std::size_t>(topo.num_nodes), 0.0);
   std::vector<double> node_debt_sum(static_cast<std::size_t>(topo.num_nodes), 0.0);
@@ -1409,6 +1443,19 @@ void ComputeTopologyAwareAssignment(
           }
           return (loc.group_id == topo.switch_to_group[static_cast<std::size_t>(domain_id)]) ? 4
                                                                                              : 5;
+        }
+        if (domain_tier == 3) {  // NUMA tier
+          if (loc.numa_id == domain_id) {
+            return 0;
+          }
+          const int nid = topo.numa_to_node[static_cast<std::size_t>(domain_id)];
+          if (loc.node_id == nid) {
+            return 2;
+          }
+          if (loc.switch_id == topo.node_to_switch[static_cast<std::size_t>(nid)]) {
+            return 3;
+          }
+          return (loc.group_id == topo.node_to_group[static_cast<std::size_t>(nid)]) ? 4 : 5;
         }
         // Node tier
         if (loc.node_id == domain_id) {
@@ -1580,8 +1627,10 @@ void ComputeTopologyAwareAssignment(
   }
 
   // --------------------------------------------------------------------------
-  // Stage 3A: Intra-Node Parent/Old/Subtree/NUMA-Anchored LPT Knapsack
+  // Stage 3A: Intra-Node (NUMA-Tiered) Parent/Old/Subtree-Anchored LPT Knapsack
   // --------------------------------------------------------------------------
+  std::vector<std::pair<int, int>> numa_hilbert_spans(static_cast<std::size_t>(topo.num_numas),
+                                                      {0, 0});
   std::vector<int> init_assign(static_cast<std::size_t>(num_grids), 0);
   std::vector<double> lpt_load(static_cast<std::size_t>(P), 0.0);
   std::vector<double> lpt_mem(static_cast<std::size_t>(P), 0.0);
@@ -1603,122 +1652,196 @@ void ComputeTopologyAwareAssignment(
     if (ne <= nb) {
       continue;
     }
-    std::vector<int> loc_ranks;
+    std::vector<int> loc_node_ranks;
     for (int ri = topo.node_rank_offsets[static_cast<std::size_t>(nid)];
          ri < topo.node_rank_offsets[static_cast<std::size_t>(nid) + 1u]; ++ri) {
       const int r = topo.node_ranks[static_cast<std::size_t>(ri)];
       if (rank_active[static_cast<std::size_t>(r)] != 0) {
-        loc_ranks.push_back(r);
+        loc_node_ranks.push_back(r);
       }
     }
-    if (loc_ranks.empty()) {
-      loc_ranks.push_back(topo.node_ranks[static_cast<std::size_t>(
+    if (loc_node_ranks.empty()) {
+      loc_node_ranks.push_back(topo.node_ranks[static_cast<std::size_t>(
           topo.node_rank_offsets[static_cast<std::size_t>(nid)])]);
     }
 
-    std::vector<int> node_grids;
-    node_grids.reserve(static_cast<std::size_t>(ne - nb));
-    for (int idx = nb; idx < ne; ++idx) {
-      node_grids.push_back(h_order[static_cast<std::size_t>(idx)]);
+    // Partition each active node across its active NUMA domains via Hilbert Painter's + JV
+    // so multi-NUMA nodes (e.g., 6-NUMA Granite Rapids) preserve 3D spatial locality per NUMA.
+    std::vector<int> act_numas;
+    if (nid + 1 < static_cast<int>(topo.node_numa_offsets.size())) {
+      for (int nui = topo.node_numa_offsets[static_cast<std::size_t>(nid)];
+           nui < topo.node_numa_offsets[static_cast<std::size_t>(nid) + 1u]; ++nui) {
+        const int nu = topo.node_numas[static_cast<std::size_t>(nui)];
+        if (nu >= 0 && nu < topo.num_numas && numa_active_ranks[static_cast<std::size_t>(nu)] > 0) {
+          act_numas.push_back(nu);
+        }
+      }
     }
-    // Descending work_sec LPT order (Hilbert key tie-break).
-    std::sort(node_grids.begin(), node_grids.end(), [&](int a, int b) {
-      if (items[a].work_sec != items[b].work_sec) {
-        return items[a].work_sec > items[b].work_sec;
-      }
-      if (items[a].hkey != items[b].hkey) {
-        return items[a].hkey < items[b].hkey;
-      }
-      return a < b;
-    });
 
-    for (int g : node_grids) {
-      const GridBalanceItem &it = items[g];
-      const double wg = std::max(0.0, it.work_sec);
-      const double mg = std::max(0.0, it.mem_bytes);
-
-      auto on_this_node_and_fits = [&](int cand_p) -> bool {
-        if (cand_p < 0 || cand_p >= P || rank_active[static_cast<std::size_t>(cand_p)] == 0) {
-          return false;
+    // Partition unanchored levels across a node's active NUMA domains via Hilbert Painter's + JV
+    // so multi-NUMA nodes (e.g., 6-NUMA Granite Rapids) preserve 3D spatial locality per NUMA
+    // without overriding parent/old rank co-location on anchored AMR levels.
+    struct SubDomainBucket {
+      int beg = 0;
+      int end = 0;
+      int target_numa = -1;
+      std::vector<int> ranks;
+    };
+    std::vector<SubDomainBucket> buckets;
+    if (!has_any_anchor && act_numas.size() > 1u &&
+        (ne - nb) >= static_cast<int>(act_numas.size())) {
+      run_tier_split(nb, ne, act_numas, numa_active_ranks, numa_rem_mem, numa_mean_debt,
+                     /*domain_tier=*/3, numa_hilbert_spans);
+      buckets.reserve(act_numas.size());
+      for (int nu : act_numas) {
+        const auto [ub, ue] = numa_hilbert_spans[static_cast<std::size_t>(nu)];
+        if (ue <= ub) {
+          continue;
         }
-        if (topo.ranks[static_cast<std::size_t>(cand_p)].node_id != nid) {
-          return false;
-        }
-        if (lpt_mem[static_cast<std::size_t>(cand_p)] + mg > rank_cap) {
-          return false;
-        }
-        return (lpt_load[static_cast<std::size_t>(cand_p)] + wg <= target_node_rank_load);
-      };
-
-      int chosen = -1;
-      // Priority: parent_proc (d=0, ancestor_local_idx >= 0) -> old_proc -> root_subtree_proc
-      // -> lightest cap-feasible rank on preferred NUMA -> lightest cap-feasible rank on node.
-      if (on_this_node_and_fits(it.parent_proc)) {
-        chosen = it.parent_proc;
-      } else if (on_this_node_and_fits(it.old_proc)) {
-        chosen = it.old_proc;
-      } else if (on_this_node_and_fits(it.root_subtree_proc)) {
-        chosen = it.root_subtree_proc;
-      }
-
-      if (chosen < 0) {
-        int pref_numa = -1;
-        if (it.parent_proc >= 0 && it.parent_proc < P &&
-            topo.ranks[static_cast<std::size_t>(it.parent_proc)].node_id == nid) {
-          pref_numa = topo.ranks[static_cast<std::size_t>(it.parent_proc)].numa_id;
-        } else if (it.old_proc >= 0 && it.old_proc < P &&
-                   topo.ranks[static_cast<std::size_t>(it.old_proc)].node_id == nid) {
-          pref_numa = topo.ranks[static_cast<std::size_t>(it.old_proc)].numa_id;
-        }
-        double best_score = std::numeric_limits<double>::infinity();
-        for (int r : loc_ranks) {
-          if (lpt_mem[static_cast<std::size_t>(r)] + mg > rank_cap) {
-            continue;
-          }
-          double sc = lpt_load[static_cast<std::size_t>(r)];
-          if (pref_numa >= 0 && topo.ranks[static_cast<std::size_t>(r)].numa_id == pref_numa) {
-            sc -= 0.02 * std::max(wg, mean_comp_all);
-          }
-          if (sc < best_score) {
-            best_score = sc;
-            chosen = r;
+        SubDomainBucket b{};
+        b.beg = ub;
+        b.end = ue;
+        b.target_numa = nu;
+        for (int ri = topo.numa_rank_offsets[static_cast<std::size_t>(nu)];
+             ri < topo.numa_rank_offsets[static_cast<std::size_t>(nu) + 1u]; ++ri) {
+          const int r = topo.numa_ranks[static_cast<std::size_t>(ri)];
+          if (rank_active[static_cast<std::size_t>(r)] != 0) {
+            b.ranks.push_back(r);
           }
         }
+        if (b.ranks.empty()) {
+          b.ranks = loc_node_ranks;
+        }
+        buckets.push_back(std::move(b));
       }
+    } else {
+      buckets.push_back({nb, ne, -1, loc_node_ranks});
+    }
 
-      if (chosen < 0) {
-        // All ranks on this node would exceed rank_cap: pick minimum-(memory, load+debt) active
-        // rank (locally on node first, or globally across active ranks if another node has room).
-        std::pair<double, double> best_ml{std::numeric_limits<double>::infinity(),
-                                          std::numeric_limits<double>::infinity()};
-        for (int r : loc_ranks) {
-          const std::pair<double, double> cur_ml{lpt_mem[static_cast<std::size_t>(r)],
-                                                 lpt_load[static_cast<std::size_t>(r)]};
-          if (cur_ml < best_ml) {
-            best_ml = cur_ml;
-            chosen = r;
+    for (const SubDomainBucket &bkt : buckets) {
+      const std::vector<int> &loc_ranks = bkt.ranks;
+      std::vector<int> dom_grids;
+      dom_grids.reserve(static_cast<std::size_t>(bkt.end - bkt.beg));
+      for (int idx = bkt.beg; idx < bkt.end; ++idx) {
+        dom_grids.push_back(h_order[static_cast<std::size_t>(idx)]);
+      }
+      // Descending work_sec LPT order (Hilbert key tie-break).
+      std::sort(dom_grids.begin(), dom_grids.end(), [&](int a, int b) {
+        if (items[a].work_sec != items[b].work_sec) {
+          return items[a].work_sec > items[b].work_sec;
+        }
+        if (items[a].hkey != items[b].hkey) {
+          return items[a].hkey < items[b].hkey;
+        }
+        return a < b;
+      });
+
+      for (int g : dom_grids) {
+        const GridBalanceItem &it = items[g];
+        const double wg = std::max(0.0, it.work_sec);
+        const double mg = std::max(0.0, it.mem_bytes);
+
+        auto on_this_dom_and_fits = [&](int cand_p) -> bool {
+          if (cand_p < 0 || cand_p >= P || rank_active[static_cast<std::size_t>(cand_p)] == 0) {
+            return false;
+          }
+          if (topo.ranks[static_cast<std::size_t>(cand_p)].node_id != nid) {
+            return false;
+          }
+          if (bkt.target_numa >= 0 &&
+              topo.ranks[static_cast<std::size_t>(cand_p)].numa_id != bkt.target_numa) {
+            return false;
+          }
+          if (lpt_mem[static_cast<std::size_t>(cand_p)] + mg > rank_cap) {
+            return false;
+          }
+          return (lpt_load[static_cast<std::size_t>(cand_p)] + wg <= target_node_rank_load);
+        };
+
+        int chosen = -1;
+        // Priority: parent_proc (d=0) -> old_proc -> root_subtree_proc -> lightest cap-feasible
+        // rank in this NUMA domain -> lightest cap-feasible rank on this node.
+        if (on_this_dom_and_fits(it.parent_proc)) {
+          chosen = it.parent_proc;
+        } else if (on_this_dom_and_fits(it.old_proc)) {
+          chosen = it.old_proc;
+        } else if (on_this_dom_and_fits(it.root_subtree_proc)) {
+          chosen = it.root_subtree_proc;
+        }
+
+        if (chosen < 0) {
+          int pref_numa = bkt.target_numa;
+          if (pref_numa < 0) {
+            if (it.parent_proc >= 0 && it.parent_proc < P &&
+                topo.ranks[static_cast<std::size_t>(it.parent_proc)].node_id == nid) {
+              pref_numa = topo.ranks[static_cast<std::size_t>(it.parent_proc)].numa_id;
+            } else if (it.old_proc >= 0 && it.old_proc < P &&
+                       topo.ranks[static_cast<std::size_t>(it.old_proc)].node_id == nid) {
+              pref_numa = topo.ranks[static_cast<std::size_t>(it.old_proc)].numa_id;
+            }
+          }
+          double best_score = std::numeric_limits<double>::infinity();
+          for (int r : loc_ranks) {
+            if (lpt_mem[static_cast<std::size_t>(r)] + mg > rank_cap) {
+              continue;
+            }
+            double sc = lpt_load[static_cast<std::size_t>(r)];
+            if (pref_numa >= 0 && topo.ranks[static_cast<std::size_t>(r)].numa_id == pref_numa) {
+              sc -= 0.08 * std::max(wg, mean_comp_all);
+            }
+            if (sc < best_score) {
+              best_score = sc;
+              chosen = r;
+            }
           }
         }
-        if (lpt_mem[static_cast<std::size_t>(chosen)] + mg > rank_cap) {
-          std::pair<double, double> best_glob_ml{std::numeric_limits<double>::infinity(),
-                                                 std::numeric_limits<double>::infinity()};
-          for (int i = 0; i < best_M; ++i) {
-            const int r = cand_ranks[static_cast<std::size_t>(i)];
-            if (lpt_mem[static_cast<std::size_t>(r)] + mg <= rank_cap) {
-              const std::pair<double, double> cur_ml{lpt_load[static_cast<std::size_t>(r)],
-                                                     lpt_mem[static_cast<std::size_t>(r)]};
-              if (cur_ml < best_glob_ml) {
-                best_glob_ml = cur_ml;
-                chosen = r;
+
+        if (chosen < 0 && bkt.target_numa >= 0) {
+          // NUMA domain ranks all hit rank_cap: fall back to cap-feasible node ranks.
+          double best_score = std::numeric_limits<double>::infinity();
+          for (int r : loc_node_ranks) {
+            if (lpt_mem[static_cast<std::size_t>(r)] + mg > rank_cap) {
+              continue;
+            }
+            if (lpt_load[static_cast<std::size_t>(r)] < best_score) {
+              best_score = lpt_load[static_cast<std::size_t>(r)];
+              chosen = r;
+            }
+          }
+        }
+
+        if (chosen < 0) {
+          std::pair<double, double> best_ml{std::numeric_limits<double>::infinity(),
+                                            std::numeric_limits<double>::infinity()};
+          for (int r : loc_node_ranks) {
+            const std::pair<double, double> cur_ml{lpt_mem[static_cast<std::size_t>(r)],
+                                                   lpt_load[static_cast<std::size_t>(r)]};
+            if (cur_ml < best_ml) {
+              best_ml = cur_ml;
+              chosen = r;
+            }
+          }
+          if (lpt_mem[static_cast<std::size_t>(chosen)] + mg > rank_cap) {
+            std::pair<double, double> best_glob_ml{std::numeric_limits<double>::infinity(),
+                                                   std::numeric_limits<double>::infinity()};
+            for (int i = 0; i < best_M; ++i) {
+              const int r = cand_ranks[static_cast<std::size_t>(i)];
+              if (lpt_mem[static_cast<std::size_t>(r)] + mg <= rank_cap) {
+                const std::pair<double, double> cur_ml{lpt_load[static_cast<std::size_t>(r)],
+                                                       lpt_mem[static_cast<std::size_t>(r)]};
+                if (cur_ml < best_glob_ml) {
+                  best_glob_ml = cur_ml;
+                  chosen = r;
+                }
               }
             }
           }
         }
-      }
 
-      init_assign[static_cast<std::size_t>(g)] = chosen;
-      lpt_load[static_cast<std::size_t>(chosen)] += wg;
-      lpt_mem[static_cast<std::size_t>(chosen)] += mg;
+        init_assign[static_cast<std::size_t>(g)] = chosen;
+        lpt_load[static_cast<std::size_t>(chosen)] += wg;
+        lpt_mem[static_cast<std::size_t>(chosen)] += mg;
+      }
     }
   }
 
@@ -1828,11 +1951,13 @@ void ComputeTopologyAwareAssignment(
   std::vector<int> cands;
   cands.reserve(64);
 
-  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 6 sweeps).
-  for (int sweep = 0; sweep < 6; ++sweep) {
+  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 4 sweeps, bounded candidates).
+  const int max_pass1_sweeps = (num_grids > 1000) ? 3 : 4;
+  for (int sweep = 0; sweep < max_pass1_sweeps; ++sweep) {
     bool improved_sweep = false;
     int p_hi = 0;
     double cur_crit = state.max_critical_path(&p_hi);
+    const double sweep_start_crit = cur_crit;
     double cur_obj = cur_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
 
     // Copy straggler's current grid list (from heaviest to lightest).
@@ -1843,24 +1968,42 @@ void ComputeTopologyAwareAssignment(
       hi_grids.push_back(it->second);
     }
 
+    // Track top-4 lightest active ranks so Pass-1 doesn't scan all 23 node peers per grid.
+    std::vector<int> lightest_ranks;
+    lightest_ranks.reserve(4);
     for (int g1 : hi_grids) {
       if (state.proc[static_cast<std::size_t>(g1)] != p_hi) {
         continue;
       }
-      build_candidate_ranks(g1, cands);
-      // Also include the globally lightest active rank so severely trapped stragglers can shed.
-      int p_light = cand_ranks[0];
-      double min_eff = state.rank_eff_crit(p_light);
-      for (int i = 1; i < best_M; ++i) {
+      build_candidate_ranks(g1, cands, /*affinity_only=*/(num_grids > 256));
+      lightest_ranks.clear();
+      for (int i = 0; i < best_M; ++i) {
         const int r = cand_ranks[static_cast<std::size_t>(i)];
-        const double e = state.rank_eff_crit(r);
-        if (e < min_eff) {
-          min_eff = e;
-          p_light = r;
+        if (r == p_hi) {
+          continue;
+        }
+        const double er = state.rank_eff_crit(r);
+        if (lightest_ranks.size() < 4u) {
+          lightest_ranks.push_back(r);
+        } else {
+          int worst_idx = 0;
+          double worst_e = state.rank_eff_crit(lightest_ranks[0]);
+          for (int k = 1; k < 4; ++k) {
+            const double ek = state.rank_eff_crit(lightest_ranks[static_cast<std::size_t>(k)]);
+            if (ek > worst_e) {
+              worst_e = ek;
+              worst_idx = k;
+            }
+          }
+          if (er < worst_e) {
+            lightest_ranks[static_cast<std::size_t>(worst_idx)] = r;
+          }
         }
       }
-      if (p_light != p_hi && std::find(cands.begin(), cands.end(), p_light) == cands.end()) {
-        cands.push_back(p_light);
+      for (int lr : lightest_ranks) {
+        if (std::find(cands.begin(), cands.end(), lr) == cands.end()) {
+          cands.push_back(lr);
+        }
       }
 
       int best_dst = -1;
@@ -1931,7 +2074,7 @@ void ComputeTopologyAwareAssignment(
         cur_obj = cur_crit + kNetworkTrafficWeight * state.total_steady_comm_sec;
       }
     }
-    if (!improved_sweep) {
+    if (!improved_sweep || cur_crit > 0.995 * sweep_start_crit) {
       break;
     }
   }
@@ -1949,8 +2092,8 @@ void ComputeTopologyAwareAssignment(
         std::max(state.max_raw_rank_load() * (1.0 + 1.0e-9),
                  (1.0 + std::max(0.0, cfg.imbalance_tolerance)) * mean_L);
 
-    const int max_pass2_sweeps = (num_grids > 1000) ? 1 : 2;
-    const bool allow_pass2_2opt = (num_grids <= 2000 || topo.num_nodes > 1);
+    const int max_pass2_sweeps = (num_grids > 300) ? 1 : 2;
+    const bool allow_pass2_2opt = (topo.num_nodes > 1 && num_grids <= 2000);
     for (int sweep = 0; sweep < max_pass2_sweeps; ++sweep) {
       bool improved_comm = false;
       for (int g1 = 0; g1 < num_grids; ++g1) {
@@ -2053,15 +2196,26 @@ void ComputeTopologyAwareAssignment(
     }
   }
 
-  // Final Stage-0 migration-amortized check: if anchored baseline already satisfied all memory
-  // caps AND our new assignment does not improve the full amortized objective J(p) (which already
-  // prices migration bytes/latency via 1 / K_reb!), keep zero-churn anchored placement.
-  if (anch_state.all_caps_satisfied() && state.objective() >= anch_state.objective()) {
-    std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
-    if (telemetry_out != nullptr) {
-      populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
+  // Final Stage-0 migration-amortized check with high-churn guard: if anchored baseline already
+  // satisfied all memory caps, require >= 3% relative objective improvement before accepting a
+  // > 25% grid reshuffle so noise on fine levels does not trigger needless migration churn.
+  if (anch_state.all_caps_satisfied()) {
+    int moved_cnt = 0;
+    for (int g = 0; g < num_grids; ++g) {
+      if (state.proc[static_cast<std::size_t>(g)] != anchored_proc[static_cast<std::size_t>(g)]) {
+        ++moved_cnt;
+      }
     }
-    return;
+    const double moved_frac =
+        static_cast<double>(moved_cnt) / static_cast<double>(std::max(1, num_grids));
+    const double req_gain_mult = (moved_frac > 0.25) ? 0.97 : 1.0;
+    if (state.objective() >= req_gain_mult * anch_state.objective()) {
+      std::copy(anchored_proc.begin(), anchored_proc.end(), out_proc);
+      if (telemetry_out != nullptr) {
+        populate_telemetry(anch_state, best_M, /*kept_hysteresis=*/true, 0, 0, *telemetry_out);
+      }
+      return;
+    }
   }
 
   std::copy(state.proc.begin(), state.proc.end(), out_proc);

@@ -49,6 +49,7 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "lb/EnzoCostModel.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
 
@@ -225,6 +226,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   LCAPERF_START("DepositParticleMassField");
   {
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_DEPPART, level);
+    const double t_lb_dep0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
     bool dep_done = false;
 #ifndef BITWISE_IDENTICALITY
     if (enzo::level::LevelPipeline::DepositRankParticlesLevel(Grids, 0, NumberOfGrids, level,
@@ -479,6 +481,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       /* Finally, receive the data and process it. */
 
       CommunicationReceiveHandler();
+    }
+    if (LoadBalancing == 5) {
+      enzo::lb::RecordSubcycleDepPartSec(level, std::max(0.0, ReturnWallTime() - t_lb_dep0));
     }
   }
   LCAPERF_STOP("DepositParticleMassField");

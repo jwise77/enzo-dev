@@ -179,7 +179,9 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
       }
       return -1;
     }
-    if (chaining_mesh->Rank > 0 && chaining_mesh->HeadOfChain != nullptr) {
+    const bool use_csr =
+        (chaining_mesh->ChainOffsets != nullptr && chaining_mesh->ChainGrids != nullptr);
+    if (chaining_mesh->Rank > 0 && (use_csr || chaining_mesh->HeadOfChain != nullptr)) {
       int cell[MAX_DIMENSION] = {0, 0, 0};
       bool inside_mesh = true;
       for (int d = 0; d < rank_ndim; ++d) {
@@ -196,19 +198,38 @@ void CountLocalActiveRecordsInBoxes(int rank_ndim, const std::vector<FLOAT> &box
         const int flat =
             (cell[2] * chaining_mesh->Dimension[1] + cell[1]) * chaining_mesh->Dimension[0] +
             cell[0];
-        for (ChainingMeshLink *lnk = chaining_mesh->HeadOfChain[flat]; lnk != nullptr;
+        if (use_csr) {
+          for (int ci = chaining_mesh->ChainOffsets[flat];
+               ci < chaining_mesh->ChainOffsets[flat + 1]; ++ci) {
+            auto it = ptr_to_sg->find(chaining_mesh->ChainGrids[ci]);
+            if (it != ptr_to_sg->end() && point_in_sg(it->second, pos)) {
+              return it->second;
+            }
+          }
+        } else {
+          for (ChainingMeshLink *lnk = chaining_mesh->HeadOfChain[flat]; lnk != nullptr;
+               lnk = lnk->NextLink) {
+            auto it = ptr_to_sg->find(lnk->GridData);
+            if (it != ptr_to_sg->end() && point_in_sg(it->second, pos)) {
+              return it->second;
+            }
+          }
+        }
+      }
+      if (use_csr && chaining_mesh->OutsideGrids != nullptr) {
+        for (int oi = 0; oi < chaining_mesh->OutsideCount; ++oi) {
+          auto it = ptr_to_sg->find(chaining_mesh->OutsideGrids[oi]);
+          if (it != ptr_to_sg->end() && point_in_sg(it->second, pos)) {
+            return it->second;
+          }
+        }
+      } else {
+        for (ChainingMeshLink *lnk = chaining_mesh->OutsideMesh; lnk != nullptr;
              lnk = lnk->NextLink) {
           auto it = ptr_to_sg->find(lnk->GridData);
           if (it != ptr_to_sg->end() && point_in_sg(it->second, pos)) {
             return it->second;
           }
-        }
-      }
-      for (ChainingMeshLink *lnk = chaining_mesh->OutsideMesh; lnk != nullptr;
-           lnk = lnk->NextLink) {
-        auto it = ptr_to_sg->find(lnk->GridData);
-        if (it != ptr_to_sg->end() && point_in_sg(it->second, pos)) {
-          return it->second;
         }
       }
     }
@@ -702,7 +723,7 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 
     for (int sg = 0; sg < n_sub; ++sg) {
       grid *g = lhes[static_cast<std::size_t>(sg)]->GridData;
-      const double n_cells = static_cast<double>(std::max<std::int64_t>(1, g->GetActiveSize()));
+      const double n_cells = ComputeGridPaddedCells(g);
       const double hp_fac =
           (HPParams.enabled != 0) ? static_cast<double>(g->ComputeHPGridWorkFactor()) : 1.0;
       const std::size_t sgu = static_cast<std::size_t>(sg);
@@ -1362,7 +1383,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         const float p_var =
             (pg != nullptr) ? pg->GetLoadBalanceStiffnessVar() : kDefaultStiffnessVar;
         ComputeInheritedStiffness(dyn.total_old_overlap_cells, dyn.sum_vol_eta, dyn.sum_vol_inv_var,
-                                  p_eta, p_var, eta_inh, var_inh);
+                                  p_eta, p_var, eta_inh, var_inh, gpu_on);
       }
       decisions[static_cast<std::size_t>(sg)].eta = eta_inh;
       decisions[static_cast<std::size_t>(sg)].var = var_inh;
@@ -1403,7 +1424,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
       const double hp_fac =
           (HPParams.enabled != 0) ? static_cast<double>(g->ComputeHPGridWorkFactor()) : 1.0;
-      const double eff_cells = active_cells * hp_fac;
+      const double eff_cells = padded_cells * hp_fac;
       const std::int64_t raw_leaf = std::max<std::int64_t>(0, dyn.leaf_particles);
       const std::int64_t n_stars = std::max<std::int64_t>(0, dyn.leaf_stars);
       const std::int64_t n_aps_only = std::max<std::int64_t>(0, dyn.leaf_aps);
@@ -1618,7 +1639,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         pr.cycle = cyc;
         pr.level = fine_level;
         pr.call_idx = call_idx;
-        pr.grid_id = (g != nullptr) ? g->GetGridID() : sg;
+        pr.grid_id = (g != nullptr && g->GetGridID() > 0) ? g->GetGridID() : sg;
         pr.owner_rank = owner;
         pr.numa_id = owner_numa;
         pr.node_id = owner_node;
@@ -1719,10 +1740,10 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       grid *g = SubgridHierarchyPointer[sg]->GridData;
       const int moved = (g->ReturnProcessorNumber() != dec.proc) ? 1 : 0;
       const double pred = kalman_loc.PredictGridComputeSec(
-          static_cast<double>(dec.eta), static_cast<double>(std::max<int>(1, g->GetActiveSize())),
+          static_cast<double>(dec.eta), ComputeGridPaddedCells(g),
           static_cast<PINT>(std::max<int>(0, g->ReturnNumberOfParticles())),
           std::max<int>(0, g->ReturnNumberOfStars()), static_cast<PINT>(0));
-      enzo::lb5diag::set_grid_lb_meta(g->GetGridID(), pred, moved);
+      enzo::lb5diag::set_grid_lb_meta(g, pred, moved);
     }
   }
 

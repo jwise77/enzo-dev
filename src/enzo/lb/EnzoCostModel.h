@@ -41,10 +41,15 @@ namespace enzo::lb {
 
 inline constexpr float kMinStiffnessEta = 0.5f;
 inline constexpr float kMaxStiffnessEta = 20.0f;
+inline constexpr float kMinStiffnessEtaCpu = 0.7f;
+inline constexpr float kMaxStiffnessEtaCpu = 3.0f;
 inline constexpr float kDefaultStiffnessEta = 1.0f;
 inline constexpr float kDefaultStiffnessVar = 1.0f;
 inline constexpr double kMinThetaCellSec = 1.0e-11;
 inline constexpr double kCicToLeafParticleRatio = 0.35;
+
+// Padded cell count (active + ghost zones) matching hydro/gravity stencil volume.
+double ComputeGridPaddedCells(grid *g) noexcept;
 
 struct RankPhaseSample {
   double t_mesh_sec = 0.0;
@@ -123,6 +128,7 @@ class LevelCostKalman {
   double theta_part() const noexcept { return theta_part_; }
   double theta_ap() const noexcept { return theta_ap_; }
   double theta_cic() const noexcept { return theta_part_ * kCicToLeafParticleRatio; }
+  double cool_fraction() const noexcept { return f_cool_; }
   double mean_eff_cells() const noexcept { return last_mean_cells_; }
   std::uint64_t update_count() const noexcept { return updates_; }
 
@@ -131,6 +137,7 @@ class LevelCostKalman {
   double theta_cell_ = 1.0e-7;
   double theta_part_ = 2.0e-7;
   double theta_ap_ = 6.4e-6;
+  double f_cool_ = 0.20;
   double last_mean_cells_ = 4096.0;
 
   // 2x2 symmetric covariance for centered state [theta_bar, theta_cell]^T.
@@ -154,12 +161,20 @@ double PredictDeterministicStructuralSec(double n_cell_eff, enzo::ParticleID n_p
                                          bool gpu_active, const LoadBalanceConfig &cfg) noexcept;
 
 // Scale 2: Innovation-triggered 1D Kalman update for per-grid relative stiffness (eta_g, P_g).
-void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs) noexcept;
+void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool gpu_active = true,
+                               double active_cells = 1024.0) noexcept;
 
 // Overlap-weighted stiffness inheritance from overlapping old fine grids (or coarse parent).
 void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double sum_vol_inv_P,
                                float parent_eta, float parent_var, float &out_eta,
-                               float &out_var) noexcept;
+                               float &out_var, bool gpu_active = true) noexcept;
+
+// Clean per-level subcycle phase timer accumulators (exclude PDF_Pot from t_part and
+// MPI_Allreduce barrier wait from t_ap with zero MPI overhead).
+void RecordSubcycleDepPartSec(int level, double dt_sec) noexcept;
+double ConsumeSubcycleDepPartSec(int level) noexcept;
+void RecordSubcycleStarBarrierSec(int level, double dt_sec) noexcept;
+double ConsumeSubcycleStarBarrierSec(int level) noexcept;
 
 // Ingests GPU warp-max ODE substep counts + host-fallback physics timers + sphere sub-brick
 // cell proxies across local grids at the end of a level subcycle, normalizing against the

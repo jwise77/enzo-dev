@@ -60,7 +60,7 @@ struct DiagState {
 
   std::array<int, kMaxLevels> rebal_call_idx{};
   std::array<int, kMaxLevels> kalman_update_idx{};
-  std::unordered_map<int, std::pair<double, int>> grid_lb_meta;
+  std::unordered_map<const void *, std::pair<double, int>> grid_lb_meta;
 
   std::array<std::array<CommBucket, kMaxLevels>, COMM_COUNT> comm{};
 
@@ -173,24 +173,25 @@ void set_cycle_time(int cycle, double sim_time) noexcept {
   s.sim_time = sim_time;
 }
 
-void set_grid_lb_meta(int grid_id, double predicted_cost, int moved_last_lb) noexcept {
+void set_grid_lb_meta(const void *grid_ptr, double predicted_cost, int moved_last_lb) noexcept {
   DiagState &s = state();
-  if (!s.check_enabled()) {
+  if (!s.check_enabled() || grid_ptr == nullptr) {
     return;
   }
   std::lock_guard<std::mutex> lock(s.mtx);
-  s.grid_lb_meta[grid_id] = std::make_pair(predicted_cost, moved_last_lb);
+  s.grid_lb_meta[grid_ptr] = std::make_pair(predicted_cost, moved_last_lb);
 }
 
-void get_grid_lb_meta(int grid_id, double &predicted_cost_out, int &moved_last_lb_out) noexcept {
+void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
+                      int &moved_last_lb_out) noexcept {
   predicted_cost_out = 0.0;
   moved_last_lb_out = 0;
   DiagState &s = state();
-  if (!s.check_enabled()) {
+  if (!s.check_enabled() || grid_ptr == nullptr) {
     return;
   }
   std::lock_guard<std::mutex> lock(s.mtx);
-  auto it = s.grid_lb_meta.find(grid_id);
+  auto it = s.grid_lb_meta.find(grid_ptr);
   if (it != s.grid_lb_meta.end()) {
     predicted_cost_out = it->second.first;
     moved_last_lb_out = it->second.second;

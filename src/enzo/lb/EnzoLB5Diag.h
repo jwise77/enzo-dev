@@ -27,8 +27,9 @@ namespace enzo::lb5diag {
 bool enabled() noexcept;
 void set_context(int rank, int numa_id, int cycle, double sim_time) noexcept;
 void set_cycle_time(int cycle, double sim_time) noexcept;
-void set_grid_lb_meta(int grid_id, double predicted_cost, int moved_last_lb) noexcept;
-void get_grid_lb_meta(int grid_id, double &predicted_cost_out, int &moved_last_lb_out) noexcept;
+void set_grid_lb_meta(const void *grid_ptr, double predicted_cost, int moved_last_lb) noexcept;
+void get_grid_lb_meta(const void *grid_ptr, double &predicted_cost_out,
+                      int &moved_last_lb_out) noexcept;
 int next_rebalance_call_idx(int level) noexcept;
 int next_kalman_update_idx(int level) noexcept;
 
