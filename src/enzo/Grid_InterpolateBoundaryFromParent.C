@@ -628,8 +628,10 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     return SUCCESS;
   }
 
-  std::vector<InterpSubDesc> h_subs;
-  std::vector<InterpFieldMeta> h_metas;
+  static thread_local std::vector<InterpSubDesc> h_subs;
+  static thread_local std::vector<InterpFieldMeta> h_metas;
+  h_subs.clear();
+  h_metas.clear();
   std::vector<Real *> temp_recv_allocs;
   std::vector<std::size_t> temp_recv_bytes;
   h_subs.reserve(static_cast<std::size_t>(nsub));
@@ -644,8 +646,21 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
   bool any_post_pass = false;
   bool any_conservative = false;
 
-  std::vector<std::size_t> ptemp_offs(static_cast<std::size_t>(nsub), 0);
-  std::vector<std::size_t> work_offs(static_cast<std::size_t>(nsub), 0);
+  static thread_local std::vector<std::size_t> ptemp_offs;
+  static thread_local std::vector<std::size_t> work_offs;
+  ptemp_offs.assign(static_cast<std::size_t>(nsub), 0);
+  work_offs.assign(static_cast<std::size_t>(nsub), 0);
+
+  grid *prev_parent = nullptr;
+  std::uint32_t prev_pmask = 0;
+  bool prev_parent_accel = false;
+  int cached_def_nbf = -1;
+  int cached_d_n = 0, cached_ge_n = 0, cached_v1_n = 0, cached_v2_n = 0, cached_v3_n = 0,
+      cached_te_n = 0, cached_b1_n = 0, cached_b2_n = 0, cached_b3_n = 0;
+  int last_meta_off = -1;
+  int last_meta_nbf = -1;
+  bool last_meta_sub_soa = false;
+  InterpFieldMeta tmp_metas[MAX_NUMBER_OF_BARYON_FIELDS];
 
   for (int s = 0; s < nsub; ++s) {
     const InterpPrepInput &in = inputs[s];
@@ -695,7 +710,12 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       const std::uint32_t pmask = (same_time || !has_old_acc)
                                       ? enzo::target::kAccel
                                       : (enzo::target::kAccel | enzo::target::kOldAccel);
-      parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+      if (parent != prev_parent || pmask != prev_pmask || !prev_parent_accel) {
+        parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+        prev_parent = parent;
+        prev_pmask = pmask;
+        prev_parent_accel = true;
+      }
       d_pnew = parent->GetDeviceAccelSlab();
       pnew_stride = parent->GetAccelFieldStride();
       d_pold = (same_time || !has_old_acc) ? d_pnew : parent->GetDeviceOldAccelSlab();
@@ -707,7 +727,12 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     } else {
       const std::uint32_t pmask =
           same_time ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons);
-      parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+      if (parent != prev_parent || pmask != prev_pmask || prev_parent_accel) {
+        parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+        prev_parent = parent;
+        prev_pmask = pmask;
+        prev_parent_accel = false;
+      }
       d_pnew = parent->GetDeviceBaryonSlab();
       pnew_stride = parent->GetBaryonFieldStride();
       d_pold = same_time ? d_pnew : parent->GetDeviceOldBaryonSlab();
@@ -778,23 +803,50 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     sd.coef2 = in.coef2;
 
     if (sd.dual_energy) {
-      int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
-      if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n) ==
-          FAIL) {
-        for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
-          enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);
+      if (cached_def_nbf == nbf && cached_d_n >= 0 && cached_d_n < nbf &&
+          in.FieldTypes[cached_d_n] == Density && cached_ge_n >= 0 && cached_ge_n < nbf &&
+          in.FieldTypes[cached_ge_n] == InternalEnergy && cached_te_n >= 0 && cached_te_n < nbf &&
+          in.FieldTypes[cached_te_n] == TotalEnergy && cached_v1_n >= 0 && cached_v1_n < nbf &&
+          in.FieldTypes[cached_v1_n] == Velocity1) {
+        sd.dens_f = cached_d_n;
+        sd.ge_f = cached_ge_n;
+        sd.te_f = cached_te_n;
+        sd.v1_f = cached_v1_n;
+        sd.v2_f = cached_v2_n;
+        sd.v3_f = cached_v3_n;
+        sd.b1_f = cached_b1_n;
+        sd.b2_f = cached_b2_n;
+        sd.b3_f = cached_b3_n;
+      } else {
+        int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0,
+            b3_n = 0;
+        if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n,
+                                              b3_n) == FAIL) {
+          for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
+            enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);
+          }
+          ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
         }
-        ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
+        cached_def_nbf = nbf;
+        cached_d_n = d_n;
+        cached_ge_n = ge_n;
+        cached_te_n = te_n;
+        cached_v1_n = v1_n;
+        cached_v2_n = v2_n;
+        cached_v3_n = v3_n;
+        cached_b1_n = b1_n;
+        cached_b2_n = b2_n;
+        cached_b3_n = b3_n;
+        sd.dens_f = d_n;
+        sd.ge_f = ge_n;
+        sd.te_f = te_n;
+        sd.v1_f = v1_n;
+        sd.v2_f = v2_n;
+        sd.v3_f = v3_n;
+        sd.b1_f = b1_n;
+        sd.b2_f = b2_n;
+        sd.b3_f = b3_n;
       }
-      sd.dens_f = d_n;
-      sd.ge_f = ge_n;
-      sd.te_f = te_n;
-      sd.v1_f = v1_n;
-      sd.v2_f = v2_n;
-      sd.v3_f = v3_n;
-      sd.b1_f = b1_n;
-      sd.b2_f = b2_n;
-      sd.b3_f = b3_n;
     }
 
     const int nz_mid = sd.ge2 - sd.gs2 + 1;
@@ -830,7 +882,19 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
           fm.method = kMethodNGP;
         }
       }
-      h_metas.push_back(fm);
+      tmp_metas[f] = fm;
+    }
+    // Deduplicate identical per-grid InterpFieldMeta slices (cuts ~1.2 MiB -> 200 B on L1!).
+    if (last_meta_off >= 0 && last_meta_nbf == nbf && last_meta_sub_soa == sub_has_soa &&
+        std::memcmp(&h_metas[static_cast<std::size_t>(last_meta_off)], tmp_metas,
+                    static_cast<std::size_t>(nbf) * sizeof(InterpFieldMeta)) == 0) {
+      sd.meta_off = last_meta_off;
+    } else {
+      sd.meta_off = static_cast<int>(h_metas.size());
+      h_metas.insert(h_metas.end(), tmp_metas, tmp_metas + nbf);
+      last_meta_off = sd.meta_off;
+      last_meta_nbf = nbf;
+      last_meta_sub_soa = sub_has_soa;
     }
 
     if (sub_has_soa) {
@@ -1782,8 +1846,10 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     return SUCCESS;
   }
 
-  std::vector<InterpPrepInput> batch_inputs;
+  static thread_local std::vector<InterpPrepInput> batch_inputs;
+  batch_inputs.clear();
   batch_inputs.reserve(static_cast<std::size_t>(count));
+  int cached_dens_f = -1;
 
   for (int idx = 0; idx < count; ++idx) {
     const int g1 = local_indices[idx];
@@ -1811,9 +1877,15 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     parent->ComputeRefinementFactors(child, prep.Refinement);
 
     if (!accel_mode) {
-      if ((prep.densfield = FindField(Density, child->FieldType, child->NumberOfBaryonFields)) <
-          0) {
-        ENZO_FAIL("No density field!\n");
+      if (cached_dens_f >= 0 && cached_dens_f < child->NumberOfBaryonFields &&
+          child->FieldType[cached_dens_f] == Density) {
+        prep.densfield = cached_dens_f;
+      } else {
+        if ((prep.densfield = FindField(Density, child->FieldType, child->NumberOfBaryonFields)) <
+            0) {
+          ENZO_FAIL("No density field!\n");
+        }
+        cached_dens_f = prep.densfield;
       }
     }
 

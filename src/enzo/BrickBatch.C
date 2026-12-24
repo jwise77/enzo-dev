@@ -18,6 +18,7 @@
 
 #include "ErrorExceptions.h"
 #include "EnzoBoxGeometry.h"
+#include "EnzoOpenMP.h"
 #include "EnzoDevicePool.h"
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
@@ -760,6 +761,120 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   };
 
   const int nranks = std::max(1, NumberOfProcessors);
+  // Fast single-rank GPU path: skip std::unordered_set hashing (50K+ insertions/call)
+  // and MPI staging, ensure each local grid on device once, and discover sibling overlap
+  // blocks in parallel across OpenMP threads.
+  if (nranks == 1 && on_dev) {
+    const int ngrids = EndGrid - StartGrid;
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      grid *g = Grids[g1]->GridData;
+      if (accel_mode && g->GetAccelerationFieldHost(0) == NULL) {
+        g->AllocateAccelSlab(g->GetGridSize(), true);
+      }
+      g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
+    }
+
+    const int nthr = (ngrids >= 32) ? std::max(1, enzo_omp::max_threads()) : 1;
+    static std::vector<std::vector<HaloCopyBlock>> thr_blocks;
+    if (static_cast<int>(thr_blocks.size()) < nthr) {
+      thr_blocks.resize(static_cast<std::size_t>(nthr));
+    }
+    for (int t = 0; t < nthr; ++t) {
+      thr_blocks[static_cast<std::size_t>(t)].clear();
+    }
+
+#ifdef _OPENMP
+#pragma omp parallel for if (nthr > 1) schedule(dynamic, 16) num_threads(nthr)
+#endif
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+#ifdef _OPENMP
+      const int tid = (nthr > 1) ? omp_get_thread_num() : 0;
+#else
+      const int tid = 0;
+#endif
+      auto &out_vec = thr_blocks[static_cast<std::size_t>(tid)];
+      grid *dst = Grids[g1]->GridData;
+      Real *dst_slab = get_slab(dst);
+      if (dst_slab == nullptr) {
+        continue;
+      }
+      const int dst_stride = get_stride(dst);
+      const int nsib = SiblingList[g1].NumberOfSiblings;
+      bool mark_rt = false;
+      bool mark_kdiss = false;
+      for (int g2 = 0; g2 < nsib; ++g2) {
+        grid *src = SiblingList[g1].GridList[g2];
+        Real *src_slab = get_slab(src);
+        if (src_slab == nullptr) {
+          continue;
+        }
+        const int src_stride = get_stride(src);
+        enumerate_periodic_overlaps(
+            dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
+            target, [&](HaloCopyBlock &blk) {
+              blk.src_slab = src_slab;
+              blk.dst_slab = dst_slab;
+              blk.src_stride = src_stride;
+              blk.dst_stride = dst_stride;
+              out_vec.push_back(blk);
+#ifdef TRANSFER
+              if (!accel_mode) {
+                if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
+                  mark_rt = true;
+                }
+                if (src->ReturnKdissH2IDirty()) {
+                  mark_kdiss = true;
+                }
+              }
+#endif
+            });
+      }
+#ifdef TRANSFER
+      if (mark_rt) {
+        dst->MarkRTFieldsDirty();
+      }
+      if (mark_kdiss) {
+        dst->MarkKdissH2IDirty();
+      }
+#endif
+    }
+
+    std::size_t tot_blk = 0;
+    for (int t = 0; t < nthr; ++t) {
+      tot_blk += thr_blocks[static_cast<std::size_t>(t)].size();
+    }
+    st->local_blocks.reserve(tot_blk);
+    for (int t = 0; t < nthr; ++t) {
+      const auto &tb = thr_blocks[static_cast<std::size_t>(t)];
+      st->local_blocks.insert(st->local_blocks.end(), tb.begin(), tb.end());
+    }
+    if (!st->local_blocks.empty()) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+      if (async_local_d2d) {
+        st->local_blocks_bytes = st->local_blocks.size() * sizeof(HaloCopyBlock);
+        st->d_local_blocks = static_cast<HaloCopyBlock *>(
+            enzo::device_pool::alloc_device_slab(st->local_blocks_bytes));
+        if (st->d_local_blocks != nullptr) {
+          enzo::device_pool::memcpy_h2d(st->d_local_blocks, st->local_blocks.data(),
+                                        st->local_blocks_bytes, level,
+                                        enzo::target::FieldGroupIndex::kCount);
+          st->async_local_pending = true;
+          launch_local_halo_copies_async_gpu(
+              st->d_local_blocks, static_cast<int>(st->local_blocks.size()), &st->local_dep_tok);
+        } else {
+          ExecuteLocalHaloCopies(st->local_blocks.data(), static_cast<int>(st->local_blocks.size()),
+                                 true);
+        }
+      } else
+#endif
+      {
+        ExecuteLocalHaloCopies(st->local_blocks.data(), static_cast<int>(st->local_blocks.size()),
+                               true);
+      }
+    }
+    return SUCCESS;
+  }
+
   static std::vector<PendingLocal> local_pending;
   static std::vector<std::vector<PendingRemote>> send_by_peer;
   static std::vector<std::vector<PendingRemote>> recv_by_peer;
