@@ -203,6 +203,11 @@ class RankStarTable {
   PINT last_merge_checked_next_id() const noexcept { return last_merge_checked_next_id_; }
   void set_last_merge_checked_next_id(PINT v) noexcept { last_merge_checked_next_id_ = v; }
 
+  // Globally synchronized count of active MBH stars updated inside
+  // RefreshGlobalStarCountAndMinLifetime (zero extra MPI collectives).
+  std::int64_t global_mbh_count() const noexcept { return global_mbh_count_; }
+  void set_global_mbh_count(std::int64_t v) noexcept { global_mbh_count_ = v; }
+
  private:
   RankStarTable() = default;
 
@@ -222,6 +227,7 @@ class RankStarTable {
   std::vector<StarAccretionSamplePOD> overflow_samples_;
   std::unordered_map<PINT, int> id_to_idx_;
   PINT last_merge_checked_next_id_ = -1;
+  std::int64_t global_mbh_count_ = 0;
 };
 
 }  // namespace enzo::particles
@@ -230,8 +236,7 @@ namespace enzo::stars {
 
 void InvalidateStarCache() noexcept;
 std::uint64_t StarCacheEpoch() noexcept;
-int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[],
-                                         bool sync_local = true);
+int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool sync_local = true);
 
 }  // namespace enzo::stars
 

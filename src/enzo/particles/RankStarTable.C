@@ -81,6 +81,7 @@ void RankStarTable::clear() noexcept {
   overflow_samples_.clear();
   id_to_idx_.clear();
   last_merge_checked_next_id_ = -1;
+  global_mbh_count_ = 0;
 }
 
 int RankStarTable::find_index_by_id(PINT id) const noexcept {
@@ -923,8 +924,10 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
   const bool store_ok = store.is_initialized();
   std::int64_t local_counts[3] = {0, 0, 0};  // [del_star, del_other, del_total]
   bool need_flush = false;
+  std::vector<std::pair<int, grid *>> touched_grids;
 
   if (!local_removals.empty()) {
+    touched_grids.reserve(local_removals.size());
     std::vector<std::uint8_t> drop_mask(records_.size(), 0U);
     for (const StarRemovalAction &act : local_removals) {
       const int idx = find_index_by_id(act.id);
@@ -934,6 +937,9 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
       drop_mask[static_cast<std::size_t>(idx)] = 1U;
       StarRecordPOD &rec = records_[static_cast<std::size_t>(idx)];
       grid *cg = local_grid(rec.local_grid_idx);
+      if (cg != nullptr) {
+        touched_grids.emplace_back(rec.level, cg);
+      }
 
       if (!act.delete_backing_particle) {
         // Passive demotion: sync final attributes/type to RankParticleStore and retire record.
@@ -1046,41 +1052,134 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
   }
 
   // Keep non-owner grid NumberOfParticles & NumberOfStars metadata synchronized across removals,
-  // passive demotions, and StarParticleTrueDeletion == 0 disables.
+  // passive demotions, and StarParticleTrueDeletion == 0 disables using sparse delta allgather
+  // over ONLY the modified grids (O(K_modified) bytes instead of O(N_all_grids) MPI_Allreduce!).
 #ifdef USE_MPI
   if (global_any != 0 && LevelArray != nullptr && NumberOfProcessors > 1) {
-    int local_grid_count = 0;
-    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
-        ++local_grid_count;
+    struct GridCountDeltaPOD {
+      std::int32_t level;
+      std::int32_t grid_pos;
+      std::int32_t np;
+      std::int32_t ns;
+    };
+
+    std::vector<GridCountDeltaPOD> local_deltas;
+    if (!touched_grids.empty()) {
+      std::sort(touched_grids.begin(), touched_grids.end(),
+                [](const std::pair<int, grid *> &a, const std::pair<int, grid *> &b) {
+                  if (a.first != b.first) {
+                    return a.first < b.first;
+                  }
+                  return a.second < b.second;
+                });
+      touched_grids.erase(std::unique(touched_grids.begin(), touched_grids.end()),
+                          touched_grids.end());
+      local_deltas.reserve(touched_grids.size());
+
+      std::size_t tg_i = 0;
+      while (tg_i < touched_grids.size()) {
+        const int lvl = touched_grids[tg_i].first;
+        std::size_t tg_j = tg_i + 1;
+        while (tg_j < touched_grids.size() && touched_grids[tg_j].first == lvl) {
+          ++tg_j;
+        }
+        std::unordered_map<const grid *, int> want_g;
+        want_g.reserve(tg_j - tg_i);
+        for (std::size_t k = tg_i; k < tg_j; ++k) {
+          want_g[touched_grids[k].second] = -1;
+        }
+        int remaining = static_cast<int>(want_g.size());
+        if (lvl >= 0 && lvl < MAX_DEPTH_OF_HIERARCHY) {
+          int pos = 0;
+          for (LevelHierarchyEntry *cur = LevelArray[lvl]; cur != nullptr && remaining > 0;
+               cur = cur->NextGridThisLevel, ++pos) {
+            auto it = want_g.find(cur->GridData);
+            if (it != want_g.end() && it->second < 0) {
+              it->second = pos;
+              --remaining;
+            }
+          }
+        }
+        for (std::size_t k = tg_i; k < tg_j; ++k) {
+          grid *g = touched_grids[k].second;
+          const int pos = want_g[g];
+          if (pos >= 0) {
+            local_deltas.push_back(
+                GridCountDeltaPOD{static_cast<std::int32_t>(lvl), static_cast<std::int32_t>(pos),
+                                  static_cast<std::int32_t>(g->ReturnNumberOfParticles()),
+                                  static_cast<std::int32_t>(g->ReturnNumberOfStars())});
+          } else {
+            // Fallback search if a grid's recorded level differs from LevelArray placement.
+            for (int fl = std::max(0, min_level); fl < MAX_DEPTH_OF_HIERARCHY; ++fl) {
+              int fpos = 0;
+              bool found = false;
+              for (LevelHierarchyEntry *cur = LevelArray[fl]; cur != nullptr;
+                   cur = cur->NextGridThisLevel, ++fpos) {
+                if (cur->GridData == g) {
+                  local_deltas.push_back(GridCountDeltaPOD{
+                      static_cast<std::int32_t>(fl), static_cast<std::int32_t>(fpos),
+                      static_cast<std::int32_t>(g->ReturnNumberOfParticles()),
+                      static_cast<std::int32_t>(g->ReturnNumberOfStars())});
+                  found = true;
+                  break;
+                }
+              }
+              if (found) {
+                break;
+              }
+            }
+          }
+        }
+        tg_i = tg_j;
       }
     }
-    if (local_grid_count > 0) {
-      std::vector<int> loc_np_ns(static_cast<std::size_t>(2 * local_grid_count), 0);
-      std::vector<int> glb_np_ns(static_cast<std::size_t>(2 * local_grid_count), 0);
-      int gi = 0;
-      for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-        for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr;
-             cur = cur->NextGridThisLevel, ++gi) {
-          grid *g = cur->GridData;
-          if (g != nullptr && g->ReturnProcessorNumber() == MyProcessorNumber) {
-            loc_np_ns[static_cast<std::size_t>(2 * gi)] = g->ReturnNumberOfParticles();
-            loc_np_ns[static_cast<std::size_t>(2 * gi + 1)] = g->ReturnNumberOfStars();
+
+    const int loc_nd = static_cast<int>(local_deltas.size());
+    std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_nd, 1, MPI_INT, counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
+    int tot_nd = 0;
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      displs[static_cast<std::size_t>(r)] = tot_nd;
+      tot_nd += counts[static_cast<std::size_t>(r)];
+    }
+    if (tot_nd > 0) {
+      std::vector<GridCountDeltaPOD> all_deltas(static_cast<std::size_t>(tot_nd));
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<GridCountDeltaPOD>();
+      MPI_Allgatherv(loc_nd > 0 ? local_deltas.data() : nullptr, loc_nd, dt, all_deltas.data(),
+                     counts.data(), displs.data(), dt, MPI_COMM_WORLD);
+      std::sort(all_deltas.begin(), all_deltas.end(),
+                [](const GridCountDeltaPOD &a, const GridCountDeltaPOD &b) {
+                  if (a.level != b.level) {
+                    return a.level < b.level;
+                  }
+                  return a.grid_pos < b.grid_pos;
+                });
+
+      std::size_t di = 0;
+      while (di < all_deltas.size()) {
+        const int lvl = all_deltas[di].level;
+        std::size_t dj = di + 1;
+        while (dj < all_deltas.size() && all_deltas[dj].level == lvl) {
+          ++dj;
+        }
+        if (lvl >= std::max(0, min_level) && lvl < MAX_DEPTH_OF_HIERARCHY) {
+          LevelHierarchyEntry *cur = LevelArray[lvl];
+          int pos = 0;
+          for (std::size_t k = di; k < dj && cur != nullptr; ++k) {
+            const int target_pos = all_deltas[k].grid_pos;
+            while (cur != nullptr && pos < target_pos) {
+              cur = cur->NextGridThisLevel;
+              ++pos;
+            }
+            if (cur != nullptr && pos == target_pos && cur->GridData != nullptr &&
+                cur->GridData->ReturnProcessorNumber() != MyProcessorNumber) {
+              cur->GridData->SetNumberOfParticles(all_deltas[k].np);
+              cur->GridData->SetNumberOfStars(all_deltas[k].ns);
+            }
           }
         }
-      }
-      MPI_Allreduce(loc_np_ns.data(), glb_np_ns.data(), 2 * local_grid_count, MPI_INT, MPI_SUM,
-                    MPI_COMM_WORLD);
-      gi = 0;
-      for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-        for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr;
-             cur = cur->NextGridThisLevel, ++gi) {
-          grid *g = cur->GridData;
-          if (g != nullptr && g->ReturnProcessorNumber() != MyProcessorNumber) {
-            g->SetNumberOfParticles(glb_np_ns[static_cast<std::size_t>(2 * gi)]);
-            g->SetNumberOfStars(glb_np_ns[static_cast<std::size_t>(2 * gi + 1)]);
-          }
-        }
+        di = dj;
       }
     }
   }
@@ -1168,29 +1267,36 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
 
   const auto &recs = table.records();
   const std::int64_t local_count = static_cast<std::int64_t>(recs.size());
+  std::int64_t local_mbh_count = 0;
   Real local_min_life = static_cast<Real>(1.0e20);
   for (const auto &r : recs) {
+    if (r.type == MBH) {
+      ++local_mbh_count;
+    }
     if (r.mass_msun > static_cast<Real>(1.0e-9)) {
       local_min_life = enzo::min(local_min_life, r.lifetime);
     }
   }
 
   std::int64_t global_count = local_count;
+  std::int64_t global_mbh_count = local_mbh_count;
   Real global_min_life = local_min_life;
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    struct StarCountMinLifePair {
+    struct StarCountMinLifeTriple {
       std::int64_t count;
+      std::int64_t mbh_count;
       double min_life;
     };
     static MPI_Op op_count_min = MPI_OP_NULL;
     if (op_count_min == MPI_OP_NULL) {
       MPI_Op_create(
           [](void *invec, void *inoutvec, int *len, MPI_Datatype *) {
-            const auto *in = static_cast<const StarCountMinLifePair *>(invec);
-            auto *io = static_cast<StarCountMinLifePair *>(inoutvec);
+            const auto *in = static_cast<const StarCountMinLifeTriple *>(invec);
+            auto *io = static_cast<StarCountMinLifeTriple *>(inoutvec);
             for (int i = 0; i < *len; ++i) {
               io[i].count += in[i].count;
+              io[i].mbh_count += in[i].mbh_count;
               if (in[i].min_life < io[i].min_life) {
                 io[i].min_life = in[i].min_life;
               }
@@ -1198,17 +1304,18 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
           },
           /*commute=*/1, &op_count_min);
     }
-    StarCountMinLifePair loc_pair{local_count, static_cast<double>(local_min_life)};
-    StarCountMinLifePair glb_pair = loc_pair;
-    MPI_Allreduce(&loc_pair, &glb_pair, 1,
-                  enzo::mpi::contiguous_type<StarCountMinLifePair>(), op_count_min,
-                  MPI_COMM_WORLD);
-    global_count = glb_pair.count;
-    global_min_life = static_cast<Real>(glb_pair.min_life);
+    StarCountMinLifeTriple loc_t{local_count, local_mbh_count, static_cast<double>(local_min_life)};
+    StarCountMinLifeTriple glb_t = loc_t;
+    MPI_Allreduce(&loc_t, &glb_t, 1, enzo::mpi::contiguous_type<StarCountMinLifeTriple>(),
+                  op_count_min, MPI_COMM_WORLD);
+    global_count = glb_t.count;
+    global_mbh_count = glb_t.mbh_count;
+    global_min_life = static_cast<Real>(glb_t.min_life);
   }
 #endif
   G_TotalNumberOfStars = static_cast<int>(global_count);
   minStarLifetime = global_min_life;
+  table.set_global_mbh_count(global_mbh_count);
   return SUCCESS;
 }
 
