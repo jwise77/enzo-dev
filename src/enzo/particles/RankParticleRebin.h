@@ -133,6 +133,17 @@ struct SubgridClassifyState {
   std::vector<std::uint32_t> morton_key;
   std::vector<Real> mass_scale;
   std::vector<std::uint8_t> stayed_in_grid;
+  int stayed_cnt_precomputed = -1;
+  void *d_mass_scale_owned = nullptr;
+  std::size_t d_mass_scale_bytes = 0;
+
+  SubgridClassifyState() = default;
+  ~SubgridClassifyState();
+  SubgridClassifyState(const SubgridClassifyState &) = delete;
+  SubgridClassifyState &operator=(const SubgridClassifyState &) = delete;
+  SubgridClassifyState(SubgridClassifyState &&) = delete;
+  SubgridClassifyState &operator=(SubgridClassifyState &&) = delete;
+  void release_device_mass_scale() noexcept;
 
   // Local particle count landing in each new subgrid on LevelArray[min_level + 1]:
   //   - subgrid_local_particle_counts: leaf particles (pre_rebuild_level <= min_level + 1,

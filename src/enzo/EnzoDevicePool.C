@@ -551,7 +551,26 @@ struct CudaPinRuntime {
         }
         const std::size_t chunk = std::min(r.bytes - off, kBounceSlotBytes - cur_off);
         auto *dst_host = static_cast<unsigned char *>(bounce_buf[cur_slot]) + cur_off;
+#ifdef _OPENMP
+        const int copy_nt = std::min(4, enzo_omp::max_threads());
+        if (chunk >= 524288u && copy_nt > 1 && !omp_in_parallel()) {
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t beg = (chunk * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t end =
+                (chunk * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (end > beg) {
+              std::memcpy(dst_host + beg, src_b + off + beg, end - beg);
+            }
+          }
+        } else {
+          std::memcpy(dst_host, src_b + off, chunk);
+        }
+#else
         std::memcpy(dst_host, src_b + off, chunk);
+#endif
         if (fn_memcpy_htod_async(dptr + off, dst_host, chunk, bounce_stream) != 0) {
           (void)fn_stream_sync(bounce_stream);
           return false;
@@ -608,8 +627,30 @@ struct CudaPinRuntime {
           (void)fn_stream_sync(bounce_stream);
           return false;
         }
-        std::memcpy(dst_b + inflight[drain_slot].off, bounce_buf[drain_slot],
-                    inflight[drain_slot].len);
+        const std::size_t copy_len = inflight[drain_slot].len;
+        unsigned char *dst_slot = dst_b + inflight[drain_slot].off;
+        const auto *src_slot = static_cast<const unsigned char *>(bounce_buf[drain_slot]);
+#ifdef _OPENMP
+        const int copy_nt = std::min(4, enzo_omp::max_threads());
+        if (copy_len >= 524288u && copy_nt > 1 && !omp_in_parallel()) {
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t beg =
+                (copy_len * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t end =
+                (copy_len * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (end > beg) {
+              std::memcpy(dst_slot + beg, src_slot + beg, end - beg);
+            }
+          }
+        } else {
+          std::memcpy(dst_slot, src_slot, copy_len);
+        }
+#else
+        std::memcpy(dst_slot, src_slot, copy_len);
+#endif
         inflight[drain_slot].active = false;
         drain_slot = (drain_slot + 1) & (kBounceSlots - 1);
         --in_flight_cnt;
@@ -1250,15 +1291,14 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
     tls_batch_h2d->push_back(ScopedBatchH2D::Item{d_dst, h_src, bytes, level, group});
     return;
   }
-  const bool skip_pin_baryon =
-      (group == enzo::target::FieldGroupIndex::kBaryons && bytes >= 65536u);
-  if (try_pin && !skip_pin_baryon) {
+  const bool use_bounce_instead_of_pin = (bytes >= 65536u);
+  if (try_pin && !use_bounce_instead_of_pin) {
     maybe_pin_host_slab(h_src, bytes);
   }
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
-  if (bytes >= 65536u && (skip_pin_baryon || (try_pin && !is_host_slab_pinned(h_src)))) {
+  if (bytes >= 65536u && try_pin && !is_host_slab_pinned(h_src)) {
     const CudaPinRuntime::BounceH2DReq req{d_dst, h_src, bytes, false};
     done_via_bounce = cuda_pin_runtime().async_h2d_batch(&req, 1);
   }
@@ -1304,13 +1344,13 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
     std::memmove(h_dst, d_src, bytes);
     return;
   }
-  if (try_pin) {
+  if (try_pin && bytes < 65536u) {
     maybe_pin_host_slab(h_dst, bytes);
   }
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
-  if (try_pin && bytes >= 262144u && !is_host_slab_pinned(h_dst)) {
+  if (try_pin && bytes >= 65536u && !is_host_slab_pinned(h_dst)) {
     done_via_bounce = cuda_pin_runtime().async_d2h_bounce(h_dst, d_src, bytes);
   }
 #endif
