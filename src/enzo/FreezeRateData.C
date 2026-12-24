@@ -50,10 +50,8 @@ int FreezeRateData(FLOAT Time, HierarchyEntry &TopGrid) {
   // Find a TopLevel grid owned by this processor, to compute temperature
   HierarchyEntry *ThisGrid = &TopGrid;
   int i, foundgrid = 0;
-  for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
-    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
-      ThisGrid = ThisGrid->NextGridThisLevel;
-    else {
+  for (; ThisGrid != NULL; ThisGrid = ThisGrid->NextGridThisLevel) {
+    if (MyProcessorNumber == ThisGrid->GridData->ReturnProcessorNumber()) {
       foundgrid = 1;
       break;
     }

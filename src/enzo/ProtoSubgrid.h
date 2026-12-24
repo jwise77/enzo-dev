@@ -13,6 +13,9 @@
 #ifndef PROTO_SUBGRID_DEFINED__
 #define PROTO_SUBGRID_DEFINED__
 
+#include <array>
+#include <vector>
+
 namespace enzo::level {
 struct LevelPipeline;
 }
@@ -45,7 +48,7 @@ class ProtoSubgrid {
   int ReturnNthLongestDimension(int n);
   int ComputeSignature(int dim);
   int FindGridsByZeroSignature(int dim, int &NumberOfNewGrids,
-                               int GridEnds[MAX_NUMBER_OF_SUBGRIDS][2]);
+                               std::vector<std::array<int, 2>> &GridEnds);
   int CopyToNewSubgrid(int dim, int GridStart, int GridEnd, ProtoSubgrid *NewGrid);
   int ComputeSecondDerivative(int dim, int &ZeroCrossStrength, int GridEnds[2][2]);
   int LargeAxisRatioCheck(int &dim, int GridEnds[MAX_DIMENSION * 2][2], Real CriticalRatio);

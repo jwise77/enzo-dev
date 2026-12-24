@@ -12,7 +12,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <memory>
+#include <array>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -32,18 +32,11 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
                                    int &NumberOfSubgrids) {
   int dim, i, j, NumberOfNewGrids;
   ProtoSubgrid *NewSubgrid, *Subgrid;
-  using GridEndPair = int[2];
-  const int MaxGridEnds = enzo::min<int>(MAX_NUMBER_OF_SUBGRIDS, 4096);
-  std::unique_ptr<GridEndPair[]> GridEnds_owner(new GridEndPair[MaxGridEnds]);
-  GridEndPair *GridEnds = GridEnds_owner.get();
+  std::vector<std::array<int, 2>> ZeroSigEnds;
+  ZeroSigEnds.reserve(64);
+  int SplitEnds[MAX_DIMENSION * 2][2];
 
   /* Loop over all the grids in the queue SubgridList. */
-
-  if (NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS) {
-    ENZO_VFAIL(
-        "PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS in IdentifyNewSubgridsBySignature\n",
-        MyProcessorNumber)
-  }
 
   int index = 0;
 
@@ -72,14 +65,8 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
 
         Subgrid->ComputeSignature(dim);
 
-        if (Subgrid->FindGridsByZeroSignature(dim, NumberOfNewGrids, GridEnds) == FAIL) {
+        if (Subgrid->FindGridsByZeroSignature(dim, NumberOfNewGrids, ZeroSigEnds) == FAIL) {
           ENZO_FAIL("Error in ProtoSubgrid->FindGridsByZeroSignature.");
-        }
-
-        /* Error check. */
-
-        if (NumberOfNewGrids > MaxGridEnds) {
-          ENZO_FAIL("Increase MaxGridEnds in IdentifyNewSubgridsBySignature.");
         }
 
         /* If there are any new grids created this way, then make them and
@@ -88,7 +75,8 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         if (NumberOfNewGrids > 1) {
           for (j = 0; j < NumberOfNewGrids; j++) {
             NewSubgrid = new ProtoSubgrid;
-            Subgrid->CopyToNewSubgrid(dim, GridEnds[j][0], GridEnds[j][1], NewSubgrid);
+            Subgrid->CopyToNewSubgrid(dim, ZeroSigEnds[static_cast<std::size_t>(j)][0],
+                                      ZeroSigEnds[static_cast<std::size_t>(j)][1], NewSubgrid);
             if (j == 0) {
               SubgridList[index] = NewSubgrid;
             } else {
@@ -110,7 +98,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         /* First check large axis ratio and split on that if necessary */
 
         dim = Subgrid->ReturnNthLongestDimension(0);
-        Subgrid->LargeAxisRatioCheck(StrongestDim, GridEnds, CriticalGridRatio);
+        Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, CriticalGridRatio);
 
         if (StrongestDim == -1) {
           /* Now Compute the zero crossings in the second derivaties of all the
@@ -121,13 +109,13 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
             if ((dim = Subgrid->ReturnNthLongestDimension(i)) < 0)
               break;
 
-            if (Subgrid->ComputeSecondDerivative(dim, TempInt, &GridEnds[dim * 2]) == FAIL) {
+            if (Subgrid->ComputeSecondDerivative(dim, TempInt, &SplitEnds[dim * 2]) == FAIL) {
               ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
             }
 
             int MinimumNewGridWidth;
-            MinimumNewGridWidth = enzo::min(GridEnds[dim * 2][1] - GridEnds[dim * 2][0],
-                                            GridEnds[dim * 2 + 1][1] - GridEnds[dim * 2 + 1][0]);
+            MinimumNewGridWidth = enzo::min(SplitEnds[dim * 2][1] - SplitEnds[dim * 2][0],
+                                            SplitEnds[dim * 2 + 1][1] - SplitEnds[dim * 2 + 1][0]);
 
             if (TempInt > MaxZeroCrossingStrength and MinimumNewGridWidth > MinimumSubgridEdge) {
               StrongestDim = dim;
@@ -140,7 +128,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
 	   split the grid in half along the long axis. */
 
           if (StrongestDim < 0)
-            Subgrid->LargeAxisRatioCheck(StrongestDim, GridEnds, 0.0);
+            Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, 0.0);
 
           /* Error check. */
 
@@ -155,10 +143,10 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
         SubgridList[index] = new ProtoSubgrid;
         SubgridList.push_back(new ProtoSubgrid);
         NumberOfSubgrids++;
-        Subgrid->CopyToNewSubgrid(StrongestDim, GridEnds[StrongestDim * 2][0],
-                                  GridEnds[StrongestDim * 2][1], SubgridList[index]);
-        Subgrid->CopyToNewSubgrid(StrongestDim, GridEnds[StrongestDim * 2 + 1][0],
-                                  GridEnds[StrongestDim * 2 + 1][1],
+        Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2][0],
+                                  SplitEnds[StrongestDim * 2][1], SubgridList[index]);
+        Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2 + 1][0],
+                                  SplitEnds[StrongestDim * 2 + 1][1],
                                   SubgridList[NumberOfSubgrids - 1]);
 
         //if (debug)

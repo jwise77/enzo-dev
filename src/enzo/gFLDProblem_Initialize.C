@@ -66,10 +66,8 @@ int gFLDProblem::Initialize(HierarchyEntry &TopGrid, TopGridData &MetaData) {
   // find the grid corresponding to this process from the Hierarcy
   HierarchyEntry *ThisGrid = &TopGrid;
   int i, dim, face, foundgrid = 0;
-  for (i = 0; i <= MAX_NUMBER_OF_SUBGRIDS; i++) {
-    if (MyProcessorNumber != ThisGrid->GridData->ReturnProcessorNumber())
-      ThisGrid = ThisGrid->NextGridThisLevel;
-    else {
+  for (; ThisGrid != NULL; ThisGrid = ThisGrid->NextGridThisLevel) {
+    if (MyProcessorNumber == ThisGrid->GridData->ReturnProcessorNumber()) {
       foundgrid = 1;
       break;
     }

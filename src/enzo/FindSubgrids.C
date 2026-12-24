@@ -123,10 +123,6 @@ int FindSubgrids(HierarchyEntry *Grid, int level, std::int64_t &TotalFlaggedCell
 
     HierarchyEntry *PreviousGrid = Grid, *ThisGrid;
 
-    if (NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS) {
-      ENZO_VFAIL("PE {} NumberOfSubgrids > MAX_NUMBER_OF_SUBGRIDS\n", MyProcessorNumber)
-    }
-
     for (i = 0; i < NumberOfSubgrids; i++) {
       /* create hierarchy entry */
 

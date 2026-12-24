@@ -46,8 +46,6 @@ using FLOAT = enzo::Coord;
 
 #define MAX_NUMBER_OF_BARYON_FIELDS __max_baryons /* must be at least 6 */
 
-#define MAX_NUMBER_OF_SUBGRIDS __max_subgrids
-
 #define MAX_DEPTH_OF_HIERARCHY 50
 
 #define MAX_LINE_LENGTH 512

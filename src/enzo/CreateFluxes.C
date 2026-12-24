@@ -105,7 +105,6 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
   }
 
   /* Count subgrids for each grid. */
-  int too_many_subgrids = 0;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static)
 #endif
@@ -114,17 +113,9 @@ int CreateFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], int 
     int counter = 0;
     while (NextGrid != NULL) {
       NextGrid = NextGrid->NextGridThisLevel;
-      if (++counter > MAX_NUMBER_OF_SUBGRIDS) {
-#ifdef _OPENMP
-#pragma omp atomic write
-#endif
-        too_many_subgrids = 1;
-      }
+      counter++;
     }
     NumberOfSubgrids[grid1] = counter + 1;
-  }
-  if (too_many_subgrids) {
-    ENZO_FAIL("More subgrids than MAX_NUMBER_OF_SUBGRIDS.\n");
   }
 
   /* Prefix sums for contiguous pointer table and local-only fluxes objects. */
