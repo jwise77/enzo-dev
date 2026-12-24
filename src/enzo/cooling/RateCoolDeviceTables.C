@@ -466,6 +466,7 @@ inline void rc_finalize_solve_rate_cell(Real *bslab, std::size_t fstride,
   rc_store_species_only(bslab, fstride, fidx, p, st);
 }
 
+template <bool kSpec9Cloudy4D = false>
 inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolParams &p,
                                   const RateCoolFieldIdx &fidx, Real *bslab, std::size_t fstride,
                                   StiffCellWorkItem &st, bool load_initial, int iter_start,
@@ -477,14 +478,16 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
   if (load_initial) {
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, true, st);
   }
-  const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
+  const Real ke_spec =
+      kSpec9Cloudy4D ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
   const Real *d_arr = bslab + static_cast<std::size_t>(fidx.dens) * fstride;
-  const Real divrho = (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3))
-                          ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
-                          : p.tiny_val;
-  const bool conv =
-      rc_advance_rate_cool_cell(tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I,
-                                rt.photogamma_hi, rt.edot_he, divrho, iter_start, iter_end);
+  const Real divrho =
+      (kSpec9Cloudy4D || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3)))
+          ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
+          : p.tiny_val;
+  const bool conv = rc_advance_rate_cool_cell<kSpec9Cloudy4D>(
+      tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
+      rt.edot_he, divrho, iter_start, iter_end);
   if (conv || iter_end >= kMaxSubcycleIters) {
     rc_make_consistent(p, st);
     rc_store_rate_cool_state(bslab, fstride, fidx, p, st);
@@ -1457,6 +1460,69 @@ struct StiffBatchWorkItem {
   StiffCellWorkItem st;
 };
 
+template <bool kSpec>
+void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items,
+                                      const enzo::batch::BatchTile *d_tiles, std::size_t ntiles,
+                                      StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
+                                      std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
+                                      const enzo::staging::Slice<std::int32_t> &sl_cnt) {
+  constexpr std::int32_t kTile = 128;
+  /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
+  enzo::batch::for_each_tiled_batch<kTile>(
+      d_tiles, ntiles,
+      [d_tv, d_items, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
+                                                    std::int32_t aidx_i32) noexcept {
+        const RateCoolBatchItem &it = d_items[li];
+        const RateCoolParams &dp = it.params;
+        int ax = 0, ay = 0, az = 0;
+        const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
+        std::uint32_t lane_iters = 0u;
+        if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
+          StiffCellWorkItem st{};
+          st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
+                                          st.iy, st.iz);
+          const bool conv = rc_run_rate_cool_cell<kSpec>(*d_tv, dp, it.fidx, it.bslab, it.fstride,
+                                                         st, true, 1, kFastMaxIters);
+          lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
+          if (!conv) {
+            const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
+            d_queue[slot].item_idx = li;
+            d_queue[slot].st = st;
+          }
+        }
+        rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
+      });
+
+  const std::int32_t n_stiff =
+      meta_pack.download_scalar(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
+
+  /* Regime 2: compacted pure-SPMD over ONLY stiff cells across all batched grids */
+  if (n_stiff > 0) {
+    const std::size_t ns = static_cast<std::size_t>(n_stiff);
+    const std::size_t ns_padded = ((ns + 31u) / 32u) * 32u;
+    [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(n_teams_stiff) thread_limit(128) \
+    is_device_ptr(d_tv, d_items, d_queue, d_wsub)
+#endif
+    for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
+      std::int32_t li = -1;
+      std::uint32_t extra_iters = 0u;
+      if (sidx < ns) {
+        li = d_queue[sidx].item_idx;
+        const RateCoolBatchItem &it = d_items[li];
+        StiffCellWorkItem st = d_queue[sidx].st;
+        rc_run_rate_cool_cell<kSpec>(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st, false,
+                                     kFastMaxIters + 1, kMaxSubcycleIters);
+        if (st.iter > kFastMaxIters) {
+          extra_iters = static_cast<std::uint32_t>(st.iter - kFastMaxIters);
+        }
+      }
+      rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
+    }
+  }
+}
+
 }  // namespace
 
 int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_items, bool on_device,
@@ -1556,59 +1622,26 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
-    /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
-    enzo::batch::for_each_tiled_batch<kTile>(
-        d_tiles, ntiles,
-        [d_tv, d_items, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
-                                                      std::int32_t aidx_i32) noexcept {
-          const RateCoolBatchItem &it = d_items[li];
-          const RateCoolParams &dp = it.params;
-          int ax = 0, ay = 0, az = 0;
-          const std::size_t n_act = rc_active_dims(dp, ax, ay, az);
-          std::uint32_t lane_iters = 0u;
-          if (aidx_i32 >= 0 && static_cast<std::size_t>(aidx_i32) < n_act) {
-            StiffCellWorkItem st{};
-            st.cell = rc_active_cell_coords(static_cast<std::size_t>(aidx_i32), dp, ax, ay, st.ix,
-                                            st.iy, st.iz);
-            const bool conv = rc_run_rate_cool_cell(*d_tv, dp, it.fidx, it.bslab, it.fstride, st,
-                                                    true, 1, kFastMaxIters);
-            lane_iters = static_cast<std::uint32_t>((st.iter > 0) ? st.iter : 1);
-            if (!conv) {
-              const std::int32_t slot = enzo::batch::atomic_claim_slot(d_stiff_cnt);
-              d_queue[slot].item_idx = li;
-              d_queue[slot].st = st;
-            }
-          }
-          rc_accumulate_tile_warp_max_iters(d_wsub, li, lane_iters);
-        });
-
-    const std::int32_t n_stiff =
-        meta_pack.download_scalar(sl_cnt, 0, enzo::target::FieldGroupIndex::kCount);
-
-    /* Regime 2: compacted pure-SPMD over ONLY stiff cells across all batched grids */
-    if (n_stiff > 0) {
-      const std::size_t ns = static_cast<std::size_t>(n_stiff);
-      const std::size_t ns_padded = ((ns + 31u) / 32u) * 32u;
-      [[maybe_unused]] const int n_teams_stiff = static_cast<int>((ns_padded + 127u) / 128u);
-#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for num_teams(n_teams_stiff) thread_limit(128) \
-    is_device_ptr(d_tv, d_items, d_queue, d_wsub)
-#endif
-      for (std::size_t sidx = 0; sidx < ns_padded; ++sidx) {
-        std::int32_t li = -1;
-        std::uint32_t extra_iters = 0u;
-        if (sidx < ns) {
-          li = d_queue[sidx].item_idx;
-          const RateCoolBatchItem &it = d_items[li];
-          StiffCellWorkItem st = d_queue[sidx].st;
-          rc_run_rate_cool_cell(*d_tv, it.params, it.fidx, it.bslab, it.fstride, st, false,
-                                kFastMaxIters + 1, kMaxSubcycleIters);
-          if (st.iter > kFastMaxIters) {
-            extra_iters = static_cast<std::uint32_t>(st.iter - kFastMaxIters);
-          }
+    bool all_spec9_cloudy4d = (tv.cl_cooling != nullptr && tv.cl_rank == 4);
+    if (all_spec9_cloudy4d) {
+      for (std::size_t li = 0; li < chunk_n; ++li) {
+        const RateCoolParams &cp = items[start_item + li].params;
+        if (!(cp.ispecies == 2 && cp.imcool == 3 && cp.imetal == 1 && cp.idust == 0 &&
+              cp.idual == 1 && cp.imethod != static_cast<int>(Zeus_Hydro) && cp.use_mhd == 0 &&
+              cp.iradtype != 8 && cp.iradshield == 2 && cp.iradtrans == 1 && cp.irt_honly == 0 &&
+              cp.ithreebody == 0)) {
+          all_spec9_cloudy4d = false;
+          break;
         }
-        rc_accumulate_stiff_warp_max_iters(d_wsub, li, extra_iters);
       }
+    }
+
+    if (all_spec9_cloudy4d) {
+      dispatch_rate_cool_batch_regimes<true>(d_tv, d_items, d_tiles, ntiles, d_queue, d_stiff_cnt,
+                                             d_wsub, meta_pack, sl_cnt);
+    } else {
+      dispatch_rate_cool_batch_regimes<false>(d_tv, d_items, d_tiles, ntiles, d_queue, d_stiff_cnt,
+                                              d_wsub, meta_pack, sl_cnt);
     }
 
     if (warp_substeps_out != nullptr) {

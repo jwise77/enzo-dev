@@ -594,7 +594,70 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
   return out;
 }
 
+/* Cold noinline helpers for ultra-dense CIE cooling (nH > 1e10) and 3-body H2 equilibrium
+   limiter (nH > 1e8, edot > 0) so their pow/exp/double locals never inflate GPU registers. */
+[[gnu::noinline]] inline double rc_cie_cool_edot(const RateCoolTableView &tv,
+                                                 const RateCoolParams &p, Real d, Real H2I, int idx,
+                                                 Real tdef, double edot) noexcept {
+  const double cieco = static_cast<double>(rc_interp1d(tv.cieco, idx, tdef));
+  Real tau1 = enzo::pow((d / Real(2.0e16)) * p.dom, Real(2.8));
+  tau1 = enzo::max(tau1, Real(1.0e-5));
+  Real ciefudge = enzo::min((Real(1.0) - enzo::exp(-tau1)) / tau1, Real(1.0));
+  Real tau2 = enzo::pow((d / Real(2.0e18)) * p.dom, Real(8.0));
+  tau2 = enzo::max(tau2, Real(1.0e-5));
+  ciefudge *= enzo::min((Real(1.0) - enzo::exp(-tau2)) / tau2, Real(1.0));
+  return static_cast<double>(ciefudge) *
+         (edot - static_cast<double>(H2I) * static_cast<double>(d) * cieco);
+}
+
+[[gnu::noinline]] inline Real rc_three_body_eq_dt(const RateCoolTableView &tv,
+                                                  const RateCoolParams &p, Real d, Real tgas,
+                                                  Real p2d, Real k13, Real k22, int r_idx,
+                                                  Real r_t1, Real r_t2, double edot,
+                                                  Real dtit) noexcept {
+  const double log_tgas =
+      static_cast<double>(enzo::min(enzo::max(enzo::log(tgas), p.logtem0), p.logtem9));
+  const double eqt2 =
+      enzo::min(log_tgas + 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t2));
+  const double eqt1 =
+      enzo::max(log_tgas - 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t1));
+  if (eqt2 > eqt1) {
+    const double eqtdef2 =
+        (eqt2 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+    const double eqk222 = static_cast<double>(tv.k22[r_idx]) +
+                          static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef2;
+    const double eqk132 = static_cast<double>(tv.k13[r_idx]) +
+                          static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef2;
+    const double heq2 = (-1.0 / (4.0 * eqk222)) *
+                        (eqk132 - enzo::sqrt(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
+                                                 static_cast<double>(d) +
+                                             eqk132 * eqk132));
+    const double eqtdef1 =
+        (eqt1 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
+    const double eqk221 = static_cast<double>(tv.k22[r_idx]) +
+                          static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef1;
+    const double eqk131 = static_cast<double>(tv.k13[r_idx]) +
+                          static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef1;
+    const double heq1 = (-1.0 / (4.0 * eqk221)) *
+                        (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
+                                                 static_cast<double>(d) +
+                                             eqk131 * eqk131));
+    const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
+                        (static_cast<double>(tgas) / static_cast<double>(p2d)) * edot;
+    if (dheq > static_cast<double>(Real(0.0))) {
+      const double heq = (-1.0 / (4.0 * static_cast<double>(k22))) *
+                         (static_cast<double>(k13) -
+                          enzo::sqrt(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
+                                         static_cast<double>(p.fh) * static_cast<double>(d) +
+                                     static_cast<double>(k13) * static_cast<double>(k13)));
+      dtit = enzo::min(dtit, static_cast<Real>(0.1 * heq / dheq));
+    }
+  }
+  return dtit;
+}
+
 /* Single-cell multi-species cooling evaluation matching cool1d_multi.F */
+template <bool kSpec9Cloudy4D = false>
 ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real e, Real ge, Real ke_spec,
     Real de, Real HI, Real HII, Real HeI, Real HeII, Real HeIII, Real HM, Real H2I, Real H2II,
@@ -602,29 +665,39 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     CloudyCellCache *cloudy_cache = nullptr) noexcept {
   CoolStepOut out{};
   Real p2d = p.tiny_val;
-  if (p.imethod == static_cast<int>(Zeus_Hydro)) {
-    p2d = (p.gamma - Real(1.0)) * d * e;
-  } else if (p.idual == 1) {
+  if constexpr (kSpec9Cloudy4D) {
     p2d = (p.gamma - Real(1.0)) * d * ge;
   } else {
-    p2d = enzo::max((p.gamma - Real(1.0)) * d * (e - ke_spec), p.tiny_val);
+    if (p.imethod == static_cast<int>(Zeus_Hydro)) {
+      p2d = (p.gamma - Real(1.0)) * d * e;
+    } else if (p.idual == 1) {
+      p2d = (p.gamma - Real(1.0)) * d * ge;
+    } else {
+      p2d = enzo::max((p.gamma - Real(1.0)) * d * (e - ke_spec), p.tiny_val);
+    }
   }
 
   Real n_tot = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
   Real rhoH = HI + HII;
-  if (p.ispecies > 1) {
+  if constexpr (kSpec9Cloudy4D) {
+    n_tot += HM + Real(0.5) * (H2I + H2II);
+    rhoH += H2I + H2II;
+  } else if (p.ispecies > 1) {
     n_tot += HM + Real(0.5) * (H2I + H2II);
     rhoH += H2I + H2II;
   }
   Real metallicity = Real(0.0);
-  if (p.imetal == 1) {
+  if constexpr (kSpec9Cloudy4D) {
+    n_tot += metal / Real(16.0);
+    metallicity = (cloudy_cache != nullptr) ? cloudy_cache->metallicity : (metal / d / p.z_solar);
+  } else if (p.imetal == 1) {
     n_tot += metal / Real(16.0);
     metallicity = (cloudy_cache != nullptr) ? cloudy_cache->metallicity : (metal / d / p.z_solar);
   }
   Real tgas = enzo::max(p2d * p.utem / n_tot, p.temstart);
   const Real nh = rhoH * p.dom;
 
-  if (p.ispecies > 1) {
+  if (kSpec9Cloudy4D || p.ispecies > 1) {
     const Real nH2 = Real(0.5) * (H2I + H2II);
     const Real nother = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
     const Real gamma2 = enzo::eos::compute_h2_gamma_eff(tgas, nother, nH2, p.gamma);
@@ -671,7 +744,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   edot += static_cast<double>(p.igammah) * static_cast<double>(p.gammah) * (d_HI + d_HII) * d_dom_inv;
 
   /* H2 cooling (Glover & Abel 2008) + CIE */
-  if (p.ispecies > 1) {
+  if (kSpec9Cloudy4D || p.ispecies > 1) {
     const Real gaHI = rc_interp1d(tv.gaHI, idx, tdef);
     const Real gaH2 = rc_interp1d(tv.gaH2, idx, tdef);
     const Real gaHe = rc_interp1d(tv.gaHe, idx, tdef);
@@ -692,61 +765,42 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
             (2.0 * d_dom);
 
     if (p.iciecool == 1 && d * p.dom > Real(1.0e10)) {
-      const double cieco = static_cast<double>(rc_interp1d(tv.cieco, idx, tdef));
-      Real tau1 = enzo::pow((d / Real(2.0e16)) * p.dom, Real(2.8));
-      tau1 = enzo::max(tau1, Real(1.0e-5));
-      Real ciefudge = enzo::min((Real(1.0) - enzo::exp(-tau1)) / tau1, Real(1.0));
-      Real tau2 = enzo::pow((d / Real(2.0e18)) * p.dom, Real(8.0));
-      tau2 = enzo::max(tau2, Real(1.0e-5));
-      ciefudge *= enzo::min((Real(1.0) - enzo::exp(-tau2)) / tau2, Real(1.0));
-      edot = static_cast<double>(ciefudge) *
-             (edot - static_cast<double>(H2I) * static_cast<double>(d) * cieco);
+      edot = rc_cie_cool_edot(tv, p, d, H2I, idx, tdef, edot);
     }
   }
 
   /* HD cooling (12-species) */
-  if (p.ispecies > 2) {
-    Real hdlte = p.tiny_val;
-    Real hdlow = p.tiny_val;
-    if (tgas > p.comp2) {
-      hdlte = rc_interp1d(tv.hdlte, idx, tdef);
-      hdlow = rc_interp1d(tv.hdlow, idx, tdef);
+  if constexpr (!kSpec9Cloudy4D) {
+    if (p.ispecies > 2) {
+      Real hdlte = p.tiny_val;
+      Real hdlow = p.tiny_val;
+      if (tgas > p.comp2) {
+        hdlte = rc_interp1d(tv.hdlte, idx, tdef);
+        hdlow = rc_interp1d(tv.hdlow, idx, tdef);
+      }
+      const Real hdlte1 = hdlte / (HI * p.dom);
+      const Real hdlow1 = enzo::max(hdlow, p.tiny_val);
+      edot -= static_cast<double>(HDI) *
+              static_cast<double>(hdlte / (Real(1.0) + hdlte1 / hdlow1)) / (3.0 * d_dom);
     }
-    const Real hdlte1 = hdlte / (HI * p.dom);
-    const Real hdlow1 = enzo::max(hdlow, p.tiny_val);
-    edot -= static_cast<double>(HDI) * static_cast<double>(hdlte / (Real(1.0) + hdlte1 / hdlow1)) /
-            (3.0 * d_dom);
   }
 
   /* Gas-to-grain heat transfer & dust temperature */
   Real tdust = Real(0.0);
-  if (p.idust > 0 && tv.gasgr != nullptr) {
-    const Real gasgr = rc_interp1d(tv.gasgr, idx, tdef);
-    const Real gasgr_tdust = gasgr * p.gasgr_tdust_fac;
-    tdust = rc_calc_tdust(tgas, nh, gasgr_tdust, p.comp2, p.tiny_val);
-    edot -= static_cast<double>(gasgr) * static_cast<double>(tgas - tdust) *
-            static_cast<double>(metallicity) * static_cast<double>(rhoH) *
-            static_cast<double>(rhoH);
+  if constexpr (!kSpec9Cloudy4D) {
+    if (p.idust > 0 && tv.gasgr != nullptr) {
+      const Real gasgr = rc_interp1d(tv.gasgr, idx, tdef);
+      const Real gasgr_tdust = gasgr * p.gasgr_tdust_fac;
+      tdust = rc_calc_tdust(tgas, nh, gasgr_tdust, p.comp2, p.tiny_val);
+      edot -= static_cast<double>(gasgr) * static_cast<double>(tgas - tdust) *
+              static_cast<double>(metallicity) * static_cast<double>(rhoH) *
+              static_cast<double>(rhoH);
+    }
   }
 
   /* External UV photoionization heating */
   if (p.ipiht != 0) {
-    if (p.iradshield == 0) {
-      if (p.iradtype == 8) {
-        const Real x = enzo::max(HII / (HI + HII), Real(1.0e-4));
-        const Real factor =
-            Real(0.9971) *
-            (Real(1.0) - enzo::pow(Real(1.0) - enzo::pow(x, Real(0.2663)), Real(1.3163)));
-        edot += static_cast<double>(factor) *
-                (static_cast<double>(p.piHI) * d_HI + static_cast<double>(p.piHeI) * d_HeI * 0.25 +
-                 static_cast<double>(p.piHeII) * d_HeII * 0.25) *
-                d_dom_inv;
-      } else {
-        edot += (static_cast<double>(p.piHI) * d_HI + static_cast<double>(p.piHeI) * d_HeI * 0.25 +
-                 static_cast<double>(p.piHeII) * d_HeII * 0.25) *
-                d_dom_inv;
-      }
-    } else {
+    if constexpr (kSpec9Cloudy4D) {
       edot += (static_cast<double>(p.piHI) * d_HI *
                    static_cast<double>(enzo::exp(-p.avgsighp * HI * p.dom)) +
                static_cast<double>(p.piHeI) * d_HeI * 0.25 *
@@ -754,15 +808,45 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
                static_cast<double>(p.piHeII) * d_HeII * 0.25 *
                    static_cast<double>(enzo::exp(-p.avgsighe2p * Real(0.25) * HeII * p.dom))) *
               d_dom_inv;
-    }
-    if (p.iradtrans == 1) {
       edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI +
               edot_rt_he_val;
+    } else {
+      if (p.iradshield == 0) {
+        if (p.iradtype == 8) {
+          const Real x = enzo::max(HII / (HI + HII), Real(1.0e-4));
+          const Real factor =
+              Real(0.9971) *
+              (Real(1.0) - enzo::pow(Real(1.0) - enzo::pow(x, Real(0.2663)), Real(1.3163)));
+          edot += static_cast<double>(factor) *
+                  (static_cast<double>(p.piHI) * d_HI + static_cast<double>(p.piHeI) * d_HeI * 0.25 +
+                   static_cast<double>(p.piHeII) * d_HeII * 0.25) *
+                  d_dom_inv;
+        } else {
+          edot += (static_cast<double>(p.piHI) * d_HI + static_cast<double>(p.piHeI) * d_HeI * 0.25 +
+                   static_cast<double>(p.piHeII) * d_HeII * 0.25) *
+                  d_dom_inv;
+        }
+      } else {
+        edot += (static_cast<double>(p.piHI) * d_HI *
+                     static_cast<double>(enzo::exp(-p.avgsighp * HI * p.dom)) +
+                 static_cast<double>(p.piHeI) * d_HeI * 0.25 *
+                     static_cast<double>(enzo::exp(-p.avgsighep * Real(0.25) * HeI * p.dom)) +
+                 static_cast<double>(p.piHeII) * d_HeII * 0.25 *
+                     static_cast<double>(enzo::exp(-p.avgsighe2p * Real(0.25) * HeII * p.dom))) *
+                d_dom_inv;
+      }
+      if (p.iradtrans == 1) {
+        edot += static_cast<double>(photogamma_val) * static_cast<double>(p.rtunits) * d_HI +
+                edot_rt_he_val;
+      }
     }
   }
 
   /* Metal cooling: JHW 2D table (imcool == 1) or Cloudy N-D table (imcool == 3) */
-  if (p.imcool == 1 && tv.metals != nullptr) {
+  if constexpr (kSpec9Cloudy4D) {
+    edot += static_cast<double>(
+        rc_cloudy_edot(tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
+  } else if (p.imcool == 1 && tv.metals != nullptr) {
     const Real xe = de / d;
     Real log_xe = enzo::max(enzo::min(enzo::log(xe), p.logxe1), p.logxe0);
     if (logtem < Real(9.7859)) {
@@ -863,6 +947,7 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
 
 /* Advance a single cell's coupled rate+cool subcycle in-place from [iter_start, iter_end].
    Returns true iff the cell converged within the iteration budget. */
+template <bool kSpec9Cloudy4D = false>
 ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, StiffCellWorkItem &st, Real ke_spec,
     Real kphHI_v, Real kphHeI_v, Real kphHeII_v, Real kdissH2I_v, Real photogamma_v,
@@ -876,7 +961,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
   for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
-    const CoolStepOut cs = rc_eval_cool_multi_cell(
+    const CoolStepOut cs = rc_eval_cool_multi_cell<kSpec9Cloudy4D>(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
         st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_rt_he_v, st.tgasold, iter,
         &cloudy_cache);
@@ -903,7 +988,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
          k12 = Real(0.0), k13 = Real(0.0), k14 = Real(0.0), k15 = Real(0.0), k16 = Real(0.0),
          k17 = Real(0.0), k18 = Real(0.0), k19 = Real(0.0), k22 = Real(0.0);
     Real ncrn = Real(0.0), ncrd1 = Real(0.0), ncrd2 = Real(0.0);
-    if (p.ispecies > 1) {
+    if (kSpec9Cloudy4D || p.ispecies > 1) {
       k7 = rc_interp1d(tv.k7, r_idx, r_tdef);
       k8 = rc_interp1d(tv.k8, r_idx, r_tdef);
       k9 = rc_interp1d(tv.k9, r_idx, r_tdef);
@@ -921,7 +1006,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       ncrn = rc_interp1d(tv.ncrn, r_idx, r_tdef);
       ncrd1 = rc_interp1d(tv.ncrd1, r_idx, r_tdef);
       ncrd2 = rc_interp1d(tv.ncrd2, r_idx, r_tdef);
-      if (p.ithreebody == 0) {
+      if (kSpec9Cloudy4D || p.ithreebody == 0) {
         const Real nh_loc = enzo::min(st.HI * p.dom, Real(1.0e9));
         k13 = p.tiny_val;
         if (cs.tgas >= Real(500.0) && cs.tgas < Real(1.0e6)) {
@@ -942,51 +1027,69 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
     Real k50 = Real(0.0), k51 = Real(0.0), k52 = Real(0.0), k53 = Real(0.0), k54 = Real(0.0),
          k55 = Real(0.0), k56 = Real(0.0);
-    if (p.ispecies > 2) {
-      k50 = rc_interp1d(tv.k50, r_idx, r_tdef);
-      k51 = rc_interp1d(tv.k51, r_idx, r_tdef);
-      k52 = rc_interp1d(tv.k52, r_idx, r_tdef);
-      k53 = rc_interp1d(tv.k53, r_idx, r_tdef);
-      k54 = rc_interp1d(tv.k54, r_idx, r_tdef);
-      k55 = rc_interp1d(tv.k55, r_idx, r_tdef);
-      k56 = rc_interp1d(tv.k56, r_idx, r_tdef);
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.ispecies > 2) {
+        k50 = rc_interp1d(tv.k50, r_idx, r_tdef);
+        k51 = rc_interp1d(tv.k51, r_idx, r_tdef);
+        k52 = rc_interp1d(tv.k52, r_idx, r_tdef);
+        k53 = rc_interp1d(tv.k53, r_idx, r_tdef);
+        k54 = rc_interp1d(tv.k54, r_idx, r_tdef);
+        k55 = rc_interp1d(tv.k55, r_idx, r_tdef);
+        k56 = rc_interp1d(tv.k56, r_idx, r_tdef);
+      }
     }
 
     Real h2dust_v = Real(0.0);
-    if (p.idust > 0 && tv.h2dust != nullptr) {
-      if (cs.tdust > p.dtemend) {
-        h2dust_v = p.tiny_val;
-      } else {
-        const LogTempBin d_bin =
-            rc_log_temp_bin(cs.tdust, p.d_logtem0, p.d_logtem9, p.d_dlogtem, p.ndratec, false);
-        const std::size_t nr = static_cast<std::size_t>(p.nratec);
-        const Real di1 =
-            rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx) * nr, r_idx, r_tdef);
-        const Real di2 =
-            rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx + 1) * nr, r_idx, r_tdef);
-        h2dust_v = (di1 + (di2 - di1) * d_bin.tdef) * cs.metallicity;
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.idust > 0 && tv.h2dust != nullptr) {
+        if (cs.tdust > p.dtemend) {
+          h2dust_v = p.tiny_val;
+        } else {
+          const LogTempBin d_bin =
+              rc_log_temp_bin(cs.tdust, p.d_logtem0, p.d_logtem9, p.d_dlogtem, p.ndratec, false);
+          const std::size_t nr = static_cast<std::size_t>(p.nratec);
+          const Real di1 =
+              rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx) * nr, r_idx, r_tdef);
+          const Real di2 =
+              rc_interp1d(tv.h2dust + static_cast<std::size_t>(d_bin.idx + 1) * nr, r_idx, r_tdef);
+          h2dust_v = (di1 + (di2 - di1) * d_bin.tdef) * cs.metallicity;
+        }
       }
     }
 
     Real k24s = p.k24;
     Real k25s = p.k25;
     Real k26s = p.k26;
-    if (p.iradshield == 1) {
-      k24s *= enzo::exp(-st.HI * p.avgsighp * p.dom);
-      k25s *= enzo::exp(-st.HeII * p.avgsighe2p * p.dom);
-      k26s *= enzo::exp(-st.HeI * p.avgsighep * p.dom);
-    }
-    if (p.iradtype == 8) {
-      const Real x = enzo::max(st.HII / (st.HI + st.HII), Real(1.0e-4));
-      const Real f1 =
-          Real(0.3908) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4092)), Real(1.7592));
-      k24s += f1 * (p.piHI + Real(0.08) * p.piHeI) * p.k24_sec_fac;
-      const Real f2 = Real(0.0554) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4614)), Real(1.666));
-      k26s += f2 * (p.piHI / Real(0.08) + p.piHeI) * p.k26_sec_fac;
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.iradshield == 1) {
+        k24s *= enzo::exp(-st.HI * p.avgsighp * p.dom);
+        k25s *= enzo::exp(-st.HeII * p.avgsighe2p * p.dom);
+        k26s *= enzo::exp(-st.HeI * p.avgsighep * p.dom);
+      }
+      if (p.iradtype == 8) {
+        const Real x = enzo::max(st.HII / (st.HI + st.HII), Real(1.0e-4));
+        const Real f1 =
+            Real(0.3908) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4092)), Real(1.7592));
+        k24s += f1 * (p.piHI + Real(0.08) * p.piHeI) * p.k24_sec_fac;
+        const Real f2 =
+            Real(0.0554) * enzo::pow(Real(1.0) - enzo::pow(x, Real(0.4614)), Real(1.666));
+        k26s += f2 * (p.piHI / Real(0.08) + p.piHeI) * p.k26_sec_fac;
+      }
     }
 
     Real k31s = Real(0.0);
-    if (p.ispecies > 1) {
+    if constexpr (kSpec9Cloudy4D) {
+      k31s = p.k31 + kdissH2I_v;
+      const Real l_sob =
+          enzo::min(p.dx_cgs * st.d / (Real(2.0) * enzo::abs(divrho_sobolev)), p.xbase1);
+      const Real N_H2 = p.dom * st.H2I * l_sob;
+      const Real x_sh = Real(2.0e-15) * N_H2;
+      const Real b_dop = Real(1.0e-5) * enzo::sqrt(Real(kboltz / mh) * cs.tgas);
+      const Real sq1x = enzo::sqrt(Real(1.0) + x_sh);
+      const Real f_sh = Real(0.965) / enzo::pow(Real(1.0) + x_sh / b_dop, Real(1.1)) +
+                        Real(0.035) * enzo::exp(-Real(8.5e-4) * sq1x) / sq1x;
+      k31s *= f_sh;
+    } else if (p.ispecies > 1) {
       k31s = (p.iradtrans == 0) ? p.k31 : (p.k31 + kdissH2I_v);
       if (p.iradshield == 2 || p.iradshield == 3) {
         const Real l_sob =
@@ -1012,7 +1115,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     double edot = cs.edot;
     Real dedot = Real(0.0);
     Real HIdot = Real(0.0);
-    if (p.ispecies == 1) {
+    if (!kSpec9Cloudy4D && p.ispecies == 1) {
       dedot = k1 * st.HI * st.de + Real(0.25) * k3 * st.HeI * st.de +
               Real(0.25) * k5 * st.HeII * st.de - k2 * st.HII * st.de -
               Real(0.25) * k4 * st.HeII * st.de - Real(0.25) * k6 * st.HeIII * st.de +
@@ -1025,8 +1128,10 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
               k12 * st.de * st.H2I + k14 * st.HM * st.de + k15 * st.HM * st.HI +
               Real(2.0) * k16 * st.HM * st.HII + k18 * st.H2II * st.de +
               Real(0.5) * k19 * st.H2II * st.HM - k24s * st.HI + k31s * st.H2I;
-      if (p.idust > 0) {
-        HIdot -= Real(2.0) * h2dust_v * cs.rhoH;
+      if constexpr (!kSpec9Cloudy4D) {
+        if (p.idust > 0) {
+          HIdot -= Real(2.0) * h2dust_v * cs.rhoH;
+        }
       }
       dedot = k1 * st.HI * st.de + Real(0.25) * k3 * st.HeI * st.de +
               Real(0.25) * k5 * st.HeII * st.de + k8 * st.HM * st.HI + k15 * st.HM * st.HI +
@@ -1047,17 +1152,19 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       if (H2delta > 0.0) {
         H2delta *= h2heatfac;
       }
-      if (p.idust > 0) {
-        H2delta += static_cast<double>(h2dust_v) * static_cast<double>(st.HI) *
-                   static_cast<double>(cs.rhoH) * (0.2 + 4.2 * h2heatfac);
+      if constexpr (!kSpec9Cloudy4D) {
+        if (p.idust > 0) {
+          H2delta += static_cast<double>(h2dust_v) * static_cast<double>(st.HI) *
+                     static_cast<double>(cs.rhoH) * (0.2 + 4.2 * h2heatfac);
+        }
       }
       edot += static_cast<double>(p.chunit) * H2delta;
     }
 
-    if (p.iradtrans == 1) {
+    if (kSpec9Cloudy4D || p.iradtrans == 1) {
       HIdot -= kphHI_v * st.HI;
       dedot += kphHI_v * st.HI;
-      if (p.irt_honly == 0) {
+      if (kSpec9Cloudy4D || p.irt_honly == 0) {
         dedot += Real(0.25) * kphHeI_v * st.HeI + Real(0.25) * kphHeII_v * st.HeII;
       }
     }
@@ -1086,46 +1193,11 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         enzo::min(p.dt - st.ttot, Real(0.5) * p.dt));
 
     /* 3-body H2 equilibrium limiter (solve_rate_cool.F90 lines 555-596) */
-    if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && p.ispecies > 1 &&
-        (p.iradtrans == 0 || (p.iradtrans == 1 && kphHI_v < Real(0.0)))) {
-      const double log_tgas =
-          static_cast<double>(enzo::min(enzo::max(enzo::log(cs.tgas), p.logtem0), p.logtem9));
-      const double eqt2 =
-          enzo::min(log_tgas + 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t2));
-      const double eqt1 =
-          enzo::max(log_tgas - 0.1 * static_cast<double>(p.dlogtem), static_cast<double>(r_t1));
-      if (eqt2 > eqt1) {
-        const double eqtdef2 =
-            (eqt2 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
-        const double eqk222 = static_cast<double>(tv.k22[r_idx]) +
-                              static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef2;
-        const double eqk132 = static_cast<double>(tv.k13[r_idx]) +
-                              static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef2;
-        const double heq2 = (-1.0 / (4.0 * eqk222)) *
-                            (eqk132 - enzo::sqrt(8.0 * eqk132 * eqk222 * static_cast<double>(p.fh) *
-                                                     static_cast<double>(st.d) +
-                                                 eqk132 * eqk132));
-        const double eqtdef1 =
-            (eqt1 - static_cast<double>(r_t1)) / static_cast<double>(r_t2 - r_t1);
-        const double eqk221 = static_cast<double>(tv.k22[r_idx]) +
-                              static_cast<double>(tv.k22[r_idx + 1] - tv.k22[r_idx]) * eqtdef1;
-        const double eqk131 = static_cast<double>(tv.k13[r_idx]) +
-                              static_cast<double>(tv.k13[r_idx + 1] - tv.k13[r_idx]) * eqtdef1;
-        const double heq1 = (-1.0 / (4.0 * eqk221)) *
-                            (eqk131 - enzo::sqrt(8.0 * eqk131 * eqk221 * static_cast<double>(p.fh) *
-                                                     static_cast<double>(st.d) +
-                                                 eqk131 * eqk131));
-        const double dheq = (enzo::abs(heq2 - heq1) / (enzo::exp(eqt2) - enzo::exp(eqt1))) *
-                            (static_cast<double>(cs.tgas) / static_cast<double>(cs.p2d)) * edot;
-        if (dheq > static_cast<double>(Real(0.0))) {
-          const double heq = (-1.0 / (4.0 * static_cast<double>(k22))) *
-                             (static_cast<double>(k13) -
-                              enzo::sqrt(8.0 * static_cast<double>(k13) * static_cast<double>(k22) *
-                                             static_cast<double>(p.fh) * static_cast<double>(st.d) +
-                                         static_cast<double>(k13) * static_cast<double>(k13)));
-          dtit = enzo::min(dtit, static_cast<Real>(0.1 * heq / dheq));
-        }
-      }
+    if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && (kSpec9Cloudy4D || p.ispecies > 1) &&
+        ((!kSpec9Cloudy4D && p.iradtrans == 0) ||
+         ((kSpec9Cloudy4D || p.iradtrans == 1) && kphHI_v < Real(0.0)))) {
+      dtit = rc_three_body_eq_dt(tv, p, st.d, cs.tgas, cs.p2d, k13, k22, r_idx, r_t1, r_t2, edot,
+                                 dtit);
     }
     if (iter > 10) {
       dtit = enzo::min(olddtit * Real(1.5), dtit);
@@ -1146,55 +1218,62 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     const Real de_step =
         static_cast<Real>(edot / static_cast<double>(st.d) * static_cast<double>(dtit));
     st.e += de_step;
-    if (p.idual == 1) {
+    if (kSpec9Cloudy4D || p.idual == 1) {
       st.ge += de_step;
     }
 
     /* step_rate: linearly implicit Gauss-Seidel BDF sweep */
     Real HIp = st.HI, HIIp = st.HII, dep = st.de;
-    if (p.ispecies == 1) {
-      Real sc_hi = k2 * st.HII * st.de;
-      Real ac_hi = k1 * st.de + k24s + ((p.iradtrans == 1) ? kphHI_v : Real(0.0));
-      HIp = (sc_hi * dtit + st.HI) / (Real(1.0) + ac_hi * dtit);
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.ispecies == 1) {
+        Real sc_hi = k2 * st.HII * st.de;
+        Real ac_hi = k1 * st.de + k24s + ((p.iradtrans == 1) ? kphHI_v : Real(0.0));
+        HIp = (sc_hi * dtit + st.HI) / (Real(1.0) + ac_hi * dtit);
 
-      Real sc_hii =
-          k1 * HIp * st.de + k24s * HIp + ((p.iradtrans == 1) ? (kphHI_v * HIp) : Real(0.0));
-      Real ac_hii = k2 * st.de;
-      HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
+        Real sc_hii =
+            k1 * HIp * st.de + k24s * HIp + ((p.iradtrans == 1) ? (kphHI_v * HIp) : Real(0.0));
+        Real ac_hii = k2 * st.de;
+        HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
 
-      Real sc_e = k24s * st.HI + Real(0.25) * k25s * st.HeII + Real(0.25) * k26s * st.HeI;
-      if (p.iradtrans == 1) {
-        sc_e += kphHI_v * st.HI;
-        if (p.irt_honly == 0) {
-          sc_e += Real(0.25) * kphHeI_v * st.HeI + Real(0.25) * kphHeII_v * st.HeII;
+        Real sc_e = k24s * st.HI + Real(0.25) * k25s * st.HeII + Real(0.25) * k26s * st.HeI;
+        if (p.iradtrans == 1) {
+          sc_e += kphHI_v * st.HI;
+          if (p.irt_honly == 0) {
+            sc_e += Real(0.25) * kphHeI_v * st.HeI + Real(0.25) * kphHeII_v * st.HeII;
+          }
         }
+        const Real ac_e =
+            -(k1 * st.HI - k2 * st.HII + Real(0.25) * k3 * st.HeI - Real(0.25) * k6 * st.HeIII +
+              Real(0.25) * k5 * st.HeII - Real(0.25) * k4 * st.HeII);
+        dep = (sc_e * dtit + st.de) / (Real(1.0) + ac_e * dtit);
       }
-      const Real ac_e =
-          -(k1 * st.HI - k2 * st.HII + Real(0.25) * k3 * st.HeI - Real(0.25) * k6 * st.HeIII +
-            Real(0.25) * k5 * st.HeII - Real(0.25) * k4 * st.HeII);
-      dep = (sc_e * dtit + st.de) / (Real(1.0) + ac_e * dtit);
     }
 
     /* Helium */
     const Real sc_hei = k4 * st.HeII * st.de;
     const Real ac_hei =
-        k3 * st.de + k26s + ((p.iradtrans == 1 && p.irt_honly == 0) ? kphHeI_v : Real(0.0));
+        k3 * st.de + k26s +
+        ((kSpec9Cloudy4D || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeI_v : Real(0.0));
     const Real HeIp = (sc_hei * dtit + st.HeI) / (Real(1.0) + ac_hei * dtit);
 
-    const Real sc_heii = k3 * HeIp * st.de + k6 * st.HeIII * st.de + k26s * HeIp +
-                         ((p.iradtrans == 1 && p.irt_honly == 0) ? (kphHeI_v * HeIp) : Real(0.0));
-    const Real ac_heii = k4 * st.de + k5 * st.de + k25s +
-                         ((p.iradtrans == 1 && p.irt_honly == 0) ? kphHeII_v : Real(0.0));
+    const Real sc_heii =
+        k3 * HeIp * st.de + k6 * st.HeIII * st.de + k26s * HeIp +
+        ((kSpec9Cloudy4D || (p.iradtrans == 1 && p.irt_honly == 0)) ? (kphHeI_v * HeIp)
+                                                                    : Real(0.0));
+    const Real ac_heii =
+        k4 * st.de + k5 * st.de + k25s +
+        ((kSpec9Cloudy4D || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeII_v : Real(0.0));
     const Real HeIIp = (sc_heii * dtit + st.HeII) / (Real(1.0) + ac_heii * dtit);
 
     const Real sc_heiii =
         k5 * HeIIp * st.de + k25s * HeIIp +
-        ((p.iradtrans == 1 && p.irt_honly == 0) ? (kphHeII_v * HeIIp) : Real(0.0));
+        ((kSpec9Cloudy4D || (p.iradtrans == 1 && p.irt_honly == 0)) ? (kphHeII_v * HeIIp)
+                                                                    : Real(0.0));
     const Real ac_heiii = k6 * st.de;
     const Real HeIIIp = (sc_heiii * dtit + st.HeIII) / (Real(1.0) + ac_heiii * dtit);
 
     Real HMp = st.HM, H2Ip = st.H2I, H2IIp = st.H2II;
-    if (p.ispecies > 1) {
+    if (kSpec9Cloudy4D || p.ispecies > 1) {
       const Real sc_hi = k2 * st.HII * st.de + k13 * st.HI * st.H2I +
                          Real(0.5) * k11 * st.HII * st.H2I + k12 * st.de * st.H2I +
                          k14 * st.HM * st.de + k15 * st.HM * st.HI +
@@ -1202,23 +1281,26 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
                          Real(0.5) * k19 * st.H2II * st.HM + k31s * st.H2I;
       Real ac_hi = k1 * st.de + k7 * st.de + k8 * st.HM + k9 * st.HII + Real(0.5) * k10 * st.H2II +
                    Real(2.0) * k22 * st.HI * st.HI + k24s +
-                   ((p.iradtrans == 1) ? kphHI_v : Real(0.0));
-      if (p.idust > 0) {
-        ac_hi += Real(2.0) * h2dust_v * cs.rhoH;
+                   ((kSpec9Cloudy4D || p.iradtrans == 1) ? kphHI_v : Real(0.0));
+      if constexpr (!kSpec9Cloudy4D) {
+        if (p.idust > 0) {
+          ac_hi += Real(2.0) * h2dust_v * cs.rhoH;
+        }
       }
       HIp = (sc_hi * dtit + st.HI) / (Real(1.0) + ac_hi * dtit);
 
-      const Real sc_hii = k1 * st.HI * st.de + Real(0.5) * k10 * st.H2II * st.HI + k24s * st.HI +
-                          ((p.iradtrans == 1) ? (kphHI_v * st.HI) : Real(0.0));
+      const Real sc_hii =
+          k1 * st.HI * st.de + Real(0.5) * k10 * st.H2II * st.HI + k24s * st.HI +
+          ((kSpec9Cloudy4D || p.iradtrans == 1) ? (kphHI_v * st.HI) : Real(0.0));
       const Real ac_hii =
           k2 * st.de + k9 * st.HI + Real(0.5) * k11 * st.H2I + k16 * st.HM + k17 * st.HM;
       HIIp = (sc_hii * dtit + st.HII) / (Real(1.0) + ac_hii * dtit);
 
       Real sc_e = k8 * st.HM * st.HI + k15 * st.HM * st.HI + k17 * st.HM * st.HII + k24s * HIp +
                   Real(0.25) * k25s * HeIIp + Real(0.25) * k26s * HeIp;
-      if (p.iradtrans == 1) {
+      if (kSpec9Cloudy4D || p.iradtrans == 1) {
         sc_e += kphHI_v * HIp;
-        if (p.irt_honly == 0) {
+        if (kSpec9Cloudy4D || p.irt_honly == 0) {
           sc_e += Real(0.25) * kphHeI_v * HeIp + Real(0.25) * kphHeII_v * HeIIp;
         }
       }
@@ -1230,8 +1312,10 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
       Real sc_h2 = Real(2.0) * (k8 * st.HM * st.HI + Real(0.5) * k10 * st.H2II * st.HI +
                                 Real(0.5) * k19 * st.H2II * st.HM + k22 * st.HI * st.HI * st.HI);
-      if (p.idust > 0) {
-        sc_h2 += Real(2.0) * h2dust_v * st.HI * cs.rhoH;
+      if constexpr (!kSpec9Cloudy4D) {
+        if (p.idust > 0) {
+          sc_h2 += Real(2.0) * h2dust_v * st.HI * cs.rhoH;
+        }
       }
       const Real ac_h2 = k13 * st.HI + k11 * st.HII + k12 * st.de + p.k29 + k31s;
       H2Ip = (sc_h2 * dtit + st.H2I) / (Real(1.0) + ac_h2 * dtit);
@@ -1244,23 +1328,25 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     }
 
     Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
-    if (p.ispecies > 2) {
-      const Real sc_di = k2 * st.DII * st.de + k51 * st.DII * st.HI +
-                         (Real(2.0) / Real(3.0)) * k55 * st.HDI * st.HI;
-      const Real ac_di = k1 * st.de + k50 * st.HII + Real(0.5) * k54 * st.H2I + k56 * st.HM + k24s +
-                         ((p.iradtrans == 1) ? kphHI_v : Real(0.0));
-      DIp = (sc_di * dtit + st.DI) / (Real(1.0) + ac_di * dtit);
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.ispecies > 2) {
+        const Real sc_di = k2 * st.DII * st.de + k51 * st.DII * st.HI +
+                           (Real(2.0) / Real(3.0)) * k55 * st.HDI * st.HI;
+        const Real ac_di = k1 * st.de + k50 * st.HII + Real(0.5) * k54 * st.H2I + k56 * st.HM +
+                           k24s + ((p.iradtrans == 1) ? kphHI_v : Real(0.0));
+        DIp = (sc_di * dtit + st.DI) / (Real(1.0) + ac_di * dtit);
 
-      const Real sc_dii = k1 * st.DI * st.de + k50 * st.HII * st.DI +
-                          (Real(2.0) / Real(3.0)) * k53 * st.HII * st.HDI + k24s * st.DI +
-                          ((p.iradtrans == 1) ? (kphHI_v * st.DI) : Real(0.0));
-      const Real ac_dii = k2 * st.de + k51 * st.HI + Real(0.5) * k52 * st.H2I;
-      DIIp = (sc_dii * dtit + st.DII) / (Real(1.0) + ac_dii * dtit);
+        const Real sc_dii = k1 * st.DI * st.de + k50 * st.HII * st.DI +
+                            (Real(2.0) / Real(3.0)) * k53 * st.HII * st.HDI + k24s * st.DI +
+                            ((p.iradtrans == 1) ? (kphHI_v * st.DI) : Real(0.0));
+        const Real ac_dii = k2 * st.de + k51 * st.HI + Real(0.5) * k52 * st.H2I;
+        DIIp = (sc_dii * dtit + st.DII) / (Real(1.0) + ac_dii * dtit);
 
-      const Real sc_hdi = Real(3.0) * (Real(0.25) * k52 * st.DII * st.H2I +
-                                       Real(0.25) * k54 * st.DI * st.H2I + k56 * st.DI * st.HM);
-      const Real ac_hdi = k53 * st.HII + k55 * st.HI;
-      HDIp = (sc_hdi * dtit + st.HDI) / (Real(1.0) + ac_hdi * dtit);
+        const Real sc_hdi = Real(3.0) * (Real(0.25) * k52 * st.DII * st.H2I +
+                                         Real(0.25) * k54 * st.DI * st.H2I + k56 * st.DI * st.HM);
+        const Real ac_hdi = k53 * st.HII + k55 * st.HI;
+        HDIp = (sc_hdi * dtit + st.HDI) / (Real(1.0) + ac_hdi * dtit);
+      }
     }
 
     const Real inv_dtit = Real(1.0) / enzo::max(dtit, p.tiny_val);
@@ -1273,20 +1359,22 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
     const Real de_old = st.de;
     st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
-    if (p.ispecies > 1) {
+    if (kSpec9Cloudy4D || p.ispecies > 1) {
       st.de = st.de - st.HM + Real(0.5) * st.H2II;
     }
     st.dedot_prev = enzo::abs(st.de - de_old) * inv_dtit;
 
-    if (p.ispecies > 1) {
+    if (kSpec9Cloudy4D || p.ispecies > 1) {
       st.HM = enzo::max(HMp, p.tiny_val);
       st.H2I = enzo::max(H2Ip, p.tiny_val);
       st.H2II = enzo::max(H2IIp, p.tiny_val);
     }
-    if (p.ispecies > 2) {
-      st.DI = enzo::max(DIp, p.tiny_val);
-      st.DII = enzo::max(DIIp, p.tiny_val);
-      st.HDI = enzo::max(HDIp, p.tiny_val);
+    if constexpr (!kSpec9Cloudy4D) {
+      if (p.ispecies > 2) {
+        st.DI = enzo::max(DIp, p.tiny_val);
+        st.DII = enzo::max(DIIp, p.tiny_val);
+        st.HDI = enzo::max(HDIp, p.tiny_val);
+      }
     }
 
     st.ttot = enzo::min(st.ttot + dtit, p.dt);
