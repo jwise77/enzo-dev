@@ -275,6 +275,26 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (debug && LoopTime == TRUE)
       enzo::print("EvolvePhotons[{}]: dt = {:g}, Time = {:f}, ", level, dtPhoton, PhotonTime);
 
+    if (!(dtPhoton > 0.0) && LoopTime == TRUE) {
+      const char *cause =
+          (dtPhoton != dtPhoton)
+              ? "NaN dtPhoton (check grid cell dt, units, or HII/tau timestep kernel)"
+              : (dtPhoton < 0.0)
+                    ? "negative dtPhoton (check HydroTime < PhotonTime or negative grid dt)"
+                    : (RadiativeTransferAdaptiveTimestep == FALSE)
+                          ? "dtPhoton is 0 with RadiativeTransferAdaptiveTimestep=0 (restart "
+                            "parameter dtPhoton may be 0 or ComputePhotonTimestep returned 0)"
+                          : "dtPhoton is 0 from adaptive RT timestep kernel (check HII/tau "
+                            "timescale, empty radiation grid, or HydroTime == PhotonTime)";
+      ENZO_VFAIL(
+          "EvolvePhotons[{}]: non-positive RT timestep dtPhoton={:g} at PhotonTime={} "
+          "(GridTime={}, dtLevelAbove={:g}, AdaptiveTimestep={}, HIIRestricted={}, "
+          "dtPhoton_eq_undef={}). Likely cause: {}",
+          level, dtPhoton, enzo::full_prec(PhotonTime), enzo::full_prec(GridTime), dtLevelAbove,
+          RadiativeTransferAdaptiveTimestep, RadiativeTransferHIIRestrictedTimestep,
+          (dtPhoton == FLOAT_UNDEFINED) ? 1 : 0, cause);
+    }
+
     /* delete source if we are passed (or before) their lifetime (only
        if not restarting).  We must remove the host grid from the grid
        list as well. */

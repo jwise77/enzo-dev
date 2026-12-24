@@ -42,7 +42,7 @@ Real LastPhotonDT[2] = {-1, -1};
 
 int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData,
                                      Real dtLevelAbove, int level) {
-  if (RadiativeTransferAdaptiveTimestep == FALSE && dtPhoton != FLOAT_UNDEFINED)
+  if (RadiativeTransferAdaptiveTimestep == FALSE && dtPhoton != FLOAT_UNDEFINED && dtPhoton > 0.0)
     return SUCCESS;
 
   const int MaxStepsPerHydroStep = 8;
