@@ -36,6 +36,7 @@
 #include "Grid.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "RepartitionRootGrids.h"
 
 extern std::map<HierarchyEntry *, int> OriginalGridID;
 #ifdef USE_HDF5_GROUPS
@@ -219,9 +220,12 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
   ReadDataGridCounter++;
 
   /* Read grid data for this grid. */
+  const bool defer_root_data = (RepartitionRootGridsOnRestart == TRUE && ParentGrid == NULL &&
+                                LoadGridDataAtStart && !RandomForcing && !ReadParticlesOnly &&
+                                MetaData.TopGridRank == 3);
 
   /* We pass in the global here as a parameter to the function */
-  if (LoadGridDataAtStart) {
+  if (LoadGridDataAtStart && !defer_root_data) {
     if (Grid->GridData->Group_ReadGrid(fptr, GridID, file_id, DataFilename, TRUE, TRUE,
                                        ReadParticlesOnly
 #ifdef NEW_GRID_IO
@@ -235,8 +239,10 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
     if (Grid->GridData->Group_ReadGrid(fptr, GridID, file_id, DataFilename, TRUE, FALSE) == FAIL) {
       ENZO_VFAIL("Error in grid->Group_ReadGrid (grid {}).\n", GridID)
     }
-    // Store grid and task id for later grid opening
-    if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+    if (defer_root_data) {
+      enzo::io::RecordDiskRootGridMetadata(GridID, Task, Grid->GridData, DataFilename);
+    } else if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      // Store grid and task id for later grid opening
       OriginalGridID[Grid] = GridID;
 #ifdef USE_HDF5_GROUPS
       OriginalTaskID[Grid] = Task;

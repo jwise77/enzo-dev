@@ -327,6 +327,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MinimumEfficiency", MinimumEfficiency);
     ret += enzo::read_param(line, "SubgridSizeAutoAdjust", SubgridSizeAutoAdjust);
     ret += enzo::read_param(line, "OptimalSubgridsPerProcessor", OptimalSubgridsPerProcessor);
+    ret += enzo::read_param(line, "RepartitionRootGridsOnRestart", RepartitionRootGridsOnRestart);
+    ret += enzo::read_param(line, "OptimalRootGridsPerComputeUnit", OptimalRootGridsPerComputeUnit);
     ret += enzo::read_param(line, "MinimumSubgridEdge", MinimumSubgridEdge);
     ret += enzo::read_param(line, "MaximumSubgridSize", MaximumSubgridSize);
     ret += enzo::read_param(line, "CriticalGridRatio", CriticalGridRatio);

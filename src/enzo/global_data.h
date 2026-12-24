@@ -223,6 +223,10 @@ EXTERN Real MinimumEfficiency;
 EXTERN int SubgridSizeAutoAdjust;
 EXTERN int OptimalSubgridsPerProcessor;
 
+/* Restart-time Level-0 grid repartitioning via HDF5 hyperslab reads. */
+EXTERN int RepartitionRootGridsOnRestart;
+EXTERN int OptimalRootGridsPerComputeUnit;
+
 /* This is the minimum allowable edge size for a new subgrid (>=4) */
 
 EXTERN int MinimumSubgridEdge;

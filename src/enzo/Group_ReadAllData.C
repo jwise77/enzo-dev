@@ -45,6 +45,7 @@
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "RepartitionRootGrids.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
 void my_exit(int status);
@@ -340,14 +341,24 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
 
   GridID = 1;
+  enzo::io::ClearDiskRootGridMetadata();
   enzo::particles::RankParticleStore::instance().clear_grid_input_sources();
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
+    enzo::io::ClearDiskRootGridMetadata();
     delete[] InitialLBProcessors;
     delete[] RootGridProcessors;
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
+  }
+  if (RepartitionRootGridsOnRestart == TRUE && LoadGridDataAtStart && !RandomForcing &&
+      !ReadParticlesOnly && MetaData.TopGridRank == 3) {
+    if (enzo::io::RepartitionRootGridsFromDiskMetadata(TopGrid, MetaData, Exterior) == FAIL) {
+      delete[] InitialLBProcessors;
+      delete[] RootGridProcessors;
+      ENZO_FAIL("Error in RepartitionRootGridsFromDiskMetadata.\n");
+    }
   }
   if (LoadGridDataAtStart) {
     if (enzo::particles::RankParticleStore::instance().read_rank_particles_hdf5_if_present(

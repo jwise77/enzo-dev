@@ -145,6 +145,7 @@ set(ENZO_CORE_SOURCES
     DepositParticleMassFlaggingField.C
     DetermineParallelism.C
     DetermineSubgridSizeExtrema.C
+    RepartitionRootGrids.C
     DetermineSEDParameters.C
     DistributeFeedbackZone.C
     DoubleMachInitialize.C

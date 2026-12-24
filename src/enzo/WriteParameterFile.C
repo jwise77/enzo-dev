@@ -339,6 +339,8 @@ int WriteParameterFile(FILE *fptr, TopGridData &MetaData, char *name = NULL) {
   enzo::write_param(fptr, "MinimumEfficiency", MinimumEfficiency);
   enzo::write_param(fptr, "SubgridSizeAutoAdjust", SubgridSizeAutoAdjust);
   enzo::write_param(fptr, "OptimalSubgridsPerProcessor", OptimalSubgridsPerProcessor);
+  enzo::write_param(fptr, "RepartitionRootGridsOnRestart", RepartitionRootGridsOnRestart);
+  enzo::write_param(fptr, "OptimalRootGridsPerComputeUnit", OptimalRootGridsPerComputeUnit);
   enzo::write_param(fptr, "MinimumSubgridEdge", MinimumSubgridEdge);
   enzo::write_param(fptr, "MaximumSubgridSize", MaximumSubgridSize);
   enzo::write_param(fptr, "CriticalGridRatio", CriticalGridRatio);
