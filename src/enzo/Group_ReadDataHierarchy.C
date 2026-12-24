@@ -240,7 +240,8 @@ int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *Grid, To
       ENZO_VFAIL("Error in grid->Group_ReadGrid (grid {}).\n", GridID)
     }
     if (defer_root_data) {
-      enzo::io::RecordDiskRootGridMetadata(GridID, Task, Grid->GridData, DataFilename);
+      enzo::io::RecordDiskRootGridMetadata(GridID, Grid->GridData->ReturnProcessorNumber(),
+                                           Grid->GridData, DataFilename);
     } else if (Grid->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
       // Store grid and task id for later grid opening
       OriginalGridID[Grid] = GridID;
