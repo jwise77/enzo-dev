@@ -2584,11 +2584,11 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   Real tol_check = 2 * tolerance;
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  const int mg_work_nt = enzo::max(1, Size[0] / 16384);
+  const int mg_work_nt = enzo::max(1, Size[0] / 32768);
   const int mg_eff_nt = enzo::min(inner_nt, mg_work_nt);
-  if (Rank == 3 && mg_eff_nt > 1 && Size[0] >= 16384) {
+  if (Rank == 3 && mg_eff_nt > 1 && Size[0] >= 32768) {
     const Real coef3 = Real(1.0) / Real(6.0);
-    const int par_thresh = 16384;
+    const int par_thresh = 32768;
     // Pre-zero all defect boundaries once (interior is overwritten each defect call).
     for (int dep = 0; dep < bottom; dep++) {
       zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
@@ -3186,7 +3186,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     total_fine_cells += static_cast<std::size_t>(Size[b][0]);
   }
   const int work_threads =
-      static_cast<int>(total_fine_cells / static_cast<std::size_t>(16384));
+      static_cast<int>(total_fine_cells / static_cast<std::size_t>(65536));
   const int batch_t = enzo::max(1, enzo::min(max_t, work_threads));
 
   struct BatchAccum {

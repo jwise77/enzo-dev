@@ -422,7 +422,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     } else {
       enzo_omp::ParallelExceptionGuard rt_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (rt_exc.run([&]() {
@@ -450,7 +450,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard comp_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (comp_exc.run([&]() {
@@ -471,7 +471,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard h2s_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (h2s_exc.run([&]() {
@@ -494,7 +494,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard h2ii_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (h2ii_exc.run([&]() {
@@ -615,7 +615,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (RadiativeTransferAdaptiveTimestep) {
       enzo_omp::ParallelExceptionGuard del_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++)
         del_exc.run([&]() { return AllLocalGrids[gi]->DeletePhotonPackages(); });
@@ -625,7 +625,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     } else {
       enzo_omp::ParallelExceptionGuard move_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++)
         move_exc.run([&]() { return AllLocalGrids[gi]->MoveFinishedPhotonsBack(); });
@@ -675,7 +675,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     } else {
       enzo_omp::ParallelExceptionGuard fin_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_nottop > 1) schedule(guided)
+#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_nottop; gi++)
         if (AllLocalGridsNotTop[gi]->RadiationPresent() == TRUE)
@@ -724,7 +724,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       } else {
         enzo_omp::ParallelExceptionGuard h2_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_nottop > 1) schedule(guided)
+#pragma omp parallel for if (n_nottop > 1) schedule(dynamic, 1)
 #endif
         for (int gi = 0; gi < n_nottop; gi++)
           h2_exc.run([&]() { return AllLocalGridsNotTop[gi]->AddH2Dissociation(NumberOfSources); });
@@ -830,7 +830,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard fin_comp_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (fin_comp_exc.run([&]() {
@@ -850,7 +850,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       rt_status = SUCCESS;
       enzo_omp::ParallelExceptionGuard fin_h2s_exc;
 #ifdef _OPENMP
-#pragma omp parallel for if (n_all_loc > 1) schedule(guided)
+#pragma omp parallel for if (n_all_loc > 1) schedule(dynamic, 1)
 #endif
       for (int gi = 0; gi < n_all_loc; gi++) {
         if (fin_h2s_exc.run([&]() {
