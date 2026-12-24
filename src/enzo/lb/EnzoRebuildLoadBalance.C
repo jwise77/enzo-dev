@@ -670,7 +670,28 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #endif
 
     const int eff_cm = EffectiveLoadBalanceCostModel(cfg);
-    const LevelCostKalman &kalman = GetLevelCostKalman(fine_level);
+    const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);
+    if (eff_cm == 1 && kalman_ptr->update_count() == 0) {
+      // Warm-start uncalibrated levels from the closest already-calibrated level so call #1
+      // uses measured hardware speed instead of freezing onto parent ranks (imb 2.0-3.8x).
+      for (int dist = 1; dist < MAX_DEPTH_OF_HIERARCHY; ++dist) {
+        if (fine_level - dist >= 0) {
+          const LevelCostKalman &cand = GetLevelCostKalman(fine_level - dist);
+          if (cand.update_count() > 0) {
+            kalman_ptr = &cand;
+            break;
+          }
+        }
+        if (fine_level + dist < MAX_DEPTH_OF_HIERARCHY) {
+          const LevelCostKalman &cand = GetLevelCostKalman(fine_level + dist);
+          if (cand.update_count() > 0) {
+            kalman_ptr = &cand;
+            break;
+          }
+        }
+      }
+    }
+    const LevelCostKalman &kalman = *kalman_ptr;
     const double per_part_bytes = static_cast<double>(PerParticleStoreBytes());
 
     std::vector<double> sg_work(static_cast<std::size_t>(n_sub), 0.0);
@@ -1241,7 +1262,28 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
     }
 
-    const LevelCostKalman &kalman = GetLevelCostKalman(fine_level);
+    const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);
+    if (eff_cm == 1 && kalman_ptr->update_count() == 0) {
+      // Warm-start uncalibrated levels from the closest already-calibrated level so call #1
+      // uses measured hardware speed instead of freezing onto parent ranks (imb 2.0-3.8x).
+      for (int dist = 1; dist < MAX_DEPTH_OF_HIERARCHY; ++dist) {
+        if (fine_level - dist >= 0) {
+          const LevelCostKalman &cand = GetLevelCostKalman(fine_level - dist);
+          if (cand.update_count() > 0) {
+            kalman_ptr = &cand;
+            break;
+          }
+        }
+        if (fine_level + dist < MAX_DEPTH_OF_HIERARCHY) {
+          const LevelCostKalman &cand = GetLevelCostKalman(fine_level + dist);
+          if (cand.update_count() > 0) {
+            kalman_ptr = &cand;
+            break;
+          }
+        }
+      }
+    }
+    const LevelCostKalman &kalman = *kalman_ptr;
     const double per_part_bytes = static_cast<double>(PerParticleStoreBytes());
     std::vector<GridBalanceItem> items(static_cast<std::size_t>(num_subgrids));
 
@@ -1366,13 +1408,17 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                                      ? enzo::topo::MakeAnalyticalTierCommModel()
                                                      : enzo::topo::GlobalTierCommModel();
 
+    // Synchronous AMR executes global MPI barriers (EL_StarIF, EL_Dt, PDF_Pot) at every level,
+    // so cross-level straggler debt cannot cancel between levels and instead creates double
+    // straggler barriers and churn on fine levels. Pass nullptr on synchronous CPU/AMR rebuilds.
+    const double *debt_ptr = nullptr;
     AssignmentTelemetry telemetry{};
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
     const double t_solve0 = (cfg.verbosity >= 1) ? ReturnWallTime() : 0.0;
     ComputeTopologyAwareAssignment(
         items.data(), num_subgrids, sib_edges.data(), static_cast<int>(sib_edges.size()),
         sib_msg_phases, topo, comm_model, base_rank_mem.data(), base_node_mem.data(),
-        straggler_debt.data(), expected_subcycles, cfg, solved_proc.data(), &telemetry);
+        debt_ptr, expected_subcycles, cfg, solved_proc.data(), &telemetry);
     const double solve_ms = (cfg.verbosity >= 1) ? (ReturnWallTime() - t_solve0) * 1.0e3 : 0.0;
 
     // Record subcycle-weighted compute+comm load excess on `fine_level` into StragglerDebtTracker.

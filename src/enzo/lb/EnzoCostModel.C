@@ -29,7 +29,9 @@ namespace enzo::lb {
 namespace {
 
 inline constexpr int kMaxTrackedLevels = MAX_DEPTH_OF_HIERARCHY;
-inline constexpr double kRefCellSecCpu = 1.0e-7;
+// Realistic CPU per-cell baseline (~2 us/cell on modern CPUs with multi-species/gravity/cooling)
+// so cold-start LevelCostKalman calls never underestimate compute by 20-40x vs TierCommModel.
+inline constexpr double kRefCellSecCpu = 2.0e-6;
 inline constexpr double kRefCellSecGpu = 1.0e-8;
 
 inline double launch_equiv_cells(bool gpu_active) noexcept {

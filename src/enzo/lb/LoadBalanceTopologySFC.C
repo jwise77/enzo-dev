@@ -391,7 +391,15 @@ struct IncrementalPartitionState {
     }
   };
 
-  // Sparse peer active-edge & involutive parent-phase counters (< 2 MB even at P = 16,384 ranks).
+  // Sparse peer active-edge & involutive parent-phase counters (< 2 MB even at P = 16,384 ranks),
+  // backed by flat P x P tables when P <= kFlatPeerLimit (zero hash overhead on single/few nodes).
+  static constexpr int kFlatPeerLimit = 256;
+  bool use_flat_peers = false;
+  int flat_stride = 0;
+  std::vector<int> flat_sib_counts;
+  std::vector<int> flat_mig_counts;
+  std::vector<int> flat_par_max_phase;
+  std::vector<PeerPhaseHist> flat_par_hists;
   std::vector<std::unordered_map<int, int>> sib_peer_counts;
   std::vector<std::unordered_map<int, PeerPhaseHist>> par_peer_hists;
   std::vector<std::unordered_map<int, int>> mig_peer_counts;
@@ -481,18 +489,27 @@ struct IncrementalPartitionState {
     if (p == q || p < 0 || q < 0) {
       return;
     }
-    auto &mp = sib_peer_counts[static_cast<std::size_t>(p)];
-    auto it = mp.find(q);
-    const int old_cnt = (it != mp.end()) ? it->second : 0;
-    const int new_cnt = std::max(0, old_cnt + delta_edges);
-    if (new_cnt == 0) {
-      if (it != mp.end()) {
-        mp.erase(it);
-      }
-    } else if (it != mp.end()) {
-      it->second = new_cnt;
+    int old_cnt = 0;
+    int new_cnt = 0;
+    if (use_flat_peers) {
+      int &slot = flat_sib_counts[static_cast<std::size_t>(p * flat_stride + q)];
+      old_cnt = slot;
+      new_cnt = std::max(0, old_cnt + delta_edges);
+      slot = new_cnt;
     } else {
-      mp.emplace(q, new_cnt);
+      auto &mp = sib_peer_counts[static_cast<std::size_t>(p)];
+      auto it = mp.find(q);
+      old_cnt = (it != mp.end()) ? it->second : 0;
+      new_cnt = std::max(0, old_cnt + delta_edges);
+      if (new_cnt == 0) {
+        if (it != mp.end()) {
+          mp.erase(it);
+        }
+      } else if (it != mp.end()) {
+        it->second = new_cnt;
+      } else {
+        mp.emplace(q, new_cnt);
+      }
     }
     if ((old_cnt > 0) != (new_cnt > 0)) {
       const double lat = static_cast<double>(sib_msg_phases) * comm->alpha(tier(p, q));
@@ -508,21 +525,32 @@ struct IncrementalPartitionState {
       return;
     }
     const std::size_t pi = static_cast<std::size_t>(p);
-    auto &mp = par_peer_hists[pi];
-    auto it = mp.find(par_p);
-    const int old_ph = (it != mp.end()) ? it->second.max_phases() : 0;
+    int old_ph = 0;
     int new_ph = 0;
-    if (it == mp.end()) {
-      if (delta <= 0) {
+    if (use_flat_peers) {
+      const std::size_t idx = static_cast<std::size_t>(p * flat_stride + par_p);
+      old_ph = flat_par_max_phase[idx];
+      if (old_ph == 0 && delta <= 0) {
         return;
       }
-      PeerPhaseHist h;
-      new_ph = h.update(phases, delta);
-      mp.emplace(par_p, std::move(h));
+      new_ph = flat_par_hists[idx].update(phases, delta);
+      flat_par_max_phase[idx] = new_ph;
     } else {
-      new_ph = it->second.update(phases, delta);
-      if (it->second.bins.empty()) {
-        mp.erase(it);
+      auto &mp = par_peer_hists[pi];
+      auto it = mp.find(par_p);
+      old_ph = (it != mp.end()) ? it->second.max_phases() : 0;
+      if (it == mp.end()) {
+        if (delta <= 0) {
+          return;
+        }
+        PeerPhaseHist h;
+        new_ph = h.update(phases, delta);
+        mp.emplace(par_p, std::move(h));
+      } else {
+        new_ph = it->second.update(phases, delta);
+        if (it->second.bins.empty()) {
+          mp.erase(it);
+        }
       }
     }
     if (new_ph != old_ph) {
@@ -537,13 +565,22 @@ struct IncrementalPartitionState {
       return;
     }
     const std::size_t pi = static_cast<std::size_t>(p);
-    auto &mp = mig_peer_counts[pi];
-    const int old_cnt = mp[old_p];
-    const int new_cnt = std::max(0, old_cnt + delta);
-    if (new_cnt == 0) {
-      mp.erase(old_p);
+    int old_cnt = 0;
+    int new_cnt = 0;
+    if (use_flat_peers) {
+      int &slot = flat_mig_counts[static_cast<std::size_t>(p * flat_stride + old_p)];
+      old_cnt = slot;
+      new_cnt = std::max(0, old_cnt + delta);
+      slot = new_cnt;
     } else {
-      mp[old_p] = new_cnt;
+      auto &mp = mig_peer_counts[pi];
+      old_cnt = mp[old_p];
+      new_cnt = std::max(0, old_cnt + delta);
+      if (new_cnt == 0) {
+        mp.erase(old_p);
+      } else {
+        mp[old_p] = new_cnt;
+      }
     }
     if ((old_cnt > 0) != (new_cnt > 0)) {
       const double lat = comm->alpha(tier(p, old_p));
@@ -644,9 +681,26 @@ struct IncrementalPartitionState {
       }
     }
 
-    sib_peer_counts.assign(static_cast<std::size_t>(P), {});
-    par_peer_hists.assign(static_cast<std::size_t>(P), {});
-    mig_peer_counts.assign(static_cast<std::size_t>(P), {});
+    use_flat_peers = (P <= kFlatPeerLimit);
+    flat_stride = P;
+    if (use_flat_peers) {
+      const std::size_t pp = static_cast<std::size_t>(P) * static_cast<std::size_t>(P);
+      flat_sib_counts.assign(pp, 0);
+      flat_mig_counts.assign(pp, 0);
+      flat_par_max_phase.assign(pp, 0);
+      flat_par_hists.assign(pp, PeerPhaseHist{});
+      sib_peer_counts.clear();
+      par_peer_hists.clear();
+      mig_peer_counts.clear();
+    } else {
+      flat_sib_counts.clear();
+      flat_mig_counts.clear();
+      flat_par_max_phase.clear();
+      flat_par_hists.clear();
+      sib_peer_counts.assign(static_cast<std::size_t>(P), {});
+      par_peer_hists.assign(static_cast<std::size_t>(P), {});
+      mig_peer_counts.assign(static_cast<std::size_t>(P), {});
+    }
     total_steady_comm_sec = 0.0;
 
     for (int g = 0; g < n_grids; ++g) {
@@ -951,17 +1005,32 @@ void populate_telemetry(const IncrementalPartitionState &st, int active_M, bool 
       (tel.mean_active_load_sec > 0.0) ? (max_load / tel.mean_active_load_sec) : 1.0;
 
   for (int p = 0; p < P; ++p) {
-    for (const auto &kv : st.sib_peer_counts[static_cast<std::size_t>(p)]) {
-      if (kv.second > 0) {
-        const int d = st.tier(p, kv.first);
-        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += st.sib_msg_phases;
+    if (st.use_flat_peers) {
+      const std::size_t row = static_cast<std::size_t>(p * st.flat_stride);
+      for (int q = 0; q < P; ++q) {
+        if (st.flat_sib_counts[row + static_cast<std::size_t>(q)] > 0) {
+          const int d = st.tier(p, q);
+          tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += st.sib_msg_phases;
+        }
+        const int mph = st.flat_par_max_phase[row + static_cast<std::size_t>(q)];
+        if (mph > 0) {
+          const int d = st.tier(p, q);
+          tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += mph;
+        }
       }
-    }
-    for (const auto &kv : st.par_peer_hists[static_cast<std::size_t>(p)]) {
-      const int mph = kv.second.max_phases();
-      if (mph > 0) {
-        const int d = st.tier(p, kv.first);
-        tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += mph;
+    } else {
+      for (const auto &kv : st.sib_peer_counts[static_cast<std::size_t>(p)]) {
+        if (kv.second > 0) {
+          const int d = st.tier(p, kv.first);
+          tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += st.sib_msg_phases;
+        }
+      }
+      for (const auto &kv : st.par_peer_hists[static_cast<std::size_t>(p)]) {
+        const int mph = kv.second.max_phases();
+        if (mph > 0) {
+          const int d = st.tier(p, kv.first);
+          tel.tier_coalesced_msgs[static_cast<std::size_t>(d)] += mph;
+        }
       }
     }
   }
@@ -1755,8 +1824,8 @@ void ComputeTopologyAwareAssignment(
   std::vector<int> cands;
   cands.reserve(64);
 
-  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 3 sweeps).
-  for (int sweep = 0; sweep < 3; ++sweep) {
+  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 6 sweeps).
+  for (int sweep = 0; sweep < 6; ++sweep) {
     bool improved_sweep = false;
     int p_hi = 0;
     double cur_crit = state.max_critical_path(&p_hi);
