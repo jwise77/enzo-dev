@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <cstring>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -54,8 +55,12 @@ int grid::AddFields(int TypesToAdd[], int NumberOfFields) {
                TypesToAdd[i] == MetalSNIaDensity || TypesToAdd[i] == MetalSNIIDensity)
                   ? tiny_number
                   : 0.0;
-      for (j = 0; j < size; j++)
-        BaryonField[n][j] = value;
+      if (value == Real(0.0)) {
+        std::memset(BaryonField[n], 0, static_cast<std::size_t>(size) * sizeof(Real));
+      } else {
+        for (j = 0; j < size; j++)
+          BaryonField[n][j] = value;
+      }
     }  // ENDIF this processor
 
   }  // ENDFOR i

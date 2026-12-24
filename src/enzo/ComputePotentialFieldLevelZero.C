@@ -78,6 +78,8 @@ int PrepareIsolatedGreensFunction(region *GreensFunction, int proc, int DomainDi
 
 int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList SiblingList[],
                                       HierarchyEntry *Grids[], int NumberOfGrids);
+bool EnzoComputePotentialLevelZeroGpuFFT(TopGridData *MetaData, HierarchyEntry *Grids[],
+                                         int NumberOfGrids, Real coef);
 
 int ComputePotentialFieldLevelZero(TopGridData *MetaData, SiblingGridList SiblingList[],
                                    HierarchyEntry *Grids[], int NumberOfGrids) {
@@ -123,6 +125,23 @@ int ComputePotentialFieldLevelZeroPer(TopGridData *MetaData, SiblingGridList Sib
     if (CosmologyComputeExpansionFactor(MidTime, &a, &dadt) == FAIL) {
       ENZO_FAIL("Error in CosmologyComputeExpansionFactor.");
     }
+
+  /* Device-resident periodic 3D cuFFT fast path on single-rank GPU:
+     keeps GravitatingMassField and PotentialField (including periodic ghost zones)
+     100% resident on GPU with 0 B D2H/H2D and skips CPU FFT + sibling ghost copy. */
+  if (MetaData->GravityBoundary == TopGridPeriodic && NumberOfProcessors == 1 &&
+      MetaData->TopGridRank == 3) {
+    const Real gpu_coef = static_cast<Real>(GravitationalConstant / a);
+    if (EnzoComputePotentialLevelZeroGpuFFT(MetaData, Grids, NumberOfGrids, gpu_coef)) {
+      delete[] InitialRegion;
+      if (CopyGravPotential) {
+        for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+          Grids[grid1]->GridData->CopyPotentialToBaryonField();
+        }
+      }
+      return SUCCESS;
+    }
+  }
 
   /* If we are doing an isolated case then we do not have to tranpose the field
      back because the Greens function is computed in real space and then transformed,

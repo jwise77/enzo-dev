@@ -15,8 +15,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -275,9 +277,21 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
         "Exceeds MAX_NUMBER_OF_BARYON_FIELDS.  "
         "Please increase and re-compile.");
 
+  std::vector<grid *> all_grids;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->AddFields(TypesToAdd, FieldsToAdd);
+      all_grids.push_back(Temp->GridData);
+
+  if (FieldsToAdd > 0 && !all_grids.empty()) {
+    const int ngrids = static_cast<int>(all_grids.size());
+    [[maybe_unused]] const int max_t = enzo_omp::max_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (max_t > 1 && ngrids >= 8) schedule(dynamic, 8)
+#endif
+    for (int gi = 0; gi < ngrids; ++gi) {
+      all_grids[static_cast<std::size_t>(gi)]->AddFields(TypesToAdd, FieldsToAdd);
+    }
+  }
 
   // Add external boundaries
   for (i = 0; i < FieldsToAdd; i++) {
@@ -363,9 +377,19 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   if (!enzo::rt::NeedsH2IIRadiationField())
     ObsoleteFields[NumberOfObsoleteFields++] = kdissH2II;
 
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
+  if (NumberOfObsoleteFields > 0 && !all_grids.empty()) {
+    // Run index 0 serially so DeleteObsoleteFields updates global DataLabel/DataUnits once.
+    all_grids[0]->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
+    const int ngrids = static_cast<int>(all_grids.size());
+    [[maybe_unused]] const int max_t = enzo_omp::max_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (max_t > 1 && ngrids >= 16) schedule(dynamic, 8)
+#endif
+    for (int gi = 1; gi < ngrids; ++gi) {
+      all_grids[static_cast<std::size_t>(gi)]->DeleteObsoleteFields(ObsoleteFields,
+                                                                    NumberOfObsoleteFields);
+    }
+  }
 
   Exterior.DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 
