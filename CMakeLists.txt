@@ -86,6 +86,14 @@ if (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang"
     OR CMAKE_C_COMPILER_ID STREQUAL "IntelLLVM")
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall")
 endif()
+# Disable unused C math errno side-effects on GNU/Clang (strict IEEE-754 semantics preserved;
+# allows hardware scalar/vector vsqrt instructions without branchy libm errno fallbacks).
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" OR CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-math-errno")
+endif()
+if (CMAKE_C_COMPILER_ID STREQUAL "GNU" OR CMAKE_C_COMPILER_ID STREQUAL "Clang")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fno-math-errno")
+endif()
 # Intel oneAPI icx/icpx defaults to -fp-model=fast under -O3, which breaks IEEE-754
 # NaN-safe floor comparisons (!(val >= floor)) and allows unsafe FP reassociation in
 # FP32 hypersonic flows. Match GCC/Clang/NVIDIA/AMD default IEEE-754 precision.
