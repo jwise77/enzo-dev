@@ -45,6 +45,43 @@
 
 int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits,
                       Real *TimeUnits, Real *VelocityUnits, FLOAT Time) {
+  struct CosmoUnitsCacheEntry {
+    bool valid = false;
+    FLOAT time = FLOAT(0);
+    Real omega_m = Real(0);
+    Real omega_l = Real(0);
+    Real omega_r = Real(0);
+    FLOAT init_z = FLOAT(0);
+    Real h0 = Real(0);
+    FLOAT init_t = FLOAT(0);
+    Real box = Real(0);
+    Real density = Real(0);
+    Real length = Real(0);
+    Real temperature = Real(0);
+    Real time_u = Real(0);
+    Real velocity = Real(0);
+  };
+  constexpr int kCacheSize = 4;
+  thread_local CosmoUnitsCacheEntry cache[kCacheSize];
+  thread_local int next_slot = 0;
+
+  if (InitialTimeInCodeUnits != 0) {
+    for (int i = 0; i < kCacheSize; ++i) {
+      const CosmoUnitsCacheEntry &e = cache[i];
+      if (e.valid && e.time == Time && e.omega_m == OmegaMatterNow && e.omega_l == OmegaLambdaNow &&
+          e.omega_r == OmegaRadiationNow && e.init_z == InitialRedshift &&
+          e.h0 == HubbleConstantNow && e.init_t == InitialTimeInCodeUnits &&
+          e.box == ComovingBoxSize) {
+        *DensityUnits = e.density;
+        *LengthUnits = e.length;
+        *TemperatureUnits = e.temperature;
+        *TimeUnits = e.time_u;
+        *VelocityUnits = e.velocity;
+        return SUCCESS;
+      }
+    }
+  }
+
   /* From the time, compute the current redshift. */
 
   FLOAT a, dadt;
@@ -70,6 +107,23 @@ int CosmologyGetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUn
                enzo::pow(1 + InitialRedshift, FLOAT(1.5));
 
   *VelocityUnits = 1.22475e7 * ComovingBoxSize * sqrt(OmegaMatterNow) * sqrt(1 + InitialRedshift);
+
+  CosmoUnitsCacheEntry &dst = cache[next_slot];
+  next_slot = (next_slot + 1) & (kCacheSize - 1);
+  dst.valid = true;
+  dst.time = Time;
+  dst.omega_m = OmegaMatterNow;
+  dst.omega_l = OmegaLambdaNow;
+  dst.omega_r = OmegaRadiationNow;
+  dst.init_z = InitialRedshift;
+  dst.h0 = HubbleConstantNow;
+  dst.init_t = InitialTimeInCodeUnits;
+  dst.box = ComovingBoxSize;
+  dst.density = *DensityUnits;
+  dst.length = *LengthUnits;
+  dst.temperature = *TemperatureUnits;
+  dst.time_u = *TimeUnits;
+  dst.velocity = *VelocityUnits;
 
   return SUCCESS;
 }

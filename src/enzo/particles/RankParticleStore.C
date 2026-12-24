@@ -1828,7 +1828,7 @@ void RankParticleStore::consume_grid_deletion_deltas(const grid *g, int &del_sta
                                                      int &del_other_out) noexcept {
   del_star_out = 0;
   del_other_out = 0;
-  if (g == nullptr) {
+  if (g == nullptr || grid_deletion_deltas_.empty()) {
     return;
   }
   auto it = grid_deletion_deltas_.find(g);
