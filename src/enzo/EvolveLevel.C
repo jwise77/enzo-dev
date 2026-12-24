@@ -336,11 +336,41 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
     static bool s_pressure_evict_active = false;
     std::size_t free_bytes = 0, total_bytes = 0;
     bool vram_ok = enzo::device_pool::query_vram_info(&free_bytes, &total_bytes);
+    long long eff_low_water_mb = env_low_water_mb;
+    if (eff_low_water_mb < 0 && vram_ok && total_bytes > 0) {
+      // Scale eviction watermark to the actual VRAM demand of finer levels (>= target_level + 2)
+      // plus bounded workspace and physical HBM headroom, capped by the default 20% watermark.
+      std::size_t finer_baryon_bytes = 0;
+      for (int fl = target_level + 2; fl < MAX_DEPTH_OF_HIERARCHY; ++fl) {
+        for (LevelHierarchyEntry *ft = LevelArray[fl]; ft != NULL; ft = ft->NextGridThisLevel) {
+          grid *fg = ft->GridData;
+          if (fg != NULL && fg->ReturnProcessorNumber() == MyProcessorNumber) {
+            const std::size_t d_b =
+                fg->GetDeviceState().device_bytes(enzo::target::FieldGroupIndex::kBaryons);
+            if (d_b > 0) {
+              finer_baryon_bytes += d_b;
+            } else {
+              const int nf = fg->ReturnNumberOfBaryonFields();
+              const std::size_t st = static_cast<std::size_t>(fg->GetBaryonFieldStride());
+              if (nf > 0 && st > 0) {
+                finer_baryon_bytes += static_cast<std::size_t>(nf) * st * sizeof(Real);
+              }
+            }
+          }
+        }
+      }
+      constexpr std::size_t kMiB = 1024ull * 1024ull;
+      const std::size_t default_low =
+          enzo::device_pool::compute_evict_low_water_bytes(total_bytes, -1);
+      const std::size_t demand_low =
+          enzo::max<std::size_t>(3072ull * kMiB, 2u * finer_baryon_bytes + 2560ull * kMiB);
+      eff_low_water_mb = static_cast<long long>(enzo::min(default_low, demand_low) / kMiB);
+    }
     bool probe_state = s_pressure_evict_active;
     if (vram_ok &&
         enzo::device_pool::should_pressure_evict_old_fields(
             evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
-            env_low_water_mb, &probe_state) &&
+            eff_low_water_mb, &probe_state) &&
         enzo::device_pool::stats().dev_cached_bytes >= (64ull * 1024ull * 1024ull)) {
       // Reclaim idle cached device slabs before deciding to D2H-evict live parent fields.
       enzo::device_pool::trim_device_free_caches();
@@ -348,7 +378,7 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
     }
     if (!enzo::device_pool::should_pressure_evict_old_fields(
             evict_mode, free_bytes, total_bytes, resident_bytes, min_level_bytes, vram_ok,
-            env_low_water_mb, &s_pressure_evict_active)) {
+            eff_low_water_mb, &s_pressure_evict_active)) {
       return;
     }
   }
