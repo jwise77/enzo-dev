@@ -75,6 +75,8 @@ struct LocatorGridPOD {
   int start_index[3];
   int end_index[3];
   int active_dims[3];
+  int child_bin_dims[3];
+  int child_bin_off;  // -1 if direct linear child scan; >= 0 offset into child_bin_offsets
   int level;
   int global_grid_id;
   int proc;

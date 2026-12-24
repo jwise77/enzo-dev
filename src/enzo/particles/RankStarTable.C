@@ -92,6 +92,11 @@ int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
   if (g == nullptr) {
     return -1;
   }
+  const int sidx = g->GetParticleStoreLocalGridIdx();
+  if (sidx >= 0 && sidx < static_cast<int>(local_grids_.size()) &&
+      local_grids_[static_cast<std::size_t>(sidx)] == g) {
+    return sidx;
+  }
   const auto it = grid_to_local_idx_.find(g);
   return (it != grid_to_local_idx_.end()) ? it->second : -1;
 }
@@ -100,30 +105,19 @@ void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
   if (RankParticleStore::instance().is_initialized()) {
     const auto &store_grids = RankParticleStore::instance().local_grids();
     const std::size_t n_store = store_grids.size();
-    bool same =
-        (n_store == local_grids_.size()) && (grid_to_local_idx_.size() == n_store || n_store == 0);
+    const bool same =
+        (n_store == local_grids_.size()) &&
+        (n_store == 0 ||
+         std::memcmp(local_grids_.data(), store_grids.data(), n_store * sizeof(grid *)) == 0);
     if (same) {
-      for (std::size_t i = 0; i < n_store; ++i) {
-        if (store_grids[i] != local_grids_[i]) {
-          same = false;
-          break;
-        }
-      }
-    }
-    if (same) {
+      num_local_grids_ = static_cast<int>(local_grids_.size());
       return;
     }
-    local_grids_.clear();
+    // Keep 1:1 index alignment with RankParticleStore::local_grids_ so find_local_grid_index
+    // resolves in O(1) via grid::GetParticleStoreLocalGridIdx() without rebuilding an O(Ngrids)
+    // std::unordered_map on every RebuildHierarchy particle commit.
+    local_grids_ = store_grids;
     grid_to_local_idx_.clear();
-    local_grids_.reserve(n_store);
-    grid_to_local_idx_.reserve(n_store);
-    for (grid *g : store_grids) {
-      if (g != nullptr) {
-        const int idx = static_cast<int>(local_grids_.size());
-        local_grids_.push_back(g);
-        grid_to_local_idx_[g] = idx;
-      }
-    }
   } else if (LevelArray != nullptr) {
     local_grids_.clear();
     grid_to_local_idx_.clear();
