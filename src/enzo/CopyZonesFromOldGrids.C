@@ -87,7 +87,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
                                                     MetaData->RightFaceBoundaryCondition);
     }
 
-    if (use_gpu) {
+    if (use_gpu || NumberOfProcessors > 1) {
       std::vector<grid::LocalCopyPair> local_pairs;
       std::vector<grid::LocalCopyPair> remote_pairs;
       bool all_gpu_xrank_ok = true;
@@ -96,23 +96,21 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         for (i = 0; i < sib_lists[og].NumberOfSiblings; i++) {
           grid *dst = sib_lists[og].GridList[i];
           const int dst_proc = dst->ReturnProcessorNumber();
+          if (dst->GetGridRank() != 3 || old_grids[og]->GetGridRank() != 3 ||
+              dst->ReturnNumberOfBaryonFields() != old_grids[og]->ReturnNumberOfBaryonFields()) {
+            all_gpu_xrank_ok = false;
+          }
           if (src_proc == dst_proc) {
             if (src_proc == MyProcessorNumber) {
               local_pairs.push_back({old_grids[og], dst});
             }
-          } else {
-            if (dst->GetGridRank() != 3 || old_grids[og]->GetGridRank() != 3 ||
-                dst->ReturnNumberOfBaryonFields() != old_grids[og]->ReturnNumberOfBaryonFields()) {
-              all_gpu_xrank_ok = false;
-            }
-            if (src_proc == MyProcessorNumber || dst_proc == MyProcessorNumber) {
-              remote_pairs.push_back({old_grids[og], dst});
-            }
+          } else if (src_proc == MyProcessorNumber || dst_proc == MyProcessorNumber) {
+            remote_pairs.push_back({old_grids[og], dst});
           }
         }
       }
 #ifdef USE_MPI
-      if (NumberOfProcessors > 1) {
+      if (use_gpu && NumberOfProcessors > 1) {
         int loc_ok = all_gpu_xrank_ok ? 1 : 0;
         int glob_ok = loc_ok;
         MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -126,9 +124,19 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
             static_cast<int>(remote_pairs.size()));
         for (int og = 0; og < NumberOfGrids; og++) {
           delete[] sib_lists[og].GridList;
-          if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
-            old_grids[og]->DeleteAllFields();
         }
+        enzo_omp::ParallelExceptionGuard del_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids > 1 && !use_gpu) schedule(dynamic, 1)
+#endif
+        for (int og = 0; og < NumberOfGrids; og++) {
+          del_exc.run([&]() -> int {
+            if (old_grids[og]->ReturnProcessorNumber() == MyProcessorNumber)
+              old_grids[og]->DeleteAllFields();
+            return SUCCESS;
+          });
+        }
+        del_exc.check_or_rethrow();
       }
     }
 

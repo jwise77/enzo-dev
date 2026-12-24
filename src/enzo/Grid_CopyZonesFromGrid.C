@@ -26,10 +26,12 @@
 
 #include <stdio.h>
 #include <math.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -39,6 +41,7 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoExec.h"
 #include "EnzoGravXrank.h"
+#include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
@@ -223,11 +226,6 @@ struct CopyZoneBoxDesc {
 int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs, int local_count,
                                                 [[maybe_unused]] const LocalCopyPair *remote_pairs,
                                                 [[maybe_unused]] int remote_count) {
-  if (!enzo::target::gpu_active()) {
-    return CopyZonesFromOldGridsBatchDevice(local_pairs, local_count);
-  }
-
-#ifdef USE_MPI
   auto compute_cz_geom = [](const grid *src, const grid *dst, int Start[MAX_DIMENSION],
                             int StartOther[MAX_DIMENSION], int Dim[MAX_DIMENSION]) -> bool {
     if (src == NULL || dst == NULL || dst->NumberOfBaryonFields <= 0 || dst->GridRank != 3 ||
@@ -263,6 +261,378 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     }
     return true;
   };
+
+  if (!enzo::target::gpu_active()) {
+    auto run_local_host_copies = [&]() {
+      if (local_count <= 0 || local_pairs == NULL)
+        return;
+      std::unordered_map<grid *, std::vector<grid *>> local_by_dest;
+      local_by_dest.reserve(static_cast<std::size_t>(local_count) * 2);
+      std::vector<grid *> dest_list;
+      dest_list.reserve(static_cast<std::size_t>(local_count));
+      for (int p = 0; p < local_count; ++p) {
+        grid *src = local_pairs[p].src;
+        grid *dst = local_pairs[p].dst;
+        if (src == NULL || dst == NULL)
+          continue;
+        auto &srcs = local_by_dest[dst];
+        if (srcs.empty())
+          dest_list.push_back(dst);
+        srcs.push_back(src);
+      }
+      struct HostCopyTask {
+        grid *dst;
+        const std::vector<grid *> *srcs;
+        int f_start;
+        int f_end;
+        std::int64_t work;
+      };
+      const int copy_max_t = enzo_omp::max_threads();
+      const bool allow_field_split =
+          (copy_max_t > 1 && static_cast<int>(dest_list.size()) < 2 * copy_max_t);
+      std::vector<HostCopyTask> tasks;
+      tasks.reserve(dest_list.size() * (allow_field_split ? 4 : 1));
+      for (grid *dst : dest_list) {
+        const auto &srcs = local_by_dest[dst];
+        const int nbf = dst->NumberOfBaryonFields;
+        const int gsz = dst->GetGridSize();
+        if (nbf <= 0)
+          continue;
+        if (allow_field_split && gsz >= 16384 && nbf > 2) {
+          const int chunk = (gsz >= 65536) ? 2 : 5;
+          for (int fs = 0; fs < nbf; fs += chunk) {
+            const int fe = enzo::min(fs + chunk, nbf);
+            tasks.push_back({dst, &srcs, fs, fe,
+                             static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(fe - fs)});
+          }
+        } else {
+          tasks.push_back({dst, &srcs, 0, nbf,
+                           static_cast<std::int64_t>(gsz) * static_cast<std::int64_t>(nbf)});
+        }
+      }
+      const int ntasks = static_cast<int>(tasks.size());
+      if (ntasks > 1) {
+        std::sort(tasks.begin(), tasks.end(),
+                  [](const HostCopyTask &a, const HostCopyTask &b) { return a.work > b.work; });
+      }
+      const HostCopyTask *tasks_ptr = tasks.data();
+      enzo_omp::ParallelExceptionGuard copy_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (ntasks > 1) schedule(dynamic, 1)
+#endif
+      for (int ti = 0; ti < ntasks; ++ti) {
+        copy_exc.run([&]() -> int {
+          grid *dst = tasks_ptr[ti].dst;
+          const auto &srcs = *(tasks_ptr[ti].srcs);
+          const int fs = tasks_ptr[ti].f_start;
+          const int fe = tasks_ptr[ti].f_end;
+          FLOAT LocalZero[MAX_DIMENSION] = {0, 0, 0};
+          for (grid *src : srcs) {
+            if (dst->CopyZonesFromGridFields(src, LocalZero, fs, fe) == FAIL) {
+              return FAIL;
+            }
+          }
+          return SUCCESS;
+        });
+      }
+      if (copy_exc.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in CopyZonesFromGridFields (host batch).\n");
+      }
+    };
+
+#ifdef USE_MPI
+    if (remote_count <= 0 || remote_pairs == NULL || NumberOfProcessors <= 1) {
+      run_local_host_copies();
+      return SUCCESS;
+    }
+
+    std::vector<int> send_peer_idx(static_cast<std::size_t>(NumberOfProcessors), -1);
+    std::vector<int> recv_peer_idx(static_cast<std::size_t>(NumberOfProcessors), -1);
+    std::vector<int> send_peers;
+    std::vector<int> recv_peers;
+    std::vector<std::vector<RawXrankCopy>> send_buckets;
+    std::vector<std::vector<RawXrankCopy>> recv_buckets;
+
+    for (int p = 0; p < remote_count; ++p) {
+      grid *src = remote_pairs[p].src;
+      grid *dst = remote_pairs[p].dst;
+      if (src == NULL || dst == NULL)
+        continue;
+      const int sp = src->ProcessorNumber;
+      const int dp = dst->ProcessorNumber;
+      if (sp == dp || (sp != MyProcessorNumber && dp != MyProcessorNumber))
+        continue;
+      int Start[MAX_DIMENSION], StartOther[MAX_DIMENSION], Dim[MAX_DIMENSION];
+      if (!compute_cz_geom(src, dst, Start, StartOther, Dim))
+        continue;
+      const int nbf = dst->NumberOfBaryonFields;
+      const std::size_t box = static_cast<std::size_t>(Dim[0]) * static_cast<std::size_t>(Dim[1]) *
+                              static_cast<std::size_t>(Dim[2]);
+      const std::size_t elems = box * static_cast<std::size_t>(nbf);
+      if (elems == 0)
+        continue;
+      RawXrankCopy rc{src,      dst,      StartOther[0], StartOther[1], StartOther[2], Start[0],
+                      Start[1], Start[2], Dim[0],        Dim[1],        Dim[2],        nbf,
+                      elems,    0};
+      if (sp == MyProcessorNumber) {
+        int &idx = send_peer_idx[static_cast<std::size_t>(dp)];
+        if (idx < 0) {
+          idx = static_cast<int>(send_peers.size());
+          send_peers.push_back(dp);
+          send_buckets.emplace_back();
+        }
+        send_buckets[static_cast<std::size_t>(idx)].push_back(rc);
+      } else {
+        int &idx = recv_peer_idx[static_cast<std::size_t>(sp)];
+        if (idx < 0) {
+          idx = static_cast<int>(recv_peers.size());
+          recv_peers.push_back(sp);
+          recv_buckets.emplace_back();
+        }
+        recv_buckets[static_cast<std::size_t>(idx)].push_back(rc);
+#ifdef TRANSFER
+        if (src->RTFieldsDirty || src->HasRadiation)
+          dst->MarkRTFieldsDirty();
+        if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
+          dst->MarkKdissH2IDirty();
+#endif
+      }
+    }
+
+    std::vector<enzo::grav_xrank::PeerSpan> send_spans;
+    std::vector<enzo::grav_xrank::PeerSpan> recv_spans;
+    send_spans.reserve(send_peers.size());
+    recv_spans.reserve(recv_peers.size());
+    std::vector<RawXrankCopy> flat_packs;
+    std::vector<RawXrankCopy> flat_unpacks;
+    std::size_t total_send = 0;
+    std::size_t total_recv = 0;
+
+    for (std::size_t b = 0; b < send_peers.size(); ++b) {
+      const std::size_t off = total_send;
+      for (RawXrankCopy &rc : send_buckets[b]) {
+        rc.buf_off = total_send;
+        flat_packs.push_back(rc);
+        total_send += rc.elems;
+      }
+      send_spans.push_back({send_peers[b], off, total_send - off});
+    }
+    for (std::size_t b = 0; b < recv_peers.size(); ++b) {
+      const std::size_t off = total_recv;
+      for (RawXrankCopy &rc : recv_buckets[b]) {
+        rc.buf_off = total_recv;
+        flat_unpacks.push_back(rc);
+        total_recv += rc.elems;
+      }
+      recv_spans.push_back({recv_peers[b], off, total_recv - off});
+    }
+
+    static std::vector<Real> s_cz_send_buf;
+    static std::vector<Real> s_cz_recv_buf;
+    if (s_cz_send_buf.size() < total_send) {
+      s_cz_send_buf.resize(total_send);
+    }
+    if (s_cz_recv_buf.size() < total_recv) {
+      s_cz_recv_buf.resize(total_recv);
+    }
+    Real *send_ptr = (total_send > 0) ? s_cz_send_buf.data() : nullptr;
+    Real *recv_ptr = (total_recv > 0) ? s_cz_recv_buf.data() : nullptr;
+
+    constexpr int kCopyOldTag = enzo::mpi::Tag::kCopyZonesFromOldGrids;
+    const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    std::vector<MPI_Request> requests;
+    requests.reserve(recv_spans.size() + send_spans.size());
+
+    // 1) Post all MPI_Irecv first so incoming rendezvous matches immediately.
+    for (const auto &rs : recv_spans) {
+      if (rs.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Irecv(recv_ptr + rs.offset, enzo::mpi_count(rs.count), mpi_real, rs.peer, kCopyOldTag,
+                MPI_COMM_WORLD, &req);
+      requests.push_back(req);
+    }
+
+    // 2) Parallel OpenMP pack of outbound sub-boxes (with field-chunk splitting on small levels).
+    if (!flat_packs.empty() && send_ptr != nullptr) {
+      struct PackSlice {
+        int pi;
+        int f0;
+        int f1;
+        std::size_t work;
+      };
+      const int max_t = enzo_omp::max_threads();
+      const int np = static_cast<int>(flat_packs.size());
+      const bool split_f = (max_t > 1 && np < 2 * max_t);
+      std::vector<PackSlice> pslices;
+      pslices.reserve(static_cast<std::size_t>(np) * (split_f ? 4 : 1));
+      for (int pi = 0; pi < np; ++pi) {
+        const RawXrankCopy &rc = flat_packs[static_cast<std::size_t>(pi)];
+        const std::size_t bsz = static_cast<std::size_t>(rc.d0) * static_cast<std::size_t>(rc.d1) *
+                                static_cast<std::size_t>(rc.d2);
+        if (split_f && bsz >= 2048 && rc.nbf > 2) {
+          const int chunk = (bsz >= 16384) ? 2 : 5;
+          for (int fs = 0; fs < rc.nbf; fs += chunk) {
+            const int fe = enzo::min(fs + chunk, rc.nbf);
+            pslices.push_back({pi, fs, fe, bsz * static_cast<std::size_t>(fe - fs)});
+          }
+        } else {
+          pslices.push_back({pi, 0, rc.nbf, rc.elems});
+        }
+      }
+      const int nps = static_cast<int>(pslices.size());
+      const RawXrankCopy *packs_ptr = flat_packs.data();
+      const PackSlice *pslices_ptr = pslices.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (nps > 1) schedule(dynamic, 1)
+#endif
+      for (int si = 0; si < nps; ++si) {
+        const PackSlice sl = pslices_ptr[si];
+        const RawXrankCopy &rc = packs_ptr[sl.pi];
+        const int sdim0 = rc.src->GridDimension[0];
+        const int sdim1 = rc.src->GridDimension[1];
+        const std::size_t row_bytes = static_cast<std::size_t>(rc.d0) * sizeof(Real);
+        const std::size_t bsz = static_cast<std::size_t>(rc.d0) * static_cast<std::size_t>(rc.d1) *
+                                static_cast<std::size_t>(rc.d2);
+        for (int f = sl.f0; f < sl.f1; ++f) {
+          const Real *sf = rc.src->BaryonField[f];
+          Real *dst_f = send_ptr + rc.buf_off + static_cast<std::size_t>(f) * bsz;
+          if (sf == nullptr) {
+            std::memset(dst_f, 0, bsz * sizeof(Real));
+            continue;
+          }
+          for (int k = 0; k < rc.d2; ++k) {
+            const std::size_t sk_off =
+                static_cast<std::size_t>(k + rc.s2) * static_cast<std::size_t>(sdim1);
+            Real *dst_k =
+                dst_f + static_cast<std::size_t>(k) * static_cast<std::size_t>(rc.d1) * rc.d0;
+            for (int j = 0; j < rc.d1; ++j) {
+              const std::size_t soff =
+                  (sk_off + static_cast<std::size_t>(j + rc.s1)) * static_cast<std::size_t>(sdim0) +
+                  static_cast<std::size_t>(rc.s0);
+              std::memcpy(dst_k + static_cast<std::size_t>(j) * rc.d0, sf + soff, row_bytes);
+            }
+          }
+        }
+      }
+    }
+
+    // 3) Post all MPI_Isend.
+    for (const auto &ss : send_spans) {
+      if (ss.count == 0)
+        continue;
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Isend(send_ptr + ss.offset, enzo::mpi_count(ss.count), mpi_real, ss.peer, kCopyOldTag,
+                MPI_COMM_WORLD, &req);
+      requests.push_back(req);
+    }
+
+    // 4) Overlap rank-local OpenMP copies while MPI is in flight.
+    run_local_host_copies();
+
+    // 5) Wait for all P2P transfers, then unpack grouped by destination grid in parallel.
+    if (!requests.empty()) {
+      MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+    }
+    if (!flat_unpacks.empty() && recv_ptr != nullptr) {
+      const int nu = static_cast<int>(flat_unpacks.size());
+      std::vector<int> dst_order(static_cast<std::size_t>(nu));
+      for (int i = 0; i < nu; ++i)
+        dst_order[static_cast<std::size_t>(i)] = i;
+      std::sort(dst_order.begin(), dst_order.end(), [&](int a, int b) {
+        const grid *da = flat_unpacks[static_cast<std::size_t>(a)].dst;
+        const grid *db = flat_unpacks[static_cast<std::size_t>(b)].dst;
+        return (da != db) ? (da < db) : (a < b);
+      });
+      std::vector<int> group_offs;
+      group_offs.reserve(static_cast<std::size_t>(nu) + 1);
+      group_offs.push_back(0);
+      for (int i = 1; i < nu; ++i) {
+        if (flat_unpacks[static_cast<std::size_t>(dst_order[static_cast<std::size_t>(i)])].dst !=
+            flat_unpacks[static_cast<std::size_t>(dst_order[static_cast<std::size_t>(i - 1)])]
+                .dst) {
+          group_offs.push_back(i);
+        }
+      }
+      group_offs.push_back(nu);
+      const int ngroups = static_cast<int>(group_offs.size()) - 1;
+
+      struct UnpackTask {
+        int gi;
+        int f0;
+        int f1;
+      };
+      const int max_t = enzo_omp::max_threads();
+      const bool split_f = (max_t > 1 && ngroups < 2 * max_t);
+      std::vector<UnpackTask> utasks;
+      utasks.reserve(static_cast<std::size_t>(ngroups) * (split_f ? 4 : 1));
+      for (int gi = 0; gi < ngroups; ++gi) {
+        const int g0 = group_offs[static_cast<std::size_t>(gi)];
+        const int g1 = group_offs[static_cast<std::size_t>(gi + 1)];
+        const int nbf = flat_unpacks[static_cast<std::size_t>(dst_order[g0])].nbf;
+        std::size_t g_cells = 0;
+        for (int p = g0; p < g1; ++p) {
+          const RawXrankCopy &rc = flat_unpacks[static_cast<std::size_t>(dst_order[p])];
+          g_cells += static_cast<std::size_t>(rc.d0) * static_cast<std::size_t>(rc.d1) *
+                     static_cast<std::size_t>(rc.d2);
+        }
+        if (split_f && g_cells >= 2048 && nbf > 2) {
+          const int chunk = (g_cells >= 16384) ? 2 : 5;
+          for (int fs = 0; fs < nbf; fs += chunk) {
+            utasks.push_back({gi, fs, enzo::min(fs + chunk, nbf)});
+          }
+        } else {
+          utasks.push_back({gi, 0, nbf});
+        }
+      }
+      const int nut = static_cast<int>(utasks.size());
+      const RawXrankCopy *unpacks_ptr = flat_unpacks.data();
+      const int *dst_order_ptr = dst_order.data();
+      const int *group_offs_ptr = group_offs.data();
+      const UnpackTask *utasks_ptr = utasks.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (nut > 1) schedule(dynamic, 1)
+#endif
+      for (int ti = 0; ti < nut; ++ti) {
+        const UnpackTask ut = utasks_ptr[ti];
+        const int g0 = group_offs_ptr[ut.gi];
+        const int g1 = group_offs_ptr[ut.gi + 1];
+        for (int p = g0; p < g1; ++p) {
+          const RawXrankCopy &rc = unpacks_ptr[dst_order_ptr[p]];
+          const int ddim0 = rc.dst->GridDimension[0];
+          const int ddim1 = rc.dst->GridDimension[1];
+          const std::size_t row_bytes = static_cast<std::size_t>(rc.d0) * sizeof(Real);
+          const std::size_t bsz = static_cast<std::size_t>(rc.d0) *
+                                  static_cast<std::size_t>(rc.d1) * static_cast<std::size_t>(rc.d2);
+          for (int f = ut.f0; f < ut.f1; ++f) {
+            Real *df = rc.dst->BaryonField[f];
+            if (df == nullptr)
+              continue;
+            const Real *src_f = recv_ptr + rc.buf_off + static_cast<std::size_t>(f) * bsz;
+            for (int k = 0; k < rc.d2; ++k) {
+              const std::size_t dk_off =
+                  static_cast<std::size_t>(k + rc.ds2) * static_cast<std::size_t>(ddim1);
+              const Real *src_k =
+                  src_f + static_cast<std::size_t>(k) * static_cast<std::size_t>(rc.d1) * rc.d0;
+              for (int j = 0; j < rc.d1; ++j) {
+                const std::size_t doff = (dk_off + static_cast<std::size_t>(j + rc.ds1)) *
+                                             static_cast<std::size_t>(ddim0) +
+                                         static_cast<std::size_t>(rc.ds0);
+                std::memcpy(df + doff, src_k + static_cast<std::size_t>(j) * rc.d0, row_bytes);
+              }
+            }
+          }
+        }
+      }
+    }
+    return SUCCESS;
+#else
+    run_local_host_copies();
+    return SUCCESS;
+#endif
+  }
+
+#ifdef USE_MPI
 
   std::map<int, std::vector<RawXrankCopy>> send_by_peer;
   std::map<int, std::vector<RawXrankCopy>> recv_by_peer;
