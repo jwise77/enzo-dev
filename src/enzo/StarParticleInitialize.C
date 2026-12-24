@@ -57,7 +57,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
       ENZO_FAIL("Error in RankStarTable::rebuild_from_restart.");
     }
   } else {
-    if (table.discover_and_sync_local(LevelArray, 0) == FAIL) {
+    if (table.discover_and_sync_local(LevelArray, ThisLevel) == FAIL) {
       ENZO_FAIL("Error in RankStarTable::discover_and_sync_local.");
     }
   }

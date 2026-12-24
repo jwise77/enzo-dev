@@ -1025,13 +1025,22 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       build_base_sweep_params(batch_ppm_diff, batch_ppm_flat, batch_ppm_steep);
 
   /* 1. Build per-grid descriptors, flattened CellWidth/colnum/subgrid face lists */
-  std::vector<PpmGridDesc> h_descs;
-  std::vector<grid *> active_grids;
-  std::vector<std::size_t> h_cell_offsets;
-  std::vector<Real> h_cw_all;
-  std::vector<int> h_colnum_all;
-  std::vector<PpmSubgridFaceDesc> h_subfaces[MAX_DIMENSION];
-  std::vector<std::size_t> h_subface_elem_offsets[MAX_DIMENSION];
+  thread_local std::vector<PpmGridDesc> h_descs;
+  thread_local std::vector<grid *> active_grids;
+  thread_local std::vector<std::size_t> h_cell_offsets;
+  thread_local std::vector<Real> h_cw_all;
+  thread_local std::vector<int> h_colnum_all;
+  thread_local std::vector<PpmSubgridFaceDesc> h_subfaces[MAX_DIMENSION];
+  thread_local std::vector<std::size_t> h_subface_elem_offsets[MAX_DIMENSION];
+  h_descs.clear();
+  active_grids.clear();
+  h_cell_offsets.clear();
+  h_cw_all.clear();
+  h_colnum_all.clear();
+  for (int d = 0; d < MAX_DIMENSION; ++d) {
+    h_subfaces[d].clear();
+    h_subface_elem_offsets[d].clear();
+  }
 
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
   active_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
@@ -1233,9 +1242,11 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #endif
 
     /* Compute initial pressure once (read-only across all sweeps) without per-cell bsearch */
+    const PpmGridDesc *const pres_descs_ptr = h_descs.data();
+    const std::size_t *const pres_offs_ptr = h_cell_offsets.data();
     if (ng == 1) {
-      const PpmGridDesc &gd = h_descs[0];
-      const std::size_t gcells = h_cell_offsets[1] - h_cell_offsets[0];
+      const PpmGridDesc &gd = pres_descs_ptr[0];
+      const std::size_t gcells = pres_offs_ptr[1] - pres_offs_ptr[0];
 #ifdef _OPENMP
 #pragma omp parallel for if (pres_nt > 1 && gcells >= 32768) num_threads(pres_nt) schedule(static)
 #endif
@@ -1249,9 +1260,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp parallel for if (pres_nt > 1 && ng >= 2) num_threads(pres_nt) schedule(dynamic, 1)
 #endif
       for (int g = 0; g < ng; ++g) {
-        const PpmGridDesc &gd = h_descs[g];
+        const PpmGridDesc &gd = pres_descs_ptr[g];
         Real *const dst = pres_all + gd.cell_offset;
-        const std::size_t gcells = h_cell_offsets[g + 1] - h_cell_offsets[g];
+        const std::size_t gcells = pres_offs_ptr[g + 1] - pres_offs_ptr[g];
         for (std::size_t cell = 0; cell < gcells; ++cell) {
           dst[cell] =
               ppm_compute_pressure_cell(gd.baryon_slab, gd.baryon_stride, cell, gd.fb, gd.eos_p,
@@ -1265,7 +1276,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       int t1;
       int t2;
     };
-    std::vector<CpuSliceTask> tasks;
+    thread_local std::vector<CpuSliceTask> tasks;
     int any_fail = 0;
 
     thread_local std::vector<Real> cpu_diff_buf;
@@ -1297,6 +1308,10 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
     CpuDiffLineScratch *const cpu_diff_ptr =
         (base_sp.ppm_diffusion != 0) ? cpu_diff_tls.data() : nullptr;
 
+    const PpmGridDesc *const descs_ptr = h_descs.data();
+    const Real *const cw_ptr = h_cw_all.data();
+    const int *const colnum_ptr = h_colnum_all.data();
+
     for (int step = 0; step < max_rank; ++step) {
       const int dir = (ixyz + step) % max_rank;
       if (!any_active_dir[dir]) {
@@ -1309,13 +1324,24 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         if (dir >= h_descs[g].rank || h_descs[g].active[dir] <= 1) {
           continue;
         }
-        for (int t2 = 0; t2 < h_descs[g].dims[t2_axis]; ++t2) {
+        if (dir == 1) {
+          // For y-sweep (t1=z, t2=x), iterate x inner so adjacent tasks hit contiguous cache lines.
           for (int t1 = 0; t1 < h_descs[g].dims[t1_axis]; ++t1) {
-            tasks.push_back(CpuSliceTask{g, t1, t2});
+            for (int t2 = 0; t2 < h_descs[g].dims[t2_axis]; ++t2) {
+              tasks.push_back(CpuSliceTask{g, t1, t2});
+            }
+          }
+        } else {
+          for (int t2 = 0; t2 < h_descs[g].dims[t2_axis]; ++t2) {
+            for (int t1 = 0; t1 < h_descs[g].dims[t1_axis]; ++t1) {
+              tasks.push_back(CpuSliceTask{g, t1, t2});
+            }
           }
         }
       }
       const std::size_t ntasks = tasks.size();
+      const CpuSliceTask *const tasks_ptr = tasks.data();
+      const PpmSubgridFaceDesc *const sf_dir_ptr = h_subfaces[dir].data();
 
       /* Precompute race-free 3D diffcoef snapshot before any pencil writes v/w (GPU Pass 1) */
       if (base_sp.ppm_diffusion != 0) {
@@ -1337,8 +1363,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp for schedule(static)
 #endif
           for (std::size_t ti = 0; ti < ntasks; ++ti) {
-            const CpuSliceTask tk = tasks[ti];
-            const PpmGridDesc &gd = h_descs[tk.g];
+            const CpuSliceTask tk = tasks_ptr[ti];
+            const PpmGridDesc &gd = descs_ptr[tk.g];
             const int nx = gd.dims[0];
             const int ny = gd.dims[1];
             const int nline = gd.dims[dir];
@@ -1366,7 +1392,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                 const std::size_t cell_m1 =
                     base_cell + static_cast<std::size_t>(i - 1) * stride_dir;
                 diff_dst[static_cast<std::size_t>(i) * stride_dir] =
-                    compute_calcdiss_diff1(gd, h_cw_all.data(), dir, c[0], c[1], c[2], cell,
+                    compute_calcdiss_diff1(gd, cw_ptr, dir, c[0], c[1], c[2], cell,
                                            cell_m1, u_f, v_f, w_f, v_on, w_on);
               }
             } else if (base_sp.ppm_diffusion == 2) {
@@ -1381,7 +1407,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
               const Real *bslab = gd.baryon_slab;
               const std::size_t fstride = gd.baryon_stride;
               const Real *p_src = pres_all + gd.cell_offset + base_cell;
-              const Real *dx = h_cw_all.data() + gd.cw_offset[dir];
+              const Real *dx = cw_ptr + gd.cw_offset[dir];
               for (int i = is - 1; i <= ie + 1; ++i) {
                 int c[3] = {base_c[0], base_c[1], base_c[2]};
                 c[dir] = i;
@@ -1417,7 +1443,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                 sig_tmp[i] = ft.sigma;
                 kap_tmp[i] = ft.kappa;
                 const std::size_t c0 = base_cell + static_cast<std::size_t>(i) * stride_dir;
-                dt_tmp[i] = compute_calcdiss_difftemp2(gd, h_cw_all.data(), dir, c[0], c[1], c[2],
+                dt_tmp[i] = compute_calcdiss_difftemp2(gd, cw_ptr, dir, c[0], c[1], c[2],
                                                        c0, cm2, cp1, u_f, v_f, w_f, v_on, w_on);
               }
               dt_tmp[is - 2] = dt_tmp[is - 1];
@@ -1453,14 +1479,14 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp for schedule(static)
 #endif
         for (std::size_t ti = 0; ti < ntasks; ++ti) {
-          const CpuSliceTask tk = tasks[ti];
-          const PpmGridDesc &gd = h_descs[tk.g];
+          const CpuSliceTask tk = tasks_ptr[ti];
+          const PpmGridDesc &gd = descs_ptr[tk.g];
           const PpmSweepParams sp = make_grid_sweep_params(base_sp, gd.dt, gd.rank, gd.gravity_on);
           const PpmSubgridFaceDesc *sf_ptr = (gd.subgrid_count[dir] > 0)
-                                                 ? (h_subfaces[dir].data() + gd.subgrid_offset[dir])
+                                                 ? (sf_dir_ptr + gd.subgrid_offset[dir])
                                                  : nullptr;
           const Real *diff_ptr = (diff_all != nullptr) ? (diff_all + gd.cell_offset) : nullptr;
-          if (cpu_run_ppm_line(gd, h_cw_all.data(), h_colnum_all.data(), pres_all + gd.cell_offset,
+          if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset,
                                diff_ptr, sf_ptr, gd.subgrid_count[dir], dir, tk.t1, tk.t2, sp,
                                sc) == FAIL) {
 #ifdef _OPENMP
