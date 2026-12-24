@@ -436,7 +436,8 @@ int run_interp_boundary_host_shell_only(
     const int ParentTempStartIndex[MAX_DIMENSION], const int ParentTempEndIndex[MAX_DIMENSION],
     const int ParentDim[MAX_DIMENSION], const int Refinement[MAX_DIMENSION],
     const int Offset[MAX_DIMENSION], int ParentTempSize, int nbf, const int TargetFieldTypes[],
-    const int SecondOrderBFlag[], Real coef1, Real coef2, bool same_time, int inner_nt) {
+    const int SecondOrderBFlag[], Real coef1, Real coef2, bool same_time, int inner_nt,
+    int f_begin = 0, int f_end = -1, bool do_restore_energy = true) {
   const bool accel_mode = enzo::amr::is_accel_target(target);
   const int gd0 = child->GetGridDimension(0);
   const int gd1 = child->GetGridDimension(1);
@@ -473,13 +474,15 @@ int run_interp_boundary_host_shell_only(
   const Real tiny_val = static_cast<Real>(tiny_number);
   const Real eps_denom = static_cast<Real>(1.0e-35);
 
-  const bool par_fields = (inner_nt > 1 && nbf > 1 && cdim0 * cdim1 * cdim2 >= 256);
+  const int fb = enzo::max(0, f_begin);
+  const int fe = (f_end < 0 || f_end > nbf) ? nbf : f_end;
+  const bool par_fields = (inner_nt > 1 && (fe - fb) > 1 && cdim0 * cdim1 * cdim2 >= 256);
   int failed_field = -1;
 
 #ifdef _OPENMP
 #pragma omp parallel for if (par_fields) num_threads(inner_nt) schedule(dynamic, 1)
 #endif
-  for (int f = 0; f < nbf; ++f) {
+  for (int f = fb; f < fe; ++f) {
     const field_type ft = static_cast<field_type>(TargetFieldTypes[f]);
     if (ft == RaySegments && FieldTypeNoInterpolate(ft) == TRUE) {
       continue;
@@ -568,7 +571,7 @@ int run_interp_boundary_host_shell_only(
                MyProcessorNumber, failed_field);
   }
 
-  if (!accel_mode && DualEnergyFormalism) {
+  if (do_restore_energy && !accel_mode && DualEnergyFormalism) {
     if (child->RestoreEnergyConsistency(ONLY_BOUNDARY) == FAIL) {
       ENZO_FAIL("Error in grid->RestoreEnergyConsistency.\n");
     }
@@ -2649,9 +2652,8 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     return item.total_elems > 0;
   };
 
-  std::vector<int> local_grids;
-  local_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
-  double tot_loc_w = 0.0;
+  std::vector<RemoteParentItem> local_items;
+  local_items.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   const int nranks = std::max(1, NumberOfProcessors);
   std::vector<std::vector<RemoteParentItem>> send_by_peer(static_cast<std::size_t>(nranks));
@@ -2665,8 +2667,10 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     const int child_proc = child->ReturnProcessorNumber();
     const int parent_proc = parent->ReturnProcessorNumber();
     if (child_proc == MyProcessorNumber && parent_proc == MyProcessorNumber) {
-      local_grids.push_back(g1);
-      tot_loc_w += static_cast<double>(child->GetActiveSize());
+      RemoteParentItem item{};
+      if (compute_item_geom(child, parent, MyProcessorNumber, item)) {
+        local_items.push_back(item);
+      }
     } else if (parent_proc == MyProcessorNumber && child_proc != MyProcessorNumber) {
       RemoteParentItem item{};
       if (compute_item_geom(child, parent, child_proc, item)) {
@@ -2687,6 +2691,8 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       }
     }
   }
+
+  const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
 
 #ifdef USE_MPI
   std::sort(send_peers.begin(), send_peers.end());
@@ -2734,16 +2740,59 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     s_parent_recv_buf.resize(total_recv_elems);
   }
 
+  std::vector<MPI_Request> reqs;
+  reqs.reserve(send_spans.size() + recv_spans.size());
+  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+  constexpr int kTag = MPI_SENDREGION_TAG;
+
+  // 1) Post all MPI_Irecv BEFORE packing sends so incoming rendezvous matches immediately.
+  for (const PeerSpan &rs : recv_spans) {
+    std::size_t rem = rs.count;
+    std::size_t off = rs.offset;
+    while (rem > 0) {
+      const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+      MPI_Request req = MPI_REQUEST_NULL;
+      MPI_Irecv(s_parent_recv_buf.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kTag,
+                MPI_COMM_WORLD, &req);
+      reqs.push_back(req);
+      off += chunk;
+      rem -= chunk;
+    }
+  }
+
+  // 2) Parallel OpenMP pack (with field-chunk splitting on small levels) + MPI_Isend.
   const int n_sends = static_cast<int>(flat_sends.size());
   if (n_sends > 0) {
-    Real *const send_base = s_parent_send_buf.data();
-#ifdef _OPENMP
-#pragma omp parallel for if (n_sends > 1) schedule(dynamic, 1)
-#endif
+    struct SendSlice {
+      int idx;
+      int f0;
+      int f1;
+    };
+    const bool split_s = (sbc_max_t > 1 && n_sends < 2 * sbc_max_t);
+    std::vector<SendSlice> sslices;
+    sslices.reserve(static_cast<std::size_t>(n_sends) * (split_s ? 6 : 1));
     for (int idx = 0; idx < n_sends; ++idx) {
       const RemoteParentItem &it = flat_sends[static_cast<std::size_t>(idx)];
+      if (split_s && it.nbf > 2 && it.ParentTempSize >= 512) {
+        const int chunk = enzo::max(1, (it.nbf + sbc_max_t - 1) / sbc_max_t);
+        for (int fs = 0; fs < it.nbf; fs += chunk) {
+          sslices.push_back({idx, fs, enzo::min(fs + chunk, it.nbf)});
+        }
+      } else {
+        sslices.push_back({idx, 0, it.nbf});
+      }
+    }
+    const int nss = static_cast<int>(sslices.size());
+    const SendSlice *sslices_ptr = sslices.data();
+    const RemoteParentItem *sends_ptr = flat_sends.data();
+    Real *const send_base = s_parent_send_buf.data();
+#ifdef _OPENMP
+#pragma omp parallel for if (nss > 1) schedule(dynamic, 1)
+#endif
+    for (int si = 0; si < nss; ++si) {
+      const SendSlice sl = sslices_ptr[si];
+      const RemoteParentItem &it = sends_ptr[sl.idx];
       grid *parent = it.parent;
-      const int nbf = it.nbf;
       const int ptd0 = it.ParentTempDim[0];
       const int ptd1 = it.ParentTempDim[1];
       const int ptd2 = it.ParentTempDim[2];
@@ -2758,7 +2807,7 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
       const Real c2 = it.coef2;
       Real *dst_base = send_base + it.buf_offset;
 
-      for (int f = 0; f < nbf; ++f) {
+      for (int f = sl.f0; f < sl.f1; ++f) {
         Real *dst_f = dst_base + static_cast<std::size_t>(f) * ptsz_s;
         const Real *pnew = parent->GetBoundaryTargetFieldHost(target, f);
         const Real *pold = it.same_time ? pnew : parent->GetBoundaryTargetOldFieldHost(target, f);
@@ -2789,6 +2838,9 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
               const Real *__restrict__ r_old = pold + row;
               const Real *__restrict__ r_new = pnew + row;
               Real *__restrict__ r_dst = dst_f + out_off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
               for (int i = 0; i < ptd0; ++i) {
                 r_dst[i] = c1 * r_old[i] + c2 * r_new[i];
               }
@@ -2800,24 +2852,6 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
     }
   }
 
-  std::vector<MPI_Request> reqs;
-  reqs.reserve(send_spans.size() + recv_spans.size());
-  const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-  constexpr int kTag = MPI_SENDREGION_TAG;
-
-  for (const PeerSpan &rs : recv_spans) {
-    std::size_t rem = rs.count;
-    std::size_t off = rs.offset;
-    while (rem > 0) {
-      const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
-      MPI_Request req = MPI_REQUEST_NULL;
-      MPI_Irecv(s_parent_recv_buf.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kTag,
-                MPI_COMM_WORLD, &req);
-      reqs.push_back(req);
-      off += chunk;
-      rem -= chunk;
-    }
-  }
   for (const PeerSpan &ss : send_spans) {
     std::size_t rem = ss.count;
     std::size_t off = ss.offset;
@@ -2833,94 +2867,69 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
   }
 #endif  // USE_MPI
 
-  const int nlocal = static_cast<int>(local_grids.size());
-  if (nlocal > 0) {
-    if (nlocal > 1) {
-      std::sort(local_grids.begin(), local_grids.end(), [&](int a, int b) {
-        return Grids[a]->GridData->GetActiveSize() > Grids[b]->GridData->GetActiveSize();
-      });
+  // Shared helper to run shell-only prolongation on a vector of items with full 8-thread
+  // field-chunk saturation when `n_items < 2 * sbc_max_t`.
+  auto run_prolong_items = [&](const std::vector<RemoteParentItem> &items, const Real *recv_base,
+                               bool is_remote) {
+    const int n_it = static_cast<int>(items.size());
+    if (n_it <= 0) {
+      return;
     }
-    const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
-    std::vector<int> heavy_sbc;
-    std::vector<int> light_sbc;
-    heavy_sbc.reserve(static_cast<std::size_t>(nlocal));
-    light_sbc.reserve(static_cast<std::size_t>(nlocal));
-    const double sbc_heavy_cut = (sbc_max_t > 1) ? (tot_loc_w * 0.45) : 1.0e30;
-    for (int idx = 0; idx < nlocal; ++idx) {
-      const int g1 = local_grids[static_cast<std::size_t>(idx)];
-      const double w = static_cast<double>(Grids[g1]->GridData->GetActiveSize());
-      if (sbc_max_t > 1 && (nlocal == 1 || (w >= 32768.0 && w > sbc_heavy_cut))) {
-        heavy_sbc.push_back(g1);
-      } else {
-        light_sbc.push_back(g1);
-      }
-    }
-    if (!heavy_sbc.empty()) {
-      enzo_omp::ScopedNestedGuard heavy_guard(1, sbc_max_t);
-      for (int g1 : heavy_sbc) {
-        if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
-                                                               target) == FAIL) {
-          ENZO_FAIL("Error in local heavy InterpolateBoundaryFromParent.");
-        }
-      }
-    }
-    const int nlight = static_cast<int>(light_sbc.size());
-    if (nlight == 1) {
-      enzo_omp::ScopedNestedGuard single_guard(1, sbc_max_t);
-      const int g1 = light_sbc[0];
-      if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
-                                                             target) == FAIL) {
-        ENZO_FAIL("Error in local single InterpolateBoundaryFromParent.");
-      }
-    } else if (nlight > 1) {
-      const int sbc_outer = (nlight < sbc_max_t) ? nlight : sbc_max_t;
-      enzo_omp::ScopedNestedGuard light_guard(sbc_outer, 1);
-      enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (sbc_outer > 1) schedule(dynamic, 1)
-#endif
-      for (int idx = 0; idx < nlight; ++idx) {
-        const int g1 = light_sbc[static_cast<std::size_t>(idx)];
-        exc_guard.run([&]() -> int {
-          return Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
-                                                                    target);
-        });
-      }
-      if (exc_guard.check_or_rethrow() == FAIL) {
-        ENZO_FAIL("Error in local parallel InterpolateBoundaryFromParent.");
-      }
-    }
-  }
-
-#ifdef USE_MPI
-  if (!reqs.empty()) {
-    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
-  }
-
-  const int n_recvs = static_cast<int>(flat_recvs.size());
-  if (n_recvs > 0) {
     if (accel_mode) {
-      for (int idx = 0; idx < n_recvs; ++idx) {
-        grid *child = flat_recvs[static_cast<std::size_t>(idx)].child;
+      for (int idx = 0; idx < n_it; ++idx) {
+        grid *child = items[static_cast<std::size_t>(idx)].child;
         if (child->GetAccelerationFieldHost(0) == nullptr) {
           child->AllocateAccelSlab(child->GetGridSize(), true);
         }
       }
     }
-    const Real *const recv_base = s_parent_recv_buf.data();
-    const int sbc_max_t = static_cast<int>(enzo_omp::max_threads());
-    const int r_outer = (n_recvs < sbc_max_t) ? n_recvs : sbc_max_t;
-    const int r_inner = (n_recvs == 1 && sbc_max_t > 1) ? sbc_max_t : 1;
+    struct ProlongTask {
+      int idx;
+      int f0;
+      int f1;
+      bool full_grid;
+      std::size_t work;
+    };
+    const bool split_f = (sbc_max_t > 1 && n_it < 2 * sbc_max_t);
+    std::vector<ProlongTask> ptasks;
+    ptasks.reserve(static_cast<std::size_t>(n_it) * (split_f ? 6 : 1));
+    bool any_split = false;
+    for (int idx = 0; idx < n_it; ++idx) {
+      const RemoteParentItem &it = items[static_cast<std::size_t>(idx)];
+      if (split_f && it.nbf > 2 && it.ParentTempSize >= 512) {
+        any_split = true;
+        const int target_chunks = enzo::max(2, (2 * sbc_max_t + n_it - 1) / n_it);
+        const int chunk = enzo::max(1, (it.nbf + target_chunks - 1) / target_chunks);
+        for (int fs = 0; fs < it.nbf; fs += chunk) {
+          const int fe = enzo::min(fs + chunk, it.nbf);
+          ptasks.push_back({idx, fs, fe, false,
+                            static_cast<std::size_t>(it.ParentTempSize) *
+                                static_cast<std::size_t>(fe - fs)});
+        }
+      } else {
+        ptasks.push_back({idx, 0, it.nbf, true, it.total_elems});
+      }
+    }
+    if (ptasks.size() > 1) {
+      std::sort(ptasks.begin(), ptasks.end(),
+                [](const ProlongTask &a, const ProlongTask &b) { return a.work > b.work; });
+    }
+    const int npt = static_cast<int>(ptasks.size());
+    const ProlongTask *ptasks_ptr = ptasks.data();
+    const RemoteParentItem *items_ptr = items.data();
+    const int zero_ps[MAX_DIMENSION] = {0, 0, 0};
+
     enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
-#pragma omp parallel for if (r_outer > 1) num_threads(r_outer) schedule(dynamic, 1)
+#pragma omp parallel for if (npt > 1) schedule(dynamic, 1)
 #endif
-    for (int idx = 0; idx < n_recvs; ++idx) {
-      const RemoteParentItem &it = flat_recvs[static_cast<std::size_t>(idx)];
+    for (int ti = 0; ti < npt; ++ti) {
+      const ProlongTask pt = ptasks_ptr[ti];
+      const RemoteParentItem &it = items_ptr[pt.idx];
       exc_guard.run([&]() -> int {
         int ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
         int s2b[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-        for (int f = 0; f < it.nbf; ++f) {
+        for (int f = pt.f0; f < pt.f1; ++f) {
           ft[f] = it.child->GetBoundaryTargetFieldType(target, f);
           if (InterpolationMethod == SecondOrderB) {
             s2b[f] = 2;
@@ -2928,28 +2937,68 @@ bool ExchangeAndInterpolateParentBoundariesHost([[maybe_unused]] HierarchyEntry 
             s2b[f] = zeus_stagger_shift_flag(static_cast<field_type>(ft[f]));
           }
         }
-        const int zero_ps[MAX_DIMENSION] = {0, 0, 0};
         const int ret = run_interp_boundary_host_shell_only(
-            it.child, it.parent, recv_base + it.buf_offset, /*recv_is_preblended=*/true, target,
-            zero_ps, it.ParentTempStartIndex, it.ParentTempEndIndex, it.ParentTempDim,
-            it.Refinement, it.Offset, it.ParentTempSize, it.nbf, ft, s2b, Real(0.0), Real(1.0),
-            /*same_time=*/true, r_inner);
+            it.child, it.parent, is_remote ? (recv_base + it.buf_offset) : nullptr,
+            /*recv_is_preblended=*/is_remote, target, is_remote ? zero_ps : it.ParentStartIndex,
+            it.ParentTempStartIndex, it.ParentTempEndIndex,
+            is_remote ? it.ParentTempDim : it.ParentDim, it.Refinement, it.Offset,
+            it.ParentTempSize, it.nbf, ft, s2b, is_remote ? Real(0.0) : it.coef1,
+            is_remote ? Real(1.0) : it.coef2, is_remote ? true : it.same_time, /*inner_nt=*/1,
+            pt.f0, pt.f1, /*do_restore_energy=*/pt.full_grid);
         if (ret == FAIL) {
           return FAIL;
         }
-#ifdef TRANSFER
-        if (!accel_mode) {
-          it.child->MarkRTFieldsDirty();
-          it.child->MarkKdissH2IDirty();
-        }
-#endif
         return SUCCESS;
       });
     }
     if (exc_guard.check_or_rethrow() == FAIL) {
-      ENZO_FAIL("Error in parallel remote InterpolateBoundaryFromParent.");
+      ENZO_FAIL("Error in parallel InterpolateBoundaryFromParent (host batch).");
     }
+
+    if (any_split && !accel_mode && DualEnergyFormalism) {
+      enzo_omp::ParallelExceptionGuard de_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_it > 1) schedule(dynamic, 1)
+#endif
+      for (int idx = 0; idx < n_it; ++idx) {
+        de_exc.run([&]() -> int {
+          return items_ptr[idx].child->RestoreEnergyConsistency(ONLY_BOUNDARY);
+        });
+      }
+      if (de_exc.check_or_rethrow() == FAIL) {
+        ENZO_FAIL("Error in grid->RestoreEnergyConsistency (host batch).");
+      }
+    }
+#ifdef TRANSFER
+    if (!accel_mode) {
+      for (int idx = 0; idx < n_it; ++idx) {
+        grid *child = items_ptr[idx].child;
+        if (is_remote) {
+          child->MarkRTFieldsDirty();
+          child->MarkKdissH2IDirty();
+        } else {
+          grid *parent = items_ptr[idx].parent;
+          if (parent->ReturnRTFieldsDirty() || parent->RadiationPresent()) {
+            child->MarkRTFieldsDirty();
+          }
+          if (parent->ReturnKdissH2IDirty()) {
+            child->MarkKdissH2IDirty();
+          }
+        }
+      }
+    }
+#endif
+  };
+
+  // 3) Overlap rank-local shell-only prolongation while MPI is in flight.
+  run_prolong_items(local_items, nullptr, /*is_remote=*/false);
+
+#ifdef USE_MPI
+  // 4) Wait for all parent slices and prolong remote children with full 8-thread saturation.
+  if (!reqs.empty()) {
+    MPI_Waitall(static_cast<int>(reqs.size()), reqs.data(), MPI_STATUSES_IGNORE);
   }
+  run_prolong_items(flat_recvs, s_parent_recv_buf.data(), /*is_remote=*/true);
 #endif  // USE_MPI
 
   return true;

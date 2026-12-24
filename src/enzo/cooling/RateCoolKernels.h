@@ -367,48 +367,108 @@ inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, R
   return rc_cloudy_eval_nd(tv, data, i0, i1, i2, i3, i4, w0, w1, w2, w3, w4);
 }
 
+struct CloudyCellCache {
+  Real log10_tCMB = Real(0.0);
+  Real met_safe = Real(0.0);
+  Real metallicity = Real(0.0);
+  int i1_Z = 0;
+  Real w1_Z = Real(0.0);
+  int i3_z = 0;
+  Real w3_z = Real(0.0);
+  int ci_cmb = 0;
+  Real cw_cmb = Real(0.0);
+  Real last_rhoH = Real(-1.0);
+  int i0_nh = 0;
+  Real w0_nh = Real(0.0);
+  bool has_cmb = false;
+  bool valid = false;
+};
+
+inline void rc_init_cloudy_cell_cache(const RateCoolTableView &tv, const RateCoolParams &p, Real d,
+                                      Real metal, CloudyCellCache &c) noexcept {
+  c.metallicity = (p.imetal == 1) ? (metal / d / p.z_solar) : Real(0.0);
+  if (p.imcool != 3 || tv.cl_cooling == nullptr || tv.cl_rank < 1) {
+    c.valid = false;
+    return;
+  }
+  const int rank = tv.cl_rank;
+  c.log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
+  c.met_safe = enzo::max(c.metallicity, p.tiny_val);
+  if (rank > 2) {
+    const Real log_Z = rc_log10(c.met_safe);
+    rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], c.i1_Z, c.w1_Z);
+  }
+  if (rank >= 5) {
+    rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], c.i3_z, c.w3_z);
+  }
+  c.has_cmb = false;
+  c.last_rhoH = Real(-1.0);
+  c.valid = true;
+}
+
 inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real de,
-                           Real rhoH, Real metallicity, Real logtem) noexcept {
+                           Real rhoH, Real metallicity, Real logtem,
+                           CloudyCellCache *cache = nullptr) noexcept {
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
+  const bool use_cache = (cache != nullptr && cache->valid);
   const Real log10tem = logtem * kInvLn10;
-  const Real log10_tCMB = rc_log10(enzo::max(p.comp2, p.tiny_val));
+  const Real log10_tCMB =
+      use_cache ? cache->log10_tCMB : rc_log10(enzo::max(p.comp2, p.tiny_val));
   const Real fh_c = rhoH / d;
-  const Real log_n_h =
-      (tv.cl_rank > 1) ? rc_log10(enzo::max(rhoH * p.dom, p.tiny_val)) : Real(0.0);
-  const Real met_safe = enzo::max(metallicity, p.tiny_val);
-  const Real log_Z = (tv.cl_rank > 2) ? rc_log10(met_safe) : Real(0.0);
+  const Real met_safe = use_cache ? cache->met_safe : enzo::max(metallicity, p.tiny_val);
+  const int rank = tv.cl_rank;
   Real log_e_frac = Real(0.0);
   Real cl_e_frac = Real(1.0);
-  if (tv.cl_rank > 3) {
+  if (rank > 3) {
     const Real e_frac = enzo::max(Real(2.0) * de / (d * (Real(1.0) + fh_c)), p.tiny_val);
     log_e_frac = enzo::min(rc_log10(e_frac), Real(0.0));
     cl_e_frac =
         e_frac * (Real(1.0) + (Real(2.0) * p.clEleFra * met_safe * fh_c) / (Real(1.0) + fh_c));
   }
 
-  const int rank = tv.cl_rank;
   int i0 = 0, i1 = 0, i2 = 0, i3 = 0, i4 = 0;
   Real w0 = Real(0.0), w1 = Real(0.0), w2 = Real(0.0), w3 = Real(0.0), w4 = Real(0.0);
   if (rank == 1) {
     rc_cloudy_axis(log10tem, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
-  } else if (rank == 2) {
-    rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
-    rc_cloudy_axis(log10tem, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
-  } else if (rank == 3) {
-    rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
-    rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
-    rc_cloudy_axis(log10tem, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
-  } else if (rank == 4) {
-    rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
-    rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
-    rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
-    rc_cloudy_axis(log10tem, tv.cl_par[3], tv.cl_dim[3], tv.cl_dpar[3], i3, w3);
   } else {
-    rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
-    rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
-    rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
-    rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], i3, w3);
-    rc_cloudy_axis(log10tem, tv.cl_par[4], tv.cl_dim[4], tv.cl_dpar[4], i4, w4);
+    if (use_cache && rhoH == cache->last_rhoH) {
+      i0 = cache->i0_nh;
+      w0 = cache->w0_nh;
+    } else {
+      const Real log_n_h = rc_log10(enzo::max(rhoH * p.dom, p.tiny_val));
+      rc_cloudy_axis(log_n_h, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], i0, w0);
+      if (use_cache) {
+        cache->last_rhoH = rhoH;
+        cache->i0_nh = i0;
+        cache->w0_nh = w0;
+      }
+    }
+    if (rank == 2) {
+      rc_cloudy_axis(log10tem, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
+    } else {
+      if (use_cache) {
+        i1 = cache->i1_Z;
+        w1 = cache->w1_Z;
+      } else {
+        const Real log_Z = rc_log10(met_safe);
+        rc_cloudy_axis(log_Z, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], i1, w1);
+      }
+      if (rank == 3) {
+        rc_cloudy_axis(log10tem, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
+      } else if (rank == 4) {
+        rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
+        rc_cloudy_axis(log10tem, tv.cl_par[3], tv.cl_dim[3], tv.cl_dpar[3], i3, w3);
+      } else {
+        rc_cloudy_axis(log_e_frac, tv.cl_par[2], tv.cl_dim[2], tv.cl_dpar[2], i2, w2);
+        if (use_cache) {
+          i3 = cache->i3_z;
+          w3 = cache->w3_z;
+        } else {
+          rc_cloudy_axis_bisect(p.zr, tv.cl_par[3], tv.cl_dim[3], i3, w3);
+        }
+        rc_cloudy_axis(log10tem, tv.cl_par[4], tv.cl_dim[4], tv.cl_dpar[4], i4, w4);
+      }
+    }
   }
 
   const Real log_cool = rc_cloudy_eval_nd(tv, tv.cl_cooling, i0, i1, i2, i3, i4, w0, w1, w2, w3, w4);
@@ -421,7 +481,30 @@ inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
   if (p.icmbTfloor == 1 && (log10tem - log10_tCMB) < Real(2.0)) {
     int ci0 = i0, ci1 = i1, ci2 = i2, ci3 = i3, ci4 = i4;
     Real cw0 = w0, cw1 = w1, cw2 = w2, cw3 = w3, cw4 = w4;
-    if (rank == 1) {
+    if (use_cache) {
+      if (!cache->has_cmb) {
+        const int t_ax = (rank <= 5) ? (rank - 1) : 4;
+        rc_cloudy_axis(log10_tCMB, tv.cl_par[t_ax], tv.cl_dim[t_ax], tv.cl_dpar[t_ax],
+                       cache->ci_cmb, cache->cw_cmb);
+        cache->has_cmb = true;
+      }
+      if (rank == 1) {
+        ci0 = cache->ci_cmb;
+        cw0 = cache->cw_cmb;
+      } else if (rank == 2) {
+        ci1 = cache->ci_cmb;
+        cw1 = cache->cw_cmb;
+      } else if (rank == 3) {
+        ci2 = cache->ci_cmb;
+        cw2 = cache->cw_cmb;
+      } else if (rank == 4) {
+        ci3 = cache->ci_cmb;
+        cw3 = cache->cw_cmb;
+      } else {
+        ci4 = cache->ci_cmb;
+        cw4 = cache->cw_cmb;
+      }
+    } else if (rank == 1) {
       rc_cloudy_axis(log10_tCMB, tv.cl_par[0], tv.cl_dim[0], tv.cl_dpar[0], ci0, cw0);
     } else if (rank == 2) {
       rc_cloudy_axis(log10_tCMB, tv.cl_par[1], tv.cl_dim[1], tv.cl_dpar[1], ci1, cw1);
@@ -513,8 +596,8 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
 ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real e, Real ge, Real ke_spec,
     Real de, Real HI, Real HII, Real HeI, Real HeII, Real HeIII, Real HM, Real H2I, Real H2II,
-    Real HDI, Real metal, Real photogamma_val, double edot_rt_he_val, Real tgasold_in,
-    int iter) noexcept {
+    Real HDI, Real metal, Real photogamma_val, double edot_rt_he_val, Real tgasold_in, int iter,
+    CloudyCellCache *cloudy_cache = nullptr) noexcept {
   CoolStepOut out{};
   Real p2d = p.tiny_val;
   if (p.imethod == static_cast<int>(Zeus_Hydro)) {
@@ -534,7 +617,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   Real metallicity = Real(0.0);
   if (p.imetal == 1) {
     n_tot += metal / Real(16.0);
-    metallicity = metal / d / p.z_solar;
+    metallicity = (cloudy_cache != nullptr) ? cloudy_cache->metallicity : (metal / d / p.z_solar);
   }
   Real tgas = enzo::max(p2d * p.utem / n_tot, p.temstart);
   const Real nh = rhoH * p.dom;
@@ -603,7 +686,10 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     const Real gphdl = rc_interp1d(tv.gphdl, idx, tdef);
     Real fudge = Real(1.0);
     if (p.ih2optical == 1) {
-      fudge = enzo::min(enzo::pow(Real(0.76) * d * p.dom / Real(8.0e9), Real(-0.45)), Real(1.0));
+      const Real h2_opt_arg = Real(0.76) * d * p.dom / Real(8.0e9);
+      if (h2_opt_arg > Real(1.0)) {
+        fudge = enzo::pow(h2_opt_arg, Real(-0.45));
+      }
     }
     const Real galdl = gaHI * HI + gaH2 * H2I + gaHe * HeI + gaHp * HII + gael * de;
     const Real gphdl1 = gphdl / p.dom;
@@ -715,7 +801,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     edot -= static_cast<double>(m_val - m_cmb) * static_cast<double>(d) * static_cast<double>(d) *
             static_cast<double>(xi / Real(0.1));
   } else if (p.imcool == 3 && tv.cl_cooling != nullptr && tv.cl_rank >= 1) {
-    edot += static_cast<double>(rc_cloudy_edot(tv, p, d, de, rhoH, metallicity, logtem));
+    edot += static_cast<double>(
+        rc_cloudy_edot(tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
   }
 
   out.edot = edot;
@@ -790,12 +877,15 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     return true;
   }
   bool converged = false;
+  CloudyCellCache cloudy_cache{};
+  rc_init_cloudy_cell_cache(tv, p, st.d, st.metal, cloudy_cache);
 
   for (int iter = iter_start; iter <= iter_end; ++iter) {
     st.iter = iter;
     const CoolStepOut cs = rc_eval_cool_multi_cell(
         tv, p, st.d, st.e, st.ge, ke_spec, st.de, st.HI, st.HII, st.HeI, st.HeII, st.HeIII, st.HM,
-        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_rt_he_v, st.tgasold, iter);
+        st.H2I, st.H2II, st.HDI, st.metal, photogamma_v, edot_rt_he_v, st.tgasold, iter,
+        &cloudy_cache);
     const bool same_t = (iter == 1) || (cs.tgas == st.tgasold);
     st.tgasold = cs.tgas;
 
