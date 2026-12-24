@@ -229,41 +229,61 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
     size *= static_cast<std::size_t>(GridDimension[dim]);
   const std::size_t nbytes = size * sizeof(Real);
 
+  /* On discrete GPU builds, grids not yet uploaded to device can defer zeroing
+     slab-owned RT fields: RequireOnDevice zeroes them on GPU via cuMemsetD8
+     (skipping both host memset and PCIe H2D of zeros), while RequireOnHost /
+     PrepareHostBaryonFieldWrite materializes zeros on demand if host reads them. */
+  const bool defer_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+                          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+                          BaryonSlab_ != NULL;
+  auto zero_rt_field = [&](int fidx) noexcept {
+    if (fidx < 0 || BaryonField[fidx] == NULL) {
+      return;
+    }
+    if (defer_zero && fidx < 64 && IsSlabOwnedBaryonPtr(BaryonField[fidx])) {
+      const std::uint64_t bit = std::uint64_t(1) << fidx;
+      ZeroBaryonFieldMask_ |= bit;
+      ZeroBaryonFieldHostPendingMask_ |= bit;
+    } else {
+      memset(BaryonField[fidx], 0, nbytes);
+    }
+  };
+
   if (need_ray_zero) {
-    memset(BaryonField[kphHINum], 0, nbytes);
-    memset(BaryonField[gammaNum], 0, nbytes);
+    zero_rt_field(kphHINum);
+    zero_rt_field(gammaNum);
 
     if (RadiativeTransferHydrogenOnly == FALSE) {
-      memset(BaryonField[kphHeINum], 0, nbytes);
-      memset(BaryonField[kphHeIINum], 0, nbytes);
+      zero_rt_field(kphHeINum);
+      zero_rt_field(kphHeIINum);
     }
 
     if (MultiSpecies > 1 && !RadiativeTransferFLD) {
       if (kphHMNum >= 0)
-        memset(BaryonField[kphHMNum], 0, nbytes);
+        zero_rt_field(kphHMNum);
       if (kdissH2IINum >= 0)
-        memset(BaryonField[kdissH2IINum], 0, nbytes);
+        zero_rt_field(kdissH2IINum);
     }
 
     if (RadiationPressure) {
       int RPresNum1, RPresNum2, RPresNum3;
       IdentifyRadiationPressureFields(RPresNum1, RPresNum2, RPresNum3);
-      memset(BaryonField[RPresNum1], 0, nbytes);
-      memset(BaryonField[RPresNum2], 0, nbytes);
-      memset(BaryonField[RPresNum3], 0, nbytes);
+      zero_rt_field(RPresNum1);
+      zero_rt_field(RPresNum2);
+      zero_rt_field(RPresNum3);
     }
 
     if (RadiativeTransferOutputRaySegments) {
       int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
       if (RaySegNum >= 0)
-        memset(BaryonField[RaySegNum], 0, nbytes);
+        zero_rt_field(RaySegNum);
     }
 
     RTFieldsDirty = FALSE;
   }
 
   if (need_lw_zero) {
-    memset(BaryonField[kdissH2INum], 0, nbytes);
+    zero_rt_field(kdissH2INum);
     if (fused_lw_allstars) {
       kdissH2IDirty = FALSE;
       kdissH2IActiveNonZero = FALSE;

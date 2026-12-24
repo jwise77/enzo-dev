@@ -341,9 +341,16 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     io_type *temp = new io_type[active_size];
 
-    /* loop over fields, reading each one */
-
-    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+    /* loop over fields, reading each one; pre-reserve capacity for pending
+       restart RT/feedback fields so RadiativeTransferInitialize avoids
+       reallocating and copying every grid's baryon slab. */
+    const int extra_rt_fields =
+        enzo::rt::ComputePendingRestartFields(FieldType, NumberOfBaryonFields);
+    int cap_fields = NumberOfBaryonFields + extra_rt_fields;
+    if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
+      cap_fields = MAX_NUMBER_OF_BARYON_FIELDS;
+    }
+    this->AllocateBaryonSlab(NumberOfBaryonFields, size, true, cap_fields);
 
     for (field = 0; field < NumberOfBaryonFields; field++) {
       /* get data into temporary array */
@@ -398,10 +405,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
                           (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]]);
 
     }  // end: loop over fields
-
-    if (BaryonSlab_ != nullptr) {
-      enzo::device_pool::pin_host_slab(BaryonSlab_);
-    }
 
     if (enzo::hydro::is_mhd_ct(HydroMethod)) {
       if (MHDLabel[0] == NULL)

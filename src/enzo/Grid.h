@@ -138,6 +138,8 @@ class grid {
   std::size_t BaryonSlabBytes_;
   int BaryonFieldStride_;
   int BaryonSlabCapacityFields_;
+  std::uint64_t ZeroBaryonFieldMask_;
+  std::uint64_t ZeroBaryonFieldHostPendingMask_;
   Real *OldBaryonSlab_;
   Real *OldBaryonSlabEnd_;
   std::size_t OldBaryonSlabBytes_;
@@ -2512,11 +2514,14 @@ iveParticles;
 
   /* Contiguous 128-byte-padded slab allocation, safe slot frees, and device residency API. */
   static int ComputePaddedFieldStride(int grid_size) noexcept;
-  void AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init = true);
+  void AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init = true,
+                          int capacity_fields = 0);
   void AllocateOldBaryonSlab(int num_fields, int grid_size, bool zero_init = false);
   void EnsureOldBaryonSlab(int num_fields, int grid_size);
   void EnsureBaryonSlabCapacity(int required_fields, int grid_size,
-                                int active_fields_to_preserve = -1);
+                                int active_fields_to_preserve = -1, bool zero_new_fields = true);
+  void MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept;
+  void PrepareHostBaryonFieldWrite(int field_index);
   void RepackBaryonSlab(int active_fields, int grid_size);
   void AllocateMHDSlab(bool zero_init = true);
   void EnsureMHDSlabAdopted();
@@ -2655,6 +2660,10 @@ iveParticles;
   void StageBaryonSubsetToHost(const int *field_indices, int count);
   void CommitBaryonSubsetFromHost(const int *field_indices, int count);
   void MarkHostDirty(enzo::target::FieldGroupIndex idx) noexcept {
+    if (idx == enzo::target::FieldGroupIndex::kBaryons) {
+      ZeroBaryonFieldMask_ = 0;
+      ZeroBaryonFieldHostPendingMask_ = 0;
+    }
     if (idx == enzo::target::FieldGroupIndex::kParticles && IsStoreBackedParticleSlice()) {
       this->MarkStoreParticlesHostDirty();
       return;

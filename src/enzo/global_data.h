@@ -1267,6 +1267,23 @@ inline bool NeedsH2IIRadiationField() noexcept {
 #endif
 }
 
+/* Computes the exact list and count of radiative-transfer / star-feedback baryon
+   fields that RadiativeTransferInitialize will append to grids lacking them.
+   Defined in RadiativeTransferInitialize.C (single source of truth). */
+#ifdef TRANSFER
+int ComputePendingRestartFields(const int *existing_types, int num_existing,
+                                int *out_types = nullptr) noexcept;
+#else
+inline int ComputePendingRestartFields(const int *, int, int *out_types = nullptr) noexcept {
+  if (out_types != nullptr) {
+    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+      out_types[i] = FieldUndefined;
+    }
+  }
+  return 0;
+}
+#endif
+
 }  // namespace enzo::rt
 
 #endif

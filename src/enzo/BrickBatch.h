@@ -244,7 +244,7 @@ class BrickBatch {
       const int nb = num_bricks_;
       const std::int64_t total_work =
           static_cast<std::int64_t>(nb) * static_cast<std::int64_t>(max_bc);
-      constexpr std::int64_t kMaxWorkers = 8192;
+      constexpr std::int64_t kMaxWorkers = 65536;
       const std::int64_t nw = (total_work < kMaxWorkers) ? total_work : kMaxWorkers;
       const auto fn = enzo::exec::detail::wrap_offload_callable(kernel);
 #pragma omp target teams distribute parallel for thread_limit(256) device(dev) \

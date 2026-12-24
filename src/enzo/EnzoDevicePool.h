@@ -228,6 +228,36 @@ class ScopedBatchZero {
   bool active_ = false;
 };
 
+// RAII scope that batches memcpy_h2d calls on the current thread into a single pipelined
+// asynchronous transfer stream through a persistent pinned ring buffer, avoiding per-slab
+// synchronous driver stalls and page-pinning registration overhead on one-shot uploads.
+// Callers must keep all enqueued host source pointers valid until flush() or destruction.
+class ScopedBatchH2D {
+ public:
+  struct Item {
+    void *d_dst;
+    const void *h_src;
+    std::size_t bytes;
+    int level;
+    enzo::target::FieldGroupIndex group;
+  };
+
+  ScopedBatchH2D() noexcept;
+  ~ScopedBatchH2D();
+
+  ScopedBatchH2D(const ScopedBatchH2D &) = delete;
+  ScopedBatchH2D &operator=(const ScopedBatchH2D &) = delete;
+
+  void flush();
+
+ private:
+  std::vector<Item> items_;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  std::vector<Item> *prev_ = nullptr;
+#endif
+  bool active_ = false;
+};
+
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level = 0,
                 enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount);
 void memcpy_d2h(void *h_dst, const void *d_src, std::size_t bytes, int level = 0,
@@ -269,6 +299,7 @@ class ScopedStagingBuffer {
   std::size_t capacity_ = 0;
 };
 
+void trim_device_free_caches() noexcept;
 void trim_free_caches() noexcept;
 void shutdown() noexcept;
 

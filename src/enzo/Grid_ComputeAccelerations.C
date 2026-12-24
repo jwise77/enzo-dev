@@ -16,6 +16,7 @@
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "phys_constants.h"
 #include "EnzoBatchExec.h"
 #include "EnzoBoxGeometry.h"
 #include "EnzoCICPrimitives.h"
@@ -357,7 +358,7 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     }
 
     if (npart > 0 || nbary > 0) {
-      g->AllocateAccelSlab(size, false);
+      g->EnsureAccelSlab(size, false);
       g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadOnly);
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kWriteOverwrite);
       const Real *d_pot = g->GetDevicePotentialField();
@@ -493,4 +494,363 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   }
 
   return true;
+}
+
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+namespace {
+
+struct L0FftGridDesc {
+  const Real *d_gmf;
+  Real *d_pot;
+  int gdim0, gdim1, gdim2;
+  int gstart0, gstart1, gstart2;
+  int dstart0, dstart1, dstart2;
+  int act0, act1, act2;
+};
+
+inline bool is_power_of_two(int n) noexcept {
+  return n > 1 && ((n & (n - 1)) == 0);
+}
+
+// Pure OpenMP-target 1D out-of-place Stockham radix-2 FFT along one axis of a 3D complex
+// volume [n2][n1][n0] (interleaved re/im). Zero external FFT library dependencies, works
+// across all GPU vendors/architectures (sm_70..sm_100, AMD, Intel).
+void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2, int axis,
+                              Real sign_val, int dev) {
+  const int axis_n = (axis == 0) ? n0 : ((axis == 1) ? n1 : n2);
+  const std::size_t n_tot =
+      static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1) * static_cast<std::size_t>(n2);
+  const std::size_t n_bf = n_tot >> 1;
+  const int half_n = axis_n >> 1;
+  const std::size_t stride_axis =
+      (axis == 0) ? std::size_t(1)
+                  : ((axis == 1) ? static_cast<std::size_t>(n0)
+                                 : static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1));
+  const int n_other0 = (axis == 0) ? n1 : n0;
+  const std::size_t stride_o0 =
+      (axis == 0) ? static_cast<std::size_t>(n0) : std::size_t(1);
+  const std::size_t stride_o1 =
+      (axis == 2) ? static_cast<std::size_t>(n0)
+                  : static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1);
+  auto log2_pow2 = [](int v) noexcept -> int {
+    int s = 0;
+    while ((1 << s) < v) {
+      ++s;
+    }
+    return s;
+  };
+  const int sh_bf = log2_pow2(half_n);
+  const std::size_t mask_bf = static_cast<std::size_t>(half_n - 1);
+  const int sh_o0 = log2_pow2(n_other0);
+  const std::size_t mask_o0 = static_cast<std::size_t>(n_other0 - 1);
+  const Real pi_val = static_cast<Real>(pi);
+
+  // Fast single-launch team-shared 1D radix-2 FFT for power-of-2 axis_n <= 512 (e.g., 256):
+  // executes all log2(axis_n) butterfly stages inside 4 KiB team-private shared memory
+  // (1 HBM2 pass instead of log2(N) passes, cutting 48 launches -> 6 launches!).
+  if (axis_n >= 2 && axis_n <= 512 && (axis_n & (axis_n - 1)) == 0) {
+    const int log2_n = log2_pow2(axis_n);
+    const std::size_t n_lines = n_tot / static_cast<std::size_t>(axis_n);
+    Real *data = d_in;
+#pragma omp target teams distribute num_teams(n_lines) thread_limit(half_n) device(dev) \
+    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, log2_n, sh_o0, mask_o0,   \
+                                     stride_axis, stride_o0, stride_o1, sign_val, pi_val)
+    for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
+      Real s_re[512];
+      Real s_im[512];
+      const std::size_t o1 = line_id >> sh_o0;
+      const std::size_t o0 = line_id & mask_o0;
+      const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+#pragma omp parallel num_threads(half_n)
+      {
+        const int b = omp_get_thread_num();
+        auto bit_rev = [log2_n](int x) noexcept -> int {
+          int r = 0;
+          for (int k = 0; k < log2_n; ++k) {
+            r = (r << 1) | ((x >> k) & 1);
+          }
+          return r;
+        };
+        const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
+        const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
+        const int r0 = bit_rev(b);
+        const int r1 = bit_rev(b + half_n);
+        s_re[r0] = data[2u * in0];
+        s_im[r0] = data[2u * in0 + 1u];
+        s_re[r1] = data[2u * in1];
+        s_im[r1] = data[2u * in1 + 1u];
+#pragma omp barrier
+
+        for (int m = 1; m < axis_n; m <<= 1) {
+          const int q = b & (m - 1);
+          const int i0 = ((b - q) << 1) + q;
+          const int i1 = i0 + m;
+          const Real theta = static_cast<Real>(q) * (sign_val * pi_val / static_cast<Real>(m));
+          const Real wr = std::cos(theta);
+          const Real wi = std::sin(theta);
+          const Real ur = s_re[i0];
+          const Real ui = s_im[i0];
+          const Real vr = s_re[i1];
+          const Real vi = s_im[i1];
+          const Real tr = wr * vr - wi * vi;
+          const Real ti = wr * vi + wi * vr;
+          s_re[i0] = ur + tr;
+          s_im[i0] = ui + ti;
+          s_re[i1] = ur - tr;
+          s_im[i1] = ui - ti;
+#pragma omp barrier
+        }
+
+        data[2u * in0] = s_re[b];
+        data[2u * in0 + 1u] = s_im[b];
+        data[2u * in1] = s_re[b + half_n];
+        data[2u * in1 + 1u] = s_im[b + half_n];
+      }
+    }
+    return;
+  }
+
+  for (int m = 1; m < axis_n; m <<= 1) {
+    const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
+    const Real *src = d_in;
+    Real *dst = d_out;
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(src, dst)                                                    \
+    firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, ang_step, stride_axis, \
+                     stride_o0, stride_o1)
+    for (std::size_t idx = 0; idx < n_bf; ++idx) {
+      const std::size_t line_id = idx >> sh_bf;
+      const int b = static_cast<int>(idx & mask_bf);
+      const std::size_t o1 = line_id >> sh_o0;
+      const std::size_t o0 = line_id & mask_o0;
+      const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+
+      const int q = b & (m - 1);
+      const int k = b - q;  // k_sub * m
+      const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
+      const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
+      const std::size_t out0 = base + static_cast<std::size_t>(2 * k + q) * stride_axis;
+      const std::size_t out1 = base + static_cast<std::size_t>(2 * k + q + m) * stride_axis;
+
+      const Real theta = static_cast<Real>(q) * ang_step;
+      const Real wr = std::cos(theta);
+      const Real wi = std::sin(theta);
+
+      const Real ur = src[2u * in0];
+      const Real ui = src[2u * in0 + 1u];
+      const Real vr = src[2u * in1];
+      const Real vi = src[2u * in1 + 1u];
+
+      const Real tr = vr * wr - vi * wi;
+      const Real ti = vr * wi + vi * wr;
+
+      dst[2u * out0] = ur + tr;
+      dst[2u * out0 + 1u] = ui + ti;
+      dst[2u * out1] = ur - tr;
+      dst[2u * out1 + 1u] = ui - ti;
+    }
+    Real *tmp = d_in;
+    d_in = d_out;
+    d_out = tmp;
+  }
+}
+
+}  // namespace
+#endif
+
+bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
+                                         [[maybe_unused]] HierarchyEntry *Grids[],
+                                         [[maybe_unused]] int NumberOfGrids,
+                                         [[maybe_unused]] Real coef) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() ||
+      MetaData == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
+      MetaData->TopGridRank != 3 || MetaData->GravityBoundary != TopGridPeriodic ||
+      NumberOfProcessors != 1) {
+    return false;
+  }
+
+  grid *g0 = Grids[0]->GridData;
+  const FLOAT cs = g0->ReturnGravitatingMassFieldCellSize();
+  if (cs <= FLOAT(0.0)) {
+    return false;
+  }
+  const Real dom_size0 = static_cast<Real>(DomainRightEdge[0] - DomainLeftEdge[0]);
+  const Real dom_size1 = static_cast<Real>(DomainRightEdge[1] - DomainLeftEdge[1]);
+  const Real dom_size2 = static_cast<Real>(DomainRightEdge[2] - DomainLeftEdge[2]);
+  const int n0 = enzo::nint((DomainRightEdge[0] - DomainLeftEdge[0]) / cs);
+  const int n1 = enzo::nint((DomainRightEdge[1] - DomainLeftEdge[1]) / cs);
+  const int n2 = enzo::nint((DomainRightEdge[2] - DomainLeftEdge[2]) / cs);
+  if (!is_power_of_two(n0) || !is_power_of_two(n1) || !is_power_of_two(n2)) {
+    return false;
+  }
+
+  std::vector<L0FftGridDesc> h_descs;
+  std::vector<enzo::batch::BatchTile> h_gather_tiles;
+  std::vector<enzo::batch::BatchTile> h_scatter_tiles;
+  h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
+
+  for (int gi = 0; gi < NumberOfGrids; ++gi) {
+    grid *g = Grids[gi]->GridData;
+    if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber || g->GetGridRank() != 3) {
+      return false;
+    }
+    int rank = 0;
+    int dims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT left[MAX_DIMENSION] = {0, 0, 0};
+    FLOAT right[MAX_DIMENSION] = {0, 0, 0};
+    g->ReturnGridInfo(&rank, dims, left, right);
+
+    const int gd0 = g->ReturnGravitatingMassFieldDimension(0);
+    const int gd1 = g->ReturnGravitatingMassFieldDimension(1);
+    const int gd2 = g->ReturnGravitatingMassFieldDimension(2);
+    const int pot_sz = gd0 * gd1 * gd2;
+    if (pot_sz <= 0) {
+      return false;
+    }
+
+    g->RequireOnDevice(enzo::target::kGravMass, enzo::target::AccessMode::kReadOnly);
+    g->EnsurePotentialSlab(pot_sz, false);
+    g->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kWriteOverwrite);
+    const Real *d_gmf = g->GetDeviceGravitatingMassField();
+    Real *d_pot = g->GetDevicePotentialField();
+    if (d_gmf == nullptr || d_pot == nullptr) {
+      return false;
+    }
+
+    L0FftGridDesc d{};
+    d.d_gmf = d_gmf;
+    d.d_pot = d_pot;
+    d.gdim0 = gd0;
+    d.gdim1 = gd1;
+    d.gdim2 = gd2;
+    d.gstart0 = enzo::nint((left[0] - g->ReturnGravitatingMassFieldLeftEdge(0)) / cs);
+    d.gstart1 = enzo::nint((left[1] - g->ReturnGravitatingMassFieldLeftEdge(1)) / cs);
+    d.gstart2 = enzo::nint((left[2] - g->ReturnGravitatingMassFieldLeftEdge(2)) / cs);
+    d.dstart0 = enzo::nint((left[0] - DomainLeftEdge[0]) / cs);
+    d.dstart1 = enzo::nint((left[1] - DomainLeftEdge[1]) / cs);
+    d.dstart2 = enzo::nint((left[2] - DomainLeftEdge[2]) / cs);
+    d.act0 = g->GetGridEndIndex(0) - g->GetGridStartIndex(0) + 1;
+    d.act1 = g->GetGridEndIndex(1) - g->GetGridStartIndex(1) + 1;
+    d.act2 = g->GetGridEndIndex(2) - g->GetGridStartIndex(2) + 1;
+
+    const int idx_g = static_cast<int>(h_descs.size());
+    h_descs.push_back(d);
+    enzo::batch::append_batch_tiles(h_gather_tiles, static_cast<std::int32_t>(idx_g),
+                                    static_cast<std::int32_t>(d.act0 * d.act1 * d.act2));
+    enzo::batch::append_batch_tiles(h_scatter_tiles, static_cast<std::int32_t>(idx_g),
+                                    static_cast<std::int32_t>(pot_sz));
+  }
+
+  const std::size_t n_tot =
+      static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1) * static_cast<std::size_t>(n2);
+  const std::size_t cplx_bytes = n_tot * 2u * sizeof(Real);
+
+  Real *d_buf_a = static_cast<Real *>(enzo::device_pool::alloc_device_slab(cplx_bytes));
+  Real *d_buf_b = static_cast<Real *>(enzo::device_pool::alloc_device_slab(cplx_bytes));
+
+  enzo::staging::StagingPack pack;
+  const auto s_desc = pack.reserve(h_descs);
+  const auto s_gt = pack.reserve(h_gather_tiles);
+  const auto s_st = pack.reserve(h_scatter_tiles);
+  pack.allocate();
+  pack.copy_in(s_desc, h_descs);
+  pack.copy_in(s_gt, h_gather_tiles);
+  pack.copy_in(s_st, h_scatter_tiles);
+  pack.upload(0, enzo::target::FieldGroupIndex::kCount);
+
+  const auto *d_desc = pack.device_ptr(s_desc);
+  const auto *d_gt = pack.device_ptr(s_gt);
+  const auto *d_st = pack.device_ptr(s_st);
+
+  /* 1) Gather L0 GravitatingMassField interior into contiguous complex buffer d_buf_a. */
+  enzo::batch::for_each_tiled_batch<256>(
+      d_gt, h_gather_tiles.size(),
+      [d_desc, d_buf_a, n0, n1](std::int32_t gi, std::int32_t c_i32) noexcept {
+        const L0FftGridDesc g = d_desc[gi];
+        const int c = static_cast<int>(c_i32);
+        const int nact = g.act0 * g.act1 * g.act2;
+        if (c < nact) {
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(c, g.act0, g.act0 * g.act1, i, j, k);
+          const std::size_t sidx = enzo::geo::grid_offset_3d(
+              i + g.gstart0, j + g.gstart1, k + g.gstart2, g.gdim0, g.gdim1);
+          const std::size_t didx =
+              enzo::geo::grid_offset_3d(i + g.dstart0, j + g.dstart1, k + g.dstart2, n0, n1);
+          d_buf_a[2u * didx] = g.d_gmf[sidx];
+          d_buf_a[2u * didx + 1u] = Real(0.0);
+        }
+      });
+
+  /* 2) Forward 3D Stockham FFT (X -> Y -> Z). */
+  const int dev = enzo::target::target_device();
+  Real *d_cur = d_buf_a;
+  Real *d_tmp = d_buf_b;
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 0, Real(-1.0), dev);
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 1, Real(-1.0), dev);
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 2, Real(-1.0), dev);
+
+  /* 3) Multiply by periodic Green's function combined with 1/(n0*n1*n2) normalization. */
+  const Real twopi = Real(2.0) * static_cast<Real>(pi);
+  const Real kfac0 = twopi / dom_size0;
+  const Real kfac1 = twopi / dom_size1;
+  const Real kfac2 = twopi / dom_size2;
+  const Real norm_coef = coef / static_cast<Real>(n_tot);
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_cur) firstprivate(n_tot, n0, n1, n2, kfac0, kfac1, kfac2, norm_coef)
+  for (std::size_t idx = 0; idx < n_tot; ++idx) {
+    const std::size_t plane = static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1);
+    const int k_raw = static_cast<int>(idx / plane);
+    const std::size_t rem = idx - static_cast<std::size_t>(k_raw) * plane;
+    const int j_raw = static_cast<int>(rem / static_cast<std::size_t>(n0));
+    const int i_raw =
+        static_cast<int>(rem - static_cast<std::size_t>(j_raw) * static_cast<std::size_t>(n0));
+    const int ii = (i_raw > n0 / 2) ? (i_raw - n0) : i_raw;
+    const int jj = (j_raw > n1 / 2) ? (j_raw - n1) : j_raw;
+    const int kk = (k_raw > n2 / 2) ? (k_raw - n2) : k_raw;
+    const Real kx = static_cast<Real>(ii) * kfac0;
+    const Real ky = static_cast<Real>(jj) * kfac1;
+    const Real kz = static_cast<Real>(kk) * kfac2;
+    const Real ksqr = kx * kx + ky * ky + kz * kz;
+    const Real mult = (ksqr == Real(0.0)) ? Real(0.0) : (-norm_coef / ksqr);
+    d_cur[2u * idx] *= mult;
+    d_cur[2u * idx + 1u] *= mult;
+  }
+
+  /* 4) Inverse 3D Stockham FFT (X -> Y -> Z). */
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 0, Real(1.0), dev);
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 1, Real(1.0), dev);
+  stockham_fft_axis_device(d_cur, d_tmp, n0, n1, n2, 2, Real(1.0), dev);
+
+  /* 5) Scatter real part of periodic potential (interior + periodic ghost zones) directly
+        into each L0 grid's device PotentialField slab (0 B D2H/H2D). */
+  enzo::batch::for_each_tiled_batch<256>(
+      d_st, h_scatter_tiles.size(),
+      [d_desc, d_cur, n0, n1, n2](std::int32_t gi, std::int32_t c_i32) noexcept {
+        const L0FftGridDesc g = d_desc[gi];
+        const int c = static_cast<int>(c_i32);
+        const int psz = g.gdim0 * g.gdim1 * g.gdim2;
+        if (c < psz) {
+          int i = 0, j = 0, k = 0;
+          enzo::geo::unflatten_3d_plane(c, g.gdim0, g.gdim0 * g.gdim1, i, j, k);
+          int gx = (g.dstart0 + i - g.gstart0) % n0;
+          if (gx < 0)
+            gx += n0;
+          int gy = (g.dstart1 + j - g.gstart1) % n1;
+          if (gy < 0)
+            gy += n1;
+          int gz = (g.dstart2 + k - g.gstart2) % n2;
+          if (gz < 0)
+            gz += n2;
+          const std::size_t sidx = enzo::geo::grid_offset_3d(gx, gy, gz, n0, n1);
+          g.d_pot[c] = d_cur[2u * sidx];
+        }
+      });
+
+  enzo::device_pool::free_device_slab(d_buf_b, cplx_bytes);
+  enzo::device_pool::free_device_slab(d_buf_a, cplx_bytes);
+  return true;
+#else
+  return false;
+#endif
 }

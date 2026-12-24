@@ -41,10 +41,10 @@ inline constexpr std::int64_t kCpuMinSubgridSize = 1024;   // ~10^3 (tight deep 
 inline constexpr std::int64_t kCpuMaxSubgridSize = 16384;  // ~25^3 (L2-friendly, fewer grids)
 inline constexpr int kCpuMinSubgridEdge = 4;
 
-inline constexpr std::int64_t kGpuMinSubgridSize = 32768;   // 32^3
-inline constexpr std::int64_t kGpuMaxSubgridSize = 262144;  // 64^3 (~48 MiB FP32 / 35 fields)
-inline constexpr int kGpuMinSubgridEdge = 12;
-inline constexpr int kGpuMaxSubgridEdge = 16;  // guard against over-refining empty volume
+inline constexpr std::int64_t kGpuMinSubgridSize = 8192;    // 20^3 (tight deep AMR, batched GPU)
+inline constexpr std::int64_t kGpuMaxSubgridSize = 131072;  // ~51^3
+inline constexpr int kGpuMinSubgridEdge = 6;
+inline constexpr int kGpuMaxSubgridEdge = 8;  // guard against over-refining empty volume
 }  // namespace
 
 int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,

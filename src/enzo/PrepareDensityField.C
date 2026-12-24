@@ -529,6 +529,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
           return FAIL;
         }
       } else {
+        enzo::device_pool::ScopedBatchZero batch_zero_gmf;
         for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
           grid *g1 = Grids[grid1]->GridData;
           if (g1->ReturnProcessorNumber() != MyProcessorNumber) {
@@ -549,6 +550,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
             g1->ClearGravitatingMassField();
           }
         }
+        batch_zero_gmf.flush();
       }
 
       /* Next, send data and process grids on the same processor. */

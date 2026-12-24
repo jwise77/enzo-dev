@@ -15,8 +15,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <math.h>
+#include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoOpenMP.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -41,6 +43,113 @@ int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
 int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData);
 int InitializeRadiativeTransferSpectrumTable(FLOAT Time);
 
+namespace enzo::rt {
+
+int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
+                                [[maybe_unused]] int num_existing, int *out_types) noexcept {
+#ifdef TRANSFER
+  int candidates[MAX_NUMBER_OF_BARYON_FIELDS];
+  int ncand = 0;
+  auto push_cand = [&](int ft) noexcept {
+    if (ncand < MAX_NUMBER_OF_BARYON_FIELDS) {
+      candidates[ncand++] = ft;
+    }
+  };
+
+  if (RadiativeTransfer || StarParticleFeedback) {
+    bool added_metallicity = false;
+    if (RadiativeTransfer) {
+      push_cand(kphHI);
+      push_cand(PhotoGamma);
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        push_cand(kphHeI);
+        push_cand(kphHeII);
+      }
+      if (MultiSpecies > 1) {
+        push_cand(kdissH2I);
+        if (NeedsHMRadiationField()) {
+          push_cand(kphHM);
+        }
+        if (NeedsH2IIRadiationField()) {
+          push_cand(kdissH2II);
+        }
+      }
+      if (RadiationPressure) {
+        for (int i = RadPressure0; i <= RadPressure2; ++i) {
+          push_cand(i);
+        }
+      }
+      if (PopIIISupernovaUseColour) {
+        push_cand(SNColour);
+      }
+      if (StarClusterUseMetalField &&
+          ((StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR)) ||
+           SmartStarFeedback > 0)) {
+        push_cand(Metallicity);
+        added_metallicity = true;
+      }
+      if (RadiativeTransferOutputRaySegments) {
+        push_cand(RaySegments);
+      }
+    }
+    if (StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR) &&
+        !added_metallicity) {
+      push_cand(Metallicity);
+    }
+    if (StarMakerTypeIaSNe && StarParticleFeedback > 0) {
+      push_cand(MetalSNIaDensity);
+    }
+  } else if (RadiativeTransferFLD > 1) {
+    push_cand(RadiationFreq0);
+    if (RadiativeCooling) {
+      push_cand(kphHI);
+      push_cand(PhotoGamma);
+      if (RadiativeTransferHydrogenOnly == FALSE) {
+        push_cand(kphHeI);
+        push_cand(kphHeII);
+      }
+      if (MultiSpecies > 1) {
+        push_cand(kdissH2I);
+      }
+    }
+  }
+
+  int nadd = 0;
+  for (int i = 0; i < ncand; ++i) {
+    bool found = false;
+    if (existing_types != nullptr) {
+      for (int j = 0; j < num_existing; ++j) {
+        if (existing_types[j] == candidates[i]) {
+          found = true;
+          break;
+        }
+      }
+    }
+    if (!found) {
+      if (out_types != nullptr) {
+        out_types[nadd] = candidates[i];
+      }
+      ++nadd;
+    }
+  }
+  if (out_types != nullptr) {
+    for (int i = nadd; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+      out_types[i] = FieldUndefined;
+    }
+  }
+  return nadd;
+#else
+  if (out_types != nullptr) {
+    for (int i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; ++i) {
+      out_types[i] = FieldUndefined;
+    }
+  }
+  return 0;
+#endif
+}
+
+}  // namespace enzo::rt
+
 int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, TopGridData &MetaData,
                                 ExternalBoundary &Exterior, ImplicitProblemABC *&ImplicitSolver,
                                 LevelHierarchyEntry *LevelArray[]) {
@@ -63,7 +172,7 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   const char *Rad2Name = "Radiation2";
   const char *Rad3Name = "Radiation3";
 
-  int i, j, k, level;
+  int i, level;
   FILE *fptr;
   LevelHierarchyEntry *Temp;
   int NumberOfObsoleteFields;
@@ -165,104 +274,17 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
      fields.  We will check if the field already exists inside the
      grid routine. */
 
-  bool AddedMetallicity = false;
-  int OldNumberOfBaryonFields = 0, FieldsToAdd = 0;
   int TypesToAdd[MAX_NUMBER_OF_BARYON_FIELDS];
   int ExistingTypes[MAX_NUMBER_OF_BARYON_FIELDS];
-
-  for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
+  for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++) {
+    TypesToAdd[i] = FieldUndefined;
     ExistingTypes[i] = FieldUndefined;
+  }
 
-  if (RadiativeTransfer || StarParticleFeedback) {
-    if (RadiativeTransfer) {
-      TypesToAdd[FieldsToAdd++] = kphHI;
-      TypesToAdd[FieldsToAdd++] = PhotoGamma;
-      if (RadiativeTransferHydrogenOnly == FALSE) {
-        TypesToAdd[FieldsToAdd++] = kphHeI;
-        TypesToAdd[FieldsToAdd++] = kphHeII;
-      }
-      if (MultiSpecies > 1) {
-        TypesToAdd[FieldsToAdd++] = kdissH2I;
-        if (enzo::rt::NeedsHMRadiationField())
-          TypesToAdd[FieldsToAdd++] = kphHM;
-        if (enzo::rt::NeedsH2IIRadiationField())
-          TypesToAdd[FieldsToAdd++] = kdissH2II;
-      }
-      if (RadiationPressure)
-        for (i = RadPressure0; i <= RadPressure2; i++)
-          TypesToAdd[FieldsToAdd++] = i;
-      if (PopIIISupernovaUseColour)
-        TypesToAdd[FieldsToAdd++] = SNColour;
-      if (StarClusterUseMetalField &&
-          ((StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR)) ||
-           SmartStarFeedback > 0)) {
-        TypesToAdd[FieldsToAdd++] = Metallicity;
-        AddedMetallicity = true;
-      }
-      if (RadiativeTransferOutputRaySegments)
-        TypesToAdd[FieldsToAdd++] = RaySegments;
-    }
-    // Add metallicity if Pop II star feedback
-    if (StarParticleFeedback > 0 && StarParticleFeedback != (1 << POP3_STAR) && !AddedMetallicity)
-      TypesToAdd[FieldsToAdd++] = Metallicity;  //#####
-
-    if (StarMakerTypeIaSNe && StarParticleFeedback > 0)
-      TypesToAdd[FieldsToAdd++] = MetalSNIaDensity;
-
-    for (i = FieldsToAdd; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
-      TypesToAdd[i] = FieldUndefined;
-
-    /* Check if the fields already exist. */
-    OldNumberOfBaryonFields = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
-    LevelArray[0]->GridData->ReturnFieldType(ExistingTypes);
-
-    for (i = 0; i < FieldsToAdd; i++)
-      for (j = 0; j < OldNumberOfBaryonFields; j++)
-        if (TypesToAdd[i] == ExistingTypes[j]) {
-          for (k = i; k < FieldsToAdd; k++)
-            TypesToAdd[k] = TypesToAdd[k + 1];
-          i--;
-          break;
-        }  // ENDIF matching type
-    FieldsToAdd = 0;
-    while (TypesToAdd[FieldsToAdd] != FieldUndefined)
-      FieldsToAdd++;
-
-  }  // ENDIF RadiativeTransfer
-  else if (RadiativeTransferFLD > 1) {  // do the same for the FLD solver
-    TypesToAdd[FieldsToAdd++] = RadiationFreq0;
-    if (RadiativeCooling) {
-      TypesToAdd[FieldsToAdd++] = kphHI;
-      TypesToAdd[FieldsToAdd++] = PhotoGamma;
-      if (RadiativeTransferHydrogenOnly == FALSE) {
-        TypesToAdd[FieldsToAdd++] = kphHeI;
-        TypesToAdd[FieldsToAdd++] = kphHeII;
-      }
-      if (MultiSpecies > 1) {
-        TypesToAdd[FieldsToAdd++] = kdissH2I;
-      }
-    }
-
-    // don't use the rest
-    for (i = FieldsToAdd; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
-      TypesToAdd[i] = FieldUndefined;
-
-    // Check if the fields already exist
-    OldNumberOfBaryonFields = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
-    LevelArray[0]->GridData->ReturnFieldType(ExistingTypes);
-    for (i = 0; i < FieldsToAdd; i++)
-      for (j = 0; j < OldNumberOfBaryonFields; j++)
-        if (TypesToAdd[i] == ExistingTypes[j]) {
-          for (k = i; k < FieldsToAdd; k++)
-            TypesToAdd[k] = TypesToAdd[k + 1];
-          i--;
-          break;
-        }  // ENDIF matching type
-    FieldsToAdd = 0;
-    while (TypesToAdd[FieldsToAdd] != FieldUndefined)
-      FieldsToAdd++;
-
-  }  // ENDIF RadiativeTransferFLD
+  const int OldNumberOfBaryonFields = LevelArray[0]->GridData->ReturnNumberOfBaryonFields();
+  LevelArray[0]->GridData->ReturnFieldType(ExistingTypes);
+  const int FieldsToAdd =
+      enzo::rt::ComputePendingRestartFields(ExistingTypes, OldNumberOfBaryonFields, TypesToAdd);
 
   // Add the necessary fields
   if (FieldsToAdd > 0 && debug)
@@ -275,9 +297,21 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
         "Exceeds MAX_NUMBER_OF_BARYON_FIELDS.  "
         "Please increase and re-compile.");
 
+  std::vector<grid *> all_grids;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
     for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->AddFields(TypesToAdd, FieldsToAdd);
+      all_grids.push_back(Temp->GridData);
+
+  if (FieldsToAdd > 0 && !all_grids.empty()) {
+    const int ngrids = static_cast<int>(all_grids.size());
+    [[maybe_unused]] const int max_t = enzo_omp::max_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (max_t > 1 && ngrids >= 8) schedule(dynamic, 8)
+#endif
+    for (int gi = 0; gi < ngrids; ++gi) {
+      all_grids[static_cast<std::size_t>(gi)]->AddFields(TypesToAdd, FieldsToAdd);
+    }
+  }
 
   // Add external boundaries
   for (i = 0; i < FieldsToAdd; i++) {
@@ -363,9 +397,19 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   if (!enzo::rt::NeedsH2IIRadiationField())
     ObsoleteFields[NumberOfObsoleteFields++] = kdissH2II;
 
-  for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
-    for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
-      Temp->GridData->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
+  if (NumberOfObsoleteFields > 0 && !all_grids.empty()) {
+    // Run index 0 serially so DeleteObsoleteFields updates global DataLabel/DataUnits once.
+    all_grids[0]->DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
+    const int ngrids = static_cast<int>(all_grids.size());
+    [[maybe_unused]] const int max_t = enzo_omp::max_threads();
+#ifdef _OPENMP
+#pragma omp parallel for if (max_t > 1 && ngrids >= 16) schedule(dynamic, 8)
+#endif
+    for (int gi = 1; gi < ngrids; ++gi) {
+      all_grids[static_cast<std::size_t>(gi)]->DeleteObsoleteFields(ObsoleteFields,
+                                                                    NumberOfObsoleteFields);
+    }
+  }
 
   Exterior.DeleteObsoleteFields(ObsoleteFields, NumberOfObsoleteFields);
 

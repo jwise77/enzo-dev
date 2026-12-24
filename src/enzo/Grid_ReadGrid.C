@@ -364,7 +364,13 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[], int ReadText, in
 #endif
       /* loop over fields, reading each one */
 
-      this->AllocateBaryonSlab(NumberOfBaryonFields, size, true);
+      const int extra_rt_fields =
+          enzo::rt::ComputePendingRestartFields(FieldType, NumberOfBaryonFields);
+      int cap_fields = NumberOfBaryonFields + extra_rt_fields;
+      if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
+        cap_fields = MAX_NUMBER_OF_BARYON_FIELDS;
+      }
+      this->AllocateBaryonSlab(NumberOfBaryonFields, size, true, cap_fields);
 
       for (field = 0; field < NumberOfBaryonFields; field++) {
         /* get data into temporary array */
@@ -425,10 +431,6 @@ int grid::ReadGrid(FILE *fptr, int GridID, char DataFilename[], int ReadText, in
                             (k - GridStartIndex[2]) * ActiveDim[0] * ActiveDim[1]]);
 
       }  // end: loop over fields
-
-      if (BaryonSlab_ != nullptr) {
-        enzo::device_pool::pin_host_slab(BaryonSlab_);
-      }
 
       delete[] temp;
 

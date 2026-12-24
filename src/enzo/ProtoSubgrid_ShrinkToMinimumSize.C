@@ -11,7 +11,10 @@
 ************************************************************************/
 
 #include <stdio.h>
+#include <string.h>
+#include <vector>
 #include "ErrorExceptions.h"
+#include "EnzoOpenMP.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -29,10 +32,128 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
   int dim, i, MoveFlag = FALSE, NewGridDim[MAX_DIMENSION], Start[MAX_DIMENSION], End[MAX_DIMENSION];
   FLOAT CellWidth;
 
-  /* First, Compute all the signatures. */
-
-  for (dim = 0; dim < GridRank; dim++)
-    this->ComputeSignature(dim);
+  /* Compute all missing 3D signatures in a single cache-friendly pass instead of 3 separate
+     Fortran project() passes over GridFlaggingField. */
+  if (GridRank == 3 && (Signature[0] == NULL || Signature[1] == NULL || Signature[2] == NULL)) {
+    const int d0 = GridDimension[0];
+    const int d1 = GridDimension[1];
+    const int d2 = GridDimension[2];
+    const bool need0 = (Signature[0] == NULL);
+    const bool need1 = (Signature[1] == NULL);
+    const bool need2 = (Signature[2] == NULL);
+    if (need0) {
+      Signature[0] = new int[d0];
+      memset(Signature[0], 0, static_cast<size_t>(d0) * sizeof(int));
+    }
+    if (need1) {
+      Signature[1] = new int[d1];
+      memset(Signature[1], 0, static_cast<size_t>(d1) * sizeof(int));
+    }
+    if (need2) {
+      Signature[2] = new int[d2];
+      memset(Signature[2], 0, static_cast<size_t>(d2) * sizeof(int));
+    }
+    const int *__restrict__ flg = GridFlaggingField;
+    int *__restrict__ s0 = Signature[0];
+    int *__restrict__ s1 = Signature[1];
+    int *__restrict__ s2 = Signature[2];
+    const size_t total =
+        static_cast<size_t>(d0) * static_cast<size_t>(d1) * static_cast<size_t>(d2);
+#ifdef _OPENMP
+    const int nt = (total >= 131072u && !omp_in_parallel()) ? enzo_omp::max_threads() : 1;
+    if (nt > 1 && d2 >= 4) {
+      std::vector<int> tl0(need0 ? static_cast<size_t>(nt) * static_cast<size_t>(d0) : 1u, 0);
+      std::vector<int> tl1(need1 ? static_cast<size_t>(nt) * static_cast<size_t>(d1) : 1u, 0);
+      int actual_nt = 1;
+#pragma omp parallel num_threads(nt)
+      {
+        const int tid = omp_get_thread_num();
+        const int nthr = omp_get_num_threads();
+        if (tid == 0) {
+          actual_nt = nthr;
+        }
+        int *l0 = need0 ? (tl0.data() + static_cast<size_t>(tid) * static_cast<size_t>(d0)) : NULL;
+        int *l1 = need1 ? (tl1.data() + static_cast<size_t>(tid) * static_cast<size_t>(d1)) : NULL;
+#pragma omp for schedule(static)
+        for (int k = 0; k < d2; ++k) {
+          int k_sum = 0;
+          const size_t k_off =
+              static_cast<size_t>(k) * static_cast<size_t>(d1) * static_cast<size_t>(d0);
+          for (int j = 0; j < d1; ++j) {
+            const int *row = flg + k_off + static_cast<size_t>(j) * static_cast<size_t>(d0);
+            int j_sum = 0;
+            if (need0) {
+              for (int ii = 0; ii < d0; ++ii) {
+                const int v = (row[ii] != 0) ? 1 : 0;
+                l0[ii] += v;
+                j_sum += v;
+              }
+            } else {
+              for (int ii = 0; ii < d0; ++ii) {
+                j_sum += (row[ii] != 0) ? 1 : 0;
+              }
+            }
+            if (need1) {
+              l1[j] += j_sum;
+            }
+            k_sum += j_sum;
+          }
+          if (need2) {
+            s2[k] = k_sum;
+          }
+        }
+      }
+      if (need0) {
+        for (int t = 0; t < actual_nt; ++t) {
+          const int *l0 = tl0.data() + static_cast<size_t>(t) * static_cast<size_t>(d0);
+          for (int ii = 0; ii < d0; ++ii) {
+            s0[ii] += l0[ii];
+          }
+        }
+      }
+      if (need1) {
+        for (int t = 0; t < actual_nt; ++t) {
+          const int *l1 = tl1.data() + static_cast<size_t>(t) * static_cast<size_t>(d1);
+          for (int j = 0; j < d1; ++j) {
+            s1[j] += l1[j];
+          }
+        }
+      }
+    } else
+#endif
+    {
+      for (int k = 0; k < d2; ++k) {
+        int k_sum = 0;
+        const size_t k_off =
+            static_cast<size_t>(k) * static_cast<size_t>(d1) * static_cast<size_t>(d0);
+        for (int j = 0; j < d1; ++j) {
+          const int *row = flg + k_off + static_cast<size_t>(j) * static_cast<size_t>(d0);
+          int j_sum = 0;
+          if (need0) {
+            for (int ii = 0; ii < d0; ++ii) {
+              const int v = (row[ii] != 0) ? 1 : 0;
+              s0[ii] += v;
+              j_sum += v;
+            }
+          } else {
+            for (int ii = 0; ii < d0; ++ii) {
+              j_sum += (row[ii] != 0) ? 1 : 0;
+            }
+          }
+          if (need1) {
+            s1[j] += j_sum;
+          }
+          k_sum += j_sum;
+        }
+        if (need2) {
+          s2[k] = k_sum;
+        }
+      }
+    }
+  } else {
+    for (dim = 0; dim < GridRank; dim++)
+      this->ComputeSignature(dim);
+  }
 
   /* Clear index values. */
 

@@ -227,7 +227,12 @@ void LevelPipeline::ComputeLevelGravity(HierarchyEntry *Grids[],
     }
   };
 
-  grav_part.Execute(run_grav_grid, false);
+  const bool any_ext_grav =
+      (UniformGravity || PointSourceGravity || DiskGravity || ExternalGravity);
+  if (!(use_grav_pot_batch && batched_grav_accel && !copy_potential_to_baryon && !any_ext_grav &&
+        local_grids == NumberOfGrids)) {
+    grav_part.Execute(run_grav_grid, false);
+  }
 }
 
 bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],

@@ -122,6 +122,8 @@ grid::grid() {
   BaryonSlabBytes_ = 0;
   BaryonFieldStride_ = 0;
   BaryonSlabCapacityFields_ = 0;
+  ZeroBaryonFieldMask_ = 0;
+  ZeroBaryonFieldHostPendingMask_ = 0;
   OldBaryonSlab_ = NULL;
   OldBaryonSlabEnd_ = NULL;
   OldBaryonSlabBytes_ = 0;

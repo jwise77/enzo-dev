@@ -165,13 +165,16 @@ void release_multi_slab(MultiFieldSlabRef ref, enzo::GridDeviceState &dev_state,
 
 void allocate_uniform_multi_slab(MultiFieldSlabRef ref, int num_fields, int grid_size,
                                  bool zero_init, bool clear_tail_slots,
-                                 enzo::GridDeviceState &dev_state) {
+                                 enzo::GridDeviceState &dev_state, int capacity_fields = 0) {
   if (num_fields <= 0 || grid_size <= 0) {
     return;
   }
+  const int cap_fields = (capacity_fields > num_fields) ? capacity_fields : num_fields;
   const int stride = grid::ComputePaddedFieldStride(grid_size);
-  const std::size_t total_elems =
+  const std::size_t active_elems =
       static_cast<std::size_t>(num_fields) * static_cast<std::size_t>(stride);
+  const std::size_t total_elems =
+      static_cast<std::size_t>(cap_fields) * static_cast<std::size_t>(stride);
   const std::size_t bytes = total_elems * sizeof(Real);
 
   ref.slab = static_cast<Real *>(enzo::device_pool::alloc_host_slab(bytes));
@@ -179,11 +182,11 @@ void allocate_uniform_multi_slab(MultiFieldSlabRef ref, int num_fields, int grid
   ref.slab_bytes = bytes;
   ref.stride = stride;
   if (ref.cap_fields != nullptr) {
-    *ref.cap_fields = num_fields;
+    *ref.cap_fields = cap_fields;
   }
 
   if (zero_init) {
-    enzo::device_pool::zero_host_slab_numa(ref.slab, total_elems);
+    enzo::device_pool::zero_host_slab_numa(ref.slab, active_elems);
   }
 
   const int bind_limit = clear_tail_slots ? ref.max_slots : num_fields;
@@ -367,15 +370,16 @@ int grid::ComputePaddedFieldStride(int grid_size) noexcept {
       enzo::target::align_up_elements(static_cast<std::size_t>(grid_size), sizeof(Real)));
 }
 
-void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init) {
+void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init, int capacity_fields) {
   this->ReleaseBaryonSlab();
   if (num_fields <= 0 || grid_size <= 0) {
     return;
   }
-  if (num_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
+  const int cap_fields = (capacity_fields > num_fields) ? capacity_fields : num_fields;
+  if (cap_fields > MAX_NUMBER_OF_BARYON_FIELDS) {
     ENZO_VFAIL(
-        "grid::AllocateBaryonSlab: num_fields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n",
-        num_fields, MAX_NUMBER_OF_BARYON_FIELDS);
+        "grid::AllocateBaryonSlab: cap_fields ({}) exceeds MAX_NUMBER_OF_BARYON_FIELDS ({}).\n",
+        cap_fields, MAX_NUMBER_OF_BARYON_FIELDS);
   }
   MultiFieldSlabRef ref{BaryonField,
                         MAX_NUMBER_OF_BARYON_FIELDS,
@@ -385,7 +389,8 @@ void grid::AllocateBaryonSlab(int num_fields, int grid_size, bool zero_init) {
                         BaryonFieldStride_,
                         &BaryonSlabCapacityFields_,
                         enzo::target::FieldGroupIndex::kBaryons};
-  allocate_uniform_multi_slab(ref, num_fields, grid_size, zero_init, false, DeviceState_);
+  allocate_uniform_multi_slab(ref, num_fields, grid_size, zero_init, false, DeviceState_,
+                              cap_fields);
 }
 
 void grid::AllocateOldBaryonSlab(int num_fields, int grid_size, bool zero_init) {
@@ -435,7 +440,7 @@ void grid::EnsureOldBaryonSlab(int num_fields, int grid_size) {
 }
 
 void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
-                                    int active_fields_to_preserve) {
+                                    int active_fields_to_preserve, bool zero_new_fields) {
   if (required_fields <= 0 || grid_size <= 0) {
     return;
   }
@@ -497,12 +502,16 @@ void grid::EnsureBaryonSlabCapacity(int required_fields, int grid_size,
             DeviceState_.mark_device_dirty(kBaryons);
           }
         } else {
-          this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          if (DeviceState_.is_device_valid(kBaryons)) {
+            this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+          }
           for (int f = 0; f < required_fields; ++f) {
             if (BaryonField[f] == NULL) {
               BaryonField[f] =
                   BaryonSlab_ + static_cast<std::size_t>(f) * static_cast<std::size_t>(stride);
-              std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+              if (zero_new_fields) {
+                std::memset(BaryonField[f], 0, static_cast<std::size_t>(grid_size) * sizeof(Real));
+              }
             }
           }
         }
@@ -908,7 +917,44 @@ void grid::FreeAvgElectricFieldSlot(int slot) noexcept {
                 [this](const Real *p) noexcept { return IsSlabOwnedMHDPtr(p); });
 }
 
+void grid::MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept {
+  const std::uint64_t pending = ZeroBaryonFieldHostPendingMask_ & field_mask;
+  if (pending == 0 || BaryonSlab_ == NULL || BaryonFieldStride_ <= 0) {
+    ZeroBaryonFieldHostPendingMask_ &= ~field_mask;
+    return;
+  }
+  const std::size_t fbytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
+  const int nf = (NumberOfBaryonFields < 64) ? NumberOfBaryonFields : 64;
+  for (int f = 0; f < nf; ++f) {
+    const std::uint64_t bit = std::uint64_t(1) << f;
+    if ((pending & bit) != 0 && BaryonField[f] != NULL) {
+      std::memset(BaryonField[f], 0, fbytes);
+    }
+  }
+  ZeroBaryonFieldHostPendingMask_ &= ~field_mask;
+}
+
+void grid::PrepareHostBaryonFieldWrite(int field_index) {
+  if (ProcessorNumber != MyProcessorNumber) {
+    return;
+  }
+  if (DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+    this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+    return;
+  }
+  if (field_index >= 0 && field_index < 64) {
+    const std::uint64_t bit = std::uint64_t(1) << field_index;
+    this->MaterializePendingZeroBaryonFields(bit);
+    ZeroBaryonFieldMask_ &= ~bit;
+  } else {
+    this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
+    ZeroBaryonFieldMask_ = 0;
+  }
+}
+
 void grid::ReleaseBaryonSlab() noexcept {
+  ZeroBaryonFieldMask_ = 0;
+  ZeroBaryonFieldHostPendingMask_ = 0;
   MultiFieldSlabRef ref{BaryonField,
                         MAX_NUMBER_OF_BARYON_FIELDS,
                         BaryonSlab_,
@@ -1748,10 +1794,19 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
         [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); },
         [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
-      const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
-                                       static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
-      sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kBaryons, mode,
-                           BaryonSlab_, active_bytes, GridLevel);
+      const std::size_t field_bytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
+      const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) * field_bytes;
+      if (ZeroBaryonFieldMask_ != 0 && mode != enzo::target::AccessMode::kWriteOverwrite &&
+          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        DeviceState_.require_on_device_masked(
+            enzo::target::FieldGroupIndex::kBaryons, mode, BaryonSlab_, NumberOfBaryonFields,
+            field_bytes, ZeroBaryonFieldMask_, ZeroBaryonFieldHostPendingMask_ != 0, GridLevel);
+      } else {
+        sync_group_residency(DeviceState_, true, enzo::target::FieldGroupIndex::kBaryons, mode,
+                             BaryonSlab_, active_bytes, GridLevel);
+      }
+      ZeroBaryonFieldMask_ = 0;
+      ZeroBaryonFieldHostPendingMask_ = 0;
     }
   }
   if ((group_mask & enzo::target::kOldBaryons) != 0 && NumberOfBaryonFields > 0) {
@@ -1906,6 +1961,21 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
           [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
     }
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
+      const bool dev_valid = DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons);
+      if (!dev_valid) {
+        if (mode == enzo::target::AccessMode::kWriteOverwrite) {
+          ZeroBaryonFieldMask_ = 0;
+          ZeroBaryonFieldHostPendingMask_ = 0;
+        } else {
+          this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
+          if (mode == enzo::target::AccessMode::kReadWrite) {
+            ZeroBaryonFieldMask_ = 0;
+          }
+        }
+      } else if (mode != enzo::target::AccessMode::kReadOnly) {
+        ZeroBaryonFieldMask_ = 0;
+        ZeroBaryonFieldHostPendingMask_ = 0;
+      }
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) *
                                        static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
       sync_group_residency(DeviceState_, false, enzo::target::FieldGroupIndex::kBaryons, mode,
@@ -2081,12 +2151,19 @@ void sync_baryon_subset_impl(bool to_host, Real *const baryon_fields[], int num_
 }  // namespace
 
 void grid::StageBaryonSubsetToHost(const int *field_indices, int count) {
+  if (!DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+    this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
+  }
   sync_baryon_subset_impl(true, BaryonField, NumberOfBaryonFields, BaryonSlab_,
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);
 }
 
 void grid::CommitBaryonSubsetFromHost(const int *field_indices, int count) {
+  if (!DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+    this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
+    ZeroBaryonFieldMask_ = 0;
+  }
   sync_baryon_subset_impl(false, BaryonField, NumberOfBaryonFields, BaryonSlab_,
                           this->GetDeviceBaryonSlab(), BaryonFieldStride_, field_indices, count,
                           GridLevel, DeviceState_);

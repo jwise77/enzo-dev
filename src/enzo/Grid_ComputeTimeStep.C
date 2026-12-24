@@ -980,13 +980,18 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
   if (batch.num_bricks() > 0) {
     const bool ideal_hydro_fast =
-        (ep.equation_of_state == 0 && ep.eos_type == 0 && ep.multi_species <= 1 &&
-         ep.use_mhd == 0 && ep.use_mhd_ct == 0 && ep.cr_model == 0 && ep.pressure_free == 0 &&
+        (ep.equation_of_state == 0 && ep.eos_type == 0 && ep.use_mhd == 0 && ep.use_mhd_ct == 0 &&
+         ep.cr_model == 0 && ep.pressure_free == 0 &&
          (ep.hydro_method == PPM_DirectEuler || ep.hydro_method == HD_RK));
     Real dt_mesh = huge_v;
     if (ideal_hydro_fast) {
       const bool is_hd_rk = (ep.hydro_method == HD_RK);
       const bool use_de = (ep.dual_energy != 0);
+      const bool use_h2_gamma =
+          (!is_hd_rk && ep.multi_species > 1 &&
+           enzo::abs(ep.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon);
+      const Real temp_units_v = ep.temp_units;
+      const Real min_sup_v = ep.min_support_coeff;
       const int max_vi = ep.max_vel_index;
       const Real gamma_v = ep.gamma;
       const Real gm1_v = gamma_v - Real(1.0);
@@ -1042,6 +1047,33 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                 Real pres = gm1_v * rho * eint;
                 if (!(pres >= tiny_v))
                   pres = tiny_v;
+                if (min_sup_v > Real(0.0)) {
+                  const Real min_p = min_sup_v * gm1_v * rho * rho;
+                  if (pres < min_p)
+                    pres = min_p;
+                }
+                if (use_h2_gamma) {
+                  Real num_dens = Real(0.0);
+                  Real n_h2 = Real(0.0);
+                  if (pd.fields.de >= 0 && pd.fields.hi >= 0 && pd.fields.hii >= 0 &&
+                      pd.fields.hei >= 0 && pd.fields.heii >= 0 && pd.fields.heiii >= 0 &&
+                      pd.fields.h2i >= 0 && pd.fields.h2ii >= 0) {
+                    num_dens = bslab[static_cast<std::size_t>(pd.fields.hi) * fs + cell] +
+                               bslab[static_cast<std::size_t>(pd.fields.hii) * fs + cell] +
+                               bslab[static_cast<std::size_t>(pd.fields.de) * fs + cell] +
+                               Real(0.25) *
+                                   (bslab[static_cast<std::size_t>(pd.fields.hei) * fs + cell] +
+                                    bslab[static_cast<std::size_t>(pd.fields.heii) * fs + cell] +
+                                    bslab[static_cast<std::size_t>(pd.fields.heiii) * fs + cell]);
+                    n_h2 = Real(0.5) *
+                           (bslab[static_cast<std::size_t>(pd.fields.h2i) * fs + cell] +
+                            bslab[static_cast<std::size_t>(pd.fields.h2ii) * fs + cell]);
+                  }
+                  const Real nd = (num_dens == Real(0.0)) ? tiny_v : num_dens;
+                  const Real temp = enzo::max(temp_units_v * pres / (nd + n_h2), Real(1.0));
+                  const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
+                  pres *= (gamma1 - Real(1.0)) / gm1_v;
+                }
                 const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
                 Real dt_bar = huge_v;
                 if (pd.rank == 1) {
