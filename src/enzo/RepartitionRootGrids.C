@@ -39,7 +39,7 @@ namespace {
 
 inline constexpr int kMinRootEdgeCells = 16;
 inline constexpr int kDefaultGpuRootGridsPerUnit = 4;
-inline constexpr int kDefaultCpuRootGridsPerUnit = 2;
+inline constexpr int kDefaultCpuRootGridsPerUnit = 8;
 
 inline constexpr const char *kParticlePositionLabel[] = {
     "particle_position_x", "particle_position_y", "particle_position_z"};
