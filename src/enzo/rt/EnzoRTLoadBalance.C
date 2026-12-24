@@ -615,8 +615,12 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
   const double tau_t2 =
       (sec_replicas > 0) ? estimate_tier2_comm_per_step(grids, cand_groups, topo, comm_model) : 0.0;
 
+  const double eff_tau_t1 =
+      (moved_t1 > 0 || sec_replicas > 0)
+          ? std::max(tau_t1, std::max(0.0, cfg.observed_overlay_overhead_sec))
+          : 0.0;
   const double total_home_sec = static_cast<double>(k_sub) * t_home;
-  const double total_plan_sec = static_cast<double>(k_sub) * (t_plan_comp + tau_t2) + tau_t1;
+  const double total_plan_sec = static_cast<double>(k_sub) * (t_plan_comp + tau_t2) + eff_tau_t1;
   const double savings_sec = total_home_sec - total_plan_sec;
 
   bool pass_gate = false;

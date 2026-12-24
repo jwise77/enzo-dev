@@ -1190,6 +1190,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
   cfg.max_replicas = RadiativeTransferLoadBalanceMaxReplicas;
   cfg.cost_model = det_lb ? 0 : RadiativeTransferLoadBalanceCostModel;
   cfg.hysteresis = static_cast<double>(RadiativeTransferLoadBalanceHysteresis);
+  cfg.observed_overlay_overhead_sec = sync_overlay_overhead_sec;
   if (cfg.hysteresis > 0.0 && 1.25 * sync_overlay_overhead_sec > cfg.min_benefit_sec) {
     cfg.min_benefit_sec = 1.25 * sync_overlay_overhead_sec;
   }

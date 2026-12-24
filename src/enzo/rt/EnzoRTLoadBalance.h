@@ -48,6 +48,7 @@ struct RTLoadBalanceConfig {
   int expected_substeps = 1;  // K_sub >= 1
   double hysteresis = 0.10;   // Relative savings threshold (<= 0 forces active test placement)
   double min_benefit_sec = kDefaultMinHysteresisBenefitSec;
+  double observed_overlay_overhead_sec = 0.0;
   double replica_threshold_eta = kDefaultReplicaThresholdEta;
 };
 
