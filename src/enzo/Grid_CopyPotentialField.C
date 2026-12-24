@@ -361,7 +361,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
   }
 
 #ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
+  if (use_gpu && NumberOfProcessors > 1) {
     MPI_Allreduce(&local_recv_xrank_overlaps, &plan.global_xrank_overlaps, 1, enzo::mpi_type<int>(),
                   MPI_SUM, MPI_COMM_WORLD);
   } else {
@@ -575,7 +575,9 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
 namespace {
 
 void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
-                          const std::vector<PotOverlapDesc> &overlaps, bool do_avg) noexcept {
+                          const std::vector<PotOverlapDesc> &overlaps, bool do_avg,
+                          const Real *in_buf = nullptr,
+                          const std::vector<std::size_t> *ov_buf_offs = nullptr) noexcept {
   const int ndest = static_cast<int>(dests.size());
   if (ndest <= 0) {
     return;
@@ -592,7 +594,10 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
     const int ov_end = dd.ov_off + dd.ov_cnt;
     for (int oi = dd.ov_off; oi < ov_end; ++oi) {
       const PotOverlapDesc &o = overlaps[static_cast<std::size_t>(oi)];
-      const Real *__restrict__ src = o.d_src;
+      const Real *__restrict__ src =
+          (in_buf != nullptr && ov_buf_offs != nullptr)
+              ? (in_buf + (*ov_buf_offs)[static_cast<std::size_t>(oi)])
+              : o.d_src;
       if (src == nullptr) {
         continue;
       }
@@ -663,51 +668,81 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
                                        [[maybe_unused]] std::vector<Real> &h_send,
                                        [[maybe_unused]] std::vector<Real> &h_recv) {
 #ifdef USE_MPI
+  const bool has_sends = !plan.send_spans.empty() && plan.total_send_elems > 0;
+  const bool has_recvs = !plan.recv_spans.empty() && plan.total_recv_elems > 0;
   std::vector<MPI_Request> requests;
-  const bool has_remote = (plan.global_xrank_overlaps > 0);
-  if (has_remote) {
-    if (h_send.size() < plan.total_send_elems) {
+  if (has_sends || has_recvs) {
+    if (has_sends && h_send.size() < plan.total_send_elems) {
       h_send.resize(plan.total_send_elems);
     }
-    if (h_recv.size() < plan.total_recv_elems) {
+    if (has_recvs && h_recv.size() < plan.total_recv_elems) {
       h_recv.resize(plan.total_recv_elems);
-    }
-    const int nfaces = static_cast<int>(plan.send_faces.size());
-#ifdef _OPENMP
-#pragma omp parallel for if (nfaces >= 2) schedule(dynamic, 1)
-#endif
-    for (int fi = 0; fi < nfaces; ++fi) {
-      const PotFacePackDesc &fd = plan.send_faces[static_cast<std::size_t>(fi)];
-      if (fd.d_src == nullptr) {
-        continue;
-      }
-      Real *dst = h_send.data() + fd.buf_off;
-      const std::size_t row_bytes = static_cast<std::size_t>(fd.d0) * sizeof(Real);
-      std::size_t out_off = 0;
-      for (int k = 0; k < fd.d2; ++k) {
-        const std::size_t sk =
-            static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1);
-        for (int j = 0; j < fd.d1; ++j) {
-          const std::size_t sidx =
-              (sk + static_cast<std::size_t>(j + fd.so1)) * static_cast<std::size_t>(fd.odim0) +
-              static_cast<std::size_t>(fd.so0);
-          std::memcpy(dst + out_off, fd.d_src + sidx, row_bytes);
-          out_off += static_cast<std::size_t>(fd.d0);
-        }
-      }
     }
 
     constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
     const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
-    const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kPotentialFace, level,
-                                                1, 0};
-    enzo::mpi::exchange_peer_spans_collective_async(
-        nb_key, plan.total_send_elems > 0 ? h_send.data() : nullptr, plan.send_spans,
-        plan.total_recv_elems > 0 ? h_recv.data() : nullptr, plan.recv_spans, mpi_real, kPotFaceTag,
-        MPI_COMM_WORLD, requests);
+    requests.reserve(plan.send_spans.size() + plan.recv_spans.size());
+
+    // Post receives immediately before packing so inbound transfers can match without delay.
+    if (has_recvs) {
+      for (const auto &rs : plan.recv_spans) {
+        std::size_t rem = rs.count;
+        std::size_t off = rs.offset;
+        while (rem > 0) {
+          const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+          MPI_Request req = MPI_REQUEST_NULL;
+          MPI_Irecv(h_recv.data() + off, enzo::mpi_count(chunk), mpi_real, rs.peer, kPotFaceTag,
+                    MPI_COMM_WORLD, &req);
+          requests.push_back(req);
+          off += chunk;
+          rem -= chunk;
+        }
+      }
+    }
+
+    if (has_sends) {
+      const int nfaces = static_cast<int>(plan.send_faces.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nfaces >= 2) schedule(dynamic, 1)
+#endif
+      for (int fi = 0; fi < nfaces; ++fi) {
+        const PotFacePackDesc &fd = plan.send_faces[static_cast<std::size_t>(fi)];
+        if (fd.d_src == nullptr) {
+          continue;
+        }
+        Real *dst = h_send.data() + fd.buf_off;
+        const std::size_t row_bytes = static_cast<std::size_t>(fd.d0) * sizeof(Real);
+        std::size_t out_off = 0;
+        for (int k = 0; k < fd.d2; ++k) {
+          const std::size_t sk =
+              static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1);
+          for (int j = 0; j < fd.d1; ++j) {
+            const std::size_t sidx =
+                (sk + static_cast<std::size_t>(j + fd.so1)) * static_cast<std::size_t>(fd.odim0) +
+                static_cast<std::size_t>(fd.so0);
+            std::memcpy(dst + out_off, fd.d_src + sidx, row_bytes);
+            out_off += static_cast<std::size_t>(fd.d0);
+          }
+        }
+      }
+
+      for (const auto &ss : plan.send_spans) {
+        std::size_t rem = ss.count;
+        std::size_t off = ss.offset;
+        while (rem > 0) {
+          const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+          MPI_Request req = MPI_REQUEST_NULL;
+          MPI_Isend(h_send.data() + off, enzo::mpi_count(chunk), mpi_real, ss.peer, kPotFaceTag,
+                    MPI_COMM_WORLD, &req);
+          requests.push_back(req);
+          off += chunk;
+          rem -= chunk;
+        }
+      }
+    }
   }
 
-  // Overlap rank-local potential shell copies while MPI neighborhood exchange is in flight.
+  // Overlap rank-local potential shell copies while P2P MPI transfers are in flight.
   if (!plan.local_dests.empty()) {
     apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);
   }
@@ -716,13 +751,9 @@ int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do
     MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
   }
 
-  if (has_remote && !plan.recv_dests.empty() && plan.total_recv_elems > 0) {
-    Real *in_buf = h_recv.data();
-    std::vector<PotOverlapDesc> bound_ovs = plan.recv_overlaps;
-    for (std::size_t i = 0; i < bound_ovs.size(); ++i) {
-      bound_ovs[i].d_src = in_buf + plan.recv_ov_buf_off[i];
-    }
-    apply_pot_dests_host(plan.recv_dests, bound_ovs, do_avg);
+  if (has_recvs && !plan.recv_dests.empty()) {
+    apply_pot_dests_host(plan.recv_dests, plan.recv_overlaps, do_avg, h_recv.data(),
+                         &plan.recv_ov_buf_off);
   }
 #else
   if (!plan.local_dests.empty()) {

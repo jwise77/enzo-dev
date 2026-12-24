@@ -537,29 +537,35 @@ void ExecuteHaloTransfer(const HaloCopyBlock *h_blocks, int num_blocks, Real *su
       run_one_block(h_blocks[b]);
     }
   } else {
-    // Group by destination slab pointer so each destination grid is written by
-    // at most one OpenMP thread in canonical order (race-free & deterministic on
-    // overlapping ghost corners).
-    std::vector<std::vector<int>> groups;
-    std::map<Real *, std::size_t> dst_to_group;
+    // Group by destination slab pointer in flat sorted order (no std::map tree allocations)
+    // so each destination grid is written by at most one OpenMP thread in canonical order.
+    thread_local std::vector<std::pair<Real *, int>> dst_order;
+    dst_order.resize(static_cast<std::size_t>(num_blocks));
     for (int b = 0; b < num_blocks; ++b) {
-      auto it = dst_to_group.find(h_blocks[b].dst_slab);
-      if (it == dst_to_group.end()) {
-        const std::size_t gid = groups.size();
-        dst_to_group.emplace(h_blocks[b].dst_slab, gid);
-        groups.emplace_back();
-        groups.back().push_back(b);
-      } else {
-        groups[it->second].push_back(b);
+      dst_order[static_cast<std::size_t>(b)] = {h_blocks[b].dst_slab, b};
+    }
+    std::sort(dst_order.begin(), dst_order.end());
+    thread_local std::vector<int> group_offs;
+    group_offs.clear();
+    group_offs.push_back(0);
+    for (int i = 1; i < num_blocks; ++i) {
+      if (dst_order[static_cast<std::size_t>(i)].first !=
+          dst_order[static_cast<std::size_t>(i - 1)].first) {
+        group_offs.push_back(i);
       }
     }
-    const int ng = static_cast<int>(groups.size());
+    group_offs.push_back(num_blocks);
+    const int ng = static_cast<int>(group_offs.size()) - 1;
+    const int *const group_offs_ptr = group_offs.data();
+    const std::pair<Real *, int> *const dst_order_ptr = dst_order.data();
 #ifdef _OPENMP
 #pragma omp parallel for if (ng > 1) schedule(dynamic, 1)
 #endif
     for (int gi = 0; gi < ng; ++gi) {
-      for (int b : groups[static_cast<std::size_t>(gi)]) {
-        run_one_block(h_blocks[b]);
+      const int b0 = group_offs_ptr[gi];
+      const int b1 = group_offs_ptr[gi + 1];
+      for (int idx = b0; idx < b1; ++idx) {
+        run_one_block(h_blocks[dst_order_ptr[idx].second]);
       }
     }
   }
@@ -634,10 +640,22 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
 }
 #endif
 
+struct HostHaloScratchPool {
+  std::vector<Real> send_buf;
+  std::vector<Real> recv_buf;
+  bool in_use = false;
+};
+
+HostHaloScratchPool &host_halo_scratch_pool() noexcept {
+  static HostHaloScratchPool pool;
+  return pool;
+}
+
 struct SiblingHaloSessionImpl {
   bool active = false;
   bool on_dev = false;
   bool async_local_pending = false;
+  bool borrowed_host_pool = false;
   std::uint8_t local_dep_tok = 0;
   int level = 0;
   enzo::target::FieldGroupIndex xfer_grp = enzo::target::FieldGroupIndex::kBaryons;
@@ -677,6 +695,10 @@ struct SiblingHaloSessionImpl {
     send_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
     recv_slab = enzo::mpi::SendRecvSlabPair<Real>(0, false);
 #endif
+    if (borrowed_host_pool) {
+      host_halo_scratch_pool().in_use = false;
+      borrowed_host_pool = false;
+    }
     async_local_pending = false;
     active = false;
   }
@@ -737,9 +759,20 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     HaloCopyBlock blk;
   };
 
-  std::vector<PendingLocal> local_pending;
-  std::map<int, std::vector<PendingRemote>> send_by_peer;
-  std::map<int, std::vector<PendingRemote>> recv_by_peer;
+  const int nranks = std::max(1, NumberOfProcessors);
+  static std::vector<PendingLocal> local_pending;
+  static std::vector<std::vector<PendingRemote>> send_by_peer;
+  static std::vector<std::vector<PendingRemote>> recv_by_peer;
+  static std::vector<int> send_peers;
+  static std::vector<int> recv_peers;
+  local_pending.clear();
+  if (static_cast<int>(send_by_peer.size()) < nranks) {
+    send_by_peer.resize(static_cast<std::size_t>(nranks));
+    recv_by_peer.resize(static_cast<std::size_t>(nranks));
+  }
+  send_peers.clear();
+  recv_peers.clear();
+
   std::unordered_set<grid *> read_grids;
   std::unordered_set<grid *> write_grids;
 
@@ -759,8 +792,20 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           target, [&](HaloCopyBlock &blk) {
             if (dst_proc == MyProcessorNumber && src_proc == MyProcessorNumber) {
               local_pending.push_back({dst, src, blk});
-              read_grids.insert(src);
-              write_grids.insert(dst);
+              if (on_dev) {
+                read_grids.insert(src);
+                write_grids.insert(dst);
+              } else {
+                if (accel_mode && dst->GetAccelerationFieldHost(0) == NULL) {
+                  dst->AllocateAccelSlab(dst->GetGridSize(), true);
+                }
+                if (get_slab(src) == nullptr) {
+                  src->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
+                }
+                if (get_slab(dst) == nullptr) {
+                  dst->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
+                }
+              }
 #ifdef TRANSFER
               if (!accel_mode) {
                 if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
@@ -772,11 +817,32 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
               }
 #endif
             } else if (src_proc == MyProcessorNumber) {
-              send_by_peer[dst_proc].push_back({src, blk});
-              read_grids.insert(src);
+              auto &vec = send_by_peer[static_cast<std::size_t>(dst_proc)];
+              if (vec.empty()) {
+                send_peers.push_back(dst_proc);
+              }
+              vec.push_back({src, blk});
+              if (on_dev) {
+                read_grids.insert(src);
+              } else if (get_slab(src) == nullptr) {
+                src->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
+              }
             } else {
-              recv_by_peer[src_proc].push_back({dst, blk});
-              write_grids.insert(dst);
+              auto &vec = recv_by_peer[static_cast<std::size_t>(src_proc)];
+              if (vec.empty()) {
+                recv_peers.push_back(src_proc);
+              }
+              vec.push_back({dst, blk});
+              if (on_dev) {
+                write_grids.insert(dst);
+              } else {
+                if (accel_mode && dst->GetAccelerationFieldHost(0) == NULL) {
+                  dst->AllocateAccelSlab(dst->GetGridSize(), true);
+                }
+                if (get_slab(dst) == nullptr) {
+                  dst->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
+                }
+              }
 #ifdef TRANSFER
               if (!accel_mode) {
                 dst->MarkRTFieldsDirty();
@@ -788,24 +854,18 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     }
   }
 
-  for (grid *g : read_grids) {
-    if (write_grids.find(g) != write_grids.end()) {
-      continue;
-    }
-    if (on_dev) {
+  if (on_dev) {
+    for (grid *g : read_grids) {
+      if (write_grids.find(g) != write_grids.end()) {
+        continue;
+      }
       g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadOnly);
-    } else {
-      g->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadOnly);
     }
-  }
-  for (grid *g : write_grids) {
-    if (accel_mode && g->GetAccelerationFieldHost(0) == NULL) {
-      g->AllocateAccelSlab(g->GetGridSize(), true);
-    }
-    if (on_dev) {
+    for (grid *g : write_grids) {
+      if (accel_mode && g->GetAccelerationFieldHost(0) == NULL) {
+        g->AllocateAccelSlab(g->GetGridSize(), true);
+      }
       g->RequireOnDevice(fg_mask, enzo::target::AccessMode::kReadWrite);
-    } else {
-      g->RequireOnHost(fg_mask, enzo::target::AccessMode::kReadWrite);
     }
   }
 
@@ -824,6 +884,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   constexpr int kCoalescedHaloTag = enzo::mpi::Tag::kCoalescedHalo;
   const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
 
+  std::sort(send_peers.begin(), send_peers.end());
+  std::sort(recv_peers.begin(), recv_peers.end());
+
   struct PeerSpan {
     int peer = 0;
     std::size_t offset = 0;
@@ -833,9 +896,11 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
   std::vector<PeerSpan> send_spans;
   std::vector<HaloCopyBlock> send_blocks;
   std::size_t total_send_elems = 0;
-  for (auto &kv : send_by_peer) {
+  send_spans.reserve(send_peers.size());
+  for (int peer : send_peers) {
     const std::size_t peer_off = total_send_elems;
-    for (auto &pr : kv.second) {
+    auto &vec = send_by_peer[static_cast<std::size_t>(peer)];
+    for (auto &pr : vec) {
       pr.blk.src_slab = get_slab(pr.local_grid);
       pr.blk.src_stride = get_stride(pr.local_grid);
       if (pr.blk.total_elems > 0 && pr.blk.src_slab == nullptr) {
@@ -845,14 +910,17 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       total_send_elems += pr.blk.total_elems;
       send_blocks.push_back(pr.blk);
     }
-    send_spans.push_back({static_cast<int>(kv.first), peer_off, total_send_elems - peer_off});
+    vec.clear();
+    send_spans.push_back({peer, peer_off, total_send_elems - peer_off});
   }
 
   std::vector<PeerSpan> recv_spans;
   std::size_t total_recv_elems = 0;
-  for (auto &kv : recv_by_peer) {
+  recv_spans.reserve(recv_peers.size());
+  for (int peer : recv_peers) {
     const std::size_t peer_off = total_recv_elems;
-    for (auto &pr : kv.second) {
+    auto &vec = recv_by_peer[static_cast<std::size_t>(peer)];
+    for (auto &pr : vec) {
       pr.blk.dst_slab = get_slab(pr.local_grid);
       pr.blk.dst_stride = get_stride(pr.local_grid);
       if (pr.blk.total_elems > 0 && pr.blk.dst_slab == nullptr) {
@@ -862,32 +930,93 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       total_recv_elems += pr.blk.total_elems;
       st->recv_blocks.push_back(pr.blk);
     }
-    recv_spans.push_back({static_cast<int>(kv.first), peer_off, total_recv_elems - peer_off});
+    vec.clear();
+    recv_spans.push_back({peer, peer_off, total_recv_elems - peer_off});
   }
 
-  st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, on_dev);
-  st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
-
-  if (!send_blocks.empty()) {
-    PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
-                   st->send_slab.device_ptr(), on_dev);
-    st->send_slab.sync_d2h(0, st->xfer_grp);
+  if (!on_dev && !host_halo_scratch_pool().in_use) {
+    auto &pool = host_halo_scratch_pool();
+    pool.in_use = true;
+    st->borrowed_host_pool = true;
+    if (pool.send_buf.size() < total_send_elems) {
+      pool.send_buf.resize(total_send_elems);
+    }
+    if (pool.recv_buf.size() < total_recv_elems) {
+      pool.recv_buf.resize(total_recv_elems);
+    }
+    st->send_slab = enzo::mpi::SendRecvSlabPair<Real>::borrow(
+        total_send_elems > 0 ? pool.send_buf.data() : nullptr, nullptr, total_send_elems, false);
+    st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>::borrow(
+        total_recv_elems > 0 ? pool.recv_buf.data() : nullptr, nullptr, total_recv_elems, false);
+  } else {
+    st->send_slab = enzo::mpi::SendRecvSlabPair<Real>(total_send_elems, on_dev);
+    st->recv_slab = enzo::mpi::SendRecvSlabPair<Real>(total_recv_elems, on_dev);
   }
 
-  const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
-                                    : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
-  const int key_nfields =
-      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
-          ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
-          : 0;
-  const int key_gz =
-      (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
-          ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
-          : 0;
-  const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz, StartGrid};
-  enzo::mpi::exchange_peer_spans_collective_async(nb_key, st->send_slab.mpi_ptr(), send_spans,
-                                                  st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
-                                                  kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
+  if (!on_dev) {
+    // Post non-blocking P2P receives before packing so inbound messages match immediately
+    // with zero collective/neighborhood overhead on empty ranks.
+    st->requests.reserve(send_spans.size() + recv_spans.size());
+    for (const PeerSpan &rs : recv_spans) {
+      std::size_t rem = rs.count;
+      std::size_t off = rs.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Irecv(st->recv_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, rs.peer,
+                  kCoalescedHaloTag, MPI_COMM_WORLD, &req);
+        st->requests.push_back(req);
+        off += chunk;
+        rem -= chunk;
+      }
+    }
+    if (!send_blocks.empty()) {
+      PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                     st->send_slab.device_ptr(), false);
+    }
+    for (const PeerSpan &ss : send_spans) {
+      std::size_t rem = ss.count;
+      std::size_t off = ss.offset;
+      while (rem > 0) {
+        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
+        MPI_Request req = MPI_REQUEST_NULL;
+        MPI_Isend(st->send_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, ss.peer,
+                  kCoalescedHaloTag, MPI_COMM_WORLD, &req);
+        st->requests.push_back(req);
+        off += chunk;
+        rem -= chunk;
+      }
+    }
+  } else {
+    if (!send_blocks.empty()) {
+      PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
+                     st->send_slab.device_ptr(), on_dev);
+      st->send_slab.sync_d2h(0, st->xfer_grp);
+    }
+
+    const auto slot_kind = accel_mode ? enzo::mpi::NeighborhoodSlot::kSiblingHaloAccel
+                                      : enzo::mpi::NeighborhoodSlot::kSiblingHaloBaryon;
+    const int key_nfields =
+        (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+            ? Grids[StartGrid]->GridData->GetBoundaryTargetNumFields(target)
+            : 0;
+    const int key_gz =
+        (StartGrid < EndGrid && Grids[StartGrid] != NULL && Grids[StartGrid]->GridData != NULL)
+            ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
+            : 0;
+    const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz, StartGrid};
+    enzo::mpi::exchange_peer_spans_collective_async(nb_key, st->send_slab.mpi_ptr(), send_spans,
+                                                    st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
+                                                    kCoalescedHaloTag, MPI_COMM_WORLD,
+                                                    st->requests);
+  }
+#else
+  for (int peer : send_peers) {
+    send_by_peer[static_cast<std::size_t>(peer)].clear();
+  }
+  for (int peer : recv_peers) {
+    recv_by_peer[static_cast<std::size_t>(peer)].clear();
+  }
 #endif
 
   if (!st->local_blocks.empty()) {
