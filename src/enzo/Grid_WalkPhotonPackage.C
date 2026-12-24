@@ -2340,7 +2340,11 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             if (cur_pos >= n_active)
               break;
             const std::size_t rem = n_active - cur_pos;
-            const std::size_t want = (rem > bulk_chunk_thresh) ? 4 : 1;
+            const std::size_t want =
+                (rem > bulk_chunk_thresh)
+                    ? std::min<std::size_t>(
+                          32, std::max<std::size_t>(4, rem / (8 * static_cast<std::size_t>(nthr))))
+                    : 1;
             const std::size_t beg = shared_cursor.fetch_add(want, std::memory_order_relaxed);
             if (beg >= n_active)
               break;
