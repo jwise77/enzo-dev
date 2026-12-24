@@ -30,6 +30,7 @@
 
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
@@ -527,28 +528,54 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
   int *dst = scratch_order;
 #ifdef _OPENMP
   if (use_par) {
+    /* Pack (30-bit Morton key, 32-bit order index) into sequential uint64_t pairs so
+       radix passes 1 & 2 avoid random 64+ MiB DRAM gathers into keys[]. */
+    enzo::ScratchScope pair_scratch;
+    std::uint64_t *p_src = pair_scratch.alloc<std::uint64_t>(static_cast<std::size_t>(count));
+    std::uint64_t *p_dst = pair_scratch.alloc<std::uint64_t>(static_cast<std::size_t>(count));
     std::vector<int> t_hist(static_cast<std::size_t>(max_t) * 1024u, 0);
+    bool first_pass = true;
     for (int shift = 0; shift < 30; shift += 10) {
       if (((or_diff >> shift) & 0x3FFu) == 0u) {
         continue;
       }
       int actual_nt = 1;
+      if (first_pass) {
 #pragma omp parallel num_threads(max_t)
-      {
-        const int tid = omp_get_thread_num();
-        const int nt = omp_get_num_threads();
-        if (tid == 0) {
-          actual_nt = nt;
+        {
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+          if (tid == 0) {
+            actual_nt = nt;
+          }
+          int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
+          std::memset(lh, 0, 1024u * sizeof(int));
+          const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+          const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+          for (int i = beg; i < end; ++i) {
+            const int item = order[i];
+            const std::uint32_t k = keys[item];
+            p_src[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
+            ++lh[(k >> shift) & 0x3FFu];
+          }
         }
-        int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
-        std::memset(lh, 0, 1024u * sizeof(int));
-        const int beg = static_cast<int>(
-            (static_cast<std::int64_t>(count) * tid) / nt);
-        const int end = static_cast<int>(
-            (static_cast<std::int64_t>(count) * (tid + 1)) / nt);
-        for (int i = beg; i < end; ++i) {
-          const std::uint32_t bucket = (keys[src[i]] >> shift) & 0x3FFu;
-          ++lh[bucket];
+        first_pass = false;
+      } else {
+#pragma omp parallel num_threads(max_t)
+        {
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+          if (tid == 0) {
+            actual_nt = nt;
+          }
+          int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
+          std::memset(lh, 0, 1024u * sizeof(int));
+          const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+          const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+          const int sh32 = 32 + shift;
+          for (int i = beg; i < end; ++i) {
+            ++lh[(p_src[i] >> sh32) & 0x3FFu];
+          }
         }
       }
       int sum = 0;
@@ -565,22 +592,21 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
         const int tid = omp_get_thread_num();
         const int nt = omp_get_num_threads();
         int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
-        const int beg = static_cast<int>(
-            (static_cast<std::int64_t>(count) * tid) / nt);
-        const int end = static_cast<int>(
-            (static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+        const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+        const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+        const int sh32 = 32 + shift;
         for (int i = beg; i < end; ++i) {
-          const int item = src[i];
-          const std::uint32_t bucket = (keys[item] >> shift) & 0x3FFu;
-          dst[lh[bucket]++] = item;
+          const std::uint64_t kv = p_src[i];
+          const std::uint32_t bucket = static_cast<std::uint32_t>((kv >> sh32) & 0x3FFu);
+          p_dst[lh[bucket]++] = kv;
         }
       }
-      std::swap(src, dst);
+      std::swap(p_src, p_dst);
     }
-    if (src != order) {
+    if (!first_pass) {
 #pragma omp parallel for schedule(static)
       for (int i = 0; i < count; ++i) {
-        order[i] = src[i];
+        order[i] = static_cast<int>(static_cast<std::uint32_t>(p_src[i]));
       }
     }
     return;
@@ -2829,7 +2855,50 @@ class RankParticleRebinAccess {
           std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
           std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
         }
-        {
+        if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
+          /* Fill d_local_grid_idx_ and d_level_ directly on GPU from per-grid prefix
+             offsets instead of uploading 5 bytes/particle (~84+ MiB) over PCIe H2D. */
+          std::vector<int> h_rel_offs(static_cast<std::size_t>(suffix_store_grids) + 1u);
+          std::vector<std::int8_t> h_grid_lvls(static_cast<std::size_t>(suffix_store_grids));
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            h_rel_offs[static_cast<std::size_t>(rg)] =
+                suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+            h_grid_lvls[static_cast<std::size_t>(rg)] =
+                static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+          }
+          h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
+          enzo::staging::StagingPack fpack;
+          const auto s_ro = fpack.reserve(h_rel_offs);
+          const auto s_gl = fpack.reserve(h_grid_lvls);
+          fpack.allocate();
+          fpack.copy_in(s_ro, h_rel_offs);
+          fpack.copy_in(s_gl, h_grid_lvls);
+          fpack.upload(min_lvl, grp);
+          const int *d_ro = fpack.device_ptr(s_ro);
+          const std::int8_t *d_gl = fpack.device_ptr(s_gl);
+          int *d_lg_dst = store.d_local_grid_idx_ + sb;
+          std::int8_t *d_lv_dst = store.d_level_ + sb;
+          const int ng_suf = suffix_store_grids;
+          const int pref_g = prefix_grids;
+          const int n_fill = n_new_suffix;
+          const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_ro, d_gl, d_lg_dst, d_lv_dst) firstprivate(ng_suf, pref_g, n_fill)
+          for (int dst = 0; dst < n_fill; ++dst) {
+            int lo = 0;
+            int hi = ng_suf;
+            while (lo + 1 < hi) {
+              const int mid = lo + ((hi - lo) >> 1);
+              if (d_ro[mid] <= dst) {
+                lo = mid;
+              } else {
+                hi = mid;
+              }
+            }
+            d_lg_dst[dst] = pref_g + lo;
+            d_lv_dst[dst] = d_gl[lo];
+          }
+        } else {
           enzo::device_pool::ScopedBatchH2D meta_h2d;
           enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
                                         n_new_sz * sizeof(int), min_lvl, grp);

@@ -403,11 +403,88 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       this->AllocateOldBaryonSlab(NumberOfBaryonFields, size, true);
     }
 
+    const bool check_obsolete_rt =
+        (ReadOnlyActive == TRUE) &&
+        (RadiativeTransfer || RadiativeTransferFLD || StarParticleFeedback);
+    auto is_obsolete_rt_field = [&]([[maybe_unused]] int ft) noexcept -> bool {
+      if (!check_obsolete_rt) {
+        return false;
+      }
+#ifdef TRANSFER
+      if (ft == gammaHeI || ft == gammaHeII) {
+        return true;
+      }
+      if (RadiativeTransferHydrogenOnly == TRUE && (ft == kphHeI || ft == kphHeII)) {
+        return true;
+      }
+      if (RadiativeTransferOutputRaySegments == FALSE && ft == RaySegments) {
+        return true;
+      }
+      if (!enzo::rt::NeedsHMRadiationField() && ft == kphHM) {
+        return true;
+      }
+      if (!enzo::rt::NeedsH2IIRadiationField() && ft == kdissH2II) {
+        return true;
+      }
+#endif
+      return false;
+    };
+
+    const int nx_act = GridEndIndex[0] - GridStartIndex[0] + 1;
+    const std::size_t row_bytes = static_cast<std::size_t>(nx_act) * sizeof(Real);
+    const std::size_t dst_stride_y = static_cast<std::size_t>(GridDimension[0]);
+    const std::size_t dst_stride_z = dst_stride_y * static_cast<std::size_t>(GridDimension[1]);
+    const std::size_t src_stride_y = static_cast<std::size_t>(ActiveDim[0]);
+    const std::size_t src_stride_z = src_stride_y * static_cast<std::size_t>(ActiveDim[1]);
+    const std::size_t active_bytes = static_cast<std::size_t>(active_size) * sizeof(Real);
+
     for (field = 0; field < NumberOfBaryonFields; field++) {
       if (ReadOnlyActive == TRUE) {
+        if (is_obsolete_rt_field(FieldType[field])) {
+          if (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field])) {
+            ZeroBaryonFieldMask_ |= (std::uint64_t(1) << field);
+          }
+          continue;
+        }
         this->read_dataset(GridRank, OutDims, DataLabel[field], group_id,
-                           enzo::hdf5_mem_type<Real>(), (void *)temp, TRUE, BaryonField[field],
-                           ActiveDim);
+                           enzo::hdf5_mem_type<Real>(), (void *)temp, FALSE, NULL, NULL);
+        /* Fast bit-exact all-zero scan on L1-hot temp buffer: skips copying zeros into
+           already-zeroed BaryonField[field] and records field in ZeroBaryonFieldMask_ so
+           first GPU RequireOnDevice uses cuMemsetD8 instead of PCIe H2D. */
+        const auto *raw = reinterpret_cast<const std::uint8_t *>(temp);
+        const std::size_t n_u64 = active_bytes / sizeof(std::uint64_t);
+        std::uint64_t or_bits = 0;
+        const auto *u64p = reinterpret_cast<const std::uint64_t *>(raw);
+        for (std::size_t u = 0; u < n_u64; ++u) {
+          or_bits |= u64p[u];
+          if (or_bits != 0) {
+            break;
+          }
+        }
+        if (or_bits == 0) {
+          for (std::size_t b = n_u64 * sizeof(std::uint64_t); b < active_bytes; ++b) {
+            or_bits |= raw[b];
+          }
+        }
+        if (or_bits == 0) {
+          if (field < 64 && BaryonSlab_ != NULL && IsSlabOwnedBaryonPtr(BaryonField[field])) {
+            ZeroBaryonFieldMask_ |= (std::uint64_t(1) << field);
+          }
+          continue;
+        }
+        Real *dst_base = BaryonField[field];
+        for (int kk = GridStartIndex[2]; kk <= GridEndIndex[2]; kk++) {
+          const std::size_t dst_z = static_cast<std::size_t>(kk) * dst_stride_z +
+                                    static_cast<std::size_t>(GridStartIndex[0]);
+          const std::size_t src_z =
+              static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
+          for (int jj = GridStartIndex[1]; jj <= GridEndIndex[1]; jj++) {
+            const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * dst_stride_y;
+            const std::size_t src_off =
+                src_z + static_cast<std::size_t>(jj - GridStartIndex[1]) * src_stride_y;
+            std::memcpy(dst_base + dst_off, temp + src_off, row_bytes);
+          }
+        }
       } else {
         this->read_dataset(GridRank, FullOutDims, DataLabel[field], group_id,
                            enzo::hdf5_mem_type<Real>(), BaryonField[field], FALSE, NULL, NULL);

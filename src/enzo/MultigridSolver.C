@@ -2048,6 +2048,9 @@ int MultigridSolverPersistentDevice(
       meta_pack.reserve<PotOverlapDesc>((num_pot_overlaps > 0 && h_pot_overlaps != nullptr)
                                             ? static_cast<std::size_t>(num_pot_overlaps)
                                             : 0);
+  if (use_persistent_schwarz) {
+    h_shell_tiles.clear();
+  }
   const auto sl_psht = meta_pack.reserve(h_shell_tiles);
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
@@ -2473,8 +2476,9 @@ int MultigridSolverPersistentDevice(
   int h_unconverged = 0;
   std::vector<Real> h_nm;
 
-  const bool has_pot_shell = (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
-                              d_shell_tiles != nullptr && !h_shell_tiles.empty());
+  const bool has_pot_shell =
+      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
+                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
   const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
   bool any_heavy_has_shell = false;
   for (int hp = 0; hp < num_heavy; ++hp) {

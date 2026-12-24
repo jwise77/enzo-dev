@@ -242,7 +242,7 @@ class ScopedBatchH2D {
     enzo::target::FieldGroupIndex group;
   };
 
-  ScopedBatchH2D() noexcept;
+  explicit ScopedBatchH2D(bool only_if_inactive = false) noexcept;
   ~ScopedBatchH2D();
 
   ScopedBatchH2D(const ScopedBatchH2D &) = delete;
