@@ -124,11 +124,27 @@ struct RankParticleSoAView {
   int num_attrs;
 };
 
-// Device scatter & append-splice kernel entry points implemented in RankParticleDeviceOps.C.
+struct SpecialStarStatePOD {
+  Coord pos[3];
+  Real vel[3];
+  Real mass;
+  Real attr[3];
+  int num_attrs;
+  int valid;
+};
+
+// Device scatter, gather & append-splice kernel entry points implemented in RankParticleDeviceOps.C.
 void ApplyPendingMirrorPatchesDevice(const PendingMirrorPatchPOD *h_patches, int num_patches,
                                      int ndim, int nattr, Coord *d_px, Coord *d_py, Coord *d_pz,
                                      Real *d_vx, Real *d_vy, Real *d_vz, Real *d_mass, int *d_type,
                                      Real *d_a0, Real *d_a1, Real *d_a2);
+
+void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level, int ndim,
+                                   int nattr, const Coord *d_px, const Coord *d_py,
+                                   const Coord *d_pz, const Real *d_vx, const Real *d_vy,
+                                   const Real *d_vz, const Real *d_mass, const Real *d_a0,
+                                   const Real *d_a1, const Real *d_a2,
+                                   SpecialStarStatePOD *h_out);
 
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
@@ -228,9 +244,11 @@ class RankParticleStore {
   void register_special_slot(PINT identifier, int global_slot, int ptype);
   void unregister_special_id(PINT identifier) noexcept;
   void refresh_special_slots_for_grid(int local_grid_idx);
+  using SpecialStarStatePOD = enzo::particles::SpecialStarStatePOD;
   bool read_special_kinematics(PINT identifier, grid *hint_grid, Coord pos_out[3], Real vel_out[3]);
   bool read_special_star_state(int slot, Coord pos_out[3], Real vel_out[3], Real &mass_out,
                                Real attrs_out[3], int &num_attrs_out);
+  void read_special_star_states_batch(const int *slots, int count, SpecialStarStatePOD *out);
   bool mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                              const Real vel[3], Real code_mass, int ptype, const Real attrs[3]);
   void flush_pending_device_mirrors();

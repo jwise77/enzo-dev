@@ -395,6 +395,112 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   if (np <= 0) {
     return SUCCESS;
   }
+
+  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  const Coord now = g->ReturnTime();
+
+  auto is_restart_candidate_type = [rad_fb](int pt) noexcept -> bool {
+    return pt == PARTICLE_TYPE_SINGLE_STAR || pt == PARTICLE_TYPE_BLACK_HOLE ||
+           pt == PARTICLE_TYPE_CLUSTER || pt == PARTICLE_TYPE_COLOR_STAR ||
+           pt == PARTICLE_TYPE_MBH || pt == PARTICLE_TYPE_SIMPLE_SOURCE ||
+           (rad_fb && pt == PARTICLE_TYPE_STAR);
+  };
+
+  // Fast host-metadata scan for store-backed slices: h_type_ and h_id_ are always authoritative
+  // on host in RankParticleStore, so grids with zero restart-star candidates need 0 B D2H/H2D,
+  // and grids with <= 256 candidates can point-read only those particles without pulling millions
+  // of dark-matter particles to host or dirtying the level for H2D re-upload.
+  auto &store = RankParticleStore::instance();
+  if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
+    const auto hv = store.host_view();
+    const int slice_b = g->GetParticleSliceBegin();
+    if (hv.type != nullptr && hv.id != nullptr && slice_b >= 0 &&
+        slice_b + np <= store.num_particles()) {
+      const int *type_p = hv.type + slice_b;
+      [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+      if (inner_nt > 1 && np >= 16384) {
+        int any_cand = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(| : any_cand) schedule(static)
+#endif
+        for (int pi = 0; pi < np; ++pi) {
+          if (is_restart_candidate_type(type_p[pi])) {
+            any_cand = 1;
+          }
+        }
+        if (any_cand == 0) {
+          return SUCCESS;
+        }
+      }
+      std::vector<int> cand_local_idx;
+      for (int pi = 0; pi < np; ++pi) {
+        if (is_restart_candidate_type(type_p[pi])) {
+          cand_local_idx.push_back(pi);
+        }
+      }
+      if (cand_local_idx.empty()) {
+        return SUCCESS;
+      }
+      if (cand_local_idx.size() <= 4096u) {
+        int lgi = find_local_grid_index(g);
+        if (lgi < 0) {
+          lgi = static_cast<int>(local_grids_.size());
+          local_grids_.push_back(g);
+          grid_to_local_idx_[g] = lgi;
+          num_local_grids_ = static_cast<int>(local_grids_.size());
+        }
+        const int ncand = static_cast<int>(cand_local_idx.size());
+        std::vector<int> cand_slots(static_cast<std::size_t>(ncand));
+        for (int c = 0; c < ncand; ++c) {
+          cand_slots[static_cast<std::size_t>(c)] = slice_b + cand_local_idx[static_cast<std::size_t>(c)];
+        }
+        std::vector<RankParticleStore::SpecialStarStatePOD> states(
+            static_cast<std::size_t>(ncand));
+        store.read_special_star_states_batch(cand_slots.data(), ncand, states.data());
+        int added = 0;
+        for (int c = 0; c < ncand; ++c) {
+          const int i = cand_local_idx[static_cast<std::size_t>(c)];
+          const int pt = type_p[i];
+          const auto &st = states[static_cast<std::size_t>(c)];
+          if (!st.valid) {
+            continue;
+          }
+          const Coord bt = (st.num_attrs >= 1) ? static_cast<Coord>(st.attr[0]) : Coord(0);
+          Real attr_life = (st.num_attrs >= 2) ? st.attr[1] : Real(0);
+          if (!enzo::star::IsRestartActiveStarCandidate(pt, now, bt, attr_life, rad_fb, mag_sn)) {
+            continue;
+          }
+          const PINT pid = hv.id[slice_b + i];
+          if (pt == PARTICLE_TYPE_BLACK_HOLE && attr_life < static_cast<Real>(1.0)) {
+            attr_life = static_cast<Real>(huge_number);
+            g->SetParticleAttributeAt(1, i, attr_life);
+            Real attr_upd[3] = {st.attr[0], attr_life, st.attr[2]};
+            store.mirror_update_special(pid, g, st.pos, st.vel, st.mass, pt, attr_upd);
+          }
+          if (find_index_by_id(pid) >= 0) {
+            continue;
+          }
+          Star s(g, i, level);
+          if ((MBHFeedback >= 2 && MBHFeedback <= 5) && pt == PARTICLE_TYPE_MBH) {
+            s.AssignAccretedAngularMomentum();
+            enzo::print("MBH particle info (for MBHFeedback=2 to 5, check angular momentum): \n");
+            s.PrintInfo();
+          }
+          StarRecordPOD rec = make_record_from_star(s, lgi, &overflow_samples_);
+          const int idx = static_cast<int>(records_.size());
+          records_.push_back(rec);
+          id_to_idx_[rec.id] = idx;
+          ++added;
+        }
+        if (added > 0) {
+          g->SetNumberOfStars(g->ReturnNumberOfStars() + added);
+        }
+        return SUCCESS;
+      }
+    }
+  }
+
   g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
 
   int lgi = find_local_grid_index(g);
@@ -405,9 +511,6 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
     num_local_grids_ = static_cast<int>(local_grids_.size());
   }
 
-  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
-  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
-  const Coord now = g->ReturnTime();
   int added = 0;
 
   for (int i = 0; i < np; ++i) {
@@ -477,6 +580,95 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
   if (np <= 0) {
     return SUCCESS;
   }
+
+  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
+  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  const Coord now = g->ReturnTime();
+
+  auto is_candidate_type = [rad_fb](int pt) noexcept -> bool {
+    return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
+           pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
+           pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == -PARTICLE_TYPE_MBH ||
+           pt == PARTICLE_TYPE_MBH || (rad_fb && pt == PARTICLE_TYPE_STAR);
+  };
+
+  // Fast host-metadata check for store-backed slices: RankParticleStore always keeps h_type_
+  // and h_id_ authoritative on host, so grids with zero unenrolled star candidates never need
+  // to D2H-copy millions of dark-matter particles just to verify membership.
+  auto &store = RankParticleStore::instance();
+  if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
+    const auto hv = store.host_view();
+    const int slice_b = g->GetParticleSliceBegin();
+    if (hv.type != nullptr && hv.id != nullptr && slice_b >= 0 &&
+        slice_b + np <= store.num_particles()) {
+      const int *type_p = hv.type + slice_b;
+      const PINT *id_p = hv.id + slice_b;
+      std::vector<int> cand_local_idx;
+      [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
+      if (inner_nt > 1 && np >= 16384) {
+        int any_type_cand = 0;
+#ifdef _OPENMP
+#pragma omp parallel for reduction(| : any_type_cand) schedule(static)
+#endif
+        for (int pi = 0; pi < np; ++pi) {
+          if (is_candidate_type(type_p[pi])) {
+            any_type_cand = 1;
+          }
+        }
+        if (any_type_cand == 0) {
+          return SUCCESS;
+        }
+      }
+      for (int pi = 0; pi < np; ++pi) {
+        if (is_candidate_type(type_p[pi])) {
+          cand_local_idx.push_back(pi);
+        }
+      }
+      if (cand_local_idx.empty()) {
+        return SUCCESS;
+      }
+      int lgi = find_local_grid_index(g);
+      bool any_unenrolled = false;
+      const bool use_point_reads = (cand_local_idx.size() <= 256u);
+      for (int pi : cand_local_idx) {
+        const int pt = type_p[pi];
+        const int existing = find_index_by_id(id_p[pi]);
+        if (existing >= 0) {
+          if (lgi < 0) {
+            lgi = static_cast<int>(local_grids_.size());
+            local_grids_.push_back(g);
+            grid_to_local_idx_[g] = lgi;
+            num_local_grids_ = static_cast<int>(local_grids_.size());
+          }
+          records_[static_cast<std::size_t>(existing)].level = level;
+          records_[static_cast<std::size_t>(existing)].local_grid_idx = lgi;
+          records_[static_cast<std::size_t>(existing)].grid_id = g->GetGridID();
+        } else if (use_point_reads && pt == PARTICLE_TYPE_STAR) {
+          Coord pos_tmp[3] = {0, 0, 0};
+          Real vel_tmp[3] = {0, 0, 0};
+          Real mass_tmp = 0;
+          Real attr_tmp[3] = {0, 0, 0};
+          int n_attrs = 0;
+          if (store.read_special_star_state(slice_b + pi, pos_tmp, vel_tmp, mass_tmp, attr_tmp,
+                                            n_attrs)) {
+            const Coord bt = (n_attrs >= 1) ? static_cast<Coord>(attr_tmp[0]) : Coord(0);
+            const Real lt = (n_attrs >= 2) ? attr_tmp[1] : Real(0);
+            if (enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+              any_unenrolled = true;
+            }
+          } else {
+            any_unenrolled = true;
+          }
+        } else {
+          any_unenrolled = true;
+        }
+      }
+      if (!any_unenrolled) {
+        return SUCCESS;
+      }
+    }
+  }
+
   g->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadOnly);
 
   int lgi = find_local_grid_index(g);
@@ -486,10 +678,6 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     grid_to_local_idx_[g] = lgi;
     num_local_grids_ = static_cast<int>(local_grids_.size());
   }
-
-  const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
-  const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
-  const Coord now = g->ReturnTime();
 
   [[maybe_unused]] const int inner_nt = enzo_omp::inner_threads();
   if (inner_nt > 1 && np >= 8192) {
@@ -623,12 +811,17 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     return SUCCESS;
   }
 
-  // 1. Refresh existing active living records from RankParticleStore via O(1) special_id_to_slot.
+  // 1. Refresh existing active living records from RankParticleStore via batched special-slot read.
   auto &store = RankParticleStore::instance();
   const bool store_ok = store.is_initialized();
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
   if (!records_.empty() && store_ok) {
-    for (StarRecordPOD &rec : records_) {
+    std::vector<int> batch_rec_idx;
+    std::vector<int> batch_slots;
+    batch_rec_idx.reserve(records_.size());
+    batch_slots.reserve(records_.size());
+    for (int ri = 0; ri < static_cast<int>(records_.size()); ++ri) {
+      StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
       if (rec.level < min_level) {
         continue;
       }
@@ -638,25 +831,37 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
       }
       rec.grid_id = cg->GetGridID();
       if (rec.type != 0 && rec.type != kDeletedParticleType) {
-        store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
-        if (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty()) {
-          const int slot = store.find_special_slot(rec.id);
-          if (slot >= 0) {
-            Coord pos_tmp[3] = {0, 0, 0};
-            Real vel_tmp[3] = {0, 0, 0};
-            Real mass_tmp = 0;
-            Real attr_tmp[3] = {0, 0, 0};
-            int n_attrs = 0;
-            if (store.read_special_star_state(slot, pos_tmp, vel_tmp, mass_tmp, attr_tmp,
-                                              n_attrs)) {
-              rec.mass_msun = static_cast<Real>(static_cast<double>(mass_tmp) *
-                                                compute_grid_mass_conversion_msun(cg));
-              if (n_attrs >= 3) {
-                rec.birth_time = static_cast<Coord>(attr_tmp[0]);
-                rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * attr_tmp[1];
-                rec.metallicity = attr_tmp[2];
-              }
-            }
+        const int slot = store.find_special_slot(rec.id);
+        if (slot >= 0) {
+          batch_rec_idx.push_back(ri);
+          batch_slots.push_back(slot);
+        } else {
+          store.read_special_kinematics(rec.id, cg, rec.pos, rec.vel);
+        }
+      }
+    }
+    if (!batch_slots.empty()) {
+      const int nb = static_cast<int>(batch_slots.size());
+      std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(nb));
+      store.read_special_star_states_batch(batch_slots.data(), nb, states.data());
+      for (int bi = 0; bi < nb; ++bi) {
+        const auto &st = states[static_cast<std::size_t>(bi)];
+        if (!st.valid) {
+          continue;
+        }
+        StarRecordPOD &rec = records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
+        grid *cg = local_grid(rec.local_grid_idx);
+        for (int d = 0; d < 3; ++d) {
+          rec.pos[d] = st.pos[d];
+          rec.vel[d] = st.vel[d];
+        }
+        if (rec.type == PARTICLE_TYPE_STAR && cg != nullptr && cg->ReturnStarParticlesDirty()) {
+          rec.mass_msun = static_cast<Real>(static_cast<double>(st.mass) *
+                                            compute_grid_mass_conversion_msun(cg));
+          if (st.num_attrs >= 3) {
+            rec.birth_time = static_cast<Coord>(st.attr[0]);
+            rec.lifetime = enzo::star::ActiveStarLifetimeFactor(rec.type, mag_sn) * st.attr[1];
+            rec.metallicity = st.attr[2];
           }
         }
       }

@@ -1736,14 +1736,8 @@ void RankParticleStore::refresh_grid_global_ids() noexcept {
 void RankParticleStore::ensure_next_particle_id_initialized(LevelHierarchyEntry *LevelArray[],
                                                             const TopGridData *meta_data) {
   PINT local_max_id = -1;
-  if (initialized_ && num_particles_ > 0 && h_id_ != nullptr) {
-    for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-      const int b = level_offsets_[l];
-      const int e = level_offsets_[l + 1];
-      if (e > b && !is_host_valid_state(level_residency_[l])) {
-        require_level_on_host(l, enzo::target::AccessMode::kReadOnly);
-      }
-    }
+  if (initialized_ && num_particles_ > 0 && h_id_ != nullptr && h_type_ != nullptr) {
+    // h_id_ and h_type_ are always maintained authoritative on host; no full-level D2H needed.
     for (int i = 0; i < num_particles_; ++i) {
       if (h_type_[i] != kDeletedParticleType && h_id_[i] != INT_UNDEFINED &&
           h_id_[i] > local_max_id) {
@@ -2994,6 +2988,87 @@ bool RankParticleStore::read_special_star_state(int slot, Coord pos_out[3], Real
   return true;
 }
 
+void RankParticleStore::read_special_star_states_batch(const int *slots, int count,
+                                                       SpecialStarStatePOD *out) {
+  if (slots == nullptr || out == nullptr || count <= 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(residency_mtx_);
+  if (!initialized_) {
+    for (int i = 0; i < count; ++i) {
+      out[i] = SpecialStarStatePOD{};
+    }
+    return;
+  }
+  const int n_attr_read = (num_attrs_ < 3) ? num_attrs_ : 3;
+  const bool discrete_gpu =
+      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+
+  std::vector<int> dev_idx;
+  std::vector<int> dev_slots;
+  int max_dev_lvl = 0;
+  for (int i = 0; i < count; ++i) {
+    SpecialStarStatePOD rec{};
+    rec.num_attrs = num_attrs_;
+    const int s = slots[i];
+    if (s < 0 || s >= num_particles_) {
+      out[i] = rec;
+      continue;
+    }
+    const int lvl = static_cast<int>(h_level_[s]);
+    if (discrete_gpu && !is_host_valid_state(level_residency_[lvl]) &&
+        is_device_valid_state(level_residency_[lvl])) {
+      dev_idx.push_back(i);
+      dev_slots.push_back(s);
+      if (lvl > max_dev_lvl) {
+        max_dev_lvl = lvl;
+      }
+      out[i] = rec;
+    } else {
+      for (int d = 0; d < 3; ++d) {
+        rec.pos[d] = (d < rank_ndim_) ? h_pos_[d][s] : Coord(0);
+        rec.vel[d] = (d < rank_ndim_) ? h_vel_[d][s] : Real(0);
+      }
+      rec.mass = h_mass_[s];
+      for (int a = 0; a < n_attr_read; ++a) {
+        rec.attr[a] = h_attr_[a][s];
+      }
+      rec.valid = 1;
+      out[i] = rec;
+    }
+  }
+
+  const int n_dev = static_cast<int>(dev_slots.size());
+  if (n_dev <= 0) {
+    return;
+  }
+  if (!pending_device_mirrors_.empty()) {
+    flush_pending_device_mirrors_locked();
+  }
+  std::vector<SpecialStarStatePOD> dev_out(static_cast<std::size_t>(n_dev));
+  GatherSpecialStarStatesDevice(
+      dev_slots.data(), n_dev, max_dev_lvl, rank_ndim_, num_attrs_,
+      (rank_ndim_ > 0) ? d_pos_[0] : nullptr, (rank_ndim_ > 1) ? d_pos_[1] : nullptr,
+      (rank_ndim_ > 2) ? d_pos_[2] : nullptr, (rank_ndim_ > 0) ? d_vel_[0] : nullptr,
+      (rank_ndim_ > 1) ? d_vel_[1] : nullptr, (rank_ndim_ > 2) ? d_vel_[2] : nullptr, d_mass_,
+      (num_attrs_ > 0) ? d_attr_[0] : nullptr, (num_attrs_ > 1) ? d_attr_[1] : nullptr,
+      (num_attrs_ > 2) ? d_attr_[2] : nullptr, dev_out.data());
+  for (int k = 0; k < n_dev; ++k) {
+    const int idx = dev_idx[static_cast<std::size_t>(k)];
+    const int s = dev_slots[static_cast<std::size_t>(k)];
+    const SpecialStarStatePOD &r = dev_out[static_cast<std::size_t>(k)];
+    for (int d = 0; d < rank_ndim_; ++d) {
+      h_pos_[d][s] = r.pos[d];
+      h_vel_[d][s] = r.vel[d];
+    }
+    h_mass_[s] = r.mass;
+    for (int a = 0; a < n_attr_read; ++a) {
+      h_attr_[a][s] = r.attr[a];
+    }
+    out[idx] = r;
+  }
+}
+
 bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, const Coord pos[3],
                                               const Real vel[3], Real code_mass, int ptype,
                                               const Real attrs[3]) {
@@ -3921,11 +3996,7 @@ void RankParticleStore::snapshot_pre_rebuild_levels() {
     pre_rebuild_level_.clear();
     return;
   }
-  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    if (level_offsets_[l + 1] > level_offsets_[l]) {
-      require_level_on_host_locked(l, enzo::target::AccessMode::kReadOnly);
-    }
-  }
+  // h_level_ is always maintained authoritative on host; never D2H-bounce full particle levels.
   pre_rebuild_level_.assign(h_level_, h_level_ + num_particles_);
 }
 
