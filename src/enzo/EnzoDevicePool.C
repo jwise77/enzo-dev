@@ -1291,10 +1291,6 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
     tls_batch_h2d->push_back(ScopedBatchH2D::Item{d_dst, h_src, bytes, level, group});
     return;
   }
-  const bool use_bounce_instead_of_pin = (bytes >= 65536u);
-  if (try_pin && !use_bounce_instead_of_pin) {
-    maybe_pin_host_slab(h_src, bytes);
-  }
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
@@ -1343,9 +1339,6 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
   if (enzo::target::unified_memory_compiled()) {
     std::memmove(h_dst, d_src, bytes);
     return;
-  }
-  if (try_pin && bytes < 65536u) {
-    maybe_pin_host_slab(h_dst, bytes);
   }
   const auto t0 = std::chrono::steady_clock::now();
   bool done_via_bounce = false;

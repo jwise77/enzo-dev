@@ -1722,7 +1722,7 @@ int MultigridSolverPersistentDevice(
        stalling 79 SMs on a single SM! When many patches already saturate all SMs, raise the
        heavy threshold so medium-large patches avoid per-depth host launch/sync overhead. */
   const int heavy_cell_threshold =
-      (num_patches >= 80) ? 524288 : ((num_patches >= 24) ? 131072 : 32768);
+      (num_patches >= 80) ? 2097152 : ((num_patches >= 24) ? 131072 : 32768);
   constexpr int kWorkTile = 256;
 
   thread_local std::vector<int> h_light_patches;

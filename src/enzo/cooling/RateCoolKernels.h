@@ -134,8 +134,8 @@ inline double rc_kappa_gr(double td, double t_subl, double tiny_v) noexcept {
   return (val > tiny_v) ? val : tiny_v;
 }
 
-inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
-                          Real tiny_r) noexcept {
+[[gnu::noinline]] inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
+                                            Real tiny_r) noexcept {
   const double radf = 4.0 * 5.670373e-5;
   const double t_subl = 1.5e3;
   const double tol = 1.0e-5;
@@ -347,8 +347,9 @@ inline Real rc_cloudy_eval_nd(const RateCoolTableView &tv, const Real *data, int
 }
 
 /* Unified 1D..5D multilinear Cloudy table interpolator (C-order flat index, register-only) */
-inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data, Real x0, Real x1,
-                                Real x2, Real x3, Real x4) noexcept {
+[[gnu::noinline]] inline Real rc_cloudy_interp_nd(const RateCoolTableView &tv, const Real *data,
+                                                  Real x0, Real x1, Real x2, Real x3,
+                                                  Real x4) noexcept {
   const int rank = tv.cl_rank;
   int i0 = 0, i1 = 0, i2 = 0, i3 = 0, i4 = 0;
   Real w0 = Real(0.0), w1 = Real(0.0), w2 = Real(0.0), w3 = Real(0.0), w4 = Real(0.0);
@@ -406,9 +407,10 @@ inline void rc_init_cloudy_cell_cache(const RateCoolTableView &tv, const RateCoo
   c.valid = true;
 }
 
-inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p, Real d, Real de,
-                           Real rhoH, Real metallicity, Real logtem,
-                           CloudyCellCache *cache = nullptr) noexcept {
+[[gnu::noinline]] inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
+                                             Real d, Real de, Real rhoH, Real metallicity,
+                                             Real logtem,
+                                             CloudyCellCache *cache = nullptr) noexcept {
   constexpr Real kInvLn10 = static_cast<Real>(0.43429448190325182765);
   const bool use_cache = (cache != nullptr && cache->valid);
   const Real log10tem = logtem * kInvLn10;
@@ -641,20 +643,8 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   const Real t2 = bin.t2;
   const Real tdef = bin.tdef;
 
-  /* 6-species cooling (double accumulation matching cool1d_multi.F real*8 edot) */
-  const double ceHI = static_cast<double>(rc_interp1d(tv.ceHI, idx, tdef));
-  const double ceHeI = static_cast<double>(rc_interp1d(tv.ceHeI, idx, tdef));
-  const double ceHeII = static_cast<double>(rc_interp1d(tv.ceHeII, idx, tdef));
-  const double ciHI = static_cast<double>(rc_interp1d(tv.ciHI, idx, tdef));
-  const double ciHeI = static_cast<double>(rc_interp1d(tv.ciHeI, idx, tdef));
-  const double ciHeIS = static_cast<double>(rc_interp1d(tv.ciHeIS, idx, tdef));
-  const double ciHeII = static_cast<double>(rc_interp1d(tv.ciHeII, idx, tdef));
-  const double reHII = static_cast<double>(rc_interp1d(tv.reHII, idx, tdef));
-  const double reHeII1 = static_cast<double>(rc_interp1d(tv.reHeII1, idx, tdef));
-  const double reHeII2 = static_cast<double>(rc_interp1d(tv.reHeII2, idx, tdef));
-  const double reHeIII = static_cast<double>(rc_interp1d(tv.reHeIII, idx, tdef));
-  const double brem = static_cast<double>(rc_interp1d(tv.brem, idx, tdef));
-
+  /* 6-species cooling (double accumulation matching cool1d_multi.F real*8 edot;
+     stream each table lookup directly into edot to minimize live 64-bit registers). */
   const double d_de = static_cast<double>(de);
   const double d_HI = static_cast<double>(HI);
   const double d_HII = static_cast<double>(HII);
@@ -664,17 +654,21 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   const double d_dom = static_cast<double>(p.dom);
   const double d_dom_inv = static_cast<double>(p.dom_inv);
 
-  double edot =
-      -ceHI * d_HI * d_de - ceHeI * d_HeII * d_de * d_de * d_dom * 0.25 -
-      ceHeII * d_HeII * d_de * 0.25 - ciHI * d_HI * d_de - ciHeI * d_HeI * d_de * 0.25 -
-      ciHeII * d_HeII * d_de * 0.25 - ciHeIS * d_HeII * d_de * d_de * d_dom * 0.25 -
-      reHII * d_HII * d_de - reHeII1 * d_HeII * d_de * 0.25 - reHeII2 * d_HeII * d_de * 0.25 -
-      reHeIII * d_HeIII * d_de * 0.25 -
-      static_cast<double>(p.comp1) * static_cast<double>(tgas - p.comp2) * d_de * d_dom_inv -
-      static_cast<double>(p.comp_xray) * static_cast<double>(tgas - p.temp_xray) * d_de *
-          d_dom_inv -
-      brem * (d_HII + 0.25 * d_HeII + d_HeIII) * d_de +
-      static_cast<double>(p.igammah) * static_cast<double>(p.gammah) * (d_HI + d_HII) * d_dom_inv;
+  double edot = -static_cast<double>(rc_interp1d(tv.ceHI, idx, tdef)) * d_HI * d_de;
+  edot -= static_cast<double>(rc_interp1d(tv.ceHeI, idx, tdef)) * d_HeII * d_de * d_de * d_dom * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.ceHeII, idx, tdef)) * d_HeII * d_de * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.ciHI, idx, tdef)) * d_HI * d_de;
+  edot -= static_cast<double>(rc_interp1d(tv.ciHeI, idx, tdef)) * d_HeI * d_de * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.ciHeII, idx, tdef)) * d_HeII * d_de * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.ciHeIS, idx, tdef)) * d_HeII * d_de * d_de * d_dom * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.reHII, idx, tdef)) * d_HII * d_de;
+  edot -= static_cast<double>(rc_interp1d(tv.reHeII1, idx, tdef)) * d_HeII * d_de * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.reHeII2, idx, tdef)) * d_HeII * d_de * 0.25;
+  edot -= static_cast<double>(rc_interp1d(tv.reHeIII, idx, tdef)) * d_HeIII * d_de * 0.25;
+  edot -= static_cast<double>(p.comp1) * static_cast<double>(tgas - p.comp2) * d_de * d_dom_inv;
+  edot -= static_cast<double>(p.comp_xray) * static_cast<double>(tgas - p.temp_xray) * d_de * d_dom_inv;
+  edot -= static_cast<double>(rc_interp1d(tv.brem, idx, tdef)) * (d_HII + 0.25 * d_HeII + d_HeIII) * d_de;
+  edot += static_cast<double>(p.igammah) * static_cast<double>(p.gammah) * (d_HI + d_HII) * d_dom_inv;
 
   /* H2 cooling (Glover & Abel 2008) + CIE */
   if (p.ispecies > 1) {
@@ -828,8 +822,8 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
   return d_arr[c] * p.inv_a3;
 }
 
-inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix, int iy, int iz,
-                              Real d_center) noexcept {
+[[gnu::noinline]] inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
+                                                int iy, int iz, Real d_center) noexcept {
   const int nx = p.dims[0];
   const int ny = p.dims[1];
   const int nz = p.dims[2];

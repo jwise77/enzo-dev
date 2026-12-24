@@ -545,6 +545,71 @@ void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2,
   const std::size_t mask_o0 = static_cast<std::size_t>(n_other0 - 1);
   const Real pi_val = static_cast<Real>(pi);
 
+  // Fast single-launch team-shared 1D radix-2 FFT for power-of-2 axis_n <= 512 (e.g., 256):
+  // executes all log2(axis_n) butterfly stages inside 4 KiB team-private shared memory
+  // (1 HBM2 pass instead of log2(N) passes, cutting 48 launches -> 6 launches!).
+  if (axis_n >= 2 && axis_n <= 512 && (axis_n & (axis_n - 1)) == 0) {
+    const int log2_n = log2_pow2(axis_n);
+    const std::size_t n_lines = n_tot / static_cast<std::size_t>(axis_n);
+    Real *data = d_in;
+#pragma omp target teams distribute num_teams(n_lines) thread_limit(half_n) device(dev) \
+    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, log2_n, sh_o0, mask_o0,   \
+                                     stride_axis, stride_o0, stride_o1, sign_val, pi_val)
+    for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
+      Real s_re[512];
+      Real s_im[512];
+      const std::size_t o1 = line_id >> sh_o0;
+      const std::size_t o0 = line_id & mask_o0;
+      const std::size_t base = o1 * stride_o1 + o0 * stride_o0;
+#pragma omp parallel num_threads(half_n)
+      {
+        const int b = omp_get_thread_num();
+        auto bit_rev = [log2_n](int x) noexcept -> int {
+          int r = 0;
+          for (int k = 0; k < log2_n; ++k) {
+            r = (r << 1) | ((x >> k) & 1);
+          }
+          return r;
+        };
+        const std::size_t in0 = base + static_cast<std::size_t>(b) * stride_axis;
+        const std::size_t in1 = base + static_cast<std::size_t>(b + half_n) * stride_axis;
+        const int r0 = bit_rev(b);
+        const int r1 = bit_rev(b + half_n);
+        s_re[r0] = data[2u * in0];
+        s_im[r0] = data[2u * in0 + 1u];
+        s_re[r1] = data[2u * in1];
+        s_im[r1] = data[2u * in1 + 1u];
+#pragma omp barrier
+
+        for (int m = 1; m < axis_n; m <<= 1) {
+          const int q = b & (m - 1);
+          const int i0 = ((b - q) << 1) + q;
+          const int i1 = i0 + m;
+          const Real theta = static_cast<Real>(q) * (sign_val * pi_val / static_cast<Real>(m));
+          const Real wr = std::cos(theta);
+          const Real wi = std::sin(theta);
+          const Real ur = s_re[i0];
+          const Real ui = s_im[i0];
+          const Real vr = s_re[i1];
+          const Real vi = s_im[i1];
+          const Real tr = wr * vr - wi * vi;
+          const Real ti = wr * vi + wi * vr;
+          s_re[i0] = ur + tr;
+          s_im[i0] = ui + ti;
+          s_re[i1] = ur - tr;
+          s_im[i1] = ui - ti;
+#pragma omp barrier
+        }
+
+        data[2u * in0] = s_re[b];
+        data[2u * in0 + 1u] = s_im[b];
+        data[2u * in1] = s_re[b + half_n];
+        data[2u * in1 + 1u] = s_im[b + half_n];
+      }
+    }
+    return;
+  }
+
   for (int m = 1; m < axis_n; m <<= 1) {
     const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
     const Real *src = d_in;
