@@ -592,27 +592,31 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
 
   // Initialize GMFP metadata on ALL target grids (including remote proxy grids so
   // CopyOverlappingMassField never sees FLOAT_UNDEFINED), and allocate/zero owned GMFP slabs.
-  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-    grid *tg = Grids[g1]->GridData;
-    if (tg->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
-      ENZO_FAIL("DepositRankParticlesToLevel: InitializeGravitatingMassFieldParticles failed.");
+  {
+    enzo::device_pool::ScopedBatchZero batch_zero_gmfp;
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      grid *tg = Grids[g1]->GridData;
+      if (tg->InitializeGravitatingMassFieldParticles(RefineBy) == FAIL) {
+        ENZO_FAIL("DepositRankParticlesToLevel: InitializeGravitatingMassFieldParticles failed.");
+      }
+      if (tg->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      const int gmf_size = tg->ReturnGravitatingMassFieldParticlesDimension(0) *
+                           tg->ReturnGravitatingMassFieldParticlesDimension(1) *
+                           tg->ReturnGravitatingMassFieldParticlesDimension(2);
+      tg->EnsureGravMassParticlesSlab(gmf_size, false);
+      if (use_gpu) {
+        tg->RequireOnDevice(enzo::target::kGravMassParticles,
+                            enzo::target::AccessMode::kWriteOverwrite);
+        enzo::device_pool::zero_device_slab(tg->GetDeviceGravitatingMassFieldParticles(),
+                                            static_cast<std::size_t>(gmf_size) * sizeof(Real));
+      } else {
+        enzo::device_pool::zero_host_slab_numa(tg->GetGravitatingMassFieldParticlesHost(),
+                                               static_cast<std::size_t>(gmf_size));
+      }
     }
-    if (tg->ReturnProcessorNumber() != MyProcessorNumber) {
-      continue;
-    }
-    const int gmf_size = tg->ReturnGravitatingMassFieldParticlesDimension(0) *
-                         tg->ReturnGravitatingMassFieldParticlesDimension(1) *
-                         tg->ReturnGravitatingMassFieldParticlesDimension(2);
-    tg->EnsureGravMassParticlesSlab(gmf_size, false);
-    if (use_gpu) {
-      tg->RequireOnDevice(enzo::target::kGravMassParticles,
-                          enzo::target::AccessMode::kWriteOverwrite);
-      enzo::device_pool::zero_device_slab(tg->GetDeviceGravitatingMassFieldParticles(),
-                                          static_cast<std::size_t>(gmf_size) * sizeof(Real));
-    } else {
-      enzo::device_pool::zero_host_slab_numa(tg->GetGravitatingMassFieldParticlesHost(),
-                                             static_cast<std::size_t>(gmf_size));
-    }
+    batch_zero_gmfp.flush();
   }
 
   const int g_first = RankParticleKernelsAccess::level_first_grid(store, level);

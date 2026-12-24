@@ -150,6 +150,8 @@ struct CudaPinRuntime {
   using CuMemFreeFn = int (*)(std::uint64_t);
   using CuMemGetInfoFn = int (*)(std::size_t *, std::size_t *);
   using CuMemPrefetchAsyncFn = int (*)(std::uint64_t, std::size_t, int, void *);
+  using CuMemsetD8Fn = int (*)(std::uint64_t, unsigned char, std::size_t);
+  using CuStreamSyncFn = int (*)(void *);
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
@@ -167,6 +169,8 @@ struct CudaPinRuntime {
   CuMemFreeFn fn_mem_free = nullptr;
   CuMemGetInfoFn fn_mem_get_info = nullptr;
   CuMemPrefetchAsyncFn fn_mem_prefetch_async = nullptr;
+  CuMemsetD8Fn fn_memset_d8 = nullptr;
+  CuStreamSyncFn fn_stream_sync = nullptr;
 
   // Cached cuMemGetInfo_v2 state to avoid per-allocation driver ioctls.
   VramInfoCache vram_cache;
@@ -223,6 +227,11 @@ struct CudaPinRuntime {
       }
       fn_mem_prefetch_async =
           reinterpret_cast<CuMemPrefetchAsyncFn>(dlsym(lib, "cuMemPrefetchAsync"));
+      fn_memset_d8 = reinterpret_cast<CuMemsetD8Fn>(dlsym(lib, "cuMemsetD8_v2"));
+      if (fn_memset_d8 == nullptr) {
+        fn_memset_d8 = reinterpret_cast<CuMemsetD8Fn>(dlsym(lib, "cuMemsetD8"));
+      }
+      fn_stream_sync = reinterpret_cast<CuStreamSyncFn>(dlsym(lib, "cuStreamSynchronize"));
 
       if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
           fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
@@ -341,6 +350,20 @@ struct CudaPinRuntime {
     ensure_thread_ctx();
     (void)fn_mem_prefetch_async(static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(ptr)),
                                 bytes, cudev, nullptr);
+  }
+
+  bool memset_zero_device(void *d_ptr, std::size_t bytes) noexcept {
+    if (d_ptr == nullptr || bytes == 0 || !ensure_ready() || fn_memset_d8 == nullptr ||
+        fn_stream_sync == nullptr) {
+      return false;
+    }
+    ensure_thread_ctx();
+    const std::uint64_t dptr =
+        static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_ptr));
+    if (fn_memset_d8(dptr, 0U, bytes) != 0) {
+      return false;
+    }
+    return fn_stream_sync(nullptr) == 0;
   }
 };
 
@@ -2126,6 +2149,11 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
     tls_batch_zero->emplace_back(d_ptr, bytes);
     return;
   }
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+  if (cuda_pin_runtime().memset_zero_device(d_ptr, bytes)) {
+    return;
+  }
+#endif
   const int dev = enzo::target::target_device();
   auto *raw = static_cast<unsigned char *>(d_ptr);
   if ((reinterpret_cast<std::uintptr_t>(raw) % alignof(std::uint64_t)) == 0) {
