@@ -843,63 +843,68 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   std::vector<enzo::batch::BatchTile> h_tiles;
   h_boxes.reserve(static_cast<std::size_t>(count));
 
-  for (int p = 0; p < count; ++p) {
-    grid *src = pairs[p].src;
-    grid *dst = pairs[p].dst;
-    if (src == NULL || dst == NULL)
-      continue;
-    if (dst->ProcessorNumber != MyProcessorNumber || src->ProcessorNumber != MyProcessorNumber)
-      continue;
-    if (dst->NumberOfBaryonFields <= 0)
-      continue;
+  {
+    enzo::device_pool::ScopedBatchH2D batch_h2d;
+    for (int p = 0; p < count; ++p) {
+      grid *src = pairs[p].src;
+      grid *dst = pairs[p].dst;
+      if (src == NULL || dst == NULL)
+        continue;
+      if (dst->ProcessorNumber != MyProcessorNumber || src->ProcessorNumber != MyProcessorNumber)
+        continue;
+      if (dst->NumberOfBaryonFields <= 0)
+        continue;
 
-    if (dst->GridRank != 3 || src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
-      dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
-      continue;
-    }
-
-    FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
-    bool overlaps = true;
-    for (int dim = 0; dim < dst->GridRank; ++dim) {
-      GridLeft[dim] = dst->CellLeftEdge[dim][0];
-      GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
-                       dst->CellWidth[dim][dst->GridDimension[dim] - 1];
-      if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
-        overlaps = false;
-        break;
+      if (dst->GridRank != 3 || src->NumberOfBaryonFields != dst->NumberOfBaryonFields) {
+        batch_h2d.flush();
+        dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
+        continue;
       }
-    }
-    if (!overlaps)
-      continue;
 
-    int Start[MAX_DIMENSION] = {0, 0, 0};
-    int StartOther[MAX_DIMENSION] = {0, 0, 0};
-    int Dim[MAX_DIMENSION] = {1, 1, 1};
-    for (int dim = 0; dim < dst->GridRank; ++dim) {
-      if (dst->GridDimension[dim] > 1) {
-        const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
-        const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
-        Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
-        const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
-        if (End - Start[dim] < 0) {
+      FLOAT GridLeft[MAX_DIMENSION], GridRight[MAX_DIMENSION];
+      bool overlaps = true;
+      for (int dim = 0; dim < dst->GridRank; ++dim) {
+        GridLeft[dim] = dst->CellLeftEdge[dim][0];
+        GridRight[dim] = dst->CellLeftEdge[dim][dst->GridDimension[dim] - 1] +
+                         dst->CellWidth[dim][dst->GridDimension[dim] - 1];
+        if (GridLeft[dim] >= src->GridRightEdge[dim] || GridRight[dim] <= src->GridLeftEdge[dim]) {
           overlaps = false;
           break;
         }
-        Dim[dim] = End - Start[dim] + 1;
-        StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
       }
-    }
-    if (!overlaps)
-      continue;
+      if (!overlaps)
+        continue;
 
-    src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
-    dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-    const Real *src_slab = src->GetDeviceBaryonSlab();
-    Real *dst_slab = dst->GetDeviceBaryonSlab();
-    if (src_slab == nullptr || dst_slab == nullptr) {
-      dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
-      continue;
-    }
+      int Start[MAX_DIMENSION] = {0, 0, 0};
+      int StartOther[MAX_DIMENSION] = {0, 0, 0};
+      int Dim[MAX_DIMENSION] = {1, 1, 1};
+      for (int dim = 0; dim < dst->GridRank; ++dim) {
+        if (dst->GridDimension[dim] > 1) {
+          const FLOAT Left = enzo::max(GridLeft[dim], src->GridLeftEdge[dim]);
+          const FLOAT Right = enzo::min(GridRight[dim], src->GridRightEdge[dim]);
+          Start[dim] = enzo::nint((Left - GridLeft[dim]) / dst->CellWidth[dim][0]);
+          const int End = enzo::nint((Right - GridLeft[dim]) / dst->CellWidth[dim][0]) - 1;
+          if (End - Start[dim] < 0) {
+            overlaps = false;
+            break;
+          }
+          Dim[dim] = End - Start[dim] + 1;
+          StartOther[dim] =
+              enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
+        }
+      }
+      if (!overlaps)
+        continue;
+
+      src->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      dst->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      const Real *src_slab = src->GetDeviceBaryonSlab();
+      Real *dst_slab = dst->GetDeviceBaryonSlab();
+      if (src_slab == nullptr || dst_slab == nullptr) {
+        batch_h2d.flush();
+        dst->CopyZonesFromGridFields(src, LocalZero, 0, dst->NumberOfBaryonFields);
+        continue;
+      }
 
 #ifdef TRANSFER
     if (src->RTFieldsDirty || src->HasRadiation)
@@ -937,6 +942,8 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
     h_boxes.push_back(bd);
     enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(bi),
                                     static_cast<std::int32_t>(bd.box));
+    }
+    batch_h2d.flush();
   }
 
   if (h_tiles.empty()) {

@@ -152,6 +152,26 @@ struct CudaPinRuntime {
   using CuMemPrefetchAsyncFn = int (*)(std::uint64_t, std::size_t, int, void *);
   using CuMemsetD8Fn = int (*)(std::uint64_t, unsigned char, std::size_t);
   using CuStreamSyncFn = int (*)(void *);
+  using CuMemAllocHostFn = int (*)(void **, std::size_t);
+  using CuMemFreeHostFn = int (*)(void *);
+  using CuStreamCreateFn = int (*)(void **, unsigned int);
+  using CuStreamDestroyFn = int (*)(void *);
+  using CuEventCreateFn = int (*)(void **, unsigned int);
+  using CuEventDestroyFn = int (*)(void *);
+  using CuEventRecordFn = int (*)(void *, void *);
+  using CuEventSyncFn = int (*)(void *);
+  using CuMemcpyHtoDAsyncFn = int (*)(std::uint64_t, const void *, std::size_t, void *);
+  using CuMemcpyDtoHAsyncFn = int (*)(void *, std::uint64_t, std::size_t, void *);
+
+  static constexpr int kBounceSlots = 4;
+  static constexpr std::size_t kBounceSlotBytes = 4ull * 1024ull * 1024ull;
+
+  struct BounceH2DReq {
+    void *d_dst;
+    const void *h_src;
+    std::size_t bytes;
+    bool is_pinned;
+  };
 
   std::mutex init_mtx;
   std::atomic<int> state{0};  // 0=uninit, 1=ready, -1=unavailable
@@ -171,6 +191,23 @@ struct CudaPinRuntime {
   CuMemPrefetchAsyncFn fn_mem_prefetch_async = nullptr;
   CuMemsetD8Fn fn_memset_d8 = nullptr;
   CuStreamSyncFn fn_stream_sync = nullptr;
+  CuMemAllocHostFn fn_mem_alloc_host = nullptr;
+  CuMemFreeHostFn fn_mem_free_host = nullptr;
+  CuStreamCreateFn fn_stream_create = nullptr;
+  CuStreamDestroyFn fn_stream_destroy = nullptr;
+  CuEventCreateFn fn_event_create = nullptr;
+  CuEventDestroyFn fn_event_destroy = nullptr;
+  CuEventRecordFn fn_event_record = nullptr;
+  CuEventSyncFn fn_event_sync = nullptr;
+  CuMemcpyHtoDAsyncFn fn_memcpy_htod_async = nullptr;
+  CuMemcpyDtoHAsyncFn fn_memcpy_dtoh_async = nullptr;
+
+  std::mutex bounce_mtx;
+  void *bounce_buf[kBounceSlots] = {nullptr, nullptr, nullptr, nullptr};
+  void *bounce_ev[kBounceSlots] = {nullptr, nullptr, nullptr, nullptr};
+  void *bounce_stream = nullptr;
+  bool bounce_ready = false;
+  bool bounce_failed = false;
 
   // Cached cuMemGetInfo_v2 state to avoid per-allocation driver ioctls.
   VramInfoCache vram_cache;
@@ -232,6 +269,35 @@ struct CudaPinRuntime {
         fn_memset_d8 = reinterpret_cast<CuMemsetD8Fn>(dlsym(lib, "cuMemsetD8"));
       }
       fn_stream_sync = reinterpret_cast<CuStreamSyncFn>(dlsym(lib, "cuStreamSynchronize"));
+      fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost_v2"));
+      if (fn_mem_alloc_host == nullptr) {
+        fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost"));
+      }
+      fn_mem_free_host = reinterpret_cast<CuMemFreeHostFn>(dlsym(lib, "cuMemFreeHost"));
+      fn_stream_create = reinterpret_cast<CuStreamCreateFn>(dlsym(lib, "cuStreamCreate"));
+      fn_stream_destroy = reinterpret_cast<CuStreamDestroyFn>(dlsym(lib, "cuStreamDestroy_v2"));
+      if (fn_stream_destroy == nullptr) {
+        fn_stream_destroy = reinterpret_cast<CuStreamDestroyFn>(dlsym(lib, "cuStreamDestroy"));
+      }
+      fn_event_create = reinterpret_cast<CuEventCreateFn>(dlsym(lib, "cuEventCreate"));
+      fn_event_destroy = reinterpret_cast<CuEventDestroyFn>(dlsym(lib, "cuEventDestroy_v2"));
+      if (fn_event_destroy == nullptr) {
+        fn_event_destroy = reinterpret_cast<CuEventDestroyFn>(dlsym(lib, "cuEventDestroy"));
+      }
+      fn_event_record = reinterpret_cast<CuEventRecordFn>(dlsym(lib, "cuEventRecord"));
+      fn_event_sync = reinterpret_cast<CuEventSyncFn>(dlsym(lib, "cuEventSynchronize"));
+      fn_memcpy_htod_async =
+          reinterpret_cast<CuMemcpyHtoDAsyncFn>(dlsym(lib, "cuMemcpyHtoDAsync_v2"));
+      if (fn_memcpy_htod_async == nullptr) {
+        fn_memcpy_htod_async =
+            reinterpret_cast<CuMemcpyHtoDAsyncFn>(dlsym(lib, "cuMemcpyHtoDAsync"));
+      }
+      fn_memcpy_dtoh_async =
+          reinterpret_cast<CuMemcpyDtoHAsyncFn>(dlsym(lib, "cuMemcpyDtoHAsync_v2"));
+      if (fn_memcpy_dtoh_async == nullptr) {
+        fn_memcpy_dtoh_async =
+            reinterpret_cast<CuMemcpyDtoHAsyncFn>(dlsym(lib, "cuMemcpyDtoHAsync"));
+      }
 
       if (fn_init == nullptr || fn_dev_get == nullptr || fn_retain == nullptr ||
           fn_ctx_get == nullptr || fn_ctx_set == nullptr || fn_register == nullptr ||
@@ -364,6 +430,192 @@ struct CudaPinRuntime {
       return false;
     }
     return fn_stream_sync(nullptr) == 0;
+  }
+
+  bool ensure_bounce_locked() noexcept {
+    if (bounce_ready) {
+      return true;
+    }
+    if (bounce_failed || !ensure_ready() || fn_mem_alloc_host == nullptr ||
+        fn_mem_free_host == nullptr || fn_stream_create == nullptr ||
+        fn_stream_destroy == nullptr || fn_event_create == nullptr ||
+        fn_event_destroy == nullptr || fn_event_record == nullptr || fn_event_sync == nullptr ||
+        fn_memcpy_htod_async == nullptr || fn_memcpy_dtoh_async == nullptr ||
+        fn_stream_sync == nullptr) {
+      bounce_failed = true;
+      return false;
+    }
+    ensure_thread_ctx();
+    if (fn_stream_create(&bounce_stream, 0u) != 0 || bounce_stream == nullptr) {
+      bounce_failed = true;
+      return false;
+    }
+    for (int i = 0; i < kBounceSlots; ++i) {
+      if (fn_mem_alloc_host(&bounce_buf[i], kBounceSlotBytes) != 0 || bounce_buf[i] == nullptr ||
+          fn_event_create(&bounce_ev[i], 0x2u /* CU_EVENT_DISABLE_TIMING */) != 0 ||
+          bounce_ev[i] == nullptr) {
+        release_bounce_locked();
+        bounce_failed = true;
+        return false;
+      }
+    }
+    bounce_ready = true;
+    return true;
+  }
+
+  void release_bounce_locked() noexcept {
+    if (state.load(std::memory_order_acquire) == 1) {
+      ensure_thread_ctx();
+      if (bounce_stream != nullptr && fn_stream_sync != nullptr) {
+        (void)fn_stream_sync(bounce_stream);
+      }
+      for (int i = 0; i < kBounceSlots; ++i) {
+        if (bounce_ev[i] != nullptr && fn_event_destroy != nullptr) {
+          (void)fn_event_destroy(bounce_ev[i]);
+        }
+        bounce_ev[i] = nullptr;
+        if (bounce_buf[i] != nullptr && fn_mem_free_host != nullptr) {
+          (void)fn_mem_free_host(bounce_buf[i]);
+        }
+        bounce_buf[i] = nullptr;
+      }
+      if (bounce_stream != nullptr && fn_stream_destroy != nullptr) {
+        (void)fn_stream_destroy(bounce_stream);
+      }
+      bounce_stream = nullptr;
+    }
+    bounce_ready = false;
+  }
+
+  void release_bounce() noexcept {
+    std::lock_guard<std::mutex> lock(bounce_mtx);
+    release_bounce_locked();
+  }
+
+  bool async_h2d_batch(const BounceH2DReq *reqs, std::size_t count) noexcept {
+    if (reqs == nullptr || count == 0) {
+      return true;
+    }
+    std::lock_guard<std::mutex> lock(bounce_mtx);
+    if (!ensure_bounce_locked()) {
+      return false;
+    }
+    ensure_thread_ctx();
+
+    int cur_slot = 0;
+    std::size_t cur_off = 0;
+    bool slot_busy[kBounceSlots] = {false, false, false, false};
+
+    auto flush_cur_slot = [&]() noexcept -> bool {
+      if (cur_off == 0) {
+        return true;
+      }
+      if (fn_event_record(bounce_ev[cur_slot], bounce_stream) != 0) {
+        return false;
+      }
+      slot_busy[cur_slot] = true;
+      cur_slot = (cur_slot + 1) & (kBounceSlots - 1);
+      cur_off = 0;
+      return true;
+    };
+
+    for (std::size_t i = 0; i < count; ++i) {
+      const BounceH2DReq &r = reqs[i];
+      if (r.bytes == 0 || r.d_dst == nullptr || r.h_src == nullptr) {
+        continue;
+      }
+      const std::uint64_t dptr =
+          static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(r.d_dst));
+      if (r.is_pinned) {
+        if (fn_memcpy_htod_async(dptr, r.h_src, r.bytes, bounce_stream) != 0) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
+        continue;
+      }
+      const auto *src_b = static_cast<const unsigned char *>(r.h_src);
+      std::size_t off = 0;
+      while (off < r.bytes) {
+        if (cur_off == kBounceSlotBytes) {
+          if (!flush_cur_slot()) {
+            (void)fn_stream_sync(bounce_stream);
+            return false;
+          }
+        }
+        if (cur_off == 0 && slot_busy[cur_slot]) {
+          if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
+            (void)fn_stream_sync(bounce_stream);
+            return false;
+          }
+          slot_busy[cur_slot] = false;
+        }
+        const std::size_t chunk = std::min(r.bytes - off, kBounceSlotBytes - cur_off);
+        auto *dst_host = static_cast<unsigned char *>(bounce_buf[cur_slot]) + cur_off;
+        std::memcpy(dst_host, src_b + off, chunk);
+        if (fn_memcpy_htod_async(dptr + off, dst_host, chunk, bounce_stream) != 0) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
+        cur_off += chunk;
+        off += chunk;
+      }
+    }
+    return fn_stream_sync(bounce_stream) == 0;
+  }
+
+  bool async_d2h_bounce(void *h_dst, const void *d_src, std::size_t bytes) noexcept {
+    if (h_dst == nullptr || d_src == nullptr || bytes == 0) {
+      return true;
+    }
+    std::lock_guard<std::mutex> lock(bounce_mtx);
+    if (!ensure_bounce_locked()) {
+      return false;
+    }
+    ensure_thread_ctx();
+
+    const std::uint64_t dptr =
+        static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(d_src));
+    auto *dst_b = static_cast<unsigned char *>(h_dst);
+
+    struct InFlight {
+      std::size_t off = 0;
+      std::size_t len = 0;
+      bool active = false;
+    };
+    InFlight inflight[kBounceSlots];
+
+    std::size_t next_off = 0;
+    int issue_slot = 0;
+    int drain_slot = 0;
+    int in_flight_cnt = 0;
+
+    while (next_off < bytes || in_flight_cnt > 0) {
+      while (next_off < bytes && in_flight_cnt < kBounceSlots) {
+        const std::size_t chunk = std::min(bytes - next_off, kBounceSlotBytes);
+        if (fn_memcpy_dtoh_async(bounce_buf[issue_slot], dptr + next_off, chunk, bounce_stream) !=
+                0 ||
+            fn_event_record(bounce_ev[issue_slot], bounce_stream) != 0) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
+        inflight[issue_slot] = InFlight{next_off, chunk, true};
+        next_off += chunk;
+        issue_slot = (issue_slot + 1) & (kBounceSlots - 1);
+        ++in_flight_cnt;
+      }
+      if (in_flight_cnt > 0) {
+        if (fn_event_sync(bounce_ev[drain_slot]) != 0) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
+        std::memcpy(dst_b + inflight[drain_slot].off, bounce_buf[drain_slot],
+                    inflight[drain_slot].len);
+        inflight[drain_slot].active = false;
+        drain_slot = (drain_slot + 1) & (kBounceSlots - 1);
+        --in_flight_cnt;
+      }
+    }
+    return true;
   }
 };
 
@@ -890,6 +1142,7 @@ StagingPoolState &staging_pool() noexcept {
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 thread_local std::vector<std::pair<void *, std::size_t>> *tls_batch_zero = nullptr;
+thread_local std::vector<ScopedBatchH2D::Item> *tls_batch_h2d = nullptr;
 
 struct ZeroSlabDesc {
   void *ptr;
@@ -898,6 +1151,21 @@ struct ZeroSlabDesc {
   std::size_t n_words;
 };
 #endif
+
+bool is_host_slab_pinned([[maybe_unused]] const void *h_ptr) noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  if (h_ptr == nullptr) {
+    return false;
+  }
+  HostPoolState &pool = host_pool();
+  std::lock_guard<std::mutex> lock(pool.mtx);
+  auto it = pool.live_slabs.find(h_ptr);
+  return (it != pool.live_slabs.end()) && it->second.pinned;
+#else
+  return false;
+#endif
+}
 
 void maybe_pin_host_slab([[maybe_unused]] const void *h_ptr,
                          [[maybe_unused]] std::size_t xfer_bytes) noexcept {
@@ -978,18 +1246,33 @@ void memcpy_h2d_impl([[maybe_unused]] void *d_dst, [[maybe_unused]] const void *
     std::memmove(d_dst, h_src, bytes);
     return;
   }
-  if (try_pin) {
+  if (tls_batch_h2d != nullptr) {
+    tls_batch_h2d->push_back(ScopedBatchH2D::Item{d_dst, h_src, bytes, level, group});
+    return;
+  }
+  const bool skip_pin_baryon =
+      (group == enzo::target::FieldGroupIndex::kBaryons && bytes >= 65536u);
+  if (try_pin && !skip_pin_baryon) {
     maybe_pin_host_slab(h_src, bytes);
   }
   const auto t0 = std::chrono::steady_clock::now();
-  const int rc = omp_target_memcpy(d_dst, const_cast<void *>(h_src), bytes, 0, 0,
-                                   enzo::target::target_device(), enzo::target::host_device());
+  bool done_via_bounce = false;
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+  if (bytes >= 65536u && (skip_pin_baryon || (try_pin && !is_host_slab_pinned(h_src)))) {
+    const CudaPinRuntime::BounceH2DReq req{d_dst, h_src, bytes, false};
+    done_via_bounce = cuda_pin_runtime().async_h2d_batch(&req, 1);
+  }
+#endif
+  if (!done_via_bounce) {
+    const int rc = omp_target_memcpy(d_dst, const_cast<void *>(h_src), bytes, 0, 0,
+                                     enzo::target::target_device(), enzo::target::host_device());
+    if (rc != 0) {
+      ENZO_VFAIL("EnzoDevicePool::memcpy_h2d failed (rc={}, bytes={}).\n", rc, bytes);
+    }
+  }
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
-  if (rc != 0) {
-    ENZO_VFAIL("EnzoDevicePool::memcpy_h2d failed (rc={}, bytes={}).\n", rc, bytes);
-  }
   AtomicPoolStats &st = atomic_stats();
   st.h2d_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
   st.h2d_calls.fetch_add(1, std::memory_order_relaxed);
@@ -1025,14 +1308,22 @@ void memcpy_d2h_impl([[maybe_unused]] void *h_dst, [[maybe_unused]] const void *
     maybe_pin_host_slab(h_dst, bytes);
   }
   const auto t0 = std::chrono::steady_clock::now();
-  const int rc = omp_target_memcpy(h_dst, const_cast<void *>(d_src), bytes, 0, 0,
-                                   enzo::target::host_device(), enzo::target::target_device());
+  bool done_via_bounce = false;
+#if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
+  if (try_pin && bytes >= 262144u && !is_host_slab_pinned(h_dst)) {
+    done_via_bounce = cuda_pin_runtime().async_d2h_bounce(h_dst, d_src, bytes);
+  }
+#endif
+  if (!done_via_bounce) {
+    const int rc = omp_target_memcpy(h_dst, const_cast<void *>(d_src), bytes, 0, 0,
+                                     enzo::target::host_device(), enzo::target::target_device());
+    if (rc != 0) {
+      ENZO_VFAIL("EnzoDevicePool::memcpy_d2h failed (rc={}, bytes={}).\n", rc, bytes);
+    }
+  }
   const auto dt_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
-  if (rc != 0) {
-    ENZO_VFAIL("EnzoDevicePool::memcpy_d2h failed (rc={}, bytes={}).\n", rc, bytes);
-  }
   AtomicPoolStats &st = atomic_stats();
   st.d2h_bytes.fetch_add(static_cast<std::uint64_t>(bytes), std::memory_order_relaxed);
   st.d2h_calls.fetch_add(1, std::memory_order_relaxed);
@@ -2340,6 +2631,93 @@ ScopedBatchZero::~ScopedBatchZero() {
   }
 }
 
+ScopedBatchH2D::ScopedBatchH2D() noexcept {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  if (enzo::target::gpu_active() &&
+      enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest &&
+      enzo::target::target_device() != enzo::target::host_device()) {
+    prev_ = tls_batch_h2d;
+    tls_batch_h2d = &items_;
+    active_ = true;
+  }
+#endif
+}
+
+void ScopedBatchH2D::flush() {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  if (!active_) {
+    return;
+  }
+  tls_batch_h2d = prev_;
+  active_ = false;
+  if (items_.empty()) {
+    return;
+  }
+  const std::size_t n = items_.size();
+  std::vector<CudaPinRuntime::BounceH2DReq> reqs(n);
+  std::uint64_t total_bytes = 0;
+  for (std::size_t i = 0; i < n; ++i) {
+    const Item &it = items_[i];
+    const bool pinned = is_host_slab_pinned(it.h_src);
+    reqs[i] = CudaPinRuntime::BounceH2DReq{it.d_dst, it.h_src, it.bytes, pinned};
+    total_bytes += static_cast<std::uint64_t>(it.bytes);
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  const bool ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
+  const auto dt_ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
+          .count();
+  if (ok) {
+    AtomicPoolStats &st = atomic_stats();
+    st.h2d_bytes.fetch_add(total_bytes, std::memory_order_relaxed);
+    st.h2d_calls.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
+    if (dt_ns > 0) {
+      st.h2d_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
+    }
+    const bool prof = enzo_omp::profile_enabled();
+    const double dt_s = static_cast<double>(dt_ns) * 1e-9;
+    for (std::size_t i = 0; i < n; ++i) {
+      const Item &it = items_[i];
+      const std::size_t g = group_slot(it.group);
+      st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(it.bytes),
+                                       std::memory_order_relaxed);
+      st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
+      if (prof && total_bytes > 0) {
+        const double frac = static_cast<double>(it.bytes) / static_cast<double>(total_bytes);
+        enzo_omp::profile_add(enzo_omp::PROF_DEV_H2D, it.level, dt_s * frac);
+        enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_H2D, it.bytes);
+      }
+    }
+  } else {
+    for (const Item &it : items_) {
+      memcpy_h2d_impl(it.d_dst, it.h_src, it.bytes, it.level, it.group, /*try_pin=*/true);
+    }
+  }
+  items_.clear();
+#else
+  active_ = false;
+  items_.clear();
+#endif
+}
+
+ScopedBatchH2D::~ScopedBatchH2D() {
+  try {
+    flush();
+  } catch (...) {
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+    if (active_) {
+      tls_batch_h2d = prev_;
+      active_ = false;
+    }
+#else
+    active_ = false;
+#endif
+    items_.clear();
+  }
+}
+
 void memcpy_h2d(void *d_dst, const void *h_src, std::size_t bytes, int level,
                 enzo::target::FieldGroupIndex group) {
   memcpy_h2d_impl(d_dst, h_src, bytes, level, group, /*try_pin=*/true);
@@ -2583,6 +2961,10 @@ void trim_free_caches() noexcept {
 
 void shutdown() noexcept {
   enzo::cooling::free_device_tables();
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
+    defined(__unix__)
+  cuda_pin_runtime().release_bounce();
+#endif
   staging_pool().release_all(/*unregister_cuda=*/true);
   {
     HostPoolState &hp = host_pool();

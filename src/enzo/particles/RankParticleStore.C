@@ -1915,6 +1915,7 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
   if (!is_device_valid_state(level_residency_[level])) {
     const std::size_t nsz = static_cast<std::size_t>(count);
     const auto grp = enzo::target::FieldGroupIndex::kParticles;
+    enzo::device_pool::ScopedBatchH2D batch_h2d;
     for (int d = 0; d < rank_ndim_; ++d) {
       enzo::device_pool::memcpy_h2d(d_pos_[d] + begin, h_pos_[d] + begin, nsz * sizeof(Coord),
                                     level, grp);
@@ -1932,6 +1933,7 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
                                   nsz * sizeof(int), level, grp);
     enzo::device_pool::memcpy_h2d(d_level_ + begin, h_level_ + begin, nsz * sizeof(std::int8_t),
                                   level, grp);
+    batch_h2d.flush();
     level_residency_[level] = (mode == enzo::target::AccessMode::kReadOnly)
                                   ? enzo::target::Residency::kBothValid
                                   : enzo::target::Residency::kDeviceValid;
