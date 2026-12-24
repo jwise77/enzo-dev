@@ -68,6 +68,8 @@
 /
 ************************************************************************/
 #include "preincludes.h"
+#include "lb/EnzoLB5Diag.h"
+#include "lb/EnzoTopology.h"
 
 #ifdef USE_MPI
 #include "mpi.h"
@@ -519,6 +521,19 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
   while ((CheckpointRestart == TRUE) || (dtThisLevelSoFar[level] < dtLevelAbove)) {
     const double root_win_t0 = (level == 0) ? ReturnWallTime() : 0.0;
+    const bool diag_on = enzo::lb5diag::enabled();
+    const double diag_step_t0 = diag_on ? ReturnWallTime() : 0.0;
+    std::vector<double> diag_hydro_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
+    std::vector<double> diag_cool_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
+    std::vector<double> diag_star_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
+    std::vector<double> diag_phys_s(diag_on ? static_cast<std::size_t>(NumberOfGrids) : 0u, 0.0);
+    if (diag_on) {
+      enzo::lb5diag::set_current_level(level);
+      enzo::lb5diag::set_cycle_time(MetaData->CycleNumber,
+                                    (NumberOfGrids > 0 && Grids[0]->GridData != NULL)
+                                        ? static_cast<double>(Grids[0]->GridData->ReturnTime())
+                                        : static_cast<double>(MetaData->Time));
+    }
     if (CheckpointRestart == FALSE) {
       TIMER_START(level_name);
 
@@ -573,8 +588,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
       {
         enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
+        const double diag_si0 = diag_on ? ReturnWallTime() : 0.0;
         StarParticleInitialize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                                TotalStarParticleCountPrevious);
+        if (diag_on) {
+          enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_LOCAL, level,
+                                       ReturnWallTime() - diag_si0);
+        }
       }
 
       /* Calculate ClusterSMBHColdGasMass */
@@ -619,7 +639,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       When = 0.5;
       PrepareDensityField(LevelArray, level, MetaData, When, SiblingGridListStorage);
       const double t_lb_pdf_sec =
-          (LoadBalancing == 5) ? std::max(0.0, ReturnWallTime() - t_lb_pdf0) : 0.0;
+          (LoadBalancing == 5 || diag_on) ? std::max(0.0, ReturnWallTime() - t_lb_pdf0) : 0.0;
 
       /* Prepare normalization for random forcing. Involves top grid only. */
 
@@ -709,9 +729,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
                       Grids[g1]->GridData->AddMagneticSupernovaeToList();
                     }
 
+                    const double diag_h0 = diag_on ? ReturnWallTime() : 0.0;
                     AdvanceGridHydroStage(Grids[g1]->GridData, stage, LevelCycleCount[level],
                                           SubgridFluxesEstimate[g1], NumberOfSubgrids[g1], level,
                                           Exterior);
+                    if (diag_on) {
+                      diag_hydro_s[static_cast<std::size_t>(g1)] += ReturnWallTime() - diag_h0;
+                    }
 
                     END_LOAD_TIMER(Grids[g1]->GridData, 0);
                     return SUCCESS;
@@ -735,7 +759,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }  // end unified hydro/RK stages
       const double t_lb_hydro_sec =
-          (LoadBalancing == 5) ? std::max(0.0, ReturnWallTime() - t_lb_hydro0) : 0.0;
+          (LoadBalancing == 5 || diag_on) ? std::max(0.0, ReturnWallTime() - t_lb_hydro0) : 0.0;
 
       /* Precompute external radiation rates once on this level before the
          parallel cooling/star-formation loop to avoid concurrent updates to
@@ -805,10 +829,15 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           double host_cell_phys_sec = 0.0;
 
           if (!phys_batch.batched_rate_cool) {
-            const double t_ms0 = (LoadBalancing == 5 && is_loc_pg) ? ReturnWallTime() : 0.0;
+            const double t_ms0 =
+                ((LoadBalancing == 5 || diag_on) && is_loc_pg) ? ReturnWallTime() : 0.0;
             Grids[g1]->GridData->MultiSpeciesHandler();
-            if (LoadBalancing == 5 && is_loc_pg) {
-              host_cell_phys_sec += std::max(0.0, ReturnWallTime() - t_ms0);
+            if ((LoadBalancing == 5 || diag_on) && is_loc_pg) {
+              const double dt_ms = std::max(0.0, ReturnWallTime() - t_ms0);
+              host_cell_phys_sec += dt_ms;
+              if (diag_on) {
+                diag_cool_s[static_cast<std::size_t>(g1)] += dt_ms;
+              }
             }
           }
 
@@ -820,6 +849,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           /* Include 'star' particle creation and feedback. */
 
+          const double diag_st0 = (diag_on && is_loc_pg) ? ReturnWallTime() : 0.0;
           if (phys_batch.skip_star_handler.empty() ||
               phys_batch.skip_star_handler[static_cast<std::size_t>(g1)] == 0) {
             Grids[g1]->GridData->StarParticleHandler(Grids[g1]->NextGridNextLevel, level,
@@ -828,6 +858,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
 
           Grids[g1]->GridData->ActiveParticleHandler(Grids[g1]->NextGridNextLevel, level,
                                                      dtLevelAbove, NumberOfNewActiveParticles[g1]);
+          if (diag_on && is_loc_pg) {
+            diag_star_s[static_cast<std::size_t>(g1)] += std::max(0.0, ReturnWallTime() - diag_st0);
+          }
 
           /* Include shock-finding */
 
@@ -891,8 +924,11 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
             Grids[g1]->GridData->ComovingExpansionTerms();
 
           if (is_loc_pg) {
-            Grids[g1]->GridData->AddToCost(0,
-                                           std::max(0.0, ReturnWallTime() - t_pg_all0) * t_mult_pg);
+            const double dt_pg = std::max(0.0, ReturnWallTime() - t_pg_all0);
+            Grids[g1]->GridData->AddToCost(0, dt_pg * t_mult_pg);
+            if (diag_on) {
+              diag_phys_s[static_cast<std::size_t>(g1)] += dt_pg;
+            }
           }
 
           if (UseMagneticSupernovaFeedback)
@@ -933,8 +969,13 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       /* Finalize (accretion, feedback, etc.) star particles */
       {
         enzo_omp::ScopedProfile prof_starif(enzo_omp::PROF_EL_STARIF, level);
+        const double diag_sf0 = diag_on ? ReturnWallTime() : 0.0;
         StarParticleFinalize(Grids, MetaData, NumberOfGrids, LevelArray, level,
                              TotalStarParticleCountPrevious, OutputNow);
+        if (diag_on) {
+          enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_LOCAL, level,
+                                       ReturnWallTime() - diag_sf0);
+        }
       }
       if (LoadBalancing == 5) {
         t_lb_phys_ap_sec += std::max(0.0, ReturnWallTime() - t_lb_ap0);
@@ -994,6 +1035,65 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         if (any_cleaned > 0) {
           SetBoundaryConditions(Grids, NumberOfGrids, SiblingList, level, MetaData, Exterior,
                                 LevelArray[level]);
+        }
+      }
+
+      if (diag_on && CheckpointRestart == FALSE) {
+        const double diag_step_tot = std::max(0.0, ReturnWallTime() - diag_step_t0);
+        const auto &topo = enzo::topo::DiscoverHardwareTopology(0, 0, 0, false);
+        const int my_numa =
+            (MyProcessorNumber >= 0 && MyProcessorNumber < static_cast<int>(topo.ranks.size()))
+                ? topo.ranks[static_cast<std::size_t>(MyProcessorNumber)].numa_id
+                : 0;
+        double loc_act_sum = 0.0;
+        for (int dg = 0; dg < NumberOfGrids; ++dg) {
+          grid *g = Grids[dg]->GridData;
+          if (g != NULL && g->ReturnProcessorNumber() == MyProcessorNumber) {
+            loc_act_sum += static_cast<double>(std::max<int>(1, g->GetActiveSize()));
+          }
+        }
+        const double inv_act_sum = (loc_act_sum > 0.0) ? (1.0 / loc_act_sum) : 0.0;
+        for (int dg = 0; dg < NumberOfGrids; ++dg) {
+          grid *g = Grids[dg]->GridData;
+          if (g == NULL || g->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          const std::size_t dgi = static_cast<std::size_t>(dg);
+          const int act_c = std::max<int>(1, g->GetActiveSize());
+          int pad_c = 1;
+          for (int d = 0; d < MetaData->TopGridRank; ++d) {
+            pad_c *= std::max<int>(1, g->GetGridDimension(d));
+          }
+          const int gid = g->GetGridID();
+          double pred_c = 0.0;
+          int moved_lb = 0;
+          enzo::lb5diag::get_grid_lb_meta(gid, pred_c, moved_lb);
+          grid *pg = (Grids[dg]->ParentGrid != NULL) ? Grids[dg]->ParentGrid->GridData : NULL;
+          const double w_frac = static_cast<double>(act_c) * inv_act_sum;
+          enzo::lb5diag::GridTimingRow row{};
+          row.cycle = MetaData->CycleNumber;
+          row.level = level;
+          row.grid_id = gid;
+          row.owner_rank = MyProcessorNumber;
+          row.numa_id = my_numa;
+          row.parent_id = (pg != NULL) ? pg->GetGridID() : -1;
+          row.parent_rank = (pg != NULL) ? pg->ReturnProcessorNumber() : -1;
+          row.active_cells = static_cast<std::int64_t>(act_c);
+          row.ghost_cells = static_cast<std::int64_t>(std::max(0, pad_c - act_c));
+          row.num_particles = static_cast<std::int64_t>(std::max(0, g->ReturnNumberOfParticles()));
+          row.num_stars = static_cast<std::int64_t>(std::max(0, g->ReturnNumberOfStars()));
+          row.predicted_cost = pred_c;
+          row.actual_hydro_s =
+              (diag_hydro_s[dgi] > 0.0) ? diag_hydro_s[dgi] : (t_lb_hydro_sec * w_frac);
+          row.actual_pot_s = t_lb_pdf_sec * w_frac;
+          row.actual_cool_s = diag_cool_s[dgi];
+          row.actual_star_s = diag_star_s[dgi];
+          row.actual_total_s =
+              (diag_phys_s[dgi] + diag_hydro_s[dgi] > 0.0)
+                  ? (diag_hydro_s[dgi] + diag_phys_s[dgi] + t_lb_pdf_sec * w_frac)
+                  : (diag_step_tot * w_frac);
+          row.moved_last_lb = moved_lb;
+          enzo::lb5diag::record_grid_timing(row);
         }
       }
 

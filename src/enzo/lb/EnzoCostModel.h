@@ -59,6 +59,49 @@ struct RankPhaseSample {
   std::int64_t num_ap_leaf = 0;
 };
 
+struct KalmanUpdateTrace {
+  int num_samples = 0;
+  int cold_started = 0;
+  double n_bar = 0.0;
+  double tot_grids = 0.0;
+  double tot_eff_cells = 0.0;
+  double theta_0_before = 0.0;
+  double theta_cell_before = 0.0;
+  double theta_part_before = 0.0;
+  double theta_ap_before = 0.0;
+  double last_mean_cells_before = 0.0;
+  double p00_before = 0.0;
+  double p01_before = 0.0;
+  double p11_before = 0.0;
+  double p_part_before = 0.0;
+  double p_ap_before = 0.0;
+  double theta_0_after = 0.0;
+  double theta_cell_after = 0.0;
+  double theta_part_after = 0.0;
+  double theta_ap_after = 0.0;
+  double last_mean_cells_after = 0.0;
+  double p00_after = 0.0;
+  double p01_after = 0.0;
+  double p11_after = 0.0;
+  double p_part_after = 0.0;
+  double p_ap_after = 0.0;
+  double pred_mesh_sec = 0.0;
+  double meas_mesh_sec = 0.0;
+  double innov_mesh_sec = 0.0;
+  double last_k0_mesh = 0.0;
+  double last_k1_mesh = 0.0;
+  double pred_part_sec = 0.0;
+  double meas_part_sec = 0.0;
+  double innov_part_sec = 0.0;
+  double last_k_part = 0.0;
+  double pred_ap_sec = 0.0;
+  double meas_ap_sec = 0.0;
+  double innov_ap_sec = 0.0;
+  double last_k_ap = 0.0;
+  double num_part_leaf = 0.0;
+  double num_ap_leaf = 0.0;
+};
+
 class LevelCostKalman {
  public:
   LevelCostKalman() noexcept { Reset(false, 2.0, 64.0); }
@@ -69,7 +112,8 @@ class LevelCostKalman {
   // Updates Scale-1 centered 2x2 mesh filter + 1D particle/active-star filters from P rank samples.
   void UpdateFromRankSamples(const RankPhaseSample *samples, int num_ranks, bool gpu_active,
                              double particle_weight = 2.0,
-                             double active_particle_weight = 64.0) noexcept;
+                             double active_particle_weight = 64.0,
+                             KalmanUpdateTrace *trace_out = nullptr) noexcept;
 
   double PredictGridComputeSec(double eta_g, double n_cell_eff, enzo::ParticleID n_part_leaf,
                                int n_ap_leaf, enzo::ParticleID n_part_cic) const noexcept;

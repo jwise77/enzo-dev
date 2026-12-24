@@ -33,6 +33,9 @@
 #include <vector>
 #include "performance.h"
 #include "ErrorExceptions.h"
+#include "lb/EnzoLB5Diag.h"
+
+double ReturnWallTime(void);
 #include "macros_and_parameters.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
@@ -146,7 +149,14 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 
   int local_n = static_cast<int>(local_deltas.size());
   int global_n = local_n;
+  const double diag_t0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
   MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+  if (enzo::lb5diag::enabled()) {
+    const double dt = ReturnWallTime() - diag_t0;
+    const int lv = enzo::lb5diag::current_level();
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLREDUCE, lv, dt, sizeof(int));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  }
 
   if (global_n == 0) {
 #ifdef MPI_INSTRUMENTATION
@@ -161,7 +171,15 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   }
 
   std::vector<int> recv_counts(static_cast<std::size_t>(NumberOfProcessors), 0);
+  const double diag_t1 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
   MPI_Allgather(&local_n, 1, MPI_INT, recv_counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+  if (enzo::lb5diag::enabled()) {
+    const double dt = ReturnWallTime() - diag_t1;
+    const int lv = enzo::lb5diag::current_level();
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
+                                 static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(int));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  }
 
   std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
   for (int r = 1; r < NumberOfProcessors; r++) {
@@ -171,8 +189,17 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 
   std::vector<GridParticleDelta> all_deltas(static_cast<std::size_t>(global_n));
   const MPI_Datatype mpi_delta = enzo::mpi::contiguous_type<GridParticleDelta>();
+  const double diag_t2 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
   MPI_Allgatherv(local_n > 0 ? local_deltas.data() : nullptr, local_n, mpi_delta, all_deltas.data(),
                  recv_counts.data(), displs.data(), mpi_delta, MPI_COMM_WORLD);
+  if (enzo::lb5diag::enabled()) {
+    const double dt = ReturnWallTime() - diag_t2;
+    const int lv = enzo::lb5diag::current_level();
+    enzo::lb5diag::add_comm_stat(
+        enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
+        static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  }
 
 #ifdef MPI_INSTRUMENTATION
   endtime = MPI_Wtime();
