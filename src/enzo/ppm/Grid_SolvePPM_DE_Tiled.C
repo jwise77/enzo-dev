@@ -468,7 +468,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
 /* ---------- CPU Thread-Local 1D Pencil Solver (Same PpmKernels.h) ---------- */
 
 struct alignas(64) CpuPpmLineScratch {
-  static constexpr std::size_t kNumFields = 58;
+  static constexpr std::size_t kNumFields = 59;
   std::vector<Real> storage;
   Real *d = nullptr, *e = nullptr, *p = nullptr, *u = nullptr, *v = nullptr, *w = nullptr;
   Real *ge = nullptr, *gr = nullptr;
@@ -484,7 +484,7 @@ struct alignas(64) CpuPpmLineScratch {
   Real *col_sl = nullptr, *col_sr = nullptr, *col_wl = nullptr, *col_wr = nullptr;
   Real *col = nullptr, *coll = nullptr, *colr = nullptr, *colf = nullptr;
   Real *col_cfl_l = nullptr, *col_cfl_r = nullptr, *col_cs = nullptr;
-  Real *de_prod = nullptr;
+  Real *de_prod = nullptr, *col_dq = nullptr;
   std::size_t cap = 0;
 
   void ensure(std::size_t n) {
@@ -501,12 +501,69 @@ struct alignas(64) CpuPpmLineScratch {
         &dl,        &dr,        &pl,     &pr,     &ul,     &ur,     &vl,      &vr,     &wl,
         &wr,        &gel,       &ger,    &df,     &ef,     &uf,     &vf,      &wf,     &gef,
         &u_adv,     &col_sl,    &col_sr, &col_wl, &col_wr, &col,    &coll,    &colr,   &colf,
-        &col_cfl_l, &col_cfl_r, &col_cs, &de_prod};
+        &col_cfl_l, &col_cfl_r, &col_cs, &de_prod, &col_dq};
     for (std::size_t k = 0; k < kNumFields; ++k) {
       *ptrs[k] = base + k * n;
     }
   }
 };
+
+// Reconstructs parabolic left/right states for a 1D scalar pencil while computing each cell's
+// monotonized slope ONCE (3x fewer divisions than calling ppm_reconstruct_scalar_cell per cell).
+inline void cpu_reconstruct_scalar_line_uniform(const Real *__restrict__ q, Real *__restrict__ dq,
+                                                Real *__restrict__ ql, Real *__restrict__ qr,
+                                                const Real *__restrict__ flat, int is, int ie,
+                                                int ppm_flattening) noexcept {
+  constexpr Real kHalf = Real(0.5);
+  constexpr Real kSixth = Real(1.0) / Real(6.0);
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int i = is - 2; i <= ie + 2; ++i) {
+    dq[i] = ppm_monotonized_slope(q[i - 1], q[i], q[i + 1], kHalf, kHalf);
+  }
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int i = is - 1; i <= ie + 1; ++i) {
+    const Real qm1 = q[i - 1];
+    const Real q0 = q[i];
+    const Real qp1 = q[i + 1];
+    const Real qli = kHalf * (qm1 + q0) + kSixth * (dq[i - 1] - dq[i]);
+    const Real qri = kHalf * (q0 + qp1) + kSixth * (dq[i] - dq[i + 1]);
+    const PpmParabolaLR lr =
+        ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
+    ql[i] = lr.ql;
+    qr[i] = lr.qr;
+  }
+}
+
+inline void cpu_reconstruct_scalar_line_general(
+    const Real *__restrict__ q, Real *__restrict__ dq, Real *__restrict__ ql, Real *__restrict__ qr,
+    const Real *__restrict__ c1, const Real *__restrict__ c2, const Real *__restrict__ c3,
+    const Real *__restrict__ c4, const Real *__restrict__ c5, const Real *__restrict__ c6,
+    const Real *__restrict__ flat, int is, int ie, int ppm_flattening) noexcept {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int i = is - 2; i <= ie + 2; ++i) {
+    dq[i] = ppm_monotonized_slope(q[i - 1], q[i], q[i + 1], c1[i], c2[i]);
+  }
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+  for (int i = is - 1; i <= ie + 1; ++i) {
+    const Real qm1 = q[i - 1];
+    const Real q0 = q[i];
+    const Real qp1 = q[i + 1];
+    const Real qli = c3[i] * qm1 + c4[i] * q0 + c5[i] * dq[i - 1] + c6[i] * dq[i];
+    const Real qri = c3[i + 1] * q0 + c4[i + 1] * qp1 + c5[i + 1] * dq[i] + c6[i + 1] * dq[i + 1];
+    const PpmParabolaLR lr =
+        ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
+    ql[i] = lr.ql;
+    qr[i] = lr.qr;
+  }
+}
 
 inline void cpu_eval_interface_riemann(CpuPpmLineScratch &sc, const Real *dx, int i, int is,
                                        const PpmSweepParams &sp, bool force_hll) noexcept {
@@ -587,18 +644,52 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
   const Real *p_src = pres_grid + base_cell;
   const Real *diff_src = (diff_grid != nullptr) ? (diff_grid + base_cell) : nullptr;
 
-  for (int i = 0; i < nline; ++i) {
-    const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
-    sc.d[i] = d_src[off];
-    sc.e[i] = e_src[off];
-    sc.p[i] = p_src[off];
-    sc.u[i] = u_src[off];
-    sc.v[i] = v_on ? v_src[off] : Real(0.0);
-    sc.w[i] = w_on ? w_src[off] : Real(0.0);
-    sc.ge[i] = (ge_src != nullptr) ? ge_src[off] : Real(0.0);
-    sc.gr[i] = (gr_src != nullptr) ? gr_src[off] : Real(0.0);
-    sc.flat[i] = Real(0.0);
-    sc.diff[i] = (diff_src != nullptr) ? diff_src[off] : Real(0.0);
+  if (stride_dir == 1) {
+    const std::size_t nbytes = static_cast<std::size_t>(nline) * sizeof(Real);
+    std::memcpy(sc.d, d_src, nbytes);
+    std::memcpy(sc.e, e_src, nbytes);
+    std::memcpy(sc.p, p_src, nbytes);
+    std::memcpy(sc.u, u_src, nbytes);
+    if (v_on) {
+      std::memcpy(sc.v, v_src, nbytes);
+    } else {
+      std::fill_n(sc.v, nline, Real(0.0));
+    }
+    if (w_on) {
+      std::memcpy(sc.w, w_src, nbytes);
+    } else {
+      std::fill_n(sc.w, nline, Real(0.0));
+    }
+    if (ge_src != nullptr) {
+      std::memcpy(sc.ge, ge_src, nbytes);
+    } else {
+      std::fill_n(sc.ge, nline, Real(0.0));
+    }
+    if (gr_src != nullptr) {
+      std::memcpy(sc.gr, gr_src, nbytes);
+    } else {
+      std::fill_n(sc.gr, nline, Real(0.0));
+    }
+    if (diff_src != nullptr) {
+      std::memcpy(sc.diff, diff_src, nbytes);
+    } else {
+      std::fill_n(sc.diff, nline, Real(0.0));
+    }
+    std::fill_n(sc.flat, nline, Real(0.0));
+  } else {
+    for (int i = 0; i < nline; ++i) {
+      const std::size_t off = static_cast<std::size_t>(i) * stride_dir;
+      sc.d[i] = d_src[off];
+      sc.e[i] = e_src[off];
+      sc.p[i] = p_src[off];
+      sc.u[i] = u_src[off];
+      sc.v[i] = v_on ? v_src[off] : Real(0.0);
+      sc.w[i] = w_on ? w_src[off] : Real(0.0);
+      sc.ge[i] = (ge_src != nullptr) ? ge_src[off] : Real(0.0);
+      sc.gr[i] = (gr_src != nullptr) ? gr_src[off] : Real(0.0);
+      sc.flat[i] = Real(0.0);
+      sc.diff[i] = (diff_src != nullptr) ? diff_src[off] : Real(0.0);
+    }
   }
 
   /* 1. calcdiss flattening (diffcoef was precomputed read-only across all pencils) */
@@ -634,19 +725,46 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 2. Interpolation coefficients */
-  for (int i = is - 2; i <= ie + 2; ++i) {
-    const int i_m2 = (i >= 2) ? (i - 2) : 0;
-    const int i_p1 = (i + 1 < nline) ? (i + 1) : (nline - 1);
-    const PpmInterpCoeff ic = ppm_compute_interp_coeff(dx[i_m2], dx[i - 1], dx[i], dx[i_p1], sp.dt);
-    sc.c1[i] = ic.c1;
-    sc.c2[i] = ic.c2;
-    sc.c3[i] = ic.c3;
-    sc.c4[i] = ic.c4;
-    sc.c5[i] = ic.c5;
-    sc.c6[i] = ic.c6;
-    sc.dx2i[i] = ic.dx2i;
-    sc.dxdt2[i] = ic.dxdt2;
+  /* 2. Interpolation coefficients (fast uniform-dx path avoids ~15 divs/cell on AMR grids) */
+  bool uniform_dx = true;
+  const Real dx0 = dx[0];
+  for (int i = 1; i < nline; ++i) {
+    if (dx[i] != dx0) {
+      uniform_dx = false;
+      break;
+    }
+  }
+  if (uniform_dx) {
+    const Real dx2i_u = Real(0.5) / dx0;
+    const Real dxdt2_u = Real(0.5) * sp.dt / dx0;
+    const int n_coef = ie - is + 5;
+    std::fill_n(sc.dx2i + (is - 2), n_coef, dx2i_u);
+    std::fill_n(sc.dxdt2 + (is - 2), n_coef, dxdt2_u);
+    if (sp.cons_rec == 1) {
+      constexpr Real kHalf = Real(0.5);
+      constexpr Real kSixth = Real(1.0) / Real(6.0);
+      std::fill_n(sc.c1 + (is - 2), n_coef, kHalf);
+      std::fill_n(sc.c2 + (is - 2), n_coef, kHalf);
+      std::fill_n(sc.c3 + (is - 2), n_coef, kHalf);
+      std::fill_n(sc.c4 + (is - 2), n_coef, kHalf);
+      std::fill_n(sc.c5 + (is - 2), n_coef, kSixth);
+      std::fill_n(sc.c6 + (is - 2), n_coef, -kSixth);
+    }
+  } else {
+    for (int i = is - 2; i <= ie + 2; ++i) {
+      const int i_m2 = (i >= 2) ? (i - 2) : 0;
+      const int i_p1 = (i + 1 < nline) ? (i + 1) : (nline - 1);
+      const PpmInterpCoeff ic =
+          ppm_compute_interp_coeff(dx[i_m2], dx[i - 1], dx[i], dx[i_p1], sp.dt);
+      sc.c1[i] = ic.c1;
+      sc.c2[i] = ic.c2;
+      sc.c3[i] = ic.c3;
+      sc.c4[i] = ic.c4;
+      sc.c5[i] = ic.c5;
+      sc.c6[i] = ic.c6;
+      sc.dx2i[i] = ic.dx2i;
+      sc.dxdt2[i] = ic.dxdt2;
+    }
   }
 
   /* 3. Parabolic reconstruction */
@@ -708,85 +826,121 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
                                     sc.dw[i + 1], ic0, icp, sp.ppm_flattening, fv);
       sc.wl[i] = wp_lr.ql;
       sc.wr[i] = wp_lr.qr;
-
-      if (sp.dual_energy == 1) {
-        const PpmInterpCoeff icm{sc.c1[i - 1], sc.c2[i - 1], sc.c3[i - 1],   sc.c4[i - 1],
-                                 sc.c5[i - 1], sc.c6[i - 1], sc.dx2i[i - 1], sc.dxdt2[i - 1]};
-        const PpmParabolaLR gep = reconstruct_prim_parabola(
-            sc.ge[i - 2], sc.ge[i - 1], sc.ge[i], sc.ge[i + 1], sc.ge[i + 2], icm, ic0, icp, 0,
-            Real(0.0), sp.ppm_flattening, fv);
-        sc.gel[i] = gep.ql;
-        sc.ger[i] = gep.qr;
+    }
+    if (sp.dual_energy == 1) {
+      if (uniform_dx) {
+        cpu_reconstruct_scalar_line_uniform(sc.ge, sc.col_dq, sc.gel, sc.ger, sc.flat, is, ie,
+                                            sp.ppm_flattening);
       } else {
-        sc.gel[i] = Real(0.0);
-        sc.ger[i] = Real(0.0);
+        cpu_reconstruct_scalar_line_general(sc.ge, sc.col_dq, sc.gel, sc.ger, sc.c1, sc.c2, sc.c3,
+                                            sc.c4, sc.c5, sc.c6, sc.flat, is, ie,
+                                            sp.ppm_flattening);
       }
+    } else {
+      std::fill_n(sc.gel + (is - 1), ie - is + 3, Real(0.0));
+      std::fill_n(sc.ger + (is - 1), ie - is + 3, Real(0.0));
     }
   } else {
-#if defined(_OPENMP) && !defined(__clang__)
+    if (uniform_dx) {
+      constexpr Real kHalf = Real(0.5);
+      constexpr Real kSixth = Real(1.0) / Real(6.0);
+      const Real *__restrict__ d_a = sc.d;
+      const Real *__restrict__ p_a = sc.p;
+      const Real *__restrict__ flat_a = sc.flat;
+      Real *__restrict__ dd_a = sc.dd;
+      Real *__restrict__ dl_a = sc.dl;
+      Real *__restrict__ dr_a = sc.dr;
+#ifdef _OPENMP
 #pragma omp simd
 #endif
-    for (int i = is - 1; i <= ie + 1; ++i) {
-      const Real fv = sc.flat[i];
-      const Real stv =
-          (sp.ppm_steepening != 0)
-              ? ppm_steepen_coeff(sc.d[i - 2], sc.d[i - 1], sc.d[i], sc.d[i + 1], sc.d[i + 2],
-                                  sc.p[i - 1], sc.p[i + 1], dx[i - 2], dx[i - 1], dx[i], dx[i + 1],
-                                  dx[i + 2], sp.gamma, sp.tiny_val)
-              : Real(0.0);
-      const PpmInterpCoeff icm{sc.c1[i - 1], sc.c2[i - 1], sc.c3[i - 1],   sc.c4[i - 1],
-                               sc.c5[i - 1], sc.c6[i - 1], sc.dx2i[i - 1], sc.dxdt2[i - 1]};
-      const PpmInterpCoeff ic0{sc.c1[i], sc.c2[i], sc.c3[i],   sc.c4[i],
-                               sc.c5[i], sc.c6[i], sc.dx2i[i], sc.dxdt2[i]};
-      const PpmInterpCoeff icp{sc.c1[i + 1], sc.c2[i + 1], sc.c3[i + 1],   sc.c4[i + 1],
-                               sc.c5[i + 1], sc.c6[i + 1], sc.dx2i[i + 1], sc.dxdt2[i + 1]};
-      const PpmParabolaLR dp_lr =
-          reconstruct_prim_parabola(sc.d[i - 2], sc.d[i - 1], sc.d[i], sc.d[i + 1], sc.d[i + 2],
-                                    icm, ic0, icp, sp.ppm_steepening, stv, sp.ppm_flattening, fv);
-      sc.dl[i] = dp_lr.ql;
-      sc.dr[i] = dp_lr.qr;
-
-      const PpmParabolaLR pp_lr =
-          reconstruct_prim_parabola(sc.p[i - 2], sc.p[i - 1], sc.p[i], sc.p[i + 1], sc.p[i + 2],
-                                    icm, ic0, icp, 0, Real(0.0), sp.ppm_flattening, fv);
-      sc.pl[i] = pp_lr.ql;
-      sc.pr[i] = pp_lr.qr;
-
-      const PpmParabolaLR up_lr =
-          reconstruct_prim_parabola(sc.u[i - 2], sc.u[i - 1], sc.u[i], sc.u[i + 1], sc.u[i + 2],
-                                    icm, ic0, icp, 0, Real(0.0), sp.ppm_flattening, fv);
-      sc.ul[i] = up_lr.ql;
-      sc.ur[i] = up_lr.qr;
-
-      const PpmParabolaLR vp_lr =
-          reconstruct_prim_parabola(sc.v[i - 2], sc.v[i - 1], sc.v[i], sc.v[i + 1], sc.v[i + 2],
-                                    icm, ic0, icp, 0, Real(0.0), sp.ppm_flattening, fv);
-      sc.vl[i] = vp_lr.ql;
-      sc.vr[i] = vp_lr.qr;
-
-      const PpmParabolaLR wp_lr =
-          reconstruct_prim_parabola(sc.w[i - 2], sc.w[i - 1], sc.w[i], sc.w[i + 1], sc.w[i + 2],
-                                    icm, ic0, icp, 0, Real(0.0), sp.ppm_flattening, fv);
-      sc.wl[i] = wp_lr.ql;
-      sc.wr[i] = wp_lr.qr;
-
+      for (int i = is - 2; i <= ie + 2; ++i) {
+        dd_a[i] = ppm_monotonized_slope(d_a[i - 1], d_a[i], d_a[i + 1], kHalf, kHalf);
+      }
+      for (int i = is - 1; i <= ie + 1; ++i) {
+        const Real dm1 = d_a[i - 1];
+        const Real d0 = d_a[i];
+        const Real dp1 = d_a[i + 1];
+        Real dl_v = kHalf * (dm1 + d0) + kSixth * (dd_a[i - 1] - dd_a[i]);
+        Real dr_v = kHalf * (d0 + dp1) + kSixth * (dd_a[i] - dd_a[i + 1]);
+        if (sp.ppm_steepening != 0) {
+          const Real stv = ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1],
+                                             p_a[i + 1], dx0, dx0, dx0, dx0, dx0, sp.gamma,
+                                             sp.tiny_val);
+          dl_v = (Real(1.0) - stv) * dl_v + stv * (dm1 + kHalf * dd_a[i - 1]);
+          dr_v = (Real(1.0) - stv) * dr_v + stv * (dp1 - kHalf * dd_a[i + 1]);
+        }
+        const PpmParabolaLR dp_lr =
+            ppm_mono_flat_check(dm1, d0, dp1, dl_v, dr_v, sp.ppm_flattening, flat_a[i]);
+        dl_a[i] = dp_lr.ql;
+        dr_a[i] = dp_lr.qr;
+      }
+      cpu_reconstruct_scalar_line_uniform(sc.p, sc.dp, sc.pl, sc.pr, sc.flat, is, ie,
+                                          sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_uniform(sc.u, sc.du, sc.ul, sc.ur, sc.flat, is, ie,
+                                          sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_uniform(sc.v, sc.dv, sc.vl, sc.vr, sc.flat, is, ie,
+                                          sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_uniform(sc.w, sc.dw, sc.wl, sc.wr, sc.flat, is, ie,
+                                          sp.ppm_flattening);
       if (sp.dual_energy == 1) {
-        const PpmParabolaLR gep = reconstruct_prim_parabola(
-            sc.ge[i - 2], sc.ge[i - 1], sc.ge[i], sc.ge[i + 1], sc.ge[i + 2], icm, ic0, icp, 0,
-            Real(0.0), sp.ppm_flattening, fv);
-        sc.gel[i] = gep.ql;
-        sc.ger[i] = gep.qr;
+        cpu_reconstruct_scalar_line_uniform(sc.ge, sc.col_dq, sc.gel, sc.ger, sc.flat, is, ie,
+                                            sp.ppm_flattening);
       } else {
-        sc.gel[i] = Real(0.0);
-        sc.ger[i] = Real(0.0);
+        std::fill_n(sc.gel + (is - 1), ie - is + 3, Real(0.0));
+        std::fill_n(sc.ger + (is - 1), ie - is + 3, Real(0.0));
+      }
+    } else {
+      const Real *__restrict__ d_a = sc.d;
+      const Real *__restrict__ p_a = sc.p;
+      const Real *__restrict__ flat_a = sc.flat;
+      Real *__restrict__ dd_a = sc.dd;
+      Real *__restrict__ dl_a = sc.dl;
+      Real *__restrict__ dr_a = sc.dr;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = is - 2; i <= ie + 2; ++i) {
+        dd_a[i] = ppm_monotonized_slope(d_a[i - 1], d_a[i], d_a[i + 1], sc.c1[i], sc.c2[i]);
+      }
+      for (int i = is - 1; i <= ie + 1; ++i) {
+        const Real dm1 = d_a[i - 1];
+        const Real d0 = d_a[i];
+        const Real dp1 = d_a[i + 1];
+        Real dl_v = sc.c3[i] * dm1 + sc.c4[i] * d0 + sc.c5[i] * dd_a[i - 1] + sc.c6[i] * dd_a[i];
+        Real dr_v = sc.c3[i + 1] * d0 + sc.c4[i + 1] * dp1 + sc.c5[i + 1] * dd_a[i] +
+                    sc.c6[i + 1] * dd_a[i + 1];
+        if (sp.ppm_steepening != 0) {
+          const Real stv = ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1],
+                                             p_a[i + 1], dx[i - 2], dx[i - 1], dx[i], dx[i + 1],
+                                             dx[i + 2], sp.gamma, sp.tiny_val);
+          dl_v = (Real(1.0) - stv) * dl_v + stv * (dm1 + Real(0.5) * dd_a[i - 1]);
+          dr_v = (Real(1.0) - stv) * dr_v + stv * (dp1 - Real(0.5) * dd_a[i + 1]);
+        }
+        const PpmParabolaLR dp_lr =
+            ppm_mono_flat_check(dm1, d0, dp1, dl_v, dr_v, sp.ppm_flattening, flat_a[i]);
+        dl_a[i] = dp_lr.ql;
+        dr_a[i] = dp_lr.qr;
+      }
+      cpu_reconstruct_scalar_line_general(sc.p, sc.dp, sc.pl, sc.pr, sc.c1, sc.c2, sc.c3, sc.c4,
+                                          sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_general(sc.u, sc.du, sc.ul, sc.ur, sc.c1, sc.c2, sc.c3, sc.c4,
+                                          sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_general(sc.v, sc.dv, sc.vl, sc.vr, sc.c1, sc.c2, sc.c3, sc.c4,
+                                          sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
+      cpu_reconstruct_scalar_line_general(sc.w, sc.dw, sc.wl, sc.wr, sc.c1, sc.c2, sc.c3, sc.c4,
+                                          sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
+      if (sp.dual_energy == 1) {
+        cpu_reconstruct_scalar_line_general(sc.ge, sc.col_dq, sc.gel, sc.ger, sc.c1, sc.c2, sc.c3,
+                                            sc.c4, sc.c5, sc.c6, sc.flat, is, ie,
+                                            sp.ppm_flattening);
+      } else {
+        std::fill_n(sc.gel + (is - 1), ie - is + 3, Real(0.0));
+        std::fill_n(sc.ger + (is - 1), ie - is + 3, Real(0.0));
       }
     }
   }
 
   /* 4. Interface states + Riemann solver */
-#if defined(_OPENMP) && !defined(__clang__)
-#pragma omp simd
-#endif
   for (int i = is; i <= ie + 1; ++i) {
     cpu_eval_interface_riemann(sc, dx, i, is, sp, false);
   }
@@ -802,83 +956,142 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
+  /* Precompute subgrid faces intersecting this (t1, t2) pencil ONCE across all colours + hydro! */
+  const int c_idim = (dir == 1) ? t2_coord : t1_coord;
+  const int c_jdim = (dir == 1) ? t1_coord : t2_coord;
+  int hit_sf_idx[32];
+  std::size_t hit_sf_foff[32];
+  int n_hit_sf = 0;
+  bool hit_sf_overflow = false;
+  for (int s = 0; s < n_subfaces; ++s) {
+    const PpmSubgridFaceDesc &sf = subfaces[s];
+    if (c_idim >= sf.fistart && c_idim <= sf.fiend && c_jdim >= sf.fjstart && c_jdim <= sf.fjend) {
+      if (n_hit_sf < 32) {
+        const std::size_t nfi = static_cast<std::size_t>(sf.fiend - sf.fistart + 1);
+        hit_sf_idx[n_hit_sf] = s;
+        hit_sf_foff[n_hit_sf] = static_cast<std::size_t>(c_idim - sf.fistart) +
+                                static_cast<std::size_t>(c_jdim - sf.fjstart) * nfi;
+        ++n_hit_sf;
+      } else {
+        hit_sf_overflow = true;
+        break;
+      }
+    }
+  }
+
   /* 5. Passive colour advection + SubgridFluxes colour save (before u/d/p are overwritten).
      Hoist sound speed and characteristic CFL fractions out of the per-colour loop so
      sqrt/div run once per cell instead of once per colour field (10-15x fewer sqrt/div!). */
   if (gd.ncolors > 0) {
+    const Real *__restrict__ p_a = sc.p;
+    const Real *__restrict__ d_a = sc.d;
+    const Real *__restrict__ u_a = sc.u;
+    const Real *__restrict__ dx2i_a = sc.dx2i;
+    Real *__restrict__ cs_a = sc.col_cs;
+    Real *__restrict__ cfl_l_a = sc.col_cfl_l;
+    Real *__restrict__ cfl_r_a = sc.col_cfl_r;
     if (sp.pressure_free == 1) {
-      for (int i = is - 1; i <= ie + 1; ++i) {
-        sc.col_cs[i] = sp.tiny_val;
-      }
+      std::fill_n(cs_a + (is - 1), ie - is + 3, sp.tiny_val);
     } else {
       for (int i = is - 1; i <= ie + 1; ++i) {
-        sc.col_cs[i] = enzo::sqrt(sp.gamma * sc.p[i] / sc.d[i]);
+        cs_a[i] = enzo::sqrt(sp.gamma * p_a[i] / d_a[i]);
       }
     }
+#ifdef _OPENMP
+#pragma omp simd
+#endif
     for (int i = is; i <= ie + 1; ++i) {
-      const Real cs_m = sc.col_cs[i - 1];
-      const Real cs_p = sc.col_cs[i];
-      sc.col_cfl_l[i] =
-          (sc.u[i - 1] <= Real(0.0))
-              ? (enzo::max(Real(0.0), sp.dt * (sc.u[i - 1] + cs_m)) * sc.dx2i[i - 1])
-              : (sp.dt * sc.u[i - 1] * sc.dx2i[i - 1]);
-      sc.col_cfl_r[i] =
-          (sc.u[i] >= Real(0.0))
-              ? (enzo::max(Real(0.0), -sp.dt * (sc.u[i] - cs_p)) * sc.dx2i[i])
-              : (sp.dt * sc.u[i] * sc.dx2i[i]);
+      const Real cs_m = cs_a[i - 1];
+      const Real cs_p = cs_a[i];
+      cfl_l_a[i] = (u_a[i - 1] <= Real(0.0))
+                       ? (enzo::max(Real(0.0), sp.dt * (u_a[i - 1] + cs_m)) * dx2i_a[i - 1])
+                       : (sp.dt * u_a[i - 1] * dx2i_a[i - 1]);
+      cfl_r_a[i] = (u_a[i] >= Real(0.0))
+                       ? (enzo::max(Real(0.0), -sp.dt * (u_a[i] - cs_p)) * dx2i_a[i])
+                       : (sp.dt * u_a[i] * dx2i_a[i]);
     }
   }
-  const int c_idim = (dir == 1) ? t2_coord : t1_coord;
-  const int c_jdim = (dir == 1) ? t1_coord : t2_coord;
+  const Real *__restrict__ u_c_a = sc.u;
+  const Real *__restrict__ cfl_l_c = sc.col_cfl_l;
+  const Real *__restrict__ cfl_r_c = sc.col_cfl_r;
+  const Real *__restrict__ col_sl_c = sc.col_sl;
+  const Real *__restrict__ col_sr_c = sc.col_sr;
+  const Real *__restrict__ col_wl_c = sc.col_wl;
+  const Real *__restrict__ col_wr_c = sc.col_wr;
+  Real *__restrict__ coll_c = sc.coll;
+  Real *__restrict__ colr_c = sc.colr;
+  Real *__restrict__ colf_c = sc.colf;
+  Real *__restrict__ coldq_c = sc.col_dq;
   for (int c = 0; c < gd.ncolors; ++c) {
     const int cf = colnum_all[gd.color_offset + c];
     Real *c_ptr = bslab + static_cast<std::size_t>(cf) * fstride + base_cell;
-    for (int i = 0; i < nline; ++i) {
-      sc.col[i] = c_ptr[static_cast<std::size_t>(i) * stride_dir];
+    const Real *__restrict__ col_in = nullptr;
+    if (stride_dir == 1) {
+      col_in = c_ptr;
+    } else {
+      for (int i = 0; i < nline; ++i) {
+        sc.col[i] = c_ptr[static_cast<std::size_t>(i) * stride_dir];
+      }
+      col_in = sc.col;
     }
-#if defined(_OPENMP) && !defined(__clang__)
-#pragma omp simd
-#endif
-    for (int i = is - 1; i <= ie + 1; ++i) {
-      const PpmParabolaLR cp = ppm_reconstruct_scalar_cell(
-          sc.col[i - 2], sc.col[i - 1], sc.col[i], sc.col[i + 1], sc.col[i + 2], sc.c1[i - 1],
-          sc.c2[i - 1], sc.c1[i], sc.c2[i], sc.c1[i + 1], sc.c2[i + 1], sc.c3[i], sc.c4[i],
-          sc.c5[i], sc.c6[i], sc.c3[i + 1], sc.c4[i + 1], sc.c5[i + 1], sc.c6[i + 1], 0, Real(0.0),
-          sp.ppm_flattening, sc.flat[i]);
-      sc.coll[i] = cp.ql;
-      sc.colr[i] = cp.qr;
+    if (uniform_dx) {
+      cpu_reconstruct_scalar_line_uniform(col_in, coldq_c, coll_c, colr_c, sc.flat, is, ie,
+                                          sp.ppm_flattening);
+    } else {
+      cpu_reconstruct_scalar_line_general(col_in, coldq_c, coll_c, colr_c, sc.c1, sc.c2, sc.c3,
+                                          sc.c4, sc.c5, sc.c6, sc.flat, is, ie, sp.ppm_flattening);
     }
-#if defined(_OPENMP) && !defined(__clang__)
+#ifdef _OPENMP
 #pragma omp simd
 #endif
     for (int i = is; i <= ie + 1; ++i) {
-      const Real col_l_avg =
-          ppm_char_avg_left(sc.col[i - 1], sc.coll[i - 1], sc.colr[i - 1], sc.col_cfl_l[i]);
-      const Real col_r_avg = (sc.u[i] >= Real(0.0))
-                                 ? ppm_char_avg_right_pos(sc.col[i], sc.coll[i], sc.colr[i],
-                                                          sc.col_cfl_r[i])
-                                 : ppm_char_avg_right(sc.col[i], sc.coll[i], sc.colr[i],
-                                                      sc.col_cfl_r[i]);
-      const Real colls_v = enzo::max(col_l_avg * sc.col_sl[i], sp.color_floor_val);
-      const Real colrs_v = enzo::max(col_r_avg * sc.col_sr[i], sp.color_floor_val);
-      sc.colf[i] = sc.col_wl[i] * colls_v + sc.col_wr[i] * colrs_v;
+      const Real col_l_avg = ppm_char_avg_left(col_in[i - 1], coll_c[i - 1], colr_c[i - 1],
+                                               cfl_l_c[i]);
+      const Real col_r_avg = (u_c_a[i] >= Real(0.0))
+                                 ? ppm_char_avg_right_pos(col_in[i], coll_c[i], colr_c[i],
+                                                          cfl_r_c[i])
+                                 : ppm_char_avg_right(col_in[i], coll_c[i], colr_c[i], cfl_r_c[i]);
+      const Real colls_v = enzo::max(col_l_avg * col_sl_c[i], sp.color_floor_val);
+      const Real colrs_v = enzo::max(col_r_avg * col_sr_c[i], sp.color_floor_val);
+      colf_c[i] = col_wl_c[i] * colls_v + col_wr_c[i] * colrs_v;
     }
-    for (int i = is; i <= ie; ++i) {
-      const Real cn = enzo::max(sc.col[i] + (sc.colf[i] - sc.colf[i + 1]), sp.min_color_val);
-      c_ptr[static_cast<std::size_t>(i) * stride_dir] = cn;
+    if (stride_dir == 1) {
+      Real *__restrict__ c_dst = c_ptr;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = is; i <= ie; ++i) {
+        c_dst[i] = enzo::max(c_dst[i] + (colf_c[i] - colf_c[i + 1]), sp.min_color_val);
+      }
+    } else {
+      for (int i = is; i <= ie; ++i) {
+        const Real cn = enzo::max(col_in[i] + (colf_c[i] - colf_c[i + 1]), sp.min_color_val);
+        c_ptr[static_cast<std::size_t>(i) * stride_dir] = cn;
+      }
     }
     /* SubgridFluxes colour save on host */
-    for (int s = 0; s < n_subfaces; ++s) {
-      const PpmSubgridFaceDesc &sf = subfaces[s];
-      if (c_idim >= sf.fistart && c_idim <= sf.fiend && c_jdim >= sf.fjstart &&
-          c_jdim <= sf.fjend) {
-        const std::size_t nfi = static_cast<std::size_t>(sf.fiend - sf.fistart + 1);
-        const std::size_t foff = static_cast<std::size_t>(c_idim - sf.fistart) +
-                                 static_cast<std::size_t>(c_jdim - sf.fjstart) * nfi;
+    if (!hit_sf_overflow) {
+      for (int hi = 0; hi < n_hit_sf; ++hi) {
+        const PpmSubgridFaceDesc &sf = subfaces[hit_sf_idx[hi]];
+        const std::size_t foff = hit_sf_foff[hi];
         const std::size_t base_l = sf.dim_offset + static_cast<std::size_t>(cf) * sf.face_size;
         const std::size_t base_r = base_l + static_cast<std::size_t>(sf.nfields) * sf.face_size;
-        sf.h_flux_slab[base_l + foff] = sc.colf[sf.lface];
-        sf.h_flux_slab[base_r + foff] = sc.colf[sf.rface];
+        sf.h_flux_slab[base_l + foff] = colf_c[sf.lface];
+        sf.h_flux_slab[base_r + foff] = colf_c[sf.rface];
+      }
+    } else {
+      for (int s = 0; s < n_subfaces; ++s) {
+        const PpmSubgridFaceDesc &sf = subfaces[s];
+        if (c_idim >= sf.fistart && c_idim <= sf.fiend && c_jdim >= sf.fjstart &&
+            c_jdim <= sf.fjend) {
+          const std::size_t nfi = static_cast<std::size_t>(sf.fiend - sf.fistart + 1);
+          const std::size_t foff = static_cast<std::size_t>(c_idim - sf.fistart) +
+                                   static_cast<std::size_t>(c_jdim - sf.fjstart) * nfi;
+          const std::size_t base_l = sf.dim_offset + static_cast<std::size_t>(cf) * sf.face_size;
+          const std::size_t base_r = base_l + static_cast<std::size_t>(sf.nfields) * sf.face_size;
+          sf.h_flux_slab[base_l + foff] = colf_c[sf.lface];
+          sf.h_flux_slab[base_r + foff] = colf_c[sf.rface];
+        }
       }
     }
   }
