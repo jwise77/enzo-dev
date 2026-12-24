@@ -122,17 +122,28 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
     return SUCCESS;
   }
 
-  std::vector<ProjPairDesc> h_pairs;
-  std::vector<ProjFieldMeta> h_metas;
-  std::vector<std::size_t> h_nbf_offs;
-  std::vector<std::size_t> h_cell_offs;
+  thread_local std::vector<ProjPairDesc> h_pairs;
+  thread_local std::vector<ProjFieldMeta> h_metas;
+  thread_local std::vector<std::int32_t> h_nbf_toffs;
+  thread_local std::vector<std::int32_t> h_cell_toffs;
+  h_pairs.clear();
+  h_metas.clear();
+  h_nbf_toffs.clear();
+  h_cell_toffs.clear();
   h_pairs.reserve(static_cast<std::size_t>(npairs));
-  h_nbf_offs.reserve(static_cast<std::size_t>(npairs) + 1u);
-  h_cell_offs.reserve(static_cast<std::size_t>(npairs) + 1u);
-  h_nbf_offs.push_back(0);
-  h_cell_offs.push_back(0);
-  std::size_t total_nbf_pbox = 0;
-  std::size_t total_pbox = 0;
+  h_nbf_toffs.reserve(static_cast<std::size_t>(npairs) + 1u);
+  h_cell_toffs.reserve(static_cast<std::size_t>(npairs) + 1u);
+  h_nbf_toffs.push_back(0);
+  h_cell_toffs.push_back(0);
+
+  // Cache IdentifyPhysicalQuantities + ProjFieldMeta across uniform pairs in the level batch.
+  bool have_cached_meta = false;
+  int cached_nbf = -1;
+  int cached_ref[3] = {1, 1, 1};
+  int cached_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int cached_meta_off = 0;
+  int c_DensNum = 0, c_GENum = 0, c_Vel1Num = 0, c_Vel2Num = 0, c_Vel3Num = 0, c_TENum = 0;
+  int c_B1Num = 0, c_B2Num = 0, c_B3Num = 0;
 
   for (int idx = 0; idx < npairs; ++idx) {
     grid *sub = Subgrids[idx];
@@ -180,12 +191,43 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       continue;
     }
 
-    int DensNum = 0, GENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0, TENum = 0;
-    int B1Num = 0, B2Num = 0, B3Num = 0;
-    if (sub->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                        B2Num, B3Num) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
+    const bool meta_match =
+        have_cached_meta && sub->NumberOfBaryonFields == cached_nbf &&
+        Refinement[0] == cached_ref[0] && Refinement[1] == cached_ref[1] &&
+        Refinement[2] == cached_ref[2] &&
+        std::memcmp(sub->FieldType, cached_ft,
+                    static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+    if (!meta_match) {
+      c_DensNum = c_GENum = c_Vel1Num = c_Vel2Num = c_Vel3Num = c_TENum = 0;
+      c_B1Num = c_B2Num = c_B3Num = 0;
+      if (sub->IdentifyPhysicalQuantities(c_DensNum, c_GENum, c_Vel1Num, c_Vel2Num, c_Vel3Num,
+                                          c_TENum, c_B1Num, c_B2Num, c_B3Num) == FAIL) {
+        ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.\n");
+      }
+      cached_meta_off = static_cast<int>(h_metas.size());
+      for (int field = 0; field < sub->NumberOfBaryonFields; ++field) {
+        ProjFieldMeta fm{};
+        fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
+        fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
+        fm.is_conservative = MakeFieldConservative(sub->FieldType[field]) ? 1 : 0;
+        fm.skip_x = static_cast<std::uint8_t>(
+            (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity1) ? Refinement[0] : 1);
+        fm.skip_y = static_cast<std::uint8_t>(
+            (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity2) ? Refinement[1] : 1);
+        fm.skip_z = static_cast<std::uint8_t>(
+            (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity3) ? Refinement[2] : 1);
+        h_metas.push_back(fm);
+      }
+      cached_nbf = sub->NumberOfBaryonFields;
+      cached_ref[0] = Refinement[0];
+      cached_ref[1] = Refinement[1];
+      cached_ref[2] = Refinement[2];
+      std::memcpy(cached_ft, sub->FieldType, static_cast<std::size_t>(cached_nbf) * sizeof(int));
+      have_cached_meta = true;
     }
+    const int DensNum = c_DensNum, GENum = c_GENum, Vel1Num = c_Vel1Num, Vel2Num = c_Vel2Num,
+              Vel3Num = c_Vel3Num, TENum = c_TENum, B1Num = c_B1Num, B2Num = c_B2Num,
+              B3Num = c_B3Num;
 
     Real RelativeVolume = Real(1.0);
     for (int dim = 0; dim < sub->GridRank; ++dim) {
@@ -231,27 +273,12 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
     pd.rank = sub->GridRank;
     pd.dual_energy = DualEnergyFormalism ? 1 : 0;
     pd.use_mhd = (enzo::hydro::is_mhd(HydroMethod) != 0) ? 1 : 0;
-    pd.meta_off = static_cast<int>(h_metas.size());
+    pd.meta_off = cached_meta_off;
     pd.rel_vol = RelativeVolume;
 
-    for (int field = 0; field < sub->NumberOfBaryonFields; ++field) {
-      ProjFieldMeta fm{};
-      fm.no_interp = FieldTypeNoInterpolate(sub->FieldType[field]) ? 1 : 0;
-      fm.is_ray_seg = (sub->FieldType[field] == RaySegments) ? 1 : 0;
-      fm.is_conservative = MakeFieldConservative(sub->FieldType[field]) ? 1 : 0;
-      fm.skip_x = static_cast<std::uint8_t>(
-          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity1) ? Refinement[0] : 1);
-      fm.skip_y = static_cast<std::uint8_t>(
-          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity2) ? Refinement[1] : 1);
-      fm.skip_z = static_cast<std::uint8_t>(
-          (HydroMethod == Zeus_Hydro && sub->FieldType[field] == Velocity3) ? Refinement[2] : 1);
-      h_metas.push_back(fm);
-    }
-
-    total_nbf_pbox += static_cast<std::size_t>(pd.nbf) * static_cast<std::size_t>(pd.pbox);
-    total_pbox += static_cast<std::size_t>(pd.pbox);
-    h_nbf_offs.push_back(total_nbf_pbox);
-    h_cell_offs.push_back(total_pbox);
+    enzo::batch::append_tile_offset(
+        h_nbf_toffs, static_cast<std::int64_t>(pd.nbf) * static_cast<std::int64_t>(pd.pbox), 256);
+    enzo::batch::append_tile_offset(h_cell_toffs, static_cast<std::int64_t>(pd.pbox), 256);
     h_pairs.push_back(pd);
 
 #ifdef TRANSFER
@@ -263,33 +290,36 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
   }
 
   const std::size_t nb = h_pairs.size();
-  if (nb == 0 || total_pbox == 0 || total_nbf_pbox == 0) {
+  const std::int32_t total_nbf_tiles = h_nbf_toffs.back();
+  const std::int32_t total_cell_tiles = h_cell_toffs.back();
+  if (nb == 0 || total_cell_tiles <= 0 || total_nbf_tiles <= 0) {
     return SUCCESS;
   }
 
   enzo::staging::StagingPack pack;
   const auto s_pairs = pack.reserve<ProjPairDesc>(h_pairs);
   const auto s_metas = pack.reserve<ProjFieldMeta>(h_metas);
-  const auto s_nbf_offs = pack.reserve<std::size_t>(h_nbf_offs);
-  const auto s_cell_offs = pack.reserve<std::size_t>(h_cell_offs);
+  const auto s_nbf_offs = pack.reserve<std::int32_t>(h_nbf_toffs);
+  const auto s_cell_offs = pack.reserve<std::int32_t>(h_cell_toffs);
   pack.allocate();
   pack.copy_in(s_pairs, h_pairs);
   pack.copy_in(s_metas, h_metas);
-  pack.copy_in(s_nbf_offs, h_nbf_offs);
-  pack.copy_in(s_cell_offs, h_cell_offs);
+  pack.copy_in(s_nbf_offs, h_nbf_toffs);
+  pack.copy_in(s_cell_offs, h_cell_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const ProjPairDesc *d_pairs = pack.device_ptr(s_pairs);
   const ProjFieldMeta *d_metas = pack.device_ptr(s_metas);
-  const std::size_t *d_nbf_offs = pack.device_ptr(s_nbf_offs);
-  const std::size_t *d_cell_offs = pack.device_ptr(s_cell_offs);
+  const std::int32_t *d_nbf_offs = pack.device_ptr(s_nbf_offs);
+  const std::int32_t *d_cell_offs = pack.device_ptr(s_cell_offs);
 
-  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 segmented SPMD pass
-     (64-bit work count avoids 32-bit int overflow and eliminates rectangular padding waste). */
-  enzo::batch::for_each_segmented(
-      d_nbf_offs, nb, total_nbf_pbox, [=](std::size_t p, std::size_t idx_s) {
+  /* Launch 1: project all fields across all (parent, subgrid) pairs in 1 tile-offset pass. */
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_nbf_offs, nb, total_nbf_tiles, [=](std::int32_t p, std::int32_t idx) {
         const ProjPairDesc &pd = d_pairs[p];
-        const int idx = static_cast<int>(idx_s);
+        if (idx >= pd.nbf * pd.pbox) {
+          return;
+        }
         const int f = idx / pd.pbox;
         const ProjFieldMeta fm = d_metas[pd.meta_off + f];
         if (fm.no_interp && !fm.is_ray_seg) {
@@ -339,10 +369,12 @@ int grid::ProjectSolutionToParentGridBatch(grid *const *Parents, grid *const *Su
       });
 
   /* Launch 2: fused conservative divide-by-density + DualEnergyFormalism restore per coarse cell. */
-  enzo::batch::for_each_segmented(
-      d_cell_offs, nb, total_pbox, [=](std::size_t p, std::size_t rem_s) {
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_cell_offs, nb, total_cell_tiles, [=](std::int32_t p, std::int32_t rem) {
         const ProjPairDesc &pd = d_pairs[p];
-        const int rem = static_cast<int>(rem_s);
+        if (rem >= pd.pbox) {
+          return;
+        }
         const int pk = rem / pd.pplane;
         const int rem2 = rem - pk * pd.pplane;
         const int pj = rem2 / pd.pnx;

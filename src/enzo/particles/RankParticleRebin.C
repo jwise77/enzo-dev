@@ -2378,17 +2378,32 @@ class RankParticleRebinAccess {
           }
         }
         if (max_grid_cnt >= kMortonSortMinGridParticles) {
+          // Pass 1 (outside OpenMP parallel): large grids (>= 65536 particles, e.g. L0 root grid
+          // with ~10M particles) run 8-thread parallel packed uint64_t radix sort instead of
+          // being trapped on 1 CPU core inside an outer parallel-over-grids region!
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+            const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+            const int gcnt = gend - gbeg;
+            if (gcnt >= 65536) {
+              enzo::ScratchScope sort_scratch;
+              int *rad_scratch = sort_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
+              sort_grid_indices_by_morton(stage_a_order + gbeg, gcnt, unified_keys_ptr,
+                                          rad_scratch);
+            }
+          }
+          // Pass 2: small/medium grids [64, 65536) run in parallel across grids.
 #ifdef _OPENMP
           const int sort_max_t = enzo_omp::max_threads();
           const bool par_over_grids =
-              (suffix_store_grids > 2 * sort_max_t && n_new_suffix >= 4096 && sort_max_t > 1);
+              (suffix_store_grids > 2 && n_new_suffix >= 4096 && sort_max_t > 1);
 #pragma omp parallel for if (par_over_grids) schedule(dynamic, 1)
 #endif
           for (int rg = 0; rg < suffix_store_grids; ++rg) {
             const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
             const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
             const int gcnt = gend - gbeg;
-            if (gcnt >= kMortonSortMinGridParticles) {
+            if (gcnt >= kMortonSortMinGridParticles && gcnt < 65536) {
               enzo::ScratchScope sort_scratch;
               int *rad_scratch = sort_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
               sort_grid_indices_by_morton(stage_a_order + gbeg, gcnt, unified_keys_ptr,
@@ -2399,46 +2414,51 @@ class RankParticleRebinAccess {
       }
 
       // Invert stage_a_order -> local_perm_dst / recv_perm_dst & fill grid/level metadata.
+      // Split large grids (>= 65536) into inner-parallel loops so a multi-million-particle root
+      // grid never stalls 1 core while the other threads wait at the grid-parallel barrier.
 #ifdef _OPENMP
       const int inv_max_t = enzo_omp::max_threads();
-      if (suffix_store_grids <= 2 * inv_max_t && n_new_suffix >= 16384 && inv_max_t > 1) {
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          const int store_gidx = prefix_grids + rg;
-          const std::int8_t glvl =
-              static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
-          const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
-          const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
-#pragma omp parallel for if ((gend - gbeg) >= 8192) schedule(static)
-          for (int dst = gbeg; dst < gend; ++dst) {
-            const int item = stage_a_order[dst];
-            if (item < n_old) {
-              local_perm_dst[item] = dst;
-            } else {
-              recv_perm_dst[item - n_old] = dst;
-            }
-            new_rel_gidx_for_slot[dst] = store_gidx;
-            new_lvl_for_slot[dst] = glvl;
-          }
+      for (int rg = 0; rg < suffix_store_grids; ++rg) {
+        const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+        const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+        if ((gend - gbeg) < 65536) {
+          continue;
         }
-      } else {
+        const int store_gidx = prefix_grids + rg;
+        const std::int8_t glvl =
+            static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+#pragma omp parallel for if (inv_max_t > 1) schedule(static)
+        for (int dst = gbeg; dst < gend; ++dst) {
+          const int item = stage_a_order[dst];
+          if (item < n_old) {
+            local_perm_dst[item] = dst;
+          } else {
+            recv_perm_dst[item - n_old] = dst;
+          }
+          new_rel_gidx_for_slot[dst] = store_gidx;
+          new_lvl_for_slot[dst] = glvl;
+        }
+      }
 #pragma omp parallel for if (suffix_store_grids > 2 && n_new_suffix >= 4096 && inv_max_t > 1) \
     schedule(dynamic, 1)
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          const int store_gidx = prefix_grids + rg;
-          const std::int8_t glvl =
-              static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
-          const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
-          const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
-          for (int dst = gbeg; dst < gend; ++dst) {
-            const int item = stage_a_order[dst];
-            if (item < n_old) {
-              local_perm_dst[item] = dst;
-            } else {
-              recv_perm_dst[item - n_old] = dst;
-            }
-            new_rel_gidx_for_slot[dst] = store_gidx;
-            new_lvl_for_slot[dst] = glvl;
+      for (int rg = 0; rg < suffix_store_grids; ++rg) {
+        const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+        const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+        if ((gend - gbeg) >= 65536) {
+          continue;
+        }
+        const int store_gidx = prefix_grids + rg;
+        const std::int8_t glvl =
+            static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+        for (int dst = gbeg; dst < gend; ++dst) {
+          const int item = stage_a_order[dst];
+          if (item < n_old) {
+            local_perm_dst[item] = dst;
+          } else {
+            recv_perm_dst[item - n_old] = dst;
           }
+          new_rel_gidx_for_slot[dst] = store_gidx;
+          new_lvl_for_slot[dst] = glvl;
         }
       }
 #else

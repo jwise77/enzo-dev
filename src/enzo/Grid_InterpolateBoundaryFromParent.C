@@ -1849,6 +1849,189 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
   static thread_local std::vector<InterpPrepInput> batch_inputs;
   batch_inputs.clear();
   batch_inputs.reserve(static_cast<std::size_t>(count));
+
+  const int par_prep_nt = enzo_omp::max_threads();
+  const bool use_par_prep = (count >= 64 && par_prep_nt > 1);
+  if (use_par_prep) {
+    static thread_local std::vector<InterpPrepInput> par_preps;
+    static thread_local std::vector<std::uint8_t> par_status;
+    par_preps.resize(static_cast<std::size_t>(count));
+    par_status.assign(static_cast<std::size_t>(count), 0U);
+    int par_err_idx = -1;
+    int par_err_code = 0;
+
+    InterpPrepInput *const preps_ptr = par_preps.data();
+    std::uint8_t *const status_ptr = par_status.data();
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int idx = 0; idx < count; ++idx) {
+      const int g1 = local_indices[idx];
+      grid *child = Grids[g1]->GridData;
+      grid *parent = Grids[g1]->ParentGrid->GridData;
+      if (child->CommunicationMethodShouldExit(parent)) {
+        continue;
+      }
+      const int nbf = child->GetBoundaryTargetNumFields(target);
+      if (child->NumberOfBaryonFields <= 0 || nbf <= 0 ||
+          child->ProcessorNumber != MyProcessorNumber ||
+          parent->ProcessorNumber != MyProcessorNumber) {
+        status_ptr[idx] = 2U;
+        continue;
+      }
+
+      InterpPrepInput &prep = preps_ptr[idx];
+      prep = InterpPrepInput{};
+      prep.child = child;
+      prep.parent = parent;
+      prep.direct_recv_buf = NULL;
+      prep.target = target;
+      prep.nbf = nbf;
+      parent->ComputeRefinementFactors(child, prep.Refinement);
+
+      if (!accel_mode) {
+        const int df = FindField(Density, child->FieldType, child->NumberOfBaryonFields);
+        if (df < 0) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 1;
+              par_err_idx = idx;
+            }
+          }
+          continue;
+        }
+        prep.densfield = df;
+      }
+
+      for (int f = 0; f < nbf; ++f) {
+        prep.FieldTypes[f] = child->GetBoundaryTargetFieldType(target, f);
+      }
+      if (InterpolationMethod == SecondOrderB) {
+        for (int f = 0; f < nbf; ++f) {
+          prep.SecondOrderBFlag[f] = 2;
+        }
+      }
+      if (HydroMethod == Zeus_Hydro) {
+        for (int f = 0; f < nbf; ++f) {
+          prep.SecondOrderBFlag[f] =
+              enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(prep.FieldTypes[f]));
+        }
+      }
+
+      if (!check_subgrid_gpu_eligible(child->GridRank, nbf, target, prep.FieldTypes,
+                                      prep.SecondOrderBFlag)) {
+        status_ptr[idx] = 2U;
+        continue;
+      }
+
+      const bool same_time = (child->Time == parent->Time);
+      for (int f = 0; f < nbf; ++f) {
+        const bool hn = (parent->GetBoundaryTargetFieldHost(target, f) != NULL);
+        const bool ho = same_time ? hn
+                                  : ((parent->GetBoundaryTargetOldFieldHost(target, f) != NULL) ||
+                                     (accel_mode && hn));
+        prep.has_new[f] = hn ? 1 : 0;
+        prep.has_old[f] = ho ? 1 : 0;
+      }
+
+      prep.coef1 = Real(0.0);
+      prep.coef2 = Real(1.0);
+      if (child->Time != parent->Time) {
+        if (parent->Time <= parent->OldTime) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 2;
+              par_err_idx = idx;
+            }
+          }
+          continue;
+        }
+        prep.coef1 =
+            enzo::max((parent->Time - child->Time) / (parent->Time - parent->OldTime), 0.0);
+        prep.coef2 = (Real(1.0) - prep.coef1);
+      }
+
+      int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+      prep.ParentTempSize = 1;
+      prep.WorkSize = 1;
+      bool geom_ok = true;
+      for (int dim = 0; dim < child->GridRank; ++dim) {
+        StartIndex[dim] = enzo::nint((child->CellLeftEdge[dim][0] - parent->CellLeftEdge[dim][0]) /
+                                     child->CellWidth[dim][0]);
+        EndIndex[dim] = enzo::nint((child->CellLeftEdge[dim][child->GridDimension[dim] - 1] +
+                                    child->CellWidth[dim][child->GridDimension[dim] - 1] -
+                                    parent->CellLeftEdge[dim][0]) /
+                                   child->CellWidth[dim][0]) -
+                        1;
+        prep.Offset[dim] =
+            StartIndex[dim] - int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
+        StartIndex[dim] = int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
+        EndIndex[dim] = (int(EndIndex[dim] / prep.Refinement[dim]) + 1) * prep.Refinement[dim] - 1;
+        prep.ParentStartIndex[dim] = StartIndex[dim] / prep.Refinement[dim];
+        prep.ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / prep.Refinement[dim];
+        prep.ParentDim[dim] = parent->GridDimension[dim];
+        prep.ParentTempStartIndex[dim] = prep.Refinement[dim];
+        prep.ParentTempEndIndex[dim] = prep.Refinement[dim] * (prep.ParentTempDim[dim] + 1) - 1;
+        prep.ParentStartIndex[dim] -= 1;
+        prep.ParentTempDim[dim] += 2;
+        if (prep.ParentStartIndex[dim] < 0 ||
+            prep.ParentStartIndex[dim] + prep.ParentTempDim[dim] > parent->GridDimension[dim]) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 3;
+              par_err_idx = idx;
+            }
+          }
+          geom_ok = false;
+          break;
+        }
+        TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
+        prep.ParentTempSize *= prep.ParentTempDim[dim];
+        prep.WorkSize *= (TempDim[dim] / prep.Refinement[dim] + 1);
+      }
+      if (geom_ok) {
+        status_ptr[idx] = 1U;
+      }
+    }
+
+    if (par_err_code == 1) {
+      ENZO_FAIL("No density field!\n");
+    } else if (par_err_code == 2) {
+      ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
+    } else if (par_err_code == 3) {
+      const int g1 = local_indices[par_err_idx];
+      ENZO_VFAIL("Parent grid not big enough for interpolation! Grid ID {}\n",
+                 Grids[g1]->GridData->GetGridID());
+    }
+
+    for (int idx = 0; idx < count; ++idx) {
+      if (status_ptr[idx] == 1U) {
+        batch_inputs.push_back(preps_ptr[idx]);
+      } else if (status_ptr[idx] == 2U) {
+        const int g1 = local_indices[idx];
+        if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                               target) == FAIL) {
+          return FAIL;
+        }
+      }
+    }
+    if (!batch_inputs.empty()) {
+      return run_interp_boundary_batch_gpu(batch_inputs.data(),
+                                           static_cast<int>(batch_inputs.size()));
+    }
+    return SUCCESS;
+  }
+
   int cached_dens_f = -1;
 
   for (int idx = 0; idx < count; ++idx) {
