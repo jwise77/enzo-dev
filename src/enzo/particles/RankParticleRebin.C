@@ -1676,8 +1676,8 @@ class RankParticleRebinAccess {
 
     // Tally subgrid_local_particle_counts (pre_rebuild_level <= min_level + 1 leaf particles) and
     // subgrid_local_cic_particle_counts (pre_rebuild_level > min_level + 1 deep-halo transit
-    // particles) for LevelArray[min_level + 1] (used by PR 11 pre-LB, RT-1).
-    if (state.num_subgrids > 0) {
+    // particles) for LevelArray[min_level + 1] (only consumed by LoadBalancing == 5 pre-LB).
+    if (state.num_subgrids > 0 && LoadBalancing == 5) {
       const int sg_beg = state.level_grid_begin[state.min_level + 1];
       const int sg_end = sg_beg + state.num_subgrids;
       const int target_sub_lvl = state.min_level + 1;
@@ -1823,10 +1823,14 @@ class RankParticleRebinAccess {
     std::vector<int> loc_grid_counts(static_cast<std::size_t>(num_loc_grids_table), 0);
     const int *dst_arr = state.dst_loc_idx.data();
     const std::uint8_t *st_arr = state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
+    // Save per-thread histogram on single-rank multi-grid rebins so Stage A scatter reuses it
+    // directly without scanning dst_arr (67 MiB on L0) a second time!
+    std::vector<int> saved_tl_counts;
+    int saved_tl_nt = 0;
 #ifdef _OPENMP
     const int cnt_nt = enzo_omp::max_threads();
     if (n_old >= 16384 && num_loc_grids_table > 0 && cnt_nt > 1 && !omp_in_parallel()) {
-      std::vector<int> tl_counts(
+      saved_tl_counts.assign(
           static_cast<std::size_t>(cnt_nt) * static_cast<std::size_t>(num_loc_grids_table), 0);
       int actual_nt = 1;
 #pragma omp parallel num_threads(cnt_nt) reduction(+ : stayed_cnt, remote_send_cnt, held_transit_cnt)
@@ -1836,8 +1840,8 @@ class RankParticleRebinAccess {
         if (tid == 0) {
           actual_nt = nt;
         }
-        int *my_cnt =
-            tl_counts.data() + static_cast<std::size_t>(tid) * static_cast<std::size_t>(num_loc_grids_table);
+        int *my_cnt = saved_tl_counts.data() +
+                      static_cast<std::size_t>(tid) * static_cast<std::size_t>(num_loc_grids_table);
         const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
         const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
         for (int s = beg; s < end; ++s) {
@@ -1862,9 +1866,10 @@ class RankParticleRebinAccess {
           }
         }
       }
+      saved_tl_nt = actual_nt;
       for (int t = 0; t < actual_nt; ++t) {
-        const int *my_cnt =
-            tl_counts.data() + static_cast<std::size_t>(t) * static_cast<std::size_t>(num_loc_grids_table);
+        const int *my_cnt = saved_tl_counts.data() +
+                            static_cast<std::size_t>(t) * static_cast<std::size_t>(num_loc_grids_table);
         for (int g = 0; g < num_loc_grids_table; ++g) {
           loc_grid_counts[static_cast<std::size_t>(g)] += my_cnt[g];
         }
@@ -2243,53 +2248,95 @@ class RankParticleRebinAccess {
       }
 
       stage_a_order = perm_scratch.alloc<int>(static_cast<std::size_t>(n_new_suffix));
+      if (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
+          NumberOfProcessors == 1) {
+        // Single-grid collapse fast path (e.g. L0 root collection): all n_old particles map
+        // directly to grid 0 in identity Stage-A order without recounting or scattering dst_arr.
 #ifdef _OPENMP
-      const int scat_nt = enzo_omp::max_threads();
-      if (n_old >= 32768 && scat_nt > 1 && !omp_in_parallel() &&
-          static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids) <=
+        const int fill_nt = enzo_omp::max_threads();
+#pragma omp parallel for if (n_old >= 32768 && fill_nt > 1) schedule(static)
+#endif
+        for (int s = 0; s < n_old; ++s) {
+          stage_a_order[s] = s;
+        }
+        grid_write_cursor[0] += n_old;
+      } else
+#ifdef _OPENMP
+      if (n_old >= 32768 && enzo_omp::max_threads() > 1 && !omp_in_parallel() &&
+          static_cast<std::size_t>(enzo_omp::max_threads()) *
+                  static_cast<std::size_t>(suffix_store_grids) <=
               4ull * 1024ull * 1024ull) {
+        const int scat_nt = enzo_omp::max_threads();
         const int *loc_to_new_ptr = loc_to_new_store_grid.data();
-        std::vector<int> tl_cnt(
-            static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids), 0);
+        std::vector<int> tl_cnt;
         int actual_nt = 1;
-#pragma omp parallel num_threads(scat_nt)
-        {
-          const int tid = omp_get_thread_num();
-          const int nt = omp_get_num_threads();
-          if (tid == 0) {
-            actual_nt = nt;
-          }
-          int *my_cnt = tl_cnt.data() +
-                        static_cast<std::size_t>(tid) * static_cast<std::size_t>(suffix_store_grids);
-          const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
-          const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
-          for (int s = beg; s < end; ++s) {
-            const int dl = dst_arr[s];
-            if (dl < 0 || dl >= num_loc_grids_table) {
-              continue;
-            }
-            if (NumberOfProcessors > 1 &&
-                state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-                !should_hold_particle_locally(s, dl)) {
-              continue;
-            }
+        if (saved_tl_nt > 0 && NumberOfProcessors == 1 &&
+            num_loc_grids_table == suffix_store_grids &&
+            static_cast<int>(saved_tl_counts.size()) >= saved_tl_nt * num_loc_grids_table) {
+          // Reuse the per-thread histogram already built for loc_grid_counts (saves 67 MiB scan!).
+          actual_nt = saved_tl_nt;
+          tl_cnt.resize(static_cast<std::size_t>(actual_nt) *
+                        static_cast<std::size_t>(suffix_store_grids));
+          for (int dl = 0; dl < num_loc_grids_table; ++dl) {
             const int sg_idx = loc_to_new_ptr[dl];
             if (sg_idx < prefix_grids) {
               continue;
             }
-            ++my_cnt[sg_idx - prefix_grids];
+            const int rg = sg_idx - prefix_grids;
+            int cur = grid_write_cursor[rg];
+            for (int t = 0; t < actual_nt; ++t) {
+              const int n_rg =
+                  saved_tl_counts[static_cast<std::size_t>(t) *
+                                      static_cast<std::size_t>(num_loc_grids_table) +
+                                  static_cast<std::size_t>(dl)];
+              tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
+                     static_cast<std::size_t>(rg)] = cur;
+              cur += n_rg;
+            }
+            grid_write_cursor[rg] = cur;
           }
-        }
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          int cur = grid_write_cursor[rg];
-          for (int t = 0; t < actual_nt; ++t) {
-            int &c = tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
-                            static_cast<std::size_t>(rg)];
-            const int n_rg = c;
-            c = cur;
-            cur += n_rg;
+        } else {
+          tl_cnt.assign(
+              static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids), 0);
+#pragma omp parallel num_threads(scat_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            if (tid == 0) {
+              actual_nt = nt;
+            }
+            int *my_cnt = tl_cnt.data() +
+                          static_cast<std::size_t>(tid) * static_cast<std::size_t>(suffix_store_grids);
+            const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
+            const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
+            for (int s = beg; s < end; ++s) {
+              const int dl = dst_arr[s];
+              if (dl < 0 || dl >= num_loc_grids_table) {
+                continue;
+              }
+              if (NumberOfProcessors > 1 &&
+                  state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
+                  !should_hold_particle_locally(s, dl)) {
+                continue;
+              }
+              const int sg_idx = loc_to_new_ptr[dl];
+              if (sg_idx < prefix_grids) {
+                continue;
+              }
+              ++my_cnt[sg_idx - prefix_grids];
+            }
           }
-          grid_write_cursor[rg] = cur;
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            int cur = grid_write_cursor[rg];
+            for (int t = 0; t < actual_nt; ++t) {
+              int &c = tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
+                              static_cast<std::size_t>(rg)];
+              const int n_rg = c;
+              c = cur;
+              cur += n_rg;
+            }
+            grid_write_cursor[rg] = cur;
+          }
         }
 #pragma omp parallel num_threads(actual_nt)
         {
