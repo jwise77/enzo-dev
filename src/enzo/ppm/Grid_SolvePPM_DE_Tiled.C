@@ -468,7 +468,7 @@ PpmSweepParams build_base_sweep_params(int ppm_diff, int ppm_flat, int ppm_steep
 /* ---------- CPU Thread-Local 1D Pencil Solver (Same PpmKernels.h) ---------- */
 
 struct alignas(64) CpuPpmLineScratch {
-  static constexpr std::size_t kNumFields = 55;
+  static constexpr std::size_t kNumFields = 58;
   std::vector<Real> storage;
   Real *d = nullptr, *e = nullptr, *p = nullptr, *u = nullptr, *v = nullptr, *w = nullptr;
   Real *ge = nullptr, *gr = nullptr;
@@ -483,6 +483,7 @@ struct alignas(64) CpuPpmLineScratch {
   Real *u_adv = nullptr;
   Real *col_sl = nullptr, *col_sr = nullptr, *col_wl = nullptr, *col_wr = nullptr;
   Real *col = nullptr, *coll = nullptr, *colr = nullptr, *colf = nullptr;
+  Real *col_cfl_l = nullptr, *col_cfl_r = nullptr, *col_cs = nullptr;
   Real *de_prod = nullptr;
   std::size_t cap = 0;
 
@@ -494,11 +495,13 @@ struct alignas(64) CpuPpmLineScratch {
     storage.resize(kNumFields * n);
     Real *base = storage.data();
     Real **ptrs[kNumFields] = {
-        &d,     &e,     &p,        &u,      &v,      &w,      &ge,  &gr,   &flat, &diff, &flattemp,
-        &sigma, &kappa, &difftemp, &c1,     &c2,     &c3,     &c4,  &c5,   &c6,   &dx2i, &dxdt2,
-        &dd,    &du,    &dv,       &dw,     &dp,     &dl,     &dr,  &pl,   &pr,   &ul,   &ur,
-        &vl,    &vr,    &wl,       &wr,     &gel,    &ger,    &df,  &ef,   &uf,   &vf,   &wf,
-        &gef,   &u_adv, &col_sl,   &col_sr, &col_wl, &col_wr, &col, &coll, &colr, &colf, &de_prod};
+        &d,         &e,         &p,      &u,      &v,      &w,      &ge,      &gr,     &flat,
+        &diff,      &flattemp,  &sigma,  &kappa,  &difftemp, &c1,   &c2,      &c3,     &c4,
+        &c5,        &c6,        &dx2i,   &dxdt2,  &dd,     &du,     &dv,      &dw,     &dp,
+        &dl,        &dr,        &pl,     &pr,     &ul,     &ur,     &vl,      &vr,     &wl,
+        &wr,        &gel,       &ger,    &df,     &ef,     &uf,     &vf,      &wf,     &gef,
+        &u_adv,     &col_sl,    &col_sr, &col_wl, &col_wr, &col,    &coll,    &colr,   &colf,
+        &col_cfl_l, &col_cfl_r, &col_cs, &de_prod};
     for (std::size_t k = 0; k < kNumFields; ++k) {
       *ptrs[k] = base + k * n;
     }
@@ -799,7 +802,34 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     }
   }
 
-  /* 5. Passive colour advection + SubgridFluxes colour save (before u/d/p are overwritten) */
+  /* 5. Passive colour advection + SubgridFluxes colour save (before u/d/p are overwritten).
+     Hoist sound speed and characteristic CFL fractions out of the per-colour loop so
+     sqrt/div run once per cell instead of once per colour field (10-15x fewer sqrt/div!). */
+  if (gd.ncolors > 0) {
+    if (sp.pressure_free == 1) {
+      for (int i = is - 1; i <= ie + 1; ++i) {
+        sc.col_cs[i] = sp.tiny_val;
+      }
+    } else {
+      for (int i = is - 1; i <= ie + 1; ++i) {
+        sc.col_cs[i] = enzo::sqrt(sp.gamma * sc.p[i] / sc.d[i]);
+      }
+    }
+    for (int i = is; i <= ie + 1; ++i) {
+      const Real cs_m = sc.col_cs[i - 1];
+      const Real cs_p = sc.col_cs[i];
+      sc.col_cfl_l[i] =
+          (sc.u[i - 1] <= Real(0.0))
+              ? (enzo::max(Real(0.0), sp.dt * (sc.u[i - 1] + cs_m)) * sc.dx2i[i - 1])
+              : (sp.dt * sc.u[i - 1] * sc.dx2i[i - 1]);
+      sc.col_cfl_r[i] =
+          (sc.u[i] >= Real(0.0))
+              ? (enzo::max(Real(0.0), -sp.dt * (sc.u[i] - cs_p)) * sc.dx2i[i])
+              : (sp.dt * sc.u[i] * sc.dx2i[i]);
+    }
+  }
+  const int c_idim = (dir == 1) ? t2_coord : t1_coord;
+  const int c_jdim = (dir == 1) ? t1_coord : t2_coord;
   for (int c = 0; c < gd.ncolors; ++c) {
     const int cf = colnum_all[gd.color_offset + c];
     Real *c_ptr = bslab + static_cast<std::size_t>(cf) * fstride + base_cell;
@@ -822,24 +852,13 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
 #pragma omp simd
 #endif
     for (int i = is; i <= ie + 1; ++i) {
-      Real cs_m = enzo::sqrt(sp.gamma * sc.p[i - 1] / sc.d[i - 1]);
-      Real cs_p = enzo::sqrt(sp.gamma * sc.p[i] / sc.d[i]);
-      if (sp.pressure_free == 1) {
-        cs_m = sp.tiny_val;
-        cs_p = sp.tiny_val;
-      }
       const Real col_l_avg =
-          (sc.u[i - 1] <= Real(0.0))
-              ? ppm_char_avg_left(
-                    sc.col[i - 1], sc.coll[i - 1], sc.colr[i - 1],
-                    enzo::max(Real(0.0), sp.dt * (sc.u[i - 1] + cs_m)) * sc.dx2i[i - 1])
-              : ppm_char_avg_left(sc.col[i - 1], sc.coll[i - 1], sc.colr[i - 1],
-                                  sp.dt * sc.u[i - 1] * sc.dx2i[i - 1]);
-      const Real col_r_avg =
-          (sc.u[i] >= Real(0.0))
-              ? ppm_char_avg_right_pos(sc.col[i], sc.coll[i], sc.colr[i],
-                                       enzo::max(Real(0.0), -sp.dt * (sc.u[i] - cs_p)) * sc.dx2i[i])
-              : ppm_char_avg_right(sc.col[i], sc.coll[i], sc.colr[i], sp.dt * sc.u[i] * sc.dx2i[i]);
+          ppm_char_avg_left(sc.col[i - 1], sc.coll[i - 1], sc.colr[i - 1], sc.col_cfl_l[i]);
+      const Real col_r_avg = (sc.u[i] >= Real(0.0))
+                                 ? ppm_char_avg_right_pos(sc.col[i], sc.coll[i], sc.colr[i],
+                                                          sc.col_cfl_r[i])
+                                 : ppm_char_avg_right(sc.col[i], sc.coll[i], sc.colr[i],
+                                                      sc.col_cfl_r[i]);
       const Real colls_v = enzo::max(col_l_avg * sc.col_sl[i], sp.color_floor_val);
       const Real colrs_v = enzo::max(col_r_avg * sc.col_sr[i], sp.color_floor_val);
       sc.colf[i] = sc.col_wl[i] * colls_v + sc.col_wr[i] * colrs_v;
@@ -849,8 +868,6 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       c_ptr[static_cast<std::size_t>(i) * stride_dir] = cn;
     }
     /* SubgridFluxes colour save on host */
-    const int c_idim = (dir == 1) ? t2_coord : t1_coord;
-    const int c_jdim = (dir == 1) ? t1_coord : t2_coord;
     for (int s = 0; s < n_subfaces; ++s) {
       const PpmSubgridFaceDesc &sf = subfaces[s];
       if (c_idim >= sf.fistart && c_idim <= sf.fiend && c_jdim >= sf.fjstart &&

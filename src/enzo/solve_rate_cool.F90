@@ -207,38 +207,46 @@
     real(kind=real64) :: heq1, heq2, eqk221, eqk222, eqk131, eqk132, &
                          eqt1, eqt2, eqtdef, dheq, heq, dlogtem
 
-    !  row temporaries
+    !  row temporaries (persistent per-thread scratch to avoid per-grid malloc/free)
 
-    integer(kind=4), dimension(:), allocatable :: indixe
-    R_PREC, dimension(:), allocatable :: &
+    integer(kind=4), save :: row_buf_cap = 0
+    integer(kind=4), dimension(:), allocatable, save :: indixe
+    R_PREC, dimension(:), allocatable, save :: &
       t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
       tdust, metallicity, rhoH
 
     !  Rate equation row temporaries
 
-    R_PREC, dimension(:), allocatable :: &
+    R_PREC, dimension(:), allocatable, save :: &
       HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
       dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, &
       k24shield, k25shield, k26shield, k31shield, &
       h2dust, ncrn, ncrd1, ncrd2
-    R_PREC, dimension(:), allocatable :: &
+    R_PREC, dimension(:), allocatable, save :: &
       k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
       k12, k13, k14, k15, k16, k17, k18, k19, k22, k50, k51, &
       k52, k53, k54, k55, k56
-    R_PREC, allocatable :: k13dd(:, :)
+    R_PREC, allocatable, save :: k13dd(:, :)
 
     !  Cooling/heating row locals
 
-    real(kind=real64), dimension(:), allocatable :: &
+    real(kind=real64), dimension(:), allocatable, save :: &
       ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, reHII, &
       reHeII1, reHeII2, reHeIII, brem, edot, cieco
-    R_PREC, dimension(:), allocatable :: &
+    R_PREC, dimension(:), allocatable, save :: &
       hyd01k, h2k01, vibh, roth, rotl, gpldl, gphdl, hdlte, &
       hdlow
 
     !  Iteration mask
 
-    logical(kind=4), allocatable :: itmask(:)
+    logical(kind=4), allocatable, save :: itmask(:)
+!$omp threadprivate(row_buf_cap, indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
+!$omp& tdust, metallicity, rhoH, HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
+!$omp& dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, k24shield, k25shield, k26shield, &
+!$omp& k31shield, h2dust, ncrn, ncrd1, ncrd2, k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, &
+!$omp& k12, k13, k14, k15, k16, k17, k18, k19, k22, k50, k51, k52, k53, k54, k55, k56, k13dd, &
+!$omp& ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, reHII, reHeII1, reHeII2, reHeIII, brem, &
+!$omp& edot, cieco, hyd01k, h2k01, vibh, roth, rotl, gpldl, gphdl, hdlte, hdlow, itmask)
 !
 !\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\/////////////////////////////////
 !=======================================================================
@@ -285,106 +293,113 @@
 !$omp& default(shared) &
 !$omp& private(i, j, k, iter, ttmin, energy, comp1, comp2, olddtit, &
 !$omp& heq1, heq2, eqk221, eqk222, eqk131, eqk132, eqt1, eqt2, eqtdef, &
-!$omp& dheq, heq, &
-!$omp& indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold, &
-!$omp& HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep, &
-!$omp& dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev, &
-!$omp& k24shield, k25shield, k26shield, k31shield, &
-!$omp& k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13, k14, &
-!$omp& k15, k16, k17, k18, k19, k22, k50, k51, k52, k53, k54, k55, k56, &
-!$omp& k13dd, ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII, &
-!$omp& reHII, reHeII1, reHeII2, reHeIII, brem, edot, &
-!$omp& hyd01k, h2k01, vibh, roth, rotl, gpldl, cieco, gphdl, hdlte, &
-!$omp& hdlow, itmask, tdust, metallicity, rhoH, h2dust, ncrn, ncrd1, ncrd2)
-    allocate (indixe(imax))
-    allocate (t1(imax))
-    allocate (t2(imax))
-    allocate (logtem(imax))
-    allocate (tdef(imax))
-    allocate (dtit(imax))
-    allocate (ttot(imax))
-    allocate (p2d(imax))
-    allocate (tgas(imax))
-    allocate (tgasold(imax))
-    allocate (HIp(imax))
-    allocate (HIIp(imax))
-    allocate (HeIp(imax))
-    allocate (HeIIp(imax))
-    allocate (HeIIIp(imax))
-    allocate (HMp(imax))
-    allocate (H2Ip(imax))
-    allocate (H2IIp(imax))
-    allocate (dep(imax))
-    allocate (dedot(imax))
-    allocate (HIdot(imax))
-    allocate (dedot_prev(imax))
-    allocate (DIp(imax))
-    allocate (DIIp(imax))
-    allocate (HDIp(imax))
-    allocate (HIdot_prev(imax))
-    allocate (k24shield(imax))
-    allocate (k25shield(imax))
-    allocate (k26shield(imax))
-    allocate (k31shield(imax))
-    allocate (k1(imax))
-    allocate (k2(imax))
-    allocate (k3(imax))
-    allocate (k4(imax))
-    allocate (k5(imax))
-    allocate (k6(imax))
-    allocate (k7(imax))
-    allocate (k8(imax))
-    allocate (k9(imax))
-    allocate (k10(imax))
-    allocate (k11(imax))
-    allocate (k12(imax))
-    allocate (k13(imax))
-    allocate (k14(imax))
-    allocate (k15(imax))
-    allocate (k16(imax))
-    allocate (k17(imax))
-    allocate (k18(imax))
-    allocate (k19(imax))
-    allocate (k22(imax))
-    allocate (k50(imax))
-    allocate (k51(imax))
-    allocate (k52(imax))
-    allocate (k53(imax))
-    allocate (k54(imax))
-    allocate (k55(imax))
-    allocate (k56(imax))
-    allocate (k13dd(imax, 7))
-    allocate (ceHI(imax))
-    allocate (ceHeI(imax))
-    allocate (ceHeII(imax))
-    allocate (ciHI(imax))
-    allocate (ciHeI(imax))
-    allocate (ciHeIS(imax))
-    allocate (ciHeII(imax))
-    allocate (reHII(imax))
-    allocate (reHeII1(imax))
-    allocate (reHeII2(imax))
-    allocate (reHeIII(imax))
-    allocate (brem(imax))
-    allocate (edot(imax))
-    allocate (hyd01k(imax))
-    allocate (h2k01(imax))
-    allocate (vibh(imax))
-    allocate (roth(imax))
-    allocate (rotl(imax))
-    allocate (gpldl(imax))
-    allocate (cieco(imax))
-    allocate (gphdl(imax))
-    allocate (hdlte(imax))
-    allocate (hdlow(imax))
-    allocate (itmask(imax))
-    allocate (tdust(imax))
-    allocate (metallicity(imax))
-    allocate (rhoH(imax))
-    allocate (h2dust(imax))
-    allocate (ncrn(imax))
-    allocate (ncrd1(imax))
-    allocate (ncrd2(imax))
+!$omp& dheq, heq)
+    if (row_buf_cap .lt. imax) then
+      if (allocated(indixe)) then
+        deallocate (indixe, t1, t2, logtem, tdef, dtit, ttot, p2d, tgas, tgasold)
+        deallocate (HIp, HIIp, HeIp, HeIIp, HeIIIp, HMp, H2Ip, H2IIp, dep)
+        deallocate (dedot, HIdot, dedot_prev, DIp, DIIp, HDIp, HIdot_prev)
+        deallocate (k24shield, k25shield, k26shield, k31shield)
+        deallocate (k1, k2, k3, k4, k5, k6, k7, k8, k9, k10, k11, k12, k13)
+        deallocate (k14, k15, k16, k17, k18, k19, k22)
+        deallocate (k50, k51, k52, k53, k54, k55, k56, k13dd)
+        deallocate (ceHI, ceHeI, ceHeII, ciHI, ciHeI, ciHeIS, ciHeII)
+        deallocate (reHII, reHeII1, reHeII2, reHeIII, brem, edot)
+        deallocate (hyd01k, h2k01, vibh, roth, rotl, gpldl, cieco, gphdl)
+        deallocate (hdlte, hdlow, itmask, tdust, metallicity, rhoH, h2dust)
+        deallocate (ncrn, ncrd1, ncrd2)
+      end if
+      row_buf_cap = max(imax, 128)
+      allocate (indixe(row_buf_cap))
+      allocate (t1(row_buf_cap))
+      allocate (t2(row_buf_cap))
+      allocate (logtem(row_buf_cap))
+      allocate (tdef(row_buf_cap))
+      allocate (dtit(row_buf_cap))
+      allocate (ttot(row_buf_cap))
+      allocate (p2d(row_buf_cap))
+      allocate (tgas(row_buf_cap))
+      allocate (tgasold(row_buf_cap))
+      allocate (HIp(row_buf_cap))
+      allocate (HIIp(row_buf_cap))
+      allocate (HeIp(row_buf_cap))
+      allocate (HeIIp(row_buf_cap))
+      allocate (HeIIIp(row_buf_cap))
+      allocate (HMp(row_buf_cap))
+      allocate (H2Ip(row_buf_cap))
+      allocate (H2IIp(row_buf_cap))
+      allocate (dep(row_buf_cap))
+      allocate (dedot(row_buf_cap))
+      allocate (HIdot(row_buf_cap))
+      allocate (dedot_prev(row_buf_cap))
+      allocate (DIp(row_buf_cap))
+      allocate (DIIp(row_buf_cap))
+      allocate (HDIp(row_buf_cap))
+      allocate (HIdot_prev(row_buf_cap))
+      allocate (k24shield(row_buf_cap))
+      allocate (k25shield(row_buf_cap))
+      allocate (k26shield(row_buf_cap))
+      allocate (k31shield(row_buf_cap))
+      allocate (k1(row_buf_cap))
+      allocate (k2(row_buf_cap))
+      allocate (k3(row_buf_cap))
+      allocate (k4(row_buf_cap))
+      allocate (k5(row_buf_cap))
+      allocate (k6(row_buf_cap))
+      allocate (k7(row_buf_cap))
+      allocate (k8(row_buf_cap))
+      allocate (k9(row_buf_cap))
+      allocate (k10(row_buf_cap))
+      allocate (k11(row_buf_cap))
+      allocate (k12(row_buf_cap))
+      allocate (k13(row_buf_cap))
+      allocate (k14(row_buf_cap))
+      allocate (k15(row_buf_cap))
+      allocate (k16(row_buf_cap))
+      allocate (k17(row_buf_cap))
+      allocate (k18(row_buf_cap))
+      allocate (k19(row_buf_cap))
+      allocate (k22(row_buf_cap))
+      allocate (k50(row_buf_cap))
+      allocate (k51(row_buf_cap))
+      allocate (k52(row_buf_cap))
+      allocate (k53(row_buf_cap))
+      allocate (k54(row_buf_cap))
+      allocate (k55(row_buf_cap))
+      allocate (k56(row_buf_cap))
+      allocate (k13dd(row_buf_cap, 7))
+      allocate (ceHI(row_buf_cap))
+      allocate (ceHeI(row_buf_cap))
+      allocate (ceHeII(row_buf_cap))
+      allocate (ciHI(row_buf_cap))
+      allocate (ciHeI(row_buf_cap))
+      allocate (ciHeIS(row_buf_cap))
+      allocate (ciHeII(row_buf_cap))
+      allocate (reHII(row_buf_cap))
+      allocate (reHeII1(row_buf_cap))
+      allocate (reHeII2(row_buf_cap))
+      allocate (reHeIII(row_buf_cap))
+      allocate (brem(row_buf_cap))
+      allocate (edot(row_buf_cap))
+      allocate (hyd01k(row_buf_cap))
+      allocate (h2k01(row_buf_cap))
+      allocate (vibh(row_buf_cap))
+      allocate (roth(row_buf_cap))
+      allocate (rotl(row_buf_cap))
+      allocate (gpldl(row_buf_cap))
+      allocate (cieco(row_buf_cap))
+      allocate (gphdl(row_buf_cap))
+      allocate (hdlte(row_buf_cap))
+      allocate (hdlow(row_buf_cap))
+      allocate (itmask(row_buf_cap))
+      allocate (tdust(row_buf_cap))
+      allocate (metallicity(row_buf_cap))
+      allocate (rhoH(row_buf_cap))
+      allocate (h2dust(row_buf_cap))
+      allocate (ncrn(row_buf_cap))
+      allocate (ncrd1(row_buf_cap))
+      allocate (ncrd2(row_buf_cap))
+    end if
 
 !$omp do schedule(dynamic, 1)
     do k = ks + 1, ke + 1
@@ -803,96 +818,6 @@
     end do
     end do
 !$omp end do
-
-    deallocate (indixe)
-    deallocate (t1)
-    deallocate (t2)
-    deallocate (logtem)
-    deallocate (tdef)
-    deallocate (dtit)
-    deallocate (ttot)
-    deallocate (p2d)
-    deallocate (tgas)
-    deallocate (tgasold)
-    deallocate (HIp)
-    deallocate (HIIp)
-    deallocate (HeIp)
-    deallocate (HeIIp)
-    deallocate (HeIIIp)
-    deallocate (HMp)
-    deallocate (H2Ip)
-    deallocate (H2IIp)
-    deallocate (dep)
-    deallocate (dedot)
-    deallocate (HIdot)
-    deallocate (dedot_prev)
-    deallocate (DIp)
-    deallocate (DIIp)
-    deallocate (HDIp)
-    deallocate (HIdot_prev)
-    deallocate (k24shield)
-    deallocate (k25shield)
-    deallocate (k26shield)
-    deallocate (k31shield)
-    deallocate (k1)
-    deallocate (k2)
-    deallocate (k3)
-    deallocate (k4)
-    deallocate (k5)
-    deallocate (k6)
-    deallocate (k7)
-    deallocate (k8)
-    deallocate (k9)
-    deallocate (k10)
-    deallocate (k11)
-    deallocate (k12)
-    deallocate (k13)
-    deallocate (k14)
-    deallocate (k15)
-    deallocate (k16)
-    deallocate (k17)
-    deallocate (k18)
-    deallocate (k19)
-    deallocate (k22)
-    deallocate (k50)
-    deallocate (k51)
-    deallocate (k52)
-    deallocate (k53)
-    deallocate (k54)
-    deallocate (k55)
-    deallocate (k56)
-    deallocate (k13dd)
-    deallocate (ceHI)
-    deallocate (ceHeI)
-    deallocate (ceHeII)
-    deallocate (ciHI)
-    deallocate (ciHeI)
-    deallocate (ciHeIS)
-    deallocate (ciHeII)
-    deallocate (reHII)
-    deallocate (reHeII1)
-    deallocate (reHeII2)
-    deallocate (reHeIII)
-    deallocate (brem)
-    deallocate (edot)
-    deallocate (hyd01k)
-    deallocate (h2k01)
-    deallocate (vibh)
-    deallocate (roth)
-    deallocate (rotl)
-    deallocate (cieco)
-    deallocate (gpldl)
-    deallocate (gphdl)
-    deallocate (hdlte)
-    deallocate (hdlow)
-    deallocate (itmask)
-    deallocate (tdust)
-    deallocate (metallicity)
-    deallocate (rhoH)
-    deallocate (h2dust)
-    deallocate (ncrn)
-    deallocate (ncrd1)
-    deallocate (ncrd2)
 !$omp end parallel
 
 !     Convert densities back to comoving from proper
