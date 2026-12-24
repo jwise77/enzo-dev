@@ -51,7 +51,7 @@ struct LoadBalanceConfig {
   int switches_per_group = 0;
 
   // Diagnostic telemetry verbosity (0 = quiet, 1 = summary, 2 = per-level detail).
-  int verbosity = 0;
+  int verbosity = 1;
 };
 
 LoadBalanceConfig &GlobalLoadBalanceConfig() noexcept;

@@ -739,10 +739,11 @@ int MAIN_NAME(int argc, char *argv[]) {
       const auto &cm = enzo::topo::GlobalTierCommModel();
       enzo::print(
           "EnzoTopology: ranks={} (numas={}, nodes={}, switches={}, groups={}, gpu={}), "
-          "CostModel={}, calibrated={}\n",
+          "CostModel={}, pre_place={}, imb_tol={:.3f}, calibrated={}\n",
           hw_topo.num_ranks, hw_topo.num_numas, hw_topo.num_nodes, hw_topo.num_switches,
           hw_topo.num_groups, hw_topo.gpu_active ? 1 : 0,
-          enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg), cm.calibrated ? 1 : 0);
+          enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg), lb_cfg.pre_place_rebuild,
+          lb_cfg.imbalance_tolerance, cm.calibrated ? 1 : 0);
     }
   }
 

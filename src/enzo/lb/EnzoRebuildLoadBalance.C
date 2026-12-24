@@ -26,6 +26,7 @@
 #include "EnzoFormat.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
+#include "EnzoTiming.h"
 #include "EnzoTraits.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -1367,10 +1368,12 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
 
     AssignmentTelemetry telemetry{};
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
+    const double t_solve0 = (cfg.verbosity >= 1) ? ReturnWallTime() : 0.0;
     ComputeTopologyAwareAssignment(
         items.data(), num_subgrids, sib_edges.data(), static_cast<int>(sib_edges.size()),
         sib_msg_phases, topo, comm_model, base_rank_mem.data(), base_node_mem.data(),
         straggler_debt.data(), expected_subcycles, cfg, solved_proc.data(), &telemetry);
+    const double solve_ms = (cfg.verbosity >= 1) ? (ReturnWallTime() - t_solve0) * 1.0e3 : 0.0;
 
     // Record subcycle-weighted compute+comm load excess on `fine_level` into StragglerDebtTracker.
     std::vector<double> level_rank_load(static_cast<std::size_t>(topo.num_ranks), 0.0);
@@ -1393,16 +1396,23 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
                                  ? (100.0 * static_cast<double>(telemetry.same_rank_parents) /
                                     static_cast<double>(telemetry.total_with_parent))
                                  : 100.0;
+      const double numa_pct = (telemetry.total_with_parent > 0)
+                                  ? (100.0 * static_cast<double>(telemetry.same_numa_parents) /
+                                     static_cast<double>(telemetry.total_with_parent))
+                                  : 100.0;
       const double node_pct = (telemetry.total_with_parent > 0)
                                   ? (100.0 * static_cast<double>(telemetry.same_node_parents) /
                                      static_cast<double>(telemetry.total_with_parent))
                                   : 100.0;
       enzo::print(
-          "LoadBalanceTopologySFC[L{}]: grids={}, M_active={}/{}, imb={:.3f}, moved={}, "
-          "parent_coloc={:.1f}% rank / {:.1f}% node{}\n",
+          "LoadBalanceTopologySFC[L{}]: grids={}, M_active={}/{}, imb={:.3f} "
+          "(max/mean={:.3f}/{:.3f}s), moved={}, parent_coloc={:.1f}% rank / {:.1f}% numa / "
+          "{:.1f}% node, pre_place={}, solve={:.2f}ms{}\n",
           fine_level, num_subgrids, telemetry.active_target_ranks, topo.num_ranks,
-          telemetry.critical_path_imbalance, telemetry.grids_moved_vs_old_or_parent, par_pct,
-          node_pct, telemetry.hysteresis_kept_anchored ? " [anchored]" : "");
+          telemetry.critical_path_imbalance, telemetry.max_rank_load_sec,
+          telemetry.mean_active_load_sec, telemetry.grids_moved_vs_old_or_parent, par_pct, numa_pct,
+          node_pct, apply_pre_placement ? 1 : 0, solve_ms,
+          telemetry.hysteresis_kept_anchored ? " [anchored]" : "");
       if (cfg.verbosity >= 2 && eff_cm == 1) {
         enzo::print(
             "  Kalman[L{}]: theta0={:.3e}s, theta_cell={:.3e}s, theta_part={:.3e}s, "
