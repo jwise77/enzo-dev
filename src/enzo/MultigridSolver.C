@@ -963,6 +963,9 @@ inline void mg_restrict_interior_row_host(const Real *src, Real *dst, int sd1, i
   const int sj0 = j1 * sd1;
   const int sjp = (j1 + 1) * sd1;
 
+#ifdef _OPENMP
+#pragma omp simd
+#endif
   for (int ii = 1; ii < dd1 - 1; ii++) {
     const Real x = Real(ii) * fact1 + Real(0.5);
     const int i1 = static_cast<int>(x);
@@ -1048,6 +1051,9 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   const int s10 = s00 + splane;
   const int s11 = s01 + splane;
 
+#ifdef _OPENMP
+#pragma omp simd
+#endif
   for (int ii = 0; ii < dd1; ii++) {
     const Real x = enzo::min(enzo::max(Real(ii) * fact1 + Real(0.5), p_half), edge1);
     const int i1 = static_cast<int>(x + Real(0.5)) - 1;
@@ -2747,11 +2753,11 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
   Real tol_check = 2 * tolerance;
 
 #if !defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-  const int mg_work_nt = enzo::max(1, Size[0] / 32768);
+  const int mg_work_nt = enzo::max(1, Size[0] / 8192);
   const int mg_eff_nt = enzo::min(inner_nt, mg_work_nt);
-  if (Rank == 3 && mg_eff_nt > 1 && Size[0] >= 32768) {
+  if (Rank == 3 && mg_eff_nt > 1 && Size[0] >= 16384) {
     const Real coef3 = Real(1.0) / Real(6.0);
-    const int par_thresh = 32768;
+    const int par_thresh = 16384;
     // Pre-zero all defect boundaries once (interior is overwritten each defect call).
     for (int dep = 0; dep < bottom; dep++) {
       zero_3d_boundary_faces(defect[dep], Dims[0][dep], Dims[1][dep], Dims[2][dep]);
@@ -2857,6 +2863,9 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
             const int base = (k * d2 + j) * d1;
             if (kj_in) {
               lmn += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
+#ifdef _OPENMP
+#pragma omp simd reduction(+ : lmn, lsq)
+#endif
               for (int ii = 1; ii < d1 - 1; ii++) {
                 const int idx = base + ii;
                 lmn += fabs(sol[idx]);
@@ -3351,7 +3360,7 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
     total_fine_cells += static_cast<std::size_t>(Size[b][0]);
   }
   const int work_threads =
-      static_cast<int>(total_fine_cells / static_cast<std::size_t>(16384));
+      static_cast<int>(total_fine_cells / static_cast<std::size_t>(8192));
   const int batch_t = enzo::max(1, enzo::min(max_t, work_threads));
 
   struct BatchAccum {
@@ -3427,13 +3436,19 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
         const int base = (k * d2 + j) * d1;
         const bool kj_in = (k > 0 && k < d3 - 1 && j > 0 && j < d2 - 1);
         if (kj_in) {
-          lmn[b] += fabs(sol[base]) + fabs(sol[base + d1 - 1]);
+          double smn_r = fabs(sol[base]) + fabs(sol[base + d1 - 1]);
+          double ssq_r = 0.0;
+#ifdef _OPENMP
+#pragma omp simd reduction(+ : smn_r, ssq_r)
+#endif
           for (int ii = 1; ii < d1 - 1; ii++) {
             const int idx = base + ii;
-            lmn[b] += fabs(sol[idx]);
+            smn_r += fabs(sol[idx]);
             const Real dv = mg_defect_cell_3d<false, int>(sol, rhs, idx, d1, plane, h3);
-            lsq[b] += static_cast<double>(dv) * static_cast<double>(dv);
+            ssq_r += static_cast<double>(dv) * static_cast<double>(dv);
           }
+          lmn[b] += smn_r;
+          lsq[b] += ssq_r;
         } else {
           for (int ii = 0; ii < d1; ii++)
             lmn[b] += fabs(sol[base + ii]);

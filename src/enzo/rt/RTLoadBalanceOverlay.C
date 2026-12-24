@@ -63,8 +63,9 @@ void register_rt_overlay_mpi_cleanup_once() {
   static bool s_registered = false;
   if (!s_registered) {
     s_registered = true;
-    enzo::mpi::register_finalize_callback(
-        []() noexcept { RTLoadBalanceOverlay::instance().TeardownIfActive(); });
+    enzo::mpi::register_finalize_callback([]() noexcept {
+      RTLoadBalanceOverlay::instance().TeardownIfActive(/*release_shared_arena=*/true);
+    });
   }
 #endif
 }
@@ -902,6 +903,9 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
 
   // Build per-grid geometries, byte budgets, and predicted segment / coupled costs.
   std::vector<RTGridGeomPOD> geoms(static_cast<std::size_t>(total_grids_));
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids_ >= 256) schedule(static)
+#endif
   for (int fid = 0; fid < total_grids_; ++fid) {
     grid *g = flat_grids_[static_cast<std::size_t>(fid)];
     int r = 3;
@@ -991,6 +995,9 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       n_t2_acc;
 
   std::vector<RTGridPlanInput> plan_inputs(static_cast<std::size_t>(total_grids_));
+#ifdef _OPENMP
+#pragma omp parallel for if (total_grids_ >= 256) schedule(static)
+#endif
   for (int fid = 0; fid < total_grids_; ++fid) {
     RTGridPlanInput &pi = plan_inputs[static_cast<std::size_t>(fid)];
     pi.geom = geoms[static_cast<std::size_t>(fid)];
@@ -1779,7 +1786,6 @@ void RTLoadBalanceOverlay::ReleaseTier2Structures() noexcept {
     sec.ReleaseDevice();
   }
   tier2_sec_states_.clear();
-  cpu_node_arena_.Release();
 }
 
 int RTLoadBalanceOverlay::RefreshSubstepEmitters(
@@ -3442,12 +3448,17 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
   return SUCCESS;
 }
 
-void RTLoadBalanceOverlay::TeardownIfActive() noexcept {
+void RTLoadBalanceOverlay::TeardownIfActive(bool release_shared_arena) noexcept {
   if (!active_) {
-    cpu_node_arena_.Release();
+    if (release_shared_arena) {
+      cpu_node_arena_.Release();
+    }
     return;
   }
   ReleaseTier2Structures();
+  if (release_shared_arena) {
+    cpu_node_arena_.Release();
+  }
   for (auto &kv : tier1_primary_states_) {
     const Tier1PrimarySavedState &st = kv.second;
     if (st.flat_id >= 0 && st.flat_id < static_cast<int>(flat_grids_.size()) &&

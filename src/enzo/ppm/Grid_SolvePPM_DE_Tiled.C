@@ -993,6 +993,9 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
     if (sp.pressure_free == 1) {
       std::fill_n(cs_a + (is - 1), ie - is + 3, sp.tiny_val);
     } else {
+#ifdef _OPENMP
+#pragma omp simd
+#endif
       for (int i = is - 1; i <= ie + 1; ++i) {
         cs_a[i] = enzo::sqrt(sp.gamma * p_a[i] / d_a[i]);
       }

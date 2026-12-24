@@ -129,7 +129,7 @@ class RTLoadBalanceOverlay {
   static RTLoadBalanceOverlay &instance() noexcept;
 
   RTLoadBalanceOverlay() = default;
-  ~RTLoadBalanceOverlay() noexcept { TeardownIfActive(); }
+  ~RTLoadBalanceOverlay() noexcept { TeardownIfActive(/*release_shared_arena=*/true); }
 
   RTLoadBalanceOverlay(const RTLoadBalanceOverlay &) = delete;
   RTLoadBalanceOverlay &operator=(const RTLoadBalanceOverlay &) = delete;
@@ -208,7 +208,7 @@ class RTLoadBalanceOverlay {
   // interior species + thermal energy + final RT rates back to `home_proc[g]` and restoring
   // `ProcessorNumber = home_proc[g]`.
   int Teardown(HierarchyEntry **Grids[], const int *nGrids);
-  void TeardownIfActive() noexcept;
+  void TeardownIfActive(bool release_shared_arena = false) noexcept;
 
   const NodeSharedArena &cpu_shared_arena() const noexcept { return cpu_node_arena_; }
 

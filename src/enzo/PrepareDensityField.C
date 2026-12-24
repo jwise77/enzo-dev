@@ -1084,7 +1084,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
     const bool use_pot_batch =
         (use_gpu_pdf && nloc_pot >= 1 && MetaData->TopGridRank == 3) ||
         (pot_max_t > 1 && nloc_pot >= 2 && nloc_pot <= 32 && nloc_pot < pot_max_t &&
-         pot_total_work >= 131072.0 && MetaData->TopGridRank == 3);
+         pot_total_work >= 32768.0 && MetaData->TopGridRank == 3);
     std::vector<grid *> batch_pot_ptrs;
     if (use_pot_batch) {
       batch_pot_ptrs.reserve(nloc_pot);
