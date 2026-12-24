@@ -54,6 +54,13 @@ void my_exit(int status);
 
 /* function prototypes */
 
+#ifdef NEW_GRID_IO
+namespace enzo::io {
+void BeginGroupReadH5Cache() noexcept;
+void EndGroupReadH5Cache() noexcept;
+}  // namespace enzo::io
+#endif
+
 int Group_ReadDataHierarchy(FILE *fptr, hid_t Hfile_id, HierarchyEntry *TopGrid,
                             TopGridData &MetaData, int GridID, HierarchyEntry *ParentGrid,
                             hid_t file_id, int NumberOfRootGrids, int *RootGridProcessors,
@@ -343,6 +350,12 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   GridID = 1;
   enzo::io::ClearDiskRootGridMetadata();
   enzo::particles::RankParticleStore::instance().clear_grid_input_sources();
+#ifdef NEW_GRID_IO
+  struct ScopedH5CacheGuard {
+    ScopedH5CacheGuard() noexcept { enzo::io::BeginGroupReadH5Cache(); }
+    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
+  } h5_cache_guard;
+#endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
@@ -352,6 +365,9 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
   }
+#ifdef NEW_GRID_IO
+  enzo::io::EndGroupReadH5Cache();
+#endif
   if (RepartitionRootGridsOnRestart == TRUE && LoadGridDataAtStart && !RandomForcing &&
       !ReadParticlesOnly && MetaData.TopGridRank == 3) {
     if (enzo::io::RepartitionRootGridsFromDiskMetadata(TopGrid, MetaData, Exterior) == FAIL) {

@@ -25,6 +25,10 @@
 #include <unistd.h>
 #include <math.h>
 #include <assert.h>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
 #include "h5utilities.h"
 
 #include "ErrorExceptions.h"
@@ -57,6 +61,70 @@ int ReadListOfInts(FILE *fptr, int N, int nums[]);
 void MHDCTSetupFieldLabels(void);
 
 #ifdef NEW_GRID_IO
+namespace enzo::io {
+
+namespace {
+struct ReadH5FileCache {
+  static constexpr std::size_t kMaxOpen = 8;
+  bool active = false;
+  std::vector<std::pair<std::string, hid_t>> entries;
+
+  hid_t open_or_get(const char *path) {
+    if (!active) {
+      return H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    }
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+      if (entries[i].first == path) {
+        return entries[i].second;
+      }
+    }
+    if (entries.size() >= kMaxOpen) {
+      H5Fclose(entries.front().second);
+      entries.erase(entries.begin());
+    }
+    const hid_t fid = H5Fopen(path, H5F_ACC_RDONLY, H5P_DEFAULT);
+    if (fid >= 0) {
+      entries.emplace_back(path, fid);
+    }
+    return fid;
+  }
+
+  void close_if_uncached(hid_t fid) {
+    if (!active && fid >= 0) {
+      if (H5Fclose(fid) < 0) {
+        ENZO_FAIL("Error in IO");
+      }
+    }
+  }
+
+  void close_all() {
+    for (auto &kv : entries) {
+      if (kv.second >= 0) {
+        H5Fclose(kv.second);
+      }
+    }
+    entries.clear();
+  }
+};
+
+ReadH5FileCache &read_h5_cache() noexcept {
+  static ReadH5FileCache cache;
+  return cache;
+}
+}  // namespace
+
+void BeginGroupReadH5Cache() noexcept {
+  read_h5_cache().active = true;
+}
+
+void EndGroupReadH5Cache() noexcept {
+  ReadH5FileCache &c = read_h5_cache();
+  c.close_all();
+  c.active = false;
+}
+
+}  // namespace enzo::io
+
 int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilename[], int ReadText,
                          int ReadData, bool ReadParticlesOnly, int ReadEverything) {
   int i, j, field, size, active_size;
@@ -255,7 +323,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   if (NumberOfBaryonFields > 0 && ReadData && !ReadParticlesOnly &&
       (MyProcessorNumber == ProcessorNumber)) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-    file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
+    file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
     if (file_id == h5_error)
       ENZO_VFAIL("Error opening {}", procfilename)
 #endif
@@ -287,9 +355,13 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       FullOutDims[GridRank - dim - 1] = GridDimension[dim];
     }
 
-    /* allocate temporary space */
+    /* reuse temporary active-zone read buffer across grids */
 
-    Real *temp = new Real[active_size];
+    thread_local std::vector<Real> active_read_buf;
+    if (static_cast<std::size_t>(active_size) > active_read_buf.size()) {
+      active_read_buf.resize(static_cast<std::size_t>(active_size));
+    }
+    Real *temp = active_read_buf.data();
 
     if (ReadEverything == TRUE) {
       old_fields = H5Gopen(group_id, "OldFields");
@@ -389,8 +461,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       }  //processor
     }
 
-    delete[] temp;
-
   }  // end:   if (NumberOfBaryonFields > 0 && ReadData &&
   //      (MyProcessorNumber == ProcessorNumber)) {
 
@@ -451,7 +521,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     if (group_id < 0) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-      file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
+      file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
       if (file_id == h5_error)
         ENZO_VFAIL("Error opening file {}", name)
 #endif
@@ -481,9 +551,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
       TempIntArray[0] = NumberOfParticles;
 
-      FLOAT *temp = new FLOAT[NumberOfParticles];
-
-      /* Read ParticlePosition (use temporary buffer). */
+      /* Read ParticlePosition. */
 
       for (int dim = 0; dim < GridRank; dim++) {
         this->read_dataset(1, TempIntArray, ParticlePositionLabel[dim], group_id,
@@ -513,11 +581,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
       H5E_END_TRY
 
       if (ParticleTypeInFile == TRUE && dset_id != h5_error) {
+        if (H5Dread(dset_id, enzo::hdf5_mem_type<int>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                    (void *)ParticleType) == h5_error) {
+          ENZO_FAIL("Error reading particle_type");
+        }
         H5Dclose(dset_id);
-
-        /* Read ParticleType into temporary buffer and Copy to ParticleType. */
-        this->read_dataset(1, TempIntArray, "particle_type", group_id, enzo::hdf5_mem_type<int>(),
-                           (void *)ParticleType, FALSE);
 
         int abs_type;
         for (i = 0; i < NumberOfParticles; i++) {
@@ -528,6 +596,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         }
 
       } else {
+        if (dset_id != h5_error) {
+          H5Dclose(dset_id);
+        }
         /* Otherwise create the type. */
 
         for (i = 0; i < NumberOfParticles; i++)
@@ -550,9 +621,11 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
           H5E_END_TRY;
 
           if (dset_id != h5_error) {
+            if (H5Dread(dset_id, enzo::hdf5_mem_type<Real>(), H5S_ALL, H5S_ALL, H5P_DEFAULT,
+                        (void *)ParticleAttribute[j]) == h5_error) {
+              ENZO_VFAIL("Error reading {}", ParticleAttributeLabel[j]);
+            }
             H5Dclose(dset_id);
-            this->read_dataset(1, TempIntArray, ParticleAttributeLabel[j], group_id,
-                               enzo::hdf5_mem_type<Real>(), (void *)ParticleAttribute[j], FALSE);
           } else {
             if (ParticleAttribute[j] == NULL)
               ParticleAttribute[j] = new Real[NumberOfParticles];
@@ -561,8 +634,6 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
           }
         }
       }  // ENDELSE add particle attributes
-
-      delete[] temp;
     }
 
   }  // end: if (NumberOfParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
@@ -572,7 +643,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
     if (group_id < 0) {
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-      file_id = H5Fopen(procfilename, H5F_ACC_RDONLY, H5P_DEFAULT);
+      file_id = enzo::io::read_h5_cache().open_or_get(procfilename);
       if (file_id == h5_error)
         ENZO_VFAIL("Error opening file {}", name)
 #endif
@@ -633,12 +704,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
     }
 
 #ifndef SINGLE_HDF5_OPEN_ON_INPUT
-
-    h5_status = H5Fclose(file_id);
-    if (h5_status == h5_error) {
-      ENZO_FAIL("Error in IO");
-    }
-
+    enzo::io::read_h5_cache().close_if_uncached(file_id);
 #endif
   }
 
@@ -646,19 +712,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 }
 #endif
 
-int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, hid_t data_type,
-                       void *read_to, int copy_back_active, Real *copy_to, int *active_dims,
-                       int *grid_start_index, int *grid_end_index, int *data_dims) {
-  hid_t file_dsp_id;
+int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dims, const char *name,
+                       hid_t group, hid_t data_type, void *read_to, int copy_back_active,
+                       Real *copy_to, int *active_dims, int *grid_start_index, int *grid_end_index,
+                       int *data_dims) {
   hid_t dset_id;
   herr_t h5_error = -1;
-  int i, j, k;
+  int j, k;
   /* get data into temporary array */
-
-  file_dsp_id = H5Screate_simple((std::int32_t)ndims, dims, NULL);
-  if (file_dsp_id == h5_error) {
-    ENZO_FAIL("Error creating file dataspace");
-  }
 
   dset_id = H5Dopen(group, name);
   if (dset_id == h5_error)
@@ -668,16 +729,12 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, 
   if (h5_status == h5_error)
     ENZO_VFAIL("Error reading {}", name)
 
-  h5_status = H5Sclose(file_dsp_id);
-  if (h5_status == h5_error)
-    ENZO_VFAIL("Error closing dataspace {}", name)
-
   h5_status = H5Dclose(dset_id);
   if (h5_status == h5_error)
     ENZO_VFAIL("Error closing {}", name)
 
   if (copy_back_active == TRUE) {
-    /* copy active region into whole grid */
+    /* copy active region into whole grid row-by-row */
 
     if (grid_start_index == NULL) {
       grid_start_index = GridStartIndex;
@@ -689,14 +746,25 @@ int grid::read_dataset(int ndims, hsize_t *dims, const char *name, hid_t group, 
       data_dims = GridDimension;
     }
 
-    for (k = grid_start_index[2]; k <= grid_end_index[2]; k++)
-      for (j = grid_start_index[1]; j <= grid_end_index[1]; j++)
-        for (i = grid_start_index[0]; i <= grid_end_index[0]; i++) {
-          copy_to[i + j * data_dims[0] + k * data_dims[0] * data_dims[1]] =
-              ((Real *)
-                   read_to)[(i - grid_start_index[0]) + (j - grid_start_index[1]) * active_dims[0] +
-                            (k - grid_start_index[2]) * active_dims[0] * active_dims[1]];
-        }
+    const int nx_act = grid_end_index[0] - grid_start_index[0] + 1;
+    const std::size_t row_bytes = static_cast<std::size_t>(nx_act) * sizeof(Real);
+    const std::size_t dst_stride_y = static_cast<std::size_t>(data_dims[0]);
+    const std::size_t dst_stride_z = dst_stride_y * static_cast<std::size_t>(data_dims[1]);
+    const std::size_t src_stride_y = static_cast<std::size_t>(active_dims[0]);
+    const std::size_t src_stride_z = src_stride_y * static_cast<std::size_t>(active_dims[1]);
+    const Real *src_base = static_cast<const Real *>(read_to);
+    for (k = grid_start_index[2]; k <= grid_end_index[2]; k++) {
+      const std::size_t dst_z = static_cast<std::size_t>(k) * dst_stride_z +
+                                static_cast<std::size_t>(grid_start_index[0]);
+      const std::size_t src_z =
+          static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
+      for (j = grid_start_index[1]; j <= grid_end_index[1]; j++) {
+        std::memcpy(copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
+                    src_base + src_z +
+                        static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
+                    row_bytes);
+      }
+    }
   }
   return SUCCESS;
 }
