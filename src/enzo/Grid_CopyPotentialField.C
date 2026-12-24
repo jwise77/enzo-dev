@@ -246,11 +246,15 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
-                                     LevelPotentialExchangePlan &plan) {
+                                     LevelPotentialExchangePlan &plan, bool use_gpu) {
   plan = LevelPotentialExchangePlan{};
   if (Grids == nullptr || MetaData == nullptr || NumberOfGrids <= 0 || MetaData->TopGridRank != 3) {
     return;
   }
+
+  auto get_pot_ptr = [use_gpu](grid *g) noexcept -> Real * {
+    return use_gpu ? g->GetDevicePotentialField() : g->GetPotentialFieldHost();
+  };
 
   std::unordered_map<grid *, std::size_t> loc_idx;
   std::vector<PotDestDesc> loc_dests;
@@ -280,7 +284,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     const std::size_t slot = dests.size();
     idx_map.emplace(dst, slot);
     PotDestDesc dd{};
-    dd.d_dst = dst->GetDevicePotentialField();
+    dd.d_dst = get_pot_ptr(dst);
     dd.gdim0 = dst->ReturnGravitatingMassFieldDimension(0);
     dd.gdim1 = dst->ReturnGravitatingMassFieldDimension(1);
     dd.gdim2 = dst->ReturnGravitatingMassFieldDimension(2);
@@ -326,8 +330,8 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                      StartOther[0], StartOther[1], StartOther[2], OtherDim[0], OtherDim[1], elems});
               }
             } else if (dst_proc == MyProcessorNumber) {
-              Real *d_src = src->GetDevicePotentialField();
-              Real *d_dst = dst->GetDevicePotentialField();
+              Real *d_src = get_pot_ptr(src);
+              Real *d_dst = get_pot_ptr(dst);
               if (d_src == nullptr || d_dst == nullptr) {
                 return;
               }
@@ -378,7 +382,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
     const std::size_t peer_off = plan.total_send_elems;
     for (const RawRemoteFace &rf : kv.second) {
       PotFacePackDesc fd{};
-      fd.d_src = rf.src->GetDevicePotentialField();
+      fd.d_src = get_pot_ptr(rf.src);
       fd.odim0 = rf.odim0;
       fd.odim1 = rf.odim1;
       fd.so0 = rf.so0;
@@ -408,7 +412,7 @@ void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
         slot = recv_dests_raw.size();
         recv_idx.emplace(rf.dst, slot);
         PotDestDesc dd{};
-        dd.d_dst = rf.dst->GetDevicePotentialField();
+        dd.d_dst = get_pot_ptr(rf.dst);
         dd.gdim0 = rf.dst->ReturnGravitatingMassFieldDimension(0);
         dd.gdim1 = rf.dst->ReturnGravitatingMassFieldDimension(1);
         dd.gdim2 = rf.dst->ReturnGravitatingMassFieldDimension(2);
@@ -563,6 +567,166 @@ int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool 
                               plan.local_overlaps.data(),
                               static_cast<int>(plan.local_overlaps.size()), plan.max_local_shell,
                               /*override_do_avg=*/true, /*do_avg_override=*/do_avg);
+  }
+#endif
+  return SUCCESS;
+}
+
+namespace {
+
+void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
+                          const std::vector<PotOverlapDesc> &overlaps, bool do_avg) noexcept {
+  const int ndest = static_cast<int>(dests.size());
+  if (ndest <= 0) {
+    return;
+  }
+#ifdef _OPENMP
+#pragma omp parallel for if (ndest >= 2) schedule(dynamic, 1)
+#endif
+  for (int d = 0; d < ndest; ++d) {
+    const PotDestDesc &dd = dests[static_cast<std::size_t>(d)];
+    Real *__restrict__ dst = dd.d_dst;
+    const int g0 = dd.gdim0;
+    const int g1 = dd.gdim1;
+    const int g2 = dd.gdim2;
+    const int ov_end = dd.ov_off + dd.ov_cnt;
+    for (int oi = dd.ov_off; oi < ov_end; ++oi) {
+      const PotOverlapDesc &o = overlaps[static_cast<std::size_t>(oi)];
+      const Real *__restrict__ src = o.d_src;
+      if (src == nullptr) {
+        continue;
+      }
+      const int d0 = o.d0;
+      const int d1 = o.d1;
+      const int d2 = o.d2;
+      const int s0 = o.s0;
+      const int s1 = o.s1;
+      const int s2 = o.s2;
+      const int so0 = o.so0;
+      const int so1 = o.so1;
+      const int so2 = o.so2;
+      const int odim0 = o.odim0;
+      const int odim1 = o.odim1;
+      const bool touch_x0 = (s0 == 0);
+      const bool touch_x1 = (s0 + d0 == g0);
+      for (int k = 0; k < d2; ++k) {
+        const bool on_k = (k + s2 == 0 || k + s2 == g2 - 1);
+        const std::size_t dst_k = static_cast<std::size_t>(k + s2) * static_cast<std::size_t>(g1);
+        const std::size_t src_k =
+            static_cast<std::size_t>(k + so2) * static_cast<std::size_t>(odim1);
+        for (int j = 0; j < d1; ++j) {
+          const bool on_jk = on_k || (j + s1 == 0 || j + s1 == g1 - 1);
+          const std::size_t tidx =
+              (dst_k + static_cast<std::size_t>(j + s1)) * static_cast<std::size_t>(g0) +
+              static_cast<std::size_t>(s0);
+          const std::size_t oidx =
+              (src_k + static_cast<std::size_t>(j + so1)) * static_cast<std::size_t>(odim0) +
+              static_cast<std::size_t>(so0);
+          if (!on_jk) {
+            if (do_avg) {
+              if (touch_x0) {
+                dst[tidx] = Real(0.5) * (dst[tidx] + src[oidx]);
+              }
+              if (touch_x1) {
+                dst[tidx + d0 - 1] = Real(0.5) * (dst[tidx + d0 - 1] + src[oidx + d0 - 1]);
+              }
+            } else {
+              if (touch_x0) {
+                dst[tidx] = src[oidx];
+              }
+              if (touch_x1) {
+                dst[tidx + d0 - 1] = src[oidx + d0 - 1];
+              }
+            }
+          } else if (do_avg) {
+            Real *__restrict__ drow = dst + tidx;
+            const Real *__restrict__ srow = src + oidx;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+            for (int i = 0; i < d0; ++i) {
+              drow[i] = Real(0.5) * (drow[i] + srow[i]);
+            }
+          } else {
+            std::memcpy(dst + tidx, src + oidx, static_cast<std::size_t>(d0) * sizeof(Real));
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
+
+int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg,
+                                       [[maybe_unused]] int level,
+                                       [[maybe_unused]] std::vector<Real> &h_send,
+                                       [[maybe_unused]] std::vector<Real> &h_recv) {
+#ifdef USE_MPI
+  std::vector<MPI_Request> requests;
+  const bool has_remote = (plan.global_xrank_overlaps > 0);
+  if (has_remote) {
+    if (h_send.size() < plan.total_send_elems) {
+      h_send.resize(plan.total_send_elems);
+    }
+    if (h_recv.size() < plan.total_recv_elems) {
+      h_recv.resize(plan.total_recv_elems);
+    }
+    const int nfaces = static_cast<int>(plan.send_faces.size());
+#ifdef _OPENMP
+#pragma omp parallel for if (nfaces >= 2) schedule(dynamic, 1)
+#endif
+    for (int fi = 0; fi < nfaces; ++fi) {
+      const PotFacePackDesc &fd = plan.send_faces[static_cast<std::size_t>(fi)];
+      if (fd.d_src == nullptr) {
+        continue;
+      }
+      Real *dst = h_send.data() + fd.buf_off;
+      const std::size_t row_bytes = static_cast<std::size_t>(fd.d0) * sizeof(Real);
+      std::size_t out_off = 0;
+      for (int k = 0; k < fd.d2; ++k) {
+        const std::size_t sk =
+            static_cast<std::size_t>(k + fd.so2) * static_cast<std::size_t>(fd.odim1);
+        for (int j = 0; j < fd.d1; ++j) {
+          const std::size_t sidx =
+              (sk + static_cast<std::size_t>(j + fd.so1)) * static_cast<std::size_t>(fd.odim0) +
+              static_cast<std::size_t>(fd.so0);
+          std::memcpy(dst + out_off, fd.d_src + sidx, row_bytes);
+          out_off += static_cast<std::size_t>(fd.d0);
+        }
+      }
+    }
+
+    constexpr int kPotFaceTag = enzo::mpi::Tag::kPotentialFace;
+    const MPI_Datatype mpi_real = enzo::mpi_type<Real>();
+    const enzo::mpi::NeighborhoodPlanKey nb_key{enzo::mpi::NeighborhoodSlot::kPotentialFace, level,
+                                                1, 0};
+    enzo::mpi::exchange_peer_spans_collective_async(
+        nb_key, plan.total_send_elems > 0 ? h_send.data() : nullptr, plan.send_spans,
+        plan.total_recv_elems > 0 ? h_recv.data() : nullptr, plan.recv_spans, mpi_real, kPotFaceTag,
+        MPI_COMM_WORLD, requests);
+  }
+
+  // Overlap rank-local potential shell copies while MPI neighborhood exchange is in flight.
+  if (!plan.local_dests.empty()) {
+    apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);
+  }
+
+  if (!requests.empty()) {
+    MPI_Waitall(static_cast<int>(requests.size()), requests.data(), MPI_STATUSES_IGNORE);
+  }
+
+  if (has_remote && !plan.recv_dests.empty() && plan.total_recv_elems > 0) {
+    Real *in_buf = h_recv.data();
+    std::vector<PotOverlapDesc> bound_ovs = plan.recv_overlaps;
+    for (std::size_t i = 0; i < bound_ovs.size(); ++i) {
+      bound_ovs[i].d_src = in_buf + plan.recv_ov_buf_off[i];
+    }
+    apply_pot_dests_host(plan.recv_dests, bound_ovs, do_avg);
+  }
+#else
+  if (!plan.local_dests.empty()) {
+    apply_pot_dests_host(plan.local_dests, plan.local_overlaps, do_avg);
   }
 #endif
   return SUCCESS;

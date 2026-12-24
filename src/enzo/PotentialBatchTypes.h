@@ -232,10 +232,13 @@ int ApplyPotentialBatchDevice(const PotDestDesc *h_dests, int ndest,
 
 void BuildLevelPotentialExchangePlan(HierarchyEntry *Grids[], int NumberOfGrids,
                                      SiblingGridList *SiblingList, TopGridData *MetaData,
-                                     LevelPotentialExchangePlan &plan);
+                                     LevelPotentialExchangePlan &plan, bool use_gpu = true);
 
 int ExchangeAndApplyPotentialFacesDevice(LevelPotentialExchangePlan &plan, bool do_avg, int level,
                                          Real *h_send, Real *d_send, Real *h_recv, Real *d_recv);
+
+int ExchangeAndApplyPotentialFacesHost(LevelPotentialExchangePlan &plan, bool do_avg, int level,
+                                       std::vector<Real> &h_send, std::vector<Real> &h_recv);
 
 int QueryPersistentMultigridTeams() noexcept;
 

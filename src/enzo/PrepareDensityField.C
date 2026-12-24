@@ -1094,8 +1094,11 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
 #endif
     const bool use_gpu_pot_plan = pot_mpi_barriers_safe && use_gpu_pdf &&
                                   MetaData->TopGridRank == 3 && PotentialIterations >= 1;
+    const bool use_host_pot_plan = pot_mpi_barriers_safe && !use_gpu_pdf &&
+                                   NumberOfProcessors > 1 && MetaData->TopGridRank == 3 &&
+                                   PotentialIterations >= 1;
     enzo::grav::LevelPotentialExchangePlan pot_plan;
-    if (use_gpu_pot_plan) {
+    if (use_gpu_pot_plan || use_host_pot_plan) {
       for (int idx = 0; idx < nloc_pot; ++idx) {
         grid *pg = Grids[local_pot_grids[idx]]->GridData;
         const int gd0 = pg->ReturnGravitatingMassFieldDimension(0);
@@ -1104,11 +1107,13 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         const int psz = gd0 * gd1 * gd2;
         if (psz > 0 && pg->ReturnGravitatingMassFieldCellSize() > FLOAT(0.0)) {
           pg->EnsurePotentialSlab(psz, false);
-          pg->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+          if (use_gpu_pot_plan) {
+            pg->RequireOnDevice(enzo::target::kPotential, enzo::target::AccessMode::kReadWrite);
+          }
         }
       }
       enzo::grav::BuildLevelPotentialExchangePlan(Grids, NumberOfGrids, SiblingList, MetaData,
-                                                  pot_plan);
+                                                  pot_plan, use_gpu_pot_plan);
     }
     const bool use_fused_pot_iters = use_gpu_pot_plan && pot_plan.global_xrank_overlaps == 0 &&
                                      enzo::grav::QueryPersistentMultigridTeams() > 0;
@@ -1186,6 +1191,84 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       }
       if (h_recv != nullptr) {
         enzo::device_pool::free_host_slab(h_recv, recv_bytes);
+      }
+    } else if (use_host_pot_plan) {
+      /* Coalesced multi-rank CPU potential iterations via MPI_Ineighbor_alltoallv:
+         pack all outbound cross-rank boundary faces in parallel per peer, overlap
+         rank-local shell copies while MPI is in flight, then parallel-apply inbound faces. */
+      std::vector<std::uint8_t> has_sib_overlap(static_cast<std::size_t>(NumberOfGrids), 0U);
+      for (int idx = 0; idx < nloc_pot; ++idx) {
+        const int g1 = local_pot_grids[static_cast<std::size_t>(idx)];
+        if (SiblingList[g1].NumberOfSiblings > 0) {
+          has_sib_overlap[static_cast<std::size_t>(g1)] = 1U;
+        }
+      }
+      std::vector<int> heavy_pot_iter;
+      std::vector<int> light_pot_iter;
+      heavy_pot_iter.reserve(heavy_pot_grids.size());
+      light_pot_iter.reserve(light_pot_grids.size());
+      for (int g1 : heavy_pot_grids) {
+        if (has_sib_overlap[static_cast<std::size_t>(g1)] != 0U) {
+          heavy_pot_iter.push_back(g1);
+        }
+      }
+      for (int g1 : light_pot_grids) {
+        if (has_sib_overlap[static_cast<std::size_t>(g1)] != 0U) {
+          light_pot_iter.push_back(g1);
+        }
+      }
+      bool all_batch_have_overlap = true;
+      for (int idx = 0; idx < nloc_pot; ++idx) {
+        if (has_sib_overlap[static_cast<std::size_t>(local_pot_grids[idx])] == 0U) {
+          all_batch_have_overlap = false;
+          break;
+        }
+      }
+
+      static std::vector<Real> pot_send_buf;
+      static std::vector<Real> pot_recv_buf;
+      for (iterate = 0; iterate < PotentialIterations; ++iterate) {
+        const bool do_avg = (iterate > 0);
+        CopyPotentialFieldAverage = do_avg ? 2 : 1;
+        const bool first_iter = (iterate == 0);
+        if (use_pot_batch && (first_iter || all_batch_have_overlap)) {
+          grid::SolveForPotentialBatch(batch_pot_ptrs.data(), nloc_pot, level, EvaluateTime);
+        } else {
+          const std::vector<int> &h_list = first_iter ? heavy_pot_grids : heavy_pot_iter;
+          const std::vector<int> &l_list = first_iter ? light_pot_grids : light_pot_iter;
+          if (!h_list.empty()) {
+            enzo_omp::ScopedNestedGuard heavy_pot_guard(1, pot_max_t);
+            for (int g1 : h_list) {
+              Grids[g1]->GridData->SolveForPotential(level, EvaluateTime);
+            }
+          }
+          const int nlight_cur = static_cast<int>(l_list.size());
+          const int light_cur_outer = (nlight_cur < pot_max_t) ? nlight_cur : pot_max_t;
+          if (nlight_cur > 0) {
+            enzo_omp::ScopedNestedGuard light_pot_guard(light_cur_outer, 1);
+            enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (light_cur_outer > 1) schedule(dynamic, 1)
+#endif
+            for (int idx = 0; idx < nlight_cur; ++idx) {
+              exc_guard.run([&]() -> int {
+                return Grids[l_list[idx]]->GridData->SolveForPotential(level, EvaluateTime);
+              });
+            }
+            if (exc_guard.check_or_rethrow() == FAIL) {
+              return FAIL;
+            }
+          }
+        }
+        if (enzo::grav::ExchangeAndApplyPotentialFacesHost(pot_plan, do_avg, level, pot_send_buf,
+                                                           pot_recv_buf) == FAIL) {
+          ENZO_FAIL("Error in ExchangeAndApplyPotentialFacesHost.\n");
+        }
+      }
+      if (CopyGravPotential) {
+        for (int idx = 0; idx < nloc_pot; ++idx) {
+          Grids[local_pot_grids[idx]]->GridData->CopyPotentialToBaryonField();
+        }
       }
     } else
 #endif
