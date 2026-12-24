@@ -44,9 +44,11 @@ struct DiskRootGridMeta {
 // Clear cached on-disk Level-0 metadata before starting a hierarchy read.
 void ClearDiskRootGridMetadata() noexcept;
 
+// Record the resolved BaryonFileName/DataFilename read by Group_ReadGrid when ReadData=FALSE.
+void SetPendingRootGridFilename(const char *filename);
+
 // Record on-disk Level-0 metadata read with ReadData = FALSE.
-void RecordDiskRootGridMetadata(int grid_id, int old_task, const grid *g,
-                                const char *data_filename);
+void RecordDiskRootGridMetadata(int grid_id, int old_task, grid *g, const char *data_filename);
 
 // Choose an isotropic (nx, ny, nz) factorization of top_dims[0..2] whose
 // product is closest to target_grids = units * grids_per_unit.

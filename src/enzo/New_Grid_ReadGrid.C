@@ -37,6 +37,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
 #include "ActiveParticle.h"
 
@@ -236,6 +237,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   // Grid::ReadHierarchyInformationHDF5.C) to procfilename
   if (HierarchyFileInputFormat % 2 == 0) {
     enzo::copy_str(procfilename, DataFilename);
+  }
+  if (!ReadData && procfilename[0] != '\0') {
+    enzo::io::SetPendingRootGridFilename(procfilename);
   }
 
   enzo::format_to_buf(name, MAX_LINE_LENGTH - 1, "/Grid{:08d}", GridID);
