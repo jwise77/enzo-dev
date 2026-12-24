@@ -169,8 +169,15 @@ int grid::AddH2DissociationFromSources(void) {
   for (dim = 0; dim < GridRank; dim++) {
     DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
     ActiveDims[dim] = GridEndIndex[dim] - GridStartIndex[dim] + 1;
-    ddr2[dim] = new FLOAT[ActiveDims[dim]];
+    ddr2[dim] = NULL;
   }
+  auto ensure_ddr2 = [&]() {
+    if (ddr2[0] == NULL) {
+      for (int d = 0; d < GridRank; ++d) {
+        ddr2[d] = new FLOAT[ActiveDims[d]];
+      }
+    }
+  };
 
   // Dilution factor (prevent breaking in the rate solver near the
   // star).  The value of 1 AU was chosen to be within the radius
@@ -287,16 +294,17 @@ int grid::AddH2DissociationFromSources(void) {
   };
 
   if (ProblemType == 50) {
+    ensure_ddr2();
     add_global_radiation_sources();
   } else {
-    std::vector<enzo::rt::LETSourceProxyPOD> lw_proxies;
-    let.collect_for_grid(this, lw_proxies);
-
     const bool has_multi_band_or_shield =
         let.has_ir_or_h2ii() ||
         (EnabledActiveParticlesCount > 0 && RadiativeTransferH2ShieldType > 0);
 
     if (has_multi_band_or_shield) {
+      ensure_ddr2();
+      std::vector<enzo::rt::LETSourceProxyPOD> lw_proxies;
+      let.collect_for_grid(this, lw_proxies);
       int TemperatureField = 0;
       if (RadiativeTransferH2ShieldType > 0) {
         TemperatureField = this->GetTemperatureFieldNumberForH2Shield();
@@ -375,7 +383,7 @@ int grid::AddH2DissociationFromSources(void) {
       const bool can_overwrite_first =
           (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
            EnabledActiveParticlesCount == 0 && kdissH2IDirty == FALSE);
-      if (lw_proxies.empty()) {
+      if (let.global_source_count() == 0) {
         if (can_overwrite_first && kdissH2IActiveNonZero == TRUE) {
 #ifdef _OPENMP
 #pragma omp parallel for if (par_k) schedule(static)
@@ -390,7 +398,160 @@ int grid::AddH2DissociationFromSources(void) {
           }
           kdissH2IActiveNonZero = FALSE;
         }
+      } else if (let.active_opening_angle() > Real(0.0)) {
+        // Sub-grid 8x8x8 spatial brick evaluation:
+        // 1. Prunes the unified Barnes-Hut LET per 8x8x8 brick so large L0-L4 grids
+        //    overlapping star-forming regions only open near-field clusters for the
+        //    exact bricks containing them (~100-300 proxies/brick instead of ~60k).
+        // 2. Accumulates each <=512-cell brick in a 2 KiB L1-resident stack buffer with
+        //    stack-resident ddr2[8] and SIMD vectorization, writing kdiss_field once.
+        constexpr int kTile = 8;
+        const int nbx = (nx_act + kTile - 1) / kTile;
+        const int nby = (ny_act + kTile - 1) / kTile;
+        const int nbz = (nz_act + kTile - 1) / kTile;
+        const int total_bricks = nbx * nby * nbz;
+        const bool per0 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(0);
+        const bool per1 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(1);
+        const bool per2 = RadiativeTransferPeriodicBoundary && IsDomainPeriodicAxis(2);
+        const FLOAT cw0 = CellWidth[0][0];
+        const FLOAT cw1 = CellWidth[1][0];
+        const FLOAT cw2 = CellWidth[2][0];
+        const FLOAT dw0 = DomainWidth[0];
+        const FLOAT dw1 = DomainWidth[1];
+        const FLOAT dw2 = DomainWidth[2];
+        const FLOAT *cle0 = CellLeftEdge[0];
+        const FLOAT *cle1 = CellLeftEdge[1];
+        const FLOAT *cle2 = CellLeftEdge[2];
+        [[maybe_unused]] const bool par_bricks = (lw_inner_nt > 1 && total_bricks >= 4);
+
+        auto eval_brick = [&](int bi, std::vector<enzo::rt::LETSourceProxyPOD> &tile_proxies) {
+          const int bz = bi / (nbx * nby);
+          const int rem = bi - bz * (nbx * nby);
+          const int by = rem / nbx;
+          const int bx = rem - by * nbx;
+
+          const int i0 = bx * kTile;
+          const int j0 = by * kTile;
+          const int k0 = bz * kTile;
+          const int bnx = std::min(kTile, nx_act - i0);
+          const int bny = std::min(kTile, ny_act - j0);
+          const int bnz = std::min(kTile, nz_act - k0);
+
+          const Coord bleft[3] = {cle0[gs0 + i0], cle1[gs1 + j0], cle2[gs2 + k0]};
+          const Coord bright[3] = {cle0[gs0 + i0 + bnx - 1] + cw0, cle1[gs1 + j0 + bny - 1] + cw1,
+                                   cle2[gs2 + k0 + bnz - 1] + cw2};
+
+          tile_proxies.clear();
+          let.collect_for_box(bleft, bright, tile_proxies);
+
+          Real tile_acc[kTile * kTile * kTile];
+          const int bcells = bnx * bny * bnz;
+          if (can_overwrite_first) {
+            for (int idx_c = 0; idx_c < bcells; ++idx_c) {
+              tile_acc[idx_c] = Real(0.0);
+            }
+          } else {
+            for (int kk = 0; kk < bnz; ++kk) {
+              for (int jj = 0; jj < bny; ++jj) {
+                const std::size_t base =
+                    enzo::geo::grid_offset_3d(gs0 + i0, gs1 + j0 + jj, gs2 + k0 + kk, gdim0, gdim1);
+                Real *dst = tile_acc + (kk * bny + jj) * bnx;
+                for (int ii = 0; ii < bnx; ++ii) {
+                  dst[ii] = kdiss_field[base + static_cast<std::size_t>(ii)];
+                }
+              }
+            }
+          }
+
+          FLOAT cx[kTile], cy[kTile], cz[kTile];
+          for (int ii = 0; ii < bnx; ++ii) {
+            cx[ii] = cle0[gs0 + i0 + ii] + FLOAT(0.5) * cw0;
+          }
+          for (int jj = 0; jj < bny; ++jj) {
+            cy[jj] = cle1[gs1 + j0 + jj] + FLOAT(0.5) * cw1;
+          }
+          for (int kk = 0; kk < bnz; ++kk) {
+            cz[kk] = cle2[gs2 + k0 + kk] + FLOAT(0.5) * cw2;
+          }
+
+          double ddr2_x[kTile], ddr2_y[kTile], ddr2_z[kTile];
+          for (const auto &st : tile_proxies) {
+            for (int ii = 0; ii < bnx; ++ii) {
+              FLOAT dr = fabs(cx[ii] - st.px);
+              if (per0)
+                dr = enzo::min(dr, dw0 - dr);
+              const double d_d = static_cast<double>(dr);
+              ddr2_x[ii] = d_d * d_d;
+            }
+            for (int jj = 0; jj < bny; ++jj) {
+              FLOAT dr = fabs(cy[jj] - st.py);
+              if (per1)
+                dr = enzo::min(dr, dw1 - dr);
+              const double d_d = static_cast<double>(dr);
+              ddr2_y[jj] = d_d * d_d;
+            }
+            for (int kk = 0; kk < bnz; ++kk) {
+              FLOAT dr = fabs(cz[kk] - st.pz);
+              if (per2)
+                dr = enzo::min(dr, dw2 - dr);
+              const double d_d = static_cast<double>(dr);
+              ddr2_z[kk] = d_d * d_d;
+            }
+            const double kdr2_d = st.kdr2_lw;
+            for (int kk = 0; kk < bnz; ++kk) {
+              const double z2 = ddr2_z[kk];
+              for (int jj = 0; jj < bny; ++jj) {
+                const double r2_yz = ddr2_y[jj] + z2;
+                Real *acc_row = tile_acc + (kk * bny + jj) * bnx;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+                for (int ii = 0; ii < bnx; ++ii) {
+                  acc_row[ii] += lw_inv_r2_contrib(kdr2_d, r2_yz + ddr2_x[ii], dil_r2_d);
+                }
+              }
+            }
+          }
+
+          for (int kk = 0; kk < bnz; ++kk) {
+            for (int jj = 0; jj < bny; ++jj) {
+              const std::size_t base =
+                  enzo::geo::grid_offset_3d(gs0 + i0, gs1 + j0 + jj, gs2 + k0 + kk, gdim0, gdim1);
+              const Real *src = tile_acc + (kk * bny + jj) * bnx;
+              for (int ii = 0; ii < bnx; ++ii) {
+                kdiss_field[base + static_cast<std::size_t>(ii)] = src[ii];
+              }
+            }
+          }
+        };
+
+        if (par_bricks) {
+#ifdef _OPENMP
+#pragma omp parallel
+#endif
+          {
+            std::vector<enzo::rt::LETSourceProxyPOD> thr_proxies;
+            thr_proxies.reserve(256);
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 1)
+#endif
+            for (int bi = 0; bi < total_bricks; ++bi) {
+              eval_brick(bi, thr_proxies);
+            }
+          }
+        } else {
+          std::vector<enzo::rt::LETSourceProxyPOD> tile_proxies;
+          tile_proxies.reserve(256);
+          for (int bi = 0; bi < total_bricks; ++bi) {
+            eval_brick(bi, tile_proxies);
+          }
+        }
+        kdissH2IActiveNonZero = TRUE;
       } else {
+        // Exact theta_LW == 0.0 mode: preserve exact point-source summation order across all ranks.
+        ensure_ddr2();
+        std::vector<enzo::rt::LETSourceProxyPOD> lw_proxies;
+        let.collect_for_grid(this, lw_proxies);
         for (std::size_t si = 0; si < lw_proxies.size(); si++) {
           const auto &st = lw_proxies[si];
           const FLOAT ppos[3] = {st.px, st.py, st.pz};

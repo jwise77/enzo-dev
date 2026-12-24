@@ -7,6 +7,7 @@
 #ifdef USE_MPI
 #include "mpi.h"
 #endif /* USE_MPI */
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -82,6 +83,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
 
   int PhotonCount = 0;
   int LastPhotonCount = 0;
+  bool evolve_photons_ran = false;
   RadiativeTransferCoupledRateSolver = FALSE;
   RadiativeTransferAdaptiveTimestep = FALSE;
 
@@ -90,6 +92,7 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
       enzo::print("EvolvePhotons[restart]: dt = {:g}, Time = {:f}, ", dtPhoton, PhotonTime);
     }
     EvolvePhotons(MetaData, LevelArray, MetaData->Time, 0, FALSE);
+    evolve_photons_ran = true;
 
     PhotonCount = 0;
     for (int _level = 0; _level < MAX_DEPTH_OF_HIERARCHY; ++_level) {
@@ -129,8 +132,16 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
   RadiativeTransferCoupledRateSolver = savedCoupledChemistrySolver;
   dtPhoton = SavedPhotonTimestep;
 
-  /* Optically thin Lyman-Werner (H2) radiation field via DistributedSourceLET */
-  if (RadiativeTransferOpticallyThinH2) {
+  /* Optically thin Lyman-Werner (H2) radiation field via DistributedSourceLET.
+     When EvolvePhotons already ran inside the restart loop for ProblemType != 50 with
+     RadiativeTransferOpticallyThinH2 == TRUE and no grids at MAX_DEPTH_OF_HIERARCHY - 1,
+     kdissH2I was already populated in parallel on every grid (and returned from any Tier-1
+     RTLoadBalanceOverlay primaries on teardown), so skip the redundant second full-hierarchy
+     evaluation. Otherwise run the fallback pass in parallel across all local grids. */
+  const bool lw_already_computed =
+      (evolve_photons_ran && ProblemType != 50 && LevelArray[MAX_DEPTH_OF_HIERARCHY - 1] == NULL &&
+       enzo::abs(PhotonTime - SavedPhotonTime) <= static_cast<FLOAT>(4.0) * enzo::coord_epsilon);
+  if (RadiativeTransferOpticallyThinH2 && !lw_already_computed) {
     std::vector<grid *> lw_grids;
     for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
       for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
@@ -140,6 +151,8 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
         }
       }
     }
+    std::sort(lw_grids.begin(), lw_grids.end(),
+              [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); });
 
     int NumberOfSources = 0;
     if (ProblemType == 50) {
@@ -156,26 +169,46 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
     }
 
     if (NumberOfSources > 0) {
-      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
-        for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
-             Temp = Temp->NextGridThisLevel) {
-          Temp->GridData->InitializeTemperatureFieldForH2Shield();
+      const int n_lw = static_cast<int>(lw_grids.size());
+      const bool need_h2_shield_temp = (RadiativeTransferH2ShieldType == 1 || ProblemType == 50);
+      if (need_h2_shield_temp) {
+        enzo_omp::ParallelExceptionGuard init_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_lw > 1) schedule(dynamic, 1)
+#endif
+        for (int gi = 0; gi < n_lw; ++gi) {
+          init_exc.run([&]() { return lw_grids[gi]->InitializeTemperatureFieldForH2Shield(); });
+        }
+        if (init_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in RestartPhotons InitializeTemperatureFieldForH2Shield.\n");
         }
       }
       if (enzo::target::gpu_active()) {
         if (!lw_grids.empty()) {
-          grid::AddH2DissociationBatch(lw_grids.data(), static_cast<int>(lw_grids.size()),
-                                       NumberOfSources);
+          grid::AddH2DissociationBatch(lw_grids.data(), n_lw, NumberOfSources);
         }
       } else {
-        for (grid *g : lw_grids) {
-          g->AddH2Dissociation(NumberOfSources);
+        enzo_omp::ParallelExceptionGuard lw_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_lw > 1) schedule(dynamic, 1)
+#endif
+        for (int gi = 0; gi < n_lw; ++gi) {
+          lw_exc.run([&]() { return lw_grids[gi]->AddH2Dissociation(NumberOfSources); });
+        }
+        if (lw_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in RestartPhotons AddH2Dissociation.\n");
         }
       }
-      for (int lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; ++lvl) {
-        for (LevelHierarchyEntry *Temp = LevelArray[lvl]; Temp != NULL;
-             Temp = Temp->NextGridThisLevel) {
-          Temp->GridData->FinalizeTemperatureFieldForH2Shield();
+      if (need_h2_shield_temp) {
+        enzo_omp::ParallelExceptionGuard fin_exc;
+#ifdef _OPENMP
+#pragma omp parallel for if (n_lw > 1) schedule(dynamic, 1)
+#endif
+        for (int gi = 0; gi < n_lw; ++gi) {
+          fin_exc.run([&]() { return lw_grids[gi]->FinalizeTemperatureFieldForH2Shield(); });
+        }
+        if (fin_exc.check_or_rethrow() == FAIL) {
+          ENZO_FAIL("Error in RestartPhotons FinalizeTemperatureFieldForH2Shield.\n");
         }
       }
     }

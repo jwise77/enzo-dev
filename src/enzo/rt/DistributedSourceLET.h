@@ -128,9 +128,15 @@ class DistributedSourceLET {
     clear();
   }
 
-  // Appends the Locally Essential proxies (local octree + remote multipole/point proxies)
+  // Appends the Locally Essential proxies (local + remote unified Barnes-Hut octree)
   // for `target_grid` to `out_proxies` and returns the number of proxies appended.
   int collect_for_grid(grid *target_grid, std::vector<LETSourceProxyPOD> &out_proxies) const;
+
+  // Appends the Locally Essential proxies for an arbitrary 3D evaluation bounding box
+  // `[bleft, bright]` (e.g., a sub-grid spatial brick of a large grid) to `out_proxies`
+  // and returns the number of proxies appended. Thread-safe once `ensure_built` returns.
+  int collect_for_box(const Coord bleft[3], const Coord bright[3],
+                      std::vector<LETSourceProxyPOD> &out_proxies) const;
 
  private:
   DistributedSourceLET() = default;
@@ -150,11 +156,16 @@ class DistributedSourceLET {
   };
 
   void gather_local_luminous_sources(FLOAT eval_photon_time);
-  std::int32_t build_octree_recursive(std::vector<int> &indices, int begin, int end,
-                                      const Coord box_c[3], const Coord box_h[3], int depth);
-  void collect_local_octree_for_box(std::int32_t node_idx, const Coord gleft[3],
-                                    const Coord gright[3], Real theta,
-                                    std::vector<LETRemoteNode> &out_nodes) const;
+  std::int32_t build_octree_recursive(std::vector<int> &indices, std::vector<int> &scratch,
+                                      int begin, int end, const Coord box_c[3],
+                                      const Coord box_h[3], int depth);
+  std::int32_t build_combined_octree_recursive(std::vector<int> &indices, std::vector<int> &scratch,
+                                               int begin, int end, const Coord box_c[3],
+                                               const Coord box_h[3], int depth);
+  void emit_remote_node_proxies(const LETRemoteNode &rn,
+                                std::vector<LETSourceProxyPOD> &out_proxies) const;
+  void emit_octree_node_proxies(const LETLocalOctreeNode &nd,
+                                std::vector<LETSourceProxyPOD> &out_proxies) const;
 
   std::uint64_t generation_ = 0;
   std::uint64_t cached_star_epoch_ = 0;
@@ -175,6 +186,9 @@ class DistributedSourceLET {
   std::vector<int> leaf_perm_;
   std::vector<LETLocalOctreeNode> local_nodes_;
   std::vector<LETRemoteNode> remote_essential_nodes_;
+  std::vector<LETRemoteNode> combined_items_;
+  std::vector<int> combined_perm_;
+  std::vector<LETLocalOctreeNode> combined_nodes_;
 };
 
 }  // namespace enzo::rt

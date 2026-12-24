@@ -1049,10 +1049,11 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
       per_axis[d] = allow_per && (MetaData->LeftFaceBoundaryCondition[d] == periodic ||
                                   MetaData->RightFaceBoundaryCondition[d] == periodic);
     }
-    constexpr int kBinDim = 16;
+    // Use tight per-level bounding boxes with 32^3 bins + OpenMP so zoom-in AMR levels
+    // (e.g. 117k L5 grids concentrated in 10% of the box) avoid O(N_bin^2) serial collisions.
+    constexpr int kBinDim = 32;
     constexpr int kNumBins = kBinDim * kBinDim * kBinDim;
     std::vector<std::vector<int>> bins(kNumBins);
-    std::vector<int> seen_stamp;
 
     int fid_cursor = 0;
     for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
@@ -1071,13 +1072,33 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           lvl_fids.push_back(fid);
         }
       }
-      if (lvl_fids.size() >= 2) {
+      const std::size_t n_lvl = lvl_fids.size();
+      if (n_lvl >= 2) {
+        double lvl_lo[3], lvl_hi[3];
+        {
+          const RTGridGeomPOD &g0 = plan_inputs[static_cast<std::size_t>(lvl_fids[0])].geom;
+          for (int d = 0; d < 3; ++d) {
+            lvl_lo[d] = static_cast<double>(g0.left_edge[d]);
+            lvl_hi[d] = static_cast<double>(g0.right_edge[d]);
+          }
+          for (std::size_t idx = 1; idx < n_lvl; ++idx) {
+            const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(lvl_fids[idx])].geom;
+            for (int d = 0; d < 3; ++d) {
+              lvl_lo[d] = std::min(lvl_lo[d], static_cast<double>(gm.left_edge[d]));
+              lvl_hi[d] = std::max(lvl_hi[d], static_cast<double>(gm.right_edge[d]));
+            }
+          }
+        }
+        double lvl_span[3];
+        for (int d = 0; d < 3; ++d) {
+          lvl_span[d] = lvl_hi[d] - lvl_lo[d];
+        }
         for (auto &b : bins) {
           b.clear();
         }
         auto bin_range = [&](double lo, double hi, int dim, int &b0, int &b1) {
-          const double org = static_cast<double>(DomainLeftEdge[dim]);
-          const double w = static_cast<double>(dom_w[dim]);
+          const double org = lvl_lo[dim];
+          const double w = lvl_span[dim];
           if (!(w > 0.0)) {
             b0 = b1 = 0;
             return;
@@ -1085,7 +1106,7 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           b0 = std::clamp(static_cast<int>(std::floor(((lo - org) / w) * kBinDim)), 0, kBinDim - 1);
           b1 = std::clamp(static_cast<int>(std::floor(((hi - org) / w) * kBinDim)), 0, kBinDim - 1);
         };
-        for (std::size_t idx = 0; idx < lvl_fids.size(); ++idx) {
+        for (std::size_t idx = 0; idx < n_lvl; ++idx) {
           const RTGridGeomPOD &gm = plan_inputs[static_cast<std::size_t>(lvl_fids[idx])].geom;
           int b0[3], b1[3];
           for (int d = 0; d < 3; ++d) {
@@ -1101,71 +1122,98 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
           }
         }
 
-        seen_stamp.assign(lvl_fids.size(), -1);
-        for (std::size_t ia = 0; ia < lvl_fids.size(); ++ia) {
-          const int fu = lvl_fids[ia];
-          const RTGridGeomPOD &gu = plan_inputs[static_cast<std::size_t>(fu)].geom;
-          const double pad = 0.5 * static_cast<double>(gu.dx);
-          const double face_b = 2.0 * std::cbrt(static_cast<double>(gu.active_cells())) *
-                                std::cbrt(static_cast<double>(gu.active_cells())) *
-                                sizeof(GroupPhotonList);
+        const int nthr = (n_lvl >= 256) ? std::max(1, enzo_omp::max_threads()) : 1;
+        std::vector<std::vector<RTRayFluxEdge>> thr_edges(static_cast<std::size_t>(nthr));
+#ifdef _OPENMP
+#pragma omp parallel num_threads(nthr)
+#endif
+        {
+#ifdef _OPENMP
+          const int tid = (nthr > 1) ? omp_get_thread_num() : 0;
+#else
+          const int tid = 0;
+#endif
+          auto &my_edges = thr_edges[static_cast<std::size_t>(tid)];
+          std::vector<int> seen_stamp(n_lvl, -1);
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 64)
+#endif
+          for (std::size_t ia = 0; ia < n_lvl; ++ia) {
+            const int fu = lvl_fids[ia];
+            const RTGridGeomPOD &gu = plan_inputs[static_cast<std::size_t>(fu)].geom;
+            const double pad = 0.5 * static_cast<double>(gu.dx);
+            const double linear_cells =
+                std::max(4.0, std::cbrt(static_cast<double>(gu.active_cells())));
+            const double face_b = 2.0 * linear_cells * linear_cells * sizeof(GroupPhotonList);
 
-          int q0[3], q1[3];
-          for (int d = 0; d < 3; ++d) {
-            if (per_axis[d] && (static_cast<double>(gu.left_edge[d]) - pad <=
-                                    static_cast<double>(DomainLeftEdge[d]) ||
-                                static_cast<double>(gu.right_edge[d]) + pad >=
-                                    static_cast<double>(DomainRightEdge[d]))) {
-              q0[d] = 0;
-              q1[d] = kBinDim - 1;
-            } else {
-              bin_range(static_cast<double>(gu.left_edge[d]) - pad,
-                        static_cast<double>(gu.right_edge[d]) + pad, d, q0[d], q1[d]);
+            int q0[3], q1[3];
+            for (int d = 0; d < 3; ++d) {
+              if (per_axis[d] && (static_cast<double>(gu.left_edge[d]) - pad <=
+                                      static_cast<double>(DomainLeftEdge[d]) ||
+                                  static_cast<double>(gu.right_edge[d]) + pad >=
+                                      static_cast<double>(DomainRightEdge[d]))) {
+                q0[d] = 0;
+                q1[d] = kBinDim - 1;
+              } else {
+                bin_range(static_cast<double>(gu.left_edge[d]) - pad,
+                          static_cast<double>(gu.right_edge[d]) + pad, d, q0[d], q1[d]);
+              }
             }
-          }
 
-          for (int bz = q0[2]; bz <= q1[2]; ++bz) {
-            for (int by = q0[1]; by <= q1[1]; ++by) {
-              for (int bx = q0[0]; bx <= q1[0]; ++bx) {
-                for (int ib : bins[(bz * kBinDim + by) * kBinDim + bx]) {
-                  if (ib <= static_cast<int>(ia) ||
-                      seen_stamp[static_cast<std::size_t>(ib)] == static_cast<int>(ia)) {
-                    continue;
-                  }
-                  seen_stamp[static_cast<std::size_t>(ib)] = static_cast<int>(ia);
-                  const int fv = lvl_fids[static_cast<std::size_t>(ib)];
-                  const RTGridGeomPOD &gv = plan_inputs[static_cast<std::size_t>(fv)].geom;
-                  bool touches = true;
-                  for (int d = 0; d < 3; ++d) {
-                    const double lu = static_cast<double>(gu.left_edge[d]) - pad;
-                    const double ru = static_cast<double>(gu.right_edge[d]) + pad;
-                    const double lv = static_cast<double>(gv.left_edge[d]);
-                    const double rv = static_cast<double>(gv.right_edge[d]);
-                    bool ok_d = (std::max(lu, lv) <= std::min(ru, rv));
-                    if (!ok_d && per_axis[d]) {
-                      const double w = static_cast<double>(dom_w[d]);
-                      ok_d = (std::max(lu, lv + w) <= std::min(ru, rv + w)) ||
-                             (std::max(lu, lv - w) <= std::min(ru, rv - w));
+            for (int bz = q0[2]; bz <= q1[2]; ++bz) {
+              for (int by = q0[1]; by <= q1[1]; ++by) {
+                for (int bx = q0[0]; bx <= q1[0]; ++bx) {
+                  for (int ib : bins[(bz * kBinDim + by) * kBinDim + bx]) {
+                    if (ib <= static_cast<int>(ia) ||
+                        seen_stamp[static_cast<std::size_t>(ib)] == static_cast<int>(ia)) {
+                      continue;
                     }
-                    if (!ok_d) {
-                      touches = false;
-                      break;
+                    seen_stamp[static_cast<std::size_t>(ib)] = static_cast<int>(ia);
+                    const int fv = lvl_fids[static_cast<std::size_t>(ib)];
+                    const RTGridGeomPOD &gv = plan_inputs[static_cast<std::size_t>(fv)].geom;
+                    bool touches = true;
+                    for (int d = 0; d < 3; ++d) {
+                      const double lu = static_cast<double>(gu.left_edge[d]) - pad;
+                      const double ru = static_cast<double>(gu.right_edge[d]) + pad;
+                      const double lv = static_cast<double>(gv.left_edge[d]);
+                      const double rv = static_cast<double>(gv.right_edge[d]);
+                      bool ok_d = (std::max(lu, lv) <= std::min(ru, rv));
+                      if (!ok_d && per_axis[d]) {
+                        const double w = static_cast<double>(dom_w[d]);
+                        ok_d = (std::max(lu, lv + w) <= std::min(ru, rv + w)) ||
+                               (std::max(lu, lv - w) <= std::min(ru, rv - w));
+                      }
+                      if (!ok_d) {
+                        touches = false;
+                        break;
+                      }
                     }
-                  }
-                  if (touches) {
-                    const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
-                    const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
-                    const double linear_cells =
-                        std::max(4.0, std::cbrt(static_cast<double>(gu.active_cells())));
-                    const double est_cross_b =
-                        0.25 * ((seg_u + seg_v) / linear_cells) * sizeof(GroupPhotonList);
-                    flux_edges.push_back(
-                        {std::min(fu, fv), std::max(fu, fv), std::max(face_b, est_cross_b)});
+                    if (touches) {
+                      const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
+                      const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
+                      const double est_cross_b =
+                          0.25 * ((seg_u + seg_v) / linear_cells) * sizeof(GroupPhotonList);
+                      my_edges.push_back(
+                          {std::min(fu, fv), std::max(fu, fv), std::max(face_b, est_cross_b)});
+                    }
                   }
                 }
               }
             }
           }
+        }
+        const std::size_t prev_sz = flux_edges.size();
+        for (int t = 0; t < nthr; ++t) {
+          flux_edges.insert(flux_edges.end(), thr_edges[static_cast<std::size_t>(t)].begin(),
+                            thr_edges[static_cast<std::size_t>(t)].end());
+        }
+        if (nthr > 1 && flux_edges.size() > prev_sz + 1) {
+          std::sort(flux_edges.begin() + static_cast<std::ptrdiff_t>(prev_sz), flux_edges.end(),
+                    [](const RTRayFluxEdge &a, const RTRayFluxEdge &b) {
+                      if (a.u_flat_id != b.u_flat_id)
+                        return a.u_flat_id < b.u_flat_id;
+                      return a.v_flat_id < b.v_flat_id;
+                    });
         }
       }
       fid_cursor += ng;
@@ -1359,14 +1407,13 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     const PhotonPackageSoA &pkgs = g->ReturnPhotonPackages();
     task.n_pkg = carry_photons ? static_cast<std::int32_t>(pkgs.size()) : 0;
 
-    task.pkt_bytes =
-        8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
-        static_cast<std::size_t>(std::max(0, task.orig_nbf)) * sizeof(int) +
-        static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t) +
-        task.sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(task.act) *
-            sizeof(enzo::Real) +
-        static_cast<std::size_t>(std::max(0, task.n_emit)) * sizeof(CoalescedEmitter) +
-        static_cast<std::size_t>(std::max(0, task.n_pkg)) * sizeof(PhotonBuffer);
+    task.pkt_bytes = 8 * sizeof(std::int32_t) + sizeof(enzo::Coord) + sizeof(enzo::Real) +
+                     static_cast<std::size_t>(std::max(0, task.orig_nbf)) * sizeof(int) +
+                     static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t) +
+                     task.sel.wire_setup_orig_slots.size() * static_cast<std::size_t>(task.act) *
+                         sizeof(enzo::Real) +
+                     static_cast<std::size_t>(std::max(0, task.n_emit)) * sizeof(CoalescedEmitter) +
+                     static_cast<std::size_t>(std::max(0, task.n_pkg)) * sizeof(PhotonBuffer);
     std::size_t &ps = peer_sizes[pp];
     task.peer_offset = ps;
     ps += task.pkt_bytes;
@@ -1413,9 +1460,9 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       const std::int32_t self_fid = static_cast<std::int32_t>(task.fid);
       for (int c = 0; c < task.gsz; ++c) {
         grid *mg = sm_ptr[c];
-        sm_out[c] = (mg == g) ? self_fid
-                              : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID())
-                                                 : -1);
+        sm_out[c] = (mg == g)
+                        ? self_fid
+                        : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
       }
     } else {
       std::fill_n(sm_out, task.gsz, -1);
@@ -3070,7 +3117,8 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     if (k_rem >= 3) {
       std::vector<double> rank_tot(static_cast<std::size_t>(NumberOfProcessors), 0.0);
       if (t_transport_compute_sec > 0.0) {
-        const double loc_comp = std::max(0.0, t_transport_compute_sec) + std::max(0.0, t_coupled_sec);
+        const double loc_comp =
+            std::max(0.0, t_transport_compute_sec) + std::max(0.0, t_coupled_sec);
 #ifdef USE_MPI
         MPI_Allgather(&loc_comp, 1, MPI_DOUBLE, rank_tot.data(), 1, MPI_DOUBLE, MPI_COMM_WORLD);
 #else
@@ -3417,8 +3465,8 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
     std::vector<std::uint8_t> loc_rad(static_cast<std::size_t>(total_grids_), 0u);
     for (int fid = 0; fid < total_grids_; ++fid) {
       if (home_procs_[static_cast<std::size_t>(fid)] == MyProcessorNumber) {
-        loc_rad[static_cast<std::size_t>(fid)] =
-            static_cast<std::uint8_t>(flat_grids_[static_cast<std::size_t>(fid)]->RadiationPresent());
+        loc_rad[static_cast<std::size_t>(fid)] = static_cast<std::uint8_t>(
+            flat_grids_[static_cast<std::size_t>(fid)]->RadiationPresent());
       }
     }
     std::vector<std::uint8_t> glb_rad(static_cast<std::size_t>(total_grids_), 0u);

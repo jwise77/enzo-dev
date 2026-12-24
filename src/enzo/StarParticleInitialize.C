@@ -83,7 +83,8 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
       ran_prestep_merges = true;
     }
 
-    if (STARMAKE_METHOD(MBH_PARTICLE) || MBHCombineRadius > static_cast<Real>(0)) {
+    if ((STARMAKE_METHOD(MBH_PARTICLE) || MBHCombineRadius > static_cast<Real>(0)) &&
+        table.global_mbh_count() > 1) {
       if (StarParticleMergeMBH(LevelArray, MetaData) == FAIL) {
         ENZO_FAIL("Error in StarParticleMergeMBH.\n");
       }
@@ -95,7 +96,8 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
   }
 
   if (ran_prestep_merges) {
-    if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray) == FAIL) {
+    if (enzo::stars::RefreshGlobalStarCountAndMinLifetime(LevelArray, /*sync_local=*/false) ==
+        FAIL) {
       ENZO_FAIL("Error in RefreshGlobalStarCountAndMinLifetime after merges.");
     }
   }
