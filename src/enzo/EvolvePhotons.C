@@ -53,6 +53,7 @@
 #include "rt/EnzoRTCostModel.h"
 #include "rt/RTLoadBalanceOverlay.h"
 #include "lb/EnzoLB5Diag.h"
+#include "particles/HierarchyAABBIndex.h"
 #include "rt/SuperSourceBuilder.h"
 
 /* function prototypes */
@@ -141,7 +142,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   RadiationFieldCalculateRates(PhotonTime + 0.5 * dtPhoton);
 
-  int i, lvl, GridNum;
+  int i, lvl;
   RadiationSourceEntry *RS;
 
   /* Find the finest grid that hosts each radiation source, and store
@@ -156,6 +157,46 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     else
       nGrids[lvl] = 0;
 
+  // Use epoch-cached HierarchyAABBIndex for O(log N_grids) host resolution per source
+  // instead of O(N_local_sources * N_total_grids) linear hierarchy scans.
+  auto &aabb_idx = enzo::particles::HierarchyAABBIndex::instance();
+  aabb_idx.ensure_built(LevelArray, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+  const int max_pop_lvl = aabb_idx.max_populated_level();
+  std::vector<int> aabb_hits;
+  aabb_hits.reserve(16);
+
+  auto find_finest_local_host = [&](const FLOAT pos[MAX_DIMENSION], int min_lvl, int &out_lvl,
+                                    int &out_gid) -> bool {
+    for (int l = max_pop_lvl; l >= min_lvl; --l) {
+      if (nGrids[l] <= 0) {
+        continue;
+      }
+      aabb_idx.query_overlapping_grids(l, pos, static_cast<Coord>(0),
+                                       /*include_ghost_reach=*/false, aabb_hits);
+      if (aabb_hits.empty()) {
+        continue;
+      }
+      const auto &leaves = aabb_idx.level_leaves(l);
+      int best_gid = INT_UNDEFINED;
+      for (int li : aabb_hits) {
+        const auto &lf = leaves[static_cast<std::size_t>(li)];
+        if (lf.owner_proc == MyProcessorNumber && lf.level_order_idx >= 0 &&
+            lf.level_order_idx < nGrids[l] && lf.grid_ptr != NULL &&
+            lf.grid_ptr->PointInGrid(const_cast<FLOAT *>(pos))) {
+          if (best_gid == INT_UNDEFINED || lf.level_order_idx < best_gid) {
+            best_gid = lf.level_order_idx;
+          }
+        }
+      }
+      if (best_gid != INT_UNDEFINED) {
+        out_lvl = l;
+        out_gid = best_gid;
+        return true;
+      }
+    }
+    return false;
+  };
+
   RS_GridList = new ThinGridList;
   RS_GridList->NextGrid = NULL;
   TailNode = RS_GridList;
@@ -169,17 +210,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       if (cand != NULL && cand->ReturnProcessorNumber() == MyProcessorNumber &&
           cand->PointInGrid(RS->Position)) {
         valid_host = true;
-        // Check if a finer local grid covers RS->Position.
-        for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl > RS->GridLevel; --lvl) {
-          for (GridNum = 0; GridNum < nGrids[lvl]; ++GridNum) {
-            if (Grids[lvl][GridNum]->GridData->ReturnProcessorNumber() == MyProcessorNumber &&
-                Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
-              RS->GridLevel = lvl;
-              RS->GridID = GridNum;
-              lvl = -1;
-              break;
-            }
-          }
+        int finer_lvl = INT_UNDEFINED;
+        int finer_gid = INT_UNDEFINED;
+        if (find_finest_local_host(RS->Position, RS->GridLevel + 1, finer_lvl, finer_gid)) {
+          RS->GridLevel = finer_lvl;
+          RS->GridID = finer_gid;
         }
       }
     }
@@ -187,16 +222,11 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       RS->GridID = INT_UNDEFINED;
       RS->GridLevel = INT_UNDEFINED;
       if (!(RS->CreationTime > PhotonTime && ProblemType == 50)) {
-        for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-          for (GridNum = 0; GridNum < nGrids[lvl]; GridNum++) {
-            if (MyProcessorNumber == Grids[lvl][GridNum]->GridData->ReturnProcessorNumber())
-              if (Grids[lvl][GridNum]->GridData->PointInGrid(RS->Position)) {
-                RS->GridID = GridNum;
-                RS->GridLevel = lvl;
-                lvl = -1;
-                break;
-              }
-          }
+        int found_lvl = INT_UNDEFINED;
+        int found_gid = INT_UNDEFINED;
+        if (find_finest_local_host(RS->Position, 0, found_lvl, found_gid)) {
+          RS->GridLevel = found_lvl;
+          RS->GridID = found_gid;
         }
       }
     }

@@ -44,7 +44,7 @@ namespace enzo::rt {
 
 namespace {
 
-inline constexpr int kMaxOctreeDepth = 14;
+inline constexpr int kMaxOctreeDepth = 18;
 inline constexpr int kMaxLeafSources = 8;
 inline constexpr int kTopTreeSummaryMaxDepth = 2;  // 1 + 8 + 64 = <= 73 nodes/rank
 // Quadrupole safety multiplier: 3 * (R_max / d)^2 < 0.01 at s_node / d <= 0.25 => s_node = 4.5*R_max
@@ -295,6 +295,9 @@ void DistributedSourceLET::clear() noexcept {
   leaf_perm_.clear();
   local_nodes_.clear();
   remote_essential_nodes_.clear();
+  combined_items_.clear();
+  combined_perm_.clear();
+  combined_nodes_.clear();
 }
 
 void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time) {
@@ -413,7 +416,8 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   }
 }
 
-std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indices, int begin,
+std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indices,
+                                                          std::vector<int> &scratch, int begin,
                                                           int end, const Coord box_c[3],
                                                           const Coord box_h[3], int depth) {
   const std::int32_t my_idx = static_cast<std::int32_t>(local_nodes_.size());
@@ -511,7 +515,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
   }
 
   node.is_leaf = false;
-  std::vector<int> oct_bins[8];
+  int oct_cnt[8] = {};
   for (int i = begin; i < end; ++i) {
     const int li = indices[static_cast<std::size_t>(i)];
     const auto &lf = local_leaves_[static_cast<std::size_t>(li)];
@@ -522,30 +526,46 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
       oct |= 2;
     if (lf.pos[2] >= box_c[2])
       oct |= 4;
-    oct_bins[oct].push_back(li);
+    ++oct_cnt[oct];
   }
 
-  int cur = begin;
-  int non_empty_octs = 0;
   int oct_beg[8] = {};
   int oct_end[8] = {};
+  int oct_cur[8] = {};
+  int non_empty_octs = 0;
+  int run = begin;
   for (int oct = 0; oct < 8; ++oct) {
-    oct_beg[oct] = cur;
-    for (int li : oct_bins[oct]) {
-      indices[static_cast<std::size_t>(cur++)] = li;
-    }
-    oct_end[oct] = cur;
-    if (oct_end[oct] > oct_beg[oct]) {
+    oct_beg[oct] = run;
+    oct_cur[oct] = run;
+    run += oct_cnt[oct];
+    oct_end[oct] = run;
+    if (oct_cnt[oct] > 0) {
       ++non_empty_octs;
     }
   }
 
-  // If all points fell into the same octant at max precision, keep as a leaf to avoid degenerate
+  // If all points fell into the same octant at deep level, keep as a leaf to avoid degenerate
   // deep chains when N > kMaxLeafSources share sub-cell coordinates.
-  if (non_empty_octs <= 1 && depth >= 10) {
+  if (non_empty_octs <= 1 && depth >= 14) {
     node.is_leaf = true;
     local_nodes_[static_cast<std::size_t>(my_idx)] = node;
     return my_idx;
+  }
+
+  for (int i = begin; i < end; ++i) {
+    const int li = indices[static_cast<std::size_t>(i)];
+    const auto &lf = local_leaves_[static_cast<std::size_t>(li)];
+    int oct = 0;
+    if (lf.pos[0] >= box_c[0])
+      oct |= 1;
+    if (lf.pos[1] >= box_c[1])
+      oct |= 2;
+    if (lf.pos[2] >= box_c[2])
+      oct |= 4;
+    scratch[static_cast<std::size_t>(oct_cur[oct]++)] = li;
+  }
+  for (int i = begin; i < end; ++i) {
+    indices[static_cast<std::size_t>(i)] = scratch[static_cast<std::size_t>(i)];
   }
 
   local_nodes_[static_cast<std::size_t>(my_idx)] = node;
@@ -560,9 +580,212 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
         box_c[1] + ((oct & 2) ? child_h[1] : -child_h[1]),
         box_c[2] + ((oct & 4) ? child_h[2] : -child_h[2]),
     };
-    const std::int32_t child_idx =
-        build_octree_recursive(indices, oct_beg[oct], oct_end[oct], child_c, child_h, depth + 1);
+    const std::int32_t child_idx = build_octree_recursive(
+        indices, scratch, oct_beg[oct], oct_end[oct], child_c, child_h, depth + 1);
     local_nodes_[static_cast<std::size_t>(my_idx)].children[oct] = child_idx;
+  }
+  return my_idx;
+}
+
+std::int32_t DistributedSourceLET::build_combined_octree_recursive(
+    std::vector<int> &indices, std::vector<int> &scratch, int begin, int end, const Coord box_c[3],
+    const Coord box_h[3], int depth) {
+  const std::int32_t my_idx = static_cast<std::int32_t>(combined_nodes_.size());
+  combined_nodes_.emplace_back();
+
+  LETLocalOctreeNode node{};
+  for (int d = 0; d < 3; ++d) {
+    node.box_center[d] = box_c[d];
+    node.box_half[d] = box_h[d];
+  }
+  node.leaf_begin = begin;
+  node.leaf_count = end - begin;
+  node.depth = depth;
+
+  if (end - begin == 1) {
+    const auto &it = combined_items_[static_cast<std::size_t>(indices[begin])];
+    for (int d = 0; d < 3; ++d) {
+      node.com[d] = it.com[d];
+      node.com_lw[d] = it.com_lw[d];
+      node.com_hm[d] = it.com_hm[d];
+      node.com_h2ii[d] = it.com_h2ii[d];
+    }
+    node.eff_size = it.eff_size;
+    node.kdr2_lw = it.kdr2_lw;
+    node.kdr2_hm = it.kdr2_hm;
+    node.kdr2_h2ii = it.kdr2_h2ii;
+    node.is_leaf = true;
+    combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
+    return my_idx;
+  }
+
+  const auto &first_it = combined_items_[static_cast<std::size_t>(indices[begin])];
+  const Coord anchor[3] = {first_it.com[0], first_it.com[1], first_it.com[2]};
+  const Coord anchor_lw[3] = {first_it.com_lw[0], first_it.com_lw[1], first_it.com_lw[2]};
+  const Coord anchor_hm[3] = {first_it.com_hm[0], first_it.com_hm[1], first_it.com_hm[2]};
+  const Coord anchor_h2ii[3] = {first_it.com_h2ii[0], first_it.com_h2ii[1], first_it.com_h2ii[2]};
+
+  double w_tot = 0.0;
+  double wx[3] = {0.0, 0.0, 0.0};
+  double wx_lw[3] = {0.0, 0.0, 0.0};
+  double wx_hm[3] = {0.0, 0.0, 0.0};
+  double wx_h2ii[3] = {0.0, 0.0, 0.0};
+  for (int i = begin; i < end; ++i) {
+    const auto &it =
+        combined_items_[static_cast<std::size_t>(indices[static_cast<std::size_t>(i)])];
+    const double w = it.kdr2_lw + it.kdr2_hm + it.kdr2_h2ii;
+    node.kdr2_lw += it.kdr2_lw;
+    node.kdr2_hm += it.kdr2_hm;
+    node.kdr2_h2ii += it.kdr2_h2ii;
+    w_tot += w;
+    for (int d = 0; d < 3; ++d) {
+      wx[d] +=
+          w * static_cast<double>(unwrap_near_anchor(it.com[d], anchor[d], dom_w_[d], per_[d]));
+      if (it.kdr2_lw > 0.0) {
+        wx_lw[d] += it.kdr2_lw * static_cast<double>(unwrap_near_anchor(it.com_lw[d], anchor_lw[d],
+                                                                        dom_w_[d], per_[d]));
+      }
+      if (it.kdr2_hm > 0.0) {
+        wx_hm[d] += it.kdr2_hm * static_cast<double>(unwrap_near_anchor(it.com_hm[d], anchor_hm[d],
+                                                                        dom_w_[d], per_[d]));
+      }
+      if (it.kdr2_h2ii > 0.0) {
+        wx_h2ii[d] += it.kdr2_h2ii * static_cast<double>(unwrap_near_anchor(
+                                         it.com_h2ii[d], anchor_h2ii[d], dom_w_[d], per_[d]));
+      }
+    }
+  }
+  for (int d = 0; d < 3; ++d) {
+    const Coord raw_c = (w_tot > 0.0) ? static_cast<Coord>(wx[d] / w_tot) : anchor[d];
+    node.com[d] =
+        wrap_domain_coord(raw_c, DomainLeftEdge[d], DomainRightEdge[d], dom_w_[d], per_[d]);
+    node.com_lw[d] =
+        (node.kdr2_lw > 0.0)
+            ? wrap_domain_coord(static_cast<Coord>(wx_lw[d] / node.kdr2_lw), DomainLeftEdge[d],
+                                DomainRightEdge[d], dom_w_[d], per_[d])
+            : node.com[d];
+    node.com_hm[d] =
+        (node.kdr2_hm > 0.0)
+            ? wrap_domain_coord(static_cast<Coord>(wx_hm[d] / node.kdr2_hm), DomainLeftEdge[d],
+                                DomainRightEdge[d], dom_w_[d], per_[d])
+            : node.com[d];
+    node.com_h2ii[d] =
+        (node.kdr2_h2ii > 0.0)
+            ? wrap_domain_coord(static_cast<Coord>(wx_h2ii[d] / node.kdr2_h2ii), DomainLeftEdge[d],
+                                DomainRightEdge[d], dom_w_[d], per_[d])
+            : node.com[d];
+  }
+
+  auto periodic_dist_sq = [&](const Coord a[3], const Coord b[3]) noexcept -> double {
+    double r2 = 0.0;
+    for (int d = 0; d < 3; ++d) {
+      Coord dx = std::fabs(a[d] - b[d]);
+      if (per_[d] && dom_w_[d] - dx < dx) {
+        dx = dom_w_[d] - dx;
+      }
+      r2 += static_cast<double>(dx) * static_cast<double>(dx);
+    }
+    return r2;
+  };
+
+  // Triangle-inequality bound: every underlying point source inside child item `it` lies
+  // within `it.eff_size / kMultipoleErrorScale` of `it.com_band`, so
+  // `max_r = max_i( ||it.com_band - node.com_band||_2 + it.eff_size / kMultipoleErrorScale )`
+  // strictly bounds the true maximum radius of all point sources in this combined node.
+  const double inv_scale = 1.0 / kMultipoleErrorScale;
+  double max_r = 0.0;
+  for (int i = begin; i < end; ++i) {
+    const auto &it =
+        combined_items_[static_cast<std::size_t>(indices[static_cast<std::size_t>(i)])];
+    const double r_it = static_cast<double>(it.eff_size) * inv_scale;
+    max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com, node.com)) + r_it);
+    if (it.kdr2_lw > 0.0) {
+      max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com_lw, node.com_lw)) + r_it);
+    }
+    if (it.kdr2_hm > 0.0) {
+      max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com_hm, node.com_hm)) + r_it);
+    }
+    if (it.kdr2_h2ii > 0.0) {
+      max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com_h2ii, node.com_h2ii)) + r_it);
+    }
+  }
+  node.eff_size =
+      (max_r <= 0.0) ? static_cast<Real>(0.0) : static_cast<Real>(kMultipoleErrorScale * max_r);
+
+  if ((end - begin) <= kMaxLeafSources || depth >= kMaxOctreeDepth ||
+      node.eff_size <= static_cast<Real>(0.0)) {
+    node.is_leaf = true;
+    combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
+    return my_idx;
+  }
+
+  node.is_leaf = false;
+  int oct_cnt[8] = {};
+  for (int i = begin; i < end; ++i) {
+    const int li = indices[static_cast<std::size_t>(i)];
+    const auto &it = combined_items_[static_cast<std::size_t>(li)];
+    int oct = 0;
+    if (it.com[0] >= box_c[0])
+      oct |= 1;
+    if (it.com[1] >= box_c[1])
+      oct |= 2;
+    if (it.com[2] >= box_c[2])
+      oct |= 4;
+    ++oct_cnt[oct];
+  }
+
+  int oct_beg[8] = {};
+  int oct_end[8] = {};
+  int oct_cur[8] = {};
+  int non_empty_octs = 0;
+  int run = begin;
+  for (int oct = 0; oct < 8; ++oct) {
+    oct_beg[oct] = run;
+    oct_cur[oct] = run;
+    run += oct_cnt[oct];
+    oct_end[oct] = run;
+    if (oct_cnt[oct] > 0) {
+      ++non_empty_octs;
+    }
+  }
+
+  if (non_empty_octs <= 1 && depth >= 14) {
+    node.is_leaf = true;
+    combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
+    return my_idx;
+  }
+
+  for (int i = begin; i < end; ++i) {
+    const int li = indices[static_cast<std::size_t>(i)];
+    const auto &it = combined_items_[static_cast<std::size_t>(li)];
+    int oct = 0;
+    if (it.com[0] >= box_c[0])
+      oct |= 1;
+    if (it.com[1] >= box_c[1])
+      oct |= 2;
+    if (it.com[2] >= box_c[2])
+      oct |= 4;
+    scratch[static_cast<std::size_t>(oct_cur[oct]++)] = li;
+  }
+  for (int i = begin; i < end; ++i) {
+    indices[static_cast<std::size_t>(i)] = scratch[static_cast<std::size_t>(i)];
+  }
+
+  combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
+  for (int oct = 0; oct < 8; ++oct) {
+    if (oct_end[oct] <= oct_beg[oct]) {
+      continue;
+    }
+    Coord child_h[3] = {static_cast<Coord>(0.5) * box_h[0], static_cast<Coord>(0.5) * box_h[1],
+                        static_cast<Coord>(0.5) * box_h[2]};
+    Coord child_c[3] = {
+        box_c[0] + ((oct & 1) ? child_h[0] : -child_h[0]),
+        box_c[1] + ((oct & 2) ? child_h[1] : -child_h[1]),
+        box_c[2] + ((oct & 4) ? child_h[2] : -child_h[2]),
+    };
+    const std::int32_t child_idx = build_combined_octree_recursive(
+        indices, scratch, oct_beg[oct], oct_end[oct], child_c, child_h, depth + 1);
+    combined_nodes_[static_cast<std::size_t>(my_idx)].children[oct] = child_idx;
   }
   return my_idx;
 }
@@ -644,15 +867,29 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
     leaf_perm_[i] = static_cast<int>(i);
   }
   if (!local_leaves_.empty()) {
+    Coord lo_min[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+    Coord hi_max[3] = {local_leaves_[0].pos[0], local_leaves_[0].pos[1], local_leaves_[0].pos[2]};
+    for (std::size_t i = 1; i < local_leaves_.size(); ++i) {
+      for (int d = 0; d < 3; ++d) {
+        lo_min[d] = std::min(lo_min[d], local_leaves_[i].pos[d]);
+        hi_max[d] = std::max(hi_max[d], local_leaves_[i].pos[d]);
+      }
+    }
+    Coord max_span = static_cast<Coord>(1.0e-12);
+    for (int d = 0; d < 3; ++d) {
+      max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+    }
+    const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
     Coord root_c[3];
     Coord root_h[3];
     for (int d = 0; d < 3; ++d) {
-      root_c[d] = static_cast<Coord>(0.5) * (DomainLeftEdge[d] + DomainRightEdge[d]);
-      root_h[d] = static_cast<Coord>(0.5) * dom_w_[d];
+      root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
+      root_h[d] = half_cube;
     }
+    std::vector<int> scratch(local_leaves_.size());
     local_nodes_.reserve(local_leaves_.size() * 2);
-    build_octree_recursive(leaf_perm_, 0, static_cast<int>(local_leaves_.size()), root_c, root_h,
-                           0);
+    build_octree_recursive(leaf_perm_, scratch, 0, static_cast<int>(local_leaves_.size()), root_c,
+                           root_h, 0);
   }
 
   remote_essential_nodes_.clear();
@@ -1062,6 +1299,84 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   }
 #endif
 
+  // Build unified local + remote Barnes-Hut octree (when theta > 0) or pre-sorted canonical list
+  // (when theta == 0) ONCE per ensure_built so every per-grid / per-brick query prunes BOTH local
+  // AND remote sources in O(log N_src) without per-grid sorting or flat O(N_remote) scans!
+  combined_items_.clear();
+  combined_perm_.clear();
+  combined_nodes_.clear();
+  combined_items_.reserve(local_leaves_.size() + remote_essential_nodes_.size());
+  for (const auto &lf : local_leaves_) {
+    LETRemoteNode rn{};
+    for (int d = 0; d < 3; ++d) {
+      rn.com[d] = lf.pos[d];
+      rn.com_lw[d] = lf.pos[d];
+      rn.com_hm[d] = lf.pos[d];
+      rn.com_h2ii[d] = lf.pos[d];
+    }
+    rn.eff_size = static_cast<Real>(0.0);
+    rn.kdr2_lw = lf.kdr2_lw;
+    rn.kdr2_hm = lf.kdr2_hm;
+    rn.kdr2_h2ii = lf.kdr2_h2ii;
+    rn.sort_id = lf.sort_id;
+    rn.src_rank = MyProcessorNumber;
+    rn.src_ord = lf.local_ord;
+    combined_items_.push_back(rn);
+  }
+  combined_items_.insert(combined_items_.end(), remote_essential_nodes_.begin(),
+                         remote_essential_nodes_.end());
+
+  if (req_theta <= static_cast<Real>(0.0)) {
+    // Exact point-to-point mode: canonical sort ONCE so 1P == 2P == 4P summation order is bit-exact!
+    if (combined_items_.size() > 1) {
+      std::sort(combined_items_.begin(), combined_items_.end(),
+                [](const LETRemoteNode &a, const LETRemoteNode &b) {
+                  const bool ap = (a.sort_id >= 0);
+                  const bool bp = (b.sort_id >= 0);
+                  if (ap != bp) {
+                    return ap;
+                  }
+                  if (ap && a.sort_id != b.sort_id) {
+                    return a.sort_id < b.sort_id;
+                  }
+                  if (a.src_rank != b.src_rank) {
+                    return a.src_rank < b.src_rank;
+                  }
+                  return a.src_ord < b.src_ord;
+                });
+    }
+  } else if (!combined_items_.empty()) {
+    combined_perm_.resize(combined_items_.size());
+    for (std::size_t i = 0; i < combined_items_.size(); ++i) {
+      combined_perm_[i] = static_cast<int>(i);
+    }
+    Coord lo_min[3] = {combined_items_[0].com[0], combined_items_[0].com[1],
+                       combined_items_[0].com[2]};
+    Coord hi_max[3] = {combined_items_[0].com[0], combined_items_[0].com[1],
+                       combined_items_[0].com[2]};
+    for (std::size_t i = 1; i < combined_items_.size(); ++i) {
+      for (int d = 0; d < 3; ++d) {
+        lo_min[d] = std::min(lo_min[d], combined_items_[i].com[d]);
+        hi_max[d] = std::max(hi_max[d], combined_items_[i].com[d]);
+      }
+    }
+    Coord max_span = static_cast<Coord>(1.0e-12);
+    for (int d = 0; d < 3; ++d) {
+      max_span = std::max(max_span, hi_max[d] - lo_min[d]);
+    }
+    const Coord half_cube = static_cast<Coord>(0.500001) * max_span;
+    Coord root_c[3];
+    Coord root_h[3];
+    for (int d = 0; d < 3; ++d) {
+      root_c[d] = static_cast<Coord>(0.5) * (lo_min[d] + hi_max[d]);
+      root_h[d] = half_cube;
+    }
+    std::vector<int> scratch(combined_items_.size());
+    combined_nodes_.reserve(combined_items_.size() * 2);
+    build_combined_octree_recursive(combined_perm_, scratch, 0,
+                                    static_cast<int>(combined_items_.size()), root_c, root_h, 0);
+  }
+
   valid_ = true;
   cached_star_epoch_ = star_ep;
   cached_ap_epoch_ = ap_ep;
@@ -1078,66 +1393,130 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   return SUCCESS;
 }
 
-void DistributedSourceLET::collect_local_octree_for_box(
-    std::int32_t node_idx, const Coord gleft[3], const Coord gright[3], Real theta,
-    std::vector<LETRemoteNode> &out_nodes) const {
-  if (node_idx < 0 || node_idx >= static_cast<std::int32_t>(local_nodes_.size())) {
+void DistributedSourceLET::emit_remote_node_proxies(
+    const LETRemoteNode &rn, std::vector<LETSourceProxyPOD> &out_proxies) const {
+  auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+  };
+  if (rn.sort_id >= 0 || (rn.kdr2_hm <= 0.0 && rn.kdr2_h2ii <= 0.0)) {
+    const Coord *c = (rn.kdr2_lw > 0.0) ? rn.com_lw : rn.com;
+    out_proxies.push_back(
+        LETSourceProxyPOD{c[0], c[1], c[2], rn.kdr2_lw, rn.kdr2_hm, rn.kdr2_h2ii});
     return;
   }
-  const auto &nd = local_nodes_[static_cast<std::size_t>(node_idx)];
-  const bool open_it =
-      (nd.leaf_count > 1) && should_open_multipole_bands(
-                                 nd.eff_size, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii, nd.kdr2_lw,
-                                 nd.kdr2_hm, nd.kdr2_h2ii, gleft, gright, dom_w_, per_, theta);
-  if (!open_it) {
-    LETRemoteNode rn{};
-    for (int d = 0; d < 3; ++d) {
-      rn.com[d] = nd.com[d];
-      rn.com_lw[d] = nd.com_lw[d];
-      rn.com_hm[d] = nd.com_hm[d];
-      rn.com_h2ii[d] = nd.com_h2ii[d];
+  const bool has_lw = (rn.kdr2_lw > 0.0);
+  const bool has_hm = (rn.kdr2_hm > 0.0);
+  const bool has_h2ii = (rn.kdr2_h2ii > 0.0);
+  if (has_lw && (!has_hm || same_coord(rn.com_lw, rn.com_hm)) &&
+      (!has_h2ii || same_coord(rn.com_lw, rn.com_h2ii))) {
+    out_proxies.push_back(LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw,
+                                            rn.kdr2_hm, rn.kdr2_h2ii});
+    return;
+  }
+  if (has_lw) {
+    out_proxies.push_back(
+        LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw, 0.0, 0.0});
+  }
+  if (has_hm && has_h2ii && same_coord(rn.com_hm, rn.com_h2ii)) {
+    out_proxies.push_back(
+        LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0, rn.kdr2_hm, rn.kdr2_h2ii});
+  } else {
+    if (has_hm) {
+      out_proxies.push_back(
+          LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0, rn.kdr2_hm, 0.0});
     }
-    rn.eff_size = nd.eff_size;
-    rn.kdr2_lw = nd.kdr2_lw;
-    rn.kdr2_hm = nd.kdr2_hm;
-    rn.kdr2_h2ii = nd.kdr2_h2ii;
-    rn.sort_id = (nd.leaf_count == 1)
-                     ? local_leaves_[static_cast<std::size_t>(
-                                         leaf_perm_[static_cast<std::size_t>(nd.leaf_begin)])]
-                           .sort_id
-                     : static_cast<PINT>(-1);
-    rn.src_rank = MyProcessorNumber;
-    rn.src_ord = node_idx;
-    out_nodes.push_back(rn);
+    if (has_h2ii) {
+      out_proxies.push_back(LETSourceProxyPOD{rn.com_h2ii[0], rn.com_h2ii[1], rn.com_h2ii[2], 0.0,
+                                              0.0, rn.kdr2_h2ii});
+    }
+  }
+}
+
+void DistributedSourceLET::emit_octree_node_proxies(
+    const LETLocalOctreeNode &nd, std::vector<LETSourceProxyPOD> &out_proxies) const {
+  auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
+    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+  };
+  if (nd.kdr2_hm <= 0.0 && nd.kdr2_h2ii <= 0.0) {
+    const Coord *c = (nd.kdr2_lw > 0.0) ? nd.com_lw : nd.com;
+    out_proxies.push_back(
+        LETSourceProxyPOD{c[0], c[1], c[2], nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii});
     return;
   }
-  if (nd.is_leaf) {
-    for (int i = nd.leaf_begin; i < nd.leaf_begin + nd.leaf_count; ++i) {
-      const auto &lf =
-          local_leaves_[static_cast<std::size_t>(leaf_perm_[static_cast<std::size_t>(i)])];
-      LETRemoteNode rn{};
-      for (int d = 0; d < 3; ++d) {
-        rn.com[d] = lf.pos[d];
-        rn.com_lw[d] = lf.pos[d];
-        rn.com_hm[d] = lf.pos[d];
-        rn.com_h2ii[d] = lf.pos[d];
+  const bool has_lw = (nd.kdr2_lw > 0.0);
+  const bool has_hm = (nd.kdr2_hm > 0.0);
+  const bool has_h2ii = (nd.kdr2_h2ii > 0.0);
+  if (has_lw && (!has_hm || same_coord(nd.com_lw, nd.com_hm)) &&
+      (!has_h2ii || same_coord(nd.com_lw, nd.com_h2ii))) {
+    out_proxies.push_back(LETSourceProxyPOD{nd.com_lw[0], nd.com_lw[1], nd.com_lw[2], nd.kdr2_lw,
+                                            nd.kdr2_hm, nd.kdr2_h2ii});
+    return;
+  }
+  if (has_lw) {
+    out_proxies.push_back(
+        LETSourceProxyPOD{nd.com_lw[0], nd.com_lw[1], nd.com_lw[2], nd.kdr2_lw, 0.0, 0.0});
+  }
+  if (has_hm && has_h2ii && same_coord(nd.com_hm, nd.com_h2ii)) {
+    out_proxies.push_back(
+        LETSourceProxyPOD{nd.com_hm[0], nd.com_hm[1], nd.com_hm[2], 0.0, nd.kdr2_hm, nd.kdr2_h2ii});
+  } else {
+    if (has_hm) {
+      out_proxies.push_back(
+          LETSourceProxyPOD{nd.com_hm[0], nd.com_hm[1], nd.com_hm[2], 0.0, nd.kdr2_hm, 0.0});
+    }
+    if (has_h2ii) {
+      out_proxies.push_back(LETSourceProxyPOD{nd.com_h2ii[0], nd.com_h2ii[1], nd.com_h2ii[2], 0.0,
+                                              0.0, nd.kdr2_h2ii});
+    }
+  }
+}
+
+int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord bright[3],
+                                          std::vector<LETSourceProxyPOD> &out_proxies) const {
+  if (global_source_count_ <= 0 || combined_items_.empty()) {
+    return 0;
+  }
+  const std::size_t before = out_proxies.size();
+
+  if (theta_lw_ <= static_cast<Real>(0.0) || combined_nodes_.empty()) {
+    out_proxies.reserve(before + combined_items_.size());
+    for (const auto &rn : combined_items_) {
+      emit_remote_node_proxies(rn, out_proxies);
+    }
+    return static_cast<int>(out_proxies.size() - before);
+  }
+
+  std::int32_t stk[256];
+  int sp = 0;
+  stk[sp++] = 0;
+  while (sp > 0) {
+    const std::int32_t nidx = stk[--sp];
+    const auto &nd = combined_nodes_[static_cast<std::size_t>(nidx)];
+    const bool open_it = (nd.leaf_count > 1) &&
+                         should_open_multipole_bands(
+                             nd.eff_size, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii, nd.kdr2_lw,
+                             nd.kdr2_hm, nd.kdr2_h2ii, bleft, bright, dom_w_, per_, theta_lw_);
+    if (!open_it) {
+      emit_octree_node_proxies(nd, out_proxies);
+      continue;
+    }
+    if (nd.is_leaf) {
+      const int i_end = nd.leaf_begin + nd.leaf_count;
+      for (int i = nd.leaf_begin; i < i_end; ++i) {
+        emit_remote_node_proxies(
+            combined_items_[static_cast<std::size_t>(combined_perm_[static_cast<std::size_t>(i)])],
+            out_proxies);
       }
-      rn.eff_size = static_cast<Real>(0.0);
-      rn.kdr2_lw = lf.kdr2_lw;
-      rn.kdr2_hm = lf.kdr2_hm;
-      rn.kdr2_h2ii = lf.kdr2_h2ii;
-      rn.sort_id = lf.sort_id;
-      rn.src_rank = MyProcessorNumber;
-      rn.src_ord = lf.local_ord;
-      out_nodes.push_back(rn);
+      continue;
     }
-    return;
-  }
-  for (int c = 0; c < 8; ++c) {
-    if (nd.children[c] >= 0) {
-      collect_local_octree_for_box(nd.children[c], gleft, gright, theta, out_nodes);
+    for (int c = 7; c >= 0; --c) {
+      if (nd.children[c] >= 0 && sp < 256) {
+        stk[sp++] = nd.children[c];
+      }
     }
   }
+
+  return static_cast<int>(out_proxies.size() - before);
 }
 
 int DistributedSourceLET::collect_for_grid(grid *target_grid,
@@ -1152,76 +1531,7 @@ int DistributedSourceLET::collect_for_grid(grid *target_grid,
     gleft[d] = target_grid->GetGridLeftEdge(d);
     gright[d] = target_grid->GetGridRightEdge(d);
   }
-
-  std::vector<LETRemoteNode> merged;
-  merged.reserve(remote_essential_nodes_.size() + 64);
-  if (!local_nodes_.empty()) {
-    collect_local_octree_for_box(0, gleft, gright, theta_lw_, merged);
-  }
-  merged.insert(merged.end(), remote_essential_nodes_.begin(), remote_essential_nodes_.end());
-
-  // Canonical sort: by ascending PINT sort_id for point leaves (guaranteeing exact bitwise
-  // 1P == 2P == 4P summation order at theta_LW == 0.0!) and by (src_rank, src_ord) for multipoles.
-  if (merged.size() > 1) {
-    std::sort(merged.begin(), merged.end(), [](const LETRemoteNode &a, const LETRemoteNode &b) {
-      const bool ap = (a.sort_id >= 0);
-      const bool bp = (b.sort_id >= 0);
-      if (ap != bp) {
-        return ap;
-      }
-      if (ap && a.sort_id != b.sort_id) {
-        return a.sort_id < b.sort_id;
-      }
-      if (a.src_rank != b.src_rank) {
-        return a.src_rank < b.src_rank;
-      }
-      return a.src_ord < b.src_ord;
-    });
-  }
-
-  auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
-    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
-  };
-
-  const std::size_t before = out_proxies.size();
-  out_proxies.reserve(before + merged.size());
-  for (const auto &rn : merged) {
-    if (rn.sort_id >= 0 || (rn.kdr2_hm <= 0.0 && rn.kdr2_h2ii <= 0.0)) {
-      const Coord *c = (rn.kdr2_lw > 0.0) ? rn.com_lw : rn.com;
-      out_proxies.push_back(
-          LETSourceProxyPOD{c[0], c[1], c[2], rn.kdr2_lw, rn.kdr2_hm, rn.kdr2_h2ii});
-      continue;
-    }
-    // Multi-band super-source: emit per-band proxies at each band's own luminosity-weighted COM
-    // (coalescing bands whose COMs coincide) so the dipole term cancels in every band!
-    const bool has_lw = (rn.kdr2_lw > 0.0);
-    const bool has_hm = (rn.kdr2_hm > 0.0);
-    const bool has_h2ii = (rn.kdr2_h2ii > 0.0);
-    if (has_lw && (!has_hm || same_coord(rn.com_lw, rn.com_hm)) &&
-        (!has_h2ii || same_coord(rn.com_lw, rn.com_h2ii))) {
-      out_proxies.push_back(LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw,
-                                              rn.kdr2_hm, rn.kdr2_h2ii});
-    } else {
-      if (has_lw) {
-        out_proxies.push_back(
-            LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw, 0.0, 0.0});
-      }
-      if (has_hm && has_h2ii && same_coord(rn.com_hm, rn.com_h2ii)) {
-        out_proxies.push_back(LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0,
-                                                rn.kdr2_hm, rn.kdr2_h2ii});
-      } else {
-        if (has_hm) {
-          out_proxies.push_back(
-              LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0, rn.kdr2_hm, 0.0});
-        }
-        if (has_h2ii) {
-          out_proxies.push_back(LETSourceProxyPOD{rn.com_h2ii[0], rn.com_h2ii[1], rn.com_h2ii[2],
-                                                  0.0, 0.0, rn.kdr2_h2ii});
-        }
-      }
-    }
-  }
-  return static_cast<int>(out_proxies.size() - before);
+  return collect_for_box(gleft, gright, out_proxies);
 }
 
 }  // namespace enzo::rt
