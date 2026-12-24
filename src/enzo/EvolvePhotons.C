@@ -231,6 +231,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   auto &ss_mgr = enzo::rt::SuperSourceManager::instance();
   bool overlay_initialized = false;
   bool force_ss_rebuild_next_substep = false;
+  bool allow_breakout_retier = true;
   std::vector<enzo::rt::RawEmitterInput> local_raw_sources;
   std::vector<enzo::rt::CoalescedEmitter> local_emitters;
   std::vector<std::uint8_t> grid_replicated_mask;
@@ -630,6 +631,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       }
     }
     const double t_transport_substep = ReturnWallTime() - t_trans_start;
+    const double t_walk_compute = grid::GetLastRTWalkComputeSec();
     TIMER_STOP("RayTracing");
     END_PERF(4);
 
@@ -938,7 +940,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
       if (rt_overlay.RecordSubstepTimingsAndMaybeRetier(
               Grids, nGrids, MetaData, local_raw_sources, t_transport_substep, t_coupled_substep,
-              GridTime, LoopTime, local_emitters, retiered) == FAIL) {
+              GridTime, LoopTime, local_emitters, retiered, t_walk_compute,
+              allow_breakout_retier) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier.\n");
       }
       if (enzo::lb5diag::enabled()) {
@@ -946,6 +949,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
                                      ReturnWallTime() - diag_rt0);
       }
       if (retiered) {
+        allow_breakout_retier = false;
         lw_retained_this_call = false;
         force_ss_rebuild_next_substep = true;
       }

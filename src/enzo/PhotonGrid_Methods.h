@@ -181,6 +181,7 @@ void AddRTRaySegmentsLastStep(std::uint64_t segs) noexcept {
 }
 static int EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids,
                                int local_stack_limit = -1);
+static double GetLastRTWalkComputeSec() noexcept;
 
 int MoveFinishedPhotonsBack(void);
 

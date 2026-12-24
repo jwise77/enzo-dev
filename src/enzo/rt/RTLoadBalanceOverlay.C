@@ -1146,7 +1146,14 @@ int RTLoadBalanceOverlay::SetupForEvolvePhotons(
                     }
                   }
                   if (touches) {
-                    flux_edges.push_back({std::min(fu, fv), std::max(fu, fv), face_b});
+                    const double seg_u = pred_segs[static_cast<std::size_t>(fu)];
+                    const double seg_v = pred_segs[static_cast<std::size_t>(fv)];
+                    const double linear_cells =
+                        std::max(4.0, std::cbrt(static_cast<double>(gu.active_cells())));
+                    const double est_cross_b =
+                        0.25 * ((seg_u + seg_v) / linear_cells) * sizeof(GroupPhotonList);
+                    flux_edges.push_back(
+                        {std::min(fu, fv), std::max(fu, fv), std::max(face_b, est_cross_b)});
                   }
                 }
               }
@@ -2988,7 +2995,8 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
     [[maybe_unused]] const std::vector<RawEmitterInput> &local_raw_sources,
     [[maybe_unused]] double t_transport_sec, [[maybe_unused]] double t_coupled_sec,
     [[maybe_unused]] enzo::Coord grid_time, [[maybe_unused]] int loop_time,
-    [[maybe_unused]] std::vector<CoalescedEmitter> &io_local_emitters, bool &out_retiered) {
+    [[maybe_unused]] std::vector<CoalescedEmitter> &io_local_emitters, bool &out_retiered,
+    [[maybe_unused]] double t_transport_compute_sec, [[maybe_unused]] bool allow_retier) {
   out_retiered = false;
 #ifdef TRANSFER
   if (RadiativeTransferLoadBalance <= 0) {
@@ -3046,19 +3054,32 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
   }
 
   // Check mid-loop I-front breakout re-tiering guard when K_rem >= 3 substeps remain!
-  if (loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) && grid_time > PhotonTime) {
+  // Use pure local compute time (excluding MPI wait) when provided so cross-rank MPI wait
+  // barriers do not mask 4x-40x walk-time skew on cold-start multi-substep calls.
+  if (allow_retier && loop_time && NumberOfProcessors > 1 && dtPhoton > Real(0.0) &&
+      grid_time > PhotonTime) {
     const int k_rem = static_cast<int>(
         std::ceil(static_cast<double>(grid_time - PhotonTime) / static_cast<double>(dtPhoton)));
     if (k_rem >= 3) {
       std::vector<double> rank_tot(static_cast<std::size_t>(NumberOfProcessors), 0.0);
-      for (int r = 0; r < NumberOfProcessors; ++r) {
-        rank_tot[static_cast<std::size_t>(r)] =
-            all_samples[static_cast<std::size_t>(r)].t_transport_sec +
-            all_samples[static_cast<std::size_t>(r)].t_coupled_sec;
+      if (t_transport_compute_sec > 0.0) {
+        const double loc_comp = std::max(0.0, t_transport_compute_sec) + std::max(0.0, t_coupled_sec);
+#ifdef USE_MPI
+        MPI_Allgather(&loc_comp, 1, MPI_DOUBLE, rank_tot.data(), 1, MPI_DOUBLE, MPI_COMM_WORLD);
+#else
+        rank_tot[0] = loc_comp;
+#endif
+      } else {
+        for (int r = 0; r < NumberOfProcessors; ++r) {
+          rank_tot[static_cast<std::size_t>(r)] =
+              all_samples[static_cast<std::size_t>(r)].t_transport_sec +
+              all_samples[static_cast<std::size_t>(r)].t_coupled_sec;
+        }
       }
       if (ShouldTriggerBreakoutRetier(
               rank_tot.data(), NumberOfProcessors, k_rem,
               static_cast<double>(RadiativeTransferLoadBalanceHysteresis))) {
+        const bool was_active = active_;
         if (Teardown(Grids, nGrids) == FAIL) {
           return FAIL;
         }
@@ -3066,7 +3087,7 @@ int RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier(
                                   io_local_emitters) == FAIL) {
           return FAIL;
         }
-        out_retiered = true;
+        out_retiered = (was_active || active_);
       }
     }
   }

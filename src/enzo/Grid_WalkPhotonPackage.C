@@ -664,27 +664,59 @@ struct SubgridMarkerDeviceCache {
   }
 };
 
+double g_last_rt_walk_compute_sec = 0.0;
+
 #ifdef USE_MPI
 // Drains all active in-flight MPI packets across all ranks (`ConsensusStatus::kDone` when zero
 // active rays and zero unreceived packets remain anywhere in `MPI_COMM_WORLD`).
 // Non-rank-local / cross-rank paused rays wait for this global active-ray consensus before
 // advancing the global frontier so no parent `SuperSource` node ever flushes ahead of an in-flight
 // off-rank child ray!
-template <typename UnpackFn, typename HasActiveFn>
+template <typename UnpackFn, typename ActiveCountFn>
 bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
                                 const std::vector<RemotePhotonPacket> &outgoing_remote,
                                 std::int32_t &any_err, UnpackFn &&unpack_pkt,
-                                HasActiveFn &&has_active_rays) {
+                                ActiveCountFn &&active_count,
+                                std::size_t min_coalesce_batch = 0) {
+  auto coalesce_small_batch = [&]() {
+    if (min_coalesce_batch == 0 || any_err != 0) {
+      return;
+    }
+    std::size_t cnt = active_count();
+    if (cnt == 0 || cnt >= min_coalesce_batch) {
+      return;
+    }
+    const double t_start = enzo_omp::profile_wtime();
+    int idle_polls = 0;
+    while (cnt < min_coalesce_batch && idle_polls < 8) {
+      session.reap_sends();
+      const std::size_t got = session.poll_incoming(unpack_pkt);
+      cnt = active_count();
+      if (got > 0) {
+        idle_polls = 0;
+      } else {
+        ++idle_polls;
+        if (session.active_send_count() == 0 && (enzo_omp::profile_wtime() - t_start) > 2.5e-5) {
+          break;
+        }
+      }
+      if ((enzo_omp::profile_wtime() - t_start) > 5.0e-5) {
+        break;
+      }
+    }
+  };
+
   if (any_err == 0 && !outgoing_remote.empty()) {
     session.post_outgoing(outgoing_remote);
   }
   session.poll_incoming(unpack_pkt);
-  if (any_err == 0 && has_active_rays()) {
+  if (any_err == 0 && active_count() > 0) {
+    coalesce_small_batch();
     session.note_local_work();
     return false;
   }
   for (;;) {
-    const bool has_work = (any_err == 0) && has_active_rays();
+    const bool has_work = (any_err == 0) && (active_count() > 0);
     const auto cs = session.step_consensus(has_work, any_err != 0 ? 1 : 0, unpack_pkt);
     if (cs == enzo::mpi::ConsensusStatus::kDone) {
       return true;
@@ -693,7 +725,8 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
       any_err = 1;
       return true;
     }
-    if (any_err == 0 && has_active_rays()) {
+    if (any_err == 0 && active_count() > 0) {
+      coalesce_small_batch();
       return false;
     }
   }
@@ -702,7 +735,12 @@ bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
 
 }  // namespace
 
+double grid::GetLastRTWalkComputeSec() noexcept {
+  return g_last_rt_walk_compute_sec;
+}
+
 int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int local_stack_limit) {
+  g_last_rt_walk_compute_sec = 0.0;
   const int nGrids0 = nGrids[0];
   /* Step-invariant physical units and transport limits */
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
@@ -2054,7 +2092,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
         g_queue_a.clear();
         const bool active_drained = drain_async_rt_active_rays(
             *rt_gpu_session, outgoing_remote, any_err, unpack_gpu_async_pkt,
-            [&]() { return !g_queue_a.empty() || d_cur_has_vram_rays; });
+            [&]() -> std::size_t { return g_queue_a.size() + (d_cur_has_vram_rays ? 1024u : 0u); });
         if (!active_drained) {
           continue;
         }
@@ -2294,6 +2332,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                                            });
   };
 #endif
+  double cpu_walk_compute_sec = 0.0;
   for (;;) {
     std::size_t n_active = g_queue_a.size();
 
@@ -2304,9 +2343,13 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 #endif
 
     if (n_active > 0) {
+      const double t_walk0 = enzo_omp::profile_wtime();
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
-      const int nthr = (rt_max_t > 1) ? rt_max_t : 1;
+      const int nthr =
+          (rt_max_t > 1 && n_active >= 4u)
+              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
+              : 1;
 
       std::size_t next_cap =
           std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
@@ -2317,7 +2360,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       std::atomic<std::size_t> next_count(0);
 
 #ifdef _OPENMP
-#pragma omp parallel num_threads(nthr)
+#pragma omp parallel if (nthr > 1) num_threads(nthr)
 #endif
       {
         int tid = 0;
@@ -3096,6 +3139,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           }  // omp single (implicit barrier)
         }  // while (n_active > 0)
       }  // omp parallel
+      cpu_walk_compute_sec += std::max(0.0, enzo_omp::profile_wtime() - t_walk0);
     }  // if (n_active > 0)
 
     /* Collect off-rank outgoing photons and any locally paused rays */
@@ -3125,9 +3169,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 #ifdef USE_MPI
     if (use_async_rt_cpu) {
       g_queue_a.clear();
-      const bool active_drained =
-          drain_async_rt_active_rays(*rt_cpu_session, outgoing_remote, any_err,
-                                     unpack_cpu_async_pkt, [&]() { return !g_queue_a.empty(); });
+      const bool active_drained = drain_async_rt_active_rays(
+          *rt_cpu_session, outgoing_remote, any_err, unpack_cpu_async_pkt,
+          [&]() -> std::size_t { return g_queue_a.size(); }, /*min_coalesce_batch=*/0u);
       if (!active_drained) {
         continue;
       }
@@ -3198,7 +3242,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     if (global_merges > 0) {
 #ifdef USE_MPI
       if (use_async_rt_cpu) {
-        rt_cpu_session = std::make_unique<enzo::mpi::PhotonAsyncSession>();
+        rt_cpu_session->reset_for_reuse();
       }
 #endif
       continue;
@@ -3207,6 +3251,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     break;
   }  // end MPI hop + clustering loop
 
+  const double t_red0 = enzo_omp::profile_wtime();
   /* Single end-of-transport parallel lock-free reduction of per-thread sparse tile buffers */
   std::vector<int> all_touched_fids;
   std::vector<uint8_t> touched_seen(static_cast<std::size_t>(total_grids), 0);
@@ -3402,6 +3447,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     }
   }
 
+  cpu_walk_compute_sec += std::max(0.0, enzo_omp::profile_wtime() - t_red0);
   if (has_tier2_cpu) {
     if (rt_overlay.ReduceTier2ReplicasAfterTransport(
             Grids, nGrids, /*gpu_transport_used=*/false, nullptr, nullptr, nullptr,
@@ -3506,6 +3552,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           static_cast<int>(g->PhotonPackages.size() + g->FinishedPhotonPackages.size());
     }
   }
+
+  g_last_rt_walk_compute_sec = cpu_walk_compute_sec;
 
   if (any_err) {
     ENZO_FAIL("Bad photon type in EvolvePhotonsSoADDA.");

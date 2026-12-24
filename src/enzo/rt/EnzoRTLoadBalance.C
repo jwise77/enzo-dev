@@ -312,8 +312,9 @@ void ComputeATPHRLoadBalancePlan(const RTGridPlanInput *grids, int num_grids,
 
     enzo::lb::LoadBalanceConfig lb_cfg{};
     lb_cfg.cost_model = (cfg.cost_model == 0 || IsDeterministicRTLB()) ? 0 : 1;
-    // Stage 0 below applies the full Two-Tier ATPHR multi-substep hysteresis gate.
-    lb_cfg.imbalance_tolerance = 0.0;
+    // Allow 5% compute headroom in production (hysteresis > 0) so Pass-2 preserves spatial H II
+    // ray locality rather than scattering neighboring grids across ranks for tiny <1% gains.
+    lb_cfg.imbalance_tolerance = (cfg.hysteresis > 0.0) ? 0.05 : 0.0;
     lb_cfg.rank_memory_headroom = 1.10;
     lb_cfg.node_memory_headroom = 1.15;
 

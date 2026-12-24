@@ -121,6 +121,8 @@ class PhotonAsyncSession {
       : tag_(tag), comm_(comm), pkt_type_(contiguous_type<GroupPhotonList>()) {
     MPI_Comm_rank(comm_, &my_rank_);
     MPI_Comm_size(comm_, &nranks_);
+    peer_buckets_.resize(static_cast<std::size_t>(std::max(1, nranks_)));
+    active_peers_.reserve(static_cast<std::size_t>(std::max(1, nranks_)));
   }
 
   ~PhotonAsyncSession() noexcept { finalize_pending(); }
@@ -132,6 +134,11 @@ class PhotonAsyncSession {
   bool in_consensus() const noexcept { return phase_ != ConsensusPhase::kIdle; }
 
   void note_local_work() noexcept { work_since_ibarrier_ = true; }
+
+  void reset_for_reuse() noexcept {
+    finalize_pending();
+    work_since_ibarrier_ = false;
+  }
 
   void reap_sends() {
     if (active_sends_.empty()) {
@@ -149,11 +156,16 @@ class PhotonAsyncSession {
       ENZO_FAIL("PhotonAsyncSession::reap_sends: MPI_Testsome failed.\n");
     }
     if (outcount != MPI_UNDEFINED && outcount > 0) {
-      // Mark completed slots then compact (preserves slabs for active sends).
+      // Mark completed slots then compact (recycling send buffers to avoid heap/slab churn).
       for (int j = 0; j < outcount; ++j) {
         const std::size_t idx = static_cast<std::size_t>(done_indices_[j]);
         active_sends_[idx].req = MPI_REQUEST_NULL;
-        active_sends_[idx].slab.reset();
+        active_sends_[idx].buf.clear();
+        if (free_send_bufs_.size() < 256u) {
+          free_send_bufs_.push_back(std::move(active_sends_[idx].buf));
+        } else {
+          active_sends_[idx].buf.shrink_to_fit();
+        }
       }
       std::size_t w = 0;
       for (std::size_t i = 0; i < active_sends_.size(); ++i) {
@@ -173,28 +185,61 @@ class PhotonAsyncSession {
       reap_sends();
       return;
     }
-    const auto by_peer = bucket_remote_photons_by_peer(outgoing, my_rank_, nranks_);
-    for (const auto &kv : by_peer) {
-      const int dst = kv.first;
-      const auto &vec = kv.second;
-      std::size_t off = 0;
-      while (off < vec.size()) {
-        const std::size_t chunk =
-            (vec.size() - off > kMaxPacketsPerSend) ? kMaxPacketsPerSend : (vec.size() - off);
-        const std::size_t bytes = chunk * sizeof(GroupPhotonList);
-        SendRecvSlab slab = SendRecvSlab::alloc_host(bytes);
-        std::memcpy(slab.data(), vec.data() + off, bytes);
+    active_peers_.clear();
+    for (const RemotePhotonPacket &rp : outgoing) {
+      const int dst = static_cast<int>(rp.ToProcessor);
+      if (dst >= 0 && dst < nranks_ && dst != my_rank_) {
+        auto &bkt = peer_buckets_[static_cast<std::size_t>(dst)];
+        if (bkt.empty()) {
+          active_peers_.push_back(dst);
+        }
+        bkt.push_back(rp.pkt);
+      }
+    }
+    auto pop_send_buf = [&]() -> std::vector<GroupPhotonList> {
+      if (!free_send_bufs_.empty()) {
+        std::vector<GroupPhotonList> b = std::move(free_send_bufs_.back());
+        free_send_bufs_.pop_back();
+        b.clear();
+        return b;
+      }
+      return {};
+    };
+    for (int dst : active_peers_) {
+      auto &vec = peer_buckets_[static_cast<std::size_t>(dst)];
+      if (vec.size() <= kMaxPacketsPerSend) {
+        std::vector<GroupPhotonList> send_buf = pop_send_buf();
+        send_buf.swap(vec);
         MPI_Request req = MPI_REQUEST_NULL;
-        const int rc =
-            MPI_Issend(slab.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
+        const int rc = MPI_Issend(send_buf.data(), enzo::mpi_count(send_buf.size()), pkt_type_, dst,
+                                  tag_, comm_, &req);
         if (rc != MPI_SUCCESS) {
           ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Issend failed.\n");
         }
-        active_sends_.push_back({std::move(slab), req});
+        active_sends_.push_back({std::move(send_buf), req});
         work_since_ibarrier_ = true;
-        off += chunk;
+      } else {
+        std::size_t off = 0;
+        while (off < vec.size()) {
+          const std::size_t chunk =
+              (vec.size() - off > kMaxPacketsPerSend) ? kMaxPacketsPerSend : (vec.size() - off);
+          std::vector<GroupPhotonList> send_buf = pop_send_buf();
+          send_buf.assign(vec.begin() + static_cast<std::ptrdiff_t>(off),
+                          vec.begin() + static_cast<std::ptrdiff_t>(off + chunk));
+          MPI_Request req = MPI_REQUEST_NULL;
+          const int rc =
+              MPI_Issend(send_buf.data(), enzo::mpi_count(chunk), pkt_type_, dst, tag_, comm_, &req);
+          if (rc != MPI_SUCCESS) {
+            ENZO_FAIL("PhotonAsyncSession::post_outgoing: MPI_Issend failed.\n");
+          }
+          active_sends_.push_back({std::move(send_buf), req});
+          work_since_ibarrier_ = true;
+          off += chunk;
+        }
+        vec.clear();
       }
     }
+    active_peers_.clear();
     reap_sends();
   }
 
@@ -299,7 +344,10 @@ class PhotonAsyncSession {
       if (s.req != MPI_REQUEST_NULL) {
         MPI_Wait(&s.req, MPI_STATUS_IGNORE);
       }
-      s.slab.reset();
+      s.buf.clear();
+      if (free_send_bufs_.size() < 256u) {
+        free_send_bufs_.push_back(std::move(s.buf));
+      }
     }
     active_sends_.clear();
     if (barrier_req_ != MPI_REQUEST_NULL) {
@@ -319,7 +367,7 @@ class PhotonAsyncSession {
   };
 
   struct ActiveSend {
-    SendRecvSlab slab;
+    std::vector<GroupPhotonList> buf;
     MPI_Request req = MPI_REQUEST_NULL;
   };
 
@@ -330,6 +378,9 @@ class PhotonAsyncSession {
   int nranks_ = 1;
 
   std::vector<ActiveSend> active_sends_;
+  std::vector<std::vector<GroupPhotonList>> free_send_bufs_;
+  std::vector<std::vector<GroupPhotonList>> peer_buckets_;
+  std::vector<int> active_peers_;
   std::vector<MPI_Request> test_reqs_;
   std::vector<int> done_indices_;
   std::vector<GroupPhotonList> recv_tmp_;
