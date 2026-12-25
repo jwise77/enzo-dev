@@ -707,8 +707,7 @@ template <typename UnpackFn, typename ActiveCountFn>
 bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
                                 const std::vector<RemotePhotonPacket> &outgoing_remote,
                                 std::int32_t &any_err, UnpackFn &&unpack_pkt,
-                                ActiveCountFn &&active_count,
-                                std::size_t min_coalesce_batch = 0) {
+                                ActiveCountFn &&active_count, std::size_t min_coalesce_batch = 0) {
   auto coalesce_small_batch = [&]() {
     if (min_coalesce_batch == 0 || any_err != 0) {
       return;
@@ -1179,8 +1178,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
     prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
     prm.kphHI_bg = RateData.k24;
-    prm.kphHeI_bg = RateData.k25;
-    prm.kphHeII_bg = RateData.k26;
+    prm.kphHeI_bg = RateData.k26;
+    prm.kphHeII_bg = RateData.k25;
     prm.kdissH2I_bg = RateData.k31;
     prm.kphHM_bg = RateData.k27;
     prm.total_grids = static_cast<std::int32_t>(total_grids);
@@ -2400,10 +2399,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       const double t_walk0 = enzo_omp::profile_wtime();
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
-      const int nthr =
-          (rt_max_t > 1 && n_active >= 4u)
-              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
-              : 1;
+      const int nthr = (rt_max_t > 1 && n_active >= 4u)
+                           ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
+                           : 1;
 
       std::size_t next_cap =
           std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
@@ -2566,9 +2564,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       if (type == iHI)
                         phys_cache.flux_floor *= RateData.k24;
                       else if (type == iHeI)
-                        phys_cache.flux_floor *= RateData.k25;
-                      else if (type == iHeII)
                         phys_cache.flux_floor *= RateData.k26;
+                      else if (type == iHeII)
+                        phys_cache.flux_floor *= RateData.k25;
                     }
                   }
 
