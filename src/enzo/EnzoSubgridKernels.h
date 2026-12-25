@@ -28,6 +28,11 @@ ENZO_BEGIN_DECLARE_TARGET
 /* 1 / 1.2^3 dilution factor for uniform deposition in a 1.2 * R sphere. */
 inline constexpr double kFeedbackSphereDilution = 0.578704;
 inline constexpr double kFeedbackSphereRampNorm = 0.98;
+inline constexpr int kNumColourChannels = 7;
+
+/* Shared relative tolerance (16 * real_epsilon) for unborn PopII/PopIII mass-threshold
+   snap and skip_mass_removal parity across StarParticleAddFeedback and Star::ActivateNewStar. */
+inline constexpr Real kStarMassThresholdSnapTol = static_cast<Real>(16) * enzo::real_epsilon;
 
 /* Target metal field resolver: PopIII -> SNColour (fallback Metallicity);
    all other star types -> Metallicity (fallback SNColour). */

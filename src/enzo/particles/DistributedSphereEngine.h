@@ -43,7 +43,9 @@ struct TopGridData;
 namespace enzo::particles {
 
 inline constexpr int kMaxRadialBins = 16;
-inline constexpr int kNumColourChannels = 7;
+ENZO_BEGIN_DECLARE_TARGET
+inline constexpr int kNumColourChannels = enzo::subgrid::kNumColourChannels;
+ENZO_END_DECLARE_TARGET
 
 // =====================================================================
 // Protocol 1A: Batched K-Bin Radial Shell Histogram Gather

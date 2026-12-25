@@ -74,7 +74,17 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
   FLOAT DistanceToBoundary = huge_number;
   FLOAT *pos = SS->ReturnPosition();
   const Real average_density = SS->mass_in_accretion_sphere;  // mass stored as density
+  const bool periodic_axis[3] = {
+      IsDomainPeriodicAxis(0),
+      GridRank > 1 && IsDomainPeriodicAxis(1),
+      GridRank > 2 && IsDomainPeriodicAxis(2),
+  };
+  FLOAT DomainWidth[MAX_DIMENSION] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
   for (int dim = 0; dim < GridRank; dim++) {
+    DomainWidth[dim] = DomainRightEdge[dim] - DomainLeftEdge[dim];
+    if (periodic_axis[dim]) {
+      continue;
+    }
     DistanceToBoundary = enzo::min(DistanceToBoundary, enzo::min(DomainRightEdge[dim] - pos[dim],
                                                                  pos[dim] - DomainLeftEdge[dim]));
   }
@@ -85,7 +95,9 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
   if (radius <= FLOAT(0.0)) {
     radius = SS->AccretionRadius;
   }
-  radius = enzo::min(DistanceToBoundary, radius);
+  if (DistanceToBoundary != huge_number) {
+    radius = enzo::min(DistanceToBoundary, radius);
+  }
   if (radius <= FLOAT(0.0)) {
     return SUCCESS;
   }
@@ -99,14 +111,23 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
   const int offset[3] = {1, GridDimension[0], GridDimension[0] * GridDimension[1]};
 
   for (int k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    const FLOAT dz = CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2];
+    FLOAT dz = std::fabs(CellLeftEdge[2][k] + 0.5 * CellWidth[2][k] - pos[2]);
+    if (periodic_axis[2]) {
+      dz = enzo::min(dz, DomainWidth[2] - dz);
+    }
     const FLOAT dz2 = dz * dz;
     for (int j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      const FLOAT dy = CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1];
+      FLOAT dy = std::fabs(CellLeftEdge[1][j] + 0.5 * CellWidth[1][j] - pos[1]);
+      if (periodic_axis[1]) {
+        dy = enzo::min(dy, DomainWidth[1] - dy);
+      }
       const FLOAT dy2 = dy * dy;
       int index = GRIDINDEX_NOGHOST(GridStartIndex[0], j, k);
       for (int i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        const FLOAT dxi = CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0];
+        FLOAT dxi = std::fabs(CellLeftEdge[0][i] + 0.5 * CellWidth[0][i] - pos[0]);
+        if (periodic_axis[0]) {
+          dxi = enzo::min(dxi, DomainWidth[0] - dxi);
+        }
         const FLOAT radius2 = dxi * dxi + dy2 + dz2;
         if (radius2 < outerRadius2) {
           const Real r1 = static_cast<Real>(std::sqrt(radius2) / radius);

@@ -162,7 +162,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   MetalNum = enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, cstar->type);
   MetallicityField = (MetalNum >= 0) ? TRUE : FALSE;
 
-  const int ncolor = 7;
+  constexpr int ncolor = enzo::subgrid::kNumColourChannels;
   int MetalNumArray[ncolor] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
                                MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
@@ -172,21 +172,36 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   double sphere_energy_scale = enzo::subgrid::kFeedbackSphereDilution;
   if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
       cstar->FeedbackFlag == MBH_THERMAL) {
-    const auto vstats = enzo::subgrid::AccumulateSingleGridFeedbackSphereVolume(
-        GridRank, GridStartIndex, GridEndIndex, CellLeftEdge, CellWidth, DomainWidth, periodic_axis,
-        cstar->pos, radius, static_cast<Real>(1.2));
-    const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(radius), 3.0);
-    if (vstats.leaf_cells > 0 && vstats.leaf_volume_code > 0.0) {
-      sphere_mass_scale = v0_code / vstats.leaf_volume_code;
+    bool sphere_contained_in_grid = true;
+    const FLOAT outer_reach = FLOAT(1.2) * static_cast<FLOAT>(radius);
+    for (dim = 0; dim < GridRank; dim++) {
+      const bool full_domain_periodic = periodic_axis[dim] &&
+                                        (GridLeftEdge[dim] <= DomainLeftEdge[dim]) &&
+                                        (GridRightEdge[dim] >= DomainRightEdge[dim]) &&
+                                        (outer_reach <= FLOAT(0.5) * DomainWidth[dim]);
+      if (!full_domain_periodic && (cstar->pos[dim] - outer_reach < GridLeftEdge[dim] ||
+                                    cstar->pos[dim] + outer_reach > GridRightEdge[dim])) {
+        sphere_contained_in_grid = false;
+        break;
+      }
     }
-    if (vstats.leaf_cells > 0) {
+    if (sphere_contained_in_grid) {
+      const auto vstats = enzo::subgrid::AccumulateSingleGridFeedbackSphereVolume(
+          GridRank, GridStartIndex, GridEndIndex, CellLeftEdge, CellWidth, DomainWidth,
+          periodic_axis, cstar->pos, radius, static_cast<Real>(1.2));
+      const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(radius), 3.0);
+      if (vstats.leaf_cells > 0 && vstats.leaf_volume_code > 0.0) {
+        sphere_mass_scale = v0_code / vstats.leaf_volume_code;
+      }
+      if (vstats.leaf_cells > 0) {
 #ifdef USE_ONE_OVER_RSQUARED
-      if (cstar->FeedbackFlag == MBH_THERMAL && vstats.ramp_inv_r2_volume_code > 0.0) {
-        sphere_energy_scale = v0_code / vstats.ramp_inv_r2_volume_code;
-      } else
+        if (cstar->FeedbackFlag == MBH_THERMAL && vstats.ramp_inv_r2_volume_code > 0.0) {
+          sphere_energy_scale = v0_code / vstats.ramp_inv_r2_volume_code;
+        } else
 #endif
-          if (vstats.ramp_volume_code > 0.0) {
-        sphere_energy_scale = v0_code / vstats.ramp_volume_code;
+            if (vstats.ramp_volume_code > 0.0) {
+          sphere_energy_scale = v0_code / vstats.ramp_volume_code;
+        }
       }
     }
   }
@@ -286,7 +301,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
         enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, NormalStar));
     sprm.f_sn_colour = static_cast<std::int16_t>(SNColourNum);
     sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
-    for (int nc = 0; nc < 7; nc++)
+    for (int nc = 0; nc < ncolor; nc++)
       sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
 
     this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);

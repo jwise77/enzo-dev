@@ -533,6 +533,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     double cum_vol_code = 0.0;
     double cum_mass_msun = 0.0;
     double cum_cold_msun = 0.0;
+    double cum_col_msun[enzo::particles::kNumColourChannels] = {};
     int shell_base = 0;
     bool resolved = false;
   };
@@ -565,8 +566,9 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
                                      Galaxy1ColourNum, Galaxy2ColourNum) == FAIL) {
       ENZO_FAIL("Error in grid->IdentifyColourFields.");
     }
-    const int colour_fields[7] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
-                                  MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
+    const int colour_fields[enzo::subgrid::kNumColourChannels] = {
+        SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
+        MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
     Real *density = APGrid->BaryonField[DensNum];
     int cellindex_x =
@@ -626,7 +628,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         enzo::subgrid::ScaleMultiSpeciesAtCell(APGrid->BaryonField, cellindex, MultiSpecies, sp,
                                                scale);
       }
-      for (int cf = 0; cf < 7; cf++) {
+      for (int cf = 0; cf < enzo::subgrid::kNumColourChannels; cf++) {
         if (colour_fields[cf] >= 0) {
           APGrid->BaryonField[colour_fields[cf]][cellindex] =
               static_cast<Real>(APGrid->BaryonField[colour_fields[cf]][cellindex] * scale);
@@ -769,6 +771,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
         bool sphere_too_small = true;
         FLOAT chosen_radius = FLOAT(0.0);
         Real chosen_rho_after = Real(0.0);
+        double chosen_rem_frac = 1.0;
         bool hit_stop = false;
 
         for (int b = 0; b < enzo::particles::kMaxRadialBins; ++b) {
@@ -780,6 +783,9 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           cand.cum_vol_code += hist.vol_code[b];
           cand.cum_mass_msun += hist.mass_msun[b];
           cand.cum_cold_msun += hist.cold_mass_msun[b];
+          for (int c = 0; c < enzo::particles::kNumColourChannels; ++c) {
+            cand.cum_col_msun[c] += hist.colour_mass_msun[c][b];
+          }
           if (!(cand.cum_mass_msun > 0.0)) {
             hit_stop = true;
             break;
@@ -826,6 +832,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           chosen_rho_after =
               static_cast<Real>((SolarMass * rem_mass_msun) / vol_cgs / DensityUnits);
           chosen_radius = Radius;
+          chosen_rem_frac = std::clamp(rem_mass_msun / cand.cum_mass_msun, 0.0, 1.0);
           if (!sphere_too_small) {
             break;
           }
@@ -844,6 +851,17 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           src.ejecta_density = static_cast<double>(chosen_rho_after);
           src.ejecta_metal_density = 0.0;
           src.ejecta_thermal_energy = 0.0;
+          if (cand.cum_vol_code > 0.0) {
+            const double len_u = static_cast<double>(LengthUnits);
+            const double vol_cgs = cand.cum_vol_code * len_u * len_u * len_u;
+            const double mass_to_code_dens =
+                SolarMass / (vol_cgs * static_cast<double>(DensityUnits));
+            for (int nc = 0; nc < enzo::particles::kNumColourChannels; ++nc) {
+              src.formation_colour_dens[nc] =
+                  chosen_rem_frac * cand.cum_col_msun[nc] * mass_to_code_dens;
+            }
+            src.use_homogenized_formation_metals = 1;
+          }
           src.radius = static_cast<Real>(chosen_radius);
           src.source_id = SS->ReturnID();
           src.star_type = (SS->ParticleClass == POPIII) ? PopIII : NormalStar;
@@ -1315,8 +1333,14 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
   auto clamp_sphere_to_domain = [&](const FLOAT pos[3], FLOAT rad) -> FLOAT {
     FLOAT dist_to_boundary = huge_number;
     for (int dim = 0; dim < MAX_DIMENSION; dim++) {
+      if (IsDomainPeriodicAxis(dim)) {
+        continue;
+      }
       dist_to_boundary = enzo::min(dist_to_boundary, enzo::min(DomainRightEdge[dim] - pos[dim],
                                                                pos[dim] - DomainLeftEdge[dim]));
+    }
+    if (dist_to_boundary == huge_number) {
+      return rad;
     }
     if (dist_to_boundary > FLOAT(0.0)) {
       return enzo::min(rad, dist_to_boundary);
@@ -1349,13 +1373,16 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
     const Real dt = static_cast<Real>(sg->ReturnTimeStep());
     const Real Age = static_cast<Real>(Time - SS->BirthTime);
     const FLOAT *pos = SS->ReturnPosition();
+    const int orig_star_type = (SS->ParticleClass == POPIII) ? PopIII : NormalStar;
     const Real *vel = SS->ReturnVelocity();
     const FLOAT fb_radius =
         clamp_sphere_to_domain(pos, SS->ComputeFeedbackRadius(Time, dx, LengthUnits, TimeUnits));
 
     auto push_source = [&](enzo::particles::DistributedSourceMode mode, FLOAT rad, double ej_rho,
                            double ej_u, double ej_metal) {
-      const FLOAT r_clamped = clamp_sphere_to_domain(pos, rad);
+      const bool uses_volume_norm = (mode == enzo::particles::DistributedSourceMode::kSupernova ||
+                                     mode == enzo::particles::DistributedSourceMode::kMbhThermal);
+      const FLOAT r_clamped = uses_volume_norm ? rad : clamp_sphere_to_domain(pos, rad);
       if (!(r_clamped > FLOAT(0.0))) {
         return;
       }
@@ -1371,7 +1398,7 @@ int ActiveParticleType_SmartStar::SmartStarParticleFeedback(FLOAT dx,
       src.ejecta_thermal_energy = ej_u;
       src.radius = static_cast<Real>(r_clamped);
       src.source_id = SS->ReturnID();
-      src.star_type = NormalStar;
+      src.star_type = orig_star_type;
       src.mode = static_cast<std::int32_t>(mode);
       src.min_level = ThisLevel;
       src.max_level = ThisLevel;

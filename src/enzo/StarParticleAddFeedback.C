@@ -38,6 +38,7 @@
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
 #include "Star.h"
+#include "EnzoSubgridKernels.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankStarTable.h"
@@ -126,10 +127,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
       if (fb == MBH_THERMAL && MBHFeedback == 1 && MBHFeedbackThermalRadius < 0) {
         mbh_recal_slots.push_back(i);
       }
+      const Real thresh_fac = static_cast<Real>(1) - enzo::subgrid::kStarMassThresholdSnapTol;
       const int abs_t = enzo::abs(st.star.ReturnType());
-      if ((abs_t == PopII && fb == FORMATION && st.star.ReturnMass() >= StarClusterMinimumMass) ||
+      if ((abs_t == PopII && fb == FORMATION &&
+           st.star.ReturnMass() >= StarClusterMinimumMass * thresh_fac) ||
           (abs_t == PopIII && fb == FORMATION &&
-           st.star.ReturnMass() >= st.star.ReturnFinalMass())) {
+           st.star.ReturnMass() >= st.star.ReturnFinalMass() * thresh_fac)) {
         st.skip_mass_removal = true;
         st.sphere_contained = true;
       } else if (fb == FORMATION || fb == COLOR_FIELD) {
@@ -409,18 +412,30 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           st.use_homogenized_formation_metals = true;
         }
 
-        const bool pos_time = (Time > static_cast<FLOAT>(0.0));
-        const FLOAT t0 =
-            pos_time ? static_cast<FLOAT>(0.0) : (Time - static_cast<FLOAT>(dtForThisStar));
-        const FLOAT sched_t[2] = {t0, Time};
-        const Real span_code =
-            pos_time ? static_cast<Real>(Time) : static_cast<Real>(dtForThisStar);
-        const Real denom_t = span_code * TimeUnits;
+        // Match Star::Accrete(), which integrates against CurrentGrid->Time and
+        // GetUnits(CurrentGrid->Time). For a subgrid-hosted star whose formation
+        // sphere expanded onto coarse `level`, CurrentGrid->Time is still t (not t + dt_level).
+        grid *cg = st.star.ReturnCurrentGrid();
+        const FLOAT cg_time = (cg != nullptr) ? cg->ReturnTime() : Time;
+        const Real cg_dt = (cg != nullptr && cg->ReturnTimeStep() > static_cast<Real>(0))
+                               ? cg->ReturnTimeStep()
+                               : dtForThisStar;
+        Real cg_time_units = TimeUnits;
+        if (cg != nullptr && cg_time != Time) {
+          Real du = 1, lu = 1, tu = 1, vu = 1;
+          GetUnits(&du, &lu, &tu, &cg_time_units, &vu, cg_time);
+        }
+        const bool pos_time = (cg_time > static_cast<FLOAT>(0.0));
+        const FLOAT t0 = pos_time ? static_cast<FLOAT>(0.0) : (cg_time - static_cast<FLOAT>(cg_dt));
+        const FLOAT sched_t[2] = {t0, cg_time};
+        const Real span_code = pos_time ? static_cast<Real>(cg_time) : static_cast<Real>(cg_dt);
+        const Real denom_t = span_code * cg_time_units;
         if (denom_t > static_cast<Real>(0)) {
           const Real rate0 = accreted_mass[si] / denom_t;
           const Real sched_r[2] = {rate0, static_cast<Real>(0.0)};
           st.star.SetAccretionSchedule(1, sched_t, sched_r);
         } else {
+          st.star.ResetAccretionPointers();
           st.star.SetAccretionMass(accreted_mass[si]);
         }
       }
@@ -524,13 +539,11 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
             const double ej_mass = st.ejecta_dens * static_cast<double>(DensityUnits) * v0_code *
                                    std::pow(static_cast<double>(LengthUnits), 3.0) / SolarMass;
             if (old_mass <= 0.0) {
-              prx.ejecta_density = 0.0;
-              prx.ejecta_metal_density = 0.0;
+              push_proxy = false;
             } else if (ej_mass > old_mass) {
               const double mass_clamp = old_mass / ej_mass;
               prx.ejecta_density *= mass_clamp;
               prx.ejecta_metal_density *= mass_clamp;
-              prx.ejecta_thermal_energy /= mass_clamp;
               st.star.AddMass(-static_cast<Real>(old_mass));
             } else {
               st.star.AddMass(-static_cast<Real>(ej_mass));

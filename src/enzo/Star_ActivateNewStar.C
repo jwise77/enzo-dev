@@ -23,11 +23,12 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "EnzoSubgridKernels.h"
 
 void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
   int StarType;
   if (this->IsUnborn()) {  // unborn
-    const Real snap_tol = static_cast<Real>(16) * enzo::real_epsilon;
+    const Real snap_tol = enzo::subgrid::kStarMassThresholdSnapTol;
     StarType = enzo::abs(type);
     switch (StarType) {
       case SimpleSource:

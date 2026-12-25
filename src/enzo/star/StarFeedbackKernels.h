@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "EnzoSubgridKernels.h"
 #include "EnzoTypes.h"
 
 namespace enzo::particles {
@@ -137,7 +138,7 @@ struct FeedbackSphereParams {
   double ejecta_thermal_energy = 0.0;
   double mass_volume_scale = 0.578704;
   double energy_volume_scale = 0.578704;
-  double formation_colour_dens[7] = {};
+  double formation_colour_dens[enzo::subgrid::kNumColourChannels] = {};
   enzo::Real max_ge = enzo::Real(1.0e20);
   enzo::Real fh = enzo::Real(0.76);
   enzo::Real d_to_h = enzo::Real(3.4e-5);
@@ -161,7 +162,7 @@ struct FeedbackSphereParams {
   std::int16_t f_hm = -1, f_h2i = -1, f_h2ii = -1;
   std::int16_t f_di = -1, f_dii = -1, f_hdi = -1;
   std::int16_t f_metal = -1, f_sn_colour = -1, f_mbh_col = -1, f_color_forbid = -1;
-  std::int16_t color_fields[7] = {-1, -1, -1, -1, -1, -1, -1};
+  std::int16_t color_fields[enzo::subgrid::kNumColourChannels] = {-1, -1, -1, -1, -1, -1, -1};
 };
 
 // 1. Filter candidate star-forming cells on device (or host).

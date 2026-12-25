@@ -788,7 +788,7 @@ inline std::int32_t sf_apply_feedback_sphere_cell(
           new_rho * prm.fh * prm.d_to_h * ion_frac;
       bslab[static_cast<std::int64_t>(prm.f_hdi) * fs + idx] = enzo::Real(1.0e-20) * new_rho;
     }
-    for (std::int32_t nc = 0; nc < 7; nc++) {
+    for (std::int32_t nc = 0; nc < enzo::subgrid::kNumColourChannels; nc++) {
       const std::int16_t cf = cfields[nc];
       if (cf >= 0 && cf != prm.f_dens) {
         if (prm.use_homogenized_formation_metals != 0) {
@@ -1060,8 +1060,8 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
   // (zero dynamically-indexed local arrays on NVPTX!)
   std::int16_t *d_cfields = nullptr;
   double *d_fcoldens = nullptr;
-  const std::size_t cf_bytes = 7 * sizeof(std::int16_t);
-  const std::size_t fcd_bytes = 7 * sizeof(double);
+  const std::size_t cf_bytes = enzo::subgrid::kNumColourChannels * sizeof(std::int16_t);
+  const std::size_t fcd_bytes = enzo::subgrid::kNumColourChannels * sizeof(double);
   if (on_device) {
     d_cfields = static_cast<std::int16_t *>(enzo::device_pool::alloc_device_slab(cf_bytes));
     d_fcoldens = static_cast<double *>(enzo::device_pool::alloc_device_slab(fcd_bytes));

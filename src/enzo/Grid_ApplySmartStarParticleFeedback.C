@@ -236,7 +236,6 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
         const double RemnantMass = 0.25 * StellarMass;
         const double EjectaMass = StellarMass - RemnantMass;
         MetalMass = enzo::min(MetalMass, EjectaMass);
-        SS->ParticleClass = BH;
         SS->Mass = static_cast<Real>(RemnantMass * SolarMass / MassConversion);
         SS->oldmass = SS->Mass;
         SS->StellarAge = SS->RadiationLifetime;
@@ -248,6 +247,7 @@ int grid::ApplySmartStarParticleFeedback(ActiveParticleType **ThisParticle) {
             static_cast<Real>(SNEnergy / (EjectaMass * SolarMass) / VelocityUnits / VelocityUnits);
         this->ApplySphericalFeedbackToGrid(ThisParticle, EjectaDensity, EjectaThermalEnergy,
                                            EjectaMetalDensity, Radius);
+        SS->ParticleClass = BH;
       } else {
         /* Direct collapse to BH */
         SS->ParticleClass = BH;

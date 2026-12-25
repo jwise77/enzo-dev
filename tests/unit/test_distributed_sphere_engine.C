@@ -1806,6 +1806,817 @@ void test_formation_inhomogeneous_mass_and_dual_metal_conservation() {
   store.shutdown();
 }
 
+// ---------------------------------------------------------------------
+// Test 10: Code-Review Critique Regressions (C2, C4, I2, I3, I4, I5)
+// ---------------------------------------------------------------------
+void test_critique_sn_metaldep_regressions() {
+  // 10A. C2 (subgrid-hosted unborn -PopIII with CurrentGrid->Time == 0 < meta.Time)
+  //      & I2 (unborn -PopII within 1 - 16 * real_epsilon of StarClusterMinimumMass).
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/true, /*with_mhd_and_metal=*/true, /*with_dual_metal_and_mbh=*/true);
+
+    GlobalDensityUnits = 1.0e-22;
+    GlobalLengthUnits = 1.54283879e20;  // 50 pc
+    GlobalTimeUnits = 3.15576e12;       // 0.1 Myr
+    GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+    h.meta.FirstTimestepAfterRestart = FALSE;
+    for (int d = 0; d < 3; ++d) {
+      TopGridDx[d] = Coord(1.0 / 16.0);
+    }
+
+    // Subgrid has Step-1 lag: CurrentGrid->Time == 0.0 while root level Time == 0.5!
+    h.sub_entry->GridData->SetTime(Coord(0.0));
+    h.sub_entry->GridData->SetTimeStep(Real(0.005));
+
+    for (int l = 0; l <= 1; ++l) {
+      for (LevelHierarchyEntry *le = h.levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+        grid *gd = le->GridData;
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                             gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+        Real *ge_f = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+        Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+        Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+        Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+        Real *bx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield1));
+        Real *by = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield2));
+        Real *bz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Bfield3));
+        Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int k = 0; k < dims[2]; ++k) {
+          const double zc = static_cast<double>(gd->GetGridLeftEdge(2) +
+                                                (static_cast<Coord>(k - gs[2]) + Coord(0.5)) *
+                                                    gd->GetCellWidth(2, 0));
+          for (int j = 0; j < dims[1]; ++j) {
+            const double yc = static_cast<double>(gd->GetGridLeftEdge(1) +
+                                                  (static_cast<Coord>(j - gs[1]) + Coord(0.5)) *
+                                                      gd->GetCellWidth(1, 0));
+            for (int i = 0; i < dims[0]; ++i) {
+              const double xc = static_cast<double>(gd->GetGridLeftEdge(0) +
+                                                    (static_cast<Coord>(i - gs[0]) + Coord(0.5)) *
+                                                        gd->GetCellWidth(0, 0));
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(dims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+              const double d1_sq = (xc - 0.359375) * (xc - 0.359375) +
+                                   (yc - 0.265625) * (yc - 0.265625) +
+                                   (zc - 0.359375) * (zc - 0.359375);
+              const Real d_val = static_cast<Real>(1.5 + 3.0 * std::exp(-d1_sq / 0.008));
+              const Real ge_val = Real(1.0e-5);
+              rho[idx] = d_val;
+              ge_f[idx] = ge_val;
+              const Real ke =
+                  Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
+              const Real me =
+                  Real(0.5) * (bx[idx] * bx[idx] + by[idx] * by[idx] + bz[idx] * bz[idx]) / d_val;
+              te[idx] = ge_val + ke + me;
+              z2[idx] = static_cast<Real>(0.01 + 0.02 * xc) * d_val;
+              z3[idx] = static_cast<Real>(0.005 + 0.025 * std::exp(-d1_sq / 0.01)) * d_val;
+            }
+          }
+        }
+      }
+    }
+
+    const double mass_u_msun =
+        GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0) / enzo::phys::SolarMass;
+    const double vcell0 = std::pow(1.0 / 16.0, 3.0);
+    const double vcell1 = std::pow(1.0 / 32.0, 3.0);
+
+    auto sum_leaf_gas = [&](double &gas_m, double &gas_z2, double &gas_z3, double &g3_m) {
+      double loc[4] = {0.0, 0.0, 0.0, 0.0};
+      for (int l = 0; l <= 1; ++l) {
+        for (LevelHierarchyEntry *le = h.levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+          grid *gd = le->GridData;
+          if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          const bool has_child = (le->GridHierarchyEntry != nullptr &&
+                                  le->GridHierarchyEntry->NextGridNextLevel != nullptr);
+          if (has_child) {
+            gd->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
+            for (HierarchyEntry *sg = le->GridHierarchyEntry->NextGridNextLevel; sg != nullptr;
+                 sg = sg->NextGridThisLevel) {
+              gd->ZeroSolutionUnderSubgrid(sg->GridData, ZERO_UNDER_SUBGRID_FIELD);
+            }
+          }
+          gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          const int nbf = gd->ReturnNumberOfBaryonFields();
+          const Real *f_under = has_child ? gd->AccessBaryonField(nbf) : nullptr;
+          const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                               gd->GetGridDimension(2)};
+          const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                             gd->GetGridStartIndex(2)};
+          const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                               gd->GetGridEndIndex(2)};
+          const double vcell = static_cast<double>(gd->GetCellWidth(0, 0)) *
+                               static_cast<double>(gd->GetCellWidth(1, 0)) *
+                               static_cast<double>(gd->GetCellWidth(2, 0));
+          const double mconv = vcell * mass_u_msun;
+          const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+          const Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+          const Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+          const bool is_g3 = (gd == h.root_entries[3]->GridData);
+          for (int k = gs[2]; k <= ge_i[2]; ++k) {
+            for (int j = gs[1]; j <= ge_i[1]; ++j) {
+              for (int i = gs[0]; i <= ge_i[0]; ++i) {
+                const std::size_t idx =
+                    static_cast<std::size_t>(i) +
+                    static_cast<std::size_t>(dims[0]) *
+                        (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+                if (f_under != nullptr && f_under[idx] != Real(0)) {
+                  continue;
+                }
+                const double dm = static_cast<double>(rho[idx]) * mconv;
+                loc[0] += dm;
+                loc[1] += static_cast<double>(z2[idx]) * mconv;
+                loc[2] += static_cast<double>(z3[idx]) * mconv;
+                if (is_g3) {
+                  loc[3] += dm;
+                }
+              }
+            }
+          }
+          if (has_child) {
+            gd->FreeBaryonFieldSlot(nbf);
+          }
+        }
+      }
+      double glb[4] = {loc[0], loc[1], loc[2], loc[3]};
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(loc, glb, 4, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      gas_m = glb[0];
+      gas_z2 = glb[1];
+      gas_z3 = glb[2];
+      g3_m = glb[3];
+    };
+
+    StarParticleCreation = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+    StarParticleFeedback = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+    PopIIIInitialMassFunction = FALSE;
+    PopIIIStarMass = Real(250.0);
+    StarClusterMinDynamicalTime = Real(3.8e6);
+    StarClusterFormEfficiency = Real(0.25);
+    StarClusterMinimumMass = Real(300.0);
+    StarClusterCombineRadius = Real(-1.0);
+    NumberOfParticleAttributes = 3;
+    RadiativeTransfer = FALSE;
+
+    const double m_init_p3 = 5.0;
+    const double z_init_p3 = 0.01;
+    const Real m_init_p2_r =
+        StarClusterMinimumMass * (static_cast<Real>(1) - static_cast<Real>(8) * enzo::real_epsilon);
+    const double m_init_p2 = static_cast<double>(m_init_p2_r);
+    const double z_init_p2 = 0.02;
+
+    grid *sgd = h.sub_entry->GridData;
+    grid *g3 = h.root_entries[3]->GridData;
+    if (sgd->ReturnProcessorNumber() == MyProcessorNumber) {
+      sgd->AllocateNewParticles(1);
+      sgd->SetNumberOfParticles(1);
+      // Near subgrid +x face (0.375) so formation sphere expands onto coarse level 0
+      sgd->GetParticlePositionHost(0)[0] = Coord(0.359375);
+      sgd->GetParticlePositionHost(1)[0] = Coord(0.265625);
+      sgd->GetParticlePositionHost(2)[0] = Coord(0.359375);
+      sgd->GetParticleVelocityHost(0)[0] = Real(0.0);
+      sgd->GetParticleVelocityHost(1)[0] = Real(0.0);
+      sgd->GetParticleVelocityHost(2)[0] = Real(0.0);
+      sgd->GetParticleMassHost()[0] = static_cast<Real>(m_init_p3 / (mass_u_msun * vcell1));
+      sgd->GetParticleNumberHost()[0] = PINT(7101);
+      sgd->GetParticleTypeHost()[0] = -PARTICLE_TYPE_SINGLE_STAR;
+      sgd->GetParticleAttributeHost(0)[0] = Real(0.0);
+      sgd->GetParticleAttributeHost(1)[0] = Real(10.0);
+      sgd->GetParticleAttributeHost(2)[0] = static_cast<Real>(z_init_p3);
+      sgd->MarkNewStarScanDirty();
+    }
+    if (g3->ReturnProcessorNumber() == MyProcessorNumber) {
+      g3->AllocateNewParticles(1);
+      g3->SetNumberOfParticles(1);
+      g3->GetParticlePositionHost(0)[0] = Coord(0.78125);
+      g3->GetParticlePositionHost(1)[0] = Coord(0.78125);
+      g3->GetParticlePositionHost(2)[0] = Coord(0.53125);
+      g3->GetParticleVelocityHost(0)[0] = Real(0.0);
+      g3->GetParticleVelocityHost(1)[0] = Real(0.0);
+      g3->GetParticleVelocityHost(2)[0] = Real(0.0);
+      g3->GetParticleMassHost()[0] = static_cast<Real>(m_init_p2 / (mass_u_msun * vcell0));
+      g3->GetParticleNumberHost()[0] = PINT(7102);
+      g3->GetParticleTypeHost()[0] = -PARTICLE_TYPE_CLUSTER;
+      g3->GetParticleAttributeHost(0)[0] = Real(0.10);
+      g3->GetParticleAttributeHost(1)[0] = Real(20.0);
+      g3->GetParticleAttributeHost(2)[0] = static_cast<Real>(z_init_p2);
+      g3->MarkNewStarScanDirty();
+    }
+    NumberOfStarParticles = 2;
+    NumberOfOtherParticles = 0;
+    NextParticleID = 7103;
+    h.meta.NumberOfParticles = 2;
+
+    auto &store = enzo::particles::RankParticleStore::instance();
+    auto &star_table = enzo::particles::RankStarTable::instance();
+    store.shutdown();
+    star_table.clear();
+    store.initialize(3, NumberOfParticleAttributes);
+    store.ingest_hierarchy(h.levels, 0);
+
+    double gas_m0 = 0.0, gas_z2_0 = 0.0, gas_z3_0 = 0.0, g3_m0 = 0.0;
+    sum_leaf_gas(gas_m0, gas_z2_0, gas_z3_0, g3_m0);
+
+    HierarchyEntry *grid_arr[4] = {h.root_entries[0], h.root_entries[1], h.root_entries[2],
+                                   h.root_entries[3]};
+    int prev_star_cnt[4] = {0, 0, 0, 0};
+    check(StarParticleInitialize(grid_arr, &h.meta, 4, h.levels, 0, prev_star_cnt) == SUCCESS,
+          "Test10A: StarParticleInitialize succeeded");
+
+    // Capture exact post-ingest star masses for conservation accounting.
+    double loc_star_m0 = 0.0, loc_star_mz0 = 0.0;
+    for (int i = 0; i < star_table.num_local_stars(); ++i) {
+      Star s;
+      star_table.record_to_star(i, s);
+      loc_star_m0 += static_cast<double>(s.ReturnMass());
+      loc_star_mz0 +=
+          static_cast<double>(s.ReturnMass()) * static_cast<double>(s.ReturnMetallicity());
+    }
+    double star_m0 = loc_star_m0, star_mz0 = loc_star_mz0;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_star_m0, &star_m0, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(&loc_star_mz0, &star_mz0, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+
+    std::vector<std::uint8_t> added_fb;
+    check(StarParticleAddFeedback(&h.meta, h.levels, 0, added_fb) == SUCCESS,
+          "Test10A: StarParticleAddFeedback succeeded");
+    check(StarParticleAccretion(&h.meta, h.levels, 0) == SUCCESS,
+          "Test10A: StarParticleAccretion succeeded");
+
+    double loc_star_m1 = 0.0, loc_star_mz1 = 0.0;
+    int loc_activated = 0;
+    for (int i = 0; i < star_table.num_local_stars(); ++i) {
+      Star s;
+      star_table.record_to_star(i, s);
+      if (i < static_cast<int>(added_fb.size()) && added_fb[static_cast<std::size_t>(i)] != 0U) {
+        s.ActivateNewStar(h.meta.Time, Real(0.01));
+      }
+      if (s.ReturnType() == PopIII || s.ReturnType() == PopII) {
+        ++loc_activated;
+      }
+      if (s.ReturnID() == PINT(7101)) {
+        check(std::abs(static_cast<double>(s.ReturnMass()) - static_cast<double>(PopIIIStarMass)) /
+                      static_cast<double>(PopIIIStarMass) <
+                  kTol,
+              "Test10A (C2): Subgrid-hosted -PopIII at CurrentGrid->Time==0 activated at exact "
+              "FinalMass");
+      }
+      if (s.ReturnID() == PINT(7102)) {
+        check(std::abs(static_cast<double>(s.ReturnMass()) -
+                       static_cast<double>(StarClusterMinimumMass)) /
+                      static_cast<double>(StarClusterMinimumMass) <
+                  kTol,
+              "Test10A (I2): Unborn -PopII within 16*real_epsilon snapped cleanly to "
+              "StarClusterMinimumMass");
+      }
+      loc_star_m1 += static_cast<double>(s.ReturnMass());
+      loc_star_mz1 +=
+          static_cast<double>(s.ReturnMass()) * static_cast<double>(s.ReturnMetallicity());
+    }
+    double star_m1 = loc_star_m1, star_mz1 = loc_star_mz1;
+    int total_activated = loc_activated;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_star_m1, &star_m1, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(&loc_star_mz1, &star_mz1, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(&loc_activated, &total_activated, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+
+    double gas_m1 = 0.0, gas_z2_1 = 0.0, gas_z3_1 = 0.0, g3_m1 = 0.0;
+    sum_leaf_gas(gas_m1, gas_z2_1, gas_z3_1, g3_m1);
+
+    check(total_activated == 2,
+          "Test10A (C2/I2): Both subgrid-lagged -PopIII and threshold-snapped -PopII activated");
+    check(std::abs(g3_m1 - g3_m0) / g3_m0 < kTol,
+          "Test10A (I2): skip_mass_removal prevented unintended shell drain for -PopII within "
+          "16*real_epsilon");
+    check(std::abs((gas_m1 + star_m1) - (gas_m0 + star_m0)) / (gas_m0 + star_m0) < kTol,
+          "Test10A (C2): Exact total baryon conservation for subgrid-hosted star");
+    check(std::abs((gas_z2_1 + gas_z3_1 + star_mz1) - (gas_z2_0 + gas_z3_0 + star_mz0)) /
+                  (gas_z2_0 + gas_z3_0 + star_mz0) <
+              kTol,
+          "Test10A (C2): Exact dual-metal conservation for subgrid-hosted star");
+
+    star_table.clear();
+    store.shutdown();
+  }
+
+  // 10B. C4 (CONT_SUPERNOVA mass clamp keeps specific thermal energy proportional to old_mass,
+  //      and old_mass == 0 injects zero mass/energy).
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/true, /*with_dual_metal_and_mbh=*/true);
+
+    GlobalDensityUnits = 1.0e-22;
+    GlobalLengthUnits = 1.54283879e20;  // 50 pc
+    GlobalTimeUnits = 3.15576e13;       // 1 Myr
+    GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+    const double vel_u = GlobalLengthUnits / GlobalTimeUnits;
+    h.meta.Time = Coord(6.1);  // 6 Myr age after BirthTime = 0.1 (inside [4, 20] Myr window)
+    h.meta.FirstTimestepAfterRestart = TRUE;
+    LastSupernovaTime = Coord(5.1);
+    for (int g = 0; g < 4; ++g) {
+      h.root_entries[g]->GridData->SetTime(Coord(6.1));
+      // Large dt = 160 Myr so Delta_SF = 0.25 * Mass * 160 / 16 = 2.5 * Mass > old_mass!
+      h.root_entries[g]->GridData->SetTimeStep(Real(160.0));
+    }
+    for (int d = 0; d < 3; ++d) {
+      TopGridDx[d] = Coord(1.0 / 16.0);
+    }
+
+    StarParticleCreation = (1 << STAR_CLUSTER);
+    StarParticleFeedback = (1 << STAR_CLUSTER);
+    StarClusterUnresolvedModel = FALSE;
+    StarClusterSNRadius = Real(10.0);  // 10 pc => radius = 0.20 > 2*dx
+    StarMassEjectionFraction = Real(0.25);
+    StarMetalYield = Real(0.05);
+    StarClusterSNEnergy = 1.0e46;  // moderate specific energy well below MAX_TEMPERATURE
+    StarClusterCombineRadius = Real(-1.0);
+    NumberOfParticleAttributes = 3;
+    RadiativeTransfer = FALSE;
+
+    const double mass_u_msun =
+        GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0) / enzo::phys::SolarMass;
+    const double vcell0 = std::pow(1.0 / 16.0, 3.0);
+    const double init_star_msun = 40.0;
+
+    grid *g0 = h.root_entries[0]->GridData;
+    if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+      g0->AllocateNewParticles(1);
+      g0->SetNumberOfParticles(1);
+      g0->GetParticlePositionHost(0)[0] = Coord(0.25);
+      g0->GetParticlePositionHost(1)[0] = Coord(0.25);
+      g0->GetParticlePositionHost(2)[0] = Coord(0.50);
+      g0->GetParticleVelocityHost(0)[0] = Real(0.0);
+      g0->GetParticleVelocityHost(1)[0] = Real(0.0);
+      g0->GetParticleVelocityHost(2)[0] = Real(0.0);
+      g0->GetParticleMassHost()[0] = static_cast<Real>(init_star_msun / (mass_u_msun * vcell0));
+      g0->GetParticleNumberHost()[0] = PINT(7201);
+      g0->GetParticleTypeHost()[0] = PARTICLE_TYPE_CLUSTER;
+      g0->GetParticleAttributeHost(0)[0] = Real(0.10);  // CreationTime > 0 (live star)
+      g0->GetParticleAttributeHost(1)[0] = Real(20.0);  // LifeTime = 20 Myr
+      g0->GetParticleAttributeHost(2)[0] = Real(0.01);
+      g0->MarkNewStarScanDirty();
+    }
+    NumberOfStarParticles = 1;
+    NumberOfOtherParticles = 0;
+    NextParticleID = 7202;
+    h.meta.NumberOfParticles = 1;
+
+    auto &store = enzo::particles::RankParticleStore::instance();
+    auto &star_table = enzo::particles::RankStarTable::instance();
+    store.shutdown();
+    star_table.clear();
+    store.initialize(3, NumberOfParticleAttributes);
+    store.ingest_hierarchy(h.levels, 0);
+
+    auto sum_gas_mass_and_eth = [&](double &gas_m_msun, double &eth_erg) {
+      double loc[2] = {0.0, 0.0};
+      const double e_conv = GlobalMassUnits * vel_u * vel_u;
+      for (int g = 0; g < 4; ++g) {
+        grid *gd = h.root_entries[g]->GridData;
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                             gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                             gd->GetGridEndIndex(2)};
+        const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        const Real *ge_f = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+        for (int k = gs[2]; k <= ge_i[2]; ++k) {
+          for (int j = gs[1]; j <= ge_i[1]; ++j) {
+            for (int i = gs[0]; i <= ge_i[0]; ++i) {
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(dims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+              loc[0] += static_cast<double>(rho[idx]) * vcell0 * mass_u_msun;
+              loc[1] +=
+                  static_cast<double>(rho[idx]) * static_cast<double>(ge_f[idx]) * vcell0 * e_conv;
+            }
+          }
+        }
+      }
+      double glb[2] = {loc[0], loc[1]};
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(loc, glb, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      gas_m_msun = glb[0];
+      eth_erg = glb[1];
+    };
+
+    HierarchyEntry *grid_arr[4] = {h.root_entries[0], h.root_entries[1], h.root_entries[2],
+                                   h.root_entries[3]};
+    int prev_star_cnt[4] = {0, 0, 0, 0};
+    check(StarParticleInitialize(grid_arr, &h.meta, 4, h.levels, 0, prev_star_cnt) == SUCCESS,
+          "Test10B: StarParticleInitialize succeeded");
+
+    double gm0 = 0.0, eth0 = 0.0;
+    sum_gas_mass_and_eth(gm0, eth0);
+
+    std::vector<std::uint8_t> added_fb;
+    check(StarParticleAddFeedback(&h.meta, h.levels, 0, added_fb) == SUCCESS,
+          "Test10B: StarParticleAddFeedback (clamped CONT_SUPERNOVA) succeeded");
+
+    double gm1 = 0.0, eth1 = 0.0;
+    sum_gas_mass_and_eth(gm1, eth1);
+
+    const double exp_dm = init_star_msun;
+    const double exp_deth = init_star_msun * static_cast<double>(StarClusterSNEnergy);
+    check(std::abs((gm1 - gm0) - exp_dm) / exp_dm < kTol,
+          "Test10B (C4): Clamped CONT_SUPERNOVA deposited exact old_mass (not unclamped ej_mass)");
+    check(std::abs((eth1 - eth0) - exp_deth) / exp_deth < kTol,
+          "Test10B (C4): Clamped CONT_SUPERNOVA deposited exact old_mass * StarClusterSNEnergy "
+          "(no 1/mass_clamp amplification)");
+
+    // Second call with old_mass == 0 must inject zero mass and zero thermal energy.
+    check(StarParticleAddFeedback(&h.meta, h.levels, 0, added_fb) == SUCCESS,
+          "Test10B: Second StarParticleAddFeedback at old_mass==0 succeeded");
+    double gm2 = 0.0, eth2 = 0.0;
+    sum_gas_mass_and_eth(gm2, eth2);
+    check(std::abs(gm2 - gm1) < 1.0e-9 * gm1 && std::abs(eth2 - eth1) < 1.0e-9 * eth1,
+          "Test10B (C4): CONT_SUPERNOVA with old_mass <= 0 pushes no proxy");
+
+    star_table.clear();
+    store.shutdown();
+  }
+
+  // 10C. I3 (Multi-level sphere with dx_1 < radius < dx_0 crossing onto uncovered coarse level 0).
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/true, /*with_mhd_and_metal=*/true, /*with_dual_metal_and_mbh=*/true);
+
+    // Subgrid occupies [0.125,0.375]^2 x [0.25,0.50] with dx_1 = 1/32; coarse dx_0 = 1/16.
+    // Center at (0.359375, 0.265625, 0.359375), radius = 0.75 * dx_0 = 0.046875:
+    //   dx_1 (0.03125) < radius (0.046875) < dx_0 (0.0625),
+    //   1.2 * radius = 0.05625 reaches uncovered coarse cell center (0.40625, 0.28125, 0.34375)
+    //   at distance sqrt(0.046875^2 + 0.015625^2 + 0.015625^2) = 0.05182 < 0.05625!
+    auto sample_coarse_edge_cell = [&]() -> double {
+      double loc = 0.0;
+      grid *g0 = h.root_entries[0]->GridData;
+      if (g0->ReturnProcessorNumber() == MyProcessorNumber) {
+        g0->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int dims[3] = {g0->GetGridDimension(0), g0->GetGridDimension(1),
+                             g0->GetGridDimension(2)};
+        const int gs[3] = {g0->GetGridStartIndex(0), g0->GetGridStartIndex(1),
+                           g0->GetGridStartIndex(2)};
+        // Cell (6, 4, 5) in 0-based active indices has center (0.40625, 0.28125, 0.34375)
+        const std::size_t idx =
+            static_cast<std::size_t>(gs[0] + 6) +
+            static_cast<std::size_t>(dims[0]) *
+                (static_cast<std::size_t>(gs[1] + 4) +
+                 static_cast<std::size_t>(dims[1]) * static_cast<std::size_t>(gs[2] + 5));
+        loc = static_cast<double>(g0->AccessBaryonField(g0->FindBaryonFieldIndex(Density))[idx]);
+      }
+      double glb = loc;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(&loc, &glb, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      return glb;
+    };
+
+    auto sum_leaf_totals = [&](double &m_tot, double &e_tot, double &z2_tot, double &z3_tot) {
+      double loc[4] = {0.0, 0.0, 0.0, 0.0};
+      for (int l = 0; l <= 1; ++l) {
+        for (LevelHierarchyEntry *le = h.levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+          grid *gd = le->GridData;
+          if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          const bool has_child = (le->GridHierarchyEntry != nullptr &&
+                                  le->GridHierarchyEntry->NextGridNextLevel != nullptr);
+          if (has_child) {
+            gd->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
+            for (HierarchyEntry *sg = le->GridHierarchyEntry->NextGridNextLevel; sg != nullptr;
+                 sg = sg->NextGridThisLevel) {
+              gd->ZeroSolutionUnderSubgrid(sg->GridData, ZERO_UNDER_SUBGRID_FIELD);
+            }
+          }
+          gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          const int nbf = gd->ReturnNumberOfBaryonFields();
+          const Real *f_under = has_child ? gd->AccessBaryonField(nbf) : nullptr;
+          const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                               gd->GetGridDimension(2)};
+          const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                             gd->GetGridStartIndex(2)};
+          const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                               gd->GetGridEndIndex(2)};
+          const double vcell = static_cast<double>(gd->GetCellWidth(0, 0)) *
+                               static_cast<double>(gd->GetCellWidth(1, 0)) *
+                               static_cast<double>(gd->GetCellWidth(2, 0));
+          const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+          const Real *ge_f = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+          const Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+          const Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+          for (int k = gs[2]; k <= ge_i[2]; ++k) {
+            for (int j = gs[1]; j <= ge_i[1]; ++j) {
+              for (int i = gs[0]; i <= ge_i[0]; ++i) {
+                const std::size_t idx =
+                    static_cast<std::size_t>(i) +
+                    static_cast<std::size_t>(dims[0]) *
+                        (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+                if (f_under != nullptr && f_under[idx] != Real(0)) {
+                  continue;
+                }
+                loc[0] += static_cast<double>(rho[idx]) * vcell;
+                loc[1] += static_cast<double>(rho[idx]) * static_cast<double>(ge_f[idx]) * vcell;
+                loc[2] += static_cast<double>(z2[idx]) * vcell;
+                loc[3] += static_cast<double>(z3[idx]) * vcell;
+              }
+            }
+          }
+          if (has_child) {
+            gd->FreeBaryonFieldSlot(nbf);
+          }
+        }
+      }
+      double glb[4] = {loc[0], loc[1], loc[2], loc[3]};
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(loc, glb, 4, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      m_tot = glb[0];
+      e_tot = glb[1];
+      z2_tot = glb[2];
+      z3_tot = glb[3];
+    };
+
+    const double coarse_rho0 = sample_coarse_edge_cell();
+    double m0 = 0.0, e0 = 0.0, z2_0 = 0.0, z3_0 = 0.0;
+    sum_leaf_totals(m0, e0, z2_0, z3_0);
+
+    const Real rad = static_cast<Real>(0.75 / 16.0);
+    const double v0 = (4.0 * enzo::phys::pi / 3.0) * std::pow(static_cast<double>(rad), 3.0);
+    std::vector<enzo::particles::SphereSourceProxyPOD> proxies;
+    if (MyProcessorNumber == 0) {
+      enzo::particles::SphereSourceProxyPOD p{};
+      p.pos[0] = Coord(0.359375);
+      p.pos[1] = Coord(0.265625);
+      p.pos[2] = Coord(0.359375);
+      p.radius = rad;
+      p.ejecta_density = 0.60;
+      p.ejecta_metal_density = 0.12;
+      p.ejecta_thermal_energy = 0.50;
+      p.source_id = PINT(7301);
+      p.star_type = PopIII;
+      p.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kSupernova);
+      p.min_level = 0;
+      p.max_level = 1;
+      proxies.push_back(p);
+    }
+
+    check(enzo::particles::ExecuteMultiGridSources(h.levels, 0, proxies, 0) == SUCCESS,
+          "Test10C (I3): ExecuteMultiGridSources succeeded for dx_1 < radius < dx_0");
+
+    const double coarse_rho1 = sample_coarse_edge_cell();
+    double m1 = 0.0, e1 = 0.0, z2_1 = 0.0, z3_1 = 0.0;
+    sum_leaf_totals(m1, e1, z2_1, z3_1);
+
+    check(coarse_rho1 > coarse_rho0 + 1.0e-4,
+          "Test10C (I3): Uncovered coarse level-0 cell inside 1.2*R received ejecta despite "
+          "radius < dx_0");
+    check(std::abs((m1 - m0) - v0 * 0.60) / (v0 * 0.60) < kTol,
+          "Test10C (I3): Exact 2-level AMR mass conservation when dx_1 < radius < dx_0");
+    check(std::abs((e1 - e0) - v0 * 0.60 * 0.50) / (v0 * 0.60 * 0.50) < kTol,
+          "Test10C (I3): Exact 2-level AMR thermal energy conservation when dx_1 < radius < dx_0");
+    check(std::abs((z3_1 - z3_0) - v0 * 0.12) / (v0 * 0.12) < kTol && std::abs(z2_1 - z2_0) < kTol,
+          "Test10C (I3): Exact SNColour deposition with zero Metallicity cross-talk");
+  }
+
+  // 10D. I4 (Single-grid grid::AddFeedbackSphere seam guard vs interior exact calibration).
+  {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/false, /*with_mhd_and_metal=*/true, /*with_dual_metal_and_mbh=*/true);
+
+    auto sum_g0_g1_mass = [&]() -> double {
+      double loc = 0.0;
+      for (int g = 0; g < 2; ++g) {
+        grid *gd = h.root_entries[g]->GridData;
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                             gd->GetGridDimension(2)};
+        const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                           gd->GetGridStartIndex(2)};
+        const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                             gd->GetGridEndIndex(2)};
+        const double vcell = std::pow(static_cast<double>(gd->GetCellWidth(0, 0)), 3.0);
+        const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        for (int k = gs[2]; k <= ge_i[2]; ++k) {
+          for (int j = gs[1]; j <= ge_i[1]; ++j) {
+            for (int i = gs[0]; i <= ge_i[0]; ++i) {
+              const std::size_t idx =
+                  static_cast<std::size_t>(i) +
+                  static_cast<std::size_t>(dims[0]) *
+                      (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+              loc += static_cast<double>(rho[idx]) * vcell;
+            }
+          }
+        }
+      }
+      double glb = loc;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(&loc, &glb, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      return glb;
+    };
+
+    const Real rad_seam = Real(0.12);
+    const double v0_seam =
+        (4.0 * enzo::phys::pi / 3.0) * std::pow(static_cast<double>(rad_seam), 3.0);
+    const double ej_rho = 0.50;
+    const double m_before_seam = sum_g0_g1_mass();
+    const Coord pos_seam[3] = {Coord(0.50), Coord(0.25), Coord(0.50)};
+    const Real vel0[3] = {Real(0), Real(0), Real(0)};
+    Star s_seam;
+    s_seam.LoadFromPODFields(h.root_entries[0]->GridData, PINT(7401), PopIII, SUPERNOVA, 0, 1,
+                             pos_seam, vel0, vel0, vel0, Real(20.0), Real(20.0), Real(0.0),
+                             Real(0.0), Real(0.0), Real(10.0), Real(0.0), Real(0.0), Real(0.0),
+                             false, 0, nullptr, nullptr);
+    int cells_mod = 0;
+    for (int g = 0; g < 2; ++g) {
+      grid *gd = h.root_entries[g]->GridData;
+      if (gd->ReturnProcessorNumber() == MyProcessorNumber) {
+        check(gd->AddFeedbackSphere(&s_seam, 0, rad_seam, Real(1.0), Real(1.0), Real(1.0),
+                                    Real(1.0), Real(1.0), ej_rho, 0.05, 0.25, 0.0, 0.0, Real(0.0),
+                                    cells_mod) == SUCCESS,
+              "Test10D: AddFeedbackSphere on seam grid succeeded");
+      }
+    }
+    const double dm_seam = sum_g0_g1_mass() - m_before_seam;
+    check(dm_seam > 0.70 * v0_seam * ej_rho && dm_seam < 1.35 * v0_seam * ej_rho,
+          "Test10D (I4): Seam-straddling single-grid AddFeedbackSphere avoids 2*V0 amplification");
+
+    // Strictly interior sphere inside g0 [0,0.5]^2 x [0,1] must calibrate to exact 1.0*V0*ej_rho.
+    const Real rad_int = Real(0.10);
+    const double v0_int =
+        (4.0 * enzo::phys::pi / 3.0) * std::pow(static_cast<double>(rad_int), 3.0);
+    const double m_before_int = sum_g0_g1_mass();
+    const Coord pos_int[3] = {Coord(0.25), Coord(0.25), Coord(0.75)};
+    Star s_int;
+    s_int.LoadFromPODFields(h.root_entries[0]->GridData, PINT(7402), PopIII, SUPERNOVA, 0, 1,
+                            pos_int, vel0, vel0, vel0, Real(20.0), Real(20.0), Real(0.0), Real(0.0),
+                            Real(0.0), Real(10.0), Real(0.0), Real(0.0), Real(0.0), false, 0,
+                            nullptr, nullptr);
+    if (h.root_entries[0]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+      check(h.root_entries[0]->GridData->AddFeedbackSphere(
+                &s_int, 0, rad_int, Real(1.0), Real(1.0), Real(1.0), Real(1.0), Real(1.0), ej_rho,
+                0.05, 0.25, 0.0, 0.0, Real(0.0), cells_mod) == SUCCESS,
+            "Test10D: AddFeedbackSphere on interior sphere succeeded");
+    }
+    const double dm_int = sum_g0_g1_mass() - m_before_int;
+    check(std::abs(dm_int - v0_int * ej_rho) / (v0_int * ej_rho) < kTol,
+          "Test10D (I4): Contained single-grid AddFeedbackSphere calibrates to exact V0");
+  }
+
+  // 10E. I5 (Dual-metal Metallicity + SNColour accounting in ExecuteMultiGridSinks, modes 0 & 1).
+  for (int ov_mode = 0; ov_mode <= 1; ++ov_mode) {
+    TestHierarchy4 h;
+    h.build(/*with_subgrid=*/true, /*with_mhd_and_metal=*/true, /*with_dual_metal_and_mbh=*/true);
+
+    const double mass_u_msun =
+        GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0) / enzo::phys::SolarMass;
+
+    for (int l = 0; l <= 1; ++l) {
+      for (LevelHierarchyEntry *le = h.levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+        grid *gd = le->GridData;
+        if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        const int sz = gd->GetGridSize();
+        Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+        Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+        for (int idx = 0; idx < sz; ++idx) {
+          z2[idx] = Real(0.03) * rho[idx];
+          z3[idx] = Real(0.02) * rho[idx];
+        }
+      }
+    }
+
+    auto sum_leaf_metals_msun = [&]() -> double {
+      double loc = 0.0;
+      for (int l = 0; l <= 1; ++l) {
+        for (LevelHierarchyEntry *le = h.levels[l]; le != nullptr; le = le->NextGridThisLevel) {
+          grid *gd = le->GridData;
+          if (gd->ReturnProcessorNumber() != MyProcessorNumber) {
+            continue;
+          }
+          const bool has_child = (le->GridHierarchyEntry != nullptr &&
+                                  le->GridHierarchyEntry->NextGridNextLevel != nullptr);
+          if (has_child) {
+            gd->ZeroSolutionUnderSubgrid(nullptr, ZERO_UNDER_SUBGRID_FIELD);
+            for (HierarchyEntry *sg = le->GridHierarchyEntry->NextGridNextLevel; sg != nullptr;
+                 sg = sg->NextGridThisLevel) {
+              gd->ZeroSolutionUnderSubgrid(sg->GridData, ZERO_UNDER_SUBGRID_FIELD);
+            }
+          }
+          gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+          const int nbf = gd->ReturnNumberOfBaryonFields();
+          const Real *f_under = has_child ? gd->AccessBaryonField(nbf) : nullptr;
+          const int dims[3] = {gd->GetGridDimension(0), gd->GetGridDimension(1),
+                               gd->GetGridDimension(2)};
+          const int gs[3] = {gd->GetGridStartIndex(0), gd->GetGridStartIndex(1),
+                             gd->GetGridStartIndex(2)};
+          const int ge_i[3] = {gd->GetGridEndIndex(0), gd->GetGridEndIndex(1),
+                               gd->GetGridEndIndex(2)};
+          const double vcell = std::pow(static_cast<double>(gd->GetCellWidth(0, 0)), 3.0);
+          const Real *z2 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+          const Real *z3 = gd->AccessBaryonField(gd->FindBaryonFieldIndex(SNColour));
+          for (int k = gs[2]; k <= ge_i[2]; ++k) {
+            for (int j = gs[1]; j <= ge_i[1]; ++j) {
+              for (int i = gs[0]; i <= ge_i[0]; ++i) {
+                const std::size_t idx =
+                    static_cast<std::size_t>(i) +
+                    static_cast<std::size_t>(dims[0]) *
+                        (static_cast<std::size_t>(j) + static_cast<std::size_t>(dims[1]) * k);
+                if (f_under != nullptr && f_under[idx] != Real(0)) {
+                  continue;
+                }
+                loc += (static_cast<double>(z2[idx]) + static_cast<double>(z3[idx])) * vcell *
+                       mass_u_msun;
+              }
+            }
+          }
+          if (has_child) {
+            gd->FreeBaryonFieldSlot(nbf);
+          }
+        }
+      }
+      double glb = loc;
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Allreduce(&loc, &glb, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      }
+#endif
+      return glb;
+    };
+
+    const double mz0 = sum_leaf_metals_msun();
+    std::vector<enzo::particles::SphereSinkRequest> sreqs;
+    if (MyProcessorNumber == 0) {
+      enzo::particles::SphereSinkRequest s{};
+      s.sink_id = PINT(7501 + ov_mode);
+      s.pos[0] = Coord(0.35);
+      s.pos[1] = Coord(0.35);
+      s.pos[2] = Coord(0.375);
+      s.radius = Real(0.14);
+      s.drain_fraction = Real(0.20);
+      s.max_cell_fraction = Real(0.90);
+      s.min_level = 0;
+      s.max_level = 1;
+      sreqs.push_back(s);
+    }
+    std::vector<enzo::particles::SphereSinkResult> sres;
+    check(enzo::particles::ExecuteMultiGridSinks(h.levels, 0, sreqs, sres, ov_mode) == SUCCESS,
+          "Test10E (I5): ExecuteMultiGridSinks succeeded");
+    const double mz1 = sum_leaf_metals_msun();
+    const double drained_leaf_mz = mz0 - mz1;
+    double loc_rep_mz = sres.empty() ? 0.0 : sres[0].drained_metal_msun;
+    double rep_mz = loc_rep_mz;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_rep_mz, &rep_mz, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    check(drained_leaf_mz > 0.0 && std::abs(rep_mz - drained_leaf_mz) / drained_leaf_mz < kTol,
+          "Test10E (I5): ExecuteMultiGridSinks drained_metal_msun sums both Metallicity and "
+          "SNColour");
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1829,6 +2640,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_critique_regressions_c1_to_c5();
   test_discrete_sn_and_mbh_conservation_2level_amr();
   test_formation_inhomogeneous_mass_and_dual_metal_conservation();
+  test_critique_sn_metaldep_regressions();
 
   enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
   enzo::particles::RankStarTable::instance().clear();
