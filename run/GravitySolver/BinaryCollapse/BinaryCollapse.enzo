@@ -62,7 +62,7 @@ FluxCorrection              = 0
 ConservativeInterpolation   = 1
 HydroMethod                 = 3
 RiemannSolver               = 1
-EOStype                     = 0
+EOSType                     = 0
 Initialdt                   = 1e-6
 #
 #  set grid refinement parameters
@@ -87,4 +87,3 @@ NumberOfBufferZones = 2
 UsePhysicalUnit = 1
 LengthUnits = 3.2e17
 DensityUnits = 1.e-19
-GreensFunctionMaxNumber   = 10   // # of greens function at any one time

@@ -75,4 +75,3 @@ MinimumEnergyRatioForRefinement = 0.4 // min Egas/Etot for shock refinement
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 10   // # of greens function at any one time

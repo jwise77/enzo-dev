@@ -10,7 +10,7 @@
 ProblemType                = 400           // RadHydroConstTest initializer
 RadiativeTransferFLD       = 2             // FLD radiation solver
 ImplicitProblem            = 1             // use gFLDProblem module
-UseHydro                   = 0             // no hydro
+HydroMethod                   = 5  # NoHydro
 Unigrid                    = 1             // unigrid run
 RadiativeTransferOpticallyThinH2 = 0       // no 1/r^2 LW background
 RadHydroParamfile = TurnerStoneEquil1.gfld

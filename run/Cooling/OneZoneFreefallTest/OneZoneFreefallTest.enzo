@@ -40,8 +40,7 @@ DataDumpName              = DD
 #
 #  set hydro parameters
 #
-HydroMethod               = 0
-UseHydro                  = 0    // no hydro
+HydroMethod               = 5
 PressureFree              = 1    // don't calculate courant time
 DualEnergyFormalism       = 1
 SelfGravity               = 0

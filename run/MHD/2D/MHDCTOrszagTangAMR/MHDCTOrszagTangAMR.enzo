@@ -20,15 +20,12 @@ MaximumSubgridSize = 32768 #2000
 CellFlaggingMethod     = 12
 NumberOfBufferZones    = 0
 MaximumRefinementLevel    = 1
-MHD_InterpolationMethod = 1 //0 = Direct sample, 1=Average
 RefineBy = 2
 StaticHierarchy = 0
 MinimumSlopeForRefinement        = 0.3;
 WriteBoundary          = 0
 
 # Solver Parameters
-DualEnergyMethod = 0
-SlopeLimiter = 1
 RiemannSolver = 6
 ReconstructionMethod = 6
 MHD_CT_Method       = 1  //0 = none, 1 = Balsara, 2 = Poisson, 3=RJ (use 1)

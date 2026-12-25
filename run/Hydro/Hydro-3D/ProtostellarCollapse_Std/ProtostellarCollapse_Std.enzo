@@ -14,9 +14,6 @@ RightFaceBoundaryCondition =  3 3 3
 SelfGravity                = 1
 GravitationalConstant      = 1142.0
 TopGridGravityBoundary     = 0       // periodic solver (FFT)
-GravityBoundaryFaces      = 1 1 1    // isolating in all directions
-GravityBoundaryRestart     = 0       // read boundary restart if possible
-GravityBoundaryName       = potbdry  // default boundary restart file
 #WritePotential             = 1
 WritePotential             = 0
 #
@@ -56,4 +53,3 @@ MinimumEfficiency         = 0.3  // fraction efficiency
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 10   // # of greens function at any one time

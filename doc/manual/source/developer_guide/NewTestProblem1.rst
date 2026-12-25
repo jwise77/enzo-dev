@@ -428,13 +428,13 @@ Boiler plate code should look like this:
     //This can be skipped if InitializeUniformGrid is used
     NumberOfBaryonFields = 0;
     FieldType[NumberOfBaryonFields++] = Density;
-    if( EquationOfState == 0 ){
+    if( !(enzo::hydro::is_mhd_ct(HydroMethod) && EOSType == 3) ){
         FieldType[NumberOfBaryonFields++] = TotalEnergy;
     }
     FieldType[NumberOfBaryonFields++] = Velocity1;
     FieldType[NumberOfBaryonFields++] = Velocity2;
     FieldType[NumberOfBaryonFields++] = Velocity3;
-    if( UseMHD ){
+    if( enzo::hydro::is_mhd(HydroMethod) ){
         FieldType[NumberOfBaryonFields++] = Bfield1;
         FieldType[NumberOfBaryonFields++] = Bfield2;
         FieldType[NumberOfBaryonFields++] = Bfield3;

@@ -39,7 +39,6 @@ class MagneticReconnectionGrid : private grid {
 
 class ProblemType_MagneticReconnection : public EnzoProblemType {
  private:
-  FLOAT MagneticReconnectionSubgridLeft, MagneticReconnectionSubgridRight;
   FLOAT LeftEdge[MAX_DIMENSION], RightEdge[MAX_DIMENSION];
   FLOAT MagneticReconnectionCenterPosition[MAX_DIMENSION];
   Real MagneticReconnectionVelocity[3];  // gas initally at rest
@@ -91,11 +90,6 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
     this->MagneticReconnectionTotalEnergy = 0.5;
     this->MagneticReconnectionRefineAtStart = TRUE;
 
-    /* set no subgrids by default. */
-
-    MagneticReconnectionSubgridLeft = 0.0;   // start of subgrid(s)
-    MagneticReconnectionSubgridRight = 0.0;  // end of subgrid(s)
-
     /* read input from file */
 
     while (fgets(line, MAX_LINE_LENGTH, fptr) != NULL) {
@@ -105,10 +99,6 @@ class ProblemType_MagneticReconnection : public EnzoProblemType {
 
       ret += enzo::read_param(line, "MagneticReconnectionOverdensity",
                               MagneticReconnectionOverdensity);
-      ret += enzo::read_param(line, "MagneticReconnectionSubgridLeft",
-                              MagneticReconnectionSubgridLeft);
-      ret += enzo::read_param(line, "MagneticReconnectionSubgridRight",
-                              MagneticReconnectionSubgridRight);
       ret += enzo::read_param(line, "MagneticReconnectionLambda", MagneticReconnectionLambda);
       ret += enzo::read_param(line, "MagneticReconnectionBperturbation",
                               MagneticReconnectionBperturbation);

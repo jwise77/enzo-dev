@@ -41,15 +41,11 @@ Gamma                       = 1.4
 CourantSafetyNumber         = 0.4
 HydroMethod                 = 0
 Initialdt                   = 0.00001
-RKOrder                     = 2
 DualEnergyFormalism         = 0
 Theta_Limiter               = 2.0
 RiemannSolver               = 5
 ConservativeReconstruction  = 0
 ReconstructionMethod        = 1
-PositiveReconstruction      = 0
-UseConstantAcceleration     = 1
-ConstantAcceleration        = 0 0 -0.1
 UniformGravity              = 1      # turn on acceleration  (HM=0..2)
 UniformGravityDirection     = 2      # does the same as ConstantAcceleration
 UniformGravityConstant      = -0.1   # but for ZEUS and PPM solvers

@@ -10,7 +10,7 @@
 ProblemType                = 410           // RHIonizationTestInitialize init
 RadiativeTransferFLD       = 2             // use FLD solver for radiation
 ImplicitProblem            = 3             // use gFLDSplit module
-UseHydro                   = 0             // no hydro
+HydroMethod                   = 5  # NoHydro
 Unigrid                    = 1             // unigrid run
 RadiativeTransferOpticallyThinH2 = 0       // no 1/r^2 LW background
 RadHydroParamfile = RHIonization1_sp.gfld

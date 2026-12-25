@@ -301,15 +301,8 @@ int MAIN_NAME(int argc, char *argv[]) {
   Start_Wall_Time = MPI_Wtime();
 #endif
 
-#ifdef OOC_BOUNDARY
-  ExternalBoundaryIO = TRUE;
   ExternalBoundaryTypeIO = FALSE;
   ExternalBoundaryValueIO = FALSE;
-#else
-  ExternalBoundaryIO = FALSE;
-  ExternalBoundaryTypeIO = FALSE;
-  ExternalBoundaryValueIO = FALSE;
-#endif
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     FILE *opf;

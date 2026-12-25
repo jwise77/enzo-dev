@@ -62,15 +62,17 @@ int StochasticForcing::WriteSpectrum(char *fname) {
   return SUCCESS;
 }
 
+void StochasticForcing::WriteParameters(enzo::ParamSection &sec) {
+  sec.write("DrivenFlowWeight", SolenoidalWeight);
+  sec.write_multi("DrivenFlowAlpha", alpha[0], alpha[1], alpha[2]);
+  sec.write("DrivenFlowSeed", DrivenFlowSeed);
+  sec.write_multi("DrivenFlowBandWidth", BandWidth[0], BandWidth[1], BandWidth[2]);
+  sec.write_multi("DrivenFlowVelocity", IntgrVelocity[0], IntgrVelocity[1], IntgrVelocity[2]);
+  sec.write_multi("DrivenFlowAutoCorrl", AutoCorrlTime[0] / IntgrTime[0],
+                  AutoCorrlTime[1] / IntgrTime[1], AutoCorrlTime[2] / IntgrTime[2]);
+}
+
 void StochasticForcing::WriteParameters(FILE *fptr) {
-  enzo::print(fptr, "DrivenFlowWeight            = {:f}\n", SolenoidalWeight);
-  enzo::print(fptr, "DrivenFlowAlpha             = {} {} {}\n", alpha[0], alpha[1], alpha[2]);
-  enzo::print(fptr, "DrivenFlowSeed             = {}\n", DrivenFlowSeed);
-  enzo::print(fptr, "DrivenFlowBandWidth         = {:f} {:f} {:f}\n", BandWidth[0], BandWidth[1],
-              BandWidth[2]);
-  enzo::print(fptr, "DrivenFlowVelocity          = {:f} {:f} {:f}\n", IntgrVelocity[0],
-              IntgrVelocity[1], IntgrVelocity[2]);
-  enzo::print(fptr, "DrivenFlowAutoCorrl         = {:f} {:f} {:f}\n",
-              AutoCorrlTime[0] / IntgrTime[0], AutoCorrlTime[1] / IntgrTime[1],
-              AutoCorrlTime[2] / IntgrTime[2]);
+  enzo::ParamSection sec(fptr, "Stochastic Forcing");
+  WriteParameters(sec);
 }

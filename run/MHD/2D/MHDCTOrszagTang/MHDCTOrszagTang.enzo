@@ -6,8 +6,6 @@ WriteBoundary          = 0
 StopCycle = 200
 
 # Solver Parameters
-DualEnergyMethod = 0
-SlopeLimiter = 1
 RiemannSolver = 6
 ReconstructionMethod = 6
 MHD_CT_Method       = 1  //0 = none, 1 = Balsara, 2 = Poisson, 3=RJ (use 1)

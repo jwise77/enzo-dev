@@ -91,8 +91,18 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   bool ug_scalar_seen = false;
   bool ug_vec_seen = false;
   int legacy_pos_recon = 0;
+  Real legacy_angular_velocity = Real(0.0);
+  bool legacy_angular_velocity_seen = false;
+  bool sb_angular_velocity_seen = false;
+  Real legacy_velocity_gradient = Real(0.0);
+  bool legacy_velocity_gradient_seen = false;
+  bool sb_velocity_gradient_seen = false;
   Real legacy_discard_real = Real(0.0);
+  FLOAT legacy_discard_float = FLOAT(0.0);
+  FLOAT legacy_discard_vec[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
   int legacy_discard_int = 0;
+  std::int64_t legacy_discard_i64 = 0;
+  char legacy_discard_str[MAX_LINE_LENGTH] = {};
 
   /* Check if use_grackle is True and copy over default parameters to
      their Enzo equivalents */
@@ -117,7 +127,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "CheckpointRestart", CheckpointRestart);
     ret += enzo::read_param(line, "StopTime", MetaData.StopTime);
     ret += enzo::read_param(line, "StopCycle", MetaData.StopCycle);
-    ret += enzo::read_param(line, "StopSteps", MetaData.StopSteps);
+    if (enzo::read_param(line, "StopSteps", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kStopSteps);
+      ret++;
+    }
     ret += enzo::read_param(line, "StopCPUTime", MetaData.StopCPUTime);
     ret += enzo::read_param(line, "ResubmitOn", MetaData.ResubmitOn);
     if (enzo::read_param_str(line, "ResubmitCommand", dummy, MAX_LINE_LENGTH) == 1)
@@ -129,8 +142,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "dtRestartDump", MetaData.dtRestartDump);
     ret += enzo::read_param(line, "TimeLastDataDump", MetaData.TimeLastDataDump);
     ret += enzo::read_param(line, "dtDataDump", MetaData.dtDataDump);
-    ret += enzo::read_param(line, "TimeLastHistoryDump", MetaData.TimeLastHistoryDump);
-    ret += enzo::read_param(line, "dtHistoryDump", MetaData.dtHistoryDump);
+    if (enzo::read_param(line, "TimeLastHistoryDump", legacy_discard_float) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kTimeLastHistoryDump);
+      ret++;
+    }
+    if (enzo::read_param(line, "dtHistoryDump", legacy_discard_float) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kDtHistoryDump);
+      ret++;
+    }
 
     ret += enzo::read_param(line, "TracerParticleOn", TracerParticleOn);
     ret += enzo::read_param(line, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
@@ -155,8 +174,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "CycleSkipRestartDump", MetaData.CycleSkipRestartDump);
     ret += enzo::read_param(line, "CycleLastDataDump", MetaData.CycleLastDataDump);
     ret += enzo::read_param(line, "CycleSkipDataDump", MetaData.CycleSkipDataDump);
-    ret += enzo::read_param(line, "CycleLastHistoryDump", MetaData.CycleLastHistoryDump);
-    ret += enzo::read_param(line, "CycleSkipHistoryDump", MetaData.CycleSkipHistoryDump);
+    if (enzo::read_param(line, "CycleLastHistoryDump", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kCycleLastHistoryDump);
+      ret++;
+    }
+    if (enzo::read_param(line, "CycleSkipHistoryDump", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kCycleSkipHistoryDump);
+      ret++;
+    }
     ret += enzo::read_param(line, "CycleSkipGlobalDataDump", MetaData.CycleSkipGlobalDataDump);
     ret += enzo::read_param(line, "OutputFirstTimeAtLevel", MetaData.OutputFirstTimeAtLevel);
     ret += enzo::read_param(line, "StopFirstTimeAtLevel", MetaData.StopFirstTimeAtLevel);
@@ -164,7 +189,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     /* Maximum density directed output */
     ret += enzo::read_param(line, "OutputOnDensity", OutputOnDensity);
-    ret += enzo::read_param(line, "StartDensityOutputs", StartDensityOutputs);
+    if (enzo::read_param(line, "StartDensityOutputs", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kStartDensityOutputs);
+      ret++;
+    }
     ret += enzo::read_param(line, "CurrentDensityOutput", CurrentDensityOutput);
     ret += enzo::read_param(line, "IncrementDensityOutput", IncrementDensityOutput);
     ret += enzo::read_param(line, "StopFirstTimeAtDensity", StopFirstTimeAtDensity);
@@ -184,15 +212,20 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "RestartDumpNumber", MetaData.RestartDumpNumber);
     ret += enzo::read_param(line, "DataDumpNumber", MetaData.DataDumpNumber);
-    ret += enzo::read_param(line, "HistoryDumpNumber", MetaData.HistoryDumpNumber);
+    if (enzo::read_param(line, "HistoryDumpNumber", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kHistoryDumpNumber);
+      ret++;
+    }
     ret += enzo::read_param(line, "TracerParticleDumpNumber", MetaData.TracerParticleDumpNumber);
 
     if (enzo::read_param_str(line, "RestartDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.RestartDumpName = dummy;
     if (enzo::read_param_str(line, "DataDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpName = dummy;
-    if (enzo::read_param_str(line, "HistoryDumpName", dummy, MAX_LINE_LENGTH) == 1)
-      MetaData.HistoryDumpName = dummy;
+    if (enzo::read_param_str(line, "HistoryDumpName", legacy_discard_str, MAX_LINE_LENGTH) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kHistoryDumpName);
+      ret++;
+    }
     if (enzo::read_param_str(line, "TracerParticleDumpName", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.TracerParticleDumpName = dummy;
     if (enzo::read_param_str(line, "RedshiftDumpName", dummy, MAX_LINE_LENGTH) == 1)
@@ -202,10 +235,15 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MetaData.RestartDumpDir = dummy;
     if (enzo::read_param_str(line, "DataDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.DataDumpDir = dummy;
-    if (enzo::read_param_str(line, "HistoryDumpDir", dummy, MAX_LINE_LENGTH) == 1)
-      MetaData.HistoryDumpDir = dummy;
-    if (enzo::read_param_str(line, "TracerParticleDumpDir", dummy, MAX_LINE_LENGTH) == 1)
-      MetaData.TracerParticleDumpDir = dummy;
+    if (enzo::read_param_str(line, "HistoryDumpDir", legacy_discard_str, MAX_LINE_LENGTH) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kHistoryDumpDir);
+      ret++;
+    }
+    if (enzo::read_param_str(line, "TracerParticleDumpDir", legacy_discard_str, MAX_LINE_LENGTH) ==
+        1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kTracerParticleDumpDir);
+      ret++;
+    }
     if (enzo::read_param_str(line, "RedshiftDumpDir", dummy, MAX_LINE_LENGTH) == 1)
       MetaData.RedshiftDumpDir = dummy;
 
@@ -398,7 +436,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     /* cooling refinement region inputs */
 
     ret += enzo::read_param(line, "UseCoolingRefineRegion", UseCoolingRefineRegion);
-    ret += enzo::read_param(line, "EvolveCoolingRefineRegion", EvolveCoolingRefineRegion);
+    if (enzo::read_param(line, "EvolveCoolingRefineRegion", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kEvolveCoolingRefineRegion);
+      ret++;
+    }
 
     ret +=
         enzo::read_param_array(line, "CoolingRefineRegionLeftEdge", CoolingRefineRegionLeftEdge, 3);
@@ -411,8 +452,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ret++;
     }
 
-    if (enzo::read_param_str(line, "DatabaseLocation", dummy, MAX_LINE_LENGTH) == 1) {
-      DatabaseLocation = dummy;
+    if (enzo::read_param_str(line, "DatabaseLocation", legacy_discard_str, MAX_LINE_LENGTH) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kDatabaseLocation);
       ret++;
     }
 
@@ -485,8 +526,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "ExternalGravityRadius", ExternalGravityRadius);
     ret += enzo::read_param(line, "ExternalGravityDensity", ExternalGravityDensity);
     ret += enzo::read_param_array(line, "ExternalGravityPosition", ExternalGravityPosition, 3);
-    ret +=
-        enzo::read_param_array(line, "ExternalGravityOrientation", ExternalGravityOrientation, 3);
+    if (enzo::read_param_array(line, "ExternalGravityOrientation", legacy_discard_vec, 3) > 0) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kExternalGravityOrientation);
+      ret++;
+    }
 
     ret += enzo::read_param(line, "SelfGravity", SelfGravity);
     ret += enzo::read_param(line, "SelfGravityGasOff", SelfGravityGasOff);
@@ -684,15 +727,22 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "Debug2", debug2);
 
-    ret += enzo::read_param(line, "MemoryLimit", MemoryLimit);
+    if (enzo::read_param(line, "MemoryLimit", legacy_discard_i64) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kMemoryLimit);
+      ret++;
+    }
 
-#ifdef STAGE_INPUT
-    ret += enzo::read_param(line, "StageInput", StageInput);
-#endif
+    if (enzo::read_param(line, "StageInput", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kStageInput);
+      ret++;
+    }
+
+    if (enzo::read_param(line, "ExternalBoundaryIO", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kExternalBoundaryIO);
+      ret++;
+    }
 
 #ifdef OOC_BOUNDARY
-
-    ret += enzo::read_param(line, "ExternalBoundaryIO", ExternalBoundaryIO);
 
     ret += enzo::read_param(line, "ExternalBoundaryTypeIO", ExternalBoundaryTypeIO);
 
@@ -903,7 +953,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "MBHTurnOffStarFormation", MBHTurnOffStarFormation);
     ret += enzo::read_param(line, "MBHCombineRadius", MBHCombineRadius);
     ret += enzo::read_param(line, "MBHMinDynamicalTime", MBHMinDynamicalTime);
-    ret += enzo::read_param(line, "MBHMinimumMass", MBHMinimumMass);
+    if (enzo::read_param(line, "MBHMinimumMass", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kMBHMinimumMass);
+      ret++;
+    }
 
     ret += enzo::read_param(line, "MBHFeedback", MBHFeedback);
     ret += enzo::read_param(line, "MBHFeedbackRadiativeEfficiency", MBHFeedbackRadiativeEfficiency);
@@ -980,20 +1033,43 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "SpeedOfLightTimeStepLimit", SpeedOfLightTimeStepLimit);
 
     ret += enzo::read_param(line, "RadiativeTransfer", RadiativeTransfer);
+    if (enzo::read_param(line, "RadiativeTransferPropagationDistance", legacy_discard_float) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kRadiativeTransferPropagationDistance);
+      ret++;
+    }
     ret += enzo::read_param(line, "RadiationXRaySecondaryIon", RadiationXRaySecondaryIon);
     ret += enzo::read_param(line, "RadiationXRayComptonHeating", RadiationXRayComptonHeating);
 
     /* Shearing Box Boundary parameters */
 
-    ret += enzo::read_param(line, "AngularVelocity", AngularVelocity);
-    ret += enzo::read_param(line, "VelocityGradient", VelocityGradient);
+    if (enzo::read_param(line, "ShearingBoxAngularVelocity", AngularVelocity) == 1) {
+      sb_angular_velocity_seen = true;
+      ret++;
+    }
+    if (enzo::read_param(line, "ShearingBoxVelocityGradient", VelocityGradient) == 1) {
+      sb_velocity_gradient_seen = true;
+      ret++;
+    }
+    if (enzo::read_param(line, "AngularVelocity", legacy_angular_velocity) == 1) {
+      legacy_angular_velocity_seen = true;
+      ret++;
+    }
+    if (enzo::read_param(line, "VelocityGradient", legacy_velocity_gradient) == 1) {
+      legacy_velocity_gradient_seen = true;
+      deprecations.record(enzo::hydro::DeprecatedParamId::kVelocityGradient);
+      ret++;
+    }
     ret += enzo::read_param(line, "ShearingVelocityDirection", ShearingVelocityDirection);
     ret += enzo::read_param(line, "ShearingBoxProblemType", ShearingBoxProblemType);
 
-#ifdef STAGE_INPUT
-    ret += enzo::read_param(line, "LocalPath", LocalPath);
-    ret += enzo::read_param(line, "GlobalPath", GlobalPath);
-#endif
+    if (enzo::read_param_str(line, "LocalPath", legacy_discard_str, MAX_LINE_LENGTH) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kLocalPath);
+      ret++;
+    }
+    if (enzo::read_param_str(line, "GlobalPath", legacy_discard_str, MAX_LINE_LENGTH) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kGlobalPath);
+      ret++;
+    }
 
     /* Embedded Python */
     ret += enzo::read_param(line, "PythonTopGridSkip", PythonTopGridSkip);
@@ -1073,8 +1149,6 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret +=
         enzo::read_param(line, "DivergenceCleaningThreshold", PoissonDivergenceCleaningThreshold);
 
-    ret += enzo::read_param(line, "AngularVelocity", AngularVelocity);
-    ret += enzo::read_param(line, "VelocityGradient", VelocityGradient);
     ret += enzo::read_param(line, "UseDrivingField", UseDrivingField);
     ret += enzo::read_param(line, "DrivingEfficiency", DrivingEfficiency);
 
@@ -1176,14 +1250,23 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "DivBDampingLength", DivBDampingLength);
     ret += enzo::read_param(line, "ClusterSMBHFeedback", ClusterSMBHFeedback);
     ret += enzo::read_param(line, "ClusterSMBHJetMdot", ClusterSMBHJetMdot);
-    ret += enzo::read_param(line, "ClusterSMBHJetVelocity", ClusterSMBHJetVelocity);
+    if (enzo::read_param(line, "ClusterSMBHJetVelocity", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kClusterSMBHJetVelocity);
+      ret++;
+    }
     ret += enzo::read_param(line, "ClusterSMBHJetRadius", ClusterSMBHJetRadius);
     ret += enzo::read_param(line, "ClusterSMBHJetLaunchOffset", ClusterSMBHJetLaunchOffset);
     ret += enzo::read_param(line, "ClusterSMBHStartTime", ClusterSMBHStartTime);
     ret += enzo::read_param(line, "ClusterSMBHTramp", ClusterSMBHTramp);
     ret += enzo::read_param(line, "ClusterSMBHJetOpenAngleRadius", ClusterSMBHJetOpenAngleRadius);
-    ret += enzo::read_param(line, "ClusterSMBHFastJetRadius", ClusterSMBHFastJetRadius);
-    ret += enzo::read_param(line, "ClusterSMBHFastJetVelocity", ClusterSMBHFastJetVelocity);
+    if (enzo::read_param(line, "ClusterSMBHFastJetRadius", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kClusterSMBHFastJetRadius);
+      ret++;
+    }
+    if (enzo::read_param(line, "ClusterSMBHFastJetVelocity", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kClusterSMBHFastJetVelocity);
+      ret++;
+    }
     ret += enzo::read_param(line, "ClusterSMBHJetEdot", ClusterSMBHJetEdot);
     ret += enzo::read_param(line, "ClusterSMBHKineticFraction", ClusterSMBHKineticFraction);
     ret += enzo::read_param(line, "ClusterSMBHJetAngleTheta", ClusterSMBHJetAngleTheta);
@@ -1252,7 +1335,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       MHDeUnits[dim] = dummy;
 
     ret += enzo::read_param(line, "CorrectParentBoundaryFlux", CorrectParentBoundaryFlux);
-    ret += enzo::read_param(line, "MoveParticlesBetweenSiblings", MoveParticlesBetweenSiblings);
+    if (enzo::read_param(line, "MoveParticlesBetweenSiblings", legacy_discard_int) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kMoveParticlesBetweenSiblings);
+      ret++;
+    }
     ret += enzo::read_param(line, "ParticleSplitterIterations", ParticleSplitterIterations);
     ret += enzo::read_param(line, "ParticleSplitterRandomSeed", ParticleSplitterRandomSeed);
     ret += enzo::read_param(line, "ParticleSplitterChildrenParticleSeparation",
@@ -1300,14 +1386,19 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ret += enzo::read_param(line, "SmartStarStellarRadiativeFeedback",
                             SmartStarStellarRadiativeFeedback);
 
-    ret +=
-        enzo::read_param(line, "SmartStarFeedbackEnergyCoupling", SmartStarFeedbackEnergyCoupling);
-    ret += enzo::read_param(line, "SmartStarFeedbackJetsThresholdMass",
-                            SmartStarFeedbackJetsThresholdMass);
+    if (enzo::read_param(line, "SmartStarFeedbackEnergyCoupling", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmartStarFeedbackEnergyCoupling);
+      ret++;
+    }
+    if (enzo::read_param(line, "SmartStarFeedbackJetsThresholdMass", legacy_discard_real) == 1) {
+      deprecations.record(enzo::hydro::DeprecatedParamId::kSmartStarFeedbackJetsThresholdMass);
+      ret++;
+    }
     ret += enzo::read_param(line, "SmartStarSMSLifetime", SmartStarSMSLifetime);
     ret += enzo::read_param(line, "SmartStarSuperEddingtonAdjustment",
                             SmartStarSuperEddingtonAdjustment);
     ret += enzo::read_param(line, "SmartStarJetVelocity", SmartStarJetVelocity);
+    ret += enzo::read_param(line, "SmartStarSpin", SmartStarSpin);
     ret += enzo::read_param(line, "UseGasDrag", UseGasDrag);
     ret += enzo::read_param(line, "GasDragCoefficient", GasDragCoefficient);
 
@@ -1535,6 +1626,15 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   if (ProblemType == 100 && (enzo::hydro::is_mhd_ct(HydroMethod) || legacy_use_mhd_ct == 1)) {
     ProblemType = 500;
     deprecations.record(enzo::hydro::DeprecatedParamId::kMHDCTLegacyProblemType100);
+  }
+  if (legacy_angular_velocity_seen && ProblemType != 106) {
+    deprecations.record(enzo::hydro::DeprecatedParamId::kAngularVelocity);
+    if (!sb_angular_velocity_seen) {
+      AngularVelocity = legacy_angular_velocity;
+    }
+  }
+  if (legacy_velocity_gradient_seen && !sb_velocity_gradient_seen) {
+    VelocityGradient = legacy_velocity_gradient;
   }
   if (!version_seen) {
     file_version = 2.6;
@@ -2168,6 +2268,10 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       my_exit(EXIT_FAILURE);
     }
   }  // if(StarFeedbackThermalEfficiencyRamp > 0)
+
+  if (SmartStarSpin < Real(0.0) || SmartStarSpin > Real(1.0) || !(SmartStarSpin >= Real(0.0))) {
+    ENZO_VFAIL("SmartStarSpin = {:g} must lie in [0.0, 1.0].\n", SmartStarSpin);
+  }
 
   return SUCCESS;
 }

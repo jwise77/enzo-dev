@@ -48,13 +48,11 @@ Theta_Limiter               = 1.5
 RiemannSolver               = 1
 ReconstructionMethod        = 1
 DualEnergyFormalism         = 0
-RKOrder                     = 2
-SmallRho                    = 1e-4
-SmallP                      = 1e-10
-SmallT                      = 5
+DensityFloor                    = 1e-4
+TemperatureFloor                      = 5
 EOSType                     = 4             // special EOS for this test is 4 and 5
 
-EOSSoundSpeed               = 0.1
+IsothermalSoundSpeed               = 0.1
 #
 # problem parameters
 #

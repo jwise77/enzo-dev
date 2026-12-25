@@ -33,7 +33,6 @@ struct TopGridData {
 
   FLOAT StopTime;    // time to stop at
   int StopCycle;     // timestep number to stop at
-  int StopSteps;     // stop after N steps (for heap fragmentation fix)
   Real StopCPUTime;  // Maximum CPU time to be used
 
   /* Time step limit */
@@ -47,11 +46,7 @@ struct TopGridData {
   FLOAT TimeLastDataDump;  // Problem time of the last data dump
   FLOAT dtDataDump;        // Problem time between data dumps (0 = never)
 
-  FLOAT TimeLastHistoryDump;  // Problem time of the last history (small) dump
-  FLOAT dtHistoryDump;        // Problem time between history dumps (0 = never)
-
-  FLOAT TimeLastMovieDump;  // Problem time of the last movie dump
-  FLOAT dtMovieDump;        // Problem time between movie dumps (0 = never)
+  FLOAT dtMovieDump;  // Problem time between movie dumps (0 = never)
 
   FLOAT TimeLastTracerParticleDump;  // Problem time of last tracer part dump
   FLOAT dtTracerParticleDump;        // Problem time between dumps (0 = never)
@@ -71,8 +66,6 @@ struct TopGridData {
   int SubcycleLastDataDump;  // SubCycle of the last data dump
   int SubcycleSkipDataDump;  // Number of subcycles between data dumps (0 = never)
 
-  int CycleLastHistoryDump;     // Cycle of the last history (small) dump
-  int CycleSkipHistoryDump;     // Cycles between history dumps (0 = never)
   int CycleSkipGlobalDataDump;  //AK Cycles between global data dumps (0 = never)
 
   int OutputFirstTimeAtLevel;  // Outputs when a new level is generated
@@ -87,25 +80,20 @@ struct TopGridData {
 
   int RestartDumpNumber;         // number appended to end of restart dump name
   int DataDumpNumber;            // number appended to end of data dump name
-  int HistoryDumpNumber;         // number appended to end of history dump
-  int MovieDumpNumber;           // number appended to end of movie dump name
   int TracerParticleDumpNumber;  // number of dump
 
   char *RestartDumpName;         // restart dump base name
   char *DataDumpName;            // data dump base name
-  char *HistoryDumpName;         // history dump base name
   char *MovieDumpName;           // movie dump base name
   char *TracerParticleDumpName;  // movie dump name
   char *RedshiftDumpName;        // redshift dump base name
 
-  char *RestartDumpDir;         // restart dump directory name
-  char *DataDumpDir;            // data dump directory name
-  char *HistoryDumpDir;         // history dump directory name
-  char *MovieDumpDir;           // movie dump directory name
-  char *TracerParticleDumpDir;  // tracer particle dump directory name
-  char *RedshiftDumpDir;        // redshift dump directory name
-  char *ExtraDumpDir;           // Another directory name.  For the extra dumps.
-  char *ExtraDumpName;          // Another directory name.  For the extra dumps.
+  char *RestartDumpDir;   // restart dump directory name
+  char *DataDumpDir;      // data dump directory name
+  char *MovieDumpDir;     // movie dump directory name
+  char *RedshiftDumpDir;  // redshift dump directory name
+  char *ExtraDumpDir;     // Another directory name.  For the extra dumps.
+  char *ExtraDumpName;    // Another directory name.  For the extra dumps.
 
   char *LocalDir;   // local disk directory name
   char *GlobalDir;  // global disk directory name

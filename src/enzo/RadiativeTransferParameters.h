@@ -16,10 +16,6 @@ EXTERN Real RadiativeTransferSourceRadius;
 
 EXTERN Real RadiativeTransferPropagationSpeedFraction;
 
-/* Fraction of box length packages move in one time step */
-
-EXTERN FLOAT RadiativeTransferPropagationDistance;
-
 /* Only split photon packages within this radius (kpc) */
 
 EXTERN Real RadiativeTransferSplitPhotonRadius;

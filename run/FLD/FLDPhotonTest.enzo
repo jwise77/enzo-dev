@@ -51,7 +51,6 @@ PhotonTestSourceEnergyBins[0] = 4
 PhotonTestSourceEnergy[0] = 13.6 30 55 12.6
 PhotonTestSourceSED[0] = 0.5 0 0 0.5
 
-PhotonTestOmegaBaryonNow   = 1.0
 PhotonTestInitialTemperature = 1e4
 
 PhotonTestNumberOfSpheres      = 0

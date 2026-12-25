@@ -67,7 +67,7 @@ Important Parameters
 Compile-time options
 --------------------
 
-* ``ooc-boundary-yes``: Stores the boundary conditions out of core,
+* ``-DENZO_OOC_BOUNDARY=ON``: Stores the boundary conditions out of core,
   i.e. on disk.  Otherwise, each processor contains a complete copy of
   the external boundary conditions.  This becomes useful in runs with
   large level-0 grids.  For instance in a 1024\ :sup:`3` simulation
@@ -75,10 +75,7 @@ Compile-time options
   boundary conditions on 6 faces of 1024\ :sup:`2` with 16 baryon
   fields.  In single precision, this requires 402MB!  Default: OFF
 
-* ``fastsib-yes``: Uses a chaining mesh to help locate sibling grids
-  when constructing the boundary conditions.  Default: ON
-
-* ``log2alloc-yes``: All arrays created with ``new`` are allocated 
+* ``-DENZO_LOG2ALLOC=ON``: All arrays created with ``new`` are allocated
   with sizes that are the nearest power of 2.  This will result in a 
   roughly 20% increase in overall memory usage, but in some cases,
   should reduce memory fragmentation.  If you are having problems

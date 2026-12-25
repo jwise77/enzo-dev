@@ -102,7 +102,6 @@ ParallelRootGridIO = 1
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 100   // # of greens function at any one time
 #
 #  radiation parameters
 #

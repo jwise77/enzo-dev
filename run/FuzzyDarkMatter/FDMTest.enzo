@@ -49,7 +49,7 @@ CosmologyOutputRedshift[6] = 0
 #
 #  set Hydro parameters
 #
-UseHydro                    = 0
+HydroMethod                    = 5  # NoHydro
 
 #
 # FDM parameters

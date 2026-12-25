@@ -40,7 +40,6 @@ Mu                          = 2
 CourantSafetyNumber         = 0.2
 DualEnergyFormalism         = 0
 Theta_Limiter               = 1.5
-RKOrder                     = 2
 
 
 #
@@ -63,7 +62,7 @@ DomainRightEdge= 1 2 1
 
 HydroMethod                 = 4
 EOSType                     = 3
-EOSSoundSpeed = 0.001
+IsothermalSoundSpeed = 0.001
 RiemannSolver = 1
 ShearingBoxRefineAtStart = 0
 CellFlaggingMethod        = 2 11
@@ -74,10 +73,10 @@ StopTime = 6280
 dtDataDump             = 62.8
 DataDumpName           = data
 
-AngularVelocity = 0.001
-VelocityGradient = 1.5
+ShearingBoxAngularVelocity = 0.001
+ShearingBoxVelocityGradient = 1.5
 #ShearingBoxGeometry = 0.15
-InitialMagneticFieldConfiguration = 0
+ShearingBoxInitialMagneticFieldConfiguration = 0
 
-ThermalMagneticRatio=20.05
-FluctuationAmplitudeFraction=0.005 
+ShearingBoxThermalMagneticRatio=20.05
+ShearingBoxFluctuationAmplitudeFraction=0.005

@@ -14,7 +14,6 @@ PointSourceGravity         = 2
 PointSourceGravityPosition = 0.5 0.5 0.5
 PointSourceGravityConstant = 0.02
 ZEUSQuadraticArtificialViscosity = 2.0
-BaryonSelfGravityApproximation = 0
 #
 # problem parameters
 #
@@ -93,4 +92,3 @@ RefineRegionRightEdge           = 0.9 0.9 0.9
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 10   // # of greens function at any one time

@@ -16,6 +16,10 @@
 #include "macros_and_parameters.h"
 #include "typedefs.h"
 
+namespace enzo {
+class ParamSection;
+}  // namespace enzo
+
 class StochasticForcing {
  private:
   int SpectralRank;            // rank of the spectrum
@@ -80,6 +84,7 @@ class StochasticForcing {
   int ReadSpectrum(char *fname);
   int WriteSpectrum(char *fname);
   void WriteParameters(FILE *fptr);
+  void WriteParameters(enzo::ParamSection &sec);
   //
   // Initiate the decay of the force field
   //

@@ -65,8 +65,7 @@ FluxCorrection              = 1
 ConservativeInterpolation   = 1
 RiemannSolver = 4
 HydroMethod                 = 0        // PPM
-SmallRho                    = 1e-8
-SmallE			    = 1e-8
+DensityFloor                    = 1e-8
 #
 #  chemistry/cooling
 #
@@ -91,7 +90,6 @@ RefineByJeansLengthSafetyFactor = 64    // resolve Jeans length by 4 cells (used
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 10         // # of greens function at any one time
 PotentialIterations	  = 100
 ComputePotential          = 0
 WritePotential            = 0

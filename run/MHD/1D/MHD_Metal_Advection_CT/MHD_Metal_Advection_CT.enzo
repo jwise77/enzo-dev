@@ -70,7 +70,6 @@ MHDBlastPB = 1
 MaximumRefinementLevel    = 0
 CellFlaggingMethod     = 8
 NumberOfBufferZones    = 0
-MHD_InterpolationMethod = 1 //0 = Direct sample, 1=Average
 MinimumSlopeForRefinement        = 0.3;
 
 MHD_ProjectE           =  1

@@ -109,8 +109,6 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
   int InitialMagneticFieldDefined = FALSE;
   TurbulenceSimulationGridLevel[0] = 0;
 
-  Real TurbulenceSimulationSoundSpeed = 1.0;
-
   /* Error check. */
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
@@ -176,7 +174,6 @@ int TurbulenceSimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
                             TurbulenceSimulationInitialTemperature);
     ret += enzo::read_param(line, "TurbulenceSimulationInitialDensity",
                             TurbulenceSimulationInitialDensity);
-    ret += enzo::read_param(line, "TurbulenceSimulationSoundSpeed", TurbulenceSimulationSoundSpeed);
     ret += enzo::read_param(line, "TurbulenceSimulationInitialPressure",
                             TurbulenceSimulationInitialPressure);
     ret += enzo::read_param(line, "TurbulenceSimulationInitialDensityPerturbationAmplitude",

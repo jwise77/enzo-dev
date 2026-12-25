@@ -9,8 +9,6 @@ TopGridDimensions      = 32 32 32
 SelfGravity            = 1       // gravity on
 TopGridGravityBoundary = 0       // Periodic BCs
 PressureFree           = 1       // turn off pressure
-S2ParticleSize         = 3.4
-GravityResolution      = 1.0
 #
 TestGravityNumberOfParticles = 5000
 #TestGravityUseBaryons        = 1

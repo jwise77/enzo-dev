@@ -15,6 +15,10 @@
 
 #include <cstdio>
 
+namespace enzo {
+class ParamSection;
+}  // namespace enzo
+
 namespace enzo::lb {
 
 // Tuned solver hyperparameters (plan_topology_load_balancing.md Component 2).
@@ -63,6 +67,7 @@ void SetDefaultLoadBalanceConfig(LoadBalanceConfig &cfg) noexcept;
 int ReadLoadBalanceConfigParam(const char *line, LoadBalanceConfig &cfg);
 int ValidateLoadBalanceConfig(const LoadBalanceConfig &cfg);
 void WriteLoadBalanceConfigParams(FILE *fptr, const LoadBalanceConfig &cfg);
+void WriteLoadBalanceConfigParams(enzo::ParamSection &sec, const LoadBalanceConfig &cfg);
 
 }  // namespace enzo::lb
 

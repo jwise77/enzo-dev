@@ -13,7 +13,6 @@ UnigridTranspose           = 0       // currently required for isolated BCs
 LeftFaceBoundaryCondition  = 2 2 2    // periodic
 RightFaceBoundaryCondition = 1 1 1  
 ZEUSQuadraticArtificialViscosity = 2.0
-BaryonSelfGravityApproximation = 0
 
 GalaxySimulationUseMetallicityField   = 1 // tracer of disk gas for us
 
@@ -121,4 +120,3 @@ SubgridSizeAutoAdjust           = 1
 
 #
 #  set some global parameters
-GreensFunctionMaxNumber   = 100   // # of greens function at any one time
