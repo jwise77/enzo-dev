@@ -389,6 +389,9 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   const bool allow_star_lw_h2ii = enzo::rt::IsOpticallyThinIRActive() || want_ot_fuv;
   for (int i = 0; i < nstars; ++i) {
     const auto &rec = star_tbl.records()[static_cast<std::size_t>(i)];
+    if (rec.type == NSBinary || rec.type == -NSBinary) {
+      continue;
+    }
     Star s;
     star_tbl.record_to_star(i, s);
     if (!s.IsARadiationSource(eval_photon_time)) {

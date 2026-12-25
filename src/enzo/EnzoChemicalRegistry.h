@@ -97,6 +97,9 @@ struct ChemicalRegistryConfig {
   bool has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept;
 };
 
+// Returns true when Pop III binary neutron star merger tracking is enabled globally.
+bool IsPopIIINSMRegistryActive() noexcept;
+
 // Canonical single-source enumerator for primary chemical elements, optional Pop III separate
 // elements, and nucleosynthetic source-channel metal tracers across baryon schemas, feedback
 // yield channels, and RankStarChemicalTable particle tags. Deduplicates emitted field_types.
@@ -120,8 +123,9 @@ inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int mu
     fn(ft);
   };
 
+  const bool nsm_on = IsPopIIINSMRegistryActive();
   const bool elements_active =
-      for_particles || (cfg.follow_stellar_yields != 0) || (multi_metals_flag >= 2);
+      for_particles || (cfg.follow_stellar_yields != 0) || (multi_metals_flag >= 2) || nsm_on;
   if (elements_active) {
     const int min_z = for_particles ? 1 : 3;
     for (int z : cfg.atomic_numbers) {
@@ -163,7 +167,7 @@ inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int mu
     }
     emit_unique(MetalSNIIDensity);
   }
-  if (cfg.rprocess_model != 0) {
+  if (cfg.rprocess_model != 0 || nsm_on) {
     emit_unique(MetalRProcessDensity);
   }
 }

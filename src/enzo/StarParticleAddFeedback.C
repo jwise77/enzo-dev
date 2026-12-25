@@ -35,14 +35,17 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "LevelHierarchy.h"
+#include "EnzoChemicalRegistry.h"
 #include "StarParticleData.h"
 #include "Star.h"
+#include "StarTypeDescriptors.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarFeedback.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -99,6 +102,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   std::vector<int> shell_search_slots;
   bool any_eligible = false;
 
+  const bool has_indiv_fb_method = STARFEED_METHOD(INDIVIDUAL_STAR);
+  const bool need_multi_elem_channels =
+      has_indiv_fb_method || (enzo::star::GlobalPopIIINSMParams().enabled != 0) ||
+      enzo::chem::GlobalConfig().has_any_baryon_chemical_fields(MultiMetals);
+  const std::vector<field_type> indiv_yield_channels =
+      need_multi_elem_channels ? enzo::star::BuildIndividualStarYieldChannels()
+                               : std::vector<field_type>{};
+
   for (int i = 0; i < nloc; ++i) {
     LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
     st.rec_idx = i;
@@ -111,10 +122,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
 
     const int fb = st.star.ReturnFeedbackFlag();
-    if (fb >= INDIVIDUAL_STAR_STELLAR_WIND && fb <= INDIVIDUAL_STAR_POPIIISN) {
+    const bool route_classic_pop3_multi_elem =
+        (fb == SUPERNOVA && enzo::abs(st.star.ReturnType()) == PopIII &&
+         (st.star.HasBinaryState() || (!indiv_yield_channels.empty() && MultiMetals == 2)));
+    if (enzo::star::IsMultiElementStarFeedbackFlag(fb) || route_classic_pop3_multi_elem) {
       const Real star_lvl_dx = RootCellWidth / std::pow(static_cast<Real>(RefineBy),
                                                         static_cast<Real>(st.star.ReturnLevel()));
-      st.radius = enzo::star::ComputeIndividualStarFeedbackRadiusCode(star_lvl_dx, LengthUnits);
+      st.radius =
+          enzo::star::ComputeMultiElementFeedbackRadiusCode(st.star, star_lvl_dx, LengthUnits);
       st.sphere_check = true;
       st.eligible = true;
       st.is_individual_star = true;
@@ -414,10 +429,6 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
   local_proxies.reserve(static_cast<std::size_t>(nloc));
 
-  const bool has_indiv_fb_method = STARFEED_METHOD(INDIVIDUAL_STAR);
-  const std::vector<field_type> indiv_yield_channels =
-      has_indiv_fb_method ? enzo::star::BuildIndividualStarYieldChannels()
-                          : std::vector<field_type>{};
   std::vector<double> local_proxy_yields;
   const double mass_units_g = static_cast<double>(DensityUnits) * static_cast<double>(LengthUnits) *
                               static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits);
@@ -436,7 +447,11 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     const Coord *pos = st.star.GetPositionPtr();
 
     if (st.is_individual_star) {
-      if (!has_indiv_fb_method || st.radius <= static_cast<Real>(tiny_number)) {
+      const bool fb_authorized =
+          has_indiv_fb_method ||
+          (STARFEED_METHOD(POP3_STAR) &&
+           (fb == INDIVIDUAL_STAR_NSM || enzo::abs(st.star.ReturnType()) == PopIII));
+      if (!fb_authorized || st.radius <= static_cast<Real>(tiny_number)) {
         continue;
       }
       st.sphere_contained =

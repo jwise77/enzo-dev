@@ -39,6 +39,7 @@
 #include "EnzoChemicalRegistry.h"
 #include "EnzoTableBroadcast.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 
 int RadiativeTransferReadParameters(FILE *fptr);
 int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
@@ -53,6 +54,11 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   int candidates[MAX_NUMBER_OF_BARYON_FIELDS];
   int ncand = 0;
   auto push_cand = [&](int ft) noexcept {
+    for (int k = 0; k < ncand; ++k) {
+      if (candidates[k] == ft) {
+        return;
+      }
+    }
     if (ncand < MAX_NUMBER_OF_BARYON_FIELDS) {
       candidates[ncand++] = ft;
     }
@@ -134,6 +140,10 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
   if (want_fuv_pe) {
     push_cand(FUVRate);
     push_cand(PeHeatingRate);
+  }
+  if (enzo::star::GlobalPopIIINSMParams().enabled != 0) {
+    push_cand(Metallicity);
+    push_cand(MetalRProcessDensity);
   }
 
   int nadd = 0;
@@ -420,6 +430,17 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       case PeHeatingRate:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)PeHeatingName;
         break;
+      case MetalRProcessDensity:
+        DataLabel[OldNumberOfBaryonFields + i] =
+            const_cast<char *>(enzo::chem::BaryonFieldLabel(MetalRProcessDensity));
+        break;
+      default: {
+        const char *chem_lbl = enzo::chem::BaryonFieldLabel(TypesToAdd[i]);
+        if (chem_lbl != nullptr) {
+          DataLabel[OldNumberOfBaryonFields + i] = const_cast<char *>(chem_lbl);
+        }
+        break;
+      }
     }  // ENDSWITCH
     if (debug)
       enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields + i]);

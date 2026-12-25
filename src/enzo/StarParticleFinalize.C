@@ -37,6 +37,7 @@
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
+#include "star/PopIIINSMPhysics.h"
 
 int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *MetaData,
                                          int NumberOfGrids, int TotalStarParticleCountPrevious[]);
@@ -46,7 +47,7 @@ int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                                      int level);
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
-                      std::vector<std::uint8_t> &local_added_feedback);
+                      std::vector<std::uint8_t> &local_added_feedback, int *output_now);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -350,7 +351,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
-  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback) == FAIL) {
+  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, &OutputNow) == FAIL) {
     return FAIL;
   }
 
@@ -363,13 +364,25 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     bool touched = false;
     const bool added_fb = (i < static_cast<int>(local_added_feedback.size()) &&
                            local_added_feedback[static_cast<std::size_t>(i)] != 0U);
-    if (added_fb || (s.IsUnborn() && s.IsIndividualStarFamily())) {
+    const bool unborn_auto_activate =
+        s.IsUnborn() &&
+        (s.IsIndividualStarFamily() ||
+         enzo::abs(static_cast<int>(s.ReturnType())) == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
+    if (added_fb || unborn_auto_activate) {
       s.ActivateNewStar(TimeNow, Timestep);
       if (added_fb) {
         if (s.ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE) {
           OutputNow = TRUE;
         }
         if (s.ReturnType() == IndividualStarRemnant && PopIIIOutputOnFeedback == 2) {
+          OutputNow = TRUE;
+        }
+        if ((s.ReturnType() == NSBinary ||
+             (s.ReturnType() == BlackHole &&
+              s.GetBinaryStageValue() ==
+                  static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kMergedOrDead))) &&
+            ((PopIIIOutputOnFeedback == TRUE && s.GetOriginIndividualStarValue() == 0U) ||
+             (PopIIIOutputOnFeedback == 2 && s.GetOriginIndividualStarValue() != 0U))) {
           OutputNow = TRUE;
         }
       }

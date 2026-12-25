@@ -54,6 +54,7 @@ void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
       case IndividualStarRemnant:
       case IndividualStarPopIII:
       case IndividualStarUnresolved:
+      case NSBinary:
         type = static_cast<star_type>(StarType);
         break;
       case BlackHole:

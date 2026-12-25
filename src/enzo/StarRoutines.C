@@ -151,24 +151,43 @@ void Star::LoadFromPODFields(grid *cur_grid, PINT id, int stype, int fb_flag, in
   BirthMass = mass_msun;
   WindMassEjected = static_cast<Real>(0);
   SNMassEjected = static_cast<Real>(0);
+  SecondaryBirthMass = static_cast<Real>(0);
+  RemnantMass1 = static_cast<Real>(0);
+  RemnantMass2 = static_cast<Real>(0);
   TeffK = 0.0;
   RadiusCm = 0.0;
   SurfaceGravityCgs = 0.0;
   LuminosityLsun = 0.0;
   AgbStartSec = 0.0;
   SNIaChannel = -1;
-  PopIIIFlag = (stype == IndividualStarPopIII || stype == -IndividualStarPopIII) ? 1U : 0U;
+  PopIIIFlag = (stype == IndividualStarPopIII || stype == -IndividualStarPopIII ||
+                stype == PopIII || stype == -PopIII || stype == NSBinary || stype == -NSBinary)
+                   ? 1U
+                   : 0U;
   IndivPropsValid = 0U;
+  BinaryStage = 0U;
+  PrimaryRemnantKind = 0U;
+  SecondaryRemnantKind = 0U;
+  OriginIndividualStar =
+      (stype == IndividualStarPopIII || stype == -IndividualStarPopIII) ? 1U : 0U;
   SetAccretionSchedule(nacc, acc_t, acc_r);
 }
 
 void Star::LoadIndividualSidecarFields(Real birth_mass_msun, Real wind_ej_msun, Real sn_ej_msun,
                                        double teff_k, double radius_cm, double surf_grav_cgs,
                                        double lum_lsun, double agb_start_s, std::int8_t snia_ch,
-                                       std::uint8_t pop3_fl, std::uint8_t props_valid) noexcept {
+                                       std::uint8_t pop3_fl, std::uint8_t props_valid,
+                                       Real secondary_birth_mass_msun, Real remnant_mass1_msun,
+                                       Real remnant_mass2_msun, std::uint8_t binary_stage,
+                                       std::uint8_t primary_rem_kind,
+                                       std::uint8_t secondary_rem_kind,
+                                       std::uint8_t origin_indiv) noexcept {
   BirthMass = birth_mass_msun;
   WindMassEjected = wind_ej_msun;
   SNMassEjected = sn_ej_msun;
+  SecondaryBirthMass = secondary_birth_mass_msun;
+  RemnantMass1 = remnant_mass1_msun;
+  RemnantMass2 = remnant_mass2_msun;
   TeffK = teff_k;
   RadiusCm = radius_cm;
   SurfaceGravityCgs = surf_grav_cgs;
@@ -177,6 +196,10 @@ void Star::LoadIndividualSidecarFields(Real birth_mass_msun, Real wind_ej_msun, 
   SNIaChannel = snia_ch;
   PopIIIFlag = pop3_fl;
   IndivPropsValid = props_valid;
+  BinaryStage = binary_stage;
+  PrimaryRemnantKind = primary_rem_kind;
+  SecondaryRemnantKind = secondary_rem_kind;
+  OriginIndividualStar = origin_indiv;
 }
 
 bool Star::IsIndividualStarFamily(void) const noexcept {
@@ -230,10 +253,15 @@ Star::Star(void) {
   OriginalTypeForLedger = 0;
   DeletionReason = 0;
   BirthMass = WindMassEjected = SNMassEjected = static_cast<Real>(0);
+  SecondaryBirthMass = RemnantMass1 = RemnantMass2 = static_cast<Real>(0);
   TeffK = RadiusCm = SurfaceGravityCgs = LuminosityLsun = AgbStartSec = 0.0;
   SNIaChannel = -1;
   PopIIIFlag = 0U;
   IndivPropsValid = 0U;
+  BinaryStage = 0U;
+  PrimaryRemnantKind = 0U;
+  SecondaryRemnantKind = 0U;
+  OriginIndividualStar = 0U;
 }
 
 Star::Star(grid *_grid, int _id, int _level) {
@@ -284,11 +312,23 @@ Star::Star(grid *_grid, int _id, int _level) {
   BirthMass = Mass;
   WindMassEjected = static_cast<Real>(0);
   SNMassEjected = static_cast<Real>(0);
+  SecondaryBirthMass = static_cast<Real>(0);
+  RemnantMass1 = static_cast<Real>(0);
+  RemnantMass2 = static_cast<Real>(0);
   TeffK = RadiusCm = SurfaceGravityCgs = LuminosityLsun = AgbStartSec = 0.0;
   SNIaChannel = -1;
-  PopIIIFlag = (type == IndividualStarPopIII || type == -IndividualStarPopIII) ? 1U : 0U;
+  const int abs_t = enzo::abs(static_cast<int>(type));
+  PopIIIFlag = (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+                abs_t == PARTICLE_TYPE_SINGLE_STAR || abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY)
+                   ? 1U
+                   : 0U;
   IndivPropsValid = 0U;
-  if (IsIndividualStarFamily()) {
+  BinaryStage = 0U;
+  PrimaryRemnantKind = 0U;
+  SecondaryRemnantKind = 0U;
+  OriginIndividualStar = (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) ? 1U : 0U;
+  if (IsIndividualStarFamily() || abs_t == PARTICLE_TYPE_SINGLE_STAR ||
+      abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
     RestoreIndividualStarMetadataFromParticle(_grid, _id);
   }
 }
@@ -341,6 +381,9 @@ Star &Star::operator=(const Star &a) {
   BirthMass = a.BirthMass;
   WindMassEjected = a.WindMassEjected;
   SNMassEjected = a.SNMassEjected;
+  SecondaryBirthMass = a.SecondaryBirthMass;
+  RemnantMass1 = a.RemnantMass1;
+  RemnantMass2 = a.RemnantMass2;
   TeffK = a.TeffK;
   RadiusCm = a.RadiusCm;
   SurfaceGravityCgs = a.SurfaceGravityCgs;
@@ -349,6 +392,10 @@ Star &Star::operator=(const Star &a) {
   SNIaChannel = a.SNIaChannel;
   PopIIIFlag = a.PopIIIFlag;
   IndivPropsValid = a.IndivPropsValid;
+  BinaryStage = a.BinaryStage;
+  PrimaryRemnantKind = a.PrimaryRemnantKind;
+  SecondaryRemnantKind = a.SecondaryRemnantKind;
+  OriginIndividualStar = a.OriginIndividualStar;
   SetAccretionSchedule(a.naccretions, a.accretion_time, a.accretion_rate);
   return *this;
 }
@@ -420,7 +467,9 @@ void Star::Merge(Star *a) {
 }
 
 bool Star::Mergable(Star a) {
-  if (IsIndividualStarFamily() || a.IsIndividualStarFamily()) {
+  if (IsIndividualStarFamily() || a.IsIndividualStarFamily() ||
+      enzo::abs(static_cast<int>(type)) == PARTICLE_TYPE_NEUTRON_STAR_BINARY ||
+      enzo::abs(static_cast<int>(a.type)) == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
     return false;
   }
   return type == a.type && type < 0;
@@ -525,13 +574,18 @@ void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
     Mass = _grid->ParticleMass[_id];
     this->ConvertMassToSolar();
   }
-  if (IsIndividualStarFamily()) {
+  const int abs_t = enzo::abs(static_cast<int>(type));
+  if (IsIndividualStarFamily() || HasBinaryState() || abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
     RestoreIndividualStarMetadataFromParticle(_grid, _id);
   }
 }
 
 void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id) {
-  if (NumberOfParticleAttributes > 3 && _grid->ParticleAttribute[3] != NULL &&
+  const int abs_t = enzo::abs(static_cast<int>(type));
+  const bool already_has_binary_fields =
+      (BinaryStage != 0U || SecondaryBirthMass > static_cast<Real>(0));
+  if (!already_has_binary_fields && NumberOfParticleAttributes > 3 &&
+      _grid->ParticleAttribute[3] != NULL &&
       _grid->ParticleAttribute[3][_id] > static_cast<Real>(0)) {
     BirthMass = _grid->ParticleAttribute[3][_id];
   }
@@ -545,11 +599,27 @@ void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id)
     if (meta.pop3_flag != 0U) {
       PopIIIFlag = 1U;
     }
+    if (!already_has_binary_fields &&
+        (chem_hdr->binary_stage != 0U ||
+         chem_hdr->secondary_birth_mass_msun > static_cast<Real>(0))) {
+      SecondaryBirthMass = chem_hdr->secondary_birth_mass_msun;
+      RemnantMass1 = chem_hdr->remnant_mass1_msun;
+      RemnantMass2 = chem_hdr->remnant_mass2_msun;
+      BinaryStage = chem_hdr->binary_stage;
+      PrimaryRemnantKind = chem_hdr->primary_remnant_kind;
+      SecondaryRemnantKind = chem_hdr->secondary_remnant_kind;
+      OriginIndividualStar = chem_hdr->origin_individual_star;
+      if (type == -PopIII && HasBinaryState() && BirthMass > static_cast<Real>(0)) {
+        FinalMass = BirthMass + SecondaryBirthMass;
+      }
+    }
   }
-  if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
+  if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
     WindMassEjected = BirthMass - Mass;
   }
-  EnsureIndividualStarProperties();
+  if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR) {
+    EnsureIndividualStarProperties();
+  }
 }
 
 void Star::PrintInfo(void) {

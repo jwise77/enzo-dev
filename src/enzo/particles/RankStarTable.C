@@ -37,6 +37,7 @@
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/RankStarChemicalTable.h"
 #include "phys_constants.h"
+#include "star/PopIIINSMPhysics.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -58,6 +59,30 @@ double compute_grid_mass_conversion_msun(grid *g) {
   const double dx = static_cast<double>(len_u) * static_cast<double>(g->GetCellWidthSafe(0));
   const double conv = dx * dx * dx * static_cast<double>(dens_u) / enzo::phys::SolarMass;
   return (conv > 0.0) ? conv : 1.0;
+}
+
+IndividualStarSidecarPOD BuildSidecarFromStar(const Star &s, PINT id) noexcept {
+  IndividualStarSidecarPOD sc{};
+  sc.star_id = id;
+  sc.birth_mass_msun = s.GetBirthMassValue();
+  sc.wind_mass_ejected_msun = s.GetWindMassEjectedValue();
+  sc.sn_mass_ejected_msun = s.GetSNMassEjectedValue();
+  sc.secondary_birth_mass_msun = s.GetSecondaryBirthMassValue();
+  sc.remnant_mass1_msun = s.GetRemnantMass1Value();
+  sc.remnant_mass2_msun = s.GetRemnantMass2Value();
+  sc.teff_k = s.GetTeffKValue();
+  sc.radius_cm = s.GetRadiusCmValue();
+  sc.surface_gravity_cgs = s.GetSurfaceGravityCgsValue();
+  sc.luminosity_lsun = s.GetLuminosityLsunValue();
+  sc.agb_start_s = s.GetAgbStartSecValue();
+  sc.snia_channel = s.GetSNIaChannelValue();
+  sc.pop3_flag = s.GetPopIIIFlagValue();
+  sc.properties_valid = s.GetIndivPropsValidValue();
+  sc.binary_stage = s.GetBinaryStageValue();
+  sc.primary_remnant_kind = s.GetPrimaryRemnantKindValue();
+  sc.secondary_remnant_kind = s.GetSecondaryRemnantKindValue();
+  sc.origin_individual_star = s.GetOriginIndividualStarValue();
+  return sc;
 }
 
 }  // namespace
@@ -269,22 +294,9 @@ StarRecordPOD RankStarTable::make_record_from_star(
   rec.dirty_to_particle = 0U;
   rec.indiv_sidecar_idx = -1;
 
-  if (indiv_out != nullptr && in_star.IsIndividualStarFamily()) {
-    IndividualStarSidecarPOD sc{};
-    sc.star_id = rec.id;
-    sc.birth_mass_msun = in_star.GetBirthMassValue();
-    sc.wind_mass_ejected_msun = in_star.GetWindMassEjectedValue();
-    sc.sn_mass_ejected_msun = in_star.GetSNMassEjectedValue();
-    sc.teff_k = in_star.GetTeffKValue();
-    sc.radius_cm = in_star.GetRadiusCmValue();
-    sc.surface_gravity_cgs = in_star.GetSurfaceGravityCgsValue();
-    sc.luminosity_lsun = in_star.GetLuminosityLsunValue();
-    sc.agb_start_s = in_star.GetAgbStartSecValue();
-    sc.snia_channel = in_star.GetSNIaChannelValue();
-    sc.pop3_flag = in_star.GetPopIIIFlagValue();
-    sc.properties_valid = in_star.GetIndivPropsValidValue();
+  if (indiv_out != nullptr && in_star.NeedsStarSidecar()) {
     rec.indiv_sidecar_idx = static_cast<int>(indiv_out->size());
-    indiv_out->push_back(sc);
+    indiv_out->push_back(BuildSidecarFromStar(in_star, rec.id));
   }
 
   const int nacc = in_star.GetNumAccretions();
@@ -333,10 +345,12 @@ void RankStarTable::populate_star_from_record_pod(
   }
   if (indiv_base != nullptr && rec.indiv_sidecar_idx >= 0) {
     const IndividualStarSidecarPOD &sc = indiv_base[rec.indiv_sidecar_idx];
-    out_star.LoadIndividualSidecarFields(sc.birth_mass_msun, sc.wind_mass_ejected_msun,
-                                         sc.sn_mass_ejected_msun, sc.teff_k, sc.radius_cm,
-                                         sc.surface_gravity_cgs, sc.luminosity_lsun, sc.agb_start_s,
-                                         sc.snia_channel, sc.pop3_flag, sc.properties_valid);
+    out_star.LoadIndividualSidecarFields(
+        sc.birth_mass_msun, sc.wind_mass_ejected_msun, sc.sn_mass_ejected_msun, sc.teff_k,
+        sc.radius_cm, sc.surface_gravity_cgs, sc.luminosity_lsun, sc.agb_start_s, sc.snia_channel,
+        sc.pop3_flag, sc.properties_valid, sc.secondary_birth_mass_msun, sc.remnant_mass1_msun,
+        sc.remnant_mass2_msun, sc.binary_stage, sc.primary_remnant_kind, sc.secondary_remnant_kind,
+        sc.origin_individual_star);
   }
 }
 
@@ -360,20 +374,8 @@ void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mar
   const int prev_sidx = dst.indiv_sidecar_idx;
   const std::uint8_t prev_dirty = dst.dirty_to_particle;
   StarRecordPOD updated = make_record_from_star(in_star, keep_lgi, &overflow_samples_, nullptr);
-  if (in_star.IsIndividualStarFamily()) {
-    IndividualStarSidecarPOD sc{};
-    sc.star_id = updated.id;
-    sc.birth_mass_msun = in_star.GetBirthMassValue();
-    sc.wind_mass_ejected_msun = in_star.GetWindMassEjectedValue();
-    sc.sn_mass_ejected_msun = in_star.GetSNMassEjectedValue();
-    sc.teff_k = in_star.GetTeffKValue();
-    sc.radius_cm = in_star.GetRadiusCmValue();
-    sc.surface_gravity_cgs = in_star.GetSurfaceGravityCgsValue();
-    sc.luminosity_lsun = in_star.GetLuminosityLsunValue();
-    sc.agb_start_s = in_star.GetAgbStartSecValue();
-    sc.snia_channel = in_star.GetSNIaChannelValue();
-    sc.pop3_flag = in_star.GetPopIIIFlagValue();
-    sc.properties_valid = in_star.GetIndivPropsValidValue();
+  if (in_star.NeedsStarSidecar()) {
+    const IndividualStarSidecarPOD sc = BuildSidecarFromStar(in_star, updated.id);
     if (prev_sidx >= 0 && prev_sidx < static_cast<int>(indiv_sidecars_.size())) {
       indiv_sidecars_[static_cast<std::size_t>(prev_sidx)] = sc;
       updated.indiv_sidecar_idx = prev_sidx;
@@ -381,8 +383,15 @@ void RankStarTable::star_to_record(const Star &in_star, int record_idx, bool mar
       updated.indiv_sidecar_idx = static_cast<int>(indiv_sidecars_.size());
       indiv_sidecars_.push_back(sc);
     }
-    RankStarChemicalTable::instance().update_lifecycle_state(updated.id, updated.type,
-                                                             sc.snia_channel, sc.pop3_flag);
+    auto &chem_tbl = RankStarChemicalTable::instance();
+    chem_tbl.update_lifecycle_state(updated.id, updated.type, sc.snia_channel, sc.pop3_flag);
+    if (in_star.HasBinaryState()) {
+      chem_tbl.update_binary_state(
+          updated.id, updated.type, sc.birth_mass_msun, updated.birth_time, updated.metallicity,
+          sc.binary_stage, sc.secondary_birth_mass_msun, sc.remnant_mass1_msun,
+          sc.remnant_mass2_msun, sc.primary_remnant_kind, sc.secondary_remnant_kind,
+          sc.origin_individual_star, sc.pop3_flag);
+    }
   }
   updated.dirty_to_particle = mark_dirty ? 1U : prev_dirty;
   dst = updated;
@@ -551,8 +560,11 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
           const PINT pid = hv.id[slice_b + i];
           const bool snia_wd = (pt == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) &&
                                RankStarChemicalTable::instance().is_snia_destined_wd(pid);
+          const bool active_pop3_binary =
+              (pt == PARTICLE_TYPE_SINGLE_STAR) &&
+              RankStarChemicalTable::instance().has_active_binary_stage(pid);
           if (!enzo::star::IsRestartActiveStarCandidate(pt, now, bt, attr_life, rad_fb, mag_sn,
-                                                        snia_wd)) {
+                                                        snia_wd, active_pop3_binary)) {
             continue;
           }
           if (pt == PARTICLE_TYPE_BLACK_HOLE && attr_life < static_cast<Real>(1.0)) {
@@ -606,8 +618,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
     const PINT pid = g->GetParticleNumberAt(i);
     const bool snia_wd = (pt == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) &&
                          RankStarChemicalTable::instance().is_snia_destined_wd(pid);
-    if (!enzo::star::IsRestartActiveStarCandidate(pt, now, bt, attr_life, rad_fb, mag_sn,
-                                                  snia_wd)) {
+    const bool active_pop3_binary = (pt == PARTICLE_TYPE_SINGLE_STAR) &&
+                                    RankStarChemicalTable::instance().has_active_binary_stage(pid);
+    if (!enzo::star::IsRestartActiveStarCandidate(pt, now, bt, attr_life, rad_fb, mag_sn, snia_wd,
+                                                  active_pop3_binary)) {
       continue;
     }
     if (pt == PARTICLE_TYPE_BLACK_HOLE && attr_life < static_cast<Real>(1.0)) {
@@ -671,10 +685,12 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
 
   const bool rad_fb = (StarParticleRadiativeFeedback == TRUE);
   const bool mag_sn = (UseMagneticSupernovaFeedback != 0);
+  const bool scan_pop3_binaries = (enzo::star::GlobalPopIIINSMParams().enabled != 0) &&
+                                  !RankStarChemicalTable::instance().empty();
   const Coord now = g->ReturnTime();
 
-  auto is_candidate_type = [rad_fb](int pt) noexcept -> bool {
-    return enzo::star::IsNewStarCandidateType(pt, rad_fb);
+  auto is_candidate_type = [rad_fb, scan_pop3_binaries](int pt) noexcept -> bool {
+    return enzo::star::IsNewStarCandidateType(pt, rad_fb, scan_pop3_binaries);
   };
 
   // Fast host-metadata check for store-backed slices: RankParticleStore always keeps h_type_
@@ -728,6 +744,10 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
           records_[static_cast<std::size_t>(existing)].level = level;
           records_[static_cast<std::size_t>(existing)].local_grid_idx = lgi;
           records_[static_cast<std::size_t>(existing)].grid_id = g->GetGridID();
+        } else if (pt == PARTICLE_TYPE_SINGLE_STAR) {
+          if (RankStarChemicalTable::instance().has_active_binary_stage(id_p[pi])) {
+            any_unenrolled = true;
+          }
         } else if (use_point_reads && pt == PARTICLE_TYPE_STAR) {
           Coord pos_tmp[3] = {0, 0, 0};
           Real vel_tmp[3] = {0, 0, 0};
@@ -775,7 +795,11 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       if (pt != kDeletedParticleType) {
         const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, pi));
         const Real lt = g->GetParticleAttributeAt(1, pi);
-        if (enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+        const bool active_pop3_bin =
+            scan_pop3_binaries && (pt == PARTICLE_TYPE_SINGLE_STAR) &&
+            RankStarChemicalTable::instance().has_active_binary_stage(g->GetParticleNumberAt(pi));
+        if (enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn,
+                                                  active_pop3_bin)) {
           has_cand = 1;
         }
       }
@@ -793,10 +817,12 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
     }
     const Coord bt = static_cast<Coord>(g->GetParticleAttributeAt(0, i));
     const Real lt = g->GetParticleAttributeAt(1, i);
-    if (!enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn)) {
+    const PINT pid = g->GetParticleNumberAt(i);
+    const bool active_pop3_bin = scan_pop3_binaries && (pt == PARTICLE_TYPE_SINGLE_STAR) &&
+                                 RankStarChemicalTable::instance().has_active_binary_stage(pid);
+    if (!enzo::star::IsRuntimeNewStarCandidate(pt, now, bt, lt, rad_fb, mag_sn, active_pop3_bin)) {
       continue;
     }
-    const PINT pid = g->GetParticleNumberAt(i);
     const int existing = find_index_by_id(pid);
     if (existing >= 0) {
       records_[static_cast<std::size_t>(existing)].level = level;
@@ -805,8 +831,8 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       continue;
     }
     Star s(g, i, level);
-    if (pt == -PARTICLE_TYPE_SINGLE_STAR && PopIIIInitialMassFunction == FALSE &&
-        ProblemType != 252) {
+    if (pt == -PARTICLE_TYPE_SINGLE_STAR && !s.HasBinaryState() &&
+        PopIIIInitialMassFunction == FALSE && ProblemType != 252) {
       s.AssignFinalMass(PopIIIStarMass);
     } else if (pt == -PARTICLE_TYPE_SIMPLE_SOURCE) {
       s.AssignFinalMass(PopIIIStarMass);
@@ -877,20 +903,8 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
           s.CopyFromParticle(g, i, level);
           const int prev_sidx = rec.indiv_sidecar_idx;
           StarRecordPOD upd = make_record_from_star(s, lgi, &overflow_samples_, nullptr);
-          if (s.IsIndividualStarFamily()) {
-            IndividualStarSidecarPOD sc{};
-            sc.star_id = upd.id;
-            sc.birth_mass_msun = s.GetBirthMassValue();
-            sc.wind_mass_ejected_msun = s.GetWindMassEjectedValue();
-            sc.sn_mass_ejected_msun = s.GetSNMassEjectedValue();
-            sc.teff_k = s.GetTeffKValue();
-            sc.radius_cm = s.GetRadiusCmValue();
-            sc.surface_gravity_cgs = s.GetSurfaceGravityCgsValue();
-            sc.luminosity_lsun = s.GetLuminosityLsunValue();
-            sc.agb_start_s = s.GetAgbStartSecValue();
-            sc.snia_channel = s.GetSNIaChannelValue();
-            sc.pop3_flag = s.GetPopIIIFlagValue();
-            sc.properties_valid = s.GetIndivPropsValidValue();
+          if (s.NeedsStarSidecar()) {
+            const IndividualStarSidecarPOD sc = BuildSidecarFromStar(s, upd.id);
             if (prev_sidx >= 0 && prev_sidx < static_cast<int>(indiv_sidecars_.size())) {
               indiv_sidecars_[static_cast<std::size_t>(prev_sidx)] = sc;
               upd.indiv_sidecar_idx = prev_sidx;
@@ -920,8 +934,10 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |
                             (1 << COLORED_POP3_STAR) | (1 << SINK_PARTICLE) |
                             (1 << INDIVIDUAL_STAR);
-  const bool can_create_star_objs = ((StarParticleCreation & star_obj_mask) != 0 ||
-                                     BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE);
+  const bool can_create_star_objs =
+      ((StarParticleCreation & star_obj_mask) != 0 || (StarParticleFeedback & star_obj_mask) != 0 ||
+       BigStarFormation > 0 || StarParticleRadiativeFeedback == TRUE ||
+       enzo::star::GlobalPopIIINSMParams().enabled != 0);
 
   if (records_.empty() && !can_create_star_objs) {
     return SUCCESS;
@@ -1337,8 +1353,15 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
         if (rec.indiv_sidecar_idx >= 0 &&
             rec.indiv_sidecar_idx < static_cast<int>(indiv_sidecars_.size())) {
           const auto &sc = indiv_sidecars_[static_cast<std::size_t>(rec.indiv_sidecar_idx)];
-          RankStarChemicalTable::instance().update_lifecycle_state(rec.id, rec.type,
-                                                                   sc.snia_channel, sc.pop3_flag);
+          auto &chem_tbl = RankStarChemicalTable::instance();
+          chem_tbl.update_lifecycle_state(rec.id, rec.type, sc.snia_channel, sc.pop3_flag);
+          if (sc.binary_stage != 0U || sc.secondary_birth_mass_msun > static_cast<Real>(0)) {
+            chem_tbl.update_binary_state(
+                rec.id, rec.type, sc.birth_mass_msun, rec.birth_time, rec.metallicity,
+                sc.binary_stage, sc.secondary_birth_mass_msun, sc.remnant_mass1_msun,
+                sc.remnant_mass2_msun, sc.primary_remnant_kind, sc.secondary_remnant_kind,
+                sc.origin_individual_star, sc.pop3_flag);
+          }
         }
         rec.dirty_to_particle = 1U;
         const double mass_conv = compute_grid_mass_conversion_msun(cg);

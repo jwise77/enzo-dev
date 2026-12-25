@@ -280,7 +280,8 @@ inline constexpr star_type PopIII = PARTICLE_TYPE_SINGLE_STAR, PopII = PARTICLE_
                            IndividualStarWD = PARTICLE_TYPE_INDIVIDUAL_STAR_WD,
                            IndividualStarRemnant = PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
                            IndividualStarPopIII = PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII,
-                           IndividualStarUnresolved = PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
+                           IndividualStarUnresolved = PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED,
+                           NSBinary = PARTICLE_TYPE_NEUTRON_STAR_BINARY;
 ENZO_END_DECLARE_TARGET
 
 /* Define a float/int union. */

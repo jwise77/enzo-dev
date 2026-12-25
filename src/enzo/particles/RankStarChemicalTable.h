@@ -49,9 +49,16 @@ struct StarChemicalEntryHeaderPOD {
   Coord death_time = static_cast<Coord>(0);  // populated only in deleted ledger
   Real birth_mass_msun = static_cast<Real>(0);
   Real metallicity = static_cast<Real>(0);
+  Real secondary_birth_mass_msun = static_cast<Real>(0);
+  Real remnant_mass1_msun = static_cast<Real>(0);
+  Real remnant_mass2_msun = static_cast<Real>(0);
   std::int32_t particle_type = 0;
-  std::int8_t snia_channel = -1;  // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
-  std::uint8_t pop3_flag = 0;     // 1 if Pop III progenitor
+  std::int8_t snia_channel = -1;            // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
+  std::uint8_t pop3_flag = 0;               // 1 if Pop III progenitor
+  std::uint8_t binary_stage = 0;            // enzo::star::PopIIIBinaryStage
+  std::uint8_t primary_remnant_kind = 0;    // enzo::star::PopIIIRemnantKind
+  std::uint8_t secondary_remnant_kind = 0;  // enzo::star::PopIIIRemnantKind
+  std::uint8_t origin_individual_star = 0;  // 1 if IndividualStarPopIII, 0 if classic PopIII
   std::uint8_t pad[2] = {0, 0};
 
   StarProgenitorMetaPOD progenitor_meta() const noexcept {
@@ -122,9 +129,21 @@ class RankStarChemicalTable {
     return (h != nullptr && h->snia_channel >= 0);
   }
 
-  // Updates particle_type / snia_channel / pop3_flag when a star evolves (MS -> WD or Remnant).
+  // True when `id` is a Pop III binary in kBothAlive or kSecondaryAlive stage.
+  bool has_active_binary_stage(PINT id) const noexcept;
+
+  // Updates particle_type / snia_channel / pop3_flag when a star evolves (e.g. MS -> WD or Remnant).
   void update_lifecycle_state(PINT id, std::int32_t new_particle_type, std::int8_t snia_channel,
                               std::uint8_t pop3_flag) noexcept;
+
+  // Updates (or upserts, for classic PopIII binaries) binary/NSM metadata while preserving
+  // existing chemical abundance fractions and SNIa channel assignment.
+  void update_binary_state(PINT id, std::int32_t new_particle_type, Real birth_mass_msun,
+                           Coord birth_time, Real metallicity, std::uint8_t binary_stage,
+                           Real secondary_birth_mass_msun, Real remnant_mass1_msun,
+                           Real remnant_mass2_msun, std::uint8_t primary_remnant_kind,
+                           std::uint8_t secondary_remnant_kind, std::uint8_t origin_individual_star,
+                           std::uint8_t pop3_flag);
 
   // Moves a truly deleted star's record (Pop III PISN or WD Type Ia SN) into the deleted ledger
   // so its pre-explosion birth chemical tags flush to `/DeletedStarAbundances` at next output.

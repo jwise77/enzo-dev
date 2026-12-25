@@ -27,11 +27,10 @@
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
+#include "star/PopIIINSMPhysics.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
-
-extern "C" void FORTRAN_NAME(pop3_properties)(Real *mass, Real *luminosity, Real *lifetime);
 
 namespace enzo::star {
 
@@ -39,18 +38,6 @@ namespace {
 
 constexpr double kMeanMetalMolecularWeight = 16.0;
 constexpr double kInvSqrt3 = 0.57735026918962576451;
-
-double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {
-  Real m_in = static_cast<Real>(mass_msun);
-  Real lum_out = static_cast<Real>(0);
-  Real life_yr_out = static_cast<Real>(0);
-  FORTRAN_NAME(pop3_properties)(&m_in, &lum_out, &life_yr_out);
-  if (!(life_yr_out > static_cast<Real>(0))) {
-    // Schaerer (2002) smooth high-mass fallback (~2.5 Myr)
-    return 2.5e6 * yr_s;
-  }
-  return static_cast<double>(life_yr_out) * yr_s;
-}
 
 }  // namespace
 
@@ -430,9 +417,12 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         // Draw stellar masses from the IMF up to the stencil's convertible gas budget so a single
         // draw loop can never drain >= 95% of the stencil mass.
         struct PendingStarDraw {
-          double mass_msun;
+          double total_mass_msun;
+          double birth_mass_msun;
+          double secondary_mass_msun;
           int ptype;
           bool is_pop3;
+          bool is_binary;
         };
         std::vector<PendingStarDraw> draws;
         double sum_mass_msun = 0.0;
@@ -440,6 +430,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         if (form_pop3) {
           const auto &pop3_imf = PopIIIImfTable();
+          const auto &nsm_params = GlobalPopIIINSMParams();
+          const double min_comp_msun = std::max(0.1, static_cast<double>(PopIIILowerMassCutoff));
           while (mass_counter_msun > 0.0 &&
                  (ii + static_cast<int>(draws.size())) < max_new_particles) {
             const double u_imf =
@@ -450,9 +442,25 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             if (sum_mass_msun + m_draw > 0.95 * bmass_msun) {
               break;
             }
-            draws.push_back({m_draw, -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII, true});
-            sum_mass_msun += m_draw;
-            mass_counter_msun -= m_draw;
+            double m_sec = 0.0;
+            bool is_bin = false;
+            if (nsm_params.enabled != 0) {
+              const std::int64_t comp_key =
+                  cell_key * 1024 + static_cast<std::int64_t>(draws.size());
+              if (DrawPopIIIBinaryCompanion(static_cast<PINT>(grid_id_key), comp_key, level_cycle,
+                                            m_draw, min_comp_msun, nsm_params, m_sec)) {
+                if (sum_mass_msun + m_draw + m_sec <= 0.95 * bmass_msun) {
+                  is_bin = true;
+                } else {
+                  m_sec = 0.0;
+                }
+              }
+            }
+            const double m_tot = m_draw + m_sec;
+            draws.push_back(
+                {m_tot, m_draw, m_sec, -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII, true, is_bin});
+            sum_mass_msun += m_tot;
+            mass_counter_msun -= m_tot;
             ++created_pop3;
           }
         } else {
@@ -471,7 +479,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
               total_unresolved_msun += m_draw;
               ++pooled_unresolved_draws;
             } else {
-              draws.push_back({m_draw, -PARTICLE_TYPE_INDIVIDUAL_STAR, false});
+              draws.push_back({m_draw, m_draw, 0.0, -PARTICLE_TYPE_INDIVIDUAL_STAR, false, false});
               ++created_resolved;
             }
             sum_mass_msun += m_draw;
@@ -480,8 +488,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           if (unresolved_pool_msun > 0.0 &&
               (ii + static_cast<int>(draws.size())) < max_new_particles) {
             // Positive +PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED so RankStarTable never enrolls it!
-            draws.push_back(
-                {unresolved_pool_msun, PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED, false});
+            draws.push_back({unresolved_pool_msun, unresolved_pool_msun, 0.0,
+                             PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED, false, false});
             ++created_unresolved_pools;
           }
         }
@@ -573,11 +581,11 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         for (const PendingStarDraw &dr : draws) {
           double lifetime_code = static_cast<double>(huge_number);
           if (dr.ptype == -PARTICLE_TYPE_INDIVIDUAL_STAR) {
-            const ParsecStellarPoint spt = parsec.interpolate(dr.mass_msun, z_stencil, true);
+            const ParsecStellarPoint spt = parsec.interpolate(dr.birth_mass_msun, z_stencil, true);
             lifetime_code = spt.lifetime_s / static_cast<double>(TimeUnits);
           } else if (dr.ptype == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
             lifetime_code =
-                ComputePopIIILifetimeSeconds(dr.mass_msun) / static_cast<double>(TimeUnits);
+                ComputePopIIILifetimeSeconds(dr.birth_mass_msun) / static_cast<double>(TimeUnits);
           }
 
           const double ux =
@@ -605,12 +613,13 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           };
 
           // Store ParticleMass in Enzo density-equivalent code units: (M_code / dx*dy*dz).
-          const Real pmass_dens_code = static_cast<Real>(dr.mass_msun / code_dens_to_msun);
+          // For binaries, ParticleMass holds M1 + M2 while p_attr[3] records primary M1.
+          const Real pmass_dens_code = static_cast<Real>(dr.total_mass_msun / code_dens_to_msun);
           const Real p_attr[4] = {
               static_cast<Real>(g.ReturnTime()),
               static_cast<Real>(lifetime_code),
               static_cast<Real>(z_stencil),
-              static_cast<Real>(dr.mass_msun),
+              static_cast<Real>(dr.birth_mass_msun),
           };
 
           temp_particle_grid.SetParticleAt(ii, pmass_dens_code, INT_UNDEFINED, dr.ptype, p_pos,
@@ -620,11 +629,16 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           ch_hdr.id = -1;
           ch_hdr.birth_time = static_cast<Coord>(g.ReturnTime());
           ch_hdr.death_time = static_cast<Coord>(0);
-          ch_hdr.birth_mass_msun = static_cast<Real>(dr.mass_msun);
+          ch_hdr.birth_mass_msun = static_cast<Real>(dr.birth_mass_msun);
           ch_hdr.metallicity = static_cast<Real>(z_stencil);
           ch_hdr.particle_type = static_cast<std::int32_t>(enzo::abs(dr.ptype));
           ch_hdr.snia_channel = -1;
           ch_hdr.pop3_flag = dr.is_pop3 ? 1U : 0U;
+          if (dr.is_binary) {
+            ch_hdr.secondary_birth_mass_msun = static_cast<Real>(dr.secondary_mass_msun);
+            ch_hdr.binary_stage = static_cast<std::uint8_t>(PopIIIBinaryStage::kBothAlive);
+            ch_hdr.origin_individual_star = 1U;
+          }
           chem_tbl.stage_pending_grid_birth(&g, ch_hdr, cell_tag_fractions, p_pos);
 
           ++ii;

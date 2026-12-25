@@ -48,6 +48,7 @@
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 
 void my_exit(int status);
 double ReturnWallTime(void);
@@ -67,7 +68,10 @@ bool IsIndividualStarMustRefineActive(int level, int MustRefineMethod) noexcept 
   if (MustRefineMethod == INT_UNDEFINED) {
     return false;
   }
-  if (!(STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR))) {
+  // Collective gate: globally identical parameter check across all MPI ranks.
+  const bool nsm_enabled = (enzo::star::GlobalPopIIINSMParams().enabled != 0);
+  if (!(STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR) ||
+        (nsm_enabled && STARFEED_METHOD(POP3_STAR)))) {
     return false;
   }
   const auto &params = enzo::star::GlobalIndividualStarParams();
@@ -79,16 +83,20 @@ bool IsIndividualStarMustRefineActive(int level, int MustRefineMethod) noexcept 
 bool ShouldMustRefineIndividualStar(int ptype, int feedback_flag, double mproj, Coord birth_time,
                                     Real lifetime, std::int8_t snia_channel, Coord time_now,
                                     double refine_lead_code,
-                                    const enzo::star::IndividualStarParams &params) noexcept {
-  if (!enzo::star::IsIndividualStarFamilyType(ptype)) {
+                                    const enzo::star::IndividualStarParams &params,
+                                    bool is_pop3_binary = false) noexcept {
+  const int abs_t = enzo::abs(ptype);
+  const bool is_nsb = (abs_t == PARTICLE_TYPE_NEUTRON_STAR_BINARY);
+  if (!enzo::star::IsIndividualStarFamilyType(ptype) && !is_nsb && !is_pop3_binary) {
     return false;
   }
-  if (feedback_flag >= INDIVIDUAL_STAR_STELLAR_WIND && feedback_flag <= INDIVIDUAL_STAR_POPIIISN) {
+  if (enzo::star::IsMultiElementStarFeedbackFlag(feedback_flag) ||
+      (is_pop3_binary && feedback_flag == SUPERNOVA)) {
     return true;
   }
-  const int abs_t = enzo::abs(ptype);
   if (params.refine_for_radiation != 0 &&
-      (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR || abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) &&
+      (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR || abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+       is_pop3_binary) &&
       mproj >= static_cast<double>(params.radiation_min_mass) &&
       time_now <= birth_time + static_cast<Coord>(lifetime)) {
     return true;
@@ -103,7 +111,11 @@ bool ShouldMustRefineIndividualStar(int ptype, int feedback_flag, double mproj, 
                 mproj <= static_cast<double>(params.type2_upper_mass)) ||
                (mproj >= static_cast<double>(params.pisn_lower_mass) &&
                 mproj <= static_cast<double>(params.pisn_upper_mass)));
+  } else if (is_pop3_binary) {
+    will_sn = enzo::star::WillPopIIIExplode(mproj, PopIIISupernovaExplosions == TRUE);
   } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD && snia_channel >= 0) {
+    will_sn = true;
+  } else if (is_nsb) {
     will_sn = true;
   }
   if (!will_sn) {
@@ -145,9 +157,11 @@ void CollectLocalIndividualStarRefinementZones(
       0.0, static_cast<double>(params.refine_time_myr) * Myr_s / static_cast<double>(TimeUnits));
 
   auto emit_if_needed = [&](int ptype, int feedback_flag, double mproj, Coord birth_time,
-                            Real lifetime, std::int8_t snia_channel, const Coord pos[3]) {
+                            Real lifetime, std::int8_t snia_channel, const Coord pos[3],
+                            bool is_pop3_binary = false) {
     if (!ShouldMustRefineIndividualStar(ptype, feedback_flag, mproj, birth_time, lifetime,
-                                        snia_channel, time_now, refine_lead_code, params)) {
+                                        snia_channel, time_now, refine_lead_code, params,
+                                        is_pop3_binary)) {
       return;
     }
     enzo::particles::RefinementZonePOD z{};
@@ -160,17 +174,29 @@ void CollectLocalIndividualStarRefinementZones(
     local_zones_out.push_back(z);
   };
 
+  const bool nsm_enabled = (enzo::star::GlobalPopIIINSMParams().enabled != 0);
   const auto &table = enzo::particles::RankStarTable::instance();
   if (table.initial_discovery_done()) {
     const auto &recs = table.records();
     for (int i = 0; i < static_cast<int>(recs.size()); ++i) {
       const auto &r = recs[static_cast<std::size_t>(i)];
+      const int abs_t = enzo::abs(r.type);
       const auto *sc = table.indiv_sidecar_for_record(i);
-      const double mproj = (sc != nullptr && sc->birth_mass_msun > static_cast<Real>(0))
-                               ? static_cast<double>(sc->birth_mass_msun)
-                               : static_cast<double>(r.mass_msun);
+      const bool is_pop3_binary =
+          nsm_enabled && (abs_t == PARTICLE_TYPE_SINGLE_STAR) && (sc != nullptr) &&
+          (sc->binary_stage != 0U || sc->secondary_birth_mass_msun > static_cast<Real>(0));
+      double mproj = (sc != nullptr && sc->birth_mass_msun > static_cast<Real>(0))
+                         ? static_cast<double>(sc->birth_mass_msun)
+                         : static_cast<double>(r.mass_msun);
+      if (sc != nullptr &&
+          sc->binary_stage ==
+              static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kSecondaryAlive) &&
+          sc->secondary_birth_mass_msun > static_cast<Real>(0)) {
+        mproj = static_cast<double>(sc->secondary_birth_mass_msun);
+      }
       const std::int8_t snia_ch = (sc != nullptr) ? sc->snia_channel : static_cast<std::int8_t>(-1);
-      emit_if_needed(r.type, r.feedback_flag, mproj, r.birth_time, r.lifetime, snia_ch, r.pos);
+      emit_if_needed(r.type, r.feedback_flag, mproj, r.birth_time, r.lifetime, snia_ch, r.pos,
+                     is_pop3_binary);
     }
     return;
   }
@@ -210,7 +236,8 @@ void CollectLocalIndividualStarRefinementZones(
                               static_cast<double>(g->GetCellWidthSafe(1)) *
                               static_cast<double>(g->GetCellWidthSafe(2));
       for (int p = 0; p < npart; ++p) {
-        if (!enzo::star::IsIndividualStarFamilyType(pt[p])) {
+        if (!enzo::star::IsIndividualStarFamilyType(pt[p]) &&
+            enzo::abs(pt[p]) != PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
           continue;
         }
         double mproj =

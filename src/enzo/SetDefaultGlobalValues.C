@@ -25,6 +25,7 @@
 #include "phys_constants.h"
 #include "EnzoChemicalRegistry.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
@@ -1124,6 +1125,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   enzo::chem::ResetGlobalConfigDefaults();
   enzo::star::ResetIndividualStarParamsDefaults();
+  enzo::star::ResetPopIIINSMParamsDefaults();
 
   return SUCCESS;
 }

@@ -33,6 +33,7 @@
 #include "TopGridData.h"
 #include "EnzoProblemInitHelpers.h"
 #include "phys_constants.h"
+#include "star/PopIIINSMPhysics.h"
 
 int FindField(int f, int farray[], int n);
 
@@ -191,6 +192,10 @@ bool EqualsIgnoreCase(const char *a, const char *b) noexcept {
 }
 
 }  // namespace
+
+bool IsPopIIINSMRegistryActive() noexcept {
+  return enzo::star::GlobalPopIIINSMParams().enabled != 0;
+}
 
 ChemicalRegistryConfig &GlobalConfig() noexcept {
   static ChemicalRegistryConfig cfg;

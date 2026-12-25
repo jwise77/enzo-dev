@@ -48,6 +48,13 @@ std::vector<field_type> BuildIndividualStarYieldChannels();
 // Computes feedback radius [code length] for an individual star on star_level.
 Real ComputeIndividualStarFeedbackRadiusCode(Real star_level_dx, Real length_units) noexcept;
 
+// Single-source feedback radius [code length] shared by StarParticleAddFeedback and
+// EvaluateAndAdvanceIndividualStarFeedback across IndividualStar*, classic PopIII, and NSBinary
+// (classic PopIII and classic-origin NSBinary use max(PopIIISupernovaRadius, 3.5*dx);
+// IndividualStar* and individual-origin NSBinary use ComputeIndividualStarFeedbackRadiusCode).
+Real ComputeMultiElementFeedbackRadiusCode(const Star &star, Real star_level_dx,
+                                           Real length_units) noexcept;
+
 // Evaluates wind and/or supernova ejecta properties for `star` over `dt_code`, updating
 // `star`'s mass, WindMassEjected / SNMassEjected counters, and FeedbackFlag on completion.
 // Returns true if non-zero mass or energy should be injected into the hierarchy.

@@ -56,6 +56,8 @@
 #include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankParticleKernels.h"
+#include "particles/RankStarChemicalTable.h"
+#include "star/PopIIINSMPhysics.h"
 
 /* function prototypes */
 
@@ -755,6 +757,11 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   }
 
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
+  const int scan_pop3_init =
+      (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
+       !enzo::particles::RankStarChemicalTable::instance().empty())
+          ? 1
+          : 0;
 
   std::vector<StarScanGridDesc> h_descs;
   std::vector<enzo::batch::BatchTile> h_tiles;
@@ -808,12 +815,13 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
 
   enzo::batch::for_each_tiled_batch<256>(
       d_tiles, h_tiles.size(),
-      [d_descs, d_flags, rad_fb](std::int32_t desc_idx, std::int32_t pidx_i32) noexcept {
+      [d_descs, d_flags, rad_fb, scan_pop3_init](std::int32_t desc_idx,
+                                                 std::int32_t pidx_i32) noexcept {
         const StarScanGridDesc gd = d_descs[desc_idx];
         const int pidx = static_cast<int>(pidx_i32);
         if (pidx < gd.npart) {
           const int pt = gd.d_type[pidx];
-          if (enzo::star::IsNewStarCandidateType(pt, rad_fb != 0)) {
+          if (enzo::star::IsNewStarCandidateType(pt, rad_fb != 0, scan_pop3_init != 0)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

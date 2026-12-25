@@ -23,10 +23,16 @@
 #include <algorithm>
 #include "LevelHierarchy.h"
 #include "star/IndividualStarParams.h"
+#include "star/PopIIINSMPhysics.h"
 
 bool Star::IsARadiationSource(FLOAT Time) {
   if (type == IndividualStarWD || type == IndividualStarRemnant ||
-      type == IndividualStarUnresolved || type <= 0) {
+      type == IndividualStarUnresolved || type == NSBinary || type <= 0) {
+    return false;
+  }
+  const auto bstage = static_cast<enzo::star::PopIIIBinaryStage>(this->BinaryStage);
+  if (bstage == enzo::star::PopIIIBinaryStage::kNSBinary ||
+      bstage == enzo::star::PopIIIBinaryStage::kMergedOrDead) {
     return false;
   }
   const bool rule0 = (FeedbackFlag == NO_FEEDBACK || FeedbackFlag == CONT_SUPERNOVA ||
@@ -50,7 +56,11 @@ bool Star::IsARadiationSource(FLOAT Time) {
     if (p.fuv_heating != 0 || p.lw_radiation != 0 || p.ir_radiation != 0 || rt_sub_ionizing) {
       min_m = std::min(min_m, p.ot_radiation_mass);
     }
-    const Real m_eff = (BirthMass > Real(0.0)) ? BirthMass : Mass;
+    Real m_eff = (BirthMass > Real(0.0)) ? BirthMass : Mass;
+    if (type == IndividualStarPopIII && bstage == enzo::star::PopIIIBinaryStage::kSecondaryAlive &&
+        SecondaryBirthMass > Real(0.0)) {
+      m_eff = SecondaryBirthMass;
+    }
     return m_eff >= min_m;
   }
   const bool rule2 =
