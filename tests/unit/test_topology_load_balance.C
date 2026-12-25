@@ -69,6 +69,7 @@
 #include "FastSiblingLocator.h"
 #include "HilbertCurve3D.h"
 #include "lb/EnzoCostModel.h"
+#include "lb/EnzoKalmanWarmStart.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoRebuildLoadBalance.h"
 #include "lb/EnzoTopology.h"
@@ -1044,7 +1045,7 @@ void test_kalman_cpu_robustness() {
       samples[r].t_mesh_sec = (r % 2 == 0) ? 0.012 : 0.010;
       samples[r].num_part_leaf = 40;  // total = 160 < 256 -> must NOT blow up theta_part!
       samples[r].t_part_sec = 0.05;
-      samples[r].num_ap_leaf = 2;     // total = 8 < 16 -> must NOT blow up theta_ap!
+      samples[r].num_ap_leaf = 2;  // total = 8 < 16 -> must NOT blow up theta_ap!
       samples[r].t_ap_sec = 0.25;
     }
     const double tp_prev = kf.theta_part();
@@ -1120,16 +1121,18 @@ void test_kalman_cpu_robustness() {
     gitems[i].parent_proc = -1;
     gitems[i].root_subtree_proc = -1;
     gitems[i].sib_edge_begin = static_cast<int>(gedges.size());
-    if (i > 0) gedges.push_back({i - 1, 5.0e5});
-    if (i + 1 < kNG) gedges.push_back({i + 1, 5.0e5});
+    if (i > 0)
+      gedges.push_back({i - 1, 5.0e5});
+    if (i + 1 < kNG)
+      gedges.push_back({i + 1, 5.0e5});
     gitems[i].sib_edge_end = static_cast<int>(gedges.size());
   }
   std::vector<int> g_out(kNG, 0);
   enzo::lb::AssignmentTelemetry g_tel{};
   enzo::lb::ComputeTopologyAwareAssignment(
       gitems.data(), kNG, gedges.data(), static_cast<int>(gedges.size()), 2, topo_gnr,
-      enzo::topo::MakeDefaultCalibratedPriorModel(), z_rmem.data(), z_nmem.data(), z_debt.data(),
-      4, cfg, g_out.data(), &g_tel);
+      enzo::topo::MakeDefaultCalibratedPriorModel(), z_rmem.data(), z_nmem.data(), z_debt.data(), 4,
+      cfg, g_out.data(), &g_tel);
   int total_edges = 0, xnuma_edges = 0;
   for (int i = 0; i + 1 < kNG; ++i) {
     ++total_edges;
@@ -1163,6 +1166,119 @@ void test_kalman_cpu_robustness() {
   }
 }
 
+void test_kalman_warmstart_database() {
+  auto &db = enzo::lb::KalmanWarmStartDatabase::instance();
+  db.ResetToBuiltin();
+  CHECK(db.builtin_size() >= 32u);
+  CHECK(db.size() == db.builtin_size());
+
+  // 1. CPU interpolation matches Granite Rapids DD1029 L5 regime accurately (~0.23 us/cell)
+  //    rather than flat 0.60 us cold-start prior.
+  enzo::lb::KalmanWarmStartQuery q_dd1029_l5{};
+  q_dd1029_l5.gpu_active = 0;
+  q_dd1029_l5.num_ranks = 24;
+  q_dd1029_l5.threads_per_rank = 8;
+  q_dd1029_l5.hydro_method = 0;
+  q_dd1029_l5.radiative_cooling = 1;
+  q_dd1029_l5.self_gravity = 1;
+  q_dd1029_l5.radiative_transfer = 1;
+  q_dd1029_l5.num_baryon_fields = 23;
+  q_dd1029_l5.precision_bits = 32;
+  q_dd1029_l5.num_grids = 4300.0;
+  q_dd1029_l5.mean_pad_cells = 3650.0;
+  q_dd1029_l5.mean_act_cells = 1015.0;
+  q_dd1029_l5.particles_per_grid = 85.0;
+  const auto pred_8t = db.Interpolate(q_dd1029_l5);
+  CHECK(pred_8t.matched);
+  const double eff_8t =
+      (pred_8t.theta_0_sec + q_dd1029_l5.mean_pad_cells * pred_8t.theta_cell_sec) /
+      q_dd1029_l5.mean_pad_cells;
+  CHECK(eff_8t > 1.5e-7 && eff_8t < 3.5e-7);
+  CHECK(pred_8t.f_cool >= 0.05 && pred_8t.f_cool <= 0.85);
+  CHECK(pred_8t.theta_0_sec <= 1024.0 * pred_8t.theta_cell_sec + 1.0e-12);
+
+  // 2. Thread-scaling monotonicity: halving threads/rank (8 -> 4) increases predicted cell time.
+  auto q_4t = q_dd1029_l5;
+  q_4t.threads_per_rank = 4;
+  const auto pred_4t = db.Interpolate(q_4t);
+  CHECK(pred_4t.matched);
+  const double eff_4t =
+      (pred_4t.theta_0_sec + q_4t.mean_pad_cells * pred_4t.theta_cell_sec) / q_4t.mean_pad_cells;
+  CHECK(eff_4t > eff_8t * 1.25);
+
+  // 3. Thread under-saturation monotonicity: dropping grids/active-rank from 180 to 2 raises
+  //    effective per-cell wall-clock cost because outer OpenMP threads are under-subscribed.
+  auto q_sparse = q_dd1029_l5;
+  q_sparse.num_grids = 48.0;
+  const auto pred_sparse = db.Interpolate(q_sparse);
+  CHECK(pred_sparse.matched);
+  const double eff_sparse =
+      (pred_sparse.theta_0_sec + q_sparse.mean_pad_cells * pred_sparse.theta_cell_sec) /
+      q_sparse.mean_pad_cells;
+  CHECK(eff_sparse > eff_8t * 1.40);
+
+  // 4. Device isolation: GPU query on CPU-only built-in table cleanly returns matched == false.
+  auto q_gpu = q_dd1029_l5;
+  q_gpu.gpu_active = 1;
+  const auto pred_gpu_miss = db.Interpolate(q_gpu);
+  CHECK(!pred_gpu_miss.matched);
+
+  // 5. External CSV ingestion + MPI_Bcast across ranks (adds a synthetic GPU entry).
+  const std::string tmp_csv = "/tmp/enzo_test_warmstart_db.csv";
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    FILE *fp = std::fopen(tmp_csv.c_str(), "w");
+    CHECK(fp != nullptr);
+    std::fprintf(fp,
+                 "run_id,sim_name,arch,source,level,updates,gpu_active,num_ranks,threads_per_rank,"
+                 "ranks_per_numa,hydro_method,dual_energy,self_gravity,radiative_cooling,"
+                 "multispecies,metal_cooling,radiative_transfer,num_baryon_fields,precision_bits,"
+                 "num_grids,grids_per_active_rank,mean_pad_cells,mean_act_cells,pad_act_ratio,"
+                 "particles_per_grid,stars_per_grid,theta_0_sec,theta_cell_sec,theta_part_sec,"
+                 "theta_ap_sec,f_cool,theta_bar_sec\n");
+    std::fprintf(fp,
+                 "synth_gpu,DD1029,h200,kalman_converged,5,20,1,8,4,4,0,1,1,1,2,3,1,23,32,"
+                 "4000,500.0,4096.0,1024.0,4.0,80.0,0.1,2.0e-5,1.2e-8,2.4e-8,7.68e-7,0.45,"
+                 "6.9152e-5\n");
+    std::fclose(fp);
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Barrier(MPI_COMM_WORLD);
+  }
+#endif
+  const int loaded = db.LoadExternalCsvOnRootAndBroadcast(tmp_csv.c_str(), /*append=*/true);
+  CHECK(loaded == 1);
+  CHECK(db.size() == db.builtin_size() + 1u);
+  const auto pred_gpu_hit = db.Interpolate(q_gpu);
+  CHECK(pred_gpu_hit.matched);
+  CHECK(pred_gpu_hit.theta_cell_sec > 5.0e-9 && pred_gpu_hit.theta_cell_sec < 3.0e-8);
+  CHECK(std::abs(pred_gpu_hit.f_cool - 0.45) < 0.05);
+  db.ResetToBuiltin();
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    std::remove(tmp_csv.c_str());
+  }
+
+  // 6. LevelCostKalman::WarmStart + subcycle-1 cross-architecture hardware-speed rescaling.
+  enzo::lb::LevelCostKalman kf;
+  kf.WarmStart(1.0e-4, 2.0e-7, 1.0e-7, 1.0e-5, 0.25, 4096.0);
+  CHECK(kf.warm_started());
+  CHECK(kf.update_count() == 0u);
+  CHECK(std::abs(kf.cool_fraction() - 0.25) < 1.0e-9);
+  // Simulate 4x slower CPU microarchitecture on subcycle 1: filter rescales immediately while
+  // preserving learned alpha_0 structure instead of crawling from the warm prior.
+  std::vector<enzo::lb::RankPhaseSample> slow_samples(4);
+  for (int p = 0; p < 4; ++p) {
+    slow_samples[static_cast<std::size_t>(p)].num_grids = 10;
+    slow_samples[static_cast<std::size_t>(p)].sum_eta_eff_cells = 40960.0;
+    slow_samples[static_cast<std::size_t>(p)].t_mesh_sec = 4.0 * (10.0 * 1.0e-4 + 40960.0 * 2.0e-7);
+  }
+  kf.UpdateFromRankSamples(slow_samples.data(), 4, /*gpu_active=*/false);
+  CHECK(kf.update_count() == 1u);
+  const double pred_grid_slow = kf.PredictGridComputeSec(1.0, 4096.0, 0, 0, 0);
+  const double true_grid_slow = 4.0 * (1.0e-4 + 4096.0 * 2.0e-7);
+  CHECK(std::abs(pred_grid_slow - true_grid_slow) / true_grid_slow < 0.15);
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -1190,6 +1306,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_proxy_bisection_and_multilevel_rebuild(MetaData);
   test_critique_regressions();
   test_kalman_cpu_robustness();
+  test_kalman_warmstart_database();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::printf("test_topology_load_balance PASSED on %d rank(s) (gpu_active=%d).\n",

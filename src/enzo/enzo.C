@@ -60,6 +60,7 @@
 #include "DebugTools.h"
 #undef DEFINE_STORAGE
 #include "lb/EnzoCostModel.h"
+#include "lb/EnzoKalmanWarmStart.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoTopology.h"
 #include "particles/RankParticleStore.h"
@@ -731,19 +732,28 @@ int MAIN_NAME(int argc, char *argv[]) {
         lb_cfg.ranks_per_numa, lb_cfg.nodes_per_switch, lb_cfg.switches_per_group,
         /*force_rediscover=*/true);
     enzo::lb::ResetAllLevelCostModels();
+    int warmed_levels = 0;
+    if (LoadBalancing == 5 && enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg) == 1) {
+      warmed_levels = enzo::lb::WarmStartAllLevelCostModelsFromHierarchy(
+          LevelArray, MaximumRefinementLevel, NumberOfProcessors, enzo_omp::max_threads(),
+          hw_topo.gpu_active);
+    }
     const bool calibrate_mpi =
         (LoadBalancing == 5 && enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg) == 1 &&
          NumberOfProcessors > 1);
     enzo::topo::CalibrateTopologyTiers(hw_topo, enzo::topo::GlobalTierCommModel(), calibrate_mpi);
     if (LoadBalancing == 5 && lb_cfg.verbosity >= 1 && MyProcessorNumber == ROOT_PROCESSOR) {
       const auto &cm = enzo::topo::GlobalTierCommModel();
+      const auto &ws_db = enzo::lb::KalmanWarmStartDatabase::instance();
       enzo::print(
           "EnzoTopology: ranks={} (numas={}, nodes={}, switches={}, groups={}, gpu={}), "
-          "CostModel={}, pre_place={}, imb_tol={:.3f}, calibrated={}\n",
+          "CostModel={}, pre_place={}, imb_tol={:.3f}, calibrated={}, warm_start_levels={} "
+          "(db_entries={})\n",
           hw_topo.num_ranks, hw_topo.num_numas, hw_topo.num_nodes, hw_topo.num_switches,
           hw_topo.num_groups, hw_topo.gpu_active ? 1 : 0,
           enzo::lb::EffectiveLoadBalanceCostModel(lb_cfg), lb_cfg.pre_place_rebuild,
-          lb_cfg.imbalance_tolerance, cm.calibrated ? 1 : 0);
+          lb_cfg.imbalance_tolerance, cm.calibrated ? 1 : 0, warmed_levels,
+          static_cast<int>(ws_db.size()));
     }
   }
 

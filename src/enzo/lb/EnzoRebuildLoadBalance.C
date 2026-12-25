@@ -45,7 +45,9 @@
 #include "communication.h"
 #include "CommunicationUtilities.h"
 #include "ActiveParticle.h"
+#include "EnzoOpenMP.h"
 #include "lb/EnzoCostModel.h"
+#include "lb/EnzoKalmanWarmStart.h"
 #include "lb/EnzoLB5Diag.h"
 #include "lb/LoadBalanceTopologySFC.h"
 #include "mpi/EnzoMpi.h"
@@ -68,6 +70,46 @@ struct BroadcastDecisionPOD {
   float eta = kDefaultStiffnessEta;
   float var = kDefaultStiffnessVar;
 };
+
+// Resolves the Scale-1 Kalman model for `fine_level`, warm-starting dynamically created
+// uncalibrated levels from the warm-start database before falling back to the nearest
+// already-calibrated level.
+const LevelCostKalman &ResolveLevelKalmanForPlacement(int fine_level, int eff_cm, int num_grids,
+                                                      int num_baryon_fields, double sum_pad,
+                                                      double sum_act, double sum_part,
+                                                      int num_ranks, bool gpu_on) noexcept {
+  LevelCostKalman &lvl_kf = GetLevelCostKalman(fine_level);
+  if (eff_cm != 1 || lvl_kf.update_count() > 0 || lvl_kf.warm_started()) {
+    return lvl_kf;
+  }
+  if (num_grids > 0 && KalmanWarmStartEnabled()) {
+    const double inv_ng = 1.0 / static_cast<double>(num_grids);
+    const KalmanWarmStartQuery q = BuildWarmStartQueryFromGlobals(
+        num_ranks, enzo_omp::max_threads(), gpu_on, num_baryon_fields,
+        static_cast<double>(num_grids), sum_pad * inv_ng, sum_act * inv_ng, sum_part * inv_ng);
+    const KalmanWarmStartPrediction pred = KalmanWarmStartDatabase::instance().Interpolate(q);
+    if (pred.matched) {
+      lvl_kf.WarmStart(pred.theta_0_sec, pred.theta_cell_sec, pred.theta_part_sec,
+                       pred.theta_ap_sec, pred.f_cool, pred.mean_pad_cells);
+      return lvl_kf;
+    }
+  }
+  for (int dist = 1; dist < MAX_DEPTH_OF_HIERARCHY; ++dist) {
+    if (fine_level - dist >= 0) {
+      const LevelCostKalman &cand = GetLevelCostKalman(fine_level - dist);
+      if (cand.update_count() > 0) {
+        return cand;
+      }
+    }
+    if (fine_level + dist < MAX_DEPTH_OF_HIERARCHY) {
+      const LevelCostKalman &cand = GetLevelCostKalman(fine_level + dist);
+      if (cand.update_count() > 0) {
+        return cand;
+      }
+    }
+  }
+  return lvl_kf;
+}
 
 std::size_t PerParticleStoreBytes() noexcept {
   const std::size_t n_attr = static_cast<std::size_t>(std::max<int>(0, NumberOfParticleAttributes));
@@ -692,28 +734,26 @@ int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGri
 #endif
 
     const int eff_cm = EffectiveLoadBalanceCostModel(cfg);
-    const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);
-    if (eff_cm == 1 && kalman_ptr->update_count() == 0) {
-      // Warm-start uncalibrated levels from the closest already-calibrated level so call #1
-      // uses measured hardware speed instead of freezing onto parent ranks (imb 2.0-3.8x).
-      for (int dist = 1; dist < MAX_DEPTH_OF_HIERARCHY; ++dist) {
-        if (fine_level - dist >= 0) {
-          const LevelCostKalman &cand = GetLevelCostKalman(fine_level - dist);
-          if (cand.update_count() > 0) {
-            kalman_ptr = &cand;
-            break;
-          }
+    int ws_nbf = 0;
+    double ws_sum_pad = 0.0;
+    double ws_sum_act = 0.0;
+    double ws_sum_part = 0.0;
+    if (eff_cm == 1 && GetLevelCostKalman(fine_level).update_count() == 0 &&
+        !GetLevelCostKalman(fine_level).warm_started()) {
+      for (int sg = 0; sg < n_sub; ++sg) {
+        grid *g = lhes[static_cast<std::size_t>(sg)]->GridData;
+        if (ws_nbf <= 0) {
+          ws_nbf = std::max<int>(0, g->ReturnNumberOfBaryonFields());
         }
-        if (fine_level + dist < MAX_DEPTH_OF_HIERARCHY) {
-          const LevelCostKalman &cand = GetLevelCostKalman(fine_level + dist);
-          if (cand.update_count() > 0) {
-            kalman_ptr = &cand;
-            break;
-          }
-        }
+        ws_sum_pad += ComputeGridPaddedCells(g);
+        ws_sum_act += std::max(1.0, static_cast<double>(g->GetActiveSize()));
+        ws_sum_part += static_cast<double>(
+            std::max<std::int64_t>(0, part_counts[4u * static_cast<std::size_t>(sg)]));
       }
     }
-    const LevelCostKalman &kalman = *kalman_ptr;
+    const LevelCostKalman &kalman =
+        ResolveLevelKalmanForPlacement(fine_level, eff_cm, n_sub, ws_nbf, ws_sum_pad, ws_sum_act,
+                                       ws_sum_part, NumberOfProcessors, gpu_on);
     const double per_part_bytes = static_cast<double>(PerParticleStoreBytes());
 
     std::vector<double> sg_work(static_cast<std::size_t>(n_sub), 0.0);
@@ -1135,10 +1175,9 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       enzo::lb5diag::KalmanTraceRow krow{};
       krow.cycle = (MetaData != nullptr) ? MetaData->CycleNumber : 0;
       krow.level = fine_level;
-      krow.sim_time =
-          (SubgridHierarchyPointer[0]->GridData != nullptr)
-              ? static_cast<double>(SubgridHierarchyPointer[0]->GridData->ReturnTime())
-              : 0.0;
+      krow.sim_time = (SubgridHierarchyPointer[0]->GridData != nullptr)
+                          ? static_cast<double>(SubgridHierarchyPointer[0]->GridData->ReturnTime())
+                          : 0.0;
       krow.update_idx = enzo::lb5diag::next_kalman_update_idx(fine_level);
       krow.num_samples = ktrace.num_samples;
       krow.calibrated = enzo::topo::GlobalTierCommModel().calibrated ? 1 : 0;
@@ -1344,28 +1383,26 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       edge_end[static_cast<std::size_t>(sg)] = static_cast<int>(sib_edges.size());
     }
 
-    const LevelCostKalman *kalman_ptr = &GetLevelCostKalman(fine_level);
-    if (eff_cm == 1 && kalman_ptr->update_count() == 0) {
-      // Warm-start uncalibrated levels from the closest already-calibrated level so call #1
-      // uses measured hardware speed instead of freezing onto parent ranks (imb 2.0-3.8x).
-      for (int dist = 1; dist < MAX_DEPTH_OF_HIERARCHY; ++dist) {
-        if (fine_level - dist >= 0) {
-          const LevelCostKalman &cand = GetLevelCostKalman(fine_level - dist);
-          if (cand.update_count() > 0) {
-            kalman_ptr = &cand;
-            break;
-          }
+    int ws_nbf = 0;
+    double ws_sum_pad = 0.0;
+    double ws_sum_act = 0.0;
+    double ws_sum_part = 0.0;
+    if (eff_cm == 1 && GetLevelCostKalman(fine_level).update_count() == 0 &&
+        !GetLevelCostKalman(fine_level).warm_started()) {
+      for (int sg = 0; sg < num_subgrids; ++sg) {
+        grid *g = SubgridHierarchyPointer[sg]->GridData;
+        if (ws_nbf <= 0) {
+          ws_nbf = std::max<int>(0, g->ReturnNumberOfBaryonFields());
         }
-        if (fine_level + dist < MAX_DEPTH_OF_HIERARCHY) {
-          const LevelCostKalman &cand = GetLevelCostKalman(fine_level + dist);
-          if (cand.update_count() > 0) {
-            kalman_ptr = &cand;
-            break;
-          }
-        }
+        ws_sum_pad += ComputeGridPaddedCells(g);
+        ws_sum_act += std::max(1.0, static_cast<double>(g->GetActiveSize()));
+        ws_sum_part += static_cast<double>(
+            std::max<std::int64_t>(0, root_dyn[static_cast<std::size_t>(sg)].leaf_particles));
       }
     }
-    const LevelCostKalman &kalman = *kalman_ptr;
+    const LevelCostKalman &kalman =
+        ResolveLevelKalmanForPlacement(fine_level, eff_cm, num_subgrids, ws_nbf, ws_sum_pad,
+                                       ws_sum_act, ws_sum_part, NumberOfProcessors, gpu_on);
     const double per_part_bytes = static_cast<double>(PerParticleStoreBytes());
     std::vector<GridBalanceItem> items(static_cast<std::size_t>(num_subgrids));
 
@@ -1498,13 +1535,13 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
     const double t_solve0 =
         (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? ReturnWallTime() : 0.0;
-    ComputeTopologyAwareAssignment(
-        items.data(), num_subgrids, sib_edges.data(), static_cast<int>(sib_edges.size()),
-        sib_msg_phases, topo, comm_model, base_rank_mem.data(), base_node_mem.data(),
-        debt_ptr, expected_subcycles, cfg, solved_proc.data(), &telemetry);
-    const double solve_ms =
-        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? (ReturnWallTime() - t_solve0) * 1.0e3
-                                                         : 0.0;
+    ComputeTopologyAwareAssignment(items.data(), num_subgrids, sib_edges.data(),
+                                   static_cast<int>(sib_edges.size()), sib_msg_phases, topo,
+                                   comm_model, base_rank_mem.data(), base_node_mem.data(), debt_ptr,
+                                   expected_subcycles, cfg, solved_proc.data(), &telemetry);
+    const double solve_ms = (cfg.verbosity >= 1 || enzo::lb5diag::enabled())
+                                ? (ReturnWallTime() - t_solve0) * 1.0e3
+                                : 0.0;
 
     if (enzo::lb5diag::enabled()) {
       const int call_idx = enzo::lb5diag::next_rebalance_call_idx(fine_level);
@@ -1515,8 +1552,7 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
               : 0.0;
 
       auto eval_comm = [&](bool use_after, int &pc_r, int &pc_n, int &pc_nd, int &sc_r, int &sc_n,
-                           int &sc_nd, double &cb_r, double &cb_n, double &cb_nd,
-                           double &est_sec) {
+                           int &sc_nd, double &cb_r, double &cb_n, double &cb_nd, double &est_sec) {
         pc_r = pc_n = pc_nd = sc_r = sc_n = sc_nd = 0;
         cb_r = cb_n = cb_nd = est_sec = 0.0;
         auto rank_of = [&](int sg) -> int {
@@ -1524,9 +1560,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
             return solved_proc[static_cast<std::size_t>(sg)];
           }
           const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
-          return (it.old_proc >= 0)
-                     ? it.old_proc
-                     : ((it.parent_proc >= 0) ? it.parent_proc : it.current_proc);
+          return (it.old_proc >= 0) ? it.old_proc
+                                    : ((it.parent_proc >= 0) ? it.parent_proc : it.current_proc);
         };
         for (int sg = 0; sg < num_subgrids; ++sg) {
           const GridBalanceItem &it = items[static_cast<std::size_t>(sg)];
@@ -1649,8 +1684,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
         pr.root_subtree_proc = it.root_subtree_proc;
         pr.active_cells = (g != nullptr) ? static_cast<std::int64_t>(g->GetActiveSize()) : 0;
         pr.num_particles = static_cast<std::int64_t>(it.num_particles);
-        pr.num_stars =
-            static_cast<std::int64_t>(std::max<std::int64_t>(0, root_dyn[static_cast<std::size_t>(sg)].leaf_stars));
+        pr.num_stars = static_cast<std::int64_t>(
+            std::max<std::int64_t>(0, root_dyn[static_cast<std::size_t>(sg)].leaf_stars));
         pr.eta_inh = static_cast<double>(dec.eta);
         pr.var_inh = static_cast<double>(dec.var);
         pr.predicted_work_sec = it.work_sec;
