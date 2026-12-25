@@ -45,6 +45,7 @@
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "DumpPathHelpers.h"
 #include "RepartitionRootGrids.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
@@ -194,6 +195,13 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   enzo::append_str(groupfilename, pid);
 
   /* Read Boundary condition info. */
+  if (!enzo::io::HasSavedDatasetBoundaryFile(MetaData)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Error reading dataset '{}': {}\n", name,
+                  enzo::io::SavedDatasetRequiredMessage());
+    }
+    my_exit(EXIT_FAILURE);
+  }
   int BRerr = 0;
   if ((fptr = fopen(MetaData.BoundaryConditionName, "r")) == NULL) {
     enzo::print(stderr, "Error opening boundary condition file: {}\n",
@@ -358,9 +366,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       enzo::io::BeginGroupReadH5Cache();
       BeginDeferredGroupReads();
     }
-    ~ScopedH5CacheGuard() noexcept {
-      enzo::io::EndGroupReadH5Cache();
-    }
+    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
   } h5_cache_guard;
 #endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,

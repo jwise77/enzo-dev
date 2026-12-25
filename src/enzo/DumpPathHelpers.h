@@ -331,8 +331,7 @@ inline bool ParseExistingDumpParameterPath(const char *parameter_file, const Top
   if (num_ptr != NULL) {
     char num_buf[16] = "";
     std::size_t k = 0;
-    while (k + 1 < sizeof(num_buf) &&
-           std::isdigit(static_cast<unsigned char>(num_ptr[k]))) {
+    while (k + 1 < sizeof(num_buf) && std::isdigit(static_cast<unsigned char>(num_ptr[k]))) {
       num_buf[k] = num_ptr[k];
       ++k;
     }
@@ -340,6 +339,16 @@ inline bool ParseExistingDumpParameterPath(const char *parameter_file, const Top
     dump_number_out = (k > 0) ? std::atoi(num_buf) : 0;
   }
   return true;
+}
+
+inline bool HasSavedDatasetBoundaryFile(const TopGridData &meta) noexcept {
+  return meta.BoundaryConditionName != NULL && meta.BoundaryConditionName[0] != '\0';
+}
+
+inline const char *SavedDatasetRequiredMessage() noexcept {
+  return "BoundaryConditionName is unset: input is an initial parameter file rather than a "
+         "saved Enzo output/restart dataset (e.g., DD0000/data0000). Options such as -r, -i, "
+         "-g, -C, -D, -M, -F, -p, -P, -x, and -o require an existing output dataset.";
 }
 
 }  // namespace enzo::io

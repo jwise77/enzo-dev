@@ -38,6 +38,7 @@
 #include "StochasticForcing.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include "DumpPathHelpers.h"
 #include "CommunicationUtilities.h"
 void my_exit(int status);
 
@@ -161,6 +162,13 @@ int ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData,
   }
 
   /* Read Boundary condition info. */
+  if (!enzo::io::HasSavedDatasetBoundaryFile(MetaData)) {
+    if (MyProcessorNumber == ROOT_PROCESSOR) {
+      enzo::print(stderr, "Error reading dataset '{}': {}\n", name,
+                  enzo::io::SavedDatasetRequiredMessage());
+    }
+    my_exit(EXIT_FAILURE);
+  }
   enzo::print(stderr, "fopen: opening boundary condition file: {}\n",
               MetaData.BoundaryConditionName);
 
