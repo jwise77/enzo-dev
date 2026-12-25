@@ -57,9 +57,9 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
     int *__restrict__ s0 = Signature[0];
     int *__restrict__ s1 = Signature[1];
     int *__restrict__ s2 = Signature[2];
+#ifdef _OPENMP
     const size_t total =
         static_cast<size_t>(d0) * static_cast<size_t>(d1) * static_cast<size_t>(d2);
-#ifdef _OPENMP
     const int nt = (total >= 131072u && !omp_in_parallel()) ? enzo_omp::max_threads() : 1;
     if (nt > 1 && d2 >= 4) {
       std::vector<int> tl0(need0 ? static_cast<size_t>(nt) * static_cast<size_t>(d0) : 1u, 0);

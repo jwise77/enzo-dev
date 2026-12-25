@@ -511,8 +511,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
       t_stack.reserve(128);
       int t_invalid = 0;
       int t_standalone = 0;
-      const int chunk = (n_targets < 64) ? 1 : 16;
 #ifdef _OPENMP
+      const int chunk = (n_targets < 64) ? 1 : 16;
 #pragma omp for schedule(dynamic, chunk)
 #endif
       for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
@@ -832,8 +832,8 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     {
       std::vector<HierarchyEntry *> t_stack;
       t_stack.reserve(128);
-      const int chunk = (n_targets < 64) ? 1 : 16;
 #ifdef _OPENMP
+      const int chunk = (n_targets < 64) ? 1 : 16;
 #pragma omp for schedule(dynamic, chunk)
 #endif
       for (int g1 = StartGrid; g1 < EndGrid; ++g1) {

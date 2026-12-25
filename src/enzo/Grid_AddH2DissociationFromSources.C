@@ -110,7 +110,7 @@ inline void apply_lw_star_field_cpu(Real *kdiss_field, const FLOAT *ddr2_x, cons
 }  // namespace
 int grid::AddH2DissociationFromSources(void) {
   FLOAT DomainWidth[MAX_DIMENSION];
-  FLOAT *ddr2[MAX_DIMENSION];
+  FLOAT *ddr2[MAX_DIMENSION] = {NULL};
   int dim, i, j, k, index;
   int ActiveDims[MAX_DIMENSION];
 

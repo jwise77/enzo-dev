@@ -61,9 +61,12 @@ void update_scalar_kalman(double &theta, double &p_var, double count, double obs
   }
   const double k_gain = (p_pred * count) / s_inn;
   const double innov = z_obs - pred_time;
-  if (pred_out != nullptr) *pred_out += pred_time;
-  if (innov_out != nullptr) *innov_out = innov;
-  if (k_out != nullptr) *k_out = k_gain;
+  if (pred_out != nullptr)
+    *pred_out += pred_time;
+  if (innov_out != nullptr)
+    *innov_out = innov;
+  if (k_out != nullptr)
+    *k_out = k_gain;
   theta = std::clamp(theta + k_gain * innov, min_theta, max_theta);
   const double one_minus_kh = 1.0 - k_gain * count;
   p_var = std::max(1.0e-24, one_minus_kh * one_minus_kh * p_pred + k_gain * k_gain * r_meas);
@@ -134,6 +137,37 @@ void LevelCostKalman::Reset(bool gpu_active, double particle_weight,
   P_ap_ = theta_ap_ * theta_ap_;
   updates_ = 0;
   initialized_ = true;
+  warm_started_ = false;
+}
+
+void LevelCostKalman::WarmStart(double theta_0, double theta_cell, double theta_part,
+                                double theta_ap, double f_cool, double mean_cells) noexcept {
+  if (!std::isfinite(theta_cell) || !(theta_cell > 0.0) || !std::isfinite(theta_0) ||
+      !(theta_0 >= 0.0)) {
+    return;
+  }
+  theta_cell_ = std::max(kMinThetaCellSec, theta_cell);
+  theta_0_ = std::max(0.0, theta_0);
+  theta_part_ = (std::isfinite(theta_part) && theta_part > 0.0)
+                    ? std::max(kMinThetaCellSec, theta_part)
+                    : std::max(kMinThetaCellSec, 2.0 * theta_cell_);
+  theta_ap_ = (std::isfinite(theta_ap) && theta_ap > 0.0)
+                  ? std::max(theta_part_, theta_ap)
+                  : std::max(theta_part_, 64.0 * theta_cell_);
+  f_cool_ = std::isfinite(f_cool) ? std::clamp(f_cool, 0.05, 0.85) : 0.20;
+  last_mean_cells_ = (std::isfinite(mean_cells) && mean_cells >= 1.0) ? mean_cells : 4096.0;
+
+  // Conservative initial covariance so online Kalman measurements smoothly refine the warm prior
+  // on subcycle 1 without over-trusting database values across differing hardware.
+  const double bar0 = theta_0_ + last_mean_cells_ * theta_cell_;
+  P00_ = 0.35 * bar0 * bar0;
+  P01_ = 0.0;
+  P11_ = 0.35 * theta_cell_ * theta_cell_;
+  P_part_ = 0.50 * theta_part_ * theta_part_;
+  P_ap_ = 0.50 * theta_ap_ * theta_ap_;
+  updates_ = 0;
+  initialized_ = true;
+  warm_started_ = true;
 }
 
 void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int num_ranks,
@@ -193,24 +227,47 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
 
     // Cold-start anchor on very first real measurement so initial scale matches hardware speed
     // immediately on subcycle 1 rather than crawling from arbitrary nominal priors.
+    // When warm-started from the database, preserve learned overhead fraction alpha_0, particle
+    // ratios, and f_cool, and only apply multiplicative hardware-speed rescaling if observed
+    // timing diverges by > 2.5x (e.g. migrating across CPU microarchitectures).
     if (updates_ == 0 && tot_mesh_time > 0.0) {
-      const double obs_cell =
-          std::max(kMinThetaCellSec, tot_mesh_time / (tot_eff_cells + tot_grids * n_launch));
-      theta_cell_ = obs_cell;
-      theta_0_ = n_launch * obs_cell;
-      const double pw = std::max(0.1, particle_weight);
-      const double apw = std::max(1.0, active_particle_weight);
-      theta_part_ = std::max(kMinThetaCellSec, pw * obs_cell);
-      theta_ap_ = std::max(theta_part_, apw * obs_cell);
-      const double bar_init = theta_0_ + n_bar * theta_cell_;
-      P00_ = 0.25 * bar_init * bar_init;
-      P01_ = 0.0;
-      P11_ = 0.25 * theta_cell_ * theta_cell_;
-      P_part_ = 0.5 * theta_part_ * theta_part_;
-      P_ap_ = 0.5 * theta_ap_ * theta_ap_;
-      last_mean_cells_ = n_bar;
-      if (trace_out != nullptr) {
-        trace_out->cold_started = 1;
+      if (warm_started_) {
+        const double pred_tot = tot_grids * theta_0_ + tot_eff_cells * theta_cell_;
+        if (pred_tot > 0.0) {
+          const double hw_ratio = tot_mesh_time / pred_tot;
+          if (hw_ratio < 0.4 || hw_ratio > 2.5) {
+            theta_0_ *= hw_ratio;
+            theta_cell_ = std::max(kMinThetaCellSec, theta_cell_ * hw_ratio);
+            theta_part_ = std::max(kMinThetaCellSec, theta_part_ * hw_ratio);
+            theta_ap_ = std::max(theta_part_, theta_ap_ * hw_ratio);
+            const double bar_init = theta_0_ + n_bar * theta_cell_;
+            P00_ = 0.35 * bar_init * bar_init;
+            P01_ = 0.0;
+            P11_ = 0.35 * theta_cell_ * theta_cell_;
+            P_part_ = 0.50 * theta_part_ * theta_part_;
+            P_ap_ = 0.50 * theta_ap_ * theta_ap_;
+            last_mean_cells_ = n_bar;
+          }
+        }
+      } else {
+        const double obs_cell =
+            std::max(kMinThetaCellSec, tot_mesh_time / (tot_eff_cells + tot_grids * n_launch));
+        theta_cell_ = obs_cell;
+        theta_0_ = n_launch * obs_cell;
+        const double pw = std::max(0.1, particle_weight);
+        const double apw = std::max(1.0, active_particle_weight);
+        theta_part_ = std::max(kMinThetaCellSec, pw * obs_cell);
+        theta_ap_ = std::max(theta_part_, apw * obs_cell);
+        const double bar_init = theta_0_ + n_bar * theta_cell_;
+        P00_ = 0.25 * bar_init * bar_init;
+        P01_ = 0.0;
+        P11_ = 0.25 * theta_cell_ * theta_cell_;
+        P_part_ = 0.5 * theta_part_ * theta_part_;
+        P_ap_ = 0.5 * theta_ap_ * theta_ap_;
+        last_mean_cells_ = n_bar;
+        if (trace_out != nullptr) {
+          trace_out->cold_started = 1;
+        }
       }
     }
 
@@ -358,23 +415,22 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
         trace_out->num_part_leaf += static_cast<double>(s.num_part_leaf);
         trace_out->meas_part_sec += s.t_part_sec;
       }
-      update_scalar_kalman(
-          theta_part_, P_part_, static_cast<double>(s.num_part_leaf), s.t_part_sec,
-          kMinThetaCellSec, max_theta_part, huber_scalar,
-          (trace_out != nullptr) ? &trace_out->pred_part_sec : nullptr,
-          (trace_out != nullptr) ? &trace_out->innov_part_sec : nullptr,
-          (trace_out != nullptr) ? &trace_out->last_k_part : nullptr);
+      update_scalar_kalman(theta_part_, P_part_, static_cast<double>(s.num_part_leaf), s.t_part_sec,
+                           kMinThetaCellSec, max_theta_part, huber_scalar,
+                           (trace_out != nullptr) ? &trace_out->pred_part_sec : nullptr,
+                           (trace_out != nullptr) ? &trace_out->innov_part_sec : nullptr,
+                           (trace_out != nullptr) ? &trace_out->last_k_part : nullptr);
     }
     if (tot_ap_leaf >= min_tot_ap && s.num_ap_leaf > 0 && s.t_ap_sec > 0.0) {
       if (trace_out != nullptr) {
         trace_out->num_ap_leaf += static_cast<double>(s.num_ap_leaf);
         trace_out->meas_ap_sec += s.t_ap_sec;
       }
-      update_scalar_kalman(
-          theta_ap_, P_ap_, static_cast<double>(s.num_ap_leaf), s.t_ap_sec, kMinThetaCellSec,
-          max_theta_ap, huber_scalar, (trace_out != nullptr) ? &trace_out->pred_ap_sec : nullptr,
-          (trace_out != nullptr) ? &trace_out->innov_ap_sec : nullptr,
-          (trace_out != nullptr) ? &trace_out->last_k_ap : nullptr);
+      update_scalar_kalman(theta_ap_, P_ap_, static_cast<double>(s.num_ap_leaf), s.t_ap_sec,
+                           kMinThetaCellSec, max_theta_ap, huber_scalar,
+                           (trace_out != nullptr) ? &trace_out->pred_ap_sec : nullptr,
+                           (trace_out != nullptr) ? &trace_out->innov_ap_sec : nullptr,
+                           (trace_out != nullptr) ? &trace_out->last_k_ap : nullptr);
     }
   }
 
@@ -431,10 +487,8 @@ void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool 
   if (!std::isfinite(z_obs) || !(z_obs > 0.0)) {
     return;
   }
-  const double eta_lo =
-      static_cast<double>(gpu_active ? kMinStiffnessEta : kMinStiffnessEtaCpu);
-  const double eta_hi =
-      static_cast<double>(gpu_active ? kMaxStiffnessEta : kMaxStiffnessEtaCpu);
+  const double eta_lo = static_cast<double>(gpu_active ? kMinStiffnessEta : kMinStiffnessEtaCpu);
+  const double eta_hi = static_cast<double>(gpu_active ? kMaxStiffnessEta : kMaxStiffnessEtaCpu);
   const double z = std::clamp(z_obs, eta_lo, eta_hi);
   double eta = std::clamp(static_cast<double>(eta_hat), eta_lo, eta_hi);
   double pv = std::clamp(static_cast<double>(p_var), 0.01, 4.0);
@@ -464,10 +518,8 @@ void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool 
 void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double sum_vol_inv_P,
                                float parent_eta, float parent_var, float &out_eta, float &out_var,
                                bool gpu_active) noexcept {
-  const double eta_lo =
-      static_cast<double>(gpu_active ? kMinStiffnessEta : kMinStiffnessEtaCpu);
-  const double eta_hi =
-      static_cast<double>(gpu_active ? kMaxStiffnessEta : kMaxStiffnessEtaCpu);
+  const double eta_lo = static_cast<double>(gpu_active ? kMinStiffnessEta : kMinStiffnessEtaCpu);
+  const double eta_hi = static_cast<double>(gpu_active ? kMaxStiffnessEta : kMaxStiffnessEtaCpu);
   if (total_old_vol > 0.0 && sum_vol_eta > 0.0 && std::isfinite(sum_vol_eta)) {
     const double e = sum_vol_eta / total_old_vol;
     const double pv = (sum_vol_inv_P > 0.0 && std::isfinite(sum_vol_inv_P))

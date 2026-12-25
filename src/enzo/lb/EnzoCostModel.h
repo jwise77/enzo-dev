@@ -114,10 +114,15 @@ class LevelCostKalman {
   void Reset(bool gpu_active, double particle_weight = 2.0,
              double active_particle_weight = 64.0) noexcept;
 
+  // Initializes Scale-1 prior from the warm-start database (interpolated from simulation/layout
+  // characteristics on restart) with conservative initial covariance and automatic subcycle-1
+  // hardware-speed rescaling if observed timing differs substantially from the database.
+  void WarmStart(double theta_0, double theta_cell, double theta_part, double theta_ap,
+                 double f_cool, double mean_cells) noexcept;
+
   // Updates Scale-1 centered 2x2 mesh filter + 1D particle/active-star filters from P rank samples.
   void UpdateFromRankSamples(const RankPhaseSample *samples, int num_ranks, bool gpu_active,
-                             double particle_weight = 2.0,
-                             double active_particle_weight = 64.0,
+                             double particle_weight = 2.0, double active_particle_weight = 64.0,
                              KalmanUpdateTrace *trace_out = nullptr) noexcept;
 
   double PredictGridComputeSec(double eta_g, double n_cell_eff, enzo::ParticleID n_part_leaf,
@@ -131,6 +136,7 @@ class LevelCostKalman {
   double cool_fraction() const noexcept { return f_cool_; }
   double mean_eff_cells() const noexcept { return last_mean_cells_; }
   std::uint64_t update_count() const noexcept { return updates_; }
+  bool warm_started() const noexcept { return warm_started_; }
 
  private:
   double theta_0_ = 0.0;
@@ -151,6 +157,7 @@ class LevelCostKalman {
 
   std::uint64_t updates_ = 0;
   bool initialized_ = false;
+  bool warm_started_ = false;
 };
 
 // Deterministic structural compute model (CostModel = 0 / ENZO_DETERMINISTIC_LB = 1)
@@ -166,8 +173,8 @@ void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool 
 
 // Overlap-weighted stiffness inheritance from overlapping old fine grids (or coarse parent).
 void ComputeInheritedStiffness(double total_old_vol, double sum_vol_eta, double sum_vol_inv_P,
-                               float parent_eta, float parent_var, float &out_eta,
-                               float &out_var, bool gpu_active = true) noexcept;
+                               float parent_eta, float parent_var, float &out_eta, float &out_var,
+                               bool gpu_active = true) noexcept;
 
 // Clean per-level subcycle phase timer accumulators (exclude PDF_Pot from t_part and
 // MPI_Allreduce barrier wait from t_ap with zero MPI overhead).
