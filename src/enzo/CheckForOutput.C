@@ -17,8 +17,10 @@
 ************************************************************************/
 #include "preincludes.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -241,6 +243,38 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
     my_exit(EXIT_SUCCESS);
   }
 #endif
+
+  return SUCCESS;
+}
+
+int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext) {
+  StoppedByStopNext = FALSE;
+  if (Restart == TRUE || MetaData.WroteData == FALSE || FileDirectedOutput != TRUE) {
+    return SUCCESS;
+  }
+
+  int StopNextFlags[2] = {FALSE, FALSE};
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    if (access("stopNext", F_OK) != -1) {
+      if (unlink("stopNext") == 0) {
+        enzo::print("Detected stopNext\n");
+        enzo::print("Stopping after top-grid output on cycle {}.\n", MetaData.CycleNumber);
+        StopNextFlags[0] = TRUE;
+      } else if (errno != ENOENT) {
+        enzo::print("Detected stopNext\n");
+        StopNextFlags[1] = TRUE;
+      }
+    }
+  }
+
+  CommunicationBroadcastValues(StopNextFlags, 2, ROOT_PROCESSOR);
+  if (StopNextFlags[1] == TRUE) {
+    ENZO_FAIL("Error deleting stopNext");
+  }
+  if (StopNextFlags[0] == TRUE) {
+    Stop = TRUE;
+    StoppedByStopNext = TRUE;
+  }
 
   return SUCCESS;
 }

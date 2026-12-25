@@ -462,9 +462,11 @@ have a look at :ref:`controlling_data_output` for more information.
     (only only this) redshift output. Can be used repeatedly in the
     same manner as the previous parameter. Default: none
 ``FileDirectedOutput``
-    If this parameter is set to 1, whenever the finest level has finished
-    evolving Enzo will check for new signal files to output.  (See
-    :ref:`force_output_now`.)  Default 1.
+    If this parameter is set to 1, Enzo will check for runtime signal
+    files (``outputNow``, ``stopNow``, ``subcycleCount``, and
+    ``checkpointDump`` at the finest level, and ``stopNext`` after
+    synchronized top-grid outputs).  (See :ref:`force_output_now`.)
+    Default 1.
 ``TracerParticleOn``
     This parameter is used to set the velocities of the tracer
     particles equal to the gas velocities in the current cells.
@@ -599,6 +601,11 @@ have a look at :ref:`controlling_data_output` for more information.
 
 Stopping Parameters
 ^^^^^^^^^^^^^^^^^^^
+
+In addition to the parameter-driven stopping criteria below, running
+simulations with ``FileDirectedOutput = 1`` can be stopped at runtime by
+creating ``stopNow`` or ``stopNext`` in the run directory (see
+:ref:`force_output_now`).
 
 ``StopTime`` (external)
     This parameter specifies the time (in code units) when the

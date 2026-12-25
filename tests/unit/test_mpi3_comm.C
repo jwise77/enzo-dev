@@ -34,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <unistd.h>
 #include <vector>
 
 #define DEFINE_STORAGE
@@ -79,6 +80,7 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
                                 int NumberOfSubgrids[] = NULL, int FluxFlag = FALSE,
                                 TopGridData *MetaData = NULL);
+int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -2021,6 +2023,116 @@ void test_pr10f_nonblocking_combine_and_failfast() {
   }
 }
 
+void test_check_for_stop_next() {
+  char orig_cwd[1024] = "";
+  if (getcwd(orig_cwd, sizeof(orig_cwd)) == nullptr) {
+    check(false, "getcwd succeeded before CheckForStopNext test");
+    return;
+  }
+
+  char tmpdir[256] = "/tmp/enzo_stopnext_ut_XXXXXX";
+  int mk_ok = 1;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    if (mkdtemp(tmpdir) == nullptr) {
+      mk_ok = 0;
+    }
+  }
+  CommunicationBroadcastValue(&mk_ok, ROOT_PROCESSOR);
+  check(mk_ok == 1, "mkdtemp succeeded on root processor");
+  if (mk_ok != 1) {
+    return;
+  }
+#ifdef USE_MPI
+  MPI_Bcast(tmpdir, static_cast<int>(sizeof(tmpdir)), MPI_CHAR, ROOT_PROCESSOR, MPI_COMM_WORLD);
+  MPI_Barrier(MPI_COMM_WORLD);
+#endif
+
+  if (chdir(tmpdir) != 0) {
+    check(false, "chdir into stopNext scratch dir succeeded");
+    return;
+  }
+
+  const int saved_fdo = FileDirectedOutput;
+  TopGridData meta{};
+  meta.CycleNumber = 7;
+
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    FILE *fp = std::fopen("stopNext", "w");
+    check(fp != nullptr, "created stopNext signal file");
+    if (fp != nullptr) {
+      std::fclose(fp);
+    }
+  }
+  CommunicationBarrier();
+
+  // 1. No output written this cycle: stopNext stays on disk and Stop stays FALSE.
+  FileDirectedOutput = TRUE;
+  meta.WroteData = FALSE;
+  int stop = FALSE;
+  int stopped_by_next = TRUE;
+  check(CheckForStopNext(meta, FALSE, stop, stopped_by_next) == SUCCESS,
+        "CheckForStopNext succeeds when WroteData == FALSE");
+  check(stop == FALSE && stopped_by_next == FALSE, "stopNext ignored when WroteData == FALSE");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNext", F_OK) == 0, "stopNext preserved when WroteData == FALSE");
+  }
+
+  // 2. Internal memory-fragmentation Restart dump: stopNext stays on disk.
+  meta.WroteData = TRUE;
+  stopped_by_next = TRUE;
+  check(CheckForStopNext(meta, TRUE, stop, stopped_by_next) == SUCCESS,
+        "CheckForStopNext succeeds when Restart == TRUE");
+  check(stop == FALSE && stopped_by_next == FALSE,
+        "stopNext not consumed by internal Restart dump");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNext", F_OK) == 0, "stopNext preserved when Restart == TRUE");
+  }
+
+  // 3. FileDirectedOutput disabled: stopNext stays on disk.
+  FileDirectedOutput = FALSE;
+  stopped_by_next = TRUE;
+  check(CheckForStopNext(meta, FALSE, stop, stopped_by_next) == SUCCESS,
+        "CheckForStopNext succeeds when FileDirectedOutput == FALSE");
+  check(stop == FALSE && stopped_by_next == FALSE,
+        "stopNext ignored when FileDirectedOutput == FALSE");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNext", F_OK) == 0, "stopNext preserved when FileDirectedOutput == FALSE");
+  }
+  CommunicationBarrier();
+
+  // 4. Synchronized top-grid output with FileDirectedOutput == TRUE: unlinks stopNext and stops
+  //    across all MPI ranks.
+  FileDirectedOutput = TRUE;
+  stopped_by_next = FALSE;
+  check(CheckForStopNext(meta, FALSE, stop, stopped_by_next) == SUCCESS,
+        "CheckForStopNext succeeds on synchronized output with stopNext");
+  check(stop == TRUE && stopped_by_next == TRUE,
+        "CheckForStopNext broadcasts Stop == TRUE and StoppedByStopNext == TRUE to all ranks");
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(access("stopNext", F_OK) == -1, "stopNext unlinked after triggering stop");
+  }
+  CommunicationBarrier();
+
+  // 5. Subsequent output after stopNext was unlinked (or canceled via rm stopNext): does not stop.
+  stop = FALSE;
+  stopped_by_next = TRUE;
+  check(CheckForStopNext(meta, FALSE, stop, stopped_by_next) == SUCCESS,
+        "CheckForStopNext succeeds when stopNext is absent");
+  check(stop == FALSE && stopped_by_next == FALSE,
+        "CheckForStopNext leaves Stop == FALSE when stopNext is absent");
+
+  FileDirectedOutput = saved_fdo;
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    unlink("stopNext");
+  }
+  CommunicationBarrier();
+  check(chdir(orig_cwd) == 0, "restored original working directory");
+  CommunicationBarrier();
+  if (MyProcessorNumber == ROOT_PROCESSOR) {
+    check(rmdir(tmpdir) == 0, "cleaned up stopNext scratch dir");
+  }
+}
+
 int main(int argc, char *argv[]) {
 #ifdef USE_MPI
   MPI_Init(&argc, &argv);
@@ -2050,6 +2162,7 @@ int main(int argc, char *argv[]) {
   test_fof_nonblocking_primitives();
   test_unified_communication_transpose();
   test_pr10f_nonblocking_combine_and_failfast();
+  test_check_for_stop_next();
 
   enzo::mpi::invalidate_level_neighborhood_plans();
   enzo::mpi::Topology::instance().finalize();

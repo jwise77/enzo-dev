@@ -89,6 +89,7 @@ int CheckForOutput(HierarchyEntry *TopGrid, TopGridData &MetaData, ExternalBound
                    ImplicitProblemABC *ImplicitSolver,
 #endif
                    int Restart = FALSE);
+int CheckForStopNext(const TopGridData &MetaData, int Restart, int &Stop, int &StoppedByStopNext);
 int CheckForTimeAction(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
 int CheckForResubmit(TopGridData &MetaData, int &Stop);
 int CheckForLibytCall(LevelHierarchyEntry *LevelArray[], TopGridData &MetaData);
@@ -652,6 +653,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
                      Restart);
     }
 
+    int StoppedByStopNext = FALSE;
+    CheckForStopNext(MetaData, Restart, Stop, StoppedByStopNext);
+
     /* Call inline analysis. */
 
 #ifdef USE_PYTHON
@@ -668,8 +672,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 
     /* Check for resubmission */
 
-    if (!Restart)
+    if (!Restart && !StoppedByStopNext) {
       CheckForResubmit(MetaData, Stop);
+    }
 
     /* If stopping, inline halo finder one more time */
 
@@ -808,6 +813,9 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
 #endif
                            -666, FALSE, final_dir) == FAIL)
       ENZO_FAIL("Error in Group_WriteAllData.");
+    MetaData.WroteData = TRUE;
+    int StoppedByStopNext = FALSE;
+    CheckForStopNext(MetaData, Restart, Stop, StoppedByStopNext);
   }
   // #else
   //     if (WriteAllData(MetaData.DataDumpName, MetaData.DataDumpNumber,
