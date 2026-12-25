@@ -1197,10 +1197,17 @@ void RankParticleStore::detach_destroyed_grid(grid *g) noexcept {
 }
 
 void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end_slot) {
-  if (begin_slot <= 0 && end_slot >= num_particles_) {
+  const bool full_rebuild = (begin_slot <= 0 && end_slot >= num_particles_);
+  if (full_rebuild) {
     special_id_to_slot_.clear();
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = true;
+  } else {
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = false;
   }
   if (h_id_ == nullptr || h_type_ == nullptr) {
+    host_non_dm_slots_valid_ = false;
     return;
   }
   const int lo = std::max(0, begin_slot);
@@ -1211,7 +1218,36 @@ void RankParticleStore::rebuild_special_table_from_range(int begin_slot, int end
     if (pid >= 0 && pid != INT_UNDEFINED && is_special_indexed_particle_type(pt)) {
       special_id_to_slot_.upsert(pid, s);
     }
+    if (host_non_dm_slots_valid_ && pt != PARTICLE_TYPE_DARK_MATTER) {
+      if (host_non_dm_slots_.size() < 4096u) {
+        host_non_dm_slots_.push_back(s);
+      } else {
+        host_non_dm_slots_.clear();
+        host_non_dm_slots_valid_ = false;
+      }
+    }
   }
+}
+
+void RankParticleStore::sync_host_grid_meta_level_locked(int level) noexcept {
+  if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY || !host_grid_meta_dirty_[level]) {
+    return;
+  }
+  if (h_local_grid_idx_ != nullptr && h_level_ != nullptr) {
+    const int gbeg = std::max(0, level_first_grid_[level]);
+    const int gend = std::min(num_local_grids_, level_first_grid_[level + 1]);
+    const std::int8_t lv = static_cast<std::int8_t>(level);
+    for (int g = gbeg; g < gend; ++g) {
+      const int pb = grid_offsets_[static_cast<std::size_t>(g)];
+      const int pe = grid_offsets_[static_cast<std::size_t>(g + 1)];
+      if (pe > pb) {
+        std::fill(h_local_grid_idx_ + pb, h_local_grid_idx_ + pe, g);
+        std::memset(h_level_ + pb, static_cast<unsigned char>(lv),
+                    static_cast<std::size_t>(pe - pb));
+      }
+    }
+  }
+  host_grid_meta_dirty_[level] = false;
 }
 
 void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArray[],
@@ -1297,10 +1333,13 @@ void RankParticleStore::unbind_to_standalone_slabs(LevelHierarchyEntry *LevelArr
 
     level_residency_[lvl] = enzo::target::Residency::kUnallocated;
     accel_residency_[lvl] = enzo::target::Residency::kUnallocated;
+    host_grid_meta_dirty_[lvl] = false;
     ++level_kinematics_epoch_[lvl];
     level_offsets_[lvl + 1] = prefix_particles;
     level_first_grid_[lvl + 1] = prefix_grids;
   }
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
   ++grid_layout_epoch_;
 
   // Prune special-ID hash table entries and staged mutations belonging to unbound suffix slots.
@@ -1651,6 +1690,7 @@ void RankParticleStore::ingest_hierarchy(LevelHierarchyEntry *LevelArray[], int 
 
     const int lvl_count = particle_cursor - level_offsets_[lvl];
     accel_residency_[lvl] = enzo::target::Residency::kUnallocated;
+    host_grid_meta_dirty_[lvl] = false;
     if (lvl_count <= 0) {
       level_residency_[lvl] = enzo::target::Residency::kUnallocated;
     } else if (enzo::target::unified_memory_compiled()) {
@@ -1895,11 +1935,16 @@ void RankParticleStore::require_level_on_device_locked(int level, enzo::target::
   if (!pending_device_mirrors_.empty()) {
     flush_pending_device_mirrors_locked();
   }
+  sync_host_grid_meta_level_locked(level);
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
   const int count = end - begin;
   if (count <= 0) {
     return;
+  }
+  if (mode != enzo::target::AccessMode::kReadOnly) {
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = false;
   }
 
   if (!enzo::target::gpu_active()) {
@@ -1967,11 +2012,16 @@ void RankParticleStore::require_level_on_host_locked(int level, enzo::target::Ac
   if (!pending_device_mirrors_.empty()) {
     flush_pending_device_mirrors_locked();
   }
+  sync_host_grid_meta_level_locked(level);
   const int begin = level_offsets_[level];
   const int end = level_offsets_[level + 1];
   const int count = end - begin;
   if (count <= 0) {
     return;
+  }
+  if (mode != enzo::target::AccessMode::kReadOnly) {
+    host_non_dm_slots_.clear();
+    host_non_dm_slots_valid_ = false;
   }
 
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
@@ -2279,6 +2329,8 @@ void RankParticleStore::mark_deleted_slot_locked(int global_slot,
   }
   h_type_[global_slot] = kDeletedParticleType;
   h_mass_[global_slot] = FLOAT_UNDEFINED;
+  host_non_dm_slots_.clear();
+  host_non_dm_slots_valid_ = false;
   has_tombstones_ = true;
   lowest_mutated_level_ = std::min(lowest_mutated_level_, std::max(0, lvl));
 
@@ -2580,8 +2632,11 @@ void RankParticleStore::flush_mutations(int min_level, LevelHierarchyEntry * /*L
         level_residency_[lvl] = (lvl_end > level_offsets_[lvl])
                                     ? enzo::target::Residency::kDeviceValid
                                     : enzo::target::Residency::kUnallocated;
+        host_grid_meta_dirty_[lvl] = false;
         ++level_kinematics_epoch_[lvl];
       }
+      host_non_dm_slots_.clear();
+      host_non_dm_slots_valid_ = false;
       level_offsets_[MAX_DEPTH_OF_HIERARCHY] = new_total;
       num_particles_ = new_total;
     }
@@ -3173,6 +3228,17 @@ bool RankParticleStore::mirror_update_special(PINT identifier, grid *hint_grid, 
   }
   h_mass_[slot] = code_mass;
   h_type_[slot] = ptype;
+  if (host_non_dm_slots_valid_ && ptype != PARTICLE_TYPE_DARK_MATTER) {
+    if (std::find(host_non_dm_slots_.begin(), host_non_dm_slots_.end(), slot) ==
+        host_non_dm_slots_.end()) {
+      if (host_non_dm_slots_.size() < 4096u) {
+        host_non_dm_slots_.push_back(slot);
+      } else {
+        host_non_dm_slots_.clear();
+        host_non_dm_slots_valid_ = false;
+      }
+    }
+  }
   for (int a = 0; a < na; ++a) {
     if (attrs != nullptr) {
       h_attr_[a][slot] = attrs[a];
@@ -3990,6 +4056,9 @@ int RankParticleStore::read_rank_particles_hdf5_if_present(HierarchyEntry *top_g
   }
 
   grid_input_sources_.clear();
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    host_grid_meta_dirty_[l] = false;
+  }
   rebuild_special_table_from_range(0, num_particles_);
   for (int g = 0; g < num_local_grids_; ++g) {
     bind_single_grid_view(g);
@@ -4020,6 +4089,9 @@ void RankParticleStore::snapshot_pre_rebuild_levels() {
   if (!initialized_ || num_particles_ <= 0 || h_level_ == nullptr) {
     pre_rebuild_level_.clear();
     return;
+  }
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    sync_host_grid_meta_level_locked(l);
   }
   // h_level_ is always maintained authoritative on host; never D2H-bounce full particle levels.
   pre_rebuild_level_.assign(h_level_, h_level_ + num_particles_);

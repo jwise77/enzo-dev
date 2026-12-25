@@ -170,8 +170,13 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag) {
 
 namespace {
 
+ENZO_BEGIN_DECLARE_TARGET
+
 constexpr int kMaxGpuStaticBoxes = 8;
 constexpr int kMaxTeamSigInts = 1536;
+constexpr int kMaxGpuSubtreeSigInts = 128;
+constexpr int kMaxGpuSubtreeAxisDim = 64;
+constexpr int kMaxGpuSubtreeNodes = 16;
 
 struct GpuProtoBoxDesc {
   std::size_t act_off = 0;
@@ -181,6 +186,29 @@ struct GpuProtoBoxDesc {
   int dim0 = 1, dim1 = 1, dim2 = 1;
   int sig_off0 = 0, sig_off1 = 0, sig_off2 = 0;
   int num_teams = 1;
+};
+
+struct GpuSubtreeNode {
+  std::size_t act_off = 0;
+  int p_nx = 1;
+  int p_aplane = 1;
+  int parent_k = 0;
+  int lo[3] = {0, 0, 0};
+  int dim[3] = {1, 1, 1};
+  int start_idx[3] = {0, 0, 0};
+  int end_idx[3] = {0, 0, 0};
+  FLOAT left[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+  FLOAT right[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+};
+
+struct GpuSubtreeParams {
+  Real min_edge_cubed = Real(1);
+  Real min_efficiency = Real(0.2);
+  Real critical_grid_ratio = Real(3.0);
+  int half_max_dir = 1024;
+  int max_subgrid_size = 2000;
+  int num_procs = 1;
+  int min_subgrid_edge = 4;
 };
 
 struct HostSplitNode {
@@ -195,7 +223,6 @@ struct HostSplitNode {
   int num_children = 0;
 };
 
-ENZO_BEGIN_DECLARE_TARGET
 inline void proto_box_sig_lookup_team(int team_id, const GpuProtoBoxDesc *d_boxes,
                                       const std::int32_t *d_team_offs, int num_boxes,
                                       GpuProtoBoxDesc &bd_out, int &local_team_out) noexcept {
@@ -330,7 +357,406 @@ inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc 
     }
   }
 }
+
+inline GpuSubtreeNode make_gpu_split_child(const GpuSubtreeNode &src, int sdim, int gstart,
+                                           int gend) noexcept {
+  GpuSubtreeNode ch = src;
+  const FLOAT cw = (src.right[sdim] - src.left[sdim]) / static_cast<FLOAT>(src.dim[sdim]);
+  ch.dim[sdim] = gend - gstart + 1;
+  ch.left[sdim] = src.left[sdim] + static_cast<FLOAT>(gstart - src.start_idx[sdim]) * cw;
+  ch.right[sdim] = ch.left[sdim] + static_cast<FLOAT>(ch.dim[sdim]) * cw;
+  ch.lo[sdim] = src.lo[sdim] + (gstart - src.start_idx[sdim]);
+  ch.start_idx[sdim] = gstart;
+  ch.end_idx[sdim] = gend;
+  return ch;
+}
+
+inline int gpu_subtree_split_step(GpuSubtreeNode *q_base, int qi, int &q_size, int &overflow,
+                                  const int *s_sig, int *d2_scratch,
+                                  const GpuSubtreeParams &prm) noexcept {
+  GpuSubtreeNode u = q_base[qi];
+  const int *sig_ptr[3] = {s_sig, s_sig + u.dim[0], s_sig + u.dim[0] + u.dim[1]};
+
+  bool move_flag = false;
+  int start_new[3] = {0, 0, 0};
+  int end_new[3] = {0, 0, 0};
+  int first_nz[3] = {0, 0, 0};
+  for (int d = 0; d < 3; ++d) {
+    const int *sd = sig_ptr[d];
+    int i0 = 0;
+    while (i0 < u.dim[d] && sd[i0] == 0) {
+      ++i0;
+    }
+    if (i0 == u.dim[d]) {
+      overflow = 1;
+      return 1;
+    }
+    int i1 = u.dim[d] - 1;
+    while (i1 >= 0 && sd[i1] == 0) {
+      --i1;
+    }
+    if (i0 != 0 || i1 != u.dim[d] - 1) {
+      move_flag = true;
+    }
+    first_nz[d] = i0;
+    start_new[d] = i0 + u.start_idx[d];
+    end_new[d] = i1 + u.start_idx[d];
+  }
+  if (move_flag) {
+    for (int d = 0; d < 3; ++d) {
+      const int new_dim = end_new[d] - start_new[d] + 1;
+      const FLOAT cw = (u.right[d] - u.left[d]) / static_cast<FLOAT>(u.dim[d]);
+      u.dim[d] = new_dim;
+      u.left[d] = u.left[d] + static_cast<FLOAT>(start_new[d] - u.start_idx[d]) * cw;
+      u.right[d] = u.left[d] + static_cast<FLOAT>(u.dim[d]) * cw;
+      sig_ptr[d] += first_nz[d];
+      u.lo[d] += first_nz[d];
+      u.start_idx[d] = start_new[d];
+      u.end_idx[d] = end_new[d];
+    }
+  }
+
+  int num_flagged = 0;
+  for (int i = 0; i < u.dim[0]; ++i) {
+    num_flagged += sig_ptr[0][i];
+  }
+  int size = 1;
+  bool too_wide = false;
+  for (int d = 0; d < 3; ++d) {
+    size *= u.dim[d];
+    if (u.dim[d] >= prm.half_max_dir) {
+      too_wide = true;
+    }
+  }
+  bool acceptable = false;
+  if (!too_wide) {
+    const Real efficiency = static_cast<Real>(num_flagged) / static_cast<Real>(size);
+    if (static_cast<Real>(size) <= prm.min_edge_cubed) {
+      acceptable = true;
+    } else if (size > prm.max_subgrid_size && prm.num_procs > 1) {
+      acceptable = false;
+    } else if (efficiency > prm.min_efficiency) {
+      acceptable = true;
+    }
+  }
+  if (acceptable) {
+    q_base[qi] = u;
+    return 1;
+  }
+
+  int temp_dim[3] = {u.dim[0], u.dim[1], u.dim[2]};
+  int order[3] = {0, 1, 2};
+  for (int pass = 0; pass < 2; ++pass) {
+    for (int d = 0; d < 2; ++d) {
+      if (temp_dim[d] < temp_dim[d + 1]) {
+        const int td = temp_dim[d];
+        temp_dim[d] = temp_dim[d + 1];
+        temp_dim[d + 1] = td;
+        const int to = order[d];
+        order[d] = order[d + 1];
+        order[d + 1] = to;
+      }
+    }
+  }
+
+  int zr_s[96];
+  int zr_e[96];
+  int n_zr = 0;
+  int split_zero_dim = -1;
+  for (int oi = 0; oi < 3; ++oi) {
+    const int dim = order[oi];
+    const int *sd = sig_ptr[dim];
+    const int dlen = u.dim[dim];
+    n_zr = 0;
+    int idx = 0;
+    while (idx < dlen) {
+      if (sd[idx] != 0) {
+        const int r_start = u.start_idx[dim] + idx;
+        while (idx < dlen && sd[idx] != 0) {
+          ++idx;
+        }
+        if (n_zr < 96) {
+          zr_s[n_zr] = r_start;
+          zr_e[n_zr] = u.start_idx[dim] + idx - 1;
+        }
+        ++n_zr;
+      }
+      ++idx;
+    }
+    if (n_zr > 1) {
+      split_zero_dim = dim;
+      break;
+    }
+  }
+
+  if (split_zero_dim >= 0) {
+    if (n_zr > 96 || q_size + (n_zr - 1) > kMaxGpuSubtreeNodes) {
+      overflow = 1;
+      return 1;
+    }
+    for (int j = 1; j < n_zr; ++j) {
+      q_base[q_size++] = make_gpu_split_child(u, split_zero_dim, zr_s[j], zr_e[j]);
+    }
+    q_base[qi] = make_gpu_split_child(u, split_zero_dim, zr_s[0], zr_e[0]);
+    return 0;
+  }
+
+  const int dim_long = order[0];
+  const int dim_short = order[2];
+  int strongest_dim = -1;
+  int split_ends[6][2] = {};
+
+  if (static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) >
+      prm.critical_grid_ratio) {
+    strongest_dim = dim_long;
+    const int center = (u.dim[dim_long] - 1) / 2;
+    split_ends[dim_long * 2][0] = u.start_idx[dim_long];
+    split_ends[dim_long * 2][1] = u.start_idx[dim_long] + center;
+    split_ends[dim_long * 2 + 1][0] =
+        enzo::min(split_ends[dim_long * 2][1] + 1, u.end_idx[dim_long]);
+    split_ends[dim_long * 2 + 1][1] = u.end_idx[dim_long];
+  } else {
+    const int dim = order[0];
+    if (u.dim[dim] > kMaxGpuSubtreeAxisDim) {
+      overflow = 1;
+      return 1;
+    }
+    int zc_strength = 0;
+    const int center = (u.dim[dim] - 1) / 2;
+    int zc_pos = center;
+    split_ends[dim * 2][0] = u.start_idx[dim];
+    split_ends[dim * 2 + 1][1] = u.end_idx[dim];
+    if (u.dim[dim] < 4) {
+      split_ends[dim * 2][1] = u.start_idx[dim] + center;
+      split_ends[dim * 2 + 1][0] = enzo::min(split_ends[dim * 2][1] + 1, u.end_idx[dim]);
+    } else {
+      const int *sd = sig_ptr[dim];
+      for (int i = 1; i < u.dim[dim] - 1; ++i) {
+        d2_scratch[i] = sd[i - 1] - 2 * sd[i] + sd[i + 1];
+      }
+      for (int i = 1; i < u.dim[dim] - 2; ++i) {
+        const int a = d2_scratch[i];
+        const int b = d2_scratch[i + 1];
+        if (static_cast<std::int64_t>(a) * static_cast<std::int64_t>(b) <= 0) {
+          const int strength = enzo::abs(a - b);
+          if (strength > zc_strength ||
+              (strength == zc_strength && enzo::abs(center - i) < enzo::abs(center - zc_pos))) {
+            zc_strength = strength;
+            zc_pos = i;
+          }
+        }
+      }
+      split_ends[dim * 2][1] = split_ends[dim * 2][0] + zc_pos;
+      split_ends[dim * 2 + 1][0] = split_ends[dim * 2][0] + zc_pos + 1;
+    }
+    const int min_new_w = enzo::min(split_ends[dim * 2][1] - split_ends[dim * 2][0],
+                                    split_ends[dim * 2 + 1][1] - split_ends[dim * 2 + 1][0]);
+    if (zc_strength > -1 && min_new_w > prm.min_subgrid_edge) {
+      strongest_dim = dim;
+    }
+    if (strongest_dim < 0 &&
+        static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) > Real(0.0)) {
+      strongest_dim = dim_long;
+      const int c2 = (u.dim[dim_long] - 1) / 2;
+      split_ends[dim_long * 2][0] = u.start_idx[dim_long];
+      split_ends[dim_long * 2][1] = u.start_idx[dim_long] + c2;
+      split_ends[dim_long * 2 + 1][0] =
+          enzo::min(split_ends[dim_long * 2][1] + 1, u.end_idx[dim_long]);
+      split_ends[dim_long * 2 + 1][1] = u.end_idx[dim_long];
+    }
+    if (strongest_dim < 0) {
+      overflow = 1;
+      return 1;
+    }
+  }
+
+  if (q_size + 1 > kMaxGpuSubtreeNodes) {
+    overflow = 1;
+    return 1;
+  }
+  q_base[q_size++] = make_gpu_split_child(u, strongest_dim, split_ends[strongest_dim * 2 + 1][0],
+                                          split_ends[strongest_dim * 2 + 1][1]);
+  q_base[qi] = make_gpu_split_child(u, strongest_dim, split_ends[strongest_dim * 2][0],
+                                    split_ends[strongest_dim * 2][1]);
+  return 0;
+}
+inline void gpu_subtree_warp_spmd_body(int gtid, int num_boxes, const std::uint8_t *d_act,
+                                       const GpuSubtreeNode *d_roots, GpuSubtreeParams prm,
+                                       GpuSubtreeNode *d_q_all, int *d_sig_all, int *d_d2_all,
+                                       int *d_out_cnt) noexcept {
+#if defined(__NVPTX__)
+  const int bi = gtid >> 5;
+  const int lane = gtid & 31;
+  if (bi >= num_boxes) {
+    return;
+  }
+  GpuSubtreeNode *const q_base =
+      d_q_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeNodes);
+  int *const my_sig =
+      d_sig_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeSigInts);
+  int *const d2_scratch =
+      d_d2_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim);
+  if (lane == 0) {
+    q_base[0] = d_roots[bi];
+  }
+  __nvvm_bar_warp_sync(0xFFFFFFFFu);
+
+  int q_sz = 1;
+  int ovf = 0;
+  int iter_guard = 0;
+  for (int qi = 0; qi < q_sz && ovf == 0; ++qi) {
+    for (;;) {
+      if (++iter_guard > 128) {
+        ovf = 1;
+        break;
+      }
+      const GpuSubtreeNode cur = q_base[qi];
+      const int dim0 = cur.dim[0];
+      const int dim1 = cur.dim[1];
+      const int dim2 = cur.dim[2];
+      const int sig_len = dim0 + dim1 + dim2;
+      if (sig_len > kMaxGpuSubtreeSigInts) {
+        ovf = 1;
+        break;
+      }
+      for (int t = lane; t < sig_len; t += 32) {
+        my_sig[t] = 0;
+      }
+      __nvvm_bar_warp_sync(0xFFFFFFFFu);
+
+      int *const sx = my_sig;
+      int *const sy = my_sig + dim0;
+      int *const sz = my_sig + dim0 + dim1;
+      const std::uint8_t *const act_base =
+          d_act + cur.act_off + static_cast<std::size_t>(cur.lo[0]);
+      for (int dz = 0; dz < dim2; ++dz) {
+        int z_acc = 0;
+        const std::size_t z_off =
+            static_cast<std::size_t>(cur.lo[2] + dz) * static_cast<std::size_t>(cur.p_aplane);
+        for (int dy = 0; dy < dim1; ++dy) {
+          const std::uint8_t *const row_ptr =
+              act_base + z_off +
+              static_cast<std::size_t>(cur.lo[1] + dy) * static_cast<std::size_t>(cur.p_nx);
+          int y_acc = 0;
+          for (int base = 0; base < dim0; base += 32) {
+            const int dx = base + lane;
+            const int f = (dx < dim0 && row_ptr[dx] != 0) ? 1 : 0;
+            if (f != 0) {
+              sx[dx] += 1;
+            }
+            const unsigned int mask =
+                static_cast<unsigned int>(__nvvm_vote_ballot_sync(0xFFFFFFFFu, f != 0));
+            y_acc += __builtin_popcount(mask);
+          }
+          if (lane == 0 && y_acc > 0) {
+            sy[dy] = y_acc;
+          }
+          z_acc += y_acc;
+        }
+        if (lane == 0 && z_acc > 0) {
+          sz[dz] = z_acc;
+        }
+      }
+      __nvvm_bar_warp_sync(0xFFFFFFFFu);
+
+      int done = 0;
+      if (lane == 0) {
+        done = gpu_subtree_split_step(q_base, qi, q_sz, ovf, my_sig, d2_scratch, prm);
+      }
+      q_sz = __nvvm_shfl_sync_idx_i32(0xFFFFFFFFu, q_sz, 0, 31);
+      ovf = __nvvm_shfl_sync_idx_i32(0xFFFFFFFFu, ovf, 0, 31);
+      done = __nvvm_shfl_sync_idx_i32(0xFFFFFFFFu, done, 0, 31);
+      __nvvm_bar_warp_sync(0xFFFFFFFFu);
+      if (done != 0 || ovf != 0) {
+        break;
+      }
+    }
+  }
+  if (lane == 0) {
+    d_out_cnt[bi] = (ovf != 0) ? -1 : q_sz;
+  }
+#else
+  const int blk = gtid >> 7;
+  const int tid = gtid & 127;
+  if (tid != 0) {
+    return;
+  }
+  for (int lw = 0; lw < 4; ++lw) {
+    const int bi = blk * 4 + lw;
+    if (bi >= num_boxes) {
+      continue;
+    }
+    GpuSubtreeNode *const q_base =
+        d_q_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeNodes);
+    int *const my_sig =
+        d_sig_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeSigInts);
+    int *const d2_scratch =
+        d_d2_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeAxisDim);
+    q_base[0] = d_roots[bi];
+    int q_sz = 1;
+    int ovf = 0;
+    int iter_guard = 0;
+    for (int qi = 0; qi < q_sz && ovf == 0; ++qi) {
+      for (;;) {
+        if (++iter_guard > 128) {
+          ovf = 1;
+          break;
+        }
+        const GpuSubtreeNode cur = q_base[qi];
+        const int sig_len = cur.dim[0] + cur.dim[1] + cur.dim[2];
+        for (int t = 0; t < sig_len; ++t) {
+          my_sig[t] = 0;
+        }
+        GpuProtoBoxDesc bd{};
+        bd.act_off = cur.act_off;
+        bd.p_nx = cur.p_nx;
+        bd.p_aplane = cur.p_aplane;
+        bd.lo0 = cur.lo[0];
+        bd.lo1 = cur.lo[1];
+        bd.lo2 = cur.lo[2];
+        bd.dim0 = cur.dim[0];
+        bd.dim1 = cur.dim[1];
+        bd.dim2 = cur.dim[2];
+        bd.num_teams = 1;
+        proto_box_sig_thread_accumulate(0, 1, d_act, bd, 0, my_sig, my_sig + bd.dim0,
+                                        my_sig + bd.dim0 + bd.dim1);
+        if (gpu_subtree_split_step(q_base, qi, q_sz, ovf, my_sig, d2_scratch, prm) != 0) {
+          break;
+        }
+      }
+    }
+    d_out_cnt[bi] = (ovf != 0) ? -1 : q_sz;
+  }
+#endif
+}
 ENZO_END_DECLARE_TARGET
+
+void complete_proto_subtrees_device(const std::uint8_t *d_act, const GpuSubtreeNode *d_roots,
+                                    int num_boxes, GpuSubtreeParams prm, GpuSubtreeNode *d_q_all,
+                                    int *d_sig_all, int *d_d2_all, int *d_out_cnt) {
+  if (num_boxes <= 0) {
+    return;
+  }
+  const int n_blocks = (num_boxes + 3) / 4;
+  const int n_thr = n_blocks * 128;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for num_teams(n_blocks) thread_limit(128) device(dev) \
+    is_device_ptr(d_act, d_roots, d_q_all, d_sig_all, d_d2_all, d_out_cnt)                         \
+    firstprivate(n_thr, num_boxes, prm)
+    for (int gtid = 0; gtid < n_thr; ++gtid) {
+      gpu_subtree_warp_spmd_body(gtid, num_boxes, d_act, d_roots, prm, d_q_all, d_sig_all, d_d2_all,
+                                 d_out_cnt);
+    }
+    return;
+  }
+#endif
+  for (int gtid = 0; gtid < n_thr; ++gtid) {
+    gpu_subtree_warp_spmd_body(gtid, num_boxes, d_act, d_roots, prm, d_q_all, d_sig_all, d_d2_all,
+                               d_out_cnt);
+  }
+}
 
 void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuProtoBoxDesc *d_boxes,
                                          const std::int32_t *d_team_offs, int num_boxes,
@@ -879,10 +1305,29 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   h2d_pack.zero_in(s_counts);
   h2d_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
-  enzo::staging::StagingPack scratch_pack;
-  const auto s_raw = scratch_pack.reserve_bytes(std::max<std::size_t>(total_raw_bytes, 16));
-  const auto s_act = scratch_pack.reserve_bytes(std::max<std::size_t>(total_act_bytes, 16));
-  scratch_pack.allocate();
+  const std::size_t raw_aligned =
+      enzo::staging::align128(std::max<std::size_t>(total_raw_bytes, 16));
+  const std::size_t act_aligned =
+      enzo::staging::align128(std::max<std::size_t>(total_act_bytes, 16));
+  const std::size_t dev_scratch_bytes = raw_aligned + act_aligned;
+  struct ScopedRawActSlab {
+    std::uint8_t *ptr = nullptr;
+    std::size_t bytes = 0;
+    explicit ScopedRawActSlab(std::size_t b) : bytes(b) {
+      ptr = static_cast<std::uint8_t *>(enzo::target::unified_memory_compiled()
+                                            ? enzo::device_pool::alloc_host_slab(bytes)
+                                            : enzo::device_pool::alloc_device_slab(bytes));
+    }
+    ~ScopedRawActSlab() noexcept {
+      if (ptr != nullptr) {
+        if (enzo::target::unified_memory_compiled()) {
+          enzo::device_pool::free_host_slab(ptr, bytes);
+        } else {
+          enzo::device_pool::free_device_slab(ptr, bytes);
+        }
+      }
+    }
+  } scratch_slab(dev_scratch_bytes);
 
   const auto *d_grids = h2d_pack.device_ptr(s_grids);
   const auto *d_stboxes = h2d_pack.device_ptr(s_stboxes);
@@ -891,8 +1336,8 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   const auto *d_t1 = h2d_pack.device_ptr(s_t1);
   const auto *d_t2 = h2d_pack.device_ptr(s_t2);
   auto *d_counts = h2d_pack.device_ptr(s_counts);
-  auto *d_raw = scratch_pack.device_ptr(s_raw);
-  auto *d_act = scratch_pack.device_ptr(s_act);
+  auto *d_raw = scratch_slab.ptr;
+  auto *d_act = scratch_slab.ptr + raw_aligned;
 
   /* Kernel 1: Evaluate Methods 2, 4, 6, 8 on tight [gs-nbuf .. ge+nbuf] box into compact 1-byte d_raw. */
   if (h_toffs1.back() > 0) {
@@ -1194,8 +1639,148 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
       return ch;
     };
 
+    GpuSubtreeParams subtree_prm{};
+    subtree_prm.min_edge_cubed = min_edge_cubed;
+    subtree_prm.min_efficiency = MinimumEfficiency;
+    subtree_prm.critical_grid_ratio = CriticalGridRatio;
+    subtree_prm.half_max_dir = half_max_dir;
+    subtree_prm.max_subgrid_size = MaximumSubgridSize;
+    subtree_prm.num_procs = NumberOfProcessors;
+    subtree_prm.min_subgrid_edge = MinimumSubgridEdge;
+    std::vector<GpuSubtreeNode> h_sub_roots;
+    bool allow_gpu_subtree = true;
+
     while (!frontier.empty()) {
       const int nb = static_cast<int>(frontier.size());
+      bool all_fit_gpu_subtree = allow_gpu_subtree && (nb <= 2048);
+      for (int bi = 0; bi < nb && all_fit_gpu_subtree; ++bi) {
+        const HostSplitNode &u =
+            nodes[static_cast<std::size_t>(frontier[static_cast<std::size_t>(bi)])];
+        const int sig_sum = u.dim[0] + u.dim[1] + u.dim[2];
+        const std::int64_t vol = static_cast<std::int64_t>(u.dim[0]) *
+                                 static_cast<std::int64_t>(u.dim[1]) *
+                                 static_cast<std::int64_t>(u.dim[2]);
+        if (sig_sum > kMaxGpuSubtreeSigInts || u.dim[0] > kMaxGpuSubtreeAxisDim ||
+            u.dim[1] > kMaxGpuSubtreeAxisDim || u.dim[2] > kMaxGpuSubtreeAxisDim ||
+            vol > 8192) {
+          all_fit_gpu_subtree = false;
+        }
+      }
+
+      if (all_fit_gpu_subtree) {
+        h_sub_roots.resize(static_cast<std::size_t>(nb));
+        for (int bi = 0; bi < nb; ++bi) {
+          const HostSplitNode &u =
+              nodes[static_cast<std::size_t>(frontier[static_cast<std::size_t>(bi)])];
+          const FlagGridDesc &gd =
+              h_grids[static_cast<std::size_t>(flagged_idx[static_cast<std::size_t>(u.parent_k)])];
+          GpuSubtreeNode &rn = h_sub_roots[static_cast<std::size_t>(bi)];
+          rn.act_off = gd.act_off;
+          rn.p_nx = gd.nx;
+          rn.p_aplane = gd.aplane;
+          rn.parent_k = u.parent_k;
+          for (int d = 0; d < 3; ++d) {
+            rn.lo[d] = u.lo[d];
+            rn.dim[d] = u.dim[d];
+            rn.start_idx[d] = u.start_idx[d];
+            rn.end_idx[d] = u.end_idx[d];
+            rn.left[d] = u.left[d];
+            rn.right[d] = u.right[d];
+          }
+        }
+        const std::size_t roots_bytes =
+            enzo::staging::align128(static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
+        if (roots_bytes > wave_in_cap) {
+          wave_in_cap = std::max(roots_bytes, wave_in_cap * 2u);
+          wave_in_buf.emplace(wave_in_cap);
+        }
+        std::memcpy(wave_in_buf->host(), h_sub_roots.data(),
+                    static_cast<std::size_t>(nb) * sizeof(GpuSubtreeNode));
+        wave_in_buf->upload(roots_bytes, level, enzo::target::FieldGroupIndex::kCount);
+
+        const std::size_t off_cnt = 0;
+        const std::size_t bytes_cnt = static_cast<std::size_t>(nb) * sizeof(int);
+        const std::size_t off_q = enzo::staging::align128(bytes_cnt);
+        const std::size_t bytes_q = static_cast<std::size_t>(nb) *
+                                    static_cast<std::size_t>(kMaxGpuSubtreeNodes) *
+                                    sizeof(GpuSubtreeNode);
+        const std::size_t dl_bytes = off_q + bytes_q;
+        const std::size_t off_sig = enzo::staging::align128(dl_bytes);
+        const std::size_t bytes_sig = static_cast<std::size_t>(nb) *
+                                      static_cast<std::size_t>(kMaxGpuSubtreeSigInts) * sizeof(int);
+        const std::size_t off_d2 = enzo::staging::align128(off_sig + bytes_sig);
+        const std::size_t bytes_d2 = static_cast<std::size_t>(nb) *
+                                     static_cast<std::size_t>(kMaxGpuSubtreeAxisDim) * sizeof(int);
+        const std::size_t tot_out_bytes = enzo::staging::align128(off_d2 + bytes_d2);
+        if (tot_out_bytes > wave_sig_cap) {
+          wave_sig_cap = std::max(tot_out_bytes, wave_sig_cap * 2u);
+          wave_sig_buf.emplace(wave_sig_cap);
+        }
+
+        const auto *d_roots = reinterpret_cast<const GpuSubtreeNode *>(
+            enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device());
+        std::uint8_t *d_out_base =
+            enzo::target::unified_memory_compiled() ? wave_sig_buf->host() : wave_sig_buf->device();
+        auto *d_out_cnt = reinterpret_cast<int *>(d_out_base + off_cnt);
+        auto *d_q_all = reinterpret_cast<GpuSubtreeNode *>(d_out_base + off_q);
+        auto *d_sig_all = reinterpret_cast<int *>(d_out_base + off_sig);
+        auto *d_d2_all = reinterpret_cast<int *>(d_out_base + off_d2);
+
+        complete_proto_subtrees_device(d_act, d_roots, nb, subtree_prm, d_q_all, d_sig_all,
+                                       d_d2_all, d_out_cnt);
+        wave_sig_buf->download_slice(0, dl_bytes, level, enzo::target::FieldGroupIndex::kCount);
+
+        const auto *h_out_cnt = reinterpret_cast<const int *>(wave_sig_buf->host() + off_cnt);
+        const auto *h_q_all =
+            reinterpret_cast<const GpuSubtreeNode *>(wave_sig_buf->host() + off_q);
+        next_frontier.clear();
+        for (int bi = 0; bi < nb; ++bi) {
+          const int nid = frontier[static_cast<std::size_t>(bi)];
+          const int lcnt = h_out_cnt[bi];
+          if (lcnt < 0) {
+            next_frontier.push_back(nid);
+            continue;
+          }
+          const GpuSubtreeNode *q_leaves =
+              h_q_all + static_cast<std::size_t>(bi) * static_cast<std::size_t>(kMaxGpuSubtreeNodes);
+          auto to_host_leaf = [](const GpuSubtreeNode &gn) noexcept -> HostSplitNode {
+            HostSplitNode hn{};
+            hn.parent_k = gn.parent_k;
+            for (int d = 0; d < 3; ++d) {
+              hn.lo[d] = gn.lo[d];
+              hn.dim[d] = gn.dim[d];
+              hn.start_idx[d] = gn.start_idx[d];
+              hn.end_idx[d] = gn.end_idx[d];
+              hn.left[d] = gn.left[d];
+              hn.right[d] = gn.right[d];
+            }
+            hn.first_child = -1;
+            hn.num_children = 0;
+            return hn;
+          };
+          if (lcnt == 1) {
+            nodes[static_cast<std::size_t>(nid)] = to_host_leaf(q_leaves[0]);
+          } else {
+            HostSplitNode &un = nodes[static_cast<std::size_t>(nid)];
+            un.first_child = static_cast<int>(child_ids.size());
+            un.num_children = lcnt;
+            for (int li = 0; li < lcnt; ++li) {
+              const int cid = static_cast<int>(nodes.size());
+              nodes.push_back(to_host_leaf(q_leaves[li]));
+              child_ids.push_back(cid);
+            }
+          }
+        }
+        if (next_frontier.empty()) {
+          frontier.clear();
+          break;
+        }
+        allow_gpu_subtree = false;
+        frontier.swap(next_frontier);
+        continue;
+      }
+      allow_gpu_subtree = true;
+
       h_boxes.resize(static_cast<std::size_t>(nb));
       h_team_offs.resize(static_cast<std::size_t>(nb) + 1u);
       h_team_offs[0] = 0;
