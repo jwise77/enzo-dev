@@ -5,6 +5,7 @@
 #define ENZO_PROBLEM_INIT_PURE_ONLY
 #include "EnzoProblemInitHelpers.h"
 #include "CosmologySimulationHelpers.h"
+#include "Riemann2DParameters.h"
 
 namespace {
 
@@ -381,6 +382,63 @@ void TestOptionalFieldNormalization() {
   CheckEqInt(FieldTypeIsDensity(RadPressure0), FALSE, "RadPressure0 not density");
 }
 
+void TestRiemann2DParameters() {
+  using enzo::init::Riemann2DParameters;
+
+  Riemann2DParameters p;
+  const FLOAT dom_l[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  const FLOAT dom_r[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  const char *err = nullptr;
+
+  CheckTrue(p.validate(2, Real(1.4), dom_l, dom_r, err), "Riemann2D default valid in 2D");
+  CheckTrue(err == nullptr, "Riemann2D default err is null");
+  CheckTrue(p.validate(3, Real(1.4), dom_l, dom_r, err), "Riemann2D default valid in 3D");
+
+  // Quadrant indexing convention around (0.5, 0.5).
+  CheckEqInt(p.select_quadrant(FLOAT(0.75), FLOAT(0.75)), 0, "Q1 upper-right");
+  CheckEqInt(p.select_quadrant(FLOAT(0.5), FLOAT(0.5)), 0, "center maps to Q1");
+  CheckEqInt(p.select_quadrant(FLOAT(0.25), FLOAT(0.75)), 1, "Q2 upper-left");
+  CheckEqInt(p.select_quadrant(FLOAT(0.25), FLOAT(0.25)), 2, "Q3 lower-left");
+  CheckEqInt(p.select_quadrant(FLOAT(0.75), FLOAT(0.25)), 3, "Q4 lower-right");
+
+  // Exact 1D isentropic rarefaction invariants for Gamma = 1.4.
+  const Real g = Real(1.4);
+  const Real cs[4] = {
+      std::sqrt(g * p.pressure[0] / p.density[0]),
+      std::sqrt(g * p.pressure[1] / p.density[1]),
+      std::sqrt(g * p.pressure[2] / p.density[2]),
+      std::sqrt(g * p.pressure[3] / p.density[3]),
+  };
+  CheckClose(std::pow(p.pressure[1] / p.pressure[0], Real(1.0) / g), p.density[1] / p.density[0],
+             Real(1e-4), "isentropic density ratio across Q2|Q1");
+  const Real inv_r3_q1 = p.vel_x[0] - Real(2.0) / (g - Real(1.0)) * cs[0];
+  const Real inv_r3_q2 = p.vel_x[1] - Real(2.0) / (g - Real(1.0)) * cs[1];
+  CheckClose(inv_r3_q2, inv_r3_q1, Real(1e-3), "3-rarefaction Riemann invariant Q2|Q1");
+  const Real inv_r1_q2 = p.vel_y[1] + Real(2.0) / (g - Real(1.0)) * cs[1];
+  const Real inv_r1_q3 = p.vel_y[2] + Real(2.0) / (g - Real(1.0)) * cs[2];
+  CheckClose(inv_r1_q3, inv_r1_q2, Real(1e-3), "1-rarefaction Riemann invariant Q3|Q2");
+
+  // Diagonal reflection symmetry x <-> y, u <-> v.
+  CheckClose(p.density[1], p.density[3], Real(0.0), "diagonal density symmetry");
+  CheckClose(p.pressure[1], p.pressure[3], Real(0.0), "diagonal pressure symmetry");
+  CheckClose(p.vel_x[1], p.vel_y[3], Real(0.0), "diagonal vel_x/vel_y symmetry Q2/Q4");
+  CheckClose(p.vel_y[1], p.vel_x[3], Real(0.0), "diagonal vel_y/vel_x symmetry Q2/Q4");
+  CheckClose(p.vel_x[2], p.vel_y[2], Real(0.0), "diagonal velocity symmetry Q3");
+
+  // Validation error paths.
+  CheckTrue(!p.validate(1, Real(1.4), dom_l, dom_r, err), "rejects 1D");
+  CheckTrue(!p.validate(2, Real(1.0), dom_l, dom_r, err), "rejects Gamma == 1.0");
+  Riemann2DParameters bad = p;
+  bad.center[0] = FLOAT(0.0);
+  CheckTrue(!bad.validate(2, Real(1.4), dom_l, dom_r, err), "rejects boundary center");
+  bad = p;
+  bad.density[2] = Real(0.0);
+  CheckTrue(!bad.validate(2, Real(1.4), dom_l, dom_r, err), "rejects zero density");
+  bad = p;
+  bad.pressure[1] = Real(-0.1);
+  CheckTrue(!bad.validate(2, Real(1.4), dom_l, dom_r, err), "rejects negative pressure");
+}
+
 }  // namespace
 
 int main() {
@@ -390,6 +448,7 @@ int main() {
   TestComputeDefaultMinMassForRefinement();
   TestCosmologyGridFileNameResolution();
   TestOptionalFieldNormalization();
+  TestRiemann2DParameters();
   if (g_failures == 0) {
     std::printf("PASS: test_problem_init_helpers\n");
     return 0;

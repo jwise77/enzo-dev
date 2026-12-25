@@ -91,6 +91,7 @@ int TestStarParticleInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
                                TopGridData &MetaData, Real *Initialdt);
 int KHInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
 int NohInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
+int Riemann2DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
 int SedovBlastInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, TopGridData &MetaData);
 int RadiatingShockInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                              TopGridData &MetaData);
@@ -400,6 +401,11 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   if (ProblemType == 14)
     ret = RotatingSphereInitialize(fptr, Outfptr, TopGrid, MetaData);
+
+  // 15) 2D Four-Quadrant Riemann Problem
+
+  if (ProblemType == 15)
+    ret = Riemann2DInitialize(fptr, Outfptr, TopGrid, MetaData);
 
   // 20) Zeldovich Pancake
 
@@ -816,6 +822,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
       ProblemType != 10 &&  // BWO (Rotating cylinder)
       ProblemType != 11 &&  // BWO (radiating shock)
       ProblemType != 13 &&  // BWO (Rotating Sphere)
+      ProblemType != 15 &&  // 2D Four-Quadrant Riemann Problem
       ProblemType != 20 && ProblemType != 27 && ProblemType != 30 &&
       ProblemType != 31 &&                        // BWO (isolated galaxies)
       ProblemType != 60 && ProblemType != 106 &&  //AK
