@@ -14,6 +14,8 @@ from .analytical import (
     extract_noh_diagonal,
     free_expansion_distance,
     noh_analytical_density,
+    riemann2d_four_rarefaction_edge_profile,
+    verify_riemann2d_four_rarefaction_fields,
 )
 from .loaders import (
     compute_slice_frb_metrics,
@@ -611,6 +613,60 @@ def make_cosmology_sim_suite(
     return suite
 
 
+# ---------------------------------------------------------------------------
+# 8. 2D Four-Rarefaction Riemann Problem (Liska & Wendroff Case 1)
+# ---------------------------------------------------------------------------
+
+
+def make_riemann2d_rarefaction_test(
+    module_file,
+    resolution=(200, 200),
+    gamma=1.4,
+    edge_l1_tol=0.015,
+    sym_tol=1e-6,
+    func_name="test_riemann2d_rarefaction",
+    pf_name=None,
+    module_name=None,
+):
+    """Build a requires_outputlog test verifying the 2D four-rarefaction benchmark."""
+    from yt.frontends.enzo.answer_testing_support import requires_outputlog
+
+    dir_name, resolved_pf = resolve_test_paths(module_file, pf_name)
+    nx, ny = int(resolution[0]), int(resolution[1])
+
+    @requires_outputlog(dir_name, resolved_pf)
+    def _test():
+        ds = load_final_output(resolved_pf, dir_name, find_outputs=True)
+        t = float(ds.current_time)
+        slc = ds.slice(2, 0.5)
+        frb = slc.to_frb((1.0, "code_length"), (nx, ny), center=(0.5, 0.5, 0.5))
+        # FRB indexing is [row=y, col=x]; transpose to [ix, iy] convention.
+        rho = np.asarray(frb[("enzo", "Density")], dtype=float).T
+        vx = np.asarray(frb[("enzo", "x-velocity")], dtype=float).T
+        vy = np.asarray(frb[("enzo", "y-velocity")], dtype=float).T
+        if ("gas", "pressure") in ds.derived_field_list:
+            p = np.asarray(frb[("gas", "pressure")], dtype=float).T
+        else:
+            te = np.asarray(frb[("enzo", "TotalEnergy")], dtype=float).T
+            p = (gamma - 1.0) * rho * (te - 0.5 * (vx * vx + vy * vy))
+        x = (np.arange(nx, dtype=float) + 0.5) / nx
+        y = (np.arange(ny, dtype=float) + 0.5) / ny
+        verify_riemann2d_four_rarefaction_fields(
+            rho,
+            vx,
+            vy,
+            p,
+            x,
+            y,
+            t,
+            gamma=gamma,
+            edge_l1_tol=edge_l1_tol,
+            sym_tol=sym_tol,
+        )
+
+    return _bind_to_module(_test, module_name, func_name)
+
+
 # Prevent nose from discovering imported factory helpers as test callables.
 for _factory_fn in (
     make_field_values_test,
@@ -620,5 +676,6 @@ for _factory_fn in (
     make_noh_tests,
     make_free_expansion_test,
     make_cosmology_sim_suite,
+    make_riemann2d_rarefaction_test,
 ):
     _factory_fn.__test__ = False

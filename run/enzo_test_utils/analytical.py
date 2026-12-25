@@ -379,3 +379,145 @@ RADIATING_SHOCK_EXACT = {
         5.548111981993607e+11, 5.555192773137209e+11,
     ]),
 }
+
+
+# ---------------------------------------------------------------------------
+# 2D Four-Rarefaction Riemann Problem (Liska & Wendroff Case 1 / Lax & Liu Config 2)
+# ---------------------------------------------------------------------------
+
+
+def riemann2d_four_rarefaction_edge_profile(coord, t, gamma=1.4, x0=0.5):
+    """Exact 1D self-similar 3-rarefaction profile across the Q2 | Q1 interface.
+
+    Valid at time `t > 0` along slices sufficiently far from the central corner
+    interaction (`y > x0 + sqrt(gamma) * t`, or identically along `x > x0 + sqrt(gamma) * t`
+    as a function of `y` with velocity components swapped).
+    """
+    if t <= 0.0:
+        raise ValueError(f"Expected positive time t, got {t}")
+    if gamma <= 1.0:
+        raise ValueError(f"Expected gamma > 1.0, got {gamma}")
+
+    coord_arr = np.asarray(coord, dtype=float)
+    rho1, u1, p1 = 1.0, 0.0, 1.0
+    p2 = 0.4
+    rho2 = rho1 * (p2 / p1) ** (1.0 / gamma)
+    c1 = math.sqrt(gamma * p1 / rho1)
+    c2 = math.sqrt(gamma * p2 / rho2)
+    u2 = u1 - 2.0 / (gamma - 1.0) * (c1 - c2)
+
+    xi = (coord_arr - x0) / t
+    s_tail = u2 + c2
+    s_head = u1 + c1
+
+    rho = np.empty_like(coord_arr)
+    u_par = np.empty_like(coord_arr)
+    p = np.empty_like(coord_arr)
+
+    left_mask = xi <= s_tail
+    right_mask = xi >= s_head
+    fan_mask = ~(left_mask | right_mask)
+
+    rho[left_mask] = rho2
+    u_par[left_mask] = u2
+    p[left_mask] = p2
+
+    rho[right_mask] = rho1
+    u_par[right_mask] = u1
+    p[right_mask] = p1
+
+    if np.any(fan_mask):
+        xi_f = xi[fan_mask]
+        c_f = ((gamma - 1.0) / (gamma + 1.0)) * (2.0 / (gamma - 1.0) * c1 - u1 + xi_f)
+        c_ratio = c_f / c1
+        u_par[fan_mask] = xi_f - c_f
+        rho[fan_mask] = rho1 * c_ratio ** (2.0 / (gamma - 1.0))
+        p[fan_mask] = p1 * c_ratio ** (2.0 * gamma / (gamma - 1.0))
+
+    return {
+        "Density": rho,
+        "velocity_parallel": u_par,
+        "velocity_perp": np.zeros_like(rho),
+        "Pressure": p,
+        "InternalEnergy": p / ((gamma - 1.0) * rho),
+    }
+
+
+def verify_riemann2d_four_rarefaction_fields(
+    rho_2d,
+    vx_2d,
+    vy_2d,
+    p_2d,
+    x_1d,
+    y_1d,
+    t,
+    gamma=1.4,
+    edge_l1_tol=0.015,
+    sym_tol=1e-10,
+):
+    """Validate 2D four-rarefaction fields `[nx, ny]` against invariants and exact 1D profile.
+
+    Returns a dictionary of diagnostic metrics and raises AssertionError on violation.
+    """
+    rho = np.asarray(rho_2d, dtype=float)
+    vx = np.asarray(vx_2d, dtype=float)
+    vy = np.asarray(vy_2d, dtype=float)
+    p = np.asarray(p_2d, dtype=float)
+    x = np.asarray(x_1d, dtype=float)
+    y = np.asarray(y_1d, dtype=float)
+
+    if rho.ndim != 2 or rho.shape != (x.size, y.size):
+        raise ValueError(f"Expected 2D array of shape ({x.size}, {y.size}), got {rho.shape}")
+    if vx.shape != rho.shape or vy.shape != rho.shape or p.shape != rho.shape:
+        raise ValueError("All 2D field arrays must share identical shape")
+
+    assert np.all(np.isfinite(rho)) and np.all(np.isfinite(p)), "Non-finite density/pressure"
+    assert np.all(np.isfinite(vx)) and np.all(np.isfinite(vy)), "Non-finite velocities"
+
+    rho_min = float(np.min(rho))
+    rho_max = float(np.max(rho))
+    p_min = float(np.min(p))
+    p_max = float(np.max(p))
+    assert rho_min > 0.05, f"Density dropped too low: min={rho_min}"
+    assert p_min > 0.01, f"Pressure dropped too low: min={p_min}"
+    assert rho_max <= 1.02, f"Unexpected density overshoot above 1.0: max={rho_max}"
+    assert p_max <= 1.02, f"Unexpected pressure overshoot above 1.0: max={p_max}"
+
+    sym_rho = float(np.mean(np.abs(rho - rho.T)))
+    sym_p = float(np.mean(np.abs(p - p.T)))
+    sym_v = float(np.mean(np.abs(vx - vy.T)))
+    assert sym_rho <= sym_tol, f"Diagonal density symmetry residual {sym_rho} > {sym_tol}"
+    assert sym_p <= sym_tol, f"Diagonal pressure symmetry residual {sym_p} > {sym_tol}"
+    assert sym_v <= sym_tol, f"Diagonal velocity symmetry residual {sym_v} > {sym_tol}"
+
+    y_band = y >= 0.85
+    if not np.any(y_band):
+        raise ValueError("Expected at least one cell row with y >= 0.85 for 1D edge comparison")
+    exact = riemann2d_four_rarefaction_edge_profile(x, t, gamma=gamma, x0=0.5)
+    rho_edge = np.mean(rho[:, y_band], axis=1)
+    vx_edge = np.mean(vx[:, y_band], axis=1)
+    vy_edge = np.mean(vy[:, y_band], axis=1)
+    p_edge = np.mean(p[:, y_band], axis=1)
+
+    l1_rho = float(np.mean(np.abs(rho_edge - exact["Density"])))
+    l1_vx = float(np.mean(np.abs(vx_edge - exact["velocity_parallel"])))
+    l1_p = float(np.mean(np.abs(p_edge - exact["Pressure"])))
+    max_vy_edge = float(np.max(np.abs(vy_edge)))
+    assert l1_rho < edge_l1_tol, f"Edge density L1 error {l1_rho} >= {edge_l1_tol}"
+    assert l1_vx < edge_l1_tol, f"Edge velocity_x L1 error {l1_vx} >= {edge_l1_tol}"
+    assert l1_p < edge_l1_tol, f"Edge pressure L1 error {l1_p} >= {edge_l1_tol}"
+    assert max_vy_edge < 1e-3, f"Edge transverse |vy| {max_vy_edge} >= 1e-3"
+
+    return {
+        "rho_min": rho_min,
+        "rho_max": rho_max,
+        "p_min": p_min,
+        "p_max": p_max,
+        "sym_rho": sym_rho,
+        "sym_p": sym_p,
+        "sym_v": sym_v,
+        "l1_rho": l1_rho,
+        "l1_vx": l1_vx,
+        "l1_p": l1_p,
+        "max_vy_edge": max_vy_edge,
+    }

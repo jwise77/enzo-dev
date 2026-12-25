@@ -95,6 +95,11 @@ struct LevelPipeline;
 namespace enzo::rt {
 class RTLoadBalanceOverlay;
 }
+namespace enzo {
+namespace init {
+struct Riemann2DParameters;
+}
+}  // namespace enzo
 
 class grid {
   friend struct enzo::level::LevelPipeline;
@@ -2181,6 +2186,10 @@ iveParticles;
 
   int NohInitializeGrid(Real d0, Real p0, Real u0);
   int ComputeExternalNohBoundary();
+
+  /* Initialize a grid for the 2D four-quadrant Riemann problem. */
+
+  int Riemann2DInitializeGrid(const enzo::init::Riemann2DParameters &params);
 
   /* Zeldovich Pancake: initial grid (returns SUCCESS or FAIL). */
 

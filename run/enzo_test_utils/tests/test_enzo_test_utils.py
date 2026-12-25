@@ -266,3 +266,50 @@ def test_cosmology_sim_suite_factory_exports():
         "/tmp/fake/dm_only/test_dm_only.py", include_baryons=False, module_name="dm_mod"
     )
     assert set(dm_only.keys()) == {"test_hmf", "test_dark_matter_mass", "test_output_number"}
+
+
+def test_riemann2d_four_rarefaction_profile_and_verifier():
+    gamma = 1.4
+    t = 0.2
+    x = np.linspace(0.005, 0.995, 200)
+    prof = analytical.riemann2d_four_rarefaction_edge_profile(x, t, gamma=gamma, x0=0.5)
+
+    # Constant isentropic invariant P / rho^gamma == 1.0 everywhere.
+    isentropic = prof["Pressure"] / (prof["Density"] ** gamma)
+    assert np.allclose(isentropic, 1.0, rtol=1e-12, atol=1e-12)
+
+    # Continuity across rarefaction tail and head.
+    rho2 = (0.4) ** (1.0 / gamma)
+    c1 = math.sqrt(gamma)
+    c2 = math.sqrt(gamma * 0.4 / rho2)
+    u2 = -2.0 / (gamma - 1.0) * (c1 - c2)
+    x_tail = 0.5 + t * (u2 + c2)
+    x_head = 0.5 + t * c1
+    pts = np.array([x_tail - 1e-6, x_tail + 1e-6, x_head - 1e-6, x_head + 1e-6])
+    edge = analytical.riemann2d_four_rarefaction_edge_profile(pts, t, gamma=gamma, x0=0.5)
+    assert math.isclose(edge["Density"][0], edge["Density"][1], rel_tol=1e-5)
+    assert math.isclose(edge["Density"][2], edge["Density"][3], rel_tol=1e-5)
+    assert math.isclose(edge["velocity_parallel"][0], edge["velocity_parallel"][1], abs_tol=1e-5)
+    assert math.isclose(edge["velocity_parallel"][2], edge["velocity_parallel"][3], abs_tol=1e-5)
+
+    # Build a synthetic symmetric 2D field whose upper/right edges match the exact profile.
+    nx = 80
+    coord = (np.arange(nx, dtype=float) + 0.5) / nx
+    exact = analytical.riemann2d_four_rarefaction_edge_profile(coord, t, gamma=gamma, x0=0.5)
+    rho_2d = np.minimum.outer(exact["Density"], exact["Density"])
+    p_2d = np.minimum.outer(exact["Pressure"], exact["Pressure"])
+    vx_2d = np.broadcast_to(exact["velocity_parallel"][:, None], (nx, nx)).copy()
+    vy_2d = vx_2d.T.copy()
+    metrics = analytical.verify_riemann2d_four_rarefaction_fields(
+        rho_2d, vx_2d, vy_2d, p_2d, coord, coord, t, gamma=gamma
+    )
+    assert metrics["sym_rho"] == 0.0
+    assert metrics["l1_rho"] < 1e-12
+
+    # Asymmetry must fail verification.
+    rho_bad = rho_2d.copy()
+    rho_bad[10, 20] += 0.1
+    with pytest.raises(AssertionError):
+        analytical.verify_riemann2d_four_rarefaction_fields(
+            rho_bad, vx_2d, vy_2d, p_2d, coord, coord, t, gamma=gamma
+        )

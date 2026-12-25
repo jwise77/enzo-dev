@@ -589,6 +589,7 @@ set(ENZO_CORE_SOURCES
     Grid_RHIonizationClumpInitializeGrid.C
     Grid_RHIonizationSteepInitializeGrid.C
     Grid_RHIonizationTestInitializeGrid.C
+    Grid_Riemann2DInitializeGrid.C
     Grid_RotatingCylinderInitialize.C
     Grid_RotatingDiskInitializeGrid.C
     Grid_RotatingSphereInitialize.C
@@ -827,6 +828,7 @@ set(ENZO_CORE_SOURCES
     RHIonizationTestInitialize.C
     rotate2d.F
     rotate3d.F
+    Riemann2DInitialize.C
     RotatingCylinderInitialize.C
     RotatingDiskInitialize.C
     RotatingSphereInitialize.C
