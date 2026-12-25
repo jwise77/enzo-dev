@@ -12,6 +12,7 @@
 
 #define ENZO_DUMP_PATH_PURE_ONLY
 #include "DumpPathHelpers.h"
+#include "EnzoProlongationKernels.h"
 
 namespace {
 
@@ -228,6 +229,98 @@ void TestCliPostProcessorParsing() {
   CheckEqInt(dump_num, 9, "flat data0009 num");
 }
 
+void TestConservativeProlongationIssue259() {
+  // Reconstruct the 3x3x3 stationary density-minimum vortex stencil from Issue #259:
+  // center rho = 0.01, v = (0, 0, 0); surrounding neighbors rho ~ 0.85, |v| <= 0.761518.
+  Real rho_p[27] = {};
+  Real vx_p[27] = {};
+  Real px_p[27] = {};
+  auto idx3 = [](int i, int j, int k) { return (k * 3 + j) * 3 + i; };
+  for (int k = 0; k < 3; ++k) {
+    for (int j = 0; j < 3; ++j) {
+      for (int i = 0; i < 3; ++i) {
+        const int idx = idx3(i, j, k);
+        const bool is_center = (i == 1 && j == 1 && k == 1);
+        rho_p[idx] = is_center ? Real(0.01) : Real(0.75314131);
+        vx_p[idx] = (j == 0) ? Real(0.761518) : ((j == 2) ? Real(-0.761518) : Real(0.0));
+        px_p[idx] = rho_p[idx] * vx_p[idx];
+      }
+    }
+  }
+
+  auto load_rho = [&](int x, int y, int z) { return rho_p[idx3(x, y, z)]; };
+  auto load_px = [&](int x, int y, int z) { return px_p[idx3(x, y, z)]; };
+  auto load_vx = [&](int x, int y, int z) { return vx_p[idx3(x, y, z)]; };
+
+  std::int32_t err = 0;
+  Real rho_bar = 0, rhox = 0, rhoy = 0, rhoz = 0;
+  Real px_bar = 0, pxx = 0, pxy = 0, pxz = 0;
+  enzo::prolong::compute_second_order_a_slopes_3d(load_rho, 1, 1, 1, Real(1e-20), Real(1e-35), &err,
+                                                  rho_bar, rhox, rhoy, rhoz);
+  enzo::prolong::compute_second_order_a_slopes_3d(load_px, 1, 1, 1, Real(1e-20), Real(1e-35), &err,
+                                                  px_bar, pxx, pxy, pxz);
+
+  Real q_bar = 0, q_min = 0, q_max = 0;
+  enzo::prolong::compute_specific_stencil_bounds_3d(load_vx, 1, 1, 1, 3, q_bar, q_min, q_max);
+  enzo::prolong::limit_conservative_second_order_a_slopes_3d(rho_bar, rhox, rhoy, rhoz, q_bar,
+                                                             q_min, q_max, 2, 2, 2, pxx, pxy, pxz);
+
+  // Evaluate 2x2x2 children via slope path and compare with post-div3d block path.
+  Real child_rho[8] = {};
+  Real child_vx_slope[8] = {};
+  Real child_vx_block[8] = {};
+  Real sum_rho = 0;
+  Real sum_mom = 0;
+  for (int k1 = 0; k1 < 2; ++k1) {
+    const Real oz = (k1 == 0) ? Real(-0.25) : Real(0.25);
+    for (int j1 = 0; j1 < 2; ++j1) {
+      const Real oy = (j1 == 0) ? Real(-0.25) : Real(0.25);
+      for (int i1 = 0; i1 < 2; ++i1) {
+        const Real ox = (i1 == 0) ? Real(-0.25) : Real(0.25);
+        const int c = (k1 * 2 + j1) * 2 + i1;
+        child_rho[c] = rho_bar + ox * rhox + oy * rhoy + oz * rhoz;
+        const Real pc = px_bar + ox * pxx + oy * pxy + oz * pxz;
+        child_vx_slope[c] = pc / child_rho[c];
+        // Unclamped child velocity (~ +-14.18) fed into host block limiter:
+        Real pxx_raw = 0, pxy_raw = 0, pxz_raw = 0, pbar_raw = 0;
+        enzo::prolong::compute_second_order_a_slopes_3d(load_px, 1, 1, 1, Real(1e-20), Real(1e-35),
+                                                        &err, pbar_raw, pxx_raw, pxy_raw, pxz_raw);
+        child_vx_block[c] =
+            (pbar_raw + ox * pxx_raw + oy * pxy_raw + oz * pxz_raw) / child_rho[c];
+        sum_rho += child_rho[c];
+        sum_mom += pc;
+        CheckTrue(std::fabs(child_vx_slope[c]) <= Real(0.761518) + Real(1e-12),
+                  "child velocity bounded by parent stencil max");
+      }
+    }
+  }
+  CheckTrue(std::fabs(sum_rho / Real(8.0) - rho_bar) < Real(1e-14), "exact mass conservation");
+  CheckTrue(std::fabs(sum_mom / Real(8.0) - px_bar) < Real(1e-14), "exact momentum conservation");
+
+  const int pdim[3] = {3, 3, 3};
+  const int pts[3] = {2, 2, 2};
+  const int ref[3] = {2, 2, 2};
+  const int tdim[3] = {2, 2, 2};
+  enzo::prolong::limit_conservative_prolonged_specific_grid(3, px_p, rho_p, pdim, pts, ref,
+                                                            child_vx_block, tdim);
+  for (int c = 0; c < 8; ++c) {
+    CheckTrue(std::fabs(child_vx_slope[c] - child_vx_block[c]) < Real(1e-13),
+              "GPU slope limiter matches host block limiter");
+  }
+
+  // Supersonic cold void under DualEnergyFormalism == 0: verify positive internal energy
+  // and exact conservation under non_def_child_energy_positivity_gamma.
+  const Real E_bar = Real(1.0e-3);
+  const Real gamma = enzo::prolong::non_def_child_energy_positivity_gamma(
+      E_bar, Real(0.0), Real(0.0), Real(0.0), E_bar, Real(0.76), Real(0.76), Real(0.0), Real(0.0),
+      Real(1.0e-4));
+  const Real vx_lim = gamma * Real(0.76);
+  const Real vy_lim = gamma * Real(0.76);
+  const Real eint_lim = E_bar - Real(0.5) * (vx_lim * vx_lim + vy_lim * vy_lim);
+  CheckTrue(gamma > Real(0.0) && gamma < Real(1.0), "gamma in (0, 1) for supersonic non-DEF void");
+  CheckTrue(eint_lim >= Real(1.0e-4) - Real(1e-14), "non-DEF child internal energy >= floor");
+}
+
 }  // namespace
 
 int main() {
@@ -235,6 +328,7 @@ int main() {
   TestDistinctTimeDumpBothAndPartial();
   TestSubstringPrefixNoCollision();
   TestCliPostProcessorParsing();
+  TestConservativeProlongationIssue259();
   if (g_failures == 0) {
     std::printf("PASS: test_time_dump_paths\n");
     return 0;
