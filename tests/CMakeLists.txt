@@ -74,6 +74,10 @@ enzo_add_unit_test(test_problem_init_helpers
 add_executable(test_time_dump_paths unit/test_time_dump_paths.C)
 target_link_libraries(test_time_dump_paths PRIVATE enzo_lib)
 add_test(NAME test_time_dump_paths COMMAND test_time_dump_paths)
+
+add_executable(test_upstream_issue_fixes unit/test_upstream_issue_fixes.C)
+target_link_libraries(test_upstream_issue_fixes PRIVATE enzo_lib)
+add_test(NAME test_upstream_issue_fixes COMMAND test_upstream_issue_fixes)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set(_mpi_extra_flags "")
     execute_process(
@@ -463,6 +467,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_distributed_source_let PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_topology_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_time_dump_paths PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_upstream_issue_fixes PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

@@ -75,7 +75,8 @@ TopGridData MakeBaseMeta() {
 void TestFallbackToDataDump() {
   TopGridData meta = MakeBaseMeta();
 
-  CheckTrue(!enzo::io::HasDistinctTimeDump(meta), "unset TimeDump falls back without distinct flag");
+  CheckTrue(!enzo::io::HasDistinctTimeDump(meta),
+            "unset TimeDump falls back without distinct flag");
   CheckEqStr(enzo::io::EffectiveTimeDumpName(meta), "data", "fallback TimeDumpName");
   CheckEqStr(enzo::io::EffectiveTimeDumpDir(meta), "DD", "fallback TimeDumpDir");
 
@@ -86,10 +87,9 @@ void TestFallbackToDataDump() {
 
   char dumpdir[MAX_LINE_LENGTH];
   char name[MAX_LINE_LENGTH];
-  const auto target =
-      enzo::io::FormatDumpPaths(meta, enzo::io::EffectiveTimeDumpName(meta), 1, "0001", "0000",
-                                false, enzo::io::EffectiveTimeDumpDir(meta), dumpdir, name, NULL,
-                                false);
+  const auto target = enzo::io::FormatDumpPaths(
+      meta, enzo::io::EffectiveTimeDumpName(meta), 1, "0001", "0000", false,
+      enzo::io::EffectiveTimeDumpDir(meta), dumpdir, name, NULL, false);
   CheckTrue(target.kind == enzo::io::DumpKind::kData, "fallback resolves as DATA target");
   CheckEqStr(dumpdir, "./DD0001", "fallback dumpdir");
   CheckEqStr(name, "./DD0001/data0001", "fallback output path");
@@ -285,8 +285,7 @@ void TestConservativeProlongationIssue259() {
         Real pxx_raw = 0, pxy_raw = 0, pxz_raw = 0, pbar_raw = 0;
         enzo::prolong::compute_second_order_a_slopes_3d(load_px, 1, 1, 1, Real(1e-20), Real(1e-35),
                                                         &err, pbar_raw, pxx_raw, pxy_raw, pxz_raw);
-        child_vx_block[c] =
-            (pbar_raw + ox * pxx_raw + oy * pxy_raw + oz * pxz_raw) / child_rho[c];
+        child_vx_block[c] = (pbar_raw + ox * pxx_raw + oy * pxy_raw + oz * pxz_raw) / child_rho[c];
         sum_rho += child_rho[c];
         sum_mom += pc;
         CheckTrue(std::fabs(child_vx_slope[c]) <= Real(0.761518) + Real(1e-12),
