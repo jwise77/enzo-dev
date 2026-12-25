@@ -93,14 +93,14 @@ void EvalIndividualPopIIIComponentUnpacked(double mass_msun, double comp_life_s,
     const Real clamped_m = enzo::max(enzo::min(static_cast<Real>(mass_msun), Real(500)), Real(5));
     const Real xm = log10(clamped_m);
     enzo::star::ComputePopIIISchaererRates(clamped_m, xm, xm * xm, q_out);
+    if (!(PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly)) {
+      q_out[1] = 0.0;
+      q_out[2] = 0.0;
+    }
     if (indiv_params.fuv_heating != 0 &&
         mass_msun >= static_cast<double>(indiv_params.ot_radiation_mass)) {
       const auto hw = enzo::star::ComputePopIIIHegerWoosley2010Rates(mass_msun, safe_life_s);
       nbins_unpacked = 8;
-      if (!(PopIIIHeliumIonization && !RadiativeTransferHydrogenOnly)) {
-        q_out[1] = 0.0;
-        q_out[2] = 0.0;
-      }
       e_out[7] = static_cast<Real>(FUV_photon_energy_eV);
       q_out[7] = hw.q_fuv_photons_s;
     }

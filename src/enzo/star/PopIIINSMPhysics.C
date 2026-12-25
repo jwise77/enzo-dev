@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 
 #include "EnzoChemicalRegistry.h"
 #include "EnzoFormat.h"
@@ -192,8 +193,7 @@ void FinalizePopIIINSMParams(PopIIINSMParams &p) {
   if (!(p.dtd_slope > static_cast<Real>(0)) || !std::isfinite(static_cast<double>(p.dtd_slope))) {
     ENZO_VFAIL("PopIIINSMDtdSlope = {} must be strictly positive.\n", p.dtd_slope);
   }
-  if (p.explosion_energy_erg < static_cast<Real>(0) ||
-      !std::isfinite(static_cast<double>(p.explosion_energy_erg))) {
+  if (p.explosion_energy_erg < 0.0 || !std::isfinite(p.explosion_energy_erg)) {
     ENZO_VFAIL("PopIIINSMExplosionEnergy = {} must be >= 0.\n", p.explosion_energy_erg);
   }
   if (p.ejecta_mass_msun < static_cast<Real>(0) ||
@@ -337,8 +337,8 @@ void ComputeClassicPopIIISNAnalytic(double prog_mass_msun, bool use_hypernova,
           bin = i;
         }
       }
-      const double frac = std::clamp(
-          (prog_mass_msun - kSNMass[bin]) / (kSNMass[bin + 1] - kSNMass[bin]), 0.0, 1.0);
+      const double frac =
+          std::clamp((prog_mass_msun - kSNMass[bin]) / (kSNMass[bin + 1] - kSNMass[bin]), 0.0, 1.0);
       energy_erg_out = 1.0e51 * (energy_tbl[bin] + frac * (energy_tbl[bin + 1] - energy_tbl[bin]));
       metal_mass_msun_out = metals_tbl[bin] + frac * (metals_tbl[bin + 1] - metals_tbl[bin]);
     }
@@ -372,10 +372,10 @@ double SampleNSMDelayTimeMyr(PINT star_id, const PopIIINSMParams &p) noexcept {
   if (!(t_max > t_min)) {
     return t_min;
   }
-  const double u = std::clamp(SplitMix64Uniform01(p.effective_seed(),
-                                                  static_cast<std::int64_t>(star_id), 0, 0,
-                                                  kStreamNSMDelay),
-                              0.0, 1.0);
+  const double u =
+      std::clamp(SplitMix64Uniform01(p.effective_seed(), static_cast<std::int64_t>(star_id), 0, 0,
+                                     kStreamNSMDelay),
+                 0.0, 1.0);
   const double beta = static_cast<double>(p.dtd_slope);
   double t_myr = t_min;
   if (std::abs(beta - 1.0) < 1.0e-8) {

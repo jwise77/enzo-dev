@@ -260,8 +260,12 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   //    (keeping mt_random() state and PopIIIInitialMassFunctionCalls synchronized on all ranks).
   if (PopIIIInitialMassFunction == TRUE) {
     std::vector<PINT> local_imf_ids;
+    const auto &chem_tbl_imf = enzo::particles::RankStarChemicalTable::instance();
     for (const auto &r : table.records()) {
       if (r.type == -PopIII && r.feedback_flag == NO_FEEDBACK) {
+        if (r.indiv_sidecar_idx >= 0 || chem_tbl_imf.find_header(r.id) != nullptr) {
+          continue;
+        }
         local_imf_ids.push_back(r.id);
       }
     }
@@ -327,9 +331,8 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
       const double m1 = static_cast<double>(
           (r.final_mass_msun > static_cast<Real>(0)) ? r.final_mass_msun : PopIIIStarMass);
       double m2 = 0.0;
-      if (!enzo::star::DrawPopIIIBinaryCompanion(r.id, static_cast<std::int64_t>(r.grid_id),
-                                                 static_cast<std::int64_t>(LevelCycleCount[0]), m1,
-                                                 min_comp, nsm_params, m2)) {
+      if (!enzo::star::DrawPopIIIBinaryCompanion(r.id, /*key_b=*/0, /*cycle=*/0, m1, min_comp,
+                                                 nsm_params, m2)) {
         continue;
       }
       Star s;

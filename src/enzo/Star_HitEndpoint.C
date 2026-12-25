@@ -202,6 +202,35 @@ int Star::HitEndpoint(FLOAT Time) {
         result = AdvancePopIIIBinaryEndpoint(*this, Time, /*is_individual_star=*/false);
         break;
       }
+      // Single classic PopIII routed through multi-element feedback already subtracted
+      // ejecta mass (leaving 0 for PISN or M_rem < FinalMass for CCSN) and set DEATH.
+      if (this->FeedbackFlag == DEATH && this->FinalMass > static_cast<Real>(1.0e-9) &&
+          this->Mass < this->FinalMass - static_cast<Real>(1.0e-6)) {
+        this->LifeTime = Time - this->BirthTime;
+        if (!(this->Mass > static_cast<Real>(1.0e-9))) {
+          if (StarParticleTrueDeletion == TRUE) {
+            this->Mass = this->FinalMass;
+            this->SetDeletionReason(static_cast<std::uint8_t>(
+                enzo::particles::ParticleDeletionReason::kPairInstabilitySN));
+            result = KILL_ALL;
+          } else {
+            this->Mass = this->FinalMass * tiny_number;
+            this->FeedbackFlag = NO_FEEDBACK;
+            result = KILL_STAR;
+          }
+        } else {
+          this->FeedbackFlag = NO_FEEDBACK;
+          if (PopIIIBlackHoles) {
+            this->type = BlackHole;
+            this->LifeTime = huge_number;
+            result = NO_DEATH;
+          } else {
+            this->type = PARTICLE_TYPE_DARK_MATTER;
+            result = KILL_STAR;
+          }
+        }
+        break;
+      }
       // If a Pop III star is going supernova, only kill it after it has
       // applied its feedback sphere
       if (enzo::star::WillPopIIIExplode(this->Mass, PopIIISupernovaExplosions == TRUE)) {

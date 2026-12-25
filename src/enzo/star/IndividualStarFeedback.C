@@ -410,8 +410,10 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
         }
       }
       out.m_remnant_msun = std::max(0.0, mproj - out.m_eject_msun);
-      out.remnant_kind =
-          IsPopIIINSProgenitor(mproj, nsm_p) ? PopIIIRemnantKind::kNS : PopIIIRemnantKind::kBH;
+      out.remnant_kind = (out.m_remnant_msun > 0.0)
+                             ? (IsPopIIINSProgenitor(mproj, nsm_p) ? PopIIIRemnantKind::kNS
+                                                                   : PopIIIRemnantKind::kBH)
+                             : PopIIIRemnantKind::kNone;
     }
 
     if (is_classic_pop3) {
@@ -432,17 +434,38 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, double active_mass
       }
     }
   } else {
+    double m_eval = mproj;
+    if (!is_classic_pop3) {
+      if (is_type2) {
+        m_eval = std::clamp(mproj, 11.0, 40.0);
+      } else if (is_pisn) {
+        m_eval = std::clamp(mproj, 140.0, 260.0);
+      }
+    }
     bool pisn_flag = false;
-    ComputeClassicPopIIISNAnalytic(mproj, PopIIIUseHypernova == TRUE,
+    ComputeClassicPopIIISNAnalytic(m_eval, PopIIIUseHypernova == TRUE,
                                    /*subtract_remnant_mass=*/true, out.e_total_erg,
                                    out.m_metal_msun, out.m_eject_msun, out.m_remnant_msun,
                                    out.remnant_kind, pisn_flag, nsm_p);
-    out.is_pisn = pisn_flag;
+    out.is_pisn = is_classic_pop3 ? pisn_flag : is_pisn;
     if (!is_classic_pop3) {
       if (is_type2) {
+        out.m_remnant_msun = std::min(out.m_remnant_msun, mproj);
+        out.m_eject_msun = std::max(0.0, mproj - out.m_remnant_msun);
+        out.m_metal_msun = std::min(out.m_metal_msun, out.m_eject_msun);
+        out.remnant_kind = (out.m_remnant_msun > 0.0)
+                               ? (IsPopIIINSProgenitor(mproj, nsm_p) ? PopIIIRemnantKind::kNS
+                                                                     : PopIIIRemnantKind::kBH)
+                               : PopIIIRemnantKind::kNone;
         out.e_total_erg = static_cast<double>(params.supernova_energy) * 1.0e51;
-      } else if (params.pop3_pisn_energy >= static_cast<Real>(0)) {
-        out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
+      } else {
+        out.m_eject_msun = mproj;
+        out.m_metal_msun = std::min(out.m_metal_msun, out.m_eject_msun);
+        out.m_remnant_msun = 0.0;
+        out.remnant_kind = PopIIIRemnantKind::kNone;
+        if (params.pop3_pisn_energy >= static_cast<Real>(0)) {
+          out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
+        }
       }
     }
   }
@@ -752,6 +775,12 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     e_kin_natural_sum += p3.e_kinetic_natural_erg;
     AccumulateComponentIntoChannels(star, p3, params, chem_cfg, yield_channels,
                                     out_event.channel_yields_msun);
+    // Preserve exact pre-explosion progenitor mass in FinalMass for single classic PopIII
+    // stars (which carry no sidecar) so Star::HitEndpoint can distinguish post-subtraction
+    // PISN (Mass == 0) and CCSN remnants (0 < Mass < FinalMass) from legacy kSupernova stars.
+    if (is_classic_pop3_sn && !star.HasBinaryState()) {
+      star.AssignFinalMass(static_cast<Real>(cur_mass));
+    }
     // Always subtract only this component's ejecta mass so a surviving companion or
     // primary BH mass is never wiped when a binary component undergoes PISN!
     cur_mass = std::max(0.0, cur_mass - p3.m_eject_msun);

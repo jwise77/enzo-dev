@@ -51,7 +51,7 @@ struct PopIIINSMParams {
   Real delay_min_myr = static_cast<Real>(10.0);            // PopIIINSMDelayMinMyr [Myr]
   Real delay_max_myr = static_cast<Real>(13800.0);         // PopIIINSMDelayMaxMyr [Myr]
   Real dtd_slope = static_cast<Real>(1.0);                 // PopIIINSMDtdSlope beta > 0
-  Real explosion_energy_erg = static_cast<Real>(1.0e50);   // PopIIINSMExplosionEnergy [erg]
+  double explosion_energy_erg = 1.0e50;                    // PopIIINSMExplosionEnergy [erg]
   Real ejecta_mass_msun = static_cast<Real>(0.025);        // PopIIINSMMetalMass [Msun]
   int rng_seed = INT_UNDEFINED;                            // PopIIINSMSeed
 

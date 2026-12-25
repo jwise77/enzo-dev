@@ -350,6 +350,9 @@ Star::Star(grid *_grid, int _id, int _level) {
       PrimaryRemnantKind = chem_hdr->primary_remnant_kind;
       SecondaryRemnantKind = chem_hdr->secondary_remnant_kind;
       OriginIndividualStar = chem_hdr->origin_individual_star;
+      if (type == -PopIII && HasBinaryState() && BirthMass > static_cast<Real>(0)) {
+        FinalMass = BirthMass + SecondaryBirthMass;
+      }
     }
     if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
       WindMassEjected = BirthMass - Mass;

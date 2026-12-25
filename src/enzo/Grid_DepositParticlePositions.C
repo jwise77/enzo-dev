@@ -55,6 +55,8 @@
 #include "mpi/EnzoMpiExchange.h"
 #include "mpi/EnzoMpiNeighborhood.h"
 #include "particles/RankParticleKernels.h"
+#include "particles/RankStarChemicalTable.h"
+#include "star/PopIIINSMPhysics.h"
 
 /* function prototypes */
 
@@ -754,7 +756,11 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   }
 
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
-  const int scan_pop3_init = (ProblemType == 260) ? 1 : 0;
+  const int scan_pop3_init =
+      (ProblemType == 260 || (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
+                              !enzo::particles::RankStarChemicalTable::instance().empty()))
+          ? 1
+          : 0;
   auto is_star_candidate_type = [rad_fb, scan_pop3_init](int pt) noexcept -> bool {
     return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
            pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||

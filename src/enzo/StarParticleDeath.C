@@ -27,7 +27,7 @@
 #define KILL_ALL 2
 
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
-                      std::vector<std::uint8_t> &local_added_feedback) {
+                      std::vector<std::uint8_t> &local_added_feedback, int *output_now) {
   if (G_TotalNumberOfStars <= 0) {
     return SUCCESS;
   }
@@ -55,6 +55,18 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
     const int orig_fb = s.ReturnFeedbackFlag();
     const std::uint8_t orig_bs = s.GetBinaryStageValue();
     const int death = s.HitEndpoint(TimeNow);
+
+    const bool had_fb = (i < static_cast<int>(local_added_feedback.size()) &&
+                         local_added_feedback[static_cast<std::size_t>(i)] != 0U);
+    if (had_fb && PopIIIOutputOnFeedback && output_now != nullptr) {
+      if ((orig_type == PopIII && PopIIIOutputOnFeedback == TRUE) ||
+          (orig_type == IndividualStarPopIII && PopIIIOutputOnFeedback == 2) ||
+          (orig_type == NSBinary &&
+           ((PopIIIOutputOnFeedback == TRUE && s.GetOriginIndividualStarValue() == 0U) ||
+            (PopIIIOutputOnFeedback == 2 && s.GetOriginIndividualStarValue() != 0U)))) {
+        *output_now = TRUE;
+      }
+    }
 
     if (death == KILL_STAR) {
       // Passive demotion (or StarParticleTrueDeletion == 0 legacy zombie retention):
@@ -116,7 +128,12 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
   return SUCCESS;
 }
 
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                      std::vector<std::uint8_t> &local_added_feedback) {
+  return StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, nullptr);
+}
+
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData) {
   std::vector<std::uint8_t> dummy_feedback;
-  return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback);
+  return StarParticleDeath(LevelArray, MetaData, 0, dummy_feedback, nullptr);
 }

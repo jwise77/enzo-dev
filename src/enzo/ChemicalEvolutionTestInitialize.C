@@ -434,9 +434,13 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       const bool is_pop3_binary =
           (sp.secondary_mass_msun > Real(0.0)) &&
           (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || abs_pt == PARTICLE_TYPE_SINGLE_STAR);
+      Real primary_mass_msun = sp.mass_msun;
+      Real secondary_mass_msun = is_pop3_binary ? sp.secondary_mass_msun : Real(0.0);
+      if (is_pop3_binary && secondary_mass_msun > primary_mass_msun) {
+        std::swap(primary_mass_msun, secondary_mass_msun);
+      }
       const double total_mass_msun =
-          static_cast<double>(sp.mass_msun) +
-          (is_pop3_binary ? static_cast<double>(sp.secondary_mass_msun) : 0.0);
+          static_cast<double>(primary_mass_msun) + static_cast<double>(secondary_mass_msun);
       const Real pmass = static_cast<Real>((total_mass_msun * static_cast<double>(SolarMass)) /
                                            (mass_u * cell_vol));
 
@@ -446,13 +450,18 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
                                       static_cast<double>(Myr_s) / static_cast<double>(time_u));
       } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR) {
         const auto pt_info = enzo::star::ParsecZamsTable::instance().interpolate(
-            static_cast<double>(sp.mass_msun), static_cast<double>(sp.metallicity), true);
+            static_cast<double>(primary_mass_msun), static_cast<double>(sp.metallicity), true);
         life_code = static_cast<Real>(pt_info.lifetime_s / static_cast<double>(time_u));
       } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
                  abs_pt == PARTICLE_TYPE_SINGLE_STAR) {
         life_code = static_cast<Real>(
-            enzo::star::ComputePopIIILifetimeSeconds(static_cast<double>(sp.mass_msun)) /
+            enzo::star::ComputePopIIILifetimeSeconds(static_cast<double>(primary_mass_msun)) /
             static_cast<double>(time_u));
+      } else if (abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {
+        const double delay_myr =
+            enzo::star::SampleNSMDelayTimeMyr(pid, enzo::star::GlobalPopIIINSMParams());
+        life_code =
+            static_cast<Real>(delay_myr * static_cast<double>(Myr_s) / static_cast<double>(time_u));
       }
 
       const Real vel_code[3] = {
@@ -463,7 +472,8 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
           static_cast<Real>(static_cast<double>(sp.vel_kms[2]) * static_cast<double>(km_cm) /
                             static_cast<double>(vel_u)),
       };
-      const Real attr[4] = {static_cast<Real>(sim_time), life_code, sp.metallicity, sp.mass_msun};
+      const Real attr[4] = {static_cast<Real>(sim_time), life_code, sp.metallicity,
+                            primary_mass_msun};
       g->SetParticleAt(pi, pmass, pid, abs_pt, sp.pos, vel_code, attr,
                        std::min(4, NumberOfParticleAttributes));
 
@@ -532,7 +542,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
         enzo::particles::StarChemicalEntryHeaderPOD hdr{};
         hdr.id = pid;
         hdr.birth_time = sim_time;
-        hdr.birth_mass_msun = sp.mass_msun;
+        hdr.birth_mass_msun = primary_mass_msun;
         hdr.metallicity = sp.metallicity;
         hdr.particle_type = static_cast<std::int32_t>(abs_pt);
         hdr.snia_channel = -1;
@@ -542,7 +552,7 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
                 ? 1U
                 : 0U;
         if (is_pop3_binary) {
-          hdr.secondary_birth_mass_msun = sp.secondary_mass_msun;
+          hdr.secondary_birth_mass_msun = secondary_mass_msun;
           hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive);
           hdr.origin_individual_star = (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) ? 1U : 0U;
         } else if (abs_pt == PARTICLE_TYPE_NEUTRON_STAR_BINARY) {

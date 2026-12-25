@@ -47,7 +47,7 @@ int StarParticleAccretion(TopGridData *MetaData, LevelHierarchyEntry *LevelArray
 int StarParticleSubtractAccretedMass(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[],
                                      int level);
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
-                      std::vector<std::uint8_t> &local_added_feedback);
+                      std::vector<std::uint8_t> &local_added_feedback, int *output_now);
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, double *MassUnits, FLOAT Time);
 
@@ -351,7 +351,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   }
 
   /* 4. Retire expired remnants (passive demotion) & truly delete PISN endpoints */
-  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback) == FAIL) {
+  if (StarParticleDeath(LevelArray, MetaData, level, local_added_feedback, &OutputNow) == FAIL) {
     return FAIL;
   }
 

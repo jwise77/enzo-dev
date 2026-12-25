@@ -842,8 +842,8 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
       continue;
     }
     Star s(g, i, level);
-    if (pt == -PARTICLE_TYPE_SINGLE_STAR && PopIIIInitialMassFunction == FALSE &&
-        ProblemType != 252) {
+    if (pt == -PARTICLE_TYPE_SINGLE_STAR && !s.HasBinaryState() &&
+        PopIIIInitialMassFunction == FALSE && ProblemType != 252) {
       s.AssignFinalMass(PopIIIStarMass);
     } else if (pt == -PARTICLE_TYPE_SIMPLE_SOURCE) {
       s.AssignFinalMass(PopIIIStarMass);

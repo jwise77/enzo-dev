@@ -29,6 +29,7 @@
 #include <mpi.h>
 #endif
 
+#include <hdf5.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -78,6 +79,7 @@
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "star/IndividualStarFeedback.h"
+#include "star/IndividualStarMaker.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
 #include "star/PopIIINSMPhysics.h"
@@ -90,6 +92,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
                             std::vector<std::uint8_t> &local_added_feedback_out);
 int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
                       std::vector<std::uint8_t> &local_added_feedback);
+int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, int level,
+                      std::vector<std::uint8_t> &local_added_feedback, int *output_now);
 
 void my_exit(int status) {
 #ifdef USE_MPI
@@ -138,9 +142,9 @@ void reset_test_environment(TopGridData &meta) {
   }
   ComovingCoordinates = FALSE;
   UsePhysicalUnit = TRUE;
-  GlobalLengthUnits = 1.6e20;   // ~51.8 pc box (dx ~ 3.2 pc)
+  GlobalLengthUnits = 1.6e20;  // ~51.8 pc box (dx ~ 3.2 pc)
   GlobalDensityUnits = 1.673e-24;
-  GlobalTimeUnits = 1.0e14;     // ~3.17 Myr
+  GlobalTimeUnits = 1.0e14;  // ~3.17 Myr
   GlobalMassUnits = GlobalDensityUnits * GlobalLengthUnits * GlobalLengthUnits * GlobalLengthUnits;
   NumberOfGhostZones = 3;
   NumberOfParticleAttributes = 4;
@@ -259,9 +263,8 @@ void test_binary_sampling_and_dtd() {
   }
   const double a1 = 1.0 - 1.2;
   const double a2 = 2.0 - 1.2;
-  const double exact_dtd12 =
-      (a1 / a2) * (std::pow(1000.0, a2) - std::pow(10.0, a2)) /
-      (std::pow(1000.0, a1) - std::pow(10.0, a1));
+  const double exact_dtd12 = (a1 / a2) * (std::pow(1000.0, a2) - std::pow(10.0, a2)) /
+                             (std::pow(1000.0, a1) - std::pow(10.0, a1));
   check(std::fabs(sum_dtd12 / kN - exact_dtd12) / exact_dtd12 < 0.03,
         "beta=1.2 DTD sample mean matches analytic expectation");
 
@@ -275,8 +278,9 @@ void test_binary_sampling_and_dtd() {
         "Reads legacy alias PopIII_NSMExplosionEnergy");
   check(enzo::star::ReadPopIIINSMParam("PopIII_NSMMetalMass = 0.03\n", alias_p) == 1,
         "Reads legacy alias PopIII_NSMMetalMass");
-  check(alias_p.enabled == 1 && std::fabs(static_cast<double>(alias_p.delay_time_myr) - 42.5) < 1e-5,
-        "Legacy alias values stored properly");
+  check(
+      alias_p.enabled == 1 && std::fabs(static_cast<double>(alias_p.delay_time_myr) - 42.5) < 1e-5,
+      "Legacy alias values stored properly");
 
   char write_buf[4096] = {};
   std::FILE *mem_fp = fmemopen(write_buf, sizeof(write_buf) - 1, "w");
@@ -454,9 +458,6 @@ void test_binary_radiation_rates() {
 // 4. Full IndividualStarPopIII two-stage binary lifecycle & conservation
 // =========================================================================
 void test_individual_pop3_binary_lifecycle_and_conservation() {
-  if (MyProcessorNumber != ROOT_PROCESSOR && NumberOfProcessors > 1) {
-    // Run single-rank grid lifecycle + conservation cleanly on all ranks symmetrically below.
-  }
   TopGridData meta{};
   reset_test_environment(meta);
 
@@ -480,7 +481,7 @@ void test_individual_pop3_binary_lifecycle_and_conservation() {
   nsm.delay_time_myr = Real(5.0);  // 5 Myr fixed delay for deterministic check
   nsm.binary_survival_fraction = Real(1.0);
   nsm.ejecta_mass_msun = Real(0.025);
-  nsm.explosion_energy_erg = Real(1.0e50);
+  nsm.explosion_energy_erg = 1.0e50;
   enzo::star::FinalizePopIIINSMParams();
 
   check(enzo::star::EnsureIndividualStarTablesInitialized(false) == SUCCESS,
@@ -746,8 +747,7 @@ void test_individual_pop3_binary_lifecycle_and_conservation() {
   const double dm_ba = integrate_field_msun(enzo::chem::primary_element_field(56)) - m_ba_before;
   const double dm_eu = integrate_field_msun(enzo::chem::primary_element_field(63)) - m_eu_before;
   const double dm_au = integrate_field_msun(enzo::chem::primary_element_field(79)) - m_au_before;
-  const double dm_eu_p3 =
-      integrate_field_msun(enzo::chem::pop3_element_field(63)) - m_eu_p3_before;
+  const double dm_eu_p3 = integrate_field_msun(enzo::chem::pop3_element_field(63)) - m_eu_p3_before;
 
   check(std::fabs((m_gas_3 - m_gas_2) - 0.025) < 1.0e-5,
         "NSM injects exact ejecta_mass_msun = 0.025 Msun into gas");
@@ -891,7 +891,7 @@ void test_classic_pop3_binary_lifecycle() {
   nsm.delay_time_myr = Real(4.0);
   nsm.binary_survival_fraction = Real(1.0);
   nsm.ejecta_mass_msun = Real(0.025);
-  nsm.explosion_energy_erg = Real(1.0e50);
+  nsm.explosion_energy_erg = 1.0e50;
   enzo::star::FinalizePopIIINSMParams();
   enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
 
@@ -1249,9 +1249,8 @@ void test_mpi_migration_and_hdf5_restart() {
     MPI_Bcast(&root_pid, 1, MPI_INT, 0, MPI_COMM_WORLD);
   }
 #endif
-  const std::string base =
-      "/tmp/enzo_pop3_nsm_test_" + std::to_string(root_pid) + "_np" +
-      std::to_string(NumberOfProcessors);
+  const std::string base = "/tmp/enzo_pop3_nsm_test_" + std::to_string(root_pid) + "_np" +
+                           std::to_string(NumberOfProcessors);
   meta.Time = Coord(5.0);
   check(chem_tbl.write_hdf5(base.c_str(), meta) == SUCCESS,
         "write_hdf5 wrote binary/NSM .star_abundances cleanly");
@@ -1308,6 +1307,648 @@ void test_mpi_migration_and_hdf5_restart() {
   cleanup_hierarchy(levels, entries);
 }
 
+// =========================================================================
+// Test 7: Code-review regressions (C-1..C-5, kick-unbound, legacy HDF5,
+//         IndividualStarMaker Pop III binary formation)
+// =========================================================================
+grid *create_uniform_test_grid(TopGridData &meta, const enzo::init::FieldSchema &schema, int ngrid,
+                               LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY],
+                               std::vector<HierarchyEntry *> &entries, bool dual_energy = false) {
+  meta.TopGridDims[0] = meta.TopGridDims[1] = meta.TopGridDims[2] = ngrid;
+  TopGridDx[0] = TopGridDx[1] = TopGridDx[2] = Real(1.0) / static_cast<Real>(ngrid);
+  HierarchyEntry *root = new HierarchyEntry{};
+  entries.push_back(root);
+  int dims[MAX_DIMENSION] = {ngrid + 2 * NumberOfGhostZones, ngrid + 2 * NumberOfGhostZones,
+                             ngrid + 2 * NumberOfGhostZones};
+  Coord le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+  Coord re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+  grid *gd = new grid;
+  gd->SetProcessorNumber(0);
+  gd->SetGridID(1);
+  gd->PrepareGrid(3, dims, le, re, 0);
+  gd->SetTime(meta.Time);
+  gd->SetTimeStep(Real(0.01));
+  if (MyProcessorNumber == 0) {
+    gd->ApplyFieldSchema(schema);
+    gd->AllocateGrids();
+    const int ncells = gd->GetGridSize();
+    std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density)), ncells, Real(1.0));
+    std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy)), ncells, Real(1.0));
+    if (dual_energy && gd->FindBaryonFieldIndex(InternalEnergy) >= 0) {
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy)), ncells,
+                  Real(1.0));
+    }
+    std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1)), ncells, Real(0.0));
+    std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2)), ncells, Real(0.0));
+    std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3)), ncells, Real(0.0));
+    if (gd->FindBaryonFieldIndex(HIDensity) >= 0) {
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(HIDensity)), ncells, Real(0.76));
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(HIIDensity)), ncells,
+                  Real(tiny_number));
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIDensity)), ncells, Real(0.24));
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIIDensity)), ncells,
+                  Real(tiny_number));
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIIIDensity)), ncells,
+                  Real(tiny_number));
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(ElectronDensity)), ncells,
+                  Real(tiny_number));
+    }
+    if (gd->FindBaryonFieldIndex(Metallicity) >= 0) {
+      std::fill_n(gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity)), ncells, Real(0.0));
+    }
+    enzo::chem::InitializeGridChemicalTracerFields(*gd, nullptr, enzo::chem::GlobalConfig());
+  }
+  root->GridData = gd;
+  for (int l = 0; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+    levels[l] = nullptr;
+  }
+  AddLevel(levels, root, 0);
+  enzo::particles::HierarchyAABBIndex::instance().invalidate_all();
+  enzo::particles::HierarchyAABBIndex::instance().ensure_built(levels, 0, 0);
+  return gd;
+}
+
+void test_review_regressions_and_maker() {
+  // --- C-1: 32-bit safe double explosion_energy_erg = 1e50 ---
+  {
+    enzo::star::PopIIINSMParams p{};
+    check(std::isfinite(p.explosion_energy_erg) &&
+              std::fabs(p.explosion_energy_erg - 1.0e50) / 1.0e50 < 1.0e-12,
+          "C-1: default PopIIINSMParams::explosion_energy_erg is finite 1e50 in 32/64-bit");
+    check(enzo::star::ReadPopIIINSMParam("PopIIINSMExplosionEnergy = 2.5e50\n", p) == 1 &&
+              std::fabs(p.explosion_energy_erg - 2.5e50) / 2.5e50 < 1.0e-12,
+          "C-1: ReadPopIIINSMParam parses 2.5e50 double without 32-bit Real overflow");
+    enzo::star::FinalizePopIIINSMParams(p);
+  }
+
+  // --- C-5: Asymmetric IndividualStarPopIII binary He I/II zeroing ---
+  {
+    TopGridData meta{};
+    reset_test_environment(meta);
+    auto &ip = enzo::star::GlobalIndividualStarParams();
+    ip.pop3_radiation_model = 0;
+    ip.fuv_heating = 1;
+    ip.ot_radiation_mass = Real(8.0);
+    PopIIIHeliumIonization = FALSE;
+    RadiativeTransferHydrogenOnly = TRUE;
+    RadiativeTransferUseH2Shielding = FALSE;
+
+    Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+    GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
+
+    Star s_asym;
+    s_asym.SetType(IndividualStarPopIII);
+    s_asym.SetID(7051);
+    s_asym.SetMass(Real(26.0));
+    s_asym.SetBirthMass(Real(20.0));
+    s_asym.SetSecondaryBirthMass(Real(6.0));
+    s_asym.SetBinaryStage(static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive));
+    s_asym.SetOriginIndividualStar(1U);
+    s_asym.SetPopIIIFlag(1U);
+    s_asym.SetBirthTime(Coord(0.0));
+    s_asym.SetLifetime(
+        Real(enzo::star::ComputePopIIILifetimeSeconds(20.0) / static_cast<double>(time_u)));
+
+    int nbins = 0;
+    Real E[MAX_ENERGY_BINS]{};
+    double Q[MAX_ENERGY_BINS]{};
+    check(s_asym.ComputePhotonRates(time_u, nbins, E, Q) == SUCCESS,
+          "C-5: asymmetric IndividualStarPopIII binary ComputePhotonRates succeeded");
+    check(nbins == 8 && Q[0] > 0.0 && Q[7] > 0.0,
+          "C-5: asymmetric binary outputs 8 bins with HI and FUV photons");
+    check(Q[1] == 0.0 && Q[2] == 0.0,
+          "C-5: He I / He II photon rates stay strictly 0 when helium ionization is disabled");
+  }
+
+  // --- C-2: Single classic PopIII PISN true deletion & CCSN remnant under MultiMetals == 2 ---
+  {
+    TopGridData meta{};
+    reset_test_environment(meta);
+    StarParticleCreation = (1 << POP3_STAR);
+    StarParticleFeedback = (1 << POP3_STAR);
+    StarParticleTrueDeletion = TRUE;
+    PopIIISupernovaExplosions = TRUE;
+    PopIIIBlackHoles = TRUE;
+    MultiMetals = 2;
+
+    auto &chem_cfg = enzo::chem::GlobalConfig();
+    chem_cfg.follow_stellar_yields = 0;
+    auto &nsm = enzo::star::GlobalPopIIINSMParams();
+    nsm.enabled = 1;
+    nsm.explosion_energy_erg = 1.0e50;
+    enzo::star::FinalizePopIIINSMParams();
+
+    enzo::init::FieldSchema schema;
+    schema.add_hydro(3, false, false);
+    schema.add_species(1);
+    schema.add(Metallicity, "Metal_Density");
+    enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
+
+    LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    std::vector<HierarchyEntry *> entries;
+    grid *gd = create_uniform_test_grid(meta, schema, 12, levels, entries);
+    Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+    GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
+    const double mass_u = static_cast<double>(du) * std::pow(static_cast<double>(lu), 3.0);
+    const double cell_vol = std::pow(static_cast<double>(gd->GetCellWidthSafe(0)), 3.0);
+    const double msun_to_dens = SolarMass / (mass_u * cell_vol);
+
+    if (MyProcessorNumber == 0) {
+      gd->AllocateNewParticles(2);
+      const FLOAT pos1[3] = {Coord(0.4), Coord(0.5), Coord(0.5)};
+      const FLOAT pos2[3] = {Coord(0.6), Coord(0.5), Coord(0.5)};
+      const Real vel0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+      const Real attr1[4] = {Real(0.0), Real(1.0), Real(0.0), Real(200.0)};
+      const Real attr2[4] = {Real(0.0), Real(1.0), Real(0.0), Real(15.0)};
+      gd->SetParticleAt(0, static_cast<Real>(200.0 * msun_to_dens), 7201, PARTICLE_TYPE_SINGLE_STAR,
+                        pos1, vel0, attr1, 4);
+      gd->SetParticleAt(1, static_cast<Real>(15.0 * msun_to_dens), 7202, PARTICLE_TYPE_SINGLE_STAR,
+                        pos2, vel0, attr2, 4);
+      gd->SetNumberOfParticles(2);
+    }
+
+    auto &store = enzo::particles::RankParticleStore::instance();
+    store.initialize(3, NumberOfParticleAttributes);
+    store.ingest_hierarchy(levels, 0);
+    auto &table = enzo::particles::RankStarTable::instance();
+    table.rebuild_from_restart(levels);
+
+    meta.Time = Coord(2.0);
+    gd->SetTime(meta.Time);
+    for (int i = 0; i < table.num_local_stars(); ++i) {
+      Star s;
+      table.record_to_star(i, s);
+      s.SetFeedbackFlag(meta.Time);
+      table.star_to_record(s, i, /*mark_dirty=*/true);
+    }
+    std::vector<std::uint8_t> added_fb;
+    check(StarParticleAddFeedback(&meta, levels, 0, added_fb) == SUCCESS,
+          "C-2: StarParticleAddFeedback succeeded for single classic PopIII PISN + CCSN");
+    check(StarParticleDeath(levels, &meta, 0, added_fb) == SUCCESS,
+          "C-2: StarParticleDeath succeeded for single classic PopIII PISN + CCSN");
+
+    if (MyProcessorNumber == 0) {
+      check(table.find_index_by_id(7201) < 0 && store.find_special_slot(7201) < 0,
+            "C-2: single classic PopIII 200 Msun PISN truly deleted (no 0-mass zombie)");
+      const int ccsn_idx = table.find_index_by_id(7202);
+      check(ccsn_idx >= 0, "C-2: single classic PopIII 15 Msun CCSN remnant retained");
+      if (ccsn_idx >= 0) {
+        Star rem;
+        table.record_to_star(ccsn_idx, rem);
+        check(rem.ReturnType() == BlackHole && rem.ReturnMass() > Real(1.0) &&
+                  rem.ReturnMass() < Real(15.0),
+              "C-2: single classic PopIII CCSN transitions to BlackHole with intact remnant mass");
+      }
+    }
+    cleanup_hierarchy(levels, entries);
+  }
+
+  // --- C-3: PopIIIOutputOnFeedback fires on KILL_STAR NSBinary mergers ---
+  {
+    for (int mode = 0; mode < 2; ++mode) {
+      TopGridData meta{};
+      reset_test_environment(meta);
+      const bool indiv_origin = (mode == 0);
+      StarParticleCreation = indiv_origin ? (1 << INDIVIDUAL_STAR) : (1 << POP3_STAR);
+      StarParticleFeedback = indiv_origin ? (1 << INDIVIDUAL_STAR) : (1 << POP3_STAR);
+      PopIIIBlackHoles = FALSE;
+      PopIIIOutputOnFeedback = indiv_origin ? 2 : TRUE;
+      int output_now = FALSE;
+      MultiMetals = 2;
+
+      auto &chem_cfg = enzo::chem::GlobalConfig();
+      chem_cfg.follow_stellar_yields = 0;
+      auto &nsm = enzo::star::GlobalPopIIINSMParams();
+      nsm.enabled = 1;
+      nsm.explosion_energy_erg = 1.0e50;
+      enzo::star::FinalizePopIIINSMParams();
+
+      enzo::init::FieldSchema schema;
+      schema.add_hydro(3, false, false);
+      schema.add_species(1);
+      schema.add(Metallicity, "Metal_Density");
+      enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
+
+      LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+      std::vector<HierarchyEntry *> entries;
+      grid *gd = create_uniform_test_grid(meta, schema, 12, levels, entries);
+      Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+      GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
+      const double mass_u = static_cast<double>(du) * std::pow(static_cast<double>(lu), 3.0);
+      const double cell_vol = std::pow(static_cast<double>(gd->GetCellWidthSafe(0)), 3.0);
+      const double msun_to_dens = SolarMass / (mass_u * cell_vol);
+
+      auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+      if (MyProcessorNumber == 0) {
+        gd->AllocateNewParticles(1);
+        const FLOAT pos0[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+        const Real vel0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+        const Real attr0[4] = {Real(0.0), Real(1.0), Real(0.0), Real(15.0)};
+        gd->SetParticleAt(0, static_cast<Real>(3.0 * msun_to_dens), 7301 + mode,
+                          PARTICLE_TYPE_NEUTRON_STAR_BINARY, pos0, vel0, attr0, 4);
+        gd->SetNumberOfParticles(1);
+        enzo::particles::StarChemicalEntryHeaderPOD hdr{};
+        hdr.id = 7301 + mode;
+        hdr.birth_time = Coord(0.0);
+        hdr.birth_mass_msun = Real(15.0);
+        hdr.secondary_birth_mass_msun = Real(12.0);
+        hdr.remnant_mass1_msun = Real(1.6);
+        hdr.remnant_mass2_msun = Real(1.4);
+        hdr.particle_type = PARTICLE_TYPE_NEUTRON_STAR_BINARY;
+        hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kNSBinary);
+        hdr.primary_remnant_kind = static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNS);
+        hdr.secondary_remnant_kind = static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNS);
+        hdr.origin_individual_star = indiv_origin ? 1U : 0U;
+        hdr.pop3_flag = 1U;
+        chem_tbl.upsert_entry(hdr, nullptr, 0);
+      }
+      auto &store = enzo::particles::RankParticleStore::instance();
+      store.initialize(3, NumberOfParticleAttributes);
+      store.ingest_hierarchy(levels, 0);
+      auto &table = enzo::particles::RankStarTable::instance();
+      table.rebuild_from_restart(levels);
+
+      meta.Time = Coord(2.0);
+      gd->SetTime(meta.Time);
+      for (int i = 0; i < table.num_local_stars(); ++i) {
+        Star s;
+        table.record_to_star(i, s);
+        s.SetFeedbackFlag(meta.Time);
+        table.star_to_record(s, i, /*mark_dirty=*/true);
+      }
+      std::vector<std::uint8_t> added_fb;
+      check(StarParticleAddFeedback(&meta, levels, 0, added_fb) == SUCCESS,
+            "C-3: NSBinary merger feedback succeeded");
+      check(StarParticleDeath(levels, &meta, 0, added_fb, &output_now) == SUCCESS,
+            "C-3: NSBinary KILL_STAR demotion succeeded");
+      output_now = CommunicationMaxValue(output_now);
+      check(output_now == TRUE,
+            "C-3: PopIIIOutputOnFeedback fires OutputNow on KILL_STAR NSBinary merger");
+      cleanup_hierarchy(levels, entries);
+    }
+  }
+
+  // --- C-4: Unborn classic -PopIII binary restart preserves FinalMass & LifeTime ---
+  {
+    for (int use_imf = 0; use_imf <= 1; ++use_imf) {
+      TopGridData meta{};
+      reset_test_environment(meta);
+      StarParticleCreation = (1 << POP3_STAR);
+      StarParticleFeedback = (1 << POP3_STAR);
+      PopIIIInitialMassFunction = use_imf;
+      PopIIIStarMass = Real(15.0);
+      PopIIILowerMassCutoff = Real(1.0);
+      PopIIIUpperMassCutoff = Real(100.0);
+      PopIIIMetalCriticalFraction = Real(1.0e-4);
+      MultiMetals = 2;
+
+      auto &chem_cfg = enzo::chem::GlobalConfig();
+      chem_cfg.follow_stellar_yields = 0;
+      auto &nsm = enzo::star::GlobalPopIIINSMParams();
+      nsm.enabled = 1;
+      nsm.binary_fraction = Real(1.0);
+      nsm.mass_ratio_min = Real(0.5);
+      nsm.mass_ratio_slope = Real(0.0);
+      nsm.rng_seed = 4242;
+      enzo::star::FinalizePopIIINSMParams();
+
+      enzo::init::FieldSchema schema;
+      schema.add_hydro(3, false, false);
+      schema.add_species(1);
+      schema.add(Metallicity, "Metal_Density");
+      enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals);
+
+      LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+      std::vector<HierarchyEntry *> entries;
+      grid *gd = create_uniform_test_grid(meta, schema, 12, levels, entries);
+      Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+      GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
+      const double mass_u = static_cast<double>(du) * std::pow(static_cast<double>(lu), 3.0);
+      const double cell_vol = std::pow(static_cast<double>(gd->GetCellWidthSafe(0)), 3.0);
+      const double msun_to_dens = SolarMass / (mass_u * cell_vol);
+
+      const Real m1_init = Real(16.0);
+      const Real m2_init = Real(12.0);
+      const Real life_init =
+          Real(enzo::star::ComputePopIIILifetimeSeconds(16.0) / static_cast<double>(time_u));
+      auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+      if (MyProcessorNumber == 0) {
+        gd->AllocateNewParticles(1);
+        const FLOAT pos0[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+        const Real vel0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+        const Real attr0[4] = {Real(0.0), life_init, Real(0.0), m1_init};
+        // Seed protostar mass = 1 Msun < FinalMass = 28 Msun (unborn -PopIII)
+        gd->SetParticleAt(0, static_cast<Real>(1.0 * msun_to_dens), 7401 + use_imf,
+                          -PARTICLE_TYPE_SINGLE_STAR, pos0, vel0, attr0, 4);
+        gd->SetNumberOfParticles(1);
+        enzo::particles::StarChemicalEntryHeaderPOD hdr{};
+        hdr.id = 7401 + use_imf;
+        hdr.birth_time = Coord(0.0);
+        hdr.birth_mass_msun = m1_init;
+        hdr.secondary_birth_mass_msun = m2_init;
+        hdr.particle_type = -PARTICLE_TYPE_SINGLE_STAR;
+        hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive);
+        hdr.origin_individual_star = 0U;
+        hdr.pop3_flag = 1U;
+        chem_tbl.upsert_entry(hdr, nullptr, 0);
+      }
+
+      auto &store = enzo::particles::RankParticleStore::instance();
+      store.initialize(3, NumberOfParticleAttributes);
+      store.ingest_hierarchy(levels, 0);
+      auto &table = enzo::particles::RankStarTable::instance();
+      table.rebuild_from_restart(levels);
+
+      if (MyProcessorNumber == 0) {
+        table.enroll_grid_new_stars(gd, 0);
+      }
+      check(StarParticleMergeNew(levels) == SUCCESS,
+            "C-4: StarParticleMergeNew succeeded after unborn -PopIII restart");
+
+      if (MyProcessorNumber == 0) {
+        const int idx = table.find_index_by_id(7401 + use_imf);
+        check(idx >= 0, "C-4: unborn -PopIII binary present after restart");
+        if (idx >= 0) {
+          Star s;
+          table.record_to_star(idx, s);
+          check(std::fabs(static_cast<double>(s.ReturnFinalMass()) - 28.0) < 1.0e-5,
+                "C-4: unborn -PopIII binary preserves FinalMass = M1 + M2 on restart");
+          check(
+              std::fabs(static_cast<double>(s.ReturnLifetime()) - static_cast<double>(life_init)) /
+                      std::max(1.0e-30, static_cast<double>(life_init)) <
+                  1.0e-5,
+              "C-4: unborn -PopIII binary preserves primary LifeTime on restart");
+        }
+      }
+      cleanup_hierarchy(levels, entries);
+    }
+  }
+
+  // --- Kick-unbound survival (binary_survival_fraction = 0) ---
+  {
+    TopGridData meta{};
+    reset_test_environment(meta);
+    auto &nsm = enzo::star::GlobalPopIIINSMParams();
+    nsm.enabled = 1;
+    nsm.binary_survival_fraction = Real(0.0);
+    enzo::star::FinalizePopIIINSMParams();
+
+    Star s_kick;
+    s_kick.SetType(IndividualStarPopIII);
+    s_kick.SetID(7501);
+    s_kick.SetMass(Real(2.9));
+    s_kick.SetBirthMass(Real(15.0));
+    s_kick.SetSecondaryBirthMass(Real(12.0));
+    s_kick.SetRemnantMass1(Real(1.6));
+    s_kick.SetRemnantMass2(Real(1.3));
+    s_kick.SetBinaryStage(
+        static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kSecondaryAlive));
+    s_kick.SetPrimaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNS));
+    s_kick.SetSecondaryRemnantKind(static_cast<std::uint8_t>(enzo::star::PopIIIRemnantKind::kNS));
+    s_kick.SetOriginIndividualStar(1U);
+    s_kick.SetPopIIIFlag(1U);
+    s_kick.SetBirthTime(Coord(0.0));
+    s_kick.SetLifetime(Real(1.0));
+    s_kick.SetFeedbackFlag(INDIVIDUAL_STAR_SN_COMPLETE);
+
+    const int death = s_kick.HitEndpoint(Coord(2.0));
+    check(death == 1 && s_kick.ReturnType() == IndividualStarRemnant,
+          "Kick-unbound NS+NS binary with survival_fraction=0 demotes to IndividualStarRemnant");
+  }
+
+  // --- Legacy .star_abundances HDF5 read (missing 7 binary datasets) ---
+  {
+    TopGridData meta{};
+    reset_test_environment(meta);
+    auto &chem_cfg = enzo::chem::GlobalConfig();
+    chem_cfg.atomic_numbers = {6, 8, 26};
+    chem_cfg.follow_stellar_yields = 1;
+    MultiMetals = 2;
+
+    auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+    chem_tbl.ensure_schema();
+    if (MyProcessorNumber == 0) {
+      enzo::particles::StarChemicalEntryHeaderPOD hdr{};
+      hdr.id = 7601;
+      hdr.birth_time = Coord(0.5);
+      hdr.birth_mass_msun = Real(15.0);
+      hdr.metallicity = Real(0.0);
+      hdr.particle_type = PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII;
+      hdr.pop3_flag = 1U;
+      hdr.secondary_birth_mass_msun = Real(12.0);
+      hdr.binary_stage = static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive);
+      chem_tbl.upsert_entry(hdr, nullptr, 0);
+    }
+
+    int root_pid = static_cast<int>(getpid());
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Bcast(&root_pid, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    }
+#endif
+    const std::string base = "/tmp/enzo_pop3_nsm_legacy_" + std::to_string(root_pid) + "_np" +
+                             std::to_string(NumberOfProcessors);
+    meta.Time = Coord(1.0);
+    check(chem_tbl.write_hdf5(base.c_str(), meta) == SUCCESS,
+          "Legacy compat test: wrote .star_abundances");
+
+    // Strip the 7 binary datasets on Rank 0 to synthesize a pre-NSM checkpoint file
+    if (MyProcessorNumber == 0) {
+      const std::string fname = base + ".star_abundances";
+      const hid_t fid = H5Fopen(fname.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
+      check(fid >= 0, "Legacy compat test: reopened HDF5 file");
+      if (fid >= 0) {
+        const char *bin_dsets[7] = {"secondary_birth_mass_msun", "remnant_mass1_msun",
+                                    "remnant_mass2_msun",        "binary_stage",
+                                    "primary_remnant_kind",      "secondary_remnant_kind",
+                                    "origin_individual_star"};
+        for (const char *ds : bin_dsets) {
+          check(H5Ldelete(fid, ds, H5P_DEFAULT) >= 0, "Legacy compat test: unlinked binary dset");
+        }
+        H5Fclose(fid);
+      }
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Barrier(MPI_COMM_WORLD);
+    }
+#endif
+
+    chem_tbl.clear();
+    check(chem_tbl.read_hdf5_for_restart(base.c_str()) == SUCCESS,
+          "Legacy compat test: read_hdf5_for_restart succeeds without binary datasets");
+    if (MyProcessorNumber == 0) {
+      const auto *h = chem_tbl.find_header(7601);
+      check(h != nullptr && h->binary_stage == 0U && h->secondary_birth_mass_msun == Real(0.0) &&
+                h->remnant_mass1_msun == Real(0.0) && h->remnant_mass2_msun == Real(0.0) &&
+                h->primary_remnant_kind == 0U && h->secondary_remnant_kind == 0U &&
+                h->origin_individual_star == 0U,
+            "Legacy compat test: missing binary datasets default cleanly to 0");
+      const std::string fname = base + ".star_abundances";
+      std::remove(fname.c_str());
+    }
+  }
+
+  // --- IndividualStarMaker Pop III binary formation & M1+M2 gas conservation ---
+  {
+    TopGridData meta{};
+    reset_test_environment(meta);
+    GlobalDensityUnits = 1.6726219e-21;
+    GlobalLengthUnits = 20.0 * pc_cm;
+    GlobalTimeUnits = Myr_s;
+    GlobalMassUnits = GlobalDensityUnits * std::pow(GlobalLengthUnits, 3.0);
+    HydroMethod = PPM_DirectEuler;
+    DualEnergyFormalism = 1;
+    MultiSpecies = 0;
+    MultiMetals = 2;
+    StarParticleCreation = (1 << INDIVIDUAL_STAR);
+    StarParticleFeedback = (1 << INDIVIDUAL_STAR);
+    StarMakerOverDensityThreshold = Real(100.0);
+    StarMakerMassEfficiency = Real(1.0);
+    StarMakerUseJeansMass = FALSE;
+    PopIIIMetalCriticalFraction = Real(1.0e-4);
+    PopIIIInitialMassFunction = FALSE;
+    PopIIIStarMass = Real(20.0);
+    PopIIILowerMassCutoff = Real(1.0);
+
+    auto &chem_cfg = enzo::chem::GlobalConfig();
+    chem_cfg.atomic_numbers = {6, 8, 26, 63};
+    chem_cfg.follow_stellar_yields = 1;
+    chem_cfg.pop3_formation = 1;
+    chem_cfg.pop3_separate_yields = 1;
+
+    auto &ip = enzo::star::GlobalIndividualStarParams();
+    ip.reset_defaults();
+    ip.imf_lower_mass_cutoff = Real(0.2);
+    ip.imf_upper_mass_cutoff = Real(40.0);
+    ip.imf_mass_floor = Real(2.0);
+    ip.sf_gas_mass_threshold = Real(80.0);
+    ip.imf_seed = 424242;
+    ip.check_velocity_div = 1;
+
+    auto &nsm = enzo::star::GlobalPopIIINSMParams();
+    nsm.enabled = 1;
+    nsm.binary_fraction = Real(1.0);
+    nsm.mass_ratio_min = Real(0.5);
+    nsm.mass_ratio_slope = Real(0.0);
+    nsm.rng_seed = 7777;
+    enzo::star::FinalizePopIIINSMParams();
+    check(enzo::star::EnsureIndividualStarTablesInitialized(false) == SUCCESS,
+          "Maker binary test: individual star tables loaded");
+
+    enzo::init::FieldSchema schema;
+    schema.add_hydro(3, true, true);
+    schema.add_metals(true);
+    enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, chem_cfg);
+
+    LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    std::vector<HierarchyEntry *> entries;
+    grid *gd = create_uniform_test_grid(meta, schema, 12, levels, entries, /*dual_energy=*/true);
+
+    Real du = 1, lu = 1, tu = 1, time_u = 1, vu = 1;
+    GetUnits(&du, &lu, &tu, &time_u, &vu, meta.Time);
+    const double mass_u = static_cast<double>(du) * std::pow(static_cast<double>(lu), 3.0);
+    const double cell_vol = std::pow(static_cast<double>(gd->GetCellWidthSafe(0)), 3.0);
+    const double code_dens_to_msun = (cell_vol * mass_u) / SolarMass;
+
+    if (MyProcessorNumber == 0) {
+      const int nx = gd->GetGridDimension(0);
+      const int ny = gd->GetGridDimension(1);
+      const int nz = gd->GetGridDimension(2);
+      const int sz = nx * ny * nz;
+      Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+      Real *te = gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy));
+      Real *ge = gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy));
+      Real *vx = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1));
+      Real *vy = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2));
+      Real *vz = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3));
+      Real *met = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity));
+      std::vector<Real> temp(static_cast<std::size_t>(sz), Real(50.0));
+      std::vector<Real> dm(static_cast<std::size_t>(sz), Real(0.0));
+
+      double gas_before_msun = 0.0;
+      for (int k = 0; k < nz; ++k) {
+        for (int j = 0; j < ny; ++j) {
+          for (int i = 0; i < nx; ++i) {
+            const int idx = (k * ny + j) * nx + i;
+            const bool in_core = (i >= 7 && i <= 9 && j >= 7 && j <= 9 && k >= 7 && k <= 9);
+            const Real d_val = in_core ? Real(10.0) : Real(0.01);
+            rho[idx] = d_val;
+            vx[idx] = static_cast<Real>(-0.05 * (i - 8));
+            vy[idx] = static_cast<Real>(-0.05 * (j - 8));
+            vz[idx] = static_cast<Real>(-0.05 * (k - 8));
+            ge[idx] = Real(0.1);
+            te[idx] =
+                ge[idx] + Real(0.5) * (vx[idx] * vx[idx] + vy[idx] * vy[idx] + vz[idx] * vz[idx]);
+            met[idx] = Real(0.0);
+            if (in_core) {
+              temp[static_cast<std::size_t>(idx)] = Real(20.0);
+            }
+            if (i >= gd->GetGridStartIndex(0) && i <= gd->GetGridEndIndex(0) &&
+                j >= gd->GetGridStartIndex(1) && j <= gd->GetGridEndIndex(1) &&
+                k >= gd->GetGridStartIndex(2) && k <= gd->GetGridEndIndex(2)) {
+              gas_before_msun += static_cast<double>(d_val) * code_dens_to_msun;
+            }
+          }
+        }
+      }
+
+      grid tg;
+      tg.AllocateNewParticles(64);
+      int n_created = 0;
+      check(enzo::star::RunIndividualStarMakerOnGrid(
+                *gd, dm.data(), temp.data(), Real(0.5), 64, n_created, tg,
+                /*color_fields_are_fractions=*/false) == SUCCESS,
+            "Maker binary test: RunIndividualStarMakerOnGrid succeeded");
+      check(n_created >= 1, "Maker binary test: formed at least one Pop III binary particle");
+
+      double gas_after_msun = 0.0;
+      for (int k = gd->GetGridStartIndex(2); k <= gd->GetGridEndIndex(2); ++k) {
+        for (int j = gd->GetGridStartIndex(1); j <= gd->GetGridEndIndex(1); ++j) {
+          for (int i = gd->GetGridStartIndex(0); i <= gd->GetGridEndIndex(0); ++i) {
+            const int idx = (k * ny + j) * nx + i;
+            gas_after_msun += static_cast<double>(rho[idx]) * code_dens_to_msun;
+          }
+        }
+      }
+
+      auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+      const Real *tg_mass = tg.GetParticleMassHost();
+      double star_mass_sum_msun = 0.0;
+      int n_pop3_binaries = 0;
+      for (int p = 0; p < n_created; ++p) {
+        const PINT pid = static_cast<PINT>(7700 + p);
+        check(chem_tbl.claim_next_pending_grid_birth(gd, pid),
+              "Maker binary test: claimed staged chemical birth record");
+        const double pm_msun = static_cast<double>(tg_mass[p]) * code_dens_to_msun;
+        star_mass_sum_msun += pm_msun;
+        if (tg.GetParticleTypeAt(p) == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
+          const auto *hdr = chem_tbl.find_header(pid);
+          check(hdr != nullptr &&
+                    hdr->binary_stage ==
+                        static_cast<std::uint8_t>(enzo::star::PopIIIBinaryStage::kBothAlive) &&
+                    hdr->secondary_birth_mass_msun > Real(0.0) &&
+                    hdr->secondary_birth_mass_msun <= hdr->birth_mass_msun,
+                "Maker binary test: Pop III star carries staged kBothAlive M1 >= M2 > 0");
+          if (hdr != nullptr) {
+            const double sum_m12 = static_cast<double>(hdr->birth_mass_msun) +
+                                   static_cast<double>(hdr->secondary_birth_mass_msun);
+            check(std::fabs(pm_msun - sum_m12) / sum_m12 < kRelTol,
+                  "Maker binary test: particle mass equals M1 + M2");
+            ++n_pop3_binaries;
+          }
+        }
+      }
+      check(n_pop3_binaries >= 1, "Maker binary test: verified Pop III binary formation");
+      check(std::fabs((gas_before_msun - gas_after_msun) - star_mass_sum_msun) /
+                    std::max(1.0, star_mass_sum_msun) <
+                ((sizeof(Real) == 4) ? 1.0e-4 : 1.0e-10),
+            "Maker binary test: exact M1+M2 gas-to-star mass conservation");
+    }
+    cleanup_hierarchy(levels, entries);
+  }
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -1326,6 +1967,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   test_individual_pop3_binary_lifecycle_and_conservation();
   test_classic_pop3_binary_lifecycle();
   test_mpi_migration_and_hdf5_restart();
+  test_review_regressions_and_maker();
 
   int total_failures = g_failures;
 #ifdef USE_MPI
