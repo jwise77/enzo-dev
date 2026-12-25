@@ -137,6 +137,10 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
   GalaxySimulationCR = .01;
 
   /* read input from file */
+  double pending_disk_z_solar = -1.0;
+  double pending_halo_z_solar = -1.0;
+  bool has_pending_disk_z = false;
+  bool has_pending_halo_z = false;
   char *filename_holder = new char[MAX_LINE_LENGTH];
   filename_holder[0] = 0;
 
@@ -214,17 +218,14 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
     double disk_z_solar = -1.0;
     if (enzo::read_param(line, "GalaxySimulationInitialDiskMetallicity", disk_z_solar) == 1) {
       ret++;
-      if (GalaxySimulationGasHaloMetallicity > 0.0 && disk_z_solar >= 0.0) {
-        GalaxySimulationDiskMetallicityEnhancementFactor =
-            disk_z_solar / GalaxySimulationGasHaloMetallicity;
-      }
+      pending_disk_z_solar = disk_z_solar;
+      has_pending_disk_z = true;
     }
     double halo_z_solar = -1.0;
     if (enzo::read_param(line, "GalaxySimulationInitialHaloMetallicity", halo_z_solar) == 1) {
       ret++;
-      if (halo_z_solar >= 0.0) {
-        GalaxySimulationGasHaloMetallicity = halo_z_solar;
-      }
+      pending_halo_z_solar = halo_z_solar;
+      has_pending_halo_z = true;
     }
     ret += enzo::read_param(line, "GalaxySimulationInflowTime", GalaxySimulationInflowTime);
     ret += enzo::read_param(line, "GalaxySimulationInflowDensity", GalaxySimulationInflowDensity);
@@ -238,6 +239,19 @@ int GalaxySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGri
       enzo::print(stderr, "warning: the following parameter line was not interpreted:\n{}\n", line);
 
   }  // end input from parameter file
+
+  if (has_pending_halo_z && pending_halo_z_solar >= 0.0) {
+    GalaxySimulationGasHaloMetallicity = pending_halo_z_solar;
+  }
+  if (has_pending_disk_z && pending_disk_z_solar >= 0.0) {
+    if (!(GalaxySimulationGasHaloMetallicity > 0.0)) {
+      ENZO_FAIL(
+          "GalaxySimulationInitialize: GalaxySimulationInitialDiskMetallicity requires a positive "
+          "GalaxySimulationGasHaloMetallicity / GalaxySimulationInitialHaloMetallicity.\n");
+    }
+    GalaxySimulationDiskMetallicityEnhancementFactor =
+        pending_disk_z_solar / GalaxySimulationGasHaloMetallicity;
+  }
 
   // If using DiskGravity, make two GalaxySimulation parameters consistent
   if (DiskGravity > 0 && DiskGravityDarkMatterUseNFW) {

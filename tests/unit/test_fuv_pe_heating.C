@@ -96,6 +96,8 @@ int InitializeRateData(FLOAT Time);
 #ifdef TRANSFER
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int OnlySetSubgridMarker);
+int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
+                  int level, int LoopTime);
 #endif
 
 void my_exit(int status) {
@@ -159,8 +161,8 @@ void TestStellarFUVSpectra() {
 
   // 1a. Bounded [5.6, 11.2] eV Planck FUV integral < full Stefan-Boltzmann sigma*T^4
   const double teff_b = 18000.0;
-  const double f_fuv_bb = enzo::star::BlackBodyBandSurfaceFlux(
-      teff_b, FUV_threshold_energy_eV, enzo::phys::LW_threshold_energy_eV);
+  const double f_fuv_bb = enzo::star::BlackBodyBandSurfaceFlux(teff_b, FUV_threshold_energy_eV,
+                                                               enzo::phys::LW_threshold_energy_eV);
   const double f_bol_bb = enzo::phys::sigma_sb * std::pow(teff_b, 4.0);
   check(f_fuv_bb > 0.0 && f_fuv_bb < f_bol_bb,
         "Bounded [5.6, 11.2] eV Planck FUV flux is positive and bounded below bolometric flux");
@@ -180,8 +182,7 @@ void TestStellarFUVSpectra() {
 
   // 1c. Heger & Woosley (2010) Pop III rates (PopIIIRadiationModel = 1)
   const auto hw40 = enzo::star::ComputePopIIIHegerWoosley2010Rates(40.0, 3.86e6 * yr_s);
-  check(hw40.q_hi_photons_s > 1.0e49 && hw40.q_fuv_photons_s > 1.0e48 &&
-            hw40.l_fuv_erg_s > 1.0e37,
+  check(hw40.q_hi_photons_s > 1.0e49 && hw40.q_fuv_photons_s > 1.0e48 && hw40.l_fuv_erg_s > 1.0e37,
         "Heger & Woosley (2010) 40 Msun Pop III FUV and ionizing rates are physically positive");
 
   // 1d. 4-element legacy stack-buffer safety when fuv_heating == 0 vs 8-bin FUV when == 1
@@ -195,8 +196,8 @@ void TestStellarFUVSpectra() {
   const Real vel[3] = {Real(0), Real(0), Real(0)};
   Star pop3_s;
   pop3_s.LoadFromPODFields(nullptr, PINT(42), PopIII, 0, 0, 0, pos, vel, vel, vel, Real(40.0),
-                           Real(40.0), Real(0), Real(0), Real(0.0), Real(3.0), Real(0.0),
-                           Real(0.0), Real(0.0), false, 0, nullptr, nullptr);
+                           Real(40.0), Real(0), Real(0), Real(0.0), Real(3.0), Real(0.0), Real(0.0),
+                           Real(0.0), false, 0, nullptr, nullptr);
   Real e_guard[6] = {Real(0), Real(0), Real(0), Real(0), Real(-777.0), Real(-888.0)};
   double q_guard[6] = {0.0, 0.0, 0.0, 0.0, -777.0, -888.0};
   int nbins = 0;
@@ -234,14 +235,14 @@ void TestPhotoelectricPhysicsFormulas() {
 
   const double z_low1 = 1.0e-4;
   const double z_low2 = 2.0e-4;
-  const double slope_low =
-      std::log10(enzo::pe::NormalizedDustToGasRatio(z_low2) /
-                 enzo::pe::NormalizedDustToGasRatio(z_low1)) /
-      std::log10(z_low2 / z_low1);
+  const double slope_low = std::log10(enzo::pe::NormalizedDustToGasRatio(z_low2) /
+                                      enzo::pe::NormalizedDustToGasRatio(z_low1)) /
+                           std::log10(z_low2 / z_low1);
   check(std::fabs(slope_low - 3.08) < 1.0e-6,
         "Remy-Ruyer+2014 low-metallicity dust-to-gas power-law slope == 3.08");
 
-  const double tau_seg = enzo::pe::ComputeRaySegmentFUVOpticalDepth(10.0, 0.5, 3.08567758e20, 0.014);
+  const double tau_seg =
+      enzo::pe::ComputeRaySegmentFUVOpticalDepth(10.0, 0.5, 3.08567758e20, 0.014);
   const double tau_ref = 10.0 * 0.5 * 3.08567758e20 * 1.87e-21 * 1.0;
   check(std::fabs(tau_seg - tau_ref) / tau_ref < 1.0e-13,
         "ComputeRaySegmentFUVOpticalDepth matches n_H * ddr * L_u * 1.87e-21 * D(Z)");
@@ -298,7 +299,7 @@ struct FourGridHarness {
     schema.add_species(2);
     schema.add(Metallicity, "Metal_Density");
     if (include_rt_fields) {
-      schema.add_rt_rates(true, 2, false, false);
+      schema.add_rt_rates(true, 2, false, ray_fuv_mode);
     } else {
       schema.add(kdissH2I, "H2I_kdiss");
     }
@@ -337,8 +338,8 @@ struct FourGridHarness {
         g->AllocateGrids();
         const int sz = dims[0] * dims[1] * dims[2];
         const Real vel_u = GlobalLengthUnits / GlobalTimeUnits;
-        const Real temp_u =
-            static_cast<Real>(mh * static_cast<double>(vel_u) * static_cast<double>(vel_u) / kboltz);
+        const Real temp_u = static_cast<Real>(mh * static_cast<double>(vel_u) *
+                                              static_cast<double>(vel_u) / kboltz);
         const Real e_100k = Real(100.0) / ((Gamma - Real(1.0)) * Real(1.22) * temp_u);
         enzo::init::GridHydroMHDFieldIndices hf;
         enzo::init::IdentifyGridHydroMHDFields(*g, hf);
@@ -447,8 +448,8 @@ void TestDistributedFUVLETMultipole() {
     const int cid = s / 12;
     const int loc = s % 12;
     const bool hot_o = (loc < 4);
-    const Coord dx = static_cast<Coord>(hot_o ? -0.003 : +0.003) +
-                     static_cast<Coord>(0.0005 * ((loc % 3) - 1));
+    const Coord dx =
+        static_cast<Coord>(hot_o ? -0.003 : +0.003) + static_cast<Coord>(0.0005 * ((loc % 3) - 1));
     const Coord dy = static_cast<Coord>(0.0015 * (((loc / 3) % 2) - 0.5));
     const Coord dz = static_cast<Coord>(0.0015 * ((loc / 6) - 0.5));
     const Coord pos[3] = {centers[cid][0] + dx, centers[cid][1] + dy, centers[cid][2] + dz};
@@ -599,8 +600,8 @@ void TestDistributedFUVLETMultipole() {
     g->ReturnFieldType(ft);
     const int f_fuv = FindField(FUVRate, ft, g->ReturnNumberOfBaryonFields());
     const int f_pe = FindField(PeHeatingRate, ft, g->ReturnNumberOfBaryonFields());
-    const int mid = (NumberOfGhostZones + 2) +
-                    ((NumberOfGhostZones + 2) + (NumberOfGhostZones + 4) * 14) * 14;
+    const int mid =
+        (NumberOfGhostZones + 2) + ((NumberOfGhostZones + 2) + (NumberOfGhostZones + 4) * 14) * 14;
     check(g->AccessBaryonField(f_fuv)[mid] > Real(0.0) &&
               g->AccessBaryonField(f_pe)[mid] == Real(0.0),
           "Temperature cutoff T >= 2e4 K zeroes PeHeatingRate while keeping FUVRate intact");
@@ -697,9 +698,10 @@ void TestNativeRateCoolPeHeating() {
   const Real ge_zero = run_one_zone(Real(0.0));
   const Real ge_heated = run_one_zone(q_test_cgs);
 
-  const double vel_u = static_cast<double>(GlobalLengthUnits) / static_cast<double>(GlobalTimeUnits);
-  const double pe_conv =
-      static_cast<double>(GlobalDensityUnits) * vel_u * vel_u / static_cast<double>(GlobalTimeUnits);
+  const double vel_u =
+      static_cast<double>(GlobalLengthUnits) / static_cast<double>(GlobalTimeUnits);
+  const double pe_conv = static_cast<double>(GlobalDensityUnits) * vel_u * vel_u /
+                         static_cast<double>(GlobalTimeUnits);
   const double de_expected = (static_cast<double>(q_test_cgs) / pe_conv / 1.0) * 1.0e-4;
   const double de_actual = static_cast<double>(ge_heated - ge_zero);
   check(std::fabs(de_actual - de_expected) / de_expected < 2.0e-3,
@@ -727,6 +729,8 @@ void TestMorayRayTracedFUV() {
   RadiationPressure = 0;
   PhotonTime = Coord(0.0);
   dtPhoton = Real(1.0e-3);
+  meta.TopGridRank = 3;
+  meta.TopGridDims[0] = meta.TopGridDims[1] = meta.TopGridDims[2] = 25;
   TopGridDx[0] = TopGridDx[1] = TopGridDx[2] = Real(1.0 / 25.0);
 
   auto &ip = enzo::star::GlobalIndividualStarParams();
@@ -808,8 +812,8 @@ void TestMorayRayTracedFUV() {
 
     if (MyProcessorNumber == ROOT_PROCESSOR) {
       const double q_fuv_s = 1.0e50;
-      const double lconv =
-          static_cast<double>(GlobalTimeUnits) / std::pow(static_cast<double>(GlobalLengthUnits), 3);
+      const double lconv = static_cast<double>(GlobalTimeUnits) /
+                           std::pow(static_cast<double>(GlobalLengthUnits), 3);
       const Coord src_pos[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
       const Real orient[3] = {Real(0), Real(0), Real(1)};
       Real energies[8] = {};
@@ -818,8 +822,8 @@ void TestMorayRayTracedFUV() {
       sed[7] = Real(1.0);
       RadiativeTransferSourceRadius = Real(0.0);
       check(enzo::rt::EmitPhotonRaysFromSpectrum(g, src_pos, Isotropic, orient, q_fuv_s * lconv, 8,
-                                                 energies, sed, Real(1.0 / n_act), -1, nullptr) ==
-                SUCCESS,
+                                                 energies, sed, Real(1.0 / n_act), -1,
+                                                 nullptr) == SUCCESS,
             "EmitPhotonRaysFromSpectrum emits FUVPEHEATING rays cleanly");
       check(g->ReturnNumberOfPhotonPackages() > 0,
             "Host grid holds emitted FUVPEHEATING photon packages");
@@ -900,6 +904,196 @@ void TestMorayRayTracedFUV() {
   check(std::fabs(atten_measured - atten_expect) / atten_expect < 0.08 && pe_dust > 0.0,
         "Moray dusty FUVPEHEATING attenuates exponentially as exp(-n_H * 1.87e-21 * D(Z) * r)");
 }
+
+// =====================================================================
+// Test 6: Ray-FUV Background Non-Accumulation (C4), Zero-Source EvolvePhotons
+//         Reachability & Post-Source Zeroing (C5), Non-Indiv 8-Bin SED (C6),
+//         & Comoving FUV/PE Unit Chain (I18)
+// =====================================================================
+int CallEvolvePhotons(TopGridData *meta, LevelHierarchyEntry *levels[]) {
+  return ::EvolvePhotons(meta, levels, meta->Time, /*level=*/0, FALSE);
+}
+
+void TestRayFUVBackgroundZeroSourcesSpectrumAndComoving() {
+  TopGridData meta;
+  SetupBaseUnits(meta);
+  FourGridHarness h;
+  h.build(/*include_rt_fields=*/true, /*ray_fuv_mode=*/true);
+
+  RadiativeTransfer = 1;
+  RadiativeTransferOpticallyThinH2 = 0;
+  PhotoelectricHeating = 3;  // HM2012 FUV background active!
+  PhotonTime = Coord(0.0);
+  dtPhoton = Real(1.0e-3);
+  meta.Time = Coord(1.0e-2);
+
+  auto &ip = enzo::star::GlobalIndividualStarParams();
+  ip.fuv_heating = 1;
+  ip.rt_optically_thin_fuv = FALSE;
+  ip.use_fuv_background = 1;
+  ip.pe_dust_model = 1;
+
+  // Ensure GlobalRadiationSources dummy head exists with 0 active sources (NextSource == nullptr).
+  RadiationSourceEntry head{};
+  head.NextSource = nullptr;
+  head.PreviousSource = nullptr;
+  GlobalRadiationSources = &head;
+
+  const double len_u = static_cast<double>(GlobalLengthUnits);
+  const double time_u = static_cast<double>(GlobalTimeUnits);
+  const double vel_u = len_u / time_u;
+  const double pe_conv = static_cast<double>(GlobalDensityUnits) * vel_u * vel_u / time_u;
+  const double flux_conv = pe_conv * len_u;
+  const double g_bg_cgs = enzo::pe::EvaluateHM2012FUVBackgroundCgs(0.0, true);
+  const double g_bg_code = g_bg_cgs / flux_conv;
+  check(g_bg_cgs > 0.0, "HM2012 z=0 FUV background flux is positive");
+
+  // C4: Calling InitializeRadiativeTransferFields + FinalizeRadiationFields 3 consecutive steps
+  // without ray deposits must overwrite FUVRate to 1 * G_bg_code (never 3 * G_bg_code!).
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = h.root_entries[gi]->GridData;
+    if (g->ReturnProcessorNumber() != MyProcessorNumber) {
+      continue;
+    }
+    for (int step = 0; step < 3; ++step) {
+      check(g->InitializeRadiativeTransferFields() == SUCCESS, "InitializeRadiativeTransferFields");
+      check(g->FinalizeRadiationFields() == SUCCESS, "FinalizeRadiationFields");
+    }
+    g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+    const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                            g->GetGridDimension(0) +
+                        NumberOfGhostZones;
+    const int f_fuv = g->FindBaryonFieldIndex(FUVRate);
+    const int f_pe = g->FindBaryonFieldIndex(PeHeatingRate);
+    const double got_fuv = static_cast<double>(g->AccessBaryonField(f_fuv)[act_idx]);
+    const double rel = std::fabs(got_fuv - g_bg_code) / g_bg_code;
+    check(rel < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12) &&
+              g->AccessBaryonField(f_pe)[act_idx] > Real(0.0),
+          "3x FinalizeRadiationFields without ray deposits equals 1x G_bg (no += accumulation)");
+  }
+
+  // C5(a): EvolvePhotons with NumberOfSources == 0 populates background FUVRate & PeHeatingRate!
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = h.root_entries[gi]->GridData;
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
+      const int f_fuv = g->FindBaryonFieldIndex(FUVRate);
+      const int f_pe = g->FindBaryonFieldIndex(PeHeatingRate);
+      std::fill_n(g->AccessBaryonField(f_fuv), g->GetGridSize(), Real(0.0));
+      std::fill_n(g->AccessBaryonField(f_pe), g->GetGridSize(), Real(0.0));
+    }
+  }
+  PhotonTime = Coord(0.0);
+  check(CallEvolvePhotons(&meta, h.levels) == SUCCESS,
+        "EvolvePhotons succeeds with NumberOfSources == 0 and HM2012 FUV background");
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = h.root_entries[gi]->GridData;
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                              g->GetGridDimension(0) +
+                          NumberOfGhostZones;
+      const int f_fuv = g->FindBaryonFieldIndex(FUVRate);
+      const int f_pe = g->FindBaryonFieldIndex(PeHeatingRate);
+      const double got_fuv = static_cast<double>(g->AccessBaryonField(f_fuv)[act_idx]);
+      check(std::fabs(got_fuv - g_bg_code) / g_bg_code < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12) &&
+                g->AccessBaryonField(f_pe)[act_idx] > Real(0.0),
+            "Zero-source EvolvePhotons populates HM2012 FUVRate and PeHeatingRate");
+    }
+  }
+
+  // C5(b): When the last source dies and FUV background is disabled, EvolvePhotons zeroes stale
+  // FUVRate and PeHeatingRate instead of leaving frozen heating forever!
+  PhotoelectricHeating = 0;
+  ip.use_fuv_background = 0;
+  PhotonTime = Coord(0.0);
+  check(CallEvolvePhotons(&meta, h.levels) == SUCCESS,
+        "EvolvePhotons succeeds with NumberOfSources == 0 and FUV background disabled");
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = h.root_entries[gi]->GridData;
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const int act_idx = (NumberOfGhostZones * g->GetGridDimension(1) + NumberOfGhostZones) *
+                              g->GetGridDimension(0) +
+                          NumberOfGhostZones;
+      const int f_fuv = g->FindBaryonFieldIndex(FUVRate);
+      const int f_pe = g->FindBaryonFieldIndex(PeHeatingRate);
+      check(g->AccessBaryonField(f_fuv)[act_idx] == Real(0.0) &&
+                g->AccessBaryonField(f_pe)[act_idx] == Real(0.0),
+            "Zero-source EvolvePhotons zeroes stale FUVRate and PeHeatingRate when background off");
+    }
+  }
+  GlobalRadiationSources = nullptr;
+
+  // C6: Non-individual-star 8-bin ionizing spectrum (fuv_heating == 0) must classify bins 4 & 7
+  // strictly by photon energy (HI/HeI ionizing), never dropping bin 7 or tagging bin 4 as IR!
+  ip.fuv_heating = 0;
+  StarParticleCreation = 0;
+  StarParticleFeedback = 0;
+  for (int gi = 0; gi < 4; ++gi) {
+    grid *g = h.root_entries[gi]->GridData;
+    if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+      g->DeletePhotonPackages();
+      const Coord src_pos[3] = {
+          g->GetCellLeftEdge(0, NumberOfGhostZones + 2),
+          g->GetCellLeftEdge(1, NumberOfGhostZones + 2),
+          g->GetCellLeftEdge(2, NumberOfGhostZones + 2),
+      };
+      const Real orient[3] = {Real(0), Real(0), Real(1)};
+      Real energies[8] = {Real(14.0), Real(16.0), Real(18.0), Real(20.0),
+                          Real(22.0), Real(25.0), Real(30.0), Real(40.0)};
+      Real sed[8] = {Real(0), Real(0), Real(0), Real(0), Real(0.5), Real(0), Real(0), Real(0.5)};
+      RadiativeTransferSourceRadius = Real(0.0);
+      RadiativeTransferHydrogenOnly = FALSE;
+      check(enzo::rt::EmitPhotonRaysFromSpectrum(g, src_pos, Isotropic, orient, 1.0, 8, energies,
+                                                 sed, Real(1.0e-4), -1, nullptr) == SUCCESS,
+            "EmitPhotonRaysFromSpectrum succeeds for non-individual-star 8-bin ionizing SED");
+      int n_hi = 0, n_hei = 0, n_ir_or_fuv = 0;
+      const PhotonPackageSoA &soa = g->ReturnPhotonPackages();
+      for (std::size_t r = 0; r < soa.size(); ++r) {
+        if (soa.Type[r] == 0) {
+          ++n_hi;
+        } else if (soa.Type[r] == 1) {
+          ++n_hei;
+        } else if (soa.Type[r] == 4 || soa.Type[r] == FUVPEHEATING) {
+          ++n_ir_or_fuv;
+        }
+      }
+      check(
+          n_hi > 0 && n_hei > 0 && n_ir_or_fuv == 0,
+          "8-bin ionizing SED bins 4 (22 eV) and 7 (40 eV) emit HI/HeI rays (0 IR/FUV mislabels)");
+      g->DeletePhotonPackages();
+    }
+  }
+
+  // I18: Comoving unit-chain helper check at z > 0 (MakePEUnitContext / EvaluateCellPEHeatingCode).
+  const double a_cosmo = 0.25;  // z = 3
+  const double dens_c = static_cast<double>(GlobalDensityUnits) / (a_cosmo * a_cosmo * a_cosmo);
+  const double len_c = static_cast<double>(GlobalLengthUnits) * a_cosmo;
+  const double time_c = static_cast<double>(GlobalTimeUnits);
+  const double vel_c = len_c / time_c;
+  const double temp_c = mh * vel_c * vel_c / kboltz;
+  const auto pctx =
+      enzo::pe::MakePEUnitContext(dens_c, len_c, temp_c, time_c, vel_c, 2.0e4, 0.0, 0.76,
+                                  Real(5.0 / 3.0), Real(0.6), /*multi_species=*/0,
+                                  /*pe_dust_model=*/1, /*dual_energy=*/true, /*is_mhd=*/false,
+                                  /*is_zeus=*/false);
+  const double dx_phys_cm = 0.01 * len_c;
+  const double g_test_cgs = 3.18e-3;
+  const Real rho_c = Real(1.0);
+  const Real ge_c = static_cast<Real>(100.0 / ((5.0 / 3.0 - 1.0) * 0.6 * temp_c));
+  const Real met_c = Real(0.014);
+  const Real pe_code = enzo::pe::EvaluateCellPEHeatingCode(
+      pctx, g_test_cgs, dx_phys_cm, rho_c, ge_c, ge_c, Real(0), Real(0), Real(0), Real(0), Real(0),
+      Real(0), Real(0), Real(0), Real(0), Real(0), Real(0), Real(0), Real(0), Real(0), Real(0),
+      met_c);
+  const double n_h_exp = 0.76 * dens_c / mh;
+  const double pe_cgs_exp =
+      enzo::pe::ComputePhotoelectricHeatingRateCgs(n_h_exp, 0.014, g_test_cgs, dx_phys_cm, 1, 0.0);
+  const double pe_cgs_got = static_cast<double>(pe_code) * pctx.pe_conv;
+  check(std::fabs(pe_cgs_got - pe_cgs_exp) / pe_cgs_exp < ((sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12),
+        "PEUnitContext round-trips comoving (a=0.25) FUV flux and PE heating identically to CGS");
+}
 #endif  // TRANSFER
 
 }  // namespace
@@ -922,6 +1116,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   TestNativeRateCoolPeHeating();
 #ifdef TRANSFER
   TestMorayRayTracedFUV();
+  TestRayFUVBackgroundZeroSourcesSpectrumAndComoving();
 #endif
 
   enzo::particles::RankStarTable::instance().clear();

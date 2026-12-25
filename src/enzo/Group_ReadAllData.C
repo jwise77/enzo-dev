@@ -48,6 +48,7 @@
 #include "RepartitionRootGrids.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
+#include "star/IndividualStarParams.h"
 void my_exit(int status);
 
 // HDF5 function prototypes
@@ -164,17 +165,8 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   }
 
   /* Set the number of particle attributes, if left unset. */
-
-  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
-    if (StarParticleCreation || StarParticleFeedback) {
-      NumberOfParticleAttributes = 3;
-      if (StarMakerTypeIaSNe)
-        NumberOfParticleAttributes++;
-      AddParticleAttributes = TRUE;
-    } else {
-      NumberOfParticleAttributes = 0;
-    }
-  }
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/true,
+                                                         &AddParticleAttributes);
 
   // name is something like /dsgpfs/harkness/NewL7/Dumps/DD0156/DD0156
   // open the hdf file on this processor /dsgpfs/harkness/NewL7/Dumps/DD0156/DD0156.cpu0000, etc.
@@ -358,9 +350,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       enzo::io::BeginGroupReadH5Cache();
       BeginDeferredGroupReads();
     }
-    ~ScopedH5CacheGuard() noexcept {
-      enzo::io::EndGroupReadH5Cache();
-    }
+    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
   } h5_cache_guard;
 #endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,

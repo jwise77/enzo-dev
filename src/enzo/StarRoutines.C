@@ -289,25 +289,7 @@ Star::Star(grid *_grid, int _id, int _level) {
   PopIIIFlag = (type == IndividualStarPopIII || type == -IndividualStarPopIII) ? 1U : 0U;
   IndivPropsValid = 0U;
   if (IsIndividualStarFamily()) {
-    if (NumberOfParticleAttributes > 3 && _grid->ParticleAttribute[3] != NULL &&
-        _grid->ParticleAttribute[3][_id] > static_cast<Real>(0)) {
-      BirthMass = _grid->ParticleAttribute[3][_id];
-    }
-    const auto *chem_hdr =
-        enzo::particles::RankStarChemicalTable::instance().find_header(Identifier);
-    if (chem_hdr != nullptr) {
-      if (chem_hdr->birth_mass_msun > static_cast<Real>(0)) {
-        BirthMass = chem_hdr->birth_mass_msun;
-      }
-      SNIaChannel = chem_hdr->snia_channel;
-      if (chem_hdr->pop3_flag != 0U) {
-        PopIIIFlag = 1U;
-      }
-    }
-    if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
-      WindMassEjected = BirthMass - Mass;
-    }
-    EnsureIndividualStarProperties();
+    RestoreIndividualStarMetadataFromParticle(_grid, _id);
   }
 }
 
@@ -544,26 +526,29 @@ void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
     this->ConvertMassToSolar();
   }
   if (IsIndividualStarFamily()) {
-    if (NumberOfParticleAttributes > 3 && _grid->ParticleAttribute[3] != NULL &&
-        _grid->ParticleAttribute[3][_id] > static_cast<Real>(0)) {
-      BirthMass = _grid->ParticleAttribute[3][_id];
-    }
-    const auto *chem_hdr =
-        enzo::particles::RankStarChemicalTable::instance().find_header(Identifier);
-    if (chem_hdr != nullptr) {
-      if (chem_hdr->birth_mass_msun > static_cast<Real>(0)) {
-        BirthMass = chem_hdr->birth_mass_msun;
-      }
-      SNIaChannel = chem_hdr->snia_channel;
-      if (chem_hdr->pop3_flag != 0U) {
-        PopIIIFlag = 1U;
-      }
-    }
-    if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
-      WindMassEjected = BirthMass - Mass;
-    }
-    EnsureIndividualStarProperties();
+    RestoreIndividualStarMetadataFromParticle(_grid, _id);
   }
+}
+
+void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id) {
+  if (NumberOfParticleAttributes > 3 && _grid->ParticleAttribute[3] != NULL &&
+      _grid->ParticleAttribute[3][_id] > static_cast<Real>(0)) {
+    BirthMass = _grid->ParticleAttribute[3][_id];
+  }
+  const auto *chem_hdr = enzo::particles::RankStarChemicalTable::instance().find_header(Identifier);
+  if (chem_hdr != nullptr) {
+    if (chem_hdr->birth_mass_msun > static_cast<Real>(0)) {
+      BirthMass = chem_hdr->birth_mass_msun;
+    }
+    SNIaChannel = chem_hdr->snia_channel;
+    if (chem_hdr->pop3_flag != 0U) {
+      PopIIIFlag = 1U;
+    }
+  }
+  if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
+    WindMassEjected = BirthMass - Mass;
+  }
+  EnsureIndividualStarProperties();
 }
 
 void Star::PrintInfo(void) {

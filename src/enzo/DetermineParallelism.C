@@ -42,7 +42,7 @@
 int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
   /* Determine grid corresponding to this process from the Hierarchy */
   HierarchyEntry *ThisGrid = TopGrid;
-  int i, foundgrid = 0;
+  int foundgrid = 0;
   for (; ThisGrid != NULL; ThisGrid = ThisGrid->NextGridThisLevel) {
     if (MyProcessorNumber == ThisGrid->GridData->ReturnProcessorNumber()) {
       foundgrid = 1;
@@ -73,6 +73,7 @@ int DetermineParallelism(HierarchyEntry *TopGrid, TopGridData &MetaData) {
 #else
 
   /* Set up temporary variables/arrays */
+  int i;
   FLOAT MyLeftEdge[3] = {ThisGrid->GridData->GetGridLeftEdge(0),
                          ThisGrid->GridData->GetGridLeftEdge(1),
                          ThisGrid->GridData->GetGridLeftEdge(2)};

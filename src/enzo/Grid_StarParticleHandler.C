@@ -54,6 +54,72 @@ std::uint64_t mt_random();
 
 namespace {
 
+void ComputeStarCandidateFilterCriteria(Real density_units, Real &out_overdensity_thresh,
+                                        bool &out_require_vel_div) noexcept {
+  if (PopIIIOverDensityThreshold < 0) {
+    out_overdensity_thresh = -PopIIIOverDensityThreshold * mh / density_units;
+    if (out_overdensity_thresh < 1) {
+      out_overdensity_thresh = huge_number;
+    }
+  } else {
+    out_overdensity_thresh = PopIIIOverDensityThreshold;
+  }
+  const bool has_indiv = (STARMAKE_METHOD(INDIVIDUAL_STAR) != 0);
+  const bool has_pop3_or_cl =
+      (STARMAKE_METHOD(POP3_STAR) != 0) || (STARMAKE_METHOD(STAR_CLUSTER) != 0);
+  if (has_indiv) {
+    const Real indiv_thresh =
+        (StarMakerOverDensityThreshold > 0)
+            ? static_cast<Real>(0.45 * static_cast<double>(StarMakerOverDensityThreshold) * mh /
+                                static_cast<double>(density_units))
+            : static_cast<Real>(0);
+    out_overdensity_thresh =
+        has_pop3_or_cl ? enzo::min(out_overdensity_thresh, indiv_thresh) : indiv_thresh;
+  }
+  const bool indiv_div = (enzo::star::GlobalIndividualStarParams().check_velocity_div != 0);
+  const bool pop3_div = (StarMakerVelDivCrit != 0);
+  out_require_vel_div =
+      (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div) : (has_indiv ? indiv_div : pop3_div);
+}
+
+void AppendOverlappingChildSubgridBoxes(HierarchyEntry *first_subgrid, const FLOAT parent_left[3],
+                                        const FLOAT parent_right[3], const FLOAT parent_dx[3],
+                                        const int parent_gs[3], const int parent_ge[3],
+                                        std::vector<enzo::star::SubgridBox> &out_boxes) {
+  for (HierarchyEntry *sub = first_subgrid; sub != NULL; sub = sub->NextGridThisLevel) {
+    grid *sg = sub->GridData;
+    if (sg == NULL) {
+      continue;
+    }
+    int srank = 0;
+    int sdims[MAX_DIMENSION] = {1, 1, 1};
+    FLOAT sleft[MAX_DIMENSION] = {0, 0, 0};
+    FLOAT sright[MAX_DIMENSION] = {0, 0, 0};
+    sg->ReturnGridInfo(&srank, sdims, sleft, sright);
+    bool overlap = true;
+    int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
+    for (int d = 0; d < 3; d++) {
+      if (sright[d] <= parent_left[d] || sleft[d] >= parent_right[d]) {
+        overlap = false;
+        break;
+      }
+      ss[d] = enzo::nint((sleft[d] - parent_left[d]) / parent_dx[d]) + parent_gs[d];
+      se[d] = enzo::nint((sright[d] - parent_left[d]) / parent_dx[d]) + parent_gs[d] - 1;
+      ss[d] = enzo::max(ss[d], parent_gs[d]);
+      se[d] = enzo::min(se[d], parent_ge[d]);
+      if (ss[d] > se[d]) {
+        overlap = false;
+        break;
+      }
+    }
+    if (overlap) {
+      out_boxes.push_back({static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
+                           static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
+                           static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
+    }
+  }
+}
+
 inline void pop3_color_maker_host(int nx, int ny, int nz, const Real *d, const Real *u,
                                   const Real *v, const Real *w, const Real *r, Real dx, FLOAT t,
                                   Real d1, [[maybe_unused]] Real x1, int nmax, FLOAT xstart,
@@ -788,62 +854,15 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
                    Time) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
-      Real OverDensityThreshold;
-      if (PopIIIOverDensityThreshold < 0) {
-        OverDensityThreshold = -PopIIIOverDensityThreshold * mh / DensityUnits;
-        if (OverDensityThreshold < 1)
-          OverDensityThreshold = huge_number;
-      } else {
-        OverDensityThreshold = PopIIIOverDensityThreshold;
-      }
-      const bool has_indiv = STARMAKE_METHOD(INDIVIDUAL_STAR);
-      const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
-      if (has_indiv) {
-        const Real indiv_thresh =
-            (StarMakerOverDensityThreshold > 0)
-                ? static_cast<Real>(0.45 * static_cast<double>(StarMakerOverDensityThreshold) * mh /
-                                    static_cast<double>(DensityUnits))
-                : static_cast<Real>(0);
-        OverDensityThreshold =
-            has_pop3_or_cl ? enzo::min(OverDensityThreshold, indiv_thresh) : indiv_thresh;
-      }
+      Real OverDensityThreshold = 0;
+      bool req_div = false;
+      ComputeStarCandidateFilterCriteria(DensityUnits, OverDensityThreshold, req_div);
 
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const FLOAT parent_dx[3] = {CellWidth[0][0], CellWidth[1][0], CellWidth[2][0]};
       std::vector<enzo::star::SubgridBox> sub_boxes;
-      for (HierarchyEntry *Subgrid = SubgridPointer; Subgrid;
-           Subgrid = Subgrid->NextGridThisLevel) {
-        grid *sg = Subgrid->GridData;
-        if (sg == NULL)
-          continue;
-        bool overlap = true;
-        int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-        for (int d = 0; d < 3; d++) {
-          if (sg->GridRightEdge[d] <= GridLeftEdge[d] || sg->GridLeftEdge[d] >= GridRightEdge[d]) {
-            overlap = false;
-            break;
-          }
-          ss[d] = enzo::nint((sg->GridLeftEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
-                  GridStartIndex[d];
-          se[d] = enzo::nint((sg->GridRightEdge[d] - GridLeftEdge[d]) / CellWidth[d][0]) +
-                  GridStartIndex[d] - 1;
-          ss[d] = enzo::max(ss[d], GridStartIndex[d]);
-          se[d] = enzo::min(se[d], GridEndIndex[d]);
-          if (ss[d] > se[d]) {
-            overlap = false;
-            break;
-          }
-        }
-        if (overlap) {
-          sub_boxes.push_back({static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
-                               static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
-                               static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
-        }
-      }
-
-      const bool indiv_div = (enzo::star::GlobalIndividualStarParams().check_velocity_div != 0);
-      const bool pop3_div = (StarMakerVelDivCrit != 0);
-      const bool req_div = (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div)
-                                                         : (has_indiv ? indiv_div : pop3_div);
+      AppendOverlappingChildSubgridBoxes(SubgridPointer, GridLeftEdge, GridRightEdge, parent_dx,
+                                         GridStartIndex, GridEndIndex, sub_boxes);
 
       enzo::star::StarCandidateFilterParams fprm;
       fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
@@ -1148,7 +1167,10 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
 
     /* Allocate space for new particles. */
     if (STARMAKE_METHOD(INDIVIDUAL_STAR) && NumberOfParticleAttributes < 4) {
-      NumberOfParticleAttributes = 4;
+      ENZO_VFAIL(
+          "Grid_StarParticleHandler: INDIVIDUAL_STAR requires NumberOfParticleAttributes >= 4 "
+          "(got {}). Ensure EnsureParticleAttributeCountForStarMethods() ran at startup.\n",
+          NumberOfParticleAttributes);
     }
 
     int MaximumNumberOfNewParticles = int(0.25 * Real(size)) + 5;
@@ -1563,7 +1585,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       const Real TimeStep = StarFormationOncePerRootGridTimeStep ? TopGridTimeStep : dtFixed;
       if (enzo::star::RunIndividualStarMakerOnGrid(
               *this, dmfield, temperature, TimeStep, MaximumNumberOfNewParticles,
-              NumberOfNewParticles, *tg, /*color_fields_are_fractions=*/true) == FAIL) {
+              NumberOfNewParticles, *tg, /*color_fields_are_fractions=*/true, level) == FAIL) {
         ENZO_FAIL("Error in enzo::star::RunIndividualStarMakerOnGrid.\n");
       }
       if (StarFormationOncePerRootGridTimeStep) {
@@ -2211,6 +2233,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   bool have_units = false;
   FLOAT units_time = FLOAT(0.0);
   Real OverDensityThreshold = PopIIIOverDensityThreshold;
+  bool require_div = false;
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL)
@@ -2235,23 +2258,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                    gtime) == FAIL) {
         ENZO_FAIL("Error in GetUnits.");
       }
-      if (PopIIIOverDensityThreshold < 0) {
-        OverDensityThreshold = -PopIIIOverDensityThreshold * mh / DensityUnits;
-        if (OverDensityThreshold < 1)
-          OverDensityThreshold = huge_number;
-      } else {
-        OverDensityThreshold = PopIIIOverDensityThreshold;
-      }
-      if (STARMAKE_METHOD(INDIVIDUAL_STAR)) {
-        const Real indiv_thresh =
-            (StarMakerOverDensityThreshold > 0)
-                ? static_cast<Real>(0.45 * static_cast<double>(StarMakerOverDensityThreshold) * mh /
-                                    static_cast<double>(DensityUnits))
-                : static_cast<Real>(0);
-        const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
-        OverDensityThreshold =
-            has_pop3_or_cl ? enzo::min(OverDensityThreshold, indiv_thresh) : indiv_thresh;
-      }
+      ComputeStarCandidateFilterCriteria(DensityUnits, OverDensityThreshold, require_div);
       units_time = gtime;
       have_units = true;
     }
@@ -2276,38 +2283,8 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
                          (right[2] - left[2]) / FLOAT(ge[2] - gs[2] + 1)};
 
     const std::int32_t sub_start = static_cast<std::int32_t>(all_subs.size());
-    for (HierarchyEntry *Subgrid = Grids[g1]->NextGridNextLevel; Subgrid != NULL;
-         Subgrid = Subgrid->NextGridThisLevel) {
-      grid *sg = Subgrid->GridData;
-      if (sg == NULL)
-        continue;
-      int srank = 0;
-      int sdims[MAX_DIMENSION] = {1, 1, 1};
-      FLOAT sleft[MAX_DIMENSION] = {0, 0, 0};
-      FLOAT sright[MAX_DIMENSION] = {0, 0, 0};
-      sg->ReturnGridInfo(&srank, sdims, sleft, sright);
-      bool overlap = true;
-      int ss[3] = {0, 0, 0}, se[3] = {-1, -1, -1};
-      for (int d = 0; d < 3; d++) {
-        if (sright[d] <= left[d] || sleft[d] >= right[d]) {
-          overlap = false;
-          break;
-        }
-        ss[d] = enzo::nint((sleft[d] - left[d]) / dx[d]) + gs[d];
-        se[d] = enzo::nint((sright[d] - left[d]) / dx[d]) + gs[d] - 1;
-        ss[d] = enzo::max(ss[d], gs[d]);
-        se[d] = enzo::min(se[d], ge[d]);
-        if (ss[d] > se[d]) {
-          overlap = false;
-          break;
-        }
-      }
-      if (overlap) {
-        all_subs.push_back({static_cast<std::int32_t>(ss[0]), static_cast<std::int32_t>(se[0]),
-                            static_cast<std::int32_t>(ss[1]), static_cast<std::int32_t>(se[1]),
-                            static_cast<std::int32_t>(ss[2]), static_cast<std::int32_t>(se[2])});
-      }
-    }
+    AppendOverlappingChildSubgridBoxes(Grids[g1]->NextGridNextLevel, left, right, dx, gs, ge,
+                                       all_subs);
     const std::int32_t sub_count = static_cast<std::int32_t>(all_subs.size()) - sub_start;
 
     enzo::star::StarCandidateBatchGrid bg{};
@@ -2328,13 +2305,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     bg.f_vx = static_cast<std::int16_t>(Vel1Num);
     bg.f_vy = static_cast<std::int16_t>(Vel2Num);
     bg.f_vz = static_cast<std::int16_t>(Vel3Num);
-    const bool has_indiv = STARMAKE_METHOD(INDIVIDUAL_STAR);
-    const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
-    const bool indiv_div = (enzo::star::GlobalIndividualStarParams().check_velocity_div != 0);
-    const bool pop3_div = (StarMakerVelDivCrit != 0);
-    const bool req_div = (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div)
-                                                       : (has_indiv ? indiv_div : pop3_div);
-    bg.check_div = req_div ? 1 : 0;
+    bg.check_div = require_div ? 1 : 0;
     bg.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
     bg.rho_thresh = OverDensityThreshold;
 

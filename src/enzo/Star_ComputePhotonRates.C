@@ -157,10 +157,10 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
     case IndividualStar: {
       this->EnsureIndividualStarProperties();
       auto &ostar = enzo::star::Ostar2002Table::instance();
-      if (!ostar.is_loaded()) {
-        if (ostar.ensure_loaded(indiv_params.table_directory) == FAIL) {
-          ENZO_FAIL("Failed to load OSTAR2002 radiation rate tables.\n");
-        }
+      if (indiv_params.blackbody_only == 0 && !ostar.is_loaded()) {
+        ENZO_FAIL(
+            "Ostar2002Table not loaded; EnsureIndividualStarTablesInitialized(true) must run "
+            "collectively in StarParticleInitialize.\n");
       }
       const double teff_k = this->GetTeffKValue();
       const double rad_cm = this->GetRadiusCmValue();
@@ -315,7 +315,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
           nbins = 8;
         }
         E[7] = static_cast<Real>(FUV_photon_energy_eV);
-        Q[7] = 3.40 * q_ion_tot;
+        Q[7] = PopII_FUV_to_ionizing_photon_ratio * q_ion_tot;
       }
       break;
 
@@ -422,7 +422,8 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
           const double l_uv_ot = 4.0 * pi * static_cast<double>(StarEnergyToStellarUV) * mform_ot *
                                  static_cast<double>(clight) * static_cast<double>(clight) /
                                  std::max(static_cast<double>(eval_dt), 1.0e-30);
-          q_uv_base = (SolarMass / static_cast<double>(TimeUnits)) * l_uv_ot * eV_erg / 21.0;
+          q_uv_base = (SolarMass / static_cast<double>(TimeUnits)) * l_uv_ot * eV_erg /
+                      static_cast<double>(E[0]);
         }
         for (int b = 4; b < 8; ++b) {
           E[b] = Real(0.0);
@@ -430,7 +431,7 @@ int Star::ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double 
         }
         nbins = 8;
         E[7] = static_cast<Real>(FUV_photon_energy_eV);
-        Q[7] = 3.40 * q_uv_base;
+        Q[7] = PopII_FUV_to_ionizing_photon_ratio * q_uv_base;
       }
       break;
 

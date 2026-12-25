@@ -9,6 +9,7 @@
 #include <mpi.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -44,9 +45,11 @@
 #include "EnzoChemicalRegistry.h"
 #include "EnzoProblemInitHelpers.h"
 #include "EnzoTestHelpers.h"
+#include "Star.h"
 #include "rk/RkProlongHP.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
+void AddLevel(LevelHierarchyEntry *Array[], HierarchyEntry *Grid, int level);
 void my_exit(int status) {
   std::exit(status);
 }
@@ -310,7 +313,8 @@ void TestRKMultiElementMassConservationAndHPPositivity() {
   CheckEqInt(g.SetNumberOfColours(), SUCCESS, "SetNumberOfColours succeeds");
   CheckEqInt(NSpecies, 5,
              "NSpecies strictly equals 5 primordial H/He ions (not polluted by metals)");
-  // NColor = 1 (Metallicity) + 12 (elements Z>=3) + 1 (AGB) + 2 (PopIII+PISN) + 5 (4 SNIa + SNII) + 1 (RProcess) = 22
+  // NColor = 1 (Metallicity) + 12 (elements Z>=3) + 1 (AGB) + 2 (PopIII+PISN)
+  //        + 5 (4 SNIa + SNII) + 1 (RProcess) = 22
   CheckEqInt(NColor, 22, "NColor holds all 22 metal, element, and channel tracer fields");
 
   // Initialize oblique advecting + compressive density/abundance wave so sum(Z_tracers) ~ 0.35
@@ -408,11 +412,12 @@ void TestRKMultiElementMassConservationAndHPPositivity() {
     CheckEqInt(g.RungeKutta2_2ndStep(&dummy_flux, 0, 0, nullptr), SUCCESS, "RK2 2nd step");
   }
 
-  CheckRelNear(sum_active(f_d), mass0[static_cast<std::size_t>(f_d)], 1.0e-12,
+  const double rk_cons_tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+  CheckRelNear(sum_active(f_d), mass0[static_cast<std::size_t>(f_d)], rk_cons_tol,
                "Total baryon density conserved");
   for (int f = 0; f < nbf; ++f) {
     if (enzo::chem::is_element_density(ft[f]) || enzo::chem::is_channel_tracer_density(ft[f])) {
-      CheckRelNear(sum_active(f), mass0[static_cast<std::size_t>(f)], 1.0e-12,
+      CheckRelNear(sum_active(f), mass0[static_cast<std::size_t>(f)], rk_cons_tol,
                    enzo::chem::BaryonFieldLabel(ft[f]));
     }
   }
@@ -437,6 +442,231 @@ void TestRKMultiElementMassConservationAndHPPositivity() {
   }
 }
 
+void TestParamRoundTripNegativeSentinelsAndResetMetallicity() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  MultiMetals = 2;
+
+  auto &cfg = enzo::chem::GlobalConfig();
+  cfg.clear();
+  cfg.scaled_solar_init = 1;
+
+  char l1[] = "IndividualStarFollowStellarYields = 1\n";
+  char l2[] = "StellarYieldsElements = C O Fe\n";
+  char l3[] = "GalaxySimulationInitialDiskElementFractions = -1 0.004 -1\n";
+  char l4[] = "ResetStellarAbundances = 1\n";
+  char l5[] = "StellarYieldsResetElements = Z O\n";
+  CheckEqInt(enzo::chem::ReadChemicalRegistryParam(l1, cfg), 1, "Read FollowStellarYields");
+  CheckEqInt(enzo::chem::ReadChemicalRegistryParam(l2, cfg), 1, "Read StellarYieldsElements");
+  CheckTrue(enzo::chem::ParseFractionListParam(l3, "GalaxySimulationInitialDiskElementFractions",
+                                               cfg.galaxy_disk_fractions),
+            "ParseFractionListParam parses list with -1 sentinels");
+  CheckEqInt(enzo::chem::ReadChemicalRegistryParam(l4, cfg), 1, "Read ResetStellarAbundances");
+  CheckEqInt(enzo::chem::ReadChemicalRegistryParam(l5, cfg), 1,
+             "Read StellarYieldsResetElements with Z (total Metallicity)");
+  enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals, cfg);
+
+  // C12: negative -1 sentinels must be preserved in-place so slot 1 ('O') gets 0.004!
+  CheckEqInt(static_cast<int>(cfg.atomic_numbers.size()), 3, "3 elements registered (C, O, Fe)");
+  CheckEqInt(static_cast<int>(cfg.galaxy_disk_fractions.size()), 3,
+             "All 3 fraction tokens preserved including negative -1 sentinels");
+  CheckTrue(cfg.galaxy_disk_fractions[0] < 0.0, "Slot 0 (C) keeps -1 sentinel");
+  CheckNear(cfg.galaxy_disk_fractions[1], 0.004, 1.0e-7,
+            "Slot 1 (O) keeps explicit 0.004 mass fraction without shifting to slot 0");
+  CheckTrue(cfg.galaxy_disk_fractions[2] < 0.0, "Slot 2 (Fe) keeps -1 sentinel");
+
+  // I3: reset list contains Z=0 (Metallicity) and Z=8 (O), and round-trips via Write/Read.
+  CheckEqInt(static_cast<int>(cfg.reset_atomic_numbers.size()), 2, "Reset list has Z=0 and Z=8");
+  CheckEqInt(cfg.reset_atomic_numbers[0], 0, "Z token parsed as atomic number 0 (Metallicity)");
+  CheckEqInt(cfg.reset_atomic_numbers[1], 8, "O token parsed as atomic number 8");
+
+  FILE *tmpf = std::tmpfile();
+  CheckTrue(tmpf != nullptr, "Opened temporary file for parameter round-trip");
+  enzo::chem::WriteChemicalRegistryParams(tmpf, cfg);
+  std::rewind(tmpf);
+  enzo::chem::ChemicalRegistryConfig cfg_rt;
+  cfg_rt.clear();
+  char buf[512];
+  while (std::fgets(buf, sizeof(buf), tmpf) != nullptr) {
+    enzo::chem::ReadChemicalRegistryParam(buf, cfg_rt);
+  }
+  std::fclose(tmpf);
+  enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals, cfg_rt);
+  CheckEqInt(cfg_rt.reset_abundances, 1, "ResetStellarAbundances round-tripped");
+  CheckEqInt(static_cast<int>(cfg_rt.reset_atomic_numbers.size()), 2,
+             "StellarYieldsResetAtomicNumbers round-tripped");
+  CheckEqInt(cfg_rt.reset_atomic_numbers[0], 0, "Round-tripped reset Z=0");
+  CheckEqInt(cfg_rt.reset_atomic_numbers[1], 8, "Round-tripped reset Z=8");
+
+  // Test InitializeGridChemicalTracerFields sentinel alignment, mismatch rejection, and reset Z=0.
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(3, true, false);
+  schema.add_metals(true);
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, cfg);
+
+  grid g;
+  int dims[3] = {10, 10, 10};
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.PrepareGrid(3, dims, left, right, 0);
+  g.SetProcessorNumber(MyProcessorNumber);
+  g.ApplyFieldSchema(schema);
+  g.AllocateGrids();
+
+  const int f_d = g.FindBaryonFieldIndex(Density);
+  const int f_met = g.FindBaryonFieldIndex(Metallicity);
+  const int f_c = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(6));
+  const int f_o = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(8));
+  const int f_fe = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(26));
+  for (int i = 0; i < 1000; ++i) {
+    g.AccessBaryonField(f_d)[i] = Real(2.0);
+    g.AccessBaryonField(f_met)[i] = Real(0.04);  // Z_local = 0.02
+    g.AccessBaryonField(f_c)[i] = Real(0.10);
+    g.AccessBaryonField(f_o)[i] = Real(0.10);
+    g.AccessBaryonField(f_fe)[i] = Real(0.10);
+  }
+
+  enzo::chem::InitializeGridChemicalTracerFields(g, &cfg.galaxy_disk_fractions, cfg);
+  const double c_exp = 2.0 * enzo::chem::ScaledSolarMassFraction(0.02, 6, 0);
+  const double o_exp = 2.0 * 0.004;
+  const double fe_exp = 2.0 * enzo::chem::ScaledSolarMassFraction(0.02, 26, 0);
+  CheckRelNear(static_cast<double>(g.AccessBaryonField(f_c)[0]), c_exp, 1.0e-5,
+               "Slot 0 (C) initialized to scaled solar via -1 sentinel");
+  CheckRelNear(static_cast<double>(g.AccessBaryonField(f_o)[0]), o_exp, 1.0e-6,
+               "Slot 1 (O) initialized to explicit 0.004 fraction");
+  CheckRelNear(static_cast<double>(g.AccessBaryonField(f_fe)[0]), fe_exp, 1.0e-5,
+               "Slot 2 (Fe) initialized to scaled solar via -1 sentinel");
+
+  // Verify mismatched explicit fraction list length throws EnzoFatalException (C12).
+  const std::vector<double> bad_fracs = {0.001, 0.002};
+  bool threw_mismatch = false;
+  try {
+    enzo::chem::InitializeGridChemicalTracerFields(g, &bad_fracs, cfg);
+  } catch (const EnzoFatalException &) {
+    threw_mismatch = true;
+  }
+  CheckTrue(threw_mismatch, "Mismatched fraction list length raises EnzoFatalException");
+
+  // Verify ResetAbundancesOnHierarchy resets total Metallicity (Z=0) and O (Z=8) to floor while
+  // keeping unlisted C (Z=6) untouched!
+  g.AccessBaryonField(f_met)[0] = Real(0.50);
+  g.AccessBaryonField(f_c)[0] = Real(0.123);
+  g.AccessBaryonField(f_o)[0] = Real(0.456);
+  HierarchyEntry top_he{};
+  top_he.GridData = &g;
+  LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+  AddLevel(levels, &top_he, 0);
+  CheckEqInt(enzo::chem::ResetAbundancesOnHierarchy(levels, cfg), SUCCESS,
+             "ResetAbundancesOnHierarchy succeeds");
+  CheckTrue(g.AccessBaryonField(f_met)[0] < Real(1.0e-8),
+            "ResetAbundancesOnHierarchy reset total Metallicity (Z=0) to floor");
+  CheckRelNear(static_cast<double>(g.AccessBaryonField(f_c)[0]), 0.123, 1.0e-6,
+               "Unlisted element C preserved during selective abundance reset");
+  CheckTrue(g.AccessBaryonField(f_o)[0] < Real(1.0e-8),
+            "Listed element O reset to floor during selective abundance reset");
+  delete levels[0];
+
+  // I18: Verify grid::CollectAdvectedColourFields covers all passive element/metal fields.
+  int cslots[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int ncol = 0;
+  MultiSpecies = 0;
+  CheckEqInt(g.CollectAdvectedColourFields(cslots, MAX_NUMBER_OF_BARYON_FIELDS, ncol), SUCCESS,
+             "grid::CollectAdvectedColourFields succeeds");
+  CheckEqInt(ncol, 4, "grid::CollectAdvectedColourFields collects Metallicity + C + O + Fe");
+}
+
+void TestRK2FOFCLapidusDiffusionUniformColourInvariance() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  MyProcessorNumber = 0;
+  NumberOfProcessors = 1;
+  ComovingCoordinates = 0;
+  HydroMethod = HD_RK;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 0;
+  MultiMetals = 2;
+  HPParams.use_fofc = 1;
+  ReconstructionMethod = PPM;
+  RiemannSolver = HLLC;
+  Gamma = Real(5.0 / 3.0);
+
+  auto &cfg = enzo::chem::GlobalConfig();
+  cfg.clear();
+  cfg.follow_stellar_yields = 1;
+  cfg.atomic_numbers = {6, 8, 26};
+
+  enzo::init::FieldSchema schema;
+  schema.add_hydro(2, true, true);
+  schema.add_metals(true);
+  enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, cfg);
+
+  grid g;
+  int dims[3] = {22, 22, 1};
+  FLOAT left[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+  FLOAT right[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+  g.PrepareGrid(2, dims, left, right, 0);
+  g.SetProcessorNumber(0);
+  g.SetHydroParameters(Real(0.4), 0, /*PPMDiffusionParameter=*/1, 0);
+  g.ApplyFieldSchema(schema);
+  g.AllocateGrids();
+
+  NSpecies = INT_UNDEFINED;
+  NColor = INT_UNDEFINED;
+  CheckEqInt(g.SetNumberOfColours(), SUCCESS, "SetNumberOfColours for FOFC+Lapidus test");
+
+  const int f_d = g.FindBaryonFieldIndex(Density);
+  const int f_te = g.FindBaryonFieldIndex(TotalEnergy);
+  const int f_ge = g.FindBaryonFieldIndex(InternalEnergy);
+  const int f_vx = g.FindBaryonFieldIndex(Velocity1);
+  const int f_vy = g.FindBaryonFieldIndex(Velocity2);
+  const int f_vz = g.FindBaryonFieldIndex(Velocity3);
+  const int f_met = g.FindBaryonFieldIndex(Metallicity);
+  const int f_c = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(6));
+  const int f_o = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(8));
+  const int f_fe = g.FindBaryonFieldIndex(enzo::chem::primary_element_field(26));
+
+  // Strong compressive shock jump trigger for both FOFC fallback and Lapidus diffusion,
+  // with strictly uniform passive mass fractions Z_met=0.02, Z_C=0.003, Z_O=0.008, Z_Fe=0.0015.
+  for (int j = 0; j < dims[1]; ++j) {
+    for (int i = 0; i < dims[0]; ++i) {
+      const int idx = j * dims[0] + i;
+      const bool left_state = (i < 11);
+      const Real rho = left_state ? Real(10.0) : Real(0.1);
+      const Real vx = left_state ? Real(4.0) : Real(-4.0);
+      const Real ge = left_state ? Real(20.0) : Real(0.05);
+      g.AccessBaryonField(f_d)[idx] = rho;
+      g.AccessBaryonField(f_vx)[idx] = vx;
+      g.AccessBaryonField(f_vy)[idx] = Real(0.0);
+      g.AccessBaryonField(f_vz)[idx] = Real(0.0);
+      g.AccessBaryonField(f_ge)[idx] = ge;
+      g.AccessBaryonField(f_te)[idx] = ge + Real(0.5) * vx * vx;
+      g.AccessBaryonField(f_met)[idx] = Real(0.02) * rho;
+      g.AccessBaryonField(f_c)[idx] = Real(0.003) * rho;
+      g.AccessBaryonField(f_o)[idx] = Real(0.008) * rho;
+      g.AccessBaryonField(f_fe)[idx] = Real(0.0015) * rho;
+    }
+  }
+  FillPeriodic2DGhosts(g);
+  g.SetTimeStep(Real(0.001));
+  fluxes *dummy_flux = nullptr;
+  g.CopyBaryonFieldToOldBaryonField();
+  CheckEqInt(g.RungeKutta2_1stStep(&dummy_flux, 0, 0, nullptr), SUCCESS, "FOFC RK2 1st step");
+  FillPeriodic2DGhosts(g);
+  CheckEqInt(g.RungeKutta2_2ndStep(&dummy_flux, 0, 0, nullptr), SUCCESS, "FOFC RK2 2nd step");
+
+  const double tol = (sizeof(Real) == 4) ? 1.0e-5 : 1.0e-12;
+  for (int j = g.GetGridStartIndex(1); j <= g.GetGridEndIndex(1); ++j) {
+    for (int i = g.GetGridStartIndex(0); i <= g.GetGridEndIndex(0); ++i) {
+      const int idx = j * dims[0] + i;
+      const double rho = static_cast<double>(g.AccessBaryonField(f_d)[idx]);
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_met)[idx]) / rho, 0.02, tol,
+                   "FOFC + Lapidus preserves uniform Metallicity mass fraction");
+      CheckRelNear(static_cast<double>(g.AccessBaryonField(f_o)[idx]) / rho, 0.008, tol,
+                   "FOFC + Lapidus preserves uniform Oxygen mass fraction");
+    }
+  }
+}
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -449,6 +679,8 @@ int main() {
   TestPeriodicTableAndPredicates();
   TestFlexibleElementParsingAndStartupCapacityError();
   TestRKMultiElementMassConservationAndHPPositivity();
+  TestParamRoundTripNegativeSentinelsAndResetMetallicity();
+  TestRK2FOFCLapidusDiffusionUniformColourInvariance();
 
 #ifdef USE_MPI
   MPI_Finalize();

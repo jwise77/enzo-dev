@@ -94,17 +94,79 @@ struct ChemicalRegistryConfig {
     return n;
   }
 
-  bool has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept {
-    if (multi_metals_flag == 2) {
-      return true;
-    }
-    if (!atomic_numbers.empty() && (follow_stellar_yields != 0 || multi_metals_flag >= 2)) {
-      return true;
-    }
-    return (track_agb_metal_density != 0) || (pop3_formation != 0 && follow_stellar_yields != 0) ||
-           (track_wind_density != 0) || (track_sn_metal_density != 0) || (rprocess_model != 0);
-  }
+  bool has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept;
 };
+
+// Canonical single-source enumerator for primary chemical elements, optional Pop III separate
+// elements, and nucleosynthetic source-channel metal tracers across baryon schemas, feedback
+// yield channels, and RankStarChemicalTable particle tags. Deduplicates emitted field_types.
+template <typename Fn>
+inline void ForEachChemicalTracerField(const ChemicalRegistryConfig &cfg, int multi_metals_flag,
+                                       bool for_particles, Fn &&fn) {
+  field_type seen[MAX_NUMBER_OF_BARYON_FIELDS + 16] = {};
+  int n_seen = 0;
+  auto emit_unique = [&](field_type ft) {
+    if (ft == FieldUndefined) {
+      return;
+    }
+    for (int i = 0; i < n_seen; ++i) {
+      if (seen[i] == ft) {
+        return;
+      }
+    }
+    if (n_seen < static_cast<int>(sizeof(seen) / sizeof(seen[0]))) {
+      seen[n_seen++] = ft;
+    }
+    fn(ft);
+  };
+
+  const bool elements_active =
+      for_particles || (cfg.follow_stellar_yields != 0) || (multi_metals_flag >= 2);
+  if (elements_active) {
+    const int min_z = for_particles ? 1 : 3;
+    for (int z : cfg.atomic_numbers) {
+      if (z >= min_z && z <= kMaxAtomicNumber) {
+        emit_unique(primary_element_field(z));
+      }
+    }
+  }
+  if (for_particles && cfg.pop3_formation != 0) {
+    emit_unique(primary_element_field(1));
+    emit_unique(primary_element_field(6));
+    emit_unique(primary_element_field(26));
+  }
+  if (elements_active && cfg.pop3_formation != 0 && cfg.pop3_separate_yields != 0) {
+    for (int z : cfg.atomic_numbers) {
+      if (z >= 3 && z <= kMaxAtomicNumber) {
+        emit_unique(pop3_element_field(z));
+      }
+    }
+  }
+
+  if (cfg.track_agb_metal_density != 0) {
+    emit_unique(MetalAGBDensity);
+  }
+  if (cfg.pop3_formation != 0) {
+    emit_unique(MetalPopIIIDensity);
+    emit_unique(MetalPISNeDensity);
+  }
+  if (cfg.track_wind_density != 0) {
+    emit_unique(MetalWindIntermediateDensity);
+    emit_unique(MetalWindMassiveDensity);
+  }
+  if (cfg.track_sn_metal_density != 0) {
+    emit_unique(MetalSNIaDensity);
+    if (cfg.snia_model == 2) {
+      emit_unique(MetalSNIaSChDensity);
+      emit_unique(MetalSNIaSDSDensity);
+      emit_unique(MetalSNIaHeRSDensity);
+    }
+    emit_unique(MetalSNIIDensity);
+  }
+  if (cfg.rprocess_model != 0) {
+    emit_unique(MetalRProcessDensity);
+  }
+}
 
 // Global singleton configuration (reset in SetDefaultGlobalValues).
 ChemicalRegistryConfig &GlobalConfig() noexcept;
@@ -135,13 +197,16 @@ double ScaledSolarMassFraction(double metallicity_mass_frac, int atomic_number, 
 // Fixes donor PR #233 typo where Ti (Z=22) was assigned to V (Z=23).
 double LimongiAlphaEnhancementDex(int atomic_number) noexcept;
 
-// Thielemann et al. (1986) W7 Type Ia supernova yield in solar masses (atomic_number <= 0 -> M_tot).
+// Thielemann et al. (1986) W7 Type Ia supernova yield in solar masses
+// (atomic_number <= 0 returns total ejecta mass M_tot).
 double SNIaW7YieldMsun(int atomic_number) noexcept;
 
 // Flexible parser accepting space- or comma-separated atomic numbers OR element symbols.
-// Ignores non-positive legacy sentinels (-1, 0) for atomic-number lists, deduplicates while
-// preserving order, and throws ENZO_VFAIL on invalid symbols or atomic numbers > 92.
-bool ParseElementListParam(const char *line, const char *key, std::vector<int> &out_atomic_numbers);
+// Ignores negative legacy sentinels (-1) for atomic-number lists (and 0 unless allow_zero is
+// true, where 0 / "Z" / "Metal" / "Metallicity" denotes total Metallicity reset), deduplicates
+// while preserving order, and throws ENZO_VFAIL on invalid symbols or atomic numbers > 92.
+bool ParseElementListParam(const char *line, const char *key, std::vector<int> &out_atomic_numbers,
+                           bool allow_zero = false);
 
 // Parses a list of floating-point fractions of arbitrary length on a parameter line.
 bool ParseFractionListParam(const char *line, const char *key, std::vector<double> &out_fractions);

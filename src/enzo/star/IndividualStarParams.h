@@ -146,6 +146,12 @@ void FinalizeIndividualStarParams(IndividualStarParams &p = GlobalIndividualStar
 void WriteIndividualStarParams(std::FILE *fptr,
                                const IndividualStarParams &p = GlobalIndividualStarParams());
 
+// Single-source startup/restart particle-attribute sizing & compatibility check across all star
+// creation/feedback methods (replaces duplicated bumps in ReadParameterFile, InitializeNew,
+// ReadAllData, Group_ReadAllData, and per-grid mutations in Grid_StarParticleHandler).
+void EnsureParticleAttributeCountForStarMethods(bool set_default_when_unset,
+                                                int *out_added_attributes_flag = nullptr);
+
 }  // namespace enzo::star
 
 #endif  // ENZO_STAR_INDIVIDUAL_STAR_PARAMS_H_

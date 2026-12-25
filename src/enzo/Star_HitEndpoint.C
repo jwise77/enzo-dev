@@ -139,12 +139,20 @@ int Star::HitEndpoint(FLOAT Time) {
         }
       } else if (mproj >= static_cast<double>(params.wd_min_mass) &&
                  mproj <= static_cast<double>(params.wd_max_mass)) {
-        if (do_fb && params.stellar_winds != 0 &&
-            this->FeedbackFlag != INDIVIDUAL_STAR_STELLAR_WIND) {
+        if (do_fb && this->FeedbackFlag != INDIVIDUAL_STAR_SN_COMPLETE) {
           this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
           result = NO_DEATH;
         } else {
-          this->Mass = static_cast<Real>(enzo::star::ComputeCummings2019WDMassMsun(mproj));
+          const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
+          if (!do_fb) {
+            this->Mass = static_cast<Real>(enzo::star::ComputeCummings2019WDMassMsun(mproj));
+          } else if (follow_yields) {
+            // Keep post-yield remaining star mass as M_WD (avoids dual competing IFMRs).
+            this->Mass = std::max(this->Mass, static_cast<Real>(1.0e-6));
+          } else {
+            const double m_wd_cum = enzo::star::ComputeCummings2019WDMassMsun(mproj);
+            this->Mass = static_cast<Real>(std::min(static_cast<double>(this->Mass), m_wd_cum));
+          }
           this->type = IndividualStarWD;
           this->FeedbackFlag = NO_FEEDBACK;
 
@@ -169,7 +177,7 @@ int Star::HitEndpoint(FLOAT Time) {
             result = NO_DEATH;
           } else {
             // Non-SNIa WDs (~95.7%) keep LifeTime = tau_MS (< Time - BirthTime) and demote
-            // immediately out of RankStarTable so they remain strictly passive even across restarts.
+            // immediately out of RankStarTable so they remain strictly passive across restarts.
             this->SNIaChannel = -1;
             chem_tbl.update_lifecycle_state(this->Identifier, PARTICLE_TYPE_INDIVIDUAL_STAR_WD, -1,
                                             this->PopIIIFlag);

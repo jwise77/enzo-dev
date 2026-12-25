@@ -23,6 +23,7 @@
 #include "EnzoChemicalRegistry.h"
 #include "Star.h"
 #include "particles/RankParticleRebin.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
@@ -65,6 +66,7 @@ int StarParticleInitialize(HierarchyEntry *Grids[], TopGridData *MetaData, int N
         ENZO_FAIL("Error loading IndividualStarYields.h5.");
       }
     }
+    enzo::particles::RankStarChemicalTable::instance().ensure_schema(enzo::chem::GlobalConfig());
   }
 
   auto &table = enzo::particles::RankStarTable::instance();

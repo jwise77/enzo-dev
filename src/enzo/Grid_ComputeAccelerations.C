@@ -296,7 +296,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   h_rp_toffs.clear();
   h_rp_toffs.push_back(0);
   bool any_particles = false;
+#ifdef TRANSFER
   int cached_rp0 = -1, cached_rp1 = -1, cached_rp2 = -1;
+#endif
 
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_pot_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
@@ -540,11 +542,10 @@ void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2,
                   : ((axis == 1) ? static_cast<std::size_t>(n0)
                                  : static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1));
   const int n_other0 = (axis == 0) ? n1 : n0;
-  const std::size_t stride_o0 =
-      (axis == 0) ? static_cast<std::size_t>(n0) : std::size_t(1);
-  const std::size_t stride_o1 =
-      (axis == 2) ? static_cast<std::size_t>(n0)
-                  : static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1);
+  const std::size_t stride_o0 = (axis == 0) ? static_cast<std::size_t>(n0) : std::size_t(1);
+  const std::size_t stride_o1 = (axis == 2)
+                                    ? static_cast<std::size_t>(n0)
+                                    : static_cast<std::size_t>(n0) * static_cast<std::size_t>(n1);
   auto log2_pow2 = [](int v) noexcept -> int {
     int s = 0;
     while ((1 << s) < v) {
@@ -565,9 +566,9 @@ void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2,
     const int log2_n = log2_pow2(axis_n);
     const std::size_t n_lines = n_tot / static_cast<std::size_t>(axis_n);
     Real *data = d_in;
-#pragma omp target teams distribute num_teams(n_lines) thread_limit(half_n) device(dev) \
-    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, log2_n, sh_o0, mask_o0,   \
-                                     stride_axis, stride_o0, stride_o1, sign_val, pi_val)
+#pragma omp target teams distribute num_teams(n_lines) thread_limit(half_n) device(dev)            \
+    is_device_ptr(data) firstprivate(n_lines, axis_n, half_n, log2_n, sh_o0, mask_o0, stride_axis, \
+                                         stride_o0, stride_o1, sign_val, pi_val)
     for (std::size_t line_id = 0; line_id < n_lines; ++line_id) {
       Real s_re[512];
       Real s_im[512];
@@ -627,10 +628,9 @@ void stockham_fft_axis_device(Real *&d_in, Real *&d_out, int n0, int n1, int n2,
     const Real ang_step = sign_val * pi_val / static_cast<Real>(m);
     const Real *src = d_in;
     Real *dst = d_out;
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(src, dst)                                                    \
-    firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, ang_step, stride_axis, \
-                     stride_o0, stride_o1)
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev)            \
+    is_device_ptr(src, dst) firstprivate(n_bf, sh_bf, mask_bf, sh_o0, mask_o0, half_n, m, \
+                                             ang_step, stride_axis, stride_o0, stride_o1)
     for (std::size_t idx = 0; idx < n_bf; ++idx) {
       const std::size_t line_id = idx >> sh_bf;
       const int b = static_cast<int>(idx & mask_bf);
@@ -677,9 +677,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
                                          [[maybe_unused]] Real coef) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
   if (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled() ||
-      MetaData == nullptr || Grids == nullptr || NumberOfGrids <= 0 ||
-      MetaData->TopGridRank != 3 || MetaData->GravityBoundary != TopGridPeriodic ||
-      NumberOfProcessors != 1) {
+      MetaData == nullptr || Grids == nullptr || NumberOfGrids <= 0 || MetaData->TopGridRank != 3 ||
+      MetaData->GravityBoundary != TopGridPeriodic || NumberOfProcessors != 1) {
     return false;
   }
 
@@ -786,8 +785,8 @@ bool EnzoComputePotentialLevelZeroGpuFFT([[maybe_unused]] TopGridData *MetaData,
         if (c < nact) {
           int i = 0, j = 0, k = 0;
           enzo::geo::unflatten_3d_plane(c, g.act0, g.act0 * g.act1, i, j, k);
-          const std::size_t sidx = enzo::geo::grid_offset_3d(
-              i + g.gstart0, j + g.gstart1, k + g.gstart2, g.gdim0, g.gdim1);
+          const std::size_t sidx = enzo::geo::grid_offset_3d(i + g.gstart0, j + g.gstart1,
+                                                             k + g.gstart2, g.gdim0, g.gdim1);
           const std::size_t didx =
               enzo::geo::grid_offset_3d(i + g.dstart0, j + g.dstart1, k + g.dstart2, n0, n1);
           d_buf_a[2u * didx] = g.d_gmf[sidx];

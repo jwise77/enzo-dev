@@ -326,10 +326,9 @@ int grid::GrackleWrapper() {
   // heating rate pointers
   //
   if (want_pe_vheat) {
-    const Real pe_conv = (ctx.units.TimeUnits > Real(0.0))
-                             ? (ctx.units.DensityUnits * ctx.units.VelocityUnits *
-                                ctx.units.VelocityUnits / ctx.units.TimeUnits)
-                             : Real(1.0);
+    const Real pe_conv = static_cast<Real>(enzo::pe::VolumetricHeatingCodeToCgs(
+        static_cast<double>(ctx.units.DensityUnits), static_cast<double>(ctx.units.VelocityUnits),
+        static_cast<double>(ctx.units.TimeUnits)));
     volumetric_heating_rate = scratch.alloc<Real>(static_cast<std::size_t>(size));
     const Real *pe_src = BaryonField[ctx.rt.peHeating];
     for (int i = 0; i < size; ++i) {
@@ -599,7 +598,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
     GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
     std::vector<gr_float> rt_heat_split, vheat_split;
-    std::vector<Real> pe_vheat_cgs;
+    Real *pe_vheat_cgs = NULL;
     bool use_rt_vheat = false;
     bool use_pe_vheat = false;
     int prep_error = 0;
@@ -614,6 +613,28 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       delete[] TotalMetals;
     }
   };
+
+  enzo::ScratchScope batch_scratch;
+  std::size_t total_pe_cells = 0;
+  std::vector<std::size_t> pe_cell_offsets(static_cast<std::size_t>(ngrids), 0);
+  if (enzo::star::GlobalIndividualStarParams().fuv_heating != 0) {
+    for (int gi = 0; gi < ngrids; gi++) {
+      grid *g = grids[gi];
+      if (g == NULL || g->ProcessorNumber != MyProcessorNumber) {
+        continue;
+      }
+      const int pe_f = FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields);
+      if (pe_f >= 0 && g->BaryonField[pe_f] != NULL) {
+        std::size_t gsz = 1;
+        for (int d = 0; d < g->GridRank; d++) {
+          gsz *= static_cast<std::size_t>(g->GridDimension[d]);
+        }
+        pe_cell_offsets[static_cast<std::size_t>(gi)] = total_pe_cells;
+        total_pe_cells += gsz;
+      }
+    }
+  }
+  Real *batch_pe_vheat = (total_pe_cells > 0) ? batch_scratch.alloc<Real>(total_pe_cells) : nullptr;
 
   CoupledGridCtx *ctxs = new CoupledGridCtx[ngrids];
   int any_prep_err = 0;
@@ -885,17 +906,17 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     c.my_fields.metal_density = c.buf_metal.prepare(MetalPointer, sz);
     Real *null_heat = NULL;
     Real *base_vheat = NULL;
-    if (pe_num >= 0 && g->BaryonField[pe_num] != NULL) {
+    if (pe_num >= 0 && g->BaryonField[pe_num] != NULL && batch_pe_vheat != nullptr) {
       c.use_pe_vheat = true;
-      c.pe_vheat_cgs.resize(static_cast<std::size_t>(sz));
-      const Real pe_conv = (TimeUnits > Real(0.0))
-                               ? (DensityUnits * VelocityUnits * VelocityUnits / TimeUnits)
-                               : Real(1.0);
+      c.pe_vheat_cgs = batch_pe_vheat + pe_cell_offsets[static_cast<std::size_t>(gi)];
+      const Real pe_conv = static_cast<Real>(enzo::pe::VolumetricHeatingCodeToCgs(
+          static_cast<double>(DensityUnits), static_cast<double>(VelocityUnits),
+          static_cast<double>(TimeUnits)));
       const Real *pe_src = g->BaryonField[pe_num];
       for (int idx = 0; idx < sz; ++idx) {
-        c.pe_vheat_cgs[static_cast<std::size_t>(idx)] = pe_src[idx] * pe_conv;
+        c.pe_vheat_cgs[idx] = pe_src[idx] * pe_conv;
       }
-      base_vheat = c.pe_vheat_cgs.data();
+      base_vheat = c.pe_vheat_cgs;
     }
     c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(base_vheat, sz);
     c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);

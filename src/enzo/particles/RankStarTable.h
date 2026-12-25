@@ -161,6 +161,7 @@ class RankStarTable {
 
   int num_local_stars() const noexcept { return static_cast<int>(records_.size()); }
   bool empty() const noexcept { return records_.empty(); }
+  bool initial_discovery_done() const noexcept { return initial_discovery_done_; }
   int num_local_grids() const noexcept { return num_local_grids_; }
 
   const std::vector<StarRecordPOD> &records() const noexcept { return records_; }
@@ -294,6 +295,7 @@ class RankStarTable {
   std::int64_t global_mbh_count_ = 0;
   std::uint64_t last_grid_layout_epoch_ = 0u;
   std::uint64_t last_synced_level_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
+  bool initial_discovery_done_ = false;
 };
 
 }  // namespace enzo::particles

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 
 #include "EnzoChemicalRegistry.h"
 #include "ErrorExceptions.h"
@@ -153,7 +154,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
   const double dt_s = static_cast<double>(dt_code) * static_cast<double>(time_units);
   out.is_agb_wind = (mproj < static_cast<double>(params.agb_threshold));
 
-  if (!(dt_s > 0.0) || !(star.GetMassValue() > static_cast<Real>(0))) {
+  if ((!force_residual_dump && !(dt_s > 0.0)) || !(star.GetMassValue() > static_cast<Real>(0))) {
     return out;
   }
 
@@ -215,7 +216,13 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
         v *= clamp_s;
       }
     }
-  } else {
+  } else if (force_residual_dump && mproj >= static_cast<double>(params.wd_min_mass) &&
+             mproj <= static_cast<double>(params.wd_max_mass)) {
+    const double m_wd = ComputeCummings2019WDMassMsun(mproj);
+    out.m_eject_msun = std::max(0.0, static_cast<double>(star.GetMassValue()) - m_wd);
+    out.m_metal_msun = z_star * out.m_eject_msun;
+    out.is_agb_wind = true;
+  } else if (params.stellar_winds != 0) {
     const double mdot =
         ComputeLeitherer1992WindMassLossMsunPerSec(mproj, pt.luminosity_lsun, pt.teff_k, z_star);
     out.m_eject_msun =
@@ -489,57 +496,33 @@ void AccumulateComponentIntoChannels(const Star &star, const RawComponentYields 
   }
 }
 
+void ClampComponentYieldsToMassBudget(RawComponentYields &comp, double max_mass_msun,
+                                      double &out_rprocess_scale) noexcept {
+  out_rprocess_scale = 1.0;
+  if (!(comp.m_eject_msun > max_mass_msun)) {
+    return;
+  }
+  const double scale =
+      (max_mass_msun > 0.0 && comp.m_eject_msun > 0.0) ? (max_mass_msun / comp.m_eject_msun) : 0.0;
+  comp.m_eject_msun *= scale;
+  comp.m_metal_msun *= scale;
+  comp.m_h_msun *= scale;
+  comp.m_he_msun *= scale;
+  for (double &v : comp.elem_msun) {
+    v *= scale;
+  }
+  out_rprocess_scale = scale;
+}
+
 }  // namespace
 
 std::vector<field_type> BuildIndividualStarYieldChannels() {
   const auto &cfg = enzo::chem::GlobalConfig();
   std::vector<field_type> channels;
   channels.reserve(32);
-
-  auto push_unique = [&](field_type ft) {
-    if (std::find(channels.begin(), channels.end(), ft) == channels.end()) {
-      channels.push_back(ft);
-    }
-  };
-
-  push_unique(Metallicity);
-  if (cfg.follow_stellar_yields != 0 || MultiMetals == 2) {
-    for (int z : cfg.atomic_numbers) {
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        push_unique(enzo::chem::primary_element_field(z));
-      }
-    }
-    if (cfg.pop3_separate_yields != 0 && cfg.pop3_formation != 0) {
-      for (int z : cfg.atomic_numbers) {
-        if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-          push_unique(enzo::chem::pop3_element_field(z));
-        }
-      }
-    }
-    if (cfg.track_agb_metal_density != 0) {
-      push_unique(MetalAGBDensity);
-    }
-    if (cfg.pop3_formation != 0) {
-      push_unique(MetalPopIIIDensity);
-      push_unique(MetalPISNeDensity);
-    }
-    if (cfg.track_wind_density != 0) {
-      push_unique(MetalWindIntermediateDensity);
-      push_unique(MetalWindMassiveDensity);
-    }
-    if (cfg.track_sn_metal_density != 0) {
-      push_unique(MetalSNIaDensity);
-      if (cfg.snia_model == 2) {
-        push_unique(MetalSNIaSChDensity);
-        push_unique(MetalSNIaSDSDensity);
-        push_unique(MetalSNIaHeRSDensity);
-      }
-      push_unique(MetalSNIIDensity);
-    }
-    if (cfg.rprocess_model != 0) {
-      push_unique(MetalRProcessDensity);
-    }
-  }
+  channels.push_back(Metallicity);
+  enzo::chem::ForEachChemicalTracerField(cfg, MultiMetals, /*for_particles=*/false,
+                                         [&](field_type ft) { channels.push_back(ft); });
   return channels;
 }
 
@@ -571,18 +554,29 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   const auto &params = GlobalIndividualStarParams();
   const auto &chem_cfg = enzo::chem::GlobalConfig();
 
-  if (EnsureIndividualStarTablesInitialized(false) == FAIL) {
-    ENZO_FAIL("EvaluateAndAdvanceIndividualStarFeedback: failed to initialize star tables.");
+  if (!ParsecZamsTable::instance().is_loaded()) {
+    ENZO_FAIL(
+        "EvaluateAndAdvanceIndividualStarFeedback: PARSEC table not loaded; "
+        "EnsureIndividualStarTablesInitialized() must run collectively in "
+        "StarParticleInitialize.\n");
   }
-  if (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2) {
-    if (StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
-      ENZO_FAIL(
-          "EvaluateAndAdvanceIndividualStarFeedback: failed to load IndividualStarYields.h5.");
-    }
+  if (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2 &&
+      !StellarYieldTableSet::instance().is_loaded()) {
+    ENZO_FAIL(
+        "EvaluateAndAdvanceIndividualStarFeedback: IndividualStarYields.h5 not loaded; "
+        "StellarYieldTableSet::ensure_loaded() must run collectively in StarParticleInitialize.\n");
   }
 
   out_event.radius_code = ComputeIndividualStarFeedbackRadiusCode(star_level_dx, length_units);
   out_event.channel_yields_msun.assign(yield_channels.size(), 0.0);
+
+  const double mproj = static_cast<double>(star.GetBirthMassValue());
+  const double age_code = static_cast<double>(time_now - star.GetBirthTimeValue());
+  const double life_code = static_cast<double>(star.GetLifetimeValue());
+  const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
+  const bool is_wd_final_dump = (fb == INDIVIDUAL_STAR_STELLAR_WIND && age_code > life_code &&
+                                 mproj >= static_cast<double>(params.wd_min_mass) &&
+                                 mproj <= static_cast<double>(params.wd_max_mass));
 
   double cur_mass = std::max(0.0, static_cast<double>(star.ReturnMass()));
   double e_kin_natural_sum = 0.0;
@@ -591,7 +585,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   if (fb == INDIVIDUAL_STAR_STELLAR_WIND || fb == INDIVIDUAL_STAR_WIND_AND_SN) {
     const RawComponentYields w = ComputeWindComponent(
         star, time_now, dt_code, time_units,
-        /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN), params, chem_cfg);
+        /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN || is_wd_final_dump), params,
+        chem_cfg);
     if (w.m_eject_msun > 0.0 || w.e_total_erg > 0.0) {
       out_event.ejecta_mass_msun += w.m_eject_msun;
       out_event.wind_mass_msun += w.m_eject_msun;
@@ -604,10 +599,18 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
                                       out_event.channel_yields_msun);
       cur_mass = std::max(0.0, cur_mass - w.m_eject_msun);
     }
+    if (is_wd_final_dump) {
+      if (follow_yields && cur_mass <= 0.0) {
+        cur_mass = 1.0e-6;
+      }
+      out_event.completed_sn = true;
+    }
   }
 
   if (fb == INDIVIDUAL_STAR_SNII || fb == INDIVIDUAL_STAR_WIND_AND_SN) {
-    const RawComponentYields sn = ComputeCCSNComponent(star, cur_mass, params, chem_cfg);
+    RawComponentYields sn = ComputeCCSNComponent(star, cur_mass, params, chem_cfg);
+    double rproc_scale = 1.0;
+    ClampComponentYieldsToMassBudget(sn, cur_mass, rproc_scale);
     out_event.ejecta_mass_msun += sn.m_eject_msun;
     out_event.sn_mass_msun += sn.m_eject_msun;
     out_event.total_energy_erg += sn.e_total_erg;
@@ -615,12 +618,23 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     out_event.ejecta_h_msun += sn.m_h_msun;
     out_event.ejecta_he_msun += sn.m_he_msun;
     e_kin_natural_sum += sn.e_kinetic_natural_erg;
+    const std::vector<double> ch_before = out_event.channel_yields_msun;
     AccumulateComponentIntoChannels(star, sn, params, chem_cfg, yield_channels,
                                     out_event.channel_yields_msun);
+    if (rproc_scale < 1.0) {
+      for (std::size_t ci = 0; ci < yield_channels.size(); ++ci) {
+        if (yield_channels[ci] == MetalRProcessDensity) {
+          out_event.channel_yields_msun[ci] =
+              ch_before[ci] + rproc_scale * (out_event.channel_yields_msun[ci] - ch_before[ci]);
+        }
+      }
+    }
     cur_mass = std::max(0.0, cur_mass - sn.m_eject_msun);
     out_event.completed_sn = true;
     any_sn = true;
   } else if (fb == INDIVIDUAL_STAR_SNIA) {
+    // W7 Type Ia supernova injects 1.38 Msun (including mass donated by the implicit subgrid
+    // binary companion; see README.individual_stars and star_particles.rst).
     const RawComponentYields ia = ComputeSNIaComponent(params, chem_cfg);
     out_event.ejecta_mass_msun += ia.m_eject_msun;
     out_event.sn_mass_msun += ia.m_eject_msun;
@@ -636,7 +650,9 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     out_event.zero_remnant_mass = true;
     any_sn = true;
   } else if (fb == INDIVIDUAL_STAR_POPIIISN) {
-    const RawComponentYields p3 = ComputePopIIISNComponent(star, params, chem_cfg);
+    RawComponentYields p3 = ComputePopIIISNComponent(star, params, chem_cfg);
+    double unused_rproc_scale = 1.0;
+    ClampComponentYieldsToMassBudget(p3, cur_mass, unused_rproc_scale);
     out_event.ejecta_mass_msun += p3.m_eject_msun;
     out_event.sn_mass_msun += p3.m_eject_msun;
     out_event.total_energy_erg += p3.e_total_erg;

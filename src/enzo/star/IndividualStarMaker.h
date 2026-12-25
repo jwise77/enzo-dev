@@ -37,7 +37,7 @@ namespace enzo::star {
 int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *temperature,
                                  Real time_step_code, int max_new_particles,
                                  int &num_new_particles_inout, grid &temp_particle_grid,
-                                 bool color_fields_are_fractions = true);
+                                 bool color_fields_are_fractions = true, int level = 0);
 
 }  // namespace enzo::star
 

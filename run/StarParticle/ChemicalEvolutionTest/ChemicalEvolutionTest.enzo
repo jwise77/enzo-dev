@@ -34,8 +34,11 @@ Gamma                          = 1.6666667
 StaticHierarchy                = 0
 RefineBy                       = 2
 MaximumRefinementLevel         = 1
-CellFlaggingMethod             = 4
+CellFlaggingMethod             = 4 8
 MinimumMassForRefinement       = 1.0e-6
+IndividualStarRefineToLevel    = 1
+IndividualStarRefineForRadiation = 1
+IndividualStarRefineTime       = 0.2
 
 #
 # Time integration & I/O
@@ -61,7 +64,6 @@ StellarYieldsElements          = H He C N O Mg Si Fe Sr Ba
 StarParticleCreation           = 32768
 StarParticleFeedback           = 32768
 StarParticleRadiativeFeedback  = 0
-IndividualStarTableDirectory   = ../../../input
 IndividualStarOutputChemicalTags = 1
 IndividualStarStellarWinds     = 1
 IndividualStarTrackWindDensity = 1

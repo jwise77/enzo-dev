@@ -636,12 +636,14 @@ int grid::CosmologySimulationInitializeGridImpl(
                 CosmologySimulationInitialFractionMetal * BaryonField[0][i];
           }
         }
-        enzo::chem::InitializeGridChemicalTracerFields(*this);
 
         if (STARMAKE_METHOD(COLORED_POP3_STAR)) {
           for (i = 0; i < size; i++)
             BaryonField[ForbidNum][i] = 0.0;
         }
+      }
+      if (ReadData) {
+        enzo::chem::InitializeGridChemicalTracerFields(*this);
       }
 
 #ifdef EMISSIVITY

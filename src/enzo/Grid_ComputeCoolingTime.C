@@ -290,10 +290,9 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     const bool want_pe_vheat =
         (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 && ctx.rt.peHeating >= 0);
     if (want_pe_vheat) {
-      const Real pe_conv = (ctx.units.TimeUnits > Real(0.0))
-                               ? (ctx.units.DensityUnits * ctx.units.VelocityUnits *
-                                  ctx.units.VelocityUnits / ctx.units.TimeUnits)
-                               : Real(1.0);
+      const Real pe_conv = static_cast<Real>(enzo::pe::VolumetricHeatingCodeToCgs(
+          static_cast<double>(ctx.units.DensityUnits), static_cast<double>(ctx.units.VelocityUnits),
+          static_cast<double>(ctx.units.TimeUnits)));
       volumetric_heating_rate = scratch.alloc<Real>(static_cast<std::size_t>(size));
       const Real *pe_src = BaryonField[ctx.rt.peHeating];
       for (int i = 0; i < size; ++i) {

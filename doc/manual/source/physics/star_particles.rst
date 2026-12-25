@@ -718,3 +718,24 @@ Key architectural and physical features include:
   mass, momentum, thermal/kinetic energy (preserving fixed magnetic energy
   :math:`B^2/2` in MHD), H/He ionization species, and all active element tracers
   across grid and MPI rank boundaries through ``DistributedSphereEngine``.
+* **Mass Conservation & W7 Type Ia Companion Budget**: Stellar wind, AGB,
+  core-collapse SN, Pop III SN/PISN, and white-dwarf transition events strictly
+  conserve :math:`M_{\mathrm{gas}} + M_{\mathrm{star}}` (clamping table ejecta
+  proportionally if needed when pre-SN winds already shed part of the envelope,
+  and ejecting :math:`M_{\mathrm{star}} - M_{\mathrm{WD,Cummings}}(M_{\mathrm{ZAMS}})`
+  at WD formation when ``IndividualStarFollowStellarYields = 0``). By contrast,
+  Type Ia supernovae intentionally inject the full W7 Chandrasekhar-mass
+  :math:`1.38\ M_\odot` ejecta while deleting the :math:`< 1.38\ M_\odot` white
+  dwarf particle; the net :math:`+(1.38 - M_{\mathrm{WD}})\ M_\odot` increment
+  represents mass donated by an implicit unresolved binary companion.
+* **Passive Scalar Advection, Star Formation Scaling, & Restart Resets**:
+  All active ``MultiMetals = 2`` element and nucleosynthetic channel densities
+  are advected as passive mass scalars and scaled proportionally with gas
+  density (:math:`\rho_c \propto \rho`) during spherical star-formation gas
+  removal (``Grid::AddFeedbackSphere`` ``FORMATION`` mode on both CPU and GPU)
+  so local mass fractions :math:`Z_c = \rho_c / \rho` remain invariant. On
+  checkpoint restarts, ``ResetStellarAbundances = 1`` together with
+  ``StellarYieldsResetElements`` or ``StellarYieldsResetAtomicNumbers`` (accepting
+  ``0`` or ``Z`` / ``Metal`` / ``Metallicity`` for total ``Metal_Density`` as well
+  as :math:`Z = 1..92` elements, and preserving ``-1`` scaled-solar sentinels in
+  ``StellarYieldsInitialElementFractions``) reinitializes selected gas tracer fields.

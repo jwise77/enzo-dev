@@ -45,6 +45,8 @@ inline constexpr double SolarLuminosity = 3.9e33;  // Solar luminosity [erg s^-1
 inline constexpr double Mpc_cm = 3.0857e24;        // Megaparsec [cm]
 inline constexpr double kpc_cm = 3.0857e21;        // Kiloparsec [cm]
 inline constexpr double pc_cm = 3.0857e18;         // Parsec [cm]
+inline constexpr double AU_in_pc = 4.848e-6;       // 1 AU in parsecs (1 / 206265)
+inline constexpr double AU_cm = AU_in_pc * pc_cm;  // Astronomical unit [cm]
 inline constexpr double km_cm = 1.0e5;             // Kilometer [cm]
 inline constexpr double Myr_s = 3.1556952e13;      // Megayear [s]
 inline constexpr double yr_s = 3.1556952e7;        // Year [s]
@@ -66,6 +68,7 @@ inline constexpr double LW_photon_energy_eV = 12.8;
 inline constexpr double HI_ionizing_energy_eV = 13.5984;
 inline constexpr double HeI_ionizing_energy_eV = 24.5874;
 inline constexpr double HeII_ionizing_energy_eV = 54.42;
+inline constexpr double PopII_FUV_to_ionizing_photon_ratio = 3.40;  // Schaerer (2003) Pop II FUV/Q0
 
 // Dust FUV absorption & local photoelectric self-shielding cross sections per H nucleon [cm^2]
 inline constexpr double sigma_dust_fuv_cm2 = 1.87e-21;

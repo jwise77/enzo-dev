@@ -40,7 +40,8 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
                                                int DiffType = 0);
 
 bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int level,
-                                      int ParticleMassMethod, int MustRefineMethod, bool AllLocal);
+                                      int ParticleMassMethod, int MustRefineMethod, bool AllLocal,
+                                      bool force_host = false);
 
 bool ComputeRankParticleCflTimestepLevel(HierarchyEntry *Grids[], int NumberOfGrids, int level,
                                          FLOAT a_exp, Real &out_dt_particles);

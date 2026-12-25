@@ -3385,8 +3385,6 @@ iveParticles;
                           ExternalBoundary *Exterior);
   int RungeKutta2_2ndStep(fluxes *SubgridFluxes[], int NumberOfSubgrids, int level,
                           ExternalBoundary *Exterior);
-  int ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
-  int ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions = true);
   int UpdateElectronDensity(void);
   static int SolveRK2_Batch(grid *const grids[], int num_grids, int stage, int level,
                             const int num_subgrids[], fluxes *const *const subgrid_fluxes[],

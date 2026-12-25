@@ -35,6 +35,7 @@ known_categories = [
     "MHD",
     "RadiationTransport",
     "RadiationTransportFLD",
+    "StarParticle",
 ]
 
 import numpy
@@ -224,6 +225,7 @@ varspec = dict(
     hydro = (bool, False),
     mhd = (bool, False),
     gravity = (bool, False),
+    star = (bool, False),
     cosmology = (bool, False),
     cosmology_simulation = (bool, False),
     chemistry = (bool, False),

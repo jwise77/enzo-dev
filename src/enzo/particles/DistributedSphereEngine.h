@@ -178,10 +178,9 @@ struct SphereSourceProxyPOD {
   double ejecta_h_mass;       // kIndividualStarFeedback: H ejecta mass [code mass]
   double ejecta_he_mass;      // kIndividualStarFeedback: He ejecta mass [code mass]
   double ejecta_vrad;         // kIndividualStarFeedback: radial ejecta speed [code vel]
-  double
-      inv_effective_volume;  // kIndividualStarFeedback: 1 / sum_{leaf} V_c f_overlap(c) [code len^-3]
-  double mean_u[3];          // zero-net-momentum unit-vector shift across leaf stencil
-  double inv_rms_u;          // 1 / sqrt(mean |u - mean_u|^2) across leaf stencil
+  double inv_effective_volume;  // kIndividualStarFeedback: 1 / sum_{leaf} V_c f_ov(c) [code len^-3]
+  double mean_u[3];             // zero-net-momentum unit-vector shift across leaf stencil
+  double inv_rms_u;             // 1 / sqrt(mean |u - mean_u|^2) across leaf stencil
   Real radius;
   PINT source_id;
   std::int32_t star_type;

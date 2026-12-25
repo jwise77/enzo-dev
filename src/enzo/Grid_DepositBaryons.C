@@ -901,6 +901,7 @@ void run_baryon_dep_kernel_device(const BaryDepDesc *d_bd, const std::int32_t *d
       });
 }
 
+#ifdef USE_MPI
 void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                            const std::vector<std::int32_t> &h_btoffs,
                            const std::vector<SubCoverBox> &h_boxes) {
@@ -920,6 +921,7 @@ void run_baryon_dep_kernel(const std::vector<BaryDepDesc> &h_bdeps,
                                static_cast<std::int32_t>(h_bdeps.size()), h_btoffs.back(),
                                pack.device_ptr(s_bx));
 }
+#endif /* USE_MPI */
 
 void run_self_drift_kernel(const std::vector<SelfDriftDepDesc> &h_drifts,
                            const std::vector<enzo::batch::BatchTile> &h_dtiles_act,
@@ -1562,8 +1564,7 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
     }
     int DensNum = cached_dens_num;
     int Vel1Num = cached_vel1_num, Vel2Num = cached_vel2_num, Vel3Num = cached_vel3_num;
-    if (DensNum < 0 || DensNum >= src->NumberOfBaryonFields ||
-        src->FieldType[DensNum] != Density ||
+    if (DensNum < 0 || DensNum >= src->NumberOfBaryonFields || src->FieldType[DensNum] != Density ||
         (HydroMethod >= 3 && (Vel1Num < 0 || Vel1Num >= src->NumberOfBaryonFields ||
                               src->FieldType[Vel1Num] != Velocity1))) {
       int GENum = 0, TENum = 0;
@@ -2182,11 +2183,9 @@ bool enzo::level::LevelPipeline::PrepareGMF2aLevelDevice(HierarchyEntry *Grids[]
   const auto s_bt = run_bary ? main_pack.reserve(h_btoffs) : enzo::staging::Slice<std::int32_t>{};
   const auto s_bx = run_bary ? main_pack.reserve<SubCoverBox>(h_boxes.empty() ? 1 : h_boxes.size())
                              : enzo::staging::Slice<SubCoverBox>{};
-  const auto s_ov =
-      run_ovl ? main_pack.reserve(h_ovl) : enzo::staging::Slice<GravOverlapBoxDesc>{};
+  const auto s_ov = run_ovl ? main_pack.reserve(h_ovl) : enzo::staging::Slice<GravOverlapBoxDesc>{};
   const auto s_ot = run_ovl ? main_pack.reserve(h_otoffs) : enzo::staging::Slice<std::int32_t>{};
-  const auto s_cm =
-      run_comov ? main_pack.reserve(h_comov) : enzo::staging::Slice<ComovSubDesc>{};
+  const auto s_cm = run_comov ? main_pack.reserve(h_comov) : enzo::staging::Slice<ComovSubDesc>{};
   const auto s_ct = run_comov ? main_pack.reserve(h_ctoffs) : enzo::staging::Slice<std::int32_t>{};
   if (main_pack.total_bytes() > 0) {
     main_pack.allocate();

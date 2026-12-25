@@ -411,13 +411,22 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
-add_executable(test_chemical_registry unit/test_chemical_registry.C)
+enzo_add_unit_test(test_chemical_registry unit/test_chemical_registry.C)
 target_link_libraries(test_chemical_registry PRIVATE enzo_lib)
-add_test(NAME test_chemical_registry COMMAND test_chemical_registry)
+if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
+    add_test(
+        NAME test_chemical_registry_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_chemical_registry>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_chemical_registry_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+endif()
 
-add_executable(test_individual_stars unit/test_individual_stars.C)
+enzo_add_unit_test(test_individual_stars unit/test_individual_stars.C)
 target_link_libraries(test_individual_stars PRIVATE enzo_lib)
-add_test(NAME test_individual_stars COMMAND test_individual_stars)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_individual_stars_mpi2
@@ -439,9 +448,8 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     )
 endif()
 
-add_executable(test_fuv_pe_heating unit/test_fuv_pe_heating.C)
+enzo_add_unit_test(test_fuv_pe_heating unit/test_fuv_pe_heating.C)
 target_link_libraries(test_fuv_pe_heating PRIVATE enzo_lib)
-add_test(NAME test_fuv_pe_heating COMMAND test_fuv_pe_heating)
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_fuv_pe_heating_mpi2

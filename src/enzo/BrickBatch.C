@@ -603,8 +603,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
       static_cast<std::int64_t>(num_blocks) * static_cast<std::int64_t>(kHaloTPB);
 #pragma omp target teams distribute parallel for num_teams(num_blocks) num_threads(kHaloTPB)   \
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev) is_device_ptr(d_blocks) \
-    firstprivate(num_blocks, total_threads) nowait                                             \
-    depend(inout : *dep_tok)
+    firstprivate(num_blocks, total_threads) nowait depend(inout : *dep_tok)
   for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
     const int b = static_cast<int>(raw_id / kHaloTPB);
     const std::uint32_t tid =
@@ -800,8 +799,10 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       }
       const int dst_stride = get_stride(dst);
       const int nsib = SiblingList[g1].NumberOfSiblings;
+#ifdef TRANSFER
       bool mark_rt = false;
       bool mark_kdiss = false;
+#endif
       for (int g2 = 0; g2 < nsib; ++g2) {
         grid *src = SiblingList[g1].GridList[g2];
         Real *src_slab = get_slab(src);
@@ -809,25 +810,25 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           continue;
         }
         const int src_stride = get_stride(src);
-        enumerate_periodic_overlaps(
-            dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
-            target, [&](HaloCopyBlock &blk) {
-              blk.src_slab = src_slab;
-              blk.dst_slab = dst_slab;
-              blk.src_stride = src_stride;
-              blk.dst_stride = dst_stride;
-              out_vec.push_back(blk);
+        enumerate_periodic_overlaps(dst, src, MetaData->LeftFaceBoundaryCondition,
+                                    MetaData->RightFaceBoundaryCondition, target,
+                                    [&](HaloCopyBlock &blk) {
+                                      blk.src_slab = src_slab;
+                                      blk.dst_slab = dst_slab;
+                                      blk.src_stride = src_stride;
+                                      blk.dst_stride = dst_stride;
+                                      out_vec.push_back(blk);
 #ifdef TRANSFER
-              if (!accel_mode) {
-                if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
-                  mark_rt = true;
-                }
-                if (src->ReturnKdissH2IDirty()) {
-                  mark_kdiss = true;
-                }
-              }
+                                      if (!accel_mode) {
+                                        if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
+                                          mark_rt = true;
+                                        }
+                                        if (src->ReturnKdissH2IDirty()) {
+                                          mark_kdiss = true;
+                                        }
+                                      }
 #endif
-            });
+                                    });
       }
 #ifdef TRANSFER
       if (mark_rt) {
@@ -1120,10 +1121,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
             ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
             : 0;
     const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz, StartGrid};
-    enzo::mpi::exchange_peer_spans_collective_async(nb_key, st->send_slab.mpi_ptr(), send_spans,
-                                                    st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
-                                                    kCoalescedHaloTag, MPI_COMM_WORLD,
-                                                    st->requests);
+    enzo::mpi::exchange_peer_spans_collective_async(
+        nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
+        kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
   }
 #else
   for (int peer : send_peers) {

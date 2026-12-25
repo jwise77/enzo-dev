@@ -68,11 +68,12 @@ int Star::SetFeedbackFlag(FLOAT Time) {
             age_code + 2.5 * static_cast<double>(dt_star) > wind_start_code) {
           this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
         }
-        // Final AGB wind dump when intermediate-mass star crosses LifeTime before WD transition.
-        if (age_code > life_code && mproj >= static_cast<double>(params.wd_min_mass) &&
-            mproj <= static_cast<double>(params.wd_max_mass)) {
-          this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
-        }
+      }
+      // Final AGB envelope dump when intermediate-mass star crosses LifeTime before WD transition
+      // (runs unconditionally when feedback is active, even if continuous winds were disabled).
+      if (age_code > life_code && mproj >= static_cast<double>(params.wd_min_mass) &&
+          mproj <= static_cast<double>(params.wd_max_mass)) {
+        this->FeedbackFlag = INDIVIDUAL_STAR_STELLAR_WIND;
       }
 
       if (age_code > life_code && mproj >= static_cast<double>(params.snii_mass_cutoff) &&

@@ -2851,8 +2851,9 @@ int grid::InterpolateBoundaryFromParent(grid *ParentGrid, enzo::amr::BoundaryFie
               const bool is_passive = !accel_mode && enzo::chem::is_passive_mass_scalar(ft);
               const bool pos_floor =
                   (!accel_mode && (ft == InternalEnergy || ft == TotalEnergy)) || is_passive;
-              const Real floor_val =
-                  is_passive ? (Real(1.0e-5) * Real(tiny_number)) : Real(tiny_number);
+              const Real floor_val = is_passive
+                                         ? enzo::chem::passive_scalar_floor(Real(tiny_number))
+                                         : Real(tiny_number);
               enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                              Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                              pos_floor, floor_val);

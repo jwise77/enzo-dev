@@ -390,7 +390,92 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     if (debug)
       enzo::print(stdout, "{} SRC(s)\n", NumberOfSources);
 
+    /* Build flat list of local grids sorted by descending active size (LPT) so both the
+       NumberOfSources == 0 FUV background / post-last-source zeroing branch and the active
+       ray-tracing pipeline operate on the exact local grid set. */
+    std::vector<grid *> AllLocalGrids;
+    std::vector<grid *> AllLocalGridsNotTop;
+    auto rebuild_local_grid_lists = [&]() {
+      AllLocalGrids.clear();
+      AllLocalGridsNotTop.clear();
+      int tot_n = 0;
+      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
+        tot_n += nGrids[lvl];
+      AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
+      AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
+      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
+        for (i = 0; i < nGrids[lvl]; i++) {
+          grid *g = Grids[lvl][i]->GridData;
+          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
+            AllLocalGrids.push_back(g);
+            if (lvl < MAX_DEPTH_OF_HIERARCHY - 1)
+              AllLocalGridsNotTop.push_back(g);
+          }
+        }
+      }
+      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
+      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
+      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
+    };
+
     if (NumberOfSources == 0) {
+      rebuild_local_grid_lists();
+      const int n_all_bg = static_cast<int>(AllLocalGrids.size());
+      const int n_nottop_bg = static_cast<int>(AllLocalGridsNotTop.size());
+
+      // Clear any dirty RT / LW / ray-FUV fields left over from a previous step where sources
+      // were alive so stale photo-rates or PE heating never persist after the last source dies.
+      if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+        if (grid::InitializeRadiativeTransferFieldsBatch(AllLocalGrids.data(), n_all_bg,
+                                                         /*skip_kdiss_h2i=*/false) == FAIL) {
+          ENZO_FAIL("Error in InitializeRadiativeTransferFieldsBatch (0 sources).\n");
+        }
+      } else {
+        for (int gi = 0; gi < n_all_bg; gi++) {
+          if (AllLocalGrids[gi]->InitializeRadiativeTransferFields(/*skip_kdiss_h2i=*/false) ==
+              FAIL) {
+            ENZO_FAIL("Error in InitializeRadiativeTransferFields (0 sources).\n");
+          }
+        }
+      }
+
+      if (indiv_p.fuv_heating != 0) {
+        if (indiv_p.rt_optically_thin_fuv != 0) {
+          // Collective LET build across all MPI ranks + batch evaluation writes either the
+          // HM2012 FUV background floor (when use_fuv_background != 0) or exact zeros (when 0).
+          enzo::rt::DistributedSourceLET::instance().ensure_built(
+              n_nottop_bg > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop_bg, PhotonTime);
+          if (n_nottop_bg > 0) {
+            grid::EvaluateOpticallyThinRadiationBatch(AllLocalGridsNotTop.data(), n_nottop_bg,
+                                                      PhotonTime, 0);
+          }
+        } else if (indiv_p.use_fuv_background != 0) {
+          if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+            grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop_bg);
+          } else {
+            for (int gi = 0; gi < n_nottop_bg; gi++) {
+              AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
+            }
+          }
+        } else {
+          // Ray-traced FUV mode with no background: explicitly zero FUVRate & PeHeatingRate even
+          // if RTFieldsDirty was not set on a grid.
+          for (int gi = 0; gi < n_nottop_bg; gi++) {
+            grid *g = AllLocalGridsNotTop[gi];
+            const int f_fuv = g->FindBaryonFieldIndex(FUVRate);
+            const int f_pe = g->FindBaryonFieldIndex(PeHeatingRate);
+            if (f_fuv >= 0 || f_pe >= 0) {
+              g->MarkRTFieldsDirty();
+              if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
+                grid::InitializeRadiativeTransferFieldsBatch(&g, 1, /*skip_kdiss_h2i=*/true);
+              } else {
+                g->InitializeRadiativeTransferFields(/*skip_kdiss_h2i=*/true);
+              }
+            }
+          }
+        }
+      }
+
       PhotonTime += dtPhoton;
       if (!LoopTime)
         break;
@@ -447,32 +532,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       }
     }
 
-    /* Build flat list of local grids sorted by descending active size (LPT)
-       to avoid per-level OpenMP barriers and straggler imbalance. */
-    std::vector<grid *> AllLocalGrids;
-    std::vector<grid *> AllLocalGridsNotTop;
-    auto rebuild_local_grid_lists = [&]() {
-      AllLocalGrids.clear();
-      AllLocalGridsNotTop.clear();
-      int tot_n = 0;
-      for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-        tot_n += nGrids[lvl];
-      AllLocalGrids.reserve(static_cast<std::size_t>(tot_n));
-      AllLocalGridsNotTop.reserve(static_cast<std::size_t>(tot_n));
-      for (lvl = MAX_DEPTH_OF_HIERARCHY - 1; lvl >= 0; lvl--) {
-        for (i = 0; i < nGrids[lvl]; i++) {
-          grid *g = Grids[lvl][i]->GridData;
-          if (g->ReturnProcessorNumber() == MyProcessorNumber) {
-            AllLocalGrids.push_back(g);
-            if (lvl < MAX_DEPTH_OF_HIERARCHY - 1)
-              AllLocalGridsNotTop.push_back(g);
-          }
-        }
-      }
-      auto cmp_desc = [](grid *a, grid *b) { return a->GetActiveSize() > b->GetActiveSize(); };
-      std::sort(AllLocalGrids.begin(), AllLocalGrids.end(), cmp_desc);
-      std::sort(AllLocalGridsNotTop.begin(), AllLocalGridsNotTop.end(), cmp_desc);
-    };
     rebuild_local_grid_lists();
 
     /* Initialize radiation fields */
@@ -591,28 +650,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
       FieldsToInterpolate[i] = FALSE;
-
-    if (NumberOfSources == 0) {
-      if (want_ot_fuv_rt && indiv_p.use_fuv_background != 0) {
-        const int n_nottop_bg = static_cast<int>(AllLocalGridsNotTop.size());
-        enzo::rt::DistributedSourceLET::instance().ensure_built(
-            n_nottop_bg > 0 ? AllLocalGridsNotTop.data() : nullptr, n_nottop_bg, PhotonTime);
-        grid::EvaluateOpticallyThinRadiationBatch(AllLocalGridsNotTop.data(), n_nottop_bg,
-                                                  PhotonTime, 0);
-      } else if (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv == 0 &&
-                 indiv_p.use_fuv_background != 0) {
-        const int n_nottop_bg = static_cast<int>(AllLocalGridsNotTop.size());
-        if (enzo::level::LevelPipeline::DeviceOffloadActive()) {
-          grid::FinalizeRadiationFieldsBatch(AllLocalGridsNotTop.data(), n_nottop_bg);
-        } else {
-          for (int gi = 0; gi < n_nottop_bg; gi++) {
-            AllLocalGridsNotTop[gi]->FinalizeRadiationFields();
-          }
-        }
-      }
-      PhotonTime += dtPhoton;
-      continue;
-    }
 
     /* Broadcast thin read-only interior absorbers to any active Tier-2 secondary replicas */
     if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {

@@ -6,6 +6,8 @@
 
 #include "star/IndividualStarParams.h"
 
+#include <cstdio>
+
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
 #include "ErrorExceptions.h"
@@ -119,8 +121,14 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "UseFUVBackground", p.use_fuv_background);
   ret += enzo::read_param(line, "PhotoelectricHeatingDustModel", p.pe_dust_model);
   ret += enzo::read_param(line, "PhotoelectricHeatingDustModelEfficiency", p.pe_dust_efficiency);
+  // Note: RadiativeTransferOpticallyThinFUV and RadiativeTransferOpticallyThinIR are owned by
+  // RadiativeTransferReadParameters / RadiativeTransferWriteParameters when TRANSFER is compiled;
+  // parse them here ONLY in -DENZO_TRANSFER=OFF builds so parameter files never warn
+  // or double-write.
+#ifndef TRANSFER
   ret += enzo::read_param(line, "RadiativeTransferOpticallyThinFUV", p.rt_optically_thin_fuv);
   ret += enzo::read_param(line, "RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
+#endif
 
   // AMR Must-Refine Flagging
   ret += enzo::read_param(line, "IndividualStarRefineToLevel", p.refine_to_level);
@@ -141,11 +149,23 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
   if (p.secondary_overdensity_threshold < static_cast<Real>(0)) {
     p.secondary_overdensity_threshold = StarMakerOverDensityThreshold;
   }
-  if (p.refine_to_level < 0) {
-    p.refine_to_level = MustRefineParticlesRefineToLevel;
-  }
+  // Keep p.refine_to_level == -1 as a true runtime sentinel so MustRefineParticlesRefineToLevel
+  // is never shadowed by a default 0 or corrupted across restart parameter round-trips.
   if (MultiSpecies == 0 && !p.fuv_heating) {
     p.rt_optically_thin_ir = FALSE;
+  }
+
+  if (p.fuv_heating != 0) {
+#ifndef TRANSFER
+    ENZO_FAIL(
+        "IndividualStarFUVHeating = 1 requires adaptive ray tracing / optically-thin radiation "
+        "fields (-DENZO_TRANSFER=ON); no PeHeatingRate producer exists in -DENZO_TRANSFER=OFF "
+        "builds.\n");
+#endif
+    if (!(p.fuv_temperature_cutoff > static_cast<Real>(0))) {
+      ENZO_VFAIL("IndividualStarFUVTemperatureCutoff = {} must be > 0 K.\n",
+                 p.fuv_temperature_cutoff);
+    }
   }
 
   // Validate invariants once at startup when individual-star formation/feedback or FUV is active.
@@ -286,8 +306,10 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   enzo::write_param(fptr, "UseFUVBackground", p.use_fuv_background);
   enzo::write_param(fptr, "PhotoelectricHeatingDustModel", p.pe_dust_model);
   enzo::write_param(fptr, "PhotoelectricHeatingDustModelEfficiency", p.pe_dust_efficiency);
+#ifndef TRANSFER
   enzo::write_param(fptr, "RadiativeTransferOpticallyThinFUV", p.rt_optically_thin_fuv);
   enzo::write_param(fptr, "RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
+#endif
 
   enzo::write_param(fptr, "IndividualStarRefineToLevel", p.refine_to_level);
   enzo::write_param(fptr, "IndividualStarRefineBufferSize", p.refine_buffer_size);
@@ -296,6 +318,41 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   enzo::write_param(fptr, "IndividualStarRefineForRadiation", p.refine_for_radiation);
   enzo::write_param(fptr, "MaximumRefinementLevelPhysicalScale",
                     p.max_refinement_physical_scale_pc);
+}
+
+void EnsureParticleAttributeCountForStarMethods(bool set_default_when_unset,
+                                                int *out_added_attributes_flag) {
+  const bool uses_indiv =
+      (STARMAKE_METHOD(INDIVIDUAL_STAR) != 0) || (STARFEED_METHOD(INDIVIDUAL_STAR) != 0);
+  if (uses_indiv && StarMakerTypeIaSNe != 0) {
+    ENZO_FAIL(
+        "INDIVIDUAL_STAR cannot be combined with legacy StarMakerTypeIaSNe (both store metadata "
+        "in ParticleAttribute[3]); use IndividualStarSNIaModel instead.\n");
+  }
+  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
+    if (!set_default_when_unset) {
+      return;
+    }
+    if (StarParticleCreation || StarParticleFeedback) {
+      NumberOfParticleAttributes = 3;
+      if (StarMakerTypeIaSNe) {
+        NumberOfParticleAttributes++;
+      }
+      if (StarMakerTypeIISNeMetalField) {
+        NumberOfParticleAttributes++;
+      }
+      if (uses_indiv && NumberOfParticleAttributes < 4) {
+        NumberOfParticleAttributes = 4;
+      }
+      if (out_added_attributes_flag != nullptr) {
+        *out_added_attributes_flag = TRUE;
+      }
+    } else {
+      NumberOfParticleAttributes = 0;
+    }
+  } else if (uses_indiv && NumberOfParticleAttributes < 4) {
+    NumberOfParticleAttributes = 4;
+  }
 }
 
 }  // namespace enzo::star

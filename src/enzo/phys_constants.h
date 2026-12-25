@@ -46,9 +46,12 @@ inline constexpr double SolarLuminosity = enzo::phys::SolarLuminosity;
 inline constexpr double Mpc_cm = enzo::phys::Mpc_cm;
 inline constexpr double kpc_cm = enzo::phys::kpc_cm;
 inline constexpr double pc_cm = enzo::phys::pc_cm;
+inline constexpr double AU_in_pc = enzo::phys::AU_in_pc;
+inline constexpr double AU_cm = enzo::phys::AU_cm;
 inline constexpr double km_cm = enzo::phys::km_cm;
 inline constexpr double Myr_s = enzo::phys::Myr_s;
 inline constexpr double yr_s = enzo::phys::yr_s;
+inline constexpr double hubble_100_s = enzo::phys::hubble_100_s;
 inline constexpr double amu_cgs = enzo::phys::amu_cgs;
 
 /* Multi-band photon energies [eV] and dust cross sections [cm^2] */
@@ -61,6 +64,8 @@ inline constexpr double LW_photon_energy_eV = enzo::phys::LW_photon_energy_eV;
 inline constexpr double HI_ionizing_energy_eV = enzo::phys::HI_ionizing_energy_eV;
 inline constexpr double HeI_ionizing_energy_eV = enzo::phys::HeI_ionizing_energy_eV;
 inline constexpr double HeII_ionizing_energy_eV = enzo::phys::HeII_ionizing_energy_eV;
+inline constexpr double PopII_FUV_to_ionizing_photon_ratio =
+    enzo::phys::PopII_FUV_to_ionizing_photon_ratio;
 inline constexpr double sigma_dust_fuv_cm2 = enzo::phys::sigma_dust_fuv_cm2;
 inline constexpr double sigma_dust_pe_cell_cm2 = enzo::phys::sigma_dust_pe_cell_cm2;
 

@@ -43,7 +43,6 @@ struct RkEqLayout {
   int nprim_core = 5;
   int nprim_total = 5;
   int nspecies_renorm = 0;
-  int no_ms_but_colors = 0;
   int iD = 0;
   int iS1 = 1;
   int iS2 = 2;
@@ -65,8 +64,7 @@ struct RkEqLayout {
 
 inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, bool cr_model,
                                               int nspecies = 0, int ncolor = 0,
-                                              int nspecies_renorm = 0,
-                                              int no_ms_but_colors = 0) noexcept {
+                                              int nspecies_renorm = 0) noexcept {
   RkEqLayout eq{};
   const bool use_cr = is_mhd && cr_model;
   eq.is_mhd = is_mhd ? 1 : 0;
@@ -79,7 +77,6 @@ inline constexpr RkEqLayout make_rk_eq_layout(bool is_mhd, bool dual_energy, boo
   eq.nprim_core = eq.neq - (dual_energy ? 1 : 0);
   eq.nprim_total = eq.ntotal - (dual_energy ? 1 : 0);
   eq.nspecies_renorm = nspecies_renorm;
-  eq.no_ms_but_colors = no_ms_but_colors;
   eq.iD = 0;
   eq.iS1 = 1;
   eq.iS2 = 2;

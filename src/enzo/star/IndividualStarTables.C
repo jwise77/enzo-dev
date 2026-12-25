@@ -17,6 +17,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <sstream>
+#include <string>
+#include <vector>
 
 #include "EnzoChemicalRegistry.h"
 #include "EnzoFormat.h"
@@ -669,8 +671,8 @@ double BlackBodyPhotonSurfaceFlux(double teff_k, double e_min_ev) noexcept {
     return 0.0;
   }
   // Surface flux = pi * B_photon = 2 * pi * (kT)^3 / (h^3 c^2) * Integral_x^\infty u^2/(e^u-1) du
-  // Note: OSTAR2002 q0..q2 tables store 2 * (kT)^3 / (h^3 c^2) * I(x) (multiplied by 4*pi*R^2 for Q,
-  // matching donor IndividualStarComputeIonizingRates convention where continuidad factors were fit).
+  // Note: OSTAR2002 q0..q2 tables store 2 * (kT)^3 / (h^3 c^2) * I(x) (multiplied by 4*pi*R^2,
+  // matching donor IndividualStarComputeIonizingRates convention where factors were fit).
   const double kt = kboltz * teff_k;
   const double x = (e_min_ev * erg_eV) / kt;
   const double pref = 2.0 * (kt * kt * kt) / (h_planck * h_planck * h_planck * clight * clight);

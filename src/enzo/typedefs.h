@@ -163,6 +163,12 @@ inline constexpr bool is_passive_mass_scalar(field_type ft) noexcept {
          is_element_density(ft) || is_channel_tracer_density(ft);
 }
 
+inline constexpr Real kPassiveScalarFloorScale = static_cast<Real>(1.0e-5);
+
+inline constexpr Real passive_scalar_floor(Real tiny_val) noexcept {
+  return kPassiveScalarFloorScale * tiny_val;
+}
+
 }  // namespace chem
 }  // namespace enzo
 ENZO_END_DECLARE_TARGET

@@ -9,8 +9,13 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "EnzoFormat.h"
 #include "EnzoParamIO.h"
@@ -467,8 +472,18 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
   }
 }
 
-bool ParseElementListParam(const char *line, const char *key,
-                           std::vector<int> &out_atomic_numbers) {
+bool ChemicalRegistryConfig::has_any_baryon_chemical_fields(int multi_metals_flag) const noexcept {
+  if (multi_metals_flag == 2) {
+    return true;
+  }
+  bool any = false;
+  ForEachChemicalTracerField(*this, multi_metals_flag, /*for_particles=*/false,
+                             [&](field_type) noexcept { any = true; });
+  return any;
+}
+
+bool ParseElementListParam(const char *line, const char *key, std::vector<int> &out_atomic_numbers,
+                           bool allow_zero) {
   const char *p = nullptr;
   if (!MatchKeyAndExtractRHS(line, key, p)) {
     return false;
@@ -483,14 +498,14 @@ bool ParseElementListParam(const char *line, const char *key,
     }
     if (*p == '-' || *p == '+' || std::isdigit(static_cast<unsigned char>(*p))) {
       char *endptr = nullptr;
-      const long val = std::strtol(p, &endptr, 10);
+      const std::int64_t val = std::strtoll(p, &endptr, 10);
       if (endptr == p || (*endptr != '\0' && *endptr != ' ' && *endptr != '\t' && *endptr != ',' &&
                           *endptr != '#' && *endptr != '\r' && *endptr != '\n')) {
         ENZO_VFAIL("ParseElementListParam({}): invalid integer token starting at '{}'.\n", key, p);
       }
       p = endptr;
-      if (val <= 0) {
-        // Legacy PR #233 parameter files pad unused entries with -1 or 0.
+      if (val < 0 || (val == 0 && !allow_zero)) {
+        // Legacy PR #233 parameter files pad unused entries with -1 (or 0 when !allow_zero).
         continue;
       }
       if (val > kMaxAtomicNumber) {
@@ -502,7 +517,7 @@ bool ParseElementListParam(const char *line, const char *key,
         parsed.push_back(z);
       }
     } else if (std::isalpha(static_cast<unsigned char>(*p))) {
-      char sym[8] = {};
+      char sym[16] = {};
       std::size_t slen = 0;
       while (std::isalpha(static_cast<unsigned char>(*p)) && slen + 1 < sizeof(sym)) {
         sym[slen++] = *p++;
@@ -513,6 +528,13 @@ bool ParseElementListParam(const char *line, const char *key,
       if (EqualsIgnoreCase(sym, "none") || EqualsIgnoreCase(sym, "off")) {
         parsed.clear();
         break;
+      }
+      if (allow_zero && (EqualsIgnoreCase(sym, "Z") || EqualsIgnoreCase(sym, "Metal") ||
+                         EqualsIgnoreCase(sym, "Metallicity"))) {
+        if (std::find(parsed.begin(), parsed.end(), 0) == parsed.end()) {
+          parsed.push_back(0);
+        }
+        continue;
       }
       const int z = LookupAtomicNumberBySymbol(sym);
       if (z <= 0) {
@@ -549,9 +571,7 @@ bool ParseFractionListParam(const char *line, const char *key, std::vector<doubl
       ENZO_VFAIL("ParseFractionListParam({}): invalid float token at '{}'.\n", key, p);
     }
     p = endptr;
-    if (v >= 0.0) {
-      vals.push_back(v);
-    }
+    vals.push_back(v);
   }
   out_fractions = std::move(vals);
   return true;
@@ -572,10 +592,12 @@ int ReadChemicalRegistryParam(const char *line, ChemicalRegistryConfig &cfg) {
   if (ParseElementListParam(line, "ChemicalTracerElements", cfg.atomic_numbers)) {
     ++ret;
   }
-  if (ParseElementListParam(line, "StellarYieldsResetAtomicNumbers", cfg.reset_atomic_numbers)) {
+  if (ParseElementListParam(line, "StellarYieldsResetAtomicNumbers", cfg.reset_atomic_numbers,
+                            /*allow_zero=*/true)) {
     ++ret;
   }
-  if (ParseElementListParam(line, "StellarYieldsResetElements", cfg.reset_atomic_numbers)) {
+  if (ParseElementListParam(line, "StellarYieldsResetElements", cfg.reset_atomic_numbers,
+                            /*allow_zero=*/true)) {
     ++ret;
   }
   int ignored_num_species = 0;
@@ -601,9 +623,15 @@ void FinalizeChemicalRegistryConfig(int &multi_metals_flag, ChemicalRegistryConf
         "1=Lodders03).\n",
         cfg.solar_table);
   }
-  if (multi_metals_flag == 0 &&
-      (!cfg.atomic_numbers.empty() || cfg.track_agb_metal_density != 0 ||
-       cfg.track_wind_density != 0 || cfg.track_sn_metal_density != 0 || cfg.rprocess_model != 0)) {
+  const bool wants_registry_fields = !cfg.atomic_numbers.empty() ||
+                                     cfg.follow_stellar_yields != 0 ||
+                                     cfg.has_any_baryon_chemical_fields(0);
+  if (multi_metals_flag == 1 && wants_registry_fields) {
+    ENZO_VFAIL(
+        "MultiMetals = 1 (legacy ExtraType0/1) is incompatible with chemical-registry element or "
+        "nucleosynthetic channel tracer fields; set MultiMetals = 2 (or 0 to auto-promote).\n");
+  }
+  if (multi_metals_flag == 0 && wants_registry_fields) {
     multi_metals_flag = 2;
   }
 }
@@ -612,11 +640,12 @@ void WriteChemicalRegistryParams(std::FILE *fptr, const ChemicalRegistryConfig &
   if (!cfg.atomic_numbers.empty()) {
     enzo::write_param_array(fptr, "StellarYieldsAtomicNumbers", cfg.atomic_numbers.data(),
                             static_cast<int>(cfg.atomic_numbers.size()));
-    std::fprintf(fptr, "StellarYieldsElements =");
+    std::string elem_syms;
     for (int z : cfg.atomic_numbers) {
-      std::fprintf(fptr, " %s", GetElementDescriptor(z).symbol);
+      elem_syms += ' ';
+      elem_syms += GetElementDescriptor(z).symbol;
     }
-    std::fputc('\n', fptr);
+    enzo::print(fptr, "StellarYieldsElements ={}\n", elem_syms.c_str());
     enzo::write_param(fptr, "StellarYieldsNumberOfSpecies",
                       static_cast<int>(cfg.atomic_numbers.size()));
   }
@@ -625,6 +654,7 @@ void WriteChemicalRegistryParams(std::FILE *fptr, const ChemicalRegistryConfig &
                             cfg.reset_atomic_numbers.data(),
                             static_cast<int>(cfg.reset_atomic_numbers.size()));
   }
+  enzo::write_param(fptr, "ResetStellarAbundances", cfg.reset_abundances);
   enzo::write_param(fptr, "StellarYieldsSolarAbundanceTable", cfg.solar_table);
   enzo::write_param(fptr, "StellarYieldsScaledSolarInitialAbundances", cfg.scaled_solar_init);
   enzo::write_param(fptr, "IndividualStarFollowStellarYields", cfg.follow_stellar_yields);
@@ -642,56 +672,9 @@ void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_me
   if (!cfg.has_any_baryon_chemical_fields(multi_metals_flag)) {
     return;
   }
-  auto add_unique = [&](field_type ft, const char *lbl) {
-    if (schema.find(ft) < 0) {
-      schema.add(ft, lbl);
-    }
-  };
-
-  if (schema.find(Metallicity) < 0) {
-    schema.add(Metallicity, "Metal_Density");
-  }
-
-  // 1. Primary chemical element density fields (Z >= 3; Z=1,2 live in MultiSpecies).
-  for (int z : cfg.atomic_numbers) {
-    if (z >= 3 && z <= kMaxAtomicNumber) {
-      const field_type ft = primary_element_field(z);
-      add_unique(ft, BaryonFieldLabel(ft));
-    }
-  }
-
-  // 2. Nucleosynthetic channel metal tracers.
-  if (cfg.track_agb_metal_density != 0) {
-    add_unique(MetalAGBDensity, BaryonFieldLabel(MetalAGBDensity));
-  }
-  if (cfg.pop3_formation != 0) {
-    add_unique(MetalPopIIIDensity, BaryonFieldLabel(MetalPopIIIDensity));
-    add_unique(MetalPISNeDensity, BaryonFieldLabel(MetalPISNeDensity));
-    if (cfg.pop3_separate_yields != 0) {
-      for (int z : cfg.atomic_numbers) {
-        if (z >= 3 && z <= kMaxAtomicNumber) {
-          const field_type ft = pop3_element_field(z);
-          add_unique(ft, BaryonFieldLabel(ft));
-        }
-      }
-    }
-  }
-  if (cfg.track_wind_density != 0) {
-    add_unique(MetalWindIntermediateDensity, BaryonFieldLabel(MetalWindIntermediateDensity));
-    add_unique(MetalWindMassiveDensity, BaryonFieldLabel(MetalWindMassiveDensity));
-  }
-  if (cfg.track_sn_metal_density != 0) {
-    add_unique(MetalSNIaDensity, BaryonFieldLabel(MetalSNIaDensity));
-    if (cfg.snia_model == 2) {
-      add_unique(MetalSNIaSChDensity, BaryonFieldLabel(MetalSNIaSChDensity));
-      add_unique(MetalSNIaSDSDensity, BaryonFieldLabel(MetalSNIaSDSDensity));
-      add_unique(MetalSNIaHeRSDensity, BaryonFieldLabel(MetalSNIaHeRSDensity));
-    }
-    add_unique(MetalSNIIDensity, BaryonFieldLabel(MetalSNIIDensity));
-  }
-  if (cfg.rprocess_model != 0) {
-    add_unique(MetalRProcessDensity, BaryonFieldLabel(MetalRProcessDensity));
-  }
+  schema.add_unique(Metallicity, "Metal_Density");
+  ForEachChemicalTracerField(cfg, multi_metals_flag, /*for_particles=*/false,
+                             [&](field_type ft) { schema.add_unique(ft, BaryonFieldLabel(ft)); });
 }
 
 void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *explicit_z_fractions,
@@ -719,6 +702,15 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
     }
   }
 
+  if (explicit_z_fractions != nullptr && !explicit_z_fractions->empty() &&
+      explicit_z_fractions->size() != cfg.atomic_numbers.size() &&
+      explicit_z_fractions->size() != z_gt2.size()) {
+    ENZO_VFAIL(
+        "InitializeGridChemicalTracerFields: explicit fraction list length ({}) matches neither "
+        "StellarYieldsElements count ({}) nor Z>=3 element count ({}).\n",
+        explicit_z_fractions->size(), cfg.atomic_numbers.size(), z_gt2.size());
+  }
+
   auto lookup_explicit_frac = [&](int z) -> double {
     if (explicit_z_fractions == nullptr || explicit_z_fractions->empty()) {
       return -1.0;
@@ -729,8 +721,9 @@ void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *expl
           return (*explicit_z_fractions)[idx];
         }
       }
+      return -1.0;
     }
-    for (std::size_t idx = 0; idx < z_gt2.size() && idx < explicit_z_fractions->size(); ++idx) {
+    for (std::size_t idx = 0; idx < z_gt2.size(); ++idx) {
       if (z_gt2[idx] == z) {
         return (*explicit_z_fractions)[idx];
       }
@@ -804,6 +797,19 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
       z_gt2.push_back(z);
     }
   }
+  auto validate_galaxy_frac_len = [&](const std::vector<double> &vec, const char *param_name) {
+    if (!vec.empty() && vec.size() != cfg.atomic_numbers.size() && vec.size() != z_gt2.size()) {
+      ENZO_VFAIL(
+          "{}: fraction list length ({}) matches neither StellarYieldsElements count ({}) nor "
+          "Z>=3 element count ({}).\n",
+          param_name, vec.size(), cfg.atomic_numbers.size(), z_gt2.size());
+    }
+  };
+  validate_galaxy_frac_len(cfg.galaxy_disk_fractions,
+                           "GalaxySimulationInitialSpeciesFractionsDisk");
+  validate_galaxy_frac_len(cfg.galaxy_halo_fractions,
+                           "GalaxySimulationInitialSpeciesFractionsHalo");
+
   auto lookup_vec = [&](const std::vector<double> &vec, int z) -> double {
     if (vec.empty()) {
       return -1.0;
@@ -814,8 +820,9 @@ void InitializeGalaxyGridChemicalTracerFields(grid &g,
           return vec[idx];
         }
       }
+      return -1.0;
     }
-    for (std::size_t idx = 0; idx < z_gt2.size() && idx < vec.size(); ++idx) {
+    for (std::size_t idx = 0; idx < z_gt2.size(); ++idx) {
       if (z_gt2[idx] == z) {
         return vec[idx];
       }

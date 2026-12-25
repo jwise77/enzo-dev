@@ -2571,11 +2571,9 @@ inline void eval_interface_species_flux(const RkGridDesc &gd, int base_i, int ba
       const Real val = reconstruct_passive_interface_frac(gd, base_cell, s_axis, axis, iprim, sp,
                                                           f_dens_flux, gd.bf_map[f]);
       flux_dst[static_cast<std::size_t>(f) * flux_stride] = val;
-      if (eq.no_ms_but_colors == 0) {
-        sum += val;
-      }
+      sum += val;
     }
-    if (eq.no_ms_but_colors == 0 && sum > Real(0.0)) {
+    if (sum > Real(0.0)) {
       const Real inv_sum = Real(1.0) / sum;
       for (int s = 0; s < eq.nspecies; ++s) {
         const int f = eq.neq + s;
@@ -3102,65 +3100,44 @@ inline int update_prim_cell(const RkGridDesc &gd, std::size_t igrid, std::size_t
                        omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
                        c2 * du_base[static_cast<std::size_t>(f) * du_stride];
       slab[static_cast<std::size_t>(bf) * fs + igrid] = val;
-      if (eq.no_ms_but_colors != 1) {
-        D_sum += val;
-      }
+      D_sum += val;
     }
-    if (eq.no_ms_but_colors != 1) {
-      Real sum = Real(0.0);
-      for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
-        const int bf = gd.bf_map[f];
-        if (bf < 0) {
-          continue;
-        }
-        Real v = (D_sum > Real(0.0)) ? (slab[static_cast<std::size_t>(bf) * fs + igrid] / D_sum)
-                                     : sp.small_x;
-        v = enzo::min(Real(1.0), enzo::max(v, sp.small_x));
-        slab[static_cast<std::size_t>(bf) * fs + igrid] = v;
-        sum += v;
+    Real sum = Real(0.0);
+    for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
       }
-      for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
-        const int bf = gd.bf_map[f];
-        if (bf < 0) {
-          continue;
-        }
-        Real v = slab[static_cast<std::size_t>(bf) * fs + igrid];
-        if (sum > Real(0.0)) {
-          v /= sum;
-        }
-        slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
-      }
-      /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
-         conservatively below without multiplying density-valued colours by D_new. */
+      Real v = (D_sum > Real(0.0)) ? (slab[static_cast<std::size_t>(bf) * fs + igrid] / D_sum)
+                                   : sp.small_x;
+      v = enzo::min(Real(1.0), enzo::max(v, sp.small_x));
+      slab[static_cast<std::size_t>(bf) * fs + igrid] = v;
+      sum += v;
     }
+    for (int f = eq.neq; f < eq.neq + eq.nspecies_renorm; ++f) {
+      const int bf = gd.bf_map[f];
+      if (bf < 0) {
+        continue;
+      }
+      Real v = slab[static_cast<std::size_t>(bf) * fs + igrid];
+      if (sum > Real(0.0)) {
+        v /= sum;
+      }
+      slab[static_cast<std::size_t>(bf) * fs + igrid] = v * D_new;
+    }
+    /* Renormalized fields updated above; keep un-renormalized passive/colour fields updated
+       conservatively below without multiplying density-valued colours by D_new. */
   }
-  /* Conservatively update all non-renormalized passive/colour fields (covers
-     MultiSpecies == 0 with NColor > 0 and NoMultiSpeciesButColors == 1). */
-  const int unrenorm_start =
-      (eq.nspecies_renorm > 0 && eq.no_ms_but_colors == 1) ? eq.neq : (eq.neq + eq.nspecies_renorm);
-  if (eq.no_ms_but_colors == 1 && eq.nspecies_renorm > 0) {
-    /* Fields [eq.neq, eq.neq + eq.nspecies_renorm) were already updated above. */
-    for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
-      const int bf = gd.bf_map[f];
-      if (bf < 0) {
-        continue;
-      }
-      slab[static_cast<std::size_t>(bf) * fs + igrid] =
-          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
+  /* Conservatively update all non-renormalized passive/colour fields. */
+  for (int f = eq.neq + eq.nspecies_renorm; f < eq.ntotal; ++f) {
+    const int bf = gd.bf_map[f];
+    if (bf < 0) {
+      continue;
     }
-  } else {
-    for (int f = unrenorm_start; f < eq.ntotal; ++f) {
-      const int bf = gd.bf_map[f];
-      if (bf < 0) {
-        continue;
-      }
-      slab[static_cast<std::size_t>(bf) * fs + igrid] =
-          c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
-          omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
-          c2 * du_base[static_cast<std::size_t>(f) * du_stride];
-    }
+    slab[static_cast<std::size_t>(bf) * fs + igrid] =
+        c1 * old_slab[static_cast<std::size_t>(bf) * ofs + igrid] +
+        omc1 * slab[static_cast<std::size_t>(bf) * fs + igrid] +
+        c2 * du_base[static_cast<std::size_t>(f) * du_stride];
   }
 
   const Real v2 = vx_new * vx_new + vy_new * vy_new + vz_new * vz_new;

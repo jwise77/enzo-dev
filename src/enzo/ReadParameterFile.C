@@ -1432,6 +1432,8 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       ret++;
     if (strstr(line, "TestStar"))
       ret++;
+    if (strstr(line, "ChemicalEvolutionTest"))
+      ret++;
 #ifdef TRANSFER
     if (strstr(line, "Radiative"))
       ret++;
@@ -2176,10 +2178,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     }
   }  // if(StarFeedbackThermalEfficiencyRamp > 0)
 
-  if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
-      NumberOfParticleAttributes != INT_UNDEFINED && NumberOfParticleAttributes < 4) {
-    NumberOfParticleAttributes = 4;
-  }
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/false);
 
   return SUCCESS;
 }

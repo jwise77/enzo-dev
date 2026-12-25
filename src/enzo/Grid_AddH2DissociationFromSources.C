@@ -198,7 +198,7 @@ int grid::AddH2DissociationFromSources(void) {
   // where the gas is fully molecular.  If the solver still breaks,
   // then this parameter can be safely increased to ~100 AU or turning
   // on H2 self-shielding with RadiationShield = 2.
-  Real dilutionRadius = 4.848e-6 * pc_cm / (double)LengthUnits;  // 1 AU
+  Real dilutionRadius = AU_cm / static_cast<double>(LengthUnits);  // 1 AU
   Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
@@ -779,25 +779,12 @@ struct OTMultiBandGridDesc {
 };
 
 struct OTMultiBandStepParams {
+  enzo::pe::PEUnitContext pe_ctx;
   FLOAT dw0;
   FLOAT dw1;
   FLOAT dw2;
   double dil_r2_lw;
-  double dens_units;
-  double temp_units;
-  double inv_flux_conv;
-  double inv_pe_conv;
   double g_bg_cgs;
-  double fuv_temp_cutoff;
-  double pe_fixed_eff;
-  double h_mass_frac;
-  Real gamma_gas;
-  Real mu_const;
-  int multi_species;
-  int dual_energy;
-  int is_mhd;
-  int is_zeus;
-  int pe_dust_model;
   int do_lw;
   int do_fuv;
   int p0;
@@ -849,51 +836,36 @@ inline void eval_ot_multiband_cell(const OTMultiBandGridDesc &gd, const OTMultiB
   }
   if (sp.do_fuv != 0) {
     if (gd.fuv_rate != nullptr) {
-      gd.fuv_rate[cell] = static_cast<Real>(acc_fuv_cgs * sp.inv_flux_conv);
+      gd.fuv_rate[cell] = static_cast<Real>(acc_fuv_cgs * sp.pe_ctx.inv_flux_conv);
     }
     if (gd.pe_heating != nullptr) {
       const Real rho = (gd.dens != nullptr) ? gd.dens[cell] : Real(0.0);
-      if (!(rho > Real(0.0)) || !(acc_fuv_cgs > 0.0)) {
-        gd.pe_heating[cell] = Real(0.0);
-      } else {
-        Real met = Real(0.0);
-        if (gd.metal != nullptr)
-          met += gd.metal[cell];
-        if (gd.sn_colour != nullptr)
-          met += gd.sn_colour[cell];
-        const Real hi = (gd.hi != nullptr) ? gd.hi[cell] : Real(0.0);
-        const Real hii = (gd.hii != nullptr) ? gd.hii[cell] : Real(0.0);
-        const Real hei = (gd.hei != nullptr) ? gd.hei[cell] : Real(0.0);
-        const Real heii = (gd.heii != nullptr) ? gd.heii[cell] : Real(0.0);
-        const Real heiii = (gd.heiii != nullptr) ? gd.heiii[cell] : Real(0.0);
-        const Real hm = (gd.hm != nullptr) ? gd.hm[cell] : Real(0.0);
-        const Real h2i = (gd.h2i != nullptr) ? gd.h2i[cell] : Real(0.0);
-        const Real h2ii = (gd.h2ii != nullptr) ? gd.h2ii[cell] : Real(0.0);
-        const Real de = (gd.de != nullptr) ? gd.de[cell] : Real(0.0);
-        const Real te = (gd.te != nullptr) ? gd.te[cell] : Real(0.0);
-        const Real ge = (gd.ge != nullptr) ? gd.ge[cell] : Real(0.0);
-        const Real vx = (gd.vx != nullptr) ? gd.vx[cell] : Real(0.0);
-        const Real vy = (gd.vy != nullptr) ? gd.vy[cell] : Real(0.0);
-        const Real vz = (gd.vz != nullptr) ? gd.vz[cell] : Real(0.0);
-        const Real bx = (gd.bx != nullptr) ? gd.bx[cell] : Real(0.0);
-        const Real by = (gd.by != nullptr) ? gd.by[cell] : Real(0.0);
-        const Real bz = (gd.bz != nullptr) ? gd.bz[cell] : Real(0.0);
-
-        const double t_cell = enzo::pe::ComputeCellTemperatureK(
-            rho, te, ge, vx, vy, vz, bx, by, bz, hi, hii, hei, heii, heiii, hm, h2i, h2ii, de, met,
-            sp.multi_species, sp.dual_energy != 0, sp.is_mhd != 0, sp.is_zeus != 0, sp.gamma_gas,
-            sp.mu_const, sp.temp_units);
-        if (t_cell >= sp.fuv_temp_cutoff) {
-          gd.pe_heating[cell] = Real(0.0);
-        } else {
-          const double n_h_cgs = enzo::pe::ComputeCellHNumberDensityCgs(
-              rho, hi, hii, hm, h2i, h2ii, sp.multi_species, sp.h_mass_frac, sp.dens_units);
-          const double z_frac = static_cast<double>(met) / static_cast<double>(rho);
-          const double gamma_pe_cgs = enzo::pe::ComputePhotoelectricHeatingRateCgs(
-              n_h_cgs, z_frac, acc_fuv_cgs, gd.dx_shield_cm, sp.pe_dust_model, sp.pe_fixed_eff);
-          gd.pe_heating[cell] = static_cast<Real>(gamma_pe_cgs * sp.inv_pe_conv);
-        }
+      Real met = Real(0.0);
+      if (gd.metal != nullptr) {
+        met += gd.metal[cell];
       }
+      if (gd.sn_colour != nullptr) {
+        met += gd.sn_colour[cell];
+      }
+      gd.pe_heating[cell] =
+          enzo::pe::EvaluateCellPEHeatingCode(sp.pe_ctx, acc_fuv_cgs, gd.dx_shield_cm, rho,
+                                              (gd.te != nullptr) ? gd.te[cell] : Real(0.0),
+                                              (gd.ge != nullptr) ? gd.ge[cell] : Real(0.0),
+                                              (gd.vx != nullptr) ? gd.vx[cell] : Real(0.0),
+                                              (gd.vy != nullptr) ? gd.vy[cell] : Real(0.0),
+                                              (gd.vz != nullptr) ? gd.vz[cell] : Real(0.0),
+                                              (gd.bx != nullptr) ? gd.bx[cell] : Real(0.0),
+                                              (gd.by != nullptr) ? gd.by[cell] : Real(0.0),
+                                              (gd.bz != nullptr) ? gd.bz[cell] : Real(0.0),
+                                              (gd.hi != nullptr) ? gd.hi[cell] : Real(0.0),
+                                              (gd.hii != nullptr) ? gd.hii[cell] : Real(0.0),
+                                              (gd.hei != nullptr) ? gd.hei[cell] : Real(0.0),
+                                              (gd.heii != nullptr) ? gd.heii[cell] : Real(0.0),
+                                              (gd.heiii != nullptr) ? gd.heiii[cell] : Real(0.0),
+                                              (gd.hm != nullptr) ? gd.hm[cell] : Real(0.0),
+                                              (gd.h2i != nullptr) ? gd.h2i[cell] : Real(0.0),
+                                              (gd.h2ii != nullptr) ? gd.h2ii[cell] : Real(0.0),
+                                              (gd.de != nullptr) ? gd.de[cell] : Real(0.0), met);
     }
   }
 }
@@ -938,40 +910,26 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
   const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
                           (!RadiativeTransfer && indiv_p.lw_radiation != 0 && MultiSpecies > 1);
 
-  const double dens_u = static_cast<double>(DensityUnits);
   const double len_u = static_cast<double>(LengthUnits);
-  const double time_u = static_cast<double>(TimeUnits);
-  const double vel_u = static_cast<double>(VelocityUnits);
-  const double edens_u = dens_u * vel_u * vel_u;
-  const double pe_conv = (time_u > 0.0) ? (edens_u / time_u) : 1.0;
-  const double flux_conv = pe_conv * len_u;
-  const double dil_r_lw = 4.848e-6 * pc_cm / len_u;
+  const double dil_r_lw = AU_cm / len_u;
   const bool periodic_ot = (!RadiativeTransfer) || (RadiativeTransferPeriodicBoundary != 0);
 
   OTMultiBandStepParams sp{};
+  sp.pe_ctx = enzo::pe::MakePEUnitContext(
+      static_cast<double>(DensityUnits), len_u, static_cast<double>(TemperatureUnits),
+      static_cast<double>(TimeUnits), static_cast<double>(VelocityUnits),
+      static_cast<double>(indiv_p.fuv_temperature_cutoff),
+      static_cast<double>(indiv_p.pe_dust_efficiency),
+      static_cast<double>(CoolData.HydrogenFractionByMass), Gamma, Mu,
+      static_cast<std::int32_t>(MultiSpecies), static_cast<std::int32_t>(indiv_p.pe_dust_model),
+      DualEnergyFormalism != 0, enzo::eos::is_mhd_active(), enzo::eos::is_zeus_hydro());
   sp.dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
   sp.dw1 = DomainRightEdge[1] - DomainLeftEdge[1];
   sp.dw2 = DomainRightEdge[2] - DomainLeftEdge[2];
   sp.dil_r2_lw = dil_r_lw * dil_r_lw;
-  sp.dens_units = dens_u;
-  sp.temp_units = static_cast<double>(TemperatureUnits);
-  sp.inv_flux_conv = (flux_conv > 0.0) ? (1.0 / flux_conv) : 0.0;
-  sp.inv_pe_conv = (pe_conv > 0.0) ? (1.0 / pe_conv) : 0.0;
   sp.g_bg_cgs = want_ot_fuv ? enzo::pe::EvaluateHM2012FUVBackgroundCgs(
                                   redshift, indiv_p.use_fuv_background != 0)
                             : 0.0;
-  sp.fuv_temp_cutoff = static_cast<double>(indiv_p.fuv_temperature_cutoff);
-  sp.pe_fixed_eff = static_cast<double>(indiv_p.pe_dust_efficiency);
-  sp.h_mass_frac = (CoolData.HydrogenFractionByMass > Real(0.0))
-                       ? static_cast<double>(CoolData.HydrogenFractionByMass)
-                       : 0.76;
-  sp.gamma_gas = Gamma;
-  sp.mu_const = Mu;
-  sp.multi_species = MultiSpecies;
-  sp.dual_energy = (DualEnergyFormalism != 0) ? 1 : 0;
-  sp.is_mhd = enzo::eos::is_mhd_active() ? 1 : 0;
-  sp.is_zeus = enzo::eos::is_zeus_hydro() ? 1 : 0;
-  sp.pe_dust_model = indiv_p.pe_dust_model;
   sp.do_lw = want_ot_lw ? 1 : 0;
   sp.do_fuv = want_ot_fuv ? 1 : 0;
   sp.p0 = (periodic_ot && IsDomainPeriodicAxis(0)) ? 1 : 0;
@@ -995,8 +953,16 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
 
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
     grid *g = Grids[gi];
-    if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0 ||
-        g->GridRank != 3) {
+    if (g == NULL || g->ProcessorNumber != MyProcessorNumber || g->NumberOfBaryonFields == 0) {
+      continue;
+    }
+    if (g->GridRank != 3) {
+      if (want_ot_lw || want_ot_fuv || let.has_ir_or_h2ii()) {
+        ENZO_VFAIL(
+            "EvaluateOpticallyThinRadiationBatch requires 3D grids (GridRank == 3), got "
+            "GridRank = {}.\n",
+            g->GridRank);
+      }
       continue;
     }
 
@@ -1054,15 +1020,15 @@ int grid::EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, F
     int f_te = FindField(TotalEnergy, g->FieldType, g->NumberOfBaryonFields);
     int f_ge =
         DualEnergyFormalism ? FindField(InternalEnergy, g->FieldType, g->NumberOfBaryonFields) : -1;
-    if (sp.is_zeus && f_te < 0) {
+    if (sp.pe_ctx.is_zeus && f_te < 0) {
       f_te = FindField(InternalEnergy, g->FieldType, g->NumberOfBaryonFields);
     }
     int f_vx = FindField(Velocity1, g->FieldType, g->NumberOfBaryonFields);
     int f_vy = FindField(Velocity2, g->FieldType, g->NumberOfBaryonFields);
     int f_vz = FindField(Velocity3, g->FieldType, g->NumberOfBaryonFields);
-    int f_bx = sp.is_mhd ? FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields) : -1;
-    int f_by = sp.is_mhd ? FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields) : -1;
-    int f_bz = sp.is_mhd ? FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields) : -1;
+    int f_bx = sp.pe_ctx.is_mhd ? FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields) : -1;
+    int f_by = sp.pe_ctx.is_mhd ? FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields) : -1;
+    int f_bz = sp.pe_ctx.is_mhd ? FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields) : -1;
     int f_de = -1, f_hi = -1, f_hii = -1, f_hei = -1, f_heii = -1, f_heiii = -1;
     int f_hm = -1, f_h2i = -1, f_h2ii = -1, f_di = -1, f_dii = -1, f_hdi = -1;
     if (MultiSpecies >= 1) {
@@ -1324,7 +1290,7 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
 
   const double H2ISigma = 3.71e-18 * static_cast<double>(TimeUnits) /
                           (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
-  const Real dilutionRadius = 4.848e-6 * pc_cm / static_cast<double>(LengthUnits);
+  const Real dilutionRadius = AU_cm / static_cast<double>(LengthUnits);
   const double dil_r2_d = static_cast<double>(dilutionRadius * dilutionRadius);
   const FLOAT dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
   const FLOAT dw1 = DomainRightEdge[1] - DomainLeftEdge[1];

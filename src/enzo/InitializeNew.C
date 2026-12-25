@@ -42,6 +42,7 @@
 #include "Hierarchy.h"
 #include "TopGridData.h"
 #include "CommunicationUtilities.h"
+#include "star/IndividualStarParams.h"
 
 // Function prototypes
 
@@ -258,25 +259,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
   }
 
   // Set the number of particle attributes, if left unset
-
-  if (NumberOfParticleAttributes == INT_UNDEFINED || NumberOfParticleAttributes == 0) {
-    if (StarParticleCreation || StarParticleFeedback) {
-      NumberOfParticleAttributes = 3;
-      if (StarMakerTypeIaSNe)
-        NumberOfParticleAttributes++;
-      if (StarMakerTypeIISNeMetalField)
-        NumberOfParticleAttributes++;
-      if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
-          NumberOfParticleAttributes < 4) {
-        NumberOfParticleAttributes = 4;
-      }
-    } else {
-      NumberOfParticleAttributes = 0;
-    }
-  } else if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
-             NumberOfParticleAttributes < 4) {
-    NumberOfParticleAttributes = 4;
-  }
+  enzo::star::EnsureParticleAttributeCountForStarMethods(/*set_default_when_unset=*/true);
 
   // Give unset parameters their default values
 

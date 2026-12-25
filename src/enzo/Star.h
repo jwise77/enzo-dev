@@ -218,6 +218,7 @@ class Star {
   void MultiplyAccretionRate(Real &RecalibrateAccretingMassRatio);
   void ConvertAllMassesToSolar(void);
   void ConvertMassToSolar(void);
+  void RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id);
   int CalculateMassAccretion(Real &BondiRadius, Real &density);
   Real CalculateMassLoss(const Real dt);
   int ComputePhotonRates(const Real TimeUnits, int &nbins, Real E[], double Q[]);

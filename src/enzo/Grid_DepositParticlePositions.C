@@ -48,6 +48,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "StarTypeDescriptors.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "ActiveParticle.h"
@@ -754,15 +755,6 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   }
 
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
-  auto is_star_candidate_type = [rad_fb](int pt) noexcept -> bool {
-    return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
-           pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
-           pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
-           pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
-           (rad_fb != 0 && pt == PARTICLE_TYPE_STAR);
-  };
 
   std::vector<StarScanGridDesc> h_descs;
   std::vector<enzo::batch::BatchTile> h_tiles;
@@ -777,7 +769,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
     if (g->IsStoreBackedParticleSlice() && g->ParticleType != NULL) {
       bool hit = false;
       for (int p = 0; p < g->NumberOfParticles; ++p) {
-        if (is_star_candidate_type(g->ParticleType[p])) {
+        if (enzo::star::IsNewStarCandidateType(g->ParticleType[p], rad_fb != 0)) {
           hit = true;
           break;
         }
@@ -821,14 +813,7 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
         const int pidx = static_cast<int>(pidx_i32);
         if (pidx < gd.npart) {
           const int pt = gd.d_type[pidx];
-          if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
-              pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
-              pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
-              pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
-              pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-              pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-              pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
-              (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
+          if (enzo::star::IsNewStarCandidateType(pt, rad_fb != 0)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

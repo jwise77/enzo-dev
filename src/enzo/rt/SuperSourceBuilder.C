@@ -1013,11 +1013,12 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
     if (energy <= Real(0.0)) {
       continue;
     }
-    const bool is_fuv_bin =
-        (ebin == 7) || (fuv_heating_on && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
-                        energy < enzo_rt::kEnergyThresholds[LW] && ebin > 4);
+    const bool is_fuv_bin = fuv_heating_on &&
+                            energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
+                            energy < enzo_rt::kEnergyThresholds[LW];
+    const bool is_ir_bin = energy < static_cast<Real>(FUV_threshold_energy_eV);
     if (is_fuv_bin) {
-      if (!fuv_heating_on || ot_fuv) {
+      if (ot_fuv) {
         continue;
       }
     } else if (energy >= enzo_rt::kEnergyThresholds[LW] &&
@@ -1026,8 +1027,11 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
         continue;
       }
     } else if (energy < enzo_rt::kEnergyThresholds[LW]) {
-      if ((ebin == 4 && ot_ir && indiv_params.ir_radiation != 0) ||
-          (RadiativeTransferOpticallyThinH2 == 1 && (ebin != 4 || ot_ir))) {
+      if (is_ir_bin && (indiv_params.ir_radiation != 0 || !ot_ir)) {
+        if (ot_ir) {
+          continue;
+        }
+      } else if (RadiativeTransferOpticallyThinH2 == 1) {
         continue;
       }
     }

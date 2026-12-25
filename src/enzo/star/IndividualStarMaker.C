@@ -13,6 +13,7 @@
 
 #include "EnzoChemicalRegistry.h"
 #include "EnzoFormat.h"
+#include "EnzoOpenMP.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -37,8 +38,6 @@ namespace enzo::star {
 namespace {
 
 constexpr double kMeanMetalMolecularWeight = 16.0;
-constexpr double kIsothermalSoundSpeedSqPrefactor =
-    1.3095e8;  // k_B / (mu_iso * m_H) [cm^2 s^-2 K^-1]
 constexpr double kInvSqrt3 = 0.57735026918962576451;
 
 double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {
@@ -58,7 +57,7 @@ double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {
 int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *temperature,
                                  Real time_step_code, int max_new_particles,
                                  int &num_new_particles_inout, grid &temp_particle_grid,
-                                 bool color_fields_are_fractions) {
+                                 bool color_fields_are_fractions, int level) {
   if (g.ReturnProcessorNumber() != MyProcessorNumber) {
     return SUCCESS;
   }
@@ -69,14 +68,25 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
   const auto &params = GlobalIndividualStarParams();
   const auto &chem_cfg = enzo::chem::GlobalConfig();
 
-  const bool need_rad = ((RadiativeTransfer != 0 && params.blackbody_only == 0) ||
-                         params.fuv_heating != 0 || params.lw_radiation != 0);
-  if (EnsureIndividualStarTablesInitialized(need_rad) == FAIL) {
-    ENZO_FAIL("RunIndividualStarMakerOnGrid: failed to initialize individual-star lookup tables.");
+  const bool tables_ready = PrimaryImfTable().is_initialized() &&
+                            (chem_cfg.pop3_formation == 0 || PopIIIImfTable().is_initialized()) &&
+                            ParsecZamsTable::instance().is_loaded();
+  if (!tables_ready) {
+    ENZO_FAIL(
+        "RunIndividualStarMakerOnGrid: individual-star tables are not initialized; "
+        "EnsureIndividualStarTablesInitialized() must run collectively in "
+        "StarParticleInitialize.\n");
   }
 
   auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
-  chem_tbl.ensure_schema(chem_cfg);
+  if (!chem_tbl.is_schema_initialized()) {
+    if (enzo_omp::in_parallel()) {
+      ENZO_FAIL(
+          "RunIndividualStarMakerOnGrid: RankStarChemicalTable schema must be initialized "
+          "serially before entering the OpenMP grid loop.\n");
+    }
+    chem_tbl.ensure_schema(chem_cfg);
+  }
 
   int DensNum = 0, GENum = 0, TENum = 0, Vel1Num = 0, Vel2Num = 0, Vel3Num = 0;
   int B1Num = -1, B2Num = -1, B3Num = -1;
@@ -181,8 +191,10 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                                                : static_cast<double>(params.imf_lower_mass_cutoff);
 
   const std::uint64_t rng_seed = params.effective_imf_seed();
-  const std::int64_t grid_id_key = static_cast<std::int64_t>(g.GetGridID());
-  const std::int64_t root_cycle = static_cast<std::int64_t>(LevelCycleCount[0]);
+  const int clamped_lvl = std::clamp(level, 0, MAX_DEPTH_OF_HIERARCHY - 1);
+  const std::int64_t grid_id_key = (static_cast<std::int64_t>(clamped_lvl) << 40) |
+                                   (static_cast<std::int64_t>(g.GetGridID()) & 0xFFFFFFFFFFLL);
+  const std::int64_t level_cycle = static_cast<std::int64_t>(LevelCycleCount[clamped_lvl]);
 
   const Real *under_subgrid = (nbf >= 0) ? bf[nbf] : nullptr;
   const bool is_zeus = (HydroMethod == Zeus_Hydro);
@@ -255,6 +267,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           continue;
         }
 
+        double mu_cell = (static_cast<double>(Mu) > 0.0) ? static_cast<double>(Mu) : 0.6;
         double od_thresh = fixed_od_thresh;
         double sec_od_thresh = fixed_sec_od_thresh;
         if (MultiSpecies > 0) {
@@ -262,7 +275,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
               0.25 * (read_fraction_at(HeINum, index) + read_fraction_at(HeIINum, index) +
                       read_fraction_at(HeIIINum, index)) +
               read_fraction_at(HINum, index) + read_fraction_at(HIINum, index) +
-              0.5 * read_fraction_at(DeNum, index);
+              read_fraction_at(DeNum, index);
           if (MultiSpecies > 1) {
             n_per_rho_mh +=
                 read_fraction_at(HMNum, index) +
@@ -271,8 +284,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           if (eff_metal_num >= 0) {
             n_per_rho_mh += read_fraction_at(eff_metal_num, index) / kMeanMetalMolecularWeight;
           }
-          const double mu_cell =
-              (n_per_rho_mh > 1.0e-30) ? (1.0 / n_per_rho_mh) : static_cast<double>(Mu);
+          mu_cell = (n_per_rho_mh > 1.0e-30) ? (1.0 / n_per_rho_mh) : mu_cell;
           od_thresh = static_cast<double>(StarMakerOverDensityThreshold) * mu_cell * mh /
                       static_cast<double>(DensityUnits);
           sec_od_thresh = static_cast<double>(sec_overdens_param) * mu_cell * mh /
@@ -292,7 +304,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         double jeans_mass_msun = -1.0;
         if (StarMakerUseJeansMass) {
-          const double cs2 = kIsothermalSoundSpeedSqPrefactor * std::max(temp_center, 1.0);
+          const double cs2 =
+              (kboltz / (std::max(mu_cell, 1.0e-6) * mh)) * std::max(temp_center, 1.0);
           const double rho_gas_cgs = rho_center * static_cast<double>(DensityUnits);
           jeans_mass_msun =
               (pi / (6.0 * std::sqrt(rho_gas_cgs)) * std::pow(pi * cs2 / GravConst, 1.5)) /
@@ -321,7 +334,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
-        // Compute clamped active-interior stencil bounds (never touching ghost zones or subgrid-covered cells).
+        // Compute clamped active-interior stencil bounds (never touching ghost zones
+        // or subgrid-covered cells).
         const int istart = std::min(i - gs0, stencil_half);
         const int iend = std::min(ge0 - i, stencil_half);
         const int jstart = std::min(j - gs1, stencil_half);
@@ -362,29 +376,6 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
-        // Fix donor Bug #2: use `continue` (NEVER `break`, which aborted the rest of the x-row!).
-        const double max_convertible_msun = bmass_msun * static_cast<double>(params.mass_fraction);
-        if (num_sf_cells <= 0 ||
-            max_convertible_msun < static_cast<double>(params.imf_upper_mass_cutoff) ||
-            max_convertible_msun <= static_cast<double>(params.sf_gas_mass_threshold)) {
-          continue;
-        }
-
-        const double star_fraction =
-            std::min(static_cast<double>(StarMakerMassEfficiency) *
-                         static_cast<double>(time_step_code) / std::max(tdyn_code, 1.0e-30),
-                     1.0);
-        const double mass_to_stars_msun = star_fraction * bmass_msun;
-        const double pstar = mass_to_stars_msun / static_cast<double>(params.sf_gas_mass_threshold);
-
-        std::uint32_t stream = 0U;
-        const std::int64_t cell_key = static_cast<std::int64_t>(index);
-        const double r_sf =
-            SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
-        if (!(r_sf < pstar)) {
-          continue;
-        }
-
         const double z_stencil = (bmass_msun > 0.0) ? (metal_mass_msun / bmass_msun) : 0.0;
         bool form_pop3 = false;
         if (chem_cfg.pop3_formation != 0) {
@@ -398,6 +389,37 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
         }
 
+        // Fix donor Bug #2: use `continue` (NEVER `break`, which aborted the rest of the x-row!),
+        // and check mass eligibility against Pop III upper/fixed mass when form_pop3 is true!
+        const double pop3_req_max_msun = (PopIIIInitialMassFunction != 0)
+                                             ? ((PopIIIUpperMassCutoff > static_cast<Real>(0))
+                                                    ? static_cast<double>(PopIIIUpperMassCutoff)
+                                                    : 300.0)
+                                             : static_cast<double>(PopIIIStarMass);
+        const double req_upper_cutoff_msun =
+            form_pop3 ? pop3_req_max_msun : static_cast<double>(params.imf_upper_mass_cutoff);
+        const double max_convertible_msun = bmass_msun * static_cast<double>(params.mass_fraction);
+        if (num_sf_cells <= 0 || max_convertible_msun < req_upper_cutoff_msun ||
+            (!form_pop3 &&
+             max_convertible_msun <= static_cast<double>(params.sf_gas_mass_threshold))) {
+          continue;
+        }
+
+        const double star_fraction =
+            std::min(static_cast<double>(StarMakerMassEfficiency) *
+                         static_cast<double>(time_step_code) / std::max(tdyn_code, 1.0e-30),
+                     1.0);
+        const double mass_to_stars_msun = star_fraction * bmass_msun;
+        const double pstar = mass_to_stars_msun / static_cast<double>(params.sf_gas_mass_threshold);
+
+        std::uint32_t stream = 0U;
+        const std::int64_t cell_key = static_cast<std::int64_t>(index);
+        const double r_sf =
+            SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
+        if (!(r_sf < pstar)) {
+          continue;
+        }
+
         if (form_pop3 && MultiSpecies > 1) {
           const double h2_frac_stencil = (bmass_msun > 0.0) ? (h2_mass_msun / bmass_msun) : 0.0;
           if (!(h2_frac_stencil > static_cast<double>(PopIIIH2CriticalFraction))) {
@@ -406,7 +428,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         }
 
         // Draw stellar masses from the IMF up to the stencil's convertible gas budget so a single
-        // draw loop can never drain >= 100% of the stencil mass.
+        // draw loop can never drain >= 95% of the stencil mass.
         struct PendingStarDraw {
           double mass_msun;
           int ptype;
@@ -421,11 +443,11 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           while (mass_counter_msun > 0.0 &&
                  (ii + static_cast<int>(draws.size())) < max_new_particles) {
             const double u_imf =
-                SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+                SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
             const double m_draw = (PopIIIInitialMassFunction != 0 && pop3_imf.is_initialized())
                                       ? pop3_imf.sample_mass_msun(u_imf)
                                       : static_cast<double>(PopIIIStarMass);
-            if (sum_mass_msun + m_draw > 0.95 * bmass_msun && !draws.empty()) {
+            if (sum_mass_msun + m_draw > 0.95 * bmass_msun) {
               break;
             }
             draws.push_back({m_draw, -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII, true});
@@ -439,10 +461,9 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           while (mass_counter_msun > 0.0 &&
                  (ii + static_cast<int>(draws.size()) + 1) < max_new_particles) {
             const double u_imf =
-                SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+                SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
             const double m_draw = imf.sample_mass_msun(u_imf);
-            if (sum_mass_msun + m_draw > 0.95 * bmass_msun &&
-                (!draws.empty() || unresolved_pool_msun > 0.0)) {
+            if (sum_mass_msun + m_draw > 0.95 * bmass_msun) {
               break;
             }
             if (m_draw < effective_mass_floor_msun) {
@@ -467,6 +488,12 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         if (draws.empty() || !(sum_mass_msun > 0.0)) {
           continue;
+        }
+        if (sum_mass_msun > 0.99 * bmass_msun) {
+          ENZO_VFAIL(
+              "RunIndividualStarMakerOnGrid: drawn stellar mass ({:.6e} Msun) exceeds 0.99 * "
+              "stencil gas mass ({:.6e} Msun).\n",
+              sum_mass_msun, bmass_msun);
         }
 
         // Local 7-point density-weighted gas mean velocity.
@@ -554,11 +581,11 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           }
 
           const double ux =
-              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const double uy =
-              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const double uz =
-              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const FLOAT p_pos[3] = {
               x_left + static_cast<FLOAT>(ux * dx),
               y_left + static_cast<FLOAT>(uy * dy),
@@ -566,11 +593,11 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           };
 
           const double gx =
-              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const double gy =
-              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const double gz =
-              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+              SplitMix64Normal01(rng_seed, grid_id_key, cell_key, level_cycle, stream++);
           const Real p_vel[3] = {
               static_cast<Real>(umean + gx * sigma_1d_code),
               static_cast<Real>(vmean + gy * sigma_1d_code),
@@ -598,14 +625,15 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
           ch_hdr.particle_type = static_cast<std::int32_t>(enzo::abs(dr.ptype));
           ch_hdr.snia_channel = -1;
           ch_hdr.pop3_flag = dr.is_pop3 ? 1U : 0U;
-          chem_tbl.stage_pending_grid_birth(&g, ch_hdr, cell_tag_fractions);
+          chem_tbl.stage_pending_grid_birth(&g, ch_hdr, cell_tag_fractions, p_pos);
 
           ++ii;
         }
 
         total_mass_sf_msun += sum_mass_msun;
 
-        // Fix donor Bug #4: both sum_mass_msun and bmass_msun are in Msun (never mix code mass & Msun!).
+        // Fix donor Bug #4: both sum_mass_msun and bmass_msun are in Msun
+        // (never mix code mass & Msun!).
         const double drain_frac = std::clamp(sum_mass_msun / bmass_msun, 0.0, 0.99);
         const double retain_factor = 1.0 - drain_frac;
         for (int kl = -kstart; kl <= kend; ++kl) {

@@ -11,6 +11,7 @@
 #define ENZO_STAR_TYPE_DESCRIPTORS_H_
 
 #include <cmath>
+#include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
 namespace enzo {
@@ -149,6 +150,40 @@ inline constexpr bool IsIndividualStarFamilyType(int particle_type) noexcept {
          abs_t <= PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
 }
 
+ENZO_BEGIN_DECLARE_TARGET
+
+/* Coarse type-only pre-filter for positive-type particles that could require a StarRecordPOD
+   on restart or step-0 initial-condition enrollment. */
+inline constexpr bool IsRestartStarCandidateType(int particle_type,
+                                                 bool rad_feedback_enabled) noexcept {
+  return particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
+         particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+         particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+         particle_type == PARTICLE_TYPE_SINGLE_STAR || particle_type == PARTICLE_TYPE_BLACK_HOLE ||
+         particle_type == PARTICLE_TYPE_CLUSTER || particle_type == PARTICLE_TYPE_COLOR_STAR ||
+         particle_type == PARTICLE_TYPE_MBH || particle_type == PARTICLE_TYPE_SIMPLE_SOURCE ||
+         (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR);
+}
+
+/* Coarse type-only pre-filter for mid-run new-star discovery (unborn negative-type candidates,
+   MBH, or active radiative NormalStar). Positive PARTICLE_TYPE_INDIVIDUAL_STAR (12) and
+   PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII (15) are already tracked in RankStarTable after birth/init
+   and are intentionally excluded here so existing active individual stars never trigger redundant
+   every-step GPU-to-host particle downloads. */
+inline constexpr bool IsNewStarCandidateType(int particle_type,
+                                             bool rad_feedback_enabled) noexcept {
+  return particle_type == -PARTICLE_TYPE_SINGLE_STAR ||
+         particle_type == -PARTICLE_TYPE_BLACK_HOLE || particle_type == -PARTICLE_TYPE_CLUSTER ||
+         particle_type == -PARTICLE_TYPE_COLOR_STAR ||
+         particle_type == -PARTICLE_TYPE_SIMPLE_SOURCE || particle_type == -PARTICLE_TYPE_MBH ||
+         particle_type == PARTICLE_TYPE_MBH || particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
+         particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+         particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+         (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR);
+}
+
+ENZO_END_DECLARE_TARGET
+
 /* True if a positive-type particle in RankParticleStore requires an active StarRecordPOD
    on checkpoint restart at simulation time `now`.
    - Active main-sequence / AGB IndividualStar (12) and IndividualStarPopIII (15) always stay
@@ -160,6 +195,9 @@ inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now,
                                                    Real attr_lifetime, bool rad_feedback_enabled,
                                                    bool use_magnetic_sn_feedback,
                                                    bool snia_destined_wd = false) noexcept {
+  if (!IsRestartStarCandidateType(particle_type, rad_feedback_enabled)) {
+    return false;
+  }
   if (particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
       particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
     return true;
@@ -168,14 +206,6 @@ inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now,
     return snia_destined_wd || ((now >= birth_time) &&
                                 (now <= ActiveStarEndTime(particle_type, birth_time, attr_lifetime,
                                                           use_magnetic_sn_feedback)));
-  }
-  const bool eligible_type =
-      (particle_type == PARTICLE_TYPE_SINGLE_STAR || particle_type == PARTICLE_TYPE_BLACK_HOLE ||
-       particle_type == PARTICLE_TYPE_CLUSTER || particle_type == PARTICLE_TYPE_COLOR_STAR ||
-       particle_type == PARTICLE_TYPE_MBH || particle_type == PARTICLE_TYPE_SIMPLE_SOURCE ||
-       (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR));
-  if (!eligible_type) {
-    return false;
   }
   const Real eff_attr_life =
       (particle_type == PARTICLE_TYPE_BLACK_HOLE && attr_lifetime < static_cast<Real>(1.0))
@@ -186,27 +216,20 @@ inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now,
 }
 
 /* True if a particle in RankParticleStore should be enrolled into RankStarTable during
-   mid-run new-star discovery (unborn negative-type candidates, active IndividualStar /
-   IndividualStarPopIII, MBH, or active radiative NormalStar within its 12 * t_dyn horizon). */
+   mid-run new-star discovery (unborn negative-type candidates, MBH, or active radiative
+   NormalStar within its 12 * t_dyn horizon). */
 inline constexpr bool IsRuntimeNewStarCandidate(int particle_type, Coord now, Coord birth_time,
                                                 Real attr_lifetime, bool rad_feedback_enabled,
                                                 bool use_magnetic_sn_feedback) noexcept {
-  if (particle_type == -PARTICLE_TYPE_SINGLE_STAR || particle_type == -PARTICLE_TYPE_BLACK_HOLE ||
-      particle_type == -PARTICLE_TYPE_CLUSTER || particle_type == -PARTICLE_TYPE_COLOR_STAR ||
-      particle_type == -PARTICLE_TYPE_SIMPLE_SOURCE || particle_type == -PARTICLE_TYPE_MBH ||
-      particle_type == PARTICLE_TYPE_MBH || particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
-      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
-      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
-    return true;
+  if (!IsNewStarCandidateType(particle_type, rad_feedback_enabled)) {
+    return false;
   }
-  if (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR) {
+  if (particle_type == PARTICLE_TYPE_STAR) {
     return (now >= birth_time) &&
            (now <=
             ActiveStarEndTime(particle_type, birth_time, attr_lifetime, use_magnetic_sn_feedback));
   }
-  return false;
+  return true;
 }
 
 /* Stateless SplitMix64 hash mapping (star_id, cycle_number, stream) -> [-1, 1]

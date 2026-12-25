@@ -450,8 +450,11 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         continue;
       }
 
-      const Real star_lvl_dx = RootCellWidth / std::pow(static_cast<Real>(RefineBy),
-                                                        static_cast<Real>(st.star.ReturnLevel()));
+      const int max_pop = std::max(0, aabb.max_populated_level());
+      const int eff_star_lvl = std::clamp(st.star.ReturnLevel(), 0, max_pop);
+      const Real star_lvl_dx =
+          RootCellWidth / std::pow(static_cast<Real>(RefineBy), static_cast<Real>(eff_star_lvl));
+      const Star star_backup = st.star;
       enzo::star::IndividualStarFeedbackEvent ev{};
       const bool should_inject = enzo::star::EvaluateAndAdvanceIndividualStarFeedback(
           st.star, Time, dtForThisStar, star_lvl_dx, DensityUnits, LengthUnits, TimeUnits,
@@ -475,6 +478,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         prx.min_level = level;
         prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
         prx.overlap_nsample = indiv_nsample;
+        const std::size_t prev_yields_sz = local_proxy_yields.size();
         if (!indiv_yield_channels.empty() &&
             ev.channel_yields_msun.size() == indiv_yield_channels.size()) {
           prx.yield_offset = static_cast<std::int32_t>(local_proxy_yields.size());
@@ -484,9 +488,24 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         } else {
           prx.yield_offset = -1;
         }
-        if (enzo::particles::NormalizeIndividualStarSourceProxy(
-                LevelArray, prx, ev.total_energy_erg * erg_to_code_energy, ev.kinetic_fraction)) {
+        const double e_tot_code = ev.total_energy_erg * erg_to_code_energy;
+        bool norm_ok = enzo::particles::NormalizeIndividualStarSourceProxy(
+            LevelArray, prx, e_tot_code, ev.kinetic_fraction);
+        if (!norm_ok) {
+          // Post-derefinement fallback: inflate radius to reach the coarsest populated cell so
+          // a committed stellar mass/SN advance never drops its gas ejecta.
+          const Real coarse_fallback_r =
+              std::max(prx.radius, static_cast<Real>(0.75) * RootCellWidth);
+          prx.radius = coarse_fallback_r;
+          norm_ok = enzo::particles::NormalizeIndividualStarSourceProxy(LevelArray, prx, e_tot_code,
+                                                                        ev.kinetic_fraction);
+        }
+        if (norm_ok) {
           local_proxies.push_back(prx);
+        } else {
+          local_proxy_yields.resize(prev_yields_sz);
+          st.star = star_backup;
+          continue;
         }
       }
 

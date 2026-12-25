@@ -136,7 +136,7 @@ class Ostar2002Table {
   double max_teff_k() const noexcept { return teff_grid_.empty() ? 55000.0 : teff_grid_.back(); }
 
   // 3D trilinear interpolation in (Teff, g, Z / 0.017). Returns false if (Teff, g) lies outside
-  // the grid OR if any of the 8 surrounding grid nodes is <= 0 (unpopulated Eddington-limit corner).
+  // the grid OR if any of the 8 surrounding grid nodes is <= 0 (unpopulated Eddington corner).
   bool try_interpolate_surface_flux(OstarBand band, double teff_k, double g_cgs, double metallicity,
                                     double &flux_out) const noexcept;
 
@@ -243,7 +243,8 @@ struct WhiteDwarfSNIaDraw {
       0.0;  // From MS birth! Explosion occurs at BirthTime + total_lifetime_code
 };
 
-// Deterministic SplitMix64 draw of WD fate and explosion time conditioned on t_explode > current_age.
+// Deterministic SplitMix64 draw of WD fate and explosion time conditioned on
+// t_explode > current_age.
 // Never double-adds BirthTime onto LifeTime!
 WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun,
                                             double current_age_code, double dt_code,

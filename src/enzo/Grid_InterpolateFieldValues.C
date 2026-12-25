@@ -1433,8 +1433,9 @@ int grid::InterpolateFieldValues(grid *ParentGrid, LevelHierarchyEntry *OldFineL
               const bool is_passive = enzo::chem::is_passive_mass_scalar(FieldType[f]);
               const bool pos_floor =
                   (FieldType[f] == InternalEnergy || FieldType[f] == TotalEnergy || is_passive);
-              const Real floor_val =
-                  is_passive ? (Real(1.0e-5) * Real(tiny_number)) : Real(tiny_number);
+              const Real floor_val = is_passive
+                                         ? enzo::chem::passive_scalar_floor(Real(tiny_number))
+                                         : Real(tiny_number);
               enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                              Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                              pos_floor, floor_val);

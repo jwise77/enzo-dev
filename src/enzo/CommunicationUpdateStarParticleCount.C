@@ -48,6 +48,7 @@ double ReturnWallTime(void);
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 
 namespace {
 struct GridParticleDelta {
@@ -100,6 +101,7 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
     if (MetaData != nullptr && net_live_delta != 0) {
       MetaData->NumberOfParticles += net_live_delta;
     }
+    enzo::particles::RankStarChemicalTable::instance().clear_pending_grid_births();
     LCAPERF_STOP("UpdateStarParticleCount");
     return SUCCESS;
   }
@@ -166,6 +168,7 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
     GlobalCommunication += endtime - starttime;
     CommunicationTime += endtime - starttime;
 #endif /* MPI_INSTRUMENTATION */
+    enzo::particles::RankStarChemicalTable::instance().clear_pending_grid_births();
     LCAPERF_STOP("UpdateStarParticleCount");
     return SUCCESS;
   }
@@ -195,9 +198,8 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   if (enzo::lb5diag::enabled()) {
     const double dt = ReturnWallTime() - diag_t2;
     const int lv = enzo::lb5diag::current_level();
-    enzo::lb5diag::add_comm_stat(
-        enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
-        static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
+    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
+                                 static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
     enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
   }
 
@@ -244,7 +246,8 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   if (MetaData != nullptr && net_live_delta != 0) {
     MetaData->NumberOfParticles += net_live_delta;
   }
-#endif /* USE_MPI */
+#endif
+  enzo::particles::RankStarChemicalTable::instance().clear_pending_grid_births(); /* USE_MPI */
 
   LCAPERF_STOP("UpdateStarParticleCount");
 

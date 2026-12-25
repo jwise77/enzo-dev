@@ -39,6 +39,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define DEFINE_STORAGE
@@ -193,7 +194,8 @@ void test_tables_and_physics_models() {
   // IMF analytical moment & slope checks
   enzo::star::ImfLookupTable salp_imf;
   salp_imf.initialize(0, 1.0, 100.0, params);
-  // Exact analytical mean of dN/dM ~ M^-2.35 on [1, 100]: (1.35/0.35)*(1 - 100^-0.35)/(1 - 100^-1.35)
+  // Exact analytical mean of dN/dM ~ M^-2.35 on [1, 100]:
+  //   (1.35 / 0.35) * (1 - 100^-0.35) / (1 - 100^-1.35)
   const double salp_exact_mean =
       (1.35 / 0.35) * (1.0 - std::pow(100.0, -0.35)) / (1.0 - std::pow(100.0, -1.35));
   double salp_emp_mean = 0.0;
@@ -236,7 +238,8 @@ void test_tables_and_physics_models() {
   check(std::fabs(ch_1_lo - ch_1_hi) / ch_1_hi < 1.0e-5,
         "Chabrier 2003 IMF continuous across 1 Msun log-normal to power-law join");
 
-  // Chiaki et al. (2017) Pop III C/Fe boundary, Cummings+2019 IFMR at M==3.60, Ruiter+2011 2.0 Gyr knot
+  // Chiaki et al. (2017) Pop III C/Fe boundary, Cummings+2019 IFMR at M==3.60,
+  // and Ruiter+2011 2.0 Gyr knot
   check(!enzo::star::IsAbovePopIIIChiakiThreshold(0.0, 0.0, 0.75), "Zero-metal gas is Pop III");
   const double fe_solar = enzo::chem::ScaledSolarMassFraction(0.0134, 26, 0);
   check(!enzo::star::IsAbovePopIIIChiakiThreshold(0.0, fe_solar * 1.0e-6, 0.7381),
@@ -253,7 +256,8 @@ void test_tables_and_physics_models() {
   check(std::isfinite(r_2gyr) && r_2gyr > 0.0 && std::isfinite(r_2p1gyr) && r_2p1gyr > 0.0,
         "Ruiter+2011 DTD finite and positive across 2.0 Gyr deduplicated knot");
 
-  // Verify SampleWhiteDwarfSNIaFate conditioned delay > current_age_code and no BirthTime double-add
+  // Verify SampleWhiteDwarfSNIaFate conditioned delay > current_age_code
+  // and no BirthTime double-add
   int exploded_cnt = 0;
   int ch_seen[4] = {0, 0, 0, 0};
   for (PINT sid = 1; sid <= 2500; ++sid) {
@@ -429,7 +433,7 @@ void test_sidecars_hdf5_io_and_lifecycle() {
   check(chem_tbl.write_hdf5(base_buf, meta) == SUCCESS, "Write <output>.star_abundances HDF5");
   check(chem_tbl.num_deleted_entries() == 0, "Deleted-star abundance ledger flushed on HDF5 write");
 
-  // Clear local table and reload from HDF5, verifying local PINT filtering & exact abundance values!
+  // Clear local table and reload from HDF5, verifying local PINT filtering and abundance values!
   chem_tbl.clear();
   check(chem_tbl.read_hdf5_for_restart(base_buf) == SUCCESS,
         "Reload <output>.star_abundances HDF5 for local rank particles");
@@ -888,7 +892,7 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
   const std::vector<LeafCellSnapshot> before_snaps = collect_leaf_snapshots();
 
   // Construct two overlapping stars straddling the 4-grid / AMR / MPI seam at (0.49, 0.49, 0.48):
-  //   Star A (owned by rank 0): 15 Msun CCSN + r-process progenitor moving at v_A = (0.30, -0.20, 0.10)
+  //   Star A (owned by rank 0): 15 Msun CCSN + r-process progenitor at v_A = (0.30, -0.20, 0.10)
   //   Star B (owned by rank (1 % np)): sCh-channel Type Ia WD moving at v_B = (-0.15, 0.25, -0.12)
   const double msun_to_code_mass = SolarMass / GlobalMassUnits;
   const double erg_to_code_energy = 1.0 / (GlobalMassUnits * vel_units * vel_units);
@@ -1081,6 +1085,11 @@ void test_individual_star_maker_on_grid() {
   params.imf_seed = 424242;
   params.check_velocity_div = 1;
   enzo::star::PrimaryImfTable().clear();
+  enzo::star::PrimaryImfTable().initialize(
+      params.imf_type, static_cast<double>(params.imf_lower_mass_cutoff),
+      static_cast<double>(params.imf_upper_mass_cutoff), params);
+  check(enzo::star::PrimaryImfTable().is_initialized(),
+        "PrimaryImfTable initialized cleanly before per-grid maker execution");
 
   auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
   chem_tbl.clear();
@@ -1127,7 +1136,7 @@ void test_individual_star_maker_on_grid() {
       for (int i = 0; i < nx; ++i) {
         const int idx = (k * ny + j) * nx + i;
         // Put a sub-threshold dense clump earlier in the same x-row (i=4) and a super-threshold
-        // converging clump later in the SAME x-row (i=8) to verify donor Bug #2 (`continue` vs `break`)!
+        // converging clump later in the SAME x-row (i=8) to verify donor Bug #2 (continue vs break)
         Real d_val = Real(0.01);
         if (j >= 5 && j <= 7 && k >= 5 && k <= 7) {
           if (i == 4) {
@@ -1201,6 +1210,353 @@ void test_individual_star_maker_on_grid() {
   chem_tbl.clear();
 }
 
+// C1: Collective safety of Star::ComputePhotonRates when Ostar2002Table is NOT yet loaded
+// (must run in main() BEFORE test_tables_and_physics_models loads Ostar2002Table::instance()).
+void test_blackbody_only_collective_safety_before_ostar_load() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  params.reset_defaults();
+  check(enzo::star::ParsecZamsTable::instance().ensure_loaded(params.table_directory) == SUCCESS,
+        "ParsecZamsTable loaded for pre-OSTAR2002 collective safety test");
+  check(!enzo::star::Ostar2002Table::instance().is_loaded(),
+        "Ostar2002Table starts unloaded before explicit initialization");
+
+  const Coord pos[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+  const Real vel[3] = {Real(0), Real(0), Real(0)};
+  Star s;
+  s.LoadFromPODFields(nullptr, PINT(77), IndividualStar, NO_FEEDBACK, 1, 0, pos, vel, vel, vel,
+                      Real(25.0), Real(25.0), Real(0), Real(0), Real(0.0), Real(5.0), Real(0.014),
+                      Real(0), Real(0), false, 0, nullptr, nullptr);
+  s.SetBirthMass(Real(25.0));
+
+  // 1) With IndividualStarBlackBodyOnly = 1, calling ComputePhotonRates asymmetrically on rank 0
+  //    only (while ranks >= 1 do NOT call it) must succeed without triggering any MPI_Bcast hang!
+  params.blackbody_only = 1;
+  params.fuv_heating = 1;
+  if (MyProcessorNumber == 0) {
+    int nbins = 0;
+    Real e[MAX_ENERGY_BINS] = {};
+    double q[MAX_ENERGY_BINS] = {};
+    check(s.ComputePhotonRates(Real(3.15576e13), nbins, e, q) == SUCCESS && q[0] > 0.0,
+          "BlackBodyOnly=1 ComputePhotonRates succeeds on single rank without Ostar2002 loaded");
+  }
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Barrier(MPI_COMM_WORLD);
+  }
+#endif
+
+  // 2) With IndividualStarBlackBodyOnly = 0 and Ostar2002 unloaded, ComputePhotonRates fails fast
+  //    with EnzoFatalException rather than entering a rank-asymmetric MPI_Bcast.
+  params.blackbody_only = 0;
+  bool threw_unloaded = false;
+  try {
+    int nbins = 0;
+    Real e[MAX_ENERGY_BINS] = {};
+    double q[MAX_ENERGY_BINS] = {};
+    s.ComputePhotonRates(Real(3.15576e13), nbins, e, q);
+  } catch (const EnzoFatalException &) {
+    threw_unloaded = true;
+  }
+  check(threw_unloaded,
+        "ComputePhotonRates with BlackBodyOnly=0 fails fast when Ostar2002Table is unloaded");
+}
+
+// C9 & C10: White-dwarf transition exact mass conservation (FollowStellarYields = 0 & 1,
+// StellarWinds = 0 & 1) and IndividualStarMaker RNG decorrelation across AMR levels/cycles.
+void test_wd_mass_conservation_and_maker_rng_decorrelation() {
+  TopGridData meta{};
+  SetDefaultGlobalValues(meta);
+  meta.TopGridRank = 3;
+  meta.Time = Coord(1.0);
+  ComovingCoordinates = FALSE;
+  GlobalDensityUnits = Real(1.67262171e-24);
+  GlobalLengthUnits = Real(3.08567758e20);  // 100 pc
+  GlobalTimeUnits = Real(3.15576e14);       // 10 Myr
+  GlobalMassUnits =
+      static_cast<double>(GlobalDensityUnits) * std::pow(static_cast<double>(GlobalLengthUnits), 3);
+  HydroMethod = PPM_DirectEuler;
+  DualEnergyFormalism = 1;
+  MultiSpecies = 1;
+  NumberOfGhostZones = 3;
+  NumberOfParticleAttributes = 4;
+  StarParticleCreation = (1 << INDIVIDUAL_STAR);
+  StarParticleFeedback = (1 << INDIVIDUAL_STAR);
+
+  for (int d = 0; d < 3; ++d) {
+    DomainLeftEdge[d] = Coord(0.0);
+    DomainRightEdge[d] = Coord(1.0);
+    DomainLeftBoundaryCondition[d] = periodic;
+    DomainRightBoundaryCondition[d] = periodic;
+  }
+
+  auto run_wd_case = [&](int follow_yields, int enable_winds) {
+    MultiMetals = (follow_yields != 0) ? 2 : 0;
+    auto &chem_cfg = enzo::chem::GlobalConfig();
+    chem_cfg.clear();
+    chem_cfg.follow_stellar_yields = follow_yields;
+    chem_cfg.snia_model = 0;  // Keep WD passive for clean WD-transition mass conservation check
+    if (follow_yields != 0) {
+      chem_cfg.atomic_numbers = {1, 2, 6, 7, 8, 26};
+    }
+
+    auto &params = enzo::star::GlobalIndividualStarParams();
+    params.reset_defaults();
+    params.stellar_winds = enable_winds;
+    params.feedback_radius_pc = Real(15.0);
+
+    enzo::init::FieldSchema schema;
+    schema.add_hydro(3, true, true);
+    schema.add_species(1);
+    schema.add_metals(true);
+    if (follow_yields != 0) {
+      enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, chem_cfg);
+    }
+
+    HierarchyEntry he{};
+    grid *gd = new grid;
+    int dims[MAX_DIMENSION] = {12 + 2 * NumberOfGhostZones, 12 + 2 * NumberOfGhostZones,
+                               12 + 2 * NumberOfGhostZones};
+    Coord le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+    Coord re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+    gd->SetProcessorNumber(0);
+    gd->SetGridID(1);
+    gd->PrepareGrid(3, dims, le, re, 0);
+    gd->SetTime(meta.Time);
+    gd->SetTimeStep(Real(0.1));
+    if (MyProcessorNumber == 0) {
+      gd->ApplyFieldSchema(schema);
+      gd->AllocateGrids();
+      const int sz = gd->GetGridSize();
+      for (int c = 0; c < sz; ++c) {
+        const Real d0 = Real(1.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density))[c] = d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(TotalEnergy))[c] = Real(1.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(InternalEnergy))[c] = Real(1.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity1))[c] = Real(0.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity2))[c] = Real(0.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(Velocity3))[c] = Real(0.0);
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(HIDensity))[c] = Real(0.75) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(HIIDensity))[c] = Real(1.0e-5) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIDensity))[c] = Real(0.24) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIIDensity))[c] = Real(1.0e-6) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(HeIIIDensity))[c] = Real(1.0e-7) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(ElectronDensity))[c] = Real(1.0e-5) * d0;
+        gd->AccessBaryonField(gd->FindBaryonFieldIndex(Metallicity))[c] = Real(0.01) * d0;
+      }
+      if (follow_yields != 0) {
+        enzo::chem::InitializeGridChemicalTracerFields(*gd, nullptr, chem_cfg);
+      }
+    }
+    he.GridData = gd;
+    LevelHierarchyEntry *levels[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    AddLevel(levels, &he, 0);
+    auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+    aabb.invalidate_all();
+    aabb.ensure_built(levels, 0, 0);
+
+    const double cell_vol = std::pow(static_cast<double>(gd->GetCellWidthSafe(0)), 3.0);
+    const double dens_to_msun = (cell_vol * GlobalMassUnits) / SolarMass;
+    auto total_gas_msun = [&]() -> double {
+      double local_m = 0.0;
+      if (MyProcessorNumber == 0) {
+        gd->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *rho = gd->AccessBaryonField(gd->FindBaryonFieldIndex(Density));
+        const int nx = gd->GetGridDimension(0), ny = gd->GetGridDimension(1);
+        for (int k = gd->GetGridStartIndex(2); k <= gd->GetGridEndIndex(2); ++k) {
+          for (int j = gd->GetGridStartIndex(1); j <= gd->GetGridEndIndex(1); ++j) {
+            for (int i = gd->GetGridStartIndex(0); i <= gd->GetGridEndIndex(0); ++i) {
+              local_m += static_cast<double>(rho[(k * ny + j) * nx + i]) * dens_to_msun;
+            }
+          }
+        }
+      }
+#ifdef USE_MPI
+      if (NumberOfProcessors > 1) {
+        MPI_Bcast(&local_m, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+      }
+#endif
+      return local_m;
+    };
+
+    const double gas_before = total_gas_msun();
+    const double m_init_msun = 5.0;
+    const Coord pos[3] = {Coord(0.5), Coord(0.5), Coord(0.5)};
+    const Real v0[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    Star wd_star;
+    // BirthTime = 0.0, LifeTime = 0.95 <= meta.Time = 1.0 -> crosses WD endpoint on this step!
+    wd_star.LoadFromPODFields(gd, PINT(501), IndividualStar, NO_FEEDBACK, 1, 0, pos, v0, v0, v0,
+                              Real(m_init_msun), Real(m_init_msun), Real(0), Real(0), Real(0.0),
+                              Real(0.95), Real(0.01), Real(0.0), Real(0.0), false, 0, nullptr,
+                              nullptr);
+    wd_star.SetBirthMass(Real(m_init_msun));
+    wd_star.SetFeedbackFlag(meta.Time);
+
+    const auto ych = enzo::star::BuildIndividualStarYieldChannels();
+    const double msun_to_code_mass = SolarMass / GlobalMassUnits;
+    const Real vel_units = static_cast<Real>(GlobalLengthUnits / GlobalTimeUnits);
+    const double erg_to_code_energy =
+        1.0 / (GlobalMassUnits * static_cast<double>(vel_units) * static_cast<double>(vel_units));
+    std::vector<enzo::particles::SphereSourceProxyPOD> proxies;
+    std::vector<double> proxy_yields;
+    if (MyProcessorNumber == 0 && wd_star.ReturnFeedbackFlag() == INDIVIDUAL_STAR_STELLAR_WIND) {
+      enzo::star::IndividualStarFeedbackEvent ev{};
+      if (enzo::star::EvaluateAndAdvanceIndividualStarFeedback(
+              wd_star, meta.Time, Real(0.1), gd->GetCellWidthSafe(0),
+              static_cast<Real>(GlobalDensityUnits), static_cast<Real>(GlobalLengthUnits),
+              static_cast<Real>(GlobalTimeUnits), vel_units, ych, ev)) {
+        enzo::particles::SphereSourceProxyPOD prx{};
+        for (int d = 0; d < 3; ++d) {
+          prx.pos[d] = wd_star.GetPositionPtr()[d];
+          prx.vel[d] = wd_star.GetVelocityPtr()[d];
+        }
+        prx.ejecta_density = ev.ejecta_mass_msun * msun_to_code_mass;
+        prx.ejecta_metal_density = ev.ejecta_metal_msun * msun_to_code_mass;
+        prx.ejecta_h_mass = ev.ejecta_h_msun * msun_to_code_mass;
+        prx.ejecta_he_mass = ev.ejecta_he_msun * msun_to_code_mass;
+        prx.radius = ev.radius_code;
+        prx.source_id = wd_star.GetIDValue();
+        prx.star_type = static_cast<std::int32_t>(wd_star.GetTypeValue());
+        prx.mode = static_cast<std::int32_t>(
+            enzo::particles::DistributedSourceMode::kIndividualStarFeedback);
+        prx.min_level = 0;
+        prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+        prx.overlap_nsample = 16;
+        prx.yield_offset = static_cast<std::int32_t>(proxy_yields.size());
+        for (double ym : ev.channel_yields_msun) {
+          proxy_yields.push_back(ym * msun_to_code_mass);
+        }
+        check(enzo::particles::NormalizeIndividualStarSourceProxy(
+                  levels, prx, ev.total_energy_erg * erg_to_code_energy, ev.kinetic_fraction),
+              "NormalizeIndividualStarSourceProxy succeeded for WD transition ejecta");
+        proxies.push_back(prx);
+      }
+    }
+    check(enzo::particles::ExecuteMultiGridSources(levels, 0, proxies, 0, &ych, &proxy_yields) ==
+              SUCCESS,
+          "ExecuteMultiGridSources executes WD transition feedback cleanly");
+    if (MyProcessorNumber == 0) {
+      wd_star.HitEndpoint(meta.Time);
+    }
+
+    double star_after = wd_star.ReturnMass();
+    int type_after = wd_star.ReturnType();
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Bcast(&star_after, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+      MPI_Bcast(&type_after, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    }
+#endif
+    const double gas_after = total_gas_msun();
+    const double tot_before = gas_before + m_init_msun;
+    const double tot_after = gas_after + star_after;
+    const double rel_err = std::fabs(tot_after - tot_before) / m_init_msun;
+    check(type_after == PARTICLE_TYPE_INDIVIDUAL_STAR_WD,
+          "5 Msun star transitions cleanly to PARTICLE_TYPE_INDIVIDUAL_STAR_WD");
+    check(rel_err < ((sizeof(Real) == 4) ? 2.0e-4 : 1.0e-11),
+          "Exact M_gas + M_star conservation across WD formation endpoint");
+    if (follow_yields == 0) {
+      const double m_wd_exp = enzo::star::ComputeCummings2019WDMassMsun(m_init_msun);
+      check(std::fabs(star_after - m_wd_exp) < 1.0e-5,
+            "FollowStellarYields=0 WD remnant matches Cummings+2019 IFMR after envelope ejection");
+    }
+
+    delete levels[0];
+    delete gd;
+  };
+
+  run_wd_case(/*follow_yields=*/0, /*enable_winds=*/0);
+  run_wd_case(/*follow_yields=*/0, /*enable_winds=*/1);
+  run_wd_case(/*follow_yields=*/1, /*enable_winds=*/1);
+
+  // C10: Verify IndividualStarMaker RNG decorrelation across AMR levels & LevelCycleCount[level].
+  auto sample_first_star_mass = [&](int lvl, int lvl_cycle) -> double {
+    MultiSpecies = 0;
+    MultiMetals = 2;
+    auto &chem_cfg = enzo::chem::GlobalConfig();
+    chem_cfg.clear();
+    chem_cfg.follow_stellar_yields = 1;
+    chem_cfg.atomic_numbers = {6, 8, 26};
+    auto &params = enzo::star::GlobalIndividualStarParams();
+    params.reset_defaults();
+    params.imf_type = 2;
+    params.imf_lower_mass_cutoff = Real(0.5);
+    params.imf_upper_mass_cutoff = Real(40.0);
+    params.imf_mass_floor = Real(2.0);
+    params.sf_gas_mass_threshold = Real(50.0);
+    params.imf_seed = 98765;
+    params.check_velocity_div = 0;
+    StarMakerOverDensityThreshold = Real(1.0);
+    StarMakerMassEfficiency = Real(1.0);
+    StarMakerUseJeansMass = FALSE;
+    enzo::star::PrimaryImfTable().clear();
+    enzo::star::PrimaryImfTable().initialize(
+        params.imf_type, static_cast<double>(params.imf_lower_mass_cutoff),
+        static_cast<double>(params.imf_upper_mass_cutoff), params);
+    auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+    chem_tbl.clear();
+    chem_tbl.ensure_schema(chem_cfg);
+
+    enzo::init::FieldSchema schema;
+    schema.add_hydro(3, true, true);
+    schema.add_metals(true);
+    enzo::chem::AppendChemicalTracersToSchema(schema, MultiMetals, chem_cfg);
+
+    int dims[MAX_DIMENSION] = {6 + 2 * NumberOfGhostZones, 6 + 2 * NumberOfGhostZones,
+                               6 + 2 * NumberOfGhostZones};
+    Coord le[MAX_DIMENSION] = {Coord(0.0), Coord(0.0), Coord(0.0)};
+    Coord re[MAX_DIMENSION] = {Coord(1.0), Coord(1.0), Coord(1.0)};
+    grid gd;
+    gd.SetProcessorNumber(MyProcessorNumber);
+    gd.SetGridID(42);
+    gd.PrepareGrid(3, dims, le, re, 0);
+    gd.SetTime(Coord(0.1));
+    gd.SetTimeStep(Real(0.5));
+    gd.ApplyFieldSchema(schema);
+    gd.AllocateGrids();
+    const int sz = gd.GetGridSize();
+    for (int c = 0; c < sz; ++c) {
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Density))[c] = Real(0.01);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(TotalEnergy))[c] = Real(0.1);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(InternalEnergy))[c] = Real(0.1);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity1))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity2))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Velocity3))[c] = Real(0.0);
+      gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))[c] = Real(0.014) * Real(0.01);
+    }
+    const int center = (5 * dims[1] + 5) * dims[0] + 5;
+    gd.AccessBaryonField(gd.FindBaryonFieldIndex(Density))[center] = Real(400.0);
+    gd.AccessBaryonField(gd.FindBaryonFieldIndex(Metallicity))[center] = Real(0.014) * Real(400.0);
+    enzo::chem::InitializeGridChemicalTracerFields(gd, nullptr, chem_cfg);
+
+    std::vector<Real> temp(static_cast<std::size_t>(sz), Real(20.0));
+    std::vector<Real> dm(static_cast<std::size_t>(sz), Real(0.0));
+    LevelCycleCount[0] = 3;
+    LevelCycleCount[lvl] = lvl_cycle;
+
+    grid tg;
+    tg.AllocateNewParticles(256);
+    int n_created = 0;
+    check(enzo::star::RunIndividualStarMakerOnGrid(gd, dm.data(), temp.data(), Real(0.5), 256,
+                                                   n_created, tg, false, lvl) == SUCCESS &&
+              n_created >= 1,
+          "RunIndividualStarMakerOnGrid creates stars for RNG decorrelation test");
+    const double m0 = (n_created >= 1) ? static_cast<double>(tg.GetParticleAttributeAt(3, 0)) : 0.0;
+    chem_tbl.clear();
+    return m0;
+  };
+
+  const double m_l0_c5 = sample_first_star_mass(0, 5);
+  const double m_l0_c5_repeat = sample_first_star_mass(0, 5);
+  const double m_l1_c5 = sample_first_star_mass(1, 5);
+  const double m_l1_c6 = sample_first_star_mass(1, 6);
+  check(m_l0_c5 == m_l0_c5_repeat, "Maker RNG is bit-reproducible at identical (level, cycle)");
+  check(m_l0_c5 != m_l1_c5, "Maker RNG decorrelates GridID across different AMR levels (C10)");
+  check(m_l1_c5 != m_l1_c6,
+        "Maker RNG advances across subcycled LevelCycleCount[level] at fixed root cycle (C10)");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
@@ -1216,11 +1572,13 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char *argv[]) {
   NumberOfProcessors = 1;
 #endif
 
+  test_blackbody_only_collective_safety_before_ostar_load();
   test_tables_and_physics_models();
   test_sidecars_hdf5_io_and_lifecycle();
   run_multigrid_amr_conservation_case(/*feedback_mode=*/0, static_cast<Real>(0.0));
   run_multigrid_amr_conservation_case(/*feedback_mode=*/2, static_cast<Real>(0.40));
   test_individual_star_maker_on_grid();
+  test_wd_mass_conservation_and_maker_rng_decorrelation();
 
   int global_failures = g_failures;
 #ifdef USE_MPI

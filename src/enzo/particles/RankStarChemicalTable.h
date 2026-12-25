@@ -26,6 +26,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -52,15 +53,10 @@ struct StarChemicalEntryHeaderPOD {
   std::uint8_t pad[2] = {0, 0};
 };
 
-struct StarChemicalFractionWirePOD {
-  PINT star_id = -1;
-  std::int32_t tag_index = 0;
-  std::int32_t total_tags = 0;
-  Real value = static_cast<Real>(0);
-};
-
 struct PendingStarBirthRecord {
   StarChemicalEntryHeaderPOD header;
+  Coord birth_pos[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  bool has_birth_pos = false;
   std::vector<Real> fractions;
 };
 
@@ -72,6 +68,7 @@ class RankStarChemicalTable {
 
   // Rebuilds or refreshes the deterministic tag schema from enzo::chem::GlobalConfig().
   void ensure_schema(const enzo::chem::ChemicalRegistryConfig &cfg = enzo::chem::GlobalConfig());
+  bool is_schema_initialized() const noexcept { return schema_initialized_; }
 
   int num_tags() const noexcept { return static_cast<int>(schema_fields_.size()); }
   const std::vector<field_type> &schema_fields() const noexcept { return schema_fields_; }
@@ -86,11 +83,18 @@ class RankStarChemicalTable {
   int upsert_entry(const StarChemicalEntryHeaderPOD &hdr, const Real *fractions,
                    int fractions_count);
 
-  // FIFO pre-ID staging for newly born stars on `g` before SetNewParticleIndex assigns PINT ids.
+  // Thread-safe pre-ID staging for newly born stars on `g` before SetNewParticleIndex assigns IDs.
   void stage_pending_grid_birth(const grid *g, const StarChemicalEntryHeaderPOD &hdr,
-                                const std::vector<Real> &fractions);
+                                const std::vector<Real> &fractions,
+                                const Coord *birth_pos = nullptr);
   bool has_pending_grid_births(const grid *g) const noexcept;
-  bool claim_next_pending_grid_birth(const grid *g, PINT assigned_id);
+  bool claim_next_pending_grid_birth(const grid *g, PINT assigned_id, int expected_abs_type = 0,
+                                     Real expected_birth_mass_msun = static_cast<Real>(-1),
+                                     const Coord *expected_pos = nullptr);
+  void clear_pending_grid_births(const grid *g = nullptr) noexcept;
+
+  // Prunes local records whose backing particle is no longer live in RankParticleStore.
+  void prune_missing_store_entries();
 
   // O(1) lookup by 64-bit PINT id (returns -1 if absent on this rank).
   int find_slot(PINT id) const noexcept;
@@ -103,7 +107,7 @@ class RankStarChemicalTable {
     return (h != nullptr && h->snia_channel >= 0);
   }
 
-  // Updates particle_type / snia_channel / pop3_flag when a star evolves (e.g. MS -> WD or Remnant).
+  // Updates particle_type / snia_channel / pop3_flag when a star evolves (MS -> WD or Remnant).
   void update_lifecycle_state(PINT id, std::int32_t new_particle_type, std::int8_t snia_channel,
                               std::uint8_t pop3_flag) noexcept;
 
@@ -136,6 +140,7 @@ class RankStarChemicalTable {
   std::vector<StarChemicalEntryHeaderPOD> deleted_headers_;
   std::vector<Real> deleted_fractions_;  // [deleted_headers_.size() * num_tags()]
 
+  mutable std::mutex pending_mtx_;
   std::unordered_map<const grid *, std::deque<PendingStarBirthRecord>> pending_births_;
 };
 

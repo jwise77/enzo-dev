@@ -194,8 +194,8 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
   //For correction of the Parent Grid (this grid) boundary flux.
   int CorrectLeftBoundaryFlux, CorrectRightBoundaryFlux;
   Real CorrectionAmountLeft = 0.0, CorrectionAmountRight = 0.0;
-  //Floor for colour fields, the same as min_color in euler.F
-  const Real min_color = 1e-5 * tiny_number;
+  // Floor for colour fields, the same as min_color in euler.F
+  const Real min_color = enzo::chem::passive_scalar_floor(static_cast<Real>(tiny_number));
 
   std::int64_t GlobalDim;
 
@@ -1954,7 +1954,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   const int b2_f = B2Num;
   const int b3_f = B3Num;
   const Real tiny_v = static_cast<Real>(tiny_number);
-  const Real min_col = Real(1e-5) * static_cast<Real>(tiny_number);
+  const Real min_col = enzo::chem::passive_scalar_floor(tiny_v);
 
   for (std::size_t w = 0; w < n_waves; ++w) {
     const std::int32_t ntiles = wave_tiles[w];

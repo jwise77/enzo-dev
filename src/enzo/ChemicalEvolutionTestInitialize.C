@@ -47,6 +47,7 @@
 #include "TopGridData.h"
 #include "CosmologyParameters.h"
 #include "phys_constants.h"
+#include "particles/RankParticleStore.h"
 #include "particles/RankStarChemicalTable.h"
 #include "star/IndividualStarParams.h"
 #include "star/IndividualStarTables.h"
@@ -75,7 +76,7 @@ struct ChemicalEvolutionTestConfig {
   int use_metals = 1;
   int scaled_solar_abundances = 1;
 
-  Real gas_density_cgs = Real(1.673e-24);
+  Real gas_density_cgs = static_cast<Real>(mh);
   Real gas_temperature_k = Real(1.0e4);
   Real gas_metallicity = tiny_number;
   Real bg_gas_density_cgs = Real(-1.0);
@@ -132,6 +133,19 @@ bool DecodeElementFieldType(field_type ft, int &out_z, bool &out_pop3_set) noexc
   return false;
 }
 
+void ComputeNFWHaloScaleCgs(Real halo_mass_msun, Real concentration, double &out_r200_cgs,
+                            double &out_rho_s_cgs) noexcept {
+  // Reference critical density rho_crit = 3 * H0^2 / (8 * pi * G) at h = 0.70.
+  const double h0_cgs = 0.70 * hubble_100_s;
+  const double rho_crit_cgs = (3.0 * h0_cgs * h0_cgs) / (8.0 * pi * GravConst);
+  const double conc = static_cast<double>(concentration);
+  const double m200_cgs = static_cast<double>(halo_mass_msun) * static_cast<double>(SolarMass);
+  out_r200_cgs = std::cbrt(3.0 * m200_cgs / (4.0 * static_cast<double>(pi) * 200.0 * rho_crit_cgs));
+  const double f_nfw = std::log(1.0 + conc) - conc / (1.0 + conc);
+  out_rho_s_cgs =
+      (f_nfw > 0.0) ? ((200.0 / 3.0) * rho_crit_cgs * conc * conc * conc / f_nfw) : rho_crit_cgs;
+}
+
 int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &schema,
                                      const ChemicalEvolutionTestConfig &cfg, Real gas_dens_code,
                                      Real gas_temp_code, Real bg_dens_code, Real bg_temp_code,
@@ -172,26 +186,19 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
                                          Real(0.0));
     }
   } else if (cfg.gas_distribution == 1) {
-    const double rho_crit_cgs = 9.33e-30;
     const double conc = static_cast<double>(cfg.concentration);
-    const double m200_cgs =
-        static_cast<double>(cfg.halo_mass_msun) * static_cast<double>(SolarMass);
-    const double r200_cgs =
-        std::cbrt(3.0 * m200_cgs / (4.0 * static_cast<double>(pi) * 200.0 * rho_crit_cgs));
-    const double f_nfw = std::log(1.0 + conc) - conc / (1.0 + conc);
-    const double rho_s_cgs =
-        (f_nfw > 0.0) ? ((200.0 / 3.0) * rho_crit_cgs * conc * conc * conc / f_nfw) : rho_crit_cgs;
+    double r200_cgs = 0.0;
+    double rho_s_cgs = 0.0;
+    ComputeNFWHaloScaleCgs(cfg.halo_mass_msun, cfg.concentration, r200_cgs, rho_s_cgs);
     const double r200_code = r200_cgs / static_cast<double>(len_u);
     const double rs_code = (conc > 0.0) ? (r200_code / conc) : r200_code;
 
-    const double g_code =
-        static_cast<double>(GravConst) * static_cast<double>(time_u) *
-        static_cast<double>(time_u) * static_cast<double>(dens_u);
+    const double g_code = static_cast<double>(GravConst) * static_cast<double>(time_u) *
+                          static_cast<double>(time_u) * static_cast<double>(dens_u);
     const double mp_code = static_cast<double>(mh) / mass_u;
-    const double kb_code =
-        static_cast<double>(kboltz) /
-        (mass_u * static_cast<double>(vel_u) * static_cast<double>(vel_u)) *
-        static_cast<double>(temp_u);
+    const double kb_code = static_cast<double>(kboltz) /
+                           (mass_u * static_cast<double>(vel_u) * static_cast<double>(vel_u)) *
+                           static_cast<double>(temp_u);
     const double rho_s_code = rho_s_cgs / static_cast<double>(dens_u);
     const double c_phi = (4.0 * static_cast<double>(pi) * g_code * rho_s_code * rs_code * rs_code) *
                          (0.6 * mp_code / (kb_code * static_cast<double>(gas_temp_code)));
@@ -211,13 +218,14 @@ int PopulateChemicalEvolutionBaryons(grid *g, const enzo::init::FieldSchema &sch
         for (int i = 0; i < dims[0]; ++i, ++idx) {
           const double xc =
               static_cast<double>(g->GetCellLeftEdge(0, i) + FLOAT(0.5) * g->GetCellWidth(0, i));
-          const double r =
-              std::max(dx_min, std::sqrt((xc - cx) * (xc - cx) + (yc - cy) * (yc - cy) +
-                                         (zc - cz) * (zc - cz)));
+          const double r = std::max(
+              dx_min,
+              std::sqrt((xc - cx) * (xc - cx) + (yc - cy) * (yc - cy) + (zc - cz) * (zc - cz)));
           if (r < static_cast<double>(cfg.gas_radius_code) && rs_code > 0.0) {
             const double x = r / rs_code;
-            const Real rho_cell = static_cast<Real>(
-                static_cast<double>(gas_dens_code) * std::exp(-c_phi * (1.0 - std::log(1.0 + x) / x)));
+            const Real rho_cell =
+                static_cast<Real>(static_cast<double>(gas_dens_code) *
+                                  std::exp(-c_phi * (1.0 - std::log(1.0 + x) / x)));
             enzo::init::WriteCellHydroMHDState(*g, hf, idx, rho_cell, e_core, Real(0.0), Real(0.0),
                                                Real(0.0));
           } else {
@@ -431,15 +439,14 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
       const PINT pid = static_cast<PINT>(si);
       const int abs_pt = enzo::abs(sp.particle_type);
 
-      const Real pmass = static_cast<Real>(
-          (static_cast<double>(sp.mass_msun) * static_cast<double>(SolarMass)) /
-          (mass_u * cell_vol));
+      const Real pmass =
+          static_cast<Real>((static_cast<double>(sp.mass_msun) * static_cast<double>(SolarMass)) /
+                            (mass_u * cell_vol));
 
       Real life_code = Real(0.0);
       if (sp.lifetime_myr > Real(0.0)) {
-        life_code =
-            static_cast<Real>(static_cast<double>(sp.lifetime_myr) * static_cast<double>(Myr_s) /
-                              static_cast<double>(time_u));
+        life_code = static_cast<Real>(static_cast<double>(sp.lifetime_myr) *
+                                      static_cast<double>(Myr_s) / static_cast<double>(time_u));
       } else if (abs_pt == PARTICLE_TYPE_INDIVIDUAL_STAR) {
         const auto pt_info = enzo::star::ParsecZamsTable::instance().interpolate(
             static_cast<double>(sp.mass_msun), static_cast<double>(sp.metallicity), true);
@@ -449,9 +456,8 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
         Real lum_tmp = Real(0.0);
         Real life_yr = Real(0.0);
         FORTRAN_NAME(pop3_properties)(&m_tmp, &lum_tmp, &life_yr);
-        life_code =
-            static_cast<Real>(static_cast<double>(life_yr) * static_cast<double>(yr_s) /
-                              static_cast<double>(time_u));
+        life_code = static_cast<Real>(static_cast<double>(life_yr) * static_cast<double>(yr_s) /
+                                      static_cast<double>(time_u));
       }
 
       const Real vel_code[3] = {
@@ -488,11 +494,9 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
                   (f2 >= 0) ? (g->AccessBaryonField(f2)[cell] / rho_cell) : tiny_number;
             } else if (z_elem == 1) {
               if (MultiSpecies > 0 && HINum >= 0 && HIINum >= 0) {
-                Real h_tot =
-                    g->AccessBaryonField(HINum)[cell] + g->AccessBaryonField(HIINum)[cell];
+                Real h_tot = g->AccessBaryonField(HINum)[cell] + g->AccessBaryonField(HIINum)[cell];
                 if (MultiSpecies > 1 && HMNum >= 0 && H2INum >= 0 && H2IINum >= 0) {
-                  h_tot += g->AccessBaryonField(HMNum)[cell] +
-                           g->AccessBaryonField(H2INum)[cell] +
+                  h_tot += g->AccessBaryonField(HMNum)[cell] + g->AccessBaryonField(H2INum)[cell] +
                            g->AccessBaryonField(H2IINum)[cell];
                 }
                 fracs[static_cast<std::size_t>(t)] = h_tot / rho_cell;
@@ -509,9 +513,9 @@ int DepositChemicalEvolutionStars(HierarchyEntry &TopGrid, const ChemicalEvoluti
                 fracs[static_cast<std::size_t>(t)] = Real(1.0) - cfg.h_fraction;
               }
             } else if (cfg.scaled_solar_abundances != 0) {
-              fracs[static_cast<std::size_t>(t)] = static_cast<Real>(
-                  enzo::chem::ScaledSolarMassFraction(static_cast<double>(sp.metallicity), z_elem,
-                                                      solar_table));
+              fracs[static_cast<std::size_t>(t)] =
+                  static_cast<Real>(enzo::chem::ScaledSolarMassFraction(
+                      static_cast<double>(sp.metallicity), z_elem, solar_table));
             } else {
               const int fe = FindFieldSlotOnGrid(*g, ft);
               fracs[static_cast<std::size_t>(t)] =
@@ -576,15 +580,14 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     ret += enzo::read_param(line, "ChemicalEvolutionTestHMFraction", cfg.hm_fraction);
     ret += enzo::read_param(line, "ChemicalEvolutionTestH2IFraction", cfg.h2i_fraction);
     ret += enzo::read_param(line, "ChemicalEvolutionTestH2IIFraction", cfg.h2ii_fraction);
-    ret += enzo::read_param(line, "ChemicalEvolutionTestDeuteriumToHydrogenRatio",
-                            cfg.d_to_h_ratio);
+    ret +=
+        enzo::read_param(line, "ChemicalEvolutionTestDeuteriumToHydrogenRatio", cfg.d_to_h_ratio);
     ret += enzo::read_param(line, "ChemicalEvolutionTestScaledSolarAbundances",
                             cfg.scaled_solar_abundances);
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarPosition", cfg.star_pos, 3);
     ret += enzo::read_param_array(line, "ChemicalEvolutionTestStarVelocity", cfg.star_vel_kms, 3);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarMass", cfg.star_mass_msun);
-    ret +=
-        enzo::read_param(line, "ChemicalEvolutionTestStarMetallicity", cfg.star_metallicity);
+    ret += enzo::read_param(line, "ChemicalEvolutionTestStarMetallicity", cfg.star_metallicity);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarType", cfg.star_type);
     ret += enzo::read_param(line, "ChemicalEvolutionTestStarLifetime", cfg.star_lifetime_myr);
     if (enzo::read_param(line, "ChemicalEvolutionTestStarFile", star_file_buf)) {
@@ -600,8 +603,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     if (ret == 0 && std::strstr(line, "=") != nullptr &&
         std::strstr(line, "ChemicalEvolutionTest") != nullptr && line[0] != '#') {
       if (MyProcessorNumber == ROOT_PROCESSOR) {
-        enzo::print(stderr,
-                    "ChemicalEvolutionTest warning: unrecognized parameter line: {}", line);
+        enzo::print(stderr, "ChemicalEvolutionTest warning: unrecognized parameter line: {}", line);
       }
     }
   }
@@ -650,15 +652,9 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
       TemperatureUnits;
 
   if (ExternalGravity == 1) {
-    const double rho_crit_cgs = 9.33e-30;
-    const double conc = static_cast<double>(cfg.concentration);
-    const double m200_cgs =
-        static_cast<double>(cfg.halo_mass_msun) * static_cast<double>(SolarMass);
-    const double r200_cgs =
-        std::cbrt(3.0 * m200_cgs / (4.0 * static_cast<double>(pi) * 200.0 * rho_crit_cgs));
-    const double f_nfw = std::log(1.0 + conc) - conc / (1.0 + conc);
-    const double rho_s_cgs =
-        (f_nfw > 0.0) ? ((200.0 / 3.0) * rho_crit_cgs * conc * conc * conc / f_nfw) : rho_crit_cgs;
+    double r200_cgs = 0.0;
+    double rho_s_cgs = 0.0;
+    ComputeNFWHaloScaleCgs(cfg.halo_mass_msun, cfg.concentration, r200_cgs, rho_s_cgs);
     HaloCentralDensity = static_cast<Real>(rho_s_cgs);
     HaloConcentration = cfg.concentration;
     HaloVirialRadius = static_cast<Real>(r200_cgs);
@@ -738,9 +734,8 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     if (NumberOfProcessors > 1) {
       MPI_Bcast(&read_ok, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
       if (read_ok) {
-        MPI_Bcast(stars.data(),
-                  static_cast<int>(stars.size() * sizeof(ChemicalEvolutionStarSpec)), MPI_BYTE,
-                  ROOT_PROCESSOR, MPI_COMM_WORLD);
+        MPI_Bcast(stars.data(), static_cast<int>(stars.size() * sizeof(ChemicalEvolutionStarSpec)),
+                  MPI_BYTE, ROOT_PROCESSOR, MPI_COMM_WORLD);
       }
     }
 #endif
@@ -788,6 +783,7 @@ int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &T
     }
     // Clear and re-deposit stars onto the finest refined leaf grid so cell-width-scaled
     // ParticleMass matches the host finest grid's dx^3!
+    enzo::particles::RankParticleStore::instance().shutdown();
     std::vector<grid *> all_g;
     CollectAllHierarchyGrids(&TopGrid, all_g);
     for (grid *g : all_g) {

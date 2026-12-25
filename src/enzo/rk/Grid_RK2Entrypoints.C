@@ -5,8 +5,7 @@
 /  PURPOSE:
 /    Pure host TU delegating RungeKutta2_{1st,2nd}Step and
 /    MHDRK2_{1st,2nd}Step to grid::SolveRK2_Batch, and implementing
-/    ReturnHydroRKPointers, ReturnOldHydroRKPointers, and ZeroFluxes
-/    (device-slab-aware).
+/    ZeroFluxes (device-slab-aware).
 /
 ************************************************************************/
 
@@ -21,86 +20,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "EnzoDevicePool.h"
-#include "EnzoGridContext.h"
 #include "EnzoHydroStageCommon.h"
 #include "EnzoTiming.h"
 #include "rk/RkTypes.h"
-
-namespace {
-
-int ReturnHydroRKPointersImpl(grid &g, Real *const *Fields, Real **Prim, bool ReturnMassFractions) {
-  enzo::ctx::PhysicsContextOptions opts;
-  opts.include_hydro = true;
-  opts.include_mhd = (HydroMethod == MHD_RK);
-  opts.require_phi_for_mhd_rk = (HydroMethod == MHD_RK);
-  opts.include_cr = true;
-  opts.include_species = true;
-  opts.include_colours = true;
-  opts.include_units = false;
-
-  const auto ctx = g.BuildPhysicsContext(opts);
-
-  const bool is_mhd = (HydroMethod == MHD_RK);
-  const auto eq = enzo::rk::make_rk_eq_layout(is_mhd, DualEnergyFormalism != 0, CRModel != 0);
-  int nfield = eq.neq;
-
-  Prim[eq.iden] = Fields[ctx.hydro.Dens];
-  Prim[eq.ivx] = Fields[ctx.hydro.Vel1];
-  Prim[eq.ivy] = (ctx.hydro.Vel2 >= 0) ? Fields[ctx.hydro.Vel2] : NULL;
-  Prim[eq.ivz] = (ctx.hydro.Vel3 >= 0) ? Fields[ctx.hydro.Vel3] : NULL;
-  Prim[eq.ietot] = Fields[ctx.hydro.TE];
-  if (DualEnergyFormalism) {
-    Prim[eq.ieint] = Fields[ctx.hydro.GE];
-  }
-
-  if (is_mhd) {
-    Prim[eq.iBx] = Fields[ctx.mhd.B1];
-    Prim[eq.iBy] = Fields[ctx.mhd.B2];
-    Prim[eq.iBz] = Fields[ctx.mhd.B3];
-    Prim[eq.iPhi] = Fields[ctx.mhd.Phi];
-    if (CRModel && eq.iCR >= 0) {
-      Prim[eq.iCR] = Fields[ctx.hydro.CR];
-    }
-  }
-
-  int slots[MAX_NUMBER_OF_BARYON_FIELDS] = {};
-  int nsp = 0;
-  int ncol = 0;
-  if (g.CollectRKPassiveScalarFields(nsp, ncol, slots, MAX_NUMBER_OF_BARYON_FIELDS) == FAIL) {
-    ENZO_FAIL("ReturnHydroRKPointersImpl: Error in CollectRKPassiveScalarFields.\n");
-  }
-  for (int idx = 0; idx < nsp + ncol; ++idx) {
-    Prim[nfield++] = Fields[slots[idx]];
-  }
-
-  if (ReturnMassFractions) {
-    for (int n = eq.neq; n < nfield; ++n) {
-      for (int i = 0; i < ctx.size; ++i) {
-        Prim[n][i] /= Prim[eq.iden][i];
-      }
-    }
-  }
-
-  return SUCCESS;
-}
-
-}  // namespace
-
-int grid::ReturnHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
-  if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
-    return SUCCESS;
-  }
-  this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
-  return ReturnHydroRKPointersImpl(*this, BaryonField, Prim, ReturnMassFractions);
-}
-
-int grid::ReturnOldHydroRKPointers(Real **Prim, bool ReturnMassFractions) {
-  if (ProcessorNumber != MyProcessorNumber || NumberOfBaryonFields == 0) {
-    return SUCCESS;
-  }
-  this->RequireOnHost(enzo::target::kOldBaryons, enzo::target::AccessMode::kReadWrite);
-  return ReturnHydroRKPointersImpl(*this, OldBaryonField, Prim, ReturnMassFractions);
-}
 
 void grid::ZeroFluxes(fluxes *SubgridFluxes[], int NumberOfSubgrids) {
   if (ProcessorNumber != MyProcessorNumber || SubgridFluxes == nullptr) {

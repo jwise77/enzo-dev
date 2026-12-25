@@ -498,7 +498,7 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
         ENZO_FAIL("Error in SetStellarFeedbackEfficiency.");
     }
 
-    /* Dynamically advance MaximumRefinementLevel to maintain physical resolution scale if requested */
+    /* Dynamically advance MaximumRefinementLevel to maintain physical resolution scale */
     {
       auto &iprm = enzo::star::GlobalIndividualStarParams();
       if (iprm.max_refinement_physical_scale_pc > static_cast<Real>(0) &&
@@ -515,10 +515,20 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
             static_cast<double>(LengthUnits) / pc_cm;
         if (max_dx_pc > static_cast<double>(iprm.max_refinement_physical_scale_pc)) {
           MaximumRefinementLevel++;
-          MaximumGravityRefinementLevel++;
-          MaximumParticleRefinementLevel++;
+          if (MaximumGravityRefinementLevel >= MaximumRefinementLevel - 1) {
+            MaximumGravityRefinementLevel++;
+          }
+          if (MaximumParticleRefinementLevel >= 0) {
+            MaximumParticleRefinementLevel++;
+            DepositPositionsParticleSmoothRadius =
+                (DomainRightEdge[0] - DomainLeftEdge[0]) /
+                (Real(MetaData.TopGridDims[0]) *
+                 enzo::pow(Real(RefineBy), Real(MaximumParticleRefinementLevel)));
+          }
           if (iprm.refine_to_level > 0) {
             iprm.refine_to_level++;
+          } else if (iprm.refine_to_level < 0 && MustRefineParticlesRefineToLevel > 0) {
+            MustRefineParticlesRefineToLevel++;
           }
         }
       }

@@ -198,7 +198,6 @@ int grid::SetNumberOfColours(void) {
 
   NSpecies = nsp;
   NColor = ncol;
-  NoMultiSpeciesButColors = (MultiSpecies == 0 && NColor > 0) ? 1 : 0;
 
   if (debug) {
     enzo::print(stdout, "grid:SetNumberOfColours: NSpecies = {}, NColor = {}\n", NSpecies, NColor);

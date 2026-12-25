@@ -86,6 +86,7 @@ void RankStarTable::clear() noexcept {
   global_mbh_count_ = 0;
   last_grid_layout_epoch_ = 0u;
   std::fill_n(last_synced_level_epoch_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
+  initial_discovery_done_ = false;
 }
 
 int RankStarTable::find_index_by_id(PINT id) const noexcept {
@@ -483,11 +484,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
   const Coord now = g->ReturnTime();
 
   auto is_restart_candidate_type = [rad_fb](int pt) noexcept -> bool {
-    return pt == PARTICLE_TYPE_SINGLE_STAR || pt == PARTICLE_TYPE_BLACK_HOLE ||
-           pt == PARTICLE_TYPE_CLUSTER || pt == PARTICLE_TYPE_COLOR_STAR ||
-           pt == PARTICLE_TYPE_MBH || pt == PARTICLE_TYPE_SIMPLE_SOURCE ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR_WD || (rad_fb && pt == PARTICLE_TYPE_STAR);
+    return enzo::star::IsRestartStarCandidateType(pt, rad_fb);
   };
 
   // Fast host-metadata scan for store-backed slices: h_type_ and h_id_ are always authoritative
@@ -639,6 +636,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
 }
 
 int RankStarTable::rebuild_from_restart(LevelHierarchyEntry *LevelArray[]) {
+  initial_discovery_done_ = true;
   records_.clear();
   overflow_samples_.clear();
   indiv_sidecars_.clear();
@@ -676,13 +674,7 @@ int RankStarTable::enroll_grid_new_stars(grid *g, int level) {
   const Coord now = g->ReturnTime();
 
   auto is_candidate_type = [rad_fb](int pt) noexcept -> bool {
-    return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
-           pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
-           pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == -PARTICLE_TYPE_MBH ||
-           pt == PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
-           pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
-           (rad_fb && pt == PARTICLE_TYPE_STAR);
+    return enzo::star::IsNewStarCandidateType(pt, rad_fb);
   };
 
   // Fast host-metadata check for store-backed slices: RankParticleStore always keeps h_type_
@@ -917,6 +909,12 @@ int RankStarTable::sync_grid_existing_stars(grid *g, int level) {
 }
 
 int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], int min_level) {
+  if (!initial_discovery_done_) {
+    initial_discovery_done_ = true;
+    if (records_.empty()) {
+      return rebuild_from_restart(LevelArray);
+    }
+  }
   collect_local_grids(LevelArray);
 
   const int star_obj_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << MBH_PARTICLE) |

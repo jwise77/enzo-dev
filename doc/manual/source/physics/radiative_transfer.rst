@@ -81,3 +81,31 @@ dust-to-gas ratio (:math:`D(Z_\odot = 0.014) = 1`):
   microscopic dust absorption cross-section per H nucleon
   :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2 \cdot D(Z)`
   and accumulated via Lucy's path-length estimator :math:`\Delta\ell / V_{\mathrm{cell}}`.
+
+Following the conventions of `Emerick et al. (2019)
+<https://ui.adsabs.harvard.edu/abs/2019MNRAS.482.1304E/abstract>`_, the two FUV
+transport modes differ intentionally in three physical details:
+
+#. **Spectral Coverage**: Optically-thin LET mode integrates only the dedicated
+   :math:`5.6\text{--}11.2\ \mathrm{eV}` FUV band, whereas Moray ray-tracing mode
+   also adds the unabsorbed :math:`11.2\text{--}13.6\ \mathrm{eV}` Lyman-Werner
+   ray flux passing through each cell into ``FUVRate`` (as LW photons also
+   contribute to dust-grain photoelectric emission).
+#. **Dust Attenuation & Metagalactic Background**: Optically-thin LET mode adds
+   the Haardt & Madau (2012) FUV background before applying the local cell-scale
+   self-shielding factor
+   :math:`\exp(-1.33 \times 10^{-21}\,D(Z)\,n_{\mathrm{H}}\,\Delta x)` inside
+   ``ComputePhotoelectricHeatingRateCgs``. Moray ray-tracing mode integrates
+   cumulative column optical depth :math:`\tau_{\mathrm{FUV}}` along each ray
+   using :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2`,
+   omits local cell self-shielding to avoid double-attenuating stellar rays, and
+   adds the isotropic HM2012 FUV background once per radiation step in
+   ``Grid::FinalizeRadiationFields`` without column shielding.
+#. **Photochemical Coupling & Habing Unit**: Moray ``FUVPEHEATING`` rays
+   ADDITIONALLY contribute to :math:`\mathrm{H}^-` photodetachment (``kphHM``) and
+   :math:`\mathrm{H}_2^+` photodissociation (``kdissH2II``), whereas optically-thin
+   FUV mode updates only ``FUVRate`` and ``PeHeatingRate``. In both modes,
+   effective :math:`G_0` is normalized by the `Wolfire et al. (2003)
+   <https://ui.adsabs.harvard.edu/abs/2003ApJ...587..278W>`_ Habing flux
+   constant :math:`1.59 \times 10^{-3}\ \mathrm{erg\ s^{-1}\ cm^{-2}}` (so the
+   solar-neighborhood Draine field corresponds to :math:`G_0 \approx 1.7`).

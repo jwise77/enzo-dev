@@ -1481,7 +1481,8 @@ bool InterpolateRankParticleAccelerationsLevel(grid *const *Grids, int NumberOfG
 // ============================================================================
 
 bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int level,
-                                      int ParticleMassMethod, int MustRefineMethod, bool AllLocal) {
+                                      int ParticleMassMethod, int MustRefineMethod, bool AllLocal,
+                                      bool force_host) {
   ReleaseRankPMFFBitmask();
   if (LevelArray == nullptr || level < 0 || level >= MAX_DEPTH_OF_HIERARCHY ||
       LevelArray[level] == nullptr) {
@@ -1543,7 +1544,7 @@ bool DepositRankParticleFlaggingLevel(LevelHierarchyEntry *LevelArray[], int lev
 
   // ---- Fast Path A: 1-bit-per-cell GPU DevicePMFFLevelCache for FindSubgridsLevelDevice ----
   bool try_gpu_bitmask =
-      (AllLocal || NumberOfProcessors == 1) && enzo::target::gpu_active() &&
+      !force_host && (AllLocal || NumberOfProcessors == 1) && enzo::target::gpu_active() &&
       !enzo::target::unified_memory_compiled() && ParticleMassMethod >= 0 &&
       !(MustRefineMethod >= 0 && level <= MustRefineParticlesRefineToLevel) &&
       !(level < MustRefineParticlesRefineToLevel && MustRefineParticlesCreateParticles > 0);

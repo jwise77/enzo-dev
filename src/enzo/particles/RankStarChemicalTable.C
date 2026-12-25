@@ -18,6 +18,8 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "EnzoFormat.h"
@@ -90,58 +92,8 @@ bool Read1dDataset(hid_t loc_id, const char *name, hid_t mem_type, std::vector<T
 
 std::vector<field_type> BuildCanonicalSchemaFields(const enzo::chem::ChemicalRegistryConfig &cfg) {
   std::vector<field_type> fields;
-  auto push_unique = [&](field_type ft) {
-    if (ft != FieldUndefined && std::find(fields.begin(), fields.end(), ft) == fields.end()) {
-      fields.push_back(ft);
-    }
-  };
-
-  // 1. Primary tracked elements (including H and He when requested in atomic_numbers).
-  for (int z : cfg.atomic_numbers) {
-    if (z >= 1 && z <= enzo::chem::kMaxAtomicNumber) {
-      push_unique(enzo::chem::primary_element_field(z));
-    }
-  }
-  // Ensure H, C, Fe are available for Chiaki+2017 Pop III progenitor tagging when Pop III is active.
-  if (cfg.pop3_formation != 0) {
-    push_unique(enzo::chem::primary_element_field(1));
-    push_unique(enzo::chem::primary_element_field(6));
-    push_unique(enzo::chem::primary_element_field(26));
-  }
-
-  // 2. Optional Pop III separate element tags (Z >= 3).
-  if (cfg.pop3_separate_yields != 0) {
-    for (int z : cfg.atomic_numbers) {
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        push_unique(enzo::chem::pop3_element_field(z));
-      }
-    }
-  }
-
-  // 3. Optional nucleosynthetic source-channel tags.
-  if (cfg.track_agb_metal_density != 0) {
-    push_unique(MetalAGBDensity);
-  }
-  if (cfg.pop3_formation != 0 && cfg.follow_stellar_yields != 0) {
-    push_unique(MetalPopIIIDensity);
-    push_unique(MetalPISNeDensity);
-  }
-  if (cfg.track_wind_density != 0) {
-    push_unique(MetalWindIntermediateDensity);
-    push_unique(MetalWindMassiveDensity);
-  }
-  if (cfg.track_sn_metal_density != 0) {
-    push_unique(MetalSNIaDensity);
-    if (cfg.snia_model == 2) {
-      push_unique(MetalSNIaSChDensity);
-      push_unique(MetalSNIaSDSDensity);
-      push_unique(MetalSNIaHeRSDensity);
-    }
-    push_unique(MetalSNIIDensity);
-  }
-  if (cfg.rprocess_model != 0) {
-    push_unique(MetalRProcessDensity);
-  }
+  enzo::chem::ForEachChemicalTracerField(cfg, /*multi_metals_flag=*/2, /*for_particles=*/true,
+                                         [&](field_type ft) { fields.push_back(ft); });
   return fields;
 }
 
@@ -161,6 +113,7 @@ void RankStarChemicalTable::clear() noexcept {
   id_to_slot_.clear();
   deleted_headers_.clear();
   deleted_fractions_.clear();
+  std::lock_guard<std::mutex> lock(pending_mtx_);
   pending_births_.clear();
 }
 
@@ -288,44 +241,148 @@ int RankStarChemicalTable::upsert_entry(const StarChemicalEntryHeaderPOD &hdr,
 
 void RankStarChemicalTable::stage_pending_grid_birth(const grid *g,
                                                      const StarChemicalEntryHeaderPOD &hdr,
-                                                     const std::vector<Real> &fractions) {
+                                                     const std::vector<Real> &fractions,
+                                                     const Coord *birth_pos) {
   if (g == nullptr) {
     return;
   }
+  PendingStarBirthRecord rec{};
+  rec.header = hdr;
+  if (birth_pos != nullptr) {
+    rec.birth_pos[0] = birth_pos[0];
+    rec.birth_pos[1] = birth_pos[1];
+    rec.birth_pos[2] = birth_pos[2];
+    rec.has_birth_pos = true;
+  }
+  rec.fractions = fractions;
+  std::lock_guard<std::mutex> lock(pending_mtx_);
   if (!schema_initialized_) {
     ensure_schema();
   }
-  PendingStarBirthRecord rec{};
-  rec.header = hdr;
-  rec.fractions = fractions;
   pending_births_[g].push_back(std::move(rec));
 }
 
 bool RankStarChemicalTable::has_pending_grid_births(const grid *g) const noexcept {
-  if (g == nullptr || pending_births_.empty()) {
+  if (g == nullptr) {
     return false;
   }
+  std::lock_guard<std::mutex> lock(pending_mtx_);
   const auto it = pending_births_.find(g);
   return (it != pending_births_.end() && !it->second.empty());
 }
 
-bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT assigned_id) {
-  if (g == nullptr || pending_births_.empty()) {
+bool RankStarChemicalTable::claim_next_pending_grid_birth(const grid *g, PINT assigned_id,
+                                                          int expected_abs_type,
+                                                          Real expected_birth_mass_msun,
+                                                          const Coord *expected_pos) {
+  if (g == nullptr) {
     return false;
   }
-  auto it = pending_births_.find(g);
-  if (it == pending_births_.end() || it->second.empty()) {
-    return false;
+  PendingStarBirthRecord rec{};
+  bool found = false;
+  {
+    std::lock_guard<std::mutex> lock(pending_mtx_);
+    auto it = pending_births_.find(g);
+    if (it == pending_births_.end() || it->second.empty()) {
+      return false;
+    }
+    auto &dq = it->second;
+    auto matches_rec = [&](const PendingStarBirthRecord &cand) noexcept -> bool {
+      if (expected_abs_type > 0 && cand.header.particle_type != expected_abs_type) {
+        return false;
+      }
+      if (expected_birth_mass_msun >= static_cast<Real>(0)) {
+        const double tol = 1.0e-5 * std::max(1.0, static_cast<double>(cand.header.birth_mass_msun));
+        if (std::fabs(static_cast<double>(cand.header.birth_mass_msun) -
+                      static_cast<double>(expected_birth_mass_msun)) > tol) {
+          return false;
+        }
+      }
+      if (expected_pos != nullptr && cand.has_birth_pos) {
+        for (int d = 0; d < 3; ++d) {
+          if (std::fabs(static_cast<double>(cand.birth_pos[d] - expected_pos[d])) > 1.0e-6) {
+            return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    // Match front in normal FIFO order; if an earlier unindexed particle was deleted before
+    // SetNewParticleIndex, drop unmatched stale front entries rather than shifting abundances.
+    std::size_t match_idx = 0;
+    bool any_match = false;
+    for (std::size_t qi = 0; qi < dq.size(); ++qi) {
+      if (matches_rec(dq[qi])) {
+        match_idx = qi;
+        any_match = true;
+        break;
+      }
+    }
+    if (any_match) {
+      while (match_idx > 0) {
+        dq.pop_front();
+        --match_idx;
+      }
+      rec = std::move(dq.front());
+      dq.pop_front();
+      found = true;
+    }
+    if (dq.empty()) {
+      pending_births_.erase(it);
+    }
   }
-  PendingStarBirthRecord rec = std::move(it->second.front());
-  it->second.pop_front();
-  if (it->second.empty()) {
-    pending_births_.erase(it);
+  if (!found) {
+    return false;
   }
   rec.header.id = assigned_id;
   upsert_entry(rec.header, rec.fractions.empty() ? nullptr : rec.fractions.data(),
                static_cast<int>(rec.fractions.size()));
   return true;
+}
+
+void RankStarChemicalTable::clear_pending_grid_births(const grid *g) noexcept {
+  std::lock_guard<std::mutex> lock(pending_mtx_);
+  if (g == nullptr) {
+    pending_births_.clear();
+  } else {
+    pending_births_.erase(g);
+  }
+}
+
+void RankStarChemicalTable::prune_missing_store_entries() {
+  auto &store = RankParticleStore::instance();
+  if (!store.is_initialized() || headers_.empty()) {
+    return;
+  }
+  const int nt = num_tags();
+  std::size_t write_idx = 0;
+  for (std::size_t i = 0; i < headers_.size(); ++i) {
+    if (store.find_special_slot(headers_[i].id) >= 0) {
+      if (write_idx != i) {
+        headers_[write_idx] = headers_[i];
+        if (nt > 0) {
+          const Real *src = fractions_.data() + i * static_cast<std::size_t>(nt);
+          Real *dst = fractions_.data() + write_idx * static_cast<std::size_t>(nt);
+          std::copy(src, src + nt, dst);
+        }
+      }
+      ++write_idx;
+    }
+  }
+  if (write_idx == headers_.size()) {
+    return;
+  }
+  headers_.resize(write_idx);
+  if (nt > 0) {
+    fractions_.resize(write_idx * static_cast<std::size_t>(nt));
+  } else {
+    fractions_.clear();
+  }
+  id_to_slot_.clear();
+  for (std::size_t i = 0; i < headers_.size(); ++i) {
+    id_to_slot_[headers_[i].id] = static_cast<int>(i);
+  }
 }
 
 void RankStarChemicalTable::update_lifecycle_state(PINT id, std::int32_t new_particle_type,
@@ -377,16 +434,17 @@ void RankStarChemicalTable::retire_to_deleted_ledger(PINT id, Coord death_time) 
 void RankStarChemicalTable::migrate_with_particles(
     const std::vector<std::pair<PINT, int>> &outgoing_special_to_proc,
     [[maybe_unused]] bool do_mpi_exchange) {
-  // Zero-cost gate when individual stars are disabled and no chemical tags exist.
-  const bool indiv_enabled =
-      (STARMAKE_METHOD(INDIVIDUAL_STAR) != 0) || (STARFEED_METHOD(INDIVIDUAL_STAR) != 0);
-  if (!indiv_enabled && headers_.empty()) {
-    return;
+  if (!schema_initialized_ && (!headers_.empty() || STARMAKE_METHOD(INDIVIDUAL_STAR) != 0 ||
+                               STARFEED_METHOD(INDIVIDUAL_STAR) != 0)) {
+    ensure_schema();
   }
-
   const int nt = num_tags();
-  std::map<int, std::vector<StarChemicalEntryHeaderPOD>> peer_hdr_sends;
-  std::map<int, std::vector<StarChemicalFractionWirePOD>> peer_frac_sends;
+  const std::size_t frac_bytes = static_cast<std::size_t>(std::max(0, nt)) * sizeof(Real);
+  const std::size_t rec_bytes =
+      sizeof(StarChemicalEntryHeaderPOD) + sizeof(std::int32_t) + frac_bytes;
+
+  // Pack `[StarChemicalEntryHeaderPOD][int32_t nt][nt * Real]` into a single NBX byte stream.
+  std::map<int, std::vector<std::uint8_t>> peer_byte_sends;
 
   if (!headers_.empty() && !outgoing_special_to_proc.empty()) {
     std::vector<std::uint8_t> remove_mask(headers_.size(), 0U);
@@ -403,14 +461,19 @@ void RankStarChemicalTable::migrate_with_particles(
       }
       remove_mask[static_cast<std::size_t>(s)] = 1U;
       any_removed = true;
-      peer_hdr_sends[dst_proc].push_back(headers_[static_cast<std::size_t>(s)]);
-      if (nt > 0) {
+      auto &buf = peer_byte_sends[dst_proc];
+      const std::size_t off = buf.size();
+      buf.resize(off + rec_bytes);
+      std::memcpy(buf.data() + off, &headers_[static_cast<std::size_t>(s)],
+                  sizeof(StarChemicalEntryHeaderPOD));
+      const std::int32_t wire_nt = static_cast<std::int32_t>(std::max(0, nt));
+      std::memcpy(buf.data() + off + sizeof(StarChemicalEntryHeaderPOD), &wire_nt,
+                  sizeof(std::int32_t));
+      if (frac_bytes > 0) {
         const Real *fr =
             fractions_.data() + static_cast<std::size_t>(s) * static_cast<std::size_t>(nt);
-        auto &fvec = peer_frac_sends[dst_proc];
-        for (int c = 0; c < nt; ++c) {
-          fvec.push_back(StarChemicalFractionWirePOD{pid, c, nt, fr[c]});
-        }
+        std::memcpy(buf.data() + off + sizeof(StarChemicalEntryHeaderPOD) + sizeof(std::int32_t),
+                    fr, frac_bytes);
       }
     }
 
@@ -440,41 +503,47 @@ void RankStarChemicalTable::migrate_with_particles(
 
 #ifdef USE_MPI
   if (do_mpi_exchange && NumberOfProcessors > 1) {
-    int loc_flags[2] = {peer_hdr_sends.empty() ? 0 : 1, peer_frac_sends.empty() ? 0 : 1};
-    int glb_flags[2] = {0, 0};
-    MPI_Allreduce(loc_flags, glb_flags, 2, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-    if (glb_flags[0] != 0) {
-      std::vector<StarChemicalEntryHeaderPOD> recv_hdrs;
-      enzo::mpi::SparseExchangeNBXCollect<StarChemicalEntryHeaderPOD>(
-          peer_hdr_sends, enzo::mpi::Tag::kStarChemHeaderNbx, MPI_COMM_WORLD, recv_hdrs);
-
-      std::unordered_map<PINT, std::vector<Real>> recv_frac_map;
-      if (glb_flags[1] != 0) {
-        std::vector<StarChemicalFractionWirePOD> recv_fracs;
-        enzo::mpi::SparseExchangeNBXCollect<StarChemicalFractionWirePOD>(
-            peer_frac_sends, enzo::mpi::Tag::kStarChemFractionsNbx, MPI_COMM_WORLD, recv_fracs);
-        for (const auto &w : recv_fracs) {
-          auto &vec = recv_frac_map[w.star_id];
-          if (static_cast<int>(vec.size()) < std::max(nt, w.total_tags)) {
-            vec.assign(static_cast<std::size_t>(std::max(nt, w.total_tags)), static_cast<Real>(0));
-          }
-          if (w.tag_index >= 0 && w.tag_index < static_cast<int>(vec.size())) {
-            vec[static_cast<std::size_t>(w.tag_index)] = w.value;
-          }
-        }
+    // Unconditional rank-symmetric collective check (never gated on local headers_.empty()).
+    int loc_any = peer_byte_sends.empty() ? 0 : 1;
+    int glb_any = 0;
+    MPI_Allreduce(&loc_any, &glb_any, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    if (glb_any != 0) {
+      if (!schema_initialized_) {
+        ensure_schema();
       }
+      std::vector<std::uint8_t> recv_bytes;
+      enzo::mpi::SparseExchangeNBXCollect<std::uint8_t>(
+          peer_byte_sends, enzo::mpi::Tag::kStarChemHeaderNbx, MPI_COMM_WORLD, recv_bytes);
 
-      for (const auto &h : recv_hdrs) {
-        const auto it = recv_frac_map.find(h.id);
-        if (it != recv_frac_map.end() && !it->second.empty()) {
-          upsert_entry(h, it->second.data(), static_cast<int>(it->second.size()));
+      std::size_t cursor = 0;
+      std::vector<Real> tmp_fracs;
+      while (cursor + sizeof(StarChemicalEntryHeaderPOD) + sizeof(std::int32_t) <=
+             recv_bytes.size()) {
+        StarChemicalEntryHeaderPOD h{};
+        std::int32_t wire_nt = 0;
+        std::memcpy(&h, recv_bytes.data() + cursor, sizeof(StarChemicalEntryHeaderPOD));
+        cursor += sizeof(StarChemicalEntryHeaderPOD);
+        std::memcpy(&wire_nt, recv_bytes.data() + cursor, sizeof(std::int32_t));
+        cursor += sizeof(std::int32_t);
+        const std::size_t wbytes =
+            (wire_nt > 0) ? (static_cast<std::size_t>(wire_nt) * sizeof(Real)) : 0U;
+        if (cursor + wbytes > recv_bytes.size()) {
+          break;
+        }
+        if (wire_nt > 0) {
+          tmp_fracs.resize(static_cast<std::size_t>(wire_nt));
+          std::memcpy(tmp_fracs.data(), recv_bytes.data() + cursor, wbytes);
+          upsert_entry(h, tmp_fracs.data(), static_cast<int>(wire_nt));
         } else {
           upsert_entry(h, nullptr, 0);
         }
+        cursor += wbytes;
       }
     }
   }
 #endif
+
+  prune_missing_store_entries();
 }
 
 void RankStarChemicalTable::reconcile_after_initial_partition() {
@@ -512,13 +581,21 @@ void RankStarChemicalTable::reconcile_after_initial_partition() {
 
   std::vector<Real> all_fracs;
   if (nt > 0) {
+    const std::int64_t total_elems =
+        static_cast<std::int64_t>(total_n) * static_cast<std::int64_t>(nt);
+    if (total_elems > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+      ENZO_VFAIL(
+          "RankStarChemicalTable::reconcile_after_initial_partition: total fraction count ({}) "
+          "exceeds 32-bit MPI_Allgatherv limit.\n",
+          total_elems);
+    }
     std::vector<int> fcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
     std::vector<int> fdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
     for (int r = 0; r < NumberOfProcessors; ++r) {
       fcounts[static_cast<std::size_t>(r)] = counts[static_cast<std::size_t>(r)] * nt;
       fdispls[static_cast<std::size_t>(r)] = displs[static_cast<std::size_t>(r)] * nt;
     }
-    all_fracs.resize(static_cast<std::size_t>(total_n) * static_cast<std::size_t>(nt));
+    all_fracs.resize(static_cast<std::size_t>(total_elems));
     MPI_Allgatherv((loc_n > 0) ? fractions_.data() : nullptr, loc_n * nt, enzo::mpi_type<Real>(),
                    all_fracs.data(), fcounts.data(), fdispls.data(), enzo::mpi_type<Real>(),
                    MPI_COMM_WORLD);
@@ -573,9 +650,12 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
     if (glb_n64 <= 0) {
       return;
     }
-    if (glb_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
-      ENZO_VFAIL("RankStarChemicalTable: count ({}) exceeds single-output MPI_Gatherv limit.\n",
-                 glb_n64);
+    const std::int64_t max_elems = (nt > 0) ? (glb_n64 * static_cast<std::int64_t>(nt)) : glb_n64;
+    if (glb_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max()) ||
+        max_elems > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+      ENZO_VFAIL(
+          "RankStarChemicalTable: count ({}, elems={}) exceeds single-output MPI_Gatherv limit.\n",
+          glb_n64, max_elems);
     }
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
@@ -862,17 +942,25 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
     root_ok = hdr[0];
     total_n = hdr[1];
     if (root_ok != 0 && total_n > 0) {
+      const std::int64_t total_elems =
+          static_cast<std::int64_t>(total_n) * static_cast<std::int64_t>(std::max(0, nt));
+      if (total_elems > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+        ENZO_VFAIL(
+            "RankStarChemicalTable::read_hdf5_for_restart: total fraction count ({}) exceeds "
+            "32-bit MPI_Bcast limit.\n",
+            total_elems);
+      }
       if (MyProcessorNumber != ROOT_PROCESSOR) {
         all_hdrs.resize(static_cast<std::size_t>(total_n));
         if (nt > 0) {
-          all_fracs.resize(static_cast<std::size_t>(total_n) * static_cast<std::size_t>(nt));
+          all_fracs.resize(static_cast<std::size_t>(total_elems));
         }
       }
       const MPI_Datatype mpi_hdr = enzo::mpi::contiguous_type<StarChemicalEntryHeaderPOD>();
       MPI_Bcast(all_hdrs.data(), total_n, mpi_hdr, ROOT_PROCESSOR, MPI_COMM_WORLD);
       if (nt > 0) {
-        MPI_Bcast(all_fracs.data(), total_n * nt, enzo::mpi_type<Real>(), ROOT_PROCESSOR,
-                  MPI_COMM_WORLD);
+        MPI_Bcast(all_fracs.data(), static_cast<int>(total_elems), enzo::mpi_type<Real>(),
+                  ROOT_PROCESSOR, MPI_COMM_WORLD);
       }
     }
   }
@@ -883,10 +971,14 @@ int RankStarChemicalTable::read_hdf5_for_restart(const char *input_basename) {
   }
 
   auto &store = RankParticleStore::instance();
-  const bool filter_by_store = store.is_initialized();
+  if (!store.is_initialized()) {
+    ENZO_FAIL(
+        "RankStarChemicalTable::read_hdf5_for_restart requires RankParticleStore to be initialized "
+        "before loading star abundances so records are filtered to rank-owned particles.\n");
+  }
   for (int i = 0; i < total_n; ++i) {
     const StarChemicalEntryHeaderPOD &h = all_hdrs[static_cast<std::size_t>(i)];
-    if (!filter_by_store || store.find_special_slot(h.id) >= 0) {
+    if (store.find_special_slot(h.id) >= 0) {
       const Real *fr =
           (nt > 0) ? (all_fracs.data() + static_cast<std::size_t>(i) * static_cast<std::size_t>(nt))
                    : nullptr;

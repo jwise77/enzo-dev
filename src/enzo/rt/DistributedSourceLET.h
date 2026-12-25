@@ -66,19 +66,25 @@ struct LETSourceProxyPOD {
 
 ENZO_END_DECLARE_TARGET
 
-struct LETLocalOctreeNode {
+inline constexpr int kNumLETBands = 4;
+enum LETBandIndex : int {
+  kLETBandLW = 0,
+  kLETBandHM = 1,
+  kLETBandH2II = 2,
+  kLETBandFUV = 3,
+};
+
+struct LETBandMomentsPOD {
   Coord com[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_lw[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_hm[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_h2ii[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_fuv[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
+  Coord band_com[kNumLETBands][3] = {};
+  Real eff_size = static_cast<Real>(0);  // 4.5 * max_{c,p} ||x_p - com_c||_2 (0 for 1 point source)
+  double band_r2[kNumLETBands] = {0.0, 0.0, 0.0, 0.0};
+};
+
+struct LETLocalOctreeNode {
+  LETBandMomentsPOD moments{};
   Coord box_center[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
   Coord box_half[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Real eff_size = static_cast<Real>(0);  // 4.5 * max_{c,p} ||x_p - com_c||_2 (0 for 1 point source)
-  double kdr2_lw = 0.0;
-  double kdr2_hm = 0.0;
-  double kdr2_h2ii = 0.0;
-  double fuv_flux_r2 = 0.0;
   std::int32_t children[8] = {-1, -1, -1, -1, -1, -1, -1, -1};
   std::int32_t leaf_begin = 0;
   std::int32_t leaf_count = 0;
@@ -87,16 +93,7 @@ struct LETLocalOctreeNode {
 };
 
 struct LETRemoteNode {
-  Coord com[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_lw[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_hm[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_h2ii[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Coord com_fuv[3] = {static_cast<Coord>(0), static_cast<Coord>(0), static_cast<Coord>(0)};
-  Real eff_size = static_cast<Real>(0);
-  double kdr2_lw = 0.0;
-  double kdr2_hm = 0.0;
-  double kdr2_h2ii = 0.0;
-  double fuv_flux_r2 = 0.0;
+  LETBandMomentsPOD moments{};
   PINT sort_id = -1;
   std::int32_t src_rank = 0;
   std::int32_t src_ord = 0;
@@ -154,10 +151,7 @@ class DistributedSourceLET {
 
   struct LocalPointLeaf {
     Coord pos[3];
-    double kdr2_lw;
-    double kdr2_hm;
-    double kdr2_h2ii;
-    double fuv_flux_r2;
+    double band_r2[kNumLETBands];
     PINT sort_id;
     std::int32_t local_ord;
   };

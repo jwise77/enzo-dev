@@ -304,7 +304,8 @@ ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz
       if (ndim <= 2) {
         ++inside;
       } else {
-        // Exact integer interval of z-midpoints satisfying |z_lo + (ks + 0.5)*sub2| <= sqrt(r2 - xy2)
+        // Exact integer interval of z-midpoints satisfying
+        // |z_lo + (ks + 0.5)*sub2| <= sqrt(r2 - xy2)
         // in O(1) flops (16x faster than an O(ns^3) inner z loop!).
         const double z_lim = std::sqrt(std::max(0.0, r2 - xy2));
         if (sub2 > 0.0) {
@@ -444,7 +445,8 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
         bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
   }
 
-  // Update primordial MultiSpecies H & He densities preserving local ionization state + charge neutrality.
+  // Update primordial MultiSpecies H & He densities preserving local ionization state
+  // and charge neutrality.
   if (gd.multi_species > 0 && (sum_dh > 0.0 || sum_dhe > 0.0)) {
     double rho_h_old = 0.0;
     if (gd.f_hi >= 0)
@@ -527,6 +529,9 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
 
   // Step B (Zero-maxLOCAL Multi-Element & Channel Yield Loop):
   // Outer loop over yield channels, 1 scalar accumulator `sum_dy` over overlapping proxies!
+  // Per-proxy fallback: any proxy with `yield_offset < 0` deposits `ejecta_metal_density` into
+  // `gd.f_metal` even when other proxies on this grid carry multi-element yield tables.
+  bool any_fallback_metal = false;
   if (proxy_yields != nullptr && gd.num_yield_fields > 0) {
     for (int yc = 0; yc < gd.num_yield_fields; ++yc) {
       const std::int16_t f_idx = gd.yield_fields[yc];
@@ -538,7 +543,13 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
         const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
         if (static_cast<DistributedSourceMode>(prx.mode) !=
                 DistributedSourceMode::kIndividualStarFeedback ||
-            prx.yield_offset < 0 || !(prx.inv_effective_volume > 0.0)) {
+            !(prx.inv_effective_volume > 0.0)) {
+          continue;
+        }
+        if (prx.yield_offset < 0) {
+          if (prx.ejecta_metal_density != 0.0) {
+            any_fallback_metal = true;
+          }
           continue;
         }
         const double y_mass = proxy_yields[static_cast<std::int64_t>(prx.yield_offset) + yc];
@@ -556,13 +567,21 @@ ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
         bslab[static_cast<std::int64_t>(f_idx) * fs + idx] += static_cast<Real>(sum_dy);
       }
     }
-  } else if (gd.metallicity_field != 0 && gd.f_metal >= 0) {
+  } else {
+    any_fallback_metal = true;
+  }
+
+  if (any_fallback_metal && gd.metallicity_field != 0 && gd.f_metal >= 0) {
+    const bool only_untracked_proxies = (proxy_yields != nullptr && gd.num_yield_fields > 0);
     double sum_dm = 0.0;
     for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
       const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
       if (static_cast<DistributedSourceMode>(prx.mode) !=
               DistributedSourceMode::kIndividualStarFeedback ||
           !(prx.inv_effective_volume > 0.0) || prx.ejecta_metal_density == 0.0) {
+        continue;
+      }
+      if (only_untracked_proxies && prx.yield_offset >= 0) {
         continue;
       }
       double ux_d = 0.0, uy_d = 0.0, uz_d = 0.0;
@@ -2501,10 +2520,16 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
     }
   }
 
+  struct ChildIdxBox {
+    int lo[3];
+    int hi[3];
+  };
   double sum_vol_w = 0.0;
   double sum_u[3] = {0.0, 0.0, 0.0};
   double sum_u2 = 0.0;
   std::vector<int> leaves_buf;
+  std::vector<int> child_leaves_buf;
+  std::vector<ChildIdxBox> child_boxes;
 
   for (int l = l_lo; l <= l_hi; ++l) {
     aabb.query_overlapping_grids(l, prx.pos, static_cast<Coord>(prx.radius),
@@ -2515,7 +2540,14 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
     const auto &lvl_leaves = aabb.level_leaves(l);
     std::sort(leaves_buf.begin(), leaves_buf.end());
 
-    const bool check_finer = (l + 1 <= max_pop);
+    child_leaves_buf.clear();
+    const bool has_children = (l < l_hi && aabb.num_grids_on_level(l + 1) > 0);
+    if (has_children) {
+      aabb.query_overlapping_grids(l + 1, prx.pos, static_cast<Coord>(prx.radius),
+                                   /*include_ghost_reach=*/false, child_leaves_buf);
+    }
+    const auto &next_leaves = aabb.level_leaves(l + 1);
+
     for (int li : leaves_buf) {
       const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
       int plo[3] = {lf.start_index[0], (ndim > 1) ? lf.start_index[1] : 0,
@@ -2542,6 +2574,41 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
         continue;
       }
 
+      // Precompute exact integer child-subgrid cell index boxes on `lf` (matching
+      // ComputeUncoveredSphereVolumeLBVH in fix/sn-metaldep-bugfix without float boundary drift).
+      child_boxes.clear();
+      if (has_children && !child_leaves_buf.empty()) {
+        for (int cli : child_leaves_buf) {
+          const auto &clf = next_leaves[static_cast<std::size_t>(cli)];
+          ChildIdxBox cb{};
+          bool covers = true;
+          for (int d = 0; d < 3; ++d) {
+            if (d < ndim) {
+              if (clf.right_edge[d] <= lf.left_edge[d] || clf.left_edge[d] >= lf.right_edge[d]) {
+                covers = false;
+                break;
+              }
+              const int ss =
+                  enzo::nint((clf.left_edge[d] - lf.left_edge[d]) / lf.dx[d]) + lf.start_index[d];
+              const int se = enzo::nint((clf.right_edge[d] - lf.left_edge[d]) / lf.dx[d]) +
+                             lf.start_index[d] - 1;
+              cb.lo[d] = std::max(ss, plo[d]);
+              cb.hi[d] = std::min(se, phi[d]);
+              if (cb.lo[d] > cb.hi[d]) {
+                covers = false;
+                break;
+              }
+            } else {
+              cb.lo[d] = 0;
+              cb.hi[d] = 0;
+            }
+          }
+          if (covers) {
+            child_boxes.push_back(cb);
+          }
+        }
+      }
+
       double cell_vol = 1.0;
       for (int d = 0; d < ndim; ++d) {
         cell_vol *= static_cast<double>(lf.dx[d]);
@@ -2560,13 +2627,20 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
                                 lf.dx[1])
                          : static_cast<Coord>(0);
           for (int i = plo[0]; i <= phi[0]; ++i) {
+            bool covered = false;
+            for (const ChildIdxBox &cb : child_boxes) {
+              if (i >= cb.lo[0] && i <= cb.hi[0] && j >= cb.lo[1] && j <= cb.hi[1] &&
+                  k >= cb.lo[2] && k <= cb.hi[2]) {
+                covered = true;
+                break;
+              }
+            }
+            if (covered) {
+              continue;
+            }
             const Coord cx =
                 lf.left_edge[0] +
                 (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
-            const Coord pt[3] = {cx, cy, cz};
-            if (check_finer && aabb.point_in_any_grid(l + 1, pt)) {
-              continue;
-            }
             double ux = 0.0, uy = 0.0, uz = 0.0;
             const double f_ov =
                 dse_sphere_cell_overlap(cx, cy, cz, lf.dx, prx, ndim, dom_w[0], dom_w[1], dom_w[2],
@@ -2611,17 +2685,6 @@ bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
   return true;
 }
 
-namespace {
-
-struct SphereSourceYieldWirePOD {
-  PINT source_id;
-  std::int32_t mode;
-  std::int32_t channel_idx;
-  double yield_mass_code;
-};
-
-}  // namespace
-
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
                             int overlap_mode_override,
@@ -2636,6 +2699,7 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                                ? std::min<int>(static_cast<int>(yield_channel_fields->size()),
                                                MAX_NUMBER_OF_BARYON_FIELDS)
                                : 0;
+  const std::size_t yield_bytes = static_cast<std::size_t>(num_yield_ch) * sizeof(double);
 
   Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
   std::uint8_t per[3] = {0U, 0U, 0U};
@@ -2648,11 +2712,24 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
 
   std::vector<SphereSourceProxyPOD> rank_proxies;
   rank_proxies.reserve(local_sources.size() + 16);
-  std::map<int, std::vector<SphereSourceProxyPOD>> peer_sends;
-  std::vector<SphereSourceYieldWirePOD> rank_yield_wires;
-  std::map<int, std::vector<SphereSourceYieldWirePOD>> peer_yield_sends;
+  // Unsorted per-proxy yield storage aligned by pre-sort index in `rank_proxies` (eliminates
+  // per-channel wire bloat, extra NBX epoch, and source_id collision hazards).
+  std::vector<double> unsorted_yield_slab;
+  int unsorted_yield_slots = 0;
+  std::map<int, std::vector<std::uint8_t>> peer_byte_sends;
   std::vector<int> leaves_buf;
   std::vector<int> remote_ranks;
+
+  auto append_local_proxy = [&](SphereSourceProxyPOD prx, const double *yield_ptr) {
+    if (num_yield_ch > 0 && yield_ptr != nullptr) {
+      prx.yield_offset = unsorted_yield_slots;
+      ++unsorted_yield_slots;
+      unsorted_yield_slab.insert(unsorted_yield_slab.end(), yield_ptr, yield_ptr + num_yield_ch);
+    } else {
+      prx.yield_offset = -1;
+    }
+    rank_proxies.push_back(prx);
+  };
 
   for (const SphereSourceProxyPOD &src : local_sources) {
     if (src.radius <= static_cast<Real>(0) || max_pop < src.min_level) {
@@ -2685,28 +2762,26 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
     const bool has_valid_yields =
         (num_yield_ch > 0 && local_proxy_yields != nullptr && src.yield_offset >= 0 &&
          static_cast<std::size_t>(src.yield_offset + num_yield_ch) <= local_proxy_yields->size());
+    const double *src_yptr =
+        has_valid_yields ? (local_proxy_yields->data() + src.yield_offset) : nullptr;
 
     if (hits_local) {
-      rank_proxies.push_back(src);
-      if (has_valid_yields) {
-        for (int c = 0; c < num_yield_ch; ++c) {
-          rank_yield_wires.push_back(
-              {src.source_id, src.mode, c,
-               (*local_proxy_yields)[static_cast<std::size_t>(src.yield_offset + c)]});
-        }
-      }
+      append_local_proxy(src, src_yptr);
     }
     if (!remote_ranks.empty()) {
       std::sort(remote_ranks.begin(), remote_ranks.end());
       remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      SphereSourceProxyPOD wire_prx = src;
+      wire_prx.yield_offset = has_valid_yields ? 1 : -1;
+      const std::size_t pkt_bytes =
+          sizeof(SphereSourceProxyPOD) + (has_valid_yields ? yield_bytes : 0U);
       for (int dst : remote_ranks) {
-        peer_sends[dst].push_back(src);
+        auto &buf = peer_byte_sends[dst];
+        const std::size_t off = buf.size();
+        buf.resize(off + pkt_bytes);
+        std::memcpy(buf.data() + off, &wire_prx, sizeof(SphereSourceProxyPOD));
         if (has_valid_yields) {
-          auto &yw = peer_yield_sends[dst];
-          for (int c = 0; c < num_yield_ch; ++c) {
-            yw.push_back({src.source_id, src.mode, c,
-                          (*local_proxy_yields)[static_cast<std::size_t>(src.yield_offset + c)]});
-          }
+          std::memcpy(buf.data() + off + sizeof(SphereSourceProxyPOD), src_yptr, yield_bytes);
         }
       }
     }
@@ -2714,12 +2789,25 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
 
 #ifdef USE_MPI
   if (NumberOfProcessors > 1) {
-    enzo::mpi::SparseExchangeNBXCollect<SphereSourceProxyPOD>(
-        peer_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, rank_proxies);
-    if (num_yield_ch > 0) {
-      enzo::mpi::SparseExchangeNBXCollect<SphereSourceYieldWirePOD>(
-          peer_yield_sends, enzo::mpi::Tag::kSphereSourceYieldsNbx, MPI_COMM_WORLD,
-          rank_yield_wires);
+    std::vector<std::uint8_t> recv_bytes;
+    enzo::mpi::SparseExchangeNBXCollect<std::uint8_t>(
+        peer_byte_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, recv_bytes);
+    std::size_t cursor = 0;
+    std::vector<double> tmp_y(static_cast<std::size_t>(std::max(1, num_yield_ch)), 0.0);
+    while (cursor + sizeof(SphereSourceProxyPOD) <= recv_bytes.size()) {
+      SphereSourceProxyPOD rprx{};
+      std::memcpy(&rprx, recv_bytes.data() + cursor, sizeof(SphereSourceProxyPOD));
+      cursor += sizeof(SphereSourceProxyPOD);
+      if (rprx.yield_offset >= 0 && yield_bytes > 0) {
+        if (cursor + yield_bytes > recv_bytes.size()) {
+          break;
+        }
+        std::memcpy(tmp_y.data(), recv_bytes.data() + cursor, yield_bytes);
+        cursor += yield_bytes;
+        append_local_proxy(rprx, tmp_y.data());
+      } else {
+        append_local_proxy(rprx, nullptr);
+      }
     }
   }
 #endif
@@ -2729,42 +2817,40 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
   }
 
   // Canonical ascending-PINT sort across all local + NBX-received proxies.
-  std::sort(rank_proxies.begin(), rank_proxies.end(),
-            [](const SphereSourceProxyPOD &a, const SphereSourceProxyPOD &b) {
-              if (a.source_id != b.source_id) {
-                return a.source_id < b.source_id;
-              }
-              return a.mode < b.mode;
-            });
+  std::stable_sort(rank_proxies.begin(), rank_proxies.end(),
+                   [](const SphereSourceProxyPOD &a, const SphereSourceProxyPOD &b) {
+                     if (a.source_id != b.source_id) {
+                       return a.source_id < b.source_id;
+                     }
+                     return a.mode < b.mode;
+                   });
 
-  // Rebind flat rank-local proxy_yields slab aligned to canonical sorted `rank_proxies`.
+  // Rebind flat rank-local proxy_yields slab by per-proxy slot index (collision-free even when
+  // multiple proxies share the same source_id).
   std::vector<double> rank_proxy_yields;
-  if (num_yield_ch > 0 && !rank_yield_wires.empty()) {
-    std::unordered_map<PINT, int> id_to_prx_idx;
+  if (num_yield_ch > 0 && unsorted_yield_slots > 0) {
+    rank_proxy_yields.resize(
+        static_cast<std::size_t>(unsorted_yield_slots) * static_cast<std::size_t>(num_yield_ch),
+        0.0);
     int next_y_slot = 0;
-    for (std::size_t pi = 0; pi < rank_proxies.size(); ++pi) {
-      auto &prx = rank_proxies[pi];
+    for (auto &prx : rank_proxies) {
       if (static_cast<DistributedSourceMode>(prx.mode) ==
               DistributedSourceMode::kIndividualStarFeedback &&
-          prx.yield_offset >= 0) {
+          prx.yield_offset >= 0 && prx.yield_offset < unsorted_yield_slots) {
+        const double *src_y =
+            unsorted_yield_slab.data() +
+            static_cast<std::size_t>(prx.yield_offset) * static_cast<std::size_t>(num_yield_ch);
+        double *dst_y = rank_proxy_yields.data() + static_cast<std::size_t>(next_y_slot) *
+                                                       static_cast<std::size_t>(num_yield_ch);
+        std::copy(src_y, src_y + num_yield_ch, dst_y);
         prx.yield_offset = next_y_slot * num_yield_ch;
-        id_to_prx_idx[prx.source_id] = next_y_slot;
         ++next_y_slot;
       } else {
         prx.yield_offset = -1;
       }
     }
-    rank_proxy_yields.assign(
-        static_cast<std::size_t>(next_y_slot) * static_cast<std::size_t>(num_yield_ch), 0.0);
-    for (const auto &w : rank_yield_wires) {
-      if (w.channel_idx >= 0 && w.channel_idx < num_yield_ch) {
-        auto it = id_to_prx_idx.find(w.source_id);
-        if (it != id_to_prx_idx.end()) {
-          rank_proxy_yields[static_cast<std::size_t>(it->second * num_yield_ch + w.channel_idx)] =
-              w.yield_mass_code;
-        }
-      }
-    }
+    rank_proxy_yields.resize(static_cast<std::size_t>(next_y_slot) *
+                             static_cast<std::size_t>(num_yield_ch));
   } else {
     for (auto &prx : rank_proxies) {
       prx.yield_offset = -1;

@@ -54,6 +54,7 @@ def compute_leaf_integrals(dd_dir, prefix):
     """Integrate unrefined leaf-cell baryon & element masses plus total particle mass."""
     base = os.path.join(dd_dir, prefix)
     grids = parse_hierarchy_grids(base + ".hierarchy")
+    distinct_dx_levels = len({round(g["dx"][0], 12) for g in grids})
     # Sort finest-last by cell width
     grids.sort(key=lambda g: -g["dx"][0])
 
@@ -122,6 +123,8 @@ def compute_leaf_integrals(dd_dir, prefix):
 
     return {
         "totals": totals,
+        "num_grids": len(grids),
+        "distinct_dx_levels": distinct_dx_levels,
         "part_mass": part_mass_total,
         "part_types": sorted(part_types),
         "fuv_max": fuv_max,
@@ -135,6 +138,12 @@ def verify_run(run_dir):
     dd0 = compute_leaf_integrals(os.path.join(run_dir, "DD0000"), "DD0000")
     dd1 = compute_leaf_integrals(os.path.join(run_dir, "DD0001"), "DD0001")
     dd2 = compute_leaf_integrals(os.path.join(run_dir, "DD0002"), "DD0002")
+
+    if max(dd0["distinct_dx_levels"], dd1["distinct_dx_levels"]) < 2:
+        raise AssertionError(
+            f"Expected >= 2 AMR grid resolution levels (level 0 + level 1), "
+            f"got DD0000={dd0['distinct_dx_levels']}, DD0001={dd1['distinct_dx_levels']}"
+        )
 
     m_tot_0 = dd0["totals"]["Density"] + dd0["part_mass"]
     m_tot_2 = dd2["totals"]["Density"] + dd2["part_mass"]
