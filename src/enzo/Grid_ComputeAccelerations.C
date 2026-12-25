@@ -260,7 +260,9 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   h_rp_toffs.clear();
   h_rp_toffs.push_back(0);
   bool any_particles = false;
+#ifdef TRANSFER
   int cached_rp0 = -1, cached_rp1 = -1, cached_rp2 = -1;
+#endif
 
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
   h_pot_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);

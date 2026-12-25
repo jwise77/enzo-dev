@@ -799,8 +799,10 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
       }
       const int dst_stride = get_stride(dst);
       const int nsib = SiblingList[g1].NumberOfSiblings;
+#ifdef TRANSFER
       bool mark_rt = false;
       bool mark_kdiss = false;
+#endif
       for (int g2 = 0; g2 < nsib; ++g2) {
         grid *src = SiblingList[g1].GridList[g2];
         Real *src_slab = get_slab(src);
