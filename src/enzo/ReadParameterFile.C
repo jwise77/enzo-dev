@@ -2122,6 +2122,14 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   }
 #endif
 
+#ifndef TRANSFER
+  if (RadiativeTransfer || RadiativeTransferFLD) {
+    ENZO_FAIL(
+        "RadiativeTransfer and RadiativeTransferFLD require compiling with "
+        "-DENZO_TRANSFER=ON (-DTRANSFER).\n");
+  }
+#endif
+
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
