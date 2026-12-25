@@ -33,12 +33,6 @@
 
 namespace enzo::mpi {
 
-namespace Tag {
-// Dedicated P2P tag for coalesced parent-boundary slice exchange (kept above the
-// multi-field kSendPartFieldBase + field range in EnzoMpiTags.h and well below MPI_TAG_UB).
-inline constexpr int kParentBoundary = kSendPartFieldBase + 256;
-}  // namespace Tag
-
 inline bool env_flag_enabled(const char *name, bool default_val = true) noexcept {
   const char *env = std::getenv(name);
   if (env == nullptr || env[0] == '\0') {

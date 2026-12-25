@@ -71,6 +71,7 @@ enum : int {
   kRtOverlayTier2RatesNodeNbx,
   kRtOverlayTier2RatesNbx,
   kRtOverlayFinalizeNbx,
+  kParentBoundary,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

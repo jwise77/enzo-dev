@@ -42,7 +42,8 @@ struct DiskRootGridMeta {
 };
 
 // Fail fast via ENZO_VFAIL if RepartitionRootGridsOnRestart is enabled alongside
-// unsupported MHD-CT face fields, active particles, or ParticleIOFormat != 0.
+// CheckpointRestart == TRUE, unsupported MHD-CT face fields, active particles, or
+// ParticleIOFormat != 0.
 void ValidateRepartitionRootGridsConfig(grid *g = nullptr);
 
 // Clear cached on-disk Level-0 metadata before starting a hierarchy read.

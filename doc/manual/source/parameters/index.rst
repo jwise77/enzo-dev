@@ -492,7 +492,7 @@ have a look at :ref:`controlling_data_output` for more information.
     See ``ParallelParticleIO`` in :ref:`particle_parameters`.    
     See also ``Unigrid`` in :ref:`initialization_parameters`.
 ``RepartitionRootGridsOnRestart`` (external)
-    When set to ``1`` (``TRUE``) on a 3D checkpoint restart without
+    When set to ``1`` (``TRUE``) on a 3D hierarchy restart without
     ``RandomForcing`` or ``ReadParticlesOnly``, Enzo re-factors the Level-0
     root-grid decomposition into an isotropic ``(nx, ny, nz)`` tile layout
     matched to the active CPU OpenMP+MPI or GPU offload target, reads baryon
@@ -500,10 +500,12 @@ have a look at :ref:`controlling_data_output` for more information.
     and verifies conservation of Level-0 normal particles, and splits any
     Level-1 grids (including normal particles) that straddle newly introduced
     Level-0 cut planes (falling back globally to the on-disk layout if any
-    Level-1 grid cannot be split along cell edges). Not supported with
-    face-centered MHD-CT (``HydroMethod = 6``), active particles
-    (``EnabledActiveParticlesCount > 0``), or ``ParticleIOFormat = 1``
-    (Enzo aborts immediately on startup if combined with these options).
+    Level-1 grid cannot be split along cell edges or has a Level-2 child
+    straddling the cut plane). Not supported with mid-subcycle checkpoint dumps
+    (``CheckpointRestart = 1``), face-centered MHD-CT (``HydroMethod = 6``),
+    active particles (``EnabledActiveParticlesCount > 0``), or
+    ``ParticleIOFormat = 1`` (Enzo aborts immediately on startup if combined
+    with these options).
     Default: 0 (FALSE)
 ``OptimalRootGridsPerComputeUnit`` (external)
     Target number of Level-0 root grids per compute unit when

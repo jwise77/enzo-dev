@@ -80,9 +80,15 @@
 #include "rk/RkKernels.h"
 #include "ppm/PpmKernels.h"
 #include "star/StarFeedbackKernels.h"
+#include "EnzoMpiTags.h"
+#ifdef TRANSFER
+#include "rt/EnzoLWPhysics.h"
+#endif
 
 int InitializeHM12Photorates();
 #ifdef TRANSFER
+int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOAT GridTime,
+                  int level, int LoopTime = TRUE);
 int FindSuperSourceByPosition(FLOAT *pos, SuperSourceEntry **result, int DEBUG);
 int FindSuperSourceByPosition(const FLOAT SourcePosition[MAX_DIMENSION], FLOAT Radius,
                               std::int32_t &OutLeafID);
@@ -2150,6 +2156,186 @@ void test_hd_rk_radiation_pressure_cfl_batched() {
   std::printf("  [PASS] test_hd_rk_radiation_pressure_cfl_batched\n");
 }
 
+void test_round2_zeus_s2b_tag_and_lw_step_state() {
+  // 1. I5: kParentBoundary lives in EnzoMpiTags.h strictly below kSendPartFieldBase.
+  static_assert(enzo::mpi::Tag::kParentBoundary < enzo::mpi::Tag::kSendPartFieldBase,
+                "kParentBoundary must precede kSendPartFieldBase in EnzoMpiTags.h");
+
+  // 2. C1: Zeus_Hydro + SecondOrderB prolongation must honor Zeus face-stagger shifts
+  //    (0 for cell-centered Density/TotalEnergy, 1/2/3 for X/Y/Z Velocity1..3) rather than
+  //    applying SecondOrderB's Y-face shift (posflag = 2) to all fields.
+  {
+    const hydro_method saved_hm = HydroMethod;
+    const interpolation_type saved_im = InterpolationMethod;
+    const int saved_gz = NumberOfGhostZones;
+    const int saved_rb = RefineBy;
+    const auto saved_mode = enzo::target::device_mode();
+
+    NumberOfGhostZones = 3;
+    RefineBy = 2;
+    HydroMethod = Zeus_Hydro;
+
+    auto run_prolong = [&](interpolation_type im, bool use_batch, bool cpu_only,
+                           std::vector<Real> out_fields[5]) {
+      InterpolationMethod = im;
+      if (cpu_only) {
+        enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+      } else {
+        enzo::target::initialize_device_runtime(MyProcessorNumber);
+      }
+
+      grid parent, child;
+      parent.SetProcessorNumber(MyProcessorNumber);
+      child.SetProcessorNumber(MyProcessorNumber);
+      int pdims[3] = {16 + 2 * NumberOfGhostZones, 16 + 2 * NumberOfGhostZones,
+                      16 + 2 * NumberOfGhostZones};
+      int cdims[3] = {8 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                      8 + 2 * NumberOfGhostZones};
+      FLOAT ple[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+      FLOAT pre[3] = {FLOAT(1.0), FLOAT(1.0), FLOAT(1.0)};
+      FLOAT cle[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+      FLOAT cre[3] = {FLOAT(0.50), FLOAT(0.50), FLOAT(0.50)};
+      parent.PrepareGrid(3, pdims, ple, pre, 0);
+      child.PrepareGrid(3, cdims, cle, cre, 0);
+      parent.SetTime(FLOAT(0.5));
+      child.SetTime(FLOAT(0.5));
+
+      int ftypes[5] = {Density, TotalEnergy, Velocity1, Velocity2, Velocity3};
+      ENZO_TEST_REQUIRE(parent.AddFields(ftypes, 5) == SUCCESS);
+      ENZO_TEST_REQUIRE(child.AddFields(ftypes, 5) == SUCCESS);
+
+      // Strictly positive linear gradients across all 3 axes (large Y gradient catches any
+      // spurious Y-face SecondOrderB shift on cell-centered or X/Z-staggered fields).
+      for (int k = 0; k < pdims[2]; ++k) {
+        const Real z = static_cast<Real>(parent.GetCellLeftEdge(2, k) +
+                                         FLOAT(0.5) * parent.GetCellWidth(2, k));
+        const Real zf = static_cast<Real>(parent.GetCellLeftEdge(2, k));
+        for (int j = 0; j < pdims[1]; ++j) {
+          const Real y = static_cast<Real>(parent.GetCellLeftEdge(1, j) +
+                                           FLOAT(0.5) * parent.GetCellWidth(1, j));
+          const Real yf = static_cast<Real>(parent.GetCellLeftEdge(1, j));
+          for (int i = 0; i < pdims[0]; ++i) {
+            const Real x = static_cast<Real>(parent.GetCellLeftEdge(0, i) +
+                                             FLOAT(0.5) * parent.GetCellWidth(0, i));
+            const Real xf = static_cast<Real>(parent.GetCellLeftEdge(0, i));
+            const int idx = (k * pdims[1] + j) * pdims[0] + i;
+            parent.AccessBaryonField(0)[idx] = Real(10.0) + Real(2.0) * x + Real(8.0) * y + z;
+            parent.AccessBaryonField(1)[idx] = Real(20.0) + Real(3.0) * x + Real(9.0) * y + z;
+            parent.AccessBaryonField(2)[idx] = Real(5.0) + Real(4.0) * xf + Real(7.0) * y + z;
+            parent.AccessBaryonField(3)[idx] = Real(6.0) + Real(2.0) * x + Real(6.0) * yf + z;
+            parent.AccessBaryonField(4)[idx] = Real(7.0) + Real(2.0) * x + Real(5.0) * y + zf;
+          }
+        }
+      }
+      const int csize = child.GetGridSize();
+      for (int f = 0; f < 5; ++f) {
+        std::fill_n(child.AccessBaryonField(f), csize, Real(-1.0));
+      }
+      parent.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+      child.MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
+
+      if (use_batch) {
+        HierarchyEntry hp{}, hc{};
+        hp.GridData = &parent;
+        hc.GridData = &child;
+        hc.ParentGrid = &hp;
+        HierarchyEntry *grids[1] = {&hc};
+        int local_idx[1] = {0};
+        ENZO_TEST_REQUIRE(grid::InterpolateBoundaryFromParentBatch(grids, local_idx, 1) == SUCCESS);
+      } else {
+        ENZO_TEST_REQUIRE(child.InterpolateBoundaryFromParent(&parent) == SUCCESS);
+      }
+      child.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      for (int f = 0; f < 5; ++f) {
+        out_fields[f].assign(child.AccessBaryonField(f), child.AccessBaryonField(f) + csize);
+      }
+    };
+
+    std::vector<Real> ref_s2a[5], got_s2b_single[5], got_s2b_batch_cpu[5], got_s2b_batch_auto[5];
+    run_prolong(SecondOrderA, /*use_batch=*/false, /*cpu_only=*/true, ref_s2a);
+    run_prolong(SecondOrderB, /*use_batch=*/false, /*cpu_only=*/true, got_s2b_single);
+    run_prolong(SecondOrderB, /*use_batch=*/true, /*cpu_only=*/true, got_s2b_batch_cpu);
+    run_prolong(SecondOrderB, /*use_batch=*/true, /*cpu_only=*/false, got_s2b_batch_auto);
+
+    for (int f = 0; f < 5; ++f) {
+      ENZO_TEST_REQUIRE(ref_s2a[f].size() == got_s2b_single[f].size());
+      for (std::size_t idx = 0; idx < ref_s2a[f].size(); ++idx) {
+        if (ref_s2a[f][idx] > Real(0.0)) {
+          ENZO_TEST_NEAR(got_s2b_single[f][idx], ref_s2a[f][idx], Real(32.0));
+          ENZO_TEST_NEAR(got_s2b_batch_cpu[f][idx], ref_s2a[f][idx], Real(32.0));
+          ENZO_TEST_NEAR(got_s2b_batch_auto[f][idx], ref_s2a[f][idx], Real(32.0));
+        }
+      }
+    }
+
+    enzo::target::set_device_mode(saved_mode);
+    HydroMethod = saved_hm;
+    InterpolationMethod = saved_im;
+    NumberOfGhostZones = saved_gz;
+    RefineBy = saved_rb;
+  }
+
+  // 3. I2: Early no-op returns in EvolvePhotons (such as the terminal GridTime == PhotonTime
+  //    iteration in RestartPhotons) must NOT reset the LW completion skip flag.
+#ifdef TRANSFER
+  {
+    const int saved_rt = RadiativeTransfer;
+    const int saved_ot = RadiativeTransferOpticallyThinH2;
+    const FLOAT saved_pt = PhotonTime;
+    const Real saved_dtp = dtPhoton;
+
+    TopGridData md{};
+    SetDefaultGlobalValues(md);
+    md.Time = FLOAT(1.25);
+    RadiativeTransfer = TRUE;
+    RadiativeTransferOpticallyThinH2 = TRUE;
+    PhotonTime = md.Time;
+    dtPhoton = Real(0.1);
+
+    LevelHierarchyEntry *larr[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    LevelHierarchyEntry l1_dummy{};
+    enzo::rt::notify_evolve_photons_lw_completed(/*lw_populated_this_call=*/true,
+                                                 /*problem_type=*/30,
+                                                 /*has_max_depth_grids=*/false);
+    ENZO_TEST_REQUIRE(!enzo::rt::should_run_restart_optically_thin_lw_fallback(
+        RadiativeTransferOpticallyThinH2, PhotonTime, md.Time));
+
+    // Guard 4: GridTime <= PhotonTime (terminal RestartPhotons loop check)
+    ENZO_TEST_REQUIRE(EvolvePhotons(&md, larr, md.Time, 0, FALSE) == SUCCESS);
+    ENZO_TEST_REQUIRE(!enzo::rt::should_run_restart_optically_thin_lw_fallback(
+        RadiativeTransferOpticallyThinH2, PhotonTime, md.Time));
+
+    // Guard 3: dtPhoton < 0
+    dtPhoton = Real(-1.0);
+    ENZO_TEST_REQUIRE(EvolvePhotons(&md, larr, md.Time + FLOAT(1.0), 0, FALSE) == SUCCESS);
+    ENZO_TEST_REQUIRE(!enzo::rt::should_run_restart_optically_thin_lw_fallback(
+        RadiativeTransferOpticallyThinH2, PhotonTime, md.Time));
+    dtPhoton = Real(0.1);
+
+    // Guard 2: LevelArray[level + 1] != NULL && LoopTime
+    larr[1] = &l1_dummy;
+    ENZO_TEST_REQUIRE(EvolvePhotons(&md, larr, md.Time + FLOAT(1.0), 0, TRUE) == SUCCESS);
+    ENZO_TEST_REQUIRE(!enzo::rt::should_run_restart_optically_thin_lw_fallback(
+        RadiativeTransferOpticallyThinH2, PhotonTime, md.Time));
+    larr[1] = nullptr;
+
+    // Guard 1: !RadiativeTransfer
+    RadiativeTransfer = FALSE;
+    ENZO_TEST_REQUIRE(EvolvePhotons(&md, larr, md.Time + FLOAT(1.0), 0, FALSE) == SUCCESS);
+    ENZO_TEST_REQUIRE(!enzo::rt::should_run_restart_optically_thin_lw_fallback(
+        RadiativeTransferOpticallyThinH2, PhotonTime, md.Time));
+
+    enzo::rt::reset_evolve_photons_lw_step_state();
+    RadiativeTransfer = saved_rt;
+    RadiativeTransferOpticallyThinH2 = saved_ot;
+    PhotonTime = saved_pt;
+    dtPhoton = saved_dtp;
+  }
+#endif
+
+  std::printf("  [PASS] test_round2_zeus_s2b_tag_and_lw_step_state\n");
+}
+
 }  // namespace
 
 int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
@@ -2182,6 +2368,7 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_round6_regressions();
   test_rt_hm_h2ii_field_gating();
   test_hd_rk_radiation_pressure_cfl_batched();
+  test_round2_zeus_s2b_tag_and_lw_step_state();
   std::printf("ALL test_code_review_regressions PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

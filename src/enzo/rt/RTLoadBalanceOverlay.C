@@ -1462,21 +1462,23 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       cur += ft_b;
     }
 
-    // SubgridMarker -> int32 FlatIDs written directly into wire buffer
-    auto *sm_out = reinterpret_cast<std::int32_t *>(dst + cur);
+    // SubgridMarker -> int32 FlatIDs packed byte-aligned into wire buffer
     if (g->SubgridMarker != nullptr) {
       grid *const *sm_ptr = g->SubgridMarker;
       const std::int32_t self_fid = static_cast<std::int32_t>(task.fid);
       for (int c = 0; c < task.gsz; ++c) {
         grid *mg = sm_ptr[c];
-        sm_out[c] = (mg == g)
-                        ? self_fid
-                        : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
+        const std::int32_t mfid =
+            (mg == g) ? self_fid
+                      : ((mg != nullptr) ? static_cast<std::int32_t>(mg->GetRTGridFlatID()) : -1);
+        write_pod(mfid);
       }
     } else {
-      std::fill_n(sm_out, task.gsz, -1);
+      const std::int32_t minus_one = -1;
+      for (int c = 0; c < task.gsz; ++c) {
+        write_pod(minus_one);
+      }
     }
-    cur += static_cast<std::size_t>(task.gsz) * sizeof(std::int32_t);
 
     // Interior `nx * ny * nz` cells packed directly into wire buffer
     for (std::size_t w = 0; w < task.sel.wire_setup_orig_slots.size(); ++w) {

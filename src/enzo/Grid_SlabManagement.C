@@ -229,12 +229,11 @@ void ensure_accel_slab_impl(MultiFieldSlabRef ref, int rank, int grid_size, bool
   alloc_fn();
 }
 
-template <typename IsOwnedFn, typename AllocateFn>
-void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
-                             bool sync_existing_to_host, enzo::GridDeviceState &dev_state,
-                             int grid_level, IsOwnedFn is_owned, AllocateFn alloc_fn) {
-  if (num_active <= 0) {
-    return;
+template <typename IsOwnedFn>
+bool needs_legacy_multi_slab_adopt(const MultiFieldSlabRef &ref, int num_active, int gsize,
+                                   IsOwnedFn is_owned) noexcept {
+  if (num_active <= 0 || gsize <= 0) {
+    return false;
   }
   bool needs_adopt = (ref.slab == NULL || ref.stride <= 0);
   bool any_nonnull = false;
@@ -246,7 +245,14 @@ void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
       }
     }
   }
-  if (!any_nonnull || !needs_adopt || gsize <= 0) {
+  return any_nonnull && needs_adopt;
+}
+
+template <typename IsOwnedFn, typename AllocateFn>
+void adopt_legacy_multi_slab(MultiFieldSlabRef ref, int num_active, int gsize,
+                             bool sync_existing_to_host, enzo::GridDeviceState &dev_state,
+                             int grid_level, IsOwnedFn is_owned, AllocateFn alloc_fn) {
+  if (!needs_legacy_multi_slab_adopt(ref, num_active, gsize, is_owned)) {
     return;
   }
   if (sync_existing_to_host && ref.slab != NULL && ref.slab_bytes > 0) {
@@ -970,7 +976,7 @@ void grid::MaterializePendingZeroBaryonFields(std::uint64_t field_mask) noexcept
   const int nf = (MAX_NUMBER_OF_BARYON_FIELDS < 64) ? MAX_NUMBER_OF_BARYON_FIELDS : 64;
   for (int f = 0; f < nf; ++f) {
     const std::uint64_t bit = std::uint64_t(1) << f;
-    if ((pending & bit) != 0 && BaryonField[f] != NULL) {
+    if ((pending & bit) != 0 && BaryonField[f] != NULL && IsSlabOwnedBaryonPtr(BaryonField[f])) {
       std::memset(BaryonField[f], 0, fbytes);
     }
   }
@@ -1832,13 +1838,35 @@ void grid::RequireOnDevice(std::uint32_t group_mask, enzo::target::AccessMode mo
                           BaryonFieldStride_,
                           &BaryonSlabCapacityFields_,
                           enzo::target::FieldGroupIndex::kBaryons};
-    adopt_legacy_multi_slab(
-        ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel,
-        [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); },
-        [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+    auto is_baryon_owned = [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); };
+    if (needs_legacy_multi_slab_adopt(ref, NumberOfBaryonFields, gsize, is_baryon_owned)) {
+      std::uint64_t preserved_zero_mask = 0;
+      const int nf = (NumberOfBaryonFields < 64) ? NumberOfBaryonFields : 64;
+      for (int f = 0; f < nf; ++f) {
+        const std::uint64_t bit = std::uint64_t(1) << f;
+        if ((ZeroBaryonFieldMask_ & bit) != 0 && IsSlabOwnedBaryonPtr(BaryonField[f])) {
+          preserved_zero_mask |= bit;
+        }
+      }
+      if (ZeroBaryonFieldHostPendingMask_ != 0 &&
+          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        this->MaterializePendingZeroBaryonFields(preserved_zero_mask);
+        ZeroBaryonFieldHostPendingMask_ = 0;
+      }
+      adopt_legacy_multi_slab(
+          ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel, is_baryon_owned,
+          [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+      ZeroBaryonFieldMask_ = preserved_zero_mask;
+    }
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const std::size_t field_bytes = static_cast<std::size_t>(BaryonFieldStride_) * sizeof(Real);
       const std::size_t active_bytes = static_cast<std::size_t>(NumberOfBaryonFields) * field_bytes;
+      if (ZeroBaryonFieldHostPendingMask_ != 0 &&
+          (!enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) &&
+          mode != enzo::target::AccessMode::kWriteOverwrite &&
+          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+        this->MaterializePendingZeroBaryonFields(~std::uint64_t(0));
+      }
       if (ZeroBaryonFieldMask_ != 0 && mode != enzo::target::AccessMode::kWriteOverwrite &&
           !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
         DeviceState_.require_on_device_masked(
@@ -1998,10 +2026,26 @@ void grid::RequireOnHost(std::uint32_t group_mask, enzo::target::AccessMode mode
                             BaryonFieldStride_,
                             &BaryonSlabCapacityFields_,
                             enzo::target::FieldGroupIndex::kBaryons};
-      adopt_legacy_multi_slab(
-          ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel,
-          [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); },
-          [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+      auto is_baryon_owned = [this](const Real *p) noexcept { return IsSlabOwnedBaryonPtr(p); };
+      if (needs_legacy_multi_slab_adopt(ref, NumberOfBaryonFields, gsize, is_baryon_owned)) {
+        std::uint64_t preserved_zero_mask = 0;
+        const int nf = (NumberOfBaryonFields < 64) ? NumberOfBaryonFields : 64;
+        for (int f = 0; f < nf; ++f) {
+          const std::uint64_t bit = std::uint64_t(1) << f;
+          if ((ZeroBaryonFieldMask_ & bit) != 0 && IsSlabOwnedBaryonPtr(BaryonField[f])) {
+            preserved_zero_mask |= bit;
+          }
+        }
+        if (ZeroBaryonFieldHostPendingMask_ != 0 &&
+            !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
+          this->MaterializePendingZeroBaryonFields(preserved_zero_mask);
+          ZeroBaryonFieldHostPendingMask_ = 0;
+        }
+        adopt_legacy_multi_slab(
+            ref, NumberOfBaryonFields, gsize, true, DeviceState_, GridLevel, is_baryon_owned,
+            [this](int sz) { this->AllocateBaryonSlab(NumberOfBaryonFields, sz, true); });
+        ZeroBaryonFieldMask_ = preserved_zero_mask;
+      }
     }
     if (BaryonSlab_ != NULL && BaryonFieldStride_ > 0) {
       const bool dev_valid = DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons);

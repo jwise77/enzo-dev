@@ -15,6 +15,7 @@
 #endif
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <stdlib.h>
 #include <stdio.h>
 #include <unistd.h>
@@ -69,7 +70,7 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
       enzo::max<std::int64_t>(1, target_units * static_cast<std::int64_t>(grids_per_rank));
 
   const std::int64_t cpu_min_size =
-      static_cast<std::int64_t>(enzo::max(64, SubgridSizeAutoAdjustMinCells));
+      static_cast<std::int64_t>(enzo::max(1, SubgridSizeAutoAdjustMinCells));
   const std::int64_t min_size = gpu_mode ? kGpuMinSubgridSize : cpu_min_size;
   std::int64_t max_sg = NumberOfCells / target_grids;
   if (gpu_mode) {
@@ -81,6 +82,7 @@ int DetermineSubgridSizeExtrema(std::int64_t NumberOfCells, int level,
   } else {
     max_sg = enzo::max(min_size, max_sg);
   }
+  max_sg = enzo::min<std::int64_t>(max_sg, std::numeric_limits<int>::max());
   const int min_edge = gpu_mode ? kGpuMinSubgridEdge : kCpuMinSubgridEdge;
   MaximumSubgridSize = static_cast<int>(max_sg);
 

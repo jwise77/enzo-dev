@@ -1432,6 +1432,20 @@ void test_auto_subgrid_extrema_params_and_roundtrip() {
     DetermineSubgridSizeExtrema(512, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);
     CHECK(MaximumSubgridSize == 2048);
 
+    // Round 2 I4: Uncapped mode clamps max_sg at INT_MAX (no 32-bit signed overflow):
+    const std::int64_t huge_cells =
+        static_cast<std::int64_t>(std::numeric_limits<int>::max()) * 128LL;
+    DetermineSubgridSizeExtrema(huge_cells, /*level=*/0, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize == std::numeric_limits<int>::max());
+
+    // Round 2 I4: SubgridSizeAutoAdjustMinCells < 64 is honored without a silent 64-cell floor:
+    SubgridSizeAutoAdjustMinCells = 16;
+    SubgridSizeAutoAdjustMaxCells = 32;
+    DetermineSubgridSizeExtrema(64, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize == 16);
+    DetermineSubgridSizeExtrema(10000, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);
+    CHECK(MaximumSubgridSize == 32);
+
     SubgridSizeAutoAdjust = saved_auto;
     NumberOfCores = saved_cores;
     OptimalStaticSubgridsPerProcessor = 4;

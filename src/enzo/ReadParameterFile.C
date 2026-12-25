@@ -1621,12 +1621,13 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
                SubgridSizeAutoAdjustCoresPerUnit);
   }
   if (RepartitionRootGridsOnRestart == TRUE &&
-      (enzo::hydro::is_mhd_ct(HydroMethod) || EnabledActiveParticlesCount > 0 ||
-       ParticleIOFormat != 0)) {
+      (CheckpointRestart == TRUE || enzo::hydro::is_mhd_ct(HydroMethod) ||
+       EnabledActiveParticlesCount > 0 || ParticleIOFormat != 0)) {
     ENZO_VFAIL(
-        "RepartitionRootGridsOnRestart = 1 is not supported with MHD-CT (HydroMethod = {}), "
-        "active particles (EnabledActiveParticlesCount = {}), or ParticleIOFormat = {}.\n",
-        HydroMethod, EnabledActiveParticlesCount, ParticleIOFormat);
+        "RepartitionRootGridsOnRestart = 1 is not supported with CheckpointRestart = {}, "
+        "MHD-CT (HydroMethod = {}), active particles (EnabledActiveParticlesCount = {}), "
+        "or ParticleIOFormat = {}.\n",
+        CheckpointRestart, HydroMethod, EnabledActiveParticlesCount, ParticleIOFormat);
   }
   if (enzo::hydro::is_mhd_ct(HydroMethod)) {
     if (!DensityFloorExplicit) {

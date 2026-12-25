@@ -99,6 +99,8 @@ int CreateSiblingList(HierarchyEntry **Grids, int NumberOfGrids, SiblingGridList
                       int StaticLevelZero, TopGridData *MetaData, int ExternalBoundaryValue);
 int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopGridDims[]);
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
+int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
+                          ChainingMeshStructure ChainingMesh);
 void DeleteStarList(Star *&Node);
 extern int RK2SecondStepBaryonDeposit;
 
@@ -802,6 +804,79 @@ void TestSubgridParticlesAndCopyZonesXrank() {
       const int idx = (ngh * pdims[1] + ngh) * pdims[0] + ngh;
       REQUIRE(std::fabs(static_cast<double>(rho[idx] - Real(3.25))) < 1e-6);
     }
+  }
+
+  // Round 2 C2: Verify CopyZonesFromOldGrids reconciles rank-asymmetric all_batch_xrank_ok
+  // via MPI_Allreduce on multi-rank CPU (!use_gpu && NumberOfProcessors > 1) without deadlock.
+  {
+    const auto saved_mode = enzo::target::device_mode();
+    enzo::target::set_device_mode(enzo::target::DeviceMode::kCpu);
+    for (int d = 0; d < MAX_DIMENSION; ++d) {
+      md.LeftFaceBoundaryCondition[d] = periodic;
+      md.RightFaceBoundaryCondition[d] = periodic;
+    }
+
+    // CopyZonesFromOldGrids deletes Temp->GridData on return, so allocate old grids on heap.
+    grid *old_a = new grid();
+    grid *old_b = new grid();
+    grid new_a, new_b;
+    old_a->SetProcessorNumber(0);
+    old_b->SetProcessorNumber(0);
+    new_a.SetProcessorNumber(0);
+    new_b.SetProcessorNumber(p_remote);
+
+    FLOAT box_a_lo[3] = {FLOAT(0.0), FLOAT(0.0), FLOAT(0.0)};
+    FLOAT box_a_hi[3] = {FLOAT(0.25), FLOAT(0.25), FLOAT(0.25)};
+    FLOAT box_b_lo[3] = {FLOAT(0.5), FLOAT(0.5), FLOAT(0.5)};
+    FLOAT box_b_hi[3] = {FLOAT(0.75), FLOAT(0.75), FLOAT(0.75)};
+    old_a->PrepareGrid(3, pdims, box_a_lo, box_a_hi, 0);
+    new_a.PrepareGrid(3, pdims, box_a_lo, box_a_hi, 0);
+    old_b->PrepareGrid(3, pdims, box_b_lo, box_b_hi, 0);
+    new_b.PrepareGrid(3, pdims, box_b_lo, box_b_hi, 0);
+
+    REQUIRE(old_a->InitializeUniformGrid(Real(4.5), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+    REQUIRE(old_b->InitializeUniformGrid(Real(6.25), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+    REQUIRE(new_b.InitializeUniformGrid(Real(1.0), Real(1.0), Real(1.0), uvel, ub) != FAIL);
+    // Give rank-0-local new_a only 1 baryon field (mismatched vs old_a's 5 fields) so rank 0
+    // computes local all_batch_xrank_ok = false while p_remote only sees matching (old_b, new_b).
+    int ft_one[1] = {Density};
+    if (MyProcessorNumber == 0) {
+      REQUIRE(new_a.AddFields(ft_one, 1) == SUCCESS);
+      std::fill_n(new_a.AccessDensity(), new_a.GetGridSize(), Real(1.0));
+    } else {
+      new_a.SetFieldTypes(1, ft_one);
+      int nbf_one = 1;
+      new_a.SetNumberOfBaryonFields(nbf_one);
+    }
+
+    ChainingMeshStructure cmesh{};
+    REQUIRE(FastSiblingLocatorInitialize(&cmesh, 3, md.TopGridDims) != FAIL);
+    REQUIRE(new_a.FastSiblingLocatorAddGrid(&cmesh) != FAIL);
+    REQUIRE(new_b.FastSiblingLocatorAddGrid(&cmesh) != FAIL);
+
+    LevelHierarchyEntry lhe_old_a{}, lhe_old_b{};
+    lhe_old_a.GridData = old_a;
+    lhe_old_a.NextGridThisLevel = &lhe_old_b;
+    lhe_old_b.GridData = old_b;
+    lhe_old_b.NextGridThisLevel = nullptr;
+
+    const int saved_comm_dir = CommunicationDirection;
+    REQUIRE(CopyZonesFromOldGrids(&lhe_old_a, &md, cmesh) == SUCCESS);
+    CommunicationDirection = saved_comm_dir;
+    REQUIRE(lhe_old_a.GridData == nullptr && lhe_old_b.GridData == nullptr);
+    REQUIRE(FastSiblingLocatorFinalize(&cmesh) != FAIL);
+
+    const int idx = (ngh * pdims[1] + ngh) * pdims[0] + ngh;
+    if (MyProcessorNumber == 0) {
+      new_a.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      REQUIRE(std::fabs(static_cast<double>(new_a.AccessDensity()[idx] - Real(4.5))) < 1e-6);
+    }
+    if (MyProcessorNumber == p_remote) {
+      new_b.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      REQUIRE(std::fabs(static_cast<double>(new_b.AccessDensity()[idx] - Real(6.25))) < 1e-6);
+    }
+
+    enzo::target::set_device_mode(saved_mode);
   }
 
   if (MyProcessorNumber == 0) {

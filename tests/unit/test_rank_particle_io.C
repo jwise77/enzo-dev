@@ -355,6 +355,17 @@ void test_repartition_root_grids_particles_and_guards() {
     }
     ParticleIOFormat = 0;
     check(caught_pio, "C4: ValidateRepartitionRootGridsConfig fails fast on ParticleIOFormat = 1");
+
+    CheckpointRestart = TRUE;
+    bool caught_ckpt = false;
+    try {
+      enzo::io::ValidateRepartitionRootGridsConfig();
+    } catch (const EnzoFatalException &) {
+      caught_ckpt = true;
+    }
+    CheckpointRestart = FALSE;
+    check(caught_ckpt,
+          "Round 2 I1: ValidateRepartitionRootGridsConfig fails fast on CheckpointRestart = 1");
   }
 
   // 2. I1 L0 periodic particle routing conservation + L1 straddling grid particle split:
@@ -552,6 +563,101 @@ void test_repartition_root_grids_particles_and_guards() {
     delete r;
     r = nr;
   }
+
+  // 3. Round 2 I1: An L2 child straddling a candidate L1 cut plane (x = 0.5) must cause
+  //    CanSplitBoxAlongCuts to reject the split and fall back globally to the on-disk L0 layout
+  //    (rather than leaving half of the L2 child protruding outside its clipped L1 ParentGrid),
+  //    while a non-straddling L2 child still allows L1 splitting and re-attaches cleanly.
+  auto run_l2_case = [&](FLOAT l2_x0, FLOAT l2_x1, int expected_l0, int expected_l1,
+                         const char *tag) {
+    HierarchyEntry *t0 = new HierarchyEntry();
+    t0->GridData = new grid();
+    t0->GridData->PrepareGrid(3, l0_dims, l0_le, l0_re, 0);
+    t0->GridData->SetProcessorNumber(0);
+    t0->GridData->SetFieldTypes(1, ft0);
+    t0->GridData->SetNumberOfParticles(4);
+
+    enzo::io::ClearDiskRootGridMetadata();
+    enzo::io::RecordDiskRootGridMetadata(1, 0, t0->GridData, h5_path.c_str());
+
+    HierarchyEntry *c1 = new HierarchyEntry();
+    c1->ParentGrid = t0;
+    c1->GridData = new grid();
+    t0->NextGridNextLevel = c1;
+    c1->GridData->PrepareGrid(3, l1_dims, l1_le, l1_re, 0);
+    c1->GridData->SetProcessorNumber(l1_owner);
+    c1->GridData->SetTime(meta.Time);
+    c1->GridData->SetTimeStep(Real(1.0e-3));
+    c1->GridData->SetFieldTypes(1, ft0);
+    c1->GridData->SetNumberOfParticles(0);
+    if (MyProcessorNumber == l1_owner) {
+      c1->GridData->AllocateGrids();
+      std::fill_n(c1->GridData->AccessBaryonField(0), c1->GridData->GetGridSize(), Real(5.0));
+    }
+
+    HierarchyEntry *c2 = new HierarchyEntry();
+    c2->ParentGrid = c1;
+    c2->GridData = new grid();
+    c1->NextGridNextLevel = c2;
+    int l2_dims[3] = {16 + 2 * NumberOfGhostZones, 8 + 2 * NumberOfGhostZones,
+                      8 + 2 * NumberOfGhostZones};
+    FLOAT l2_le[3] = {l2_x0, FLOAT(0.1875), FLOAT(0.1875)};
+    FLOAT l2_re[3] = {l2_x1, FLOAT(0.3125), FLOAT(0.3125)};
+    c2->GridData->PrepareGrid(3, l2_dims, l2_le, l2_re, 0);
+    c2->GridData->SetProcessorNumber(0);
+    c2->GridData->SetFieldTypes(1, ft0);
+    c2->GridData->SetNumberOfParticles(0);
+
+    check(enzo::io::RepartitionRootGridsFromDiskMetadata(t0, meta, nullptr) == SUCCESS, tag);
+
+    int cnt_l0 = 0, cnt_l1 = 0, cnt_l2 = 0, cnt_l0_np = 0;
+    for (HierarchyEntry *r = t0; r != nullptr; r = r->NextGridThisLevel) {
+      ++cnt_l0;
+      cnt_l0_np += r->GridData->ReturnNumberOfParticles();
+      for (HierarchyEntry *ch1 = r->NextGridNextLevel; ch1 != nullptr;
+           ch1 = ch1->NextGridThisLevel) {
+        ++cnt_l1;
+        for (HierarchyEntry *ch2 = ch1->NextGridNextLevel; ch2 != nullptr;
+             ch2 = ch2->NextGridThisLevel) {
+          ++cnt_l2;
+          check(ch2->ParentGrid == ch1, "Round 2 I1: L2 ParentGrid pointer matches owning L1");
+          for (int d = 0; d < 3; ++d) {
+            check(ch2->GridData->GetGridLeftEdge(d) >=
+                          ch1->GridData->GetGridLeftEdge(d) - FLOAT(1e-6) &&
+                      ch2->GridData->GetGridRightEdge(d) <=
+                          ch1->GridData->GetGridRightEdge(d) + FLOAT(1e-6),
+                  "Round 2 I1: L2 child strictly contained inside its L1 ParentGrid");
+          }
+        }
+      }
+    }
+    check(cnt_l0 == expected_l0 && cnt_l1 == expected_l1 && cnt_l2 == 1 && cnt_l0_np == 4, tag);
+
+    for (HierarchyEntry *r = t0; r != nullptr;) {
+      HierarchyEntry *nr = r->NextGridThisLevel;
+      for (HierarchyEntry *ch1 = r->NextGridNextLevel; ch1 != nullptr;) {
+        HierarchyEntry *nc1 = ch1->NextGridThisLevel;
+        for (HierarchyEntry *ch2 = ch1->NextGridNextLevel; ch2 != nullptr;) {
+          HierarchyEntry *nc2 = ch2->NextGridThisLevel;
+          delete ch2->GridData;
+          delete ch2;
+          ch2 = nc2;
+        }
+        delete ch1->GridData;
+        delete ch1;
+        ch1 = nc1;
+      }
+      delete r->GridData;
+      delete r;
+      r = nr;
+    }
+  };
+
+  run_l2_case(FLOAT(0.375), FLOAT(0.625), /*expected_l0=*/1, /*expected_l1=*/1,
+              "Round 2 I1: L2 straddling x=0.5 cut plane falls back to on-disk L0 layout");
+  run_l2_case(FLOAT(0.3125), FLOAT(0.4375), /*expected_l0=*/8, /*expected_l1=*/2,
+              "Round 2 I1: Non-straddling L2 child allows L1 split and re-attaches inside left L1");
+
   OptimalRootGridsPerComputeUnit = 0;
   DataLabel[0] = nullptr;
 

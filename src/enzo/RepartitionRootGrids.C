@@ -542,6 +542,19 @@ void AttachOrSplitL1(HierarchyEntry *l1, const std::vector<HierarchyEntry *> &ne
           const int cut_idx =
               enzo::nint<int>(static_cast<double>(cut_pos - g_l) / static_cast<double>(dx));
           if (cut_idx > 0 && cut_idx < nact) {
+            const FLOAT tol = FLOAT(1.0e-4) * dx;
+            bool l2_straddles = false;
+            for (HierarchyEntry *c2 = l1->NextGridNextLevel; c2 != nullptr;
+                 c2 = c2->NextGridThisLevel) {
+              if (c2->GridData != nullptr && c2->GridData->GetGridLeftEdge(d) < cut_pos - tol &&
+                  c2->GridData->GetGridRightEdge(d) > cut_pos + tol) {
+                l2_straddles = true;
+                break;
+              }
+            }
+            if (l2_straddles) {
+              continue;
+            }
             HierarchyEntry *left_h = nullptr;
             HierarchyEntry *right_h = nullptr;
             if (SplitSingleGridAlongAxis(l1, d, cut_pos, cut_idx, MetaData, left_h, right_h)) {
@@ -570,7 +583,8 @@ struct Box3D {
 };
 
 bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], const FLOAT b_hi[3],
-                          int n_active_particles, const std::vector<Box3D> &l0_boxes) {
+                          int n_active_particles, const std::vector<Box3D> &l0_boxes,
+                          const std::vector<Box3D> &l2_boxes) {
   std::vector<const Box3D *> overlaps;
   for (const Box3D &r : l0_boxes) {
     if (b_hi[0] > r.lo[0] && b_lo[0] < r.hi[0] && b_hi[1] > r.lo[1] && b_lo[1] < r.hi[1] &&
@@ -598,6 +612,19 @@ bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], cons
           const FLOAT aligned_pos = b_lo[d] + static_cast<FLOAT>(cut_idx) * dx;
           if (cut_idx > 0 && cut_idx < nact[d] &&
               enzo::abs(aligned_pos - cut_pos) <= FLOAT(1.0e-4) * dx) {
+            const FLOAT tol = FLOAT(1.0e-4) * dx;
+            bool l2_straddles = false;
+            std::vector<Box3D> left_l2, right_l2;
+            for (const Box3D &c2 : l2_boxes) {
+              if (c2.lo[d] < cut_pos - tol && c2.hi[d] > cut_pos + tol) {
+                l2_straddles = true;
+                break;
+              }
+              ((FLOAT(0.5) * (c2.lo[d] + c2.hi[d]) < cut_pos) ? left_l2 : right_l2).push_back(c2);
+            }
+            if (l2_straddles) {
+              continue;
+            }
             int left_nact[3] = {nact[0], nact[1], nact[2]};
             int right_nact[3] = {nact[0], nact[1], nact[2]};
             left_nact[d] = cut_idx;
@@ -607,9 +634,9 @@ bool CanSplitBoxAlongCuts(int rank, const int nact[3], const FLOAT b_lo[3], cons
             left_hi[d] = cut_pos;
             right_lo[d] = cut_pos;
             return CanSplitBoxAlongCuts(rank, left_nact, b_lo, left_hi, n_active_particles,
-                                        l0_boxes) &&
+                                        l0_boxes, left_l2) &&
                    CanSplitBoxAlongCuts(rank, right_nact, right_lo, b_hi, n_active_particles,
-                                        l0_boxes);
+                                        l0_boxes, right_l2);
           }
         }
       }
@@ -679,14 +706,15 @@ int LoadDeferredDiskLayoutDirectly(HierarchyEntry *TopGrid,
 
 void ValidateRepartitionRootGridsConfig(grid *g) {
   const int grid_nap = (g != nullptr) ? g->ReturnNumberOfActiveParticles() : 0;
-  if (enzo::hydro::is_mhd_ct(HydroMethod) || EnabledActiveParticlesCount > 0 ||
-      NumberOfActiveParticles > 0 || grid_nap > 0 || ParticleIOFormat != 0) {
+  if (CheckpointRestart == TRUE || enzo::hydro::is_mhd_ct(HydroMethod) ||
+      EnabledActiveParticlesCount > 0 || NumberOfActiveParticles > 0 || grid_nap > 0 ||
+      ParticleIOFormat != 0) {
     ENZO_VFAIL(
-        "RepartitionRootGridsOnRestart = 1 is not supported with MHD-CT (HydroMethod = {}), "
-        "active particles (EnabledActiveParticlesCount = {}, NumberOfActiveParticles = {}, "
-        "grid active particles = {}), or ParticleIOFormat = {}.\n",
-        HydroMethod, EnabledActiveParticlesCount, NumberOfActiveParticles, grid_nap,
-        ParticleIOFormat);
+        "RepartitionRootGridsOnRestart = 1 is not supported with CheckpointRestart = {}, "
+        "MHD-CT (HydroMethod = {}), active particles (EnabledActiveParticlesCount = {}, "
+        "NumberOfActiveParticles = {}, grid active particles = {}), or ParticleIOFormat = {}.\n",
+        CheckpointRestart, HydroMethod, EnabledActiveParticlesCount, NumberOfActiveParticles,
+        grid_nap, ParticleIOFormat);
   }
 }
 
@@ -867,8 +895,20 @@ int RepartitionRootGridsFromDiskMetadata(HierarchyEntry *TopGrid, TopGridData &M
                              cg->GetGridLeftEdge(2)};
       const FLOAT c_hi[3] = {cg->GetGridRightEdge(0), cg->GetGridRightEdge(1),
                              cg->GetGridRightEdge(2)};
+      std::vector<Box3D> l2_boxes;
+      for (HierarchyEntry *c2 = c->NextGridNextLevel; c2 != nullptr; c2 = c2->NextGridThisLevel) {
+        if (c2->GridData != nullptr) {
+          Box3D b2{};
+          for (int d = 0; d < 3; ++d) {
+            b2.lo[d] = c2->GridData->GetGridLeftEdge(d);
+            b2.hi[d] = c2->GridData->GetGridRightEdge(d);
+          }
+          l2_boxes.push_back(b2);
+        }
+      }
       if (!CanSplitBoxAlongCuts(cg->GetGridRank(), c_nact, c_lo, c_hi,
-                                cg->ReturnNumberOfActiveParticles(), candidate_l0_boxes)) {
+                                cg->ReturnNumberOfActiveParticles(), candidate_l0_boxes,
+                                l2_boxes)) {
         can_split_all_l1 = 0;
         break;
       }

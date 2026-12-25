@@ -108,7 +108,7 @@ int CopyZonesFromOldGrids(LevelHierarchyEntry *OldGrids, TopGridData *MetaData,
         }
       }
 #ifdef USE_MPI
-      if (use_gpu && NumberOfProcessors > 1) {
+      if (NumberOfProcessors > 1) {
         int loc_ok = all_batch_xrank_ok ? 1 : 0;
         int glob_ok = loc_ok;
         MPI_Allreduce(&loc_ok, &glob_ok, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);

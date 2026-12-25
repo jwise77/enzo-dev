@@ -1253,6 +1253,82 @@ void TestDeferredRtZeroingAndCompaction() {
       }
       g.DeleteAllFields();
     }
+
+    // 3. Round 2 I3: Legacy BaryonField[] adoption (via RequireOnHost or RequireOnDevice)
+    //    while ZeroBaryonFieldHostPendingMask_ != 0 on poisoned host pool memory must materialize
+    //    pending zero RT fields before copying into the adopted slab.
+    for (int via_device = 0; via_device < 2; ++via_device) {
+      if (via_device == 1 && !enzo::target::gpu_active()) {
+        continue;
+      }
+      poison_host_pool_for_fields(4);
+      poison_host_pool_for_fields(5);
+      grid g;
+      g.PrepareGrid(3, dims, left, right, 0);
+      g.SetProcessorNumber(0);
+      int base_types[2] = {Density, TotalEnergy};
+      REQUIRE(g.AddFields(base_types, 2) == SUCCESS);
+      for (int i = 0; i < ncells; ++i) {
+        g.AccessDensity()[i] = Real(3.25);
+        g.AccessTotalEnergy()[i] = Real(7.5);
+      }
+      int rt_types[2] = {kphHI, kdissH2I};
+      REQUIRE(g.AddFields(rt_types, 2) == SUCCESS);
+
+      // Populate a legacy raw `new Real[]` field slot via same-rank CommunicationSendRegion
+      // (when USE_MPI is enabled) while slots 2 & 3 still have deferred host zeroing pending.
+#ifdef USE_MPI
+      int all5_types[5] = {Density, TotalEnergy, kphHI, kdissH2I, Metallicity};
+      int nbf5 = 5;
+      grid src;
+      src.PrepareGrid(3, dims, left, right, 0);
+      src.SetProcessorNumber(0);
+      REQUIRE(src.AddFields(all5_types, 5) == SUCCESS);
+      std::fill_n(src.AccessBaryonField(4), ncells, Real(12.5));
+      int zero3[3] = {0, 0, 0};
+      const int saved_comm_dir = CommunicationDirection;
+      CommunicationDirection = COMMUNICATION_SEND_RECEIVE;
+      REQUIRE(src.CommunicationSendRegion(&g, 0, /*SendField=*/4, NEW_ONLY, zero3, dims) ==
+              SUCCESS);
+      CommunicationDirection = saved_comm_dir;
+      g.SetFieldTypes(5, all5_types);
+      g.SetNumberOfBaryonFields(nbf5);
+      REQUIRE(g.AccessBaryonField(4) != nullptr && !g.IsSlabOwnedBaryonPtr(g.AccessBaryonField(4)));
+#endif
+
+      if (via_device == 1) {
+        g.RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+        const Real *d_slab = g.GetDeviceBaryonSlab();
+        REQUIRE(d_slab != nullptr);
+        const int nf_chk = g.ReturnNumberOfBaryonFields();
+        const double err_sum = enzo::exec::parallel_reduce_sum(
+            ncells, 0.0, enzo::exec::ExecPolicy{true, 64, 0},
+            [d_slab, stride, nf_chk](int i) noexcept -> double {
+              double e = static_cast<double>(enzo::abs(d_slab[0 * stride + i] - Real(3.25)) +
+                                             enzo::abs(d_slab[1 * stride + i] - Real(7.5)) +
+                                             enzo::abs(d_slab[2 * stride + i]) +
+                                             enzo::abs(d_slab[3 * stride + i]));
+              if (nf_chk == 5) {
+                e += static_cast<double>(enzo::abs(d_slab[4 * stride + i] - Real(12.5)));
+              }
+              return e;
+            });
+        REQUIRE(err_sum == 0.0);
+      }
+      g.RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
+      const Real *h_slab = g.GetBaryonSlabHost();
+      REQUIRE(h_slab != nullptr);
+      for (int i = 0; i < ncells; ++i) {
+        REQUIRE(h_slab[0 * stride + i] == Real(3.25));
+        REQUIRE(h_slab[1 * stride + i] == Real(7.5));
+        REQUIRE(h_slab[2 * stride + i] == Real(0.0));
+        REQUIRE(h_slab[3 * stride + i] == Real(0.0));
+        if (g.ReturnNumberOfBaryonFields() == 5) {
+          REQUIRE(h_slab[4 * stride + i] == Real(12.5));
+        }
+      }
+      g.DeleteAllFields();
+    }
   }
 
   enzo::target::set_device_mode(saved_mode, 0);

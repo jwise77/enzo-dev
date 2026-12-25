@@ -77,8 +77,8 @@ ENZO_BEGIN_DECLARE_TARGET
 // Inside a persistent cooperative GPU kernel, teams may modify boundary
 // cells on one SM and read them on another SM after `grid_barrier()`.
 // Standard loads can hit stale per-SM L1 lines; `load_coherent` emits
-// `ld.cg` (cache at L2 only) and `store_coherent` emits `st.wt` (write
-// through L1 to L2) on NVPTX, with relaxed atomics on AMDGCN.
+// `ld.volatile` and `store_coherent` emits `st.volatile` on NVPTX to bypass
+// per-SM L1 caches via L2, with relaxed atomics on AMDGCN.
 // ---------------------------------------------------------------------------
 template <typename T>
 ENZO_DEV_ALWAYS_INLINE T load_coherent(const T *p) noexcept {

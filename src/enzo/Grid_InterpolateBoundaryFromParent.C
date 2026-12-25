@@ -498,10 +498,10 @@ inline void populate_target_fields_and_s2b_flags(const grid *child,
   for (int f = f0; f < f1; ++f) {
     const int ft = child->GetBoundaryTargetFieldType(target, f);
     field_types[f] = ft;
-    if (InterpolationMethod == SecondOrderB) {
-      s2b_flags[f] = 2;
-    } else if (HydroMethod == Zeus_Hydro) {
+    if (HydroMethod == Zeus_Hydro) {
       s2b_flags[f] = enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(ft));
+    } else if (InterpolationMethod == SecondOrderB) {
+      s2b_flags[f] = 2;
     } else {
       s2b_flags[f] = 0;
     }

@@ -111,7 +111,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   const bool can_retain_lw = enzo::rt::can_retain_optically_thin_lw(
       RadiativeTransferOpticallyThinH2, ProblemType, EnabledActiveParticlesCount,
       enzo::rt::NeedsH2IIRadiationField(), enzo::rt::NeedsHMRadiationField());
-  enzo::rt::reset_evolve_photons_lw_step_state();
 
 #ifdef REPORT_PERF
   double ep0, tt0, tt1, PerfCounter[14];
@@ -134,6 +133,7 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   if (GridTime <= PhotonTime)
     return SUCCESS;
 
+  enzo::rt::reset_evolve_photons_lw_step_state();
   LCAPERF_START("EvolvePhotons");
   TIMER_START("EvolvePhotons");
   enzo_omp::ScopedProfile prof_rt_total(enzo_omp::PROF_RT_TOTAL, level);
