@@ -273,6 +273,10 @@ add_executable(test_topology_load_balance unit/test_topology_load_balance.C)
 target_link_libraries(test_topology_load_balance PRIVATE enzo_lib)
 add_test(NAME test_topology_load_balance COMMAND test_topology_load_balance)
 
+add_executable(test_monte_carlo_tracers unit/test_monte_carlo_tracers.C)
+target_link_libraries(test_monte_carlo_tracers PRIVATE enzo_lib)
+add_test(NAME test_monte_carlo_tracers COMMAND test_monte_carlo_tracers)
+
 if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     add_test(
         NAME test_rank_particle_kernels_mpi2
@@ -409,6 +413,24 @@ if (ENZO_USE_MPI AND MPIEXEC_EXECUTABLE)
     set_tests_properties(test_topology_load_balance_mpi4 PROPERTIES
         ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
     )
+    add_test(
+        NAME test_monte_carlo_tracers_mpi2
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 2
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_monte_carlo_tracers>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_monte_carlo_tracers_mpi2 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
+    add_test(
+        NAME test_monte_carlo_tracers_mpi4
+        COMMAND "${MPIEXEC_EXECUTABLE}" ${_mpi_extra_flags} ${MPIEXEC_NUMPROC_FLAG} 4
+                ${MPIEXEC_PREFLAGS} $<TARGET_FILE:test_monte_carlo_tracers>
+                ${MPIEXEC_POSTFLAGS}
+    )
+    set_tests_properties(test_monte_carlo_tracers_mpi4 PROPERTIES
+        ENVIRONMENT "OMP_PROC_BIND=false;OMP_NUM_THREADS=1"
+    )
 endif()
 
 enzo_add_unit_test(test_hydro_config_v3 unit/test_hydro_config_v3.C)
@@ -459,6 +481,7 @@ if (ENZO_OMP_OFFLOAD)
     target_sources(test_distributed_sphere_engine PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_distributed_source_let PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     target_sources(test_topology_load_balance PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
+    target_sources(test_monte_carlo_tracers PRIVATE $<TARGET_OBJECTS:enzo_omp_offload_objs>)
     enzo_mark_offload_sources(
         unit/test_omp_target_pool_residency.C
         unit/test_multigrid_cic_device.C

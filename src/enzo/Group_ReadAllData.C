@@ -47,6 +47,7 @@
 #include "TopGridData.h"
 #include "RepartitionRootGrids.h"
 #include "CommunicationUtilities.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankParticleStore.h"
 void my_exit(int status);
 
@@ -358,9 +359,7 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       enzo::io::BeginGroupReadH5Cache();
       BeginDeferredGroupReads();
     }
-    ~ScopedH5CacheGuard() noexcept {
-      enzo::io::EndGroupReadH5Cache();
-    }
+    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
   } h5_cache_guard;
 #endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
@@ -401,6 +400,14 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
       delete[] InitialLBProcessors;
       delete[] RootGridProcessors;
       ENZO_FAIL("Error reading /RankParticles in Group_ReadAllData.\n");
+    }
+    if (MCTracerParams.Enabled) {
+      if (enzo::mctp::RankMCTracerStore::instance().read_rank_mctp_hdf5_if_present(
+              TopGrid, MetaData) == FAIL) {
+        delete[] InitialLBProcessors;
+        delete[] RootGridProcessors;
+        ENZO_FAIL("Error reading /RankMCTracers in Group_ReadAllData.\n");
+      }
     }
   }
 

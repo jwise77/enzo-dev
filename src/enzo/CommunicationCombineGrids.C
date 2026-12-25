@@ -30,6 +30,7 @@
 #include "LevelHierarchy.h"
 #include "communication.h"
 #include "mpi/EnzoMpiExchange.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankActiveParticleTable.h"
 
 int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
@@ -278,6 +279,12 @@ int CommunicationCombineGrids(HierarchyEntry *OldHierarchy, HierarchyEntry **New
     if (enzo::particles::RankActiveParticleTable::instance().gather_grids_to_target(
             old_grids.data(), n_old, NewGrid, NewProc) == FAIL) {
       ENZO_FAIL("Error in RankActiveParticleTable::gather_grids_to_target.\n");
+    }
+  }
+  if (MCTracerParams.Enabled && n_old > 0) {
+    if (enzo::mctp::RankMCTracerStore::instance().gather_grids_to_target(
+            old_grids.data(), n_old, NewGrid, NewProc) == FAIL) {
+      ENZO_FAIL("Error in RankMCTracerStore::gather_grids_to_target.\n");
     }
   }
 

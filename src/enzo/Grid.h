@@ -2019,6 +2019,8 @@ iveParticles;
 
   Real *AccessBaryonField(int field) { return BaryonField[field]; }
   const Real *AccessBaryonField(int field) const { return BaryonField[field]; }
+  Real *AccessOldBaryonField(int field) { return OldBaryonField[field]; }
+  const Real *AccessOldBaryonField(int field) const { return OldBaryonField[field]; }
   Real *const *AccessBaryonFieldArray() { return BaryonField; }
   int FindBaryonFieldIndex(int ftype) const noexcept {
     for (int f = 0; f < NumberOfBaryonFields; ++f) {
@@ -3612,6 +3614,11 @@ iveParticles;
   int AddMagneticSupernovaeToList();
   //List of SuperNova objects that each grid needs to keep track of
   std::vector<SuperNova> MagneticSupernovaList;
+
+  // Monte Carlo tracer particle per-grid count cache (synchronized across ranks).
+  int NumberOfMonteCarloTracers;
+  int ReturnNumberOfMonteCarloTracers() const { return NumberOfMonteCarloTracers; }
+  void SetNumberOfMonteCarloTracers(int num) { NumberOfMonteCarloTracers = num; }
 };
 
 int InitializeMBHInsertLocationTable();

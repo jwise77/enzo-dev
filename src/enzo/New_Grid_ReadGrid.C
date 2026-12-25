@@ -48,6 +48,7 @@
 #include "RepartitionRootGrids.h"
 #include "particles/RankParticleStore.h"
 #include "ActiveParticle.h"
+#include "mctp/RankMCTracerStore.h"
 
 void my_exit(int status);
 
@@ -198,13 +199,11 @@ int FlushDeferredGroupReads() {
 
   std::sort(b.baryons.begin(), b.baryons.end(),
             [](const DeferredBaryonRead &a, const DeferredBaryonRead &c) {
-              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx)
-                                                : (a.offset < c.offset);
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
             });
   std::sort(b.flats.begin(), b.flats.end(),
             [](const DeferredFlatRead &a, const DeferredFlatRead &c) {
-              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx)
-                                                : (a.offset < c.offset);
+              return (a.file_idx != c.file_idx) ? (a.file_idx < c.file_idx) : (a.offset < c.offset);
             });
 
   int io_err = 0;
@@ -273,8 +272,8 @@ int FlushDeferredGroupReads() {
       const Real *src_base = t_buf.data();
       Real *dst_base = r.dst_base;
       for (int kk = r.gs2; kk <= r.ge2; ++kk) {
-        const std::size_t dst_z = static_cast<std::size_t>(kk) * r.dst_stride_z +
-                                  static_cast<std::size_t>(r.gs0);
+        const std::size_t dst_z =
+            static_cast<std::size_t>(kk) * r.dst_stride_z + static_cast<std::size_t>(r.gs0);
         const std::size_t src_z = static_cast<std::size_t>(kk - r.gs2) * r.src_stride_z;
         for (int jj = r.gs1; jj <= r.ge1; ++jj) {
           const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * r.dst_stride_y;
@@ -410,6 +409,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
   char name[MAX_LINE_LENGTH];
   char unused_string[MAX_LINE_LENGTH];
   char procfilename[MAX_LINE_LENGTH];
+  procfilename[0] = '\0';
 
   int ActiveDim[MAX_DIMENSION];
 
@@ -804,8 +804,7 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         for (int kk = GridStartIndex[2]; kk <= GridEndIndex[2]; kk++) {
           const std::size_t dst_z = static_cast<std::size_t>(kk) * dst_stride_z +
                                     static_cast<std::size_t>(GridStartIndex[0]);
-          const std::size_t src_z =
-              static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
+          const std::size_t src_z = static_cast<std::size_t>(kk - GridStartIndex[2]) * src_stride_z;
           for (int jj = GridStartIndex[1]; jj <= GridEndIndex[1]; jj++) {
             const std::size_t dst_off = dst_z + static_cast<std::size_t>(jj) * dst_stride_y;
             const std::size_t src_off =
@@ -1011,14 +1010,14 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
         if (use_deferred_part) {
           const std::size_t pt_bytes = static_cast<std::size_t>(NumberOfParticles) * sizeof(int);
           const haddr_t off = H5Dget_offset(dset_id);
-          if (off != HADDR_UNDEF && H5Dget_storage_size(dset_id) == static_cast<hsize_t>(pt_bytes)) {
+          if (off != HADDR_UNDEF &&
+              H5Dget_storage_size(dset_id) == static_cast<hsize_t>(pt_bytes)) {
             const hid_t dt = H5Dget_type(dset_id);
             if (dt >= 0) {
               if (H5Tequal(dt, enzo::hdf5_mem_type<int>()) > 0) {
-                def_pbatch.flats.push_back(DeferredFlatRead{def_pfidx,
-                                                            static_cast<std::uint64_t>(off),
-                                                            pt_bytes, (void *)ParticleType,
-                                                            NumberOfParticles});
+                def_pbatch.flats.push_back(
+                    DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), pt_bytes,
+                                     (void *)ParticleType, NumberOfParticles});
                 deferred_pt = true;
               }
               H5Tclose(dt);
@@ -1075,9 +1074,9 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
                 const hid_t dt = H5Dget_type(dset_id);
                 if (dt >= 0) {
                   if (H5Tequal(dt, enzo::hdf5_mem_type<Real>()) > 0) {
-                    def_pbatch.flats.push_back(DeferredFlatRead{
-                        def_pfidx, static_cast<std::uint64_t>(off), abytes,
-                        (void *)ParticleAttribute[j], 0});
+                    def_pbatch.flats.push_back(
+                        DeferredFlatRead{def_pfidx, static_cast<std::uint64_t>(off), abytes,
+                                         (void *)ParticleAttribute[j], 0});
                     deferred_attr = true;
                   }
                   H5Tclose(dt);
@@ -1158,6 +1157,15 @@ int grid::Group_ReadGrid(FILE *fptr, int GridID, hid_t file_id, char DataFilenam
 
   }  // end: if (NumberOfActiveParticles > 0) && ReadData && (MyProcessorNumber == ProcessorNumber)
 
+  if (MCTracerParams.Enabled && ReadData && !ReadParticlesOnly &&
+      (MyProcessorNumber == ProcessorNumber)) {
+    if (enzo::mctp::RankMCTracerStore::instance().read_grid_hdf5(
+            this, GridID, static_cast<std::int64_t>(group_id), procfilename, ReadData != FALSE) ==
+        FAIL) {
+      ENZO_FAIL("Error reading Monte Carlo tracer particles in grid::Group_ReadGrid.\n");
+    }
+  }
+
   /* Close file. */
 
   if ((MyProcessorNumber == ProcessorNumber) && ReadData && (group_id >= 0)) {
@@ -1221,13 +1229,12 @@ int grid::read_dataset([[maybe_unused]] int ndims, [[maybe_unused]] hsize_t *dim
     for (k = grid_start_index[2]; k <= grid_end_index[2]; k++) {
       const std::size_t dst_z = static_cast<std::size_t>(k) * dst_stride_z +
                                 static_cast<std::size_t>(grid_start_index[0]);
-      const std::size_t src_z =
-          static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
+      const std::size_t src_z = static_cast<std::size_t>(k - grid_start_index[2]) * src_stride_z;
       for (j = grid_start_index[1]; j <= grid_end_index[1]; j++) {
-        std::memcpy(copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
-                    src_base + src_z +
-                        static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
-                    row_bytes);
+        std::memcpy(
+            copy_to + dst_z + static_cast<std::size_t>(j) * dst_stride_y,
+            src_base + src_z + static_cast<std::size_t>(j - grid_start_index[1]) * src_stride_y,
+            row_bytes);
       }
     }
   }

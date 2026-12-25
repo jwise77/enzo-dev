@@ -148,6 +148,7 @@ struct PpmSubgridFaceDesc {
 struct PpmGridDesc {
   Real *baryon_slab = nullptr;
   const Real *accel_slab = nullptr;
+  Real *mctp_mass_flux[MAX_DIMENSION] = {nullptr, nullptr, nullptr};
   std::size_t baryon_stride = 0;
   std::size_t accel_stride = 0;
   std::size_t cell_offset = 0;

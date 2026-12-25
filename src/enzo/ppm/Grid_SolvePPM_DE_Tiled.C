@@ -36,6 +36,7 @@
 #include "EnzoExec.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "mctp/RankMCTracerStore.h"
 #include "ppm/PpmKernels.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
@@ -585,12 +586,12 @@ struct alignas(64) CpuPpmLineScratch {
     storage.resize(kNumFields * n);
     Real *base = storage.data();
     Real **ptrs[kNumFields] = {
-        &d,         &e,         &p,      &u,      &v,      &w,      &ge,      &gr,     &flat,
-        &diff,      &flattemp,  &sigma,  &kappa,  &difftemp, &c1,   &c2,      &c3,     &c4,
-        &c5,        &c6,        &dx2i,   &dxdt2,  &dd,     &du,     &dv,      &dw,     &dp,
-        &dl,        &dr,        &pl,     &pr,     &ul,     &ur,     &vl,      &vr,     &wl,
-        &wr,        &gel,       &ger,    &df,     &ef,     &uf,     &vf,      &wf,     &gef,
-        &u_adv,     &col_sl,    &col_sr, &col_wl, &col_wr, &col,    &coll,    &colr,   &colf,
+        &d,         &e,         &p,      &u,       &v,        &w,   &ge,   &gr,   &flat,
+        &diff,      &flattemp,  &sigma,  &kappa,   &difftemp, &c1,  &c2,   &c3,   &c4,
+        &c5,        &c6,        &dx2i,   &dxdt2,   &dd,       &du,  &dv,   &dw,   &dp,
+        &dl,        &dr,        &pl,     &pr,      &ul,       &ur,  &vl,   &vr,   &wl,
+        &wr,        &gel,       &ger,    &df,      &ef,       &uf,  &vf,   &wf,   &gef,
+        &u_adv,     &col_sl,    &col_sr, &col_wl,  &col_wr,   &col, &coll, &colr, &colf,
         &col_cfl_l, &col_cfl_r, &col_cs, &de_prod, &col_dq};
     for (std::size_t k = 0; k < kNumFields; ++k) {
       *ptrs[k] = base + k * n;
@@ -621,8 +622,7 @@ inline void cpu_reconstruct_scalar_line_uniform(const Real *__restrict__ q, Real
     const Real qp1 = q[i + 1];
     const Real qli = kHalf * (qm1 + q0) + kSixth * (dq[i - 1] - dq[i]);
     const Real qri = kHalf * (q0 + qp1) + kSixth * (dq[i] - dq[i + 1]);
-    const PpmParabolaLR lr =
-        ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
+    const PpmParabolaLR lr = ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
     ql[i] = lr.ql;
     qr[i] = lr.qr;
   }
@@ -648,8 +648,7 @@ inline void cpu_reconstruct_scalar_line_general(
     const Real qp1 = q[i + 1];
     const Real qli = c3[i] * qm1 + c4[i] * q0 + c5[i] * dq[i - 1] + c6[i] * dq[i];
     const Real qri = c3[i + 1] * q0 + c4[i + 1] * qp1 + c5[i + 1] * dq[i] + c6[i + 1] * dq[i + 1];
-    const PpmParabolaLR lr =
-        ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
+    const PpmParabolaLR lr = ppm_mono_flat_check(qm1, q0, qp1, qli, qri, ppm_flattening, flat[i]);
     ql[i] = lr.ql;
     qr[i] = lr.qr;
   }
@@ -953,9 +952,9 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
         Real dl_v = kHalf * (dm1 + d0) + kSixth * (dd_a[i - 1] - dd_a[i]);
         Real dr_v = kHalf * (d0 + dp1) + kSixth * (dd_a[i] - dd_a[i + 1]);
         if (sp.ppm_steepening != 0) {
-          const Real stv = ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1],
-                                             p_a[i + 1], dx0, dx0, dx0, dx0, dx0, sp.gamma,
-                                             sp.tiny_val);
+          const Real stv =
+              ppm_steepen_coeff(d_a[i - 2], dm1, d0, dp1, d_a[i + 2], p_a[i - 1], p_a[i + 1], dx0,
+                                dx0, dx0, dx0, dx0, sp.gamma, sp.tiny_val);
           dl_v = (Real(1.0) - stv) * dl_v + stv * (dm1 + kHalf * dd_a[i - 1]);
           dr_v = (Real(1.0) - stv) * dr_v + stv * (dp1 - kHalf * dd_a[i + 1]);
         }
@@ -1138,12 +1137,12 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
 #pragma omp simd
 #endif
     for (int i = is; i <= ie + 1; ++i) {
-      const Real col_l_avg = ppm_char_avg_left(col_in[i - 1], coll_c[i - 1], colr_c[i - 1],
-                                               cfl_l_c[i]);
-      const Real col_r_avg = (u_c_a[i] >= Real(0.0))
-                                 ? ppm_char_avg_right_pos(col_in[i], coll_c[i], colr_c[i],
-                                                          cfl_r_c[i])
-                                 : ppm_char_avg_right(col_in[i], coll_c[i], colr_c[i], cfl_r_c[i]);
+      const Real col_l_avg =
+          ppm_char_avg_left(col_in[i - 1], coll_c[i - 1], colr_c[i - 1], cfl_l_c[i]);
+      const Real col_r_avg =
+          (u_c_a[i] >= Real(0.0))
+              ? ppm_char_avg_right_pos(col_in[i], coll_c[i], colr_c[i], cfl_r_c[i])
+              : ppm_char_avg_right(col_in[i], coll_c[i], colr_c[i], cfl_r_c[i]);
       const Real colls_v = enzo::max(col_l_avg * col_sl_c[i], sp.color_floor_val);
       const Real colrs_v = enzo::max(col_r_avg * col_sr_c[i], sp.color_floor_val);
       colf_c[i] = col_wl_c[i] * colls_v + col_wr_c[i] * colrs_v;
@@ -1251,6 +1250,22 @@ int cpu_run_ppm_line(const PpmGridDesc &gd, const Real *cw_all, const int *colnu
       }
       if (w_dst != nullptr) {
         w_dst[off] = sc.w[i];
+      }
+    }
+  }
+
+  /* 8b. Save active-bounding interface density fluxes for Monte Carlo tracers. */
+  if (gd.mctp_mass_flux[dir] != nullptr) {
+    const int t1_ax = (dir == 0) ? 1 : ((dir == 1) ? 2 : 0);
+    const int t2_ax = (dir == 0) ? 2 : ((dir == 1) ? 0 : 1);
+    const bool t1_ok =
+        (t1_ax >= gd.rank) || (t1_coord >= gd.start[t1_ax] && t1_coord <= gd.end[t1_ax]);
+    const bool t2_ok =
+        (t2_ax >= gd.rank) || (t2_coord >= gd.start[t2_ax] && t2_coord <= gd.end[t2_ax]);
+    if (t1_ok && t2_ok) {
+      Real *mf_dst = gd.mctp_mass_flux[dir] + base_cell;
+      for (int i = is; i <= ie + 1; ++i) {
+        mf_dst[static_cast<std::size_t>(i) * stride_dir] = sc.df[i];
       }
     }
   }
@@ -1507,10 +1522,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       continue;
     }
 
-    const bool fields_match =
-        have_cached_fields && g->NumberOfBaryonFields == cached_nbf &&
-        std::memcmp(g->FieldType, cached_ft,
-                    static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+    const bool fields_match = have_cached_fields && g->NumberOfBaryonFields == cached_nbf &&
+                              std::memcmp(g->FieldType, cached_ft,
+                                          static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
     if (!fields_match) {
       c_DensNum = c_GENum = c_Vel1Num = c_Vel2Num = c_Vel3Num = c_TENum = -1;
       c_B1Num = c_B2Num = c_B3Num = c_PhiNum = c_CRNum = -1;
@@ -1602,6 +1616,17 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
     gd.cell_offset = total_cells;
     gd.total_cells = gcells;
     total_cells += gcells;
+
+    if (MCTracerParams.Enabled) {
+      auto &mctp_store = enzo::mctp::RankMCTracerStore::instance();
+      for (int d = 0; d < gd.rank && d < MAX_DIMENSION; ++d) {
+        if (gd.active[d] > 1) {
+          gd.mctp_mass_flux[d] =
+              use_gpu ? mctp_store.prepare_grid_mass_flux_device(g, d, /*zero_init=*/false)
+                      : mctp_store.prepare_grid_mass_flux_host(g, d, /*zero_init=*/false);
+        }
+      }
+    }
 
     gd.fb.dens = DensNum;
     gd.fb.ge = GENum;
@@ -1712,8 +1737,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
 #ifdef _OPENMP
     const int nt_max = enzo_omp::in_parallel() ? 1 : enzo_omp::max_threads();
-    const int pres_work_t =
-        static_cast<int>(total_cells / static_cast<std::size_t>(32768));
+    const int pres_work_t = static_cast<int>(total_cells / static_cast<std::size_t>(32768));
     const int pres_nt = enzo::max(1, enzo::min(nt_max, pres_work_t));
 #endif
 
@@ -1822,8 +1846,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
       /* Precompute race-free 3D diffcoef snapshot before any pencil writes v/w (GPU Pass 1) */
       if (base_sp.ppm_diffusion != 0) {
 #ifdef _OPENMP
-      const int sweep_work_t = static_cast<int>(ntasks / static_cast<std::size_t>(4));
-      const int sweep_nt = enzo::max(1, enzo::min(nt_max, sweep_work_t));
+        const int sweep_work_t = static_cast<int>(ntasks / static_cast<std::size_t>(4));
+        const int sweep_nt = enzo::max(1, enzo::min(nt_max, sweep_work_t));
 #pragma omp parallel if (sweep_nt > 1 && ntasks >= 8) num_threads(sweep_nt)
 #endif
         {
@@ -1867,9 +1891,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                 const std::size_t cell = base_cell + static_cast<std::size_t>(i) * stride_dir;
                 const std::size_t cell_m1 =
                     base_cell + static_cast<std::size_t>(i - 1) * stride_dir;
-                diff_dst[static_cast<std::size_t>(i) * stride_dir] =
-                    compute_calcdiss_diff1(gd, cw_ptr, dir, c[0], c[1], c[2], cell,
-                                           cell_m1, u_f, v_f, w_f, v_on, w_on);
+                diff_dst[static_cast<std::size_t>(i) * stride_dir] = compute_calcdiss_diff1(
+                    gd, cw_ptr, dir, c[0], c[1], c[2], cell, cell_m1, u_f, v_f, w_f, v_on, w_on);
               }
             } else if (base_sp.ppm_diffusion == 2) {
               constexpr Real kNu2 = Real(0.1);
@@ -1919,8 +1942,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                 sig_tmp[i] = ft.sigma;
                 kap_tmp[i] = ft.kappa;
                 const std::size_t c0 = base_cell + static_cast<std::size_t>(i) * stride_dir;
-                dt_tmp[i] = compute_calcdiss_difftemp2(gd, cw_ptr, dir, c[0], c[1], c[2],
-                                                       c0, cm2, cp1, u_f, v_f, w_f, v_on, w_on);
+                dt_tmp[i] = compute_calcdiss_difftemp2(gd, cw_ptr, dir, c[0], c[1], c[2], c0, cm2,
+                                                       cp1, u_f, v_f, w_f, v_on, w_on);
               }
               dt_tmp[is - 2] = dt_tmp[is - 1];
               dt_tmp[ie + 2] = dt_tmp[ie + 1];
@@ -1958,13 +1981,11 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
           const CpuSliceTask tk = tasks_ptr[ti];
           const PpmGridDesc &gd = descs_ptr[tk.g];
           const PpmSweepParams sp = make_grid_sweep_params(base_sp, gd.dt, gd.rank, gd.gravity_on);
-          const PpmSubgridFaceDesc *sf_ptr = (gd.subgrid_count[dir] > 0)
-                                                 ? (sf_dir_ptr + gd.subgrid_offset[dir])
-                                                 : nullptr;
+          const PpmSubgridFaceDesc *sf_ptr =
+              (gd.subgrid_count[dir] > 0) ? (sf_dir_ptr + gd.subgrid_offset[dir]) : nullptr;
           const Real *diff_ptr = (diff_all != nullptr) ? (diff_all + gd.cell_offset) : nullptr;
-          if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset,
-                               diff_ptr, sf_ptr, gd.subgrid_count[dir], dir, tk.t1, tk.t2, sp,
-                               sc) == FAIL) {
+          if (cpu_run_ppm_line(gd, cw_ptr, colnum_ptr, pres_all + gd.cell_offset, diff_ptr, sf_ptr,
+                               gd.subgrid_count[dir], dir, tk.t1, tk.t2, sp, sc) == FAIL) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif
@@ -2401,11 +2422,10 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         const int dx_m2_i = (i_s >= 2) ? (i_s - 2) : 0;
         const int dim_dir = gd_dim(gd, dir);
         const int dx_p1_i = (i_s + 1 < dim_dir) ? (i_s + 1) : (dim_dir - 1);
-        const PpmInterpCoeff ic =
-            (gd.uniform_dx[dir] != 0)
-                ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
-                : ppm_compute_interp_coeff(dx_s[dx_m2_i], dx_s[i_s - 1], dx_s[i_s], dx_s[dx_p1_i],
-                                           gd.dt);
+        const PpmInterpCoeff ic = (gd.uniform_dx[dir] != 0)
+                                      ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
+                                      : ppm_compute_interp_coeff(dx_s[dx_m2_i], dx_s[i_s - 1],
+                                                                 dx_s[i_s], dx_s[dx_p1_i], gd.dt);
         const PpmPrimSlope5 sl = ppm_char_slope_cell(
             load_field_safe(bslab, fstride, gd.fb.dens, cm1),
             load_field_safe(bslab, fstride, gd.fb.dens, cell),
@@ -2465,11 +2485,10 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         const std::size_t cm1 = cell - s_dir;
         const std::size_t cp1 = cell + s_dir;
         const std::size_t cp2 = cell + 2 * s_dir;
-        const PpmInterpCoeff ic0 =
-            (gd.uniform_dx[dir] != 0)
-                ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
-                : ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1], dx_s[i_s], dx_s[i_s + 1],
-                                           gd.dt);
+        const PpmInterpCoeff ic0 = (gd.uniform_dx[dir] != 0)
+                                       ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
+                                       : ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1],
+                                                                  dx_s[i_s], dx_s[i_s + 1], gd.dt);
         const PpmInterpCoeff icp =
             (gd.uniform_dx[dir] != 0)
                 ? ic0
@@ -2535,10 +2554,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
           const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
           const PpmInterpCoeff icm =
-              (gd.uniform_dx[dir] != 0)
-                  ? ic0
-                  : ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2], dx_s[i_s - 1], dx_s[i_s],
-                                             gd.dt);
+              (gd.uniform_dx[dir] != 0) ? ic0
+                                        : ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2],
+                                                                   dx_s[i_s - 1], dx_s[i_s], gd.dt);
           const PpmParabolaLR gep =
               reconstruct_prim_parabola(load_field_safe(bslab, fstride, gd.fb.ge, cm2),
                                         load_field_safe(bslab, fstride, gd.fb.ge, cm1),
@@ -2729,13 +2747,13 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
               out.wr = wp_lr.qr;
             }
             if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-              const PpmParabolaLR gep = reconstruct_prim_parabola_uniform(
-                  load_field_safe(bslab, fstride, gd.fb.ge, cm2),
-                  load_field_safe(bslab, fstride, gd.fb.ge, cm1),
-                  load_field_safe(bslab, fstride, gd.fb.ge, cell),
-                  load_field_safe(bslab, fstride, gd.fb.ge, cp1),
-                  load_field_safe(bslab, fstride, gd.fb.ge, cp2), 0, Real(0.0), bsp.ppm_flattening,
-                  fv);
+              const PpmParabolaLR gep =
+                  reconstruct_prim_parabola_uniform(load_field_safe(bslab, fstride, gd.fb.ge, cm2),
+                                                    load_field_safe(bslab, fstride, gd.fb.ge, cm1),
+                                                    load_field_safe(bslab, fstride, gd.fb.ge, cell),
+                                                    load_field_safe(bslab, fstride, gd.fb.ge, cp1),
+                                                    load_field_safe(bslab, fstride, gd.fb.ge, cp2),
+                                                    0, Real(0.0), bsp.ppm_flattening, fv);
               out.gel = gep.ql;
               out.ger = gep.qr;
             }
@@ -2783,14 +2801,14 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 
         const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
         const bool is_unif = (gd.uniform_dx[dir] != 0);
-        const PpmInterpCoeff ic0 =
-            is_unif ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
-                    : ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1], dx_s[i_s],
-                                               dx_s[i_s + 1], gd.dt);
-        const PpmInterpCoeff icm =
-            is_unif ? ic0
-                    : ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2], dx_s[i_s - 1],
-                                               dx_s[i_s], gd.dt);
+        const PpmInterpCoeff ic0 = is_unif
+                                       ? ppm_uniform_interp_coeff(dx_s[0], gd.dt)
+                                       : ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1],
+                                                                  dx_s[i_s], dx_s[i_s + 1], gd.dt);
+        const PpmInterpCoeff icm = is_unif
+                                       ? ic0
+                                       : ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2],
+                                                                  dx_s[i_s - 1], dx_s[i_s], gd.dt);
         const PpmInterpCoeff icp =
             is_unif ? ic0
                     : ppm_compute_interp_coeff(dx_s[i_s - 1], dx_s[i_s], dx_s[i_s + 1],
@@ -2908,9 +2926,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
             const int i_s = coord_along(dir, ix, iy, iz);
             const int is = gd_start(gd, dir);
             const std::size_t s_dir = axis_stride(dir, nx, ny);
-            eval_interface_riemann_device<kPpmRiemannHLLC>(
-                gd, *d_base_sp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir, false,
-                do_fb_stage, d_fb_flag);
+            eval_interface_riemann_device<kPpmRiemannHLLC>(gd, *d_base_sp, d_cw, d_ws, total_cells,
+                                                           idx, cell, dir, i_s, is, s_dir, false,
+                                                           do_fb_stage, d_fb_flag);
           });
     } else {
       enzo::batch::for_each_tile_offsets_batch<128>(
@@ -2929,9 +2947,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
             const int i_s = coord_along(dir, ix, iy, iz);
             const int is = gd_start(gd, dir);
             const std::size_t s_dir = axis_stride(dir, nx, ny);
-            eval_interface_riemann_device<-1>(
-                gd, *d_base_sp, d_cw, d_ws, total_cells, idx, cell, dir, i_s, is, s_dir, false,
-                do_fb_stage, d_fb_flag);
+            eval_interface_riemann_device<-1>(gd, *d_base_sp, d_cw, d_ws, total_cells, idx, cell,
+                                              dir, i_s, is, s_dir, false, do_fb_stage, d_fb_flag);
           });
     }
 
@@ -3214,9 +3231,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                   const Real cs_m =
                       (bsp.pressure_free == 1)
                           ? bsp.tiny_val
-                          : enzo::sqrt(bsp.gamma * pres_g[cm1] /
-                                       load_field_safe(gd.baryon_slab, gd.baryon_stride,
-                                                       gd.fb.dens, cm1));
+                          : enzo::sqrt(
+                                bsp.gamma * pres_g[cm1] /
+                                load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cm1));
                   wl_arg = enzo::max(Real(0.0), gd.dt * (u_m + cs_m)) * dx2i;
                 } else {
                   wl_arg = gd.dt * u_m * dx2i;
@@ -3229,8 +3246,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                       (bsp.pressure_free == 1)
                           ? bsp.tiny_val
                           : enzo::sqrt(bsp.gamma * pres_g[cell] /
-                                       load_field_safe(gd.baryon_slab, gd.baryon_stride,
-                                                       gd.fb.dens, cell));
+                                       load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens,
+                                                       cell));
                   wr_arg = enzo::max(Real(0.0), -gd.dt * (u_p - cs_p)) * dx2i;
                 } else {
                   wr_arg = gd.dt * u_p * dx2i;
@@ -3260,9 +3277,9 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
                   const Real colls_v =
                       enzo::max(ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wl_arg) * col_sl,
                                 bsp.color_floor_val);
-                  const Real col_r_avg =
-                      right_pos ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wr_arg)
-                                : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wr_arg);
+                  const Real col_r_avg = right_pos
+                                             ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wr_arg)
+                                             : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wr_arg);
                   const Real colrs_v = enzo::max(col_r_avg * col_sr, bsp.color_floor_val);
                   d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] =
                       col_wl * colls_v + col_wr * colrs_v;
@@ -3274,221 +3291,221 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
 #pragma omp target teams distribute parallel for thread_limit(128) \
     is_device_ptr(d_descs, d_offs, d_cw, d_colnum, d_ws, d_col_f, d_base_sp)
 #endif
-      for (std::size_t idx = 0; idx < total_cells; ++idx) {
-        const int g = find_grid_index(d_offs, ng, idx);
-        const PpmGridDesc &gd = d_descs[g];
-        const PpmSweepParams &bsp = *d_base_sp;
-        if (dir >= gd.rank || gd_active(gd, dir) <= 1 || c0 >= gd.ncolors) {
-          continue;
-        }
-        const std::size_t cell = idx - gd.cell_offset;
-        const int nx = gd.dims[0];
-        const int ny = gd.dims[1];
-        int ix, iy, iz;
-        unpack_cell_coords_32(cell, nx, ny, ix, iy, iz);
-        const int i_s = coord_along(dir, ix, iy, iz);
-        if (i_s < gd_start(gd, dir) || i_s > gd_end(gd, dir) + 1) {
-          continue;
-        }
-        const int lc_end = enzo::min<int>(nchunk, gd.ncolors - c0);
-        const Real col_wl = d_ws[kWsColWl * total_cells + idx];
-        const Real col_wr = d_ws[kWsColWr * total_cells + idx];
-        const bool need_l = (col_wl != Real(0.0));
-        const bool need_r = (col_wr != Real(0.0));
-        if (!need_l && !need_r) {
-          for (int lc = 0; lc < lc_end; ++lc) {
-            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = Real(0.0);
+        for (std::size_t idx = 0; idx < total_cells; ++idx) {
+          const int g = find_grid_index(d_offs, ng, idx);
+          const PpmGridDesc &gd = d_descs[g];
+          const PpmSweepParams &bsp = *d_base_sp;
+          if (dir >= gd.rank || gd_active(gd, dir) <= 1 || c0 >= gd.ncolors) {
+            continue;
           }
-          continue;
-        }
-        const std::size_t s_dir = axis_stride(dir, nx, ny);
-        const std::size_t cm1 = cell - s_dir;
-        const std::size_t idx_m1 = idx - s_dir;
-        const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
-        const Real *dx_s = d_cw + gd_cw_offset(gd, dir);
-        const int u_f = dir_vel_field(gd.fb, dir, 0);
-        const bool is_unif = (gd.uniform_dx[dir] != 0);
-        constexpr Real kHalf = Real(0.5);
-        constexpr Real kSixth = Real(1.0) / Real(6.0);
+          const std::size_t cell = idx - gd.cell_offset;
+          const int nx = gd.dims[0];
+          const int ny = gd.dims[1];
+          int ix, iy, iz;
+          unpack_cell_coords_32(cell, nx, ny, ix, iy, iz);
+          const int i_s = coord_along(dir, ix, iy, iz);
+          if (i_s < gd_start(gd, dir) || i_s > gd_end(gd, dir) + 1) {
+            continue;
+          }
+          const int lc_end = enzo::min<int>(nchunk, gd.ncolors - c0);
+          const Real col_wl = d_ws[kWsColWl * total_cells + idx];
+          const Real col_wr = d_ws[kWsColWr * total_cells + idx];
+          const bool need_l = (col_wl != Real(0.0));
+          const bool need_r = (col_wr != Real(0.0));
+          if (!need_l && !need_r) {
+            for (int lc = 0; lc < lc_end; ++lc) {
+              d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = Real(0.0);
+            }
+            continue;
+          }
+          const std::size_t s_dir = axis_stride(dir, nx, ny);
+          const std::size_t cm1 = cell - s_dir;
+          const std::size_t idx_m1 = idx - s_dir;
+          const Real *pres_g = d_ws + kWsPres * total_cells + gd.cell_offset;
+          const Real *dx_s = d_cw + gd_cw_offset(gd, dir);
+          const int u_f = dir_vel_field(gd.fb, dir, 0);
+          const bool is_unif = (gd.uniform_dx[dir] != 0);
+          constexpr Real kHalf = Real(0.5);
+          constexpr Real kSixth = Real(1.0) / Real(6.0);
 
-        /* Fast branchless single-side upwind path (100% of TwoShock Riemann interfaces on
+          /* Fast branchless single-side upwind path (100% of TwoShock Riemann interfaces on
            uniform AMR grids): zero warp divergence across the 20-colour loop and minimal
            register pressure (no non-uniform PpmInterpCoeff structs live in registers). */
-        if (is_unif && (need_l != need_r)) {
-          const std::size_t q_cell = need_l ? cm1 : cell;
-          const std::size_t q_idx = need_l ? idx_m1 : idx;
-          const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
-          const Real dx2i = kHalf / dx_s[0];
-          const bool use_cs = need_l ? (u_q <= Real(0.0)) : (u_q >= Real(0.0));
-          Real w_arg;
-          if (use_cs) {
-            Real cs_q;
-            if (bsp.pressure_free == 1) {
-              cs_q = bsp.tiny_val;
+          if (is_unif && (need_l != need_r)) {
+            const std::size_t q_cell = need_l ? cm1 : cell;
+            const std::size_t q_idx = need_l ? idx_m1 : idx;
+            const Real u_q = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, q_cell);
+            const Real dx2i = kHalf / dx_s[0];
+            const bool use_cs = need_l ? (u_q <= Real(0.0)) : (u_q >= Real(0.0));
+            Real w_arg;
+            if (use_cs) {
+              Real cs_q;
+              if (bsp.pressure_free == 1) {
+                cs_q = bsp.tiny_val;
+              } else {
+                const Real d_q =
+                    load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, q_cell);
+                cs_q = enzo::sqrt(bsp.gamma * pres_g[q_cell] / d_q);
+              }
+              const Real wave = need_l ? (u_q + cs_q) : -(u_q - cs_q);
+              w_arg = enzo::max(Real(0.0), gd.dt * wave) * dx2i;
             } else {
-              const Real d_q =
-                  load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, q_cell);
-              cs_q = enzo::sqrt(bsp.gamma * pres_g[q_cell] / d_q);
+              w_arg = gd.dt * u_q * dx2i;
             }
-            const Real wave = need_l ? (u_q + cs_q) : -(u_q - cs_q);
-            w_arg = enzo::max(Real(0.0), gd.dt * wave) * dx2i;
-          } else {
-            w_arg = gd.dt * u_q * dx2i;
+            const Real col_s = d_ws[(need_l ? kWsColSl : kWsColSr) * total_cells + idx];
+            const Real col_w = need_l ? col_wl : col_wr;
+            const Real fv_q =
+                (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + q_idx] : Real(0.0);
+            const std::size_t qm2 = q_cell - 2 * s_dir;
+            const std::size_t qm1 = q_cell - s_dir;
+            const std::size_t qp1 = q_cell + s_dir;
+            const std::size_t qp2 = q_cell + 2 * s_dir;
+
+            for (int lc = 0; lc < lc_end; ++lc) {
+              const int cf = d_colnum[gd.color_offset + c0 + lc];
+              const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
+              const Real cq = c_arr[q_cell];
+              const PpmParabolaLR cp = ppm_reconstruct_scalar_cell(
+                  c_arr[qm2], c_arr[qm1], cq, c_arr[qp1], c_arr[qp2], kHalf, kHalf, kHalf, kHalf,
+                  kHalf, kHalf, kHalf, kHalf, kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth, 0,
+                  Real(0.0), bsp.ppm_flattening, fv_q);
+              const Real col_avg = need_l
+                                       ? ppm_char_avg_left(cq, cp.ql, cp.qr, w_arg)
+                                       : (use_cs ? ppm_char_avg_right_pos(cq, cp.ql, cp.qr, w_arg)
+                                                 : ppm_char_avg_right(cq, cp.ql, cp.qr, w_arg));
+              const Real col_v = enzo::max(col_avg * col_s, bsp.color_floor_val);
+              d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
+            }
+            continue;
           }
-          const Real col_s = d_ws[(need_l ? kWsColSl : kWsColSr) * total_cells + idx];
-          const Real col_w = need_l ? col_wl : col_wr;
-          const Real fv_q =
-              (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + q_idx] : Real(0.0);
-          const std::size_t qm2 = q_cell - 2 * s_dir;
-          const std::size_t qm1 = q_cell - s_dir;
-          const std::size_t qp1 = q_cell + s_dir;
-          const std::size_t qp2 = q_cell + 2 * s_dir;
+
+          /* General path: two-sided HLL/HLLC weights or non-uniform cell widths. */
+          Real wl_arg = Real(0.0);
+          Real col_sl = Real(0.0);
+          Real fv_m = Real(0.0);
+          PpmInterpCoeff icm_l{}, ic0_l{}, icp_l{};
+          if (need_l) {
+            const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
+            const Real dx2i_m = kHalf / (is_unif ? dx_s[0] : dx_s[i_s - 1]);
+            if (u_m <= Real(0.0)) {
+              Real cs_m;
+              if (bsp.pressure_free == 1) {
+                cs_m = bsp.tiny_val;
+              } else {
+                const Real d_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cm1);
+                cs_m = enzo::sqrt(bsp.gamma * pres_g[cm1] / d_m);
+              }
+              wl_arg = enzo::max(Real(0.0), gd.dt * (u_m + cs_m)) * dx2i_m;
+            } else {
+              wl_arg = gd.dt * u_m * dx2i_m;
+            }
+            col_sl = d_ws[kWsColSl * total_cells + idx];
+            fv_m = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
+            if (!is_unif) {
+              const int im1 = i_s - 1;
+              const int dx_m3_i = (im1 >= 3) ? (im1 - 3) : 0;
+              icm_l = ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[im1 - 2], dx_s[im1 - 1],
+                                               dx_s[im1], gd.dt);
+              ic0_l = ppm_compute_interp_coeff(dx_s[im1 - 2], dx_s[im1 - 1], dx_s[im1],
+                                               dx_s[im1 + 1], gd.dt);
+              icp_l = ppm_compute_interp_coeff(dx_s[im1 - 1], dx_s[im1], dx_s[im1 + 1],
+                                               dx_s[im1 + 2], gd.dt);
+            }
+          }
+
+          Real wr_arg = Real(0.0);
+          Real col_sr = Real(0.0);
+          Real fv_p = Real(0.0);
+          bool right_pos = false;
+          PpmInterpCoeff icm_r{}, ic0_r{}, icp_r{};
+          if (need_r) {
+            const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
+            const Real dx2i_p = kHalf / (is_unif ? dx_s[0] : dx_s[i_s]);
+            right_pos = (u_p >= Real(0.0));
+            if (right_pos) {
+              Real cs_p;
+              if (bsp.pressure_free == 1) {
+                cs_p = bsp.tiny_val;
+              } else {
+                const Real d_p =
+                    load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cell);
+                cs_p = enzo::sqrt(bsp.gamma * pres_g[cell] / d_p);
+              }
+              wr_arg = enzo::max(Real(0.0), -gd.dt * (u_p - cs_p)) * dx2i_p;
+            } else {
+              wr_arg = gd.dt * u_p * dx2i_p;
+            }
+            col_sr = d_ws[kWsColSr * total_cells + idx];
+            fv_p = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
+            if (!is_unif) {
+              const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
+              icm_r = ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2], dx_s[i_s - 1],
+                                               dx_s[i_s], gd.dt);
+              ic0_r = ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1], dx_s[i_s],
+                                               dx_s[i_s + 1], gd.dt);
+              icp_r = ppm_compute_interp_coeff(dx_s[i_s - 1], dx_s[i_s], dx_s[i_s + 1],
+                                               dx_s[i_s + 2], gd.dt);
+            }
+          }
+
+          const std::size_t cm3 = cell - 3 * s_dir;
+          const std::size_t cm2 = cell - 2 * s_dir;
+          const std::size_t cp1 = cell + s_dir;
+          const std::size_t cp2 = cell + 2 * s_dir;
 
           for (int lc = 0; lc < lc_end; ++lc) {
             const int cf = d_colnum[gd.color_offset + c0 + lc];
             const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
-            const Real cq = c_arr[q_cell];
-            const PpmParabolaLR cp = ppm_reconstruct_scalar_cell(
-                c_arr[qm2], c_arr[qm1], cq, c_arr[qp1], c_arr[qp2], kHalf, kHalf, kHalf, kHalf,
-                kHalf, kHalf, kHalf, kHalf, kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth, 0,
-                Real(0.0), bsp.ppm_flattening, fv_q);
-            const Real col_avg = need_l
-                                     ? ppm_char_avg_left(cq, cp.ql, cp.qr, w_arg)
-                                     : (use_cs ? ppm_char_avg_right_pos(cq, cp.ql, cp.qr, w_arg)
-                                               : ppm_char_avg_right(cq, cp.ql, cp.qr, w_arg));
-            const Real col_v = enzo::max(col_avg * col_s, bsp.color_floor_val);
-            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = col_w * col_v;
-          }
-          continue;
-        }
+            const Real c_m2 = c_arr[cm2];
+            const Real c_m1 = c_arr[cm1];
+            const Real c_0 = c_arr[cell];
+            const Real c_p1 = c_arr[cp1];
 
-        /* General path: two-sided HLL/HLLC weights or non-uniform cell widths. */
-        Real wl_arg = Real(0.0);
-        Real col_sl = Real(0.0);
-        Real fv_m = Real(0.0);
-        PpmInterpCoeff icm_l{}, ic0_l{}, icp_l{};
-        if (need_l) {
-          const Real u_m = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cm1);
-          const Real dx2i_m = kHalf / (is_unif ? dx_s[0] : dx_s[i_s - 1]);
-          if (u_m <= Real(0.0)) {
-            Real cs_m;
-            if (bsp.pressure_free == 1) {
-              cs_m = bsp.tiny_val;
-            } else {
-              const Real d_m =
-                  load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cm1);
-              cs_m = enzo::sqrt(bsp.gamma * pres_g[cm1] / d_m);
+            Real flux_v = Real(0.0);
+            if (need_l) {
+              const Real c_m3 = c_arr[cm3];
+              const PpmParabolaLR cp_m =
+                  is_unif
+                      ? ppm_reconstruct_scalar_cell(c_m3, c_m2, c_m1, c_0, c_p1, kHalf, kHalf,
+                                                    kHalf, kHalf, kHalf, kHalf, kHalf, kHalf,
+                                                    kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth,
+                                                    0, Real(0.0), bsp.ppm_flattening, fv_m)
+                      : ppm_reconstruct_scalar_cell(
+                            c_m3, c_m2, c_m1, c_0, c_p1, icm_l.c1, icm_l.c2, ic0_l.c1, ic0_l.c2,
+                            icp_l.c1, icp_l.c2, ic0_l.c3, ic0_l.c4, ic0_l.c5, ic0_l.c6, icp_l.c3,
+                            icp_l.c4, icp_l.c5, icp_l.c6, 0, Real(0.0), bsp.ppm_flattening, fv_m);
+              const Real col_l_avg = ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wl_arg);
+              const Real colls_v = enzo::max(col_l_avg * col_sl, bsp.color_floor_val);
+              flux_v += col_wl * colls_v;
             }
-            wl_arg = enzo::max(Real(0.0), gd.dt * (u_m + cs_m)) * dx2i_m;
-          } else {
-            wl_arg = gd.dt * u_m * dx2i_m;
-          }
-          col_sl = d_ws[kWsColSl * total_cells + idx];
-          fv_m = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx_m1] : Real(0.0);
-          if (!is_unif) {
-            const int im1 = i_s - 1;
-            const int dx_m3_i = (im1 >= 3) ? (im1 - 3) : 0;
-            icm_l = ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[im1 - 2], dx_s[im1 - 1],
-                                             dx_s[im1], gd.dt);
-            ic0_l = ppm_compute_interp_coeff(dx_s[im1 - 2], dx_s[im1 - 1], dx_s[im1],
-                                             dx_s[im1 + 1], gd.dt);
-            icp_l = ppm_compute_interp_coeff(dx_s[im1 - 1], dx_s[im1], dx_s[im1 + 1],
-                                             dx_s[im1 + 2], gd.dt);
-          }
-        }
-
-        Real wr_arg = Real(0.0);
-        Real col_sr = Real(0.0);
-        Real fv_p = Real(0.0);
-        bool right_pos = false;
-        PpmInterpCoeff icm_r{}, ic0_r{}, icp_r{};
-        if (need_r) {
-          const Real u_p = load_field_safe(gd.baryon_slab, gd.baryon_stride, u_f, cell);
-          const Real dx2i_p = kHalf / (is_unif ? dx_s[0] : dx_s[i_s]);
-          right_pos = (u_p >= Real(0.0));
-          if (right_pos) {
-            Real cs_p;
-            if (bsp.pressure_free == 1) {
-              cs_p = bsp.tiny_val;
-            } else {
-              const Real d_p =
-                  load_field_safe(gd.baryon_slab, gd.baryon_stride, gd.fb.dens, cell);
-              cs_p = enzo::sqrt(bsp.gamma * pres_g[cell] / d_p);
+            if (need_r) {
+              const Real c_p2 = c_arr[cp2];
+              const PpmParabolaLR cp_p =
+                  is_unif
+                      ? ppm_reconstruct_scalar_cell(c_m2, c_m1, c_0, c_p1, c_p2, kHalf, kHalf,
+                                                    kHalf, kHalf, kHalf, kHalf, kHalf, kHalf,
+                                                    kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth,
+                                                    0, Real(0.0), bsp.ppm_flattening, fv_p)
+                      : ppm_reconstruct_scalar_cell(
+                            c_m2, c_m1, c_0, c_p1, c_p2, icm_r.c1, icm_r.c2, ic0_r.c1, ic0_r.c2,
+                            icp_r.c1, icp_r.c2, ic0_r.c3, ic0_r.c4, ic0_r.c5, ic0_r.c6, icp_r.c3,
+                            icp_r.c4, icp_r.c5, icp_r.c6, 0, Real(0.0), bsp.ppm_flattening, fv_p);
+              const Real col_r_avg = right_pos
+                                         ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wr_arg)
+                                         : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wr_arg);
+              const Real colrs_v = enzo::max(col_r_avg * col_sr, bsp.color_floor_val);
+              flux_v += col_wr * colrs_v;
             }
-            wr_arg = enzo::max(Real(0.0), -gd.dt * (u_p - cs_p)) * dx2i_p;
-          } else {
-            wr_arg = gd.dt * u_p * dx2i_p;
-          }
-          col_sr = d_ws[kWsColSr * total_cells + idx];
-          fv_p = (bsp.ppm_flattening != 0) ? d_ws[kWsFlat * total_cells + idx] : Real(0.0);
-          if (!is_unif) {
-            const int dx_m3_i = (i_s >= 3) ? (i_s - 3) : 0;
-            icm_r = ppm_compute_interp_coeff(dx_s[dx_m3_i], dx_s[i_s - 2], dx_s[i_s - 1],
-                                             dx_s[i_s], gd.dt);
-            ic0_r = ppm_compute_interp_coeff(dx_s[i_s - 2], dx_s[i_s - 1], dx_s[i_s],
-                                             dx_s[i_s + 1], gd.dt);
-            icp_r = ppm_compute_interp_coeff(dx_s[i_s - 1], dx_s[i_s], dx_s[i_s + 1],
-                                             dx_s[i_s + 2], gd.dt);
+            d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = flux_v;
           }
         }
-
-        const std::size_t cm3 = cell - 3 * s_dir;
-        const std::size_t cm2 = cell - 2 * s_dir;
-        const std::size_t cp1 = cell + s_dir;
-        const std::size_t cp2 = cell + 2 * s_dir;
-
-        for (int lc = 0; lc < lc_end; ++lc) {
-          const int cf = d_colnum[gd.color_offset + c0 + lc];
-          const Real *c_arr = gd.baryon_slab + static_cast<std::size_t>(cf) * gd.baryon_stride;
-          const Real c_m2 = c_arr[cm2];
-          const Real c_m1 = c_arr[cm1];
-          const Real c_0 = c_arr[cell];
-          const Real c_p1 = c_arr[cp1];
-
-          Real flux_v = Real(0.0);
-          if (need_l) {
-            const Real c_m3 = c_arr[cm3];
-            const PpmParabolaLR cp_m =
-                is_unif ? ppm_reconstruct_scalar_cell(
-                              c_m3, c_m2, c_m1, c_0, c_p1, kHalf, kHalf, kHalf, kHalf, kHalf,
-                              kHalf, kHalf, kHalf, kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth,
-                              0, Real(0.0), bsp.ppm_flattening, fv_m)
-                        : ppm_reconstruct_scalar_cell(
-                              c_m3, c_m2, c_m1, c_0, c_p1, icm_l.c1, icm_l.c2, ic0_l.c1, ic0_l.c2,
-                              icp_l.c1, icp_l.c2, ic0_l.c3, ic0_l.c4, ic0_l.c5, ic0_l.c6, icp_l.c3,
-                              icp_l.c4, icp_l.c5, icp_l.c6, 0, Real(0.0), bsp.ppm_flattening, fv_m);
-            const Real col_l_avg = ppm_char_avg_left(c_m1, cp_m.ql, cp_m.qr, wl_arg);
-            const Real colls_v = enzo::max(col_l_avg * col_sl, bsp.color_floor_val);
-            flux_v += col_wl * colls_v;
-          }
-          if (need_r) {
-            const Real c_p2 = c_arr[cp2];
-            const PpmParabolaLR cp_p =
-                is_unif ? ppm_reconstruct_scalar_cell(
-                              c_m2, c_m1, c_0, c_p1, c_p2, kHalf, kHalf, kHalf, kHalf, kHalf,
-                              kHalf, kHalf, kHalf, kSixth, -kSixth, kHalf, kHalf, kSixth, -kSixth,
-                              0, Real(0.0), bsp.ppm_flattening, fv_p)
-                        : ppm_reconstruct_scalar_cell(
-                              c_m2, c_m1, c_0, c_p1, c_p2, icm_r.c1, icm_r.c2, ic0_r.c1, ic0_r.c2,
-                              icp_r.c1, icp_r.c2, ic0_r.c3, ic0_r.c4, ic0_r.c5, ic0_r.c6, icp_r.c3,
-                              icp_r.c4, icp_r.c5, icp_r.c6, 0, Real(0.0), bsp.ppm_flattening, fv_p);
-            const Real col_r_avg = right_pos
-                                       ? ppm_char_avg_right_pos(c_0, cp_p.ql, cp_p.qr, wr_arg)
-                                       : ppm_char_avg_right(c_0, cp_p.ql, cp_p.qr, wr_arg);
-            const Real colrs_v = enzo::max(col_r_avg * col_sr, bsp.color_floor_val);
-            flux_v += col_wr * colrs_v;
-          }
-          d_col_f[static_cast<std::size_t>(lc) * total_cells + idx] = flux_v;
-        }
-      }
       }
 
       /* Multi-chunk fallback only when color_chunk < max_ncolors */
       if (!fuse_col_post) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_offs, d_colnum, d_col_f, d_base_sp) \
-    firstprivate(prune0, prune1)
+    is_device_ptr(d_descs, d_offs, d_colnum, d_col_f, d_base_sp) firstprivate(prune0, prune1)
 #endif
         for (std::size_t idx = 0; idx < total_cells; ++idx) {
           const int g = find_grid_index(d_offs, ng, idx);
@@ -3639,6 +3656,20 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
               bslab[static_cast<std::size_t>(gd.fb.ge) * fstride + cell] = upd.ge;
             }
 
+            if (gd.mctp_mass_flux[dir] != nullptr) {
+              const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
+              const bool y_ok =
+                  (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
+              const bool z_ok =
+                  (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
+              if (x_ok && y_ok && z_ok) {
+                gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
+                if (i_s == gd_end(gd, dir)) {
+                  gd.mctp_mass_flux[dir][cell + s_dir] = d_ws[kWsDf * total_cells + idx_p1];
+                }
+              }
+            }
+
             if (d_fused_col_f != nullptr) {
               for (int lc = 0; lc < gd.ncolors; ++lc) {
                 const int cf = d_colnum[gd.color_offset + lc];
@@ -3729,9 +3760,8 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
         PpmSubgridFaceDesc *d_sfd = d_subfaces[dir];
         std::size_t *d_sfo = d_subface_offs[dir];
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
-#pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp) \
-    firstprivate(n_sf, n_fe)
+#pragma omp target teams distribute parallel for thread_limit(256) is_device_ptr( \
+        d_descs, d_colnum, d_ws, d_fused_col_f, d_sfd, d_sfo, d_base_sp) firstprivate(n_sf, n_fe)
 #endif
         for (std::size_t eidx = 0; eidx < n_fe; ++eidx) {
           const int s = find_grid_index(d_sfo, n_sf, eidx);
@@ -3743,8 +3773,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
           subface_lr_cells(sf, gd, dir, foff, l_idx, r_idx);
           const std::size_t r_off = static_cast<std::size_t>(sf.nfields) * sf.face_size;
 
-          write_device_subface_flux(sf, foff, r_off, gd.fb.dens,
-                                    d_ws[kWsDf * total_cells + l_idx],
+          write_device_subface_flux(sf, foff, r_off, gd.fb.dens, d_ws[kWsDf * total_cells + l_idx],
                                     d_ws[kWsDf * total_cells + r_idx]);
           write_device_subface_flux(sf, foff, r_off, gd.fb.te, d_ws[kWsEf * total_cells + l_idx],
                                     d_ws[kWsEf * total_cells + r_idx]);
@@ -3760,8 +3789,7 @@ int grid::SolvePPM_DE_Batch(grid *const *Grids, int NumberOfGrids, int CycleNumb
           }
 
           if (bsp.dual_energy == 1 && gd.fb.ge >= 0) {
-            write_device_subface_flux(sf, foff, r_off, gd.fb.ge,
-                                      d_ws[kWsGef * total_cells + l_idx],
+            write_device_subface_flux(sf, foff, r_off, gd.fb.ge, d_ws[kWsGef * total_cells + l_idx],
                                       d_ws[kWsGef * total_cells + r_idx]);
           }
 

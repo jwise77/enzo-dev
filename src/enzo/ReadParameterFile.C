@@ -134,6 +134,24 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "TracerParticleOn", TracerParticleOn);
     ret += enzo::read_param(line, "TracerParticleOutputVelocity", TracerParticleOutputVelocity);
+    ret += enzo::read_param(line, "MonteCarloTracerParticlesOn", MCTracerParams.Enabled);
+    ret += enzo::read_param(line, "NumberOfMonteCarloTracerParticlesPerCell",
+                            MCTracerParams.ParticlesPerCell);
+    ret += enzo::read_param(line, "MonteCarloTracerTargetMass", MCTracerParams.TargetPacketMass);
+    ret += enzo::read_param(line, "MonteCarloTracerTargetCount", MCTracerParams.TargetTotalCount);
+    ret += enzo::read_param_array(line, "MonteCarloTracerCreationLeftEdge",
+                                  MCTracerParams.CreationLeftEdge, 3);
+    ret += enzo::read_param_array(line, "MonteCarloTracerCreationRightEdge",
+                                  MCTracerParams.CreationRightEdge, 3);
+    ret += enzo::read_param(line, "MonteCarloTracerRecordHistory", MCTracerParams.RecordHistory);
+    ret += enzo::read_param(line, "NumberOfMonteCarloTracerParticleAttributes",
+                            MCTracerParams.NumAttributes);
+    ret += enzo::read_param(line, "MonteCarloTracerParticlesAddToRestart",
+                            MCTracerParams.AddToRestart);
+    ret += enzo::read_param(line, "MonteCarloTracerIOFormat", MCTracerParams.IOFormat);
+    ret += enzo::read_param(line, "NumberOfMonteCarloTracerParticlesPerSupernova",
+                            MCTracerParams.TracersPerSupernova);
+    ret += enzo::read_param(line, "MonteCarloTracerRandomSeed", MCTracerParams.RandomSeed);
     ret += enzo::read_param(line, "WriteGhostZones", WriteGhostZones);
     ret += enzo::read_param(line, "ReadGhostZones", ReadGhostZones);
     ret += enzo::read_param(line, "OutputParticleTypeGrouping", OutputParticleTypeGrouping);
@@ -2045,6 +2063,50 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
   if (TracerParticleOn) {
     ParticleTypeInFile = TRUE;
+  }
+
+  if (MCTracerParams.Enabled) {
+    if (HydroMethod != PPM_DirectEuler && HydroMethod != HD_RK && HydroMethod != MHD_RK) {
+      ENZO_VFAIL(
+          "MonteCarloTracerParticlesOn requires HydroMethod = 0 (PPM_DirectEuler), "
+          "3 (HD_RK), or 4 (MHD_RK); got HydroMethod = {}.\n",
+          static_cast<int>(HydroMethod));
+    }
+    if (MCTracerParams.ParticlesPerCell < 0) {
+      ENZO_VFAIL("NumberOfMonteCarloTracerParticlesPerCell ({}) must be >= 0.\n",
+                 MCTracerParams.ParticlesPerCell);
+    }
+    if (MCTracerParams.TargetPacketMass < static_cast<Real>(0)) {
+      ENZO_VFAIL("MonteCarloTracerTargetMass ({:g}) must be >= 0.\n",
+                 MCTracerParams.TargetPacketMass);
+    }
+    if (MCTracerParams.TargetTotalCount < 0) {
+      ENZO_VFAIL("MonteCarloTracerTargetCount ({}) must be >= 0.\n",
+                 MCTracerParams.TargetTotalCount);
+    }
+    if (MCTracerParams.IOFormat != 0 && MCTracerParams.IOFormat != 1) {
+      ENZO_VFAIL("MonteCarloTracerIOFormat ({}) must be 0 (/Grid) or 1 (/RankMCTracers).\n",
+                 MCTracerParams.IOFormat);
+    }
+    if (MCTracerParams.NumAttributes > enzo::mctp::kMaxMCTracerAttrs) {
+      ENZO_VFAIL("NumberOfMonteCarloTracerParticleAttributes ({}) exceeds maximum ({}).\n",
+                 MCTracerParams.NumAttributes, enzo::mctp::kMaxMCTracerAttrs);
+    }
+    for (int dim = 0; dim < MetaData.TopGridRank; ++dim) {
+      if (MCTracerParams.CreationLeftEdge[dim] == FLOAT_UNDEFINED) {
+        MCTracerParams.CreationLeftEdge[dim] = DomainLeftEdge[dim];
+      }
+      if (MCTracerParams.CreationRightEdge[dim] == FLOAT_UNDEFINED) {
+        MCTracerParams.CreationRightEdge[dim] = DomainRightEdge[dim];
+      }
+      if (MCTracerParams.CreationRightEdge[dim] < MCTracerParams.CreationLeftEdge[dim]) {
+        ENZO_VFAIL(
+            "MonteCarloTracerCreationRightEdge[{}] ({}) < MonteCarloTracerCreationLeftEdge[{}] "
+            "({}).\n",
+            dim, enzo::full_prec(MCTracerParams.CreationRightEdge[dim]), dim,
+            enzo::full_prec(MCTracerParams.CreationLeftEdge[dim]));
+      }
+    }
   }
 
   if (OutputParticleTypeGrouping && (!ParticleTypeInFile)) {

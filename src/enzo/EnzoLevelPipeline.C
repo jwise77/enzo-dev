@@ -32,6 +32,7 @@
 #include "GridList.h"
 #include "ExternalBoundary.h"
 #include "Grid.h"
+#include "mctp/RankMCTracerStore.h"
 #include "ppm/PpmTypes.h"
 #include "rk/RkTypes.h"
 #include "FastSiblingLocator.h"
@@ -431,6 +432,14 @@ bool LevelPipeline::AdvanceLevelFlatPPM(HierarchyEntry *Grids[],
     auto prep_host_ppm_grid = [&](FlatPPMGrid &fg) -> bool {
       fg.g->RequireOnHost(enzo::target::kBaryons | enzo::target::kOldBaryons | enzo::target::kAccel,
                           enzo::target::AccessMode::kReadWrite);
+      if (MCTracerParams.Enabled) {
+        for (int d = 0; d < fg.g->GetGridRank(); ++d) {
+          if (fg.g->GetGridEndIndex(d) > fg.g->GetGridStartIndex(d)) {
+            enzo::mctp::RankMCTracerStore::instance().prepare_grid_mass_flux_host(
+                fg.g, d, /*zero_init=*/false);
+          }
+        }
+      }
       fg.g->CopyBaryonFieldToOldBaryonField(level < MaximumRefinementLevel);
       if (fg.g->PreparePPM_DE_Context(NumberOfSubgrids[fg.g1], SubgridFluxesEstimate[fg.g1], level,
                                       fg.GridGlobalStart, fg.CellWidthTemp, fg.GravityOn,

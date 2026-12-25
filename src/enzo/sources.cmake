@@ -1004,6 +1004,9 @@ set(ENZO_CORE_SOURCES
     particles/RankStarTable.C
     particles/RankActiveParticleTable.C
     particles/DistributedSphereEngine.C
+    mctp/RankMCTracerStore.C
+    mctp/MCTracerAdvect.C
+    mctp/MCTracerIO.C
     ModifiedBesselFunctions.C
     AGNDiskInitialize.C
     Collapse1DInitialize.C
@@ -1184,6 +1187,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     particles/RankParticleRebin.C
     particles/RankParticleKernels.C
     particles/DistributedSphereEngine.C
+    mctp/MCTracerAdvect.C
 )
 
 if (ENZO_TRANSFER)

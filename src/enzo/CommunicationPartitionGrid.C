@@ -36,6 +36,7 @@
 #include "lb/EnzoLoadBalanceConfig.h"
 #include "lb/EnzoTopology.h"
 #include "mpi/EnzoMpiNeighborhood.h"
+#include "mctp/RankMCTracerStore.h"
 #include "particles/RankActiveParticleTable.h"
 
 // Function prototypes
@@ -584,6 +585,12 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       }
       OldGrid->DeleteActiveParticles();
     }
+    if (MCTracerParams.Enabled && gridcounter > 0) {
+      if (enzo::mctp::RankMCTracerStore::instance().partition_grid_to_subgrids(
+              OldGrid, SubGrids, gridcounter) == FAIL) {
+        ENZO_FAIL("Error in RankMCTracerStore::partition_grid_to_subgrids.\n");
+      }
+    }
     if (MyProcessorNumber == OldGrid->ReturnProcessorNumber() && gridcounter > 0) {
       OldGrid->FreeBaryonFieldSlot(OldGrid->ReturnNumberOfBaryonFields());
     }
@@ -672,6 +679,12 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
         ENZO_FAIL("Error in RankActiveParticleTable::migrate_standalone_grids.\n");
       }
     }
+    if (MCTracerParams.Enabled && NumberOfProcessors > 1) {
+      if (enzo::mctp::RankMCTracerStore::instance().migrate_standalone_grids(
+              SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
+        ENZO_FAIL("Error in RankMCTracerStore::migrate_standalone_grids.\n");
+      }
+    }
 
     for (int m = 0; m < gridcounter; ++m) {
       SubGrids[m]->SetProcessorNumber(TargetProcs[static_cast<std::size_t>(m)]);
@@ -705,6 +718,12 @@ int CommunicationPartitionGrid(HierarchyEntry *Grid, int gridnum) {
       if (enzo::particles::RankActiveParticleTable::instance().migrate_standalone_grids(
               SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
         ENZO_FAIL("Error in RankActiveParticleTable::migrate_standalone_grids.\n");
+      }
+    }
+    if (MCTracerParams.Enabled && NumberOfProcessors > 1) {
+      if (enzo::mctp::RankMCTracerStore::instance().migrate_standalone_grids(
+              SubGrids, TargetProcs.data(), gridcounter) == FAIL) {
+        ENZO_FAIL("Error in RankMCTracerStore::migrate_standalone_grids.\n");
       }
     }
 #endif

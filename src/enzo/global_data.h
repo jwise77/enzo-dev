@@ -784,6 +784,11 @@ EXTERN FLOAT TracerParticleCreationSpacing;
 EXTERN FLOAT TracerParticleCreationLeftEdge[MAX_DIMENSION];
 EXTERN FLOAT TracerParticleCreationRightEdge[MAX_DIMENSION];
 
+/* Parameters governing Monte Carlo tracer particles (arXiv:1305.2195). */
+
+#include "mctp/MonteCarloTracerTypes.h"
+EXTERN enzo::mctp::MonteCarloTracerParameters MCTracerParams;
+
 EXTERN int ParticleTypeInFile;
 EXTERN int OutputParticleTypeGrouping;
 
