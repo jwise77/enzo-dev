@@ -108,21 +108,26 @@ int ValidateLoadBalanceConfig(const LoadBalanceConfig &cfg) {
   return SUCCESS;
 }
 
+void WriteLoadBalanceConfigParams(enzo::ParamSection &sec, const LoadBalanceConfig &cfg) {
+  sec.write("LoadBalancingCostModel", cfg.cost_model);
+  sec.write("LoadBalancingImbalanceTolerance", cfg.imbalance_tolerance);
+  sec.write("LoadBalancingRankMemoryHeadroom", cfg.rank_memory_headroom);
+  sec.write("LoadBalancingNodeMemoryHeadroom", cfg.node_memory_headroom);
+  sec.write("LoadBalancingParticleWeight", cfg.particle_weight);
+  sec.write("LoadBalancingActiveParticleWeight", cfg.active_particle_weight);
+  sec.write("LoadBalancingPrePlaceRebuild", cfg.pre_place_rebuild);
+  sec.write("LoadBalancingRanksPerNUMA", cfg.ranks_per_numa);
+  sec.write("LoadBalancingNodesPerSwitch", cfg.nodes_per_switch);
+  sec.write("LoadBalancingSwitchesPerGroup", cfg.switches_per_group);
+  sec.write("LoadBalancingVerbosity", cfg.verbosity);
+}
+
 void WriteLoadBalanceConfigParams(FILE *fptr, const LoadBalanceConfig &cfg) {
   if (fptr == nullptr) {
     return;
   }
-  enzo::write_param(fptr, "LoadBalancingCostModel", cfg.cost_model);
-  enzo::write_param(fptr, "LoadBalancingImbalanceTolerance", cfg.imbalance_tolerance);
-  enzo::write_param(fptr, "LoadBalancingRankMemoryHeadroom", cfg.rank_memory_headroom);
-  enzo::write_param(fptr, "LoadBalancingNodeMemoryHeadroom", cfg.node_memory_headroom);
-  enzo::write_param(fptr, "LoadBalancingParticleWeight", cfg.particle_weight);
-  enzo::write_param(fptr, "LoadBalancingActiveParticleWeight", cfg.active_particle_weight);
-  enzo::write_param(fptr, "LoadBalancingPrePlaceRebuild", cfg.pre_place_rebuild);
-  enzo::write_param(fptr, "LoadBalancingRanksPerNUMA", cfg.ranks_per_numa);
-  enzo::write_param(fptr, "LoadBalancingNodesPerSwitch", cfg.nodes_per_switch);
-  enzo::write_param(fptr, "LoadBalancingSwitchesPerGroup", cfg.switches_per_group);
-  enzo::write_param(fptr, "LoadBalancingVerbosity", cfg.verbosity);
+  enzo::ParamSection sec(fptr, "Load Balancing");
+  WriteLoadBalanceConfigParams(sec, cfg);
 }
 
 }  // namespace enzo::lb

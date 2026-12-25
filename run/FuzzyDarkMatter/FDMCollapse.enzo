@@ -31,7 +31,7 @@ DataDumpDir      = DD
 #
 # hydro parameters
 #
-UseHydro                    = 0
+HydroMethod                    = 5  # NoHydro
 
 # FDM parameters
 # flag to use FDM

@@ -82,7 +82,6 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
   int PhotonTestSphereNumShells[MAX_SPHERES];
   FLOAT PhotonTestSpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
-  Real PhotonTestOmegaBaryonNow = 0.05;
   int PhotonTestRefineAtStart = 0;
 
   rewind(fptr);
@@ -194,7 +193,6 @@ int PhotonTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid, Top
 
     ret += enzo::read_param(line, "PhotonTestRefineAtStart", PhotonTestRefineAtStart);
     ret += enzo::read_param(line, "PhotonTimeStep", dtPhoton);
-    ret += enzo::read_param(line, "PhotonTestOmegaBaryonNow", PhotonTestOmegaBaryonNow);
     ret += enzo::read_param(line, "PhotonTestInitialFractionHII", PhotonTestInitialFractionHII);
     ret += enzo::read_param(line, "PhotonTestInitialFractionHeII", PhotonTestInitialFractionHeII);
     ret += enzo::read_param(line, "PhotonTestInitialFractionHeIII", PhotonTestInitialFractionHeIII);

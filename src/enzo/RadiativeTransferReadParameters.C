@@ -49,7 +49,6 @@ int RadiativeTransferReadParameters(FILE *fptr) {
 
   RadiativeTransferSourceRadius = 0;
   RadiativeTransferPropagationSpeedFraction = 1.0;
-  RadiativeTransferPropagationDistance = 0.1;
   RadiativeTransferCoupledRateSolver = TRUE;
   RadiativeTransferOpticallyThinH2 = TRUE;
   RadiativeTransferOpticallyThinH2CharLength = 0.25;
@@ -101,8 +100,10 @@ int RadiativeTransferReadParameters(FILE *fptr) {
     ret += enzo::read_param(line, "RadiativeTransferSourceRadius", RadiativeTransferSourceRadius);
     ret += enzo::read_param(line, "RadiativeTransferPropagationSpeedFraction",
                             RadiativeTransferPropagationSpeedFraction);
-    ret += enzo::read_param(line, "RadiativeTransferPropagationDistance",
-                            RadiativeTransferPropagationDistance);
+    {
+      FLOAT legacy_prop_dist = FLOAT(0.0);
+      ret += enzo::read_param(line, "RadiativeTransferPropagationDistance", legacy_prop_dist);
+    }
     ret += enzo::read_param(line, "RadiativeTransferCoupledRateSolver",
                             RadiativeTransferCoupledRateSolver);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2",

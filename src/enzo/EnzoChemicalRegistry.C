@@ -642,34 +642,38 @@ void FinalizeChemicalRegistryConfig(int &multi_metals_flag, ChemicalRegistryConf
 }
 
 void WriteChemicalRegistryParams(std::FILE *fptr, const ChemicalRegistryConfig &cfg) {
+  if (fptr == nullptr) {
+    return;
+  }
+  enzo::ParamSection sec(fptr, "Chemical Element Registry & Stellar Yields");
   if (!cfg.atomic_numbers.empty()) {
-    enzo::write_param_array(fptr, "StellarYieldsAtomicNumbers", cfg.atomic_numbers.data(),
-                            static_cast<int>(cfg.atomic_numbers.size()));
+    sec.write_array("StellarYieldsAtomicNumbers", cfg.atomic_numbers.data(),
+                    cfg.atomic_numbers.size());
     std::string elem_syms;
-    for (int z : cfg.atomic_numbers) {
-      elem_syms += ' ';
-      elem_syms += GetElementDescriptor(z).symbol;
+    for (std::size_t i = 0; i < cfg.atomic_numbers.size(); ++i) {
+      if (i > 0) {
+        elem_syms += ' ';
+      }
+      elem_syms += GetElementDescriptor(cfg.atomic_numbers[i]).symbol;
     }
-    enzo::print(fptr, "StellarYieldsElements ={}\n", elem_syms.c_str());
-    enzo::write_param(fptr, "StellarYieldsNumberOfSpecies",
-                      static_cast<int>(cfg.atomic_numbers.size()));
+    sec.write_raw("StellarYieldsElements", elem_syms);
+    sec.write("StellarYieldsNumberOfSpecies", static_cast<int>(cfg.atomic_numbers.size()));
   }
   if (!cfg.reset_atomic_numbers.empty()) {
-    enzo::write_param_array(fptr, "StellarYieldsResetAtomicNumbers",
-                            cfg.reset_atomic_numbers.data(),
-                            static_cast<int>(cfg.reset_atomic_numbers.size()));
+    sec.write_array("StellarYieldsResetAtomicNumbers", cfg.reset_atomic_numbers.data(),
+                    cfg.reset_atomic_numbers.size());
   }
-  enzo::write_param(fptr, "ResetStellarAbundances", cfg.reset_abundances);
-  enzo::write_param(fptr, "StellarYieldsSolarAbundanceTable", cfg.solar_table);
-  enzo::write_param(fptr, "StellarYieldsScaledSolarInitialAbundances", cfg.scaled_solar_init);
-  enzo::write_param(fptr, "IndividualStarFollowStellarYields", cfg.follow_stellar_yields);
-  enzo::write_param(fptr, "IndividualStarPopIIISeparateYields", cfg.pop3_separate_yields);
-  enzo::write_param(fptr, "IndividualStarTrackAGBMetalDensity", cfg.track_agb_metal_density);
-  enzo::write_param(fptr, "IndividualStarPopIIIFormation", cfg.pop3_formation);
-  enzo::write_param(fptr, "IndividualStarTrackWindDensity", cfg.track_wind_density);
-  enzo::write_param(fptr, "IndividualStarTrackSNMetalDensity", cfg.track_sn_metal_density);
-  enzo::write_param(fptr, "IndividualStarSNIaModel", cfg.snia_model);
-  enzo::write_param(fptr, "IndividualStarRProcessModel", cfg.rprocess_model);
+  sec.write("ResetStellarAbundances", cfg.reset_abundances);
+  sec.write("StellarYieldsSolarAbundanceTable", cfg.solar_table);
+  sec.write("StellarYieldsScaledSolarInitialAbundances", cfg.scaled_solar_init);
+  sec.write("IndividualStarFollowStellarYields", cfg.follow_stellar_yields);
+  sec.write("IndividualStarPopIIISeparateYields", cfg.pop3_separate_yields);
+  sec.write("IndividualStarTrackAGBMetalDensity", cfg.track_agb_metal_density);
+  sec.write("IndividualStarPopIIIFormation", cfg.pop3_formation);
+  sec.write("IndividualStarTrackWindDensity", cfg.track_wind_density);
+  sec.write("IndividualStarTrackSNMetalDensity", cfg.track_sn_metal_density);
+  sec.write("IndividualStarSNIaModel", cfg.snia_model);
+  sec.write("IndividualStarRProcessModel", cfg.rprocess_model);
 }
 
 void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_metals_flag,

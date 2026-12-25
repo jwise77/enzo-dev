@@ -41,8 +41,7 @@ DataDumpName              = DD
 #
 #  set hydro parameters
 #
-HydroMethod               = -1
-UseHydro                  = 0    // no hydro
+HydroMethod               = 5
 DualEnergyFormalism       = 1
 SelfGravity = 0
 FluxCorrection = 0

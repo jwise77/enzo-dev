@@ -91,7 +91,6 @@ struct IndividualStarParams {
   int limongi_abundances = 0;
   int extrapolate_yields = 1;  // Default 1: smoothly bridges [6, 13] Msun FRUITY-LC18 mass gap
   int output_chemical_tags = 1;
-  int save_table_positions = 1;
   Real rprocess_min_mass = static_cast<Real>(24.37);  // [Msun]
   Real rprocess_max_mass = static_cast<Real>(25.00);  // [Msun]
   Real rprocess_mass = static_cast<Real>(1.0);  // [Msun] tracer yield injected per r-process SN

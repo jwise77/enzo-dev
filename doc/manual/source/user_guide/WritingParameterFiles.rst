@@ -150,17 +150,13 @@ The parameter list sections on gravity particle positions are here
 and here, respectively. The significant gravity-related parameters
 are ``SelfGravity``, which turns gravity on (1) or off (0) and
 ``GravitationalConstant``, which must be 1 in cosmological
-simulations. ``BaryonSelfGravityApproximation`` controls whether
-gravity for baryons is determined by a quick and reasonable
-approximation. It should be left on (1) in most cases. For a
-cosmological simulation with self gravity, we would put the
-following parameters into the startup file:
+simulations. For a cosmological simulation with self gravity, we
+would put the following parameters into the startup file:
 
 ::
 
     SelfGravity = 1
     GravitationalConstant = 1
-    BaryonSelfGravityApproximation = 1
 
 We discuss some AMR and parallelization-related particle parameters
 in later sections.

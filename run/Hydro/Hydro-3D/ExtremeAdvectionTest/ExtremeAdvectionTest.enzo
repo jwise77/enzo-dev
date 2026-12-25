@@ -14,7 +14,6 @@ PointSourceGravity         = 0
 PointSourceGravityPosition = 0.5 0.5 0.5
 PointSourceGravityConstant = 0.02
 ZEUSQuadraticArtificialViscosity = 4.0
-BaryonSelfGravityApproximation = 0
 #
 # problem parameters
 #
@@ -80,4 +79,3 @@ MinimumEnergyRatioForRefinement = 0.4 // min Egas/Etot for shock refinement
 #
 #  set some global parameters
 #
-GreensFunctionMaxNumber   = 10   // # of greens function at any one time

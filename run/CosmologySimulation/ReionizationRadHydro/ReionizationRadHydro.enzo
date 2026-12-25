@@ -45,8 +45,6 @@ GravitationalConstant      = 1       // this must be true for cosmology
 # I/O and stop/start parameters
 #
 DataDumpName     = DD
-DataDirName      = DD
-RedshiftDirName  = RD
 RedshiftDumpName = RD
 dtDataDump 	 = 5.0 
 StopCycle        = 100000
@@ -127,6 +125,5 @@ StarMetalYield                = 0.025
 #
 # some global parameters
 #
-GreensFunctionMaxNumber = 30
 ParallelRootGridIO      = 1
 ParallelParticleIO      = 1

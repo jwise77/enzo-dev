@@ -737,19 +737,6 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
       fclose(evlog);
     }
 
-#ifdef MEM_TRACE
-    std::int64_t MemInUse;
-    if (MetaData.WroteData) {
-      MemInUse = mused();
-      MemInUse = CommunicationMaxValue(MemInUse);
-      if (MemInUse > MemoryLimit) {
-        if (MyProcessorNumber == ROOT_PROCESSOR)
-          enzo::print("Stopping due to memory limit.\n");
-        Stop = TRUE;
-      }
-    }
-#endif
-
     TIMER_STOP("Total");
     if ((MetaData.CycleNumber - 1) % TimingCycleSkip == 0)
       TIMER_WRITE(MetaData.CycleNumber);

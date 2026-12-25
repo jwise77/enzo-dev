@@ -45,7 +45,6 @@ dtDataDump             = 300
 #
 InterpolationMethod    = 1
 ConservativeInterpolation = 1
-UseHydro               = 1
 
 #HydroMethod            = 0
 HydroMethod            = 6

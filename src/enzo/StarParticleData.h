@@ -113,7 +113,6 @@ SPEXTERN Real StarClusterRegionLeftEdge[3];
 SPEXTERN Real StarClusterRegionRightEdge[3];
 
 SPEXTERN Real MBHMinDynamicalTime;
-SPEXTERN Real MBHMinimumMass;
 SPEXTERN int MBHAccretion;
 SPEXTERN Real MBHAccretionRadius;
 SPEXTERN Real MBHAccretingMassRatio;

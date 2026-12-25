@@ -36,8 +36,8 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "IndividualStarIMFUpperMassCutoff", p.imf_upper_mass_cutoff);
   ret += enzo::read_param(line, "IndividualStarIMFMassFloor", p.imf_mass_floor);
   ret += enzo::read_param(line, "IndividualStarIMFSeed", p.imf_seed);
-  int ignored_imf_calls = 0;
-  ret += enzo::read_param(line, "IndividualStarIMFCalls", ignored_imf_calls);
+  int legacy_imf_calls = 0;
+  ret += enzo::read_param(line, "IndividualStarIMFCalls", legacy_imf_calls);
   ret += enzo::read_param(line, "IndividualStarSalpeterSlope", p.salpeter_slope);
   ret += enzo::read_param(line, "IndividualStarKroupaAlpha1", p.kroupa_alpha1);
   ret += enzo::read_param(line, "IndividualStarKroupaAlpha2", p.kroupa_alpha2);
@@ -88,7 +88,8 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "LimongiAbundances", p.limongi_abundances);
   ret += enzo::read_param(line, "IndividualStarExtrapolateYields", p.extrapolate_yields);
   ret += enzo::read_param(line, "IndividualStarOutputChemicalTags", p.output_chemical_tags);
-  ret += enzo::read_param(line, "IndividualStarSaveTablePositions", p.save_table_positions);
+  int legacy_save_table_positions = 0;
+  ret += enzo::read_param(line, "IndividualStarSaveTablePositions", legacy_save_table_positions);
   ret += enzo::read_param(line, "IndividualStarRProcessMinMass", p.rprocess_min_mass);
   ret += enzo::read_param(line, "IndividualStarRProcessMaxMass", p.rprocess_max_mass);
   ret += enzo::read_param(line, "IndividualStarRProcessMass", p.rprocess_mass);
@@ -236,95 +237,91 @@ void WriteIndividualStarParams(std::FILE *fptr, const IndividualStarParams &p) {
   if (fptr == nullptr) {
     return;
   }
-  enzo::write_param(fptr, "IndividualStarIMF", p.imf_type);
-  enzo::write_param(fptr, "IndividualStarIMFLowerMassCutoff", p.imf_lower_mass_cutoff);
-  enzo::write_param(fptr, "IndividualStarIMFUpperMassCutoff", p.imf_upper_mass_cutoff);
-  enzo::write_param(fptr, "IndividualStarIMFMassFloor", p.imf_mass_floor);
-  enzo::write_param(fptr, "IndividualStarIMFSeed", p.imf_seed);
-  enzo::write_param(fptr, "IndividualStarSalpeterSlope", p.salpeter_slope);
-  enzo::write_param(fptr, "IndividualStarKroupaAlpha1", p.kroupa_alpha1);
-  enzo::write_param(fptr, "IndividualStarKroupaAlpha2", p.kroupa_alpha2);
-  enzo::write_param(fptr, "IndividualStarKroupaAlpha3", p.kroupa_alpha3);
-  enzo::write_param(fptr, "IndividualStarMassFraction", p.mass_fraction);
-  enzo::write_param(fptr, "IndividualStarSFGasMassThreshold", p.sf_gas_mass_threshold);
-  enzo::write_param(fptr, "IndividualStarTemperatureThreshold", p.temperature_threshold);
-  enzo::write_param(fptr, "IndividualStarSecondaryOverDensityThreshold",
-                    p.secondary_overdensity_threshold);
-  enzo::write_param(fptr, "IndividualStarCheckVelocityDiv", p.check_velocity_div);
-  enzo::write_param(fptr, "IndividualStarCreationStencilSize", p.creation_stencil_size);
-  enzo::write_param(fptr, "IndividualStarVelocityDispersion", p.velocity_dispersion_kms);
+  enzo::ParamSection sec(fptr, "Individual Stars & Photoelectric Heating");
+  sec.write("IndividualStarIMF", p.imf_type);
+  sec.write("IndividualStarIMFLowerMassCutoff", p.imf_lower_mass_cutoff);
+  sec.write("IndividualStarIMFUpperMassCutoff", p.imf_upper_mass_cutoff);
+  sec.write("IndividualStarIMFMassFloor", p.imf_mass_floor);
+  sec.write("IndividualStarIMFSeed", p.imf_seed);
+  sec.write("IndividualStarSalpeterSlope", p.salpeter_slope);
+  sec.write("IndividualStarKroupaAlpha1", p.kroupa_alpha1);
+  sec.write("IndividualStarKroupaAlpha2", p.kroupa_alpha2);
+  sec.write("IndividualStarKroupaAlpha3", p.kroupa_alpha3);
+  sec.write("IndividualStarMassFraction", p.mass_fraction);
+  sec.write("IndividualStarSFGasMassThreshold", p.sf_gas_mass_threshold);
+  sec.write("IndividualStarTemperatureThreshold", p.temperature_threshold);
+  sec.write("IndividualStarSecondaryOverDensityThreshold", p.secondary_overdensity_threshold);
+  sec.write("IndividualStarCheckVelocityDiv", p.check_velocity_div);
+  sec.write("IndividualStarCreationStencilSize", p.creation_stencil_size);
+  sec.write("IndividualStarVelocityDispersion", p.velocity_dispersion_kms);
 
-  enzo::write_param(fptr, "IndividualStarAGBThreshold", p.agb_threshold);
-  enzo::write_param(fptr, "IndividualStarWDMinimumMass", p.wd_min_mass);
-  enzo::write_param(fptr, "IndividualStarWDMaximumMass", p.wd_max_mass);
-  enzo::write_param(fptr, "IndividualStarSNIaMinimumMass", p.snia_min_mass);
-  enzo::write_param(fptr, "IndividualStarSNIaMaximumMass", p.snia_max_mass);
-  enzo::write_param(fptr, "IndividualStarSNIaFraction", p.snia_fraction);
-  enzo::write_param(fptr, "IndividualStarDTDSlope", p.dtd_slope);
-  enzo::write_param(fptr, "IndividualStarWDFixedLifetime", p.wd_fixed_lifetime_myr);
-  enzo::write_param(fptr, "IndividualStarSNIIMassCutoff", p.snii_mass_cutoff);
-  enzo::write_param(fptr, "IndividualStarDirectCollapseThreshold", p.direct_collapse_threshold);
-  enzo::write_param(fptr, "IndividualStarSupernovaEnergy", p.supernova_energy);
-  enzo::write_param(fptr, "TypeIILowerMass", p.type2_lower_mass);
-  enzo::write_param(fptr, "TypeIIUpperMass", p.type2_upper_mass);
-  enzo::write_param(fptr, "PISNLowerMass", p.pisn_lower_mass);
-  enzo::write_param(fptr, "PISNUpperMass", p.pisn_upper_mass);
-  enzo::write_param(fptr, "PopIIIPISNEnergy", p.pop3_pisn_energy);
+  sec.write("IndividualStarAGBThreshold", p.agb_threshold);
+  sec.write("IndividualStarWDMinimumMass", p.wd_min_mass);
+  sec.write("IndividualStarWDMaximumMass", p.wd_max_mass);
+  sec.write("IndividualStarSNIaMinimumMass", p.snia_min_mass);
+  sec.write("IndividualStarSNIaMaximumMass", p.snia_max_mass);
+  sec.write("IndividualStarSNIaFraction", p.snia_fraction);
+  sec.write("IndividualStarDTDSlope", p.dtd_slope);
+  sec.write("IndividualStarWDFixedLifetime", p.wd_fixed_lifetime_myr);
+  sec.write("IndividualStarSNIIMassCutoff", p.snii_mass_cutoff);
+  sec.write("IndividualStarDirectCollapseThreshold", p.direct_collapse_threshold);
+  sec.write("IndividualStarSupernovaEnergy", p.supernova_energy);
+  sec.write("TypeIILowerMass", p.type2_lower_mass);
+  sec.write("TypeIIUpperMass", p.type2_upper_mass);
+  sec.write("PISNLowerMass", p.pisn_lower_mass);
+  sec.write("PISNUpperMass", p.pisn_upper_mass);
+  sec.write("PopIIIPISNEnergy", p.pop3_pisn_energy);
 
-  enzo::write_param(fptr, "IndividualStarStellarWinds", p.stellar_winds);
-  enzo::write_param(fptr, "IndividualStarStellarWindVelocity", p.stellar_wind_velocity_kms);
-  enzo::write_param(fptr, "IndividualStarMaximumStellarWindVelocity",
-                    p.max_stellar_wind_velocity_kms);
-  enzo::write_param(fptr, "IndividualStarAGBWindVelocity", p.agb_wind_velocity_kms);
-  enzo::write_param(fptr, "IndividualStarFeedbackRadius", p.feedback_radius_pc);
-  enzo::write_param(fptr, "IndividualStarFeedbackStencilSize", p.feedback_stencil_size);
-  enzo::write_param(fptr, "IndividualStarFeedbackOverlapSample", p.feedback_overlap_sample);
-  enzo::write_param(fptr, "IndividualStarFeedbackMode", p.feedback_mode);
-  enzo::write_param(fptr, "IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
-  enzo::write_param(fptr, "IndividualStarPrintSNStats", p.print_sn_stats);
+  sec.write("IndividualStarStellarWinds", p.stellar_winds);
+  sec.write("IndividualStarStellarWindVelocity", p.stellar_wind_velocity_kms);
+  sec.write("IndividualStarMaximumStellarWindVelocity", p.max_stellar_wind_velocity_kms);
+  sec.write("IndividualStarAGBWindVelocity", p.agb_wind_velocity_kms);
+  sec.write("IndividualStarFeedbackRadius", p.feedback_radius_pc);
+  sec.write("IndividualStarFeedbackStencilSize", p.feedback_stencil_size);
+  sec.write("IndividualStarFeedbackOverlapSample", p.feedback_overlap_sample);
+  sec.write("IndividualStarFeedbackMode", p.feedback_mode);
+  sec.write("IndividualStarFeedbackKineticFraction", p.feedback_kinetic_fraction);
+  sec.write("IndividualStarPrintSNStats", p.print_sn_stats);
 
-  enzo::write_param(fptr, "IndividualStarSurfaceAbundances", p.surface_abundances);
-  enzo::write_param(fptr, "LimongiAbundances", p.limongi_abundances);
-  enzo::write_param(fptr, "IndividualStarExtrapolateYields", p.extrapolate_yields);
-  enzo::write_param(fptr, "IndividualStarOutputChemicalTags", p.output_chemical_tags);
-  enzo::write_param(fptr, "IndividualStarSaveTablePositions", p.save_table_positions);
-  enzo::write_param(fptr, "IndividualStarRProcessMinMass", p.rprocess_min_mass);
-  enzo::write_param(fptr, "IndividualStarRProcessMaxMass", p.rprocess_max_mass);
-  enzo::write_param(fptr, "IndividualStarRProcessMass", p.rprocess_mass);
-  enzo::write_param(fptr, "IndividualStarTableDirectory", p.table_directory.c_str());
-  enzo::write_param(fptr, "StellarYieldsFilename", p.stellar_yields_filename.c_str());
+  sec.write("IndividualStarSurfaceAbundances", p.surface_abundances);
+  sec.write("LimongiAbundances", p.limongi_abundances);
+  sec.write("IndividualStarExtrapolateYields", p.extrapolate_yields);
+  sec.write("IndividualStarOutputChemicalTags", p.output_chemical_tags);
+  sec.write("IndividualStarRProcessMinMass", p.rprocess_min_mass);
+  sec.write("IndividualStarRProcessMaxMass", p.rprocess_max_mass);
+  sec.write("IndividualStarRProcessMass", p.rprocess_mass);
+  sec.write("IndividualStarTableDirectory", p.table_directory.c_str());
+  sec.write("StellarYieldsFilename", p.stellar_yields_filename.c_str());
 
-  enzo::write_param(fptr, "IndividualStarRadiationMinimumMass", p.radiation_min_mass);
-  enzo::write_param(fptr, "IndividualStarOTRadiationMass", p.ot_radiation_mass);
-  enzo::write_param(fptr, "IndividualStarIonizingRadiationMinimumMass",
-                    p.ionizing_radiation_min_mass);
-  enzo::write_param(fptr, "IndividualStarBlackBodyOnly", p.blackbody_only);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyq0Factors", p.bb_q0_factors, 2);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyq1Factors", p.bb_q1_factors, 2);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyq2Factors", p.bb_q2_factors, 2);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyIRFactors", p.bb_ir_factors, 2);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyFUVFactors", p.bb_fuv_factors, 2);
-  enzo::write_param_array(fptr, "IndividualStarBlackBodyLWFactors", p.bb_lw_factors, 2);
-  enzo::write_param(fptr, "IndividualStarLWRadiation", p.lw_radiation);
-  enzo::write_param(fptr, "IndividualStarFUVHeating", p.fuv_heating);
-  enzo::write_param(fptr, "IndividualStarIRRadiation", p.ir_radiation);
-  enzo::write_param(fptr, "IndividualStarFUVTemperatureCutoff", p.fuv_temperature_cutoff);
-  enzo::write_param(fptr, "PopIIIRadiationModel", p.pop3_radiation_model);
-  enzo::write_param(fptr, "UseFUVBackground", p.use_fuv_background);
-  enzo::write_param(fptr, "PhotoelectricHeatingDustModel", p.pe_dust_model);
-  enzo::write_param(fptr, "PhotoelectricHeatingDustModelEfficiency", p.pe_dust_efficiency);
+  sec.write("IndividualStarRadiationMinimumMass", p.radiation_min_mass);
+  sec.write("IndividualStarOTRadiationMass", p.ot_radiation_mass);
+  sec.write("IndividualStarIonizingRadiationMinimumMass", p.ionizing_radiation_min_mass);
+  sec.write("IndividualStarBlackBodyOnly", p.blackbody_only);
+  sec.write_array("IndividualStarBlackBodyq0Factors", p.bb_q0_factors, 2);
+  sec.write_array("IndividualStarBlackBodyq1Factors", p.bb_q1_factors, 2);
+  sec.write_array("IndividualStarBlackBodyq2Factors", p.bb_q2_factors, 2);
+  sec.write_array("IndividualStarBlackBodyIRFactors", p.bb_ir_factors, 2);
+  sec.write_array("IndividualStarBlackBodyFUVFactors", p.bb_fuv_factors, 2);
+  sec.write_array("IndividualStarBlackBodyLWFactors", p.bb_lw_factors, 2);
+  sec.write("IndividualStarLWRadiation", p.lw_radiation);
+  sec.write("IndividualStarFUVHeating", p.fuv_heating);
+  sec.write("IndividualStarIRRadiation", p.ir_radiation);
+  sec.write("IndividualStarFUVTemperatureCutoff", p.fuv_temperature_cutoff);
+  sec.write("PopIIIRadiationModel", p.pop3_radiation_model);
+  sec.write("UseFUVBackground", p.use_fuv_background);
+  sec.write("PhotoelectricHeatingDustModel", p.pe_dust_model);
+  sec.write("PhotoelectricHeatingDustModelEfficiency", p.pe_dust_efficiency);
 #ifndef TRANSFER
-  enzo::write_param(fptr, "RadiativeTransferOpticallyThinFUV", p.rt_optically_thin_fuv);
-  enzo::write_param(fptr, "RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
+  sec.write("RadiativeTransferOpticallyThinFUV", p.rt_optically_thin_fuv);
+  sec.write("RadiativeTransferOpticallyThinIR", p.rt_optically_thin_ir);
 #endif
 
-  enzo::write_param(fptr, "IndividualStarRefineToLevel", p.refine_to_level);
-  enzo::write_param(fptr, "IndividualStarRefineBufferSize", p.refine_buffer_size);
-  enzo::write_param(fptr, "IndividualStarRefineToPhysicalRadius", p.refine_to_physical_radius_pc);
-  enzo::write_param(fptr, "IndividualStarRefineTime", p.refine_time_myr);
-  enzo::write_param(fptr, "IndividualStarRefineForRadiation", p.refine_for_radiation);
-  enzo::write_param(fptr, "MaximumRefinementLevelPhysicalScale",
-                    p.max_refinement_physical_scale_pc);
+  sec.write("IndividualStarRefineToLevel", p.refine_to_level);
+  sec.write("IndividualStarRefineBufferSize", p.refine_buffer_size);
+  sec.write("IndividualStarRefineToPhysicalRadius", p.refine_to_physical_radius_pc);
+  sec.write("IndividualStarRefineTime", p.refine_time_myr);
+  sec.write("IndividualStarRefineForRadiation", p.refine_for_radiation);
+  sec.write("MaximumRefinementLevelPhysicalScale", p.max_refinement_physical_scale_pc);
 }
 
 void EnsureParticleAttributeCountForStarMethods(bool set_default_when_unset,

@@ -181,12 +181,12 @@ struct SphereSourceProxyPOD {
   double ejecta_metal_density;  // kIndividualStarFeedback: total metal mass [code mass]
   double
       ejecta_thermal_energy;  // kIndividualStarFeedback: thermal share (1-f_kin)*E_fb [code energy]
-  double mass_volume_scale;    // <= 0 => auto-calibrated V0 / V_leaf across [min_level, max_level]
+  double mass_volume_scale;   // <= 0 => auto-calibrated V0 / V_leaf across [min_level, max_level]
   double energy_volume_scale;  // <= 0 => auto-calibrated V0 / V_ramp across [min_level, max_level]
   double formation_colour_dens[kNumColourChannels];
-  double ejecta_h_mass;       // kIndividualStarFeedback: H ejecta mass [code mass]
-  double ejecta_he_mass;      // kIndividualStarFeedback: He ejecta mass [code mass]
-  double ejecta_vrad;         // kIndividualStarFeedback: radial ejecta speed [code vel]
+  double ejecta_h_mass;         // kIndividualStarFeedback: H ejecta mass [code mass]
+  double ejecta_he_mass;        // kIndividualStarFeedback: He ejecta mass [code mass]
+  double ejecta_vrad;           // kIndividualStarFeedback: radial ejecta speed [code vel]
   double inv_effective_volume;  // kIndividualStarFeedback: 1 / sum_{leaf} V_c f_ov(c) [code len^-3]
   double mean_u[3];             // zero-net-momentum unit-vector shift across leaf stencil
   double inv_rms_u;             // 1 / sqrt(mean |u - mean_u|^2) across leaf stencil

@@ -67,7 +67,6 @@ struct MonteCarloTracerParameters {
   int NumAttributes = -1;
   int AddToRestart = FALSE;
   int IOFormat = 0;
-  int TracersPerSupernova = 0;
   std::int64_t RandomSeed = 13052195LL;
 
   constexpr int history_num_attributes() const noexcept {

@@ -3461,10 +3461,8 @@ void launch_ppm_gpu_stage5_conservative_update(const PpmBatchHostPlan &plan,
 
           if (gd.mctp_mass_flux[dir] != nullptr) {
             const bool x_ok = (dir == 0) || (ix >= gd.start[0] && ix <= gd.end[0]);
-            const bool y_ok =
-                (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
-            const bool z_ok =
-                (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
+            const bool y_ok = (dir == 1) || (gd.rank < 2) || (iy >= gd.start[1] && iy <= gd.end[1]);
+            const bool z_ok = (dir == 2) || (gd.rank < 3) || (iz >= gd.start[2] && iz <= gd.end[2]);
             if (x_ok && y_ok && z_ok) {
               gd.mctp_mass_flux[dir][cell] = d_ws[kWsDf * total_cells + idx];
               if (i_s == gd_end(gd, dir)) {

@@ -609,13 +609,12 @@ std::vector<field_type> BuildIndividualStarYieldChannels() {
   if (PopIIISupernovaUseColour != 0) {
     channels.push_back(SNColour);
   }
-  enzo::chem::ForEachChemicalTracerField(cfg, MultiMetals, /*for_particles=*/false,
-                                         [&](field_type ft) {
-                                           if (std::find(channels.begin(), channels.end(), ft) ==
-                                               channels.end()) {
-                                             channels.push_back(ft);
-                                           }
-                                         });
+  enzo::chem::ForEachChemicalTracerField(
+      cfg, MultiMetals, /*for_particles=*/false, [&](field_type ft) {
+        if (std::find(channels.begin(), channels.end(), ft) == channels.end()) {
+          channels.push_back(ft);
+        }
+      });
   return channels;
 }
 
@@ -759,7 +758,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     }
     // Always subtract only this component's ejecta mass so a surviving companion or
     // primary BH mass is never wiped when a binary component undergoes PISN!
-    cur_mass = (!star.HasBinaryState() && p3.is_pisn) ? 0.0 : std::max(0.0, cur_mass - p3.m_eject_msun);
+    cur_mass =
+        (!star.HasBinaryState() && p3.is_pisn) ? 0.0 : std::max(0.0, cur_mass - p3.m_eject_msun);
     if (bstage == PopIIIBinaryStage::kBothAlive) {
       star.SetRemnantMass1(static_cast<Real>(p3.m_remnant_msun));
       star.SetPrimaryRemnantKind(static_cast<std::uint8_t>(p3.remnant_kind));
@@ -820,6 +820,12 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   }
   if (out_event.completed_sn) {
     star.SetFeedbackFlag(is_classic_pop3_sn ? DEATH : INDIVIDUAL_STAR_SN_COMPLETE);
+    if (params.print_sn_stats != 0) {
+      enzo::print(
+          "IndividualStar SN: id={}, type={}, M_ej={:.4g} Msun, M_Z={:.4g} Msun, E={:.4g} erg\n",
+          star.GetIDValue(), static_cast<int>(star.GetTypeValue()), out_event.sn_mass_msun,
+          out_event.ejecta_metal_msun, out_event.total_energy_erg);
+    }
   }
 
   CheckIndividualStarMassEjectionValidity(star);

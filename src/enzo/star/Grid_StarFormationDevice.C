@@ -1098,9 +1098,9 @@ std::int32_t ApplyFeedbackSphereDevice(enzo::Real *bslab, std::size_t fstride,
         });
   } else {
     for (std::int32_t idx = 0; idx < size; idx++) {
-      cells_modified += sf_apply_feedback_sphere_cell(
-          bslab, fs, prm, prm.legacy_colour_fields, prm.color_fields, prm.formation_colour_dens,
-          idx, dim01, outer_r2, metal_r2, stroem_coef);
+      cells_modified += sf_apply_feedback_sphere_cell(bslab, fs, prm, prm.legacy_colour_fields,
+                                                      prm.color_fields, prm.formation_colour_dens,
+                                                      idx, dim01, outer_r2, metal_r2, stroem_coef);
     }
   }
 

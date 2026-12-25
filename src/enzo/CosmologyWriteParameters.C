@@ -30,29 +30,28 @@ int CosmologyWriteParameters(FILE *fptr, FLOAT StopTime, FLOAT CurrentTime) {
 
   /* write output to file */
 
+  enzo::ParamSection sec(fptr, "Cosmology");
+
   for (int i = 0; i < MAX_NUMBER_OF_OUTPUT_REDSHIFTS; i++)
     if (CosmologyOutputRedshift[i] != -1) {
-      enzo::write_param_indexed_full(fptr, "CosmologyOutputRedshift", i,
-                                     CosmologyOutputRedshift[i]);
+      sec.write_indexed_full("CosmologyOutputRedshift", i, CosmologyOutputRedshift[i]);
       if (CosmologyOutputRedshiftName[i] != NULL)
-        enzo::write_param_indexed(fptr, "CosmologyOutputRedshiftName", i,
-                                  CosmologyOutputRedshiftName[i]);
+        sec.write_indexed("CosmologyOutputRedshiftName", i, CosmologyOutputRedshiftName[i]);
     }
 
-  enzo::write_param(fptr, "CosmologyHubbleConstantNow", HubbleConstantNow);
-  enzo::write_param(fptr, "CosmologyOmegaMatterNow", OmegaMatterNow);
-  enzo::write_param(fptr, "CosmologyOmegaDarkMatterNow", OmegaDarkMatterNow);
-  enzo::write_param(fptr, "CosmologyOmegaLambdaNow", OmegaLambdaNow);
-  enzo::write_param(fptr, "CosmologyOmegaRadiationNow", OmegaRadiationNow);
-  enzo::write_param(fptr, "CosmologyComovingBoxSize", ComovingBoxSize);
-  enzo::write_param(fptr, "CosmologyMaxExpansionRate", MaxExpansionRate);
-  enzo::write_param_full(fptr, "CosmologyInitialRedshift", InitialRedshift);
-  enzo::write_param_full(fptr, "CosmologyFinalRedshift", FinalRedshift);
-  enzo::write_param(fptr, "CosmologyTableNumberOfBins", CosmologyTableNumberOfBins);
-  enzo::write_param_full(fptr, "CosmologyTableLogaInitial", CosmologyTableLogaInitial);
-  enzo::write_param_full(fptr, "CosmologyTableLogaFinal", CosmologyTableLogaFinal);
-  enzo::write_param_full(fptr, "CosmologyCurrentRedshift", CurrentRedshift);
-  std::fputc('\n', fptr);
+  sec.write("CosmologyHubbleConstantNow", HubbleConstantNow);
+  sec.write("CosmologyOmegaMatterNow", OmegaMatterNow);
+  sec.write("CosmologyOmegaDarkMatterNow", OmegaDarkMatterNow);
+  sec.write("CosmologyOmegaLambdaNow", OmegaLambdaNow);
+  sec.write("CosmologyOmegaRadiationNow", OmegaRadiationNow);
+  sec.write("CosmologyComovingBoxSize", ComovingBoxSize);
+  sec.write("CosmologyMaxExpansionRate", MaxExpansionRate);
+  sec.write_full("CosmologyInitialRedshift", InitialRedshift);
+  sec.write_full("CosmologyFinalRedshift", FinalRedshift);
+  sec.write("CosmologyTableNumberOfBins", CosmologyTableNumberOfBins);
+  sec.write_full("CosmologyTableLogaInitial", CosmologyTableLogaInitial);
+  sec.write_full("CosmologyTableLogaFinal", CosmologyTableLogaFinal);
+  sec.write_full("CosmologyCurrentRedshift", CurrentRedshift);
 
   return SUCCESS;
 }

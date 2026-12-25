@@ -38,16 +38,13 @@ const char *DefaultDimLabel[] = {"x", "y", "z"};
 
 char DefaultRestartName[] = "restart";
 char DefaultDataName[] = "data";
-char DefaultHistoryName[] = "history";
 char DefaultRedshiftName[] = "RedshiftOutput";
 char DefaultNewMovieName[] = "MoviePack";
 char DefaultTracerParticleName[] = "TracerOutput";
 
 char DefaultRestartDir[] = "RS";
 char DefaultDataDir[] = "DD";
-char DefaultHistoryDir[] = "HD";
 char DefaultRedshiftDir[] = "RD";
-char DefaultTracerParticleDir[] = "TD";
 char DefaultExtraName[] = "ExtraDumpXX";
 char DefaultExtraDir[] = "ED00";
 
@@ -68,7 +65,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   MetaData.StopTime = FLOAT_UNDEFINED;    // This must be set be the user
   MetaData.StopCycle = 100000;            // 10000 timesteps
-  MetaData.StopSteps = 10000;             // 10000 timesteps
   MetaData.StopCPUTime = 720.0 * 3600.0;  // 30 days
   MetaData.ResubmitOn = FALSE;
   MetaData.ResubmitCommand = NULL;
@@ -79,8 +75,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.dtRestartDump = FLOAT_UNDEFINED;
   MetaData.TimeLastDataDump = FLOAT_UNDEFINED;
   MetaData.dtDataDump = 0.0;
-  MetaData.TimeLastHistoryDump = FLOAT_UNDEFINED;
-  MetaData.dtHistoryDump = 0.0;
   MetaData.TimeLastTracerParticleDump = FLOAT_UNDEFINED;
   MetaData.dtTracerParticleDump = 0.0;
   MetaData.TimeLastInterpolatedDataDump = FLOAT_UNDEFINED;
@@ -93,8 +87,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.CycleSkipDataDump = 0;
   MetaData.SubcycleLastDataDump = 0;
   MetaData.SubcycleSkipDataDump = 0;
-  MetaData.CycleLastHistoryDump = INT_UNDEFINED;
-  MetaData.CycleSkipHistoryDump = 0;
   MetaData.CycleSkipGlobalDataDump = 0;  //AK
 
   MetaData.OutputFirstTimeAtLevel = 0;  // zero is off
@@ -112,12 +104,8 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MetaData.TimeDumpNumber = 0;
   MetaData.TimeDumpName = NULL;
   MetaData.TimeDumpDir = NULL;
-  MetaData.HistoryDumpNumber = 0;
-  MetaData.HistoryDumpName = DefaultHistoryName;
-  MetaData.HistoryDumpDir = DefaultHistoryDir;
   MetaData.TracerParticleDumpNumber = 0;
   MetaData.TracerParticleDumpName = DefaultTracerParticleName;
-  MetaData.TracerParticleDumpDir = DefaultTracerParticleDir;
   //MetaData.RedshiftDumpNumber  = 0;
   MetaData.RedshiftDumpName = DefaultRedshiftName;
   MetaData.RedshiftDumpDir = DefaultRedshiftDir;
@@ -314,7 +302,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   /* for cooling refinement regions. */
 
   UseCoolingRefineRegion = FALSE;
-  EvolveCoolingRefineRegion = FALSE;
   CoolingRefineRegionFile = NULL;
   CoolingRefineRegionTimeType = -1; /* 0=time bins 1=redshift bins*/
 
@@ -346,8 +333,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
     BoundaryMassFluxContainer[i] = 0.0;
   }
 
-  DatabaseLocation = NULL;
-
   ParallelRootGridIO = FALSE;
   ParallelParticleIO = FALSE;
   Unigrid = FALSE;
@@ -360,7 +345,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
     UserDefinedRootGridLayout[i] = INT_UNDEFINED;
   }
 
-  ExternalBoundaryIO = FALSE;
   ExternalBoundaryTypeIO = FALSE;
   ExternalBoundaryValueIO = FALSE;
   SimpleConstantBoundary = FALSE;
@@ -373,7 +357,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MCTracerParams = enzo::mctp::MonteCarloTracerParameters{};
 
   OutputOnDensity = 0;
-  StartDensityOutputs = 999;
   CurrentDensityOutput = 999;
   IncrementDensityOutput = 999;
   CurrentMaximumDensity = -999;
@@ -384,13 +367,7 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   CubeDumpEnabled = 0;
 
-#ifdef STAGE_INPUT
-  StageInput = 0;
-#endif
-
   First_Pass = 0;
-
-  MemoryLimit = 4000000000L;
 
   ExternalGravity = FALSE;  // off
   ExternalGravityDensity = 0.0;
@@ -658,14 +635,11 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   ClusterSMBHFeedback = FALSE;
   ClusterSMBHJetMdot = 3.0;
-  ClusterSMBHJetVelocity = 10000.0;
   ClusterSMBHJetRadius = 6.0;
   ClusterSMBHJetLaunchOffset = 10.0;
   ClusterSMBHStartTime = 1.0;
   ClusterSMBHTramp = 0.1;
   ClusterSMBHJetOpenAngleRadius = 0.0;
-  ClusterSMBHFastJetRadius = 0.1;
-  ClusterSMBHFastJetVelocity = 10000.0;
   ClusterSMBHJetEdot = 1.0;
   ClusterSMBHKineticFraction = 1.0;
   ClusterSMBHJetAngleTheta = 0.0;
@@ -753,7 +727,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   MBHTurnOffStarFormation = FALSE;     // check Grid_StarParticleHandler.C
   MBHCombineRadius = 50;               // pc
   MBHMinDynamicalTime = 10e6;          // in years
-  MBHMinimumMass = 1e3;                // Msun
 
   MBHFeedback =
       FALSE;  // 1: isotropic thermal, 2: jet along z, 3: jet along L, 4: jet along L with 10deg noise, 5: jet along random direction
@@ -1026,8 +999,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   CorrectParentBoundaryFlux =
       FALSE;  //Corrects (or doesn't) parent flux when subgrid shares an exposed face with parent.
 
-  MoveParticlesBetweenSiblings = TRUE;
-
   /* Particle Splitter */
 
   ParticleSplitterIterations = FALSE;
@@ -1110,8 +1081,6 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
   ActiveParticlesIMFSeed = -1;
 
   //SmartStar Feedback parameters - should be as minimal as possible
-  SmartStarFeedbackEnergyCoupling = 0.016666;
-  SmartStarFeedbackJetsThresholdMass = 1.0;
   SmartStarJetVelocity = 1e-1;  //as a fraction of clight
   SmartStarSuperEddingtonAdjustment = TRUE;
   SmartStarSpin = 0.674351;    // This gives eta_disk = 0.1

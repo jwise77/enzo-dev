@@ -22,10 +22,11 @@
 int WriteUnits(FILE *fptr) {
   /* write output to file */
 
-  enzo::write_param_full(fptr, "MassUnits", GlobalMassUnits);
-  enzo::write_param_full(fptr, "DensityUnits", GlobalDensityUnits);
-  enzo::write_param_full(fptr, "TimeUnits", GlobalTimeUnits);
-  enzo::write_param_full(fptr, "LengthUnits", GlobalLengthUnits);
+  enzo::ParamSection sec(fptr, "Physical Units");
+  sec.write_full("MassUnits", GlobalMassUnits);
+  sec.write_full("DensityUnits", GlobalDensityUnits);
+  sec.write_full("TimeUnits", GlobalTimeUnits);
+  sec.write_full("LengthUnits", GlobalLengthUnits);
 
   return SUCCESS;
 }

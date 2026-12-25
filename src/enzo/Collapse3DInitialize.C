@@ -37,7 +37,6 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
       SphereVelocity[MAX_SPHERES][MAX_DIMENSION], UniformVelocity[MAX_DIMENSION],
       SphereAngVel[MAX_SPHERES], SphereTurbulence[MAX_SPHERES], SphereCutOff[MAX_SPHERES],
       SphereAng1[MAX_SPHERES], SphereAng2[MAX_SPHERES];
-  int SphereNumShells[MAX_SPHERES];
   FLOAT SphereRadius[MAX_SPHERES], SphereCoreRadius[MAX_SPHERES],
       SpherePosition[MAX_SPHERES][MAX_DIMENSION];
 
@@ -52,7 +51,6 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     SphereCutOff[sphere] = 6.5;
     SphereAng1[sphere] = 0;
     SphereAng2[sphere] = 0;
-    SphereNumShells[sphere] = 1;
 
     for (dim = 0; dim < MAX_DIMENSION; dim++) {
       SpherePosition[sphere][dim] = 0.5 * (DomainLeftEdge[dim] + DomainRightEdge[dim]);
@@ -88,7 +86,6 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
     enzo::read_param_indexed(line, "SphereCutOff", SphereCutOff);
     enzo::read_param_indexed(line, "SphereAng1", SphereAng1);
     enzo::read_param_indexed(line, "SphereAng2", SphereAng2);
-    enzo::read_param_indexed(line, "SphereNumShells", SphereNumShells);
     /* if the line is suspicious, issue a warning */
 
   }  // end input from parameter file
@@ -208,7 +205,6 @@ int Collapse3DInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                   enzo::full_prec(SphereCutOff[sphere]));
       enzo::print(Outfptr, "SphereAng1[{}] = {}\n", sphere, enzo::full_prec(SphereAng1[sphere]));
       enzo::print(Outfptr, "SphereAng2[{}] = {}\n", sphere, enzo::full_prec(SphereAng2[sphere]));
-      enzo::print(Outfptr, "SphereNumShells[{}] = {}\n", sphere, SphereNumShells[sphere]);
     }
   }
 

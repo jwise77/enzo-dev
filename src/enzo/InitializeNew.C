@@ -801,8 +801,6 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   if (MetaData.TimeLastDataDump == FLOAT_UNDEFINED)
     MetaData.TimeLastDataDump = MetaData.Time - MetaData.dtDataDump * 1.00001;
-  if (MetaData.TimeLastHistoryDump == FLOAT_UNDEFINED)
-    MetaData.TimeLastHistoryDump = MetaData.Time - MetaData.dtHistoryDump;
 #ifdef USE_LIBYT
   if (TimeLastLibytCall == FLOAT_UNDEFINED) {
     TimeLastLibytCall = MetaData.Time - dtLibytCall * 1.00001;
@@ -814,8 +812,6 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   if (MetaData.CycleLastDataDump == INT_UNDEFINED)
     MetaData.CycleLastDataDump = MetaData.CycleNumber - MetaData.CycleSkipDataDump;
-  if (MetaData.CycleLastHistoryDump == INT_UNDEFINED)
-    MetaData.CycleLastHistoryDump = MetaData.CycleNumber - MetaData.CycleSkipHistoryDump;
 
   // Make changes required for Zeus solver, and turn the TotalEnergy
   // variable (should be renamed just Energy) into GasEnergy

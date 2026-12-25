@@ -13,7 +13,6 @@ Gamma                     =  1.4
 #
 TopGridRank               = 2
 TopGridDimensions         = 400 400
-SedovBlastEnergy          = 1.0
 #
 #  set I/O and stop/start parameters
 #

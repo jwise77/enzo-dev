@@ -80,6 +80,5 @@ MinimumEfficiency                     = 0.35
 #
 # some global parameters
 #
-GreensFunctionMaxNumber = 40
 ParallelRootGridIO      = 1
 ParallelParticleIO      = 1

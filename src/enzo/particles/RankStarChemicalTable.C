@@ -32,6 +32,7 @@
 #include "h5utilities.h"
 #include "mpi/EnzoMpi.h"
 #include "particles/RankParticleStore.h"
+#include "star/IndividualStarParams.h"
 #include "star/PopIIINSMPhysics.h"
 #include "typedefs.h"
 
@@ -40,6 +41,9 @@ namespace enzo::particles {
 namespace {
 
 std::vector<field_type> BuildCanonicalSchemaFields(const enzo::chem::ChemicalRegistryConfig &cfg) {
+  if (enzo::star::GlobalIndividualStarParams().output_chemical_tags == 0) {
+    return {};
+  }
   std::vector<field_type> fields;
   enzo::chem::ForEachChemicalTracerField(cfg, /*multi_metals_flag=*/2, /*for_particles=*/true,
                                          [&](field_type ft) { fields.push_back(ft); });

@@ -758,11 +758,10 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
   }
 
   const int rad_fb = (StarParticleRadiativeFeedback == TRUE) ? 1 : 0;
-  const int scan_pop3_init =
-      (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
-       !enzo::particles::RankStarChemicalTable::instance().empty())
-          ? 1
-          : 0;
+  const int scan_pop3_init = (enzo::star::GlobalPopIIINSMParams().enabled != 0 &&
+                              !enzo::particles::RankStarChemicalTable::instance().empty())
+                                 ? 1
+                                 : 0;
 
   std::vector<StarScanGridDesc> h_descs;
   std::vector<enzo::batch::BatchTile> h_tiles;

@@ -48,7 +48,6 @@ dtDataDump             = 5.0
 #
 InterpolationMethod    = 1
 ConservativeInterpolation = 1
-UseHydro               = 1
 
 HydroMethod            = 0
 Gamma                  = 1.6667

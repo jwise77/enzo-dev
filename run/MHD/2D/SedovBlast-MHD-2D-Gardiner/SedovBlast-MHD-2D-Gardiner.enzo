@@ -50,10 +50,8 @@ Theta_Limiter               = 1.5
 RiemannSolver               = 3
 ReconstructionMethod        = 0
 DualEnergyFormalism         = 0
-RKOrder                     = 2
-SmallRho                    = 1e-4
-SmallP                      = 1e-10
-SmallT                      = 5
+DensityFloor                    = 1e-4
+TemperatureFloor                      = 5
 EOSType                     = 0
 
 #
@@ -66,8 +64,8 @@ RefineAtStart = 1
 # additional parameters
 #
 Debug1 = 1
-UseDivergenceCleaning       = 3
+UsePoissonDivergenceCleaning       = 3
 PoissonApproximationThreshold = 1e-3
-DivergenceCleaningThreshold = 1e-2
+PoissonDivergenceCleaningThreshold = 1e-2
 BAnyl			    = 1
 PoissonBoundaryType	    = 1

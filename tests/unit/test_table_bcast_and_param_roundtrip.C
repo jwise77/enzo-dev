@@ -427,6 +427,96 @@ void test_param_io_error_checks() {
   }
 }
 
+void test_param_section_alignment_and_roundtrip() {
+  std::FILE *fp = std::tmpfile();
+  ENZO_TEST_REQUIRE(fp != nullptr);
+
+  // Empty section must emit nothing.
+  {
+    enzo::ParamSection empty_sec(fp, "Should Not Appear");
+    empty_sec.write_if_set("UnsetKey", nullptr);
+  }
+
+  // Non-empty section must emit banner, aligned '=' signs, and round-trip cleanly.
+  const double vec[3] = {1.25, -2.5, 3.75};
+  const double expected_stop_time = (enzo::pfloat_digits >= 14) ? 12.345678901234 : 12.34567;
+  {
+    enzo::ParamSection sec(fp, "Mesh Refinement");
+    sec.write("RefineBy", 2);
+    sec.write_full("StopTime", expected_stop_time);
+    sec.write_array("DomainRightEdge", vec, 3);
+    sec.write_indexed("DataLabel", 0, "Density");
+    sec.write_multi("PopIIIMassRange", 1.0, 300.0);
+    sec.write_raw("NumberOfParticles", "42 (do not modify)");
+  }
+
+  std::fflush(fp);
+  std::rewind(fp);
+
+  std::vector<std::string> lines;
+  char line[1024];
+  while (std::fgets(line, sizeof(line), fp) != nullptr) {
+    lines.emplace_back(line);
+  }
+  std::fclose(fp);
+
+  // Confirm empty section was omitted and header was written.
+  for (const auto &l : lines) {
+    ENZO_TEST_REQUIRE(l.find("Should Not Appear") == std::string::npos);
+  }
+  ENZO_TEST_REQUIRE(lines.size() >= 9);
+  ENZO_TEST_REQUIRE(lines[0].rfind("# ===", 0) == 0);
+  ENZO_TEST_REQUIRE(lines[1] == "# Mesh Refinement\n");
+  ENZO_TEST_REQUIRE(lines[2].rfind("# ===", 0) == 0);
+
+  // Confirm every parameter line in the section aligns '=' at the exact same column.
+  std::size_t eq_col = std::string::npos;
+  int refine_by = 0;
+  double stop_time = 0.0;
+  double dre[3] = {0.0, 0.0, 0.0};
+  int label_idx = -1;
+  char label_buf[64] = {};
+  double m_lo = 0.0, m_hi = 0.0;
+  int npart = 0;
+
+  for (std::size_t i = 3; i < lines.size(); ++i) {
+    const std::string &l = lines[i];
+    if (l == "\n" || l.empty() || l[0] == '#') {
+      continue;
+    }
+    const std::size_t pos = l.find('=');
+    ENZO_TEST_REQUIRE(pos != std::string::npos);
+    if (eq_col == std::string::npos) {
+      eq_col = pos;
+    } else {
+      ENZO_TEST_REQUIRE(pos == eq_col);
+    }
+    enzo::read_param(l.c_str(), "RefineBy", refine_by);
+    enzo::read_param(l.c_str(), "StopTime", stop_time);
+    enzo::read_param_array(l.c_str(), "DomainRightEdge", dre, 3);
+    enzo::read_param_indexed_str(l.c_str(), "DataLabel", label_idx, label_buf, sizeof(label_buf));
+    enzo::read_param_multi(l.c_str(), "PopIIIMassRange", m_lo, m_hi);
+    enzo::read_param(l.c_str(), "NumberOfParticles", npart);
+  }
+
+  ENZO_TEST_REQUIRE(eq_col == std::strlen("NumberOfParticles") + 1);
+  ENZO_TEST_REQUIRE(refine_by == 2);
+  const double stop_tol = (enzo::pfloat_digits >= 14) ? 1e-11 : 1e-5;
+  ENZO_TEST_REQUIRE(std::abs(stop_time - expected_stop_time) <= stop_tol);
+  ENZO_TEST_NEAR(dre[0], 1.25, 1.0);
+  ENZO_TEST_NEAR(dre[1], -2.5, 1.0);
+  ENZO_TEST_NEAR(dre[2], 3.75, 1.0);
+  ENZO_TEST_REQUIRE(label_idx == 0);
+  ENZO_TEST_REQUIRE(std::strcmp(label_buf, "Density") == 0);
+  ENZO_TEST_NEAR(m_lo, 1.0, 1.0);
+  ENZO_TEST_NEAR(m_hi, 300.0, 1.0);
+  ENZO_TEST_REQUIRE(npart == 42);
+
+  if (enzo::is_mpi_root()) {
+    enzo::print("  [PASS] test_param_section_alignment_and_roundtrip\n");
+  }
+}
+
 }  // namespace
 
 #ifdef USE_MPI
@@ -441,6 +531,7 @@ int main() {
   test_param_writer_reader_roundtrip();
   test_particle_splitter_per_axis_params();
   test_param_io_error_checks();
+  test_param_section_alignment_and_roundtrip();
 #ifndef ENZO_NO_HDF5
   test_vector_attribute_handler();
 #endif

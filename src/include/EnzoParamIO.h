@@ -9,6 +9,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace enzo {
 
@@ -353,9 +355,28 @@ void print_param_value(std::FILE *fp, const char *val);
 void print_param_value(std::FILE *fp, char *val);
 void print_param_value(std::FILE *fp, const std::string &val);
 
+std::string format_param_value(bool val);
+std::string format_param_value(int val);
+std::string format_param_value(unsigned int val);
+std::string format_param_value(long val);
+std::string format_param_value(unsigned long val);
+std::string format_param_value(long long val);
+std::string format_param_value(unsigned long long val);
+std::string format_param_value(float val);
+std::string format_param_value(double val);
+std::string format_param_value(long double val);
+std::string format_param_value(const char *val);
+std::string format_param_value(char *val);
+std::string format_param_value(const std::string &val);
+
 template <typename T>
 inline void print_param_value(std::FILE *fp, const T &val) {
   enzo::print(fp, "{}", val);
+}
+
+template <typename T>
+inline std::string format_param_value(const T &val) {
+  return enzo::format("{}", val);
 }
 
 }  // namespace detail
@@ -440,6 +461,115 @@ inline void write_param_indexed_array(std::FILE *fp, std::string_view name, IdxT
                                       const T (&arr)[N]) {
   write_param_indexed_array(fp, name, idx, arr, N);
 }
+
+// --- Section-Grouped, Equal-Sign-Aligned Parameter Writer ---
+// Buffers emitted entries for a functional section, computes the maximum LHS key width
+// across the entries actually emitted, and writes a `# ===...===` header banner followed
+// by aligned `Key   = value` lines on flush() or destruction. Empty sections emit nothing.
+class ParamSection {
+ public:
+  ParamSection(std::FILE *fp, std::string_view title);
+  ~ParamSection();
+
+  ParamSection(const ParamSection &) = delete;
+  ParamSection &operator=(const ParamSection &) = delete;
+
+  bool empty() const noexcept { return entries_.empty(); }
+  void flush();
+
+  void write_raw(std::string_view lhs, std::string_view rhs);
+
+  template <typename T>
+  void write(std::string_view name, const T &val) {
+    entries_.emplace_back(std::string(name), detail::format_param_value(val));
+  }
+
+  void write(std::string_view name, const char *val);
+  void write_if_set(std::string_view name, const char *val);
+
+  template <typename T>
+  void write_full(std::string_view name, const T &val) {
+    entries_.emplace_back(std::string(name), enzo::format("{}", enzo::full_prec(val)));
+  }
+
+  template <typename T>
+  void write_array(std::string_view name, const T *arr, std::size_t count) {
+    std::string rhs;
+    if (arr != nullptr) {
+      for (std::size_t i = 0; i < count; ++i) {
+        if (i > 0) {
+          rhs.push_back(' ');
+        }
+        rhs += detail::format_param_value(arr[i]);
+      }
+    }
+    entries_.emplace_back(std::string(name), std::move(rhs));
+  }
+
+  template <typename T, std::size_t N>
+  void write_array(std::string_view name, const T (&arr)[N]) {
+    write_array(name, arr, N);
+  }
+
+  template <typename... Args>
+  void write_multi(std::string_view name, const Args &...args) {
+    std::string rhs;
+    bool first = true;
+    auto append_one = [&](const auto &v) {
+      if (!first) {
+        rhs.push_back(' ');
+      }
+      first = false;
+      rhs += detail::format_param_value(v);
+    };
+    (append_one(args), ...);
+    entries_.emplace_back(std::string(name), std::move(rhs));
+  }
+
+  template <typename IdxT, typename T>
+  void write_indexed(std::string_view name, IdxT idx, const T &val) {
+    entries_.emplace_back(enzo::format("{}[{}]", name, static_cast<std::int64_t>(idx)),
+                          detail::format_param_value(val));
+  }
+
+  template <typename IdxT>
+  void write_indexed(std::string_view name, IdxT idx, const char *val) {
+    entries_.emplace_back(enzo::format("{}[{}]", name, static_cast<std::int64_t>(idx)),
+                          detail::format_param_value(val));
+  }
+
+  template <typename IdxT, typename T>
+  void write_indexed_full(std::string_view name, IdxT idx, const T &val) {
+    entries_.emplace_back(enzo::format("{}[{}]", name, static_cast<std::int64_t>(idx)),
+                          enzo::format("{}", enzo::full_prec(val)));
+  }
+
+  template <typename IdxT, typename T>
+  void write_indexed_array(std::string_view name, IdxT idx, const T *arr, std::size_t count) {
+    std::string rhs;
+    if (arr != nullptr) {
+      for (std::size_t i = 0; i < count; ++i) {
+        if (i > 0) {
+          rhs.push_back(' ');
+        }
+        rhs += detail::format_param_value(arr[i]);
+      }
+    }
+    entries_.emplace_back(enzo::format("{}[{}]", name, static_cast<std::int64_t>(idx)),
+                          std::move(rhs));
+  }
+
+  template <typename IdxT, typename T, std::size_t N>
+  void write_indexed_array(std::string_view name, IdxT idx, const T (&arr)[N]) {
+    write_indexed_array(name, idx, arr, N);
+  }
+
+ private:
+  std::FILE *fp_ = nullptr;
+  std::string title_;
+  std::vector<std::pair<std::string, std::string>> entries_;
+  bool flushed_ = false;
+};
 
 }  // namespace enzo
 

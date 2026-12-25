@@ -23,7 +23,6 @@ HydroMethod            = 0
 RiemannSolver          = 4
 ConservativeReconstruction = 1
 ReconstructionMethod   = 1
-PositiveReconstruction = 0
 
 
 

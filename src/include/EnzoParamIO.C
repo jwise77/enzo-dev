@@ -321,6 +321,58 @@ void print_param_value(std::FILE *fp, const std::string &val) {
   enzo::print(fp, "{}", val);
 }
 
+std::string format_param_value(bool val) {
+  return val ? "1" : "0";
+}
+
+std::string format_param_value(int val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(unsigned int val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(long val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(unsigned long val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(long long val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(unsigned long long val) {
+  return enzo::format("{}", val);
+}
+
+std::string format_param_value(float val) {
+  return enzo::format("{:.7g}", val);
+}
+
+std::string format_param_value(double val) {
+  return enzo::format("{:.14g}", val);
+}
+
+std::string format_param_value(long double val) {
+  return enzo::format("{:.21g}", val);
+}
+
+std::string format_param_value(const char *val) {
+  return (val != nullptr) ? std::string(val) : std::string();
+}
+
+std::string format_param_value(char *val) {
+  return (val != nullptr) ? std::string(val) : std::string();
+}
+
+std::string format_param_value(const std::string &val) {
+  return val;
+}
+
 }  // namespace detail
 
 int read_param_str(const char *line, std::string_view name, char *buf,
@@ -366,6 +418,64 @@ void write_param_if_set(std::FILE *fp, std::string_view name, const char *val) {
   if (val != nullptr) {
     write_param(fp, name, val);
   }
+}
+
+ParamSection::ParamSection(std::FILE *fp, std::string_view title) : fp_(fp), title_(title) {}
+
+ParamSection::~ParamSection() {
+  flush();
+}
+
+void ParamSection::write_raw(std::string_view lhs, std::string_view rhs) {
+  entries_.emplace_back(std::string(lhs), std::string(rhs));
+}
+
+void ParamSection::write(std::string_view name, const char *val) {
+  entries_.emplace_back(std::string(name), detail::format_param_value(val));
+}
+
+void ParamSection::write_if_set(std::string_view name, const char *val) {
+  if (val != nullptr) {
+    entries_.emplace_back(std::string(name), std::string(val));
+  }
+}
+
+void ParamSection::flush() {
+  if (flushed_ || fp_ == nullptr || entries_.empty()) {
+    flushed_ = true;
+    return;
+  }
+  flushed_ = true;
+
+  std::size_t max_lhs = 0;
+  for (const auto &kv : entries_) {
+    if (kv.first.size() > max_lhs) {
+      max_lhs = kv.first.size();
+    }
+  }
+
+  static constexpr const char kRule[] =
+      "# ==============================================================================\n";
+  if (!title_.empty()) {
+    std::fputs(kRule, fp_);
+    enzo::print(fp_, "# {}\n", title_);
+    std::fputs(kRule, fp_);
+  }
+
+  for (const auto &kv : entries_) {
+    const std::size_t pad = (max_lhs > kv.first.size()) ? (max_lhs - kv.first.size()) : 0;
+    std::fwrite(kv.first.data(), 1, kv.first.size(), fp_);
+    for (std::size_t i = 0; i <= pad; ++i) {
+      std::fputc(' ', fp_);
+    }
+    std::fputc('=', fp_);
+    if (!kv.second.empty()) {
+      std::fputc(' ', fp_);
+      std::fwrite(kv.second.data(), 1, kv.second.size(), fp_);
+    }
+    std::fputc('\n', fp_);
+  }
+  std::fputc('\n', fp_);
 }
 
 }  // namespace enzo

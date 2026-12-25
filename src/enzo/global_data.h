@@ -348,8 +348,6 @@ EXTERN int PotentialIterations;
    (subgrid cells influence are approximated by their projection to the
    current grid). */
 
-EXTERN int BaryonSelfGravityApproximation;
-
 /* Coefficient in front of source term in Poisson's equations.
    (i.e. Del^phi = GravitationConstant * density, usually 4*Pi*G). */
 
@@ -582,7 +580,6 @@ EXTERN int EvolveMustRefineRegionMinLevel[MAX_REFINE_REGIONS];        // minimum
 
 // user parameters for cooling refinement region
 EXTERN int UseCoolingRefineRegion;
-EXTERN int EvolveCoolingRefineRegion;
 EXTERN FLOAT CoolingRefineRegionLeftEdge[MAX_DIMENSION];   // left edge
 EXTERN FLOAT CoolingRefineRegionRightEdge[MAX_DIMENSION];  // right edge
 EXTERN char *CoolingRefineRegionFile;
@@ -620,7 +617,6 @@ EXTERN int UserDefinedRootGridLayout[3];
 /* Parameters that control density dex output */
 
 EXTERN int OutputOnDensity;
-EXTERN Real StartDensityOutputs;
 EXTERN Real CurrentDensityOutput;
 EXTERN Real CurrentMaximumDensity;
 EXTERN Real IncrementDensityOutput;
@@ -796,7 +792,6 @@ EXTERN enzo::mctp::MonteCarloTracerParameters MCTracerParams;
 EXTERN int ParticleTypeInFile;
 EXTERN int OutputParticleTypeGrouping;
 
-EXTERN int ExternalBoundaryIO;
 EXTERN int ExternalBoundaryTypeIO;
 EXTERN int ExternalBoundaryValueIO;
 EXTERN int ExternalBoundaryField;
@@ -820,9 +815,6 @@ EXTERN int LoadGridDataAtStart;
 /* Storing the parameter file name for rebuilding the */
 /* cpu and grid file names */
 EXTERN char PrevParameterFileName[MAX_NAME_LENGTH];
-
-/* MetaData identifier string */
-EXTERN char *MetaDataIdentifier;
 
 /* Zhiling Lan's modified code */
 
@@ -916,7 +908,6 @@ EXTERN Real ExternalGravityConstant;
 EXTERN Real ExternalGravityDensity;
 EXTERN FLOAT ExternalGravityPosition[MAX_DIMENSION];
 EXTERN double ExternalGravityRadius;
-EXTERN FLOAT ExternalGravityOrientation[MAX_DIMENSION];
 
 /* Poisson Clean */
 
@@ -956,15 +947,7 @@ EXTERN TestProblemDataType TestProblemData;
 
 /* Memory Limit */
 
-EXTERN std::int64_t MemoryLimit;
-
 /* Staged input */
-
-#ifdef STAGE_INPUT
-EXTERN int StageInput;
-EXTERN char LocalPath[MAX_LINE_LENGTH];
-EXTERN char GlobalPath[MAX_LINE_LENGTH];
-#endif
 
 EXTERN int NumberOfPythonCalls;
 EXTERN int NumberOfPythonTopGridCalls;
@@ -1075,8 +1058,6 @@ EXTERN int
 
 EXTERN Real IsothermalSoundSpeed;
 
-EXTERN int MoveParticlesBetweenSiblings;
-
 /* Particle Splitter */
 
 EXTERN int ParticleSplitterIterations;
@@ -1133,14 +1114,11 @@ EXTERN int SpeedOfLightTimeStepLimit;  // TRUE OR FALSE
 /* SMBH Feedback in galaxy clusters*/
 EXTERN int ClusterSMBHFeedback;              // TRUE OR FALSE
 EXTERN Real ClusterSMBHJetMdot;              // JetMdot in SolarMass/yr
-EXTERN Real ClusterSMBHJetVelocity;          // JetVelocity in km/s
 EXTERN Real ClusterSMBHJetRadius;            // JetRadius in cellwidth
 EXTERN Real ClusterSMBHJetLaunchOffset;      //in cellwidth
 EXTERN Real ClusterSMBHStartTime;            // in codeunits, usually is InitialTime of restart
 EXTERN Real ClusterSMBHTramp;                // in Myr
 EXTERN Real ClusterSMBHJetOpenAngleRadius;   // in cellwidth
-EXTERN Real ClusterSMBHFastJetRadius;        // FastJetRadius in cellwidth
-EXTERN Real ClusterSMBHFastJetVelocity;      // FastJetVelocity in km/s
 EXTERN Real ClusterSMBHJetEdot;              // Total feedback Edot in 10^44 ergs/s
 EXTERN Real ClusterSMBHKineticFraction;      // fraction of kinetic feedback (0-1)
 EXTERN Real ClusterSMBHJetAngleTheta;        // from 0 to 1/2, in pi
@@ -1189,8 +1167,6 @@ EXTERN const char *MHDUnits[3];
 EXTERN const char *MHDeLabel[3];
 EXTERN const char *MHDeUnits[3];
 
-/* For the database */
-EXTERN char *DatabaseLocation;
 EXTERN int ExtraOutputs[MAX_EXTRA_OUTPUTS];
 EXTERN int CorrectParentBoundaryFlux;
 
@@ -1207,8 +1183,6 @@ EXTERN int SmartStarBHJetFeedback;
 EXTERN int SmartStarBHThermalFeedback;
 EXTERN int SmartStarBHRadiativeFeedback;
 EXTERN int SmartStarStellarRadiativeFeedback;
-EXTERN Real SmartStarFeedbackEnergyCoupling;
-EXTERN Real SmartStarFeedbackJetsThresholdMass;
 EXTERN Real SmartStarJetVelocity;
 EXTERN Real SmartStarSpin;
 EXTERN int SmartStarSuperEddingtonAdjustment;

@@ -41,7 +41,6 @@ MinimumEfficiency          = 0.4      // good for 3D
 GravitationalConstant      = 1
 SelfGravity                = 0
 
-PhotonTestOmegaBaryonNow   = 1.0
 PhotonTestInitialTemperature = 1e2
 PhotonTestInitialFractionHII  = 1e-6
 PhotonTestRefineAtStart = 1

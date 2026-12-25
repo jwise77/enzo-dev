@@ -56,7 +56,6 @@ PhotonTestSourceEnergyBins[0] = 1
 PhotonTestSourceEnergy[0] = 23.2686
 #PhotonTestSourceEnergy[0] = 13.61
 
-PhotonTestOmegaBaryonNow   = 1.0
 PhotonTestInitialTemperature = 8000
 PhotonTestInitialFractionHII  = 0.99
 

@@ -47,25 +47,13 @@ instruction on how to obtain, compile, and install the Grackle library.
 Compiling Enzo with Grackle
 ---------------------------
 
-In order to compile Enzo with support for Grackle, the following lines need to be added 
-to your machine make file in the appropriate places:
+To configure Enzo to build with Grackle support using CMake, pass
+``-DENZO_USE_GRACKLE=ON`` (and optionally ``-DGRACKLE_ROOT=/path/to/grackle``):
 
 ::
 
-   LOCAL_GRACKLE_INSTALL = PATH/TO/GRACKLE
-   LOCAL_INCLUDES_GRACKLE = -I$(LOCAL_GRACKLE_INSTALL)/include
-   MACH_INCLUDES_GRACKLE = $(LOCAL_INCLUDES_GRACKLE)
-   LOCAL_LIBS_GRACKLE = -L$(LOCAL_GRACKLE_INSTALL)/lib -lgrackle
-   MACH_LIBS_GRACKLE = $(LOCAL_LIBS_GRACKLE)
-
-See the example make file, **Make.mach.unkown**, in the Enzo source for an example.
-
-To configuration Enzo to build with Grackle support, do the following before typing 
-"make":
-
-::
-
-   make grackle-yes
+   cmake -S . -B build -DENZO_USE_GRACKLE=ON
+   cmake --build build --parallel 8
 
 Running with the Grackle
 ------------------------

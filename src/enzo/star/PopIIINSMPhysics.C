@@ -206,20 +206,21 @@ void WritePopIIINSMParams(std::FILE *fptr, const PopIIINSMParams &p) {
   if (fptr == nullptr) {
     return;
   }
-  enzo::write_param(fptr, "PopIIINeutronStarMergers", p.enabled);
-  enzo::write_param(fptr, "PopIIIBinaryFraction", p.binary_fraction);
-  enzo::write_param(fptr, "PopIIIBinaryMassRatioMin", p.mass_ratio_min);
-  enzo::write_param(fptr, "PopIIIBinaryMassRatioSlope", p.mass_ratio_slope);
-  enzo::write_param(fptr, "PopIIINSMProgenitorMinMass", p.ns_progenitor_min_mass);
-  enzo::write_param(fptr, "PopIIINSMProgenitorMaxMass", p.ns_progenitor_max_mass);
-  enzo::write_param(fptr, "PopIIINSMBinarySurvivalFraction", p.binary_survival_fraction);
-  enzo::write_param(fptr, "PopIIINSMDelayTime", p.delay_time_myr);
-  enzo::write_param(fptr, "PopIIINSMDelayMinMyr", p.delay_min_myr);
-  enzo::write_param(fptr, "PopIIINSMDelayMaxMyr", p.delay_max_myr);
-  enzo::write_param(fptr, "PopIIINSMDtdSlope", p.dtd_slope);
-  enzo::write_param(fptr, "PopIIINSMExplosionEnergy", p.explosion_energy_erg);
-  enzo::write_param(fptr, "PopIIINSMMetalMass", p.ejecta_mass_msun);
-  enzo::write_param(fptr, "PopIIINSMSeed", p.rng_seed);
+  enzo::ParamSection sec(fptr, "Pop III Binaries & Neutron Star Mergers");
+  sec.write("PopIIINeutronStarMergers", p.enabled);
+  sec.write("PopIIIBinaryFraction", p.binary_fraction);
+  sec.write("PopIIIBinaryMassRatioMin", p.mass_ratio_min);
+  sec.write("PopIIIBinaryMassRatioSlope", p.mass_ratio_slope);
+  sec.write("PopIIINSMProgenitorMinMass", p.ns_progenitor_min_mass);
+  sec.write("PopIIINSMProgenitorMaxMass", p.ns_progenitor_max_mass);
+  sec.write("PopIIINSMBinarySurvivalFraction", p.binary_survival_fraction);
+  sec.write("PopIIINSMDelayTime", p.delay_time_myr);
+  sec.write("PopIIINSMDelayMinMyr", p.delay_min_myr);
+  sec.write("PopIIINSMDelayMaxMyr", p.delay_max_myr);
+  sec.write("PopIIINSMDtdSlope", p.dtd_slope);
+  sec.write("PopIIINSMExplosionEnergy", p.explosion_energy_erg);
+  sec.write("PopIIINSMMetalMass", p.ejecta_mass_msun);
+  sec.write("PopIIINSMSeed", p.rng_seed);
 }
 
 double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {

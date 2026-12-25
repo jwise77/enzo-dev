@@ -43,7 +43,6 @@ CourantSafetyNumber         = 0.3
 HydroMethod                 = 6
 NumberOfGhostZones          = 5
 Initialdt                   = 0.00001
-RKOrder			    = 2
 DualEnergyFormalism         = 0
 Theta_Limiter               = 1.0
 RiemannSolver               = 1
@@ -54,7 +53,7 @@ RiemannSolver               = 1
 # problem parameters
 #
 
-LengthUnit = 1.0
+LengthUnits = 1.0
 
 LeftDensity = 1.0
 LeftPressure = 1.0

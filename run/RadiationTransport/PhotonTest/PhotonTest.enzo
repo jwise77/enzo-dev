@@ -44,7 +44,6 @@ CellFlaggingMethod         = 2        // use baryon mass for refinement
 GravitationalConstant      = 1
 SelfGravity                = 1
 
-PhotonTestOmegaBaryonNow   = 1.0
 PhotonTestInitialTemperature = 1e4
 PhotonTestInitialFractionHII  = 1.2e-3
 

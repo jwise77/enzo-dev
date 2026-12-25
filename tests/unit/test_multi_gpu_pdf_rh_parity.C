@@ -134,7 +134,6 @@ void InitGlobals() {
   ComovingCoordinates = 0;
   SelfGravity = 1;
   GravitationalConstant = Real(1.0);
-  BaryonSelfGravityApproximation = 0;
   ShearingBoundaryDirection = -1;
   QuantumPressure = 0;
   MaximumRefinementLevel = 2;

@@ -124,6 +124,5 @@ StarFeedbackDistCellStep      = 3
 #
 # some global parameters
 #
-GreensFunctionMaxNumber = 40
 ParallelRootGridIO      = 1
 ParallelParticleIO      = 1

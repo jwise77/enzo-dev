@@ -155,25 +155,26 @@ void WriteHPParams(FILE *fp, const HPRefinementParams &p) {
   if (!HasNonDefaultHPParams(p)) {
     return;
   }
-  enzo::write_param(fp, "UseHPRefinement", p.enabled);
-  enzo::write_param(fp, "HPMinOrder", p.min_order);
-  enzo::write_param(fp, "HPMaxOrder", p.max_order);
-  enzo::write_param(fp, "HPMidOrderScheme", p.mid_scheme);
-  enzo::write_param(fp, "HPHighOrderScheme", p.high_scheme);
-  enzo::write_param(fp, "HPUseTransverseLaplacian", p.use_transverse_laplacian);
-  enzo::write_param(fp, "HPCharacteristicProjection", p.use_char_projection);
-  enzo::write_param(fp, "HPUseFOFC", p.use_fofc);
-  enzo::write_param(fp, "HPUseShockFlattening", p.use_ppm_flattening);
-  enzo::write_param(fp, "HPUseHighOrderProlongation", p.use_high_order_prolong);
-  enzo::write_param(fp, "HPTrimActiveGhostZones", p.trim_active_ghosts);
-  enzo::write_param(fp, "HPImpedanceBufferLayers", p.impedance_buffer_layers);
-  enzo::write_param(fp, "HPSuppressHMinLevel", p.suppress_h_min_level);
-  enzo::write_param(fp, "HPShockHRefineMaxLevel", p.shock_h_refine_max_level);
-  enzo::write_param(fp, "HPShockThreshold", p.shock_threshold);
-  enzo::write_param(fp, "HPSmoothThreshold", p.smooth_threshold);
-  enzo::write_param(fp, "HPTruncationHighThreshold", p.trunc_high_threshold);
-  enzo::write_param(fp, "HPTruncationLowThreshold", p.trunc_low_threshold);
-  enzo::write_param(fp, "HPHydroCostFraction", p.hydro_cost_fraction);
+  enzo::ParamSection sec(fp, "Hybrid hp-Refinement");
+  sec.write("UseHPRefinement", p.enabled);
+  sec.write("HPMinOrder", p.min_order);
+  sec.write("HPMaxOrder", p.max_order);
+  sec.write("HPMidOrderScheme", p.mid_scheme);
+  sec.write("HPHighOrderScheme", p.high_scheme);
+  sec.write("HPUseTransverseLaplacian", p.use_transverse_laplacian);
+  sec.write("HPCharacteristicProjection", p.use_char_projection);
+  sec.write("HPUseFOFC", p.use_fofc);
+  sec.write("HPUseShockFlattening", p.use_ppm_flattening);
+  sec.write("HPUseHighOrderProlongation", p.use_high_order_prolong);
+  sec.write("HPTrimActiveGhostZones", p.trim_active_ghosts);
+  sec.write("HPImpedanceBufferLayers", p.impedance_buffer_layers);
+  sec.write("HPSuppressHMinLevel", p.suppress_h_min_level);
+  sec.write("HPShockHRefineMaxLevel", p.shock_h_refine_max_level);
+  sec.write("HPShockThreshold", p.shock_threshold);
+  sec.write("HPSmoothThreshold", p.smooth_threshold);
+  sec.write("HPTruncationHighThreshold", p.trunc_high_threshold);
+  sec.write("HPTruncationLowThreshold", p.trunc_low_threshold);
+  sec.write("HPHydroCostFraction", p.hydro_cost_fraction);
 }
 
 }  // namespace enzo::hp

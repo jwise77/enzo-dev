@@ -46,7 +46,6 @@ TimeUnits                  = 3.15576e+14 # 10 Million years
 SelfGravity                = 1
 
 # Hydrodynamic Parameters
-UseHydro                   = 1
 HydroMethod                = 0  # 0 = PPM, 2 = ZEUS
 FluxCorrection             = 1
 DualEnergyFormalism        = 1 
@@ -60,8 +59,6 @@ MultiSpecies = 3
 
 MetalCooling = 3  #### turn on Cloudy cooling! --Set this to 0 to test.
 IncludeCloudyHeating = 0
-IncludeCloudyMMW = 0
-CloudyMetallicityNormalization = 0.018477  	  # do not change
 CloudyCoolingGridFile = solar_2008_3D_metals.h5   # use 3D file (has correct dynamic range)
 
 # Global Parameters

@@ -170,13 +170,11 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `Free Expansion (12)`_
 
-    * `Rotating Sphere (14)`_
-
-    * `Radiating Shock (11)`_
-    
-    * `Free Expansion (12)`_
+    * `Rotating Disk (13)`_
 
     * `Rotating Sphere (14)`_
+
+    * `Four-Quadrant 2D Riemann Problem (15)`_
 
     * `Zeldovich Pancake (20)`_
 
@@ -208,6 +206,8 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `Photon Test (50)`_
 
+    * `Photon Test Restart (51)`_
+
     * `Turbulence Simulation with Stochastic Forcing (59)`_
 
     * `Turbulence Simulation (60)`_
@@ -216,15 +216,35 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `Cooling Test (62)`_
 
+    * `One-Zone Free-Fall Test (63)`_
+
+    * `Conduction Test (70/71)`_
+
+    * `Conduction Bubble Test (72)`_
+
+    * `Conduction Cloud Test (73)`_
+
+    * `Stratified Medium Explosion (80)`_
+
+    * `Test Star Particle (90 / 252)`_
+
     * `3D Collapse Test (101)`_
 
     * `1D Spherical Collapse Test (102)`_
+
+    * `MHD Advected Loop (104)`_
 
     * `Hydro and MHD Turbulence Simulation (106)`_
 
     * `Put Sink from Restart (107)`_
 
     * `Cluster Cooling Flow (108)`_
+
+    * `Light Boson Initialize (190)`_
+
+    * `FDM Collapse (191)`_
+
+    * `Parallel FDM Collapse (192)`_
 
     * `1D MHD Test (200)`_
 
@@ -236,9 +256,15 @@ common convention of 0 meaning false or off and 1 for true or on.
 
     * `Galaxy Disk (207)`_
 
-    * `AGN Disk (207)`_
+    * `AGN Disk (208)`_
+
+    * `MHD 1D Test Waves (209)`_
+
+    * `MHD Decaying Random Magnetic Fields (210)`_
 
     * `CR Shock Tube (250: unigrid and AMR)`_
+
+    * `CR Transport Test (251)`_
 
     * `Poisson Solver Test (300)`_
 
@@ -259,6 +285,14 @@ common convention of 0 meaning false or off and 1 for true or on.
     * `Radiation-Hydrodynamics Test 13 - HI ionization of a steep region (413)`_
 
     * `Radiation-Hydrodynamics Tests 14/15 - Cosmological HI ionization (414/415)`_
+
+    * `Free-Streaming Multi-Source Radiation Test (450-452)`_
+
+    * `MHD Blast (500)`_
+
+    * `Modular Problem Types (ProblemType = -978)`_
+
+    * `Shared TestProblem Chemistry Parameters`_
 
 .. _initialization_parameters:
 
@@ -318,6 +352,22 @@ Initialization Parameters
 ``BoundaryMassFluxFilename`` (external)
     The filename to output the cycle-by-cyle mass outflow from the 
     grid domain when the above parameter is ON. Default : 'boundary_mass_flux.dat'
+``BoundaryMassFluxFieldNumbers`` (internal)
+    Baryon field indices tracked for cumulative domain-boundary mass flux output when ``StoreDomainBoundaryMassFlux = 1``. Default: -1
+``BoundaryMassFluxContainer`` (internal)
+    Cumulative domain-boundary mass flux values (in solar masses) persisted across restarts when ``StoreDomainBoundaryMassFlux = 1``. Default: 0.0
+``CheckpointRestart`` (internal)
+    Internal flag indicating whether a dataset is being restarted from a checkpoint dump (0 - off, 1 - on). Default: 0
+``NumberOfGhostZones`` (external)
+    Number of ghost zones surrounding each grid along each dimension. Automatically increased when required by higher-order reconstruction or hybrid *hp*-refinement. Default: 3
+``ProblemTypeName`` (external)
+    String identifier selecting a problem initializer when compiled with ``-DENZO_NEW_PROBLEM_TYPES=ON`` (``ProblemType = 0``). Default: NULL
+``MassUnits``, ``DensityUnits``, ``LengthUnits``, ``TimeUnits`` (external)
+    Code-to-CGS unit conversion factors used for non-cosmological simulations (``ComovingCoordinates = 0``). Default: 1.0 (each)
+``RateDataCaseBRecombination`` (external)
+    Enables Case B recombination rates (1) instead of Case A (0) in primordial chemistry and Grackle. Default: 0
+``Debug1``, ``Debug2`` (external)
+    Additional verbosity/diagnostic debug toggles used by selected solver and active-particle routines. Default: 0 (both)
 ``InitialTime`` (internal)
     The time, in code units, of the current step. For cosmology the
     units are in free-fall times at the initial epoch (see :ref:`EnzoOutputFormats`). Default: generally 0, depending on problem
@@ -341,20 +391,18 @@ Initialization Parameters
     This parameter limits the maximum timestep on the root grid.  Default: huge_number.
 ``ShearingVelocityDirection`` (external)
     Select direction of shearing boundary. Default is x direction. Changing this is probably not a good idea.
-``AngularVelocity`` (external)
-    The value of the angular velocity in the shearing boundary.
-    Default: 0.001
-``VelocityGradient`` (external)
-    The value of the per code length gradient in the angular velocity
-    in the shearing boundary. Default: 1.0
+``AngularVelocity`` (obsolete)
+    Renamed to ``ShearingBoxAngularVelocity`` in Enzo 4.0 (accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1; note that ProblemType 106 still uses ``AngularVelocity`` for cloud rotation).
+``VelocityGradient`` (obsolete)
+    Renamed to ``ShearingBoxVelocityGradient`` in Enzo 4.0 (accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``GridVelocity`` (external)
     The whole computational domain will have this velocity.  Experimental.  Default: 0 0 0
 ``StringKick`` (external)
     While this parameter was initially designed to describe the kick by cosmic strings in CosmologySimulation, it can be used to model the velocity (in km/s) that the baryons should move relative to dark matter at the initial redshift, in order to study the effect discussed by Tseliakhovich & Hirata (astro-ph:1005.2416). Default: 0
 ``StringKickDimension`` (external)
     This parameter is used to control the orthogonal direction of the flow.  Default: 0 (x-axis)
-``MemoryLimit`` (external)
-    If the memory usage on a single MPI process exceeds this number, then the simulation will halt after outputting.  Only used when the compile-time define MEM_TRACE is used. Default: 4e9
+``MemoryLimit`` (obsolete)
+    Retired in Enzo 4.0 (legacy memory-limit halting is no longer supported; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``HydrogenFractionByMass`` (external)
     This parameter is used to set up initial conditions in some test problems.  Default: 0.76
 ``DeuteriumToHydrogenRatio`` (external)
@@ -372,17 +420,17 @@ Initialization Parameters
 ``NumberOfTemperatureBins`` (external)
     Do NOT change this parameter unless you know exactly what you are doing. Default: 600
 ``TemperatureStart`` (external)
-    Do NOT change this parameter unless you know exactly what you are doing. Default: 10
+    Do NOT change this parameter unless you know exactly what you are doing. Default: 1.0
 ``TemperatureEnd`` (external)
     Do NOT change this parameter unless you know exactly what you are doing. Default: 1e8
-``ExternalBoundaryIO`` (external)
-    not recommended for use at this point. Only works if compiled with ``ooc-boundary-yes``.  Default: 0
+``ExternalBoundaryIO`` (obsolete)
+    Retired in Enzo 4.0 (out-of-core external boundary I/O is controlled by ``ExternalBoundaryTypeIO``, ``ExternalBoundaryValueIO``, and ``SimpleConstantBoundary`` when built with ``-DENZO_OOC_BOUNDARY=ON``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ExternalBoundaryTypeIO`` (external)
-    not recommended for use at this point. Default: 0
+    Not recommended for general use; requires ``-DENZO_OOC_BOUNDARY=ON``. Default: 0
 ``ExternalBoundaryValueIO`` (external)
-    not recommended for use at this point. Default: 0
+    Not recommended for general use; requires ``-DENZO_OOC_BOUNDARY=ON``. Default: 0
 ``SimpleConstantBoundary`` (external)
-    not recommended for use at this point. Default: 0
+    Not recommended for general use; requires ``-DENZO_OOC_BOUNDARY=ON``. Default: 0
 
 .. _io_parameters:
 
@@ -418,6 +466,18 @@ have a look at :ref:`controlling_data_output` for more information.
 ``DataDumpName`` (external)
     The base file name used for both time and cycle based outputs.
     Default: data
+``DataDumpDir`` (external)
+    Directory prefix for time- and cycle-based data dumps (e.g., ``DD0000/``). Default: ``DD``
+``TimeDumpName`` (external)
+    Optional base file name for ``dtDataDump`` time-based outputs when separated from cycle-based ``DataDumpName`` outputs (``NULL`` falls back to ``DataDumpName``). Default: ``NULL``
+``TimeDumpDir`` (external)
+    Optional directory prefix for ``dtDataDump`` time-based outputs when separated from ``DataDumpDir`` (``NULL`` falls back to ``DataDumpDir``). Default: ``NULL``
+``TimeDumpNumber`` (internal)
+    Next sequential index appended to dedicated time-based dumps when ``TimeDumpName`` or ``TimeDumpDir`` differs from ``DataDumpName`` / ``DataDumpDir``. Default: 0
+``RestartDumpDir`` (external)
+    Directory prefix for restart dumps (e.g., ``RS0000/``). Default: ``RS``
+``RedshiftDumpDir`` (external)
+    Directory prefix for redshift dumps (e.g., ``RD0000/``). Default: ``RD``
 ``RedshiftDumpName`` (external)
     The base file name used for redshift-based outputs (this can be
     overridden by the ``CosmologyOutputRedshiftName`` parameter). Normally
@@ -430,22 +490,21 @@ have a look at :ref:`controlling_data_output` for more information.
     becomes 0124). Default: RedshiftOutput
 ``TracerParticleDumpName`` (external)
     The base file name used for tracer particle outputs.
-    Default: 
-``TracerParticleDumpDir`` (external)
-    The dir name used for tracer particle outputs.
-    Default: 
-``dtRestartDump``
-    Reserved for future use.
-``dtHistoryDump``
-    Reserved for future use.
-``CycleSkipRestartDump``
-    Reserved for future use.
-``CycleSkipHistoryDump``
-    Reserved for future use.
-``RestartDumpName``
-    Reserved for future use.
-``HistoryDumpName``
-    Reserved for future use.
+    Default: TracerOutput
+``TracerParticleDumpDir`` (obsolete)
+    Retired in Enzo 4.0 (unused; tracer particle outputs use ``TracerParticleDumpName`` directly; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``dtRestartDump`` (external)
+    Wall-clock CPU time interval (in seconds) between restart dumps. Negative or ``FLOAT_UNDEFINED`` disables time-based restart dumps. Default: ``FLOAT_UNDEFINED``
+``dtHistoryDump`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``CycleSkipRestartDump`` (external)
+    Number of top-grid cycles between restart dumps (0 disables). Default: 0
+``CycleSkipHistoryDump`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``RestartDumpName`` (external)
+    Base file name for restart dumps. Default: ``restart``
+``HistoryDumpName`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``CosmologyOutputRedshift[NNNN]`` (external)
     The time and cycle-based outputs occur regularly at constant
     intervals, but the redshift outputs are specified individually.
@@ -475,6 +534,34 @@ have a look at :ref:`controlling_data_output` for more information.
 ``TracerParticleOutputVelocity``
     This parameter is used to output tracer particle velocity as well
     as position, density, and temperature.  Default: 0
+``TracerParticleCreation`` (external)
+    Cycle or trigger controlling creation of tracer particles from a parameter file. Default: 0
+``TracerParticleCreationSpacing`` (external)
+    Uniform spatial spacing (in code units) between newly created tracer particles. Default: -1.0
+``TracerParticleCreationLeftEdge``, ``TracerParticleCreationRightEdge`` (external)
+    3-element coordinate vectors bounding the volume in which tracer particles are created. Default: 0 0 0 and 1 1 1
+``TracerParticlesAddToRestart`` (external)
+    One-shot flag to inject tracer particles during a restart. Default: 0
+``MonteCarloTracerParticlesOn`` (external)
+    Enables mass-conserving Monte Carlo tracer particles (Genel et al. 2013) advected stochastically via inter-cell finite-volume mass fluxes and transferred conservatively between gas and star/sink reservoirs. Default: 0
+``NumberOfMonteCarloTracerParticlesPerCell`` (external)
+    Uniform initial number of Monte Carlo tracer packets seeded per leaf cell at startup (when > 0 and ``MonteCarloTracerTargetMass <= 0`` and ``MonteCarloTracerTargetCount <= 0``). Default: 0
+``MonteCarloTracerTargetMass`` (external)
+    Target gas mass (in code mass units) represented by each Monte Carlo tracer packet via Poisson/fractional mass-proportional seeding (overrides ``NumberOfMonteCarloTracerParticlesPerCell`` when > 0). Default: 0.0
+``MonteCarloTracerTargetCount`` (external)
+    Approximate global total number of Monte Carlo tracer packets seeded proportionally to cell gas mass across the creation volume (overrides ``MonteCarloTracerTargetMass`` when > 0). Default: 0
+``MonteCarloTracerCreationLeftEdge``, ``MonteCarloTracerCreationRightEdge`` (external)
+    Domain-coordinate bounding box restricting initial or restart Monte Carlo tracer seeding (defaults to ``DomainLeftEdge`` and ``DomainRightEdge`` when unset). Default: ``FLOAT_UNDEFINED``
+``MonteCarloTracerRecordHistory`` (external)
+    Controls per-tracer thermodynamic history attributes: ``0`` = none, ``1`` = track ``max_rho`` and ``max_T`` (2 attributes), ``2`` = track ``max_rho``, ``t_at_max_rho``, ``max_T``, and ``t_at_max_T`` (4 attributes). Default: 1
+``NumberOfMonteCarloTracerParticleAttributes`` (external)
+    Explicit number of floating-point attributes allocated per Monte Carlo tracer packet (``-1`` sizes automatically from ``MonteCarloTracerRecordHistory``, clamped to ``[0, 4]``). Default: -1
+``MonteCarloTracerParticlesAddToRestart`` (external)
+    One-shot flag to seed Monte Carlo tracer particles when restarting an existing simulation that has no ``.mctracers`` sidecar yet (automatically reset to ``0`` in subsequent output parameter files). Default: 0
+``MonteCarloTracerIOFormat`` (external)
+    Output format for Monte Carlo tracer packets: ``0`` writes dedicated per-rank HDF5 ``<dump>.mctracers`` sidecar files; ``1`` also mirrors tracers into standard grid particle datasets. Default: 0
+``MonteCarloTracerRandomSeed`` (external)
+    Base 64-bit integer seed for deterministic, rank-invariant SplitMix64 Monte Carlo flux-exchange and reservoir-transfer draws. Default: 13052195
 ``OutputFirstTimeAtLevel`` (external)
     This forces Enzo to output when a given level is reached, and at
     every level thereafter. Default is 0 (off). User can usefully
@@ -490,7 +577,9 @@ have a look at :ref:`controlling_data_output` for more information.
     root grid. More I/O is required (to split up the grids and
     particles), but it is more balanced in terms of memory.
     ``ParallelRootGridIO`` and ``ParallelParticleIO`` MUST be set to 1 (TRUE)
-    for runs involving > 64 cpus! Default: 0 (FALSE). 
+    for runs involving > 64 cpus! Default: 0 (FALSE).
+``PartitionNestedGrids`` (external)
+    Set to 1 to partition static nested initial grids across processors during ``ParallelRootGridIO`` startup. Default: 0
     See ``ParallelParticleIO`` in :ref:`particle_parameters`.    
     See also ``Unigrid`` in :ref:`initialization_parameters`.
 ``RepartitionRootGridsOnRestart`` (external)
@@ -542,8 +631,8 @@ have a look at :ref:`controlling_data_output` for more information.
 ``OutputOnDensity`` (external)
     Should interpolated outputs be generated at varying peak density?
     Default: 0
-``StartDensityOutput`` (external)
-    The first density (in log g/cc) at which to output.
+``StartDensityOutputs`` (obsolete)
+    Retired in Enzo 4.0 (unused; density-triggered outputs are controlled by ``CurrentDensityOutput`` and ``IncrementDensityOutput``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``CurrentDensityOutput`` (internal)
     The most recent density at which output was generated.
 ``IncrementDensityOutput`` (external)
@@ -552,6 +641,14 @@ have a look at :ref:`controlling_data_output` for more information.
     When turned on, the gravitational potential is computed and stored in memory.  Always done when SelfGravity is on.  Default: 0
 ``WritePotential`` (external)
     When turned on, the gravitational potential is written to file.  Default: 0
+``WriteAcceleration`` (external)
+    Set to 1 to write the gravitational acceleration fields to grid output files. Default: 0
+``WriteExternalAccel`` (external)
+    Set to 1 to write external gravity acceleration fields to grid output files. Default: 0
+``WriteBoundary`` (external)
+    Set to 1 to write external boundary data during output dumps. Default: 0
+``ExtraOutputs`` (external)
+    Array of diagnostic stage IDs enabling mid-timestep extra data dumps (see ``ExtraOutput.C``). Default: ``INT_UNDEFINED``
 ``WriteGhostZones`` (external)
     Should ghost zones be written to disk?  Default: 0 
 ``ReadGhostZones`` (external)
@@ -586,8 +683,8 @@ have a look at :ref:`controlling_data_output` for more information.
     See :ref:`controlling_the_hierarhcy_file_output`.
 ``TimingCycleSkip`` (external)
     Controls how many cycles to skip when timing information is collected, reduced, and written out to performance.out.  Default: 1
-``DatabaseLocation`` (external)
-    (Not recommended for use at this point)  Where should the SQLite database of outputs be placed?
+``DatabaseLocation`` (obsolete)
+    Retired in Enzo 4.0 (legacy SQLite output database support ``USE_SQLITE`` has been removed; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``CubeDumpEnabled`` (external)
     not recommended for use at this point. Default: 0
 ``CubeDump[]`` (external)
@@ -664,7 +761,7 @@ Streaming Data Format
     Controls how many timesteps on a level are skipped between outputs
     in the streaming data. Streaming format is off if this equals
     ``INT_UNDEFINED``. Default: ``INT_UNDEFINED``
-``Movie3DVolume`` (external)
+``Movie3DVolumes`` (external)
     Set to 1 to write streaming data as 3-D arrays. This should always
     be set to 1 if using the streaming format. A previous version had
     2D maximum intensity projections, which now defunct. Default: 0.
@@ -674,6 +771,8 @@ Streaming Data Format
 ``NewMovieDumpNumber`` (internal)
     Counter for streaming data files. This should equal the cycle
     number.
+``NewMovieName`` (external)
+    Base filename prefix for streaming movie output files. Default: ``MoviePack``
 ``MovieTimestepCounter`` (internal)
     Timestep counter for the streaming data files.
 ``MovieDataField`` (external)
@@ -724,6 +823,10 @@ description of these parameters.)
 ``MetaDataInitialConditionsUUID`` (internal)
     This is similar to ``MetaDataRestartDatasetUUID``, except it's used to
     track which initial conditions were used.
+``CurrentTimeIdentifier`` (internal)
+    Unix epoch timestamp written to every output parameter file when the
+    dataset is created, used by analysis tools (such as ``yt``) to identify
+    and order outputs. Default: none (generated automatically on output).
 
 .. _hierarchy_control_parameters:
 
@@ -737,7 +840,7 @@ Hierarchy Control Parameters
 ``RefineBy`` (external)
     This is the refinement factor between a grid and its subgrid. For
     cosmology simulations, we have found a ratio of 2 to be most useful.
-    Default: 4
+    Default: 2
 ``MaximumRefinementLevel`` (external)
     This is the lowest (most refined) depth that the code will produce.
     It is zero based, so the total number of levels (including the root
@@ -878,7 +981,7 @@ Hierarchy Control Parameters
     (or noise in the dual energy fields) from triggering the shock
     detection. Default: 0.1
 ``MinimumShearForRefinement`` (external)
-    It is the minimum shear above which a refinement occurs if the CellFlaggingMethod is appropriately set. Default: 0
+    It is the minimum shear above which a refinement occurs if the CellFlaggingMethod is appropriately set. Default: 1.0
 ``OldShearMethod`` (external)
     If using the shear refinement criterion, setting this variable to 1 enables 
     the old method for calculating the shear criterion, which actually 
@@ -991,13 +1094,13 @@ Hierarchy Control Parameters
     information. Default: 0 (FALSE)
 ``MustRefineParticlesMinimumMass`` (external)
     This was an experimental parameter to set a minimum for ``MustRefineParticles``. Default: 0.0
-``MustRefineParticlesRegionLeftEdge`` (external)
-    Bottom-left corner of a region in which dark matter particles are flagged 
-    as ``MustRefineParticles`` in nested cosmological simulations.  To be used with 
+``MustRefineParticlesLeftEdge`` (external)
+    Bottom-left corner of a region in which dark matter particles are flagged
+    as ``MustRefineParticles`` in nested cosmological simulations.  To be used with
     ``MustRefineParticlesCreateParticles`` = 1.  Default: 0.0 0.0 0.0
-``MustRefineParticlesRegionRightEdge`` (external)
-    Top-right corner of a region in which dark matter particles are flagged 
-    as ``MustRefineParticles`` in nested cosmological simulations.  To be used with 
+``MustRefineParticlesRightEdge`` (external)
+    Top-right corner of a region in which dark matter particles are flagged
+    as ``MustRefineParticles`` in nested cosmological simulations.  To be used with
     ``MustRefineParticlesCreateParticles`` = 1.  Default: 0.0 0.0 0.0
 ``MustRefineRegionMinRefinementLevel`` (external)
     Minimum level to which the rectangular solid volume defined by
@@ -1050,8 +1153,8 @@ Hierarchy Control Parameters
     can be based on the cooling time  (``CellFlaggingMethod`` 7 must be
     set) but refinement based on the cooling time will not occur
     outside of this region. Default: 0
-``EvolveCoolingRefineRegion`` (external)
-    1 if the CoolingRefineRegion is evolving; 0 if not. Default: 0
+``EvolveCoolingRefineRegion`` (obsolete)
+    Retired in Enzo 4.0 (evolving cooling refine regions are activated directly by setting ``CoolingRefineRegionFile``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``CoolingRefineRegionLeftEdge`` (external)
     Bottom-left corner of refinement region. Must be within the overall
     refinement region.  If using a moving refinement region, this will
@@ -1182,6 +1285,8 @@ Hierarchy Control Parameters
     (``max(NumberOfProcessors, max(1, NumberOfCores /
     SubgridSizeAutoAdjustCoresPerUnit))``) when ``SubgridSizeAutoAdjust = 1``
     (set to ``1`` for one unit per core). Default: 4
+``HybridParallelRootGridSplit`` (external)
+    When enabled (1), accounts for OpenMP threads per MPI rank when partitioning the root grid. Setting 0 forces ``NumberOfCores = NumberOfProcessors``. Default: 1
 ``LoadBalancing`` (external)
     Set to 0 to keep child grids on the same processor as their
     parents. Set to 1 to balance the work on one level over all
@@ -1240,7 +1345,7 @@ Hierarchy Control Parameters
     Fat-Tree pod when ``> 0``. Default: 0
 ``LoadBalancingVerbosity`` (external)
     Diagnostic telemetry verbosity for ``LoadBalancing = 5`` (``0`` =
-    quiet, ``1`` = summary, ``2`` = per-level detail). Default: 0
+    quiet, ``1`` = summary, ``2`` = per-level detail). Default: 1
 ``ResetLoadBalancing`` (external)
     When restarting a simulation, resets load-balancing processor assignments (defaulting ``LoadBalancing = 0`` to ``1`` while preserving ``LoadBalancing = 4`` or ``5``).  Default = 0
 ``NumberOfRootGridTilesPerDimensionPerProcessor`` (external)
@@ -1268,9 +1373,9 @@ Hierarchy Control Parameters
    Default: -99999 -99999 -99999
 
 ``FastSiblingLocatorEntireDomain`` (external)
-    In zoom-in calculations, the fast sibling locator doesn't need to search the entire domain.  Turning this parameter on restricts the finder to the inner nested grid.  Currently broken.  Default: 0
-``MoveParticlesBetweenSiblings`` (external)
-    During RebuildHierarchy, particles that have moved beyond the grid boundaries are moved to the correct grid.  Default: 1
+    In zoom-in calculations, controls whether the fast sibling locator searches the entire domain (1) or restricts to the inner nested grid (0).  Default: 1
+``MoveParticlesBetweenSiblings`` (obsolete)
+    Retired in Enzo 4.0 (rank-particle rebinning manages particle migration unconditionally; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``RebuildHierarchyCycleSkip`` (external)
     Set the number of cycles at a given level before rebuilding the hierarchy.  Example: RebuildHierarchyCycleSkip[1] = 4
 
@@ -1341,14 +1446,8 @@ General Gravity Parameters
         cosmology simulations with low initial perturbations.
 
     Default: 1
-``BaryonSelfGravityApproximation`` (external)
-    This flag indicates if baryon density is derived in a strange,
-    expensive but self-consistent way (0 - off), or by a completely
-    reasonable and much faster approximation (1 - on). This is an
-    experiment gone wrong; leave on. Well, actually, it's important for
-    very dense structures as when radiative cooling is turned on, so
-    set to 0 if using many levels and radiative cooling is on [ignored
-    in current version]. Default: 1
+``BaryonSelfGravityApproximation`` (obsolete)
+    Removed in Enzo 4.0 (no longer parsed or used).
 
 .. _external_gravity_source:
 
@@ -1390,8 +1489,8 @@ added to the acceleration field for the baryons and particles.
    Reserved for future use.
 ``ExternalGravityPosition`` (external)
     If ``ExternalGravity = 10``, this parameter specifies the center of the gravitational field in code units. Default: 0 0 0
-``ExternalGravityOrientation`` (external)
-    For ``ExternalGravity = 10``, this is the unit vector of the disk's angular momentum (e.g. a disk whose face-on view is oriented in the x-y plane would have ``ExternalGravityOrientation = 0 0 1``). Default: 0 0 0 
+``ExternalGravityOrientation`` (obsolete)
+    Retired in Enzo 4.0 (never read by any external gravity potential; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ExternalGravityRadius`` (external)
    If ``ExternalGravity = 10``, this marks the inner radius of the disk in code units within which the velocity drops to zero. Default: 0.0
 ``UniformGravity`` (external)
@@ -1421,18 +1520,18 @@ added to the acceleration field for the baryons and particles.
 ``DiskGravityStellarDiskMass`` (external)
     Total mass of stellar disk (in solar masses)
     Default: 1e11
-``DiskGravityDiskScaleHeightR`` (external)
+``DiskGravityStellarDiskScaleHeightR`` (external)
     Disk scale length in radius (in Mpc)
     Default: 4.0e-3
-``DiskGravityDiskScaleHeightz`` (external)
+``DiskGravityStellarDiskScaleHeightz`` (external)
     Disk scale height in z (in Mpc)
     Default: 2.5e-4
 ``DiskGravityStellarBulgeMass`` (external)
     Disk stellar bulge mass (in solar masses)
     Default: 1.0e10
 ``DiskGravityStellarBulgeR`` (external)
-    Disk stellar bulge scalue radius (in Mpc)
-    Default: 1.0e-4
+    Disk stellar bulge scale radius (in Mpc)
+    Default: 4.0e-4
 ``DiskGravityDarkMatterUseNFW`` (external)
     Enable an NFW dark matter profile.
     Uses ``DiskGravityDarkMatterMass`` and ``DiskGravityDarkMatterConcentration``
@@ -1502,6 +1601,8 @@ General Hydrodynamics Parameters
     keep the fraction constant based on the density change. If FluxCorrection
     = 2, species quantities are flux corrected directly in the same way as
     density and energy. Default: 1
+``CorrectParentBoundaryFlux`` (external)
+    When set to 1, corrects parent-grid boundary fluxes where a subgrid shares an exposed face with its parent grid. Default: 0
 ``InterpolationMethod`` (external)
     There should be a whole section devoted to the interpolation
     method, which is used to generate new sub-grids and to fill in the
@@ -1587,10 +1688,8 @@ General Hydrodynamics Parameters
     variables (density, velocity, and pressure).  This generally gives
     better results in constant-mesh problems has been problematic in
     AMR simulations.  Default: OFF
-``PositiveReconstruction`` (external; only if ``HydroMethod`` is 3 or 4)
-    Experimental and not working.  This forces the Riemann solver to
-    restrict the fluxes to always give positive pressure.  Attempts to
-    use the Waagan (2009), JCP, 228, 8609 method.  Default: OFF
+``PositiveReconstruction`` (obsolete)
+    Retired in Enzo 4.0 (never completed in Enzo's RK solvers; superseded by ``RiemannSolverFallback``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``Gamma`` (external)
     The ratio of specific heats for an ideal gas (used by all hydro
     methods). If using multiple species (i.e. ``MultiSpecies`` > 0), then
@@ -1684,11 +1783,8 @@ General Hydrodynamics Parameters
     is either on (1) or off (0). Default: 0 for ``PPM_DirectEuler``
     (``HydroMethod = 0``), 1 for ``HD_RK`` / ``MHD_RK`` ``PPM``
     reconstruction (``HydroMethod = 3, 4``).
-``SmallRho`` (external)
-    Minimum value for density in code units. This is enforced in euler.F
-    when using the PPM solver (``HydroMethod`` = 0) or in 
-    hydro_rk/EvolveLevel_RK.C when ``HydroMethod`` is 3 or 4. Not enforced
-    in other hydrodynamics methods. Default: 1e-30
+``SmallRho`` (obsolete)
+    Renamed to ``DensityFloor`` in Enzo 4.0 (accepted as a deprecated alias for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ZEUSQuadraticArtificialViscosity`` (external)
     This is the quadratic artificial viscosity parameter C2 of Stone &
     Norman, and corresponds (roughly) to the number of zones over which
@@ -1739,21 +1835,16 @@ Magnetohydrodynamics (CT) Parameters
                 upwind switches
     ========== ==========================================================================
 
-    Default: 3
+    Default: 2
 
 ``CT_AthenaDissipation``  (external) 
     For the Lax-Friedrichs CT method, this is the maximum wave speed.  (:math:`\alpha` in Gardiner & Stone 2005 eqn. 46). Default: 0.1
 
-``EquationOfState`` (external, ct only) 
-    0: standard adiabatic 1: Exactly isothermal
-    equation of state.  This flag removes the total energy term completely, instead
-    computing pressure as :math:`p = c^2 \rho`. This option only works with
-    ``HydroMethod = 6`` and ``RiemannSolver = 6`` (HLLD) as this is the only purely
-    isothermal Riemann solver in Enzo.  Default: 0
+``EquationOfState`` (obsolete)
+    Consolidated into ``EOSType`` in Enzo 4.0 (use ``EOSType = 3`` for isothermal gas; accepted as a deprecated alias for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 
-``IsothermalSoundSpeed`` (external, ct only) 
-    When ``EquationOfState = 1``, this is the
-    sound speed used for computation of pressure.  Default: 1
+``IsothermalSoundSpeed`` (external)
+    Canonical sound speed for isothermal and barotropic ``EOSType`` models. Default: 1.0
 
 ``MHDCTSlopeLimiter`` (external, ct only) 
     For computing derivatives for the reconstruction,
@@ -1772,21 +1863,19 @@ Magnetohydrodynamics (CT) Parameters
     them.
 
 
-``MHDCTUseSpecificEnergy`` (external) 
-    Either specific energy is used internally
-    (1) or conserved energy is used internally (0).  Minor difference in boundary
-    condition update, included for comparison to old solutions.  Default: 1
+``MHDCTUseSpecificEnergy`` (obsolete)
+    Internal MHD-CT flag (always defaults to 1; not parsed from parameter files).
 
 
 ``MHDCTDualEnergyMethod`` (external) 
     When ``DualEnergyFormalism = 1``, this switches
     between a method that solves an additional equation for the internal energy, as
-    in the rest of Enzo, and method that updates the entropy.  
+    in the rest of Enzo, and method that updates the entropy.
 
 
-``MHD_WriteElectric`` (external)  
+``MHD_WriteElectric`` (external)
     Include the electric field in the output.
-    Default: 0
+    Default: 1
 
 ``MHD_ProjectB`` (internal)  
     Project magnetic fields from fine to coarse.
@@ -1795,6 +1884,12 @@ Magnetohydrodynamics (CT) Parameters
 ``MHD_ProjectE`` (internal)  
     Project Electric fields from fine to coarse.
     Used for the time evolution of the fields.
+
+``MHDCTPowellSource`` (external)
+    Enables Powell div(B) source terms in MHD-CT (``HydroMethod = 6``). Default: 0
+
+``MHDLabel``, ``MHDUnits``, ``MHDeLabel``, ``MHDeUnits`` (internal)
+    Indexed dataset label and unit strings for face-centered magnetic fields (``BxF``, ``ByF``, ``BzF``) and edge-centered electric fields (``Ex``, ``Ey``, ``Ez``) in MHD-CT HDF5 outputs. Default: NULL (auto-populated)
 
 .. _mhd_dender_parameters:
 
@@ -2033,7 +2128,7 @@ Simple Cooling Options
        controlled by the ``MetalCooling`` parameter, as discused below.
 ``RadiativeCoolingModel`` (external)
     This switches between the tabular look up cooling that is standard (RadiativeCoolingModel=1) and an analytic fit to the Wolfire et al 2003, ApJ, 587, 278 made by Koyama and Inutsuka 2006 (RadiativeCoolingModel = 3, arXiv:astro-ph/0605528).  Default: 1
-``GadgetCooling`` (external)
+``GadgetEquilibriumCooling`` (external)
     This flag (1 - on, 0 - off) turns on (when set to 1) a set of
     routines that calculate cooling rates based on the assumption of a
     six-species primordial gas (H, He, no H2 or D) in equilibrium, and
@@ -2092,6 +2187,31 @@ Simple Cooling Options
     Alternative integer list of atomic numbers (:math:`1..92`) specifying tracked
     elements when ``MultiMetals = 2`` (``StellarYieldsNumberOfSpecies`` is optional
     and inferred automatically from the list length).
+``StellarYieldsNumberOfSpecies`` (internal)
+    Informational count of tracked chemical elements written to output parameter files
+    (inferred automatically on input from ``StellarYieldsElements`` or ``StellarYieldsAtomicNumbers``).
+``StellarYieldsSolarAbundanceTable`` (external)
+    Solar reference abundance table used by the chemical registry and initial scaled-solar
+    element initialization: ``0`` = Asplund et al. (2009), ``1`` = Lodders et al. (2003). Default: 0
+``StellarYieldsScaledSolarInitialAbundances`` (external)
+    When set to ``1``, initializes tracked ``<Sym>_Density`` fields in problem initializers
+    using solar abundance ratios scaled to the local gas ``Metallicity``. Default: 0
+``ResetStellarAbundances`` (external)
+    One-shot restart flag that reinitializes the gas tracer fields listed in
+    ``StellarYieldsResetAtomicNumbers`` (or ``StellarYieldsResetElements``) to scaled-solar
+    abundances (or zero) on restart. Default: 0
+``StellarYieldsResetAtomicNumbers`` (external)
+    List of atomic numbers (:math:`1..92`, or ``0`` / ``Z`` for total ``Metallicity``; alias
+    ``StellarYieldsResetElements``) reinitialized when ``ResetStellarAbundances = 1``. Default: empty
+``IndividualStarFollowStellarYields`` (external)
+    Enables multi-element nucleosynthetic stellar yield lookup and deposition from
+    ``StellarYieldsFilename`` (auto-promoting ``MultiMetals`` from ``0`` to ``2``). Default: 0
+``IndividualStarTrackAGBMetalDensity`` / ``IndividualStarTrackWindDensity`` / ``IndividualStarTrackSNMetalDensity`` (external)
+    Enable dedicated passive source-channel metal density fields for AGB winds / Pop III PISNe
+    (``AGB_Metal_Density``, ``PopIII_PISNe_Metal_Density``), intermediate/massive stellar winds
+    (``Intermediate_Wind_Metal_Density``, ``Massive_Wind_Metal_Density``), and Type Ia / Type II SNe
+    (``SNIa_Metal_Density``, plus 4-channel sub-tracers when ``IndividualStarSNIaModel = 2``, and
+    ``SNII_Metal_Density``). Defaults: 0
 ``ThreeBodyRate`` (external)
     Which Three Body rate should be used for H2 formation?: 0 = Abel, Bryan, Norman 2002, 1 = PSS83, 2= CW83, 3 = FH07, 4= G08.  (See `Turk et al 2011 <http://adsabs.harvard.edu/abs/2011ApJ...726...55T>`)
 ``CIECooling`` (external)
@@ -2224,6 +2344,24 @@ parameters have been mapped to Enzo parameters for simplicity.
 
 ``LWbackground_sawtooth_suppression`` (int)
     Flag to enable suppression of Lyman-Werner flux due to Lyman-series absorption (giving a sawtooth pattern), taken from `Haiman & Abel, & Rees (2000) <http://adsabs.harvard.edu/abs/2000ApJ...534...11H>`_.  Default: 0.
+``use_volumetric_heating_rate`` (int)
+    When compiled with ``-DENZO_USE_GRACKLE=ON``, enables an external volumetric heating rate field passed to Grackle. Default: 0
+``use_specific_heating_rate`` (int)
+    When compiled with ``-DENZO_USE_GRACKLE=ON``, enables an external specific heating rate field passed to Grackle. Default: 0
+``self_shielding_method`` (int)
+    Selects the Grackle HI/HeI UV-background self-shielding prescription (0 - off, 1–3 - Rahmati et al. 2013 variants). Requires ``-DENZO_USE_GRACKLE=ON``. Default: 0
+``H2_self_shielding`` (int)
+    Selects the Grackle H2 Lyman-Werner self-shielding prescription (0 - off, 1–3 - Sobolev/Jeans/Wolcott-Green models). Requires ``-DENZO_USE_GRACKLE=ON``. Default: 0
+``dust_chemistry`` (int)
+    Enables Grackle gas-grain dust chemistry and cooling (requires ``-DENZO_USE_GRACKLE=ON`` and ``MetalCooling = 1``). Default: 0
+``local_dust_to_gas_ratio`` (float)
+    Dust-to-gas mass ratio at solar metallicity used by Grackle dust chemistry. Requires ``-DENZO_USE_GRACKLE=ON``. Default: 0.009387
+``grackle_max_iterations`` (int)
+    Overrides Grackle's maximum chemistry subcycle iteration count (when supported by the linked Grackle version). Requires ``-DENZO_USE_GRACKLE=ON``. Default: Grackle library default
+``use_isrf_field`` (reserved)
+    Parsed by ``GrackleReadParameters`` only to report an error if enabled (ISRF field coupling to Grackle is not yet implemented in Enzo). Default: 0
+``use_dust_density_field`` (reserved)
+    Parsed by ``GrackleReadParameters`` only to report an error if enabled (supplying an explicit dust density field to Grackle is not yet implemented in Enzo). Default: 0
 
 .. _particle_parameters:
 
@@ -2233,7 +2371,7 @@ Particle Parameters
 ``ParticleBoundaryType`` (external)
     The boundary condition imposed on particles. At the moment, this
     parameter is largely ceremonial as there is only one type
-    implemented: periodic, indicated by a 0 value. Default: 0
+    implemented: periodic, indicated by a value of 3. Default: 3
 ``ParticleCourantSafetyNumber`` (external)
     This somewhat strangely named parameter is the maximum fraction of
     a cell width that a particle is allowed to travel per timestep
@@ -2249,9 +2387,10 @@ Particle Parameters
     defaults to ``0`` when compiled with ``BITWISE_IDENTICALITY``, and
     can be overridden at runtime via the ``ENZO_PARTICLE_MORTON_SORT``
     environment variable. Default: 1
-``NumberOfParticles`` (obsolete)
-    Currently ignored by all initializers, except for TestGravity and
-    TestGravitySphere where it is the number of test points. Default: 0
+``ParticleIOFormat`` (external)
+    Controls particle HDF5 output layout format (0 = legacy per-grid datasets). Default: 0
+``NumberOfParticles`` (internal)
+    Total particle count persisted across restarts (also used by ``TestGravity`` and ``TestGravitySphere`` to set the number of test particles). Default: 0
 ``NumberOfParticleAttributes`` (internal)
     It is set to 3 if either ``StarParticleCreation`` or
     ``StarParticleFeedback`` is set to 1 (TRUE). Default: 0
@@ -2453,6 +2592,13 @@ General Star Formation
     with ``StarParticleCreation`` method = 0, 1, 2, 5, 7, 8, and 13.  Default:
     0.
 
+``StarMakerTypeIISNeMetalField`` (external)
+    Enables a dedicated ``MetalSNII_Density`` field tracking Type II supernova metal ejecta separately from total metallicity. Default: 0
+``StarParticleTrueDeletion`` (external)
+    When enabled (1), deletes dead/merged star particles cleanly instead of leaving zero-mass zombie particles. Default: 1
+``StarOverlapMode`` (external)
+    Selects star-particle feedback sphere overlap resolution mode (0 = distributed sphere engine, 1 = legacy overlap path). Default: 0
+
 ``StarMakerPlanetaryNebulae`` (external) 
     This parameter turns on thermal and chemical feedback from
     planetary nebulae.  The mass loss and luminosity are taken from
@@ -2503,6 +2649,10 @@ The parameters below are considered in ``StarParticleCreation`` method
     formation even for very low star formation rates. It attempts to do
     so (relatively successfully according to tests) in a fashion that
     conserves the global average star formation rate. Default: 1e9
+``StarMakerUseOverDensityThreshold`` (external)
+    When set to 1, applies ``StarMakerOverDensityThreshold`` as a comoving overdensity criterion (0 uses a physical number density threshold in supported star makers). Default: 1
+``StarMakerMaximumFractionCell`` (external)
+    Maximum fraction of a cell's gas mass that may be converted into a star particle in a single step. Default: 0.5
 ``StarMakerMinimumDynamicalTime`` (external)
     When the star formation rate is computed, the rate is proportional
     to M_baryon \* dt/max(t_dyn, t_max) where t_max is this
@@ -2591,35 +2741,35 @@ The parameters below are considered in ``StarParticleCreation`` method
      The mass at which to end the ramp in the minimum stellar mass. This mass 
      will be used at all times after ``StarMakerMinimumMassRampEndTime`` as well.
      Default: None
-``StarMakerThermalEfficiencyRamp`` (external)
-     Sets the feedback thermal efficiency (otherwise given by ``StarMakerThermalEfficiency`` to 
+``StarFeedbackThermalEfficiencyRamp`` (external)
+     Sets the feedback thermal efficiency (otherwise given by ``StarEnergyToThermalFeedback``) to
      ramp up over time, so that a small efficiency can be used early in the calculation
-     and a higher efficiency later on, or vice versa. The efficiency is "ramped" 
-     up or down starting at ``StarMakerThermalEfficiencyRampStartTime`` and ending 
-     at ``StarMakerThermalEfficiencyRampEndTime``. The acceptable values are: 
-     (1) linear evolution of mass in time
-     (2) linear evolution of mass in redshift
-     (3) exponential evolution of mass in time
-     (4) exponential evolution of mass in redshift
+     and a higher efficiency later on, or vice versa. The efficiency is "ramped"
+     up or down starting at ``StarFeedbackThermalEfficiencyRampStartTime`` and ending
+     at ``StarFeedbackThermalEfficiencyRampEndTime``. The acceptable values are:
+     (1) linear evolution in time,
+     (2) linear evolution in redshift,
+     (3) exponential evolution in time,
+     (4) exponential evolution in redshift.
      Default: 0 (off)
-``StarMakerThermalEfficiencyRampStartTime`` (external) 
-     The efficiency to start the ramp of the ``StarMakerThermalEfficiency``
-     Before this time the efficiency will have a constant value given 
-     by ``StarMakerThermalEfficiencyRampStartValue``
-     Default: None
-``StarMakerThermalEfficiencyRampEndTime`` (external) 
-     The efficiency to end the ramp of the ``StarMakerThermalEfficiency``
-     After this time the efficiency will have a constant value given 
-     by ``StarMakerThermalEfficiencyRampEndValue``
-     Default: None
-``StarMakerThermalEfficiencyRampStartValue`` (external) 
-     The efficiency at which to start the ramp in the thermal feedback efficiency. This efficiency 
-     will be used at all times before ``StarMakerThermalEfficiencyRampStartTime`` as well. 
-     Default: None
-``StarMakerThermalEfficiencyRampEndValue`` (external) 
-     The efficiency at which to start the ramp in the thermal feedback efficiency. This efficiency 
-     will be used at all times after ``StarMakerThermalEfficiencyRampEndTime`` as well. 
-     Default: None
+``StarFeedbackThermalEfficiencyRampStartTime`` (external)
+     The time or redshift to start the ramp of thermal feedback efficiency.
+     Before this time the efficiency will have a constant value given
+     by ``StarFeedbackThermalEfficiencyRampStartValue``.
+     Default: ``FLOAT_UNDEFINED``
+``StarFeedbackThermalEfficiencyRampEndTime`` (external)
+     The time or redshift to end the ramp of thermal feedback efficiency.
+     After this time the efficiency will have a constant value given
+     by ``StarFeedbackThermalEfficiencyRampEndValue``.
+     Default: ``FLOAT_UNDEFINED``
+``StarFeedbackThermalEfficiencyRampStartValue`` (external)
+     The efficiency at which to start the ramp in the thermal feedback efficiency. This efficiency
+     will be used at all times before ``StarFeedbackThermalEfficiencyRampStartTime`` as well.
+     Default: ``FLOAT_UNDEFINED``
+``StarFeedbackThermalEfficiencyRampEndValue`` (external)
+     The efficiency at which to end the ramp in the thermal feedback efficiency. This efficiency
+     will be used at all times after ``StarFeedbackThermalEfficiencyRampEndTime`` as well.
+     Default: ``FLOAT_UNDEFINED``
 
 .. _molecular_hydrogen_regulated_star_formation_parameters:
 
@@ -2687,7 +2837,7 @@ The parameters below are considered in ``StarParticleCreation`` method 3.
     Default: 1.
 ``PopIIISupernovaUseColour`` (external)
     Set to 1 to trace the metals expelled from supernovae. Default: 0.
-``PopIIIUseHypernovae`` (external)
+``PopIIIUseHypernova`` (external)
     Set to 1 to use the hypernova energies and metal ejecta masses
     from Nomoto et al. (2006).  If set to 0, then the supernova
     energies are always 1e51 erg but use the supernova metal ejecta
@@ -2700,10 +2850,8 @@ The parameters below are considered in ``StarParticleCreation`` method 3.
     When turned on, each Pop III stellar mass is randomly drawn from an IMF that is Salpeter above some characteristic mass and exponentially cutoff below this mass.  Default: 0
 ``PopIIIInitialMassFunctionSeed`` (external)
     Random initial seed for the Pop III stellar mass randomizer.  Default: INT_UNDEFINED
-``PopIIILowerMassCutoff`` (external)
-    Lower limit of the Pop III IMF.  Default: 1
-``PopIIIUpperMassCutoff`` (external)
-    Upper limit of the Pop III IMF.  Default: 300
+``PopIIIMassRange`` (external)
+    Two-element vector specifying the lower and upper mass limits (in solar masses) of the Pop III IMF (stored in ``PopIIILowerMassCutoff`` and ``PopIIIUpperMassCutoff``).  Default: 1.0 300.0
 ``PopIIIInitialMassFunctionSlope`` (external)
     Slope of the Salpeter (high-mass) portion of the Pop III IMF.  Default: -1.3
 ``PopIIIInitialMassFunctionCalls`` (internal) 
@@ -2801,6 +2949,16 @@ Because many of the following parameters are not actively being tested and maint
     This parameter is used to decide whether mass increase reached the ejection threshold for StellarWindFeedback=1, 2, or 6 in star_maker8.C. Default: 0.1
 ``MSStellarWindTurnOnMass`` (external)
     This parameter is used to decide whether mass increase reached the ejection threshold for StellarWindFeedback = 3 or 6 in star_maker8.C. Default: 10.0
+``StellarWindSpeed`` (external)
+    Outflow velocity (in cm/s) for the continuous central stellar-wind injection source (``Grid::AddStellarWind``). Default: 0.0
+``StellarWindDensity`` (external)
+    Reference density (in code units) at ``StellarWindRadius`` for ``Grid::AddStellarWind``. Default: 1.0
+``StellarWindRadius`` (external)
+    Injection radius (in code units) for ``Grid::AddStellarWind``. Default: 0.01
+``StellarWindTemperature`` (external)
+    Temperature (in K) of injected wind gas for ``Grid::AddStellarWind``. Default: 100.0
+``StellarWindCenterPosition`` (external)
+    3-element coordinate vector specifying the center of the stellar wind source in code units. Default: 0.5 0.5 0.5
 ``BigStarFormation`` (external)
     This parameter is used to turn on sink particle creation by star_maker9.C.  
 ``BigStarFormationDone`` (external)
@@ -2838,19 +2996,67 @@ The parameters below configure ``StarParticleCreation = 32768`` / ``StarParticle
 ``IndividualStarIMFLowerMassCutoff`` / ``IndividualStarIMFUpperMassCutoff`` (external)
     Lower and upper IMF mass bounds in :math:`M_\odot`. Defaults: ``0.08`` and ``120.0``.
 ``IndividualStarIMFMassFloor`` (external)
-    Minimum mass in :math:`M_\odot` spawned as an individually tracked ``IndividualStar`` particle; stars below this floor are pooled into passive ``IndividualStarUnresolved`` particles when ``IndividualStarFollowUnresolved = 1``. Default: ``2.0``.
+    Minimum mass in :math:`M_\odot` spawned as an individually tracked ``IndividualStar`` particle; stars below this floor down to ``IndividualStarIMFLowerMassCutoff`` are pooled into passive ``IndividualStarUnresolved`` particles. Default: ``-1.0`` (uses ``IndividualStarIMFLowerMassCutoff``).
 ``IndividualStarIMFSeed`` (external)
-    Base seed for the stateless rank-invariant SplitMix64 IMF/SNIa sampler. Default: ``1337``.
+    Base seed for the stateless rank-invariant SplitMix64 IMF/SNIa sampler. Default: ``INT_UNDEFINED`` (uses built-in deterministic seed).
+``IndividualStarSalpeterSlope`` (external)
+    Logarithmic IMF slope :math:`dN/d\log_{10} M` used when ``IndividualStarIMF = 0`` (``-1.35`` corresponds to :math:`dN/dM \propto M^{-2.35}`). Default: ``-1.35``.
+``IndividualStarKroupaAlpha1`` / ``IndividualStarKroupaAlpha2`` / ``IndividualStarKroupaAlpha3`` (external)
+    Piecewise linear-mass Kroupa (2001) slopes :math:`dN/dM \propto M^{\alpha_i}` for :math:`M < 0.08\ M_\odot`, :math:`0.08 \le M < 0.5\ M_\odot`, and :math:`M \ge 0.5\ M_\odot` when ``IndividualStarIMF = 2``. Defaults: ``-0.3``, ``-1.3``, ``-2.3``.
+``IndividualStarMassFraction`` / ``IndividualStarSFGasMassThreshold`` / ``IndividualStarTemperatureThreshold`` (external)
+    Maximum gas fraction converted per step in a star-forming stencil (default ``0.5``), minimum stencil gas mass in :math:`M_\odot` required to draw stars (default ``200.0``), and maximum star-forming gas temperature in K (default ``1.0e4``).
+``IndividualStarSecondaryOverDensityThreshold`` / ``IndividualStarCheckVelocityDiv`` / ``IndividualStarCreationStencilSize`` / ``IndividualStarVelocityDispersion`` (external)
+    Optional secondary overdensity threshold (``< 0`` falls back to ``StarMakerOverDensityThreshold``; default ``-1.0``), converging-flow check toggle (default ``1``), odd creation stencil width in cells per axis (default ``3``), and 1D birth velocity dispersion in km/s (default ``1.0``).
+``IndividualStarAGBThreshold`` / ``IndividualStarWDMinimumMass`` / ``IndividualStarWDMaximumMass`` (external)
+    Zero-age main-sequence mass boundaries in :math:`M_\odot` separating AGB-wind / white-dwarf progenitors. Defaults: ``8.0``, ``1.7``, and ``8.0``.
+``IndividualStarSNIaMinimumMass`` / ``IndividualStarSNIaMaximumMass`` / ``IndividualStarSNIaFraction`` / ``IndividualStarDTDSlope`` / ``IndividualStarWDFixedLifetime`` (external)
+    White-dwarf progenitor mass window in :math:`M_\odot` eligible for Type Ia SNe (defaults ``3.0`` and ``8.0``), Hubble-time integrated SNIa fraction (default ``0.043``), Maoz et al. (2012) power-law DTD slope :math:`\beta` (default ``1.20``), and optional fixed WD delay time in Myr for deterministic tests (``< 0`` uses DTD; default ``-1.0``).
+``IndividualStarSNIIMassCutoff`` / ``IndividualStarDirectCollapseThreshold`` / ``IndividualStarSupernovaEnergy`` (external)
+    Core-collapse Type II minimum ZAMS mass in :math:`M_\odot` (default ``8.0``), direct-collapse black-hole threshold in :math:`M_\odot` above which CCSN explosions are suppressed (default ``25.0``), and explosion energy per SN in :math:`10^{51}\ \mathrm{erg}` (default ``1.0``).
+``TypeIILowerMass`` / ``TypeIIUpperMass`` / ``PISNLowerMass`` / ``PISNUpperMass`` / ``PopIIIPISNEnergy`` (external)
+    Pop III core-collapse mass window in :math:`M_\odot` (defaults ``11.0`` and ``40.0``), Pop III pair-instability SN mass window in :math:`M_\odot` (defaults ``140.0`` and ``260.0``), and optional fixed PISN energy override in :math:`10^{51}\ \mathrm{erg}` (``< 0`` uses the Heger & Woosley He-core formula; default ``-1.0``).
+``IndividualStarStellarWindVelocity`` / ``IndividualStarMaximumStellarWindVelocity`` / ``IndividualStarAGBWindVelocity`` (external)
+    Fixed massive-star wind speed override in km/s (``< 0`` uses Leitherer et al. 1992 scaling; default ``-1.0``), massive-star wind velocity cap in km/s (default ``3000.0``), and AGB wind speed in km/s (default ``20.0``).
+``IndividualStarFeedbackRadius`` / ``IndividualStarFeedbackStencilSize`` / ``IndividualStarFeedbackOverlapSample`` (external)
+    Physical feedback injection radius in pc (``<= 0`` uses ``IndividualStarFeedbackStencilSize * dx``; default ``-1.0``), cell-multiple feedback radius (default ``3.0``), and sub-cell sphere-box quadrature resolution per axis (default ``16``).
+``IndividualStarFeedbackMode`` / ``IndividualStarFeedbackKineticFraction`` / ``IndividualStarPrintSNStats`` (external)
+    Feedback kinematics mode (``0`` = pure thermal in star frame, ``1`` = Simpson et al. 2015 terminal momentum + kinetic winds, ``2`` = fixed kinetic fraction; default ``0``), kinetic energy fraction when ``IndividualStarFeedbackMode = 2`` (default ``0.0``), and diagnostic supernova logging toggle (default ``0``).
+``IndividualStarSurfaceAbundances`` / ``LimongiAbundances`` / ``IndividualStarExtrapolateYields`` (external)
+    Toggle surface-abundance wind composition (default ``0``), Limongi & Chieffi low-metallicity :math:`\alpha`-enhancement pattern (default ``0``), and smooth yield interpolation across the :math:`[6, 13]\ M_\odot` AGB-CCSN table gap (default ``1``).
 ``IndividualStarOutputChemicalTags`` (external)
-    When set to ``1``, writes star-only birth chemical abundance sidecar files ``<output>.star_abundances`` in HDF5 format (including ``/DeletedStarAbundances``). Default: ``0``.
+    When set to ``1``, writes star-only birth chemical abundance sidecar files ``<output>.star_abundances`` in HDF5 format (including ``/DeletedStarAbundances``). Default: ``1``.
+``IndividualStarRProcessMinMass`` / ``IndividualStarRProcessMaxMass`` / ``IndividualStarRProcessMass`` (external)
+    Progenitor ZAMS mass window in :math:`M_\odot` (defaults ``24.37`` and ``25.00``) and tracer yield mass in :math:`M_\odot` (default ``1.0``) for CCSN-proxy r-process injection when ``IndividualStarRProcessModel = 1``.
+``IndividualStarTableDirectory`` / ``StellarYieldsFilename`` (external)
+    Directory containing ``parsec_zams.in`` and OSTAR2002 rate tables (default ``input``) and HDF5 stellar yield table filename (default ``IndividualStarYields.h5``).
+``IndividualStarRadiationMinimumMass`` / ``IndividualStarOTRadiationMass`` / ``IndividualStarIonizingRadiationMinimumMass`` (external)
+    Minimum stellar mass in :math:`M_\odot` emitting radiation, optically thin LW/FUV/IR radiation, and ionizing Moray ray-tracing photons. Defaults: ``8.0``.
+``IndividualStarBlackBodyOnly`` / ``IndividualStarBlackBodyq0Factors`` / ``IndividualStarBlackBodyq1Factors`` / ``IndividualStarBlackBodyq2Factors`` / ``IndividualStarBlackBodyIRFactors`` / ``IndividualStarBlackBodyFUVFactors`` / ``IndividualStarBlackBodyLWFactors`` (external)
+    Force Planck blackbody SED evaluation without OSTAR2002 tables (``IndividualStarBlackBodyOnly = 1``; default ``0``) and 2-element empirical blackbody calibration factors for HI, HeI, HeII, IR, FUV, and LW bands.
 ``IndividualStarStellarWinds`` / ``IndividualStarSNIaModel`` / ``IndividualStarRProcessModel`` (external)
-    Enable continuous AGB and massive-star winds (``1``), Type Ia supernovae (``0`` = off, ``1`` = Ruiter et al. 2011 4-channel DTD, ``2`` = Maoz et al. 2012 power-law DTD), and r-process enrichment (``0`` = off, ``1`` = NS-merger proxy).
+    Enable continuous AGB and massive-star winds (default ``1``), Type Ia supernovae (``0`` = off, ``1`` = single-channel Maoz DTD, ``2`` = Ruiter et al. 2011 4-channel DTD; default ``2``), and r-process enrichment (``0`` = off, ``1`` = CCSN mass-window proxy; default ``0``).
 ``IndividualStarPopIIIFormation`` / ``IndividualStarPopIIISeparateYields`` / ``PopIIIRadiationModel`` (external)
     Enable Pop III transition below the Chiaki et al. (2017) C/Fe threshold, separate ``<Sym>_Density_2`` yield tracer fields, and Heger & Woosley (2010) Pop III multi-band radiation (``PopIIIRadiationModel = 1``; ``0`` = Schaerer 2002).
 ``IndividualStarFUVHeating`` / ``IndividualStarLWRadiation`` / ``IndividualStarIRRadiation`` (external)
     Enable spatial FUV (:math:`5.6\text{--}11.2\ \mathrm{eV}`) photoelectric heating, standalone optically thin Lyman-Werner dissociation, and infrared (:math:`\mathrm{H}^-` / :math:`\mathrm{H}_2^+`) radiation. Defaults: ``0``.
-``PhotoelectricHeatingDustModel`` / ``IndividualStarFUVTemperatureCutoff`` / ``UseFUVBackground`` (external)
-    Select dust-to-gas scaling (``1`` = Rémy-Ruyer et al. 2014 broken power-law; ``0`` = linear solar scaling), maximum gas temperature in K receiving photoelectric heating (default ``2.0e4``), and the Haardt & Madau (2012) metagalactic FUV background (default ``0``).
+``PhotoelectricHeatingDustModel`` / ``PhotoelectricHeatingDustModelEfficiency`` / ``IndividualStarFUVTemperatureCutoff`` / ``UseFUVBackground`` (external)
+    Select dust-to-gas scaling (``1`` = Rémy-Ruyer et al. 2014 broken power-law; ``0`` = linear solar scaling; default ``1``), optional fixed grain photoelectric efficiency override (``<= 0`` uses Wolfire et al. 2003; default ``0.0``), maximum gas temperature in K receiving photoelectric heating (default ``2.0e4``), and the Haardt & Madau (2012) metagalactic FUV background (default ``1``).
+``IndividualStarRefineToLevel`` / ``IndividualStarRefineBufferSize`` / ``IndividualStarRefineToPhysicalRadius`` / ``IndividualStarRefineTime`` / ``IndividualStarRefineForRadiation`` / ``MaximumRefinementLevelPhysicalScale`` (external)
+    AMR must-refine target level around active individual stars (``< 0`` uses ``MustRefineParticlesRefineToLevel``; default ``-1``), half-width buffer in cells (default ``4``), optional physical refinement radius in pc (default ``-1.0``), pre-SN lead time in Myr (default ``0.1``), radiation-source refinement toggle (default ``0``), and optional physical cell-size floor in pc capping maximum refinement (default ``-1.0``).
+
+Pop III Binary & Neutron Star Merger Parameters
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+``PopIIINeutronStarMergers`` (external)
+    Enables Pop III binary companion sampling, sequential two-component core-collapse evolution, bound ``NSBinary`` inspiral tracking, and r-process kilonova feedback across both classic ``PopIII`` and ``IndividualStarPopIII`` pathways (legacy alias: ``PopIII_NeutronStarMergers``). Default: 0
+``PopIIIBinaryFraction`` / ``PopIIIBinaryMassRatioMin`` / ``PopIIIBinaryMassRatioSlope`` (external)
+    Fraction of newly formed Pop III stars drawn as binaries in ``[0, 1]`` (default ``0.5``), minimum mass ratio :math:`q_{\min} = M_2 / M_1` in ``(0, 1]`` (default ``0.1``), and power-law mass-ratio exponent :math:`\gamma_q` where :math:`P(q) \propto q^{\gamma_q}` (default ``0.0``).
+``PopIIINSMProgenitorMinMass`` / ``PopIIINSMProgenitorMaxMass`` / ``PopIIINSMBinarySurvivalFraction`` (external)
+    Zero-age main-sequence mass window in :math:`M_\odot` forming neutron-star remnants (defaults ``11.0`` and ``20.0``) and natal-kick binary survival probability per NS formation event in ``[0, 1]`` (default ``1.0``).
+``PopIIINSMDelayTime`` / ``PopIIINSMDelayMinMyr`` / ``PopIIINSMDelayMaxMyr`` / ``PopIIINSMDtdSlope`` (external)
+    Fixed NS+NS merger inspiral delay time in Myr when ``> 0`` (``<= 0`` samples from the power-law delay-time distribution :math:`P(t_{\mathrm{delay}}) \propto t^{-\beta}` on ``[PopIIINSMDelayMinMyr, PopIIINSMDelayMaxMyr]``; legacy alias ``PopIII_NSMDelayTime``). Defaults: ``-1.0``, ``10.0``, ``13800.0``, and ``1.0``.
+``PopIIINSMExplosionEnergy`` / ``PopIIINSMMetalMass`` / ``PopIIINSMSeed`` (external)
+    Kilonova kinetic/thermal energy in erg (default ``1.0e50``; legacy alias ``PopIII_NSMExplosionEnergy``), total r-process ejecta mass in :math:`M_\odot` distributed across solar r-process elements :math:`Z = 38..92` and ``RProcess_Metal_Density`` (default ``0.025``; legacy alias ``PopIII_NSMMetalMass``), and stateless SplitMix64 RNG seed (default ``INT_UNDEFINED``).
 
 
 
@@ -2868,6 +3074,11 @@ SmartStar Parameters
 
 SmartStar Accretion
 ^^^^^^^^^^^^^^^^^^^
+
+``AppendActiveParticleType`` (external)
+    Enables a registered active-particle type by name (may be specified multiple times, e.g., ``AppendActiveParticleType = SmartStar`` or ``RadiationParticle``). Default: none
+``ActiveParticleDensityThreshold`` (external)
+    Number density threshold (in cm\ :sup:`-3`\ ) used by active-particle formation criteria such as ``SmartStar``. Default: 1e8
 
 ``SmartStarAccretion`` (external)
 
@@ -2968,9 +3179,8 @@ SmartStar Feedback
     especially those ejected during periods of high accretion. However,
     as mass gets entrained in the jet it slows down. The units of this parameter are as a fraction of the speed of light. Default: 0.1
 
-``SmartStarFeedbackJetsThresholdMass`` (external)
-    Jets are only ejected once this amount of mass is available for ejection after an accretion event. Therefore, if there is very limited
-    accretion and this parameter is set high then jets will be very infrequent. In units of solar masses. Default: 1.0
+``SmartStarFeedbackJetsThresholdMass`` (obsolete)
+    Retired in Enzo 4.0 (unused in SmartStar jet feedback routines; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 
 ``SmartStarSuperEddingtonAdjustment`` (external)
     As accretion rates exceed the canonical Eddington rate the radiative efficiency of the feedback changes. We use the fits from `Madau et al. <https://arxiv.org/pdf/1402.6995.pdf>`__
@@ -3060,8 +3270,8 @@ Background Radiation Parameters
     Add description. Default: 1.
 ``AdjustUVBackgroundHighRedshift`` (external)
     Add description. Default: 0.
-``SetUVAmplitude`` (external)
-    Add description. Default: 1.0.
+``SetUVBAmplitude`` (external)
+    Multiplicative scaling factor applied to the UV background photoionization and photoheating rates. Default: 1.0.
 ``SetHeIIHeatingScale`` (external)
     Add description. Default: 1.8.
 ``RadiationSpectrumSlope`` (external)
@@ -3074,11 +3284,15 @@ Radiative Transfer (Ray Tracing) Parameters
 
 ``RadiativeTransfer`` (external)
     Set to 1 to turn on the adaptive ray tracing following Abel, Wise &
-    Bryan 2007. Note that Enzo must be first recompiled after setting
-    ``make photon-yes``. Default: 0.
+    Bryan 2007. Requires Enzo to be compiled with CMake option
+    ``-DENZO_TRANSFER=ON`` (enabled by default). Default: 0.
 ``RadiativeTransferRadiationPressure`` (external)
     Set to 1 to turn on radiation pressure created from absorbed photon
     packages. Default: 0
+``RadiativeTransferRadiationPressureScale`` (external)
+    Multiplicative scaling factor applied to radiation-pressure momentum deposition when ``RadiativeTransferRadiationPressure = 1``. Default: 1.0
+``dtPhoton`` (external)
+    Radiative transfer photon timestep in code time units (auto-initialized from light-crossing / adaptive criteria if ``FLOAT_UNDEFINED``). Default: ``FLOAT_UNDEFINED``
 ``RadiativeTransferInitialHEALPixLevel`` (external)
     Chooses how many rays are emitted from radiation sources. The
     number of rays in Healpix are given through # =
@@ -3089,12 +3303,11 @@ Radiative Transfer (Ray Tracing) Parameters
 ``RadiativeTransferSourceRadius`` (external)
     The radius at which the photons originate from the radiation
     source. A positive value results in a radiating sphere. Default: 0.
-``RadiativeTransferPropagationRadius`` (external)
-    The maximum distance a photon package can travel in one timestep.
-    Currently unused. Default: 0.
-``RadiativeTransferPropagationSpeed`` (external)
+``RadiativeTransferPropagationDistance`` (obsolete)
+    Retired in Enzo 4.0 (unused; photon propagation is governed by ``RadiativeTransferPropagationSpeedFraction`` and ``RadiativeTransferRayMaximumLength``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``RadiativeTransferPropagationSpeedFraction`` (external)
     The fraction of the speed of light at which the photons travel.
-    Default: 1.
+    Default: 1.0.
 ``RadiativeTransferCoupledRateSolver`` (external)
     Set to 1 to calculate the new ionization fractions and gas energies
     after every radiative transfer timestep. This option is highly
@@ -3123,7 +3336,7 @@ Radiative Transfer (Ray Tracing) Parameters
     characteristic length for applying self shielding of LW photons is over one
     quarter of the Jeans length. Leaving at this value is probably a good idea
     unless there is a strong reason to modify it. Default: 0.25.
-``RadiativeTransferSplitPhotonPackage`` (external)
+``RadiativeTransferSplitPhotonRadius`` (external)
     Once photons are past this radius, they can no longer split. In
     units of kpc. If this value is negative (by default), photons can
     always split. Default: ``FLOAT_UNDEFINED``.
@@ -3137,7 +3350,7 @@ Radiative Transfer (Ray Tracing) Parameters
     When the flux of a photon package drops below a fraction (this
     parameter) of the background radiation field, the ray is deleted.
     Only used with ray merging.  Default: 0.01
-``RadiativeTransferPhotonEscapeRadius`` (retired)
+``RadiativeTransferPhotonEscapeRadius`` (obsolete)
     Removed in Enzo 4.0; compute photon escape fractions in
     post-processing. Legacy parameter files setting values ``<= 0`` are
     ignored silently, while values ``> 0`` emit a deprecation warning.
@@ -3238,8 +3451,8 @@ Radiative Transfer (Ray Tracing) Parameters
 ``RadiativeTransferHydrogenOnly`` (external)
     When turned on, the photo-ionization fields are only created for hydrogen.  Default: 0
 ``RadiativeTransferRayMaximumLength`` (external)
-    The maximum length that a ray is allowed to travel in box units. Thde default value is 1.7320608 (i.e. sqrt(3.0) so a ray covers the entire periodic region with some doubling up inevitably. Setting it to smaller value will reduce the computational cost.
-    Default: 1.7320608
+    The maximum length that a ray is allowed to travel in box units. The default value is 1.7320508 (i.e. sqrt(3.0)) so a ray covers the entire periodic region with some doubling up inevitably. Setting it to a smaller value will reduce the computational cost.
+    Default: 1.7320508
 ``RadiativeTransferUseH2Shielding`` (external)
     Should H2 self-shielding be used.  Default: True
 ``RadiativeTransferH2ShieldType`` (external)
@@ -3272,10 +3485,10 @@ Radiative Transfer (FLD) Parameters
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``RadiativeTransferFLD`` (external)
-    Set to 2 to turn on the fld-based radiation solvers following Reynolds,
-    Hayes, Paschos & Norman, 2009. Note that you also have to compile
-    the source using ``make photon-yes`` and a ``make
-    hypre-yes``. Note that if FLD is turned on, it will force
+    Set to 2 to turn on the FLD-based radiation solvers following Reynolds,
+    Hayes, Paschos & Norman, 2009. Requires compiling Enzo with
+    ``-DENZO_TRANSFER=ON`` and ``-DENZO_USE_HYPRE=ON``. Note that if FLD is
+    turned on, it will force
     ``RadiativeCooling = 0``, ``GadgetEquilibriumCooling = 0``, and
     ``RadiationFieldType = 0`` to prevent conflicts. Default: 0.
 
@@ -3294,9 +3507,9 @@ Radiative Transfer (FLD) Parameters
     should be called. Currently only works for 0 (the root grid).
     Default: 0.
 ``StarMakerEmissivityField`` (external)
-    When compiled with the FLD radiation transfer >make emissivity-yes; make hypre-yes, setting this to 1 turns on the emissivity field to source the gray radiation. Default: 0
+    When compiled with ``-DENZO_EMISSIVITY=ON`` and ``-DENZO_USE_HYPRE=ON``, setting this to 1 turns on the emissivity field to source the gray radiation. Default: 0
 ``uv_param`` (external)
-    When using the FLD radiation transfer and StarMakerEmissivityFIeld = 1, this is the efficiency of mass to UV light ratio. Default: 0
+    When using the FLD radiation transfer and ``StarMakerEmissivityField = 1``, this is the efficiency of mass to UV light ratio. Default: 1.1e-5
 
 .. _radiative_transfer_fld_implicit_solver:
 
@@ -3432,6 +3645,54 @@ Radiative Transfer (FLD) Implicit Solver Parameters
 ``RadHydroINConst`` (external)
     Inexact Newton constant used in specifying tolerances for inner
     linear solver. Default: 1e-8.
+``RadHydroAprxJacobian`` (external)
+    Use approximate Jacobian in implicit FLD Newton solver (0 - exact, 1 - approximate). Requires ``-DENZO_TRANSFER=ON -DENZO_USE_HYPRE=ON``. Default: 0
+``RadHydroNewtLinesearch`` (external)
+    Enable backtracking line search in the implicit FLD Newton solver. Default: 1
+``RadHydroNewtNorm`` (external)
+    Norm choice for implicit FLD Newton convergence check (0 - RMS, 1 - L2, 2 - L-inf). Default: 0
+``RadHydroMinLinesearch`` (external)
+    Minimum step length allowed during implicit FLD Newton backtracking line search. Default: 1e-10
+``SuOlsonGreyEps`` (external)
+    Heat-capacity parameter :math:`\epsilon` for Su-Olson grey Marshak wave tests (``RadHydroModel`` 20–29). Default: 1.0
+
+Free-Streaming Radiation Solver Parameters
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The following parameters configure the free-streaming radiation solver
+(``FSProb``, compiled with ``-DENZO_TRANSFER=ON -DENZO_USE_HYPRE=ON``)
+when read from ``RadHydroParamfile``.
+
+``FSRadiationScaling`` (external)
+    Scaling factor for the free-streaming radiation energy equation. Default: 1.0
+``FSRadiationTheta`` (external)
+    Implicit time-discretization parameter (1.0 = backward Euler, 0.5 = Crank-Nicolson). Default: 1.0
+``FSRadiationOpacity`` (external)
+    Background radiation opacity :math:`\kappa_0`. Default: 1e-31
+``FSRadiationH2OpacityOn`` (external)
+    Enable spatially dependent H2 opacity (1) versus constant background opacity (0). Default: 0
+``FSRadiationNGammaDot`` (external)
+    Ionizing/dissociating source photon emissivity (photons/s). Default: 0.0
+``FSRadiationEtaRadius`` (external)
+    Source radius in grid cells (0 = single-cell source). Default: 0.0
+``FSRadiationEtaCenter`` (external)
+    3-element coordinate vector specifying the free-streaming radiation source position. Default: 0 0 0
+``FSRadiationLimiterType`` (external)
+    Flux limiter selection for the free-streaming solver (4 = Zeus limiter). Default: 4
+``FSRadiationBoundaryX0Faces``, ``FSRadiationBoundaryX1Faces``, ``FSRadiationBoundaryX2Faces`` (external)
+    Two-element arrays setting left/right radiation boundary conditions along the x, y, and z axes (0 = periodic). Default: 0 0
+``FSRadiationMaxDt`` (external)
+    Maximum radiation timestep allowed by the free-streaming solver. Default: 0.0 (unconstrained)
+``FSRadiationInitialGuess`` (external)
+    Initial guess strategy for the HYPRE linear solver (0 = previous timestep). Default: 0
+``FSRadiationTolerance`` (external)
+    Relative convergence tolerance for the HYPRE multigrid solver. Default: 1e-5
+``FSRadiationMaxMGIters`` (external)
+    Maximum HYPRE multigrid iterations per solve. Default: 50
+``FSRadiationMGRelaxType`` (external)
+    HYPRE PFMG relaxation type. Default: 2
+``FSRadiationMGPreRelax``, ``FSRadiationMGPostRelax`` (external)
+    Number of HYPRE multigrid pre- and post-relaxation sweeps. Default: 5 (each)
 ``RadHydroMaxMGIters`` (external)
     Allowed number of iterations for the inner linear solver (geometric
     multigrid). Default: 50.
@@ -3635,6 +3896,8 @@ Cosmology Parameters
     HDM) to the energy density at the current epoch (z=0), relative to
     the value required to marginally close the universe. It includes
     dark and baryonic matter. Default: 0.279
+``CosmologyOmegaDarkMatterNow`` (external)
+    Contribution of dark matter alone to the energy density at z=0 (required when using ``MustRefineParticlesCreateParticles > 0`` in cosmology simulations). Default: ``FLOAT_UNDEFINED``
 ``CosmologyOmegaLambdaNow`` (external)
     This is the contribution of the cosmological constant to the energy
     density at the current epoch, in the same units as above. Default:
@@ -3742,8 +4005,8 @@ Accretion Physics
     Default: 50.0
 ``MBHMinDynamicalTime`` (external)
     Minimum dynamical time (in yr) for a MBH particle. Default: 1e7
-``MBHMinimumMass`` (external)
-    Minimum mass (in Msun) for a MBH particle. Default: 1e3  
+``MBHMinimumMass`` (obsolete)
+    Retired in Enzo 4.0 (unused in ``mbh_maker``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 
 .. _Feedback_physics:
 
@@ -3861,8 +4124,14 @@ For details on the cosmic ray solver in Enzo see :ref:`cosmic_rays`.
     0. Off
     1. On
 
-``CRgamma``
+``CRgamma`` (external)
     For CR equation of state. Default: 4.0/3.0 (relativistic, adiabatic gas)
+
+``CRmaxSoundSpeed`` (external)
+    Maximum cosmic-ray sound speed cap (in cm/s) enforced in Zeus hydro (0 disables cap). Default: 0.0
+
+``CosmologySimulationUniformCR`` (external)
+    Uniform initial cosmic-ray energy density assigned during cosmological grid initialization when ``CRModel = 1``. Default: 1e-20
 
 ``CRDiffusion`` (external)
     Switches on diffusion of the cosmic ray energy density. Default: 0
@@ -3886,13 +4155,13 @@ For details on the cosmic ray solver in Enzo see :ref:`cosmic_rays`.
     only be turned on for runs with cosmic ray streaming. However, this will work for any combination of CR
     parameters. Only compatible with HydroMethod = 4. Default: 0. 
 
-``CRStreamingStabilityFactor`` (external)
+``CRStreamStabilityFactor`` (external)
     This is used to preserve stability in cosmic ray streaming according to the regularization scheme
-    described in Sharma et al. 2009. This number should be greater than 1 and calibrated for each simulation. 
-    Default: 1e2
+    described in Sharma et al. 2009. This number should be greater than 1 and calibrated for each simulation.
+    Default: 1000.0
 
-``CRStreamingVelocityFactor`` (external)
-    This sets the CR streaming velocity in units of the alfven velocity. Default: 1.0; 
+``CRStreamVelocityFactor`` (external)
+    This sets the CR streaming velocity in units of the alfven velocity. Default: 1.0
 
 ``CRCourantSafetyNumber`` (external)
     Multiplies CR diffusion timestep, for stability should be <= 0.5. Default: 0.5
@@ -3934,11 +4203,11 @@ star particles, it is highly recommended that you set the parameter,
 ``IsotropicConductionSpitzerFraction`` (external)
     Prefactor that goes in front of the isotropic Spitzer conduction
     coefficient.  Should be a value between 0 and 1.
-    Default: 1.0
+    Default: 0.0
 ``AnisotropicConductionSpitzerFraction`` (external)
     Prefactor that goes in front of the anisotropic Spitzer conduction
     coefficient.  Should be a value between 0 and 1.
-    Default: 1.0
+    Default: 0.0
 ``ConductionCourantSafetyNumber`` (external)
     This is a prefactor that controls the stability of the conduction
     algorithm.  In its current explicit formulation, it must be set to
@@ -4059,9 +4328,8 @@ Dissipative model
     Default: 0;
     Recommended: 0.012;
 
-``SGScoeffERS2J2`` (external)
-    Coefficient for eddy-resistivity EMF model (only MHD; scaled by
-    Smagorinsky SGS energies)
+``SGScoeffERS2J2`` (obsolete)
+    Removed (superseded by ``SGScoeffERS2M2Star``).
     Default: 0;
 
 Scale-similarity model
@@ -4076,6 +4344,12 @@ Scale-similarity model
     Coefficient for scale-similarity Maxwell stress (only MHD).
     Default: 0;
     Recommended: 0.9;
+
+``SGScoeffSSemf`` (external)
+    Coefficient for scale-similarity SGS electromotive force model (MHD only). Default: 0.0
+
+``SGScoeffNLuNormedEnS2Star`` (external)
+    Coefficient for normalized nonlinear SGS velocity stress model. Default: 0.0
 
 ``SGScoeffNLemfCompr`` (external)
     Coefficient for scale-similarity EMF model (only MHD).
@@ -4097,6 +4371,9 @@ Fuzzy Dark matter model
     If QuantumPressure is used, this indicates the mass of the FDM
     particle in units of 1e-22 eV.
     Default: 1;
+
+``FDMCollapseAbsorbingBoundary`` (external)
+    Enables absorbing sponge boundaries in fuzzy dark matter collapse simulations. Default: 0
 
 .. _other_parameters:
 
@@ -4128,16 +4405,16 @@ Other External Parameters
     Reserved for future use.
 ``TimeActionType[#]``
     Reserved for future use.
-``StopSteps``
-    Reserved for future use
-``CoolDataf0to3``
-    Reserved for future use
-``StageInput``
-    Reserved for future use
-``LocalPath``
-    Reserved for future use
-``GlobalPath``
-    Reserved for future use
+``StopSteps`` (obsolete)
+    Retired in Enzo 4.0 (unused; use ``StopCycle`` instead; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``CoolDataf0to3`` (external)
+    Ratio of Lyman-Werner to HI-ionizing background flux for ``RadiationFieldType``. Default: 0.1
+``StageInput`` (obsolete)
+    Retired in Enzo 4.0 (legacy HPC input staging was never wired; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``LocalPath`` (obsolete)
+    Retired in Enzo 4.0 alongside ``StageInput`` (accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``GlobalPath`` (obsolete)
+    Retired in Enzo 4.0 alongside ``StageInput`` (accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 
 .. _inline_analysis:
 
@@ -4167,7 +4444,7 @@ written in the directory FOF/.
 ``HaloFinderLinkingLength`` (external)
     Linking length of particles when finding FOF groups. In units of
     cell width of the finest static grid, e.g. unigrid -> root cell
-    width. Default: 0.1.
+    width. Default: 0.2.
 ``HaloFinderCycleSkip`` (external)
     Find halos every N\ :sup:`th`\  top-level timestep, where N is this
     parameter. Not used if set to 0. Default: 3.
@@ -4175,7 +4452,7 @@ written in the directory FOF/.
     Find halos every dt = (this parameter). Only evaluated at each
     top-level timestep. Not used if negative. Default: -99999.0
 ``HaloFinderRunAfterOutput`` (external)
-    When turned on, the inline halo finder is run after an output is written.  Default: 0
+    When turned on, the inline halo finder is run after an output is written.  Default: 1
 ``HaloFinderLastTime`` (internal)
     Last time of a halo find. Default: 0.
 
@@ -4185,7 +4462,7 @@ Inline Python
 ^^^^^^^^^^^^^
 
 ``PythonTopGridSkip`` (external)
-    How many top grid cycles should we skip between calling python at the top of the hierarchy?  Only works with python-yes in compile settings.
+    How many top grid cycles should we skip between calling python at the top of the hierarchy?  Requires CMake option ``-DENZO_USE_PYTHON=ON``.
 ``PythonSubcycleSkip`` (external)
     How many subgrid cycles should we skip between calling python at the bottom of the hierarchy?
 ``PythonReloadScript`` (external)
@@ -4210,20 +4487,20 @@ Other Internal Parameters
     The last cycle on which a cycle dump was made
 ``SubcycleLastDataDump`` (internal)
     The last cycle on which a subcycle dump was made
-``TimeLastMovieDump`` (internal)
-    The code time at which the last movie dump occurred.
+``TimeLastMovieDump`` (obsolete)
+    Removed in Enzo 4.0 (replaced by ``MovieTimestepCounter`` / ``NewMovieDumpNumber``).
 ``TimeLastTracerParticleDump`` (internal)
     The code time at which the last tracer particle dump occurred.
-``TimeLastRestartDump``
-    Reserved for future use.
-``TimeLastHistoryDump``
-    Reserved for future use.
-``CycleLastRestartDump``
-    Reserved for future use.
-``CycleLastHistoryDump``
-    Reserved for future use.
-``InitialCPUTime``
-    Reserved for future use.
+``TimeLastRestartDump`` (internal)
+    Legacy restart-dump wall-clock timestamp preserved for compatibility with older restart files.
+``TimeLastHistoryDump`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented).
+``CycleLastRestartDump`` (internal)
+    Cycle number of the most recent restart dump.
+``CycleLastHistoryDump`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented).
+``InitialCPUTime`` (internal)
+    Cumulative CPU/wall time carried across restarts.
 ``InitialCycleNumber`` (internal)
     The current cycle
 ``SubcycleNumber`` (internal)
@@ -4232,14 +4509,14 @@ Other Internal Parameters
     The identification number of the next output file (the 0000 part of
     the output name). This is used and incremented by both the cycle
     based and time based outputs. Default: 0
-``MovieDumpNumber`` (internal)
-    The identification number of the next movie output file. Default: 0
+``MovieDumpNumber`` (obsolete)
+    Removed in Enzo 4.0 (replaced by ``NewMovieDumpNumber``).
 ``TracerParticleDumpNumber`` (internal)
     The identification number of the next tracer particle output file. Default: 0    
-``RestartDumpNumber``
-    Reserved for future use.
-``HistoryDumpNumber``
-    Reserved for future use.
+``RestartDumpNumber`` (internal)
+    The identification number of the next restart dump file. Default: 0
+``HistoryDumpNumber`` (obsolete)
+    Retired in Enzo 4.0 (history-dump output was never implemented).
 ``DataLabel[#]`` (internal)
     These are printed out into the restart dump parameter file. One
     Label is produced per baryon field with the name of that baryon
@@ -4325,7 +4602,9 @@ Problem Type Description and Parameter List
 10           :ref:`rotatingcylinder_param`
 11           :ref:`radiatingshock_param`
 12           :ref:`freeexpansion_param`
+13           :ref:`rotatingdisk_param`
 14           :ref:`rotatingsphere_param`
+15           :ref:`riemann2d_param`
 20           :ref:`zeldovichpancake_param`
 21           :ref:`pressurelesscollapse_param`
 22           :ref:`adiabaticexpansion_param`
@@ -4343,24 +4622,27 @@ Problem Type Description and Parameter List
 37           Stratifeid Shearing Box Simulation
 40           :ref:`supernovarestart_param`
 50           :ref:`photontest_param`
-51           Photon Test Restart
+51           :ref:`photontestrestart_param`
 59           :ref:`stochastic_forcing_param`
 60           :ref:`turbulence_param` 
 61           :ref:`protostellar_param` 
 62           :ref:`coolingtest_param`
-63           One Zone Free Fall Test
-70           Conduction Test with Hydro Off
-71           Conduction Test with Hydro On
-72           Conduction Bubble Test
-73           Conduction Cloud Test
-80           Explosion in a Stratified Medium Test
+63           :ref:`onezonefreefall_param`
+70           :ref:`conductiontest_param`
+71           :ref:`conductiontest_param`
+72           :ref:`conductionbubble_param`
+73           :ref:`conductioncloud_param`
+80           :ref:`stratifiedexplosion_param`
+90           :ref:`teststarparticle_param`
 101          :ref:`3dcollapse_param`
 102          :ref:`1dcollapse_param`
+104          :ref:`mhdloop_param`
 106          :ref:`mhdhydro_param`
 107          :ref:`putsink_param`
 108          :ref:`clustercoolingflow_param`
 190          :ref:`light_boson`
 191          :ref:`fdm_collapse`
+192          :ref:`parallel_fdm_collapse`
 200          :ref:`mhd1d_param`
 201          :ref:`mhd2d_param`
 202          :ref:`mhd3d_param`
@@ -4368,9 +4650,11 @@ Problem Type Description and Parameter List
 204          3D MHD Test
 207          :ref:`galaxydisk_param`
 208          :ref:`agndisk_param`
-209          MHD 1D Waves
-210          MHD Decaying Random Magnetic Fields
+209          :ref:`mhd1dwaves_param`
+210          :ref:`mhddrf_param`
 250          :ref:`cr_shocktube_param`
+251          :ref:`cr_transport_param`
+252          :ref:`teststarparticle_param`
 300          :ref:`poissonsolver_param`
 400          :ref:`rhdtest1_param`
 401          :ref:`rhdtest2_param`
@@ -4381,7 +4665,9 @@ Problem Type Description and Parameter List
 412          :ref:`rhdtest12_param`
 413          :ref:`rhdtest13_param`
 414/415      :ref:`rhdtest14_param`
-450-452      Free-streaming radiation tests (to be removed)
+450-452      :ref:`fsmultisource_param`
+500          :ref:`mhdblast_param`
+-978         :ref:`modular_problem_types_param`
 ============ ====================================
 
 .. _shocktube_param:
@@ -4464,8 +4750,8 @@ Wave Pool (2)
 ``WavePoolSubgridLeft``, ``WavePoolSubgridRight`` (external)
     Start and end positions of the subgrid. Default: 0.0 and 0.0 (no
     subgrids)
-``WavePoolVelocity1(2,3)`` (external)
-    x-,y-, and z-velocities. Default: 0.0 (for all)
+``WavePoolVelocity1``, ``WavePoolVelocity2``, ``WavePoolVelocity3`` (external)
+    x-, y-, and z-velocities. Default: 0.0 (for all)
 ``WavePoolWavelength`` (external)
     The wavelength. Default: 0.1 (one-tenth of the box)
 
@@ -4494,10 +4780,13 @@ Shock Pool (3: unigrid 2D, AMR 2D and unigrid 3D)
 ``ShockPoolSubgridLeft``, ``ShockPoolSubgridRight`` (external)
     Start and end positions of the subgrid. Default: 0.0 and 0.0 (no
     subgrids)
-``ShockPoolVelocity1(2,3)`` (external)
+``ShockPoolVelocity1``, ``ShockPoolVelocity2``, ``ShockPoolVelocity3`` (external)
     Preshock gas velocity (the Mach number definition above assumes a
-    zero velocity in the laboratory reference frame. Default: 0.0 (for
+    zero velocity in the laboratory reference frame). Default: 0.0 (for
     all components)
+``ShockPoolDelay`` (external)
+    Optional time delay before the inflow shock enters from the left
+    boundary. Default: 0.0
 
 .. _doublemach_param:
 
@@ -4564,9 +4853,9 @@ Implosion (6)
    Initial density. Default: 1.0
 ``ImplosionPressure`` (external)
    Initial pressure. Default: 1.0
-``ImplosionDimaondDensity`` (external)
+``ImplosionDiamondDensity`` (external)
    Initial density within diamond. Default: 0.125
-``ImplosionDimaondPressure`` (external)
+``ImplosionDiamondPressure`` (external)
    Initial pressure within diamond. Default: 0.14
 ``ImplosionSubgridLeft``, ``ImplosionSubgridRight`` (external)
    Start and position of the subgrid. Default: 0.0 (for both)
@@ -4598,7 +4887,7 @@ Sedov Blast (7)
     Energy input into system. Default: 1.0
 ``SedovBlastEnergyZones`` (external)
     Default: 3.5
-``SedovBlastSubGridLeft``, ``SedovBlastSubGridRight`` (external)
+``SedovBlastSubgridLeft``, ``SedovBlastSubgridRight`` (external)
     Start and end position of the subgrid. Default: 0.0 (for both)
 
 .. _khinstability_param:
@@ -4732,7 +5021,7 @@ Radiating Shock (11)
     Pair of floats that defines the edges of the region where the
     initial conditions are refined to MaximumRefinementLevel. No
     default value.
-``RadiatingShockUseDensityFluctuation`` (external)
+``RadiatingShockUseDensityFluctuations`` (external)
     Initialize external medium with random density fluctuations.
     Default: 0
 ``RadiatingShockRandomSeed`` (external)
@@ -4764,6 +5053,21 @@ Radiating Shock (11)
     a radius of approximately N \* dx, where N is the number of cells
     and dx is the resolution of the highest level of refinement. This
     does not have to be an integer value. Default: 3.5
+``TestProblemUseMassInjection`` (external)
+    If set to 1, inject additional species masses (hydrogen, deuterium,
+    helium, and metals) into the heated central blast region. Default: 0
+``TestProblemInitialHydrogenMass`` (external)
+    Injected hydrogen mass (in solar masses) when
+    ``TestProblemUseMassInjection`` is enabled. Default: ``tiny_number``
+``TestProblemInitialDeuteriumMass`` (external)
+    Injected deuterium mass (in solar masses) when
+    ``TestProblemUseMassInjection`` is enabled. Default: ``tiny_number``
+``TestProblemInitialHeliumMass`` (external)
+    Injected helium mass (in solar masses) when
+    ``TestProblemUseMassInjection`` is enabled. Default: ``tiny_number``
+``TestProblemInitialMetalMass`` (external)
+    Injected metal mass (in solar masses) when
+    ``TestProblemUseMassInjection`` is enabled. Default: ``tiny_number``
 
 .. _freeexpansion_param:
 
@@ -4793,7 +5097,7 @@ should turn into a Sedov-Taylor blast wave.
     Draine & Woods (1991). Default: ``FLOAT_UNDEFINED``
 ``FreeExpansionTemperature`` (external)
     Ambient temperature of the problem in K. Default: 100
-``FreeExapnsionBField`` (external)
+``FreeExpansionBField`` (external)
     Initial uniform magnetic field. Default: 0 0 0
 ``FreeExpansionVelocity`` (external)
     Initial velocity of the ambient medium. Default: 0 0 0
@@ -4802,6 +5106,33 @@ should turn into a Sedov-Taylor blast wave.
 ``FreeExpansionSubgridRight`` (external)
     Rightmost edge of the region to set the initial refinement.
     Default: 0
+
+.. _rotatingdisk_param:
+
+Rotating Disk (13)
+^^^^^^^^^^^^^^^^^^
+
+Initializes an exponential rotating gas disk embedded in a static NFW
+dark matter halo potential.
+
+``RotatingDiskScaleRadius`` (external)
+    Radial exponential scale length of the gas disk in pc. Default: 2265.0
+``RotatingDiskScaleHeight`` (external)
+    Vertical scale height of the gas disk in pc. Default: 100.0
+``RotatingDiskOuterRadius`` (external)
+    Outer truncation radius of the gas disk in pc. Default: 12000.0
+``RotatingDiskCentralDensity`` (external)
+    Central midplane gas density of the disk in Msun/pc\ :sup:`3`\ .
+    Default: 0.67
+``RotatingDiskDMConcentration`` (external)
+    NFW dark matter halo concentration parameter. Default: 10.0
+``RotatingDiskTotalDMMass`` (external)
+    Total virial mass of the NFW dark matter halo in Msun. Default: 1e11
+``RotatingDiskTemperature`` (external)
+    Initial isothermal temperature of the gas disk in K. Default: 1e4
+``RotatingDiskRefineAtStart`` (external)
+    If set to 1, refine the initial hierarchy based on the configured
+    refinement criteria during initialization. Default: 1
 
 .. _rotatingsphere_param:
 
@@ -4838,7 +5169,7 @@ process, see Meece (2014).
     The density scaling exponent in the outer regions. Outside of the core, density
     approximately goes as (r/Rc)^-beta, were alpha is this parameter.
     Default: 2.5
-``RotatingSphereExteriorTemperature`` (external)
+``RotatingSphereExternalTemperature`` (external)
     This is the temperature in K of gas outside the sphere, defined as the region where
     density would drop below the critical density.
     Default: 200.0
@@ -4867,6 +5198,41 @@ process, see Meece (2014).
     generator assumes a cosmology with Omega_L=0.7, Omega_M = 0.3, and H0 = 70 km/s/mpc. Small
     variations in cosmology should not have a large effect on the properties of the sphere.
     Default: 20.0
+
+.. _riemann2d_param:
+
+Four-Quadrant 2D Riemann Problem (15)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a general four-quadrant 2D Riemann problem on a 2D or 3D
+domain. Default quadrant states match the four-rarefaction (R-R-R-R) test
+(Case 1 in Liska & Wendroff 2003; Configuration 2 in Lax & Liu 1998) with
+``Gamma = 1.4`` on ``[0, 1]^2``. The four quadrant indices are ordered
+counter-clockwise starting in the upper-right quadrant:
+0 (Q1: x >= cx, y >= cy), 1 (Q2: x < cx, y >= cy), 2 (Q3: x < cx, y < cy),
+and 3 (Q4: x >= cx, y < cy).
+
+``Riemann2DRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization using
+    the configured refinement criteria. Default: 0 (FALSE)
+``Riemann2DCenter`` (external)
+    Two-element array ``(cx, cy)`` giving the intersection point of the
+    four quadrants, which must lie strictly inside the domain.
+    Default: ``0.5 0.5``
+``Riemann2DDensity`` (external)
+    Four-element array giving the initial gas density in quadrants
+    ``(Q1, Q2, Q3, Q4)``. Must be strictly positive.
+    Default: ``1.0 0.5197 1.0 0.5197``
+``Riemann2DPressure`` (external)
+    Four-element array giving the initial gas pressure in quadrants
+    ``(Q1, Q2, Q3, Q4)``. Must be strictly positive.
+    Default: ``1.0 0.4 1.0 0.4``
+``Riemann2DVelocityX`` (external)
+    Four-element array giving the initial x-velocity in quadrants
+    ``(Q1, Q2, Q3, Q4)``. Default: ``0.0 -0.7259 -0.7259 0.0``
+``Riemann2DVelocityY`` (external)
+    Four-element array giving the initial y-velocity in quadrants
+    ``(Q1, Q2, Q3, Q4)``. Default: ``0.0 0.0 -0.7259 -0.7259``
 
 .. _zeldovichpancake_param:
 
@@ -4914,6 +5280,9 @@ Pressureless Collapse (21)
     Coordinate direction. Default: 0 (along the x-axis).
 ``PressurelessCollapseInitialDensity`` (external)
     Initial density (the fluid starts at rest). Default: 1.0
+``PressurelessCollapseNumberOfCells`` (external)
+    Number of active cells across the collapsing slab (if set).
+    Default: ``INT_UNDEFINED``
 
 .. _adiabaticexpansion_param:
 
@@ -4934,6 +5303,12 @@ Adiabatic Expansion (22)
 ``AdiabaticExpansionOmegaCDMNow`` (external)
     Omega CDM at redshift z=0; default setting assumes no dark matter.
     Default: 0.0
+``AdiabaticExpansionInitialUniformBField`` (external)
+    Three-element array specifying an initial uniform magnetic field in
+    Gauss when MHD is enabled. Default: ``0.0 0.0 0.0``
+``AdiabaticExpansionInitialCR`` (external)
+    Initial cosmic-ray energy density in erg/cm\ :sup:`3`\  when cosmic
+    rays are enabled. Default: ``1.8e-15``
 
 .. _testgravity_param:
 
@@ -5134,7 +5509,7 @@ Collapse Test (27)
 ``CollapseTestSphereSmoothSurface`` (external)
     The density interface between the ambient and sphere medium is
     smoothed with a hyperbolic tangent.  Default: 0
-``CollapseTestSmoothRadius`` (external)
+``CollapseTestSphereSmoothRadius`` (external)
     The outer radius of the smoothed interface.  This parameter is in
     units of the sphere radius.  Default: 1.2
 ``CollapseTestSphereHIIFraction`` (external)
@@ -5143,12 +5518,12 @@ Collapse Test (27)
     Initial HeII fraction of the sphere.  Default: 1e-14
 ``CollapseTestSphereHeIIIFraction`` (external)
     Initial HeIII fraction of the sphere.  Default: 1e-17
-``CollapseTestSphereHMFraction`` (external)
-    Initial H- fraction of the sphere.  Default: 2e-9
+``CollapseTestSphereHMFraction`` (obsolete)
+    Unused in ``CollapseTestInitialize`` (no longer parsed).
 ``CollapseTestSphereH2IFraction`` (external)
     Initial H2I fraction of the sphere.  Default: 2e-20
-``CollapseTestSphereH2IIFraction`` (external)
-    Initial H2II fraction of the sphere.  Default: 3e-14
+``CollapseTestSphereH2IIFraction`` (obsolete)
+    Unused in ``CollapseTestInitialize`` (no longer parsed).
 ``CollapseTestSphereInitialLevel`` (external)
     Failed experiment to try to force refinement to a specified level.
     Not working. Default: 0
@@ -5156,6 +5531,21 @@ Collapse Test (27)
     Boolean flag. Type: integer. This parameter decides if there is wind (inflow boundary). Default: 0 (FALSE)
 ``CollapseTestWindVelocity`` (external)
     When using inflow boundary, this is the inflow velocity. Default: 0.
+``CollapseTestInitialDensity`` (external)
+    Initial ambient background gas density outside the spheres.
+    Default: 1.0
+``CollapseTestParticleMeanDensity`` (external)
+    Mean dark matter particle density used when initializing collisionless
+    particles in ``CollapseTest``. Default: ``FLOAT_UNDEFINED``
+``CollapseTestUseMetals`` (external)
+    Boolean flag enabling a metallicity field in ``CollapseTest``.
+    Default: 0 (FALSE)
+``CollapseTestTurbulenceType`` (external)
+    Selects the turbulent velocity field generator variant when sphere
+    turbulence is enabled. Default: 0
+``CollapseTestSphereNumShells[i]`` (external)
+    Number of concentric shells used when constructing spherical profiles
+    for sphere ``i``. Default: 1
 
 .. _testgravitymotion_param:
 
@@ -5325,6 +5715,31 @@ Cosmology Simulation (30)
     simulation) the appropriate value would be 8.0 (in other words,
     this should be set to (number of cells along an edge) / (number of
     particles along an edge) cubed. Default: 1.0.
+``CosmologySimulationVelocity1Name``, ``CosmologySimulationVelocity2Name``, ``CosmologySimulationVelocity3Name`` (external)
+    Filenames for separate x-, y-, and z-component baryon velocity initial
+    condition datasets (alternative to a single combined velocity file).
+    Default: none
+``CosmologySimulationParticlePosition1Name``, ``CosmologySimulationParticlePosition2Name``, ``CosmologySimulationParticlePosition3Name`` (external)
+    Filenames for separate x-, y-, and z-component particle position
+    initial condition datasets (non-nested grids; alternative to
+    ``CosmologySimulationParticlePositionName``). Default: none
+``CosmologySimulationParticleVelocity1Name``, ``CosmologySimulationParticleVelocity2Name``, ``CosmologySimulationParticleVelocity3Name`` (external)
+    Filenames for separate x-, y-, and z-component particle velocity
+    initial condition datasets (alternative to
+    ``CosmologySimulationParticleVelocityName``). Default: none
+``CosmologySimulationParticleDisplacement1Name``, ``CosmologySimulationParticleDisplacement2Name``, ``CosmologySimulationParticleDisplacement3Name`` (external)
+    Filenames for separate x-, y-, and z-component particle displacement
+    initial condition datasets (alternative to
+    ``CosmologySimulationParticleDisplacementName``). Default: none
+``CosmologySimulationParticleTypeName`` (external)
+    Filename for an HDF5 dataset specifying per-particle integer types
+    during cosmology initialization. Default: none
+``CosmologySimulationInitialFractionMetalIa`` (external)
+    Initial Type Ia supernova metal mass fraction at ``InitialRedshift``
+    when ``MetalIaField`` is enabled. Default: 1.0e-12
+``CosmologySimulationInitialUniformBField`` (external)
+    Three-element array specifying an initial uniform magnetic field (in
+    Gauss) for cosmological MHD simulations. Default: ``0.0 0.0 0.0``
 
 .. _galaxysimulation_param:
 
@@ -5344,12 +5759,10 @@ Isolated Galaxy Evolution (31)
 ``GalaxySimulationRefineAtStart`` (external)
     Controls whether or not the simulation is refined beyond the root
     grid at initialization. (0 - off, 1 - on). Default: 1
-``GalaxySimulationInitialRefinementLevel`` (external)
-    Level to which the simulation is refined at initialization,
-    assuming ``GalaxySimulationRefineAtStart`` is set to 1. Default: 0
-``GalaxySimulationSubgridLeft``, ``GalaxySimulationSubgridRight`` (external)
-    Vectors of floats defining the edges of the volume which is refined
-    at start. No default value.
+``GalaxySimulationInitialRefinementLevel`` (obsolete)
+    Unused in ``GalaxySimulationInitialize`` (refinement depth at start is controlled by ``MaximumRefinementLevel`` when ``GalaxySimulationRefineAtStart = 1``).
+``GalaxySimulationSubgridLeft``, ``GalaxySimulationSubgridRight`` (obsolete)
+    Unused in ``GalaxySimulationInitialize`` (no longer parsed).
 ``GalaxySimulationUseMetallicityField`` (external)
     Turns on (1) or off (0) the metallicity field. Default: 0
 ``GalaxySimulationGalaxyMass`` (external)
@@ -5543,25 +5956,25 @@ Isolated Galaxy Evolution (31)
 ``GalaxySimulationRPSWindDensity`` (external)
     For case 1, this is the density of the RPS wind, in code units.
     Default: 1.0
-``GalaxySimulationRPSWindtotalEnergy`` (external)
+``GalaxySimulationRPSWindTotalEnergy`` (external)
     For case 1, this is the total energy of the RPS wind, in code units.
     Default: 1.0
 ``GalaxySimulationRPSWindPressure`` (external)
-    For case 1, this is the pressutre of the RPS wind (unused).
+    For case 1, this is the pressure of the RPS wind.
     Default: 1.0
 ``GalaxySimulationRPSWindVelocity`` (external)
-    For case 1, This is the wind velocity (code units)
+    For case 1, this is the wind velocity (code units).
     Default: 0 0 0
-``GalaxySimulationRPSWindPreWindDensity`` (external)
+``GalaxySimulationPreWindDensity`` (external)
     This is the density applied to the boundary before the wind arrives.
     Default: 1.0
-``GalaxySimulationRPSWindPreWindTotalEnergy`` (external)
+``GalaxySimulationPreWindTotalEnergy`` (external)
     This is the total energy applied to the boundary before the wind arrives.
     Default: 1.0
-``GalaxySimulationRPSWindPreWindVelocity`` (external)
+``GalaxySimulationPreWindVelocity`` (external)
     This is the velocity vector applied to the boundary before the
     wind arrives.
-    Default:
+    Default: 0 0 0
 
 
 .. _shearingbox_param:
@@ -5573,14 +5986,23 @@ Shearing Box Simulation (35)
     Value of 0 starts a sphere advection through the shearing box test.
     Value of 1 starts a standard Balbus & Hawley shearing box
     simulation. Default: 0
+``ShearingBoxAngularVelocity`` (external)
+    Angular velocity of the rotating frame in shearing-box simulations
+    (formerly ``AngularVelocity``). Default: 0.001
+``ShearingBoxVelocityGradient`` (external)
+    Shear rate (per code length gradient of the background angular
+    velocity) in shearing-box simulations (formerly ``VelocityGradient``).
+    Default: 1.0
 ``ShearingBoxRefineAtStart`` (external)
     Refine the simulation at start. Default: 1.0
-``ThermalMagneticRatio`` (external)
+``ShearingBoxThermalMagneticRatio`` (external)
     Plasma beta (Pressure/Magnetic Field
-    Energy) Default: 400.0
-``FluctuationAmplitudeFraction`` (external)
+    Energy). Default: 400.0
+``ShearingBoxFluctuationAmplitudeFraction`` (external)
     The magnitude of the sinusoidal velocity perturbations as a
     fraction of the angular velocity. Default: 0.1
+``ShearingBoxInitialMagneticFieldConfiguration`` (external)
+    Initial magnetic field configuration for shearing-box simulations (0 = net vertical flux, 1 = zero net flux). Default: 0
 ``ShearingBoxGeometry`` (external)
     Defines the radius of the sphere for ``ShearingBoxProblemType`` =
     0, and the frequency of the velocity fluctuations (in units of
@@ -5637,6 +6059,8 @@ Photon Test (50)
 ``PhotonTestSourceLuminosity`` (external)
     Sets the source luminosity in units of photons per seconds.
     Default: 0.
+``PhotonTestSourceCreationTime`` (external)
+    Creation time of photon test source ``i`` in code time units. Default: 0.0
 ``PhotonTestSourceLifeTime`` (external)
     Sets the lifetime of the source in units of code time. Default: 0.
 ``PhotonTestSourceRampTime`` (external)
@@ -5688,6 +6112,85 @@ Photon Test (50)
 ``PhotonTestTemperatureFilename`` (external)
     Filename of an external temperature field in its own HDF5 format.
     The file should only have one dataset.  Default: (undefined)
+``PhotonTestNumberOfSpheres`` (external)
+    Number of gas/dark-matter spheres initialized in ``PhotonTest``.
+    Default: 1
+``PhotonTestRefineAtStart`` (external)
+    If set to 1, refine the grid hierarchy at initialization using the
+    configured refinement criteria. Default: 0
+``PhotonTestUseParticles`` (external)
+    If set to 1, initialize dark matter particles within the spheres.
+    Default: 0 (FALSE)
+``PhotonTestUseColour`` (external)
+    If set to 1, initialize a passive colour field marking gas inside
+    the spheres. Default: 0 (FALSE)
+``PhotonTestInitialTemperature`` (external)
+    Ambient background gas temperature in K outside the spheres.
+    Default: 1000
+``PhotonTestUniformVelocity`` (external)
+    Three-element array specifying a uniform background velocity added
+    across the domain. Default: ``0 0 0``
+``PhotonTestSphereType[i]`` (external)
+    Density profile type for sphere ``i`` (same options as
+    ``CollapseTestSphereType[i]``). Default: 0
+``PhotonTestSphereConstantPressure[i]`` (external)
+    If set to 1, maintain constant pressure inside sphere ``i`` equal to
+    the outer boundary pressure. Default: 0 (FALSE)
+``PhotonTestSphereSmoothSurface[i]`` (external)
+    If set to 1, smooth the density jump at the edge of sphere ``i`` with
+    a hyperbolic tangent profile. Default: 0 (FALSE)
+``PhotonTestSphereSmoothRadius[i]`` (external)
+    Outer smoothing radius in units of ``PhotonTestSphereRadius[i]``.
+    Default: 1.2
+``PhotonTestSphereRadius[i]`` (external)
+    Outer radius of sphere ``i`` in code length units. Default: 0.5
+``PhotonTestSphereCoreRadius[i]`` (external)
+    Core radius of sphere ``i`` in code length units. Default: 0.1
+``PhotonTestSphereDensity[i]`` (external)
+    Central/characteristic density of sphere ``i``. Default: 1.0
+``PhotonTestSphereTemperature[i]`` (external)
+    Initial gas temperature of sphere ``i`` in K. Default: 1.0
+``PhotonTestSpherePosition[i]`` (external)
+    Three-element center position of sphere ``i`` in code coordinates.
+    Default: domain center
+``PhotonTestSphereVelocity[i]`` (external)
+    Three-element bulk velocity of sphere ``i``. Default: ``0 0 0``
+``PhotonTestFracKeplerianRot[i]`` (external)
+    Ratio of rotational velocity to Keplerian velocity for sphere ``i``.
+    Default: 0.0
+``PhotonTestSphereTurbulence[i]`` (external)
+    Turbulent velocity amplitude for sphere ``i``. Default: 0.0
+``PhotonTestSphereCutOff[i]`` (external)
+    Cutoff radius parameter for Bonnor-Ebert sphere ``i``. Default: 6.5
+``PhotonTestSphereAng1[i]``, ``PhotonTestSphereAng2[i]`` (external)
+    Inner and outer rotational axis offset angles (radians) for sphere
+    ``i``. Default: 0
+``PhotonTestSphereNumShells[i]`` (external)
+    Number of concentric shells used when constructing sphere ``i``.
+    Default: 1
+``PhotonTestSphereHIIFraction[i]`` (external)
+    Initial HII fraction inside sphere ``i``. Default: ``PhotonTestInitialFractionHII`` (1.2e-5)
+``PhotonTestSphereHeIIFraction[i]`` (external)
+    Initial HeII fraction inside sphere ``i``. Default: ``PhotonTestInitialFractionHeII`` (1.0e-14)
+``PhotonTestSphereHeIIIFraction[i]`` (external)
+    Initial HeIII fraction inside sphere ``i``. Default: ``PhotonTestInitialFractionHeIII`` (1.0e-17)
+``PhotonTestSphereH2IFraction[i]`` (external)
+    Initial H2I fraction inside sphere ``i``. Default: ``PhotonTestInitialFractionH2I`` (2.0e-20)
+``PhotonTimeStep`` (external)
+    Alias parsed by ``PhotonTestInitialize`` to set the initial radiative
+    transfer timestep ``dtPhoton``. Default: ``FLOAT_UNDEFINED``
+
+.. _photontestrestart_param:
+
+Photon Test Restart (51)
+^^^^^^^^^^^^^^^^^^^^^^^^
+
+Restarts a dataset and injects radiative transfer photon sources defined
+in the parameter file.
+
+``PhotonTestRestartName`` (external)
+    Path to the existing Enzo parameter file / dataset to restart from
+    before adding radiation sources. Default: none
 
 .. _stochastic_forcing_param:
 
@@ -5712,6 +6215,9 @@ Turbulence Simulation with Stochastic Forcing (59)
 
 ``DrivenFlowBandWidth`` (external)
     Determines band width of the forcing spectrum relative to alpha (maximal value = 1).
+
+``DrivenFlowVelocity`` (external)
+    3-element vector specifying the characteristic driving velocity amplitude along each axis. Default: 0 0 0
 
 ``DrivenFlowMach`` (external)
     Characteristic velocity scale for each dimension (charcteristic force per unit mass F = V*V/L).
@@ -5741,25 +6247,26 @@ Turbulence Simulation (60)
 
     Quasi-isothermal forced turbulence.
 
-``TurbulenceSimulationsDensityName`` (external)
-
+``TurbulenceSimulationDensityName`` (external)
+    HDF5 filename containing initial gas density field.
 ``TurbulenceSimulationTotalEnergyName`` (external)
-
+    HDF5 filename containing initial total energy field.
 ``TurbulenceSimulationGasPressureName`` (external)
-
+    HDF5 filename containing initial gas pressure field.
 ``TurbulenceSimulationGasEnergyName`` (external)
-
-``TurbulenceSimulationVelocityName`` (external)
-
-``TurbulenceSimulationRandomForcingName`` (external)
-
-``TurbulenceSimulationMagneticName`` (external)
-
-``TurbulenceSimulationInitialTemperature`` (external)    
-
+    HDF5 filename containing initial gas internal energy field.
+``TurbulenceSimulationVelocity1Name``, ``TurbulenceSimulationVelocity2Name``, ``TurbulenceSimulationVelocity3Name`` (external)
+    HDF5 filenames containing initial x-, y-, and z-velocity fields.
+``TurbulenceSimulationRandomForcing1Name``, ``TurbulenceSimulationRandomForcing2Name``, ``TurbulenceSimulationRandomForcing3Name`` (external)
+    HDF5 filenames containing initial x-, y-, and z-random-forcing acceleration fields.
+``TurbulenceSimulationMagnetic1Name``, ``TurbulenceSimulationMagnetic2Name``, ``TurbulenceSimulationMagnetic3Name`` (external)
+    HDF5 filenames containing initial x-, y-, and z-magnetic fields.
+``TurbulenceSimulationInitialTemperature`` (external)
+    Initial uniform gas temperature (when energy/pressure files are not supplied).
 ``TurbulenceSimulationInitialDensity`` (external)
-
-``TurbulenceSimulationSoundSpeed`` (external)
+    Initial uniform gas density (when ``TurbulenceSimulationDensityName`` is not supplied).
+``TurbulenceSimulationSoundSpeed`` (obsolete)
+    Removed in Enzo 4.0 (unused in ``TurbulenceSimulationInitialize``).
 
 ``TurbulenceSimulationInitialPressure`` (external)
 
@@ -5846,32 +6353,225 @@ Cooling Test (62)
     solver such that the temperature remains constant as the mean
     molecular weight varies slightly. Default: 1.
 
+.. _onezonefreefall_param:
+
+One-Zone Free-Fall Test (63)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a grid of independent cells spanning a range of initial
+temperatures and metallicities undergoing one-zone free-fall collapse
+with chemistry and cooling (also accepts the shared
+:ref:`testproblem_chemistry_param`).
+
+``OneZoneFreefallTestInitialDensity`` (external)
+    Initial uniform gas density for the one-zone collapse test.
+    Default: 1.0
+``OneZoneFreefallTestMinimumEnergy``, ``OneZoneFreefallTestMaximumEnergy`` (external)
+    Minimum and maximum initial specific thermal energy (or temperature)
+    spanned across the grid. Default: 10.0 and 1000.0
+``OneZoneFreefallTestMinimumMetallicity``, ``OneZoneFreefallTestMaximumMetallicity`` (external)
+    Minimum and maximum initial gas metallicity spanned across the grid.
+    Default: 1e-6 and 1e-2
+``OneZoneFreefallTimestepFraction`` (external)
+    Fraction of the local free-fall time used to cap the timestep.
+    Default: 1e-3
+``OneZoneFreefallUseEffectiveGamma`` (external)
+    If set to 1 (TRUE), evolve using an effective polytropic index
+    during collapse. Default: 0 (FALSE)
+
+.. _conductiontest_param:
+
+Conduction Test (70/71)
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a thermal pulse in a uniform (and optionally magnetized)
+medium to test isotropic or anisotropic thermal conduction (ProblemType
+70 disables hydrodynamics; ProblemType 71 enables hydrodynamics).
+
+``ConductionTestDensity`` (external)
+    Uniform ambient gas density. Default: 1.0
+``ConductionTestTemperature`` (external)
+    Ambient gas temperature. Default: 1.0
+``ConductionTestTotalEnergy`` (external)
+    Ambient specific total energy. Default: 1.0
+``ConductionTestPulseHeight`` (external)
+    Peak amplitude of the initial temperature/energy pulse. Default: 0.0
+``ConductionTestPulseWidth`` (external)
+    Characteristic width of the initial thermal pulse. Default: 0.0
+``ConductionTestPulseCenter`` (external)
+    Three-element center coordinates of the thermal pulse.
+    Default: ``0.5 0.5 0.5``
+``ConductionTestPulseType`` (external)
+    Integer selecting the spatial profile of the initial thermal pulse.
+    Default: 0
+``ConductionTestFieldGeometry`` (external)
+    Integer selecting the magnetic field geometry for anisotropic
+    conduction tests. Default: 0
+``ConductionTestPulseBFieldX``, ``ConductionTestPulseBFieldY``, ``ConductionTestPulseBFieldZ`` (external)
+    Initial x-, y-, and z-components of the uniform magnetic field (in
+    Gauss). Default: 0.0 (each)
+
+.. _conductionbubble_param:
+
+Conduction Bubble Test (72)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a buoyant entropy bubble in a stratified atmosphere with
+thermal conduction (also reads ``TestProblemUseMetallicityField`` and
+``TestProblemInitialMetallicityFraction``).
+
+``ConductionBubbleRadiusOfBubble`` (external)
+    Radius of the entropy bubble in units of the simulation box size.
+    Default: 0.1
+``ConductionBubblePulseType`` (external)
+    Integer selecting the bubble profile shape. Default: 1
+``ConductionBubbleDeltaEntropy`` (external)
+    Fractional entropy contrast of the bubble relative to the background.
+    Default: 0.1
+``ConductionBubbleMidpointEntropy`` (external)
+    Background entropy at the vertical midpoint in keV cm\ :sup:`2`\ .
+    Default: 20.0
+``ConductionBubbleEntropyGradient`` (external)
+    Vertical entropy gradient in keV cm\ :sup:`2`\  / kpc. Default: 1.0
+``ConductionBubbleMidpointTemperature`` (external)
+    Background temperature at the vertical midpoint in K. Default: 5.0e7
+``ConductionBubbleCenter`` (external)
+    Three-element coordinates of the bubble center.
+    Default: ``0.5 0.5 0.5``
+``ConductionBubbleBField`` (external)
+    Three-element initial uniform magnetic field vector in Gauss.
+    Default: ``0.0 0.0 0.0``
+
+.. _conductioncloud_param:
+
+Conduction Cloud Test (73)
+^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a cold cloud embedded in a hot ambient medium to test
+thermal conduction and evaporation (also accepts the shared
+:ref:`testproblem_chemistry_param`).
+
+``ConductionCloudDensity`` (external)
+    Background gas density. Default: 1.0
+``ConductionCloudTemperature`` (external)
+    Background gas temperature. Default: 1.0
+``ConductionCloudTotalEnergy`` (external)
+    Background specific total energy. Default: 1.0
+``ConductionCloudPulseHeight`` (external)
+    Amplitude of the cloud density/temperature perturbation. Default: 0.0
+``ConductionCloudPulseWidth`` (external)
+    Characteristic width (radius) of the cloud. Default: 0.0
+``ConductionCloudPulseType`` (external)
+    Integer selecting the cloud profile shape. Default: 0
+
+.. _stratifiedexplosion_param:
+
+Stratified Medium Explosion (80)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a thermal explosion bubble inside a stratified atmosphere
+(also reads ``TestProblemUseMetallicityField`` and
+``TestProblemInitialMetallicityFraction``).
+
+``StratifiedMediumExplosionRadiusOfBubble`` (external)
+    Radius of the energy injection bubble in units of the box size.
+    Default: 0.1
+``StratifiedMediumExplosionEnergy`` (external)
+    Total explosion energy injected into the bubble. Default: 1.0
+``StratifiedMediumExplosionPulseType`` (external)
+    Integer selecting the radial energy deposition profile. Default: 1
+``StratifiedMediumExplosionCenter`` (external)
+    Three-element coordinates of the explosion center.
+    Default: ``0.5 0.5 0.5``
+``StratifiedMediumExplosionSubgridLeft``, ``StratifiedMediumExplosionSubgridRight`` (external)
+    Three-element left and right edges of an optional initial static
+    subgrid. Default: ``0.0 0.0 0.0`` (no subgrid)
+
+.. _teststarparticle_param:
+
+Test Star Particle (90 / 252)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Places a single star particle (or radiating star particle for
+ProblemType 252) inside a uniform or isothermal-sphere medium to test
+stellar feedback, radiative transfer, and SmartStar evolution.
+
+``TestStarParticleDensity`` (external)
+    Initial gas density of the ambient medium. Default: 1.0
+``TestStarParticleEnergy`` (external)
+    Initial specific gas energy of the ambient medium (overridden if
+    ``TestStarParticleTemperature`` is set in ProblemType 90).
+    Default: 1.0
+``TestStarParticleTemperature`` (external)
+    Initial gas temperature in K (ProblemType 90).
+    Default: ``FLOAT_UNDEFINED``
+``TestStarParticleStarMass`` (external)
+    Mass of the test star particle in solar masses. Default: 100.0
+``TestStarParticleStarPosition`` (external)
+    Three-element position of the test star particle in code coordinates.
+    Default: ``0.5 0.5 0.5``
+``TestStarParticleStarVelocity`` (external)
+    Three-element initial velocity of the test star particle.
+    Default: ``0.0 0.0 0.0``
+``TestStarParticleUseSmartStar`` (external)
+    If set to 1, initialize a ``SmartStar`` active particle instead of a
+    standard star particle (ProblemType 90). Default: 0
+``TestStarParticleSmartStarAge`` (external)
+    Initial age of the test SmartStar particle in Myr (ProblemType 90).
+    Default: 0.0
+``TestStarParticleIsothermalSphere`` (external)
+    If set to 1, initialize an isothermal sphere density profile around
+    the star rather than a uniform medium (ProblemType 90). Default: 0
 
 .. _3dcollapse_param:
 
 3D Collapse Test (101)
 ^^^^^^^^^^^^^^^^^^^^^^
 
+Initializes one or more collapsing spheres in 3D for the MUSCL/RK
+solvers.
+
 ``NumberOfSpheres`` (external)
-``RefineAtStart``
-``UseParticles``
-``MediumDensity``
-``MediumPressure``
-``UniformVelocity``
-``SphereType[]``
-``SphereRadius[]``
-``SphereCoreRadius[]``
-``SphereDensity[]``
-``SpherePressure[]``
-``SphereSoundVelocity[]``
-``SpherePosition[]``
-``SphereVelocity[]``
-``SphereAngVel[]``
-``SphereTurbulence[]``
-``SphereCutOff[]``
-``SphereAng1[]``
-``SphereAng2[]``
-``SphereNumShells[]``
+    Number of spheres to initialize. Default: 1
+``RefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 1 (TRUE)
+``UseParticles`` (external)
+    If set to 1 (TRUE), initialize collisionless particles.
+    Default: 0 (FALSE)
+``MediumDensity`` (external)
+    Background medium density. Default: 1.0
+``MediumPressure`` (external)
+    Background medium pressure. Default: 1.0
+``UniformVelocity`` (external)
+    Three-element uniform background velocity vector. Default: ``0 0 0``
+``SphereType[i]`` (external)
+    Density profile type for sphere ``i``. Default: 0
+``SphereRadius[i]`` (external)
+    Outer radius of sphere ``i``. Default: 1.0
+``SphereCoreRadius[i]`` (external)
+    Core radius of sphere ``i``. Default: 0.0
+``SphereDensity[i]`` (external)
+    Characteristic density of sphere ``i``. Default: 1.0
+``SpherePressure[i]`` (external)
+    Characteristic pressure of sphere ``i``. Default: 1.0
+``SphereSoundVelocity[i]`` (external)
+    Characteristic sound speed of sphere ``i``. Default: 1.0
+``SpherePosition[i]`` (external)
+    Three-element center position of sphere ``i``. Default: domain center
+``SphereVelocity[i]`` (external)
+    Three-element bulk velocity of sphere ``i``. Default: ``0 0 0``
+``SphereAngVel[i]`` (external)
+    Solid-body angular velocity of sphere ``i``. Default: 0.0
+``SphereTurbulence[i]`` (external)
+    Turbulent velocity amplitude for sphere ``i``. Default: 0.0
+``SphereCutOff[i]`` (external)
+    Bonnor-Ebert cutoff radius parameter for sphere ``i``. Default: 6.5
+``SphereAng1[i]``, ``SphereAng2[i]`` (external)
+    Inner and outer rotational axis offset angles for sphere ``i``.
+    Default: 0
+``SphereNumShells`` (obsolete)
+    Removed in Enzo 4.0 (previously parsed into an unused local array).
 
 
 .. _1dcollapse_param:
@@ -5901,6 +6601,31 @@ Cooling Test (62)
     Velocity of sound. Default: 1.0
 ``SphereAngVel`` (external)
     Angular velocity of the sphere. Default: 0.0
+
+.. _mhdloop_param:
+
+MHD Advected Loop (104)
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes the Gardiner & Stone (2005) advected magnetic field loop
+test problem for verifying divergence-free MHD transport.
+
+``MHDLoopDensity`` (external)
+    Uniform gas density. Default: ``25 / (36 * pi)``
+``MHDLoopPressure`` (external)
+    Uniform gas pressure. Default: ``5 / (12 * pi)``
+``MHDLoopVx``, ``MHDLoopVy``, ``MHDLoopVz`` (external)
+    Uniform x-, y-, and z-advection velocities. Default: 0.0 (each)
+``MHDLoopB0`` (external)
+    Amplitude of the magnetic field loop. Default: 1e-3
+``MHDLoopR0`` (external)
+    Radius of the magnetic field loop. Default: 0.3
+``MHDLoopCurrentAxis`` (external)
+    Coordinate axis along which the current cylinder is aligned
+    (0 = x, 1 = y, 2 = z). Default: 2
+``MHDLoopCenter`` (external)
+    Three-element center coordinates of the magnetic loop.
+    Default: domain center
 
 .. _mhdhydro_param:
 
@@ -5945,12 +6670,42 @@ Put Sink from Restart (107)
 Cluster Cooling Flow (108)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+``ClusterNumberOfSpheres`` (external)
+    Number of cluster halos/spheres to initialize. Default: 1
+``ClusterRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the initial hierarchy during setup.
+    Default: 1 (TRUE)
+``ClusterUseParticles`` (external)
+    If set to 1 (TRUE), initialize dark matter particles. Default: 0 (FALSE)
+``ClusterUseColour`` (external)
+    If set to 1 (TRUE), initialize a passive colour field. Default: 0 (FALSE)
+``ClusterInitialTemperature`` (external)
+    Ambient background gas temperature in K. Default: 1000
+``ClusterInitialSpinParameter`` (external)
+    Dimensionless spin parameter of the cluster halo. Default: 0.05
+``ClusterUniformVelocity`` (external)
+    Three-element uniform background velocity vector. Default: ``0 0 0``
+``ClusterSphereType[i]`` (external)
+    Density profile type for cluster sphere ``i``. Default: 0
+``ClusterSphereRadius[i]`` (external)
+    Outer radius of cluster sphere ``i``. Default: 1.0
+``ClusterSphereCoreRadius[i]`` (external)
+    Core radius of cluster sphere ``i``. Default: 0.1
+``ClusterSphereDensity[i]`` (external)
+    Characteristic density of cluster sphere ``i``. Default: 1.0
+``ClusterSphereTemperature[i]`` (external)
+    Characteristic temperature of cluster sphere ``i`` in K. Default: 1.0
+``ClusterSpherePosition[i]`` (external)
+    Three-element center coordinates of cluster sphere ``i``.
+    Default: domain center
+``ClusterSphereVelocity[i]`` (external)
+    Three-element bulk velocity of cluster sphere ``i``. Default: ``0 0 0``
 ``ClusterSMBHFeedback`` (external)
     Boolean flag. Default: FALSE
 ``ClusterSMBHJetMdot`` (external)
     Mdot of one Jet. Units: Solar mass per year. Default: 3.0
-``ClusterSMBHJetVelocity`` (external)
-    Units:km/s. Default: 10000.0
+``ClusterSMBHJetVelocity`` (obsolete)
+    Retired in Enzo 4.0 (``Grid::ClusterSMBHFeedback`` computes jet velocity dynamically from ``ClusterSMBHJetEdot`` and ``ClusterSMBHKineticFraction``; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ClusterSMBHJetRadius`` (external)
     The radius of the jet launching region. Units: cell width. Default: 6.0
 ``ClusterSMBHJetLaunchOffset`` (external)
@@ -5961,10 +6716,10 @@ Cluster Cooling Flow (108)
     The ramp time in Myr. Default: 0.1
 ``ClusterSMBHJetOpenAngleRadius`` (external)
     Default: 0.0
-``ClusterSMBHFastJetRadius`` (external)
-    Default: 0.1
-``ClusterSMBHFastJetVelocity`` (external)
-    Unit: km/s. Default: 10000.0
+``ClusterSMBHFastJetRadius`` (obsolete)
+    Retired in Enzo 4.0 (unused; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
+``ClusterSMBHFastJetVelocity`` (obsolete)
+    Retired in Enzo 4.0 (unused; accepted with a deprecation warning for ``VersionNumber <= 2.6`` and rejected starting in 4.1).
 ``ClusterSMBHJetEdot`` (external)
     Unit: 10^44 ergs/s. Default: 1.0
 ``ClusterSMBHKineticFraction`` (external)
@@ -6003,8 +6758,8 @@ Cluster Cooling Flow (108)
     
 .. _light_boson:
 
-Light Boson Initialize
-^^^^^^^^^^^^^^^^^^^^^^
+Light Boson Initialize (190)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 ``LightBosonProblemType`` (external)
     Indicates the type of test to be run for a 1D Schrodinger problem
@@ -6016,13 +6771,38 @@ Light Boson Initialize
    
 .. _fdm_collapse:
 
-FDM Collapse
-^^^^^^^^^^^^
+FDM Collapse (191)
+^^^^^^^^^^^^^^^^^^
 
-No parameters.  Assumes there are files called `GridDensity.new`
-containing the density field, and `GridRePsi` and `GridImPsi` which
+No parameters.  Assumes there are files called ``GridDensity.new``
+containing the density field, and ``GridRePsi`` and ``GridImPsi`` which
 contain the real and imaginary parts of the wave function.  There is a
-python code in run/FuzzyDarkMatter/init.py which generates a
+python code in ``run/FuzzyDarkMatter/init.py`` which generates initial
+conditions.
+
+.. _parallel_fdm_collapse:
+
+Parallel FDM Collapse (192)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a parallel fuzzy dark matter wavefunction collapse
+simulation from external HDF5 files.
+
+``FDMCollapseRePsiName`` (external)
+    Filename of the HDF5 dataset containing the initial real part of the
+    wavefunction ``RePsi``. Default: none
+``FDMCollapseImPsiName`` (external)
+    Filename of the HDF5 dataset containing the initial imaginary part
+    of the wavefunction ``ImPsi``. Default: none
+``FDMCollapseAbsBdName`` (external)
+    Filename of an optional HDF5 dataset defining the absorbing boundary
+    profile. Default: none
+``FDMUseParticles`` (external)
+    If set to 1 (TRUE), also initialize collisionless particles.
+    Default: 0 (FALSE)
+``FDMParticleMeanDensity`` (external)
+    Mean particle density used when ``FDMUseParticles`` is enabled.
+    Default: ``FLOAT_UNDEFINED``
 
     
 .. _mhd1d_param:
@@ -6077,8 +6857,8 @@ MHD2DProblemType which can vary from 0 to 16 so far.
     0: Raleigh-Taylor, 1: MHD rotor (Toth 2000, JCompPhys 161, 605.), 2: MHD blast wave (Gardiner and Stone 2005, JCompPhys. 205, 509), 3: MHD Kelvin-Helmholtz (Gardiner & Stone 2005), 4: Another MHD Kelvin Helmholtz, 5: Shock-vortex interaction (Rault, Chiavassa & Donat, 2003, J. Scientific Computing, 19, 1.), 6: Sedov-Taylor Blast Wave (Fryxell et al. 2000, ApJS, 131, 273), 7: Cylindrical Sedov-Taylor Blast Wave (Fryxell et al. 2000), 8: Like MHD2DProblemType = 5 but with a small perturbation upstream of the shock to test odd even coupling of Reimann Solvers, 9: Smoothed Kelvin Helnholtz problem (Robertson, Kravtsov, Gnedin, Abel & Rudd 2010, MNRAS, 401), 10: A modified Raleigh-Taylor problem, 11: Uniform density with sinusoidal shear velocity (Compare to rpSPH tests in Abel 2012), 12: Experimental test, 13: Exploratory blob test, 14: Wengen 2 test to study colliding flows with very soft equations of state, 15: Another experiment with B-fields, 16: A validated non-linear Kelvin Helmholtz test (Lecoanet, McCourt, Quataert, Burns, Vasil, Oishi, Brown, Stone, & O’Leary 2015 preprint)
 ``RampWidth`` (external)
     Default: 0.05
-``UserColour`` (external)
-    Boolean flag. Default: FALSE
+``UseColour`` (external)
+    Boolean flag to advect a passive colour/metallicity field. Default: 0
 
 .. _mhd3d_param:
 
@@ -6102,6 +6882,16 @@ MHD2DProblemType which can vary from 0 to 16 so far.
     Initial magnetic field y-direction. Default: 0 (for both)
 ``MHD3DProblemType`` (external)
     Default: 0
+``InitialBField`` (external)
+    Initial uniform magnetic field strength in the 3D MHD collapse
+    problem (also shares the ``NumberOfSpheres`` / ``Sphere*`` parameters
+    from :ref:`3dcollapse_param`). Default: 0.0
+``theta_B`` (external)
+    Inclination angle of the initial magnetic field relative to the
+    rotation axis. Default: 0.0
+``Bdirection`` (external)
+    Coordinate axis of the initial magnetic field (0 = x, 1 = y, 2 = z).
+    Default: 2
 
 .. _mhdtcollapse_param:
 
@@ -6157,10 +6947,10 @@ Galaxy Disk (207)
     TBD
 ``HaloSpin[i]`` (external)
     TBD
-``HaloPosition[i][j]`` (external)
-    Position of the Halo. 
-``HaloVelocity[i][j]`` (external)
-    Velocity of the Halo.
+``HaloPosition[i]`` (external)
+    Three-element center position of halo ``i``. Default: domain center
+``HaloVelocity[i]`` (external)
+    Three-element bulk velocity of halo ``i``. Default: ``0 0 0``
 ``DiskRadius[i]`` (external)
     TBD
 ``DiskHeight[i]`` (external)
@@ -6176,7 +6966,7 @@ Galaxy Disk (207)
 
 .. _agndisk_param:
 
-AGN Disk (207)
+AGN Disk (208)
 ^^^^^^^^^^^^^^
 
 ``DiskType`` (external)
@@ -6185,6 +6975,9 @@ AGN Disk (207)
     Boolean flag. Default: 0
 ``BlackHoleMass`` (external)
     Initial mass of black hole. Default: 0
+``BlackHoleType`` (external)
+    Selects the black hole potential / sink model used in the AGN disk
+    setup. Default: 0
 ``UseGas`` (external)
     Boolean flag. Default: 1
 ``DiskDensity`` (external)
@@ -6195,6 +6988,51 @@ AGN Disk (207)
     Initial radius of the disk. Default: 1
 ``DiskHeight`` (external)
     Initial height of the disk. Default: 1
+
+.. _mhd1dwaves_param:
+
+MHD 1D Test Waves (209)
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes linear 1D MHD eigenmode wave perturbations (fast, slow,
+Alfvén, or entropy waves) on a uniform magnetized background.
+
+``DensityPert`` (external)
+    Amplitude of the density wave perturbation. Default: 1.0e-6
+``EtotPert`` (external)
+    Amplitude of the total energy wave perturbation. Default: 1.0
+``VelocityXPert``, ``VelocityYPert``, ``VelocityZPert`` (external)
+    Amplitudes of the x-, y-, and z-velocity wave perturbations.
+    Default: 0.0 (each)
+``BxPert``, ``ByPert``, ``BzPert`` (external)
+    Amplitudes of the x-, y-, and z-magnetic-field wave perturbations.
+    Default: 0.0 (each)
+
+.. _mhddrf_param:
+
+MHD Decaying Random Magnetic Fields (210)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes a 3D box with a random divergence-free magnetic field
+spectrum to study decaying MHD turbulence (also accepts ``RefineAtStart``).
+
+``MHDDRF-Density`` (external)
+    Uniform initial gas density. Default: 1.0
+``MHDDRF-SoundVelocity`` (external)
+    Initial isothermal sound speed. Default: 1.0
+``MHDDRF-InitialBfield`` (external)
+    Uniform mean magnetic field strength. Default: 0.0
+``MHDDRF-RandomSeed`` (external)
+    Random seed for the magnetic field spectrum generator. Default: 1
+``MHDDRF-RMSAlfvenSpeed`` (external)
+    Target RMS Alfvén speed normalizing the random magnetic field
+    fluctuations. Default: 1.0
+``MHDDRF-MinimumWaveNumber``, ``MHDDRF-MaximumWaveNumber`` (external)
+    Minimum and maximum wavenumbers of the initial power-law magnetic
+    field spectrum. Default: 1.0 and 4.0
+``MHDDRF-SpectralIndex`` (external)
+    Power-law spectral index of the initial magnetic field spectrum.
+    Default: ``11/3``
 
 .. _cr_shocktube_param:
 
@@ -6226,6 +7064,46 @@ CR Shock Tube (250: unigrid and AMR)
     and if HydroShockTubesCenterCREnDensity is set to 567.8, then a
     gaussian CR energy density is initialized (these problems were set
     up to test the CR diffusion).
+
+``HydroShockTubesRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 0 (FALSE)
+``HydroShockTubesLeftBx``, ``HydroShockTubesRightBx``, ``HydroShockTubesCenterBx`` (external)
+    Initial x-component of the magnetic field in the left, right, and
+    center shock-tube regions. Default: 0.0 (each)
+``HydroShockTubesLeftBy``, ``HydroShockTubesRightBy``, ``HydroShockTubesCenterBy`` (external)
+    Initial y-component of the magnetic field in the left, right, and
+    center shock-tube regions. Default: 0.0 (each)
+``HydroShockTubesLeftBz``, ``HydroShockTubesRightBz``, ``HydroShockTubesCenterBz`` (external)
+    Initial z-component of the magnetic field in the left, right, and
+    center shock-tube regions. Default: 0.0 (each)
+
+.. _cr_transport_param:
+
+CR Transport Test (251)
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes 1D/multi-D cosmic-ray diffusion and streaming transport test
+problems on a uniform or magnetized background.
+
+``CRTransportTestType`` (external)
+    Integer selecting the cosmic-ray transport test profile. Default: 0
+``CRTransportTestRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 0 (FALSE)
+``CRTransportTestCenter`` (external)
+    Center coordinate of the initial cosmic-ray distribution.
+    Default: 0.5
+``CRTransportTestDensity`` (external)
+    Uniform background gas density. Default: 1.0
+``CRTransportTestGasPressure`` (external)
+    Uniform background gas pressure. Default: 0.0
+``CRTransportTestCREnergyDensity`` (external)
+    Peak/characteristic initial cosmic-ray energy density. Default: 1.0
+``CRTransportTestVelocityX``, ``CRTransportTestVelocityY``, ``CRTransportTestVelocityZ`` (external)
+    Uniform x-, y-, and z-background gas velocities. Default: 0.0 (each)
+``CRTransportTestBx``, ``CRTransportTestBy``, ``CRTransportTestBz`` (external)
+    Uniform x-, y-, and z-magnetic field components. Default: 0.0 (each)
 
 .. _poissonsolver_param:
 
@@ -6544,4 +7422,254 @@ Radiation-Hydrodynamics Tests 14/15 - Cosmological HI ionization (414/415)
    Location of ionization source for test 415, in scaled length units,
    in the x,y,z directions. Default: 0 (all).
    Example EtaCenter = 0.5 0.5 0.5
+
+.. _fsmultisource_param:
+
+Free-Streaming Multi-Source Radiation Test (450-452)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Initializes free-streaming multi-source radiation transport test problems
+(parameters read from ``RadHydroParamFile``).
+
+``FSProbDensity`` (external)
+    Uniform initial gas density. Default: 10.0
+``FSProbTEnergy`` (external)
+    Uniform initial total gas energy. Default: 1.0
+``FSProbRadiationEnergy`` (external)
+    Uniform initial radiation energy density. Default: 10.0
+``FSProbVelocity`` (external)
+    Three-element initial gas velocity vector. Default: ``0.0 0.0 0.0``
+
+.. _mhdblast_param:
+
+MHD Blast (500)
+^^^^^^^^^^^^^^^
+
+Flexible 1D/2D/3D magnetized blast wave, oblique shock, and perturbation
+initializer supporting multiple geometries via ``MHDBlastInitStyle``.
+
+``MHDBlastDA``, ``MHDBlastDB`` (external)
+    Gas density in regions A (inner/left) and B (outer/right).
+    Default: 1.0666 and 1.0
+``MHDBlastBA``, ``MHDBlastBB`` (external)
+    Three-element magnetic field vectors in regions A and B.
+    Default: ``0.5 0.0 0.0`` (each)
+``MHDBlastVelocityA``, ``MHDBlastVelocityB`` (external)
+    Three-element gas velocity vectors in regions A and B.
+    Default: ``0.666 0.666 0.666`` and ``0.3666 0.3666 0.3666``
+``MHDBlastPA``, ``MHDBlastPB`` (external)
+    Gas pressure in regions A and B (when specifying pressure instead of
+    energies). Default: 1.0 (each)
+``MHDBlastGasEnergyA``, ``MHDBlastGasEnergyB`` (external)
+    Specific thermal gas energy in regions A and B.
+    Default: 3.666 and 1000.666
+``MHDBlastTotalEnergyA``, ``MHDBlastTotalEnergyB`` (external)
+    Specific total energy in regions A and B. Default: 1.0 (each)
+``MHDBlastMetalDensityA``, ``MHDBlastMetalDensityB`` (external)
+    Initial metal density in regions A and B (setting either enables the
+    metallicity field). Default: 0.0 (each)
+``MHDBlastMetalOffsetInX`` (external)
+    Fractional x-shift of the metal density discontinuity relative to the
+    box width. Default: 0.0
+``MHDBlastRadius`` (external)
+    Characteristic blast radius (or region boundary parameter).
+    Default: 4.0
+``MHDBlastInitStyle`` (external)
+    Integer selecting the blast/shock geometry variant. Default: 0
+``MHDBlastCenter`` (external)
+    Three-element coordinates of the blast center.
+    Default: ``0.5 0.5 0.5``
+``MHDBlastSubgridLeft``, ``MHDBlastSubgridRight`` (external)
+    Three-element left and right edges of an optional initial static
+    subgrid. Default: ``DomainLeftEdge`` and ``DomainRightEdge``
+``MHDBlastPerturbAmplitude`` (external)
+    Amplitude of optional initial density/velocity perturbations.
+    Default: 0.0
+``MHDBlastPerturbMethod`` (external)
+    Integer selecting the perturbation method (-1 disables perturbations).
+    Default: -1
+``MHDBlastPerturbWavelength`` (external)
+    Three-element perturbation wavelength vector. Default: ``0.0 0.0 0.0``
+``MHDBlastRefineOnStartup`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 0 (FALSE)
+
+.. _modular_problem_types_param:
+
+Modular Problem Types (ProblemType = -978)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+When compiled with ``NEW_PROBLEM_TYPES`` and ``ProblemType = -978``,
+Enzo selects a registered C++ problem class by ``ProblemTypeName``.
+
+**AgoraRestart** (``ProblemTypeName = AgoraRestart``)
+
+Initializes the 3D AGORA isolated disk galaxy comparison benchmark from
+particle IC files and an analytical gas disk + halo profile.
+
+``AgoraRestartCenterPosition`` (external)
+    Three-element coordinates of the galaxy center.
+    Default: ``0.5 0.5 0.5``
+``AgoraRestartScaleLength`` (external)
+    Exponential gas disk scale length (in code length units).
+    Default: 0.0343218
+``AgoraRestartScaleHeight`` (external)
+    Exponential gas disk scale height (in code length units).
+    Default: 0.00343218
+``AgoraRestartDiskMass`` (external)
+    Total disk mass (in units of 10\ :sup:`9`\  Msun). Default: 42.9661
+``AgoraRestartGasFraction`` (external)
+    Gas mass fraction of the disk. Default: 0.2
+``AgoraRestartDiskTemperature`` (external)
+    Initial gas disk temperature in K. Default: 1e4
+``AgoraRestartDiskMetallicity`` (external)
+    Initial gas disk metallicity. Default: 0.0
+``AgoraRestartHaloMass`` (external)
+    Hot gaseous halo mass (in units of 10\ :sup:`9`\  Msun). Default: 0.1
+``AgoraRestartHaloTemperature`` (external)
+    Initial gaseous halo temperature in K. Default: ``AgoraRestartDiskTemperature``
+``AgoraRestartHaloMetallicity`` (external)
+    Initial gaseous halo metallicity. Default: 0.0
+``AgoraRestartMagneticField`` (external)
+    Three-element initial uniform magnetic field vector.
+    Default: ``0.0 0.0 0.0``
+``AgoraRestartRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 1 (TRUE)
+``AgoraRestartHydrogenFractionByMass``, ``AgoraRestartHeliumFractionByMass``, ``AgoraRestartMetalFractionByMass``, ``AgoraRestartDeuteriumToHydrogenRatio`` (external)
+    Initial bulk H, He, metal mass fractions and D/H ratio (populates
+    ``TestProblemData``). Default: 0.76, 0.24, 0.0, and ``2.0 * 3.4e-5``
+``AgoraRestartInitialHIFraction``, ``AgoraRestartInitialHIIFraction``, ``AgoraRestartInitialHeIFraction``, ``AgoraRestartInitialHeIIFraction``, ``AgoraRestartInitialHeIIIFraction``, ``AgoraRestartInitialHMFraction``, ``AgoraRestartInitialH2IFraction``, ``AgoraRestartInitialH2IIFraction``, ``AgoraRestartInitialDIFraction``, ``AgoraRestartInitialDIIFraction``, ``AgoraRestartInitialHDIFraction`` (external)
+    Initial species mass fractions for multi-species chemistry
+    (populates ``TestProblemData``). Defaults match the corresponding
+    ``TestProblemInitial*Fraction`` defaults below.
+``AgoraRestartUseMetallicityField`` (external)
+    If set to 1, enable the metallicity field. Default: 0
+
+**CollapsingCoolingCloud** (``ProblemTypeName = CollapsingCoolingCloud``)
+
+Initializes a 3D collapsing, radiatively cooling gas cloud (also accepts
+the shared :ref:`testproblem_chemistry_param`).
+
+``CollapsingCoolingCloudCentralDensity``, ``CollapsingCoolingCloudExternalDensity`` (external)
+    Central cloud density and ambient external density.
+    Default: 100.0 and 1.0
+``CollapsingCoolingCloudCentralTemperature``, ``CollapsingCoolingCloudExternalTemperature`` (external)
+    Central cloud temperature and external temperature in K.
+    Default: 1000.0 and 100.0
+``CollapsingCoolingCloudRadius`` (external)
+    Cloud radius in code length units. Default: 0.3
+``CollapsingCoolingCloudLambda`` (external)
+    Characteristic density transition / smoothing scale length.
+    Default: 0.05
+``CollapsingCoolingCloudTotalEnergy`` (external)
+    Initial specific total energy. Default: 1.0
+``CollapsingCoolingCloudCenterPosition`` (external)
+    Three-element center coordinates of the cloud.
+    Default: ``0.5 0.5 0.5``
+``CollapsingCoolingCloudSubgridLeft``, ``CollapsingCoolingCloudSubgridRight`` (external)
+    Left and right edges of an optional initial static subgrid.
+    Default: 0.0 (each, no subgrid)
+``CollapsingCoolingCloudUseDensityFluctuations`` (external)
+    If set to 1, add random density fluctuations inside the cloud.
+    Default: 0
+``CollapsingCoolingCloudRandomSeed`` (external)
+    Random seed for initial density fluctuations. Default: 123456789
+``CollapsingCoolingCloudFluctuationLevel`` (external)
+    Fractional amplitude of initial density fluctuations. Default: 0.1
+
+**ExplodingCloud** (``ProblemTypeName = ExplodingCloud``)
+
+Initializes a dense molecular cloud disrupted by an embedded thermal
+energy injection.
+
+``ExplodingCloudInnerDensity``, ``ExplodingCloudExternalDensity`` (external)
+    Cloud interior density and ambient external density (in Msun/kpc\ :sup:`3`\ ).
+    Default: 2.47e9 and 8.83e6
+``ExplodingCloudInnerTemperature``, ``ExplodingCloudExternalTemperature`` (external)
+    Cloud interior and ambient temperatures in K. Default: 18.0 and 6000.0
+``ExplodingCloudRadius`` (external)
+    Cloud radius in kpc. Default: 0.045
+``ExplodingCloudTotalInputEnergy`` (external)
+    Total explosion energy injected in erg. Default: 5e52
+``ExplodingCloudCenterPosition`` (external)
+    Three-element center coordinates of the cloud. Default: domain center
+``ExplodingCloudEnergyDumpPosition`` (external)
+    Three-element coordinates of the energy injection site.
+    Default: domain center
+``ExplodingCloudSubgridLeft``, ``ExplodingCloudSubgridRight`` (external)
+    Left and right edges of an optional initial static subgrid.
+    Default: 0.0 (each)
+
+**MagneticReconnection** (``ProblemTypeName = MagneticReconnection``)
+
+Initializes a Harris-sheet magnetic reconnection test (also reads
+``TestProblemUseMetallicityField`` and
+``TestProblemInitialMetallicityFraction``).
+
+``MagneticReconnectionOverdensity`` (external)
+    Current-sheet overdensity relative to the ambient medium.
+    Default: 1.0
+``MagneticReconnectionLambda`` (external)
+    Current-sheet half-thickness in problem units. Default: 0.5
+``MagneticReconnectionBField`` (external)
+    Three-element asymptotic magnetic field vector.
+    Default: ``1.0 0.0 0.0``
+``MagneticReconnectionBperturbation`` (external)
+    Amplitude of the magnetic flux perturbation. Default: 0.1
+``MagneticReconnectionBperturbk`` (external)
+    Three-element wavenumber vector of the magnetic perturbation.
+    Default: ``2*pi pi 0``
+``MagneticReconnectionTotalEnergy`` (external)
+    Initial specific total energy. Default: 0.5
+``MagneticReconnectionCenterPosition`` (external)
+    Three-element coordinates of the current sheet center.
+    Default: ``0.5 0.5 0.5``
+``MagneticReconnectionRefineAtStart`` (external)
+    If set to 1 (TRUE), refine the grid hierarchy at initialization.
+    Default: 1 (TRUE)
+
+.. _testproblem_chemistry_param:
+
+Shared TestProblem Chemistry Parameters
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Parsed via ``enzo::init::ReadTestProblemChemistryParam`` (stored in
+``TestProblemData``) across multiple test problems including
+``RadiatingShock`` (11), ``CoolingTest`` (62), ``OneZoneFreefall`` (63),
+``ConductionTest``/``Bubble``/``Cloud`` (70–73),
+``StratifiedMediumExplosion`` (80), ``TestStarParticle`` (90/252),
+``CollapsingCoolingCloud``, and ``MagneticReconnection``.
+
+``TestProblemHydrogenFractionByMass`` (external)
+    Hydrogen mass fraction of the test gas. Default: 0.76
+``TestProblemDeuteriumToHydrogenRatio`` (external)
+    Deuterium-to-hydrogen mass ratio. Default: ``2.0 * 3.4e-5``
+``TestProblemUseMetallicityField`` (external)
+    If set to 1, initialize a metallicity colour field in the test
+    problem. Default: 0
+``TestProblemInitialMetallicityFraction`` (external)
+    Initial metallicity mass fraction when
+    ``TestProblemUseMetallicityField`` is enabled. Default: ``tiny_number``
+``TestProblemMultiMetals`` (external)
+    Enable multi-metal tracer fields (1 = 2 extra fields, 2 = 3 fields)
+    in test problems. Default: 0
+``TestProblemInitialMultiMetalsField1Fraction``, ``TestProblemInitialMultiMetalsField2Fraction`` (external)
+    Initial mass fractions for the first and second additional metal
+    tracer fields. Default: ``tiny_number`` (each)
+``TestProblemInitialHIFraction``, ``TestProblemInitialHIIFraction``, ``TestProblemInitialHeIFraction``, ``TestProblemInitialHeIIFraction``, ``TestProblemInitialHeIIIFraction``, ``TestProblemInitialHMFraction``, ``TestProblemInitialH2IFraction``, ``TestProblemInitialH2IIFraction``, ``TestProblemInitialDIFraction``, ``TestProblemInitialDIIFraction``, ``TestProblemInitialHDIFraction`` (external)
+    Initial primordial chemistry species mass fractions (ambient/outer
+    region). Defaults: 1.0 for HI and HeI, ``2.0 * 3.4e-5`` for DI, and
+    ``tiny_number`` for all other species.
+``TestProblemInitialHIFractionInner``, ``TestProblemInitialHIIFractionInner``, ``TestProblemInitialHeIFractionInner``, ``TestProblemInitialHeIIFractionInner``, ``TestProblemInitialHeIIIFractionInner``, ``TestProblemInitialHMFractionInner``, ``TestProblemInitialH2IFractionInner``, ``TestProblemInitialH2IIFractionInner``, ``TestProblemInitialDIFractionInner``, ``TestProblemInitialDIIFractionInner``, ``TestProblemInitialHDIFractionInner`` (external)
+    Initial primordial chemistry species mass fractions inside the inner
+    heated/perturbed region of two-zone test problems. Defaults match the
+    corresponding ambient fractions above.
+``TestProblemInitialCIFraction``, ``TestProblemInitialCIIFraction``, ``TestProblemInitialOIFraction``, ``TestProblemInitialOIIFraction``, ``TestProblemInitialSiIFraction``, ``TestProblemInitialSiIIFraction``, ``TestProblemInitialSiIIIFraction``, ``TestProblemInitialCHIFraction``, ``TestProblemInitialCH2IFraction``, ``TestProblemInitialCH3IIFraction``, ``TestProblemInitialC2IFraction``, ``TestProblemInitialCOIFraction``, ``TestProblemInitialHCOIIFraction``, ``TestProblemInitialOHIFraction``, ``TestProblemInitialH2OIFraction``, ``TestProblemInitialO2IFraction`` (external)
+    Initial Glover metal/molecular chemistry species mass fractions
+    (ambient/outer region). Default: ``tiny_number`` (each)
+``TestProblemInitialCIFractionInner``, ``TestProblemInitialCIIFractionInner``, ``TestProblemInitialOIFractionInner``, ``TestProblemInitialOIIFractionInner``, ``TestProblemInitialSiIFractionInner``, ``TestProblemInitialSiIIFractionInner``, ``TestProblemInitialSiIIIFractionInner``, ``TestProblemInitialCHIFractionInner``, ``TestProblemInitialCH2IFractionInner``, ``TestProblemInitialCH3IIFractionInner``, ``TestProblemInitialC2IFractionInner``, ``TestProblemInitialCOIFractionInner``, ``TestProblemInitialHCOIIFractionInner``, ``TestProblemInitialOHIFractionInner``, ``TestProblemInitialH2OIFractionInner``, ``TestProblemInitialO2IFractionInner`` (external)
+    Initial Glover metal/molecular chemistry species mass fractions
+    inside the inner region of two-zone test problems.
+    Default: ``tiny_number`` (each)
 

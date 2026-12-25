@@ -15,7 +15,7 @@ RadiativeCooling           = 1             // use Enzo chemistry
 HydrogenFractionByMass     = 1.0           // hydrogen only
 RateDataCaseBRecombination = 1             // use case-B rates
 ComovingCoordinates        = 1             // Expansion ON
-UseHydro                   = 0             // no hydro
+HydroMethod                   = 5  # NoHydro
 RadiativeTransferOpticallyThinH2 = 0       // no 1/r^2 LW background
 RadHydroParamfile = CosmoIonization_q05z4_enzochem.gfld
 #

@@ -1874,8 +1874,7 @@ void launch_gpu_conservative_prolong_shell(const InterpSubDesc *d_subs,
         const int pk_c = sd.psc2 + k;
         const Real rho_bar = prho[enzo::geo::grid_offset_3d(pi_c, pj_c, pk_c, sd.ptd0, sd.ptd1)];
         const InterpField3DLoader at_w_rho{
-            sd.d_work +
-                static_cast<std::size_t>(sd.dens_f) * static_cast<std::size_t>(sd.ncorners),
+            sd.d_work + static_cast<std::size_t>(sd.dens_f) * static_cast<std::size_t>(sd.ncorners),
             static_cast<std::size_t>(sd.w0), static_cast<std::size_t>(sd.wplane)};
         Real rhox = Real(0.0), rhoy = Real(0.0), rhoz = Real(0.0);
         enzo::prolong::compute_second_order_a_slopes_from_corners(
@@ -1887,14 +1886,13 @@ void launch_gpu_conservative_prolong_shell(const InterpSubDesc *d_subs,
         const std::size_t pplane = static_cast<std::size_t>(sd.ptplane);
         auto load_q = [=](int px, int py, int pz) -> Real {
           const std::size_t pidx = static_cast<std::size_t>(pz) * pplane +
-                                   static_cast<std::size_t>(py) * p0 +
-                                   static_cast<std::size_t>(px);
+                                   static_cast<std::size_t>(py) * p0 + static_cast<std::size_t>(px);
           const Real r = prho[pidx];
           return (r > Real(0.0)) ? (parent[pidx] / r) : Real(0.0);
         };
         Real q_bar = Real(0.0), q_min = Real(0.0), q_max = Real(0.0);
-        enzo::prolong::compute_specific_stencil_bounds_3d(load_q, pi_c, pj_c, pk_c, 3, q_bar,
-                                                          q_min, q_max);
+        enzo::prolong::compute_specific_stencil_bounds_3d(load_q, pi_c, pj_c, pk_c, 3, q_bar, q_min,
+                                                          q_max);
         enzo::prolong::limit_conservative_second_order_a_slopes_3d(
             rho_bar, rhox, rhoy, rhoz, q_bar, q_min, q_max, sd.r0, sd.r1, sd.r2, fx, fy, fz);
       }
@@ -2446,9 +2444,8 @@ void run_host_temp_prolongation_pipeline(
             const bool is_passive = !accel_mode && enzo::chem::is_passive_mass_scalar(ft);
             const bool pos_floor =
                 (!accel_mode && (ft == InternalEnergy || ft == TotalEnergy)) || is_passive;
-            const Real floor_val = is_passive
-                                       ? enzo::chem::passive_scalar_floor(Real(tiny_number))
-                                       : Real(tiny_number);
+            const Real floor_val = is_passive ? enzo::chem::passive_scalar_floor(Real(tiny_number))
+                                              : Real(tiny_number);
             enzo::rk::hp::prolong_field_hp(GridRank, ParentTemp[f], ParentTempDim, p_sub,
                                            Refinement, LocalTempField, TempDim, LocalInterpMethod,
                                            pos_floor, floor_val);
@@ -2477,8 +2474,8 @@ void run_host_temp_prolongation_pipeline(
                               &Zero, &Zero, &Zero, &TempSize, &Zero, &Zero);
           if (!accel_mode && densfield >= 0) {
             enzo::prolong::limit_conservative_prolonged_specific_grid(
-                GridRank, ParentTemp[f], ParentTemp[densfield], ParentTempDim,
-                ParentTempStartIndex, Refinement, LocalTempField, TempDim);
+                GridRank, ParentTemp[f], ParentTemp[densfield], ParentTempDim, ParentTempStartIndex,
+                Refinement, LocalTempField, TempDim);
           }
         }
 
