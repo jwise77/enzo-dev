@@ -237,10 +237,25 @@ inline constexpr int kCntErr = 4;
 inline constexpr int kCntNeedGrid = 5;
 inline constexpr int kNumCounters = 6;
 
+// Shared encoding for both LevelCache::cached_state and RTDeviceGridCtx::all_self_marker
+// so host cache states and device context flags can never invert HasSlab vs UnknownLazy.
+enum class SubgridMarkerState : std::uint8_t {
+  HasSlab = 0,
+  AllSelf = 1,
+  UnknownLazy = 2,
+};
+
+inline constexpr std::uint8_t kSubgridMarkerHasSlab =
+    static_cast<std::uint8_t>(SubgridMarkerState::HasSlab);
+inline constexpr std::uint8_t kSubgridMarkerAllSelf =
+    static_cast<std::uint8_t>(SubgridMarkerState::AllSelf);
+inline constexpr std::uint8_t kSubgridMarkerUnknownLazy =
+    static_cast<std::uint8_t>(SubgridMarkerState::UnknownLazy);
+
 ENZO_MORAY_INLINE std::int32_t DeviceSubgridMarkerAt(const RTDeviceGridCtx &ctx,
                                                      std::int32_t cur_fid,
                                                      std::int32_t cidx) noexcept {
-  return ctx.all_self_marker
+  return (ctx.all_self_marker == kSubgridMarkerAllSelf)
              ? cur_fid
              : ((ctx.d_subgrid_marker != nullptr) ? ctx.d_subgrid_marker[cidx] : -1);
 }
@@ -631,7 +646,7 @@ ENZO_MORAY_INLINE RouteResult DeviceRoutePatchVal(const RTDeviceGridCtx &ctx,
         g2 += (dx2 > enzo::Coord(0)) ? nc : -nc;
       }
       const std::int32_t c_exit = g0 + g1 * ctx.offset[1] + g2 * ctx.offset[2];
-      if (!ctx.all_self_marker) {
+      if (ctx.all_self_marker == kSubgridMarkerHasSlab) {
         if (ctx.d_subgrid_marker == nullptr || c_exit < 0 || c_exit >= ctx.size) {
           res.alive = false;
           return res;
@@ -1328,7 +1343,7 @@ inline void RunMorayWavefrontHIOnlyDevice(
       const std::int32_t gs2 = ctx.GridStartIndex[2], ge2 = ctx.GridEndIndex[2];
       const bool init_out = (loc.g0 < gs0 || loc.g0 > ge0 || loc.g1 < gs1 || loc.g1 > ge1 ||
                              loc.g2 < gs2 || loc.g2 > ge2);
-      if (ctx.all_self_marker == 2) {
+      if (ctx.all_self_marker == kSubgridMarkerUnknownLazy) {
         if (d_need_grid != nullptr) {
           d_need_grid[cur_fid] = 1;
         }
@@ -1683,7 +1698,7 @@ inline void RunMorayWavefrontGeneralDevice(
       const std::int32_t gs2 = ctx.GridStartIndex[2], ge2 = ctx.GridEndIndex[2];
       const bool init_out = (loc.g0 < gs0 || loc.g0 > ge0 || loc.g1 < gs1 || loc.g1 > ge1 ||
                              loc.g2 < gs2 || loc.g2 > ge2);
-      if (ctx.all_self_marker == 2) {
+      if (ctx.all_self_marker == kSubgridMarkerUnknownLazy) {
         if (d_need_grid != nullptr) {
           d_need_grid[cur_fid] = 1;
         }

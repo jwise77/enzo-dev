@@ -393,7 +393,10 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
         lf.kdr2_lw = sum_lw;
         lf.kdr2_hm = sum_hm;
         lf.kdr2_h2ii = sum_h2ii;
-        // High bit tag keeps AP sources deterministically ordered after regular stars.
+        // 64-bit deterministic sort_id layout for Active Particle (AP) sources:
+        //   bit 58      : AP source tag (sorts deterministically after regular stars)
+        //   bits 32..57 : owning MPI rank (MyProcessorNumber)
+        //   bits  0..31 : rank-local AP sequence index (ap_seq)
         lf.sort_id = (static_cast<PINT>(1) << 58) | (static_cast<PINT>(MyProcessorNumber) << 32) |
                      static_cast<PINT>(ap_seq);
         lf.local_ord = static_cast<std::int32_t>(local_leaves_.size());

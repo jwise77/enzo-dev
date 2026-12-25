@@ -231,8 +231,10 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
 
 #if defined(TRANSFER) && defined(USE_MPI)
 // Fast 3D interior `[nx * ny * nz]` <-> ghost-padded `GridDimension` row packer/unpacker.
-void pack_interior_3d(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
-                      const int act_dims[3], enzo::Real *tight_dst) noexcept {
+// Byte-buffer variants avoid misaligned reinterpret_cast<Real *> UB on packed
+// wire buffers whose preceding headers may be 4-byte aligned when Real = double.
+void pack_interior_3d_bytes(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
+                            const int act_dims[3], std::uint8_t *tight_dst) noexcept {
   const int nx = act_dims[0];
   const int ny = act_dims[1];
   const int nz = act_dims[2];
@@ -248,13 +250,14 @@ void pack_interior_3d(const enzo::Real *padded_src, const int dims[3], const int
               static_cast<std::size_t>(dims[0]) +
           static_cast<std::size_t>(start_idx[0]);
       std::memcpy(tight_dst + dst_off, padded_src + src_off, row_bytes);
-      dst_off += static_cast<std::size_t>(nx);
+      dst_off += row_bytes;
     }
   }
 }
 
-void unpack_interior_3d(const enzo::Real *tight_src, const int dims[3], const int start_idx[3],
-                        const int act_dims[3], enzo::Real *padded_dst) noexcept {
+void unpack_interior_3d_bytes(const std::uint8_t *tight_src, const int dims[3],
+                              const int start_idx[3], const int act_dims[3],
+                              enzo::Real *padded_dst) noexcept {
   const int nx = act_dims[0];
   const int ny = act_dims[1];
   const int nz = act_dims[2];
@@ -270,9 +273,21 @@ void unpack_interior_3d(const enzo::Real *tight_src, const int dims[3], const in
               static_cast<std::size_t>(dims[0]) +
           static_cast<std::size_t>(start_idx[0]);
       std::memcpy(padded_dst + dst_off, tight_src + src_off, row_bytes);
-      src_off += static_cast<std::size_t>(nx);
+      src_off += row_bytes;
     }
   }
+}
+
+void pack_interior_3d(const enzo::Real *padded_src, const int dims[3], const int start_idx[3],
+                      const int act_dims[3], enzo::Real *tight_dst) noexcept {
+  pack_interior_3d_bytes(padded_src, dims, start_idx, act_dims,
+                         reinterpret_cast<std::uint8_t *>(tight_dst));
+}
+
+void unpack_interior_3d(const enzo::Real *tight_src, const int dims[3], const int start_idx[3],
+                        const int act_dims[3], enzo::Real *padded_dst) noexcept {
+  unpack_interior_3d_bytes(reinterpret_cast<const std::uint8_t *>(tight_src), dims, start_idx,
+                           act_dims, padded_dst);
 }
 
 void add_interior_3d(const enzo::Real *tight_src, const int dims[3], const int start_idx[3],
@@ -1472,8 +1487,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
     // Interior `nx * ny * nz` cells packed directly into wire buffer
     for (std::size_t w = 0; w < task.sel.wire_setup_orig_slots.size(); ++w) {
       const int orig_slot = task.sel.wire_setup_orig_slots[w];
-      pack_interior_3d(g->BaryonField[orig_slot], task.dims, task.sidx, task.adims,
-                       reinterpret_cast<enzo::Real *>(dst + cur));
+      pack_interior_3d_bytes(g->BaryonField[orig_slot], task.dims, task.sidx, task.adims,
+                             dst + cur);
       cur += static_cast<std::size_t>(task.act) * sizeof(enzo::Real);
     }
 
@@ -1620,9 +1635,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
               if (g->FieldType[cs] == Density) {
                 std::fill_n(g->BaryonField[cs], rt.gsz, static_cast<enzo::Real>(tiny_number));
               }
-              const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + wcur);
+              unpack_interior_3d_bytes(data + wcur, rt.dims, rt.sidx, rt.adims, g->BaryonField[cs]);
               wcur += static_cast<std::size_t>(rt.act) * sizeof(enzo::Real);
-              unpack_interior_3d(fsrc, rt.dims, rt.sidx, rt.adims, g->BaryonField[cs]);
             }
             g->MarkHostDirty(enzo::target::FieldGroupIndex::kBaryons);
 
@@ -3296,8 +3310,7 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
         std::memcpy(dst + cur, task.ret_orig_slots.data(), sl_b);
         cur += sl_b;
         for (int cs : task.ret_compact_slots) {
-          pack_interior_3d(g->BaryonField[cs], task.dims, task.sidx, task.adims,
-                           reinterpret_cast<enzo::Real *>(dst + cur));
+          pack_interior_3d_bytes(g->BaryonField[cs], task.dims, task.sidx, task.adims, dst + cur);
           cur += static_cast<std::size_t>(task.hdr.act_cells) * sizeof(enzo::Real);
         }
       }
@@ -3403,13 +3416,13 @@ int RTLoadBalanceOverlay::Teardown([[maybe_unused]] HierarchyEntry **Grids[],
 
             std::size_t fcur = rt.fields_off;
             for (int orig_sl : updated_slots) {
-              const auto *fsrc = reinterpret_cast<const enzo::Real *>(data + fcur);
+              const std::uint8_t *fsrc = data + fcur;
               fcur += static_cast<std::size_t>(hdr.act_cells) * sizeof(enzo::Real);
               if (is_rt_rate_or_output_field(orig_ft[orig_sl])) {
                 std::memset(g->BaryonField[orig_sl], 0,
                             static_cast<std::size_t>(gsz) * sizeof(enzo::Real));
               }
-              unpack_interior_3d(fsrc, dims, sidx, adims, g->BaryonField[orig_sl]);
+              unpack_interior_3d_bytes(fsrc, dims, sidx, adims, g->BaryonField[orig_sl]);
             }
             for (int zsl : zero_rt_slots) {
               std::memset(g->BaryonField[zsl], 0,

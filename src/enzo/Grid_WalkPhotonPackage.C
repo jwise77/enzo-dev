@@ -511,7 +511,7 @@ struct SubgridMarkerDeviceCache {
     std::uint64_t cached_epoch = 0;
     std::uint64_t cached_sig = 0;
     int cached_dev = -1;
-    std::vector<std::uint8_t> cached_state;  // 0=unknown(lazy), 1=all_self, 2=has_slab
+    std::vector<std::uint8_t> cached_state;  // enzo_rt::SubgridMarkerState values
     std::vector<const std::int32_t *> d_ptr;
     std::vector<std::pair<void *, std::size_t>> slabs;
 
@@ -596,7 +596,7 @@ struct SubgridMarkerDeviceCache {
       }
 
       lc.Release();
-      lc.cached_state.assign(static_cast<std::size_t>(ng), 0u);
+      lc.cached_state.assign(static_cast<std::size_t>(ng), enzo_rt::kSubgridMarkerUnknownLazy);
       lc.d_ptr.assign(static_cast<std::size_t>(ng), nullptr);
       lc.cached_epoch = ep;
       lc.cached_sig = sig;
@@ -615,45 +615,38 @@ struct SubgridMarkerDeviceCache {
     const LevelCache &lc = levels[ctx.level];
     const int k = fid - fid_start[ctx.level];
     if (k < 0 || k >= static_cast<int>(lc.cached_state.size())) {
-      out_all_self = 1;
+      out_all_self = enzo_rt::kSubgridMarkerAllSelf;
       out_d_ptr = nullptr;
       return;
     }
     const std::uint8_t st = lc.cached_state[static_cast<std::size_t>(k)];
-    if (st == 1u) {
-      out_all_self = 1;
-      out_d_ptr = nullptr;
-    } else if (st == 2u) {
-      out_all_self = 0;
-      out_d_ptr = lc.d_ptr[static_cast<std::size_t>(k)];
-    } else {
-      out_all_self = 2;  // lazy: defer scan & upload until a ray actually enters this grid
-      out_d_ptr = nullptr;
-    }
+    out_all_self = st;
+    out_d_ptr =
+        (st == enzo_rt::kSubgridMarkerHasSlab) ? lc.d_ptr[static_cast<std::size_t>(k)] : nullptr;
   }
 
   void EnsureGrid(int fid, const RTGridCtx &ctx, std::uint8_t &out_all_self,
                   const std::int32_t *&out_d_ptr) {
     if (total_grids_cached <= 1 || !ctx.is_local || ctx.is_secondary_replica || !ctx.valid ||
         ctx.subgrid_marker == nullptr || ctx.level < 0 || ctx.level >= MAX_DEPTH_OF_HIERARCHY) {
-      out_all_self = 1;
+      out_all_self = enzo_rt::kSubgridMarkerAllSelf;
       out_d_ptr = nullptr;
       return;
     }
     LevelCache &lc = levels[ctx.level];
     const int k = fid - fid_start[ctx.level];
     if (k < 0 || k >= static_cast<int>(lc.cached_state.size())) {
-      out_all_self = 1;
+      out_all_self = enzo_rt::kSubgridMarkerAllSelf;
       out_d_ptr = nullptr;
       return;
     }
-    if (lc.cached_state[static_cast<std::size_t>(k)] == 1u) {
-      out_all_self = 1;
+    if (lc.cached_state[static_cast<std::size_t>(k)] == enzo_rt::kSubgridMarkerAllSelf) {
+      out_all_self = enzo_rt::kSubgridMarkerAllSelf;
       out_d_ptr = nullptr;
       return;
     }
-    if (lc.cached_state[static_cast<std::size_t>(k)] == 2u) {
-      out_all_self = 0;
+    if (lc.cached_state[static_cast<std::size_t>(k)] == enzo_rt::kSubgridMarkerHasSlab) {
+      out_all_self = enzo_rt::kSubgridMarkerHasSlab;
       out_d_ptr = lc.d_ptr[static_cast<std::size_t>(k)];
       return;
     }
@@ -668,9 +661,9 @@ struct SubgridMarkerDeviceCache {
       }
     }
     if (self_only) {
-      lc.cached_state[static_cast<std::size_t>(k)] = 1u;
+      lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerAllSelf;
       lc.d_ptr[static_cast<std::size_t>(k)] = nullptr;
-      out_all_self = 1;
+      out_all_self = enzo_rt::kSubgridMarkerAllSelf;
       out_d_ptr = nullptr;
       return;
     }
@@ -688,9 +681,9 @@ struct SubgridMarkerDeviceCache {
                                   enzo::target::FieldGroupIndex::kRtFields);
     lc.slabs.emplace_back(d_ptr_raw, bytes);
     const auto *d_typed = reinterpret_cast<const std::int32_t *>(d_ptr_raw);
-    lc.cached_state[static_cast<std::size_t>(k)] = 2u;
+    lc.cached_state[static_cast<std::size_t>(k)] = enzo_rt::kSubgridMarkerHasSlab;
     lc.d_ptr[static_cast<std::size_t>(k)] = d_typed;
-    out_all_self = 0;
+    out_all_self = enzo_rt::kSubgridMarkerHasSlab;
     out_d_ptr = d_typed;
   }
 };
@@ -707,8 +700,7 @@ template <typename UnpackFn, typename ActiveCountFn>
 bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
                                 const std::vector<RemotePhotonPacket> &outgoing_remote,
                                 std::int32_t &any_err, UnpackFn &&unpack_pkt,
-                                ActiveCountFn &&active_count,
-                                std::size_t min_coalesce_batch = 0) {
+                                ActiveCountFn &&active_count, std::size_t min_coalesce_batch = 0) {
   auto coalesce_small_batch = [&]() {
     if (min_coalesce_batch == 0 || any_err != 0) {
       return;
@@ -1649,7 +1641,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
           changed = true;
         }
       }
-      if (h_dctx[fid].all_self_marker == 2) {
+      if (h_dctx[fid].all_self_marker == enzo_rt::kSubgridMarkerUnknownLazy) {
         g_sm_cache.EnsureGrid(fid, grid_ctx[fid], h_dctx[fid].all_self_marker,
                               h_dctx[fid].d_subgrid_marker);
         changed = true;
@@ -2400,10 +2392,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       const double t_walk0 = enzo_omp::profile_wtime();
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
-      const int nthr =
-          (rt_max_t > 1 && n_active >= 4u)
-              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
-              : 1;
+      const int nthr = (rt_max_t > 1 && n_active >= 4u)
+                           ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
+                           : 1;
 
       std::size_t next_cap =
           std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);

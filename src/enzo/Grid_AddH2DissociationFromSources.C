@@ -28,6 +28,7 @@
 #include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
+#include "rt/EnzoLWPhysics.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -115,7 +116,7 @@ int grid::AddH2DissociationFromSources(void) {
   int ActiveDims[MAX_DIMENSION];
 
   double l_char = 0.0, N_H2 = 0.0;
-  double H2ISigma = 3.71e-18;
+  double H2ISigma = enzo::rt::kH2ILWCrossSectionCgs;
 
   if (MyProcessorNumber != ProcessorNumber || GridRank != 3)
     return SUCCESS;
@@ -184,7 +185,8 @@ int grid::AddH2DissociationFromSources(void) {
   // where the gas is fully molecular.  If the solver still breaks,
   // then this parameter can be safely increased to ~100 AU or turning
   // on H2 self-shielding with RadiationShield = 2.
-  Real dilutionRadius = 4.848e-6 * pc_cm / (double)LengthUnits;  // 1 AU
+  Real dilutionRadius =
+      enzo::rt::lw_dilution_radius_code(static_cast<double>(LengthUnits));  // 1 AU
   Real dilRadius2 = dilutionRadius * dilutionRadius;
 
   // Convert from #/s to RT units
@@ -758,9 +760,9 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   Real TemperatureUnits = 1, DensityUnits = 1, LengthUnits = 1, VelocityUnits = 1, TimeUnits = 1;
   GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits, PhotonTime);
 
-  const double H2ISigma = 3.71e-18 * static_cast<double>(TimeUnits) /
+  const double H2ISigma = enzo::rt::kH2ILWCrossSectionCgs * static_cast<double>(TimeUnits) /
                           (static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits));
-  const Real dilutionRadius = 4.848e-6 * pc_cm / static_cast<double>(LengthUnits);
+  const Real dilutionRadius = enzo::rt::lw_dilution_radius_code(static_cast<double>(LengthUnits));
   const double dil_r2_d = static_cast<double>(dilutionRadius * dilutionRadius);
   const FLOAT dw0 = DomainRightEdge[0] - DomainLeftEdge[0];
   const FLOAT dw1 = DomainRightEdge[1] - DomainLeftEdge[1];
