@@ -1,7 +1,7 @@
 /***********************************************************************
 /
 /  NON-INVASIVE TWO-TIER ATPHR LOAD-BALANCING OVERLAY & NODE-SHARED
-/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER (PR 12)
+/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER
 /
 /  PURPOSE:
 /    1. Hoisted 1-shot Tier-1 primary thin-proxy overlay (set up once
@@ -43,6 +43,7 @@
 #include <mpi.h>
 #endif
 
+#include "EnzoDeviceStaging.h"
 #include "EnzoTypes.h"
 #include "rt/EnzoRTLoadBalance.h"
 #include "rt/SuperSourceBuilder.h"
@@ -150,8 +151,9 @@ class RTLoadBalanceOverlay {
   int ChooseIncomingReplicaRank(int flat_id, int base_cone48, bool is_paused) const noexcept;
 
   // Sets up the Two-Tier ATPHR overlay once before `EvolvePhotons`'s substep loop (or returns
-  // coalesced local emitters in-place with `active_ == false` when `RadiativeTransferLoadBalance == 0`
-  // or when the Stage-0 hysteresis gate selects the zero-move Model B fast path).
+  // coalesced local emitters in-place with `active_ == false` when
+  // `RadiativeTransferLoadBalance == 0` or when the Stage-0 hysteresis gate selects the
+  // zero-move Model B fast path).
   int SetupForEvolvePhotons(HierarchyEntry **Grids[], const int *nGrids, TopGridData *MetaData,
                             const std::vector<RawEmitterInput> &local_raw_sources,
                             enzo::Coord grid_time, int loop_time,
@@ -193,7 +195,8 @@ class RTLoadBalanceOverlay {
       const int *cpu_primary_ifront_offsets = nullptr);
 
   // Records rank-local substep transport & coupled-chemistry wall-clock timings, updates
-  // `GlobalRTCostKalman()`, and triggers breakout re-tiering when `K_rem >= 3` and rank skew spikes.
+  // `GlobalRTCostKalman()`, and triggers breakout re-tiering when `K_rem >= 3` and rank skew
+  // spikes.
   int RecordSubstepTimingsAndMaybeRetier(HierarchyEntry **Grids[], const int *nGrids,
                                          TopGridData *MetaData,
                                          const std::vector<RawEmitterInput> &local_raw_sources,
@@ -256,13 +259,10 @@ class RTLoadBalanceOverlay {
     std::vector<std::uint8_t> host_ifront_mask;
 
     // GPU pooled slab (`(n_abs_fields + n_acc_fields) * padded_stride`):
-    void *d_slab = nullptr;
-    std::size_t d_slab_bytes = 0;
+    enzo::staging::ScopedDeviceSlab d_slab;
     int d_field_stride = 0;
-    std::int32_t *d_subgrid_marker = nullptr;
-    std::size_t d_sm_bytes = 0;
-    std::uint8_t *d_ifront_mask = nullptr;
-    std::size_t d_ifront_bytes = 0;
+    enzo::staging::ScopedDeviceSlab d_subgrid_marker;
+    enzo::staging::ScopedDeviceSlab d_ifront_mask;
 
     bool ray_touched = false;
     bool kdiss_touched = false;

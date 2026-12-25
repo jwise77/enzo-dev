@@ -6,15 +6,15 @@
 /  PURPOSE:
 /    Header-firewalled orchestrator for LoadBalancing = 5 inside
 /    RebuildHierarchy and InitialLoadBalanceHierarchy:
-/      1. Custom commutative 2-tier MPI_Op reduction (SubgridDynamicReducePOD,
-/         RT-5) resolving multi-rank partial old-grid overlaps cleanly.
+/      1. Custom commutative 2-tier MPI_Op reduction (SubgridDynamicReducePOD)
+/         resolving multi-rank partial old-grid overlaps cleanly.
 /      2. Work- & VRAM-driven proxy bisection of oversized empty subgrid
-/         shells before AllocateBaryonSlab / prolongation (RT-10).
+/         shells before AllocateBaryonSlab / prolongation.
 /      3. Single-ChainingMesh sibling graph extraction, centered 2-scale
 /         Kalman & contended communication parameter updates, straggler debt
 /         tracking, and pre-placement vs. post-copy migration dispatch.
 /      4. Pure testable 63-bit Hilbert + topology-mapped recursive zoom-in
-/         subtree splitter for InitialLoadBalanceHierarchy (RT-4).
+/         subtree splitter for InitialLoadBalanceHierarchy.
 /
 /    Never include this header from macros_and_parameters.h, Grid.h, or
 /    global_data.h.
@@ -44,7 +44,7 @@ struct SubgridClassifyState;
 
 namespace enzo::lb {
 
-// Commutative per-subgrid dynamic metadata reduced 2-tier onto ROOT_PROCESSOR (RT-5).
+// Commutative per-subgrid dynamic metadata reduced 2-tier onto ROOT_PROCESSOR.
 struct SubgridDynamicReducePOD {
   std::int64_t leaf_particles = 0;
   std::int64_t cic_particles = 0;
@@ -68,7 +68,7 @@ void ReduceSubgridDynamicMetadata(const SubgridDynamicReducePOD *local_in,
                                   SubgridDynamicReducePOD *out_buf, int count, bool all_ranks);
 
 // Work- & VRAM-driven proxy bisection of oversized empty subgrid shells on LevelArray[fine_level]
-// before field allocation or prolongation (RT-10). Re-runs ClassifySubgridParticles if any empty
+// before field allocation or prolongation. Re-runs ClassifySubgridParticles if any empty
 // proxy shell is bisected, returning the number of proxy bisections performed.
 int BisectOversizedProxySubgrids(LevelHierarchyEntry *LevelArray[], const TopGridData *MetaData,
                                  int parent_level, int static_flush_min_level,
@@ -95,7 +95,7 @@ int MigratePostCopyLoadBalancedSubgrids(HierarchyEntry *SubgridHierarchyPointer[
                                         const int *target_procs, int move_particles,
                                         int fine_level);
 
-// Pure testable metadata & solver for InitialLoadBalanceHierarchy (RT-4).
+// Pure testable metadata & solver for InitialLoadBalanceHierarchy.
 struct InitialHierarchyGridMeta {
   int raw_task = 0;
   int rank = 3;

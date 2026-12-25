@@ -32,12 +32,7 @@ EXTERN Real RadiativeTransferRaysPerCell;
 
 EXTERN int RadiativeTransferInitialHEALPixLevel;
 
-/* Whether to use the interpolated densities (i.e. ray segment
-   centers) for calculating the optical depth */
-
-EXTERN int RadiativeTransferInterpolateField;
-
-/* Associated velocity in km/s to limit the photon timestep.  
+/* Associated velocity in km/s to limit the photon timestep.
    min(dt) = dx_min / v_limit on the specified level */
 
 EXTERN Real RadiativeTransferTimestepVelocityLimit;
@@ -150,33 +145,33 @@ EXTERN int RadiativeTransferOutputRaySegments;
 
 EXTERN Real RadiativeTransferFluxBackgroundLimit;
 
-/* The maximum distance a ray can travel. By default this will 
- * be set to sqrt(3.0) meaning that the ray can travel at most from one 
- * corner of the box to another. To avoid rays hitting the same cell 
+/* The maximum distance a ray can travel. By default this will
+ * be set to sqrt(3.0) meaning that the ray can travel at most from one
+ * corner of the box to another. To avoid rays hitting the same cell
  * twice this should be set to be <= 0.5.
  */
 EXTERN Real RadiativeTransferRayMaximumLength;
 
-/* 
- * If set to TRUE use the shielding fitting function to 
- * calculate the H2 dissociation due to radiation in the 
+/*
+ * If set to TRUE use the shielding fitting function to
+ * calculate the H2 dissociation due to radiation in the
  * Lyman-Werner band. If set to false the dissociation
  * rate is based purely on the H2I cross section for
- * radiation in the Lyman-Werner band. 
+ * radiation in the Lyman-Werner band.
  * Default = False
  */
 EXTERN int RadiativeTransferUseH2Shielding;
 
-/* This flag controls which shielding function is used in the 
- * calculation of the H2 shielding. Current options are the 
- * standard equation due to Draine & Beltoldi (1996) or the 
+/* This flag controls which shielding function is used in the
+ * calculation of the H2 shielding. Current options are the
+ * standard equation due to Draine & Beltoldi (1996) or the
  * updated function due to Wolcott-Green (2011).
  */
 EXTERN int RadiativeTransferH2ShieldType;
 
-/* 
- * This flag controls whether the photo-dissociation of 
- * the H2II ion is included as part of the IR and LW 
+/*
+ * This flag controls whether the photo-dissociation of
+ * the H2II ion is included as part of the IR and LW
  * radiation. By default it is included.
  */
 EXTERN int RadiativeTransferH2IIDiss;

@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  SHARED TARGET-OFFLOADABLE AMR PROLONGATION KERNELS (LAYER 3)
+/  SHARED TARGET-OFFLOADABLE AMR PROLONGATION KERNELS
 /
 /  PURPOSE:
 /    Single-source target-offloadable inline implementations of Enzo's

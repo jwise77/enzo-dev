@@ -6,12 +6,12 @@
 /  date:       May, 1995
 /  modified1:  David Collins
 /  date:       July, 2009
-/              Added OffProcessorUpdate.  This is to fix an error in 
+/              Added OffProcessorUpdate.  This is to fix an error in
 /              DepositParticlePositions wherein particles need to be updated
 /              before being interpolated into the Parent grid's
 /              GravitatingMassFieldParticles, and the Parent may
 /              be on a different process.
-/           
+/
 /
 /  PURPOSE:
 /
@@ -112,7 +112,7 @@ int grid::UpdateParticlePosition(Real TimeStep, int OffProcessorUpdate) {
 
   //  if (debug)
   //    printf("UpdateParticlePosition: moving %" ISYM" particles forward by %" FSYM".\n",
-  //	   NumberOfParticles, TimeStep);
+  //     NumberOfParticles, TimeStep);
 
   /* If using comoving coordinates, divide the acceleration by a(t) first.
      (We use abs(TimeStep) because this routine is occasionally used to
@@ -262,8 +262,8 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (int d = 0; d < GridRank; d++) {
-      FLOAT *__restrict__ pos = ParticlePosition[d];
-      const Real *__restrict__ vel = ParticleVelocity[d];
+      enzo::RestrictPtr<FLOAT> pos = ParticlePosition[d];
+      enzo::RestrictPtr<const Real> vel = ParticleVelocity[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
@@ -287,9 +287,9 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (int d = 0; d < GridRank; d++) {
-      FLOAT *__restrict__ pos = ParticlePosition[d];
-      Real *__restrict__ vel = ParticleVelocity[d];
-      const Real *__restrict__ acc = ParticleAcceleration[d];
+      enzo::RestrictPtr<FLOAT> pos = ParticlePosition[d];
+      enzo::RestrictPtr<Real> vel = ParticleVelocity[d];
+      enzo::RestrictPtr<const Real> acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif
@@ -302,9 +302,9 @@ int grid::UpdateParticlePositionsFused(Real TimeStep) {
 #pragma omp parallel if (use_omp)
 #endif
     for (int d = 0; d < GridRank; d++) {
-      FLOAT *__restrict__ pos = ParticlePosition[d];
-      Real *__restrict__ vel = ParticleVelocity[d];
-      const Real *__restrict__ acc = ParticleAcceleration[d];
+      enzo::RestrictPtr<FLOAT> pos = ParticlePosition[d];
+      enzo::RestrictPtr<Real> vel = ParticleVelocity[d];
+      enzo::RestrictPtr<const Real> acc = ParticleAcceleration[d];
 #ifdef _OPENMP
 #pragma omp for schedule(static) nowait
 #endif

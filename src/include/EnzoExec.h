@@ -317,7 +317,7 @@ inline void for_each_brick(const BrickView &batch, [[maybe_unused]] ExecPolicy p
                     !omp_in_parallel())
 #endif
   {
-    alignas(64) ScratchT scratch;
+    ENZO_CACHELINE_ALIGNED ScratchT scratch;
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif

@@ -106,7 +106,7 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
         case 1:
 
           /* flag all points needing extra resolution (FlagCellsToBeRefinedBySlop
-	   returns the number of flagged cells). */
+     returns the number of flagged cells). */
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedBySlope();
           if (NumberOfFlaggedCells < 0) {
@@ -167,13 +167,13 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
         case 4:
 
           /* All of the calculation of particle mass flagging fields are
-	   done in grid::SetParticleMassFlaggingField now.
-	   
-	   Flag all points that need extra resolution (FlagCellsToBeRefinedByMass
-	   return the number of flagged cells).
-	   
-	   Special case: (MRPCreateParticles > 0) && (level == MRPRefineToLevel).  
-	   See note below the case-statement. */
+     done in grid::SetParticleMassFlaggingField now.
+
+     Flag all points that need extra resolution (FlagCellsToBeRefinedByMass
+     return the number of flagged cells).
+
+     Special case: (MRPCreateParticles > 0) && (level == MRPRefineToLevel).
+     See note below the case-statement. */
 
           pmethod = method;
           if (!RestrictFlaggingToMustRefineParticles) {
@@ -183,8 +183,6 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
             }
           }
           break;
-
-          /* ==== METHOD 5: (disabled)  ==== */
 
           /* ==== METHOD 6: BY JEANS LENGTH ==== */
 
@@ -219,9 +217,9 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
         case 8:
 
           /* Searching for must-refine particles now done in
-	   grid::SetParticleMassFlaggingField and stored in
-	   ParticleMassFlaggingField.  This is checked in method #4, which
-	   is automatically turned if method #8 is specified. */
+     grid::SetParticleMassFlaggingField and stored in
+     ParticleMassFlaggingField.  This is checked in method #4, which
+     is automatically turned if method #8 is specified. */
 
           break;
 
@@ -318,9 +316,9 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
             this->RequireOnHost(enzo::target::kFlagging, enzo::target::AccessMode::kReadWrite);
           }
 
-          /* flag all points needing extra resolution 
-	 * (FlagCellsToBeRefinedBySecondDerivative)
-	 returns the number of flagged cells). */
+          /* flag all points needing extra resolution
+   * (FlagCellsToBeRefinedBySecondDerivative)
+   returns the number of flagged cells). */
 
           NumberOfFlaggedCells = this->FlagCellsToBeRefinedBySecondDerivative();
           if (NumberOfFlaggedCells < 0) {
@@ -348,9 +346,9 @@ int grid::SetFlaggingField(int &NumberOfFlaggedCells, int level) {
         case 18:
 
           /* Searching for must-refine particles now done in
-	   grid::SetParticleMassFlaggingField and stored in
-	   ParticleMassFlaggingField.  This is checked in method #4, which
-	   is automatically turned if method #8 is specified. */
+     grid::SetParticleMassFlaggingField and stored in
+     ParticleMassFlaggingField.  This is checked in method #4, which
+     is automatically turned if method #8 is specified. */
 
           break;
 

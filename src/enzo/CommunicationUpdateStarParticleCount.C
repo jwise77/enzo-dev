@@ -34,8 +34,7 @@
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "lb/EnzoLB5Diag.h"
-
-double ReturnWallTime(void);
+#include "lb/EnzoLBTimer.h"
 #include "macros_and_parameters.h"
 #include "mpi/EnzoMpi.h"
 #include "typedefs.h"
@@ -149,13 +148,10 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 
   int local_n = static_cast<int>(local_deltas.size());
   int global_n = local_n;
-  const double diag_t0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-  MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
-  if (enzo::lb5diag::enabled()) {
-    const double dt = ReturnWallTime() - diag_t0;
-    const int lv = enzo::lb5diag::current_level();
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLREDUCE, lv, dt, sizeof(int));
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  {
+    enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_MPI_ALLREDUCE, -1, sizeof(int), 1,
+                                              enzo::lb5diag::COMM_EL_STARIF_COMM);
+    MPI_Allreduce(&local_n, &global_n, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   }
 
   if (global_n == 0) {
@@ -171,14 +167,12 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
   }
 
   std::vector<int> recv_counts(static_cast<std::size_t>(NumberOfProcessors), 0);
-  const double diag_t1 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-  MPI_Allgather(&local_n, 1, MPI_INT, recv_counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
-  if (enzo::lb5diag::enabled()) {
-    const double dt = ReturnWallTime() - diag_t1;
-    const int lv = enzo::lb5diag::current_level();
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
-                                 static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(int));
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  {
+    enzo::lb5diag::ScopedCommTimer diag_timer(
+        enzo::lb5diag::COMM_MPI_ALLGATHER, -1,
+        static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(int), 1,
+        enzo::lb5diag::COMM_EL_STARIF_COMM);
+    MPI_Allgather(&local_n, 1, MPI_INT, recv_counts.data(), 1, MPI_INT, MPI_COMM_WORLD);
   }
 
   std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
@@ -189,15 +183,13 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 
   std::vector<GridParticleDelta> all_deltas(static_cast<std::size_t>(global_n));
   const MPI_Datatype mpi_delta = enzo::mpi::contiguous_type<GridParticleDelta>();
-  const double diag_t2 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-  MPI_Allgatherv(local_n > 0 ? local_deltas.data() : nullptr, local_n, mpi_delta, all_deltas.data(),
-                 recv_counts.data(), displs.data(), mpi_delta, MPI_COMM_WORLD);
-  if (enzo::lb5diag::enabled()) {
-    const double dt = ReturnWallTime() - diag_t2;
-    const int lv = enzo::lb5diag::current_level();
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_ALLGATHER, lv, dt,
-                                 static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta));
-    enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_EL_STARIF_COMM, lv, dt);
+  {
+    enzo::lb5diag::ScopedCommTimer diag_timer(
+        enzo::lb5diag::COMM_MPI_ALLGATHER, -1,
+        static_cast<std::uint64_t>(global_n) * sizeof(GridParticleDelta), 1,
+        enzo::lb5diag::COMM_EL_STARIF_COMM);
+    MPI_Allgatherv(local_n > 0 ? local_deltas.data() : nullptr, local_n, mpi_delta,
+                   all_deltas.data(), recv_counts.data(), displs.data(), mpi_delta, MPI_COMM_WORLD);
   }
 
 #ifdef MPI_INSTRUMENTATION
@@ -249,92 +241,3 @@ int CommunicationUpdateStarParticleCount(HierarchyEntry *Grids[], TopGridData *M
 
   return SUCCESS;
 }
-
-/* Old version: not only it doesn't work when the new particles are not stars,
-   but it has assigned indices incorrectly */
-
-#ifdef UNUSED
-int CommunicationUpdateStarParticleCountOld(HierarchyEntry *Grids[], TopGridData *MetaData,
-                                            int NumberOfGrids) {
-  int grid, *TotalParticleCount = new int[NumberOfGrids],
-            *PartialParticleCount = new int[NumberOfGrids],
-            *TotalStarParticleCount = new int[NumberOfGrids],
-            *PartialStarParticleCount = new int[NumberOfGrids];
-
-  /* Set ParticleCount to zero and record number of particles for grids
-     on this processor. */
-
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    TotalParticleCount[grid] = 0;
-    TotalStarParticleCount[grid] = 0;
-    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
-      PartialParticleCount[grid] = Grids[grid]->GridData->ReturnNumberOfParticles();
-      PartialStarParticleCount[grid] = Grids[grid]->GridData->ReturnNumberOfStarParticles();
-    } else {
-      PartialParticleCount[grid] = 0;
-      PartialStarParticleCount[grid] = 0;
-    }
-  }
-
-#ifdef USE_MPI
-
-  /* Get counts from each processor to get total list of new particles. */
-
-#ifdef MPI_INSTRUMENTATION
-  starttime = MPI_Wtime();
-#endif
-
-  MPI_Datatype DataTypeInt = enzo::mpi_type<int>();
-
-  int GridCount = NumberOfGrids;
-
-  MPI_Allreduce(PartialParticleCount, TotalParticleCount, GridCount, DataTypeInt, MPI_SUM,
-                MPI_COMM_WORLD);
-  MPI_Allreduce(PartialStarParticleCount, TotalStarParticleCount, GridCount, DataTypeInt, MPI_SUM,
-                MPI_COMM_WORLD);
-
-#ifdef MPI_INSTRUMENTATION
-  endtime = MPI_Wtime();
-  timer[11] += endtime - starttime;
-  counter[11]++;
-  GlobalCommunication += endtime - starttime;
-  CommunicationTime += endtime - starttime;
-#endif /* MPI_INSTRUMENTATION */
-
-#endif /* USE_MPI */
-
-  /* Set new particle count for each grid. */
-
-  for (grid = 0; grid < NumberOfGrids; grid++) {
-    if (Grids[grid]->GridData->ReturnProcessorNumber() == MyProcessorNumber)
-
-      /* If this grid is on this processor, then call routine to set the
-   particle index numbers.  This also updates NumberOfStarParticles. */
-
-      Grids[grid]->GridData->SetNewParticleIndexOld(NumberOfStarParticles,
-                                                    MetaData->NumberOfParticles);
-
-    else {
-      /* If not on this processor, then keep track of the number of new
-   star particles (which is the difference between the number
-   got from the communication and what is currently stored).
-   Finally, correct the number of particles in our record. */
-
-      NumberOfStarParticles +=
-          TotalParticleCount[grid] - Grids[grid]->GridData->ReturnNumberOfParticles();
-      Grids[grid]->GridData->SetNumberOfParticles(TotalParticleCount[grid]);
-    }
-
-    //  printf("NumberOfStarParticles = %" ISYM"\n", NumberOfStarParticles);
-  }
-
-  /* Clean up. */
-
-  delete[] TotalParticleCount;
-  delete[] PartialParticleCount;
-  delete[] TotalStarParticleCount;
-  delete[] PartialStarParticleCount;
-
-  return SUCCESS;
-}
-#endif  //UNUSED

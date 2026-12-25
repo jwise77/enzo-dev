@@ -6,6 +6,8 @@
 #include <limits>
 #include <type_traits>
 
+#include "EnzoCompilerAttributes.h"
+
 namespace enzo {
 
 // --- Baryon / hydro / physics floating-point precision (ENZO_PRECISION) ---

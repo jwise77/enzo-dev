@@ -334,7 +334,7 @@ void test_repartition_root_grids_particles_and_guards() {
       caught_mhdct = true;
     }
     HydroMethod = saved_hm;
-    check(caught_mhdct, "C4: ValidateRepartitionRootGridsConfig fails fast on MHD_Li");
+    check(caught_mhdct, "ValidateRepartitionRootGridsConfig fails fast on MHD_Li");
 
     EnabledActiveParticlesCount = 1;
     bool caught_ap = false;
@@ -344,7 +344,7 @@ void test_repartition_root_grids_particles_and_guards() {
       caught_ap = true;
     }
     EnabledActiveParticlesCount = 0;
-    check(caught_ap, "C4: ValidateRepartitionRootGridsConfig fails fast on active particles");
+    check(caught_ap, "ValidateRepartitionRootGridsConfig fails fast on active particles");
 
     ParticleIOFormat = 1;
     bool caught_pio = false;
@@ -354,7 +354,7 @@ void test_repartition_root_grids_particles_and_guards() {
       caught_pio = true;
     }
     ParticleIOFormat = 0;
-    check(caught_pio, "C4: ValidateRepartitionRootGridsConfig fails fast on ParticleIOFormat = 1");
+    check(caught_pio, "ValidateRepartitionRootGridsConfig fails fast on ParticleIOFormat = 1");
 
     CheckpointRestart = TRUE;
     bool caught_ckpt = false;
@@ -364,8 +364,7 @@ void test_repartition_root_grids_particles_and_guards() {
       caught_ckpt = true;
     }
     CheckpointRestart = FALSE;
-    check(caught_ckpt,
-          "Round 2 I1: ValidateRepartitionRootGridsConfig fails fast on CheckpointRestart = 1");
+    check(caught_ckpt, "ValidateRepartitionRootGridsConfig fails fast on CheckpointRestart = 1");
   }
 
   // 2. I1 L0 periodic particle routing conservation + L1 straddling grid particle split:
@@ -510,7 +509,7 @@ void test_repartition_root_grids_particles_and_guards() {
   }
 
   check(enzo::io::RepartitionRootGridsFromDiskMetadata(top, meta, nullptr) == SUCCESS,
-        "I1: RepartitionRootGridsFromDiskMetadata 1 -> 8 L0 + L1 particle split succeeded");
+        "RepartitionRootGridsFromDiskMetadata 1 -> 8 L0 + L1 particle split succeeded");
 
   int n_l0 = 0;
   int sum_l0_meta_np = 0;
@@ -529,7 +528,7 @@ void test_repartition_root_grids_particles_and_guards() {
         check(
             c->GridData->GetGridLeftEdge(d) >= r->GridData->GetGridLeftEdge(d) - FLOAT(1e-6) &&
                 c->GridData->GetGridRightEdge(d) <= r->GridData->GetGridRightEdge(d) + FLOAT(1e-6),
-            "I1: Split L1 child contained inside its new L0 parent");
+            "Split L1 child contained inside its new L0 parent");
       }
       if (c->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         if (c->GridData->GetGridRightEdge(0) <= FLOAT(0.5001)) {
@@ -544,12 +543,12 @@ void test_repartition_root_grids_particles_and_guards() {
   MPI_Allreduce(MPI_IN_PLACE, &local_l1_left_np, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
   MPI_Allreduce(MPI_IN_PLACE, &local_l1_right_np, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 #endif
-  check(n_l0 == 8, "I1: Repartitioned L0 hierarchy has 8 root grids");
+  check(n_l0 == 8, "Repartitioned L0 hierarchy has 8 root grids");
   check(sum_l0_meta_np == 4,
-        "I1: All 4 L0 particles (including periodic out-of-span particles) conserved & synced");
-  check(n_l1 == 2, "I1: Straddling L1 grid with particles split into 2 L1 halves");
+        "All 4 L0 particles (including periodic out-of-span particles) conserved & synced");
+  check(n_l1 == 2, "Straddling L1 grid with particles split into 2 L1 halves");
   check(sum_l1_meta_np == 6 && local_l1_left_np == 3 && local_l1_right_np == 3,
-        "I1: L1 particles partitioned 3/3 across x=0.5 cut plane and synced across all ranks");
+        "L1 particles partitioned 3/3 across x=0.5 cut plane and synced across all ranks");
 
   for (HierarchyEntry *r = top; r != nullptr;) {
     HierarchyEntry *nr = r->NextGridThisLevel;
@@ -564,7 +563,7 @@ void test_repartition_root_grids_particles_and_guards() {
     r = nr;
   }
 
-  // 3. Round 2 I1: An L2 child straddling a candidate L1 cut plane (x = 0.5) must cause
+  // 3. An L2 child straddling a candidate L1 cut plane (x = 0.5) must cause
   //    CanSplitBoxAlongCuts to reject the split and fall back globally to the on-disk L0 layout
   //    (rather than leaving half of the L2 child protruding outside its clipped L1 ParentGrid),
   //    while a non-straddling L2 child still allows L1 splitting and re-attaches cleanly.
@@ -620,13 +619,13 @@ void test_repartition_root_grids_particles_and_guards() {
         for (HierarchyEntry *ch2 = ch1->NextGridNextLevel; ch2 != nullptr;
              ch2 = ch2->NextGridThisLevel) {
           ++cnt_l2;
-          check(ch2->ParentGrid == ch1, "Round 2 I1: L2 ParentGrid pointer matches owning L1");
+          check(ch2->ParentGrid == ch1, "L2 ParentGrid pointer matches owning L1");
           for (int d = 0; d < 3; ++d) {
             check(ch2->GridData->GetGridLeftEdge(d) >=
                           ch1->GridData->GetGridLeftEdge(d) - FLOAT(1e-6) &&
                       ch2->GridData->GetGridRightEdge(d) <=
                           ch1->GridData->GetGridRightEdge(d) + FLOAT(1e-6),
-                  "Round 2 I1: L2 child strictly contained inside its L1 ParentGrid");
+                  "L2 child strictly contained inside its L1 ParentGrid");
           }
         }
       }
@@ -654,9 +653,9 @@ void test_repartition_root_grids_particles_and_guards() {
   };
 
   run_l2_case(FLOAT(0.375), FLOAT(0.625), /*expected_l0=*/1, /*expected_l1=*/1,
-              "Round 2 I1: L2 straddling x=0.5 cut plane falls back to on-disk L0 layout");
+              "L2 straddling x=0.5 cut plane falls back to on-disk L0 layout");
   run_l2_case(FLOAT(0.3125), FLOAT(0.4375), /*expected_l0=*/8, /*expected_l1=*/2,
-              "Round 2 I1: Non-straddling L2 child allows L1 split and re-attaches inside left L1");
+              "Non-straddling L2 child allows L1 split and re-attaches inside left L1");
 
   OptimalRootGridsPerComputeUnit = 0;
   DataLabel[0] = nullptr;

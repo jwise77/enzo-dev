@@ -142,7 +142,6 @@ Radiation
 	Grid_AddH2Dissociation.C
 	Grid_AddRadiationImpulse.C
 	Grid_AddRadiationPressureAcceleration.C
-	Grid_AllocateInterpolatedRadiation.C
 	Grid_ComputePhotonTimestep.C
 	Grid_ComputePhotonTimestepHII.C
 	Grid_ComputePhotonTimestepTau.C

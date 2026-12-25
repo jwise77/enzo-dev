@@ -198,7 +198,7 @@ void Partition1DPainters(const double *weights, int n_items, const double *bucke
 }
 
 // ============================================================================
-// 2. Rectangular Jonker-Volgenant Min-Cost Bipartite Matching (RT-11)
+// 2. Rectangular Jonker-Volgenant Min-Cost Bipartite Matching
 // ============================================================================
 
 void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
@@ -334,7 +334,7 @@ void SolveMinCostAssignmentJV(const double *cost_matrix, int n_rows, int n_cols,
 }
 
 // ============================================================================
-// 3. Peer-Coalesced Critical-Path Evaluator & Incremental State (RT-8, RT-9)
+// 3. Peer-Coalesced Critical-Path Evaluator & Incremental State
 // ============================================================================
 
 namespace {
@@ -634,6 +634,7 @@ struct IncrementalPartitionState {
             const enzo::topo::TierCommModel &in_comm, const double *base_rank_mem,
             const double *base_node_mem, const double *debt_in, int k_reb, double r_cap,
             double n_cap, const int *init_proc) {
+    // 1. Bind input grid descriptors and clear any owned symmetrized CSR sibling buffers.
     items = in_items;
     num_grids = n_grids;
     sib_edges = in_edges;
@@ -641,12 +642,17 @@ struct IncrementalPartitionState {
     sym_edges_owned.clear();
     sym_begin_owned.clear();
     sym_end_owned.clear();
+
+    // 2. Verify 3D sibling CSR symmetry, building a symmetrized undirected CSR copy when needed
+    //    so single-grid moves (`move_grid(g, q)` followed by `move_grid(g, p)`) are involutive.
     if (in_edges != nullptr && n_edges > 0 && n_grids > 0) {
       bool is_symmetric = true;
       auto pack_key = [](int a, int b) noexcept -> std::uint64_t {
         return (static_cast<std::uint64_t>(static_cast<std::uint32_t>(a)) << 32) |
                static_cast<std::uint32_t>(b);
       };
+
+      // 2a. Accumulate directed (u -> v) byte weights and check bidirectional equality.
       std::unordered_map<std::uint64_t, double> edge_w;
       edge_w.reserve(static_cast<std::size_t>(n_edges) * 2u);
       for (int g = 0; g < n_grids; ++g) {
@@ -669,6 +675,8 @@ struct IncrementalPartitionState {
           break;
         }
       }
+
+      // 2b. Construct symmetric undirected CSR edge list averaging (u -> v) and (v -> u) bytes.
       if (!is_symmetric) {
         std::unordered_map<std::uint64_t, double> sym_map;
         sym_map.reserve(edge_w.size());
@@ -714,6 +722,9 @@ struct IncrementalPartitionState {
         num_sib_edges = static_cast<int>(sym_edges_owned.size());
       }
     }
+
+    // 3. Configure topology/communication references, rebuild amortization, memory caps, and
+    //    clamped per-rank straggler debt (bounded to +-2x mean occupied rank compute work).
     sib_msg_phases = std::max(1, sib_phases);
     topo = &in_topo;
     comm = &in_comm;
@@ -742,6 +753,8 @@ struct IncrementalPartitionState {
       }
     }
 
+    // 4. Zero per-rank compute/communication/migration accumulators and seed baseline rank and
+    //    node memory footprints from coarser AMR levels.
     rank_comp_sec.assign(static_cast<std::size_t>(P), 0.0);
     rank_sib_byte_sec.assign(static_cast<std::size_t>(P), 0.0);
     rank_sib_lat_sec.assign(static_cast<std::size_t>(P), 0.0);
@@ -770,6 +783,8 @@ struct IncrementalPartitionState {
       }
     }
 
+    // 5. Initialize coalesced peer-pair latency tracking tables (flat P x P arrays for P <= 256,
+    //    or sparse per-rank hash maps for larger rank counts).
     use_flat_peers = (P <= kFlatPeerLimit);
     flat_stride = P;
     if (use_flat_peers) {
@@ -792,6 +807,8 @@ struct IncrementalPartitionState {
     }
     total_steady_comm_sec = 0.0;
 
+    // 6. Accumulate initial per-grid compute, memory, parent/subtree transfer, migration, and
+    //    cross-rank 3D sibling communication costs under `init_proc`.
     for (int g = 0; g < n_grids; ++g) {
       const GridBalanceItem &it = items[g];
       const int p = proc[static_cast<std::size_t>(g)];
@@ -1000,7 +1017,7 @@ void compute_hybrid_memory_caps(const GridBalanceItem *items, int num_grids,
       std::max({std::max(1.0, cfg.rank_memory_headroom) * std::max(1024.0, mean_cum_rank),
                 mean_cum_rank + max_single_item_mem * 1.001, small_rank_floor});
 
-  // Hybrid physical/relative VRAM cap (RT-12): enforce hard VRAM ceiling when aggregate memory
+  // Hybrid physical/relative VRAM cap: enforce hard VRAM ceiling when aggregate memory
   // fits in physical VRAM (< 0.95 * vram_usable); smoothly fall back to relative headroom when
   // intentionally oversubscribed (e.g., 2 GB workstation GTX 1050 with EnzoDevicePool eviction).
   if (std::isfinite(min_vram) && min_vram > 0.0 && mean_cum_rank < 0.95 * min_vram) {
@@ -1584,7 +1601,7 @@ void ComputeTopologyAwareAssignment(
   };
 
   // Top-down hierarchical Painter's-Partition + Jonker-Volgenant matching:
-  //   Groups -> Switches -> Nodes (RT-11, < 0.5 ms even at 4,096-8,192 nodes).
+  //   Groups -> Switches -> Nodes (< 0.5 ms even at 4,096-8,192 nodes).
   std::vector<std::pair<int, int>> node_hilbert_spans(static_cast<std::size_t>(topo.num_nodes),
                                                       {0, 0});
 
@@ -1657,7 +1674,7 @@ void ComputeTopologyAwareAssignment(
           c += chunk_per_rank - (chunk_w / chunks[static_cast<std::size_t>(ci)].orig_cap);
         }
         // Supermodular cross-term pairing heavier Painter's chunks with lower-straggler-debt
-        // domains so uneven patch counts anti-stack across Nodes, Switches, and Groups (RT-9).
+        // domains so uneven patch counts anti-stack across Nodes, Switches, and Groups.
         const double dom_debt = all_dom_mean_debt[static_cast<std::size_t>(did)];
         if (dom_debt != 0.0) {
           c += (2.0 * chunk_per_rank * dom_debt) / std::max(1.0e-12, mean_comp_all);
@@ -1949,7 +1966,7 @@ void ComputeTopologyAwareAssignment(
              comm_model, base_rank_mem_bytes, base_node_mem_bytes, rank_straggler_debt_sec,
              expected_subcycles_per_rebuild, rank_cap, node_cap, init_assign.data());
 
-  // Maintain per-rank weight-sorted grid lists for O(log(N/P)) 2-opt partner lookup (RT-11).
+  // Maintain per-rank weight-sorted grid lists for O(log(N/P)) 2-opt partner lookup.
   std::vector<std::vector<std::pair<double, int>>> rank_sorted(static_cast<std::size_t>(P));
   for (int g = 0; g < num_grids; ++g) {
     const int p = state.proc[static_cast<std::size_t>(g)];
@@ -2047,7 +2064,7 @@ void ComputeTopologyAwareAssignment(
   std::vector<int> cands;
   cands.reserve(64);
 
-  // Pass 1: CRUX Stage 1 Critical-Path Straggler Reduction (up to 4 sweeps, bounded candidates).
+  // Pass 1: Critical-Path Straggler Reduction (up to 4 sweeps, bounded candidates).
   const int max_pass1_sweeps = (num_grids > 1000) ? 3 : 4;
   for (int sweep = 0; sweep < max_pass1_sweeps; ++sweep) {
     bool improved_sweep = false;
@@ -2125,7 +2142,7 @@ void ComputeTopologyAwareAssignment(
           state.move_grid(g1, p_hi);
         }
 
-        // 2-opt weight-windowed swap via std::lower_bound in O(log(N/P)) (RT-11).
+        // 2-opt weight-windowed swap via std::lower_bound in O(log(N/P)).
         const auto &q_vec = rank_sorted[static_cast<std::size_t>(q)];
         if (!q_vec.empty()) {
           const double gap = state.rank_eff_crit(p_hi) - state.rank_eff_crit(q);
@@ -2175,7 +2192,7 @@ void ComputeTopologyAwareAssignment(
     }
   }
 
-  // Pass 2: CRUX Stage 2 Load-Preserving Inter/Intra-Node Topology Communication Polish.
+  // Pass 2: Load-Preserving Inter/Intra-Node Topology Communication Polish.
   {
     double mean_L = 0.0;
     for (int i = 0; i < best_M; ++i) {

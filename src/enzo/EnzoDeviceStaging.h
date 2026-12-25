@@ -1,12 +1,13 @@
 /***********************************************************************
 /
-/  UNIFIED DEVICE STAGING PACK & PERSISTENT DEVICE BUFFER (LAYER 1)
+/  UNIFIED DEVICE STAGING, RAII DEVICE SLABS, & 3D SUB-BOX TRANSFERS
 /
 /  PURPOSE:
 /    Eliminates duplicate 128-byte offset alignment arithmetic, manual
 /    ScopedStagingBuffer sub-slicing, unified-memory (USM) branching,
-/    and file-local persistent device cache structs across Enzo's GPU
-/    offload kernels.
+/    file-local persistent/RAII device slab wrappers, alignment-safe POD
+/    wire serialization, and 3D interior sub-box <-> padded grid slab
+/    H2D/D2H copy/accumulate kernels across Enzo's GPU offload modules.
 /
 ************************************************************************/
 
@@ -17,7 +18,9 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "EnzoDevicePool.h"
@@ -148,6 +151,18 @@ class StagingPack {
     stage_->upload(total_bytes_, level, group);
   }
 
+  // Reserves, allocates, copies in, and uploads multiple host std::vector<T>
+  // buffers in a single coalesced H2D transfer, returning their Slice<T> tuple.
+  template <typename... Ts>
+  std::tuple<Slice<Ts>...> upload_all(int level, enzo::target::FieldGroupIndex group,
+                                      const std::vector<Ts> &...vecs) {
+    std::tuple<Slice<Ts>...> slices{reserve(vecs)...};
+    allocate();
+    copy_all_impl(slices, std::index_sequence_for<Ts...>{}, vecs...);
+    upload(level, group);
+    return slices;
+  }
+
   template <typename T>
   void upload_slice(
       const Slice<T> &s, int level = 0,
@@ -190,8 +205,196 @@ class StagingPack {
   }
 
  private:
+  template <typename TupleT, std::size_t... Is, typename... Ts>
+  void copy_all_impl(const TupleT &slices, std::index_sequence<Is...>,
+                     const std::vector<Ts> &...vecs) const noexcept {
+    (copy_in(std::get<Is>(slices), vecs), ...);
+  }
+
   std::size_t total_bytes_ = 0;
   std::optional<enzo::device_pool::ScopedStagingBuffer> stage_;
+};
+
+// Typed RAII wrapper around ScopedStagingBuffer for single-buffer H2D uploads
+// and D2H downloads (handling unaligned byte sources and USM transparently).
+template <typename T>
+class ScopedTypedStage {
+  static_assert(std::is_trivially_copyable_v<T>,
+                "ScopedTypedStage elements must be trivially copyable");
+
+ public:
+  ScopedTypedStage() = default;
+
+  explicit ScopedTypedStage(std::size_t count) : count_(count), bytes_(count * sizeof(T)) {
+    if (bytes_ > 0) {
+      stage_.emplace(bytes_);
+    }
+  }
+
+  ScopedTypedStage(const ScopedTypedStage &) = delete;
+  ScopedTypedStage &operator=(const ScopedTypedStage &) = delete;
+  ScopedTypedStage(ScopedTypedStage &&) = delete;
+  ScopedTypedStage &operator=(ScopedTypedStage &&) = delete;
+
+  static ScopedTypedStage upload_from(
+      const void *h_src_bytes, std::size_t count, int level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) {
+    return ScopedTypedStage(h_src_bytes, count, level, group);
+  }
+
+  void download_to(
+      void *h_dst_bytes, std::size_t count, int level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
+    if (count == 0 || h_dst_bytes == nullptr || !stage_.has_value()) {
+      return;
+    }
+    const std::size_t nbytes = (count * sizeof(T) <= bytes_) ? (count * sizeof(T)) : bytes_;
+    stage_->download(nbytes, level, group);
+    std::memcpy(h_dst_bytes, stage_->host(), nbytes);
+  }
+
+  T *host_ptr() const noexcept {
+    return (bytes_ > 0 && stage_.has_value()) ? reinterpret_cast<T *>(stage_->host()) : nullptr;
+  }
+
+  T *device_ptr() const noexcept {
+    if (bytes_ == 0 || !stage_.has_value()) {
+      return nullptr;
+    }
+    std::uint8_t *base =
+        enzo::target::unified_memory_compiled() ? stage_->host() : stage_->device();
+    return reinterpret_cast<T *>(base);
+  }
+
+  std::size_t count() const noexcept { return count_; }
+  std::size_t bytes() const noexcept { return bytes_; }
+
+ private:
+  ScopedTypedStage(const void *h_src_bytes, std::size_t count, int level,
+                   enzo::target::FieldGroupIndex group)
+      : ScopedTypedStage(count) {
+    if (count > 0 && h_src_bytes != nullptr && stage_.has_value()) {
+      std::memcpy(stage_->host(), h_src_bytes, bytes_);
+      stage_->upload(bytes_, level, group);
+    }
+  }
+
+  std::size_t count_ = 0;
+  std::size_t bytes_ = 0;
+  std::optional<enzo::device_pool::ScopedStagingBuffer> stage_;
+};
+
+// Movable RAII pooled device slab with automatic release on destruction and
+// unified-memory delegation. Suitable for scoped temporary device workspaces
+// and non-static container members (use PersistentDeviceBuffer for static
+// process-lifetime caches).
+class ScopedDeviceSlab {
+ public:
+  ScopedDeviceSlab() = default;
+
+  explicit ScopedDeviceSlab(std::size_t bytes, bool zero_fill = false) {
+    allocate(bytes, zero_fill);
+  }
+
+  ~ScopedDeviceSlab() noexcept { release(); }
+
+  ScopedDeviceSlab(const ScopedDeviceSlab &) = delete;
+  ScopedDeviceSlab &operator=(const ScopedDeviceSlab &) = delete;
+
+  ScopedDeviceSlab(ScopedDeviceSlab &&other) noexcept
+      : d_ptr_(std::exchange(other.d_ptr_, nullptr)), bytes_(std::exchange(other.bytes_, 0)) {}
+
+  ScopedDeviceSlab &operator=(ScopedDeviceSlab &&other) noexcept {
+    if (this != &other) {
+      release();
+      d_ptr_ = std::exchange(other.d_ptr_, nullptr);
+      bytes_ = std::exchange(other.bytes_, 0);
+    }
+    return *this;
+  }
+
+  void *allocate(std::size_t bytes, bool zero_fill = false) {
+    if (bytes == 0) {
+      release();
+      return nullptr;
+    }
+    const std::size_t aligned = align128(bytes);
+    if (d_ptr_ == nullptr || bytes_ != aligned) {
+      release();
+      d_ptr_ = enzo::target::unified_memory_compiled()
+                   ? enzo::device_pool::alloc_host_slab(aligned)
+                   : enzo::device_pool::alloc_device_slab(aligned);
+      bytes_ = (d_ptr_ != nullptr) ? aligned : 0;
+    }
+    if (zero_fill && d_ptr_ != nullptr) {
+      zero();
+    }
+    return d_ptr_;
+  }
+
+  void zero() noexcept {
+    if (d_ptr_ == nullptr || bytes_ == 0) {
+      return;
+    }
+    if (enzo::target::unified_memory_compiled()) {
+      std::memset(d_ptr_, 0, bytes_);
+    } else {
+      enzo::device_pool::zero_device_slab(d_ptr_, bytes_);
+    }
+  }
+
+  void upload_from(const void *h_src, std::size_t copy_bytes, int level = 0,
+                   enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) {
+    if (d_ptr_ == nullptr || h_src == nullptr || copy_bytes == 0) {
+      return;
+    }
+    const std::size_t n = (copy_bytes <= bytes_) ? copy_bytes : bytes_;
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(d_ptr_, h_src, n);
+    } else {
+      enzo::device_pool::memcpy_h2d(d_ptr_, h_src, n, level, group);
+    }
+  }
+
+  void download_to(
+      void *h_dst, std::size_t copy_bytes, int level = 0,
+      enzo::target::FieldGroupIndex group = enzo::target::FieldGroupIndex::kCount) const {
+    if (d_ptr_ == nullptr || h_dst == nullptr || copy_bytes == 0) {
+      return;
+    }
+    const std::size_t n = (copy_bytes <= bytes_) ? copy_bytes : bytes_;
+    if (enzo::target::unified_memory_compiled()) {
+      std::memcpy(h_dst, d_ptr_, n);
+    } else {
+      enzo::device_pool::memcpy_d2h(h_dst, d_ptr_, n, level, group);
+    }
+  }
+
+  void release() noexcept {
+    if (d_ptr_ != nullptr) {
+      if (enzo::target::unified_memory_compiled()) {
+        enzo::device_pool::free_host_slab(d_ptr_, bytes_);
+      } else {
+        enzo::device_pool::free_device_slab(d_ptr_, bytes_);
+      }
+      d_ptr_ = nullptr;
+      bytes_ = 0;
+    }
+  }
+
+  void *raw() const noexcept { return d_ptr_; }
+
+  template <typename T>
+  T *as() const noexcept {
+    return static_cast<T *>(d_ptr_);
+  }
+
+  std::size_t bytes() const noexcept { return bytes_; }
+  bool empty() const noexcept { return d_ptr_ == nullptr || bytes_ == 0; }
+
+ private:
+  void *d_ptr_ = nullptr;
+  std::size_t bytes_ = 0;
 };
 
 // Monotonically growing pooled device buffer for static/level-persistent caches
@@ -289,6 +492,267 @@ class PersistentDeviceBuffer {
   void *d_ptr_ = nullptr;
   std::size_t capacity_ = 0;
 };
+
+// ---------------------------------------------------------------------------
+// Alignment-safe POD wire serialization helpers
+// ---------------------------------------------------------------------------
+
+template <typename T>
+inline void write_pod_bytes(std::uint8_t *dst, std::size_t &cursor, const T &val) noexcept {
+  static_assert(std::is_trivially_copyable_v<T>, "write_pod_bytes requires trivially copyable T");
+  std::memcpy(dst + cursor, &val, sizeof(T));
+  cursor += sizeof(T);
+}
+
+template <typename T>
+inline void append_pod_bytes(std::vector<std::uint8_t> &buf, const T &val) {
+  static_assert(std::is_trivially_copyable_v<T>, "append_pod_bytes requires trivially copyable T");
+  const std::size_t off = buf.size();
+  buf.resize(off + sizeof(T));
+  std::memcpy(buf.data() + off, &val, sizeof(T));
+}
+
+template <typename T>
+inline void append_array_bytes(std::vector<std::uint8_t> &buf, const T *arr, std::size_t count) {
+  static_assert(std::is_trivially_copyable_v<T>,
+                "append_array_bytes requires trivially copyable T");
+  if (count == 0 || arr == nullptr) {
+    return;
+  }
+  const std::size_t bytes = count * sizeof(T);
+  const std::size_t off = buf.size();
+  buf.resize(off + bytes);
+  std::memcpy(buf.data() + off, arr, bytes);
+}
+
+template <typename T>
+inline T read_pod_bytes(const std::uint8_t *buf, std::size_t &cursor, std::size_t limit) noexcept {
+  static_assert(std::is_trivially_copyable_v<T>, "read_pod_bytes requires trivially copyable T");
+  T out{};
+  if (cursor + sizeof(T) <= limit) {
+    std::memcpy(&out, buf + cursor, sizeof(T));
+    cursor += sizeof(T);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Generic 3D interior sub-box <-> padded 3D slab host & device helpers
+// ---------------------------------------------------------------------------
+
+template <typename T>
+inline void pack_subbox_3d_bytes(const T *padded_src, const int dims[3], const int start_idx[3],
+                                 const int sub_dims[3], std::uint8_t *tight_dst) noexcept {
+  static_assert(std::is_trivially_copyable_v<T>,
+                "pack_subbox_3d_bytes requires trivially copyable T");
+  const int nx = sub_dims[0];
+  const int ny = sub_dims[1];
+  const int nz = sub_dims[2];
+  const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(T);
+  std::size_t dst_off = 0;
+  for (int k = 0; k < nz; ++k) {
+    const int gk = start_idx[2] + k;
+    for (int j = 0; j < ny; ++j) {
+      const int gj = start_idx[1] + j;
+      const std::size_t src_off =
+          (static_cast<std::size_t>(gk) * static_cast<std::size_t>(dims[1]) +
+           static_cast<std::size_t>(gj)) *
+              static_cast<std::size_t>(dims[0]) +
+          static_cast<std::size_t>(start_idx[0]);
+      std::memcpy(tight_dst + dst_off, padded_src + src_off, row_bytes);
+      dst_off += row_bytes;
+    }
+  }
+}
+
+template <typename T>
+inline void unpack_subbox_3d_bytes(const std::uint8_t *tight_src, const int dims[3],
+                                   const int start_idx[3], const int sub_dims[3],
+                                   T *padded_dst) noexcept {
+  static_assert(std::is_trivially_copyable_v<T>,
+                "unpack_subbox_3d_bytes requires trivially copyable T");
+  const int nx = sub_dims[0];
+  const int ny = sub_dims[1];
+  const int nz = sub_dims[2];
+  const std::size_t row_bytes = static_cast<std::size_t>(nx) * sizeof(T);
+  std::size_t src_off = 0;
+  for (int k = 0; k < nz; ++k) {
+    const int gk = start_idx[2] + k;
+    for (int j = 0; j < ny; ++j) {
+      const int gj = start_idx[1] + j;
+      const std::size_t dst_off =
+          (static_cast<std::size_t>(gk) * static_cast<std::size_t>(dims[1]) +
+           static_cast<std::size_t>(gj)) *
+              static_cast<std::size_t>(dims[0]) +
+          static_cast<std::size_t>(start_idx[0]);
+      std::memcpy(padded_dst + dst_off, tight_src + src_off, row_bytes);
+      src_off += row_bytes;
+    }
+  }
+}
+
+template <typename T>
+inline void pack_subbox_3d(const T *padded_src, const int dims[3], const int start_idx[3],
+                           const int sub_dims[3], T *tight_dst) noexcept {
+  pack_subbox_3d_bytes<T>(padded_src, dims, start_idx, sub_dims,
+                          reinterpret_cast<std::uint8_t *>(tight_dst));
+}
+
+template <typename T>
+inline void add_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
+                          const int sub_dims[3], T *padded_dst) noexcept {
+  const int nx = sub_dims[0];
+  const int ny = sub_dims[1];
+  const int nz = sub_dims[2];
+  std::size_t src_off = 0;
+  for (int k = 0; k < nz; ++k) {
+    const int gk = start_idx[2] + k;
+    for (int j = 0; j < ny; ++j) {
+      const int gj = start_idx[1] + j;
+      const std::size_t dst_off =
+          (static_cast<std::size_t>(gk) * static_cast<std::size_t>(dims[1]) +
+           static_cast<std::size_t>(gj)) *
+              static_cast<std::size_t>(dims[0]) +
+          static_cast<std::size_t>(start_idx[0]);
+      enzo::RestrictPtr<T> dst_row = padded_dst + dst_off;
+      enzo::RestrictPtr<const T> src_row = tight_src + src_off;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+      for (int i = 0; i < nx; ++i) {
+        dst_row[i] += src_row[i];
+      }
+      src_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
+template <typename T>
+inline void or_subbox_3d(const T *tight_src, const int dims[3], const int start_idx[3],
+                         const int sub_dims[3], T *padded_dst) noexcept {
+  const int nx = sub_dims[0];
+  const int ny = sub_dims[1];
+  const int nz = sub_dims[2];
+  std::size_t src_off = 0;
+  for (int k = 0; k < nz; ++k) {
+    const int gk = start_idx[2] + k;
+    for (int j = 0; j < ny; ++j) {
+      const int gj = start_idx[1] + j;
+      const std::size_t dst_off =
+          (static_cast<std::size_t>(gk) * static_cast<std::size_t>(dims[1]) +
+           static_cast<std::size_t>(gj)) *
+              static_cast<std::size_t>(dims[0]) +
+          static_cast<std::size_t>(start_idx[0]);
+      for (int i = 0; i < nx; ++i) {
+        padded_dst[dst_off + static_cast<std::size_t>(i)] |=
+            tight_src[src_off + static_cast<std::size_t>(i)];
+      }
+      src_off += static_cast<std::size_t>(nx);
+    }
+  }
+}
+
+#if defined(ENZO_OMP_OFFLOAD_TU) || !defined(ENZO_OMP_OFFLOAD)
+template <typename T>
+inline void device_unpack_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1,
+                                    int gs0, int gs1, int gs2, int nx, int ny, int nz) {
+  const int nxy = nx * ny;
+  const int nact = nxy * nz;
+  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
+    return;
+  }
+  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_dst, d_tight_src)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (int idx = 0; idx < nact; ++idx) {
+    const int k = idx / nxy;
+    const int rem = idx - k * nxy;
+    const int j = rem / nx;
+    const int i = rem - j * nx;
+    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
+    d_padded_dst[pidx] = d_tight_src[idx];
+  }
+}
+
+template <typename T>
+inline void device_pack_subbox_3d(const T *d_padded_src, T *d_tight_dst, int dim0, int dim1,
+                                  int gs0, int gs1, int gs2, int nx, int ny, int nz) {
+  const int nxy = nx * ny;
+  const int nact = nxy * nz;
+  if (nact <= 0 || d_padded_src == nullptr || d_tight_dst == nullptr) {
+    return;
+  }
+  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_src, d_tight_dst)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (int idx = 0; idx < nact; ++idx) {
+    const int k = idx / nxy;
+    const int rem = idx - k * nxy;
+    const int j = rem / nx;
+    const int i = rem - j * nx;
+    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
+    d_tight_dst[idx] = d_padded_src[pidx];
+  }
+}
+
+template <typename T>
+inline void device_add_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1, int gs0,
+                                 int gs1, int gs2, int nx, int ny, int nz) {
+  const int nxy = nx * ny;
+  const int nact = nxy * nz;
+  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
+    return;
+  }
+  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_dst, d_tight_src)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (int idx = 0; idx < nact; ++idx) {
+    const int k = idx / nxy;
+    const int rem = idx - k * nxy;
+    const int j = rem / nx;
+    const int i = rem - j * nx;
+    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
+    d_padded_dst[pidx] += d_tight_src[idx];
+  }
+}
+
+template <typename T>
+inline void device_or_subbox_3d(T *d_padded_dst, const T *d_tight_src, int dim0, int dim1, int gs0,
+                                int gs1, int gs2, int nx, int ny, int nz) {
+  const int nxy = nx * ny;
+  const int nact = nxy * nz;
+  if (nact <= 0 || d_padded_dst == nullptr || d_tight_src == nullptr) {
+    return;
+  }
+  [[maybe_unused]] const int n_teams = (nact + 255) / 256;
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+#pragma omp target teams distribute parallel for num_teams(n_teams) thread_limit(256) \
+    is_device_ptr(d_padded_dst, d_tight_src)
+#elif defined(_OPENMP)
+#pragma omp parallel for schedule(static)
+#endif
+  for (int idx = 0; idx < nact; ++idx) {
+    const int k = idx / nxy;
+    const int rem = idx - k * nxy;
+    const int j = rem / nx;
+    const int i = rem - j * nx;
+    const int pidx = ((gs2 + k) * dim1 + (gs1 + j)) * dim0 + (gs0 + i);
+    d_padded_dst[pidx] |= d_tight_src[idx];
+  }
+}
+#endif  // defined(ENZO_OMP_OFFLOAD_TU) || !defined(ENZO_OMP_OFFLOAD)
 
 }  // namespace enzo::staging
 

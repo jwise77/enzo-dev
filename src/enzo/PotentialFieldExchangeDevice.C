@@ -363,16 +363,17 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
 #endif
   for (int d = 0; d < ndest; ++d) {
     const PotDestDesc &dd = dests[static_cast<std::size_t>(d)];
-    Real *__restrict__ dst = dd.d_dst;
+    enzo::RestrictPtr<Real> dst = dd.d_dst;
     const int g0 = dd.gdim0;
     const int g1 = dd.gdim1;
     const int g2 = dd.gdim2;
     const int ov_end = dd.ov_off + dd.ov_cnt;
     for (int oi = dd.ov_off; oi < ov_end; ++oi) {
       const PotOverlapDesc &o = overlaps[static_cast<std::size_t>(oi)];
-      const Real *__restrict__ src = (in_buf != nullptr && ov_buf_offs != nullptr)
-                                         ? (in_buf + (*ov_buf_offs)[static_cast<std::size_t>(oi)])
-                                         : o.d_src;
+      enzo::RestrictPtr<const Real> src =
+          (in_buf != nullptr && ov_buf_offs != nullptr)
+              ? (in_buf + (*ov_buf_offs)[static_cast<std::size_t>(oi)])
+              : o.d_src;
       if (src == nullptr) {
         continue;
       }
@@ -419,8 +420,8 @@ void apply_pot_dests_host(const std::vector<PotDestDesc> &dests,
               }
             }
           } else if (do_avg) {
-            Real *__restrict__ drow = dst + tidx;
-            const Real *__restrict__ srow = src + oidx;
+            enzo::RestrictPtr<Real> drow = dst + tidx;
+            enzo::RestrictPtr<const Real> srow = src + oidx;
 #ifdef _OPENMP
 #pragma omp simd
 #endif

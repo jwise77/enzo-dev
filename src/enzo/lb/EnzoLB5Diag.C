@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  LOAD BALANCING 5 FINE-GRAINED TELEMETRY (diag/lb5-telemetry-17589363)
+/  LOAD BALANCING 5 FINE-GRAINED TELEMETRY
 /
 ************************************************************************/
 

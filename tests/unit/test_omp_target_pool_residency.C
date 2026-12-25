@@ -1254,7 +1254,7 @@ void TestDeferredRtZeroingAndCompaction() {
       g.DeleteAllFields();
     }
 
-    // 3. Round 2 I3: Legacy BaryonField[] adoption (via RequireOnHost or RequireOnDevice)
+    // 3. Legacy BaryonField[] adoption (via RequireOnHost or RequireOnDevice)
     //    while ZeroBaryonFieldHostPendingMask_ != 0 on poisoned host pool memory must materialize
     //    pending zero RT fields before copying into the adopted slab.
     for (int via_device = 0; via_device < 2; ++via_device) {
@@ -1332,7 +1332,7 @@ void TestDeferredRtZeroingAndCompaction() {
   }
 
   enzo::target::set_device_mode(saved_mode, 0);
-  std::printf("[PASS] Deferred RT field zeroing across slab growth/repack & compaction (I10)\n");
+  std::printf("[PASS] Deferred RT field zeroing across slab growth/repack & compaction\n");
 }
 
 }  // namespace

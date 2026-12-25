@@ -42,14 +42,13 @@
 #include "CosmologyParameters.h"
 #include "Star.h"
 #include "phys_constants.h"
+#include "EnzoSubgridKernels.h"
+#include "RadiativeTransferRayTables.h"
 #include "rt/DistributedSourceLET.h"
 
 #define THRESHOLD_DENSITY_DB36 1e14
 #define THRESHOLD_DENSITY_DB37 5e14
 #define sigma_unit 2.08854e-4  //convert Msolar pc^-2 -> cm^-2
-static double CalculateH2IICrossSection(Real Energy);
-static double CalculateIRCrossSection(Real Energy);
-static double JeansLength(Real T, Real dens, Real density_units);
 
 namespace {
 
@@ -213,8 +212,8 @@ int grid::AddH2DissociationFromSources(void) {
         }
         if (IRSED == Real(0.0) && LWSED == Real(0.0))
           continue;
-        HMSigma = CalculateIRCrossSection(RS->Energy[ebin]);
-        H2IISigma = CalculateH2IICrossSection(RS->Energy[ebin]);
+        HMSigma = static_cast<double>(enzo_rt::ComputeIRCrossSectionCGS(RS->Energy[ebin]));
+        H2IISigma = static_cast<double>(enzo_rt::ComputeH2IICrossSectionCGS(RS->Energy[ebin]));
         // Absorb the unit conversions into the cross-section
         H2IISigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
         HMSigma *= (double)TimeUnits / ((double)LengthUnits * (double)LengthUnits);
@@ -272,8 +271,9 @@ int grid::AddH2DissociationFromSources(void) {
               /* Include Shielding on this source/bin's incremental LW contribution only */
               if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0) && H2INum >= 0) {
 #if JEANS_LENGTH
-                l_char = JeansLength(BaryonField[TemperatureField][index],
-                                     BaryonField[DensNum][index], DensityUnits) *
+                l_char = enzo::subgrid::ComputeJeansLengthCGS(BaryonField[TemperatureField][index],
+                                                              BaryonField[DensNum][index],
+                                                              DensityUnits) *
                          RadiativeTransferOpticallyThinH2CharLength;  // cm
 #else
                 l_char = CellWidth[0][0] * LengthUnits / 2.0;  // cm
@@ -342,8 +342,9 @@ int grid::AddH2DissociationFromSources(void) {
               }
               if (RadiativeTransferH2ShieldType > 0 && kdiss_add > Real(0.0) && H2INum >= 0) {
 #if JEANS_LENGTH
-                l_char = JeansLength(BaryonField[TemperatureField][index],
-                                     BaryonField[DensNum][index], DensityUnits) *
+                l_char = enzo::subgrid::ComputeJeansLengthCGS(BaryonField[TemperatureField][index],
+                                                              BaryonField[DensNum][index],
+                                                              DensityUnits) *
                          RadiativeTransferOpticallyThinH2CharLength;
 #else
                 l_char = CellWidth[0][0] * LengthUnits / 2.0;
@@ -591,32 +592,6 @@ int grid::AddH2DissociationFromSources(void) {
   }
 
   return SUCCESS;
-}
-
-static double CalculateH2IICrossSection(Real Energy) {
-  Real X = 0.0;
-  Real a = 3.35485518, b = 0.93891875, c = -0.01176537;
-  /* Fit created from Stancil et al. 1994 */
-  X = log(Energy / 8.0);
-  return a * pow(10.0, -b * X * X) * exp(-c * X) * 1e-18;
-}
-static double CalculateIRCrossSection(Real Energy) {
-  Real A = 3.486e-16;
-  /* Fit taken from Tegmark et al. (1997) */
-  Real X = Energy / 0.74;
-  return (X > 1.0) ? (A * pow((X - 1.0), 1.5) / pow(X, 3.11)) : 0.0;
-}
-
-/*
- * Calculate the Jeans Length of a gas cell and return in cgs
-*/
-
-static double JeansLength(Real T, Real dens, Real density_units) {
-  const double jeans_length2 =
-      15.0 * static_cast<double>(kboltz) * static_cast<double>(T) /
-      (4.0 * pi * static_cast<double>(GravConst) * static_cast<double>(mh) *
-       static_cast<double>(dens) * static_cast<double>(density_units));
-  return std::sqrt(jeans_length2);
 }
 
 namespace {

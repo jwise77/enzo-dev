@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  LEVEL-WIDE AMR EXECUTION PIPELINE & WORK PARTITIONING (LAYER 4)
+/  LEVEL-WIDE AMR EXECUTION PIPELINE & WORK PARTITIONING
 /
 ************************************************************************/
 

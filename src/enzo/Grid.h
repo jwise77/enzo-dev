@@ -128,7 +128,7 @@ class grid {
   int NumberOfBaryonFields;                              // active baryon fields
   Real *BaryonField[MAX_NUMBER_OF_BARYON_FIELDS];        // pointers to arrays
   Real *OldBaryonField[MAX_NUMBER_OF_BARYON_FIELDS];     // pointers to old arrays
-  Real *InterpolatedField[MAX_NUMBER_OF_BARYON_FIELDS];  // For RT and movies
+  Real *InterpolatedField[MAX_NUMBER_OF_BARYON_FIELDS];  // For smoothed DM/star output and movies
   Real *RandomForcingField[MAX_DIMENSION];               // pointers to arrays //AK
   int FieldType[MAX_NUMBER_OF_BARYON_FIELDS];
 
@@ -3303,11 +3303,10 @@ iveParticles;
 #endif /* TRANSFER */
 
   //------------------------------------------------------------------------
-  // Vertex interpolation (for radiative transfer and streaming data)
+  // Vertex interpolation (for streaming data)
   //------------------------------------------------------------------------
 
   int ComputeVertexCenteredField(int Num);
-  int ComputeCellCenteredField(int Num);
 
   Real ComputeInterpolatedValue(int Num, int vci, int vcj, int vck, Real mx, Real my, Real mz);
 

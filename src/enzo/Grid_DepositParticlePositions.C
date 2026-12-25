@@ -105,7 +105,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
     return SUCCESS;
 
   //  fprintf(stderr, "----DPP: MyPN = %" ISYM", PN = %" ISYM", TGPN = %" ISYM", DIR (R=1,S=2) = %" ISYM", NP = %" ISYM"\n",
-  //	  MyProcessorNumber, ProcessorNumber, TargetGrid->ProcessorNumber, CommunicationDirection, NumberOfParticles);
+  //    MyProcessorNumber, ProcessorNumber, TargetGrid->ProcessorNumber, CommunicationDirection, NumberOfParticles);
 
   /* Declarations. */
 
@@ -273,7 +273,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       this->ComputeRefinementFactorsFloat(TargetGrid, RefinementFactors);
 
       /* Compute the implied difference in 'mass' between particles in this
-	 grid and those in TargetGrid. */
+   grid and those in TargetGrid. */
 
       for (dim = 0; dim < GridRank; dim++)
         MassFactor *= RefinementFactors[dim];
@@ -389,7 +389,7 @@ int grid::DepositParticlePositions(grid *TargetGrid, FLOAT DepositTime, int Depo
       const Real max_pm = DepositParticleMaximumParticleMass;
       Real FCellSize = (Real)CellSize;
       Real FCloudSize = (Real)CloudSize;
-      struct alignas(64) CicThreadScratch {
+      struct ENZO_CACHELINE_ALIGNED CicThreadScratch {
         std::vector<Real> local_buf;
         std::vector<FLOAT> c_px, c_py, c_pz;
         std::vector<Real> c_pm;

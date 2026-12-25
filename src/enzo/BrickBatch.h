@@ -3,7 +3,7 @@
 /  HALO-OVERLAPPED 3D BRICK BATCH ENGINE & COALESCED MPI HALO EXCHANGE
 /
 /  PURPOSE:
-/    Layer 3 of Enzo's portable CPU/GPU OpenMP architecture:
+/    Portable CPU/GPU OpenMP brick batch execution engine:
 /      1. Partitions arbitrary AMR patch lists into uniform virtual 3D
 /         bricks (zero inter-brick halo copies or MPI traffic) backed by
 /         one coalesced <64 KB metadata slab uploaded to the device.

@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  PURE OPENMP-TARGET 3D STOCKHAM RADIX-2 FFT PRIMITIVES (LAYER 2)
+/  PURE OPENMP-TARGET 3D STOCKHAM RADIX-2 FFT PRIMITIVES
 /
 /  PURPOSE:
 /    Vendor-portable 1D out-of-place Stockham radix-2 FFT along one axis

@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  SINGLE-SOURCE 3D HOLLOW-BOX SHELL GEOMETRY & INDEX DECODER (LAYER 2)
+/  SINGLE-SOURCE 3D HOLLOW-BOX SHELL GEOMETRY & INDEX DECODER
 /
 /  PURPOSE:
 /    Bijectively maps a compact linear index `idx in [0, count())` onto

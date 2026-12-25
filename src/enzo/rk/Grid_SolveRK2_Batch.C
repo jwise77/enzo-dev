@@ -494,9 +494,11 @@ inline bool is_face_strictly_interior_only(const RkGridDesc &gd, int axis, int f
 }
 #endif
 
-ENZO_RK_NOINLINE inline void eval_interface_species_flux_outofline(
-    const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,
-    const RkStageParams &sp, Real flux_dens, Real *flux_dst, std::size_t flux_stride) noexcept {
+ENZO_NOINLINE inline void eval_interface_species_flux_outofline(const RkGridDesc &gd, int base_i,
+                                                                int base_j, int base_k, int axis,
+                                                                int f_idx, const RkStageParams &sp,
+                                                                Real flux_dens, Real *flux_dst,
+                                                                std::size_t flux_stride) noexcept {
   eval_interface_species_flux(gd, base_i, base_j, base_k, axis, f_idx, sp, flux_dens, flux_dst,
                               flux_stride);
 }

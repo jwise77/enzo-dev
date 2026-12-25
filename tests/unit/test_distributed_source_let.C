@@ -1320,7 +1320,7 @@ void test_galaxy_accreting_and_radiation_active_particles() {
     check(ActiveParticleType_AccretingParticle::AfterEvolveLevel<
               ActiveParticleType_AccretingParticle>(sub_lvl0, &h_sub.meta, 4, h_sub.levels, 0,
                                                     prev_sub, reg_sub.accreting_id) == SUCCESS,
-          "C1: AccretingParticle::AfterEvolveLevel with L1 subgrid under-subgrid mask succeeded");
+          "AccretingParticle::AfterEvolveLevel with L1 subgrid under-subgrid mask succeeded");
     for (int gi = 0; gi < 4; ++gi) {
       if (h_sub.root_entries[gi]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
         h_sub.root_entries[gi]->GridData->DeleteActiveParticles();

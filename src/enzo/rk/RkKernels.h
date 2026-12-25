@@ -964,12 +964,6 @@ inline void cons_to_swept_prim_pt(const Real u[kMaxRkCoreEq], const RkGridDesc &
   }
 }
 
-#if defined(__GNUC__) || defined(__clang__)
-#define ENZO_RK_NOINLINE __attribute__((noinline))
-#else
-#define ENZO_RK_NOINLINE
-#endif
-
 inline void populated_axis_bounds(const RkGridDesc &gd, int axis, int &g_lo, int &g_hi) noexcept {
   const int line_dim = gd.dims[axis];
   const int eff_g = (gd.eff_nghost > 0) ? gd.eff_nghost : gd.start[axis];
@@ -981,9 +975,11 @@ inline int clamp_populated_pos(int pos, int g_lo, int g_hi) noexcept {
   return (pos < g_lo) ? g_lo : ((pos > g_hi) ? g_hi : pos);
 }
 
-ENZO_RK_NOINLINE inline int reconstruct_interface_cons_hp(
-    const RkGridDesc &gd, std::size_t base_cell, std::size_t s_axis, int axis, int f_idx,
-    const RkStageParams &sp, int recon, Real ul[kMaxRkCoreEq], Real ur[kMaxRkCoreEq]) noexcept {
+ENZO_NOINLINE inline int reconstruct_interface_cons_hp(const RkGridDesc &gd, std::size_t base_cell,
+                                                       std::size_t s_axis, int axis, int f_idx,
+                                                       const RkStageParams &sp, int recon,
+                                                       Real ul[kMaxRkCoreEq],
+                                                       Real ur[kMaxRkCoreEq]) noexcept {
   int g_lo = 0, g_hi = gd.dims[axis] - 1;
   populated_axis_bounds(gd, axis, g_lo, g_hi);
   const int c_l = f_idx + gd.start[axis] - 1;
@@ -2359,12 +2355,11 @@ inline void rk_apply_transverse_deavg(const Real uc[kMaxRkCoreEq], const Real la
   }
 }
 
-ENZO_RK_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j,
-                                                       int base_k, int axis, int t1_a, int t2_a,
-                                                       std::size_t s_axis, int f_idx,
-                                                       const RkStageParams &sp, Real e_floor,
-                                                       int o1, int o2,
-                                                       Real fp_out[kMaxRkCoreEq]) noexcept {
+ENZO_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int base_i, int base_j,
+                                                    int base_k, int axis, int t1_a, int t2_a,
+                                                    std::size_t s_axis, int f_idx,
+                                                    const RkStageParams &sp, Real e_floor, int o1,
+                                                    int o2, Real fp_out[kMaxRkCoreEq]) noexcept {
   const int recon = sp.recon;
   const int riemann = sp.riemann;
   Real ucl[kMaxRkCoreEq] = {}, ucr[kMaxRkCoreEq] = {};
@@ -2418,9 +2413,10 @@ ENZO_RK_NOINLINE inline int rk_eval_transverse_pt_flux(const RkGridDesc &gd, int
      2. De-average <W>^{L/R} -> W^{L/R,pt} via -theta/24 * sum_perp d2<W> (positivity limited).
      3. Evaluate pointwise Riemann flux F^pt at center and transverse neighbors.
      4. Re-average F^pt -> <F> = F^pt + 1/24 * sum_perp d2(F^pt). */
-ENZO_RK_NOINLINE inline int eval_interface_core_flux_transverse(
-    const RkGridDesc &gd, int base_i, int base_j, int base_k, int axis, int f_idx,
-    const RkStageParams &sp, Real flux_out[kMaxRkCoreEq]) noexcept {
+ENZO_NOINLINE inline int eval_interface_core_flux_transverse(const RkGridDesc &gd, int base_i,
+                                                             int base_j, int base_k, int axis,
+                                                             int f_idx, const RkStageParams &sp,
+                                                             Real flux_out[kMaxRkCoreEq]) noexcept {
   const auto &eq = sp.eq;
   const int d0 = gd.dims[0];
   const int d1 = gd.dims[1];
@@ -2651,11 +2647,11 @@ inline Real compute_cw84_lapidus_diffc(const RkGridDesc &gd, const RkStageParams
 }
 
 /* Adds conservative CW84 Lapidus diffusive flux diffc * (U_L - U_R) to a strided face flux slot. */
-ENZO_RK_NOINLINE inline void apply_cw84_lapidus_flux_strided(const RkGridDesc &gd,
-                                                             const RkStageParams &sp, int axis,
-                                                             int base_i, int base_j, int base_k,
-                                                             int f_idx, Real *flux_dst,
-                                                             std::size_t flux_stride) noexcept {
+ENZO_NOINLINE inline void apply_cw84_lapidus_flux_strided(const RkGridDesc &gd,
+                                                          const RkStageParams &sp, int axis,
+                                                          int base_i, int base_j, int base_k,
+                                                          int f_idx, Real *flux_dst,
+                                                          std::size_t flux_stride) noexcept {
   std::size_t ig_l = 0, ig_r = 0;
   const Real diffc =
       compute_cw84_lapidus_diffc(gd, sp, axis, base_i, base_j, base_k, f_idx, ig_l, ig_r);

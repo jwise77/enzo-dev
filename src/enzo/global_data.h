@@ -154,7 +154,6 @@ EXTERN int FastSiblingLocatorEntireDomain;
         2 = FlagCellsToBeRefinedByMass (baryon only)
         3 = FlagCellsToBeRefinedByShocks
         4 = FlagCellsToBeRefinedByMass (particles only)
-       (disabled)   5 = FlagCellsToBeRefinedByOverdensity (baryon only)
         6 = FlagCellsToBeRefinedByJeansLength
                           7 = FlagCellsToBeRefinedByCoolingTime
                           8 = FlagCellsToBeRefinedByMustRefineParticles
@@ -1014,8 +1013,6 @@ struct SuperSourceEntry;
 EXTERN RadiationSourceEntry *GlobalRadiationSources;
 EXTERN SuperSourceEntry *SourceClusteringTree;
 EXTERN SuperSourceEntry *OldSourceClusteringTree;
-
-EXTERN int FieldsToInterpolate[MAX_NUMBER_OF_BARYON_FIELDS];
 
 #include "RadiativeTransferSpectrumTable.h"
 EXTERN RadiativeTransferSpectrumTableType RadiativeTransferSpectrumTable;

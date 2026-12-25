@@ -473,7 +473,7 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
                                   int iter_end) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
-  constexpr bool kSpec9 = (kSpecCloudyRank != 0);
+  constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
   const RcCellRTInput rt = rc_load_rt_rates(bslab, fstride, fidx, p, st.cell, true);
   if (rt.skip) {
     return true;
@@ -482,11 +482,12 @@ inline bool rc_run_rate_cool_cell(const RateCoolTableView &tv, const RateCoolPar
     rc_load_cell_state(bslab, fstride, fidx, p, st.cell, st.ix, st.iy, st.iz, true, st);
   }
   const Real ke_spec =
-      kSpec9 ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
+      kCloudy9Species ? Real(0.0) : rc_compute_ke_spec(bslab, fstride, fidx, p.rank, st.cell);
   const Real *d_arr = bslab + static_cast<std::size_t>(fidx.dens) * fstride;
-  const Real divrho = (kSpec9 || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3)))
-                          ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
-                          : p.tiny_val;
+  const Real divrho =
+      (kCloudy9Species || (p.ispecies > 1 && (p.iradshield == 2 || p.iradshield == 3)))
+          ? rc_sobolev_divrho(d_arr, p, st.ix, st.iy, st.iz, st.d)
+          : p.tiny_val;
   const bool conv = rc_advance_rate_cool_cell<kSpecCloudyRank>(
       tv, p, st, ke_spec, rt.kphHI, rt.kphHeI, rt.kphHeII, rt.kdissH2I, rt.photogamma_hi,
       rt.edot_he, divrho, iter_start, iter_end);
@@ -816,29 +817,29 @@ struct TwoRegimeDeviceBuffers {
   }
 };
 
-inline bool is_spec9_cloudy_eligible_params(const RateCoolParams &cp) noexcept {
+inline bool is_cloudy_9species_eligible_params(const RateCoolParams &cp) noexcept {
   const bool rt_ok = (cp.iradtrans == 0) || (cp.iradtrans == 1 && cp.irt_honly == 0);
   return (cp.ispecies == 2 && cp.imcool == 3 && cp.imetal == 1 && cp.idust == 0 && cp.idual == 1 &&
           cp.imethod != static_cast<int>(Zeus_Hydro) && cp.use_mhd == 0 && cp.iradtype != 8 &&
           cp.iradshield == 2 && rt_ok && cp.ithreebody == 0);
 }
 
-inline int select_spec9_cloudy_rank(const RateCoolTableView &tv,
-                                    const RateCoolParams &cp) noexcept {
+inline int select_cloudy_9species_rank(const RateCoolTableView &tv,
+                                       const RateCoolParams &cp) noexcept {
   if (tv.cl_cooling == nullptr || tv.cl_rank < 3 || tv.cl_rank > 5) {
     return 0;
   }
-  return is_spec9_cloudy_eligible_params(cp) ? tv.cl_rank : 0;
+  return is_cloudy_9species_eligible_params(cp) ? tv.cl_rank : 0;
 }
 
-inline int select_spec9_cloudy_rank_batch(const RateCoolTableView &tv,
-                                          const RateCoolBatchItem *items,
-                                          std::size_t n_items) noexcept {
+inline int select_cloudy_9species_rank_batch(const RateCoolTableView &tv,
+                                             const RateCoolBatchItem *items,
+                                             std::size_t n_items) noexcept {
   if (tv.cl_cooling == nullptr || tv.cl_rank < 3 || tv.cl_rank > 5 || n_items == 0) {
     return 0;
   }
   for (std::size_t li = 0; li < n_items; ++li) {
-    if (!is_spec9_cloudy_eligible_params(items[li].params)) {
+    if (!is_cloudy_9species_eligible_params(items[li].params)) {
       return 0;
     }
   }
@@ -895,9 +896,9 @@ int run_solve_rate_cool(Real *bslab, std::size_t fstride, RateCoolFieldIdx fidx,
   const RateCoolTableView tv = get_table_view(on_device);
 
   if (!on_device) {
-    const int spec9_cloudy_rank = select_spec9_cloudy_rank(tv, params);
+    const int cloudy_9species_rank = select_cloudy_9species_rank(tv, params);
     int stiff_total = 0;
-    switch (spec9_cloudy_rank) {
+    switch (cloudy_9species_rank) {
       case 3:
         stiff_total =
             run_solve_rate_cool_cpu_ranked<3>(tv, bslab, fstride, fidx, params, n_active, ax, ay);
@@ -1693,9 +1694,10 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     StiffBatchWorkItem *d_queue =
         static_cast<StiffBatchWorkItem *>(enzo::device_pool::alloc_device_slab(q_bytes));
 
-    const int spec9_cloudy_rank = select_spec9_cloudy_rank_batch(tv, items + start_item, chunk_n);
+    const int cloudy_9species_rank =
+        select_cloudy_9species_rank_batch(tv, items + start_item, chunk_n);
 
-    switch (spec9_cloudy_rank) {
+    switch (cloudy_9species_rank) {
       case 3:
         dispatch_rate_cool_batch_regimes<3>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);

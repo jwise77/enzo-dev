@@ -1,7 +1,6 @@
 /***********************************************************************
 /
 /  BATCH EXECUTION PRIMITIVES: TILES, SEGMENTS, COMPACTION, BITMASKS
-/  (LAYER 2)
 /
 /  PURPOSE:
 /    Eliminates duplicate flat 256-thread tile structs and launch loops,

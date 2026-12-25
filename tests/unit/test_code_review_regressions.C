@@ -63,6 +63,10 @@
 #undef DEFINE_STORAGE
 
 #include "CosmologySimulationHelpers.h"
+#include "EnzoDeviceStaging.h"
+#include "EvolveLevelHelpers.h"
+#include "RadiativeTransferRayTables.h"
+#include "lb/EnzoLBTimer.h"
 #include "EnzoCFLHost.h"
 #include "FastSiblingLocator.h"
 #include "EnzoCICPrimitives.h"
@@ -2156,12 +2160,12 @@ void test_hd_rk_radiation_pressure_cfl_batched() {
   std::printf("  [PASS] test_hd_rk_radiation_pressure_cfl_batched\n");
 }
 
-void test_round2_zeus_s2b_tag_and_lw_step_state() {
-  // 1. I5: kParentBoundary lives in EnzoMpiTags.h strictly below kSendPartFieldBase.
+void test_zeus_s2b_tag_and_lw_step_state() {
+  // 1. kParentBoundary lives in EnzoMpiTags.h strictly below kSendPartFieldBase.
   static_assert(enzo::mpi::Tag::kParentBoundary < enzo::mpi::Tag::kSendPartFieldBase,
                 "kParentBoundary must precede kSendPartFieldBase in EnzoMpiTags.h");
 
-  // 2. C1: Zeus_Hydro + SecondOrderB prolongation must honor Zeus face-stagger shifts
+  // 2. Zeus_Hydro + SecondOrderB prolongation must honor Zeus face-stagger shifts
   //    (0 for cell-centered Density/TotalEnergy, 1/2/3 for X/Y/Z Velocity1..3) rather than
   //    applying SecondOrderB's Y-face shift (posflag = 2) to all fields.
   {
@@ -2275,7 +2279,7 @@ void test_round2_zeus_s2b_tag_and_lw_step_state() {
     RefineBy = saved_rb;
   }
 
-  // 3. I2: Early no-op returns in EvolvePhotons (such as the terminal GridTime == PhotonTime
+  // 3. Early no-op returns in EvolvePhotons (such as the terminal GridTime == PhotonTime
   //    iteration in RestartPhotons) must NOT reset the LW completion skip flag.
 #ifdef TRANSFER
   {
@@ -2333,7 +2337,144 @@ void test_round2_zeus_s2b_tag_and_lw_step_state() {
   }
 #endif
 
-  std::printf("  [PASS] test_round2_zeus_s2b_tag_and_lw_step_state\n");
+  std::printf("  [PASS] test_zeus_s2b_tag_and_lw_step_state\n");
+}
+
+ENZO_NOINLINE void restrict_axpy_helper(enzo::RestrictPtr<Real> dst,
+                                        enzo::RestrictPtr<const Real> src, Real alpha,
+                                        int n) noexcept {
+  for (int i = 0; i < n; ++i) {
+    dst[i] += alpha * src[i];
+  }
+}
+
+void test_compiler_timer_staging_and_evolve_helpers() {
+  // 1. Compiler attribute & cache-line alignment abstractions (EnzoCompilerAttributes.h).
+  static_assert(alignof(enzo::CacheAligned<double>) == enzo::kCacheLineBytes,
+                "CacheAligned must enforce 64-byte cache-line alignment");
+  struct ENZO_CACHELINE_ALIGNED AlignedTestBlock {
+    Real vals[4];
+  };
+  static_assert(alignof(AlignedTestBlock) == enzo::kCacheLineBytes,
+                "ENZO_CACHELINE_ALIGNED must enforce 64-byte alignment");
+  Real a[4] = {Real(1.0), Real(2.0), Real(3.0), Real(4.0)};
+  const Real b[4] = {Real(0.5), Real(1.0), Real(1.5), Real(2.0)};
+  restrict_axpy_helper(a, b, Real(2.0), 4);
+  ENZO_TEST_NEAR(a[0], Real(2.0), 4);
+  ENZO_TEST_NEAR(a[3], Real(8.0), 4);
+
+  // 2. EvolveLevelHelpers.h Runge-Kutta dispatch predicate & single-source RT cross-sections.
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(HD_RK));
+  ENZO_TEST_REQUIRE(IsRungeKuttaHydro(MHD_RK));
+  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(PPM_DirectEuler));
+  ENZO_TEST_REQUIRE(!IsRungeKuttaHydro(Zeus_Hydro));
+  ENZO_TEST_NEAR(static_cast<double>(enzo_rt::ComputeH2IICrossSectionCGS(Real(8.0))),
+                 3.35485518e-18, 6);
+  ENZO_TEST_REQUIRE(static_cast<double>(enzo_rt::ComputeIRCrossSectionCGS(Real(0.5))) == 0.0);
+  ENZO_TEST_REQUIRE(static_cast<double>(enzo_rt::ComputeIRCrossSectionCGS(Real(2.0))) > 0.0);
+
+  // 3. EnzoLBTimer.h WallTimer, ScopedAccumTimer, ScopedCallbackTimer, & ScopedCommTimer.
+  {
+    const enzo::lb::WallTimer inactive_timer(false);
+    ENZO_TEST_REQUIRE(!inactive_timer.active());
+    ENZO_TEST_REQUIRE(inactive_timer.elapsed() == 0.0);
+
+    const enzo::lb::WallTimer active_timer(true);
+    ENZO_TEST_REQUIRE(active_timer.active());
+    ENZO_TEST_REQUIRE(active_timer.elapsed() >= 0.0);
+
+    double accum = 1.25;
+    {
+      enzo::lb::ScopedAccumTimer off_acc(false, accum, 4.0);
+    }
+    ENZO_TEST_REQUIRE(accum == 1.25);
+    {
+      enzo::lb::ScopedAccumTimer on_acc(true, accum, 2.0);
+    }
+    ENZO_TEST_REQUIRE(accum >= 1.25);
+
+    int cb_calls = 0;
+    {
+      enzo::lb::ScopedCallbackTimer cb_on(true, [&](double dt) {
+        ENZO_TEST_REQUIRE(dt >= 0.0);
+        ++cb_calls;
+      });
+    }
+    ENZO_TEST_REQUIRE(cb_calls == 1);
+    {
+      enzo::lb::ScopedCallbackTimer cb_cancelled(true, [&](double) { ++cb_calls; });
+      cb_cancelled.cancel();
+    }
+    ENZO_TEST_REQUIRE(cb_calls == 1);
+
+    enzo::lb5diag::ScopedCommTimer comm_timer(enzo::lb5diag::COMM_EL_STARIF_LOCAL, 0);
+  }
+
+  // 4. EnzoDeviceStaging.h upload_all, ScopedDeviceSlab, ScopedTypedStage, POD wire & 3D subbox.
+  {
+    std::vector<int> v_ints = {3, 6, 9};
+    std::vector<Real> v_reals = {Real(1.5), Real(2.5)};
+    enzo::staging::StagingPack pack;
+    auto [s_i, s_r] = pack.upload_all(0, enzo::target::FieldGroupIndex::kCount, v_ints, v_reals);
+    ENZO_TEST_REQUIRE(s_i.count == 3 && s_r.count == 2);
+    int out_ints[3] = {0, 0, 0};
+    pack.download_into(s_i, out_ints, 3);
+    ENZO_TEST_REQUIRE(out_ints[0] == 3 && out_ints[1] == 6 && out_ints[2] == 9);
+
+    const Real h_in[3] = {Real(4.0), Real(-1.0), Real(7.5)};
+    auto typed_stg = enzo::staging::ScopedTypedStage<Real>::upload_from(h_in, 3);
+    Real h_out[3] = {Real(0.0), Real(0.0), Real(0.0)};
+    typed_stg.download_to(h_out, 3);
+    ENZO_TEST_NEAR(h_out[0], Real(4.0), 4);
+    ENZO_TEST_NEAR(h_out[1], Real(-1.0), 4);
+    ENZO_TEST_NEAR(h_out[2], Real(7.5), 4);
+
+    if (enzo::target::gpu_active() || enzo::target::unified_memory_compiled()) {
+      enzo::staging::ScopedDeviceSlab dslab(3 * sizeof(Real), /*zero_fill=*/true);
+      ENZO_TEST_REQUIRE(!dslab.empty());
+      dslab.upload_from(h_in, 3 * sizeof(Real));
+      Real slab_out[3] = {};
+      dslab.download_to(slab_out, 3 * sizeof(Real));
+      ENZO_TEST_NEAR(slab_out[2], Real(7.5), 4);
+    }
+
+    std::vector<std::uint8_t> wire;
+    enzo::staging::append_pod_bytes<std::int32_t>(wire, 42);
+    enzo::staging::append_pod_bytes<double>(wire, 3.125);
+    std::size_t cur = 0;
+    ENZO_TEST_REQUIRE(enzo::staging::read_pod_bytes<std::int32_t>(wire.data(), cur, wire.size()) ==
+                      42);
+    ENZO_TEST_REQUIRE(enzo::staging::read_pod_bytes<double>(wire.data(), cur, wire.size()) ==
+                      3.125);
+
+    const int dims[3] = {4, 4, 4};
+    const int sidx[3] = {1, 1, 1};
+    const int adims[3] = {2, 2, 2};
+    std::vector<Real> padded(64, Real(0.0));
+    for (int k = 0; k < 2; ++k) {
+      for (int j = 0; j < 2; ++j) {
+        for (int i = 0; i < 2; ++i) {
+          padded[((1 + k) * 4 + (1 + j)) * 4 + (1 + i)] = Real(10 * k + 3 * j + i + 1);
+        }
+      }
+    }
+    Real tight[8] = {};
+    enzo::staging::pack_subbox_3d(padded.data(), dims, sidx, adims, tight);
+    std::vector<Real> unpacked(64, Real(0.0));
+    enzo::staging::unpack_subbox_3d_bytes(reinterpret_cast<const std::uint8_t *>(tight), dims, sidx,
+                                          adims, unpacked.data());
+    enzo::staging::add_subbox_3d(tight, dims, sidx, adims, unpacked.data());
+    for (int idx = 0; idx < 64; ++idx) {
+      ENZO_TEST_NEAR(unpacked[idx], Real(2.0) * padded[idx], 4);
+    }
+    std::uint8_t mask_pad[64] = {};
+    const std::uint8_t mask_tight[8] = {1, 0, 2, 4, 0, 8, 1, 3};
+    enzo::staging::or_subbox_3d(mask_tight, dims, sidx, adims, mask_pad);
+    ENZO_TEST_REQUIRE(mask_pad[(1 * 4 + 1) * 4 + 1] == 1);
+    ENZO_TEST_REQUIRE(mask_pad[(2 * 4 + 2) * 4 + 2] == 3);
+  }
+
+  std::printf("  [PASS] test_compiler_timer_staging_and_evolve_helpers\n");
 }
 
 }  // namespace
@@ -2368,7 +2509,8 @@ int main([[maybe_unused]] int argc, [[maybe_unused]] char **argv) {
   test_round6_regressions();
   test_rt_hm_h2ii_field_gating();
   test_hd_rk_radiation_pressure_cfl_batched();
-  test_round2_zeus_s2b_tag_and_lw_step_state();
+  test_zeus_s2b_tag_and_lw_step_state();
+  test_compiler_timer_staging_and_evolve_helpers();
   std::printf("ALL test_code_review_regressions PASSED!\n");
 #ifdef USE_MPI
   MPI_Finalize();

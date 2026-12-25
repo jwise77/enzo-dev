@@ -5,13 +5,13 @@
 /  PURPOSE:
 /    Validates the layered GPU/OpenMP deduplication abstractions across
 /    Serial, CPU OpenMP, HOST_FALLBACK, and GPU NVPTX target builds:
-/      1. Layer 1: StagingPack (128B alignment, multi-slice upload/download,
+/      1. StagingPack (128B alignment, multi-slice upload/download,
 /         download_scalar) & PersistentDeviceBuffer (grow, reuse, zero, release)
-/      2. Layer 1: ParticleSlabLayout & target-safe copy_one_particle_3d
-/      3. Layer 2: EnzoExec OffloadCallable (parallel_for_1d, min/max/sum)
+/      2. ParticleSlabLayout & target-safe copy_one_particle_3d
+/      3. EnzoExec OffloadCallable (parallel_for_1d, min/max/sum)
 /         & EnzoBatchExec (BatchTile, for_each_tiled_batch, upper_bound_segment,
 /         for_each_segmented, atomic_claim_slot, bitmask ops, popcount32)
-/      4. Layer 3: EnzoBoxGeometry (unflatten_3d, grid_offset_3d, 27-image
+/      4. EnzoBoxGeometry (unflatten_3d, grid_offset_3d, 27-image
 /         periodic enumeration) & EnzoProlongationKernels (SecondOrderA linear
 /         exactness + extrema monotonicity, trilinear CIC, potential prolong,
 /         DEF total-energy restoration)

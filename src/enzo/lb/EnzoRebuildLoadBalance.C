@@ -10,6 +10,7 @@
 #endif
 
 #include "lb/EnzoRebuildLoadBalance.h"
+#include "lb/EnzoLBTimer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1154,14 +1155,13 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     RankPhaseSample local_sample = ConsumeLocalRankPhaseSample(fine_level);
     std::vector<RankPhaseSample> all_samples(static_cast<std::size_t>(NumberOfProcessors));
 #ifdef USE_MPI
-    const double diag_ag0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-    MPI_Allgather(&local_sample, static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
-                  all_samples.data(), static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
-                  MPI_COMM_WORLD);
-    if (enzo::lb5diag::enabled()) {
-      enzo::lb5diag::add_comm_stat(
-          enzo::lb5diag::COMM_MPI_ALLGATHER, fine_level, ReturnWallTime() - diag_ag0,
+    {
+      enzo::lb5diag::ScopedCommTimer diag_timer(
+          enzo::lb5diag::COMM_MPI_ALLGATHER, fine_level,
           static_cast<std::uint64_t>(NumberOfProcessors) * sizeof(RankPhaseSample));
+      MPI_Allgather(&local_sample, static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
+                    all_samples.data(), static_cast<int>(sizeof(RankPhaseSample)), MPI_BYTE,
+                    MPI_COMM_WORLD);
     }
 #else
     all_samples[0] = local_sample;
@@ -1533,15 +1533,12 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
     const double *debt_ptr = nullptr;
     AssignmentTelemetry telemetry{};
     std::vector<int> solved_proc(static_cast<std::size_t>(num_subgrids), 0);
-    const double t_solve0 =
-        (cfg.verbosity >= 1 || enzo::lb5diag::enabled()) ? ReturnWallTime() : 0.0;
+    const enzo::lb::WallTimer solve_timer(cfg.verbosity >= 1 || enzo::lb5diag::enabled());
     ComputeTopologyAwareAssignment(items.data(), num_subgrids, sib_edges.data(),
                                    static_cast<int>(sib_edges.size()), sib_msg_phases, topo,
                                    comm_model, base_rank_mem.data(), base_node_mem.data(), debt_ptr,
                                    expected_subcycles, cfg, solved_proc.data(), &telemetry);
-    const double solve_ms = (cfg.verbosity >= 1 || enzo::lb5diag::enabled())
-                                ? (ReturnWallTime() - t_solve0) * 1.0e3
-                                : 0.0;
+    const double solve_ms = solve_timer.elapsed() * 1.0e3;
 
     if (enzo::lb5diag::enabled()) {
       const int call_idx = enzo::lb5diag::next_rebalance_call_idx(fine_level);
@@ -1748,7 +1745,8 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
   {
     const int nbytes =
         static_cast<int>(static_cast<std::size_t>(num_subgrids) * sizeof(BroadcastDecisionPOD));
-    const double diag_bc0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+    enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_MPI_BCAST, fine_level,
+                                              static_cast<std::uint64_t>(std::max(0, nbytes)));
     auto &mpi_topo = enzo::mpi::Topology::ensure_initialized();
     if (mpi_topo.num_nodes() > 1 && mpi_topo.num_nodes() < mpi_topo.world_size()) {
       if (mpi_topo.node_rank() == 0) {
@@ -1759,11 +1757,6 @@ int SolveTopologyLoadBalanceLevel(LevelHierarchyEntry *LevelArray[],
       }
     } else {
       MPI_Bcast(decisions.data(), nbytes, MPI_BYTE, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    }
-    if (enzo::lb5diag::enabled()) {
-      enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_BCAST, fine_level,
-                                   ReturnWallTime() - diag_bc0,
-                                   static_cast<std::uint64_t>(std::max(0, nbytes)));
     }
   }
 #endif

@@ -284,7 +284,7 @@ class RankParticleStore {
   int read_rank_particles_hdf5_if_present(HierarchyEntry *top_grid, TopGridData &meta_data,
                                           const char *restart_name = nullptr);
 
-  // Staged RebuildHierarchy pre-rebuild level snapshot & transit-hold helpers (RT-1).
+  // Staged RebuildHierarchy pre-rebuild level snapshot & transit-hold helpers.
   void snapshot_pre_rebuild_levels();
   void clear_pre_rebuild_levels() noexcept;
   bool has_pre_rebuild_levels() const noexcept { return !pre_rebuild_level_.empty(); }

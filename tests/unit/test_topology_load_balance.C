@@ -263,7 +263,7 @@ void test_hilbert63_and_config_io() {
 }
 
 void test_centered_kalman_stiffness_and_debt() {
-  // 1. Uniform 32^3 patch observability & total-time conservation at P = 3 (RT-6).
+  // 1. Uniform 32^3 patch observability & total-time conservation at P = 3.
   enzo::lb::LevelCostKalman kf;
   kf.Reset(/*gpu_active=*/true, 2.0, 64.0);
   const double true_theta0 = 4.0e-5;
@@ -296,7 +296,7 @@ void test_centered_kalman_stiffness_and_debt() {
   CHECK(std::abs(kf.theta_part() - true_theta_part) / true_theta_part < 0.05);
   CHECK(std::abs(kf.theta_ap() - true_theta_ap) / true_theta_ap < 0.05);
 
-  // 2. Innovation-triggered 1D stiffness jump response in 1-2 subcycles (RT-7).
+  // 2. Innovation-triggered 1D stiffness jump response in 1-2 subcycles.
   float eta = 1.0f;
   float var = 0.05f;
   for (int s = 0; s < 5; ++s) {
@@ -348,7 +348,7 @@ void test_centered_kalman_stiffness_and_debt() {
   [[maybe_unused]] const auto consumed_sample = enzo::lb::ConsumeLocalRankPhaseSample(1);
   LoadBalancing = saved_lb;
 
-  // 4. Online non-stall staging rate update preserves strict tier monotonicity d = 1..5 (RT-8).
+  // 4. Online non-stall staging rate update preserves strict tier monotonicity d = 1..5.
   enzo::topo::ResetLocalStagingEstimator(2.5e-11);
   enzo::topo::RecordLocalStagingSample(4ull * 1024ull * 1024ull, 4.0e-4);
   enzo::topo::TierCommModel cm = enzo::topo::MakeDefaultCalibratedPriorModel();
@@ -357,7 +357,7 @@ void test_centered_kalman_stiffness_and_debt() {
     CHECK(cm.gamma(d) > cm.gamma(d - 1));
   }
 
-  // 5. Cumulative straggler debt anti-stacking across 12 odd-patch levels (RT-9).
+  // 5. Cumulative straggler debt anti-stacking across 12 odd-patch levels.
   const auto topo4 = enzo::topo::BuildSyntheticTopology(1, 1, 2, 1, 2);
   enzo::lb::StragglerDebtTracker::instance().Reset(4);
   enzo::lb::LoadBalanceConfig cfg;
@@ -399,7 +399,7 @@ void test_centered_kalman_stiffness_and_debt() {
 }
 
 void test_dragonfly_jv_and_coalesced_crux_solver() {
-  // 1. Hierarchical Jonker-Volgenant < 0.5 ms on 64x64 Dragonfly/Pod tier matrix (RT-11) +
+  // 1. Hierarchical Jonker-Volgenant < 0.5 ms on 64x64 Dragonfly/Pod tier matrix +
   //    synthetic 4,096-node Dragonfly topology construction (16 groups x 16 switches x 16 nodes x 4
   //    GPUs = 16,384 ranks).
   const auto df_4096 = enzo::topo::BuildSyntheticTopology(16, 16, 16, 4, 1);
@@ -487,7 +487,7 @@ void test_dragonfly_jv_and_coalesced_crux_solver() {
 }
 
 void test_commutative_overlap_op_and_hyperslab_coalescing() {
-  // 1. Multi-rank partial overlap (30% Rank 1, 60% Rank 2, 10% Rank 3) -> old_proc == 2 (RT-5).
+  // 1. Multi-rank partial overlap (30% Rank 1, 60% Rank 2, 10% Rank 3) -> old_proc == 2.
   enzo::lb::SubgridDynamicReducePOD r0{}, r1{}, r2{}, r3{};
   r1.max_rank_overlap_cells = 300.0;
   r1.best_old_proc = 1;
@@ -607,7 +607,7 @@ void test_initial_hierarchy_zoom_subtree_hilbert_split() {
 
 void test_cross_rank_prolongation_and_scoped_epochs(TopGridData &MetaData) {
   // 1. Scoped invalidate_level_neighborhood_plans(2) preserves coarse levels 0 & 1 under
-  //    ENZO_MPI_EPOCH_VALIDATE=1 (RT-3).
+  //    ENZO_MPI_EPOCH_VALIDATE=1.
   enzo::mpi::set_epoch_validation_enabled(true);
   enzo::mpi::invalidate_level_neighborhood_plans(0);
 #ifdef USE_MPI
@@ -645,7 +645,7 @@ void test_cross_rank_prolongation_and_scoped_epochs(TopGridData &MetaData) {
 #endif
 
   // 2. InterpolateFieldValuesCrossRankBatch bitwise parity against local p_child == p_parent
-  //    prolongation on CPU & GPU without mutating remote ParentGrid->BaryonField[] (RT-2).
+  //    prolongation on CPU & GPU without mutating remote ParentGrid->BaryonField[].
   const int p_parent = 0;
   const int p_child = (NumberOfProcessors > 1) ? (NumberOfProcessors - 1) : 0;
 
@@ -763,7 +763,7 @@ void test_proxy_bisection_and_multilevel_rebuild(TopGridData &MetaData) {
   store.ingest_hierarchy(LevelArray, 0);
 
   // 1) Test BisectOversizedProxySubgrids directly on an indivisible giant 32^3 L1 proxy shell
-  //    containing 80% of particles when P >= 2 (RT-10).
+  //    containing 80% of particles when P >= 2.
   {
     HierarchyEntry *giant_he = new HierarchyEntry{};
     giant_he->ParentGrid = root0;
@@ -835,7 +835,7 @@ void test_proxy_bisection_and_multilevel_rebuild(TopGridData &MetaData) {
   }
 
   // 2) Full multi-level L0 -> L1 -> L2 -> L3 collapse from L0-resident particles in a SINGLE
-  //    RebuildHierarchy(&MetaData, LevelArray, 0) call under LoadBalancing = 5 (RT-1)!
+  //    RebuildHierarchy(&MetaData, LevelArray, 0) call under LoadBalancing = 5!
   CHECK(RebuildHierarchy(&MetaData, LevelArray, 0) == SUCCESS);
 
   int max_built_level = 0;
@@ -923,8 +923,8 @@ void test_critique_regressions() {
   const double clamped_coords[3] = {0.0, 0.0, 1.0};
   CHECK(HilbertKey3D_UnitU64(nan_coords) == HilbertKey3D_UnitU64(clamped_coords));
 
-  // 2. Coarse straggler debt on empty out-of-zoom ranks never collapses Pass 2 onto 1 rank (C4)
-  //    & mixed-phase parent/root_subtree trial moves remain involutive (C3).
+  // 2. Coarse straggler debt on empty out-of-zoom ranks never collapses Pass 2 onto 1 rank
+  //    & mixed-phase parent/root_subtree trial moves remain involutive.
   const auto topo8 = enzo::topo::BuildSyntheticTopology(1, 2, 2, 1, 2);  // 4 nodes x 2 ranks = 8
   const auto comm = enzo::topo::MakeAnalyticalTierCommModel();
   enzo::lb::LoadBalanceConfig cfg;
@@ -984,7 +984,7 @@ void test_critique_regressions() {
   dt.ComputeCumulativeDebtBelow(3, 4, rem_debt, 1);
   CHECK(rem_debt[0] > 0.0 && rem_debt[1] < 0.0);
 
-  // 3. SubgridDynamicReducePOD separate leaf_stars / leaf_aps reduction (C5).
+  // 3. SubgridDynamicReducePOD separate leaf_stars / leaf_aps reduction.
   enzo::lb::SubgridDynamicReducePOD a{}, b{};
   a.leaf_particles = 20;
   a.leaf_stars = 4;
@@ -996,7 +996,7 @@ void test_critique_regressions() {
   CHECK(ab.leaf_particles == 30 && ab.leaf_stars == 5 && ab.leaf_aps == 5);
 
   // 4. Global stiffness baseline prevents isolated stiff patch (`nloc == 1`) from collapsing
-  //    `eta_g -> 1.0` on multi-rank runs (C6).
+  //    `eta_g -> 1.0` on multi-rank runs.
   if (enzo::lb::EffectiveLoadBalanceCostModel(enzo::lb::GlobalLoadBalanceConfig()) == 1) {
     enzo::lb::ResetAllLevelCostModels();
     enzo::lb::RankPhaseSample quiescent_samples[2]{};
@@ -1229,7 +1229,7 @@ void test_kalman_warmstart_database() {
   CHECK(!pred_gpu_miss.matched);
 
   // 5. External CSV ingestion + MPI_Bcast across ranks (adds a synthetic GPU entry),
-  //    plus asymmetric rank-0-only ENZO_LB5_WARMSTART_DB collective safety (I11).
+  //    plus asymmetric rank-0-only ENZO_LB5_WARMSTART_DB collective safety.
   char tmp_csv_buf[128] = {};
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     std::snprintf(tmp_csv_buf, sizeof(tmp_csv_buf), "/tmp/enzo_test_warmstart_db_%ld.csv",
@@ -1432,13 +1432,13 @@ void test_auto_subgrid_extrema_params_and_roundtrip() {
     DetermineSubgridSizeExtrema(512, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);
     CHECK(MaximumSubgridSize == 2048);
 
-    // Round 2 I4: Uncapped mode clamps max_sg at INT_MAX (no 32-bit signed overflow):
+    // Uncapped mode clamps max_sg at INT_MAX (no 32-bit signed overflow):
     const std::int64_t huge_cells =
         static_cast<std::int64_t>(std::numeric_limits<int>::max()) * 128LL;
     DetermineSubgridSizeExtrema(huge_cells, /*level=*/0, /*MaximumStaticSubgridLevel=*/0);
     CHECK(MaximumSubgridSize == std::numeric_limits<int>::max());
 
-    // Round 2 I4: SubgridSizeAutoAdjustMinCells < 64 is honored without a silent 64-cell floor:
+    // SubgridSizeAutoAdjustMinCells < 64 is honored without a silent 64-cell floor:
     SubgridSizeAutoAdjustMinCells = 16;
     SubgridSizeAutoAdjustMaxCells = 32;
     DetermineSubgridSizeExtrema(64, /*level=*/1, /*MaximumStaticSubgridLevel=*/0);

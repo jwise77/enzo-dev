@@ -23,8 +23,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "EnzoTypes.h"
 #include "EnzoTarget.h"
+#include "EnzoTraits.h"
+#include "EnzoTypes.h"
 #include "RadiativeTransferHealpixRoutines64.h"
 #include "phys_constants.h"
 
@@ -130,6 +131,24 @@ ENZO_RT_INLINE enzo::Coord FindCrossSectionInline(int type, enzo::Real energy) n
          std::pow(R(1.0) + std::sqrt(y / ya), -P);
   }
   return static_cast<enzo::Coord>(sigma0 * fy * R(1.0e-18));
+}
+
+// Stancil et al. (1994) H2^+ photodissociation cross-section [cm^2].
+ENZO_RT_INLINE enzo::Coord ComputeH2IICrossSectionCGS(enzo::Real energy_eV) noexcept {
+  using R = enzo::Real;
+  const R a = R(3.35485518), b = R(0.93891875), c = R(-0.01176537);
+  const R X = enzo::log(energy_eV / R(8.0));
+  return static_cast<enzo::Coord>(a * enzo::pow(R(10.0), -b * X * X) * enzo::exp(-c * X) *
+                                  R(1e-18));
+}
+
+// Tegmark et al. (1997) H^- photodetachment cross-section [cm^2].
+ENZO_RT_INLINE enzo::Coord ComputeIRCrossSectionCGS(enzo::Real energy_eV) noexcept {
+  using R = enzo::Real;
+  const R X = energy_eV / R(0.74);
+  return static_cast<enzo::Coord>(
+      (X > R(1.0)) ? (R(3.486e-16) * enzo::pow(X - R(1.0), R(1.5)) / enzo::pow(X, R(3.11)))
+                   : R(0.0));
 }
 
 // Table-free, device-callable HEALPix NESTED bit-interleaving/deinterleaving (exact match to
@@ -455,28 +474,28 @@ ENZO_RT_INLINE void AdvanceAmanatidesWooCell(AmanatidesWooState &st, const RayDi
   }
 }
 
-struct alignas(64) CachedRayDir {
+struct ENZO_CACHELINE_ALIGNED CachedRayDir {
   double dir_vec[3];
   enzo::Coord inv_u[3];
   std::int8_t dir[4];  // dir[0..2] in {-1, 0, +1}, dir[3] pad
 };
 
 struct HealpixRayTableDeviceView {
-  const CachedRayDir *__restrict__ entries = nullptr;
-  const std::size_t *__restrict__ level_offset = nullptr;
-  const double *__restrict__ omega = nullptr;
-  const double *__restrict__ dtheta = nullptr;
-  const enzo::Coord *__restrict__ split_unit_factor = nullptr;
+  enzo::RestrictPtr<const CachedRayDir> entries = nullptr;
+  enzo::RestrictPtr<const std::size_t> level_offset = nullptr;
+  enzo::RestrictPtr<const double> omega = nullptr;
+  enzo::RestrictPtr<const double> dtheta = nullptr;
+  enzo::RestrictPtr<const enzo::Coord> split_unit_factor = nullptr;
 };
 
 struct SuperSourceDeviceView {
-  const enzo::Coord *__restrict__ PosX = nullptr;
-  const enzo::Coord *__restrict__ PosY = nullptr;
-  const enzo::Coord *__restrict__ PosZ = nullptr;
-  const enzo::Real *__restrict__ ClusteringRadius = nullptr;
-  const std::int32_t *__restrict__ ParentID = nullptr;
-  const std::uint8_t *__restrict__ Valid = nullptr;
-  const std::uint8_t *__restrict__ IsRankLocal = nullptr;
+  enzo::RestrictPtr<const enzo::Coord> PosX = nullptr;
+  enzo::RestrictPtr<const enzo::Coord> PosY = nullptr;
+  enzo::RestrictPtr<const enzo::Coord> PosZ = nullptr;
+  enzo::RestrictPtr<const enzo::Real> ClusteringRadius = nullptr;
+  enzo::RestrictPtr<const std::int32_t> ParentID = nullptr;
+  enzo::RestrictPtr<const std::uint8_t> Valid = nullptr;
+  enzo::RestrictPtr<const std::uint8_t> IsRankLocal = nullptr;
   std::int32_t count = 0;
 };
 

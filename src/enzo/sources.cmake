@@ -193,6 +193,7 @@ set(ENZO_CORE_SOURCES
     FastFourierTransformSGIMATH.C
     EnzoOpenMP.C
     EvolveLevel.C
+    EvolveLevelHelpers.C
     FastSiblingLocatorFinalize.C
     FastSiblingLocatorInitialize.C
     FastSiblingLocatorInitializeStaticChainingMesh.C
@@ -385,7 +386,6 @@ set(ENZO_CORE_SOURCES
     Grid_ComputeAccelerations.C
     Grid_ComputeAccelerationsFromExternalPotential.C
     Grid_ComputeAnisotropicCRDiffusion.C
-    Grid_ComputeCellCenteredField.C
     Grid_ComputeConductionTimeStep.C
     Grid_ComputeHPSmoothnessAndOrder.C
     Grid_ComputeCoolingTime.C
@@ -1075,14 +1075,12 @@ set(ENZO_TRANSFER_SOURCES
     Grid_AddH2DissociationFromTree.C
     Grid_AddRadiationImpulse.C
     Grid_AddRadiationPressureAcceleration.C
-    Grid_AllocateInterpolatedRadiation.C
     Grid_CheckSubgridMarker.C
     Grid_CommunicationSendPhotonPackages.C
     Grid_CommunicationSendSubgridMarker.C
     Grid_ComputePhotonTimestep.C
     Grid_ComputePhotonTimestepHII.C
     Grid_ComputePhotonTimestepTau.C
-    Grid_ConvertToCellCenteredRadiation.C
     Grid_CorrectRadiationIncompleteness.C
     Grid_CreateEmissivityLW.C
     Grid_DeleteEmissivity.C

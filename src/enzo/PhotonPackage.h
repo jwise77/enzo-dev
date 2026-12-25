@@ -34,13 +34,13 @@
 ENZO_BEGIN_DECLARE_TARGET
 
 struct PhotonSoAView {
-#define ENZO_PHOTON_VIEW_FIELD(Type, Name, Default) Type *__restrict__ Name = nullptr;
+#define ENZO_PHOTON_VIEW_FIELD(Type, Name, Default) enzo::RestrictPtr<Type> Name = nullptr;
   ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_VIEW_FIELD)
 #undef ENZO_PHOTON_VIEW_FIELD
 };
 
 struct PhotonSoAConstView {
-#define ENZO_PHOTON_CVIEW_FIELD(Type, Name, Default) const Type *__restrict__ Name = nullptr;
+#define ENZO_PHOTON_CVIEW_FIELD(Type, Name, Default) enzo::RestrictPtr<const Type> Name = nullptr;
   ENZO_PHOTON_SOA_FIELDS(ENZO_PHOTON_CVIEW_FIELD)
 #undef ENZO_PHOTON_CVIEW_FIELD
 };

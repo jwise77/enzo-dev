@@ -1,7 +1,7 @@
 /***********************************************************************
 /
 /  TWO-TIER ADAPTIVE THIN-PROXY & HOT-PATCH REPLICATION (ATPHR) PLANNER
-/  FOR SPARSE-DOMAIN MORAY RADIATIVE TRANSFER (PR 12)
+/  FOR SPARSE-DOMAIN MORAY RADIATIVE TRANSFER
 /
 /  PURPOSE:
 /    1. Stage 0: Seconds-calibrated multi-substep critical-path hysteresis

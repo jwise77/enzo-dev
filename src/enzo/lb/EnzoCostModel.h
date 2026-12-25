@@ -4,19 +4,19 @@
 /  (LoadBalancing = 5)
 /
 /  PURPOSE:
-/    1. Scale 1 (LevelCostKalman, RT-6): Mean-centered 2x2 Tikhonov-
+/    1. Scale 1 (LevelCostKalman): Mean-centered 2x2 Tikhonov-
 /       regularized, KKT-projected mesh Kalman filter [theta_bar, theta_cell]
 /       -> [theta_0, theta_cell] >= 0 (100% observable even at P = 1..3 and
 /       uniform patch sizes while conserving total predicted mesh time)
 /       plus independent 1D scalar Kalman filters for theta_part, theta_cic,
 /       and theta_ap.
-/    2. Scale 2 (GridStiffnessKalman, RT-7): Hybrid SIMT warp-max GPU cooling
+/    2. Scale 2 (GridStiffnessKalman): Hybrid SIMT warp-max GPU cooling
 /       ODE substep + thread-normalized host fallback (CPU Grackle, thermal
 /       conduction, CR diffusion) + DistributedSphereEngine sub-brick cell
 /       proxy 1D stiffness filter with innovation-triggered jump adaptation
 /       (1-2 subcycle shock/star-birth response) and volume-overlap-weighted
 /       regrid inheritance.
-/    3. Subcycle-weighted cumulative straggler debt tracker (RT-9).
+/    3. Subcycle-weighted cumulative straggler debt tracker.
 /
 /    Never include this header from macros_and_parameters.h, Grid.h, or
 /    global_data.h.
@@ -196,13 +196,14 @@ LevelCostKalman &GetLevelCostKalman(int level) noexcept;
 void ResetAllLevelCostModels() noexcept;
 
 // Rank-local pending subcycle phase accumulator & level-global stiffness normalization baselines
-// (updated from SolveTopologyLoadBalanceLevel's existing MPI_Allgather with zero extra collectives).
+// (updated from SolveTopologyLoadBalanceLevel's existing MPI_Allgather with zero extra
+// collectives).
 void AccumulateLocalRankPhaseSample(int level, const RankPhaseSample &sample) noexcept;
 RankPhaseSample ConsumeLocalRankPhaseSample(int level) noexcept;
 void UpdateLevelGlobalStiffnessBaseline(int level, const RankPhaseSample *all_samples,
                                         int num_ranks) noexcept;
 
-// Subcycle-weighted cumulative straggler debt tracker across levels 0..Lmax (RT-9).
+// Subcycle-weighted cumulative straggler debt tracker across levels 0..Lmax.
 class StragglerDebtTracker {
  public:
   static StragglerDebtTracker &instance() noexcept;

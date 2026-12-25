@@ -6,7 +6,7 @@
 /  date:       April, 2004
 /  modified1:
 /
-/  PURPOSE: 
+/  PURPOSE:
 /
 /  NOTE: modeled after CosmologyReadParameters
 /
@@ -55,7 +55,6 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   RadiativeTransferSplitPhotonRadius = FLOAT_UNDEFINED;  // kpc
   RadiativeTransferRaysPerCell = 5.1;
   RadiativeTransferInitialHEALPixLevel = 3;
-  RadiativeTransferInterpolateField = FALSE;
   RadiativeTransferSourceClustering = FALSE;
   RadiativeTransferOpticallyThinSourceClustering = FALSE;
   RadiativeTransferPhotonMergeRadius = 3.0;
@@ -132,8 +131,6 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                     legacy_escape_radius);
       }
     }
-    ret += enzo::read_param(line, "RadiativeTransferInterpolateField",
-                            RadiativeTransferInterpolateField);
     ret += enzo::read_param(line, "RadiativeTransferSourceClustering",
                             RadiativeTransferSourceClustering);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinSourceClustering",
@@ -259,7 +256,7 @@ int RadiativeTransferReadParameters(FILE *fptr) {
   //   if (RadiativeTransferFLD > 1  &&  RadiativeCooling) {
   //     if (MyProcessorNumber == ROOT_PROCESSOR)
   //       fprintf(stderr, "Warning: RadiativeTransferFLD > 1 cannot be used with "
-  // 	      "RadiativeCooling solver.  Turning RadiativeCooling OFF.\n");
+  //        "RadiativeCooling solver.  Turning RadiativeCooling OFF.\n");
   //     RadiativeCooling = 0;
   //   }
 

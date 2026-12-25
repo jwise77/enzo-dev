@@ -752,7 +752,6 @@ Hierarchy Control Parameters
     2                  Refine by baryon mass
     3                  Refine by shocks
     4                  Refine by particle mass
-    5                  Refine by baryon overdensity
     6                  Refine by Jeans length
     7                  Refine if (cooling time < cell width/sound speed)
     8                  Refine by must-refine particles
@@ -810,7 +809,7 @@ Hierarchy Control Parameters
     comment header line. Default: None.
 ``MinimumOverDensityForRefinement`` (external)
     These float values (up to 9) are used if the
-    ``CellFlaggingMethod`` is 2, 4 or 5. For method 2 and 4, the value is the density (baryon or particle), in code units, above which refinement occurs. When using method 5, it becomes rho [code] - 1. The elements in this array must match those in ``CellFlaggingMethod``. Therefore, if ``CellFlaggingMethod`` = 1 4 9 10, ``MinimumOverDensityForRefinement`` = 0 8.0 0 0.
+    ``CellFlaggingMethod`` is 2 or 4. For methods 2 and 4, the value is the density (baryon or particle), in code units, above which refinement occurs. The elements in this array must match those in ``CellFlaggingMethod``. Therefore, if ``CellFlaggingMethod`` = 1 4 9 10, ``MinimumOverDensityForRefinement`` = 0 8.0 0 0.
 
     In practice, this value is converted into a mass by
     multiplying it by the volume of the top grid cell. The result is
@@ -3168,11 +3167,6 @@ Radiative Transfer (Ray Tracing) Parameters
     Set to 1 to turn on Compton heating on electrons from X-ray
     radiation (Ciotti & Ostriker 2001). Currently only BH and MBH
     particles emit X-rays. Default: 0.
-``RadiativeTransferInterpolateField`` (obsolete)
-    A failed experiment in which we evaluate the density at the
-    midpoint of the ray segment in each cell to calculate the optical
-    depth. To interpolate, we need to calculate the vertex interpolated
-    density fields. Default: 0.
 ``SimpleQ`` (external)
     Ionizing photon luminosity of a "simple radiating source" that is independent of mass.  In units of photons per second.  Default: 1e50
 ``SimpleRampTime`` (external)

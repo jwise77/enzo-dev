@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  SHARED 3D INDEXING, BOX OVERLAP, & PERIODIC IMAGE GEOMETRY (LAYER 3)
+/  SHARED 3D INDEXING, BOX OVERLAP, & PERIODIC IMAGE GEOMETRY
 /
 /  PURPOSE:
 /    Single-source target-offloadable 3D unflatten/flatten/grid-offset

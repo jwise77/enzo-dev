@@ -356,7 +356,6 @@ struct RayPhysicsCache {
 
 inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Real LengthUnits,
                                      Real &nSecondaryHII, Real &nSecondaryHeII) {
-  const Real A = Real(3.486e-16);
   for (int i = 0; i <= H2II; i++)
     sigma[i] = FLOAT(0.0);
 
@@ -369,19 +368,15 @@ inline void CalculateCrossSectionSoA(const PhotonRaySlot &ray, FLOAT *sigma, Rea
     }
   } else if (ray.Type == LW) {
     sigma[LW] = static_cast<Real>(sigmaH2I_LW) * LengthUnits;
-    sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
+    sigma[H2II] = static_cast<FLOAT>(enzo_rt::ComputeH2IICrossSectionCGS(ray.Energy) * LengthUnits);
   } else if (ray.Type == XRAYS) {
     for (int i = 0; i < 3; i++)
       sigma[i] = FindCrossSection(i, ray.Energy) * LengthUnits;
     nSecondaryHII = ray.Energy / enzo_rt::kEnergyThresholds[iHI];
     nSecondaryHeII = ray.Energy / enzo_rt::kEnergyThresholds[iHeI];
   } else if (ray.Type == IR) {
-    const Real X1 = ray.Energy / Real(0.74);
-    if (X1 > Real(1.0)) {
-      sigma[IR] =
-          (A * enzo::pow(X1 - Real(1.0), Real(1.5)) / enzo::pow(X1, Real(3.11))) * LengthUnits;
-    }
-    sigma[H2II] = enzo_rt::DeviceComputeH2IICrossSection(ray.Energy, LengthUnits);
+    sigma[IR] = static_cast<FLOAT>(enzo_rt::ComputeIRCrossSectionCGS(ray.Energy) * LengthUnits);
+    sigma[H2II] = static_cast<FLOAT>(enzo_rt::ComputeH2IICrossSectionCGS(ray.Energy) * LengthUnits);
   }
 }
 
@@ -1601,7 +1596,8 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
     auto *d_prm = meta_pack.device_ptr(sl_prm);
     auto *d_grid_ctx = meta_pack.device_ptr(sl_dctx);
 
-    // Control buffers (counters[6], ray_segments[N], grid_touched[N], kdiss_touched[N], need_grid[N])
+    // Control buffers (counters[6], ray_segments[N], grid_touched[N], kdiss_touched[N],
+    // need_grid[N])
     enzo::staging::StagingPack ctrl_pack;
     const auto sl_cnt = ctrl_pack.reserve<std::int32_t>(enzo_rt::kNumCounters);
     const auto sl_rseg =
@@ -2602,7 +2598,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                     grid *cur_grid = ctx.g;
                     grid *const *const SubgridMarker = ctx.subgrid_marker;
 
-                    /* Patch entry: compute initial voxel (gidx) and cell_left without CellLeftEdge */
+                    /* Patch entry: compute initial voxel (gidx) & cell_left without CellLeftEdge */
                     FLOAT r[3], cell_left[3];
                     int gidx[3];
                     bool used_fast_entry = false;

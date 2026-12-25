@@ -1,7 +1,7 @@
 /***********************************************************************
 /
 /  TWO-TIER ADAPTIVE THIN-PROXY & HOT-PATCH REPLICATION (ATPHR) PLANNER
-/  FOR SPARSE-DOMAIN MORAY RADIATIVE TRANSFER (PR 12)
+/  FOR SPARSE-DOMAIN MORAY RADIATIVE TRANSFER
 /
 ************************************************************************/
 
@@ -38,7 +38,8 @@ double estimate_tier1_comm_critical_path(const RTGridPlanInput *grids, int num_g
                                          const enzo::topo::TierCommModel &comm_model) {
   const int nranks = std::max(1, topo.num_ranks);
   std::vector<double> rank_comm(static_cast<std::size_t>(nranks), 0.0);
-  // Coalesced peer-pair tracking so latency alpha_d is billed once per distinct (home, primary) pair!
+  // Coalesced peer-pair tracking so latency alpha_d is billed once per distinct (home, primary)
+  // pair!
   std::unordered_set<std::uint64_t> seen_pairs;
   seen_pairs.reserve(static_cast<std::size_t>(num_grids) * 2u);
 

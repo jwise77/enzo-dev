@@ -255,12 +255,6 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                  RefinedFluxes->LeftFluxStartGlobalIndex[dim][j]) ||
                 (InitialFluxes->LeftFluxEndGlobalIndex[dim][j] !=
                  RefinedFluxes->LeftFluxEndGlobalIndex[dim][j])) {
-              //        printf("dim=%" ISYM " / j=%" ISYM " //// %" ISYM " == %" ISYM " :: %" ISYM " == %" ISYM "\n",
-              //         dim, j,
-              //         InitialFluxes->LeftFluxStartGlobalIndex[dim][j],
-              //         RefinedFluxes->LeftFluxStartGlobalIndex[dim][j],
-              //         InitialFluxes->LeftFluxEndGlobalIndex[dim][j],
-              //         RefinedFluxes->LeftFluxEndGlobalIndex[dim][j]);
               ENZO_FAIL("InitialFluxes & RefinedFluxes are different.\n");
             }
           /* Error check Fluxes to make sure they all exist.
@@ -1162,13 +1156,6 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                            (FieldType[field] >= ElectronDensity &&
                             FieldType[field] <= ExtraType1)) &&
                           BaryonField[field][FieldIndex] <= 0) {
-                        /*if (debug) {
-        printf("CFRFl warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " [%" ISYM "]\n",
-         BaryonField[field][FieldIndex],
-         InitialFluxes->LeftFluxes[field][dim][FluxIndex],
-         RefinedFluxes->LeftFluxes[field][dim][FluxIndex],
-         i, j, k, dim, field);
-         }*/
                         /* If new density & energy is < 0 then undo the flux correction. */
                         for (size_t undoIndex = 0; undoIndex < fieldNumberList.size();
                              ++undoIndex) {
@@ -1187,13 +1174,6 @@ int grid::CorrectForRefinedFluxes(fluxes *InitialFluxes, fluxes *RefinedFluxes,
                            (FieldType[field] >= ElectronDensity &&
                             FieldType[field] <= ExtraType1)) &&
                           BaryonField[field][FieldIndex + Offset] <= 0.0) {
-                        /*if (debug) {
-        printf("CFRFr warn: %e %e %e %" ISYM " %" ISYM " %" ISYM " %" ISYM " (%" ISYM ") [%" ISYM "]\n",
-         BaryonField[field][FieldIndex + Offset],
-         InitialFluxes->RightFluxes[field][dim][FluxIndex],
-         RefinedFluxes->RightFluxes[field][dim][FluxIndex],
-         i, j, k, dim, Offset, field);
-         }*/
                         /* If new density & energy is < 0 then undo the flux correction. */
                         for (size_t undoIndex = 0; undoIndex < fieldNumberList.size();
                              ++undoIndex) {

@@ -574,11 +574,7 @@ struct RegridResult {
 
 ENZO_MORAY_INLINE enzo::Coord DeviceComputeH2IICrossSection(enzo::Real energy_eV,
                                                             enzo::Real length_units) noexcept {
-  using R = enzo::Real;
-  const R a = R(3.35485518), b = R(0.93891875), c = R(-0.01176537);
-  const R X = enzo::log(energy_eV / R(8.0));
-  return static_cast<enzo::Coord>(a * enzo::pow(R(10.0), -b * X * X) * enzo::exp(-c * X) *
-                                  R(1e-18) * length_units);
+  return static_cast<enzo::Coord>(ComputeH2IICrossSectionCGS(energy_eV) * length_units);
 }
 
 ENZO_MORAY_INLINE enzo::Real DeviceEvalH2ShieldDB36(enzo::Real col) noexcept {
@@ -1607,13 +1603,7 @@ inline void RunMorayWavefrontGeneralDevice(
       sig_lw = static_cast<enzo::Coord>(static_cast<enzo::Real>(sigmaH2I_LW) * prm.LengthUnits);
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
     } else if (type == kPhotonIR) {
-      const enzo::Real X1 = r_energy / enzo::Real(0.74);
-      if (X1 > enzo::Real(1.0)) {
-        sig_ir = static_cast<enzo::Coord>(
-            (enzo::Real(3.486e-16) * enzo::pow(X1 - enzo::Real(1.0), enzo::Real(1.5)) /
-             enzo::pow(X1, enzo::Real(3.11))) *
-            prm.LengthUnits);
-      }
+      sig_ir = static_cast<enzo::Coord>(ComputeIRCrossSectionCGS(r_energy) * prm.LengthUnits);
       sig_h2ii = DeviceComputeH2IICrossSection(r_energy, prm.LengthUnits);
     } else if (type == kPhotonXRay) {
       sig0 = FindCrossSectionInline(0, r_energy) * prm.LengthUnits;

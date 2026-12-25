@@ -7,10 +7,10 @@
 /  modifiedN:  Robert Harkness
 /  date:       February, 2008
 /
-/ ======================================================================= 
+/ =======================================================================
 / This routine prepares the density field for all the grids on this level,
 / both particle and baryonic densities.  It also calculates the potential
-/ field if this is level 0 (since this involves communication). 
+/ field if this is level 0 (since this involves communication).
 /
 /   This is part of a collection of routines called by EvolveLevel.
 /   These have been optimized for enhanced message passing
@@ -50,6 +50,7 @@
 #include "CommunicationUtilities.h"
 #include "mpi/EnzoMpiExchange.h"
 #include "lb/EnzoCostModel.h"
+#include "lb/EnzoLBTimer.h"
 #include "phys_constants.h"
 #include "ActiveParticle.h"
 
@@ -226,7 +227,9 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
   LCAPERF_START("DepositParticleMassField");
   {
     enzo_omp::ScopedProfile prof_pdf(enzo_omp::PROF_PDF_DEPPART, level);
-    const double t_lb_dep0 = (LoadBalancing == 5) ? ReturnWallTime() : 0.0;
+    enzo::lb::ScopedCallbackTimer lb_dep_timer(LoadBalancing == 5, [&](double dt) noexcept {
+      enzo::lb::RecordSubcycleDepPartSec(level, dt);
+    });
     bool dep_done = false;
 #ifndef BITWISE_IDENTICALITY
     if (enzo::level::LevelPipeline::DepositRankParticlesLevel(Grids, 0, NumberOfGrids, level,
@@ -481,9 +484,6 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
       /* Finally, receive the data and process it. */
 
       CommunicationReceiveHandler();
-    }
-    if (LoadBalancing == 5) {
-      enzo::lb::RecordSubcycleDepPartSec(level, std::max(0.0, ReturnWallTime() - t_lb_dep0));
     }
   }
   LCAPERF_STOP("DepositParticleMassField");

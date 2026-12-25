@@ -3135,7 +3135,7 @@ class RankParticleRebinAccess {
       }
     }
 
-    // Permute host pre_rebuild_level_ snapshot in lockstep with suffix permutation (RT-1),
+    // Permute host pre_rebuild_level_ snapshot in lockstep with suffix permutation,
     // touching only [sb, new_total_particles) in-place instead of reallocating/copying prefix.
     if (!store.pre_rebuild_level_.empty()) {
       std::int8_t *tmp_pre =

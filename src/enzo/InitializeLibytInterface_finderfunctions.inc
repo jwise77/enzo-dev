@@ -394,7 +394,6 @@ enzo::set_libyt_user_param("RadiativeTransfer", 1, &RadiativeTransfer);
 enzo::set_libyt_user_param("RadiativeTransferHydrogenOnly", 1, &RadiativeTransferHydrogenOnly);
 enzo::set_libyt_user_param("PhotonTime", 1, &PhotonTime);
 enzo::set_libyt_user_param("dtPhoton", 1, &dtPhoton);
-enzo::set_libyt_user_param("FieldsToInterpolate", MAX_NUMBER_OF_BARYON_FIELDS, FieldsToInterpolate);
 enzo::set_libyt_user_param("LevelCycleCount", MAX_DEPTH_OF_HIERARCHY, LevelCycleCount);
 enzo::set_libyt_user_param("LevelSubCycleCount", MAX_DEPTH_OF_HIERARCHY, LevelSubCycleCount);
 enzo::set_libyt_user_param("dtRebuildHierarchy", MAX_DEPTH_OF_HIERARCHY, dtRebuildHierarchy);

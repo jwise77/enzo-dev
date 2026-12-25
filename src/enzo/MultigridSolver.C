@@ -136,10 +136,8 @@ ENZO_BEGIN_DECLARE_TARGET
 
 #if defined(__clang__) || defined(__GNUC__)
 #define ENZO_MG_ALWAYS_INLINE [[gnu::always_inline]] inline
-#define ENZO_MG_NOINLINE [[gnu::noinline]]
 #else
 #define ENZO_MG_ALWAYS_INLINE inline
-#define ENZO_MG_NOINLINE
 #endif
 
 #if defined(__clang__)
@@ -167,9 +165,9 @@ ENZO_MG_ALWAYS_INLINE void mg_store_val(T *p, T val) noexcept {
 }
 
 template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *__restrict__ rhs,
-                                           IdxT idx, IdxT d1, IdxT plane, Real h3,
-                                           Real coef3) noexcept {
+ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(enzo::RestrictPtr<Real> sol,
+                                           enzo::RestrictPtr<const Real> rhs, IdxT idx, IdxT d1,
+                                           IdxT plane, Real h3, Real coef3) noexcept {
   const Real val =
       coef3 *
       (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
@@ -180,8 +178,8 @@ ENZO_MG_ALWAYS_INLINE void mg_rbgs_cell_3d(Real *__restrict__ sol, const Real *_
 }
 
 template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(const Real *__restrict__ sol,
-                                             const Real *__restrict__ rhs, IdxT idx, IdxT d1,
+ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(enzo::RestrictPtr<const Real> sol,
+                                             enzo::RestrictPtr<const Real> rhs, IdxT idx, IdxT d1,
                                              IdxT plane, Real h3_neg) noexcept {
   return h3_neg *
              (mg_load_val<CoherentL2>(&sol[idx - 1]) + mg_load_val<CoherentL2>(&sol[idx + 1]) +
@@ -193,9 +191,10 @@ ENZO_MG_ALWAYS_INLINE Real mg_defect_cell_3d(const Real *__restrict__ sol,
 }
 
 template <bool CoherentL2 = false, typename IdxT = int>
-ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(const Real *__restrict__ src, IdxT s00, IdxT s01,
-                                                  IdxT s10, IdxT s11, Real dx, Real om_dx, Real dy,
-                                                  Real om_dy, Real dz, Real om_dz) noexcept {
+ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(enzo::RestrictPtr<const Real> src, IdxT s00,
+                                                  IdxT s01, IdxT s10, IdxT s11, Real dx, Real om_dx,
+                                                  Real dy, Real om_dy, Real dz,
+                                                  Real om_dz) noexcept {
   const Real w00 =
       (mg_load_val<CoherentL2>(&src[s00]) * dx + mg_load_val<CoherentL2>(&src[s00 + 1]) * om_dx) *
           dy +
@@ -210,7 +209,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_trilinear_interp_3d(const Real *__restrict__ src, 
 }
 
 template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, int sd1, int sd2,
+ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                 int sd3, int dd1, int dd2, int dd3,
                                                 const Real *fact, int i, int j, int k) noexcept {
   const Real fact1 = fact[0];
@@ -283,7 +282,7 @@ ENZO_MG_ALWAYS_INLINE Real mg_restrict_point_3d(const Real *__restrict__ src, in
 }
 
 template <bool CoherentL2 = false>
-ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(const Real *__restrict__ src, int sd1, int sd2,
+ENZO_MG_ALWAYS_INLINE Real mg_prolong_point_3d(enzo::RestrictPtr<const Real> src, int sd1, int sd2,
                                                int sd3, const Real *fact, int i, int j,
                                                int k) noexcept {
   const Real p_half = Real(0.5001);
@@ -494,7 +493,7 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_add_cell_fdiv_3d(const MGDevicePatchDesc &
   const int dplane = dd1 * dd2;
   int i = 0, j = 0, k = 0;
   mg_fdiv_unflatten_3d(c, dd1, dplane, pd.fd_d1[dep], pd.fd_pl[dep], i, j, k);
-  Real *__restrict__ dst = pd.sol[dep];
+  enzo::RestrictPtr<Real> dst = pd.sol[dep];
   mg_store_val<CoherentL2>(
       &dst[c],
       mg_load_val<CoherentL2>(&dst[c]) +
@@ -521,8 +520,8 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_1d_slice(const MGDevicePatchDesc &pd, int de
   const int c_hi = mg_frac_idx(nhalf, fhi);
   const MGFastDiv fhxy = pd.fd_hxy[dep];
   const MGFastDiv fhx = pd.fd_hx[dep];
-  Real *__restrict__ sol = pd.sol[dep];
-  const Real *__restrict__ rhs = pd.rhs[dep];
+  enzo::RestrictPtr<Real> sol = pd.sol[dep];
+  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
   const Real h3 = pd.h3[dep];
   const Real coef3 = Real(1.0) / Real(6.0);
   ENZO_MG_NO_UNROLL
@@ -548,9 +547,9 @@ ENZO_MG_ALWAYS_INLINE void mg_defect_1d_slice(const MGDevicePatchDesc &pd, int d
   const int d2 = static_cast<int>(pd.dims[dep][1]);
   const int d3 = static_cast<int>(pd.dims[dep][2]);
   const int plane = d1 * d2;
-  const Real *__restrict__ sol = pd.sol[dep];
-  const Real *__restrict__ rhs = pd.rhs[dep];
-  Real *__restrict__ def = pd.def[dep];
+  enzo::RestrictPtr<const Real> sol = pd.sol[dep];
+  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
+  enzo::RestrictPtr<Real> def = pd.def[dep];
   const Real h3_neg = pd.h3_neg[dep];
 
   if (zero_bdy) {
@@ -600,9 +599,9 @@ ENZO_MG_ALWAYS_INLINE void mg_restrict_1d_slice(const MGDevicePatchDesc &pd, int
   const int c_hi = mg_frac_idx(dsz, fhi);
   const MGFastDiv fd1 = pd.fd_d1[dep + 1];
   const MGFastDiv fpl = pd.fd_pl[dep + 1];
-  const Real *__restrict__ def_src = pd.def[dep];
-  Real *__restrict__ rhs_dst = pd.rhs[dep + 1];
-  Real *__restrict__ sol_dst = pd.sol[dep + 1];
+  enzo::RestrictPtr<const Real> def_src = pd.def[dep];
+  enzo::RestrictPtr<Real> rhs_dst = pd.rhs[dep + 1];
+  enzo::RestrictPtr<Real> sol_dst = pd.sol[dep + 1];
   const Real *fact = pd.fact_r[dep];
   ENZO_MG_NO_UNROLL
   for (int c = c_lo + tid; c < c_hi; c += stride) {
@@ -630,8 +629,8 @@ ENZO_MG_ALWAYS_INLINE void mg_prolong_1d_slice(const MGDevicePatchDesc &pd, int 
   const int c_hi = mg_frac_idx(dsz, fhi);
   const MGFastDiv fd1 = pd.fd_d1[dep];
   const MGFastDiv fpl = pd.fd_pl[dep];
-  const Real *__restrict__ src = pd.sol[dep + 1];
-  Real *__restrict__ dst = pd.sol[dep];
+  enzo::RestrictPtr<const Real> src = pd.sol[dep + 1];
+  enzo::RestrictPtr<Real> dst = pd.sol[dep];
   const Real *fact = pd.fact_p[dep];
   ENZO_MG_NO_UNROLL
   for (int c = c_lo + tid; c < c_hi; c += stride) {
@@ -654,8 +653,8 @@ ENZO_MG_ALWAYS_INLINE void mg_norm_1d_slice(const MGDevicePatchDesc &pd, std::ui
   const int sz0 = static_cast<int>(pd.size[0]);
   const int c_lo = mg_frac_idx(sz0, flo);
   const int c_hi = mg_frac_idx(sz0, fhi);
-  const Real *__restrict__ sol = pd.sol[0];
-  const Real *__restrict__ rhs = pd.rhs[0];
+  enzo::RestrictPtr<const Real> sol = pd.sol[0];
+  enzo::RestrictPtr<const Real> rhs = pd.rhs[0];
   const Real h3_neg = pd.h3_neg[0];
   const MGFastDiv fpl = pd.fd_pl[0];
   const MGFastDiv fd1 = pd.fd_d1[0];
@@ -708,9 +707,9 @@ ENZO_MG_ALWAYS_INLINE void mg_relax_wavefront_sweeps(const MGDevicePatchDesc &pd
   const MGFastDiv fhx = pd.fd_hx[dep];
   const MGFastDiv fnx = pd.fd_nx[dep];
   const MGFastDiv fd1 = pd.fd_d1[dep];
-  Real *__restrict__ sol = pd.sol[dep];
-  const Real *__restrict__ rhs = pd.rhs[dep];
-  Real *__restrict__ def = (kFuseMode == 1) ? pd.def[dep] : nullptr;
+  enzo::RestrictPtr<Real> sol = pd.sol[dep];
+  enzo::RestrictPtr<const Real> rhs = pd.rhs[dep];
+  enzo::RestrictPtr<Real> def = (kFuseMode == 1) ? pd.def[dep] : nullptr;
   const Real h3 = pd.h3[dep];
   const Real h3_neg = pd.h3_neg[dep];
   const Real coef3 = Real(1.0) / Real(6.0);
@@ -1017,7 +1016,6 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
 #endif
 
 #undef ENZO_MG_NO_UNROLL
-#undef ENZO_MG_NOINLINE
 #undef ENZO_MG_ALWAYS_INLINE
 
 ENZO_END_DECLARE_TARGET
@@ -1270,8 +1268,8 @@ inline void mg_prolong_add_row_host(const Real *src, Real *dst, int sd1, int sd2
   }
 }
 
-inline void mg_relax_3d_serial_host(Real *__restrict__ sol, const Real *__restrict__ rhs, int d1,
-                                    int d2, int d3) noexcept {
+inline void mg_relax_3d_serial_host(enzo::RestrictPtr<Real> sol, enzo::RestrictPtr<const Real> rhs,
+                                    int d1, int d2, int d3) noexcept {
   if (d1 <= 2 || d2 <= 2 || d3 <= 2) {
     return;
   }
@@ -1317,9 +1315,10 @@ inline void mg_relax_3d_serial_host(Real *__restrict__ sol, const Real *__restri
   }
 }
 
-inline void mg_calc_defect_3d_serial_host(const Real *__restrict__ sol,
-                                          const Real *__restrict__ rhs, Real *__restrict__ def,
-                                          int d1, int d2, int d3) noexcept {
+inline void mg_calc_defect_3d_serial_host(enzo::RestrictPtr<const Real> sol,
+                                          enzo::RestrictPtr<const Real> rhs,
+                                          enzo::RestrictPtr<Real> def, int d1, int d2,
+                                          int d3) noexcept {
   const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
   const int plane = d1 * d2;
   for (int k = 1; k < d3 - 1; ++k) {
@@ -1335,9 +1334,9 @@ inline void mg_calc_defect_3d_serial_host(const Real *__restrict__ sol,
   }
 }
 
-inline void mg_calc_norm_mean_3d_serial_host(const Real *__restrict__ sol,
-                                             const Real *__restrict__ rhs, int d1, int d2, int d3,
-                                             Real &norm_out, Real &mean_out) noexcept {
+inline void mg_calc_norm_mean_3d_serial_host(enzo::RestrictPtr<const Real> sol,
+                                             enzo::RestrictPtr<const Real> rhs, int d1, int d2,
+                                             int d3, Real &norm_out, Real &mean_out) noexcept {
   const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
   const int plane = d1 * d2;
   double ssq = 0.0;
@@ -3050,8 +3049,8 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         const int d1 = Dims[0][dep];
         const int d2 = Dims[1][dep];
         const int d3 = Dims[2][dep];
-        Real *__restrict__ sol = Solution[dep];
-        const Real *__restrict__ rhs = RHS[dep];
+        enzo::RestrictPtr<Real> sol = Solution[dep];
+        enzo::RestrictPtr<const Real> rhs = RHS[dep];
         const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
         const int plane = d1 * d2;
         for (int ipass = 0; ipass < 2; ipass++) {
@@ -3077,9 +3076,9 @@ int MultigridSolver(Real *TopRHS, Real *TopSolution, int Rank, int TopDims[], Re
         const int d1 = Dims[0][dep];
         const int d2 = Dims[1][dep];
         const int d3 = Dims[2][dep];
-        const Real *__restrict__ sol = Solution[dep];
-        const Real *__restrict__ rhs = RHS[dep];
-        Real *__restrict__ def = defect[dep];
+        enzo::RestrictPtr<const Real> sol = Solution[dep];
+        enzo::RestrictPtr<const Real> rhs = RHS[dep];
+        enzo::RestrictPtr<Real> def = defect[dep];
         const Real h3 = -Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1);
         const int plane = d1 * d2;
 #ifdef _OPENMP
@@ -3651,8 +3650,8 @@ int MultigridSolverBatch(int num_patches, Real *const RHS_in[], Real *const Sol_
           const int d1 = Dims[b][0][0], d2 = Dims[b][1][0], d3 = Dims[b][2][0];
           const int plane = d1 * d2;
           const Real h3 = Real(1.0) / (Real(d1 - 1) * Real(d2 - 1) * Real(d3 - 1));
-          Real *__restrict__ sol = Solution[b][0];
-          const Real *__restrict__ rhs = RHS[b][0];
+          enzo::RestrictPtr<Real> sol = Solution[b][0];
+          enzo::RestrictPtr<const Real> rhs = RHS[b][0];
           const int base = (k * d2 + j) * d1;
           const int istart = 1 + ((k + j + ipass) & 1);
 #ifdef _OPENMP

@@ -89,7 +89,6 @@ int ReturnSubgridMarker(int &cindex, FLOAT x, FLOAT y, FLOAT z);
 int InitializeRadiativeTransferFields(bool skip_kdiss_h2i = false);
 static int InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
                                                   bool skip_kdiss_h2i = false);
-int AllocateInterpolatedRadiation(void);
 
 /* Functions to calculate the H2II cross section */
 Real LookUpCrossSectionH2II(Real hnu, Real T);
@@ -274,7 +273,6 @@ int TestRadiatingStarParticleInitializeGrid(Real TestStarParticleStarMass, Real 
 /************************************************************************/
 
 int StarParticlesToRadSources(FLOAT Time, double ConversionFactor);
-int ConvertToCellCenteredRadiation(void);
 
 int ReassignSuperSources(void);
 

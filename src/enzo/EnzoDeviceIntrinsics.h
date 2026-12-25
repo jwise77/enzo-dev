@@ -1,7 +1,7 @@
 /***********************************************************************
 /
 /  LOW-LEVEL TARGET DEVICE INTRINSICS, BARRIERS, WARP REDUCTIONS, &
-/  FAST 32-BIT RECIPROCAL INTEGER DIVISION (LAYER 1)
+/  FAST 32-BIT RECIPROCAL INTEGER DIVISION
 /
 /  PURPOSE:
 /    Centralizes vendor-specific GPU hardware primitives so physics and

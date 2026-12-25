@@ -2057,6 +2057,13 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
      must be turned on. */
 
   int method;
+  for (method = 0; method < MAX_FLAGGING_METHODS; method++) {
+    if (CellFlaggingMethod[method] == 5) {
+      ENZO_FAIL(
+          "CellFlaggingMethod = 5 (baryon overdensity) has been removed; "
+          "use CellFlaggingMethod = 2.");
+    }
+  }
   bool TurnOnParticleMassRefinement = false;
   for (method = 0; method < MAX_FLAGGING_METHODS; method++)
     if (CellFlaggingMethod[method] == 8) {

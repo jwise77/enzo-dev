@@ -19,9 +19,8 @@
 #include "global_data.h"
 #include "communication.h"
 #include "lb/EnzoLB5Diag.h"
+#include "lb/EnzoLBTimer.h"
 #include "lb/EnzoTopology.h"
-
-double ReturnWallTime(void);
 
 namespace enzo::mpi {
 
@@ -430,11 +429,10 @@ void ExchangeContext::drain_all_sends() {
       break;
     }
     const int nact = static_cast<int>(test_reqs_.size());
-    const double diag_t0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-    const int rc = MPI_Waitall(nact, test_reqs_.data(), MPI_STATUSES_IGNORE);
-    if (enzo::lb5diag::enabled()) {
-      enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_MPI_WAITALL, enzo::lb5diag::current_level(),
-                                   ReturnWallTime() - diag_t0, 0);
+    int rc = MPI_SUCCESS;
+    {
+      enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_MPI_WAITALL);
+      rc = MPI_Waitall(nact, test_reqs_.data(), MPI_STATUSES_IGNORE);
     }
     if (rc != MPI_SUCCESS) {
       ENZO_FAIL("ExchangeContext::drain_all_sends: MPI_Waitall failed.\n");
@@ -594,8 +592,9 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
   auto run_slot = [&](int idx, bool update_global_idx) -> int {
     PendingReceive &pr = receives_[static_cast<std::size_t>(idx)];
     const std::size_t nbytes = pr.slab.bytes();
-    const bool sample_staging = (LoadBalancing == 5 && nbytes >= 65536u);
-    const double t_stage0 = sample_staging ? ReturnWallTime() : 0.0;
+    enzo::lb::ScopedCallbackTimer stage_timer(
+        LoadBalancing == 5 && nbytes >= 65536u,
+        [nbytes](double dt) noexcept { enzo::topo::RecordLocalStagingSample(nbytes, dt); });
     g_cur_recv_buf = pr.slab.data();
     g_cur_recv_bytes = nbytes;
     g_cur_recv_idx = idx;
@@ -607,8 +606,8 @@ int ExchangeContext::wait_and_process_all(fluxes **SubgridFluxesEstimate[], int 
     g_cur_recv_buf = nullptr;
     g_cur_recv_bytes = 0;
     g_cur_recv_arg = 0;
-    if (sample_staging && rc != FAIL) {
-      enzo::topo::RecordLocalStagingSample(nbytes, ReturnWallTime() - t_stage0);
+    if (rc == FAIL) {
+      stage_timer.cancel();
     }
     return rc;
   };

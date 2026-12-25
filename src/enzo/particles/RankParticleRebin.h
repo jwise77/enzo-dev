@@ -151,7 +151,7 @@ struct SubgridClassifyState {
   //   - subgrid_local_particle_counts: leaf particles (pre_rebuild_level <= min_level + 1,
   //     or all entrants when pre_rebuild_level snapshot is inactive).
   //   - subgrid_local_cic_particle_counts: deep-descendant transit particles
-  //     (pre_rebuild_level > min_level + 1) billed strictly to cross-level CIC bytes/work (RT-1).
+  //     (pre_rebuild_level > min_level + 1) billed strictly to cross-level CIC bytes/work.
   std::vector<int> subgrid_local_particle_counts;
   std::vector<int> subgrid_local_cic_particle_counts;
 };

@@ -806,7 +806,7 @@ void TestSubgridParticlesAndCopyZonesXrank() {
     }
   }
 
-  // Round 2 C2: Verify CopyZonesFromOldGrids reconciles rank-asymmetric all_batch_xrank_ok
+  // Verify CopyZonesFromOldGrids reconciles rank-asymmetric all_batch_xrank_ok
   // via MPI_Allreduce on multi-rank CPU (!use_gpu && NumberOfProcessors > 1) without deadlock.
   {
     const auto saved_mode = enzo::target::device_mode();

@@ -1344,7 +1344,7 @@ void CalibrateTopologyTiers(const TopologyInfo &topo, TierCommModel &model,
 
     // Build deterministic disjoint partner map across all ranks for tier d.
     // For inter-node tiers (d >= 3), pair entire nodes so all local ranks exchange concurrently,
-    // capturing shared-NIC and PCIe root-complex contention directly (RT-8).
+    // capturing shared-NIC and PCIe root-complex contention directly.
     std::vector<int> partner(static_cast<std::size_t>(P), -1);
     int pair_count = 0;
 

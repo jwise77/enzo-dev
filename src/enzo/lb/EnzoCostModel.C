@@ -115,7 +115,7 @@ double ComputeGridPaddedCells(grid *g) noexcept {
 }
 
 // ============================================================================
-// Scale 1: Centered 2x2 Mesh + 1D Particle/Active-Star Kalman Filter (RT-6)
+// Scale 1: Centered 2x2 Mesh + 1D Particle/Active-Star Kalman Filter
 // ============================================================================
 
 void LevelCostKalman::Reset(bool gpu_active, double particle_weight,
@@ -350,7 +350,7 @@ void LevelCostKalman::UpdateFromRankSamples(const RankPhaseSample *samples, int 
 
     // KKT projection onto {theta_cell >= min_theta_cell, theta_0 = x0 - n_bar * x1 >= 0}
     // while keeping centered x0 = theta_bar invariant so sum_p T_hat_p == x0 * sum_p N_grids_p
-    // suffers zero total-time clipping bias (RT-6).
+    // suffers zero total-time clipping bias.
     const double min_bar = n_bar * kMinThetaCellSec;
     if (!(x0 >= min_bar)) {
       x0 = min_bar;
@@ -479,7 +479,7 @@ double PredictDeterministicStructuralSec(double n_cell_eff, PINT n_part_leaf, in
 }
 
 // ============================================================================
-// Scale 2: Hybrid SIMT Warp-Max + Host-Fallback 1D Stiffness Filter (RT-7)
+// Scale 2: Hybrid SIMT Warp-Max + Host-Fallback 1D Stiffness Filter
 // ============================================================================
 
 void UpdateGridStiffnessKalman(float &eta_hat, float &p_var, double z_obs, bool gpu_active,
@@ -844,7 +844,7 @@ void UpdateLevelGlobalStiffnessBaseline(int level, const RankPhaseSample *all_sa
 }
 
 // ============================================================================
-// Subcycle-Weighted Cumulative Straggler Debt Tracker (RT-9)
+// Subcycle-Weighted Cumulative Straggler Debt Tracker
 // ============================================================================
 
 StragglerDebtTracker &StragglerDebtTracker::instance() noexcept {
@@ -900,9 +900,10 @@ void StragglerDebtTracker::ComputeCumulativeDebtBelow(int max_coarse_level, int 
   }
   const int hi = std::min(max_coarse_level, kMaxLevels - 1);
   const double inv_target_w = 1.0 / static_cast<double>(std::max(1, target_subcycle_weight));
-  // Each level l <= hi already stores root-step-weighted excess `w_l * (L_p^{(l)} - mean(L^{(l)}))`.
-  // Dividing their sum by `target_subcycle_weight` expresses cumulative coarse straggler debt in
-  // exact per-subcycle seconds of the target fine level.
+  // Each level l <= hi already stores root-step-weighted excess
+  // `w_l * (L_p^{(l)} - mean(L^{(l)}))`. Dividing their sum by `target_subcycle_weight`
+  // expresses cumulative coarse straggler debt in exact per-subcycle seconds of the target fine
+  // level.
   for (int l = 0; l <= hi; ++l) {
     const std::vector<double> &v = level_excess_sec_[static_cast<std::size_t>(l)];
     if (static_cast<int>(v.size()) != num_ranks) {

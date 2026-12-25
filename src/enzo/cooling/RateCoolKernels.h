@@ -135,8 +135,8 @@ inline double rc_kappa_gr(double td, double t_subl, double tiny_v) noexcept {
   return (val > tiny_v) ? val : tiny_v;
 }
 
-[[gnu::noinline]] inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
-                                            Real tiny_r) noexcept {
+ENZO_NOINLINE inline Real rc_calc_tdust(Real tgas_r, Real nh_r, Real gasgr_tdust_r, Real trad_r,
+                                        Real tiny_r) noexcept {
   const double radf = 4.0 * sigma_sb;
   const double t_subl = 1.5e3;
   const double tol = 1.0e-5;
@@ -432,10 +432,9 @@ inline Real rc_cloudy_edot_ranked(const RateCoolTableView &tv, const RateCoolPar
   return edot_met * rhoH * d;
 }
 
-[[gnu::noinline]] inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
-                                             Real d, Real de, Real rhoH, Real metallicity,
-                                             Real logtem,
-                                             CloudyCellCache *cache = nullptr) noexcept {
+ENZO_NOINLINE inline Real rc_cloudy_edot(const RateCoolTableView &tv, const RateCoolParams &p,
+                                         Real d, Real de, Real rhoH, Real metallicity, Real logtem,
+                                         CloudyCellCache *cache = nullptr) noexcept {
   switch (tv.cl_rank) {
     case 1:
       return rc_cloudy_edot_ranked<1>(tv, p, d, de, rhoH, metallicity, logtem, cache);
@@ -519,9 +518,9 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
 
 /* Cold noinline helpers for ultra-dense CIE cooling (nH > 1e10) and 3-body H2 equilibrium
    limiter (nH > 1e8, edot > 0) so their pow/exp/double locals never inflate GPU registers. */
-[[gnu::noinline]] inline double rc_cie_cool_edot(const RateCoolTableView &tv,
-                                                 const RateCoolParams &p, Real d, Real H2I, int idx,
-                                                 Real tdef, double edot) noexcept {
+ENZO_NOINLINE inline double rc_cie_cool_edot(const RateCoolTableView &tv, const RateCoolParams &p,
+                                             Real d, Real H2I, int idx, Real tdef,
+                                             double edot) noexcept {
   const double cieco = static_cast<double>(rc_interp1d(tv.cieco, idx, tdef));
   Real tau1 = enzo::pow((d / Real(2.0e16)) * p.dom, Real(2.8));
   tau1 = enzo::max(tau1, Real(1.0e-5));
@@ -533,11 +532,10 @@ inline RTPhotoHeatSplit rc_split_rt_photoheating(const RateCoolParams &p, Real p
          (edot - static_cast<double>(H2I) * static_cast<double>(d) * cieco);
 }
 
-[[gnu::noinline]] inline Real rc_three_body_eq_dt(const RateCoolTableView &tv,
-                                                  const RateCoolParams &p, Real d, Real tgas,
-                                                  Real p2d, Real k13, Real k22, int r_idx,
-                                                  Real r_t1, Real r_t2, double edot,
-                                                  Real dtit) noexcept {
+ENZO_NOINLINE inline Real rc_three_body_eq_dt(const RateCoolTableView &tv, const RateCoolParams &p,
+                                              Real d, Real tgas, Real p2d, Real k13, Real k22,
+                                              int r_idx, Real r_t1, Real r_t2, double edot,
+                                              Real dtit) noexcept {
   const double log_tgas =
       static_cast<double>(enzo::min(enzo::max(enzo::log(tgas), p.logtem0), p.logtem9));
   const double eqt2 =
@@ -601,26 +599,26 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
     CloudyCellCache *cloudy_cache = nullptr) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
-  constexpr bool kSpec9 = (kSpecCloudyRank != 0);
+  constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
   CoolStepOut out{};
-  const Real p2d =
-      kSpec9 ? ((p.gamma - Real(1.0)) * d * ge) : rc_compute_gas_pressure(p, d, e, ge, ke_spec);
+  const Real p2d = kCloudy9Species ? ((p.gamma - Real(1.0)) * d * ge)
+                                   : rc_compute_gas_pressure(p, d, e, ge, ke_spec);
 
   Real n_tot = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
   Real rhoH = HI + HII;
-  if (kSpec9 || p.ispecies > 1) {
+  if (kCloudy9Species || p.ispecies > 1) {
     n_tot += HM + Real(0.5) * (H2I + H2II);
     rhoH += H2I + H2II;
   }
   Real metallicity = Real(0.0);
-  if (kSpec9 || p.imetal == 1) {
+  if (kCloudy9Species || p.imetal == 1) {
     n_tot += metal / Real(16.0);
     metallicity = (cloudy_cache != nullptr) ? cloudy_cache->metallicity : (metal / d / p.z_solar);
   }
   Real tgas = enzo::max(p2d * p.utem / n_tot, p.temstart);
   const Real nh = rhoH * p.dom;
 
-  if (kSpec9 || p.ispecies > 1) {
+  if (kCloudy9Species || p.ispecies > 1) {
     const Real nH2 = Real(0.5) * (H2I + H2II);
     const Real nother = Real(0.25) * (HeI + HeII + HeIII) + HI + HII + de;
     const Real gamma2 = enzo::eos::compute_h2_gamma_eff(tgas, nother, nH2, p.gamma);
@@ -672,7 +670,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
       static_cast<double>(p.igammah) * static_cast<double>(p.gammah) * (d_HI + d_HII) * d_dom_inv;
 
   /* H2 cooling (Glover & Abel 2008) + CIE */
-  if (kSpec9 || p.ispecies > 1) {
+  if (kCloudy9Species || p.ispecies > 1) {
     const Real gaHI = rc_interp1d(tv.gaHI, idx, tdef);
     const Real gaH2 = rc_interp1d(tv.gaH2, idx, tdef);
     const Real gaHe = rc_interp1d(tv.gaHe, idx, tdef);
@@ -698,7 +696,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   }
 
   /* HD cooling (12-species) */
-  if constexpr (!kSpec9) {
+  if constexpr (!kCloudy9Species) {
     if (p.ispecies > 2) {
       Real hdlte = p.tiny_val;
       Real hdlow = p.tiny_val;
@@ -715,7 +713,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
 
   /* Gas-to-grain heat transfer & dust temperature */
   Real tdust = Real(0.0);
-  if constexpr (!kSpec9) {
+  if constexpr (!kCloudy9Species) {
     if (p.idust > 0 && tv.gasgr != nullptr) {
       const Real gasgr = rc_interp1d(tv.gasgr, idx, tdef);
       const Real gasgr_tdust = gasgr * p.gasgr_tdust_fac;
@@ -728,7 +726,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
 
   /* External UV photoionization heating */
   if (p.ipiht != 0) {
-    if constexpr (kSpec9) {
+    if constexpr (kCloudy9Species) {
       edot += (static_cast<double>(p.piHI) * d_HI *
                    static_cast<double>(enzo::exp(-p.avgsighp * HI * p.dom)) +
                static_cast<double>(p.piHeI) * d_HeI * 0.25 *
@@ -773,7 +771,7 @@ ENZO_RC_ALWAYS_INLINE CoolStepOut rc_eval_cool_multi_cell(
   }
 
   /* Metal cooling: JHW 2D table (imcool == 1) or Cloudy N-D table (imcool == 3) */
-  if constexpr (kSpec9) {
+  if constexpr (kCloudy9Species) {
     edot += static_cast<double>(rc_cloudy_edot_ranked<kSpecCloudyRank>(
         tv, p, d, de, rhoH, metallicity, logtem, cloudy_cache));
   } else if (p.imcool == 1 && tv.metals != nullptr) {
@@ -836,8 +834,8 @@ inline Real rc_fetch_proper_d(const Real *d_arr, const RateCoolParams &p, int x,
   return d_arr[c] * p.inv_a3;
 }
 
-[[gnu::noinline]] inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
-                                                int iy, int iz, Real d_center) noexcept {
+ENZO_NOINLINE inline Real rc_sobolev_divrho(const Real *d_arr, const RateCoolParams &p, int ix,
+                                            int iy, int iz, Real d_center) noexcept {
   const int nx = p.dims[0];
   const int ny = p.dims[1];
   const int nz = p.dims[2];
@@ -946,7 +944,7 @@ inline double rc_eval_omukai_h2_delta(Real HI, Real H2I, Real k22, Real k13, Rea
 /* Rate-table accessors: streaming reads L1-cached tables on demand (slashes GPU
    register pressure for specialized 9-species Cloudy 3D/4D/5D paths), while
    cached reads hold pre-interpolated scalars in registers for general/rate-only paths. */
-struct RateStream9 {
+struct RateStream9Species {
   const RateCoolTableView &tv;
   int r_idx;
   Real r_tdef;
@@ -974,7 +972,7 @@ struct RateStream9 {
   ENZO_RC_ALWAYS_INLINE Real k22() const noexcept { return k22_v; }
 };
 
-struct RateCached9 {
+struct RateCached9Species {
   Real k1_v = 0, k2_v = 0, k3_v = 0, k4_v = 0, k5_v = 0, k6_v = 0;
   Real k7_v = 0, k8_v = 0, k9_v = 0, k10_v = 0, k11_v = 0, k12_v = 0, k13_v = 0, k14_v = 0,
        k15_v = 0, k16_v = 0, k17_v = 0, k18_v = 0, k19_v = 0, k22_v = 0;
@@ -1002,10 +1000,10 @@ struct RateCached9 {
 };
 
 template <typename RateAcc>
-ENZO_RC_ALWAYS_INLINE void rc_eval_h9_derivs(const RateAcc &r, const StiffCellWorkItem &st,
-                                             Real k24s, Real k25s, Real k26s, Real k31s,
-                                             bool include_k31_hidot, Real &HIdot,
-                                             Real &dedot) noexcept {
+ENZO_RC_ALWAYS_INLINE void rc_eval_9sp_derivs(const RateAcc &r, const StiffCellWorkItem &st,
+                                              Real k24s, Real k25s, Real k26s, Real k31s,
+                                              bool include_k31_hidot, Real &HIdot,
+                                              Real &dedot) noexcept {
   HIdot = -r.k1() * st.de * st.HI - r.k7() * st.de * st.HI - r.k8() * st.HM * st.HI -
           r.k9() * st.HII * st.HI - Real(0.5) * r.k10() * st.H2II * st.HI -
           Real(2.0) * r.k22() * st.HI * st.HI * st.HI + r.k2() * st.HII * st.de +
@@ -1040,12 +1038,13 @@ ENZO_RC_ALWAYS_INLINE void rc_step_he_bdf(const RateAcc &r, const StiffCellWorkI
 }
 
 template <typename RateAcc>
-ENZO_RC_ALWAYS_INLINE void rc_step_h9_bdf(const RateAcc &r, const RateCoolParams &p,
-                                          const StiffCellWorkItem &st, Real dtit, Real k24s,
-                                          Real k25s, Real k26s, Real k31s, Real rt_kphHI,
-                                          Real rt_kphHeI, Real rt_kphHeII, Real h2dust_hi_term,
-                                          Real HeIp, Real HeIIp, Real HeIIIp, Real &HIp, Real &HIIp,
-                                          Real &dep, Real &H2Ip, Real &HMp, Real &H2IIp) noexcept {
+ENZO_RC_ALWAYS_INLINE void rc_step_9sp_bdf(const RateAcc &r, const RateCoolParams &p,
+                                           const StiffCellWorkItem &st, Real dtit, Real k24s,
+                                           Real k25s, Real k26s, Real k31s, Real rt_kphHI,
+                                           Real rt_kphHeI, Real rt_kphHeII, Real h2dust_hi_term,
+                                           Real HeIp, Real HeIIp, Real HeIIIp, Real &HIp,
+                                           Real &HIIp, Real &dep, Real &H2Ip, Real &HMp,
+                                           Real &H2IIp) noexcept {
   const Real sc_hi = r.k2() * st.HII * st.de + r.k13() * st.HI * st.H2I +
                      Real(0.5) * r.k11() * st.HII * st.H2I + r.k12() * st.de * st.H2I +
                      r.k14() * st.HM * st.de + r.k15() * st.HM * st.HI +
@@ -1097,7 +1096,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     double edot_rt_he_v, Real divrho_sobolev, int iter_start, int iter_end) noexcept {
   static_assert(kSpecCloudyRank == 0 || (kSpecCloudyRank >= 3 && kSpecCloudyRank <= 5),
                 "kSpecCloudyRank must be 0 (general) or 3, 4, 5");
-  constexpr bool kSpec9 = (kSpecCloudyRank != 0);
+  constexpr bool kCloudy9Species = (kSpecCloudyRank != 0);
   if (!(p.dt > Real(0.0))) {
     return true;
   }
@@ -1126,7 +1125,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     Real k24s = p.k24;
     Real k25s = p.k25;
     Real k26s = p.k26;
-    if constexpr (!kSpec9) {
+    if constexpr (!kCloudy9Species) {
       if (p.iradshield == 1) {
         k24s *= enzo::exp(-st.HI * p.avgsighp * p.dom);
         k25s *= enzo::exp(-st.HeII * p.avgsighe2p * p.dom);
@@ -1144,19 +1143,19 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
     }
 
     Real k31s = Real(0.0);
-    if (kSpec9 || p.ispecies > 1) {
+    if (kCloudy9Species || p.ispecies > 1) {
       k31s = (p.iradtrans == 0) ? p.k31 : (p.k31 + kdissH2I_v);
-      if (kSpec9 || p.iradshield == 2 || p.iradshield == 3) {
+      if (kCloudy9Species || p.iradshield == 2 || p.iradshield == 3) {
         k31s *= rc_eval_sobolev_h2_shielding(p.dx_cgs, st.d, st.H2I, divrho_sobolev, p.xbase1,
-                                             p.dom, cs.tgas, kSpec9 ? 2 : p.iradshield);
+                                             p.dom, cs.tgas, kCloudy9Species ? 2 : p.iradshield);
       }
     }
 
-    const Real rt_kphHI = (kSpec9 || p.iradtrans == 1) ? kphHI_v : Real(0.0);
+    const Real rt_kphHI = (kCloudy9Species || p.iradtrans == 1) ? kphHI_v : Real(0.0);
     const Real rt_kphHeI =
-        (kSpec9 || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeI_v : Real(0.0);
+        (kCloudy9Species || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeI_v : Real(0.0);
     const Real rt_kphHeII =
-        (kSpec9 || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeII_v : Real(0.0);
+        (kCloudy9Species || (p.iradtrans == 1 && p.irt_honly == 0)) ? kphHeII_v : Real(0.0);
 
     auto run_step = [&](const auto &rates, Real k50, Real k51, Real k52, Real k53, Real k54,
                         Real k55, Real k56, Real ncrn, Real ncrd1, Real ncrd2,
@@ -1164,7 +1163,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       double edot = cs.edot;
       Real dedot = Real(0.0);
       Real HIdot = Real(0.0);
-      if constexpr (!kSpec9) {
+      if constexpr (!kCloudy9Species) {
         if (p.ispecies == 1) {
           dedot = rates.k1() * st.HI * st.de + Real(0.25) * rates.k3() * st.HeI * st.de +
                   Real(0.25) * rates.k5() * st.HeII * st.de - rates.k2() * st.HII * st.de -
@@ -1174,9 +1173,9 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           HIdot = -rates.k1() * st.HI * st.de + rates.k2() * st.HII * st.de - k24s * st.HI;
         }
       }
-      if (kSpec9 || p.ispecies > 1) {
-        rc_eval_h9_derivs(rates, st, k24s, k25s, k26s, k31s, true, HIdot, dedot);
-        const bool include_dust = !kSpec9 && (p.idust > 0);
+      if (kCloudy9Species || p.ispecies > 1) {
+        rc_eval_9sp_derivs(rates, st, k24s, k25s, k26s, k31s, true, HIdot, dedot);
+        const bool include_dust = !kCloudy9Species && (p.idust > 0);
         if (include_dust) {
           HIdot -= Real(2.0) * h2dust_v * cs.rhoH;
         }
@@ -1212,7 +1211,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
           enzo::min(p.dt - st.ttot, Real(0.5) * p.dt));
 
       /* 3-body H2 equilibrium limiter (solve_rate_cool.F90 lines 555-596) */
-      if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && (kSpec9 || p.ispecies > 1) &&
+      if (st.d * p.dom > Real(1.0e8) && edot > 0.0 && (kCloudy9Species || p.ispecies > 1) &&
           (p.iradtrans == 0 || kphHI_v < Real(0.0))) {
         dtit = rc_three_body_eq_dt(tv, p, st.d, cs.tgas, cs.p2d, rates.k13(), rates.k22(), r_idx,
                                    r_t1, r_t2, edot, dtit);
@@ -1236,13 +1235,13 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       const Real de_step =
           static_cast<Real>(edot / static_cast<double>(st.d) * static_cast<double>(dtit));
       st.e += de_step;
-      if (kSpec9 || p.idual == 1) {
+      if (kCloudy9Species || p.idual == 1) {
         st.ge += de_step;
       }
 
       /* step_rate: linearly implicit Gauss-Seidel BDF sweep */
       Real HIp = st.HI, HIIp = st.HII, dep = st.de;
-      if constexpr (!kSpec9) {
+      if constexpr (!kCloudy9Species) {
         if (p.ispecies == 1) {
           const Real sc_hi = rates.k2() * st.HII * st.de;
           const Real ac_hi = rates.k1() * st.de + k24s + rt_kphHI;
@@ -1266,15 +1265,15 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       rc_step_he_bdf(rates, st, dtit, k25s, k26s, rt_kphHeI, rt_kphHeII, HeIp, HeIIp, HeIIIp);
 
       Real HMp = st.HM, H2Ip = st.H2I, H2IIp = st.H2II;
-      if (kSpec9 || p.ispecies > 1) {
+      if (kCloudy9Species || p.ispecies > 1) {
         const Real h2dust_hi_term =
-            (!kSpec9 && p.idust > 0) ? (Real(2.0) * h2dust_v * cs.rhoH) : Real(0.0);
-        rc_step_h9_bdf(rates, p, st, dtit, k24s, k25s, k26s, k31s, rt_kphHI, rt_kphHeI, rt_kphHeII,
-                       h2dust_hi_term, HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
+            (!kCloudy9Species && p.idust > 0) ? (Real(2.0) * h2dust_v * cs.rhoH) : Real(0.0);
+        rc_step_9sp_bdf(rates, p, st, dtit, k24s, k25s, k26s, k31s, rt_kphHI, rt_kphHeI, rt_kphHeII,
+                        h2dust_hi_term, HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
       }
 
       Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
-      if constexpr (!kSpec9) {
+      if constexpr (!kCloudy9Species) {
         if (p.ispecies > 2) {
           const Real sc_di = rates.k2() * st.DII * st.de + k51 * st.DII * st.HI +
                              (Real(2.0) / Real(3.0)) * k55 * st.HDI * st.HI;
@@ -1305,17 +1304,17 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
 
       const Real de_old = st.de;
       st.de = st.HII + Real(0.25) * st.HeII + Real(0.5) * st.HeIII;
-      if (kSpec9 || p.ispecies > 1) {
+      if (kCloudy9Species || p.ispecies > 1) {
         st.de = st.de - st.HM + Real(0.5) * st.H2II;
       }
       st.dedot_prev = enzo::abs(st.de - de_old) * inv_dtit;
 
-      if (kSpec9 || p.ispecies > 1) {
+      if (kCloudy9Species || p.ispecies > 1) {
         st.HM = enzo::max(HMp, p.tiny_val);
         st.H2I = enzo::max(H2Ip, p.tiny_val);
         st.H2II = enzo::max(H2IIp, p.tiny_val);
       }
-      if constexpr (!kSpec9) {
+      if constexpr (!kCloudy9Species) {
         if (p.ispecies > 2) {
           st.DI = enzo::max(DIp, p.tiny_val);
           st.DII = enzo::max(DIIp, p.tiny_val);
@@ -1327,17 +1326,17 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
       return (enzo::abs(p.dt - st.ttot) <= Real(0.001) * p.dt);
     };
 
-    if constexpr (kSpec9) {
+    if constexpr (kCloudy9Species) {
       /* Streaming accessor for specialized 9-species + Cloudy (3D/4D/5D) path:
          evaluate transcendental k13 first, then stream L1-cached rate tables on demand. */
       const Real k13 = rc_eval_k13dd(tv, p, r_idx, r_tdef, cs.tgas, st.HI);
-      const RateStream9 rates{tv,
-                              r_idx,
-                              r_tdef,
-                              rc_interp1d(tv.k1, r_idx, r_tdef),
-                              rc_interp1d(tv.k2, r_idx, r_tdef),
-                              rc_interp1d(tv.k22, r_idx, r_tdef),
-                              k13};
+      const RateStream9Species rates{tv,
+                                     r_idx,
+                                     r_tdef,
+                                     rc_interp1d(tv.k1, r_idx, r_tdef),
+                                     rc_interp1d(tv.k2, r_idx, r_tdef),
+                                     rc_interp1d(tv.k22, r_idx, r_tdef),
+                                     k13};
       if (run_step(rates, Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0), Real(0.0),
                    Real(0.0), rc_interp1d(tv.ncrn, r_idx, r_tdef),
                    rc_interp1d(tv.ncrd1, r_idx, r_tdef), rc_interp1d(tv.ncrd2, r_idx, r_tdef),
@@ -1346,7 +1345,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_rate_cool_cell(
         break;
       }
     } else {
-      RateCached9 rates{};
+      RateCached9Species rates{};
       rates.k1_v = rc_interp1d(tv.k1, r_idx, r_tdef);
       rates.k2_v = rc_interp1d(tv.k2, r_idx, r_tdef);
       rates.k3_v = rc_interp1d(tv.k3, r_idx, r_tdef);
@@ -1633,7 +1632,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   const int r_idx = r_bin.idx;
   const Real r_tdef = r_bin.tdef;
 
-  RateCached9 rates{};
+  RateCached9Species rates{};
   rates.k1_v = rc_interp1d(tv.k1, r_idx, r_tdef);
   rates.k2_v = rc_interp1d(tv.k2, r_idx, r_tdef);
   rates.k3_v = rc_interp1d(tv.k3, r_idx, r_tdef);
@@ -1718,7 +1717,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
               (k24s * st.HI + Real(0.25) * k25s * st.HeII + Real(0.25) * k26s * st.HeI);
       HIdot = -rates.k1_v * st.HI * st.de + rates.k2_v * st.HII * st.de - k24s * st.HI;
     } else {
-      rc_eval_h9_derivs(rates, st, k24s, k25s, k26s, k31s, false, HIdot, dedot);
+      rc_eval_9sp_derivs(rates, st, k24s, k25s, k26s, k31s, false, HIdot, dedot);
     }
     HIdot -= rt_kphHI * st.HI;
     dedot += rt_kphHI * st.HI + Real(0.25) * rt_kphHeI * st.HeI + Real(0.25) * rt_kphHeII * st.HeII;
@@ -1761,8 +1760,8 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
 
     Real HMp = st.HM, H2Ip = st.H2I, H2IIp = st.H2II;
     if (p.ispecies > 1) {
-      rc_step_h9_bdf(rates, p, st, dtit, k24s, k25s, k26s, k31s, rt_kphHI, rt_kphHeI, rt_kphHeII,
-                     Real(0.0), HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
+      rc_step_9sp_bdf(rates, p, st, dtit, k24s, k25s, k26s, k31s, rt_kphHI, rt_kphHeI, rt_kphHeII,
+                      Real(0.0), HeIp, HeIIp, HeIIIp, HIp, HIIp, dep, H2Ip, HMp, H2IIp);
     }
 
     Real DIp = st.DI, DIIp = st.DII, HDIp = st.HDI;
@@ -1811,7 +1810,7 @@ ENZO_RC_ALWAYS_INLINE bool rc_advance_solve_rate_cell(const RateCoolTableView &t
   return converged;
 }
 
-// SIMT warp-max ODE substep accumulators (RT-7): delegate to shared Layer 1 primitives.
+// SIMT warp-max ODE substep accumulators: delegate to shared device primitives.
 inline void rc_accumulate_tile_warp_max_iters(std::uint32_t *d_warp_substeps, std::int32_t li,
                                               std::uint32_t lane_iters) noexcept {
   enzo::device::warp_accumulate_segmented_max_u32(d_warp_substeps, li, lane_iters);

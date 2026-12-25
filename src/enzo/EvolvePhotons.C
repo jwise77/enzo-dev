@@ -54,6 +54,7 @@
 #include "rt/EnzoRTCostModel.h"
 #include "rt/RTLoadBalanceOverlay.h"
 #include "lb/EnzoLB5Diag.h"
+#include "lb/EnzoLBTimer.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "rt/SuperSourceBuilder.h"
 
@@ -410,39 +411,29 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 #endif
     if (!overlay_initialized) {
       if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
-        const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-        if (rt_overlay.SetupForEvolvePhotons(Grids, nGrids, MetaData, local_raw_sources, GridTime,
-                                             LoopTime, local_emitters) == FAIL) {
-          ENZO_FAIL("Error in RTLoadBalanceOverlay::SetupForEvolvePhotons.\n");
-        }
-        if (enzo::lb5diag::enabled()) {
-          enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_SETUP, level,
-                                       ReturnWallTime() - diag_rt0);
+        {
+          enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_SETUP, level);
+          if (rt_overlay.SetupForEvolvePhotons(Grids, nGrids, MetaData, local_raw_sources, GridTime,
+                                               LoopTime, local_emitters) == FAIL) {
+            ENZO_FAIL("Error in RTLoadBalanceOverlay::SetupForEvolvePhotons.\n");
+          }
         }
         if (rt_overlay.has_tier1_moves()) {
           lw_retained_this_call = false;
         }
       } else {
-        const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+        enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level);
         if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources, true,
                                               local_emitters) == FAIL) {
           ENZO_FAIL("Error in RTLoadBalanceOverlay::RefreshSubstepEmitters.\n");
         }
-        if (enzo::lb5diag::enabled()) {
-          enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level,
-                                       ReturnWallTime() - diag_rt0);
-        }
       }
       overlay_initialized = true;
     } else {
-      const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+      enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level);
       if (rt_overlay.RefreshSubstepEmitters(Grids, nGrids, local_raw_sources,
                                             sources_changed_this_step, local_emitters) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::RefreshSubstepEmitters.\n");
-      }
-      if (enzo::lb5diag::enabled()) {
-        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_REFRESH, level,
-                                     ReturnWallTime() - diag_rt0);
       }
     }
 
@@ -588,9 +579,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
 #endif
 
-    for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
-      FieldsToInterpolate[i] = FALSE;
-
     if (NumberOfSources == 0) {
       PhotonTime += dtPhoton;
       continue;
@@ -598,13 +586,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     /* Broadcast thin read-only interior absorbers to any active Tier-2 secondary replicas */
     if (rt_overlay.is_active() && rt_overlay.has_tier2_replicas()) {
-      const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+      enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_BCAST, level);
       if (rt_overlay.BroadcastTier2AbsorbersForSubstep(Grids, nGrids) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::BroadcastTier2AbsorbersForSubstep.\n");
-      }
-      if (enzo::lb5diag::enabled()) {
-        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_BCAST, level,
-                                     ReturnWallTime() - diag_rt0);
       }
     }
 
@@ -645,36 +629,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
       const enzo_rt::SuperSourceTable *ss_ptr =
           (RadiativeTransferSourceClustering == TRUE && ss_mgr.valid()) ? &ss_mgr.current_table()
                                                                         : nullptr;
-      const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+      enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_EMIT, level);
       if (rt_overlay.EmitSubstepPhotons(Grids, nGrids, local_emitters, ss_ptr) == FAIL) {
         ENZO_FAIL("Error in RTLoadBalanceOverlay::EmitSubstepPhotons.\n");
       }
-      if (enzo::lb5diag::enabled()) {
-        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_EMIT, level,
-                                     ReturnWallTime() - diag_rt0);
-      }
     }
     END_PERF(2);
-
-    enzo::mpi::AsyncReduction<int> fields_interp_red;
-#ifdef USE_MPI
-    if (RadiativeTransferInterpolateField) {
-      int local_fti[MAX_NUMBER_OF_BARYON_FIELDS];
-      for (i = 0; i < MAX_NUMBER_OF_BARYON_FIELDS; i++)
-        local_fti[i] = FieldsToInterpolate[i];
-      fields_interp_red.start_allreduce(local_fti, FieldsToInterpolate, MAX_NUMBER_OF_BARYON_FIELDS,
-                                        MPI_MAX, MPI_COMM_WORLD);
-    }
-#endif /* USE_MPI */
-
-    /* Initialize interpolated radiation fields */
-
-    //  if (RadiativeTransferInterpolateField)
-    //    for (lvl = 0; lvl < MAX_DEPTH_OF_HIERARCHY; lvl++)
-    //      for (Temp = LevelArray[lvl]; Temp; Temp = Temp->NextGridThisLevel)
-    //  if (Temp->GridData->AllocateInterpolatedRadiation() == FAIL) {
-    //    ENZO_FAIL("Error in grid->AllocateInterpolatedRadiation.\n");
-    //  }
 
     /* Evolve all photons via unified SoA + Amanatides-Woo 3D DDA engine. */
 
@@ -722,9 +682,6 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     }
     END_PERF(7);
     PrintMemoryUsage("EvolvePhotons -- deleted photons");
-
-    /* Wait for FieldsToInterpolate reduction launched right after Shine(). */
-    fields_interp_red.wait();
 
     PhotonTime += dtPhoton;
 
@@ -1000,16 +957,14 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
     /* Update 2-state RLS/Kalman RT cost predictor and check mid-loop breakout re-tiering */
     if (RadiativeTransferLoadBalance > 0 && global_many_bins == 0) {
       bool retiered = false;
-      const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
-      if (rt_overlay.RecordSubstepTimingsAndMaybeRetier(
-              Grids, nGrids, MetaData, local_raw_sources, t_transport_substep, t_coupled_substep,
-              GridTime, LoopTime, local_emitters, retiered, t_walk_compute,
-              allow_breakout_retier) == FAIL) {
-        ENZO_FAIL("Error in RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier.\n");
-      }
-      if (enzo::lb5diag::enabled()) {
-        enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_RECORD, level,
-                                     ReturnWallTime() - diag_rt0);
+      {
+        enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_RECORD, level);
+        if (rt_overlay.RecordSubstepTimingsAndMaybeRetier(
+                Grids, nGrids, MetaData, local_raw_sources, t_transport_substep, t_coupled_substep,
+                GridTime, LoopTime, local_emitters, retiered, t_walk_compute,
+                allow_breakout_retier) == FAIL) {
+          ENZO_FAIL("Error in RTLoadBalanceOverlay::RecordSubstepTimingsAndMaybeRetier.\n");
+        }
       }
       if (retiered) {
         allow_breakout_retier = false;
@@ -1033,13 +988,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
   /* 1-shot Tier-1 / Tier-2 overlay teardown once at EvolvePhotons exit */
   if (rt_overlay.is_active()) {
-    const double diag_rt0 = enzo::lb5diag::enabled() ? ReturnWallTime() : 0.0;
+    enzo::lb5diag::ScopedCommTimer diag_timer(enzo::lb5diag::COMM_RT_OVERLAY_TEARDOWN, level);
     if (rt_overlay.Teardown(Grids, nGrids) == FAIL) {
       ENZO_FAIL("Error in RTLoadBalanceOverlay::Teardown.\n");
-    }
-    if (enzo::lb5diag::enabled()) {
-      enzo::lb5diag::add_comm_stat(enzo::lb5diag::COMM_RT_OVERLAY_TEARDOWN, level,
-                                   ReturnWallTime() - diag_rt0);
     }
   }
 

@@ -53,10 +53,10 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
       Signature[2] = new int[d2];
       memset(Signature[2], 0, static_cast<size_t>(d2) * sizeof(int));
     }
-    const int *__restrict__ flg = GridFlaggingField;
-    int *__restrict__ s0 = Signature[0];
-    int *__restrict__ s1 = Signature[1];
-    int *__restrict__ s2 = Signature[2];
+    enzo::RestrictPtr<const int> flg = GridFlaggingField;
+    enzo::RestrictPtr<int> s0 = Signature[0];
+    enzo::RestrictPtr<int> s1 = Signature[1];
+    enzo::RestrictPtr<int> s2 = Signature[2];
 #ifdef _OPENMP
     const size_t total =
         static_cast<size_t>(d0) * static_cast<size_t>(d1) * static_cast<size_t>(d2);
@@ -200,8 +200,8 @@ int ProtoSubgrid::ShrinkToMinimumSize() {
     /*
     if (debug)
       printf("Shrinking from %" ISYM" %" ISYM" %" ISYM" to %" ISYM" %" ISYM" %" ISYM"\n",
-	     GridDimension[0], GridDimension[1], GridDimension[2],
-	     NewGridDim[0], NewGridDim[1], NewGridDim[2]); */
+       GridDimension[0], GridDimension[1], GridDimension[2],
+       NewGridDim[0], NewGridDim[1], NewGridDim[2]); */
 
     /* Create new buffer and copy selected region of the GridFlaggingField. */
 
