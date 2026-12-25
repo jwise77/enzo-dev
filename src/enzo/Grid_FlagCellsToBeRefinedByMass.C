@@ -16,8 +16,10 @@
 #include <stdio.h>
 #include <math.h>
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -36,6 +38,7 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "Hierarchy.h"
+#include "fortran.def"
 #include "phys_constants.h"
 
 int FindField(int f, int farray[], int n);
@@ -168,6 +171,237 @@ int grid::FlagCellsToBeRefinedByMass(int level, int method, int RestrictFlag) {
 namespace {
 
 constexpr int kMaxGpuStaticBoxes = 8;
+constexpr int kMaxTeamSigInts = 1536;
+
+struct GpuProtoBoxDesc {
+  std::size_t act_off = 0;
+  int p_nx = 1;
+  int p_aplane = 1;
+  int lo0 = 0, lo1 = 0, lo2 = 0;
+  int dim0 = 1, dim1 = 1, dim2 = 1;
+  int sig_off0 = 0, sig_off1 = 0, sig_off2 = 0;
+  int num_teams = 1;
+};
+
+struct HostSplitNode {
+  int parent_k = 0;
+  int lo[3] = {0, 0, 0};
+  int dim[3] = {1, 1, 1};
+  int start_idx[3] = {0, 0, 0};
+  int end_idx[3] = {0, 0, 0};
+  FLOAT left[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+  FLOAT right[3] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+  int first_child = -1;
+  int num_children = 0;
+};
+
+ENZO_BEGIN_DECLARE_TARGET
+inline void proto_box_sig_lookup_team(int team_id, const GpuProtoBoxDesc *d_boxes,
+                                      const std::int32_t *d_team_offs, int num_boxes,
+                                      GpuProtoBoxDesc &bd_out, int &local_team_out) noexcept {
+  int lo = 0;
+  int hi = num_boxes;
+  while (lo + 1 < hi) {
+    const int mid = lo + ((hi - lo) >> 1);
+    if (d_team_offs[mid] <= team_id) {
+      lo = mid;
+    } else {
+      hi = mid;
+    }
+  }
+  bd_out = d_boxes[lo];
+  local_team_out = team_id - d_team_offs[lo];
+}
+
+inline void proto_box_sig_thread_accumulate(int tid, int nthr, const std::uint8_t *d_act,
+                                            const GpuProtoBoxDesc &bd, int local_team, int *sx,
+                                            int *sy, int *sz) noexcept {
+  const int n_rows = bd.dim1 * bd.dim2;
+  const int row_beg =
+      static_cast<int>((static_cast<std::int64_t>(n_rows) * local_team) / bd.num_teams);
+  const int row_end =
+      static_cast<int>((static_cast<std::int64_t>(n_rows) * (local_team + 1)) / bd.num_teams);
+  const std::uint8_t *const act_base = d_act + bd.act_off + static_cast<std::size_t>(bd.lo0);
+#if defined(__NVPTX__)
+  const int warp_id = tid >> 5;
+  const int lane = tid & 31;
+  const int num_warps = nthr >> 5;
+  for (int row = row_beg + warp_id; row < row_end; row += num_warps) {
+    const int dz = row / bd.dim1;
+    const int dy = row - dz * bd.dim1;
+    const std::uint8_t *const row_ptr =
+        act_base + static_cast<std::size_t>(bd.lo2 + dz) * static_cast<std::size_t>(bd.p_aplane) +
+        static_cast<std::size_t>(bd.lo1 + dy) * static_cast<std::size_t>(bd.p_nx);
+    int row_sum = 0;
+    for (int dx = lane; dx < bd.dim0; dx += 32) {
+      if (row_ptr[dx] != 0) {
+        row_sum += 1;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        sx[dx] += 1;
+      }
+    }
+    for (int off = 16; off > 0; off >>= 1) {
+      row_sum += __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, row_sum, off, 31);
+    }
+    if (lane == 0 && row_sum > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      sy[dy] += row_sum;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      sz[dz] += row_sum;
+    }
+  }
+#else
+  for (int row = row_beg + tid; row < row_end; row += nthr) {
+    const int dz = row / bd.dim1;
+    const int dy = row - dz * bd.dim1;
+    const std::uint8_t *const row_ptr =
+        act_base + static_cast<std::size_t>(bd.lo2 + dz) * static_cast<std::size_t>(bd.p_aplane) +
+        static_cast<std::size_t>(bd.lo1 + dy) * static_cast<std::size_t>(bd.p_nx);
+    int row_sum = 0;
+    for (int dx = 0; dx < bd.dim0; ++dx) {
+      if (row_ptr[dx] != 0) {
+        row_sum += 1;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        sx[dx] += 1;
+      }
+    }
+    if (row_sum > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      sy[dy] += row_sum;
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+      sz[dz] += row_sum;
+    }
+  }
+#endif
+}
+
+inline void proto_box_sig_thread_flush(int tid, int nthr, const GpuProtoBoxDesc &bd,
+                                       const int *sx, const int *sy, const int *sz,
+                                       int *d_sigs) noexcept {
+  if (bd.num_teams == 1) {
+    for (int t = tid; t < bd.dim0; t += nthr) {
+      d_sigs[bd.sig_off0 + t] = sx[t];
+    }
+    for (int t = tid; t < bd.dim1; t += nthr) {
+      d_sigs[bd.sig_off1 + t] = sy[t];
+    }
+    for (int t = tid; t < bd.dim2; t += nthr) {
+      d_sigs[bd.sig_off2 + t] = sz[t];
+    }
+  } else {
+    for (int t = tid; t < bd.dim0; t += nthr) {
+      const int v = sx[t];
+      if (v != 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sigs[bd.sig_off0 + t] += v;
+      }
+    }
+    for (int t = tid; t < bd.dim1; t += nthr) {
+      const int v = sy[t];
+      if (v != 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sigs[bd.sig_off1 + t] += v;
+      }
+    }
+    for (int t = tid; t < bd.dim2; t += nthr) {
+      const int v = sz[t];
+      if (v != 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_sigs[bd.sig_off2 + t] += v;
+      }
+    }
+  }
+}
+ENZO_END_DECLARE_TARGET
+
+void compute_proto_box_signatures_device(const std::uint8_t *d_act, const GpuProtoBoxDesc *d_boxes,
+                                         const std::int32_t *d_team_offs, int num_boxes,
+                                         int total_teams, int *d_sigs) {
+  if (num_boxes <= 0 || total_teams <= 0) {
+    return;
+  }
+#if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
+  if (enzo::target::gpu_active()) {
+    const int dev = enzo::target::target_device();
+#pragma omp target teams distribute num_teams(total_teams) thread_limit(256) device(dev) \
+    is_device_ptr(d_act, d_boxes, d_team_offs, d_sigs) firstprivate(num_boxes, total_teams)
+    for (int team_id = 0; team_id < total_teams; ++team_id) {
+      int s_sig[kMaxTeamSigInts];
+      GpuProtoBoxDesc bd{};
+      int local_team = 0;
+      proto_box_sig_lookup_team(team_id, d_boxes, d_team_offs, num_boxes, bd, local_team);
+      const int sig_len = bd.dim0 + bd.dim1 + bd.dim2;
+      const bool use_shared = (sig_len <= kMaxTeamSigInts);
+      int *const sx = use_shared ? s_sig : (d_sigs + bd.sig_off0);
+      int *const sy = use_shared ? (s_sig + bd.dim0) : (d_sigs + bd.sig_off1);
+      int *const sz = use_shared ? (s_sig + bd.dim0 + bd.dim1) : (d_sigs + bd.sig_off2);
+#pragma omp parallel num_threads(256)
+      {
+        const int tid = omp_get_thread_num();
+        if (use_shared) {
+          for (int t = tid; t < sig_len; t += 256) {
+            s_sig[t] = 0;
+          }
+#pragma omp barrier
+        }
+        proto_box_sig_thread_accumulate(tid, 256, d_act, bd, local_team, sx, sy, sz);
+        if (use_shared) {
+#pragma omp barrier
+          proto_box_sig_thread_flush(tid, 256, bd, sx, sy, sz, d_sigs);
+        }
+      }
+    }
+    return;
+  }
+#endif
+
+  for (int bi = 0; bi < num_boxes; ++bi) {
+    const GpuProtoBoxDesc &bd = d_boxes[bi];
+    int *sx = d_sigs + bd.sig_off0;
+    int *sy = d_sigs + bd.sig_off1;
+    int *sz = d_sigs + bd.sig_off2;
+    std::memset(sx, 0, static_cast<std::size_t>(bd.dim0) * sizeof(int));
+    std::memset(sy, 0, static_cast<std::size_t>(bd.dim1) * sizeof(int));
+    std::memset(sz, 0, static_cast<std::size_t>(bd.dim2) * sizeof(int));
+    for (int dz = 0; dz < bd.dim2; ++dz) {
+      int z_sum = 0;
+      for (int dy = 0; dy < bd.dim1; ++dy) {
+        const std::uint8_t *row_ptr =
+            d_act + bd.act_off +
+            static_cast<std::size_t>(bd.lo2 + dz) * static_cast<std::size_t>(bd.p_aplane) +
+            static_cast<std::size_t>(bd.lo1 + dy) * static_cast<std::size_t>(bd.p_nx) +
+            static_cast<std::size_t>(bd.lo0);
+        int y_sum = 0;
+        for (int dx = 0; dx < bd.dim0; ++dx) {
+          const int v = (row_ptr[dx] != 0) ? 1 : 0;
+          sx[dx] += v;
+          y_sum += v;
+        }
+        sy[dy] += y_sum;
+        z_sum += y_sum;
+      }
+      sz[dz] += z_sum;
+    }
+  }
+}
 
 struct FlagGridDesc {
   const Real *d_baryon = nullptr;
@@ -724,69 +958,82 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
         [=](std::int32_t grid_idx, std::int32_t aidx_i32) noexcept {
           const FlagGridDesc gd = d_grids[grid_idx];
           const int aidx = static_cast<int>(aidx_i32);
-          if (aidx >= gd.nact) {
-            return;
-          }
+          int hit_val = 0;
+          if (aidx < gd.nact) {
+            const int kk = aidx / gd.aplane;
+            const int rem = aidx - kk * gd.aplane;
+            const int jj = rem / gd.nx;
+            const int ii = rem - jj * gd.nx;
+            const int gi_x = gd.gs0 + ii;
+            const int gi_y = gd.gs1 + jj;
+            const int gi_z = gd.gs2 + kk;
 
-          const int kk = aidx / gd.aplane;
-          const int rem = aidx - kk * gd.aplane;
-          const int jj = rem / gd.nx;
-          const int ii = rem - jj * gd.nx;
-          const int gi_x = gd.gs0 + ii;
-          const int gi_y = gd.gs1 + jj;
-          const int gi_z = gd.gs2 + kk;
-
-          std::uint8_t out_f = 0;
-          if (!gd.skip_k1) {
-            const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
-            const FLOAT cy = gd.cle1 + (static_cast<FLOAT>(gi_y) + FLOAT(0.5)) * gd.cw1;
-            const FLOAT cz = gd.cle2 + (static_cast<FLOAT>(gi_z) + FLOAT(0.5)) * gd.cw2;
-            if (cx >= rr_l0 && cx <= rr_r0 && cy >= rr_l1 && cy <= rr_r1 && cz >= rr_l2 &&
-                cz <= rr_r2) {
-              const std::uint8_t *raw = d_raw + gd.raw_off;
-              if (nbuf == 0) {
-                out_f = raw[static_cast<std::size_t>(gi_z * gd.gplane + gi_y * gd.gd0 + gi_x)];
-              } else if (gi_x >= 1 && gi_x < gd.gd0 - 1 && gi_y >= 1 && gi_y < gd.gd1 - 1 &&
-                         gi_z >= 1 && gi_z < gd.gd2 - 1) {
-                const int k_lo = enzo::max(int(1), gi_z - nbuf);
-                const int k_hi = enzo::min(gd.gd2 - 2, gi_z + nbuf);
-                const int j_lo = enzo::max(int(1), gi_y - nbuf);
-                const int j_hi = enzo::min(gd.gd1 - 2, gi_y + nbuf);
-                const int i_lo = enzo::max(int(0), gi_x - nbuf);
-                const int i_hi = enzo::min(gd.gd0 - 1, gi_x + nbuf);
-                for (int nz_i = k_lo; nz_i <= k_hi && !out_f; ++nz_i) {
-                  const std::size_t z_off = static_cast<std::size_t>(nz_i) * gd.gplane;
-                  for (int ny_i = j_lo; ny_i <= j_hi && !out_f; ++ny_i) {
-                    const std::size_t yz_off = z_off + static_cast<std::size_t>(ny_i) * gd.gd0;
-                    for (int nx_i = i_lo; nx_i <= i_hi; ++nx_i) {
-                      if (raw[yz_off + static_cast<std::size_t>(nx_i)] != 0) {
-                        out_f = 1;
-                        break;
+            std::uint8_t out_f = 0;
+            if (!gd.skip_k1) {
+              const FLOAT cx = gd.cle0 + (static_cast<FLOAT>(gi_x) + FLOAT(0.5)) * gd.cw0;
+              const FLOAT cy = gd.cle1 + (static_cast<FLOAT>(gi_y) + FLOAT(0.5)) * gd.cw1;
+              const FLOAT cz = gd.cle2 + (static_cast<FLOAT>(gi_z) + FLOAT(0.5)) * gd.cw2;
+              if (cx >= rr_l0 && cx <= rr_r0 && cy >= rr_l1 && cy <= rr_r1 && cz >= rr_l2 &&
+                  cz <= rr_r2) {
+                const std::uint8_t *raw = d_raw + gd.raw_off;
+                if (nbuf == 0) {
+                  out_f = raw[static_cast<std::size_t>(gi_z * gd.gplane + gi_y * gd.gd0 + gi_x)];
+                } else if (gi_x >= 1 && gi_x < gd.gd0 - 1 && gi_y >= 1 && gi_y < gd.gd1 - 1 &&
+                           gi_z >= 1 && gi_z < gd.gd2 - 1) {
+                  const int k_lo = enzo::max(int(1), gi_z - nbuf);
+                  const int k_hi = enzo::min(gd.gd2 - 2, gi_z + nbuf);
+                  const int j_lo = enzo::max(int(1), gi_y - nbuf);
+                  const int j_hi = enzo::min(gd.gd1 - 2, gi_y + nbuf);
+                  const int i_lo = enzo::max(int(0), gi_x - nbuf);
+                  const int i_hi = enzo::min(gd.gd0 - 1, gi_x + nbuf);
+                  for (int nz_i = k_lo; nz_i <= k_hi && !out_f; ++nz_i) {
+                    const std::size_t z_off = static_cast<std::size_t>(nz_i) * gd.gplane;
+                    for (int ny_i = j_lo; ny_i <= j_hi && !out_f; ++ny_i) {
+                      const std::size_t yz_off = z_off + static_cast<std::size_t>(ny_i) * gd.gd0;
+                      for (int nx_i = i_lo; nx_i <= i_hi; ++nx_i) {
+                        if (raw[yz_off + static_cast<std::size_t>(nx_i)] != 0) {
+                          out_f = 1;
+                          break;
+                        }
                       }
                     }
                   }
                 }
               }
             }
-          }
 
-          if (!out_f && gd.n_static > 0) {
-            for (int sr = 0; sr < gd.n_static; ++sr) {
-              if (gi_x >= gd.st_lo[sr][0] && gi_x <= gd.st_hi[sr][0] && gi_y >= gd.st_lo[sr][1] &&
-                  gi_y <= gd.st_hi[sr][1] && gi_z >= gd.st_lo[sr][2] && gi_z <= gd.st_hi[sr][2]) {
-                out_f = 1;
-                break;
+            if (!out_f && gd.n_static > 0) {
+              for (int sr = 0; sr < gd.n_static; ++sr) {
+                if (gi_x >= gd.st_lo[sr][0] && gi_x <= gd.st_hi[sr][0] &&
+                    gi_y >= gd.st_lo[sr][1] && gi_y <= gd.st_hi[sr][1] &&
+                    gi_z >= gd.st_lo[sr][2] && gi_z <= gd.st_hi[sr][2]) {
+                  out_f = 1;
+                  break;
+                }
               }
             }
-          }
 
-          d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
-          if (out_f != 0) {
+            d_act[gd.act_off + static_cast<std::size_t>(aidx)] = out_f;
+            hit_val = (out_f != 0) ? 1 : 0;
+          }
+#if defined(__NVPTX__)
+          for (int off = 16; off > 0; off >>= 1) {
+            hit_val += __nvvm_shfl_sync_bfly_i32(0xFFFFFFFFu, hit_val, off, 31);
+          }
+          if (__nvvm_read_ptx_sreg_laneid() == 0 && hit_val > 0) {
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+            d_counts[grid_idx] += hit_val;
+          }
+#else
+          if (hit_val != 0) {
 #ifdef _OPENMP
 #pragma omp atomic update
 #endif
             d_counts[grid_idx] += 1;
           }
+#endif
         });
   }
 
@@ -795,170 +1042,451 @@ bool enzo::level::LevelPipeline::FindSubgridsLevelDevice(HierarchyEntry *Grids[]
   h2d_pack.download_into(s_counts, h_counts.data(), static_cast<std::size_t>(nloc), 0,
                          enzo::target::FieldGroupIndex::kCount);
 
-  /* Download compact 1-byte active masks ONLY for grids with flagged_count > 0! */
   std::vector<int> flagged_idx;
   flagged_idx.reserve(static_cast<std::size_t>(nloc));
-  std::size_t flagged_mask_bytes = 0;
   for (int gi = 0; gi < nloc; ++gi) {
     const int fc = h_counts[static_cast<std::size_t>(gi)];
     TotalFlaggedCells += fc;
     if (fc > 0) {
       FlaggedGrids += 1;
       flagged_idx.push_back(gi);
-      flagged_mask_bytes += static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
     }
   }
 
-  std::vector<std::uint8_t> h_masks;
-  std::vector<std::size_t> mask_offs(flagged_idx.size(), 0);
-  if (!flagged_idx.empty()) {
-    const std::size_t n_fl = flagged_idx.size();
-    if (enzo::target::unified_memory_compiled() || n_fl == 1) {
-      h_masks.resize(flagged_mask_bytes);
-      std::size_t cur = 0;
-      for (std::size_t k = 0; k < n_fl; ++k) {
-        const int gi = flagged_idx[k];
-        const std::size_t sz = static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
-        mask_offs[k] = cur;
-        if (enzo::target::unified_memory_compiled()) {
-          std::memcpy(h_masks.data() + cur, d_act + h_grids[static_cast<std::size_t>(gi)].act_off,
-                      sz);
-        } else {
-          enzo::device_pool::memcpy_d2h(h_masks.data() + cur,
-                                        d_act + h_grids[static_cast<std::size_t>(gi)].act_off, sz,
-                                        0, enzo::target::FieldGroupIndex::kFlagging);
-        }
-        cur += sz;
-      }
-    } else if (total_act_bytes <= flagged_mask_bytes + std::size_t(262144)) {
-      /* Nearly all active cells belong to flagged grids: single contiguous D2H of d_act. */
-      h_masks.resize(total_act_bytes);
-      enzo::device_pool::memcpy_d2h(h_masks.data(), d_act, total_act_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kFlagging);
-      for (std::size_t k = 0; k < n_fl; ++k) {
-        mask_offs[k] = h_grids[static_cast<std::size_t>(flagged_idx[k])].act_off;
-      }
-    } else {
-      /* Compact only flagged grids on GPU into dead d_raw scratch (or temp slab), then 1 D2H. */
-      h_masks.resize(flagged_mask_bytes);
-      std::vector<std::size_t> h_src_offs(n_fl);
-      std::vector<std::size_t> h_dst_offs(n_fl + 1, 0);
-      for (std::size_t k = 0; k < n_fl; ++k) {
-        const int gi = flagged_idx[k];
-        h_src_offs[k] = h_grids[static_cast<std::size_t>(gi)].act_off;
-        mask_offs[k] = h_dst_offs[k];
-        h_dst_offs[k + 1] =
-            h_dst_offs[k] + static_cast<std::size_t>(h_grids[static_cast<std::size_t>(gi)].nact);
-      }
-      enzo::staging::StagingPack cpack;
-      const auto s_so = cpack.reserve(h_src_offs);
-      const auto s_do = cpack.reserve(h_dst_offs);
-      cpack.allocate();
-      cpack.copy_in(s_so, h_src_offs);
-      cpack.copy_in(s_do, h_dst_offs);
-      cpack.upload(0, enzo::target::FieldGroupIndex::kCount);
-      const std::size_t *d_so = cpack.device_ptr(s_so);
-      const std::size_t *d_do = cpack.device_ptr(s_do);
-
-      const bool reuse_raw = (total_raw_bytes >= flagged_mask_bytes);
-      std::uint8_t *d_compact =
-          reuse_raw ? d_raw
-                    : static_cast<std::uint8_t *>(
-                          enzo::device_pool::alloc_device_slab(flagged_mask_bytes));
-      enzo::batch::for_each_segmented(
-          d_do, n_fl, flagged_mask_bytes, [=](std::size_t k, std::size_t local_i) noexcept {
-            d_compact[d_do[k] + local_i] = d_act[d_so[k] + local_i];
-          });
-      enzo::device_pool::memcpy_d2h(h_masks.data(), d_compact, flagged_mask_bytes, 0,
-                                    enzo::target::FieldGroupIndex::kFlagging);
-      if (!reuse_raw) {
-        enzo::device_pool::free_device_slab(d_compact, flagged_mask_bytes);
-      }
-    }
-  }
-
-  /* Run ProtoSubgrid signature partitioning & child HierarchyEntry creation in parallel across flagged grids. */
+  /* Batched GPU wave-BFS signature projection & recursive splitting directly on GPU-resident
+     d_act (0 B Flagging D2H!). Preserves exact ProtoSubgrid ShrinkToMinimumSize, zero-signature,
+     axis-ratio, second-derivative inflection cuts, FLOAT edge coordinates, and serial leaf order. */
   const int nflag = static_cast<int>(flagged_idx.size());
   if (nflag > 0) {
-    /* Sort descending by active grid size for load balance across host OMP threads. */
-    std::vector<int> f_order(static_cast<std::size_t>(nflag));
+    std::vector<HostSplitNode> nodes;
+    nodes.reserve(static_cast<std::size_t>(nflag) * 8u);
+    std::vector<int> child_ids;
+    child_ids.reserve(static_cast<std::size_t>(nflag) * 8u);
+    std::vector<int> frontier(static_cast<std::size_t>(nflag));
+
     for (int k = 0; k < nflag; ++k) {
-      f_order[static_cast<std::size_t>(k)] = k;
+      const int gi = flagged_idx[static_cast<std::size_t>(k)];
+      grid *g = local_entries[static_cast<std::size_t>(gi)]->GridData;
+      HostSplitNode root{};
+      root.parent_k = k;
+      for (int d = 0; d < 3; ++d) {
+        root.lo[d] = 0;
+        root.start_idx[d] = g->GridStartIndex[d];
+        root.end_idx[d] = g->GridEndIndex[d];
+        root.dim[d] = root.end_idx[d] - root.start_idx[d] + 1;
+        root.left[d] = g->GridLeftEdge[d];
+        root.right[d] = g->GridRightEdge[d];
+      }
+      nodes.push_back(root);
+      frontier[static_cast<std::size_t>(k)] = k;
     }
-    if (nflag > 1) {
-      std::sort(f_order.begin(), f_order.end(), [&](int a, int b) {
-        return h_grids[static_cast<std::size_t>(flagged_idx[static_cast<std::size_t>(a)])].nact >
-               h_grids[static_cast<std::size_t>(flagged_idx[static_cast<std::size_t>(b)])].nact;
-      });
-    }
-    int omp_err_kind = 0;
-    enzo_omp::ParallelExceptionGuard exc_guard;
-#ifdef _OPENMP
-#pragma omp parallel for if (nflag > 1) schedule(dynamic, 1)
-#endif
-    for (int oi = 0; oi < nflag; ++oi) {
-      exc_guard.run([&]() -> int {
-        if (exc_guard.failed()) {
-          return SUCCESS;
+
+    const Real min_edge_cubed = enzo::pow(Real(MinimumSubgridEdge), 3);
+    const int half_max_dir = static_cast<int>(0.5 * MAX_ANY_SINGLE_DIRECTION);
+
+    std::vector<GpuProtoBoxDesc> h_boxes;
+    std::vector<std::int32_t> h_team_offs;
+    std::vector<int> next_frontier;
+    std::vector<std::array<int, 2>> zero_runs;
+    std::vector<int> d2_buf;
+    zero_runs.reserve(64);
+    d2_buf.reserve(512);
+
+    std::optional<enzo::device_pool::ScopedStagingBuffer> wave_in_buf;
+    std::size_t wave_in_cap = 0;
+    std::optional<enzo::device_pool::ScopedStagingBuffer> wave_sig_buf;
+    std::size_t wave_sig_cap = 0;
+
+    auto make_split_child = [](const HostSplitNode &src, int sdim, int gstart,
+                               int gend) noexcept -> HostSplitNode {
+      HostSplitNode ch = src;
+      ch.first_child = -1;
+      ch.num_children = 0;
+      const FLOAT cw = (src.right[sdim] - src.left[sdim]) / static_cast<FLOAT>(src.dim[sdim]);
+      ch.dim[sdim] = gend - gstart + 1;
+      ch.left[sdim] = src.left[sdim] + static_cast<FLOAT>(gstart - src.start_idx[sdim]) * cw;
+      ch.right[sdim] = ch.left[sdim] + static_cast<FLOAT>(ch.dim[sdim]) * cw;
+      ch.lo[sdim] = src.lo[sdim] + (gstart - src.start_idx[sdim]);
+      ch.start_idx[sdim] = gstart;
+      ch.end_idx[sdim] = gend;
+      return ch;
+    };
+
+    while (!frontier.empty()) {
+      const int nb = static_cast<int>(frontier.size());
+      h_boxes.resize(static_cast<std::size_t>(nb));
+      h_team_offs.resize(static_cast<std::size_t>(nb) + 1u);
+      h_team_offs[0] = 0;
+
+      int total_sig_ints = 0;
+      bool need_zero_sigs = false;
+      for (int bi = 0; bi < nb; ++bi) {
+        const HostSplitNode &u = nodes[static_cast<std::size_t>(frontier[static_cast<std::size_t>(bi)])];
+        const FlagGridDesc &gd =
+            h_grids[static_cast<std::size_t>(flagged_idx[static_cast<std::size_t>(u.parent_k)])];
+        GpuProtoBoxDesc &bd = h_boxes[static_cast<std::size_t>(bi)];
+        bd.act_off = gd.act_off;
+        bd.p_nx = gd.nx;
+        bd.p_aplane = gd.aplane;
+        bd.lo0 = u.lo[0];
+        bd.lo1 = u.lo[1];
+        bd.lo2 = u.lo[2];
+        bd.dim0 = u.dim[0];
+        bd.dim1 = u.dim[1];
+        bd.dim2 = u.dim[2];
+        bd.sig_off0 = total_sig_ints;
+        total_sig_ints += bd.dim0;
+        bd.sig_off1 = total_sig_ints;
+        total_sig_ints += bd.dim1;
+        bd.sig_off2 = total_sig_ints;
+        total_sig_ints += bd.dim2;
+
+        const int n_rows = bd.dim1 * bd.dim2;
+        const std::int64_t vol = static_cast<std::int64_t>(bd.dim0) * static_cast<std::int64_t>(n_rows);
+        int nt = 1;
+        if (vol > 16384 && n_rows > 1) {
+          const int want = static_cast<int>((vol + 16383) / 16384);
+          nt = std::min(n_rows, std::min(want, 256));
         }
-        const int k = f_order[static_cast<std::size_t>(oi)];
-        const int gi = flagged_idx[static_cast<std::size_t>(k)];
-        HierarchyEntry *Grid = local_entries[static_cast<std::size_t>(gi)];
-        grid *CurrentGrid = Grid->GridData;
+        bd.num_teams = nt;
+        if (nt > 1 || (bd.dim0 + bd.dim1 + bd.dim2) > kMaxTeamSigInts) {
+          need_zero_sigs = true;
+        }
+        h_team_offs[static_cast<std::size_t>(bi) + 1u] =
+            h_team_offs[static_cast<std::size_t>(bi)] + nt;
+      }
 
-        std::vector<ProtoSubgrid *> SubgridList;
-        SubgridList.reserve(64);
-        int NumberOfSubgrids = 1;
-        SubgridList.push_back(new ProtoSubgrid);
-        SubgridList[0]->SetLevel(level + 1);
-        enzo::level::LevelPipeline::InitProtoSubgridFromMask(
-            SubgridList[0], CurrentGrid, h_masks.data() + mask_offs[static_cast<std::size_t>(k)]);
+      const int total_teams = h_team_offs.back();
+      const std::size_t off_boxes = 0;
+      const std::size_t bytes_boxes = static_cast<std::size_t>(nb) * sizeof(GpuProtoBoxDesc);
+      const std::size_t off_toffs = enzo::staging::align128(bytes_boxes);
+      const std::size_t bytes_toffs =
+          (static_cast<std::size_t>(nb) + 1u) * sizeof(std::int32_t);
+      const std::size_t in_bytes = enzo::staging::align128(off_toffs + bytes_toffs);
+      if (in_bytes > wave_in_cap) {
+        wave_in_cap = std::max(in_bytes, wave_in_cap * 2u);
+        wave_in_buf.emplace(wave_in_cap);
+      }
+      std::uint8_t *h_in = wave_in_buf->host();
+      std::memcpy(h_in + off_boxes, h_boxes.data(), bytes_boxes);
+      std::memcpy(h_in + off_toffs, h_team_offs.data(), bytes_toffs);
+      wave_in_buf->upload(in_bytes, level, enzo::target::FieldGroupIndex::kCount);
 
-        if (IdentifyNewSubgridsBySignature(SubgridList, NumberOfSubgrids) == FAIL) {
-          for (ProtoSubgrid *ps : SubgridList) {
-            delete ps;
+      const std::size_t sig_bytes =
+          static_cast<std::size_t>(std::max(1, total_sig_ints)) * sizeof(int);
+      const std::size_t aligned_sig_bytes = enzo::staging::align128(sig_bytes);
+      if (aligned_sig_bytes > wave_sig_cap) {
+        wave_sig_cap = std::max(aligned_sig_bytes, wave_sig_cap * 2u);
+        wave_sig_buf.emplace(wave_sig_cap);
+      }
+      std::uint8_t *d_in_base =
+          enzo::target::unified_memory_compiled() ? wave_in_buf->host() : wave_in_buf->device();
+      int *d_sigs = reinterpret_cast<int *>(
+          enzo::target::unified_memory_compiled() ? wave_sig_buf->host() : wave_sig_buf->device());
+      if (need_zero_sigs) {
+        if (enzo::target::unified_memory_compiled()) {
+          std::memset(d_sigs, 0, sig_bytes);
+        } else {
+          enzo::device_pool::zero_device_slab(d_sigs, sig_bytes);
+        }
+      }
+
+      const auto *d_boxes = reinterpret_cast<const GpuProtoBoxDesc *>(d_in_base + off_boxes);
+      const auto *d_toffs = reinterpret_cast<const std::int32_t *>(d_in_base + off_toffs);
+      compute_proto_box_signatures_device(d_act, d_boxes, d_toffs, nb, total_teams, d_sigs);
+
+      wave_sig_buf->download_slice(0, sig_bytes, level, enzo::target::FieldGroupIndex::kCount);
+      const int *h_sigs = reinterpret_cast<const int *>(wave_sig_buf->host());
+
+      next_frontier.clear();
+      for (int bi = 0; bi < nb; ++bi) {
+        const int nid = frontier[static_cast<std::size_t>(bi)];
+        HostSplitNode u = nodes[static_cast<std::size_t>(nid)];
+        const GpuProtoBoxDesc &bd = h_boxes[static_cast<std::size_t>(bi)];
+        const int *sig_ptr[3] = {h_sigs + bd.sig_off0, h_sigs + bd.sig_off1, h_sigs + bd.sig_off2};
+
+        /* 1) ShrinkToMinimumSize(): strip leading/trailing zero-signature planes. */
+        bool move_flag = false;
+        int start_new[3] = {0, 0, 0};
+        int end_new[3] = {0, 0, 0};
+        int first_nz[3] = {0, 0, 0};
+        for (int d = 0; d < 3; ++d) {
+          const int *sd = sig_ptr[d];
+          int i0 = 0;
+          while (i0 < u.dim[d] && sd[i0] == 0) {
+            ++i0;
           }
-#ifdef _OPENMP
-#pragma omp critical(flag_mass_subgrid_err)
-#endif
-          {
-            if (omp_err_kind == 0) {
-              omp_err_kind = 1;
+          if (i0 == u.dim[d]) {
+            ENZO_FAIL("No flagged cells in ProtoSubgrid!");
+          }
+          int i1 = u.dim[d] - 1;
+          while (i1 >= 0 && sd[i1] == 0) {
+            --i1;
+          }
+          if (i0 != 0 || i1 != u.dim[d] - 1) {
+            move_flag = true;
+          }
+          first_nz[d] = i0;
+          start_new[d] = i0 + u.start_idx[d];
+          end_new[d] = i1 + u.start_idx[d];
+        }
+        if (move_flag) {
+          for (int d = 0; d < 3; ++d) {
+            const int new_dim = end_new[d] - start_new[d] + 1;
+            const FLOAT cw = (u.right[d] - u.left[d]) / static_cast<FLOAT>(u.dim[d]);
+            u.dim[d] = new_dim;
+            u.left[d] = u.left[d] + static_cast<FLOAT>(start_new[d] - u.start_idx[d]) * cw;
+            u.right[d] = u.left[d] + static_cast<FLOAT>(u.dim[d]) * cw;
+            sig_ptr[d] += first_nz[d];
+            u.lo[d] += first_nz[d];
+            u.start_idx[d] = start_new[d];
+            u.end_idx[d] = end_new[d];
+          }
+        }
+
+        /* 2) AcceptableSubgrid() check on shrunk box. */
+        int num_flagged = 0;
+        for (int i = 0; i < u.dim[0]; ++i) {
+          num_flagged += sig_ptr[0][i];
+        }
+        int size = 1;
+        bool too_wide = false;
+        for (int d = 0; d < 3; ++d) {
+          size *= u.dim[d];
+          if (u.dim[d] >= half_max_dir) {
+            too_wide = true;
+          }
+        }
+        bool acceptable = false;
+        if (!too_wide) {
+          const Real efficiency = static_cast<Real>(num_flagged) / static_cast<Real>(size);
+          if (static_cast<Real>(size) <= min_edge_cubed) {
+            acceptable = true;
+          } else if (size > MaximumSubgridSize && NumberOfProcessors > 1) {
+            acceptable = false;
+          } else if (efficiency > MinimumEfficiency) {
+            acceptable = true;
+          }
+        }
+
+        if (acceptable) {
+          nodes[static_cast<std::size_t>(nid)] = u;
+          continue;
+        }
+
+        /* 3) Sort dimensions descending (exact ReturnNthLongestDimension tie-breaking). */
+        int temp_dim[3] = {u.dim[0], u.dim[1], u.dim[2]};
+        int order[3] = {0, 1, 2};
+        for (int pass = 0; pass < 2; ++pass) {
+          for (int d = 0; d < 2; ++d) {
+            if (temp_dim[d] < temp_dim[d + 1]) {
+              std::swap(temp_dim[d], temp_dim[d + 1]);
+              std::swap(order[d], order[d + 1]);
             }
           }
-          return SUCCESS;
         }
 
-        HierarchyEntry *PreviousGrid = Grid;
-        for (int si = 0; si < NumberOfSubgrids; ++si) {
-          HierarchyEntry *ThisGrid = new HierarchyEntry;
-          if (PreviousGrid == Grid) {
-            Grid->NextGridNextLevel = ThisGrid;
-          } else {
-            PreviousGrid->NextGridThisLevel = ThisGrid;
+        /* 4) Zero-signature partitioning from longest to shortest dimension. */
+        int split_zero_dim = -1;
+        for (int oi = 0; oi < 3; ++oi) {
+          const int dim = order[oi];
+          const int *sd = sig_ptr[dim];
+          const int dlen = u.dim[dim];
+          zero_runs.clear();
+          int idx = 0;
+          while (idx < dlen) {
+            if (sd[idx] != 0) {
+              const int r_start = u.start_idx[dim] + idx;
+              while (idx < dlen && sd[idx] != 0) {
+                ++idx;
+              }
+              zero_runs.push_back({r_start, u.start_idx[dim] + idx - 1});
+            }
+            ++idx;
           }
-          ThisGrid->NextGridNextLevel = NULL;
-          ThisGrid->NextGridThisLevel = NULL;
-          ThisGrid->ParentGrid = Grid;
-          ThisGrid->GridData = new grid;
-          ThisGrid->GridData->InheritProperties(CurrentGrid);
-          ThisGrid->GridData->PrepareGrid(
-              SubgridList[static_cast<std::size_t>(si)]->ReturnGridRank(),
-              SubgridList[static_cast<std::size_t>(si)]->ReturnGridDimension(),
-              SubgridList[static_cast<std::size_t>(si)]->ReturnGridLeftEdge(),
-              SubgridList[static_cast<std::size_t>(si)]->ReturnGridRightEdge(), 0);
-          ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
-          PreviousGrid = ThisGrid;
-          delete SubgridList[static_cast<std::size_t>(si)];
+          if (zero_runs.size() > 1u) {
+            split_zero_dim = dim;
+            break;
+          }
         }
-        return SUCCESS;
-      });
+
+        if (split_zero_dim >= 0) {
+          u.first_child = static_cast<int>(child_ids.size());
+          u.num_children = static_cast<int>(zero_runs.size());
+          nodes[static_cast<std::size_t>(nid)] = u;
+          for (const auto &zr : zero_runs) {
+            const int cid = static_cast<int>(nodes.size());
+            nodes.push_back(make_split_child(u, split_zero_dim, zr[0], zr[1]));
+            child_ids.push_back(cid);
+            next_frontier.push_back(cid);
+          }
+          continue;
+        }
+
+        /* 5) LargeAxisRatioCheck + SecondDerivative inflection cut + half-split fallback. */
+        const int dim_long = order[0];
+        const int dim_short = order[2];
+        int strongest_dim = -1;
+        int split_ends[6][2] = {};
+
+        if (static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) >
+            CriticalGridRatio) {
+          strongest_dim = dim_long;
+          const int center = (u.dim[dim_long] - 1) / 2;
+          split_ends[dim_long * 2][0] = u.start_idx[dim_long];
+          split_ends[dim_long * 2][1] = u.start_idx[dim_long] + center;
+          split_ends[dim_long * 2 + 1][0] =
+              enzo::min(split_ends[dim_long * 2][1] + 1, u.end_idx[dim_long]);
+          split_ends[dim_long * 2 + 1][1] = u.end_idx[dim_long];
+        } else {
+          const int dim = order[0];
+          int zc_strength = 0;
+          const int center = (u.dim[dim] - 1) / 2;
+          int zc_pos = center;
+          split_ends[dim * 2][0] = u.start_idx[dim];
+          split_ends[dim * 2 + 1][1] = u.end_idx[dim];
+          if (u.dim[dim] < 4) {
+            split_ends[dim * 2][1] = u.start_idx[dim] + center;
+            split_ends[dim * 2 + 1][0] = enzo::min(split_ends[dim * 2][1] + 1, u.end_idx[dim]);
+          } else {
+            const int *sd = sig_ptr[dim];
+            d2_buf.resize(static_cast<std::size_t>(u.dim[dim]));
+            for (int i = 1; i < u.dim[dim] - 1; ++i) {
+              d2_buf[static_cast<std::size_t>(i)] = sd[i - 1] - 2 * sd[i] + sd[i + 1];
+            }
+            for (int i = 1; i < u.dim[dim] - 2; ++i) {
+              const int a = d2_buf[static_cast<std::size_t>(i)];
+              const int b = d2_buf[static_cast<std::size_t>(i + 1)];
+              if (static_cast<std::int64_t>(a) * static_cast<std::int64_t>(b) <= 0) {
+                const int strength = enzo::abs(a - b);
+                if (strength > zc_strength ||
+                    (strength == zc_strength &&
+                     enzo::abs(center - i) < enzo::abs(center - zc_pos))) {
+                  zc_strength = strength;
+                  zc_pos = i;
+                }
+              }
+            }
+            split_ends[dim * 2][1] = split_ends[dim * 2][0] + zc_pos;
+            split_ends[dim * 2 + 1][0] = split_ends[dim * 2][0] + zc_pos + 1;
+          }
+          const int min_new_w = enzo::min(split_ends[dim * 2][1] - split_ends[dim * 2][0],
+                                          split_ends[dim * 2 + 1][1] - split_ends[dim * 2 + 1][0]);
+          if (zc_strength > -1 && min_new_w > MinimumSubgridEdge) {
+            strongest_dim = dim;
+          }
+          if (strongest_dim < 0 &&
+              static_cast<Real>(u.dim[dim_long]) / static_cast<Real>(u.dim[dim_short]) >
+                  Real(0.0)) {
+            strongest_dim = dim_long;
+            const int c2 = (u.dim[dim_long] - 1) / 2;
+            split_ends[dim_long * 2][0] = u.start_idx[dim_long];
+            split_ends[dim_long * 2][1] = u.start_idx[dim_long] + c2;
+            split_ends[dim_long * 2 + 1][0] =
+                enzo::min(split_ends[dim_long * 2][1] + 1, u.end_idx[dim_long]);
+            split_ends[dim_long * 2 + 1][1] = u.end_idx[dim_long];
+          }
+          if (strongest_dim < 0) {
+            ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
+          }
+        }
+
+        u.first_child = static_cast<int>(child_ids.size());
+        u.num_children = 2;
+        nodes[static_cast<std::size_t>(nid)] = u;
+        const int cid0 = static_cast<int>(nodes.size());
+        nodes.push_back(make_split_child(u, strongest_dim, split_ends[strongest_dim * 2][0],
+                                         split_ends[strongest_dim * 2][1]));
+        const int cid1 = static_cast<int>(nodes.size());
+        nodes.push_back(make_split_child(u, strongest_dim, split_ends[strongest_dim * 2 + 1][0],
+                                         split_ends[strongest_dim * 2 + 1][1]));
+        child_ids.push_back(cid0);
+        child_ids.push_back(cid1);
+        next_frontier.push_back(cid0);
+        next_frontier.push_back(cid1);
+      }
+
+      frontier.swap(next_frontier);
     }
 
-    exc_guard.check_or_rethrow();
+    /* Emit leaf subgrids per parent grid in exact identify_subgrids_serial queue order, then
+       construct all HierarchyEntry + grid objects in parallel across all host OpenMP threads! */
+    std::vector<int> flat_leaf_nodes;
+    flat_leaf_nodes.reserve(nodes.size());
+    std::vector<int> parent_leaf_offs(static_cast<std::size_t>(nflag) + 1u, 0);
+    std::vector<int> serial_q;
+    serial_q.reserve(256);
 
-    if (omp_err_kind == 1) {
-      ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
+    for (int k = 0; k < nflag; ++k) {
+      serial_q.assign(1u, k);
+      for (std::size_t qi = 0; qi < serial_q.size(); ++qi) {
+        int cur = serial_q[qi];
+        while (nodes[static_cast<std::size_t>(cur)].num_children > 0) {
+          const HostSplitNode &cn = nodes[static_cast<std::size_t>(cur)];
+          for (int j = 1; j < cn.num_children; ++j) {
+            serial_q.push_back(child_ids[static_cast<std::size_t>(cn.first_child + j)]);
+          }
+          cur = child_ids[static_cast<std::size_t>(cn.first_child)];
+          serial_q[qi] = cur;
+        }
+        flat_leaf_nodes.push_back(cur);
+      }
+      parent_leaf_offs[static_cast<std::size_t>(k) + 1u] = static_cast<int>(flat_leaf_nodes.size());
+    }
+
+    const int total_subgrids = static_cast<int>(flat_leaf_nodes.size());
+    if (total_subgrids > 0) {
+      std::vector<HierarchyEntry *> created_entries(static_cast<std::size_t>(total_subgrids),
+                                                    nullptr);
+      enzo_omp::ParallelExceptionGuard exc_guard;
+#ifdef _OPENMP
+#pragma omp parallel for if (total_subgrids >= 16) schedule(static)
+#endif
+      for (int si = 0; si < total_subgrids; ++si) {
+        exc_guard.run([&]() -> int {
+          const HostSplitNode &leaf =
+              nodes[static_cast<std::size_t>(flat_leaf_nodes[static_cast<std::size_t>(si)])];
+          const int gi = flagged_idx[static_cast<std::size_t>(leaf.parent_k)];
+          HierarchyEntry *ParentHE = local_entries[static_cast<std::size_t>(gi)];
+          grid *ParentGrid = ParentHE->GridData;
+
+          int refined_dims[MAX_DIMENSION] = {1, 1, 1};
+          FLOAT left_edge[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+          FLOAT right_edge[MAX_DIMENSION] = {FLOAT(0), FLOAT(0), FLOAT(0)};
+          for (int d = 0; d < 3; ++d) {
+            refined_dims[d] = leaf.dim[d] * RefineBy + 2 * NumberOfGhostZones;
+            left_edge[d] = leaf.left[d];
+            right_edge[d] = leaf.right[d];
+          }
+
+          HierarchyEntry *ThisGrid = new HierarchyEntry;
+          ThisGrid->NextGridNextLevel = NULL;
+          ThisGrid->NextGridThisLevel = NULL;
+          ThisGrid->ParentGrid = ParentHE;
+          ThisGrid->GridData = new grid;
+          ThisGrid->GridData->InheritProperties(ParentGrid);
+          ThisGrid->GridData->PrepareGrid(3, refined_dims, left_edge, right_edge, 0);
+          ThisGrid->GridData->SetProcessorNumber(MyProcessorNumber);
+          created_entries[static_cast<std::size_t>(si)] = ThisGrid;
+          return SUCCESS;
+        });
+      }
+      exc_guard.check_or_rethrow();
+
+      for (int k = 0; k < nflag; ++k) {
+        const int sbeg = parent_leaf_offs[static_cast<std::size_t>(k)];
+        const int send = parent_leaf_offs[static_cast<std::size_t>(k) + 1u];
+        if (send <= sbeg) {
+          continue;
+        }
+        const int gi = flagged_idx[static_cast<std::size_t>(k)];
+        HierarchyEntry *ParentHE = local_entries[static_cast<std::size_t>(gi)];
+        ParentHE->NextGridNextLevel = created_entries[static_cast<std::size_t>(sbeg)];
+        for (int si = sbeg; si + 1 < send; ++si) {
+          created_entries[static_cast<std::size_t>(si)]->NextGridThisLevel =
+              created_entries[static_cast<std::size_t>(si + 1)];
+        }
+      }
     }
   }
 
