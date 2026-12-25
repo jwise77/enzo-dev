@@ -24,6 +24,7 @@
 #include "StarParticleData.h"
 #include "phys_constants.h"
 #include "EnzoChemicalRegistry.h"
+#include "star/IndividualStarParams.h"
 #include "lb/EnzoLoadBalanceConfig.h"
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
@@ -1120,6 +1121,9 @@ int SetDefaultGlobalValues(TopGridData &MetaData) {
 
   /* Rotating Pop III Stars Model */
   PopIIIRotating = 0;  // 0 = off; 1 = rotating; 2 = non-rotating
+
+  enzo::chem::ResetGlobalConfigDefaults();
+  enzo::star::ResetIndividualStarParamsDefaults();
 
   return SUCCESS;
 }

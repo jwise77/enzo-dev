@@ -66,14 +66,14 @@ int StarParticleDeath(LevelHierarchyEntry *LevelArray[], TopGridData *MetaData, 
       act.delete_backing_particle = false;
       removals.push_back(act);
     } else if (death == KILL_ALL) {
-      // Remnant-less Pop III PISN true deletion: preserve exact pre-explosion mass_msun
-      // in <output>.deleted_particles and physically delete from RankParticleStore.
+      // Remnant-less Pop III PISN or WD Type Ia SN true deletion: preserve exact pre-explosion
+      // mass_msun in <output>.deleted_particles and physically delete from RankParticleStore.
       table.star_to_record(s, i, /*mark_dirty=*/false);
       enzo::particles::StarRemovalAction act{};
       act.id = s.GetIDValue();
       act.merged_into_id = -1;
       act.death_time = TimeNow;
-      act.pre_death_mass_msun = pre_mass_msun;
+      act.pre_death_mass_msun = (s.ReturnMass() > pre_mass_msun) ? s.ReturnMass() : pre_mass_msun;
       act.original_type = orig_type;
       act.reason = static_cast<enzo::particles::ParticleDeletionReason>(s.ReturnDeletionReason());
       act.delete_backing_particle = true;

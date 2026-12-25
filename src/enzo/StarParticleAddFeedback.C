@@ -41,6 +41,8 @@
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
+#include "star/IndividualStarFeedback.h"
+#include "star/IndividualStarParams.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -89,6 +91,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     bool eligible = false;
     bool skip_mass_removal = false;
     bool sphere_contained = true;
+    bool is_individual_star = false;
   };
 
   std::vector<LocalCandidateState> cands(static_cast<std::size_t>(nloc));
@@ -108,6 +111,17 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
 
     const int fb = st.star.ReturnFeedbackFlag();
+    if (fb >= INDIVIDUAL_STAR_STELLAR_WIND && fb <= INDIVIDUAL_STAR_POPIIISN) {
+      const Real star_lvl_dx = RootCellWidth / std::pow(static_cast<Real>(RefineBy),
+                                                        static_cast<Real>(st.star.ReturnLevel()));
+      st.radius = enzo::star::ComputeIndividualStarFeedbackRadiusCode(star_lvl_dx, LengthUnits);
+      st.sphere_check = true;
+      st.eligible = true;
+      st.is_individual_star = true;
+      any_eligible = true;
+      continue;
+    }
+
     if (fb != MBH_THERMAL && fb != MBH_JETS && !st.star.ApplyFeedbackTrue(SNe_dt)) {
       continue;
     }
@@ -400,6 +414,19 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
   std::vector<enzo::particles::SphereSourceProxyPOD> local_proxies;
   local_proxies.reserve(static_cast<std::size_t>(nloc));
 
+  const bool has_indiv_fb_method = STARFEED_METHOD(INDIVIDUAL_STAR);
+  const std::vector<field_type> indiv_yield_channels =
+      has_indiv_fb_method ? enzo::star::BuildIndividualStarYieldChannels()
+                          : std::vector<field_type>{};
+  std::vector<double> local_proxy_yields;
+  const double mass_units_g = static_cast<double>(DensityUnits) * static_cast<double>(LengthUnits) *
+                              static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits);
+  const double energy_units_erg =
+      mass_units_g * static_cast<double>(VelocityUnits) * static_cast<double>(VelocityUnits);
+  const double msun_to_code_mass = (mass_units_g > 0.0) ? (SolarMass / mass_units_g) : 0.0;
+  const double erg_to_code_energy = (energy_units_erg > 0.0) ? (1.0 / energy_units_erg) : 0.0;
+  const int indiv_nsample = enzo::star::GlobalIndividualStarParams().feedback_overlap_sample;
+
   for (int i = 0; i < nloc; ++i) {
     LocalCandidateState &st = cands[static_cast<std::size_t>(i)];
     if (!st.eligible) {
@@ -407,6 +434,66 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     }
     const int fb = st.star.ReturnFeedbackFlag();
     const Coord *pos = st.star.GetPositionPtr();
+
+    if (st.is_individual_star) {
+      if (!has_indiv_fb_method || st.radius <= static_cast<Real>(tiny_number)) {
+        continue;
+      }
+      st.sphere_contained =
+          (level == 0) ? true
+                       : aabb.sphere_contained(level, pos, st.radius, static_cast<Real>(1.0));
+      if (!st.sphere_contained) {
+        continue;
+      }
+      if (LevelArray[level + 1] != NULL &&
+          aabb.sphere_contained(level + 1, pos, st.radius, static_cast<Real>(1.0))) {
+        continue;
+      }
+
+      const Real star_lvl_dx = RootCellWidth / std::pow(static_cast<Real>(RefineBy),
+                                                        static_cast<Real>(st.star.ReturnLevel()));
+      enzo::star::IndividualStarFeedbackEvent ev{};
+      const bool should_inject = enzo::star::EvaluateAndAdvanceIndividualStarFeedback(
+          st.star, Time, dtForThisStar, star_lvl_dx, DensityUnits, LengthUnits, TimeUnits,
+          VelocityUnits, indiv_yield_channels, ev);
+
+      if (should_inject) {
+        enzo::particles::SphereSourceProxyPOD prx{};
+        for (int d = 0; d < 3; ++d) {
+          prx.pos[d] = pos[d];
+          prx.vel[d] = st.star.GetVelocityPtr()[d];
+        }
+        prx.ejecta_density = ev.ejecta_mass_msun * msun_to_code_mass;
+        prx.ejecta_metal_density = ev.ejecta_metal_msun * msun_to_code_mass;
+        prx.ejecta_h_mass = ev.ejecta_h_msun * msun_to_code_mass;
+        prx.ejecta_he_mass = ev.ejecta_he_msun * msun_to_code_mass;
+        prx.radius = ev.radius_code;
+        prx.source_id = st.star.GetIDValue();
+        prx.star_type = static_cast<std::int32_t>(st.star.ReturnType());
+        prx.mode = static_cast<std::int32_t>(
+            enzo::particles::DistributedSourceMode::kIndividualStarFeedback);
+        prx.min_level = level;
+        prx.max_level = MAX_DEPTH_OF_HIERARCHY - 1;
+        prx.overlap_nsample = indiv_nsample;
+        if (!indiv_yield_channels.empty() &&
+            ev.channel_yields_msun.size() == indiv_yield_channels.size()) {
+          prx.yield_offset = static_cast<std::int32_t>(local_proxy_yields.size());
+          for (double ym : ev.channel_yields_msun) {
+            local_proxy_yields.push_back(ym * msun_to_code_mass);
+          }
+        } else {
+          prx.yield_offset = -1;
+        }
+        if (enzo::particles::NormalizeIndividualStarSourceProxy(
+                LevelArray, prx, ev.total_energy_erg * erg_to_code_energy, ev.kinetic_fraction)) {
+          local_proxies.push_back(prx);
+        }
+      }
+
+      local_added_feedback_out[static_cast<std::size_t>(i)] = 1U;
+      table.star_to_record(st.star, i, /*mark_dirty=*/true);
+      continue;
+    }
 
     if (st.sphere_check) {
       if (st.skip_mass_removal) {
@@ -490,7 +577,11 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 
   // 4. Scatter proxies via 1-way SparseExchangeNBX and execute 1 cell-parallel sub-brick kernel
   //    per touched level across the AMR hierarchy.
-  if (enzo::particles::ExecuteMultiGridSources(LevelArray, level, local_proxies) == FAIL) {
+  const std::vector<field_type> *ych_ptr =
+      indiv_yield_channels.empty() ? nullptr : &indiv_yield_channels;
+  const std::vector<double> *yval_ptr = local_proxy_yields.empty() ? nullptr : &local_proxy_yields;
+  if (enzo::particles::ExecuteMultiGridSources(LevelArray, level, local_proxies, -1, ych_ptr,
+                                               yval_ptr) == FAIL) {
     LCAPERF_STOP("StarParticleAddFeedback");
     return FAIL;
   }

@@ -44,6 +44,7 @@ enum class ParticleDeletionReason : std::uint8_t {
   kSmartStarDeath = 6,
   kParticleSplitParent = 7,
   kExplicitRemoval = 8,
+  kTypeIaSN = 9,
 };
 
 struct DeletedParticleRecordPOD {
@@ -143,8 +144,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
                                    int nattr, const Coord *d_px, const Coord *d_py,
                                    const Coord *d_pz, const Real *d_vx, const Real *d_vy,
                                    const Real *d_vz, const Real *d_mass, const Real *d_a0,
-                                   const Real *d_a1, const Real *d_a2,
-                                   SpecialStarStatePOD *h_out);
+                                   const Real *d_a1, const Real *d_a2, SpecialStarStatePOD *h_out);
 
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,

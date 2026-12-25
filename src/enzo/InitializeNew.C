@@ -264,9 +264,16 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
         NumberOfParticleAttributes++;
       if (StarMakerTypeIISNeMetalField)
         NumberOfParticleAttributes++;
+      if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
+          NumberOfParticleAttributes < 4) {
+        NumberOfParticleAttributes = 4;
+      }
     } else {
       NumberOfParticleAttributes = 0;
     }
+  } else if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
+             NumberOfParticleAttributes < 4) {
+    NumberOfParticleAttributes = 4;
   }
 
   // Give unset parameters their default values

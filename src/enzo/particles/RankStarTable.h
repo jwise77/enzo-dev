@@ -83,7 +83,55 @@ struct StarRecordPOD {
   std::int32_t accr_overflow_offset;  // -1 when naccretions <= 2
   std::uint8_t added_emissivity;
   std::uint8_t dirty_to_particle;
+  std::uint8_t pad[2];
+  std::int32_t indiv_sidecar_idx;  // -1 when not an active individual star (0 B added!)
+};
+
+struct StarRecordPODSizeCheckRef {
+  Coord pos[3];
+  Coord birth_time;
+  Coord accr_time_inline[2];
+  Real vel[3];
+  Real delta_vel[3];
+  Real accreted_angmom[3];
+  Real accr_rate_inline[2];
+  Real last_accretion_rate;
+  Real mass_msun;
+  Real final_mass_msun;
+  Real delta_mass_msun;
+  Real not_ejected_mass_msun;
+  Real lifetime;
+  Real metallicity;
+  Real delta_z;
+  PINT id;
+  std::int32_t type;
+  std::int32_t feedback_flag;
+  std::int32_t level;
+  std::int32_t grid_id;
+  std::int32_t local_grid_idx;
+  std::int32_t naccretions;
+  std::int32_t accr_overflow_offset;
+  std::uint8_t added_emissivity;
+  std::uint8_t dirty_to_particle;
   std::uint8_t pad[6];
+};
+static_assert(sizeof(StarRecordPOD) == sizeof(StarRecordPODSizeCheckRef),
+              "StarRecordPOD must incur 0 bytes of growth from indiv_sidecar_idx!");
+
+struct IndividualStarSidecarPOD {
+  PINT star_id = -1;
+  Real birth_mass_msun = static_cast<Real>(0);
+  Real wind_mass_ejected_msun = static_cast<Real>(0);
+  Real sn_mass_ejected_msun = static_cast<Real>(0);
+  double teff_k = 0.0;
+  double radius_cm = 0.0;
+  double surface_gravity_cgs = 0.0;
+  double luminosity_lsun = 0.0;
+  double agb_start_s = 0.0;
+  std::int8_t snia_channel = -1;
+  std::uint8_t pop3_flag = 0;
+  std::uint8_t properties_valid = 0;
+  std::uint8_t pad = 0;
 };
 
 struct StarRemovalAction {
@@ -120,6 +168,18 @@ class RankStarTable {
   const StarAccretionSamplePOD *overflow_samples_data() const noexcept {
     return overflow_samples_.empty() ? nullptr : overflow_samples_.data();
   }
+  const IndividualStarSidecarPOD *indiv_sidecars_data() const noexcept {
+    return indiv_sidecars_.empty() ? nullptr : indiv_sidecars_.data();
+  }
+  const IndividualStarSidecarPOD *indiv_sidecar_for_record(int record_idx) const noexcept {
+    if (record_idx < 0 || record_idx >= static_cast<int>(records_.size())) {
+      return nullptr;
+    }
+    const int sidx = records_[static_cast<std::size_t>(record_idx)].indiv_sidecar_idx;
+    return (sidx >= 0 && sidx < static_cast<int>(indiv_sidecars_.size()))
+               ? &indiv_sidecars_[static_cast<std::size_t>(sidx)]
+               : nullptr;
+  }
   const int *level_offsets() const noexcept { return level_offsets_; }
   const std::vector<int> &grid_offsets() const noexcept { return grid_offsets_; }
 
@@ -154,10 +214,12 @@ class RankStarTable {
   void star_to_record(const Star &in_star, int record_idx, bool mark_dirty = true);
   StarRecordPOD make_record_from_star(
       const Star &in_star, int local_grid_idx,
-      std::vector<StarAccretionSamplePOD> *overflow_out = nullptr) const;
+      std::vector<StarAccretionSamplePOD> *overflow_out = nullptr,
+      std::vector<IndividualStarSidecarPOD> *indiv_out = nullptr) const;
   void populate_star_from_record_pod(const StarRecordPOD &rec,
                                      const StarAccretionSamplePOD *overflow_base, grid *cur_grid,
-                                     Star &out_star) const;
+                                     Star &out_star,
+                                     const IndividualStarSidecarPOD *indiv_base = nullptr) const;
 
   // Insert or update a single active star record (rebuilding CSR offsets if needed).
   int upsert_from_star(const Star &in_star, int local_grid_idx = -1);
@@ -216,6 +278,7 @@ class RankStarTable {
   void set_record_accretion_schedule(StarRecordPOD &rec, int count, const Coord *times,
                                      const Real *rates);
   void compact_overflow_pool();
+  void compact_indiv_sidecars();
 
   int num_local_grids_ = 0;
   int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
@@ -225,6 +288,7 @@ class RankStarTable {
 
   std::vector<StarRecordPOD> records_;
   std::vector<StarAccretionSamplePOD> overflow_samples_;
+  std::vector<IndividualStarSidecarPOD> indiv_sidecars_;
   std::unordered_map<PINT, int> id_to_idx_;
   PINT last_merge_checked_next_id_ = -1;
   std::int64_t global_mbh_count_ = 0;

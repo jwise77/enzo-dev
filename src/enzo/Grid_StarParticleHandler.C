@@ -25,6 +25,8 @@
 #include "EnzoOpenMP.h"
 #include "EnzoTarget.h"
 #include "star/StarFeedbackKernels.h"
+#include "star/IndividualStarMaker.h"
+#include "star/IndividualStarParams.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
 #include "global_data.h"
@@ -745,13 +747,11 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     LCAPERF_STOP("grid_StarParticleHandler");
   }
 
-  /* GPU-resident fast pre-filter for POP3_STAR / STAR_CLUSTER creation:
-     neither POP3_STAR nor STAR_CLUSTER executes feedback inside
-     Grid_StarParticleHandler, and both pop3_maker and cluster_maker require
-     an unrefined cell with dens >= OverDensityThreshold and div(v) < 0.
-     When 0 candidate cells exist (99.9%+ of grids), return immediately with
-     0 B kBaryons / kParticles D2H. */
-  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  /* GPU-resident fast pre-filter for POP3_STAR / STAR_CLUSTER / INDIVIDUAL_STAR creation:
+     none of these methods executes feedback inside Grid_StarParticleHandler, and all require
+     an unrefined cell exceeding the overdensity threshold. When 0 candidate cells exist
+     (99.9%+ of grids), return immediately with 0 B kBaryons / kParticles D2H. */
+  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << INDIVIDUAL_STAR);
   bool gpu_pop3_cluster_only = enzo::target::gpu_active() && (GridRank == 3) &&
                                (StarParticleCreation != 0) &&
                                ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
@@ -796,6 +796,17 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       } else {
         OverDensityThreshold = PopIIIOverDensityThreshold;
       }
+      const bool has_indiv = STARMAKE_METHOD(INDIVIDUAL_STAR);
+      const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
+      if (has_indiv) {
+        const Real indiv_thresh =
+            (StarMakerOverDensityThreshold > 0)
+                ? static_cast<Real>(0.45 * static_cast<double>(StarMakerOverDensityThreshold) * mh /
+                                    static_cast<double>(DensityUnits))
+                : static_cast<Real>(0);
+        OverDensityThreshold =
+            has_pop3_or_cl ? enzo::min(OverDensityThreshold, indiv_thresh) : indiv_thresh;
+      }
 
       this->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       std::vector<enzo::star::SubgridBox> sub_boxes;
@@ -829,6 +840,11 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         }
       }
 
+      const bool indiv_div = (enzo::star::GlobalIndividualStarParams().check_velocity_div != 0);
+      const bool pop3_div = (StarMakerVelDivCrit != 0);
+      const bool req_div = (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div)
+                                                         : (has_indiv ? indiv_div : pop3_div);
+
       enzo::star::StarCandidateFilterParams fprm;
       fprm.dim0 = static_cast<std::int32_t>(GridDimension[0]);
       fprm.dim1 = static_cast<std::int32_t>(GridDimension[1]);
@@ -845,7 +861,7 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
       fprm.f_vx = static_cast<std::int16_t>(Vel1Num);
       fprm.f_vy = static_cast<std::int16_t>(Vel2Num);
       fprm.f_vz = static_cast<std::int16_t>(Vel3Num);
-      fprm.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
+      fprm.check_div = req_div ? 1 : 0;
       fprm.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
       fprm.dual_energy = DualEnergyFormalism ? 1 : 0;
       fprm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
@@ -1131,6 +1147,9 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     tg->ProcessorNumber = ProcessorNumber;
 
     /* Allocate space for new particles. */
+    if (STARMAKE_METHOD(INDIVIDUAL_STAR) && NumberOfParticleAttributes < 4) {
+      NumberOfParticleAttributes = 4;
+    }
 
     int MaximumNumberOfNewParticles = int(0.25 * Real(size)) + 5;
     tg->AllocateNewParticles(MaximumNumberOfNewParticles);
@@ -1539,6 +1558,19 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
         tg->ParticleType[i] = NormalStarType;
     }
 
+    if (STARMAKE_METHOD(INDIVIDUAL_STAR) &&
+        (this->MakeStars || !StarFormationOncePerRootGridTimeStep)) {
+      const Real TimeStep = StarFormationOncePerRootGridTimeStep ? TopGridTimeStep : dtFixed;
+      if (enzo::star::RunIndividualStarMakerOnGrid(
+              *this, dmfield, temperature, TimeStep, MaximumNumberOfNewParticles,
+              NumberOfNewParticles, *tg, /*color_fields_are_fractions=*/true) == FAIL) {
+        ENZO_FAIL("Error in enzo::star::RunIndividualStarMakerOnGrid.\n");
+      }
+      if (StarFormationOncePerRootGridTimeStep) {
+        this->MakeStars = 0;
+      }
+    }
+
     /* This creates sink particles which suck up mass off the grid. */
 
     //    if (STARMAKE_METHOD(SINK_PARTICLE))     printf("   Sink Particle\n");
@@ -1664,7 +1696,8 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     /* If not set in the above routine, then set the metal fraction to zero. */
 
     int NoMetallicityAttribute = STARMAKE_METHOD(SINK_PARTICLE);
-    if ((MetallicityField == FALSE || NoMetallicityAttribute) && NumberOfParticleAttributes > 2)
+    if ((MetallicityField == FALSE || NoMetallicityAttribute) &&
+        !STARMAKE_METHOD(INDIVIDUAL_STAR) && NumberOfParticleAttributes > 2)
       for (i = 0; i < NumberOfNewParticles; i++)
         tg->ParticleAttribute[2][i] = 0.0;
 
@@ -2158,7 +2191,7 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
   if (StarFormationOncePerRootGridTimeStep)
     return false;
 
-  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER);
+  const int pop3_cluster_mask = (1 << POP3_STAR) | (1 << STAR_CLUSTER) | (1 << INDIVIDUAL_STAR);
   bool ok = (StarParticleCreation != 0) && ((StarParticleCreation & ~pop3_cluster_mask) == 0) &&
             ((StarParticleFeedback & ~pop3_cluster_mask) == 0) && (StarMakerTypeIaSNe == 0) &&
             (StarMakerPlanetaryNebulae == 0);
@@ -2208,6 +2241,16 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
           OverDensityThreshold = huge_number;
       } else {
         OverDensityThreshold = PopIIIOverDensityThreshold;
+      }
+      if (STARMAKE_METHOD(INDIVIDUAL_STAR)) {
+        const Real indiv_thresh =
+            (StarMakerOverDensityThreshold > 0)
+                ? static_cast<Real>(0.45 * static_cast<double>(StarMakerOverDensityThreshold) * mh /
+                                    static_cast<double>(DensityUnits))
+                : static_cast<Real>(0);
+        const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
+        OverDensityThreshold =
+            has_pop3_or_cl ? enzo::min(OverDensityThreshold, indiv_thresh) : indiv_thresh;
       }
       units_time = gtime;
       have_units = true;
@@ -2285,7 +2328,13 @@ bool EnzoBatchPreFilterPop3Cluster(HierarchyEntry *Grids[], int NumberOfGrids,
     bg.f_vx = static_cast<std::int16_t>(Vel1Num);
     bg.f_vy = static_cast<std::int16_t>(Vel2Num);
     bg.f_vz = static_cast<std::int16_t>(Vel3Num);
-    bg.check_div = (StarMakerVelDivCrit != 0) ? 1 : 0;
+    const bool has_indiv = STARMAKE_METHOD(INDIVIDUAL_STAR);
+    const bool has_pop3_or_cl = STARMAKE_METHOD(POP3_STAR) || STARMAKE_METHOD(STAR_CLUSTER);
+    const bool indiv_div = (enzo::star::GlobalIndividualStarParams().check_velocity_div != 0);
+    const bool pop3_div = (StarMakerVelDivCrit != 0);
+    const bool req_div = (has_indiv && has_pop3_or_cl) ? (indiv_div && pop3_div)
+                                                       : (has_indiv ? indiv_div : pop3_div);
+    bg.check_div = req_div ? 1 : 0;
     bg.is_zeus = (HydroMethod == Zeus_Hydro) ? 1 : 0;
     bg.rho_thresh = OverDensityThreshold;
 

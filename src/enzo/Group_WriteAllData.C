@@ -50,6 +50,7 @@
 #include "CosmologyParameters.h"
 #include "CommunicationUtilities.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
 #ifdef TRANSFER
 #include "ImplicitProblemABC.h"
@@ -898,6 +899,8 @@ int Group_WriteAllData(char *basename, int filenumber, HierarchyEntry *TopGrid,
   if (enzo::particles::RankParticleStore::instance().write_and_clear_deleted_particles(
           name, MetaData) == FAIL)
     ENZO_FAIL("Error writing deleted_particles HDF5 archive");
+  if (enzo::particles::RankStarChemicalTable::instance().write_hdf5(name, MetaData) == FAIL)
+    ENZO_FAIL("Error writing star_abundances HDF5 archive");
 
   // Output MBH particle data
 

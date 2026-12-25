@@ -71,6 +71,11 @@ enum : int {
   kRtOverlayTier2RatesNodeNbx,
   kRtOverlayTier2RatesNbx,
   kRtOverlayFinalizeNbx,
+  kStarIndivSidecarNbx,
+  kStarChemHeaderNbx,
+  kStarChemFractionsNbx,
+  kSphereSourceYieldsNbx,
+  kIndivStarMustRefineNbx,
   // Multi-field base tag (kSendPartFieldBase + field); must remain last.
   kSendPartFieldBase,
 };

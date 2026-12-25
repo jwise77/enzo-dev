@@ -3024,8 +3024,7 @@ void RankParticleStore::read_special_star_states_batch(const int *slots, int cou
     return;
   }
   const int n_attr_read = (num_attrs_ < 3) ? num_attrs_ : 3;
-  const bool discrete_gpu =
-      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
+  const bool discrete_gpu = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled();
 
   std::vector<int> dev_idx;
   std::vector<int> dev_slots;
@@ -3338,8 +3337,8 @@ int RankParticleStore::write_and_clear_deleted_particles(const char *output_base
           writeStringAttribute(
               fid, "ReasonLegend",
               "1=MergedPreBirth,2=SuppressedBinaryCandidate,3=MergedMBH,4=MergedSink,"
-              "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval") !=
-              0 ||
+              "5=PairInstabilitySN,6=SmartStarDeath,7=ParticleSplitParent,8=ExplicitRemoval,"
+              "9=TypeIaSN") != 0 ||
           writeStringAttribute(fid, "ParticleTypeLegend",
                                "Standard particles record PARTICLE_TYPE_*; ActiveParticles record "
                                "-(1000 + enabled_active_particle_id)") != 0) {

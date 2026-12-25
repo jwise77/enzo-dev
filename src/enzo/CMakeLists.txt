@@ -28,7 +28,10 @@ set_source_files_properties(${ENZO_CXX_COMPAT_C_SOURCES} PROPERTIES LANGUAGE CXX
 # Shared dependency interface for enzo_lib and OpenMP target offload objects
 add_library(enzo_lib_deps INTERFACE)
 target_link_libraries(enzo_lib_deps INTERFACE enzo_core)
-target_compile_definitions(enzo_lib_deps INTERFACE ${ENZO_COMPILE_DEFINITIONS})
+target_compile_definitions(enzo_lib_deps INTERFACE
+    ${ENZO_COMPILE_DEFINITIONS}
+    ENZO_DEFAULT_INPUT_DIR="${PROJECT_SOURCE_DIR}/input"
+)
 target_include_directories(enzo_lib_deps INTERFACE
     ${CMAKE_CURRENT_BINARY_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}
@@ -246,6 +249,7 @@ if (ENZO_UNITY_BUILD)
         particles/RankParticleDeviceOps.C
         particles/RankParticleRebin.C
         particles/RankParticleKernels.C
+        particles/RankStarChemicalTable.C
         lb/EnzoTopology.C
         lb/EnzoLoadBalanceConfig.C
         lb/EnzoCostModel.C

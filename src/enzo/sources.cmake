@@ -997,11 +997,17 @@ set(ENZO_CORE_SOURCES
     ppm/Grid_SolvePPM_DE_Tiled.C
     cooling/RateCoolDeviceTables.C
     star/Grid_StarFormationDevice.C
+    star/IndividualStarParams.C
+    star/IndividualStarTables.C
+    star/StellarYieldTables.C
+    star/IndividualStarMaker.C
+    star/IndividualStarFeedback.C
     particles/RankParticleStore.C
     particles/RankParticleDeviceOps.C
     particles/RankParticleRebin.C
     particles/RankParticleKernels.C
     particles/HierarchyAABBIndex.C
+    particles/RankStarChemicalTable.C
     particles/RankStarTable.C
     particles/RankActiveParticleTable.C
     particles/DistributedSphereEngine.C

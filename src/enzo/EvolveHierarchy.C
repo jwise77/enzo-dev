@@ -42,6 +42,8 @@
 
 #include "EnzoTiming.h"
 #include "EnzoChemicalRegistry.h"
+#include "phys_constants.h"
+#include "star/IndividualStarParams.h"
 #include "performance.h"
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
@@ -494,6 +496,32 @@ int EvolveHierarchy(HierarchyEntry &TopGrid, TopGridData &MetaData, ExternalBoun
     if (StarFeedbackThermalEfficiencyRamp > 0) {
       if (SetStellarFeedbackEfficiency(MetaData.Time) == FAIL)
         ENZO_FAIL("Error in SetStellarFeedbackEfficiency.");
+    }
+
+    /* Dynamically advance MaximumRefinementLevel to maintain physical resolution scale if requested */
+    {
+      auto &iprm = enzo::star::GlobalIndividualStarParams();
+      if (iprm.max_refinement_physical_scale_pc > static_cast<Real>(0) &&
+          MaximumRefinementLevel + 1 < MAX_DEPTH_OF_HIERARCHY - 1) {
+        Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1,
+             VelocityUnits = 1;
+        if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+                     MetaData.Time) == FAIL) {
+          ENZO_FAIL("Error in GetUnits.");
+        }
+        const double max_dx_pc =
+            (static_cast<double>(TopGridDx[0]) /
+             std::pow(static_cast<double>(RefineBy), static_cast<double>(MaximumRefinementLevel))) *
+            static_cast<double>(LengthUnits) / pc_cm;
+        if (max_dx_pc > static_cast<double>(iprm.max_refinement_physical_scale_pc)) {
+          MaximumRefinementLevel++;
+          MaximumGravityRefinementLevel++;
+          MaximumParticleRefinementLevel++;
+          if (iprm.refine_to_level > 0) {
+            iprm.refine_to_level++;
+          }
+        }
+      }
     }
 
     /* Evolve the stochastic forcing spectrum and add

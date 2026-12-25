@@ -758,7 +758,10 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
     return pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
            pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
            pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
-           pt == -PARTICLE_TYPE_MBH || (rad_fb != 0 && pt == PARTICLE_TYPE_STAR);
+           pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
+           pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+           pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+           (rad_fb != 0 && pt == PARTICLE_TYPE_STAR);
   };
 
   std::vector<StarScanGridDesc> h_descs;
@@ -821,7 +824,11 @@ void enzo::level::LevelPipeline::ScanNewStarParticleCandidatesDevice(grid *const
           if (pt == -PARTICLE_TYPE_SINGLE_STAR || pt == -PARTICLE_TYPE_BLACK_HOLE ||
               pt == -PARTICLE_TYPE_CLUSTER || pt == -PARTICLE_TYPE_COLOR_STAR ||
               pt == -PARTICLE_TYPE_SIMPLE_SOURCE || pt == PARTICLE_TYPE_MBH ||
-              pt == -PARTICLE_TYPE_MBH || (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
+              pt == -PARTICLE_TYPE_MBH || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
+              pt == PARTICLE_TYPE_INDIVIDUAL_STAR || pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+              pt == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+              pt == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD ||
+              (rad_fb != 0 && pt == PARTICLE_TYPE_STAR)) {
 #ifdef _OPENMP
 #pragma omp atomic write
 #endif

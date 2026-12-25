@@ -294,7 +294,7 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 
 /* Particle types (note: gas is a conceptual type) */
 
-#define NUM_PARTICLE_TYPES 11
+#define NUM_PARTICLE_TYPES 17
 
 #define PARTICLE_TYPE_RESET -1
 #define PARTICLE_TYPE_GAS 0
@@ -309,6 +309,11 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define PARTICLE_TYPE_COLOR_STAR 9
 #define PARTICLE_TYPE_SIMPLE_SOURCE 10
 #define PARTICLE_TYPE_RAD 11
+#define PARTICLE_TYPE_INDIVIDUAL_STAR 12
+#define PARTICLE_TYPE_INDIVIDUAL_STAR_WD 13
+#define PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT 14
+#define PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII 15
+#define PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED 16
 
 #define CHILDRENPERPARENT 12
 
@@ -339,6 +344,7 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define SINGLE_SUPERNOVA 12
 #define DISTR_FEEDBACK 13
 #define MOM_STAR 14
+#define INDIVIDUAL_STAR 15
 
 #define STARMAKE_METHOD(A) (StarParticleCreation >> (A) & 1)
 #define STARFEED_METHOD(A) (StarParticleFeedback >> (A) & 1)
@@ -356,6 +362,13 @@ static_assert(enzo_ceil_pow2(std::size_t{1} << (sizeof(std::size_t) * 8 - 1)) ==
 #define MBH_THERMAL 7
 #define MBH_JETS 8
 #define COLOR_FIELD 9
+#define FEEDBACK_INDIVIDUAL_STAR 12
+#define INDIVIDUAL_STAR_STELLAR_WIND 13
+#define INDIVIDUAL_STAR_SNII 14
+#define INDIVIDUAL_STAR_SNIA 15
+#define INDIVIDUAL_STAR_WIND_AND_SN 16
+#define INDIVIDUAL_STAR_POPIIISN 17
+#define INDIVIDUAL_STAR_SN_COMPLETE 18
 
 /* Sink particle accretion modes */
 

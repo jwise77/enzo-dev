@@ -242,7 +242,7 @@ inline constexpr hydro_method PPM_DirectEuler = 0, PPM_LagrangeRemap = 1, Zeus_H
 
 /* Radiation/geometry/solver enums (PPM5=8, MP5=9, Roe=7, CT_*>=5 reserved for PRs 6A-6E). */
 inline constexpr enum_type iHI = 0, iHeI = 1, iHeII = 2, LW = 3, IR = 4, XRAYS = 5,
-                           TRACINGSPECTRUM = 6, H2II = 7;
+                           TRACINGSPECTRUM = 6, H2II = 7, FUVPEHEATING = 8;
 inline constexpr enum_type Cartesian = 0, Spherical = 1, Cylindrical = 2;
 inline constexpr enum_type PLM = 0, PPM = 1, CENO = 2, WENO3 = 3, WENO5 = 4, ZERO = 5, Hancock = 6,
                            PPM5 = 8, MP5 = 9;
@@ -269,7 +269,12 @@ inline constexpr star_type PopIII = PARTICLE_TYPE_SINGLE_STAR, PopII = PARTICLE_
                            PopIII_CF = PARTICLE_TYPE_COLOR_STAR,  // Non-radiating PopIII
     MBH = PARTICLE_TYPE_MBH, RadSource = PARTICLE_TYPE_RAD, Kravtsov = PARTICLE_TYPE_STAR,
                            CenOstriker = PARTICLE_TYPE_STAR,
-                           AccretingParticle = PARTICLE_TYPE_MUST_REFINE;
+                           AccretingParticle = PARTICLE_TYPE_MUST_REFINE,
+                           IndividualStar = PARTICLE_TYPE_INDIVIDUAL_STAR,
+                           IndividualStarWD = PARTICLE_TYPE_INDIVIDUAL_STAR_WD,
+                           IndividualStarRemnant = PARTICLE_TYPE_INDIVIDUAL_STAR_REMNANT,
+                           IndividualStarPopIII = PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII,
+                           IndividualStarUnresolved = PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
 ENZO_END_DECLARE_TARGET
 
 /* Define a float/int union. */

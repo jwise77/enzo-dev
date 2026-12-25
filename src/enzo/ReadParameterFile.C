@@ -27,6 +27,7 @@
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "EnzoChemicalRegistry.h"
+#include "star/IndividualStarParams.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "Fluxes.h"
@@ -972,6 +973,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
 
     ret += enzo::read_param(line, "MultiMetals", MultiMetals);
     ret += enzo::chem::ReadChemicalRegistryParam(line);
+    ret += enzo::star::ReadIndividualStarParam(line);
     ret += enzo::read_param(line, "IsotropicConduction", IsotropicConduction);
     ret += enzo::read_param(line, "AnisotropicConduction", AnisotropicConduction);
     ret += enzo::read_param(line, "IsotropicConductionSpitzerFraction",
@@ -1917,6 +1919,7 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
   }
 
   enzo::chem::FinalizeChemicalRegistryConfig(MultiMetals);
+  enzo::star::FinalizeIndividualStarParams();
 
   // Determine color fields (NColor) later inside a grid object.
   // Don't include free electron field
@@ -2172,6 +2175,11 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
       my_exit(EXIT_FAILURE);
     }
   }  // if(StarFeedbackThermalEfficiencyRamp > 0)
+
+  if ((STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR)) &&
+      NumberOfParticleAttributes != INT_UNDEFINED && NumberOfParticleAttributes < 4) {
+    NumberOfParticleAttributes = 4;
+  }
 
   return SUCCESS;
 }

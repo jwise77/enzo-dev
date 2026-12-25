@@ -24,7 +24,9 @@
 #include "ExternalBoundary.h"
 #include "Grid.h"
 #include "ActiveParticle.h"
+#include "StarTypeDescriptors.h"
 #include "particles/RankParticleStore.h"
+#include "particles/RankStarChemicalTable.h"
 
 void grid::CountUnindexedParticles(int &NewStarCount, int &NewOtherCount) {
   NewStarCount = 0;
@@ -59,6 +61,8 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
     this->RequireOnHost(enzo::target::kParticles, enzo::target::AccessMode::kReadWrite);
   }
   const int slice_begin = this->GetParticleSliceBegin();
+  auto &chem_tbl = enzo::particles::RankStarChemicalTable::instance();
+  const bool check_pending_chem = chem_tbl.has_pending_grid_births(this);
   int first_assigned = -1;
   int last_assigned = -1;
   for (int n = 0; n < NumberOfParticles; n++) {
@@ -79,6 +83,9 @@ void grid::SetNewParticleIndex(PINT &NumberCount1, PINT &NumberCount2, PINT &Nex
       if (store_backed) {
         enzo::particles::RankParticleStore::instance().register_special_slot(
             assigned_id, slice_begin + n, ParticleType[n]);
+      }
+      if (check_pending_chem && enzo::star::IsIndividualStarFamilyType(ParticleType[n])) {
+        chem_tbl.claim_next_pending_grid_birth(this, assigned_id);
       }
     }
   }

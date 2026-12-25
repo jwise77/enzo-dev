@@ -35,6 +35,7 @@
 
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
+#include "typedefs.h"
 
 struct LevelHierarchyEntry;
 struct TopGridData;
@@ -163,20 +164,32 @@ enum class DistributedSourceMode : std::int32_t {
   kColorField = 4,        // COLOR_FIELD
   kThermalSpecific = 5,   // Specific thermal energy injection d(e_int) = ramp * factor * u_spec
   kThermalOverwrite = 6,  // Legacy HII thermal overwrite e_int = min(max_ge, u_target) inside 1.2*R
+  kIndividualStarFeedback =
+      7,  // Exact normalized overlap + conserved momentum & multi-element yields
 };
 
 struct SphereSourceProxyPOD {
   Coord pos[3];
   Real vel[3];
-  double ejecta_density;
-  double ejecta_metal_density;
-  double ejecta_thermal_energy;
+  double ejecta_density;        // kIndividualStarFeedback: total ejecta mass [code mass]
+  double ejecta_metal_density;  // kIndividualStarFeedback: total metal mass [code mass]
+  double
+      ejecta_thermal_energy;  // kIndividualStarFeedback: thermal share (1-f_kin)*E_fb [code energy]
+  double ejecta_h_mass;       // kIndividualStarFeedback: H ejecta mass [code mass]
+  double ejecta_he_mass;      // kIndividualStarFeedback: He ejecta mass [code mass]
+  double ejecta_vrad;         // kIndividualStarFeedback: radial ejecta speed [code vel]
+  double
+      inv_effective_volume;  // kIndividualStarFeedback: 1 / sum_{leaf} V_c f_overlap(c) [code len^-3]
+  double mean_u[3];          // zero-net-momentum unit-vector shift across leaf stencil
+  double inv_rms_u;          // 1 / sqrt(mean |u - mean_u|^2) across leaf stencil
   Real radius;
   PINT source_id;
   std::int32_t star_type;
   std::int32_t mode;       // DistributedSourceMode
   std::int32_t min_level;  // applies to levels [min_level, max_level]
   std::int32_t max_level;
+  std::int32_t yield_offset;     // -1 when none; else offset into flat proxy_yields (code masses)
+  std::int32_t overlap_nsample;  // sub-cell midpoint quadrature samples per axis (e.g. 16)
 };
 
 struct SourceGridDescriptorPOD {
@@ -226,6 +239,8 @@ struct SourceGridDescriptorPOD {
   std::int16_t f_color_forbid;
   std::int32_t num_color_fields;
   std::int16_t color_fields[MAX_NUMBER_OF_BARYON_FIELDS];
+  std::int32_t num_yield_fields;
+  std::int16_t yield_fields[MAX_NUMBER_OF_BARYON_FIELDS];
 };
 
 struct SourceSubBrickTilePOD {
@@ -238,9 +253,19 @@ struct SourceSubBrickTilePOD {
 
 ENZO_END_DECLARE_TARGET
 
+// Precomputes exact discrete leaf-cell normalization (`inv_effective_volume`), zero-net-momentum
+// radial unit-vector shift (`mean_u`, `inv_rms_u`), and Galilean-invariant thermal/kinetic split
+// for a `kIndividualStarFeedback` proxy using `HierarchyAABBIndex` (0 MPI messages, 0 GPU D2H).
+// Returns true if the sphere overlaps at least one uncovered leaf cell in [min_level, max_level].
+bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
+                                        SphereSourceProxyPOD &prx, double total_energy_code,
+                                        double kinetic_fraction);
+
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
-                            int overlap_mode_override = -1);
+                            int overlap_mode_override = -1,
+                            const std::vector<field_type> *yield_channel_fields = nullptr,
+                            const std::vector<double> *local_proxy_yields = nullptr);
 
 // =====================================================================
 // Protocol 3: Spatial-Hash + 1-Hop NBX Halo Candidate Merging

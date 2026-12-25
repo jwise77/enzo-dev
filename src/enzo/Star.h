@@ -51,6 +51,19 @@ class Star {
   int OriginalTypeForLedger;
   std::uint8_t DeletionReason;
 
+  // Individual-star runtime sidecar state (0 B overhead on StarRecordPOD in RankStarTable)
+  Real BirthMass;
+  Real WindMassEjected;
+  Real SNMassEjected;
+  double TeffK;
+  double RadiusCm;
+  double SurfaceGravityCgs;
+  double LuminosityLsun;
+  double AgbStartSec;
+  std::int8_t SNIaChannel;  // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
+  std::uint8_t PopIIIFlag;  // 1 if Pop III progenitor
+  std::uint8_t IndivPropsValid;
+
   void FreeAccretionSchedule(void) noexcept;
 
   friend class grid;
@@ -82,6 +95,37 @@ class Star {
                          Real not_ej_msun, FLOAT birth_t, Real life_t, Real z_metal, Real dz_metal,
                          Real last_mdot, bool added_emis, int nacc, const FLOAT *acc_t,
                          const Real *acc_r);
+  void LoadIndividualSidecarFields(Real birth_mass_msun, Real wind_ej_msun, Real sn_ej_msun,
+                                   double teff_k, double radius_cm, double surf_grav_cgs,
+                                   double lum_lsun, double agb_start_s, std::int8_t snia_ch,
+                                   std::uint8_t pop3_fl, std::uint8_t props_valid) noexcept;
+  bool IsIndividualStarFamily(void) const noexcept;
+  void EnsureIndividualStarProperties(void);
+
+  Real GetBirthMassValue(void) const noexcept { return BirthMass; }
+  Real ReturnBirthMass(void) const noexcept { return BirthMass; }
+  void SetBirthMass(Real v) noexcept { BirthMass = v; }
+  Real GetWindMassEjectedValue(void) const noexcept { return WindMassEjected; }
+  Real ReturnWindMassEjected(void) const noexcept { return WindMassEjected; }
+  void SetWindMassEjected(Real v) noexcept { WindMassEjected = v; }
+  void AddWindMassEjected(Real dm) noexcept { WindMassEjected += dm; }
+  Real GetSNMassEjectedValue(void) const noexcept { return SNMassEjected; }
+  Real ReturnSNMassEjected(void) const noexcept { return SNMassEjected; }
+  void SetSNMassEjected(Real v) noexcept { SNMassEjected = v; }
+  void AddSNMassEjected(Real dm) noexcept { SNMassEjected += dm; }
+  double GetTeffKValue(void) const noexcept { return TeffK; }
+  double GetRadiusCmValue(void) const noexcept { return RadiusCm; }
+  double GetSurfaceGravityCgsValue(void) const noexcept { return SurfaceGravityCgs; }
+  double GetLuminosityLsunValue(void) const noexcept { return LuminosityLsun; }
+  double GetAgbStartSecValue(void) const noexcept { return AgbStartSec; }
+  std::int8_t GetSNIaChannelValue(void) const noexcept { return SNIaChannel; }
+  void SetSNIaChannel(std::int8_t ch) noexcept { SNIaChannel = ch; }
+  std::uint8_t GetPopIIIFlagValue(void) const noexcept { return PopIIIFlag; }
+  void SetPopIIIFlag(std::uint8_t f) noexcept { PopIIIFlag = f; }
+  bool IsPopIIIProgenitor(void) const noexcept {
+    return PopIIIFlag != 0 || type == IndividualStarPopIII || type == -IndividualStarPopIII;
+  }
+  std::uint8_t GetIndivPropsValidValue(void) const noexcept { return IndivPropsValid; }
 
   const grid *GetCurrentGridPtr(void) const noexcept { return CurrentGrid; }
   const FLOAT *GetPositionPtr(void) const noexcept { return pos; }

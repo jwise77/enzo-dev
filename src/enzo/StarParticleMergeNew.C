@@ -31,6 +31,7 @@
 #include "LevelHierarchy.h"
 #include "StarParticleData.h"
 #include "Star.h"
+#include "StarTypeDescriptors.h"
 #include "mpi/EnzoMpi.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
@@ -65,7 +66,7 @@ int StarParticleMergeNew(LevelHierarchyEntry *LevelArray[]) {
   {
     std::vector<enzo::particles::MergeCandidatePOD> cands;
     for (const auto &r : table.records()) {
-      if (r.type >= 0) {
+      if (r.type >= 0 || enzo::star::IsIndividualStarFamilyType(r.type)) {
         continue;
       }
       const Real dx =

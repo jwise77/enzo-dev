@@ -19,6 +19,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <algorithm>
+#include <cmath>
+#include <map>
 #include <vector>
 
 #include "ErrorExceptions.h"
@@ -34,11 +36,17 @@
 #include "TopGridData.h"
 #include "Hierarchy.h"
 #include "LevelHierarchy.h"
+#include "StarParticleData.h"
+#include "StarTypeDescriptors.h"
 #include "communication.h"
 #include "SortCompareFunctions.h"
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
+#include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleKernels.h"
+#include "particles/RankStarTable.h"
+#include "phys_constants.h"
+#include "star/IndividualStarParams.h"
 
 void my_exit(int status);
 double ReturnWallTime(void);
@@ -49,6 +57,248 @@ int CommunicationReceiveHandler(fluxes **SubgridFluxesEstimate[] = NULL,
 int CommunicationBufferPurge(void);
 std::int32_t compare_proc1(const void *a, const void *b);
 std::int32_t compare_grid1(const void *a, const void *b);
+int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
+             Real *VelocityUnits, FLOAT Time);
+
+namespace {
+
+struct IndivMustRefineBoxPOD {
+  Coord pos[3];
+  Coord half_width;
+};
+
+void DepositIndividualStarMustRefineFlagging(LevelHierarchyEntry *LevelArray[], int level,
+                                             int ParticleMassMethod, int MustRefineMethod,
+                                             bool AllLocal) {
+  if (MustRefineMethod == INT_UNDEFINED || LevelArray[level] == NULL) {
+    return;
+  }
+  // Collective gate: globally identical parameter check across all MPI ranks.
+  if (!(STARMAKE_METHOD(INDIVIDUAL_STAR) || STARFEED_METHOD(INDIVIDUAL_STAR))) {
+    return;
+  }
+
+  auto &params = enzo::star::GlobalIndividualStarParams();
+  const int target_level =
+      (params.refine_to_level >= 0) ? params.refine_to_level : MustRefineParticlesRefineToLevel;
+  if (target_level <= 0 || level >= target_level || level >= MaximumRefinementLevel) {
+    return;
+  }
+
+  const FLOAT time_now = LevelArray[level]->GridData->ReturnTime();
+  Real DensityUnits = 1, LengthUnits = 1, TemperatureUnits = 1, TimeUnits = 1, VelocityUnits = 1;
+  if (GetUnits(&DensityUnits, &LengthUnits, &TemperatureUnits, &TimeUnits, &VelocityUnits,
+               time_now) == FAIL) {
+    return;
+  }
+
+  const Coord level_dx = LevelArray[level]->GridData->GetCellWidthSafe(0);
+  if (!(level_dx > static_cast<Coord>(0))) {
+    return;
+  }
+  Coord half_width = static_cast<Coord>(std::max(1, params.refine_buffer_size)) * level_dx;
+  if (params.refine_to_physical_radius_pc > static_cast<Real>(0)) {
+    const Coord phys_hw =
+        static_cast<Coord>(1.0001 * static_cast<double>(params.refine_to_physical_radius_pc) *
+                           pc_cm / static_cast<double>(LengthUnits));
+    half_width = std::max(level_dx, phys_hw);
+  }
+  const double refine_lead_code = std::max(
+      0.0, static_cast<double>(params.refine_time_myr) * Myr_s / static_cast<double>(TimeUnits));
+
+  auto &aabb = enzo::particles::HierarchyAABBIndex::instance();
+  aabb.ensure_built(LevelArray, level, level);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const auto &lvl_leaves = aabb.level_leaves(level);
+  if (lvl_leaves.empty()) {
+    return;
+  }
+
+  const auto &table = enzo::particles::RankStarTable::instance();
+  const auto &recs = table.records();
+  std::vector<IndivMustRefineBoxPOD> local_boxes;
+  std::map<int, std::vector<IndivMustRefineBoxPOD>> peer_sends;
+  std::vector<int> hit_leaves;
+  std::vector<int> remote_ranks;
+
+  for (int i = 0; i < static_cast<int>(recs.size()); ++i) {
+    const auto &r = recs[static_cast<std::size_t>(i)];
+    if (!enzo::star::IsIndividualStarFamilyType(r.type)) {
+      continue;
+    }
+    const auto *sc = table.indiv_sidecar_for_record(i);
+    const double mproj = (sc != nullptr && sc->birth_mass_msun > static_cast<Real>(0))
+                             ? static_cast<double>(sc->birth_mass_msun)
+                             : static_cast<double>(r.mass_msun);
+    const int abs_t = enzo::abs(r.type);
+
+    bool need_refine = false;
+    if (r.feedback_flag >= INDIVIDUAL_STAR_STELLAR_WIND &&
+        r.feedback_flag <= INDIVIDUAL_STAR_POPIIISN) {
+      need_refine = true;
+    }
+    if (!need_refine && params.refine_for_radiation != 0 &&
+        (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR || abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) &&
+        mproj >= static_cast<double>(params.radiation_min_mass) &&
+        time_now <= r.birth_time + static_cast<Coord>(r.lifetime)) {
+      need_refine = true;
+    }
+    if (!need_refine) {
+      bool will_sn = false;
+      if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR) {
+        will_sn = (mproj >= static_cast<double>(params.snii_mass_cutoff) &&
+                   mproj < static_cast<double>(params.direct_collapse_threshold));
+      } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII &&
+                 PopIIISupernovaExplosions == TRUE) {
+        will_sn = ((mproj >= static_cast<double>(params.type2_lower_mass) &&
+                    mproj <= static_cast<double>(params.type2_upper_mass)) ||
+                   (mproj >= static_cast<double>(params.pisn_lower_mass) &&
+                    mproj <= static_cast<double>(params.pisn_upper_mass)));
+      } else if (abs_t == PARTICLE_TYPE_INDIVIDUAL_STAR_WD && sc != nullptr &&
+                 sc->snia_channel >= 0) {
+        will_sn = true;
+      }
+      if (will_sn) {
+        const double time_to_sn =
+            static_cast<double>((r.birth_time + static_cast<Coord>(r.lifetime)) - time_now);
+        if (time_to_sn <= refine_lead_code) {
+          need_refine = true;
+        }
+      }
+    }
+    if (!need_refine) {
+      continue;
+    }
+
+    IndivMustRefineBoxPOD box{};
+    for (int d = 0; d < 3; ++d) {
+      box.pos[d] = r.pos[d];
+    }
+    box.half_width = half_width;
+
+    aabb.query_overlapping_grids(level, box.pos, box.half_width, /*include_ghost_reach=*/false,
+                                 hit_leaves);
+    bool hits_local = false;
+    remote_ranks.clear();
+    for (int li : hit_leaves) {
+      const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
+      if (owner == MyProcessorNumber) {
+        hits_local = true;
+      } else if (!AllLocal && owner >= 0 && owner < NumberOfProcessors) {
+        remote_ranks.push_back(owner);
+      }
+    }
+    if (hits_local) {
+      local_boxes.push_back(box);
+    }
+    if (!remote_ranks.empty()) {
+      std::sort(remote_ranks.begin(), remote_ranks.end());
+      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
+      for (int dst : remote_ranks) {
+        peer_sends[dst].push_back(box);
+      }
+    }
+  }
+
+#ifdef USE_MPI
+  if (!AllLocal && NumberOfProcessors > 1) {
+    enzo::mpi::SparseExchangeNBXCollect<IndivMustRefineBoxPOD>(
+        peer_sends, enzo::mpi::Tag::kIndivStarMustRefineNbx, MPI_COMM_WORLD, local_boxes);
+  }
+#endif
+
+  if (local_boxes.empty()) {
+    return;
+  }
+
+  const int ref_method =
+      (ParticleMassMethod != INT_UNDEFINED) ? ParticleMassMethod : MustRefineMethod;
+  Real base_min_mass = MinimumMassForRefinement[ref_method];
+  if (!(base_min_mass > static_cast<Real>(0))) {
+    base_min_mass = static_cast<Real>(1.0);
+  }
+  const Real mrp_mass =
+      (ProblemType == 28)
+          ? static_cast<Real>(0)
+          : (static_cast<Real>(1.001) * base_min_mass *
+             enzo::pow(RefineBy, level * MinimumMassForRefinementLevelExponent[ref_method]));
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < ndim; ++d) {
+    dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+    per[d] =
+        (DomainRightEdge[d] > DomainLeftEdge[d]) &&
+        (DomainLeftBoundaryCondition[d] == periodic || DomainRightBoundaryCondition[d] == periodic);
+  }
+
+  for (const auto &box : local_boxes) {
+    aabb.query_overlapping_grids(level, box.pos, box.half_width, /*include_ghost_reach=*/false,
+                                 hit_leaves);
+    for (int li : hit_leaves) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+      if (lf.owner_proc != MyProcessorNumber || lf.grid_ptr == nullptr) {
+        continue;
+      }
+      grid *g = lf.grid_ptr;
+      if (g->GetParticleMassFlaggingFieldHost() == nullptr) {
+        g->ClearParticleMassFlaggingField();
+      }
+      Real *pmff = g->GetParticleMassFlaggingFieldHost();
+      if (pmff == nullptr) {
+        continue;
+      }
+
+      for (int k = lf.start_index[2]; k <= ((ndim > 2) ? lf.end_index[2] : lf.start_index[2]);
+           ++k) {
+        if (ndim > 2) {
+          const Coord cz =
+              lf.left_edge[2] +
+              (static_cast<Coord>(k - lf.start_index[2]) + static_cast<Coord>(0.5)) * lf.dx[2];
+          Coord dz = std::fabs(cz - box.pos[2]);
+          if (per[2] && dom_w[2] - dz < dz) {
+            dz = dom_w[2] - dz;
+          }
+          if (dz > box.half_width) {
+            continue;
+          }
+        }
+        for (int j = lf.start_index[1]; j <= ((ndim > 1) ? lf.end_index[1] : lf.start_index[1]);
+             ++j) {
+          if (ndim > 1) {
+            const Coord cy =
+                lf.left_edge[1] +
+                (static_cast<Coord>(j - lf.start_index[1]) + static_cast<Coord>(0.5)) * lf.dx[1];
+            Coord dy = std::fabs(cy - box.pos[1]);
+            if (per[1] && dom_w[1] - dy < dy) {
+              dy = dom_w[1] - dy;
+            }
+            if (dy > box.half_width) {
+              continue;
+            }
+          }
+          for (int i = lf.start_index[0]; i <= lf.end_index[0]; ++i) {
+            const Coord cx =
+                lf.left_edge[0] +
+                (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
+            Coord dx_c = std::fabs(cx - box.pos[0]);
+            if (per[0] && dom_w[0] - dx_c < dx_c) {
+              dx_c = dom_w[0] - dx_c;
+            }
+            if (dx_c <= box.half_width) {
+              const int idx = (k * lf.dims[1] + j) * lf.dims[0] + i;
+              if (pmff[idx] < mrp_mass) {
+                pmff[idx] = mrp_mass;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+}  // namespace
 
 int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int level, bool AllLocal) {
   /* Check if there are any grids on this level, and if we're already
@@ -82,6 +332,8 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
   if (enzo::particles::DepositRankParticleFlaggingLevel(LevelArray, level, ParticleMassMethod,
                                                         MustRefineMethod,
                                                         AllLocal || NumberOfProcessors == 1)) {
+    DepositIndividualStarMustRefineFlagging(LevelArray, level, ParticleMassMethod, MustRefineMethod,
+                                            AllLocal || NumberOfProcessors == 1);
     return SUCCESS;
   }
 
@@ -305,6 +557,9 @@ int DepositParticleMassFlaggingField(LevelHierarchyEntry *LevelArray[], int leve
 #endif /* USE_MPI */
 
   }  // ENDELSE serial
+
+  DepositIndividualStarMustRefineFlagging(LevelArray, level, ParticleMassMethod, MustRefineMethod,
+                                          AllLocal || NumberOfProcessors == 1);
 
   return SUCCESS;
 }

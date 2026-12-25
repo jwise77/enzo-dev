@@ -216,6 +216,368 @@ ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord
   sign_out = s;
 }
 
+// Stack-array-free (maxLOCAL = 0) sub-cell fractional volume overlap in [0, 1] between cell box
+// [cx - 0.5*dx, cx + 0.5*dx]^ndim and sphere B(prx.pos, prx.radius). Fixes donor PR #233's 8x
+// cell-width bug ([cx - dx, cx + dx]) and fast-paths strictly exterior (0.0) and strictly interior
+// (1.0) cells in O(1) flops.
+ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz,
+                                                    const Coord dx_arr[3],
+                                                    const SphereSourceProxyPOD &prx, int ndim,
+                                                    Coord dw0, Coord dw1, Coord dw2, bool per0,
+                                                    bool per1, bool per2, double &ux_out,
+                                                    double &uy_out, double &uz_out) noexcept {
+  ux_out = 0.0;
+  uy_out = 0.0;
+  uz_out = 0.0;
+  const double r = static_cast<double>(prx.radius);
+  if (!(r > 0.0)) {
+    return 0.0;
+  }
+  const double r2 = r * r;
+
+  Coord ad0 = static_cast<Coord>(0), ad1 = static_cast<Coord>(0), ad2 = static_cast<Coord>(0);
+  int s0 = 0, s1 = 0, s2 = 0;
+  dse_signed_min_image(cx, prx.pos[0], dw0, per0, ad0, s0);
+  if (ndim > 1) {
+    dse_signed_min_image(cy, prx.pos[1], dw1, per1, ad1, s1);
+  }
+  if (ndim > 2) {
+    dse_signed_min_image(cz, prx.pos[2], dw2, per2, ad2, s2);
+  }
+
+  const double c0 = static_cast<double>(s0) * static_cast<double>(ad0);
+  const double c1 = (ndim > 1) ? (static_cast<double>(s1) * static_cast<double>(ad1)) : 0.0;
+  const double c2 = (ndim > 2) ? (static_cast<double>(s2) * static_cast<double>(ad2)) : 0.0;
+  const double rc2 = c0 * c0 + c1 * c1 + c2 * c2;
+  const double dx0 = static_cast<double>(dx_arr[0]);
+  const double dx1 = (ndim > 1) ? static_cast<double>(dx_arr[1]) : 0.0;
+  const double dx2 = (ndim > 2) ? static_cast<double>(dx_arr[2]) : 0.0;
+  const double tol_r = 1.0e-12 * dx0;
+  if (rc2 > tol_r * tol_r) {
+    const double inv_rc = 1.0 / std::sqrt(rc2);
+    ux_out = c0 * inv_rc;
+    uy_out = c1 * inv_rc;
+    uz_out = c2 * inv_rc;
+  }
+
+  const double h0 = 0.5 * dx0;
+  const double h1 = 0.5 * dx1;
+  const double h2 = 0.5 * dx2;
+  const double dmin0 = std::max(0.0, static_cast<double>(ad0) - h0);
+  const double dmin1 = (ndim > 1) ? std::max(0.0, static_cast<double>(ad1) - h1) : 0.0;
+  const double dmin2 = (ndim > 2) ? std::max(0.0, static_cast<double>(ad2) - h2) : 0.0;
+  if (dmin0 * dmin0 + dmin1 * dmin1 + dmin2 * dmin2 >= r2) {
+    return 0.0;
+  }
+
+  const double dmax0 = static_cast<double>(ad0) + h0;
+  const double dmax1 = (ndim > 1) ? (static_cast<double>(ad1) + h1) : 0.0;
+  const double dmax2 = (ndim > 2) ? (static_cast<double>(ad2) + h2) : 0.0;
+  if (dmax0 * dmax0 + dmax1 * dmax1 + dmax2 * dmax2 <= r2) {
+    return 1.0;
+  }
+
+  const int ns =
+      (prx.overlap_nsample > 1) ? ((prx.overlap_nsample <= 32) ? prx.overlap_nsample : 32) : 16;
+  const int ny_s = (ndim > 1) ? ns : 1;
+  const int nz_s = (ndim > 2) ? ns : 1;
+  const double sub0 = dx0 / static_cast<double>(ns);
+  const double sub1 = (ndim > 1) ? (dx1 / static_cast<double>(ny_s)) : 0.0;
+  const double sub2 = (ndim > 2) ? (dx2 / static_cast<double>(nz_s)) : 0.0;
+  const double x_lo = c0 - h0;
+  const double y_lo = c1 - h1;
+  const double z_lo = c2 - h2;
+
+  int inside = 0;
+  for (int is = 0; is < ns; ++is) {
+    const double x = x_lo + (static_cast<double>(is) + 0.5) * sub0;
+    const double x2 = x * x;
+    if (x2 > r2) {
+      continue;
+    }
+    for (int js = 0; js < ny_s; ++js) {
+      const double y = (ndim > 1) ? (y_lo + (static_cast<double>(js) + 0.5) * sub1) : 0.0;
+      const double xy2 = x2 + y * y;
+      if (xy2 > r2) {
+        continue;
+      }
+      if (ndim <= 2) {
+        ++inside;
+      } else {
+        // Exact integer interval of z-midpoints satisfying |z_lo + (ks + 0.5)*sub2| <= sqrt(r2 - xy2)
+        // in O(1) flops (16x faster than an O(ns^3) inner z loop!).
+        const double z_lim = std::sqrt(std::max(0.0, r2 - xy2));
+        if (sub2 > 0.0) {
+          const int k_min =
+              std::max(0, static_cast<int>(std::ceil((-z_lim - z_lo) / sub2 - 0.5 - 1.0e-14)));
+          const int k_max = std::min(
+              nz_s - 1, static_cast<int>(std::floor((z_lim - z_lo) / sub2 - 0.5 + 1.0e-14)));
+          if (k_max >= k_min) {
+            inside += (k_max - k_min + 1);
+          }
+        }
+      }
+    }
+  }
+  const double tot_samples =
+      static_cast<double>(ns) * static_cast<double>(ny_s) * static_cast<double>(nz_s);
+  return static_cast<double>(inside) / tot_samples;
+}
+
+// Single-source Galilean-invariant conserved (rho, momentum, E_hydro, H/He/De, arbitrary yields)
+// updater for 1 or more overlapping `kIndividualStarFeedback` proxies at cell `idx` (maxLOCAL = 0).
+ENZO_DSE_FORCEINLINE void dse_apply_individual_star_proxies_at_cell(
+    const SourceGridDescriptorPOD &gd, const std::int32_t *csr_indices,
+    const SphereSourceProxyPOD *proxies, const double *proxy_yields, std::int64_t idx, Coord cx,
+    Coord cy, Coord cz, int ndim, Coord dw0, Coord dw1, Coord dw2, bool per0, bool per1,
+    bool per2) noexcept {
+  double sum_drho = 0.0;
+  double sum_dmx = 0.0;
+  double sum_dmy = 0.0;
+  double sum_dmz = 0.0;
+  double sum_dE_hyd = 0.0;
+  double sum_dh = 0.0;
+  double sum_dhe = 0.0;
+  int hit_count = 0;
+
+  for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+    const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
+    if (static_cast<DistributedSourceMode>(prx.mode) !=
+        DistributedSourceMode::kIndividualStarFeedback) {
+      continue;
+    }
+    if (!(prx.inv_effective_volume > 0.0)) {
+      continue;
+    }
+    double ux_raw = 0.0, uy_raw = 0.0, uz_raw = 0.0;
+    const double f_ov = dse_sphere_cell_overlap(cx, cy, cz, gd.dx, prx, ndim, dw0, dw1, dw2, per0,
+                                                per1, per2, ux_raw, uy_raw, uz_raw);
+    if (!(f_ov > 0.0)) {
+      continue;
+    }
+    ++hit_count;
+    const double w = f_ov * prx.inv_effective_volume;
+    const double drho = prx.ejecta_density * w;
+    const double ux = (ux_raw - prx.mean_u[0]) * prx.inv_rms_u;
+    const double uy = (ndim > 1) ? ((uy_raw - prx.mean_u[1]) * prx.inv_rms_u) : 0.0;
+    const double uz = (ndim > 2) ? ((uz_raw - prx.mean_u[2]) * prx.inv_rms_u) : 0.0;
+    const double vx_ej = static_cast<double>(prx.vel[0]) + prx.ejecta_vrad * ux;
+    const double vy_ej =
+        (ndim > 1) ? (static_cast<double>(prx.vel[1]) + prx.ejecta_vrad * uy) : 0.0;
+    const double vz_ej =
+        (ndim > 2) ? (static_cast<double>(prx.vel[2]) + prx.ejecta_vrad * uz) : 0.0;
+
+    sum_drho += drho;
+    sum_dmx += drho * vx_ej;
+    sum_dmy += drho * vy_ej;
+    sum_dmz += drho * vz_ej;
+    sum_dE_hyd += prx.ejecta_thermal_energy * w +
+                  0.5 * drho * (vx_ej * vx_ej + vy_ej * vy_ej + vz_ej * vz_ej);
+    sum_dh += prx.ejecta_h_mass * w;
+    sum_dhe += prx.ejecta_he_mass * w;
+  }
+
+  if (hit_count == 0) {
+    return;
+  }
+
+  Real *bslab = gd.baryon_slab;
+  const std::int64_t fs = gd.field_stride;
+  const bool is_mhd = (gd.use_mhd != 0 && gd.f_bx >= 0 && gd.f_by >= 0 && gd.f_bz >= 0);
+  const bool is_zeus = (gd.is_zeus != 0);
+  const bool use_dual = (gd.dual_energy != 0 && gd.f_ge >= 0);
+
+  const Real old_rho_r = bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx];
+  const Real vx_old_r = dse_load_field(bslab, fs, gd.f_vx, idx);
+  const Real vy_old_r = (ndim > 1) ? dse_load_field(bslab, fs, gd.f_vy, idx) : static_cast<Real>(0);
+  const Real vz_old_r = (ndim > 2) ? dse_load_field(bslab, fs, gd.f_vz, idx) : static_cast<Real>(0);
+  const Real bx = is_mhd ? dse_load_field(bslab, fs, gd.f_bx, idx) : static_cast<Real>(0);
+  const Real by = is_mhd ? dse_load_field(bslab, fs, gd.f_by, idx) : static_cast<Real>(0);
+  const Real bz = is_mhd ? dse_load_field(bslab, fs, gd.f_bz, idx) : static_cast<Real>(0);
+  const Real te_old = dse_load_field(bslab, fs, gd.f_te, idx);
+  const Real ge_in = use_dual ? dse_load_field(bslab, fs, gd.f_ge, idx) : static_cast<Real>(0);
+  const Real old_ge_r =
+      enzo::eos::extract_internal_energy(te_old, ge_in, old_rho_r, vx_old_r, vy_old_r, vz_old_r, bx,
+                                         by, bz, use_dual, is_mhd, is_zeus);
+
+  const double old_rho = static_cast<double>(old_rho_r);
+  const double vx_old = static_cast<double>(vx_old_r);
+  const double vy_old = static_cast<double>(vy_old_r);
+  const double vz_old = static_cast<double>(vz_old_r);
+  const double old_ge = static_cast<double>(old_ge_r);
+
+  const double new_rho_d = std::max(static_cast<double>(gd.tiny_val), old_rho + sum_drho);
+  const double mx_new = old_rho * vx_old + sum_dmx;
+  const double my_new = old_rho * vy_old + sum_dmy;
+  const double mz_new = old_rho * vz_old + sum_dmz;
+  const double vx_new_d = mx_new / new_rho_d;
+  const double vy_new_d = (ndim > 1) ? (my_new / new_rho_d) : 0.0;
+  const double vz_new_d = (ndim > 2) ? (mz_new / new_rho_d) : 0.0;
+
+  const double E_hyd_old =
+      old_rho * (old_ge + 0.5 * (vx_old * vx_old + vy_old * vy_old + vz_old * vz_old));
+  const double E_hyd_new = E_hyd_old + sum_dE_hyd;
+  const double ke_new =
+      0.5 * new_rho_d * (vx_new_d * vx_new_d + vy_new_d * vy_new_d + vz_new_d * vz_new_d);
+  const Real new_ge = static_cast<Real>(
+      std::max(static_cast<double>(gd.tiny_val), (E_hyd_new - ke_new) / new_rho_d));
+  const Real new_rho = static_cast<Real>(new_rho_d);
+  const Real vx_new = static_cast<Real>(vx_new_d);
+  const Real vy_new = static_cast<Real>(vy_new_d);
+  const Real vz_new = static_cast<Real>(vz_new_d);
+
+  bslab[static_cast<std::int64_t>(gd.f_dens) * fs + idx] = new_rho;
+  if (gd.f_vx >= 0) {
+    bslab[static_cast<std::int64_t>(gd.f_vx) * fs + idx] = vx_new;
+  }
+  if (ndim > 1 && gd.f_vy >= 0) {
+    bslab[static_cast<std::int64_t>(gd.f_vy) * fs + idx] = vy_new;
+  }
+  if (ndim > 2 && gd.f_vz >= 0) {
+    bslab[static_cast<std::int64_t>(gd.f_vz) * fs + idx] = vz_new;
+  }
+
+  Real *ge_ptr = use_dual ? (bslab + static_cast<std::int64_t>(gd.f_ge) * fs + idx) : nullptr;
+  if (gd.f_te >= 0) {
+    enzo::eos::update_mass_and_thermal_at_fixed_B(
+        new_rho, vx_new, vy_new, vz_new, bx, by, bz, new_ge,
+        bslab[static_cast<std::int64_t>(gd.f_te) * fs + idx], ge_ptr, use_dual, is_mhd, is_zeus);
+  }
+
+  // Update primordial MultiSpecies H & He densities preserving local ionization state + charge neutrality.
+  if (gd.multi_species > 0 && (sum_dh > 0.0 || sum_dhe > 0.0)) {
+    double rho_h_old = 0.0;
+    if (gd.f_hi >= 0)
+      rho_h_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hi) * fs + idx]);
+    if (gd.f_hii >= 0)
+      rho_h_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hii) * fs + idx]);
+    if (gd.multi_species > 1) {
+      if (gd.f_hm >= 0)
+        rho_h_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hm) * fs + idx]);
+      if (gd.f_h2i >= 0)
+        rho_h_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_h2i) * fs + idx]);
+      if (gd.f_h2ii >= 0)
+        rho_h_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_h2ii) * fs + idx]);
+    }
+    if (sum_dh > 0.0) {
+      if (rho_h_old > 0.0) {
+        const Real s_h = static_cast<Real>((rho_h_old + sum_dh) / rho_h_old);
+        if (gd.f_hi >= 0)
+          bslab[static_cast<std::int64_t>(gd.f_hi) * fs + idx] *= s_h;
+        if (gd.f_hii >= 0)
+          bslab[static_cast<std::int64_t>(gd.f_hii) * fs + idx] *= s_h;
+        if (gd.multi_species > 1) {
+          if (gd.f_hm >= 0)
+            bslab[static_cast<std::int64_t>(gd.f_hm) * fs + idx] *= s_h;
+          if (gd.f_h2i >= 0)
+            bslab[static_cast<std::int64_t>(gd.f_h2i) * fs + idx] *= s_h;
+          if (gd.f_h2ii >= 0)
+            bslab[static_cast<std::int64_t>(gd.f_h2ii) * fs + idx] *= s_h;
+        }
+      } else if (gd.f_hi >= 0) {
+        bslab[static_cast<std::int64_t>(gd.f_hi) * fs + idx] += static_cast<Real>(sum_dh);
+      }
+    }
+
+    double rho_he_old = 0.0;
+    if (gd.f_hei >= 0)
+      rho_he_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx]);
+    if (gd.f_heii >= 0)
+      rho_he_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_heii) * fs + idx]);
+    if (gd.f_heiii >= 0)
+      rho_he_old += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_heiii) * fs + idx]);
+    if (sum_dhe > 0.0) {
+      if (rho_he_old > 0.0) {
+        const Real s_he = static_cast<Real>((rho_he_old + sum_dhe) / rho_he_old);
+        if (gd.f_hei >= 0)
+          bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx] *= s_he;
+        if (gd.f_heii >= 0)
+          bslab[static_cast<std::int64_t>(gd.f_heii) * fs + idx] *= s_he;
+        if (gd.f_heiii >= 0)
+          bslab[static_cast<std::int64_t>(gd.f_heiii) * fs + idx] *= s_he;
+      } else if (gd.f_hei >= 0) {
+        bslab[static_cast<std::int64_t>(gd.f_hei) * fs + idx] += static_cast<Real>(sum_dhe);
+      }
+    }
+
+    if (gd.f_de >= 0) {
+      double de_new = 0.0;
+      if (gd.f_hii >= 0)
+        de_new += static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hii) * fs + idx]);
+      if (gd.f_heii >= 0)
+        de_new +=
+            0.25 * static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_heii) * fs + idx]);
+      if (gd.f_heiii >= 0)
+        de_new +=
+            0.5 * static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_heiii) * fs + idx]);
+      if (gd.multi_species > 1) {
+        if (gd.f_h2ii >= 0)
+          de_new +=
+              0.5 * static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_h2ii) * fs + idx]);
+        if (gd.f_hm >= 0)
+          de_new -= static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_hm) * fs + idx]);
+      }
+      if (gd.multi_species > 2 && gd.f_dii >= 0) {
+        de_new += 0.5 * static_cast<double>(bslab[static_cast<std::int64_t>(gd.f_dii) * fs + idx]);
+      }
+      bslab[static_cast<std::int64_t>(gd.f_de) * fs + idx] =
+          static_cast<Real>(std::max(static_cast<double>(gd.tiny_val), de_new));
+    }
+  }
+
+  // Step B (Zero-maxLOCAL Multi-Element & Channel Yield Loop):
+  // Outer loop over yield channels, 1 scalar accumulator `sum_dy` over overlapping proxies!
+  if (proxy_yields != nullptr && gd.num_yield_fields > 0) {
+    for (int yc = 0; yc < gd.num_yield_fields; ++yc) {
+      const std::int16_t f_idx = gd.yield_fields[yc];
+      if (f_idx < 0) {
+        continue;
+      }
+      double sum_dy = 0.0;
+      for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+        const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
+        if (static_cast<DistributedSourceMode>(prx.mode) !=
+                DistributedSourceMode::kIndividualStarFeedback ||
+            prx.yield_offset < 0 || !(prx.inv_effective_volume > 0.0)) {
+          continue;
+        }
+        const double y_mass = proxy_yields[static_cast<std::int64_t>(prx.yield_offset) + yc];
+        if (y_mass == 0.0) {
+          continue;
+        }
+        double ux_d = 0.0, uy_d = 0.0, uz_d = 0.0;
+        const double f_ov = dse_sphere_cell_overlap(cx, cy, cz, gd.dx, prx, ndim, dw0, dw1, dw2,
+                                                    per0, per1, per2, ux_d, uy_d, uz_d);
+        if (f_ov > 0.0) {
+          sum_dy += y_mass * (f_ov * prx.inv_effective_volume);
+        }
+      }
+      if (sum_dy != 0.0) {
+        bslab[static_cast<std::int64_t>(f_idx) * fs + idx] += static_cast<Real>(sum_dy);
+      }
+    }
+  } else if (gd.metallicity_field != 0 && gd.f_metal >= 0) {
+    double sum_dm = 0.0;
+    for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+      const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
+      if (static_cast<DistributedSourceMode>(prx.mode) !=
+              DistributedSourceMode::kIndividualStarFeedback ||
+          !(prx.inv_effective_volume > 0.0) || prx.ejecta_metal_density == 0.0) {
+        continue;
+      }
+      double ux_d = 0.0, uy_d = 0.0, uz_d = 0.0;
+      const double f_ov = dse_sphere_cell_overlap(cx, cy, cz, gd.dx, prx, ndim, dw0, dw1, dw2, per0,
+                                                  per1, per2, ux_d, uy_d, uz_d);
+      if (f_ov > 0.0) {
+        sum_dm += prx.ejecta_metal_density * (f_ov * prx.inv_effective_volume);
+      }
+    }
+    if (sum_dm != 0.0) {
+      bslab[static_cast<std::int64_t>(gd.f_metal) * fs + idx] += static_cast<Real>(sum_dm);
+    }
+  }
+}
+
 ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescriptorPOD &gd,
                                                          const SphereSourceProxyPOD &prx,
                                                          std::int64_t idx, Coord cx, Coord cy,
@@ -481,9 +843,10 @@ ENZO_DSE_FORCEINLINE void dse_apply_single_proxy_at_cell(const SourceGridDescrip
 ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles, int num_tiles,
                                              const SourceGridDescriptorPOD *grids,
                                              const std::int32_t *csr_indices,
-                                             const SphereSourceProxyPOD *proxies, std::int64_t tid,
-                                             int ndim, Coord dw0, Coord dw1, Coord dw2, bool per0,
-                                             bool per1, bool per2, int overlap_mode) noexcept {
+                                             const SphereSourceProxyPOD *proxies,
+                                             const double *proxy_yields, std::int64_t tid, int ndim,
+                                             Coord dw0, Coord dw1, Coord dw2, bool per0, bool per1,
+                                             bool per2, int overlap_mode) noexcept {
   // Binary search tile owning `tid` (typical num_tiles is 1..64).
   int lo = 0;
   int hi = num_tiles - 1;
@@ -518,10 +881,36 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
                           (static_cast<Coord>(kk - gd.gs[2]) + static_cast<Coord>(0.5)) * gd.dx[2])
                        : static_cast<Coord>(0);
 
+  bool has_indiv_star_fb = false;
+  bool has_other_fb = false;
+  for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
+    if (static_cast<DistributedSourceMode>(proxies[csr_indices[p]].mode) ==
+        DistributedSourceMode::kIndividualStarFeedback) {
+      has_indiv_star_fb = true;
+    } else {
+      has_other_fb = true;
+    }
+  }
+
+  if (!has_other_fb) {
+    if (has_indiv_star_fb) {
+      dse_apply_individual_star_proxies_at_cell(gd, csr_indices, proxies, proxy_yields, idx, cx, cy,
+                                                cz, ndim, dw0, dw1, dw2, per0, per1, per2);
+    }
+    return;
+  }
+
   if (overlap_mode != 0 || (gd.proxy_end - gd.proxy_begin) == 1) {
     for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
-      dse_apply_single_proxy_at_cell(gd, proxies[csr_indices[p]], idx, cx, cy, cz, ndim, dw0, dw1,
-                                     dw2, per0, per1, per2);
+      if (static_cast<DistributedSourceMode>(proxies[csr_indices[p]].mode) !=
+          DistributedSourceMode::kIndividualStarFeedback) {
+        dse_apply_single_proxy_at_cell(gd, proxies[csr_indices[p]], idx, cx, cy, cz, ndim, dw0, dw1,
+                                       dw2, per0, per1, per2);
+      }
+    }
+    if (has_indiv_star_fb) {
+      dse_apply_individual_star_proxies_at_cell(gd, csr_indices, proxies, proxy_yields, idx, cx, cy,
+                                                cz, ndim, dw0, dw1, dw2, per0, per1, per2);
     }
     return;
   }
@@ -533,7 +922,8 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   for (std::int32_t p = gd.proxy_begin; p < gd.proxy_end; ++p) {
     const auto m = static_cast<DistributedSourceMode>(proxies[csr_indices[p]].mode);
     if (m != DistributedSourceMode::kSupernova && m != DistributedSourceMode::kMbhThermal &&
-        m != DistributedSourceMode::kThermalSpecific) {
+        m != DistributedSourceMode::kThermalSpecific &&
+        m != DistributedSourceMode::kIndividualStarFeedback) {
       has_non_additive = true;
       break;
     }
@@ -543,7 +933,8 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
       const SphereSourceProxyPOD &prx = proxies[csr_indices[p]];
       const auto m = static_cast<DistributedSourceMode>(prx.mode);
       if (m != DistributedSourceMode::kSupernova && m != DistributedSourceMode::kMbhThermal &&
-          m != DistributedSourceMode::kThermalSpecific) {
+          m != DistributedSourceMode::kThermalSpecific &&
+          m != DistributedSourceMode::kIndividualStarFeedback) {
         dse_apply_single_proxy_at_cell(gd, prx, idx, cx, cy, cz, ndim, dw0, dw1, dw2, per0, per1,
                                        per2);
       }
@@ -627,6 +1018,10 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   }
 
   if (hit_additive == 0) {
+    if (has_indiv_star_fb) {
+      dse_apply_individual_star_proxies_at_cell(gd, csr_indices, proxies, proxy_yields, idx, cx, cy,
+                                                cz, ndim, dw0, dw1, dw2, per0, per1, per2);
+    }
     return;
   }
 
@@ -680,6 +1075,10 @@ ENZO_DSE_FORCEINLINE void dse_eval_tile_cell(const SourceSubBrickTilePOD *tiles,
   if (sum_dmbh_col > 0.0 && gd.f_mbh_col > 0) {
     bslab[static_cast<std::int64_t>(gd.f_mbh_col) * fs + idx] += static_cast<Real>(sum_dmbh_col);
   }
+  if (has_indiv_star_fb) {
+    dse_apply_individual_star_proxies_at_cell(gd, csr_indices, proxies, proxy_yields, idx, cx, cy,
+                                              cz, ndim, dw0, dw1, dw2, per0, per1, per2);
+  }
 }
 
 ENZO_END_DECLARE_TARGET
@@ -687,34 +1086,35 @@ ENZO_END_DECLARE_TARGET
 void LaunchSourceSubBricksDevice(const SourceSubBrickTilePOD *d_tiles, int num_tiles,
                                  const SourceGridDescriptorPOD *d_grids,
                                  const std::int32_t *d_csr_indices,
-                                 const SphereSourceProxyPOD *d_proxies, std::int64_t total_cells,
-                                 int ndim, Coord dw0, Coord dw1, Coord dw2, std::uint8_t p0,
-                                 std::uint8_t p1, std::uint8_t p2, int overlap_mode) {
+                                 const SphereSourceProxyPOD *d_proxies,
+                                 const double *d_proxy_yields, std::int64_t total_cells, int ndim,
+                                 Coord dw0, Coord dw1, Coord dw2, std::uint8_t p0, std::uint8_t p1,
+                                 std::uint8_t p2, int overlap_mode) {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp target teams distribute parallel for thread_limit(256) \
-    is_device_ptr(d_tiles, d_grids, d_csr_indices, d_proxies)
+    is_device_ptr(d_tiles, d_grids, d_csr_indices, d_proxies, d_proxy_yields)
 #elif defined(_OPENMP)
 #pragma omp parallel for schedule(static)
 #endif
   for (std::int64_t tid = 0; tid < total_cells; ++tid) {
-    dse_eval_tile_cell(d_tiles, num_tiles, d_grids, d_csr_indices, d_proxies, tid, ndim, dw0, dw1,
-                       dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
+    dse_eval_tile_cell(d_tiles, num_tiles, d_grids, d_csr_indices, d_proxies, d_proxy_yields, tid,
+                       ndim, dw0, dw1, dw2, p0 != 0U, p1 != 0U, p2 != 0U, overlap_mode);
   }
 }
 
 void LaunchSourceSubBricksHost(const SourceSubBrickTilePOD *tiles, int num_tiles,
                                const SourceGridDescriptorPOD *grids,
                                const std::int32_t *csr_indices, const SphereSourceProxyPOD *proxies,
-                               std::int64_t total_cells, int ndim, const Coord dom_w[3],
-                               const std::uint8_t per[3], int overlap_mode) {
+                               const double *proxy_yields, std::int64_t total_cells, int ndim,
+                               const Coord dom_w[3], const std::uint8_t per[3], int overlap_mode) {
   const Coord dw0 = dom_w[0], dw1 = dom_w[1], dw2 = dom_w[2];
   const bool per0 = (per[0] != 0U), per1 = (per[1] != 0U), per2 = (per[2] != 0U);
 #ifdef _OPENMP
 #pragma omp parallel for if (total_cells >= 512) schedule(static)
 #endif
   for (std::int64_t tid = 0; tid < total_cells; ++tid) {
-    dse_eval_tile_cell(tiles, num_tiles, grids, csr_indices, proxies, tid, ndim, dw0, dw1, dw2,
-                       per0, per1, per2, overlap_mode);
+    dse_eval_tile_cell(tiles, num_tiles, grids, csr_indices, proxies, proxy_yields, tid, ndim, dw0,
+                       dw1, dw2, per0, per1, per2, overlap_mode);
   }
 }
 
@@ -2073,14 +2473,169 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 // Protocol 2 Implementation: ExecuteMultiGridSources
 // =====================================================================
 
+bool NormalizeIndividualStarSourceProxy(LevelHierarchyEntry *LevelArray[],
+                                        SphereSourceProxyPOD &prx, double total_energy_code,
+                                        double kinetic_fraction) {
+  prx.inv_effective_volume = 0.0;
+  prx.mean_u[0] = prx.mean_u[1] = prx.mean_u[2] = 0.0;
+  prx.inv_rms_u = 0.0;
+  prx.ejecta_vrad = 0.0;
+  prx.ejecta_thermal_energy = std::max(0.0, total_energy_code);
+
+  auto &aabb = HierarchyAABBIndex::instance();
+  const int l_lo = std::max(0, static_cast<int>(prx.min_level));
+  aabb.ensure_built(LevelArray, l_lo, MAX_DEPTH_OF_HIERARCHY - 1);
+  const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
+  const int max_pop = aabb.max_populated_level();
+  if (prx.radius <= static_cast<Real>(0) || max_pop < l_lo) {
+    return false;
+  }
+  const int l_hi = std::min(max_pop, static_cast<int>(prx.max_level));
+
+  Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
+  bool per[3] = {false, false, false};
+  for (int d = 0; d < 3; ++d) {
+    if (d < ndim) {
+      dom_w[d] = DomainRightEdge[d] - DomainLeftEdge[d];
+      per[d] = IsDomainPeriodicAxis(d);
+    }
+  }
+
+  double sum_vol_w = 0.0;
+  double sum_u[3] = {0.0, 0.0, 0.0};
+  double sum_u2 = 0.0;
+  std::vector<int> leaves_buf;
+
+  for (int l = l_lo; l <= l_hi; ++l) {
+    aabb.query_overlapping_grids(l, prx.pos, static_cast<Coord>(prx.radius),
+                                 /*include_ghost_reach=*/false, leaves_buf);
+    if (leaves_buf.empty()) {
+      continue;
+    }
+    const auto &lvl_leaves = aabb.level_leaves(l);
+    std::sort(leaves_buf.begin(), leaves_buf.end());
+
+    const bool check_finer = (l + 1 <= max_pop);
+    for (int li : leaves_buf) {
+      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
+      int plo[3] = {lf.start_index[0], (ndim > 1) ? lf.start_index[1] : 0,
+                    (ndim > 2) ? lf.start_index[2] : 0};
+      int phi[3] = {lf.end_index[0], (ndim > 1) ? lf.end_index[1] : 0,
+                    (ndim > 2) ? lf.end_index[2] : 0};
+      bool ok = true;
+      for (int d = 0; d < ndim; ++d) {
+        int s_lo = 0, s_hi = -1;
+        if (!compute_axis_cell_span(lf.left_edge[d], lf.dx[d], lf.start_index[d], lf.dims[d],
+                                    prx.pos[d], static_cast<Coord>(prx.radius), DomainLeftEdge[d],
+                                    DomainRightEdge[d], dom_w[d], per[d], s_lo, s_hi)) {
+          ok = false;
+          break;
+        }
+        plo[d] = std::max(lf.start_index[d], s_lo);
+        phi[d] = std::min(lf.end_index[d], s_hi);
+        if (plo[d] > phi[d]) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) {
+        continue;
+      }
+
+      double cell_vol = 1.0;
+      for (int d = 0; d < ndim; ++d) {
+        cell_vol *= static_cast<double>(lf.dx[d]);
+      }
+
+      for (int k = plo[2]; k <= phi[2]; ++k) {
+        const Coord cz =
+            (ndim > 2)
+                ? (lf.left_edge[2] +
+                   (static_cast<Coord>(k - lf.start_index[2]) + static_cast<Coord>(0.5)) * lf.dx[2])
+                : static_cast<Coord>(0);
+        for (int j = plo[1]; j <= phi[1]; ++j) {
+          const Coord cy =
+              (ndim > 1) ? (lf.left_edge[1] +
+                            (static_cast<Coord>(j - lf.start_index[1]) + static_cast<Coord>(0.5)) *
+                                lf.dx[1])
+                         : static_cast<Coord>(0);
+          for (int i = plo[0]; i <= phi[0]; ++i) {
+            const Coord cx =
+                lf.left_edge[0] +
+                (static_cast<Coord>(i - lf.start_index[0]) + static_cast<Coord>(0.5)) * lf.dx[0];
+            const Coord pt[3] = {cx, cy, cz};
+            if (check_finer && aabb.point_in_any_grid(l + 1, pt)) {
+              continue;
+            }
+            double ux = 0.0, uy = 0.0, uz = 0.0;
+            const double f_ov =
+                dse_sphere_cell_overlap(cx, cy, cz, lf.dx, prx, ndim, dom_w[0], dom_w[1], dom_w[2],
+                                        per[0], per[1], per[2], ux, uy, uz);
+            if (f_ov > 0.0) {
+              const double vw = cell_vol * f_ov;
+              sum_vol_w += vw;
+              sum_u[0] += vw * ux;
+              sum_u[1] += vw * uy;
+              sum_u[2] += vw * uz;
+              sum_u2 += vw * (ux * ux + uy * uy + uz * uz);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (!(sum_vol_w > 0.0)) {
+    return false;
+  }
+
+  prx.inv_effective_volume = 1.0 / sum_vol_w;
+  for (int d = 0; d < 3; ++d) {
+    prx.mean_u[d] = sum_u[d] * prx.inv_effective_volume;
+  }
+  const double mean_u_sq =
+      prx.mean_u[0] * prx.mean_u[0] + prx.mean_u[1] * prx.mean_u[1] + prx.mean_u[2] * prx.mean_u[2];
+  const double var_u = std::max(0.0, sum_u2 * prx.inv_effective_volume - mean_u_sq);
+
+  double f_kin = std::clamp(kinetic_fraction, 0.0, 1.0);
+  if (f_kin > 0.0 && prx.ejecta_density > 0.0 && total_energy_code > 0.0 && var_u > 1.0e-12) {
+    prx.inv_rms_u = 1.0 / std::sqrt(var_u);
+    prx.ejecta_vrad = std::sqrt((2.0 * f_kin * total_energy_code) / prx.ejecta_density);
+    prx.ejecta_thermal_energy = (1.0 - f_kin) * total_energy_code;
+  } else {
+    prx.mean_u[0] = prx.mean_u[1] = prx.mean_u[2] = 0.0;
+    prx.inv_rms_u = 0.0;
+    prx.ejecta_vrad = 0.0;
+    prx.ejecta_thermal_energy = std::max(0.0, total_energy_code);
+  }
+  return true;
+}
+
+namespace {
+
+struct SphereSourceYieldWirePOD {
+  PINT source_id;
+  std::int32_t mode;
+  std::int32_t channel_idx;
+  double yield_mass_code;
+};
+
+}  // namespace
+
 int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
                             const std::vector<SphereSourceProxyPOD> &local_sources,
-                            int overlap_mode_override) {
+                            int overlap_mode_override,
+                            const std::vector<field_type> *yield_channel_fields,
+                            const std::vector<double> *local_proxy_yields) {
   auto &aabb = HierarchyAABBIndex::instance();
   aabb.ensure_built(LevelArray, std::max(0, call_level), MAX_DEPTH_OF_HIERARCHY - 1);
   const int ndim = std::clamp(aabb.rank_ndim(), 1, 3);
   const int max_pop = aabb.max_populated_level();
   const int overlap_mode = resolve_star_overlap_mode(overlap_mode_override);
+  const int num_yield_ch = (yield_channel_fields != nullptr)
+                               ? std::min<int>(static_cast<int>(yield_channel_fields->size()),
+                                               MAX_NUMBER_OF_BARYON_FIELDS)
+                               : 0;
 
   Coord dom_w[3] = {static_cast<Coord>(1), static_cast<Coord>(1), static_cast<Coord>(1)};
   std::uint8_t per[3] = {0U, 0U, 0U};
@@ -2094,6 +2649,8 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
   std::vector<SphereSourceProxyPOD> rank_proxies;
   rank_proxies.reserve(local_sources.size() + 16);
   std::map<int, std::vector<SphereSourceProxyPOD>> peer_sends;
+  std::vector<SphereSourceYieldWirePOD> rank_yield_wires;
+  std::map<int, std::vector<SphereSourceYieldWirePOD>> peer_yield_sends;
   std::vector<int> leaves_buf;
   std::vector<int> remote_ranks;
 
@@ -2125,14 +2682,32 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         }
       }
     }
+    const bool has_valid_yields =
+        (num_yield_ch > 0 && local_proxy_yields != nullptr && src.yield_offset >= 0 &&
+         static_cast<std::size_t>(src.yield_offset + num_yield_ch) <= local_proxy_yields->size());
+
     if (hits_local) {
       rank_proxies.push_back(src);
+      if (has_valid_yields) {
+        for (int c = 0; c < num_yield_ch; ++c) {
+          rank_yield_wires.push_back(
+              {src.source_id, src.mode, c,
+               (*local_proxy_yields)[static_cast<std::size_t>(src.yield_offset + c)]});
+        }
+      }
     }
     if (!remote_ranks.empty()) {
       std::sort(remote_ranks.begin(), remote_ranks.end());
       remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
       for (int dst : remote_ranks) {
         peer_sends[dst].push_back(src);
+        if (has_valid_yields) {
+          auto &yw = peer_yield_sends[dst];
+          for (int c = 0; c < num_yield_ch; ++c) {
+            yw.push_back({src.source_id, src.mode, c,
+                          (*local_proxy_yields)[static_cast<std::size_t>(src.yield_offset + c)]});
+          }
+        }
       }
     }
   }
@@ -2141,6 +2716,11 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
   if (NumberOfProcessors > 1) {
     enzo::mpi::SparseExchangeNBXCollect<SphereSourceProxyPOD>(
         peer_sends, enzo::mpi::Tag::kSphereSourceNbx, MPI_COMM_WORLD, rank_proxies);
+    if (num_yield_ch > 0) {
+      enzo::mpi::SparseExchangeNBXCollect<SphereSourceYieldWirePOD>(
+          peer_yield_sends, enzo::mpi::Tag::kSphereSourceYieldsNbx, MPI_COMM_WORLD,
+          rank_yield_wires);
+    }
   }
 #endif
 
@@ -2156,6 +2736,40 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
               }
               return a.mode < b.mode;
             });
+
+  // Rebind flat rank-local proxy_yields slab aligned to canonical sorted `rank_proxies`.
+  std::vector<double> rank_proxy_yields;
+  if (num_yield_ch > 0 && !rank_yield_wires.empty()) {
+    std::unordered_map<PINT, int> id_to_prx_idx;
+    int next_y_slot = 0;
+    for (std::size_t pi = 0; pi < rank_proxies.size(); ++pi) {
+      auto &prx = rank_proxies[pi];
+      if (static_cast<DistributedSourceMode>(prx.mode) ==
+              DistributedSourceMode::kIndividualStarFeedback &&
+          prx.yield_offset >= 0) {
+        prx.yield_offset = next_y_slot * num_yield_ch;
+        id_to_prx_idx[prx.source_id] = next_y_slot;
+        ++next_y_slot;
+      } else {
+        prx.yield_offset = -1;
+      }
+    }
+    rank_proxy_yields.assign(
+        static_cast<std::size_t>(next_y_slot) * static_cast<std::size_t>(num_yield_ch), 0.0);
+    for (const auto &w : rank_yield_wires) {
+      if (w.channel_idx >= 0 && w.channel_idx < num_yield_ch) {
+        auto it = id_to_prx_idx.find(w.source_id);
+        if (it != id_to_prx_idx.end()) {
+          rank_proxy_yields[static_cast<std::size_t>(it->second * num_yield_ch + w.channel_idx)] =
+              w.yield_mass_code;
+        }
+      }
+    }
+  } else {
+    for (auto &prx : rank_proxies) {
+      prx.yield_offset = -1;
+    }
+  }
 
   int min_lvl = MAX_DEPTH_OF_HIERARCHY;
   int max_lvl = -1;
@@ -2196,7 +2810,8 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         if (lf.owner_proc != MyProcessorNumber || lf.grid_ptr == nullptr) {
           continue;
         }
-        if (prx.radius < static_cast<Real>(lf.dx[0])) {
+        if (mode != DistributedSourceMode::kIndividualStarFeedback &&
+            prx.radius < static_cast<Real>(lf.dx[0])) {
           continue;
         }
         leaf_to_proxies[li].push_back(static_cast<std::int32_t>(pi));
@@ -2378,6 +2993,11 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
         }
       }
       gd.num_color_fields = num_cf;
+      gd.num_yield_fields = num_yield_ch;
+      for (int yc = 0; yc < num_yield_ch; ++yc) {
+        gd.yield_fields[yc] = static_cast<std::int16_t>(
+            g->FindBaryonFieldIndex((*yield_channel_fields)[static_cast<std::size_t>(yc)]));
+      }
 
       const int gd_idx = static_cast<int>(grid_descs.size());
       grid_descs.push_back(gd);
@@ -2413,7 +3033,10 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       const std::size_t bytes_csr = csr_indices.size() * sizeof(std::int32_t);
       const std::size_t off_prx = align256_bytes(off_csr + bytes_csr);
       const std::size_t bytes_prx = rank_proxies.size() * sizeof(SphereSourceProxyPOD);
-      const std::size_t total_stage = align256_bytes(off_prx + bytes_prx);
+      const std::size_t off_yld = align256_bytes(off_prx + bytes_prx);
+      const std::size_t bytes_yld =
+          std::max<std::size_t>(rank_proxy_yields.size(), 1) * sizeof(double);
+      const std::size_t total_stage = align256_bytes(off_yld + bytes_yld);
 
       enzo::device_pool::ScopedStagingBuffer stage(total_stage);
       char *h_base = reinterpret_cast<char *>(stage.host());
@@ -2421,6 +3044,12 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       std::memcpy(h_base + off_grids, grid_descs.data(), bytes_grids);
       std::memcpy(h_base + off_csr, csr_indices.data(), bytes_csr);
       std::memcpy(h_base + off_prx, rank_proxies.data(), bytes_prx);
+      if (!rank_proxy_yields.empty()) {
+        std::memcpy(h_base + off_yld, rank_proxy_yields.data(),
+                    rank_proxy_yields.size() * sizeof(double));
+      } else {
+        *reinterpret_cast<double *>(h_base + off_yld) = 0.0;
+      }
       stage.upload(total_stage);
 
       char *d_base = reinterpret_cast<char *>(stage.device());
@@ -2428,14 +3057,16 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       const auto *d_grids = reinterpret_cast<const SourceGridDescriptorPOD *>(d_base + off_grids);
       const auto *d_csr = reinterpret_cast<const std::int32_t *>(d_base + off_csr);
       const auto *d_prx = reinterpret_cast<const SphereSourceProxyPOD *>(d_base + off_prx);
+      const auto *d_yld = reinterpret_cast<const double *>(d_base + off_yld);
 
       LaunchSourceSubBricksDevice(d_tiles, static_cast<int>(tiles.size()), d_grids, d_csr, d_prx,
-                                  total_brick_cells, ndim, dom_w[0], dom_w[1], dom_w[2], per[0],
-                                  per[1], per[2], overlap_mode);
+                                  d_yld, total_brick_cells, ndim, dom_w[0], dom_w[1], dom_w[2],
+                                  per[0], per[1], per[2], overlap_mode);
     } else {
+      const double *h_yld = rank_proxy_yields.empty() ? nullptr : rank_proxy_yields.data();
       LaunchSourceSubBricksHost(tiles.data(), static_cast<int>(tiles.size()), grid_descs.data(),
-                                csr_indices.data(), rank_proxies.data(), total_brick_cells, ndim,
-                                dom_w, per, overlap_mode);
+                                csr_indices.data(), rank_proxies.data(), h_yld, total_brick_cells,
+                                ndim, dom_w, per, overlap_mode);
     }
   }
 

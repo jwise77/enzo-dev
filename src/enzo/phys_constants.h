@@ -49,6 +49,20 @@ inline constexpr double pc_cm = enzo::phys::pc_cm;
 inline constexpr double km_cm = enzo::phys::km_cm;
 inline constexpr double Myr_s = enzo::phys::Myr_s;
 inline constexpr double yr_s = enzo::phys::yr_s;
+inline constexpr double amu_cgs = enzo::phys::amu_cgs;
+
+/* Multi-band photon energies [eV] and dust cross sections [cm^2] */
+inline constexpr double IR_threshold_energy_eV = enzo::phys::IR_threshold_energy_eV;
+inline constexpr double IR_photon_energy_eV = enzo::phys::IR_photon_energy_eV;
+inline constexpr double FUV_threshold_energy_eV = enzo::phys::FUV_threshold_energy_eV;
+inline constexpr double FUV_photon_energy_eV = enzo::phys::FUV_photon_energy_eV;
+inline constexpr double LW_threshold_energy_eV = enzo::phys::LW_threshold_energy_eV;
+inline constexpr double LW_photon_energy_eV = enzo::phys::LW_photon_energy_eV;
+inline constexpr double HI_ionizing_energy_eV = enzo::phys::HI_ionizing_energy_eV;
+inline constexpr double HeI_ionizing_energy_eV = enzo::phys::HeI_ionizing_energy_eV;
+inline constexpr double HeII_ionizing_energy_eV = enzo::phys::HeII_ionizing_energy_eV;
+inline constexpr double sigma_dust_fuv_cm2 = enzo::phys::sigma_dust_fuv_cm2;
+inline constexpr double sigma_dust_pe_cell_cm2 = enzo::phys::sigma_dust_pe_cell_cm2;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp end declare target

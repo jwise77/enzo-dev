@@ -51,8 +51,25 @@ inline constexpr double yr_s = 3.1556952e7;        // Year [s]
 inline constexpr double hubble_100_s = 100.0 * km_cm / Mpc_cm;  // 100 km/s/Mpc [h s^-1]
 
 // Reference solar metallicities
-inline constexpr double Zsun_Cloudy = 0.01295;  // Cloudy v13 / Grackle default solar Z
-inline constexpr double Zsun_Legacy = 0.02;     // Legacy Anders & Grevesse reference Z
+inline constexpr double Zsun_Cloudy = 0.01295;   // Cloudy v13 / Grackle default solar Z
+inline constexpr double Zsun_Legacy = 0.02;      // Legacy Anders & Grevesse reference Z
+inline constexpr double Zsun_PARSEC = 0.01524;   // Caffau et al. (2009/2011) PARSEC solar Z
+inline constexpr double Zsun_OSTAR2002 = 0.017;  // Grevesse & Sauval (1998) OSTAR2002 solar Z
+
+// Multi-band stellar photon threshold & representative energies [eV]
+inline constexpr double IR_threshold_energy_eV = 0.76;
+inline constexpr double IR_photon_energy_eV = 2.0;
+inline constexpr double FUV_threshold_energy_eV = 5.6;
+inline constexpr double FUV_photon_energy_eV = 8.4;
+inline constexpr double LW_threshold_energy_eV = 11.2;
+inline constexpr double LW_photon_energy_eV = 12.8;
+inline constexpr double HI_ionizing_energy_eV = 13.5984;
+inline constexpr double HeI_ionizing_energy_eV = 24.5874;
+inline constexpr double HeII_ionizing_energy_eV = 54.42;
+
+// Dust FUV absorption & local photoelectric self-shielding cross sections per H nucleon [cm^2]
+inline constexpr double sigma_dust_fuv_cm2 = 1.87e-21;
+inline constexpr double sigma_dust_pe_cell_cm2 = 1.33e-21;
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
 #pragma omp end declare target

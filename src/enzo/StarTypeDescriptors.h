@@ -143,11 +143,32 @@ inline constexpr Coord ActiveStarEndTime(int particle_type, Coord birth_time, Re
              static_cast<Coord>(attr_lifetime);
 }
 
+inline constexpr bool IsIndividualStarFamilyType(int particle_type) noexcept {
+  const int abs_t = (particle_type < 0) ? -particle_type : particle_type;
+  return abs_t >= PARTICLE_TYPE_INDIVIDUAL_STAR &&
+         abs_t <= PARTICLE_TYPE_INDIVIDUAL_STAR_UNRESOLVED;
+}
+
 /* True if a positive-type particle in RankParticleStore requires an active StarRecordPOD
-   on checkpoint restart at simulation time `now`. */
+   on checkpoint restart at simulation time `now`.
+   - Active main-sequence / AGB IndividualStar (12) and IndividualStarPopIII (15) always stay
+     in RankStarTable until they demote to Remnant (14) or WD (13) (or truly delete on PISN).
+   - IndividualStarWD (13) stays in RankStarTable ONLY when destined to explode as SNIa
+     (now <= birth_time + attr_lifetime or snia_destined_wd == true); the ~95.7% non-SNIa WDs,
+     dead remnants (14), and unresolved low-mass stars (16) remain strictly passive! */
 inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now, Coord birth_time,
                                                    Real attr_lifetime, bool rad_feedback_enabled,
-                                                   bool use_magnetic_sn_feedback) noexcept {
+                                                   bool use_magnetic_sn_feedback,
+                                                   bool snia_destined_wd = false) noexcept {
+  if (particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
+      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
+    return true;
+  }
+  if (particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
+    return snia_destined_wd || ((now >= birth_time) &&
+                                (now <= ActiveStarEndTime(particle_type, birth_time, attr_lifetime,
+                                                          use_magnetic_sn_feedback)));
+  }
   const bool eligible_type =
       (particle_type == PARTICLE_TYPE_SINGLE_STAR || particle_type == PARTICLE_TYPE_BLACK_HOLE ||
        particle_type == PARTICLE_TYPE_CLUSTER || particle_type == PARTICLE_TYPE_COLOR_STAR ||
@@ -165,15 +186,19 @@ inline constexpr bool IsRestartActiveStarCandidate(int particle_type, Coord now,
 }
 
 /* True if a particle in RankParticleStore should be enrolled into RankStarTable during
-   mid-run new-star discovery (unborn negative-type candidates, MBH, or active radiative
-   NormalStar within its 12 * t_dyn horizon). */
+   mid-run new-star discovery (unborn negative-type candidates, active IndividualStar /
+   IndividualStarPopIII, MBH, or active radiative NormalStar within its 12 * t_dyn horizon). */
 inline constexpr bool IsRuntimeNewStarCandidate(int particle_type, Coord now, Coord birth_time,
                                                 Real attr_lifetime, bool rad_feedback_enabled,
                                                 bool use_magnetic_sn_feedback) noexcept {
   if (particle_type == -PARTICLE_TYPE_SINGLE_STAR || particle_type == -PARTICLE_TYPE_BLACK_HOLE ||
       particle_type == -PARTICLE_TYPE_CLUSTER || particle_type == -PARTICLE_TYPE_COLOR_STAR ||
       particle_type == -PARTICLE_TYPE_SIMPLE_SOURCE || particle_type == -PARTICLE_TYPE_MBH ||
-      particle_type == PARTICLE_TYPE_MBH) {
+      particle_type == PARTICLE_TYPE_MBH || particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR ||
+      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR ||
+      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+      particle_type == PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII ||
+      particle_type == -PARTICLE_TYPE_INDIVIDUAL_STAR_WD) {
     return true;
   }
   if (rad_feedback_enabled && particle_type == PARTICLE_TYPE_STAR) {

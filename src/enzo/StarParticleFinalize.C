@@ -282,8 +282,7 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
   CommunicationUpdateStarParticleCount(Grids, MetaData, NumberOfGrids,
                                        TotalStarParticleCountPrevious);
   if (LoadBalancing == 5) {
-    enzo::lb::RecordSubcycleStarBarrierSec(level,
-                                           std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
+    enzo::lb::RecordSubcycleStarBarrierSec(level, std::max(0.0, ReturnWallTime() - t_lb_star_bar0));
   }
 
   if (NumberOfStarParticles != prev_nsp || NumberOfOtherParticles != prev_nop ||
@@ -362,11 +361,17 @@ int StarParticleFinalize(HierarchyEntry *Grids[], TopGridData *MetaData, int Num
     Star s;
     table.record_to_star(i, s);
     bool touched = false;
-    if (i < static_cast<int>(local_added_feedback.size()) &&
-        local_added_feedback[static_cast<std::size_t>(i)] != 0U) {
+    const bool added_fb = (i < static_cast<int>(local_added_feedback.size()) &&
+                           local_added_feedback[static_cast<std::size_t>(i)] != 0U);
+    if (added_fb || (s.IsUnborn() && s.IsIndividualStarFamily())) {
       s.ActivateNewStar(TimeNow, Timestep);
-      if (s.ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE) {
-        OutputNow = TRUE;
+      if (added_fb) {
+        if (s.ReturnType() == PopIII && PopIIIOutputOnFeedback == TRUE) {
+          OutputNow = TRUE;
+        }
+        if (s.ReturnType() == IndividualStarRemnant && PopIIIOutputOnFeedback == 2) {
+          OutputNow = TRUE;
+        }
       }
       touched = true;
       local_changed = true;
