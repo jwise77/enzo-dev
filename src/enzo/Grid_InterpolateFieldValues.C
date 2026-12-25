@@ -257,22 +257,22 @@ void populate_subgrid_desc(grid *child, int nbf, int densfield, const int field_
     IfvFieldMeta fm{};
     fm.is_conservative = (sd_out.conservative_interp && MakeFieldConservative(ft)) ? 1 : 0;
     fm.posflag = static_cast<std::uint8_t>(SecondOrderBFlag[f]);
-    if (ft == DebugField) {
-      fm.method = kIfvDebugZero;
-    } else if (FieldTypeNoInterpolate(ft) == TRUE) {
-      fm.method = kIfvNGP;
-    } else {
-      interpolation_type lm = InterpolationMethod;
-      if (HydroMethod == Zeus_Hydro) {
-        lm = (SecondOrderBFlag[f] == 0) ? SecondOrderA : SecondOrderC;
-      }
-      if (lm == SecondOrderA || (lm == SecondOrderB && SecondOrderBFlag[f] == 2)) {
+    const auto pm = enzo::prolong::classify_prolong_method(
+        ft == DebugField, FieldTypeNoInterpolate(ft) == TRUE, /*is_ray_segments=*/false,
+        HydroMethod == Zeus_Hydro, InterpolationMethod, SecondOrderBFlag[f]);
+    switch (pm) {
+      case enzo::prolong::ProlongMethod::DebugZero:
+        fm.method = kIfvDebugZero;
+        break;
+      case enzo::prolong::ProlongMethod::SecondOrderA:
         fm.method = kIfvSecondOrderA;
-      } else if (lm == SecondOrderC) {
+        break;
+      case enzo::prolong::ProlongMethod::CIC:
         fm.method = kIfvCIC;
-      } else {
+        break;
+      default:
         fm.method = kIfvNGP;
-      }
+        break;
     }
     metas_vec.push_back(fm);
   }

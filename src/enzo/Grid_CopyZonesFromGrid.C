@@ -443,14 +443,12 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
     std::vector<MPI_Request> requests;
     requests.reserve(recv_spans.size() + send_spans.size());
 
-    // 1) Post all MPI_Irecv first so incoming rendezvous matches immediately.
+    // 1) Post all large-count-safe MPI_Irecv first so incoming rendezvous matches immediately.
     for (const auto &rs : recv_spans) {
       if (rs.count == 0)
         continue;
-      MPI_Request req = MPI_REQUEST_NULL;
-      MPI_Irecv(recv_ptr + rs.offset, enzo::mpi_count(rs.count), mpi_real, rs.peer, kCopyOldTag,
-                MPI_COMM_WORLD, &req);
-      requests.push_back(req);
+      enzo::mpi::irecv_large(recv_ptr + rs.offset, rs.count, mpi_real, rs.peer, kCopyOldTag,
+                             MPI_COMM_WORLD, requests);
     }
 
     // 2) Parallel OpenMP pack of outbound sub-boxes (with field-chunk splitting on small levels).
@@ -517,14 +515,12 @@ int grid::CopyZonesFromOldGridsXrankBatchDevice(const LocalCopyPair *local_pairs
       }
     }
 
-    // 3) Post all MPI_Isend.
+    // 3) Post all large-count-safe MPI_Isend.
     for (const auto &ss : send_spans) {
       if (ss.count == 0)
         continue;
-      MPI_Request req = MPI_REQUEST_NULL;
-      MPI_Isend(send_ptr + ss.offset, enzo::mpi_count(ss.count), mpi_real, ss.peer, kCopyOldTag,
-                MPI_COMM_WORLD, &req);
-      requests.push_back(req);
+      enzo::mpi::isend_large(send_ptr + ss.offset, ss.count, mpi_real, ss.peer, kCopyOldTag,
+                             MPI_COMM_WORLD, requests);
     }
 
     // 4) Overlap rank-local OpenMP copies while MPI is in flight.
@@ -893,8 +889,7 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
             break;
           }
           Dim[dim] = End - Start[dim] + 1;
-          StartOther[dim] =
-              enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
+          StartOther[dim] = enzo::nint((Left - src->CellLeftEdge[dim][0]) / dst->CellWidth[dim][0]);
         }
       }
       if (!overlaps)
@@ -911,39 +906,39 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
       }
 
 #ifdef TRANSFER
-    if (src->RTFieldsDirty || src->HasRadiation)
-      dst->MarkRTFieldsDirty();
-    if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
-      dst->MarkKdissH2IDirty();
+      if (src->RTFieldsDirty || src->HasRadiation)
+        dst->MarkRTFieldsDirty();
+      if (src->kdissH2IDirty || src->kdissH2IActiveNonZero)
+        dst->MarkKdissH2IDirty();
 #endif
 
-    CopyZoneBoxDesc bd{};
-    bd.src_slab = src_slab;
-    bd.dst_slab = dst_slab;
-    bd.src_stride = static_cast<std::size_t>(src->GetBaryonFieldStride());
-    bd.dst_stride = static_cast<std::size_t>(dst->GetBaryonFieldStride());
-    bd.sdim0 = src->GridDimension[0];
-    bd.sdim1 = src->GridDimension[1];
-    bd.ddim0 = dst->GridDimension[0];
-    bd.ddim1 = dst->GridDimension[1];
-    bd.s0 = StartOther[0];
-    bd.s1 = StartOther[1];
-    bd.s2 = StartOther[2];
-    bd.ds0 = Start[0];
-    bd.ds1 = Start[1];
-    bd.ds2 = Start[2];
-    bd.d0 = Dim[0];
-    bd.d1 = Dim[1];
-    bd.d2 = Dim[2];
-    bd.plane = Dim[0] * Dim[1];
-    bd.box = bd.plane * Dim[2];
-    bd.nbf = dst->NumberOfBaryonFields;
-    bd.total = bd.box * bd.nbf;
-    if (bd.total <= 0)
-      continue;
+      CopyZoneBoxDesc bd{};
+      bd.src_slab = src_slab;
+      bd.dst_slab = dst_slab;
+      bd.src_stride = static_cast<std::size_t>(src->GetBaryonFieldStride());
+      bd.dst_stride = static_cast<std::size_t>(dst->GetBaryonFieldStride());
+      bd.sdim0 = src->GridDimension[0];
+      bd.sdim1 = src->GridDimension[1];
+      bd.ddim0 = dst->GridDimension[0];
+      bd.ddim1 = dst->GridDimension[1];
+      bd.s0 = StartOther[0];
+      bd.s1 = StartOther[1];
+      bd.s2 = StartOther[2];
+      bd.ds0 = Start[0];
+      bd.ds1 = Start[1];
+      bd.ds2 = Start[2];
+      bd.d0 = Dim[0];
+      bd.d1 = Dim[1];
+      bd.d2 = Dim[2];
+      bd.plane = Dim[0] * Dim[1];
+      bd.box = bd.plane * Dim[2];
+      bd.nbf = dst->NumberOfBaryonFields;
+      bd.total = bd.box * bd.nbf;
+      if (bd.total <= 0)
+        continue;
 
-    h_boxes.push_back(bd);
-    enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(bd.box), 256);
+      h_boxes.push_back(bd);
+      enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(bd.box), 256);
     }
     batch_h2d.flush();
   }
@@ -964,7 +959,8 @@ int grid::CopyZonesFromOldGridsBatchDevice(const LocalCopyPair *pairs, int count
   const auto *d_toffs = pack.device_ptr(s_toffs);
 
   enzo::batch::for_each_tile_offsets_batch<256>(
-      d_toffs, h_boxes.size(), h_toffs.back(), [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
+      d_toffs, h_boxes.size(), h_toffs.back(),
+      [=](std::int32_t box_idx, std::int32_t cell_idx_i32) {
         const CopyZoneBoxDesc bd = d_boxes[box_idx];
         const int cell_idx = static_cast<int>(cell_idx_i32);
         if (cell_idx >= bd.box)

@@ -475,6 +475,7 @@ set(ENZO_CORE_SOURCES
     Grid_FlagCellsToBeRefinedByJeansLength.C
     Grid_FlagCellsToBeRefinedByTotalJeansLength.C
     Grid_FlagCellsToBeRefinedByMass.C
+    FindSubgridsDevice.C
     Grid_FlagCellsToBeRefinedByMetallicity.C
     Grid_FlagCellsToBeRefinedByMetalMass.C
     Grid_FlagCellsToBeRefinedByMustRefineRegion.C
@@ -1168,6 +1169,7 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     PrepareDensityFieldDevice.C
     Grid_DepositParticlePositions.C
     Grid_FlagCellsToBeRefinedByMass.C
+    FindSubgridsDevice.C
     Grid_FlagCellsToBeRefinedBySlope.C
     Grid_GetProjectedBoundaryFluxes.C
     Grid_InterpolateBoundaryFromParent.C

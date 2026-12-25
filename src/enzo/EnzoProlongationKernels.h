@@ -25,6 +25,42 @@
 
 namespace enzo::prolong {
 
+// Shared prolongation method classification used by both
+// Grid_InterpolateBoundaryFromParent and Grid_InterpolateFieldValues.
+enum class ProlongMethod : std::uint8_t {
+  Skip = 0,
+  DebugZero = 1,
+  SecondOrderA = 2,
+  CIC = 3,
+  NGP = 4,
+};
+
+struct ProlongFieldMeta {
+  std::uint8_t valid_ptr = 1;
+  std::uint8_t is_conservative = 0;
+  std::uint8_t method = static_cast<std::uint8_t>(ProlongMethod::Skip);
+  std::uint8_t posflag = 0;
+};
+
+inline ProlongMethod classify_prolong_method(bool is_debug, bool no_interp, bool is_ray_segments,
+                                             bool is_zeus, int interp_method,
+                                             int sob_flag) noexcept {
+  if (is_debug) {
+    return ProlongMethod::DebugZero;
+  }
+  if (no_interp) {
+    return is_ray_segments ? ProlongMethod::Skip : ProlongMethod::NGP;
+  }
+  const int lm = is_zeus ? ((sob_flag == 0) ? SecondOrderA : SecondOrderC) : interp_method;
+  if (lm == SecondOrderA || (lm == SecondOrderB && sob_flag == 2)) {
+    return ProlongMethod::SecondOrderA;
+  }
+  if (lm == SecondOrderC) {
+    return ProlongMethod::CIC;
+  }
+  return ProlongMethod::NGP;
+}
+
 ENZO_BEGIN_DECLARE_TARGET
 
 // Computes the monotonic SecondOrderA 3D slopes (fx, fy, fz) from the 8 cell

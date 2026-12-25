@@ -29,149 +29,100 @@
 
 namespace {
 
-int identify_subgrids_serial(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids) {
-  int dim, i, j, NumberOfNewGrids;
-  ProtoSubgrid *NewSubgrid, *Subgrid;
-  std::vector<std::array<int, 2>> ZeroSigEnds;
-  ZeroSigEnds.reserve(64);
-  int SplitEnds[MAX_DIMENSION * 2][2];
+// Performs one Berger-Rigoutsos split step on `subgrid`: tries zero-signature
+// partitions along dimensions ordered longest-to-shortest, then falls back to
+// large-axis-ratio split, strongest second-derivative zero-crossing, or bisection.
+// Appends the resulting child ProtoSubgrids to `children_out`.
+void split_subgrid_once(ProtoSubgrid *subgrid, std::vector<std::array<int, 2>> &zero_sig_ends,
+                        std::vector<ProtoSubgrid *> &children_out) {
+  int split_ends[MAX_DIMENSION * 2][2];
+  int num_new = 0;
 
-  /* Loop over all the grids in the queue SubgridList. */
+  for (int i = 0; i < MAX_DIMENSION; ++i) {
+    num_new = 0;
+    const int dim = subgrid->ReturnNthLongestDimension(i);
+    if (dim < 0) {
+      break;
+    }
+    subgrid->ComputeSignature(dim);
+    if (subgrid->FindGridsByZeroSignature(dim, num_new, zero_sig_ends) == FAIL) {
+      ENZO_FAIL("Error in ProtoSubgrid->FindGridsByZeroSignature.");
+    }
+    if (num_new > 1) {
+      for (int j = 0; j < num_new; ++j) {
+        ProtoSubgrid *ns = new ProtoSubgrid;
+        subgrid->CopyToNewSubgrid(dim, zero_sig_ends[static_cast<std::size_t>(j)][0],
+                                  zero_sig_ends[static_cast<std::size_t>(j)][1], ns);
+        children_out.push_back(ns);
+      }
+      return;
+    }
+  }
+
+  int max_strength = -1;
+  int strongest_dim = -1;
+  int temp_int = 0;
+  subgrid->LargeAxisRatioCheck(strongest_dim, split_ends, CriticalGridRatio);
+  if (strongest_dim == -1) {
+    const int dim = subgrid->ReturnNthLongestDimension(0);
+    if (dim >= 0) {
+      if (subgrid->ComputeSecondDerivative(dim, temp_int, &split_ends[dim * 2]) == FAIL) {
+        ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
+      }
+      const int min_w = enzo::min(split_ends[dim * 2][1] - split_ends[dim * 2][0],
+                                  split_ends[dim * 2 + 1][1] - split_ends[dim * 2 + 1][0]);
+      if (temp_int > max_strength && min_w > MinimumSubgridEdge) {
+        strongest_dim = dim;
+        max_strength = temp_int;
+      }
+    }
+    if (strongest_dim < 0) {
+      subgrid->LargeAxisRatioCheck(strongest_dim, split_ends, 0.0);
+    }
+    if (strongest_dim < 0) {
+      ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
+    }
+  }
+
+  ProtoSubgrid *ns0 = new ProtoSubgrid;
+  ProtoSubgrid *ns1 = new ProtoSubgrid;
+  subgrid->CopyToNewSubgrid(strongest_dim, split_ends[strongest_dim * 2][0],
+                            split_ends[strongest_dim * 2][1], ns0);
+  subgrid->CopyToNewSubgrid(strongest_dim, split_ends[strongest_dim * 2 + 1][0],
+                            split_ends[strongest_dim * 2 + 1][1], ns1);
+  children_out.push_back(ns0);
+  children_out.push_back(ns1);
+}
+
+int identify_subgrids_serial(std::vector<ProtoSubgrid *> &SubgridList, int &NumberOfSubgrids) {
+  std::vector<std::array<int, 2>> zero_sig_ends;
+  zero_sig_ends.reserve(64);
+  std::vector<ProtoSubgrid *> children;
+  children.reserve(16);
 
   int index = 0;
-
   while (index < NumberOfSubgrids) {
-    Subgrid = SubgridList[index];
-
-    /* Shrink this subgrid (if necessary) to produce the smallest box. */
-
+    ProtoSubgrid *Subgrid = SubgridList[index];
     if (Subgrid->ShrinkToMinimumSize() == FAIL) {
       ENZO_FAIL("Error in ProtoSubgrid->ShrinkToMinimumSize.");
     }
-
-    /* Iterate on this grid until it is acceptable. */
-
     while (Subgrid->AcceptableSubgrid() == FALSE) {
-      /* Loop over the dimensions (longest to shortest), compute the
-	 1D signatures and then look for zeros in them.  */
-
-      for (i = 0; i < MAX_DIMENSION; i++) {
-        /* Find all the zeros in the signature in the ith longest dimension. */
-
-        NumberOfNewGrids = 0;
-
-        if ((dim = Subgrid->ReturnNthLongestDimension(i)) < 0)
-          break;
-
-        Subgrid->ComputeSignature(dim);
-
-        if (Subgrid->FindGridsByZeroSignature(dim, NumberOfNewGrids, ZeroSigEnds) == FAIL) {
-          ENZO_FAIL("Error in ProtoSubgrid->FindGridsByZeroSignature.");
-        }
-
-        /* If there are any new grids created this way, then make them and
-	   break out of the loop (note: 1 new grid means no change). */
-
-        if (NumberOfNewGrids > 1) {
-          for (j = 0; j < NumberOfNewGrids; j++) {
-            NewSubgrid = new ProtoSubgrid;
-            Subgrid->CopyToNewSubgrid(dim, ZeroSigEnds[static_cast<std::size_t>(j)][0],
-                                      ZeroSigEnds[static_cast<std::size_t>(j)][1], NewSubgrid);
-            if (j == 0) {
-              SubgridList[index] = NewSubgrid;
-            } else {
-              SubgridList.push_back(NewSubgrid);
-              NumberOfSubgrids++;
-            }
-          }
-
-          break;  // break out of the loop over dimensions
-        }
-
-      }  // end: for (i = 0; i < MAX_DIMENSION; i++)
-
-      /* If we couldn't partition by simple zeros then try the 2nd deriv. */
-
-      if (NumberOfNewGrids <= 1) {
-        int MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt;
-
-        /* First check large axis ratio and split on that if necessary */
-
-        dim = Subgrid->ReturnNthLongestDimension(0);
-        Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, CriticalGridRatio);
-
-        if (StrongestDim == -1) {
-          /* Now Compute the zero crossings in the second derivaties of all the
-	     signatures. */
-
-          for (i = 0; i < 1; i++) {
-            if ((dim = Subgrid->ReturnNthLongestDimension(i)) < 0)
-              break;
-
-            if (Subgrid->ComputeSecondDerivative(dim, TempInt, &SplitEnds[dim * 2]) == FAIL) {
-              ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
-            }
-
-            int MinimumNewGridWidth;
-            MinimumNewGridWidth = enzo::min(SplitEnds[dim * 2][1] - SplitEnds[dim * 2][0],
-                                            SplitEnds[dim * 2 + 1][1] - SplitEnds[dim * 2 + 1][0]);
-
-            if (TempInt > MaxZeroCrossingStrength and MinimumNewGridWidth > MinimumSubgridEdge) {
-              StrongestDim = dim;
-              MaxZeroCrossingStrength = TempInt;
-            }
-
-          }  // end: for (i = 0; i < MAX_DIMENSION; i++)
-
-          /* If no inflection point splitting creates grids sufficiently thick,
-	   split the grid in half along the long axis. */
-
-          if (StrongestDim < 0)
-            Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, 0.0);
-
-          /* Error check. */
-
-          if (StrongestDim < 0) {
-            ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
-          }
-
-        }  // end: if (StrongestDim == -1)
-
-        /* Create new subgrids (two). */
-
-        SubgridList[index] = new ProtoSubgrid;
-        SubgridList.push_back(new ProtoSubgrid);
+      children.clear();
+      split_subgrid_once(Subgrid, zero_sig_ends, children);
+      SubgridList[index] = children[0];
+      for (std::size_t j = 1; j < children.size(); ++j) {
+        SubgridList.push_back(children[j]);
         NumberOfSubgrids++;
-        Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2][0],
-                                  SplitEnds[StrongestDim * 2][1], SubgridList[index]);
-        Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2 + 1][0],
-                                  SplitEnds[StrongestDim * 2 + 1][1],
-                                  SubgridList[NumberOfSubgrids - 1]);
       }
-
-      /* Delete the old subgrid and set Subgrid to the (first) new grid. */
-
       delete Subgrid;
       Subgrid = SubgridList[index];
-
-      /* Shrink this subgrid (if necessary) to produce the smallest box. */
-
       if (Subgrid->ShrinkToMinimumSize() == FAIL) {
         ENZO_FAIL("Error in ProtoSubgrid->ShrinkToMinimumSize.");
       }
-
-    }  // end: while (Subgrid->AcceptableSubgrid() == FALSE)
-
-    /* Clean up this subgrid now that it is acceptable. */
-
+    }
     Subgrid->CleanUp();
-
-    /* Go to the next grid in the queue. */
-
     index++;
-
-  }  // end: while (index < NumberOfSubgrids)
-
+  }
   return SUCCESS;
 }
 
@@ -192,9 +143,8 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
     const std::int64_t vol = static_cast<std::int64_t>(gd[0]) * static_cast<std::int64_t>(gd[1]) *
                              static_cast<std::int64_t>(gd[2]);
     if (vol >= 262144) {
-      std::vector<std::array<int, 2>> ZeroSigEnds;
-      ZeroSigEnds.reserve(64);
-      int SplitEnds[MAX_DIMENSION * 2][2];
+      std::vector<std::array<int, 2>> zero_sig_ends;
+      zero_sig_ends.reserve(64);
 
       std::vector<ProtoSubgrid *> done_seeds;
       std::vector<ProtoSubgrid *> work_seeds;
@@ -215,58 +165,7 @@ int IdentifyNewSubgridsBySignature(std::vector<ProtoSubgrid *> &SubgridList,
             done_seeds.push_back(Subgrid);
             continue;
           }
-          int NumberOfNewGrids = 0;
-          int dim = -1;
-          for (int i = 0; i < MAX_DIMENSION; ++i) {
-            NumberOfNewGrids = 0;
-            if ((dim = Subgrid->ReturnNthLongestDimension(i)) < 0)
-              break;
-            Subgrid->ComputeSignature(dim);
-            if (Subgrid->FindGridsByZeroSignature(dim, NumberOfNewGrids, ZeroSigEnds) == FAIL) {
-              ENZO_FAIL("Error in ProtoSubgrid->FindGridsByZeroSignature.");
-            }
-            if (NumberOfNewGrids > 1) {
-              for (int j = 0; j < NumberOfNewGrids; ++j) {
-                ProtoSubgrid *ns = new ProtoSubgrid;
-                Subgrid->CopyToNewSubgrid(dim, ZeroSigEnds[static_cast<std::size_t>(j)][0],
-                                          ZeroSigEnds[static_cast<std::size_t>(j)][1], ns);
-                next_wave.push_back(ns);
-              }
-              break;
-            }
-          }
-          if (NumberOfNewGrids <= 1) {
-            int MaxZeroCrossingStrength = -1, StrongestDim = -1, TempInt = 0;
-            dim = Subgrid->ReturnNthLongestDimension(0);
-            Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, CriticalGridRatio);
-            if (StrongestDim == -1) {
-              if ((dim = Subgrid->ReturnNthLongestDimension(0)) >= 0) {
-                if (Subgrid->ComputeSecondDerivative(dim, TempInt, &SplitEnds[dim * 2]) == FAIL) {
-                  ENZO_FAIL("Error in ProtoSubgrid->ComputeSecondDerivative.\n");
-                }
-                const int min_w = enzo::min(SplitEnds[dim * 2][1] - SplitEnds[dim * 2][0],
-                                            SplitEnds[dim * 2 + 1][1] - SplitEnds[dim * 2 + 1][0]);
-                if (TempInt > MaxZeroCrossingStrength && min_w > MinimumSubgridEdge) {
-                  StrongestDim = dim;
-                  MaxZeroCrossingStrength = TempInt;
-                }
-              }
-              if (StrongestDim < 0) {
-                Subgrid->LargeAxisRatioCheck(StrongestDim, SplitEnds, 0.0);
-              }
-              if (StrongestDim < 0) {
-                ENZO_FAIL("Error in IdentifyNewSubgridsBySignature.");
-              }
-            }
-            ProtoSubgrid *ns0 = new ProtoSubgrid;
-            ProtoSubgrid *ns1 = new ProtoSubgrid;
-            Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2][0],
-                                      SplitEnds[StrongestDim * 2][1], ns0);
-            Subgrid->CopyToNewSubgrid(StrongestDim, SplitEnds[StrongestDim * 2 + 1][0],
-                                      SplitEnds[StrongestDim * 2 + 1][1], ns1);
-            next_wave.push_back(ns0);
-            next_wave.push_back(ns1);
-          }
+          split_subgrid_once(Subgrid, zero_sig_ends, next_wave);
           delete Subgrid;
         }
         work_seeds.swap(next_wave);

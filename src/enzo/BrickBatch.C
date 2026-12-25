@@ -603,8 +603,7 @@ void launch_local_halo_copies_async_gpu(const HaloCopyBlock *d_blocks, int num_b
       static_cast<std::int64_t>(num_blocks) * static_cast<std::int64_t>(kHaloTPB);
 #pragma omp target teams distribute parallel for num_teams(num_blocks) num_threads(kHaloTPB)   \
     thread_limit(kHaloTPB) dist_schedule(static, kHaloTPB) device(dev) is_device_ptr(d_blocks) \
-    firstprivate(num_blocks, total_threads) nowait                                             \
-    depend(inout : *dep_tok)
+    firstprivate(num_blocks, total_threads) nowait depend(inout : *dep_tok)
   for (std::int64_t raw_id = 0; raw_id < total_threads; ++raw_id) {
     const int b = static_cast<int>(raw_id / kHaloTPB);
     const std::uint32_t tid =
@@ -809,25 +808,25 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
           continue;
         }
         const int src_stride = get_stride(src);
-        enumerate_periodic_overlaps(
-            dst, src, MetaData->LeftFaceBoundaryCondition, MetaData->RightFaceBoundaryCondition,
-            target, [&](HaloCopyBlock &blk) {
-              blk.src_slab = src_slab;
-              blk.dst_slab = dst_slab;
-              blk.src_stride = src_stride;
-              blk.dst_stride = dst_stride;
-              out_vec.push_back(blk);
+        enumerate_periodic_overlaps(dst, src, MetaData->LeftFaceBoundaryCondition,
+                                    MetaData->RightFaceBoundaryCondition, target,
+                                    [&](HaloCopyBlock &blk) {
+                                      blk.src_slab = src_slab;
+                                      blk.dst_slab = dst_slab;
+                                      blk.src_stride = src_stride;
+                                      blk.dst_stride = dst_stride;
+                                      out_vec.push_back(blk);
 #ifdef TRANSFER
-              if (!accel_mode) {
-                if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
-                  mark_rt = true;
-                }
-                if (src->ReturnKdissH2IDirty()) {
-                  mark_kdiss = true;
-                }
-              }
+                                      if (!accel_mode) {
+                                        if (src->ReturnRTFieldsDirty() || src->RadiationPresent()) {
+                                          mark_rt = true;
+                                        }
+                                        if (src->ReturnKdissH2IDirty()) {
+                                          mark_kdiss = true;
+                                        }
+                                      }
 #endif
-            });
+                                    });
       }
 #ifdef TRANSFER
       if (mark_rt) {
@@ -1073,34 +1072,16 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
     // with zero collective/neighborhood overhead on empty ranks.
     st->requests.reserve(send_spans.size() + recv_spans.size());
     for (const PeerSpan &rs : recv_spans) {
-      std::size_t rem = rs.count;
-      std::size_t off = rs.offset;
-      while (rem > 0) {
-        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
-        MPI_Request req = MPI_REQUEST_NULL;
-        MPI_Irecv(st->recv_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, rs.peer,
-                  kCoalescedHaloTag, MPI_COMM_WORLD, &req);
-        st->requests.push_back(req);
-        off += chunk;
-        rem -= chunk;
-      }
+      enzo::mpi::irecv_large(st->recv_slab.mpi_ptr() + rs.offset, rs.count, mpi_real, rs.peer,
+                             kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
     }
     if (!send_blocks.empty()) {
       PackHaloBlocks(send_blocks.data(), static_cast<int>(send_blocks.size()),
                      st->send_slab.device_ptr(), false);
     }
     for (const PeerSpan &ss : send_spans) {
-      std::size_t rem = ss.count;
-      std::size_t off = ss.offset;
-      while (rem > 0) {
-        const std::size_t chunk = std::min(rem, enzo::mpi::kLargeChunkLimit);
-        MPI_Request req = MPI_REQUEST_NULL;
-        MPI_Isend(st->send_slab.mpi_ptr() + off, enzo::mpi_count(chunk), mpi_real, ss.peer,
-                  kCoalescedHaloTag, MPI_COMM_WORLD, &req);
-        st->requests.push_back(req);
-        off += chunk;
-        rem -= chunk;
-      }
+      enzo::mpi::isend_large(st->send_slab.mpi_ptr() + ss.offset, ss.count, mpi_real, ss.peer,
+                             kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
     }
   } else {
     if (!send_blocks.empty()) {
@@ -1120,10 +1101,9 @@ int SiblingHaloSession::begin(HierarchyEntry *Grids[], int StartGrid, int EndGri
             ? Grids[StartGrid]->GridData->GetEffectiveGhostZones()
             : 0;
     const enzo::mpi::NeighborhoodPlanKey nb_key{slot_kind, level, key_nfields, key_gz, StartGrid};
-    enzo::mpi::exchange_peer_spans_collective_async(nb_key, st->send_slab.mpi_ptr(), send_spans,
-                                                    st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
-                                                    kCoalescedHaloTag, MPI_COMM_WORLD,
-                                                    st->requests);
+    enzo::mpi::exchange_peer_spans_collective_async(
+        nb_key, st->send_slab.mpi_ptr(), send_spans, st->recv_slab.mpi_ptr(), recv_spans, mpi_real,
+        kCoalescedHaloTag, MPI_COMM_WORLD, st->requests);
   }
 #else
   for (int peer : send_peers) {

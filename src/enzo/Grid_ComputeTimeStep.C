@@ -73,6 +73,103 @@ enzo::eos::EOSParams make_cfl_eos_params(int rank, Real TempUnits, Real VelUnits
 }
 
 ENZO_BEGIN_DECLARE_TARGET
+
+// Shared ideal-hydro (PPM_DE / Zeus / HD_RK) cell CFL timestep helper reused
+// by both the direct GPU level-CFL path and the BrickBatch CFL fallback.
+inline Real eval_ideal_hydro_cfl_cell(const Real *bslab, std::size_t fs, std::size_t cell, int rank,
+                                      Real dx, Real dy, Real dz, int dens_f, int ge_f, int v1_f,
+                                      int v2_f, int v3_f, int te_f, int de_f, int hi_f, int hii_f,
+                                      int hei_f, int heii_f, int heiii_f, int h2i_f, int h2ii_f,
+                                      bool is_hd_rk, bool use_de, bool use_h2_gamma,
+                                      bool have_h2_fields, Real temp_units_v, Real min_sup_v,
+                                      int max_vi, Real gamma_v, Real gm1_v, Real gm1_rk,
+                                      Real afloat, Real vgx, Real vgy, Real vgz, Real cfl,
+                                      Real tiny_v, Real huge_v) noexcept {
+  const Real rho = bslab[static_cast<std::size_t>(dens_f) * fs + cell];
+  const Real vx = bslab[static_cast<std::size_t>(v1_f) * fs + cell];
+  const Real vy =
+      (max_vi > 1 && v2_f >= 0) ? bslab[static_cast<std::size_t>(v2_f) * fs + cell] : Real(0.0);
+  const Real vz =
+      (max_vi > 2 && v3_f >= 0) ? bslab[static_cast<std::size_t>(v3_f) * fs + cell] : Real(0.0);
+  Real eint = Real(0.0);
+  if (use_de && ge_f >= 0) {
+    eint = bslab[static_cast<std::size_t>(ge_f) * fs + cell];
+  } else {
+    const Real te = (te_f >= 0) ? bslab[static_cast<std::size_t>(te_f) * fs + cell] : Real(0.0);
+    Real v2 = vx * vx;
+    if (max_vi > 1)
+      v2 += vy * vy;
+    if (max_vi > 2)
+      v2 += vz * vz;
+    eint = te - Real(0.5) * v2;
+  }
+  if (is_hd_rk) {
+    const Real pres = gm1_rk * rho * eint;
+    const Real cs = enzo::sqrt(gamma_v * enzo::max(pres / rho, tiny_v));
+    const Real rx = (cs + enzo::abs(vx)) / (dx * afloat);
+    const Real ry = (rank > 1) ? (cs + enzo::abs(vy)) / (dy * afloat) : Real(0.0);
+    const Real rz = (rank > 2) ? (cs + enzo::abs(vz)) / (dz * afloat) : Real(0.0);
+    return cfl / enzo::max(enzo::max(rx, ry), enzo::max(rz, tiny_v));
+  }
+  Real pres = gm1_v * rho * eint;
+  if (!(pres >= tiny_v))
+    pres = tiny_v;
+  if (min_sup_v > Real(0.0)) {
+    const Real min_p = min_sup_v * gm1_v * rho * rho;
+    if (pres < min_p)
+      pres = min_p;
+  }
+  if (use_h2_gamma) {
+    Real num_dens = Real(0.0);
+    Real n_h2 = Real(0.0);
+    if (have_h2_fields) {
+      num_dens = bslab[static_cast<std::size_t>(hi_f) * fs + cell] +
+                 bslab[static_cast<std::size_t>(hii_f) * fs + cell] +
+                 bslab[static_cast<std::size_t>(de_f) * fs + cell] +
+                 Real(0.25) * (bslab[static_cast<std::size_t>(hei_f) * fs + cell] +
+                               bslab[static_cast<std::size_t>(heii_f) * fs + cell] +
+                               bslab[static_cast<std::size_t>(heiii_f) * fs + cell]);
+      n_h2 = Real(0.5) * (bslab[static_cast<std::size_t>(h2i_f) * fs + cell] +
+                          bslab[static_cast<std::size_t>(h2ii_f) * fs + cell]);
+    }
+    const Real nd = (num_dens == Real(0.0)) ? tiny_v : num_dens;
+    const Real temp = enzo::max(temp_units_v * pres / (nd + n_h2), Real(1.0));
+    const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
+    pres *= (gamma1 - Real(1.0)) / gm1_v;
+  }
+  const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
+  Real dt_bar = huge_v;
+  if (rank == 1) {
+    dt_bar = dx * afloat / (cs + enzo::abs(vx - vgx));
+  } else if (rank == 2) {
+    dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy);
+  } else {
+    dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy +
+                       (cs + enzo::abs(vz - vgz)) / dz);
+  }
+  return dt_bar * cfl;
+}
+
+inline Real eval_accel_cfl_half_dt(const Real *ax_base, std::size_t stride, std::size_t cell,
+                                   int rank, Real dx, Real dy, Real dz, int f0, int f1, int f2,
+                                   Real tiny_v) noexcept {
+  Real dta =
+      enzo::sqrt(dx / (enzo::abs(ax_base[static_cast<std::size_t>(f0) * stride + cell]) + tiny_v));
+  if (rank > 1 && f1 >= 0) {
+    const Real dty = enzo::sqrt(
+        dy / (enzo::abs(ax_base[static_cast<std::size_t>(f1) * stride + cell]) + tiny_v));
+    if (dty < dta)
+      dta = dty;
+  }
+  if (rank > 2 && f2 >= 0) {
+    const Real dtz = enzo::sqrt(
+        dz / (enzo::abs(ax_base[static_cast<std::size_t>(f2) * stride + cell]) + tiny_v));
+    if (dtz < dta)
+      dta = dtz;
+  }
+  return Real(0.5) * dta;
+}
+
 inline Real compute_cell_cfl_dt(const Real *bslab, int fstride, std::size_t cell, int d0, int d1,
                                 int i, int j, int k, int e0, int e1, int e2, FLOAT dx, FLOAT dy,
                                 FLOAT dz, Real afloat, Real vgx, Real vgy, Real vgz,
@@ -977,10 +1074,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
   enzo::exec::ExecPolicy pol;
   pol.allow_gpu = true;
 
-  const bool ideal_hydro_fast =
-      (ep.equation_of_state == 0 && ep.eos_type == 0 && ep.use_mhd == 0 && ep.use_mhd_ct == 0 &&
-       ep.cr_model == 0 && ep.pressure_free == 0 &&
-       (ep.hydro_method == PPM_DirectEuler || ep.hydro_method == HD_RK));
+  const bool ideal_hydro_fast = (ep.equation_of_state == 0 && ep.eos_type == 0 && ep.use_mhd == 0 &&
+                                 ep.use_mhd_ct == 0 && ep.cr_model == 0 && ep.pressure_free == 0 &&
+                                 (ep.hydro_method == PPM_DirectEuler || ep.hydro_method == HD_RK));
 
   bool ran_direct_gpu_cfl = false;
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD)
@@ -1022,12 +1118,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
 
     if (uniform_fields) {
       thread_local std::vector<CflGridDesc> h_descs;
-      thread_local std::vector<std::int32_t> h_tile_offs;
       h_descs.clear();
-      h_tile_offs.clear();
       h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
-      h_tile_offs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1u);
-      h_tile_offs.push_back(0);
 
       bool fields_ok = true;
       for (int g = 0; g < NumberOfGrids; ++g) {
@@ -1037,10 +1129,9 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         if (gd->ReturnProcessorNumber() != MyProcessorNumber)
           continue;
         const bool has_bar = (gd->NumberOfBaryonFields > 0);
-        if (has_bar &&
-            (gd->NumberOfBaryonFields != ref_nbf ||
-             std::memcmp(gd->FieldType, first_local->FieldType,
-                         static_cast<std::size_t>(ref_nbf) * sizeof(int)) != 0)) {
+        if (has_bar && (gd->NumberOfBaryonFields != ref_nbf ||
+                        std::memcmp(gd->FieldType, first_local->FieldType,
+                                    static_cast<std::size_t>(ref_nbf) * sizeof(int)) != 0)) {
           fields_ok = false;
           break;
         }
@@ -1087,25 +1178,11 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
         d.has_baryon = (has_bar && d.baryon_slab != nullptr && d.field_stride > 0) ? 1 : 0;
         d.has_accel = (has_acc && d.accel_slab != nullptr && d.accel_stride > 0) ? 1 : 0;
         h_descs.push_back(d);
-        enzo::batch::append_tile_offset(h_tile_offs, ntot, 256);
       }
 
       if (fields_ok) {
         ran_direct_gpu_cfl = true;
-        const std::int32_t total_tiles = h_tile_offs.back();
-        const std::int32_t n_descs = static_cast<std::int32_t>(h_descs.size());
-        if (n_descs > 0 && total_tiles > 0) {
-          enzo::staging::StagingPack pack;
-          const auto sl_d = pack.reserve<CflGridDesc>(h_descs);
-          const auto sl_to = pack.reserve<std::int32_t>(h_tile_offs);
-          pack.allocate();
-          pack.copy_in(sl_d, h_descs);
-          pack.copy_in(sl_to, h_tile_offs);
-          pack.upload(level, enzo::target::FieldGroupIndex::kCount);
-
-          const CflGridDesc *d_descs = pack.device_ptr(sl_d);
-          const std::int32_t *d_toffs = pack.device_ptr(sl_to);
-
+        if (!h_descs.empty()) {
           const bool is_hd_rk = (ep.hydro_method == HD_RK);
           const bool use_de = (ep.dual_energy != 0);
           const bool use_h2_gamma =
@@ -1120,179 +1197,48 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
           const Real gamma_v = ep.gamma;
           const Real gm1_v = gamma_v - Real(1.0);
           const Real gm1_rk = enzo::max(gm1_v, tiny_v);
-          const std::size_t nthr =
-              static_cast<std::size_t>(total_tiles) * static_cast<std::size_t>(256);
-          const int dev = enzo::target::target_device();
-          Real dt_mesh = huge_v;
-
-#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
-    is_device_ptr(d_descs, d_toffs) reduction(min : dt_mesh) \
-    firstprivate(nthr, n_descs, DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, DeNum, HINum, \
-                 HIINum, HeINum, HeIINum, HeIIINum, H2INum, H2IINum, is_hd_rk, use_de, \
-                 use_h2_gamma, have_h2_fields, temp_units_v, min_sup_v, max_vi, gamma_v, gm1_v, \
-                 gm1_rk, afloat, vgx, vgy, vgz, cfl, tiny_v, huge_v, check_rpres, rp0, rp1, rp2, \
-                 full_grid)
-          for (std::size_t wi = 0; wi < nthr; ++wi) {
-            const std::int32_t bid = static_cast<std::int32_t>(wi >> 8);
-            const std::int32_t tid = static_cast<std::int32_t>(wi & std::size_t(255u));
-            std::int32_t lo = 0;
-            std::int32_t hi = n_descs;
-            while (lo + 1 < hi) {
-              const std::int32_t mid = lo + ((hi - lo) >> 1);
-              if (d_toffs[mid] <= bid) {
-                lo = mid;
-              } else {
-                hi = mid;
-              }
-            }
-            const CflGridDesc &gd = d_descs[lo];
-            const int lin = (bid - d_toffs[lo]) * 256 + tid;
-            if (lin >= gd.total_cells) {
-              continue;
-            }
-            const int nxy = gd.nx * gd.ny;
-            const int lk = lin / nxy;
-            const int rem = lin - lk * nxy;
-            const int lj = rem / gd.nx;
-            const int li = rem - lj * gd.nx;
-            const int i = gd.s0 + li;
-            const int j = gd.s1 + lj;
-            const int k = gd.s2 + lk;
-            const std::size_t cell =
-                (static_cast<std::size_t>(k) * static_cast<std::size_t>(gd.dims1) +
-                 static_cast<std::size_t>(j)) *
-                    static_cast<std::size_t>(gd.dims0) +
-                static_cast<std::size_t>(i);
-            Real local_dt = huge_v;
-
-            if (gd.has_baryon && DensNum >= 0) {
-              const Real *bslab = gd.baryon_slab;
-              const std::size_t fs = gd.field_stride;
-              const Real rho = bslab[static_cast<std::size_t>(DensNum) * fs + cell];
-              const Real vx = bslab[static_cast<std::size_t>(Vel1Num) * fs + cell];
-              const Real vy = (max_vi > 1 && Vel2Num >= 0)
-                                  ? bslab[static_cast<std::size_t>(Vel2Num) * fs + cell]
-                                  : Real(0.0);
-              const Real vz = (max_vi > 2 && Vel3Num >= 0)
-                                  ? bslab[static_cast<std::size_t>(Vel3Num) * fs + cell]
-                                  : Real(0.0);
-              Real eint = Real(0.0);
-              if (use_de && GENum >= 0) {
-                eint = bslab[static_cast<std::size_t>(GENum) * fs + cell];
-              } else {
-                const Real te = (TENum >= 0)
-                                    ? bslab[static_cast<std::size_t>(TENum) * fs + cell]
-                                    : Real(0.0);
-                Real v2 = vx * vx;
-                if (max_vi > 1)
-                  v2 += vy * vy;
-                if (max_vi > 2)
-                  v2 += vz * vz;
-                eint = te - Real(0.5) * v2;
-              }
-              Real dtc = huge_v;
-              if (is_hd_rk) {
-                const Real pres = gm1_rk * rho * eint;
-                const Real cs = enzo::sqrt(gamma_v * enzo::max(pres / rho, tiny_v));
-                const Real rx = (cs + enzo::abs(vx)) / (gd.dx * afloat);
-                const Real ry =
-                    (gd.rank > 1) ? (cs + enzo::abs(vy)) / (gd.dy * afloat) : Real(0.0);
-                const Real rz =
-                    (gd.rank > 2) ? (cs + enzo::abs(vz)) / (gd.dz * afloat) : Real(0.0);
-                const Real mr = enzo::max(enzo::max(rx, ry), enzo::max(rz, tiny_v));
-                dtc = cfl / mr;
-              } else {
-                Real pres = gm1_v * rho * eint;
-                if (!(pres >= tiny_v))
-                  pres = tiny_v;
-                if (min_sup_v > Real(0.0)) {
-                  const Real min_p = min_sup_v * gm1_v * rho * rho;
-                  if (pres < min_p)
-                    pres = min_p;
+          const Real dt_mesh = enzo::batch::reduce_min_tiled_items<256>(
+              h_descs,
+              [](const CflGridDesc &gd) noexcept -> std::int32_t { return gd.total_cells; }, huge_v,
+              [=](const CflGridDesc &gd, std::int32_t /*item*/, std::int32_t lin) noexcept -> Real {
+                const int nxy = gd.nx * gd.ny;
+                const int lk = lin / nxy;
+                const int rem = lin - lk * nxy;
+                const int lj = rem / gd.nx;
+                const int li = rem - lj * gd.nx;
+                const std::size_t cell =
+                    (static_cast<std::size_t>(gd.s2 + lk) * static_cast<std::size_t>(gd.dims1) +
+                     static_cast<std::size_t>(gd.s1 + lj)) *
+                        static_cast<std::size_t>(gd.dims0) +
+                    static_cast<std::size_t>(gd.s0 + li);
+                Real local_dt = huge_v;
+                if (gd.has_baryon && DensNum >= 0) {
+                  const Real dtc = eval_ideal_hydro_cfl_cell(
+                      gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx, gd.dy, gd.dz, DensNum,
+                      GENum, Vel1Num, Vel2Num, Vel3Num, TENum, DeNum, HINum, HIINum, HeINum,
+                      HeIINum, HeIIINum, H2INum, H2IINum, is_hd_rk, use_de, use_h2_gamma,
+                      have_h2_fields, temp_units_v, min_sup_v, max_vi, gamma_v, gm1_v, gm1_rk,
+                      afloat, vgx, vgy, vgz, cfl, tiny_v, huge_v);
+                  if (dtc < local_dt)
+                    local_dt = dtc;
                 }
-                if (use_h2_gamma) {
-                  Real num_dens = Real(0.0);
-                  Real n_h2 = Real(0.0);
-                  if (have_h2_fields) {
-                    num_dens = bslab[static_cast<std::size_t>(HINum) * fs + cell] +
-                               bslab[static_cast<std::size_t>(HIINum) * fs + cell] +
-                               bslab[static_cast<std::size_t>(DeNum) * fs + cell] +
-                               Real(0.25) *
-                                   (bslab[static_cast<std::size_t>(HeINum) * fs + cell] +
-                                    bslab[static_cast<std::size_t>(HeIINum) * fs + cell] +
-                                    bslab[static_cast<std::size_t>(HeIIINum) * fs + cell]);
-                    n_h2 = Real(0.5) * (bslab[static_cast<std::size_t>(H2INum) * fs + cell] +
-                                        bslab[static_cast<std::size_t>(H2IINum) * fs + cell]);
-                  }
-                  const Real nd = (num_dens == Real(0.0)) ? tiny_v : num_dens;
-                  const Real temp = enzo::max(temp_units_v * pres / (nd + n_h2), Real(1.0));
-                  const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
-                  pres *= (gamma1 - Real(1.0)) / gm1_v;
+                if (gd.has_accel) {
+                  const Real dta_half =
+                      eval_accel_cfl_half_dt(gd.accel_slab, gd.accel_stride, cell, gd.rank, gd.dx,
+                                             gd.dy, gd.dz, 0, 1, 2, tiny_v);
+                  if (dta_half < local_dt)
+                    local_dt = dta_half;
                 }
-                const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
-                Real dt_bar = huge_v;
-                if (gd.rank == 1) {
-                  dt_bar = gd.dx * afloat / (cs + enzo::abs(vx - vgx));
-                } else if (gd.rank == 2) {
-                  dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / gd.dx +
-                                     (cs + enzo::abs(vy - vgy)) / gd.dy);
-                } else {
-                  dt_bar = afloat / ((cs + enzo::abs(vx - vgx)) / gd.dx +
-                                     (cs + enzo::abs(vy - vgy)) / gd.dy +
-                                     (cs + enzo::abs(vz - vgz)) / gd.dz);
+                if (check_rpres && gd.has_baryon && !full_grid) {
+                  const Real dtr_half =
+                      eval_accel_cfl_half_dt(gd.baryon_slab, gd.field_stride, cell, gd.rank, gd.dx,
+                                             gd.dy, gd.dz, rp0, rp1, rp2, tiny_v);
+                  if (dtr_half < local_dt)
+                    local_dt = dtr_half;
                 }
-                dtc = dt_bar * cfl;
-              }
-              if (dtc < local_dt)
-                local_dt = dtc;
-            }
-            if (gd.has_accel) {
-              Real dta = enzo::sqrt(gd.dx / (enzo::abs(gd.accel_slab[cell]) + tiny_v));
-              if (gd.rank > 1) {
-                const Real dty = enzo::sqrt(
-                    gd.dy / (enzo::abs(gd.accel_slab[gd.accel_stride + cell]) + tiny_v));
-                if (dty < dta)
-                  dta = dty;
-              }
-              if (gd.rank > 2) {
-                const Real dtz = enzo::sqrt(
-                    gd.dz /
-                    (enzo::abs(gd.accel_slab[static_cast<std::size_t>(2) * gd.accel_stride + cell]) +
-                     tiny_v));
-                if (dtz < dta)
-                  dta = dtz;
-              }
-              const Real dta_half = Real(0.5) * dta;
-              if (dta_half < local_dt)
-                local_dt = dta_half;
-            }
-            if (check_rpres && gd.has_baryon && !full_grid) {
-              const std::size_t fs = gd.field_stride;
-              Real dtr = enzo::sqrt(
-                  gd.dx /
-                  (enzo::abs(gd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) + tiny_v));
-              if (gd.rank > 1 && rp1 >= 0) {
-                const Real dty = enzo::sqrt(
-                    gd.dy / (enzo::abs(gd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
-                             tiny_v));
-                if (dty < dtr)
-                  dtr = dty;
-              }
-              if (gd.rank > 2 && rp2 >= 0) {
-                const Real dtz = enzo::sqrt(
-                    gd.dz / (enzo::abs(gd.baryon_slab[static_cast<std::size_t>(rp2) * fs + cell]) +
-                             tiny_v));
-                if (dtz < dtr)
-                  dtr = dtz;
-              }
-              const Real dtr_half = Real(0.5) * dtr;
-              if (dtr_half < local_dt)
-                local_dt = dtr_half;
-            }
-            if (local_dt < dt_mesh) {
-              dt_mesh = local_dt;
-            }
-          }
+                return local_dt;
+              },
+              level);
           if (dt_mesh < dtMin) {
             dtMin = dt_mesh;
           }
@@ -1313,9 +1259,8 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
     if (ideal_hydro_fast) {
       const bool is_hd_rk = (ep.hydro_method == HD_RK);
       const bool use_de = (ep.dual_energy != 0);
-      const bool use_h2_gamma =
-          (!is_hd_rk && ep.multi_species > 1 &&
-           enzo::abs(ep.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon);
+      const bool use_h2_gamma = (!is_hd_rk && ep.multi_species > 1 &&
+                                 enzo::abs(ep.gamma - Real(1.0)) > Real(10.0) * enzo::real_epsilon);
       const Real temp_units_v = ep.temp_units;
       const Real min_sup_v = ep.min_support_coeff;
       const int max_vi = ep.max_vel_index;
@@ -1336,131 +1281,33 @@ Real grid::ComputeTimeStepBatched(HierarchyEntry *Grids[], int NumberOfGrids,
                                      static_cast<std::size_t>(i);
             if (pd.num_fields > 0 && pd.baryon_slab != nullptr && pd.field_stride > 0 &&
                 pd.fields.dens >= 0) {
-              const Real *bslab = pd.baryon_slab;
-              const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
-              const Real rho = bslab[static_cast<std::size_t>(pd.fields.dens) * fs + cell];
-              const Real vx = bslab[static_cast<std::size_t>(pd.fields.vel1) * fs + cell];
-              const Real vy = (max_vi > 1 && pd.fields.vel2 >= 0)
-                                  ? bslab[static_cast<std::size_t>(pd.fields.vel2) * fs + cell]
-                                  : Real(0.0);
-              const Real vz = (max_vi > 2 && pd.fields.vel3 >= 0)
-                                  ? bslab[static_cast<std::size_t>(pd.fields.vel3) * fs + cell]
-                                  : Real(0.0);
-              Real eint = Real(0.0);
-              if (use_de && pd.fields.ge >= 0) {
-                eint = bslab[static_cast<std::size_t>(pd.fields.ge) * fs + cell];
-              } else {
-                const Real te = (pd.fields.te >= 0)
-                                    ? bslab[static_cast<std::size_t>(pd.fields.te) * fs + cell]
-                                    : Real(0.0);
-                Real v2 = vx * vx;
-                if (max_vi > 1)
-                  v2 += vy * vy;
-                if (max_vi > 2)
-                  v2 += vz * vz;
-                eint = te - Real(0.5) * v2;
-              }
-              Real dtc = huge_v;
-              if (is_hd_rk) {
-                const Real pres = gm1_rk * rho * eint;
-                const Real cs = enzo::sqrt(gamma_v * enzo::max(pres / rho, tiny_v));
-                const Real rx = (cs + enzo::abs(vx)) / (dx * afloat);
-                const Real ry = (pd.rank > 1) ? (cs + enzo::abs(vy)) / (dy * afloat) : Real(0.0);
-                const Real rz = (pd.rank > 2) ? (cs + enzo::abs(vz)) / (dz * afloat) : Real(0.0);
-                const Real mr = enzo::max(enzo::max(rx, ry), enzo::max(rz, tiny_v));
-                dtc = cfl / mr;
-              } else {
-                Real pres = gm1_v * rho * eint;
-                if (!(pres >= tiny_v))
-                  pres = tiny_v;
-                if (min_sup_v > Real(0.0)) {
-                  const Real min_p = min_sup_v * gm1_v * rho * rho;
-                  if (pres < min_p)
-                    pres = min_p;
-                }
-                if (use_h2_gamma) {
-                  Real num_dens = Real(0.0);
-                  Real n_h2 = Real(0.0);
-                  if (pd.fields.de >= 0 && pd.fields.hi >= 0 && pd.fields.hii >= 0 &&
-                      pd.fields.hei >= 0 && pd.fields.heii >= 0 && pd.fields.heiii >= 0 &&
-                      pd.fields.h2i >= 0 && pd.fields.h2ii >= 0) {
-                    num_dens = bslab[static_cast<std::size_t>(pd.fields.hi) * fs + cell] +
-                               bslab[static_cast<std::size_t>(pd.fields.hii) * fs + cell] +
-                               bslab[static_cast<std::size_t>(pd.fields.de) * fs + cell] +
-                               Real(0.25) *
-                                   (bslab[static_cast<std::size_t>(pd.fields.hei) * fs + cell] +
-                                    bslab[static_cast<std::size_t>(pd.fields.heii) * fs + cell] +
-                                    bslab[static_cast<std::size_t>(pd.fields.heiii) * fs + cell]);
-                    n_h2 = Real(0.5) *
-                           (bslab[static_cast<std::size_t>(pd.fields.h2i) * fs + cell] +
-                            bslab[static_cast<std::size_t>(pd.fields.h2ii) * fs + cell]);
-                  }
-                  const Real nd = (num_dens == Real(0.0)) ? tiny_v : num_dens;
-                  const Real temp = enzo::max(temp_units_v * pres / (nd + n_h2), Real(1.0));
-                  const Real gamma1 = enzo::eos::compute_h2_gamma_eff(temp, nd, n_h2, gamma_v);
-                  pres *= (gamma1 - Real(1.0)) / gm1_v;
-                }
-                const Real cs = enzo::max(enzo::sqrt(gamma_v * pres / rho), tiny_v);
-                Real dt_bar = huge_v;
-                if (pd.rank == 1) {
-                  dt_bar = dx * afloat / (cs + enzo::abs(vx - vgx));
-                } else if (pd.rank == 2) {
-                  dt_bar =
-                      afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy);
-                } else {
-                  dt_bar =
-                      afloat / ((cs + enzo::abs(vx - vgx)) / dx + (cs + enzo::abs(vy - vgy)) / dy +
-                                (cs + enzo::abs(vz - vgz)) / dz);
-                }
-                dtc = dt_bar * cfl;
-              }
+              const bool have_h2 =
+                  (pd.fields.de >= 0 && pd.fields.hi >= 0 && pd.fields.hii >= 0 &&
+                   pd.fields.hei >= 0 && pd.fields.heii >= 0 && pd.fields.heiii >= 0 &&
+                   pd.fields.h2i >= 0 && pd.fields.h2ii >= 0);
+              const Real dtc = eval_ideal_hydro_cfl_cell(
+                  pd.baryon_slab, static_cast<std::size_t>(pd.field_stride), cell, pd.rank, dx, dy,
+                  dz, pd.fields.dens, pd.fields.ge, pd.fields.vel1, pd.fields.vel2, pd.fields.vel3,
+                  pd.fields.te, pd.fields.de, pd.fields.hi, pd.fields.hii, pd.fields.hei,
+                  pd.fields.heii, pd.fields.heiii, pd.fields.h2i, pd.fields.h2ii, is_hd_rk, use_de,
+                  use_h2_gamma, have_h2, temp_units_v, min_sup_v, max_vi, gamma_v, gm1_v, gm1_rk,
+                  afloat, vgx, vgy, vgz, cfl, tiny_v, huge_v);
               if (dtc < local_dt)
                 local_dt = dtc;
             }
             if (check_accel && pd.accel_slab != nullptr && pd.accel_stride > 0) {
-              Real dta = enzo::sqrt(dx / (enzo::abs(pd.accel_slab[cell]) + tiny_v));
-              if (pd.rank > 1) {
-                const Real dty = enzo::sqrt(
-                    dy /
-                    (enzo::abs(pd.accel_slab[static_cast<std::size_t>(pd.accel_stride) + cell]) +
-                     tiny_v));
-                if (dty < dta)
-                  dta = dty;
-              }
-              if (pd.rank > 2) {
-                const Real dtz = enzo::sqrt(
-                    dz / (enzo::abs(
-                              pd.accel_slab[static_cast<std::size_t>(2) * pd.accel_stride + cell]) +
-                          tiny_v));
-                if (dtz < dta)
-                  dta = dtz;
-              }
-              const Real dta_half = Real(0.5) * dta;
+              const Real dta_half =
+                  eval_accel_cfl_half_dt(pd.accel_slab, static_cast<std::size_t>(pd.accel_stride),
+                                         cell, pd.rank, dx, dy, dz, 0, 1, 2, tiny_v);
               if (dta_half < local_dt)
                 local_dt = dta_half;
             }
             if (check_rpres && pd.num_fields > 0 && pd.baryon_slab != nullptr &&
                 pd.field_stride > 0 && i >= pd.start[0] && i <= pd.end[0] && j >= pd.start[1] &&
                 j <= pd.end[1] && k >= pd.start[2] && k <= pd.end[2]) {
-              const std::size_t fs = static_cast<std::size_t>(pd.field_stride);
-              Real dtr = enzo::sqrt(
-                  dx /
-                  (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp0) * fs + cell]) + tiny_v));
-              if (pd.rank > 1 && rp1 >= 0) {
-                const Real dty = enzo::sqrt(
-                    dy / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp1) * fs + cell]) +
-                          tiny_v));
-                if (dty < dtr)
-                  dtr = dty;
-              }
-              if (pd.rank > 2 && rp2 >= 0) {
-                const Real dtz = enzo::sqrt(
-                    dz / (enzo::abs(pd.baryon_slab[static_cast<std::size_t>(rp2) * fs + cell]) +
-                          tiny_v));
-                if (dtz < dtr)
-                  dtr = dtz;
-              }
-              const Real dtr_half = Real(0.5) * dtr;
+              const Real dtr_half =
+                  eval_accel_cfl_half_dt(pd.baryon_slab, static_cast<std::size_t>(pd.field_stride),
+                                         cell, pd.rank, dx, dy, dz, rp0, rp1, rp2, tiny_v);
               if (dtr_half < local_dt)
                 local_dt = dtr_half;
             }
