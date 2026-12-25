@@ -1143,10 +1143,9 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
     Real *mctp_rho_pre = nullptr;
     std::unordered_map<PINT, Real> mctp_old_pmass;
     struct OldSinkSnap {
-      PINT id;
       Coord pos[3];
     };
-    std::vector<OldSinkSnap> mctp_old_sinks;
+    std::unordered_map<PINT, OldSinkSnap> mctp_old_sinks;
     if (track_mctp && size > 0) {
       mctp_rho_pre = scratch.alloc<Real>(static_cast<std::size_t>(size));
       std::copy(BaryonField[DensNum], BaryonField[DensNum] + size, mctp_rho_pre);
@@ -1156,11 +1155,10 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
           mctp_old_pmass[pid] = ParticleMass[n];
           if (ParticleType[n] == SinkParticleType) {
             OldSinkSnap snap{};
-            snap.id = pid;
             for (int d = 0; d < GridRank && d < 3; ++d) {
               snap.pos[d] = ParticlePosition[d][n];
             }
-            mctp_old_sinks.push_back(snap);
+            mctp_old_sinks[pid] = snap;
           }
         }
       }
@@ -1693,18 +1691,24 @@ int grid::StarParticleHandler(HierarchyEntry *SubgridPointer, int level, Real dt
 
       for (int n = 0; n < NumberOfParticles; n++)
         if (ParticleType[n] == SinkParticleType && ParticleMass[n] == FLOAT_UNDEFINED) {
-          if (track_mctp && n < static_cast<int>(mctp_old_sinks.size()) && ParticleNumber[n] >= 0) {
+          if (track_mctp && ParticleNumber[n] >= 0 && ParticleNumber[n] != INT_UNDEFINED) {
+            Coord loser_pos[3] = {Coord(0), Coord(0), Coord(0)};
+            const auto sit = mctp_old_sinks.find(ParticleNumber[n]);
+            for (int d = 0; d < GridRank && d < 3; ++d) {
+              loser_pos[d] =
+                  (sit != mctp_old_sinks.end()) ? sit->second.pos[d] : ParticlePosition[d][n];
+            }
             double best_d2 = 1.0e300;
             int best_m = -1;
             for (int m = 0; m < NumberOfParticles; ++m) {
               if (m == n || ParticleType[m] != SinkParticleType ||
-                  ParticleMass[m] == FLOAT_UNDEFINED || ParticleNumber[m] < 0) {
+                  ParticleMass[m] == FLOAT_UNDEFINED || ParticleNumber[m] < 0 ||
+                  ParticleNumber[m] == INT_UNDEFINED) {
                 continue;
               }
               double d2 = 0.0;
               for (int d = 0; d < GridRank && d < 3; ++d) {
-                const double dd =
-                    static_cast<double>(ParticlePosition[d][m] - ParticlePosition[d][n]);
+                const double dd = static_cast<double>(ParticlePosition[d][m] - loser_pos[d]);
                 d2 += dd * dd;
               }
               if (d2 < best_d2) {

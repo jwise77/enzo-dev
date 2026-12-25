@@ -2101,10 +2101,14 @@ int RankMCTracerStore::migrate_standalone_grids(grid *const *Grids, const int *N
       grid *dg = Grids[w.dst_grid_order_idx];
       GridMCTracerBucket &db = get_or_create_bucket(dg);
       MCTracerWirePOD wc = w;
-      if (wc.dst_cell_idx < 0 &&
-          wc.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
-        const GridBoxGeom dgm = extract_grid_geom(dg);
-        wc.dst_cell_idx = resolve_active_cell_from_pos(dgm, wc.pos);
+      if (wc.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
+        if (wc.dst_cell_idx < 0) {
+          const GridBoxGeom dgm = extract_grid_geom(dg);
+          wc.dst_cell_idx = resolve_active_cell_from_pos(dgm, wc.pos);
+        }
+      } else {
+        wc.dst_cell_idx = -1;
+        note_carrier_tracers_present();
       }
       db.append_wire(wc, num_attrs_);
     }
@@ -2195,6 +2199,9 @@ int RankMCTracerStore::gather_grids_to_target(grid *const *OldGrids, int NumberO
     for (MCTracerWirePOD &w : arrived) {
       if (w.carrier_type == static_cast<std::uint8_t>(MCTracerCarrierType::kGasCell)) {
         w.dst_cell_idx = resolve_active_cell_from_pos(ngm, w.pos);
+      } else {
+        w.dst_cell_idx = -1;
+        note_carrier_tracers_present();
       }
       nb.append_wire(w, num_attrs_);
     }

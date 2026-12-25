@@ -948,6 +948,383 @@ void test_carrier_migration_mergers_killall_and_hdf5() {
   reset_all_particle_and_tracer_stores();
 }
 
+// -------------------------------------------------------------------------
+// Test 4: Critique regressions (CRIT-1..4 and IMP-2):
+//   - CRIT-1: Cross-rank double_fof_merge ID-swap & multi-rank A->B->C chain.
+//   - CRIT-2: Same-grid sink_maker merger preceded by non-sink DM particles.
+//   - CRIT-3: Load-balance slice migration onto rank with any_carrier==false
+//             followed by subcycled sync_local_carrier_positions drift sync.
+//   - CRIT-4: ActiveParticleType_CenOstriker distributed stencil feedback
+//             when global StarFeedbackDistRadius == 0.
+//   - IMP-2:  Overlapping kFormation spheres with unequal floor densities.
+// -------------------------------------------------------------------------
+void test_review_regressions_fof_swap_lb_cenostriker_overlap() {
+  // --- Part A: CRIT-1 (cross-rank ID swap + 3-way merge chain) & CRIT-3 (load-balance sync) ---
+  {
+    reset_all_particle_and_tracer_stores();
+    TopGridData MetaData{};
+    configure_common_domain(MetaData, 16);
+    MCTracerParams.ParticlesPerCell = 0;
+
+    HierarchyEntry he[4]{};
+    grid gr[4];
+    const int ad[3] = {4, 8, 8};
+    for (int i = 0; i < 4; ++i) {
+      const FLOAT le[3] = {FLOAT(0.25 * i), 0.0, 0.0};
+      const FLOAT re[3] = {FLOAT(0.25 * (i + 1)), 1.0, 1.0};
+      setup_hydro_grid(gr[i], i % NumberOfProcessors, i + 1, ad, le, re, Real(4.0), FLOAT(3.5));
+      he[i].GridData = &gr[i];
+      if (i + 1 < 4) {
+        he[i].NextGridThisLevel = &he[i + 1];
+      }
+    }
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    AddLevel(LevelArray, &he[0], 0);
+
+    // Surviving ActiveParticle on gr[0] (rank 0) adopted older/more-massive ID 902 via
+    // double_fof_merge, while gr[0]'s bucket still holds 30 tracers tagged with retired
+    // orig_winner_id = 901; rank 1%P owns 20 tracers on 902 and emits 901 -> 902; rank 2%P owns
+    // 10 tracers on 903 and emits 903 -> 901 (2-hop cross-rank chain 903 -> 901 -> 902!).
+    const Coord p0[3] = {Coord(0.10), Coord(0.50), Coord(0.50)};
+    const Coord p1[3] = {Coord(0.35), Coord(0.50), Coord(0.50)};
+    const Coord p2[3] = {Coord(0.60), Coord(0.50), Coord(0.50)};
+    attach_cen_ostriker_ap_to_grid(gr[0], PINT(902), p0, 45.0, 0);
+
+    auto &store = enzo::mctp::RankMCTracerStore::instance();
+    store.initialize(3, MCTracerParams.effective_num_attributes());
+    auto seed_ap = [&](grid &g, PINT cid, const Coord pos[3], int cnt) {
+      const PINT loc_c = (g.ReturnProcessorNumber() == MyProcessorNumber) ? cnt : 0;
+      PINT uid = store.allocate_unique_ids_collective(loc_c);
+      if (g.ReturnProcessorNumber() != MyProcessorNumber) {
+        return;
+      }
+      auto &b = store.get_or_create_bucket(&g);
+      const int na = store.num_attrs();
+      for (int i = 0; i < cnt; ++i) {
+        enzo::mctp::MCTracerWirePOD w{};
+        w.unique_id = uid++;
+        w.group_id = cid;
+        w.carrier_id = cid;
+        for (int d = 0; d < 3; ++d) {
+          w.pos[d] = pos[d];
+          w.initial_pos[d] = pos[d];
+        }
+        w.creation_time = Coord(1.0);
+        w.mass = Real(0.01);
+        w.accretion_count = 1;
+        w.dst_level = 0;
+        w.dst_cell_idx = -1;
+        w.old_level = 0;
+        w.carrier_type =
+            static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kActiveParticle);
+        b.append_wire(w, na);
+      }
+      store.note_carrier_tracers_present();
+    };
+    seed_ap(gr[0], PINT(901), p0, 30);
+    seed_ap(gr[1], PINT(902), p1, 20);
+    seed_ap(gr[2], PINT(903), p2, 10);
+
+    std::vector<enzo::mctp::CarrierLifecycleEvent> fof_events;
+    if (gr[1].ReturnProcessorNumber() == MyProcessorNumber) {
+      enzo::mctp::CarrierLifecycleEvent ev1{};
+      ev1.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+      ev1.carrier_id = PINT(901);
+      ev1.merged_into_id = PINT(902);
+      fof_events.push_back(ev1);
+    }
+    if (gr[2].ReturnProcessorNumber() == MyProcessorNumber) {
+      enzo::mctp::CarrierLifecycleEvent ev2{};
+      ev2.carrier_type = enzo::mctp::MCTracerCarrierType::kActiveParticle;
+      ev2.carrier_id = PINT(903);
+      ev2.merged_into_id = PINT(901);
+      fof_events.push_back(ev2);
+    }
+    CHECK(enzo::mctp::HandleCarrierRemovalsAndMergers(LevelArray, fof_events, Coord(4.0)) ==
+          SUCCESS);
+    PINT ng = 0, ns = 0, na_cnt = 0;
+    store.global_counts_by_carrier(LevelArray, ng, ns, na_cnt);
+    CHECK(ng == 0 && ns == 0 && na_cnt == 60);
+    verify_carrier_colocation_invariant(LevelArray);
+
+    // CRIT-3: Reset store so non-root ranks start with has_carrier_tracers_ever() == false, seed
+    // 15 AP tracers on gr[0] (rank 0 only), load-balance migrate gr[0] to last_rank, drift AP 902,
+    // and verify sync_local_carrier_positions updates tracer positions on last_rank!
+    store.clear();
+    store.initialize(3, MCTracerParams.effective_num_attributes());
+    seed_ap(gr[0], PINT(902), p0, 15);
+    CHECK(store.sync_remote_grid_counts(LevelArray, 0) == SUCCESS);
+
+    const int last_rank = NumberOfProcessors - 1;
+    if (NumberOfProcessors > 1) {
+      HierarchyEntry *hptrs[4] = {&he[0], &he[1], &he[2], &he[3]};
+      int new_procs[4] = {last_rank, gr[1].ReturnProcessorNumber(), gr[2].ReturnProcessorNumber(),
+                          gr[3].ReturnProcessorNumber()};
+      CHECK(enzo::particles::RankActiveParticleTable::instance().migrate_load_balanced_slices(
+                hptrs, new_procs, 4) == SUCCESS);
+      CHECK(store.migrate_load_balanced_slices(hptrs, new_procs, 4) == SUCCESS);
+      gr[0].SetProcessorNumber(last_rank);
+    }
+    const Coord drifted0[3] = {Coord(0.19), Coord(0.55), Coord(0.45)};
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      auto &ap_list = gr[0].ReturnActiveParticles();
+      CHECK(ap_list.size() == 1);
+      FLOAT p_dr[3] = {drifted0[0], drifted0[1], drifted0[2]};
+      ap_list[0]->SetPosition(p_dr);
+    }
+    store.sync_local_carrier_positions(LevelArray, 0);
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      const auto *b0 = store.find_bucket(&gr[0]);
+      CHECK(b0 != nullptr && b0->size() == 15u);
+      for (std::size_t idx = 0; idx < b0->size(); ++idx) {
+        CHECK(std::fabs(static_cast<double>(b0->pos[0][idx] - drifted0[0])) < 1.0e-6);
+      }
+    }
+
+    // CRIT-4: ActiveParticleType_CenOstriker distributed stencil feedback with global
+    // StarFeedbackDistRadius == 0 and CenOstriker FeedbackDistRadius = 1, FeedbackDistCellStep = 3.
+    StarFeedbackDistRadius = 0;
+    StarFeedbackDistCellStep = 0;
+    StarFeedbackDistTotalCells = 27;
+    ActiveParticleType_CenOstriker::OverdensityThreshold = Real(1.0e9);
+    ActiveParticleType_CenOstriker::MassEjectionFraction = Real(0.80);
+    ActiveParticleType_CenOstriker::EnergyToThermalFeedback = Real(0.0);
+    ActiveParticleType_CenOstriker::FeedbackDistRadius = 1;
+    ActiveParticleType_CenOstriker::FeedbackDistCellStep = 3;
+    ActiveParticleType_CenOstriker::FeedbackDistTotalCells = 27;
+
+    store.clear();
+    store.initialize(3, MCTracerParams.effective_num_attributes());
+    const Coord p_cen[3] = {Coord(0.125), Coord(0.50), Coord(0.50)};
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      gr[0].DeleteActiveParticles();
+    }
+    gr[0].SetNumberOfActiveParticles(0);
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      auto *ap = CenOstrikerTestAccessor::Make(PINT(960), 20.0, p_cen, 0, &gr[0]);
+      // Set BirthTime = 3.5, DynamicalTime = 0.05 so dt = 0.15 ejects a substantial mass fraction.
+      struct BirthDynPatch : public ActiveParticleType_CenOstriker {
+        static void Set(ActiveParticleType_CenOstriker *p) {
+          auto *q = static_cast<BirthDynPatch *>(p);
+          q->BirthTime = Real(3.5);
+          q->DynamicalTime = Real(0.05);
+        }
+      };
+      BirthDynPatch::Set(ap);
+      ActiveParticleList<ActiveParticleType> one(1);
+      one.copy_and_insert(*ap);
+      gr[0].AddActiveParticles(one, 0, 1);
+      delete ap;
+    } else {
+      gr[0].SetNumberOfActiveParticles(1);
+    }
+    seed_ap(gr[0], PINT(960), p_cen, 240);
+    gr[0].SetTimeStep(Real(0.15));
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      int dummy_ap_cnt = 1000;
+      CHECK(gr[0].ActiveParticleHandler(nullptr, 0, Real(0.15), dummy_ap_cnt) == SUCCESS);
+    }
+    CHECK(enzo::mctp::FlushPendingLevelActiveParticleEvents(LevelArray, 0, /*cycle=*/77) ==
+          SUCCESS);
+    int loc_distinct_cells = 0;
+    if (gr[0].ReturnProcessorNumber() == MyProcessorNumber) {
+      const auto *b0 = store.find_bucket(&gr[0]);
+      CHECK(b0 != nullptr);
+      std::set<int> gas_cells;
+      for (std::size_t idx = 0; idx < b0->size(); ++idx) {
+        if (b0->carrier_type[idx] ==
+            static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell)) {
+          gas_cells.insert(b0->cell_idx[idx]);
+        }
+      }
+      loc_distinct_cells = static_cast<int>(gas_cells.size());
+    }
+    int glb_distinct_cells = loc_distinct_cells;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_distinct_cells, &glb_distinct_cells, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+    }
+#endif
+    CHECK(glb_distinct_cells >= 5);
+
+    clear_level_array(LevelArray);
+    reset_all_particle_and_tracer_stores();
+  }
+
+  // --- Part B: CRIT-2 (same-grid sink_maker merger after 3 DM particles) & IMP-2 (kFormation) ---
+  {
+    reset_all_particle_and_tracer_stores();
+    TopGridData MetaData{};
+    configure_common_domain(MetaData, 16);
+    MaximumRefinementLevel = 0;
+    HydroMethod = PPM_DirectEuler;
+    StarParticleCreation = (1 << SINK_PARTICLE);
+    StarParticleFeedback = 0;
+    MCTracerParams.ParticlesPerCell = 0;
+
+    HierarchyEntry h0{}, h1{};
+    grid g0, g1;
+    const int ad[3] = {8, 16, 16};
+    const FLOAT l0[3] = {0.0, 0.0, 0.0}, r0[3] = {0.5, 1.0, 1.0};
+    const FLOAT l1[3] = {0.5, 0.0, 0.0}, r1[3] = {1.0, 1.0, 1.0};
+    setup_hydro_grid(g0, 0 % NumberOfProcessors, 1, ad, l0, r0, Real(10.0), FLOAT(2.0));
+    setup_hydro_grid(g1, 1 % NumberOfProcessors, 2, ad, l1, r1, Real(10.0), FLOAT(2.0));
+    h0.GridData = &g0;
+    h0.NextGridThisLevel = &h1;
+    h1.GridData = &g1;
+    LevelHierarchyEntry *LevelArray[MAX_DEPTH_OF_HIERARCHY] = {nullptr};
+    AddLevel(LevelArray, &h0, 0);
+
+    // Populate g0 with 3 DM particles (slots 0..2) followed by 2 close sinks (slots 3 and 4,
+    // n >= num_sinks = 2) within 1 cell so sink_maker merges slot 4 (ID 1102) into slot 3 (ID 1101).
+    if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+      g0.AllocateNewParticles(5);
+      g0.SetNumberOfParticles(5);
+      for (int p = 0; p < 5; ++p) {
+        g0.GetParticlePositionHost(0)[p] =
+            (p < 3) ? Coord(0.10 + 0.05 * p) : ((p == 3) ? Coord(0.25) : Coord(0.28));
+        g0.GetParticlePositionHost(1)[p] = Coord(0.50);
+        g0.GetParticlePositionHost(2)[p] = Coord(0.50);
+        for (int d = 0; d < 3; ++d) {
+          g0.GetParticleVelocityHost(d)[p] = Real(0.0);
+        }
+        g0.GetParticleMassHost()[p] = (p < 3) ? Real(1.0) : Real(25.0);
+        g0.GetParticleNumberHost()[p] = (p < 3) ? PINT(1000 + p) : PINT(1098 + p);  // 1101, 1102
+        g0.GetParticleTypeHost()[p] =
+            (p < 3) ? PARTICLE_TYPE_DARK_MATTER : PARTICLE_TYPE_MUST_REFINE;
+        g0.GetParticleAttributeHost(0)[p] = (p < 3) ? Real(0.0) : Real(0.5);  // tcp > 0
+        g0.GetParticleAttributeHost(1)[p] = Real(0.0);                        // tdp == 0
+        g0.GetParticleAttributeHost(2)[p] = Real(0.0);
+      }
+    } else {
+      g0.SetNumberOfParticles(5);
+    }
+
+    // Seed 5,000 gas tracers across g0 & g1 (rho = 10 -> total mass 10 -> pkt_mass = 10/5000)
+    // PLUS 20 tracers bound to sink 1101 and 30 tracers bound to sink 1102 on g0!
+    MCTracerParams.TargetPacketMass = Real(10.0 / 5000.0);
+    auto &store = enzo::mctp::RankMCTracerStore::instance();
+    CHECK(store.seed_initial_tracers(LevelArray, MetaData) == SUCCESS);
+    const PINT n_gas_init = store.global_tracer_count(LevelArray);
+
+    const PINT loc_sink_tr = (g0.ReturnProcessorNumber() == MyProcessorNumber) ? 50 : 0;
+    PINT suid = store.allocate_unique_ids_collective(loc_sink_tr);
+    if (g0.ReturnProcessorNumber() == MyProcessorNumber) {
+      auto &b0 = store.get_or_create_bucket(&g0);
+      const int na = store.num_attrs();
+      for (int i = 0; i < 50; ++i) {
+        enzo::mctp::MCTracerWirePOD w{};
+        w.unique_id = suid++;
+        w.carrier_id = (i < 20) ? PINT(1101) : PINT(1102);
+        w.pos[0] = (i < 20) ? Coord(0.25) : Coord(0.28);
+        w.pos[1] = Coord(0.50);
+        w.pos[2] = Coord(0.50);
+        w.mass = Real(0.002);
+        w.dst_cell_idx = -1;
+        w.carrier_type = static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kStarParticle);
+        b0.append_wire(w, na);
+      }
+      store.note_carrier_tracers_present();
+      int dummy_lvl_stars = 0;
+      CHECK(g0.StarParticleHandler(nullptr, 0, Real(0.01), dummy_lvl_stars) == SUCCESS);
+    }
+    CHECK(enzo::mctp::FlushPendingLevelStarEvents(LevelArray, 0, /*cycle=*/88) == SUCCESS);
+    CHECK(store.reconcile_carrier_locations(LevelArray) == SUCCESS);
+    PINT ng_after_sink = 0, ns_after_sink = 0, na_after_sink = 0;
+    store.global_counts_by_carrier(LevelArray, ng_after_sink, ns_after_sink, na_after_sink);
+    // All 20 + 30 = 50 sink tracers (plus any newly accreted gas tracers) remain on surviving 1101!
+    CHECK(ns_after_sink >= 50);
+    CHECK(ng_after_sink + ns_after_sink == n_gas_init + 50);
+    verify_carrier_colocation_invariant(LevelArray);
+
+    // IMP-2: Overlapping concentric kFormation spheres on g1 (centered at (0.75, 0.5, 0.5), R=0.22):
+    // ID 1201 sets rho: 10 -> 2 (raw drain 8), then ID 1202 sets rho: 2 -> 6 (net drain = 4 = 40%!).
+    const Coord fpos[3] = {Coord(0.75), Coord(0.50), Coord(0.50)};
+    if (g1.ReturnProcessorNumber() == MyProcessorNumber) {
+      g1.AllocateNewParticles(2);
+      g1.SetNumberOfParticles(2);
+      for (int p = 0; p < 2; ++p) {
+        for (int d = 0; d < 3; ++d) {
+          g1.GetParticlePositionHost(d)[p] = fpos[d];
+          g1.GetParticleVelocityHost(d)[p] = Real(0.0);
+        }
+        g1.GetParticleMassHost()[p] = Real(10.0);
+        g1.GetParticleNumberHost()[p] = PINT(1201 + p);
+        g1.GetParticleTypeHost()[p] = PARTICLE_TYPE_SINGLE_STAR;
+        for (int a = 0; a < 3; ++a) {
+          g1.GetParticleAttributeHost(a)[p] = Real(0.1);
+        }
+      }
+    } else {
+      g1.SetNumberOfParticles(2);
+    }
+
+    // Count pre-formation gas tracers inside r <= 0.22 around fpos.
+    std::int64_t loc_in_sph = 0;
+    for (LevelHierarchyEntry *tmp = LevelArray[0]; tmp != nullptr; tmp = tmp->NextGridThisLevel) {
+      grid *g = tmp->GridData;
+      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+        continue;
+      }
+      const auto *b = store.find_bucket(g);
+      if (b == nullptr) {
+        continue;
+      }
+      for (std::size_t idx = 0; idx < b->size(); ++idx) {
+        if (b->carrier_type[idx] ==
+            static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell)) {
+          const double dx = static_cast<double>(b->pos[0][idx] - fpos[0]);
+          const double dy = static_cast<double>(b->pos[1][idx] - fpos[1]);
+          const double dz = static_cast<double>(b->pos[2][idx] - fpos[2]);
+          if (dx * dx + dy * dy + dz * dz <= 0.22 * 0.22) {
+            ++loc_in_sph;
+          }
+        }
+      }
+    }
+    std::int64_t glb_in_sph = loc_in_sph;
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Allreduce(&loc_in_sph, &glb_in_sph, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
+    }
+#endif
+    CHECK(glb_in_sph > 150);
+
+    std::vector<enzo::particles::SphereSourceProxyPOD> ov_form;
+    if (g1.ReturnProcessorNumber() == MyProcessorNumber) {
+      for (int p = 0; p < 2; ++p) {
+        enzo::particles::SphereSourceProxyPOD prx{};
+        for (int d = 0; d < 3; ++d) {
+          prx.pos[d] = fpos[d];
+        }
+        prx.ejecta_density = (p == 0) ? 2.0 : 6.0;
+        prx.radius = Real(0.22);
+        prx.source_id = PINT(1201 + p);
+        prx.star_type = PopIII;
+        prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kFormation);
+        prx.min_level = 0;
+        prx.max_level = 0;
+        prx.home_rank = MyProcessorNumber;
+        prx.is_active_particle = 0;
+        ov_form.push_back(prx);
+      }
+    }
+    LevelCycleCount[0] = 90;
+    CHECK(enzo::particles::ExecuteMultiGridSources(LevelArray, 0, ov_form) == SUCCESS);
+
+    PINT ng_ov = 0, ns_ov = 0, na_ov = 0;
+    store.global_counts_by_carrier(LevelArray, ng_ov, ns_ov, na_ov);
+    const PINT captured_ov = ns_ov - ns_after_sink;
+    const double exp_ov = 0.40 * static_cast<double>(glb_in_sph);
+    const double sig_ov = std::sqrt(static_cast<double>(glb_in_sph) * 0.40 * 0.60);
+    CHECK(std::fabs(static_cast<double>(captured_ov) - exp_ov) < 4.0 * sig_ov);
+    verify_carrier_colocation_invariant(LevelArray);
+
+    clear_level_array(LevelArray);
+    reset_all_particle_and_tracer_stores();
+  }
+}
+
 }  // namespace
 
 int main(int argc, char *argv[]) {
@@ -966,6 +1343,7 @@ int main(int argc, char *argv[]) {
   test_single_cell_capture_and_telescoping_feedback();
   test_distributed_amr_sinks_formation_and_supernova();
   test_carrier_migration_mergers_killall_and_hdf5();
+  test_review_regressions_fof_swap_lb_cenostriker_overlap();
 
   if (MyProcessorNumber == ROOT_PROCESSOR) {
     enzo::print(

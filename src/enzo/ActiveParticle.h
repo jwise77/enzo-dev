@@ -148,6 +148,8 @@ class ActiveParticleType {
 
   virtual bool IsARadiationSource(FLOAT Time) { return false; };
   virtual Real GetMinFormationDensityThreshold(Real DensityUnits) const { return Real(-1.0); };
+  virtual int GetFeedbackDistRadius(void) const { return 0; };
+  virtual int GetFeedbackDistCellStep(void) const { return 0; };
   virtual bool Mergable(ActiveParticleType *a);
   virtual ActiveParticleType *clone(void) = 0;
   virtual int GetEnabledParticleID(int id = -1) { ENZO_FAIL("Not implemented."); };

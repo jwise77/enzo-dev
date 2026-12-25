@@ -284,8 +284,8 @@ int grid::ActiveParticleHandler(HierarchyEntry *SubgridPointer, int level, Real 
       for (int d = 0; d < GridRank && d < 3; ++d) {
         rev.center_ijk[d] = static_cast<int>((p[d] - CellLeftEdge[d][0]) / CellWidth[d][0]);
       }
-      rev.dist_rad = std::max(0, StarFeedbackDistRadius);
-      rev.dist_step = std::max(0, StarFeedbackDistCellStep);
+      rev.dist_rad = std::max(0, ap->GetFeedbackDistRadius());
+      rev.dist_step = std::max(0, ap->GetFeedbackDistCellStep());
       mctp_releases.push_back(rev);
     }
   }

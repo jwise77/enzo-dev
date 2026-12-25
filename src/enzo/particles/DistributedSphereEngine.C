@@ -1726,16 +1726,21 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
 
         Real *const *bf = g->AccessBaryonFieldArray();
         const Real *f_under = bf[g->ReturnNumberOfBaryonFields()];
-        std::unordered_set<int> mctp_gas_cells;
-        if (track_mctp) {
+        enzo::ScratchScope mctp_mask_scratch;
+        std::uint8_t *mctp_gas_cell_mask = nullptr;
+        const int g_total_cells =
+            lf.dims[0] * ((ndim > 1) ? lf.dims[1] : 1) * ((ndim > 2) ? lf.dims[2] : 1);
+        if (track_mctp && g_total_cells > 0) {
           const auto *mb = enzo::mctp::RankMCTracerStore::instance().find_bucket(g);
           if (mb != nullptr && !mb->empty()) {
+            mctp_gas_cell_mask = mctp_mask_scratch.alloc_zeroed<std::uint8_t>(
+                static_cast<std::size_t>(g_total_cells));
             const std::size_t mn = mb->size();
             for (std::size_t ti = 0; ti < mn; ++ti) {
               if (mb->carrier_type[ti] ==
                       static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell) &&
-                  mb->cell_idx[ti] >= 0) {
-                mctp_gas_cells.insert(mb->cell_idx[ti]);
+                  mb->cell_idx[ti] >= 0 && mb->cell_idx[ti] < g_total_cells) {
+                mctp_gas_cell_mask[mb->cell_idx[ti]] = 1u;
               }
             }
           }
@@ -1830,8 +1835,10 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
               };
 
               if (overlap_mode == 1) {
-                const bool record_cell_mctp = track_mctp && is_active_cell && !is_under_subgrid &&
-                                              (mctp_gas_cells.find(index) != mctp_gas_cells.end());
+                const bool record_cell_mctp =
+                    track_mctp && is_active_cell && !is_under_subgrid &&
+                    (mctp_gas_cell_mask != nullptr && index >= 0 && index < g_total_cells &&
+                     mctp_gas_cell_mask[index] != 0u);
                 const Real cell_rho_before = bf[dens_num][index];
                 auto *my_mc_cells =
                     record_cell_mctp ? &per_work_mctp_cells[static_cast<std::size_t>(wi)] : nullptr;
@@ -2023,8 +2030,10 @@ int ExecuteMultiGridSinks(LevelHierarchyEntry *LevelArray[], int call_level,
                 }
               }
 
-              const bool record_cell_mctp = track_mctp && is_active_cell && !is_under_subgrid &&
-                                            (mctp_gas_cells.find(index) != mctp_gas_cells.end());
+              const bool record_cell_mctp =
+                  track_mctp && is_active_cell && !is_under_subgrid &&
+                  (mctp_gas_cell_mask != nullptr && index >= 0 && index < g_total_cells &&
+                   mctp_gas_cell_mask[index] != 0u);
               auto *my_mc_cells =
                   record_cell_mctp ? &per_work_mctp_cells[static_cast<std::size_t>(wi)] : nullptr;
               auto *my_mc_slices =
@@ -2335,16 +2344,24 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
             continue;
           }
 
-          std::unordered_set<int> visited_cells;
+          const int g_total_cells =
+              lf.dims[0] * ((ndim > 1) ? lf.dims[1] : 1) * ((ndim > 2) ? lf.dims[2] : 1);
+          if (g_total_cells <= 0) {
+            continue;
+          }
+          enzo::ScratchScope form_mask_scratch;
+          std::uint8_t *visited_mask =
+              form_mask_scratch.alloc_zeroed<std::uint8_t>(static_cast<std::size_t>(g_total_cells));
           for (std::size_t ti = 0; ti < mb->size(); ++ti) {
             if (mb->carrier_type[ti] !=
                 static_cast<std::uint8_t>(enzo::mctp::MCTracerCarrierType::kGasCell)) {
               continue;
             }
             const int cidx = mb->cell_idx[ti];
-            if (cidx < 0 || !visited_cells.insert(cidx).second) {
+            if (cidx < 0 || cidx >= g_total_cells || visited_mask[cidx] != 0u) {
               continue;
             }
+            visited_mask[cidx] = 1u;
             if (f_under != nullptr && f_under[cidx] != static_cast<Real>(0)) {
               continue;
             }
@@ -2406,14 +2423,31 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
               cur_rho = new_rho;
             }
             if (form_slices.size() > sl_beg) {
-              enzo::mctp::DistributedCellSinkEvent cev{};
-              cev.grid_ptr = g;
-              cev.level = l;
-              cev.cell_idx = cidx;
-              cev.rho_pre = rho_init;
-              cev.claim_begin = sl_beg;
-              cev.claim_end = form_slices.size();
-              form_cells.push_back(cev);
+              const Real net_drained =
+                  (rho_init > cur_rho) ? (rho_init - cur_rho) : static_cast<Real>(0);
+              if (!(net_drained > static_cast<Real>(0))) {
+                form_slices.resize(sl_beg);
+              } else {
+                double raw_sum = 0.0;
+                for (std::size_t k = sl_beg; k < form_slices.size(); ++k) {
+                  raw_sum += static_cast<double>(form_slices[k].drained_drho);
+                }
+                if (raw_sum > static_cast<double>(net_drained) && raw_sum > 0.0) {
+                  const double scale = static_cast<double>(net_drained) / raw_sum;
+                  for (std::size_t k = sl_beg; k < form_slices.size(); ++k) {
+                    form_slices[k].drained_drho =
+                        static_cast<Real>(static_cast<double>(form_slices[k].drained_drho) * scale);
+                  }
+                }
+                enzo::mctp::DistributedCellSinkEvent cev{};
+                cev.grid_ptr = g;
+                cev.level = l;
+                cev.cell_idx = cidx;
+                cev.rho_pre = rho_init;
+                cev.claim_begin = sl_beg;
+                cev.claim_end = form_slices.size();
+                form_cells.push_back(cev);
+              }
             }
           }
         }

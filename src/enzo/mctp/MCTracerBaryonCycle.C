@@ -43,6 +43,7 @@
 #include "ActiveParticle.h"
 #include "mctp/MCTracerBaryonCycle.h"
 #include "mctp/RankMCTracerStore.h"
+#include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankParticleStore.h"
@@ -381,6 +382,35 @@ int find_finest_leaf_for_point(const enzo::particles::HierarchyAABBIndex &aabb, 
   return FAIL;
 }
 
+PINT allocate_level_spawn_uids_collective(PINT local_spawn_total, int &glb_any_spawn_out) {
+  int loc_any = (local_spawn_total > 0) ? 1 : 0;
+  glb_any_spawn_out = loc_any;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    MPI_Allreduce(&loc_any, &glb_any_spawn_out, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
+  }
+#endif
+  return (glb_any_spawn_out != 0)
+             ? RankMCTracerStore::instance().allocate_unique_ids_collective(local_spawn_total)
+             : 0;
+}
+
+void bind_pending_newborn_ids(const std::vector<PINT> &newborn_ids,
+                              std::vector<LocalCellSinkClaim> &captures,
+                              std::vector<LocalStencilSourceEvent> &releases) noexcept {
+  const int n_nb = static_cast<int>(newborn_ids.size());
+  for (auto &cl : captures) {
+    if (cl.existing_carrier_id < 0 && cl.newborn_ordinal >= 0 && cl.newborn_ordinal < n_nb) {
+      cl.existing_carrier_id = newborn_ids[static_cast<std::size_t>(cl.newborn_ordinal)];
+    }
+  }
+  for (auto &rel : releases) {
+    if (rel.existing_carrier_id < 0 && rel.newborn_ordinal >= 0 && rel.newborn_ordinal < n_nb) {
+      rel.existing_carrier_id = newborn_ids[static_cast<std::size_t>(rel.newborn_ordinal)];
+    }
+  }
+}
+
 }  // namespace
 
 bool IsBaryonCycleActive() noexcept {
@@ -474,16 +504,9 @@ int FlushPendingLevelStarEvents(LevelHierarchyEntry *LevelArray[], int level, in
     }
   }
 
-  int loc_any_spawn = (local_spawn_total > 0) ? 1 : 0;
-  int glb_any_spawn = loc_any_spawn;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&loc_any_spawn, &glb_any_spawn, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
-#endif
   auto &store = RankMCTracerStore::instance();
-  PINT spawn_uid_cursor =
-      (glb_any_spawn != 0) ? store.allocate_unique_ids_collective(local_spawn_total) : 0;
+  int glb_any_spawn = 0;
+  PINT spawn_uid_cursor = allocate_level_spawn_uids_collective(local_spawn_total, glb_any_spawn);
 
   auto &pstore = enzo::particles::RankParticleStore::instance();
   const bool store_ok = pstore.is_initialized();
@@ -518,19 +541,7 @@ int FlushPendingLevelStarEvents(LevelHierarchyEntry *LevelArray[], int level, in
         }
       }
     }
-
-    for (auto &cl : batch.captures) {
-      if (cl.existing_carrier_id < 0 && cl.newborn_ordinal >= 0 &&
-          cl.newborn_ordinal < static_cast<int>(newborn_ids.size())) {
-        cl.existing_carrier_id = newborn_ids[static_cast<std::size_t>(cl.newborn_ordinal)];
-      }
-    }
-    for (auto &rel : batch.releases) {
-      if (rel.existing_carrier_id < 0 && rel.newborn_ordinal >= 0 &&
-          rel.newborn_ordinal < static_cast<int>(newborn_ids.size())) {
-        rel.existing_carrier_id = newborn_ids[static_cast<std::size_t>(rel.newborn_ordinal)];
-      }
-    }
+    bind_pending_newborn_ids(newborn_ids, batch.captures, batch.releases);
 
     // 1. Same-grid local sink mergers (e.g. star_maker8 / star_maker9 / sink_maker).
     if (!batch.mergers.empty()) {
@@ -603,16 +614,9 @@ int FlushPendingLevelActiveParticleEvents(LevelHierarchyEntry *LevelArray[], int
     }
   }
 
-  int loc_any_spawn = (local_spawn_total > 0) ? 1 : 0;
-  int glb_any_spawn = loc_any_spawn;
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    MPI_Allreduce(&loc_any_spawn, &glb_any_spawn, 1, MPI_INT, MPI_MAX, MPI_COMM_WORLD);
-  }
-#endif
   auto &store = RankMCTracerStore::instance();
-  PINT spawn_uid_cursor =
-      (glb_any_spawn != 0) ? store.allocate_unique_ids_collective(local_spawn_total) : 0;
+  int glb_any_spawn = 0;
+  PINT spawn_uid_cursor = allocate_level_spawn_uids_collective(local_spawn_total, glb_any_spawn);
 
   for (auto &gb : level_batches) {
     grid *g = gb.first;
@@ -633,19 +637,7 @@ int FlushPendingLevelActiveParticleEvents(LevelHierarchyEntry *LevelArray[], int
         }
       }
     }
-
-    for (auto &cl : batch.captures) {
-      if (cl.existing_carrier_id < 0 && cl.newborn_ordinal >= 0 &&
-          cl.newborn_ordinal < static_cast<int>(newborn_ids.size())) {
-        cl.existing_carrier_id = newborn_ids[static_cast<std::size_t>(cl.newborn_ordinal)];
-      }
-    }
-    for (auto &rel : batch.releases) {
-      if (rel.existing_carrier_id < 0 && rel.newborn_ordinal >= 0 &&
-          rel.newborn_ordinal < static_cast<int>(newborn_ids.size())) {
-        rel.existing_carrier_id = newborn_ids[static_cast<std::size_t>(rel.newborn_ordinal)];
-      }
-    }
+    bind_pending_newborn_ids(newborn_ids, batch.captures, batch.releases);
 
     execute_local_grid_captures(g, MCTracerCarrierType::kActiveParticle, batch.captures, level,
                                 cycle);
@@ -1255,10 +1247,56 @@ int HandleCarrierRemovalsAndMergers(LevelHierarchyEntry *LevelArray[],
     }
   };
 
+  struct CarrierLifecycleWirePOD {
+    PINT carrier_id;
+    PINT merged_into_id;
+    std::int32_t carrier_type;
+    std::int32_t force_release;
+  };
+  static_assert(std::is_trivially_copyable_v<CarrierLifecycleWirePOD>);
+
   std::unordered_map<LifecycleKey, CarrierLifecycleEvent, LifecycleKeyHash> ev_map;
-  for (const auto &ev : local_events) {
-    if (ev.carrier_id >= 0 && (ev.merged_into_id >= 0 || ev.force_release_to_gas)) {
-      ev_map[LifecycleKey{static_cast<std::uint8_t>(ev.carrier_type), ev.carrier_id}] = ev;
+#ifdef USE_MPI
+  if (NumberOfProcessors > 1) {
+    std::vector<CarrierLifecycleWirePOD> loc_wire;
+    loc_wire.reserve(local_events.size());
+    for (const auto &ev : local_events) {
+      if (ev.carrier_id >= 0 && (ev.merged_into_id >= 0 || ev.force_release_to_gas)) {
+        loc_wire.push_back(CarrierLifecycleWirePOD{ev.carrier_id, ev.merged_into_id,
+                                                   static_cast<std::int32_t>(ev.carrier_type),
+                                                   ev.force_release_to_gas ? 1 : 0});
+      }
+    }
+    const int loc_nw = static_cast<int>(loc_wire.size());
+    std::vector<int> rcounts(static_cast<std::size_t>(NumberOfProcessors), 0);
+    MPI_Allgather(&loc_nw, 1, MPI_INT, rcounts.data(), 1, MPI_INT, MPI_COMM_WORLD);
+    int tot_nw = 0;
+    std::vector<int> rdispls(static_cast<std::size_t>(NumberOfProcessors), 0);
+    for (int r = 0; r < NumberOfProcessors; ++r) {
+      rdispls[static_cast<std::size_t>(r)] = tot_nw;
+      tot_nw += rcounts[static_cast<std::size_t>(r)];
+    }
+    if (tot_nw > 0) {
+      std::vector<CarrierLifecycleWirePOD> all_wire(static_cast<std::size_t>(tot_nw));
+      const MPI_Datatype dt = enzo::mpi::contiguous_type<CarrierLifecycleWirePOD>();
+      MPI_Allgatherv(loc_nw > 0 ? loc_wire.data() : nullptr, loc_nw, dt, all_wire.data(),
+                     rcounts.data(), rdispls.data(), dt, MPI_COMM_WORLD);
+      for (const auto &w : all_wire) {
+        CarrierLifecycleEvent ev{};
+        ev.carrier_type = static_cast<MCTracerCarrierType>(std::clamp(w.carrier_type, 0, 2));
+        ev.carrier_id = w.carrier_id;
+        ev.merged_into_id = w.merged_into_id;
+        ev.force_release_to_gas = (w.force_release != 0);
+        ev_map[LifecycleKey{static_cast<std::uint8_t>(ev.carrier_type), ev.carrier_id}] = ev;
+      }
+    }
+  } else
+#endif
+  {
+    for (const auto &ev : local_events) {
+      if (ev.carrier_id >= 0 && (ev.merged_into_id >= 0 || ev.force_release_to_gas)) {
+        ev_map[LifecycleKey{static_cast<std::uint8_t>(ev.carrier_type), ev.carrier_id}] = ev;
+      }
     }
   }
 
