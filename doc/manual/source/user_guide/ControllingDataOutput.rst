@@ -157,22 +157,44 @@ with files called MonkeyOnFire0019.hierarchy, etc.)
 
 .. _force_output_now:
 
-Force Output Now
-~~~~~~~~~~~~~~~~
+Force Output or Stop via Signal Files
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The following two options are run time driven. These are especially
+The following options are run time driven. These are especially
 useful for very deep simulations that spend the majority of their
-time on lower levels.  Note that unless you have the parameter
-``FileDirectedOutput`` turned on, these will not be available.
+time on lower levels or for stopping cleanly inside batch allocations.
+Note that unless you have the parameter ``FileDirectedOutput`` turned
+on (default ``1``), these will not be available.
 
-To force an output as soon as the simulation finished the next step
-on the finest resolution, make a file called outputNow:
+To force an output as soon as the simulation finishes the next step
+on the finest resolution, make a file called ``outputNow``:
 
 ::
 
     touch outputNow
 
-This will remove the file as soon as the output has finished.
+To force an immediate output at the next finest-level step and then exit
+Enzo, make a file called ``stopNow``:
+
+::
+
+    touch stopNow
+
+Note that ``outputNow`` and ``stopNow`` trigger mid-subcycle at the finest
+active AMR level, writing an interpolated output when subgrids are present.
+
+To continue evolving normally and exit Enzo immediately after its next
+synchronized top-grid output (time-, cycle-, redshift-, or CPU-time-based)
+is written---guaranteeing a cleanly restartable dataset---make a file called
+``stopNext``:
+
+::
+
+    touch stopNext
+
+Removing ``stopNext`` before that output occurs cancels the stop request.
+Enzo removes ``outputNow``, ``stopNow``, and ``stopNext`` automatically
+once each action has completed.
 
 Sub Cycle Based Output
 ~~~~~~~~~~~~~~~~~~~~~~

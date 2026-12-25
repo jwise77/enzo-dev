@@ -165,6 +165,7 @@ int OutputFromEvolveLevel(LevelHierarchyEntry *LevelArray[], TopGridData *MetaDa
     //    of the hierarchy is reached.
     // a file subcycleCount will change the number of subcycle skip output
     // a file stopNow will output and then exit enzo.
+    // (a file stopNext stops after the next synchronized top-grid output in CheckForStopNext.)
 
     int outputNow = -1, stopNow = -1, subcycleCount = -1, checkpointDumpNow = -1;
     if (FileDirectedOutput == TRUE) {

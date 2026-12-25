@@ -49,8 +49,9 @@ EXTERN int LoadBalancingMinLevel;
 EXTERN int LoadBalancingMaxLevel;
 EXTERN int HybridParallelRootGridSplit;
 
-/* FileDirectedOutput checks for file existence: 
-   stopNow (writes, stops),   outputNow, subgridcycleCount */
+/* FileDirectedOutput checks for file existence:
+   stopNow (writes, stops), stopNext (stops after next top-grid output),
+   outputNow, subcycleCount, checkpointDump */
 EXTERN int FileDirectedOutput;
 
 /* These two flags determine the format of the hierarchy file for
