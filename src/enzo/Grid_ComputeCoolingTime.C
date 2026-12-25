@@ -191,10 +191,23 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
 
 #ifdef USE_GRACKLE
   if (grackle_data != NULL && grackle_data->use_grackle == TRUE) {
-    int g_grid_start[MAX_DIMENSION], g_grid_end[MAX_DIMENSION];
+    bool has_zero_density_cell = false;
+    for (int i = 0; i < size; i++) {
+      if (!(density[i] > Real(0.0))) {
+        has_zero_density_cell = true;
+        break;
+      }
+    }
+    int g_grid_start[MAX_DIMENSION] = {0, 0, 0};
+    int g_grid_end[MAX_DIMENSION] = {0, 0, 0};
     for (int i = 0; i < GridRank; i++) {
-      g_grid_start[i] = 0;
-      g_grid_end[i] = GridDimension[i] - 1;
+      g_grid_start[i] = has_zero_density_cell ? GridStartIndex[i] : 0;
+      g_grid_end[i] = has_zero_density_cell ? GridEndIndex[i] : (GridDimension[i] - 1);
+    }
+    if (has_zero_density_cell) {
+      for (int i = 0; i < size; i++) {
+        cooling_time[i] = Real(0.0);
+      }
     }
 
     /* Update units. */
@@ -327,7 +340,9 @@ int grid::ComputeCoolingTime(Real *cooling_time, int CoolingTimeOnly) {
     buf_cool_time.copy_back();
 
     for (int i = 0; i < size; i++) {
-      if (CoolingTimeOnly == TRUE) {
+      if (!(density[i] > Real(0.0))) {
+        cooling_time[i] = Real(0.0);
+      } else if (CoolingTimeOnly == TRUE) {
         cooling_time[i] = (cooling_time[i] < Real(0)) ? -cooling_time[i] : huge_number;
       } else {
         cooling_time[i] = enzo::abs(cooling_time[i]);

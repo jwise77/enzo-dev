@@ -987,6 +987,10 @@ inline void rc_eval_cool_multi_time_cell(const RateCoolTableView &tv, const Rate
   const std::size_t cell = rc_active_cell_coords(aidx, p, ax, ay, ix, iy, iz);
   StiffCellWorkItem st{};
   rc_load_cell_state(bslab, fstride, fidx, p, cell, ix, iy, iz, false, st);
+  if (!(st.d > Real(0.0))) {
+    out_ct[cell] = Real(0.0);
+    return;
+  }
   const Real ke_spec = rc_compute_ke_spec(bslab, fstride, fidx, p.rank, cell);
   const Real photogamma_v = (p.iradtrans == 1 && fidx.photogamma >= 0)
                                 ? rc_load_field(bslab, fstride, fidx.photogamma, cell)
@@ -1461,11 +1465,11 @@ struct StiffBatchWorkItem {
 };
 
 template <bool kSpec>
-void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items,
-                                      const std::int32_t *d_toffs, std::size_t chunk_n,
-                                      std::int32_t ntiles, StiffBatchWorkItem *d_queue,
-                                      std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub,
-                                      enzo::staging::StagingPack &meta_pack,
+void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv,
+                                      const RateCoolBatchItem *d_items, const std::int32_t *d_toffs,
+                                      std::size_t chunk_n, std::int32_t ntiles,
+                                      StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
+                                      std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
                                       const enzo::staging::Slice<std::int32_t> &sl_cnt) {
   constexpr std::int32_t kTile = 128;
   /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
