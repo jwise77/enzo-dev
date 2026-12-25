@@ -2111,6 +2111,12 @@ int ReadParameterFile(FILE *fptr, TopGridData &MetaData, Real *Initialdt) {
     ENZO_FAIL("CRDiffusion can only be used if CRModel is turned on!!\n");
   }
 
+#ifndef WINDS
+  if (StellarWindFeedback) {
+    ENZO_FAIL("StellarWindFeedback requires compiling with -DWINDS.\n");
+  }
+#endif
+
   if (debug)
     enzo::print("Initialdt in ReadParameterFile = {:e}\n", *Initialdt);
 
