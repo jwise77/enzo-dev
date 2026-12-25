@@ -37,14 +37,16 @@ int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh) {
   for (dim = 0; dim < Mesh->Rank; dim++)
     size *= Mesh->Dimension[dim];
 
-  /* Delete linked list chains. */
+  /* Delete linked list chains (only allocated by legacy FastSiblingLocatorAddGrid). */
 
-  for (i = 0; i < size; i++) {
-    link = Mesh->HeadOfChain[i];
-    while (link != NULL) {
-      oldlink = link;
-      link = oldlink->NextLink;
-      delete oldlink;
+  if (Mesh->HeadOfChain != NULL) {
+    for (i = 0; i < size; i++) {
+      link = Mesh->HeadOfChain[i];
+      while (link != NULL) {
+        oldlink = link;
+        link = oldlink->NextLink;
+        delete oldlink;
+      }
     }
   }
 

@@ -351,20 +351,39 @@ int Group_ReadAllData(char *name, HierarchyEntry *TopGrid, TopGridData &MetaData
   enzo::io::ClearDiskRootGridMetadata();
   enzo::particles::RankParticleStore::instance().clear_grid_input_sources();
 #ifdef NEW_GRID_IO
+  extern void BeginDeferredGroupReads() noexcept;
+  extern int FlushDeferredGroupReads();
   struct ScopedH5CacheGuard {
-    ScopedH5CacheGuard() noexcept { enzo::io::BeginGroupReadH5Cache(); }
-    ~ScopedH5CacheGuard() noexcept { enzo::io::EndGroupReadH5Cache(); }
+    ScopedH5CacheGuard() noexcept {
+      enzo::io::BeginGroupReadH5Cache();
+      BeginDeferredGroupReads();
+    }
+    ~ScopedH5CacheGuard() noexcept {
+      enzo::io::EndGroupReadH5Cache();
+    }
   } h5_cache_guard;
 #endif
   if (Group_ReadDataHierarchy(fptr, Hfile_id, TopGrid, MetaData, GridID, NULL, file_id,
                               NumberOfRootGrids, RootGridProcessors, ReadParticlesOnly, log_fptr,
                               InitialLBNumGrids, InitialLBProcessors) == FAIL) {
+#ifdef NEW_GRID_IO
+    FlushDeferredGroupReads();
+#endif
     enzo::io::ClearDiskRootGridMetadata();
     delete[] InitialLBProcessors;
     delete[] RootGridProcessors;
     enzo::print(stderr, "Error in ReadDataHierarchy ({}).\n", hierarchyname);
     return FAIL;
   }
+#ifdef NEW_GRID_IO
+  if (FlushDeferredGroupReads() == FAIL) {
+    enzo::io::ClearDiskRootGridMetadata();
+    delete[] InitialLBProcessors;
+    delete[] RootGridProcessors;
+    enzo::print(stderr, "Error in FlushDeferredGroupReads ({}).\n", hierarchyname);
+    return FAIL;
+  }
+#endif
 #ifdef NEW_GRID_IO
   enzo::io::EndGroupReadH5Cache();
 #endif

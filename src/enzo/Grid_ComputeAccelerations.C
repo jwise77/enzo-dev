@@ -285,13 +285,21 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
     return false;
   }
 
-  std::vector<GravPotAccelGridDesc> h_pot_grids;
-  std::vector<enzo::batch::BatchTile> h_pot_tiles;
-  std::vector<GravRadPresGridDesc> h_rp_grids;
-  std::vector<enzo::batch::BatchTile> h_rp_tiles;
+  static thread_local std::vector<GravPotAccelGridDesc> h_pot_grids;
+  static thread_local std::vector<std::int32_t> h_pot_toffs;
+  static thread_local std::vector<GravRadPresGridDesc> h_rp_grids;
+  static thread_local std::vector<std::int32_t> h_rp_toffs;
+  h_pot_grids.clear();
+  h_pot_toffs.clear();
+  h_pot_toffs.push_back(0);
+  h_rp_grids.clear();
+  h_rp_toffs.clear();
+  h_rp_toffs.push_back(0);
   bool any_particles = false;
+  int cached_rp0 = -1, cached_rp1 = -1, cached_rp2 = -1;
 
   h_pot_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  h_pot_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
 #ifdef TRANSFER
   const bool do_rpres = (RadiativeTransfer && RadiationPressure);
   if (do_rpres)
@@ -382,10 +390,8 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       pd.dy = pd.dx;
       pd.dz = pd.dx;
 
-      const int pgi = static_cast<int>(h_pot_grids.size());
       h_pot_grids.push_back(pd);
-      enzo::batch::append_batch_tiles(h_pot_tiles, static_cast<std::int32_t>(pgi),
-                                      static_cast<std::int32_t>(size));
+      enzo::batch::append_tile_offset(h_pot_toffs, static_cast<std::int64_t>(size), 256);
       if (npart > 0) {
         any_particles = true;
       }
@@ -393,9 +399,14 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
 
 #ifdef TRANSFER
     if (do_rpres && nbary > 0) {
-      int rp0 = -1, rp1 = -1, rp2 = -1;
-      if (g->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
-        ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: IdentifyRadiationPressureFields failed.");
+      int rp0 = cached_rp0, rp1 = cached_rp1, rp2 = cached_rp2;
+      if (rp0 < 0 || rp0 >= nbary || g->getField(rp0) != RadPressure0) {
+        if (g->IdentifyRadiationPressureFields(rp0, rp1, rp2) == FAIL) {
+          ENZO_FAIL("EnzoComputeLevelGravityAccelBatch: IdentifyRadiationPressureFields failed.");
+        }
+        cached_rp0 = rp0;
+        cached_rp1 = rp1;
+        cached_rp2 = rp2;
       }
       g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
       g->RequireOnDevice(enzo::target::kAccel, enzo::target::AccessMode::kReadWrite);
@@ -417,29 +428,29 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
       rpd.rp2 = rp2;
       const int nact = nx * ny * nz;
       if (rpd.d_acc != nullptr && rpd.d_baryon != nullptr && nact > 0) {
-        const int rgi = static_cast<int>(h_rp_grids.size());
         h_rp_grids.push_back(rpd);
-        enzo::batch::append_batch_tiles(h_rp_tiles, static_cast<std::int32_t>(rgi),
-                                        static_cast<std::int32_t>(nact));
+        enzo::batch::append_tile_offset(h_rp_toffs, static_cast<std::int64_t>(nact), 256);
       }
     }
 #endif
   }
 
-  if (h_pot_tiles.empty() && !any_particles && h_rp_tiles.empty())
+  const bool has_pot = (!h_pot_grids.empty() && h_pot_toffs.back() > 0);
+  const bool has_rp = (!h_rp_grids.empty() && h_rp_toffs.back() > 0);
+  if (!has_pot && !any_particles && !has_rp)
     return true;
 
-  /* Pack Potential + RadPressure descriptor+tile tables into ONE staging buffer. */
+  /* Pack Potential + RadPressure descriptor+tile_offset tables into ONE staging buffer. */
   enzo::staging::StagingPack pack;
   const auto s_pg = pack.reserve(h_pot_grids);
-  const auto s_pt = pack.reserve(h_pot_tiles);
+  const auto s_pt = pack.reserve(h_pot_toffs);
   const auto s_rg = pack.reserve(h_rp_grids);
-  const auto s_rt = pack.reserve(h_rp_tiles);
+  const auto s_rt = pack.reserve(h_rp_toffs);
   pack.allocate();
   pack.copy_in(s_pg, h_pot_grids);
-  pack.copy_in(s_pt, h_pot_tiles);
+  pack.copy_in(s_pt, h_pot_toffs);
   pack.copy_in(s_rg, h_rp_grids);
-  pack.copy_in(s_rt, h_rp_tiles);
+  pack.copy_in(s_rt, h_rp_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_pg = pack.device_ptr(s_pg);
@@ -448,9 +459,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   const auto *d_rt = pack.device_ptr(s_rt);
 
   /* Kernel 1: Batched ComputeAccelerationField (Potential -> AccelerationField) */
-  if (!h_pot_tiles.empty()) {
-    enzo::batch::for_each_tiled_batch<256>(
-        d_pt, h_pot_tiles.size(), [d_pg](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
+  if (has_pot) {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_pt, h_pot_grids.size(), h_pot_toffs.back(),
+        [d_pg](std::int32_t grid_idx, std::int32_t idx_i32) noexcept {
           const GravPotAccelGridDesc pd = d_pg[grid_idx];
           const int idx = static_cast<int>(idx_i32);
           const int size = pd.ddim0 * pd.ddim1 * pd.ddim2;
@@ -476,9 +488,10 @@ bool EnzoComputeLevelGravityAccelBatch(grid **Grids, int NumberOfGrids, int leve
   }
 
   /* Kernel 3: Batched AddRadiationPressureAcceleration (gas AccelerationField) */
-  if (!h_rp_tiles.empty()) {
-    enzo::batch::for_each_tiled_batch<256>(
-        d_rt, h_rp_tiles.size(), [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
+  if (has_rp) {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_rt, h_rp_grids.size(), h_rp_toffs.back(),
+        [d_rg](std::int32_t grid_idx, std::int32_t c_i32) noexcept {
           const GravRadPresGridDesc rpd = d_rg[grid_idx];
           const int c = static_cast<int>(c_i32);
           const int nact = rpd.nx * rpd.ny * rpd.nz;

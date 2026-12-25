@@ -30,18 +30,31 @@ int FinalizeFluxes(HierarchyEntry *Grids[], fluxes **SubgridFluxesEstimate[], in
   const bool batched_add =
       FluxCorrection && enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             Grids, SubgridFluxesEstimate, NumberOfGrids, NumberOfSubgrids);
-  for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
-    // Only process/deallocate fluxes for local grids
-
-    if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
-      if (FluxCorrection && !batched_add)
-        if (Grids[grid1]->GridData->AddToBoundaryFluxes(
-                SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1]) == FAIL) {
-          ENZO_FAIL("Error in grid->AddToBoundaryFluxes.\n");
+  if (batched_add) {
+#ifdef _OPENMP
+#pragma omp parallel for if (NumberOfGrids >= 64) schedule(static)
+#endif
+    for (int g = 0; g < NumberOfGrids; g++) {
+      if (MyProcessorNumber == Grids[g]->GridData->ReturnProcessorNumber()) {
+        for (int sg = 0; sg < NumberOfSubgrids[g]; sg++) {
+          DeleteFluxes(SubgridFluxesEstimate[g][sg]);
         }
+      }
+    }
+  } else {
+    for (grid1 = 0; grid1 < NumberOfGrids; grid1++) {
+      // Only process/deallocate fluxes for local grids
 
-      for (subgrid = 0; subgrid < NumberOfSubgrids[grid1]; subgrid++) {
-        DeleteFluxes(SubgridFluxesEstimate[grid1][subgrid]);
+      if (MyProcessorNumber == Grids[grid1]->GridData->ReturnProcessorNumber()) {
+        if (FluxCorrection)
+          if (Grids[grid1]->GridData->AddToBoundaryFluxes(
+                  SubgridFluxesEstimate[grid1][NumberOfSubgrids[grid1] - 1]) == FAIL) {
+            ENZO_FAIL("Error in grid->AddToBoundaryFluxes.\n");
+          }
+
+        for (subgrid = 0; subgrid < NumberOfSubgrids[grid1]; subgrid++) {
+          DeleteFluxes(SubgridFluxesEstimate[grid1][subgrid]);
+        }
       }
     }
   }

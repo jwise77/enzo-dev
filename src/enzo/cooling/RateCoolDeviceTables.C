@@ -1462,14 +1462,15 @@ struct StiffBatchWorkItem {
 
 template <bool kSpec>
 void dispatch_rate_cool_batch_regimes(const RateCoolTableView *d_tv, const RateCoolBatchItem *d_items,
-                                      const enzo::batch::BatchTile *d_tiles, std::size_t ntiles,
-                                      StiffBatchWorkItem *d_queue, std::int32_t *d_stiff_cnt,
-                                      std::uint32_t *d_wsub, enzo::staging::StagingPack &meta_pack,
+                                      const std::int32_t *d_toffs, std::size_t chunk_n,
+                                      std::int32_t ntiles, StiffBatchWorkItem *d_queue,
+                                      std::int32_t *d_stiff_cnt, std::uint32_t *d_wsub,
+                                      enzo::staging::StagingPack &meta_pack,
                                       const enzo::staging::Slice<std::int32_t> &sl_cnt) {
   constexpr std::int32_t kTile = 128;
   /* Regime 1: up to kFastMaxIters = 16 subcycles over all tiled active cells */
-  enzo::batch::for_each_tiled_batch<kTile>(
-      d_tiles, ntiles,
+  enzo::batch::for_each_tile_offsets_batch<kTile>(
+      d_toffs, chunk_n, ntiles,
       [d_tv, d_items, d_queue, d_stiff_cnt, d_wsub](std::int32_t li,
                                                     std::int32_t aidx_i32) noexcept {
         const RateCoolBatchItem &it = d_items[li];
@@ -1549,7 +1550,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
   /* Process in chunks capped at kMaxChunkActive active cells so the pooled
      stiff-cell queue stays bounded (~280 MB max) while batching hundreds of
      AMR grids into a single Regime-1 + Regime-2 GPU launch pair. */
-  constexpr std::size_t kMaxChunkActive = 2097152;
+  constexpr std::size_t kMaxChunkActive = 4194304;
   constexpr std::int32_t kTile = 128;
 
   std::size_t start_item = 0;
@@ -1577,7 +1578,7 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
       continue;
     }
 
-    const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+    const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
         chunk_n,
         [&](std::size_t li) -> std::int32_t {
           const RateCoolParams &p = items[start_item + li].params;
@@ -1591,29 +1592,29 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
                  static_cast<std::int32_t>(az);
         },
         kTile);
-    if (h_tiles.empty()) {
+    const std::int32_t ntiles = h_toffs.back();
+    if (ntiles <= 0) {
       start_item = end_item;
       continue;
     }
 
-    const std::size_t ntiles = h_tiles.size();
     enzo::staging::StagingPack meta_pack;
     const auto sl_tv = meta_pack.reserve<RateCoolTableView>(1);
     const auto sl_items = meta_pack.reserve<RateCoolBatchItem>(chunk_n);
-    const auto sl_tiles = meta_pack.reserve(h_tiles);
+    const auto sl_toffs = meta_pack.reserve(h_toffs);
     const auto sl_cnt = meta_pack.reserve<std::int32_t>(1);
     const auto sl_wsub = meta_pack.reserve<std::uint32_t>(chunk_n);
     meta_pack.allocate();
     meta_pack.copy_in_scalar(sl_tv, tv);
     meta_pack.copy_in(sl_items, items + start_item, chunk_n);
-    meta_pack.copy_in(sl_tiles, h_tiles);
+    meta_pack.copy_in(sl_toffs, h_toffs);
     meta_pack.zero_in(sl_cnt);
     meta_pack.zero_in(sl_wsub);
     meta_pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     const RateCoolTableView *d_tv = meta_pack.device_ptr(sl_tv);
     const RateCoolBatchItem *d_items = meta_pack.device_ptr(sl_items);
-    const enzo::batch::BatchTile *d_tiles = meta_pack.device_ptr(sl_tiles);
+    const std::int32_t *d_toffs = meta_pack.device_ptr(sl_toffs);
     std::int32_t *d_stiff_cnt = meta_pack.device_ptr(sl_cnt);
     std::uint32_t *d_wsub =
         (warp_substeps_out != nullptr) ? meta_pack.device_ptr(sl_wsub) : nullptr;
@@ -1637,11 +1638,11 @@ int run_solve_rate_cool_batch(const RateCoolBatchItem *items, std::size_t n_item
     }
 
     if (all_spec9_cloudy4d) {
-      dispatch_rate_cool_batch_regimes<true>(d_tv, d_items, d_tiles, ntiles, d_queue, d_stiff_cnt,
-                                             d_wsub, meta_pack, sl_cnt);
+      dispatch_rate_cool_batch_regimes<true>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+                                             d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
     } else {
-      dispatch_rate_cool_batch_regimes<false>(d_tv, d_items, d_tiles, ntiles, d_queue, d_stiff_cnt,
-                                              d_wsub, meta_pack, sl_cnt);
+      dispatch_rate_cool_batch_regimes<false>(d_tv, d_items, d_toffs, chunk_n, ntiles, d_queue,
+                                              d_stiff_cnt, d_wsub, meta_pack, sl_cnt);
     }
 
     if (warp_substeps_out != nullptr) {

@@ -71,6 +71,7 @@ int RadiativeTransferComputeTimestep(LevelHierarchyEntry *LevelArray[], TopGridD
                                      Real dtLevelAbove, int level);
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly);
+int EnsureSubgridMarkerValid(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]);
 void PrintMemoryUsage(const char *str);
 void fpcol(double *x, int n, int m, FILE *log_fptr);
 double ReturnWallTime();
@@ -134,6 +135,12 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   LCAPERF_START("EvolvePhotons");
   TIMER_START("EvolvePhotons");
   enzo_omp::ScopedProfile prof_rt_total(enzo_omp::PROF_RT_TOTAL, level);
+
+  /* Lazily materialize SubgridMarker only when EvolvePhotons actually executes
+     (coalesces dozens of intermediate RebuildHierarchy invalidations into one pass). */
+  if (EnsureSubgridMarkerValid(*MetaData, LevelArray) == FAIL) {
+    ENZO_FAIL("Error in EnsureSubgridMarkerValid.\n");
+  }
 
   /* Declarations */
 

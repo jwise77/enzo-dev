@@ -151,6 +151,7 @@ struct CudaPinRuntime {
   using CuMemGetInfoFn = int (*)(std::size_t *, std::size_t *);
   using CuMemPrefetchAsyncFn = int (*)(std::uint64_t, std::size_t, int, void *);
   using CuMemsetD8Fn = int (*)(std::uint64_t, unsigned char, std::size_t);
+  using CuMemsetD8AsyncFn = int (*)(std::uint64_t, unsigned char, std::size_t, void *);
   using CuStreamSyncFn = int (*)(void *);
   using CuMemAllocHostFn = int (*)(void **, std::size_t);
   using CuMemFreeHostFn = int (*)(void *);
@@ -190,6 +191,7 @@ struct CudaPinRuntime {
   CuMemGetInfoFn fn_mem_get_info = nullptr;
   CuMemPrefetchAsyncFn fn_mem_prefetch_async = nullptr;
   CuMemsetD8Fn fn_memset_d8 = nullptr;
+  CuMemsetD8AsyncFn fn_memset_d8_async = nullptr;
   CuStreamSyncFn fn_stream_sync = nullptr;
   CuMemAllocHostFn fn_mem_alloc_host = nullptr;
   CuMemFreeHostFn fn_mem_free_host = nullptr;
@@ -267,6 +269,10 @@ struct CudaPinRuntime {
       fn_memset_d8 = reinterpret_cast<CuMemsetD8Fn>(dlsym(lib, "cuMemsetD8_v2"));
       if (fn_memset_d8 == nullptr) {
         fn_memset_d8 = reinterpret_cast<CuMemsetD8Fn>(dlsym(lib, "cuMemsetD8"));
+      }
+      fn_memset_d8_async = reinterpret_cast<CuMemsetD8AsyncFn>(dlsym(lib, "cuMemsetD8Async_v2"));
+      if (fn_memset_d8_async == nullptr) {
+        fn_memset_d8_async = reinterpret_cast<CuMemsetD8AsyncFn>(dlsym(lib, "cuMemsetD8Async"));
       }
       fn_stream_sync = reinterpret_cast<CuStreamSyncFn>(dlsym(lib, "cuStreamSynchronize"));
       fn_mem_alloc_host = reinterpret_cast<CuMemAllocHostFn>(dlsym(lib, "cuMemAllocHost_v2"));
@@ -519,6 +525,125 @@ struct CudaPinRuntime {
       return true;
     };
 
+    // Pass 1: issue all device-side zero fills back-to-back on bounce_stream so compute-engine
+    // memsets never interleave with and stall the PCIe DMA copy engine during Pass 2.
+    for (std::size_t i = 0; i < count; ++i) {
+      const BounceH2DReq &r = reqs[i];
+      if (r.bytes == 0 || r.d_dst == nullptr || r.h_src != nullptr) {
+        continue;
+      }
+      const std::uint64_t dptr =
+          static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(r.d_dst));
+      if (fn_memset_d8_async == nullptr ||
+          fn_memset_d8_async(dptr, 0U, r.bytes, bounce_stream) != 0) {
+        (void)fn_stream_sync(bounce_stream);
+        return false;
+      }
+    }
+
+    // Pass 2: stream all H2D copies continuously over PCIe DMA through the 4-slot pinned
+    // bounce ring. Accumulate up to kBounceSlotBytes of sub-requests per slot, fill the
+    // entire slot in ONE OpenMP-parallel host->pinned memcpy, then submit all cuMemcpyHtoDAsync
+    // back-to-back so the DMA engine never stalls waiting on per-request CPU memcpys.
+    struct SlotChunk {
+      const unsigned char *src;
+      std::size_t slot_off;
+      std::uint64_t dptr;
+      std::size_t len;
+    };
+    thread_local std::vector<SlotChunk> slot_chunks;
+    slot_chunks.clear();
+
+    auto dispatch_cur_slot = [&]() noexcept -> bool {
+      if (slot_chunks.empty()) {
+        return true;
+      }
+      if (slot_busy[cur_slot]) {
+        if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
+          return false;
+        }
+        slot_busy[cur_slot] = false;
+      }
+      auto *slot_base = static_cast<unsigned char *>(bounce_buf[cur_slot]);
+      const std::size_t n_chunks = slot_chunks.size();
+      const SlotChunk *chunks_ptr = slot_chunks.data();
+#ifdef _OPENMP
+      const int copy_nt = std::min(8, enzo_omp::max_threads());
+      if (cur_off >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
+        if (n_chunks == 1) {
+          const SlotChunk c0 = chunks_ptr[0];
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t beg =
+                (c0.len * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t end =
+                (c0.len * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (end > beg) {
+              std::memcpy(slot_base + c0.slot_off + beg, c0.src + beg, end - beg);
+            }
+          }
+        } else {
+          // Partition total slot bytes evenly across copy_nt threads using binary search on
+          // chunk slot_off so both many-small-slab batches (4,673 L1 grids) and mixed-size
+          // batches achieve full multi-core host->pinned bandwidth in one single fork/join.
+          const std::size_t tot_bytes = cur_off;
+#pragma omp parallel num_threads(copy_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            const std::size_t my_beg =
+                (tot_bytes * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
+            const std::size_t my_end =
+                (tot_bytes * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
+            if (my_end > my_beg) {
+              std::size_t lo = 0;
+              std::size_t hi = n_chunks;
+              while (lo + 1 < hi) {
+                const std::size_t mid = lo + ((hi - lo) >> 1);
+                if (chunks_ptr[mid].slot_off <= my_beg) {
+                  lo = mid;
+                } else {
+                  hi = mid;
+                }
+              }
+              for (std::size_t ci = lo; ci < n_chunks; ++ci) {
+                const SlotChunk &c = chunks_ptr[ci];
+                if (c.slot_off >= my_end) {
+                  break;
+                }
+                const std::size_t c_end = c.slot_off + c.len;
+                const std::size_t seg_beg = (my_beg > c.slot_off) ? my_beg : c.slot_off;
+                const std::size_t seg_end = (my_end < c_end) ? my_end : c_end;
+                if (seg_end > seg_beg) {
+                  const std::size_t rel = seg_beg - c.slot_off;
+                  std::memcpy(slot_base + seg_beg, c.src + rel, seg_end - seg_beg);
+                }
+              }
+            }
+          }
+        }
+      } else {
+        for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+          std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
+        }
+      }
+#else
+      for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+        std::memcpy(slot_base + chunks_ptr[ci].slot_off, chunks_ptr[ci].src, chunks_ptr[ci].len);
+      }
+#endif
+      for (std::size_t ci = 0; ci < n_chunks; ++ci) {
+        const SlotChunk &c = chunks_ptr[ci];
+        if (fn_memcpy_htod_async(c.dptr, slot_base + c.slot_off, c.len, bounce_stream) != 0) {
+          return false;
+        }
+      }
+      slot_chunks.clear();
+      return flush_cur_slot();
+    };
+
     for (std::size_t i = 0; i < count; ++i) {
       const BounceH2DReq &r = reqs[i];
       if (r.bytes == 0 || r.d_dst == nullptr || r.h_src == nullptr) {
@@ -527,6 +652,10 @@ struct CudaPinRuntime {
       const std::uint64_t dptr =
           static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(r.d_dst));
       if (r.is_pinned) {
+        if (!dispatch_cur_slot()) {
+          (void)fn_stream_sync(bounce_stream);
+          return false;
+        }
         if (fn_memcpy_htod_async(dptr, r.h_src, r.bytes, bounce_stream) != 0) {
           (void)fn_stream_sync(bounce_stream);
           return false;
@@ -537,47 +666,20 @@ struct CudaPinRuntime {
       std::size_t off = 0;
       while (off < r.bytes) {
         if (cur_off == kBounceSlotBytes) {
-          if (!flush_cur_slot()) {
+          if (!dispatch_cur_slot()) {
             (void)fn_stream_sync(bounce_stream);
             return false;
           }
-        }
-        if (cur_off == 0 && slot_busy[cur_slot]) {
-          if (fn_event_sync(bounce_ev[cur_slot]) != 0) {
-            (void)fn_stream_sync(bounce_stream);
-            return false;
-          }
-          slot_busy[cur_slot] = false;
         }
         const std::size_t chunk = std::min(r.bytes - off, kBounceSlotBytes - cur_off);
-        auto *dst_host = static_cast<unsigned char *>(bounce_buf[cur_slot]) + cur_off;
-#ifdef _OPENMP
-        const int copy_nt = std::min(8, enzo_omp::max_threads());
-        if (chunk >= 262144u && copy_nt > 1 && !omp_in_parallel()) {
-#pragma omp parallel num_threads(copy_nt)
-          {
-            const int tid = omp_get_thread_num();
-            const int nt = omp_get_num_threads();
-            const std::size_t beg = (chunk * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nt);
-            const std::size_t end =
-                (chunk * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nt);
-            if (end > beg) {
-              std::memcpy(dst_host + beg, src_b + off + beg, end - beg);
-            }
-          }
-        } else {
-          std::memcpy(dst_host, src_b + off, chunk);
-        }
-#else
-        std::memcpy(dst_host, src_b + off, chunk);
-#endif
-        if (fn_memcpy_htod_async(dptr + off, dst_host, chunk, bounce_stream) != 0) {
-          (void)fn_stream_sync(bounce_stream);
-          return false;
-        }
+        slot_chunks.push_back(SlotChunk{src_b + off, cur_off, dptr + off, chunk});
         cur_off += chunk;
         off += chunk;
       }
+    }
+    if (!dispatch_cur_slot()) {
+      (void)fn_stream_sync(bounce_stream);
+      return false;
     }
     return fn_stream_sync(bounce_stream) == 0;
   }
@@ -908,8 +1010,8 @@ struct DevArenaChunk {
 };
 
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY)
-inline constexpr std::size_t kDevArenaChunkBytes = 32ull * 1024ull * 1024ull;
-inline constexpr std::size_t kDevArenaMaxSlabBytes = 2ull * 1024ull * 1024ull;
+inline constexpr std::size_t kDevArenaChunkBytes = 64ull * 1024ull * 1024ull;
+inline constexpr std::size_t kDevArenaMaxSlabBytes = 8ull * 1024ull * 1024ull;
 inline constexpr std::size_t kManagedArenaChunkBytes = 64ull * 1024ull * 1024ull;
 inline constexpr std::size_t kManagedArenaMaxSlabBytes = 4ull * 1024ull * 1024ull;
 #endif
@@ -2184,7 +2286,7 @@ void *alloc_device_slab([[maybe_unused]] std::size_t bytes) {
       (!want_managed && bin <= kDevArenaMaxSlabBytes && max_cached >= kDevArenaChunkBytes * 2);
   if (try_arena) {
     std::lock_guard<std::mutex> lock(pool.native_mtx);
-    if (pool.arena_total_bytes + kDevArenaChunkBytes > max_cached / 2) {
+    if (pool.arena_total_bytes + kDevArenaChunkBytes > (max_cached * 7u) / 8u) {
       try_arena = false;
     }
   }
@@ -2473,6 +2575,11 @@ void zero_device_slab(void *d_ptr, std::size_t bytes) {
     tls_batch_zero->emplace_back(d_ptr, bytes);
     return;
   }
+  if (tls_batch_h2d != nullptr) {
+    tls_batch_h2d->push_back(ScopedBatchH2D::Item{d_ptr, nullptr, bytes, 0,
+                                                  enzo::target::FieldGroupIndex::kCount});
+    return;
+  }
 #if !defined(ENZO_OMP_UNIFIED_MEMORY) && defined(__unix__)
   if (cuda_pin_runtime().memset_zero_device(d_ptr, bytes)) {
     return;
@@ -2664,9 +2771,12 @@ ScopedBatchZero::~ScopedBatchZero() {
   }
 }
 
-ScopedBatchH2D::ScopedBatchH2D() noexcept {
+ScopedBatchH2D::ScopedBatchH2D([[maybe_unused]] bool only_if_inactive) noexcept {
 #if defined(_OPENMP) && defined(ENZO_OMP_OFFLOAD) && !defined(ENZO_OMP_UNIFIED_MEMORY) && \
     defined(__unix__)
+  if (only_if_inactive && tls_batch_h2d != nullptr) {
+    return;
+  }
   if (enzo::target::gpu_active() &&
       enzo::target::device_mode() != enzo::target::DeviceMode::kHostTargetTest &&
       enzo::target::target_device() != enzo::target::host_device()) {
@@ -2691,11 +2801,15 @@ void ScopedBatchH2D::flush() {
   const std::size_t n = items_.size();
   std::vector<CudaPinRuntime::BounceH2DReq> reqs(n);
   std::uint64_t total_bytes = 0;
+  std::uint64_t h2d_count = 0;
   for (std::size_t i = 0; i < n; ++i) {
     const Item &it = items_[i];
-    const bool pinned = is_host_slab_pinned(it.h_src);
+    const bool pinned = (it.h_src != nullptr) && is_host_slab_pinned(it.h_src);
     reqs[i] = CudaPinRuntime::BounceH2DReq{it.d_dst, it.h_src, it.bytes, pinned};
-    total_bytes += static_cast<std::uint64_t>(it.bytes);
+    if (it.h_src != nullptr) {
+      total_bytes += static_cast<std::uint64_t>(it.bytes);
+      ++h2d_count;
+    }
   }
   const auto t0 = std::chrono::steady_clock::now();
   const bool ok = cuda_pin_runtime().async_h2d_batch(reqs.data(), n);
@@ -2703,29 +2817,38 @@ void ScopedBatchH2D::flush() {
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - t0)
           .count();
   if (ok) {
-    AtomicPoolStats &st = atomic_stats();
-    st.h2d_bytes.fetch_add(total_bytes, std::memory_order_relaxed);
-    st.h2d_calls.fetch_add(static_cast<std::uint64_t>(n), std::memory_order_relaxed);
-    if (dt_ns > 0) {
-      st.h2d_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
-    }
-    const bool prof = enzo_omp::profile_enabled();
-    const double dt_s = static_cast<double>(dt_ns) * 1e-9;
-    for (std::size_t i = 0; i < n; ++i) {
-      const Item &it = items_[i];
-      const std::size_t g = group_slot(it.group);
-      st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(it.bytes),
-                                       std::memory_order_relaxed);
-      st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
-      if (prof && total_bytes > 0) {
-        const double frac = static_cast<double>(it.bytes) / static_cast<double>(total_bytes);
-        enzo_omp::profile_add(enzo_omp::PROF_DEV_H2D, it.level, dt_s * frac);
-        enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_H2D, it.bytes);
+    if (h2d_count > 0) {
+      AtomicPoolStats &st = atomic_stats();
+      st.h2d_bytes.fetch_add(total_bytes, std::memory_order_relaxed);
+      st.h2d_calls.fetch_add(h2d_count, std::memory_order_relaxed);
+      if (dt_ns > 0) {
+        st.h2d_ns.fetch_add(static_cast<std::uint64_t>(dt_ns), std::memory_order_relaxed);
+      }
+      const bool prof = enzo_omp::profile_enabled();
+      const double dt_s = static_cast<double>(dt_ns) * 1e-9;
+      for (std::size_t i = 0; i < n; ++i) {
+        const Item &it = items_[i];
+        if (it.h_src == nullptr) {
+          continue;
+        }
+        const std::size_t g = group_slot(it.group);
+        st.groups[g].h2d_bytes.fetch_add(static_cast<std::uint64_t>(it.bytes),
+                                         std::memory_order_relaxed);
+        st.groups[g].h2d_calls.fetch_add(1, std::memory_order_relaxed);
+        if (prof && total_bytes > 0) {
+          const double frac = static_cast<double>(it.bytes) / static_cast<double>(total_bytes);
+          enzo_omp::profile_add(enzo_omp::PROF_DEV_H2D, it.level, dt_s * frac);
+          enzo_omp::profile_add_bytes(enzo_omp::PROF_DEV_H2D, it.bytes);
+        }
       }
     }
   } else {
     for (const Item &it : items_) {
-      memcpy_h2d_impl(it.d_dst, it.h_src, it.bytes, it.level, it.group, /*try_pin=*/true);
+      if (it.h_src == nullptr) {
+        zero_device_slab(it.d_dst, it.bytes);
+      } else {
+        memcpy_h2d_impl(it.d_dst, it.h_src, it.bytes, it.level, it.group, /*try_pin=*/true);
+      }
     }
   }
   items_.clear();

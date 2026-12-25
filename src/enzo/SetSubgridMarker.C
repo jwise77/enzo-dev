@@ -40,9 +40,41 @@ int FastSiblingLocatorInitialize(ChainingMeshStructure *Mesh, int Rank, int TopG
 int FastSiblingLocatorFinalize(ChainingMeshStructure *Mesh);
 
 int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
+                     int UpdateReplicatedGridsOnly);
+
+namespace {
+int g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+}  // namespace
+
+void MarkSubgridMarkerDirtyFromLevel(int level) noexcept {
+  const int l = (level < 0) ? 0 : level;
+  if (l < g_subgrid_marker_dirty_level) {
+    g_subgrid_marker_dirty_level = l;
+  }
+  enzo_rt::InvalidateSubgridMarkerDeviceCacheFromLevel(l);
+}
+
+int EnsureSubgridMarkerValid(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[]) {
+  if (!RadiativeTransfer) {
+    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+    return SUCCESS;
+  }
+  if (g_subgrid_marker_dirty_level >= MAX_DEPTH_OF_HIERARCHY) {
+    return SUCCESS;
+  }
+  const int dirty_lvl = g_subgrid_marker_dirty_level;
+  g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+  return SetSubgridMarker(MetaData, LevelArray, dirty_lvl, FALSE);
+}
+
+int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], int level,
                      int UpdateReplicatedGridsOnly) {
   if (!RadiativeTransfer)
     return SUCCESS;
+
+  if (!UpdateReplicatedGridsOnly && enzo::max(level, 0) <= g_subgrid_marker_dirty_level) {
+    g_subgrid_marker_dirty_level = MAX_DEPTH_OF_HIERARCHY;
+  }
 
   int i, grid1, grid2, StartLevel;
   HierarchyEntry *Subgrid;
@@ -120,7 +152,8 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     /* 1. First the grid marks itself */
 
 #ifdef _OPENMP
-#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
+    const int sm_chunk = (nlev >= 64) ? 16 : 1;
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk)
 #endif
     for (grid1 = 0; grid1 < nlev; grid1++) {
       if (UpdateMask[i][grid1]) {
@@ -158,7 +191,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
       if (!any_remote_parent) {
         CommunicationDirection = COMMUNICATION_SEND;
 #ifdef _OPENMP
-#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1)
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk)
 #endif
         for (grid1 = 0; grid1 < nlev; grid1++) {
           if (UpdateMask[i][grid1] &&
@@ -223,7 +256,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
     /* 3. Mark subgrids next */
 
 #ifdef _OPENMP
-#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1) private(Subgrid)
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(Subgrid)
 #endif
     for (grid1 = 0; grid1 < nlev; grid1++) {
       if (UpdateMask[i][grid1]) {
@@ -239,7 +272,7 @@ int SetSubgridMarker(TopGridData &MetaData, LevelHierarchyEntry *LevelArray[], i
        have to treat the domain boundaries differntly */
 
 #ifdef _OPENMP
-#pragma omp parallel for if (nlev > 1) schedule(dynamic, 1) private(grid2, SiblingList)
+#pragma omp parallel for if (nlev > 1) schedule(dynamic, sm_chunk) private(grid2, SiblingList)
 #endif
     for (grid1 = 0; grid1 < nlev; grid1++) {
       if (UpdateMask[i][grid1] &&

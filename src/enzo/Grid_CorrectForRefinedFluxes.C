@@ -1342,6 +1342,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     grid *child;
     fluxes *init_flux;
     fluxes *bf_flux;
+    int parent_idx;
     bool is_subling;
   };
 
@@ -1388,6 +1389,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
 
     const int bf_slot = NumberOfSubgrids[g1] - 1;
     fluxes *bf_flux = (bf_slot >= 0) ? SubgridFluxesEstimate[g1][bf_slot] : nullptr;
+    const int cur_parent_idx = static_cast<int>(touched_parents.size());
     bool parent_has_pair = false;
 
     HierarchyEntry *LocNextGrid = Grids[g1]->NextGridNextLevel;
@@ -1410,7 +1412,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
           if (init_f == nullptr) {
             return false;
           }
-          pairs.push_back({parent, child, init_f, bf_flux, false});
+          pairs.push_back({parent, child, init_f, bf_flux, cur_parent_idx, false});
           parent_has_pair = true;
         }
       }
@@ -1437,7 +1439,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
             if (bf_flux == nullptr) {
               return false;
             }
-            pairs.push_back({parent, child, bf_flux, bf_flux, true});
+            pairs.push_back({parent, child, bf_flux, bf_flux, cur_parent_idx, true});
             parent_has_pair = true;
           }
         }
@@ -1537,6 +1539,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   struct UfgCellEntry {
     UfgCellTask task;
     UfgBox3D box;
+    int parent_idx;
   };
   std::vector<UfgBfTask> h_bf_tasks;
   std::vector<UfgCellEntry> h_buckets[12];
@@ -1775,7 +1778,7 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
           const int sz = Start[2] + ((side == 1 && dim == 2) ? Offset : 0);
           const UfgBox3D box{sx, sx + nx - 1, sy, sy + ny - 1, sz, sz + nz - 1};
           const int b = (is_subling ? 6 : 0) + dim * 2 + side;
-          h_buckets[b].push_back(UfgCellEntry{ct, box});
+          h_buckets[b].push_back(UfgCellEntry{ct, box, pe.parent_idx});
         };
         if (corr_left_b) {
           push_cell(0);
@@ -1789,13 +1792,13 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
 
   std::size_t total_ct = 0;
   std::size_t max_ct_per_parent = 0;
+  const std::size_t n_touched_parents = touched_parents.size();
   {
-    std::unordered_map<const Real *, std::size_t> parent_counts;
-    parent_counts.reserve(touched_parents.size() * 2u + 8u);
+    std::vector<std::size_t> parent_counts(n_touched_parents, 0u);
     for (int b = 0; b < 12; ++b) {
       total_ct += h_buckets[b].size();
       for (const UfgCellEntry &ent : h_buckets[b]) {
-        const std::size_t c = ++parent_counts[ent.task.d_slab];
+        const std::size_t c = ++parent_counts[static_cast<std::size_t>(ent.parent_idx)];
         if (c > max_ct_per_parent) {
           max_ct_per_parent = c;
         }
@@ -1807,11 +1810,10 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     /* Coalesce the 12 buckets into minimal order-preserving, strictly race-free GPU waves:
        any two tasks touching different parents OR disjoint 3D target cell boxes share a wave,
        while any overlapping tasks execute in strictly increasing wave order matching b = 0..11. */
-    std::unordered_map<const Real *, std::vector<std::pair<int, UfgBox3D>>> parent_placed;
-    parent_placed.reserve(touched_parents.size() * 2u + 8u);
+    std::vector<std::vector<std::pair<int, UfgBox3D>>> parent_placed(n_touched_parents);
     for (int b = 0; b < 12; ++b) {
       for (const UfgCellEntry &ent : h_buckets[b]) {
-        auto &placed = parent_placed[ent.task.d_slab];
+        auto &placed = parent_placed[static_cast<std::size_t>(ent.parent_idx)];
         int max_conflict_w = -1;
         for (const auto &pw : placed) {
           if (pw.first <= max_conflict_w) {
@@ -1847,44 +1849,45 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
     }
   }
 
+  constexpr std::int32_t kUfgTile = 64;
   const std::size_t n_waves = h_waves.size();
   std::vector<UfgCellTask> h_cell_tasks;
   h_cell_tasks.reserve(total_ct);
-  std::vector<std::size_t> h_cell_offs;
-  h_cell_offs.reserve(total_ct + n_waves);
+  std::vector<std::int32_t> h_cell_toffs;
+  h_cell_toffs.reserve(total_ct + n_waves);
 
   std::vector<int> wave_t_beg(n_waves, 0);
   std::vector<int> wave_t_end(n_waves, 0);
   std::vector<std::size_t> wave_off_beg(n_waves, 0);
-  std::vector<std::size_t> wave_work(n_waves, 0);
-  std::size_t total_cell_work = 0;
+  std::vector<std::int32_t> wave_tiles(n_waves, 0);
+  std::int64_t total_cell_tiles = 0;
   for (std::size_t w = 0; w < n_waves; ++w) {
     wave_t_beg[w] = static_cast<int>(h_cell_tasks.size());
-    wave_off_beg[w] = h_cell_offs.size();
-    std::size_t b_acc = 0;
-    h_cell_offs.push_back(0);
+    wave_off_beg[w] = h_cell_toffs.size();
+    std::int32_t b_tiles = 0;
+    h_cell_toffs.push_back(0);
     for (const UfgCellTask &ct : h_waves[w]) {
       h_cell_tasks.push_back(ct);
-      b_acc += static_cast<std::size_t>(ct.nx) * static_cast<std::size_t>(ct.ny) *
-               static_cast<std::size_t>(ct.nz);
-      h_cell_offs.push_back(b_acc);
+      const std::int32_t nwork = ct.nx * ct.ny * ct.nz;
+      b_tiles += (nwork + kUfgTile - 1) / kUfgTile;
+      h_cell_toffs.push_back(b_tiles);
     }
     wave_t_end[w] = static_cast<int>(h_cell_tasks.size());
-    wave_work[w] = b_acc;
-    total_cell_work += b_acc;
+    wave_tiles[w] = b_tiles;
+    total_cell_tiles += b_tiles;
   }
 
-  std::vector<std::size_t> h_bf_offs;
-  h_bf_offs.reserve(h_bf_tasks.size() + 1u);
-  h_bf_offs.push_back(0);
-  std::size_t total_bf_faces = 0;
+  std::vector<std::int32_t> h_bf_toffs;
+  h_bf_toffs.reserve(h_bf_tasks.size() + 1u);
+  h_bf_toffs.push_back(0);
+  std::int32_t total_bf_tiles = 0;
   for (const UfgBfTask &bt : h_bf_tasks) {
-    total_bf_faces += static_cast<std::size_t>(bt.nx) * static_cast<std::size_t>(bt.ny) *
-                      static_cast<std::size_t>(bt.nz);
-    h_bf_offs.push_back(total_bf_faces);
+    const std::int32_t nwork = bt.nx * bt.ny * bt.nz;
+    total_bf_tiles += (nwork + kUfgTile - 1) / kUfgTile;
+    h_bf_toffs.push_back(total_bf_tiles);
   }
 
-  if (total_bf_faces == 0 && total_cell_work == 0) {
+  if (total_bf_tiles == 0 && total_cell_tiles == 0) {
 #ifdef TRANSFER
     for (grid *parent : touched_parents) {
       parent->MarkRTFieldsDirty();
@@ -1898,30 +1901,32 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   enzo::staging::StagingPack pack;
   const auto s_meta = pack.reserve<FluxCorrectMeta>(1);
   const auto s_bft = pack.reserve<UfgBfTask>(h_bf_tasks);
-  const auto s_bfo = pack.reserve<std::size_t>(h_bf_offs);
+  const auto s_bfo = pack.reserve<std::int32_t>(h_bf_toffs);
   const auto s_ct = pack.reserve<UfgCellTask>(h_cell_tasks);
-  const auto s_co = pack.reserve<std::size_t>(h_cell_offs);
+  const auto s_co = pack.reserve<std::int32_t>(h_cell_toffs);
   pack.allocate();
   pack.copy_in_scalar(s_meta, h_meta);
   pack.copy_in(s_bft, h_bf_tasks);
-  pack.copy_in(s_bfo, h_bf_offs);
+  pack.copy_in(s_bfo, h_bf_toffs);
   pack.copy_in(s_ct, h_cell_tasks);
-  pack.copy_in(s_co, h_cell_offs);
+  pack.copy_in(s_co, h_cell_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const FluxCorrectMeta *d_meta = pack.device_ptr(s_meta);
   const UfgBfTask *d_bft = pack.device_ptr(s_bft);
-  const std::size_t *d_bfo = pack.device_ptr(s_bfo);
+  const std::int32_t *d_bfo = pack.device_ptr(s_bfo);
   const UfgCellTask *d_ct = pack.device_ptr(s_ct);
-  const std::size_t *d_co = pack.device_ptr(s_co);
+  const std::int32_t *d_co = pack.device_ptr(s_co);
 
   /* Pass 0: Batched BoundaryFluxesThisTimeStep update */
-  if (total_bf_faces > 0) {
-    enzo::batch::for_each_segmented(
-        d_bfo, h_bf_tasks.size(), total_bf_faces, [=](std::size_t ti, std::size_t fpos_s) {
+  if (total_bf_tiles > 0) {
+    enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
+        d_bfo, h_bf_tasks.size(), total_bf_tiles, [=](std::int32_t ti, std::int32_t fpos) {
           const UfgBfTask &t = d_bft[ti];
-          const int fpos = static_cast<int>(fpos_s);
           const int nplane = t.nx * t.ny;
+          if (fpos >= nplane * t.nz) {
+            return;
+          }
           const int kk = fpos / nplane;
           const int rem = fpos - kk * nplane;
           const int jj = rem / t.nx;
@@ -1959,17 +1964,20 @@ bool enzo::level::LevelPipeline::UpdateFromFinerGridsFluxLevelDevice(
   const Real min_col = Real(1e-5) * static_cast<Real>(tiny_number);
 
   for (std::size_t w = 0; w < n_waves; ++w) {
-    const std::size_t nwork = wave_work[w];
-    if (nwork == 0) {
+    const std::int32_t ntiles = wave_tiles[w];
+    if (ntiles <= 0) {
       continue;
     }
     const std::size_t n_seg = static_cast<std::size_t>(wave_t_end[w] - wave_t_beg[w]);
-    const std::size_t *d_co_b = d_co + wave_off_beg[w];
+    const std::int32_t *d_co_b = d_co + wave_off_beg[w];
     const UfgCellTask *d_ct_b = d_ct + wave_t_beg[w];
-    enzo::batch::for_each_segmented(d_co_b, n_seg, nwork, [=](std::size_t ti, std::size_t fpos_s) {
+    enzo::batch::for_each_tile_offsets_batch<kUfgTile>(
+        d_co_b, n_seg, ntiles, [=](std::int32_t ti, std::int32_t fpos) {
       const UfgCellTask &t = d_ct_b[ti];
-      const int fpos = static_cast<int>(fpos_s);
       const int nplane = t.nx * t.ny;
+      if (fpos >= nplane * t.nz) {
+        return;
+      }
       const int kk = fpos / nplane;
       const int rem = fpos - kk * nplane;
       const int jj = rem / t.nx;

@@ -82,6 +82,8 @@ void RankStarTable::clear() noexcept {
   id_to_idx_.clear();
   last_merge_checked_next_id_ = -1;
   global_mbh_count_ = 0;
+  last_grid_layout_epoch_ = 0u;
+  std::fill_n(last_synced_level_epoch_, MAX_DEPTH_OF_HIERARCHY, std::uint64_t(0u));
 }
 
 int RankStarTable::find_index_by_id(PINT id) const noexcept {
@@ -103,22 +105,21 @@ int RankStarTable::find_local_grid_index(const grid *g) const noexcept {
 }
 
 void RankStarTable::collect_local_grids(LevelHierarchyEntry *LevelArray[]) {
-  if (RankParticleStore::instance().is_initialized()) {
-    const auto &store_grids = RankParticleStore::instance().local_grids();
-    const std::size_t n_store = store_grids.size();
-    const bool same =
-        (n_store == local_grids_.size()) &&
-        (n_store == 0 ||
-         std::memcmp(local_grids_.data(), store_grids.data(), n_store * sizeof(grid *)) == 0);
-    if (same) {
+  auto &store = RankParticleStore::instance();
+  if (store.is_initialized()) {
+    const std::uint64_t cur_epoch = store.grid_layout_epoch();
+    if (cur_epoch != 0u && cur_epoch == last_grid_layout_epoch_ &&
+        local_grids_.size() == store.local_grids().size()) {
       num_local_grids_ = static_cast<int>(local_grids_.size());
       return;
     }
+    const auto &store_grids = store.local_grids();
     // Keep 1:1 index alignment with RankParticleStore::local_grids_ so find_local_grid_index
     // resolves in O(1) via grid::GetParticleStoreLocalGridIdx() without rebuilding an O(Ngrids)
     // std::unordered_map on every RebuildHierarchy particle commit.
     local_grids_ = store_grids;
     grid_to_local_idx_.clear();
+    last_grid_layout_epoch_ = cur_epoch;
   } else if (LevelArray != nullptr) {
     local_grids_.clear();
     grid_to_local_idx_.clear();
@@ -815,6 +816,11 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
     std::vector<int> batch_slots;
     batch_rec_idx.reserve(records_.size());
     batch_slots.reserve(records_.size());
+    bool synced_lvl[MAX_DEPTH_OF_HIERARCHY] = {};
+    std::uint64_t cur_lvl_epoch[MAX_DEPTH_OF_HIERARCHY] = {};
+    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      cur_lvl_epoch[l] = store.level_kinematics_epoch(l);
+    }
     for (int ri = 0; ri < static_cast<int>(records_.size()); ++ri) {
       StarRecordPOD &rec = records_[static_cast<std::size_t>(ri)];
       if (rec.level < min_level) {
@@ -826,6 +832,17 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
       }
       rec.grid_id = cg->GetGridID();
       if (rec.type != 0 && rec.type != kDeletedParticleType) {
+        const bool need_sync =
+            (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
+            (cur_lvl_epoch[rec.level] == 0u) ||
+            (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+            (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+        if (!need_sync) {
+          continue;
+        }
+        if (rec.level >= 0 && rec.level < MAX_DEPTH_OF_HIERARCHY) {
+          synced_lvl[rec.level] = true;
+        }
         const int slot = store.find_special_slot(rec.id);
         if (slot >= 0) {
           batch_rec_idx.push_back(ri);
@@ -861,6 +878,11 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         }
       }
     }
+    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      if (synced_lvl[l]) {
+        last_synced_level_epoch_[l] = cur_lvl_epoch[l];
+      }
+    }
   }
 
   if (!can_create_star_objs) {
@@ -876,22 +898,43 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
   // 2. Scan only NewStarScanDirty local grids (using batched GPU pre-filter when active).
   std::vector<grid *> dirty_grids;
   std::vector<int> dirty_levels;
-  dirty_grids.reserve(static_cast<std::size_t>(num_local_grids_));
-  dirty_levels.reserve(static_cast<std::size_t>(num_local_grids_));
 
-  for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
-    for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
-      grid *g = cur->GridData;
-      if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
-        continue;
+  if (store_ok && num_local_grids_ == static_cast<int>(local_grids_.size())) {
+    const int min_l = std::max(0, min_level);
+    for (int l = min_l; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      const int gbeg = store.level_first_grid(l);
+      const int gend = store.level_first_grid(l + 1);
+      for (int gi = gbeg; gi < gend; ++gi) {
+        grid *g = local_grids_[static_cast<std::size_t>(gi)];
+        if (g == nullptr) {
+          continue;
+        }
+        g->ClearStarParticlesDirty();
+        if (g->ReturnNewStarScanDirty()) {
+          if (g->ReturnNumberOfParticles() <= 0) {
+            g->ClearNewStarScanDirty();
+          } else {
+            dirty_grids.push_back(g);
+            dirty_levels.push_back(l);
+          }
+        }
       }
-      g->ClearStarParticlesDirty();
-      if (g->ReturnNewStarScanDirty()) {
-        if (g->ReturnNumberOfParticles() <= 0) {
-          g->ClearNewStarScanDirty();
-        } else {
-          dirty_grids.push_back(g);
-          dirty_levels.push_back(l);
+    }
+  } else {
+    for (int l = std::max(0, min_level); l < MAX_DEPTH_OF_HIERARCHY; ++l) {
+      for (LevelHierarchyEntry *cur = LevelArray[l]; cur != nullptr; cur = cur->NextGridThisLevel) {
+        grid *g = cur->GridData;
+        if (g == nullptr || g->ReturnProcessorNumber() != MyProcessorNumber) {
+          continue;
+        }
+        g->ClearStarParticlesDirty();
+        if (g->ReturnNewStarScanDirty()) {
+          if (g->ReturnNumberOfParticles() <= 0) {
+            g->ClearNewStarScanDirty();
+          } else {
+            dirty_grids.push_back(g);
+            dirty_levels.push_back(l);
+          }
         }
       }
     }

@@ -30,6 +30,7 @@
 
 #include "ErrorExceptions.h"
 #include "EnzoDevicePool.h"
+#include "EnzoDeviceStaging.h"
 #include "EnzoOpenMP.h"
 #include "EnzoScratchPool.h"
 #include "EnzoTarget.h"
@@ -527,28 +528,54 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
   int *dst = scratch_order;
 #ifdef _OPENMP
   if (use_par) {
+    /* Pack (30-bit Morton key, 32-bit order index) into sequential uint64_t pairs so
+       radix passes 1 & 2 avoid random 64+ MiB DRAM gathers into keys[]. */
+    enzo::ScratchScope pair_scratch;
+    std::uint64_t *p_src = pair_scratch.alloc<std::uint64_t>(static_cast<std::size_t>(count));
+    std::uint64_t *p_dst = pair_scratch.alloc<std::uint64_t>(static_cast<std::size_t>(count));
     std::vector<int> t_hist(static_cast<std::size_t>(max_t) * 1024u, 0);
+    bool first_pass = true;
     for (int shift = 0; shift < 30; shift += 10) {
       if (((or_diff >> shift) & 0x3FFu) == 0u) {
         continue;
       }
       int actual_nt = 1;
+      if (first_pass) {
 #pragma omp parallel num_threads(max_t)
-      {
-        const int tid = omp_get_thread_num();
-        const int nt = omp_get_num_threads();
-        if (tid == 0) {
-          actual_nt = nt;
+        {
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+          if (tid == 0) {
+            actual_nt = nt;
+          }
+          int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
+          std::memset(lh, 0, 1024u * sizeof(int));
+          const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+          const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+          for (int i = beg; i < end; ++i) {
+            const int item = order[i];
+            const std::uint32_t k = keys[item];
+            p_src[i] = (static_cast<std::uint64_t>(k) << 32) | static_cast<std::uint32_t>(item);
+            ++lh[(k >> shift) & 0x3FFu];
+          }
         }
-        int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
-        std::memset(lh, 0, 1024u * sizeof(int));
-        const int beg = static_cast<int>(
-            (static_cast<std::int64_t>(count) * tid) / nt);
-        const int end = static_cast<int>(
-            (static_cast<std::int64_t>(count) * (tid + 1)) / nt);
-        for (int i = beg; i < end; ++i) {
-          const std::uint32_t bucket = (keys[src[i]] >> shift) & 0x3FFu;
-          ++lh[bucket];
+        first_pass = false;
+      } else {
+#pragma omp parallel num_threads(max_t)
+        {
+          const int tid = omp_get_thread_num();
+          const int nt = omp_get_num_threads();
+          if (tid == 0) {
+            actual_nt = nt;
+          }
+          int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
+          std::memset(lh, 0, 1024u * sizeof(int));
+          const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+          const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+          const int sh32 = 32 + shift;
+          for (int i = beg; i < end; ++i) {
+            ++lh[(p_src[i] >> sh32) & 0x3FFu];
+          }
         }
       }
       int sum = 0;
@@ -565,22 +592,21 @@ void sort_grid_indices_by_morton(int *order, int count, const std::uint32_t *key
         const int tid = omp_get_thread_num();
         const int nt = omp_get_num_threads();
         int *lh = t_hist.data() + static_cast<std::size_t>(tid) * 1024u;
-        const int beg = static_cast<int>(
-            (static_cast<std::int64_t>(count) * tid) / nt);
-        const int end = static_cast<int>(
-            (static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+        const int beg = static_cast<int>((static_cast<std::int64_t>(count) * tid) / nt);
+        const int end = static_cast<int>((static_cast<std::int64_t>(count) * (tid + 1)) / nt);
+        const int sh32 = 32 + shift;
         for (int i = beg; i < end; ++i) {
-          const int item = src[i];
-          const std::uint32_t bucket = (keys[item] >> shift) & 0x3FFu;
-          dst[lh[bucket]++] = item;
+          const std::uint64_t kv = p_src[i];
+          const std::uint32_t bucket = static_cast<std::uint32_t>((kv >> sh32) & 0x3FFu);
+          p_dst[lh[bucket]++] = kv;
         }
       }
-      std::swap(src, dst);
+      std::swap(p_src, p_dst);
     }
-    if (src != order) {
+    if (!first_pass) {
 #pragma omp parallel for schedule(static)
       for (int i = 0; i < count; ++i) {
-        order[i] = src[i];
+        order[i] = static_cast<int>(static_cast<std::uint32_t>(p_src[i]));
       }
     }
     return;
@@ -1585,6 +1611,7 @@ class RankParticleRebinAccess {
         for (int l = state.min_level; l < MAX_DEPTH_OF_HIERARCHY; ++l) {
           if (store.level_offsets_[l + 1] > store.level_offsets_[l]) {
             store.level_residency_[l] = enzo::target::Residency::kDeviceValid;
+            ++store.level_kinematics_epoch_[l];
           }
         }
       }
@@ -1641,6 +1668,7 @@ class RankParticleRebinAccess {
             store.level_residency_[l] = enzo::target::unified_memory_compiled()
                                             ? enzo::target::Residency::kBothValid
                                             : enzo::target::Residency::kHostValid;
+            ++store.level_kinematics_epoch_[l];
           }
         }
       }
@@ -1648,7 +1676,7 @@ class RankParticleRebinAccess {
 
     // Tally subgrid_local_particle_counts (pre_rebuild_level <= min_level + 1 leaf particles) and
     // subgrid_local_cic_particle_counts (pre_rebuild_level > min_level + 1 deep-halo transit
-    // particles) for LevelArray[min_level + 1] (used by PR 11 pre-LB, RT-1).
+    // particles) for LevelArray[min_level + 1].
     if (state.num_subgrids > 0) {
       const int sg_beg = state.level_grid_begin[state.min_level + 1];
       const int sg_end = sg_beg + state.num_subgrids;
@@ -1795,10 +1823,14 @@ class RankParticleRebinAccess {
     std::vector<int> loc_grid_counts(static_cast<std::size_t>(num_loc_grids_table), 0);
     const int *dst_arr = state.dst_loc_idx.data();
     const std::uint8_t *st_arr = state.stayed_in_grid.empty() ? nullptr : state.stayed_in_grid.data();
+    // Save per-thread histogram on single-rank multi-grid rebins so Stage A scatter reuses it
+    // directly without scanning dst_arr (67 MiB on L0) a second time!
+    std::vector<int> saved_tl_counts;
+    int saved_tl_nt = 0;
 #ifdef _OPENMP
     const int cnt_nt = enzo_omp::max_threads();
     if (n_old >= 16384 && num_loc_grids_table > 0 && cnt_nt > 1 && !omp_in_parallel()) {
-      std::vector<int> tl_counts(
+      saved_tl_counts.assign(
           static_cast<std::size_t>(cnt_nt) * static_cast<std::size_t>(num_loc_grids_table), 0);
       int actual_nt = 1;
 #pragma omp parallel num_threads(cnt_nt) reduction(+ : stayed_cnt, remote_send_cnt, held_transit_cnt)
@@ -1808,8 +1840,8 @@ class RankParticleRebinAccess {
         if (tid == 0) {
           actual_nt = nt;
         }
-        int *my_cnt =
-            tl_counts.data() + static_cast<std::size_t>(tid) * static_cast<std::size_t>(num_loc_grids_table);
+        int *my_cnt = saved_tl_counts.data() +
+                      static_cast<std::size_t>(tid) * static_cast<std::size_t>(num_loc_grids_table);
         const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
         const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
         for (int s = beg; s < end; ++s) {
@@ -1834,9 +1866,10 @@ class RankParticleRebinAccess {
           }
         }
       }
+      saved_tl_nt = actual_nt;
       for (int t = 0; t < actual_nt; ++t) {
-        const int *my_cnt =
-            tl_counts.data() + static_cast<std::size_t>(t) * static_cast<std::size_t>(num_loc_grids_table);
+        const int *my_cnt = saved_tl_counts.data() +
+                            static_cast<std::size_t>(t) * static_cast<std::size_t>(num_loc_grids_table);
         for (int g = 0; g < num_loc_grids_table; ++g) {
           loc_grid_counts[static_cast<std::size_t>(g)] += my_cnt[g];
         }
@@ -2215,53 +2248,95 @@ class RankParticleRebinAccess {
       }
 
       stage_a_order = perm_scratch.alloc<int>(static_cast<std::size_t>(n_new_suffix));
+      if (suffix_store_grids == 1 && n_recv == 0 && n_new_suffix == n_old &&
+          NumberOfProcessors == 1) {
+        // Single-grid collapse fast path (e.g. L0 root collection): all n_old particles map
+        // directly to grid 0 in identity Stage-A order without recounting or scattering dst_arr.
 #ifdef _OPENMP
-      const int scat_nt = enzo_omp::max_threads();
-      if (n_old >= 32768 && scat_nt > 1 && !omp_in_parallel() &&
-          static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids) <=
+        const int fill_nt = enzo_omp::max_threads();
+#pragma omp parallel for if (n_old >= 32768 && fill_nt > 1) schedule(static)
+#endif
+        for (int s = 0; s < n_old; ++s) {
+          stage_a_order[s] = s;
+        }
+        grid_write_cursor[0] += n_old;
+      } else
+#ifdef _OPENMP
+      if (n_old >= 32768 && enzo_omp::max_threads() > 1 && !omp_in_parallel() &&
+          static_cast<std::size_t>(enzo_omp::max_threads()) *
+                  static_cast<std::size_t>(suffix_store_grids) <=
               4ull * 1024ull * 1024ull) {
+        const int scat_nt = enzo_omp::max_threads();
         const int *loc_to_new_ptr = loc_to_new_store_grid.data();
-        std::vector<int> tl_cnt(
-            static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids), 0);
+        std::vector<int> tl_cnt;
         int actual_nt = 1;
-#pragma omp parallel num_threads(scat_nt)
-        {
-          const int tid = omp_get_thread_num();
-          const int nt = omp_get_num_threads();
-          if (tid == 0) {
-            actual_nt = nt;
-          }
-          int *my_cnt = tl_cnt.data() +
-                        static_cast<std::size_t>(tid) * static_cast<std::size_t>(suffix_store_grids);
-          const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
-          const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
-          for (int s = beg; s < end; ++s) {
-            const int dl = dst_arr[s];
-            if (dl < 0 || dl >= num_loc_grids_table) {
-              continue;
-            }
-            if (NumberOfProcessors > 1 &&
-                state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
-                !should_hold_particle_locally(s, dl)) {
-              continue;
-            }
+        if (saved_tl_nt > 0 && NumberOfProcessors == 1 &&
+            num_loc_grids_table == suffix_store_grids &&
+            static_cast<int>(saved_tl_counts.size()) >= saved_tl_nt * num_loc_grids_table) {
+          // Reuse the per-thread histogram already built for loc_grid_counts (saves 67 MiB scan!).
+          actual_nt = saved_tl_nt;
+          tl_cnt.resize(static_cast<std::size_t>(actual_nt) *
+                        static_cast<std::size_t>(suffix_store_grids));
+          for (int dl = 0; dl < num_loc_grids_table; ++dl) {
             const int sg_idx = loc_to_new_ptr[dl];
             if (sg_idx < prefix_grids) {
               continue;
             }
-            ++my_cnt[sg_idx - prefix_grids];
+            const int rg = sg_idx - prefix_grids;
+            int cur = grid_write_cursor[rg];
+            for (int t = 0; t < actual_nt; ++t) {
+              const int n_rg =
+                  saved_tl_counts[static_cast<std::size_t>(t) *
+                                      static_cast<std::size_t>(num_loc_grids_table) +
+                                  static_cast<std::size_t>(dl)];
+              tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
+                     static_cast<std::size_t>(rg)] = cur;
+              cur += n_rg;
+            }
+            grid_write_cursor[rg] = cur;
           }
-        }
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          int cur = grid_write_cursor[rg];
-          for (int t = 0; t < actual_nt; ++t) {
-            int &c = tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
-                            static_cast<std::size_t>(rg)];
-            const int n_rg = c;
-            c = cur;
-            cur += n_rg;
+        } else {
+          tl_cnt.assign(
+              static_cast<std::size_t>(scat_nt) * static_cast<std::size_t>(suffix_store_grids), 0);
+#pragma omp parallel num_threads(scat_nt)
+          {
+            const int tid = omp_get_thread_num();
+            const int nt = omp_get_num_threads();
+            if (tid == 0) {
+              actual_nt = nt;
+            }
+            int *my_cnt = tl_cnt.data() +
+                          static_cast<std::size_t>(tid) * static_cast<std::size_t>(suffix_store_grids);
+            const int beg = static_cast<int>((static_cast<std::int64_t>(n_old) * tid) / nt);
+            const int end = static_cast<int>((static_cast<std::int64_t>(n_old) * (tid + 1)) / nt);
+            for (int s = beg; s < end; ++s) {
+              const int dl = dst_arr[s];
+              if (dl < 0 || dl >= num_loc_grids_table) {
+                continue;
+              }
+              if (NumberOfProcessors > 1 &&
+                  state.grids[static_cast<std::size_t>(dl)].proc != MyProcessorNumber &&
+                  !should_hold_particle_locally(s, dl)) {
+                continue;
+              }
+              const int sg_idx = loc_to_new_ptr[dl];
+              if (sg_idx < prefix_grids) {
+                continue;
+              }
+              ++my_cnt[sg_idx - prefix_grids];
+            }
           }
-          grid_write_cursor[rg] = cur;
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            int cur = grid_write_cursor[rg];
+            for (int t = 0; t < actual_nt; ++t) {
+              int &c = tl_cnt[static_cast<std::size_t>(t) * static_cast<std::size_t>(suffix_store_grids) +
+                              static_cast<std::size_t>(rg)];
+              const int n_rg = c;
+              c = cur;
+              cur += n_rg;
+            }
+            grid_write_cursor[rg] = cur;
+          }
         }
 #pragma omp parallel num_threads(actual_nt)
         {
@@ -2350,17 +2425,32 @@ class RankParticleRebinAccess {
           }
         }
         if (max_grid_cnt >= kMortonSortMinGridParticles) {
+          // Pass 1 (outside OpenMP parallel): large grids (>= 65536 particles, e.g. L0 root grid
+          // with ~10M particles) run 8-thread parallel packed uint64_t radix sort instead of
+          // being trapped on 1 CPU core inside an outer parallel-over-grids region!
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+            const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+            const int gcnt = gend - gbeg;
+            if (gcnt >= 65536) {
+              enzo::ScratchScope sort_scratch;
+              int *rad_scratch = sort_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
+              sort_grid_indices_by_morton(stage_a_order + gbeg, gcnt, unified_keys_ptr,
+                                          rad_scratch);
+            }
+          }
+          // Pass 2: small/medium grids [64, 65536) run in parallel across grids.
 #ifdef _OPENMP
           const int sort_max_t = enzo_omp::max_threads();
           const bool par_over_grids =
-              (suffix_store_grids > 2 * sort_max_t && n_new_suffix >= 4096 && sort_max_t > 1);
+              (suffix_store_grids > 2 && n_new_suffix >= 4096 && sort_max_t > 1);
 #pragma omp parallel for if (par_over_grids) schedule(dynamic, 1)
 #endif
           for (int rg = 0; rg < suffix_store_grids; ++rg) {
             const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
             const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
             const int gcnt = gend - gbeg;
-            if (gcnt >= kMortonSortMinGridParticles) {
+            if (gcnt >= kMortonSortMinGridParticles && gcnt < 65536) {
               enzo::ScratchScope sort_scratch;
               int *rad_scratch = sort_scratch.alloc<int>(static_cast<std::size_t>(gcnt));
               sort_grid_indices_by_morton(stage_a_order + gbeg, gcnt, unified_keys_ptr,
@@ -2371,46 +2461,51 @@ class RankParticleRebinAccess {
       }
 
       // Invert stage_a_order -> local_perm_dst / recv_perm_dst & fill grid/level metadata.
+      // Split large grids (>= 65536) into inner-parallel loops so a multi-million-particle root
+      // grid never stalls 1 core while the other threads wait at the grid-parallel barrier.
 #ifdef _OPENMP
       const int inv_max_t = enzo_omp::max_threads();
-      if (suffix_store_grids <= 2 * inv_max_t && n_new_suffix >= 16384 && inv_max_t > 1) {
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          const int store_gidx = prefix_grids + rg;
-          const std::int8_t glvl =
-              static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
-          const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
-          const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
-#pragma omp parallel for if ((gend - gbeg) >= 8192) schedule(static)
-          for (int dst = gbeg; dst < gend; ++dst) {
-            const int item = stage_a_order[dst];
-            if (item < n_old) {
-              local_perm_dst[item] = dst;
-            } else {
-              recv_perm_dst[item - n_old] = dst;
-            }
-            new_rel_gidx_for_slot[dst] = store_gidx;
-            new_lvl_for_slot[dst] = glvl;
-          }
+      for (int rg = 0; rg < suffix_store_grids; ++rg) {
+        const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+        const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+        if ((gend - gbeg) < 65536) {
+          continue;
         }
-      } else {
+        const int store_gidx = prefix_grids + rg;
+        const std::int8_t glvl =
+            static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+#pragma omp parallel for if (inv_max_t > 1) schedule(static)
+        for (int dst = gbeg; dst < gend; ++dst) {
+          const int item = stage_a_order[dst];
+          if (item < n_old) {
+            local_perm_dst[item] = dst;
+          } else {
+            recv_perm_dst[item - n_old] = dst;
+          }
+          new_rel_gidx_for_slot[dst] = store_gidx;
+          new_lvl_for_slot[dst] = glvl;
+        }
+      }
 #pragma omp parallel for if (suffix_store_grids > 2 && n_new_suffix >= 4096 && inv_max_t > 1) \
     schedule(dynamic, 1)
-        for (int rg = 0; rg < suffix_store_grids; ++rg) {
-          const int store_gidx = prefix_grids + rg;
-          const std::int8_t glvl =
-              static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
-          const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
-          const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
-          for (int dst = gbeg; dst < gend; ++dst) {
-            const int item = stage_a_order[dst];
-            if (item < n_old) {
-              local_perm_dst[item] = dst;
-            } else {
-              recv_perm_dst[item - n_old] = dst;
-            }
-            new_rel_gidx_for_slot[dst] = store_gidx;
-            new_lvl_for_slot[dst] = glvl;
+      for (int rg = 0; rg < suffix_store_grids; ++rg) {
+        const int gbeg = suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+        const int gend = suffix_offsets[static_cast<std::size_t>(rg + 1)] - sb;
+        if ((gend - gbeg) >= 65536) {
+          continue;
+        }
+        const int store_gidx = prefix_grids + rg;
+        const std::int8_t glvl =
+            static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+        for (int dst = gbeg; dst < gend; ++dst) {
+          const int item = stage_a_order[dst];
+          if (item < n_old) {
+            local_perm_dst[item] = dst;
+          } else {
+            recv_perm_dst[item - n_old] = dst;
           }
+          new_rel_gidx_for_slot[dst] = store_gidx;
+          new_lvl_for_slot[dst] = glvl;
         }
       }
 #else
@@ -2829,7 +2924,50 @@ class RankParticleRebinAccess {
           std::memcpy(store.h_local_grid_idx_ + sb, new_rel_gidx_for_slot, n_new_sz * sizeof(int));
           std::memcpy(store.h_level_ + sb, new_lvl_for_slot, n_new_sz * sizeof(std::int8_t));
         }
-        {
+        if (n_new_suffix >= 16384 && suffix_store_grids > 0) {
+          /* Fill d_local_grid_idx_ and d_level_ directly on GPU from per-grid prefix
+             offsets instead of uploading 5 bytes/particle (~84+ MiB) over PCIe H2D. */
+          std::vector<int> h_rel_offs(static_cast<std::size_t>(suffix_store_grids) + 1u);
+          std::vector<std::int8_t> h_grid_lvls(static_cast<std::size_t>(suffix_store_grids));
+          for (int rg = 0; rg < suffix_store_grids; ++rg) {
+            h_rel_offs[static_cast<std::size_t>(rg)] =
+                suffix_offsets[static_cast<std::size_t>(rg)] - sb;
+            h_grid_lvls[static_cast<std::size_t>(rg)] =
+                static_cast<std::int8_t>(suffix_geom[static_cast<std::size_t>(rg)].level);
+          }
+          h_rel_offs[static_cast<std::size_t>(suffix_store_grids)] = n_new_suffix;
+          enzo::staging::StagingPack fpack;
+          const auto s_ro = fpack.reserve(h_rel_offs);
+          const auto s_gl = fpack.reserve(h_grid_lvls);
+          fpack.allocate();
+          fpack.copy_in(s_ro, h_rel_offs);
+          fpack.copy_in(s_gl, h_grid_lvls);
+          fpack.upload(min_lvl, grp);
+          const int *d_ro = fpack.device_ptr(s_ro);
+          const std::int8_t *d_gl = fpack.device_ptr(s_gl);
+          int *d_lg_dst = store.d_local_grid_idx_ + sb;
+          std::int8_t *d_lv_dst = store.d_level_ + sb;
+          const int ng_suf = suffix_store_grids;
+          const int pref_g = prefix_grids;
+          const int n_fill = n_new_suffix;
+          const int dev = enzo::target::target_device();
+#pragma omp target teams distribute parallel for thread_limit(256) device(dev) \
+    is_device_ptr(d_ro, d_gl, d_lg_dst, d_lv_dst) firstprivate(ng_suf, pref_g, n_fill)
+          for (int dst = 0; dst < n_fill; ++dst) {
+            int lo = 0;
+            int hi = ng_suf;
+            while (lo + 1 < hi) {
+              const int mid = lo + ((hi - lo) >> 1);
+              if (d_ro[mid] <= dst) {
+                lo = mid;
+              } else {
+                hi = mid;
+              }
+            }
+            d_lg_dst[dst] = pref_g + lo;
+            d_lv_dst[dst] = d_gl[lo];
+          }
+        } else {
           enzo::device_pool::ScopedBatchH2D meta_h2d;
           enzo::device_pool::memcpy_h2d(store.d_local_grid_idx_ + sb, store.h_local_grid_idx_ + sb,
                                         n_new_sz * sizeof(int), min_lvl, grp);
@@ -3025,7 +3163,9 @@ class RankParticleRebinAccess {
         } else {
           store.level_residency_[l] = enzo::target::Residency::kHostValid;
         }
+        ++store.level_kinematics_epoch_[l];
       }
+      ++store.grid_layout_epoch_;
 
       if (!state.ran_on_device || enzo::target::unified_memory_compiled()) {
         if (min_lvl == 0) {
@@ -3468,7 +3608,9 @@ class RankParticleRebinAccess {
                                                 : (enzo::target::unified_memory_compiled()
                                                        ? enzo::target::Residency::kBothValid
                                                        : enzo::target::Residency::kHostValid);
+        ++store.level_kinematics_epoch_[l];
       }
+      ++store.grid_layout_epoch_;
 
       for (std::size_t i = 0; i < store.special_id_to_slot_.keys.size(); ++i) {
         const PINT k = store.special_id_to_slot_.keys[i];

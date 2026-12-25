@@ -119,14 +119,16 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
   struct FluxAddDesc {
     Real *d_dst;
     const Real *d_src;
+    int nelems;
   };
 
-  std::vector<FluxAddDesc> h_descs;
-  std::vector<std::size_t> h_offs;
+  thread_local std::vector<FluxAddDesc> h_descs;
+  thread_local std::vector<std::int32_t> h_toffs;
+  h_descs.clear();
+  h_toffs.clear();
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
-  h_offs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
-  h_offs.push_back(0);
-  std::size_t total_elems = 0;
+  h_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1u);
+  h_toffs.push_back(0);
 
   for (int grid1 = 0; grid1 < NumberOfGrids; ++grid1) {
     grid *g = Grids[grid1]->GridData;
@@ -148,9 +150,10 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
                             enzo::target::AccessMode::kReadOnly);
       if (dst_f->FluxDeviceSlab != nullptr && src_f->FluxDeviceSlab != nullptr &&
           dst_f->FluxTotalElems == src_f->FluxTotalElems && dst_f->FluxTotalElems > 0) {
-        h_descs.push_back(FluxAddDesc{dst_f->FluxDeviceSlab, src_f->FluxDeviceSlab});
-        total_elems += static_cast<std::size_t>(dst_f->FluxTotalElems);
-        h_offs.push_back(total_elems);
+        h_descs.push_back(FluxAddDesc{dst_f->FluxDeviceSlab, src_f->FluxDeviceSlab,
+                                      static_cast<int>(dst_f->FluxTotalElems)});
+        enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(dst_f->FluxTotalElems),
+                                        256);
         continue;
       }
     }
@@ -160,26 +163,29 @@ bool enzo::level::LevelPipeline::AddToBoundaryFluxesLevelDevice(
   }
 
   const std::size_t ng = h_descs.size();
-  if (ng == 0 || total_elems == 0) {
+  const std::int32_t total_tiles = h_toffs.back();
+  if (ng == 0 || total_tiles <= 0) {
     return true;
   }
 
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<FluxAddDesc>(h_descs);
-  const auto s_offs = pack.reserve<std::size_t>(h_offs);
+  const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
   pack.allocate();
   pack.copy_in(s_descs, h_descs);
-  pack.copy_in(s_offs, h_offs);
+  pack.copy_in(s_toffs, h_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_offs = pack.device_ptr(s_offs);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_segmented(d_offs, ng, total_elems,
-                                  [d_descs](std::size_t seg, std::size_t local) noexcept {
-                                    const FluxAddDesc &fd = d_descs[seg];
-                                    fd.d_dst[local] += fd.d_src[local];
-                                  });
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, ng, total_tiles, [d_descs](std::int32_t seg, std::int32_t local) noexcept {
+        const FluxAddDesc &fd = d_descs[seg];
+        if (local < fd.nelems) {
+          fd.d_dst[local] += fd.d_src[local];
+        }
+      });
   return true;
 #else
   return false;

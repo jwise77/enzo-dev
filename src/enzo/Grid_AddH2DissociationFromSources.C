@@ -792,9 +792,11 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       !any_luminous_sources ? 0u : (use_gpu_tree_csr ? 0u : let.generation());
 
   std::vector<LWGridDesc> h_grids;
-  std::vector<enzo::batch::BatchTile> h_tiles;
+  std::vector<std::int32_t> h_toffs;
   std::vector<LWHostJob> host_jobs;
   h_grids.reserve(static_cast<std::size_t>(NumberOfGrids));
+  h_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
+  h_toffs.push_back(0);
   host_jobs.reserve(static_cast<std::size_t>(NumberOfGrids));
 
   for (int gi = 0; gi < NumberOfGrids; ++gi) {
@@ -895,10 +897,8 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
       gd.star_offset = g_star_off;
       gd.star_count = g_star_cnt;
 
-      const int local_idx = static_cast<int>(h_grids.size());
       h_grids.push_back(gd);
-      enzo::batch::append_batch_tiles(h_tiles, static_cast<std::int32_t>(local_idx),
-                                      static_cast<std::int32_t>(nact));
+      enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(nact), 256);
     } else {
       g->PrepareHostBaryonFieldWrite(kdissH2INum);
       Real *h_kdiss = g->BaryonField[kdissH2INum];
@@ -912,15 +912,15 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
   const std::vector<LWStarDesc> &active_stars = csr_stars;
   const int nstars = static_cast<int>(active_stars.size());
 
-  if (!h_tiles.empty()) {
+  if (!h_grids.empty() && h_toffs.back() > 0) {
     enzo::staging::StagingPack pack;
     const auto s_grids = pack.reserve<LWGridDesc>(h_grids);
-    const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
+    const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
     const auto s_stars =
         pack.reserve<LWStarDesc>(nstars > 0 ? active_stars.size() : std::size_t(1));
     pack.allocate();
     pack.copy_in(s_grids, h_grids);
-    pack.copy_in(s_tiles, h_tiles);
+    pack.copy_in(s_toffs, h_toffs);
     if (nstars > 0) {
       pack.copy_in(s_stars, active_stars);
     } else {
@@ -929,11 +929,11 @@ int grid::AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSo
     pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
     const LWGridDesc *d_grids = pack.device_ptr(s_grids);
-    const enzo::batch::BatchTile *d_tiles = pack.device_ptr(s_tiles);
+    const std::int32_t *d_toffs = pack.device_ptr(s_toffs);
     const LWStarDesc *d_stars = pack.device_ptr(s_stars);
 
-    enzo::batch::for_each_tiled_batch<256>(
-        d_tiles, h_tiles.size(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
+    enzo::batch::for_each_tile_offsets_batch<256>(
+        d_toffs, h_grids.size(), h_toffs.back(), [=](std::int32_t grid_idx, std::int32_t aidx_i32) {
           const LWGridDesc gd = d_grids[grid_idx];
           const int aidx = static_cast<int>(aidx_i32);
           const int nact = gd.nx * gd.ny * gd.nz;

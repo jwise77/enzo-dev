@@ -41,29 +41,30 @@ void ZeroRTFieldJobsDevice(const std::vector<RTZeroFieldJob> &jobs) {
   if (jobs.empty())
     return;
   constexpr std::int32_t kTile = 256;
-  const std::vector<enzo::batch::BatchTile> h_tiles = enzo::batch::build_batch_tiles(
+  const std::vector<std::int32_t> h_toffs = enzo::batch::build_tile_offsets(
       jobs.size(), [&](std::size_t i) { return jobs[i].size; }, kTile);
-  if (h_tiles.empty())
+  if (h_toffs.back() <= 0)
     return;
 
   enzo::staging::StagingPack pack;
   auto s_jobs = pack.reserve(jobs);
-  auto s_tiles = pack.reserve(h_tiles);
+  auto s_toffs = pack.reserve(h_toffs);
   pack.allocate();
   pack.copy_in(s_jobs, jobs);
-  pack.copy_in(s_tiles, h_tiles);
+  pack.copy_in(s_toffs, h_toffs);
   pack.upload();
 
   const auto *d_jobs = pack.device_ptr(s_jobs);
-  const auto *d_tiles = pack.device_ptr(s_tiles);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_tiled_batch<kTile>(d_tiles, h_tiles.size(),
-                                           [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
-                                             const RTZeroFieldJob job = d_jobs[job_idx];
-                                             if (c < job.size) {
-                                               job.d_ptr[c] = Real(0.0);
-                                             }
-                                           });
+  enzo::batch::for_each_tile_offsets_batch<kTile>(
+      d_toffs, jobs.size(), h_toffs.back(),
+      [d_jobs](std::int32_t job_idx, std::int32_t c) noexcept {
+        const RTZeroFieldJob job = d_jobs[job_idx];
+        if (c < job.size) {
+          job.d_ptr[c] = Real(0.0);
+        }
+      });
 }
 
 }  // namespace
@@ -229,23 +230,21 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
     size *= static_cast<std::size_t>(GridDimension[dim]);
   const std::size_t nbytes = size * sizeof(Real);
 
-  /* On discrete GPU builds, grids not yet uploaded to device can defer zeroing
-     slab-owned RT fields: RequireOnDevice zeroes them on GPU via cuMemsetD8
-     (skipping both host memset and PCIe H2D of zeros), while RequireOnHost /
-     PrepareHostBaryonFieldWrite materializes zeros on demand if host reads them. */
-  const bool defer_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-                          !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-                          BaryonSlab_ != NULL;
+  /* Always zero host buffer immediately so direct AccessBaryonField() callers observe zeros,
+     while tagging slab-owned RT fields in ZeroBaryonFieldMask_ so discrete-GPU RequireOnDevice
+     still skips PCIe H2D of zero fields and zeroes them via cuMemsetD8Async. */
+  const bool tag_dev_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+                            !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
+                            BaryonSlab_ != NULL;
   auto zero_rt_field = [&](int fidx) noexcept {
     if (fidx < 0 || BaryonField[fidx] == NULL) {
       return;
     }
-    if (defer_zero && fidx < 64 && IsSlabOwnedBaryonPtr(BaryonField[fidx])) {
+    memset(BaryonField[fidx], 0, nbytes);
+    if (tag_dev_zero && fidx < 64 && IsSlabOwnedBaryonPtr(BaryonField[fidx])) {
       const std::uint64_t bit = std::uint64_t(1) << fidx;
       ZeroBaryonFieldMask_ |= bit;
-      ZeroBaryonFieldHostPendingMask_ |= bit;
-    } else {
-      memset(BaryonField[fidx], 0, nbytes);
+      ZeroBaryonFieldHostPendingMask_ &= ~bit;
     }
   };
 

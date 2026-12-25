@@ -48,6 +48,31 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
   list->NumberOfSiblings = 0;
   list->GridList = NULL;
 
+  /* Fast direct-scan path populated by FastSiblingLocatorAddGrids() for small grid counts. */
+  if (Mesh->ChainOffsets == NULL && Mesh->HeadOfChain == NULL && Mesh->OutsideGrids != NULL) {
+    for (int oi = 0; oi < Mesh->OutsideCount; ++oi) {
+      grid *cand = Mesh->OutsideGrids[oi];
+      if (this->ProcessorNumber == MyProcessorNumber ||
+          cand->ProcessorNumber == MyProcessorNumber) {
+        if (this->CheckForPossibleOverlap(cand, LeftBoundaryCondition, RightBoundaryCondition) ==
+            TRUE) {
+          if (list->NumberOfSiblings > MAX_NUMBER_OF_SUBGRIDS) {
+            ENZO_VFAIL("DC3 no of sibs > MAX_NUMBER_OF_SUBGRIDS {}\n", list->NumberOfSiblings)
+          }
+          TempList.push_back(cand);
+          list->NumberOfSiblings++;
+        }
+      }
+    }
+    if (list->NumberOfSiblings > 0) {
+      list->GridList = new grid *[list->NumberOfSiblings];
+      for (i = 0; i < list->NumberOfSiblings; i++) {
+        list->GridList[i] = TempList[i];
+      }
+    }
+    return SUCCESS;
+  }
+
   /* Compute start and end indices of. */
 
   int OutsideMesh = FALSE, InsideMesh = TRUE, AlreadyPresent;
@@ -134,7 +159,7 @@ int grid::FastSiblingLocatorFindSiblings(ChainingMeshStructure *Mesh, SiblingGri
             for (int ci = c0; ci < c1; ++ci) {
               consider_grid(Mesh->ChainGrids[ci]);
             }
-          } else {
+          } else if (Mesh->HeadOfChain != NULL) {
             current_link = Mesh->HeadOfChain[cell];
             while (current_link != NULL) {
               consider_grid(current_link->GridData);

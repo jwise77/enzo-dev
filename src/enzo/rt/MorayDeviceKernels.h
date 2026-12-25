@@ -1328,6 +1328,20 @@ inline void RunMorayWavefrontHIOnlyDevice(
       const std::int32_t gs2 = ctx.GridStartIndex[2], ge2 = ctx.GridEndIndex[2];
       const bool init_out = (loc.g0 < gs0 || loc.g0 > ge0 || loc.g1 < gs1 || loc.g1 > ge1 ||
                              loc.g2 < gs2 || loc.g2 > ge2);
+      if (ctx.all_self_marker == 2) {
+        if (d_need_grid != nullptr) {
+          d_need_grid[cur_fid] = 1;
+        }
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_counters[kCntNeedGrid] += 1;
+        DevicePushPhotonSlot(nxt_v, next_cap, d_counters, kCntNext, 1, r_phot, r_rad, s0, s1, s2,
+                             r_ipix, r_lvl, kPhotonHI, r_energy, r_xsec, r_col, r_sdiff, r_edti,
+                             r_et, r_ct, r_ssid, cur_fid);
+        break;
+      }
+
       const std::int32_t init_m = DeviceSubgridMarkerAt(ctx, cur_fid, init_cidx);
       if (init_out || init_m != cur_fid) {
         if (++zero_hops > 16)
@@ -1669,6 +1683,20 @@ inline void RunMorayWavefrontGeneralDevice(
       const std::int32_t gs2 = ctx.GridStartIndex[2], ge2 = ctx.GridEndIndex[2];
       const bool init_out = (loc.g0 < gs0 || loc.g0 > ge0 || loc.g1 < gs1 || loc.g1 > ge1 ||
                              loc.g2 < gs2 || loc.g2 > ge2);
+      if (ctx.all_self_marker == 2) {
+        if (d_need_grid != nullptr) {
+          d_need_grid[cur_fid] = 1;
+        }
+#ifdef _OPENMP
+#pragma omp atomic update
+#endif
+        d_counters[kCntNeedGrid] += 1;
+        DevicePushPhotonSlot(nxt_v, next_cap, d_counters, kCntNext, 1, r_phot, r_rad, s0, s1, s2,
+                             r_ipix, r_lvl, type, r_energy, r_xsec, r_col, r_sdiff, r_edti, r_et,
+                             r_ct, r_ssid, cur_fid);
+        break;
+      }
+
       const std::int32_t init_m = DeviceSubgridMarkerAt(ctx, cur_fid, init_cidx);
       if (init_out || init_m != cur_fid) {
         if (++zero_hops > 16)

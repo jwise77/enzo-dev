@@ -162,6 +162,13 @@ struct InterpSubDesc {
   int b2_f = -1;
   int b3_f = -1;
   int n_shell = 0;
+  int hole_i0 = 1;
+  int hole_i1 = 0;
+  int hole_j0 = 1;
+  int hole_j1 = 0;
+  int hole_k0 = 1;
+  int hole_k1 = 0;
+  int n_coarse_shell = 1;
   Real coef1 = Real(0.0);
   Real coef2 = Real(1.0);
 };
@@ -173,6 +180,43 @@ inline Real interp_load_parent_3d(const Real *pold_f, const Real *pnew_f, Real c
   const std::size_t pidx = static_cast<std::size_t>(pz) * pplane_s +
                            static_cast<std::size_t>(py) * pd0_s + static_cast<std::size_t>(px);
   return coef1 * pold_f[pidx] + coef2 * pnew_f[pidx];
+}
+
+inline void decode_coarse_shell_3d(const InterpSubDesc &sd, int sh, int &i, int &j,
+                                   int &k) noexcept {
+  if (sd.hole_i0 > sd.hole_i1 || sd.hole_j0 > sd.hole_j1 || sd.hole_k0 > sd.hole_k1) {
+    enzo::geo::unflatten_3d_plane(sh, sd.cdim0, sd.cplane, i, j, k);
+    return;
+  }
+  const int nz_lo = sd.hole_k0;
+  const int nz_hi = sd.cdim2 - 1 - sd.hole_k1;
+  const int nz_mid = sd.hole_k1 - sd.hole_k0 + 1;
+  const int ny_lo = sd.hole_j0;
+  const int ny_hi = sd.cdim1 - 1 - sd.hole_j1;
+  const int ny_mid = sd.hole_j1 - sd.hole_j0 + 1;
+  const int nx_lo = sd.hole_i0;
+  const int n_z = (nz_lo + nz_hi) * sd.cplane;
+  const int n_y = (ny_lo + ny_hi) * sd.cdim0 * nz_mid;
+  if (sh < n_z) {
+    int kz = 0;
+    enzo::geo::unflatten_3d_plane(sh, sd.cdim0, sd.cplane, i, j, kz);
+    k = (kz < nz_lo) ? kz : (sd.hole_k1 + 1 + (kz - nz_lo));
+  } else if (sh < n_z + n_y) {
+    const int r = sh - n_z;
+    const int slab_y = sd.cdim0 * nz_mid;
+    int jy = 0, kk = 0;
+    enzo::geo::unflatten_3d_plane(r, sd.cdim0, slab_y, i, kk, jy);
+    k = sd.hole_k0 + kk;
+    j = (jy < ny_lo) ? jy : (sd.hole_j1 + 1 + (jy - ny_lo));
+  } else {
+    const int r = sh - n_z - n_y;
+    const int slab_x = ny_mid * nz_mid;
+    int ix = 0, jj = 0, kk = 0;
+    enzo::geo::unflatten_3d_plane(r, ny_mid, slab_x, jj, kk, ix);
+    k = sd.hole_k0 + kk;
+    j = sd.hole_j0 + jj;
+    i = (ix < nx_lo) ? ix : (sd.hole_i1 + 1 + (ix - nx_lo));
+  }
 }
 
 struct InterpTemporalParentLoader {
@@ -584,8 +628,10 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     return SUCCESS;
   }
 
-  std::vector<InterpSubDesc> h_subs;
-  std::vector<InterpFieldMeta> h_metas;
+  static thread_local std::vector<InterpSubDesc> h_subs;
+  static thread_local std::vector<InterpFieldMeta> h_metas;
+  h_subs.clear();
+  h_metas.clear();
   std::vector<Real *> temp_recv_allocs;
   std::vector<std::size_t> temp_recv_bytes;
   h_subs.reserve(static_cast<std::size_t>(nsub));
@@ -600,8 +646,21 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
   bool any_post_pass = false;
   bool any_conservative = false;
 
-  std::vector<std::size_t> ptemp_offs(static_cast<std::size_t>(nsub), 0);
-  std::vector<std::size_t> work_offs(static_cast<std::size_t>(nsub), 0);
+  static thread_local std::vector<std::size_t> ptemp_offs;
+  static thread_local std::vector<std::size_t> work_offs;
+  ptemp_offs.assign(static_cast<std::size_t>(nsub), 0);
+  work_offs.assign(static_cast<std::size_t>(nsub), 0);
+
+  grid *prev_parent = nullptr;
+  std::uint32_t prev_pmask = 0;
+  bool prev_parent_accel = false;
+  int cached_def_nbf = -1;
+  int cached_d_n = 0, cached_ge_n = 0, cached_v1_n = 0, cached_v2_n = 0, cached_v3_n = 0,
+      cached_te_n = 0, cached_b1_n = 0, cached_b2_n = 0, cached_b3_n = 0;
+  int last_meta_off = -1;
+  int last_meta_nbf = -1;
+  bool last_meta_sub_soa = false;
+  InterpFieldMeta tmp_metas[MAX_NUMBER_OF_BARYON_FIELDS];
 
   for (int s = 0; s < nsub; ++s) {
     const InterpPrepInput &in = inputs[s];
@@ -651,7 +710,12 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
       const std::uint32_t pmask = (same_time || !has_old_acc)
                                       ? enzo::target::kAccel
                                       : (enzo::target::kAccel | enzo::target::kOldAccel);
-      parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+      if (parent != prev_parent || pmask != prev_pmask || !prev_parent_accel) {
+        parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+        prev_parent = parent;
+        prev_pmask = pmask;
+        prev_parent_accel = true;
+      }
       d_pnew = parent->GetDeviceAccelSlab();
       pnew_stride = parent->GetAccelFieldStride();
       d_pold = (same_time || !has_old_acc) ? d_pnew : parent->GetDeviceOldAccelSlab();
@@ -663,7 +727,12 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     } else {
       const std::uint32_t pmask =
           same_time ? enzo::target::kBaryons : (enzo::target::kBaryons | enzo::target::kOldBaryons);
-      parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+      if (parent != prev_parent || pmask != prev_pmask || prev_parent_accel) {
+        parent->RequireOnDevice(pmask, enzo::target::AccessMode::kReadOnly);
+        prev_parent = parent;
+        prev_pmask = pmask;
+        prev_parent_accel = false;
+      }
       d_pnew = parent->GetDeviceBaryonSlab();
       pnew_stride = parent->GetBaryonFieldStride();
       d_pold = same_time ? d_pnew : parent->GetDeviceOldBaryonSlab();
@@ -734,23 +803,50 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     sd.coef2 = in.coef2;
 
     if (sd.dual_energy) {
-      int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0, b3_n = 0;
-      if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n, b3_n) ==
-          FAIL) {
-        for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
-          enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);
+      if (cached_def_nbf == nbf && cached_d_n >= 0 && cached_d_n < nbf &&
+          in.FieldTypes[cached_d_n] == Density && cached_ge_n >= 0 && cached_ge_n < nbf &&
+          in.FieldTypes[cached_ge_n] == InternalEnergy && cached_te_n >= 0 && cached_te_n < nbf &&
+          in.FieldTypes[cached_te_n] == TotalEnergy && cached_v1_n >= 0 && cached_v1_n < nbf &&
+          in.FieldTypes[cached_v1_n] == Velocity1) {
+        sd.dens_f = cached_d_n;
+        sd.ge_f = cached_ge_n;
+        sd.te_f = cached_te_n;
+        sd.v1_f = cached_v1_n;
+        sd.v2_f = cached_v2_n;
+        sd.v3_f = cached_v3_n;
+        sd.b1_f = cached_b1_n;
+        sd.b2_f = cached_b2_n;
+        sd.b3_f = cached_b3_n;
+      } else {
+        int d_n = 0, ge_n = 0, v1_n = 0, v2_n = 0, v3_n = 0, te_n = 0, b1_n = 0, b2_n = 0,
+            b3_n = 0;
+        if (child->IdentifyPhysicalQuantities(d_n, ge_n, v1_n, v2_n, v3_n, te_n, b1_n, b2_n,
+                                              b3_n) == FAIL) {
+          for (std::size_t k = 0; k < temp_recv_allocs.size(); ++k) {
+            enzo::device_pool::free_device_slab(temp_recv_allocs[k], temp_recv_bytes[k]);
+          }
+          ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
         }
-        ENZO_FAIL("Error in grid->IdentifyPhysicalQuantities.");
+        cached_def_nbf = nbf;
+        cached_d_n = d_n;
+        cached_ge_n = ge_n;
+        cached_te_n = te_n;
+        cached_v1_n = v1_n;
+        cached_v2_n = v2_n;
+        cached_v3_n = v3_n;
+        cached_b1_n = b1_n;
+        cached_b2_n = b2_n;
+        cached_b3_n = b3_n;
+        sd.dens_f = d_n;
+        sd.ge_f = ge_n;
+        sd.te_f = te_n;
+        sd.v1_f = v1_n;
+        sd.v2_f = v2_n;
+        sd.v3_f = v3_n;
+        sd.b1_f = b1_n;
+        sd.b2_f = b2_n;
+        sd.b3_f = b3_n;
       }
-      sd.dens_f = d_n;
-      sd.ge_f = ge_n;
-      sd.te_f = te_n;
-      sd.v1_f = v1_n;
-      sd.v2_f = v2_n;
-      sd.v3_f = v3_n;
-      sd.b1_f = b1_n;
-      sd.b2_f = b2_n;
-      sd.b3_f = b3_n;
     }
 
     const int nz_mid = sd.ge2 - sd.gs2 + 1;
@@ -786,7 +882,19 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
           fm.method = kMethodNGP;
         }
       }
-      h_metas.push_back(fm);
+      tmp_metas[f] = fm;
+    }
+    // Deduplicate identical per-grid InterpFieldMeta slices (cuts ~1.2 MiB -> 200 B on L1!).
+    if (last_meta_off >= 0 && last_meta_nbf == nbf && last_meta_sub_soa == sub_has_soa &&
+        std::memcmp(&h_metas[static_cast<std::size_t>(last_meta_off)], tmp_metas,
+                    static_cast<std::size_t>(nbf) * sizeof(InterpFieldMeta)) == 0) {
+      sd.meta_off = last_meta_off;
+    } else {
+      sd.meta_off = static_cast<int>(h_metas.size());
+      h_metas.insert(h_metas.end(), tmp_metas, tmp_metas + nbf);
+      last_meta_off = sd.meta_off;
+      last_meta_nbf = nbf;
+      last_meta_sub_soa = sub_has_soa;
     }
 
     if (sub_has_soa) {
@@ -797,6 +905,31 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
     }
     if (sd.conservative_interp || sd.dual_energy) {
       any_post_pass = true;
+    }
+
+    auto compute_hole_bounds = [](int cdim, int r, int off, int gs, int ge, int &h0,
+                                  int &h1) noexcept {
+      const int num_lo = gs + off;
+      h0 = (num_lo <= 0) ? 0 : ((num_lo + r - 1) / r);
+      const int num_hi = ge + off - r + 1;
+      h1 = (num_hi < 0) ? -1 : (num_hi / r);
+      if (h0 < 0)
+        h0 = 0;
+      if (h1 >= cdim)
+        h1 = cdim - 1;
+    };
+    compute_hole_bounds(sd.cdim0, sd.r0, sd.off0, sd.gs0, sd.ge0, sd.hole_i0, sd.hole_i1);
+    compute_hole_bounds(sd.cdim1, sd.r1, sd.off1, sd.gs1, sd.ge1, sd.hole_j0, sd.hole_j1);
+    compute_hole_bounds(sd.cdim2, sd.r2, sd.off2, sd.gs2, sd.ge2, sd.hole_k0, sd.hole_k1);
+    if (sd.hole_i0 <= sd.hole_i1 && sd.hole_j0 <= sd.hole_j1 && sd.hole_k0 <= sd.hole_k1) {
+      const int nx_mid = sd.hole_i1 - sd.hole_i0 + 1;
+      const int ny_mid = sd.hole_j1 - sd.hole_j0 + 1;
+      const int nz_mid = sd.hole_k1 - sd.hole_k0 + 1;
+      sd.n_coarse_shell = sd.ncoarse - nx_mid * ny_mid * nz_mid;
+    } else {
+      sd.hole_i0 = 1;
+      sd.hole_i1 = 0;
+      sd.n_coarse_shell = sd.ncoarse;
     }
 
     ptemp_offs[static_cast<std::size_t>(s)] = total_ptemp_elems;
@@ -826,54 +959,448 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
 
   if (!any_conservative) {
     /* Fast zero-temp single-launch fused path: inline temporal blend + prolongation +
-       DualEnergyFormalism restore on ghost shell (1 packed H2D, 1 GPU launch, 0 temp slabs). */
-    const auto h_tiles = enzo::batch::build_batch_tiles(
-        static_cast<std::size_t>(nb), [&](std::size_t s) { return h_subs[s].ncoarse; });
+       DualEnergyFormalism restore on compacted hollow coarse ghost shell
+       (1 packed H2D, 1 GPU launch, 0 temp slabs, 0 dead interior coarse threads). */
+    bool all_fast_r2 = true;
+    bool all_soa_only = true;
+    bool all_only_new = true;
+    bool any_de = false;
+    for (int s = 0; s < nb; ++s) {
+      const InterpSubDesc &sd = h_subs[static_cast<std::size_t>(s)];
+      if (sd.dual_energy) {
+        any_de = true;
+      }
+      if (sd.coef1 != Real(0.0) || sd.coef2 != Real(1.0)) {
+        all_only_new = false;
+      }
+      if (sd.r0 != 2 || sd.r1 != 2 || sd.r2 != 2 || sd.use_mhd_rk != 0) {
+        all_fast_r2 = false;
+        all_soa_only = false;
+        break;
+      }
+      for (int f = 0; f < sd.nbf; ++f) {
+        const InterpFieldMeta &fm = h_metas[static_cast<std::size_t>(sd.meta_off + f)];
+        if (fm.method == kMethodSkip) {
+          continue;
+        }
+        if (fm.valid_ptr == 0 || (fm.method != kMethodSecondOrderA && fm.method != kMethodNGP)) {
+          all_fast_r2 = false;
+          all_soa_only = false;
+          break;
+        }
+        if (fm.method != kMethodSecondOrderA) {
+          all_soa_only = false;
+        }
+      }
+      if (!all_fast_r2) {
+        break;
+      }
+    }
 
-    if (!h_tiles.empty()) {
+    const auto h_toffs = enzo::batch::build_tile_offsets(
+        static_cast<std::size_t>(nb), [&](std::size_t s) { return h_subs[s].n_coarse_shell; },
+        256);
+
+    if (h_toffs.back() > 0) {
+      // For pure r=2 SecondOrderA batches, parallelize across (f, sh) with ONE lean
+      // compute_second_order_a_slopes_3d instantiation per kernel (~64 regs vs 254 regs!)
+      // and a tiny follow-up pass for DualEnergy restore.
+      const auto h_toffs_f =
+          all_soa_only
+              ? enzo::batch::build_tile_offsets(
+                    static_cast<std::size_t>(nb),
+                    [&](std::size_t s) {
+                      return static_cast<std::int64_t>(h_subs[s].nbf) *
+                             static_cast<std::int64_t>(h_subs[s].n_coarse_shell);
+                    },
+                    128)
+              : std::vector<std::int32_t>{};
+
       enzo::staging::StagingPack pack;
       const auto s_err = pack.reserve<std::int32_t>(1);
       const auto s_subs = pack.reserve<InterpSubDesc>(h_subs);
       const auto s_metas = pack.reserve<InterpFieldMeta>(h_metas);
-      const auto s_tiles = pack.reserve<enzo::batch::BatchTile>(h_tiles);
+      const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
+      const auto s_toffs_f =
+          pack.reserve<std::int32_t>(h_toffs_f.empty() ? std::size_t(1) : h_toffs_f.size());
       pack.allocate();
       pack.zero_in(s_err);
       pack.copy_in(s_subs, h_subs);
       pack.copy_in(s_metas, h_metas);
-      pack.copy_in(s_tiles, h_tiles);
+      pack.copy_in(s_toffs, h_toffs);
+      if (!h_toffs_f.empty()) {
+        pack.copy_in(s_toffs_f, h_toffs_f);
+      } else {
+        pack.zero_in(s_toffs_f);
+      }
       pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
       auto *d_err = pack.device_ptr(s_err);
       const auto *d_subs = pack.device_ptr(s_subs);
       const auto *d_metas = pack.device_ptr(s_metas);
-      const auto *d_tiles = pack.device_ptr(s_tiles);
+      const auto *d_toffs = pack.device_ptr(s_toffs);
+      const auto *d_toffs_f = pack.device_ptr(s_toffs_f);
       const Real tiny_val = static_cast<Real>(tiny_number);
       const Real eps_denom = static_cast<Real>(1.0e-35);
 
-      enzo::batch::for_each_tiled_batch<256>(
-          d_tiles, h_tiles.size(), [=](std::int32_t sub_idx, std::int32_t idx_i32) {
-            const InterpSubDesc sd = d_subs[sub_idx];
-            const int idx = static_cast<int>(idx_i32);
-            if (idx >= sd.ncoarse) {
-              return;
-            }
+      if (all_soa_only && h_toffs_f.back() > 0) {
+        if (all_only_new) {
+          enzo::batch::for_each_tile_offsets_batch<128>(
+              d_toffs_f, static_cast<std::size_t>(nb), h_toffs_f.back(),
+              [=](std::int32_t sub_idx, std::int32_t lin) {
+                const InterpSubDesc sd = d_subs[sub_idx];
+                const int nsh = sd.n_coarse_shell;
+                if (lin >= sd.nbf * nsh) {
+                  return;
+                }
+                const int f = lin / nsh;
+                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
+                  return;
+                }
+                const int sh = lin - f * nsh;
+                int i = 0, j = 0, k = 0;
+                decode_coarse_shell_3d(sd, sh, i, j, k);
+                const int ci_lo = (i << 1) - sd.off0;
+                const int cj_lo = (j << 1) - sd.off1;
+                const int ck_lo = (k << 1) - sd.off2;
+                if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
+                    ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
+                  return;
+                }
 
-            int i = 0, j = 0, k = 0;
-            enzo::geo::unflatten_3d_plane(idx, sd.cdim0, sd.cplane, i, j, k);
+                const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
+                const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
+                const Real *pnew_f =
+                    sd.d_pnew + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pnew_stride);
+                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+                const InterpField3DLoader single_p{pnew_f, pd0_s, pplane_s};
+                enzo::prolong::compute_second_order_a_slopes_3d(
+                    single_p, sd.ps0 + sd.psc0 + i, sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
 
-            const int ci_lo = i * sd.r0 - sd.off0;
-            const int ci_hi = ci_lo + sd.r0 - 1;
-            const int cj_lo = j * sd.r1 - sd.off1;
-            const int cj_hi = cj_lo + sd.r1 - 1;
-            const int ck_lo = k * sd.r2 - sd.off2;
-            const int ck_hi = ck_lo + sd.r2 - 1;
+                const Real qx = Real(0.25) * fx;
+                const Real qy = Real(0.25) * fy;
+                const Real qz = Real(0.25) * fz;
+                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+                Real *dst_f =
+                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
+                for (int k1 = 0; k1 < 2; ++k1) {
+                  const int ck = ck_lo + k1;
+                  if (ck < 0 || ck >= sd.gd2)
+                    continue;
+                  const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                  const Real wz = (k1 == 0) ? -qz : qz;
+                  const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                  for (int j1 = 0; j1 < 2; ++j1) {
+                    const int cj = cj_lo + j1;
+                    if (cj < 0 || cj >= sd.gd1)
+                      continue;
+                    const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                    const Real wy = (j1 == 0) ? -qy : qy;
+                    const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+                    for (int i1 = 0; i1 < 2; ++i1) {
+                      const int ci = ci_lo + i1;
+                      if (ci < 0 || ci >= sd.gd0)
+                        continue;
+                      if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                        continue;
+                      const Real wx = (i1 == 0) ? -qx : qx;
+                      dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+                    }
+                  }
+                }
+              });
+        } else {
+          enzo::batch::for_each_tile_offsets_batch<128>(
+              d_toffs_f, static_cast<std::size_t>(nb), h_toffs_f.back(),
+              [=](std::int32_t sub_idx, std::int32_t lin) {
+                const InterpSubDesc sd = d_subs[sub_idx];
+                const int nsh = sd.n_coarse_shell;
+                if (lin >= sd.nbf * nsh) {
+                  return;
+                }
+                const int f = lin / nsh;
+                if (d_metas[sd.meta_off + f].method == kMethodSkip) {
+                  return;
+                }
+                const int sh = lin - f * nsh;
+                int i = 0, j = 0, k = 0;
+                decode_coarse_shell_3d(sd, sh, i, j, k);
+                const int ci_lo = (i << 1) - sd.off0;
+                const int cj_lo = (j << 1) - sd.off1;
+                const int ck_lo = (k << 1) - sd.off2;
+                if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
+                    ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
+                  return;
+                }
 
-            if ((ci_lo >= sd.gs0 && ci_hi <= sd.ge0 && cj_lo >= sd.gs1 && cj_hi <= sd.ge1 &&
-                 ck_lo >= sd.gs2 && ck_hi <= sd.ge2) ||
-                ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
-                ck_lo >= sd.gd2) {
-              return;
-            }
+                const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
+                const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
+                const Real *pold_f =
+                    sd.d_pold + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pold_stride);
+                const Real *pnew_f =
+                    sd.d_pnew + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.pnew_stride);
+                Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+                const InterpTemporalParentLoader load_p{
+                    pold_f, pnew_f, sd.coef1, sd.coef2, pd0_s, pplane_s};
+                enzo::prolong::compute_second_order_a_slopes_3d(
+                    load_p, sd.ps0 + sd.psc0 + i, sd.ps1 + sd.psc1 + j, sd.ps2 + sd.psc2 + k,
+                    tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+
+                const Real qx = Real(0.25) * fx;
+                const Real qy = Real(0.25) * fy;
+                const Real qz = Real(0.25) * fz;
+                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+                Real *dst_f =
+                    sd.d_child + static_cast<std::size_t>(f) * static_cast<std::size_t>(sd.child_stride);
+                for (int k1 = 0; k1 < 2; ++k1) {
+                  const int ck = ck_lo + k1;
+                  if (ck < 0 || ck >= sd.gd2)
+                    continue;
+                  const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                  const Real wz = (k1 == 0) ? -qz : qz;
+                  const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                  for (int j1 = 0; j1 < 2; ++j1) {
+                    const int cj = cj_lo + j1;
+                    if (cj < 0 || cj >= sd.gd1)
+                      continue;
+                    const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                    const Real wy = (j1 == 0) ? -qy : qy;
+                    const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+                    for (int i1 = 0; i1 < 2; ++i1) {
+                      const int ci = ci_lo + i1;
+                      if (ci < 0 || ci >= sd.gd0)
+                        continue;
+                      if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                        continue;
+                      const Real wx = (i1 == 0) ? -qx : qx;
+                      dst_f[row + static_cast<std::size_t>(ci)] = fbar + wx + wy + wz;
+                    }
+                  }
+                }
+              });
+        }
+        if (any_de) {
+          enzo::batch::for_each_tile_offsets_batch<256>(
+              d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
+              [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+                const InterpSubDesc sd = d_subs[sub_idx];
+                if (!sd.dual_energy || sh_i32 >= sd.n_coarse_shell) {
+                  return;
+                }
+                int i = 0, j = 0, k = 0;
+                decode_coarse_shell_3d(sd, static_cast<int>(sh_i32), i, j, k);
+                const int ci_lo = (i << 1) - sd.off0;
+                const int cj_lo = (j << 1) - sd.off1;
+                const int ck_lo = (k << 1) - sd.off2;
+                if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
+                    ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
+                  return;
+                }
+                const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+                const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+                const std::size_t cstr = static_cast<std::size_t>(sd.child_stride);
+                for (int k1 = 0; k1 < 2; ++k1) {
+                  const int ck = ck_lo + k1;
+                  if (ck < 0 || ck >= sd.gd2)
+                    continue;
+                  const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                  const std::size_t k_off = static_cast<std::size_t>(ck) * gplane;
+                  for (int j1 = 0; j1 < 2; ++j1) {
+                    const int cj = cj_lo + j1;
+                    if (cj < 0 || cj >= sd.gd1)
+                      continue;
+                    const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                    const std::size_t row = k_off + static_cast<std::size_t>(cj) * gd0_s;
+                    for (int i1 = 0; i1 < 2; ++i1) {
+                      const int ci = ci_lo + i1;
+                      if (ci < 0 || ci >= sd.gd0)
+                        continue;
+                      if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                        continue;
+                      const std::size_t cidx = row + static_cast<std::size_t>(ci);
+                      enzo::prolong::restore_def_total_energy_cell(
+                          sd.d_child, cstr, cidx, sd.dens_f, sd.ge_f, sd.te_f, sd.v1_f, sd.v2_f,
+                          sd.v3_f, -1, -1, -1, false);
+                    }
+                  }
+                }
+              });
+        }
+      } else if (all_fast_r2) {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
+            [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+              const InterpSubDesc sd = d_subs[sub_idx];
+              const int sh = static_cast<int>(sh_i32);
+              if (sh >= sd.n_coarse_shell) {
+                return;
+              }
+              int i = 0, j = 0, k = 0;
+              decode_coarse_shell_3d(sd, sh, i, j, k);
+
+              const int ci_lo = (i << 1) - sd.off0;
+              const int cj_lo = (j << 1) - sd.off1;
+              const int ck_lo = (k << 1) - sd.off2;
+              if (ci_lo + 1 < 0 || ci_lo >= sd.gd0 || cj_lo + 1 < 0 || cj_lo >= sd.gd1 ||
+                  ck_lo + 1 < 0 || ck_lo >= sd.gd2) {
+                return;
+              }
+
+              const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
+              const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
+              const std::size_t cstr = static_cast<std::size_t>(sd.child_stride);
+              const std::size_t pold_s = static_cast<std::size_t>(sd.pold_stride);
+              const std::size_t pnew_s = static_cast<std::size_t>(sd.pnew_stride);
+              const std::size_t pd0_s = static_cast<std::size_t>(sd.pd0);
+              const std::size_t pplane_s = pd0_s * static_cast<std::size_t>(sd.pd1);
+              const int pi_c = sd.ps0 + sd.psc0 + i;
+              const int pj_c = sd.ps1 + sd.psc1 + j;
+              const int pk_c = sd.ps2 + sd.psc2 + k;
+
+              /* Precompute valid ghost-cell mask for the 2x2x2 fine block (8 bits). */
+              unsigned int valid_mask = 0u;
+              for (int k1 = 0; k1 < 2; ++k1) {
+                const int ck = ck_lo + k1;
+                if (ck < 0 || ck >= sd.gd2)
+                  continue;
+                const bool k_in = (ck >= sd.gs2 && ck <= sd.ge2);
+                for (int j1 = 0; j1 < 2; ++j1) {
+                  const int cj = cj_lo + j1;
+                  if (cj < 0 || cj >= sd.gd1)
+                    continue;
+                  const bool kj_in = k_in && (cj >= sd.gs1 && cj <= sd.ge1);
+                  for (int i1 = 0; i1 < 2; ++i1) {
+                    const int ci = ci_lo + i1;
+                    if (ci < 0 || ci >= sd.gd0)
+                      continue;
+                    if (kj_in && ci >= sd.gs0 && ci <= sd.ge0)
+                      continue;
+                    valid_mask |= (1u << ((k1 << 2) | (j1 << 1) | i1));
+                  }
+                }
+              }
+              if (valid_mask == 0u) {
+                return;
+              }
+
+              const bool only_new = (sd.coef1 == Real(0.0) && sd.coef2 == Real(1.0));
+              const bool only_old = (sd.coef2 == Real(0.0) && sd.coef1 == Real(1.0));
+
+              for (int f = 0; f < sd.nbf; ++f) {
+                const InterpFieldMeta fm = d_metas[sd.meta_off + f];
+                if (fm.method == kMethodSkip) {
+                  continue;
+                }
+                Real *dst_f = sd.d_child + static_cast<std::size_t>(f) * cstr;
+                const Real *pold_f = sd.d_pold + static_cast<std::size_t>(f) * pold_s;
+                const Real *pnew_f = sd.d_pnew + static_cast<std::size_t>(f) * pnew_s;
+
+                if (fm.method == kMethodSecondOrderA) {
+                  Real fbar = Real(0.0), fx = Real(0.0), fy = Real(0.0), fz = Real(0.0);
+                  if (only_new || only_old) {
+                    const InterpField3DLoader single_p{only_new ? pnew_f : pold_f, pd0_s, pplane_s};
+                    enzo::prolong::compute_second_order_a_slopes_3d(
+                        single_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+                  } else {
+                    const InterpTemporalParentLoader load_p{pold_f,   pnew_f, sd.coef1,
+                                                            sd.coef2, pd0_s,  pplane_s};
+                    enzo::prolong::compute_second_order_a_slopes_3d(
+                        load_p, pi_c, pj_c, pk_c, tiny_val, eps_denom, d_err, fbar, fx, fy, fz);
+                  }
+                  const Real qx = Real(0.25) * fx;
+                  const Real qy = Real(0.25) * fy;
+                  const Real qz = Real(0.25) * fz;
+                  for (int k1 = 0; k1 < 2; ++k1) {
+                    const Real wz = (k1 == 0) ? -qz : qz;
+                    const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                    for (int j1 = 0; j1 < 2; ++j1) {
+                      const Real wy = (j1 == 0) ? -qy : qy;
+                      const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                      for (int i1 = 0; i1 < 2; ++i1) {
+                        if ((valid_mask & (1u << ((k1 << 2) | (j1 << 1) | i1))) == 0u) {
+                          continue;
+                        }
+                        const Real wx = (i1 == 0) ? -qx : qx;
+                        dst_f[row + static_cast<std::size_t>(ci_lo + i1)] = fbar + wx + wy + wz;
+                      }
+                    }
+                  }
+                } else {
+                  /* kMethodNGP (FirstOrderA) with r=2 */
+                  const InterpTemporalParentLoader load_p{pold_f,   pnew_f, sd.coef1,
+                                                          sd.coef2, pd0_s,  pplane_s};
+                  for (int k1 = 0; k1 < 2; ++k1) {
+                    const int kp = sd.ps2 + (sd.pts_i2 + (k << 1) + k1) / 2;
+                    const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                    for (int j1 = 0; j1 < 2; ++j1) {
+                      const int jp = sd.ps1 + (sd.pts_i1 + (j << 1) + j1) / 2;
+                      const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                      for (int i1 = 0; i1 < 2; ++i1) {
+                        if ((valid_mask & (1u << ((k1 << 2) | (j1 << 1) | i1))) == 0u) {
+                          continue;
+                        }
+                        const int ip = sd.ps0 + (sd.pts_i0 + (i << 1) + i1) / 2;
+                        const Real val =
+                            only_new
+                                ? pnew_f[static_cast<std::size_t>(kp) * pplane_s +
+                                         static_cast<std::size_t>(jp) * pd0_s +
+                                         static_cast<std::size_t>(ip)]
+                                : (only_old ? pold_f[static_cast<std::size_t>(kp) * pplane_s +
+                                                     static_cast<std::size_t>(jp) * pd0_s +
+                                                     static_cast<std::size_t>(ip)]
+                                            : load_p(ip, jp, kp));
+                        dst_f[row + static_cast<std::size_t>(ci_lo + i1)] = val;
+                      }
+                    }
+                  }
+                }
+              }
+
+              if (sd.dual_energy) {
+                for (int k1 = 0; k1 < 2; ++k1) {
+                  const std::size_t k_off = static_cast<std::size_t>(ck_lo + k1) * gplane;
+                  for (int j1 = 0; j1 < 2; ++j1) {
+                    const std::size_t row = k_off + static_cast<std::size_t>(cj_lo + j1) * gd0_s;
+                    for (int i1 = 0; i1 < 2; ++i1) {
+                      if ((valid_mask & (1u << ((k1 << 2) | (j1 << 1) | i1))) == 0u) {
+                        continue;
+                      }
+                      const std::size_t cidx = row + static_cast<std::size_t>(ci_lo + i1);
+                      enzo::prolong::restore_def_total_energy_cell(
+                          sd.d_child, cstr, cidx, sd.dens_f, sd.ge_f, sd.te_f, sd.v1_f, sd.v2_f,
+                          sd.v3_f, -1, -1, -1, false);
+                    }
+                  }
+                }
+              }
+            });
+      } else {
+        enzo::batch::for_each_tile_offsets_batch<256>(
+            d_toffs, static_cast<std::size_t>(nb), h_toffs.back(),
+            [=](std::int32_t sub_idx, std::int32_t sh_i32) {
+              const InterpSubDesc sd = d_subs[sub_idx];
+              const int sh = static_cast<int>(sh_i32);
+              if (sh >= sd.n_coarse_shell) {
+                return;
+              }
+
+              int i = 0, j = 0, k = 0;
+              decode_coarse_shell_3d(sd, sh, i, j, k);
+
+              const int ci_lo = i * sd.r0 - sd.off0;
+              const int ci_hi = ci_lo + sd.r0 - 1;
+              const int cj_lo = j * sd.r1 - sd.off1;
+              const int cj_hi = cj_lo + sd.r1 - 1;
+              const int ck_lo = k * sd.r2 - sd.off2;
+              const int ck_hi = ck_lo + sd.r2 - 1;
+
+              if (ci_hi < 0 || ci_lo >= sd.gd0 || cj_hi < 0 || cj_lo >= sd.gd1 || ck_hi < 0 ||
+                  ck_lo >= sd.gd2) {
+                return;
+              }
 
             const std::size_t gplane = static_cast<std::size_t>(sd.gplane);
             const std::size_t gd0_s = static_cast<std::size_t>(sd.gd0);
@@ -1070,6 +1597,7 @@ int run_interp_boundary_batch_gpu(const InterpPrepInput *inputs, int nsub) {
               }
             }
           });
+      }
 
       h_err = pack.download_scalar(s_err, 0, enzo::target::FieldGroupIndex::kCount);
     }
@@ -1540,8 +2068,193 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     return SUCCESS;
   }
 
-  std::vector<InterpPrepInput> batch_inputs;
+  static thread_local std::vector<InterpPrepInput> batch_inputs;
+  batch_inputs.clear();
   batch_inputs.reserve(static_cast<std::size_t>(count));
+
+  const int par_prep_nt = enzo_omp::max_threads();
+  const bool use_par_prep = (count >= 64 && par_prep_nt > 1);
+  if (use_par_prep) {
+    static thread_local std::vector<InterpPrepInput> par_preps;
+    static thread_local std::vector<std::uint8_t> par_status;
+    par_preps.resize(static_cast<std::size_t>(count));
+    par_status.assign(static_cast<std::size_t>(count), 0U);
+    int par_err_idx = -1;
+    int par_err_code = 0;
+
+    InterpPrepInput *const preps_ptr = par_preps.data();
+    std::uint8_t *const status_ptr = par_status.data();
+
+#ifdef _OPENMP
+#pragma omp parallel for schedule(static)
+#endif
+    for (int idx = 0; idx < count; ++idx) {
+      const int g1 = local_indices[idx];
+      grid *child = Grids[g1]->GridData;
+      grid *parent = Grids[g1]->ParentGrid->GridData;
+      if (child->CommunicationMethodShouldExit(parent)) {
+        continue;
+      }
+      const int nbf = child->GetBoundaryTargetNumFields(target);
+      if (child->NumberOfBaryonFields <= 0 || nbf <= 0 ||
+          child->ProcessorNumber != MyProcessorNumber ||
+          parent->ProcessorNumber != MyProcessorNumber) {
+        status_ptr[idx] = 2U;
+        continue;
+      }
+
+      InterpPrepInput &prep = preps_ptr[idx];
+      prep = InterpPrepInput{};
+      prep.child = child;
+      prep.parent = parent;
+      prep.direct_recv_buf = NULL;
+      prep.target = target;
+      prep.nbf = nbf;
+      parent->ComputeRefinementFactors(child, prep.Refinement);
+
+      if (!accel_mode) {
+        const int df = FindField(Density, child->FieldType, child->NumberOfBaryonFields);
+        if (df < 0) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 1;
+              par_err_idx = idx;
+            }
+          }
+          continue;
+        }
+        prep.densfield = df;
+      }
+
+      for (int f = 0; f < nbf; ++f) {
+        prep.FieldTypes[f] = child->GetBoundaryTargetFieldType(target, f);
+      }
+      if (InterpolationMethod == SecondOrderB) {
+        for (int f = 0; f < nbf; ++f) {
+          prep.SecondOrderBFlag[f] = 2;
+        }
+      }
+      if (HydroMethod == Zeus_Hydro) {
+        for (int f = 0; f < nbf; ++f) {
+          prep.SecondOrderBFlag[f] =
+              enzo::amr::zeus_stagger_shift_flag(static_cast<field_type>(prep.FieldTypes[f]));
+        }
+      }
+
+      if (!check_subgrid_gpu_eligible(child->GridRank, nbf, target, prep.FieldTypes,
+                                      prep.SecondOrderBFlag)) {
+        status_ptr[idx] = 2U;
+        continue;
+      }
+
+      const bool same_time = (child->Time == parent->Time);
+      for (int f = 0; f < nbf; ++f) {
+        const bool hn = (parent->GetBoundaryTargetFieldHost(target, f) != NULL);
+        const bool ho = same_time ? hn
+                                  : ((parent->GetBoundaryTargetOldFieldHost(target, f) != NULL) ||
+                                     (accel_mode && hn));
+        prep.has_new[f] = hn ? 1 : 0;
+        prep.has_old[f] = ho ? 1 : 0;
+      }
+
+      prep.coef1 = Real(0.0);
+      prep.coef2 = Real(1.0);
+      if (child->Time != parent->Time) {
+        if (parent->Time <= parent->OldTime) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 2;
+              par_err_idx = idx;
+            }
+          }
+          continue;
+        }
+        prep.coef1 =
+            enzo::max((parent->Time - child->Time) / (parent->Time - parent->OldTime), 0.0);
+        prep.coef2 = (Real(1.0) - prep.coef1);
+      }
+
+      int StartIndex[MAX_DIMENSION], EndIndex[MAX_DIMENSION], TempDim[MAX_DIMENSION];
+      prep.ParentTempSize = 1;
+      prep.WorkSize = 1;
+      bool geom_ok = true;
+      for (int dim = 0; dim < child->GridRank; ++dim) {
+        StartIndex[dim] = enzo::nint((child->CellLeftEdge[dim][0] - parent->CellLeftEdge[dim][0]) /
+                                     child->CellWidth[dim][0]);
+        EndIndex[dim] = enzo::nint((child->CellLeftEdge[dim][child->GridDimension[dim] - 1] +
+                                    child->CellWidth[dim][child->GridDimension[dim] - 1] -
+                                    parent->CellLeftEdge[dim][0]) /
+                                   child->CellWidth[dim][0]) -
+                        1;
+        prep.Offset[dim] =
+            StartIndex[dim] - int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
+        StartIndex[dim] = int(StartIndex[dim] / prep.Refinement[dim]) * prep.Refinement[dim];
+        EndIndex[dim] = (int(EndIndex[dim] / prep.Refinement[dim]) + 1) * prep.Refinement[dim] - 1;
+        prep.ParentStartIndex[dim] = StartIndex[dim] / prep.Refinement[dim];
+        prep.ParentTempDim[dim] = (EndIndex[dim] - StartIndex[dim] + 1) / prep.Refinement[dim];
+        prep.ParentDim[dim] = parent->GridDimension[dim];
+        prep.ParentTempStartIndex[dim] = prep.Refinement[dim];
+        prep.ParentTempEndIndex[dim] = prep.Refinement[dim] * (prep.ParentTempDim[dim] + 1) - 1;
+        prep.ParentStartIndex[dim] -= 1;
+        prep.ParentTempDim[dim] += 2;
+        if (prep.ParentStartIndex[dim] < 0 ||
+            prep.ParentStartIndex[dim] + prep.ParentTempDim[dim] > parent->GridDimension[dim]) {
+#ifdef _OPENMP
+#pragma omp critical(sbc_parent_prep_err)
+#endif
+          {
+            if (par_err_code == 0) {
+              par_err_code = 3;
+              par_err_idx = idx;
+            }
+          }
+          geom_ok = false;
+          break;
+        }
+        TempDim[dim] = EndIndex[dim] - StartIndex[dim] + 1;
+        prep.ParentTempSize *= prep.ParentTempDim[dim];
+        prep.WorkSize *= (TempDim[dim] / prep.Refinement[dim] + 1);
+      }
+      if (geom_ok) {
+        status_ptr[idx] = 1U;
+      }
+    }
+
+    if (par_err_code == 1) {
+      ENZO_FAIL("No density field!\n");
+    } else if (par_err_code == 2) {
+      ENZO_FAIL("ParentGrid fields are at the same time or worse.\n");
+    } else if (par_err_code == 3) {
+      const int g1 = local_indices[par_err_idx];
+      ENZO_VFAIL("Parent grid not big enough for interpolation! Grid ID {}\n",
+                 Grids[g1]->GridData->GetGridID());
+    }
+
+    for (int idx = 0; idx < count; ++idx) {
+      if (status_ptr[idx] == 1U) {
+        batch_inputs.push_back(preps_ptr[idx]);
+      } else if (status_ptr[idx] == 2U) {
+        const int g1 = local_indices[idx];
+        if (Grids[g1]->GridData->InterpolateBoundaryFromParent(Grids[g1]->ParentGrid->GridData,
+                                                               target) == FAIL) {
+          return FAIL;
+        }
+      }
+    }
+    if (!batch_inputs.empty()) {
+      return run_interp_boundary_batch_gpu(batch_inputs.data(),
+                                           static_cast<int>(batch_inputs.size()));
+    }
+    return SUCCESS;
+  }
+
+  int cached_dens_f = -1;
 
   for (int idx = 0; idx < count; ++idx) {
     const int g1 = local_indices[idx];
@@ -1569,9 +2282,15 @@ int grid::InterpolateBoundaryFromParentBatch(HierarchyEntry *Grids[], const int 
     parent->ComputeRefinementFactors(child, prep.Refinement);
 
     if (!accel_mode) {
-      if ((prep.densfield = FindField(Density, child->FieldType, child->NumberOfBaryonFields)) <
-          0) {
-        ENZO_FAIL("No density field!\n");
+      if (cached_dens_f >= 0 && cached_dens_f < child->NumberOfBaryonFields &&
+          child->FieldType[cached_dens_f] == Density) {
+        prep.densfield = cached_dens_f;
+      } else {
+        if ((prep.densfield = FindField(Density, child->FieldType, child->NumberOfBaryonFields)) <
+            0) {
+          ENZO_FAIL("No density field!\n");
+        }
+        cached_dens_f = prep.densfield;
       }
     }
 

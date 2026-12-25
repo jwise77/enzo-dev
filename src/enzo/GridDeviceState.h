@@ -238,27 +238,57 @@ class GridDeviceState {
       d_bytes_[s] = active_bytes;
     }
 
-    int f = 0;
-    while (f < num_fields) {
-      const bool is_zero = (f < 64) && (((zero_field_mask >> f) & std::uint64_t(1)) != 0);
-      int f_end = f + 1;
-      while (f_end < num_fields) {
-        const bool next_zero =
-            (f_end < 64) && (((zero_field_mask >> f_end) & std::uint64_t(1)) != 0);
-        if (next_zero != is_zero) {
-          break;
+    std::uint64_t eff_zero_mask = zero_field_mask;
+    if (!host_has_uninit_zeros && eff_zero_mask != 0) {
+      int rf = 0;
+      while (rf < num_fields && rf < 64) {
+        if (((eff_zero_mask >> rf) & std::uint64_t(1)) == 0) {
+          ++rf;
+          continue;
         }
-        ++f_end;
+        int rf_end = rf + 1;
+        while (rf_end < num_fields && rf_end < 64 &&
+               (((eff_zero_mask >> rf_end) & std::uint64_t(1)) != 0)) {
+          ++rf_end;
+        }
+        const std::size_t run_bytes = static_cast<std::size_t>(rf_end - rf) * field_bytes;
+        const bool is_edge = (rf == 0 || rf_end == num_fields);
+        const std::size_t min_bytes = is_edge ? 16384u : 65536u;
+        if (run_bytes < min_bytes) {
+          for (int k = rf; k < rf_end; ++k) {
+            eff_zero_mask &= ~(std::uint64_t(1) << k);
+          }
+        }
+        rf = rf_end;
       }
-      const std::size_t off = static_cast<std::size_t>(f) * field_bytes;
-      const std::size_t len = static_cast<std::size_t>(f_end - f) * field_bytes;
-      if (is_zero) {
-        device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + off, len);
-      } else {
-        device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + off,
-                                static_cast<const char *>(h_slab) + off, len, level, idx);
+    }
+
+    if (eff_zero_mask == 0) {
+      device_pool::memcpy_h2d(d_ptr_[s], h_slab, active_bytes, level, idx);
+    } else {
+      device_pool::ScopedBatchH2D local_batch(/*only_if_inactive=*/true);
+      int f = 0;
+      while (f < num_fields) {
+        const bool is_zero = (f < 64) && (((eff_zero_mask >> f) & std::uint64_t(1)) != 0);
+        int f_end = f + 1;
+        while (f_end < num_fields) {
+          const bool next_zero =
+              (f_end < 64) && (((eff_zero_mask >> f_end) & std::uint64_t(1)) != 0);
+          if (next_zero != is_zero) {
+            break;
+          }
+          ++f_end;
+        }
+        const std::size_t off = static_cast<std::size_t>(f) * field_bytes;
+        const std::size_t len = static_cast<std::size_t>(f_end - f) * field_bytes;
+        if (is_zero) {
+          device_pool::zero_device_slab(static_cast<char *>(d_ptr_[s]) + off, len);
+        } else {
+          device_pool::memcpy_h2d(static_cast<char *>(d_ptr_[s]) + off,
+                                  static_cast<const char *>(h_slab) + off, len, level, idx);
+        }
+        f = f_end;
       }
-      f = f_end;
     }
 
     set_state_locked(s, (mode == target::AccessMode::kReadOnly && !host_has_uninit_zeros)

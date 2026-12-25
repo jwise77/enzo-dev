@@ -224,6 +224,19 @@ class RankParticleStore {
   RankParticleSoAView device_view() noexcept;
   const GridParticleGeomPOD *host_grid_geom() const noexcept { return grid_geom_.data(); }
   const std::vector<grid *> &local_grids() const noexcept { return local_grids_; }
+  int level_first_grid(int level) const noexcept {
+    if (level < 0)
+      return 0;
+    if (level > MAX_DEPTH_OF_HIERARCHY)
+      return num_local_grids_;
+    return level_first_grid_[level];
+  }
+  std::uint64_t grid_layout_epoch() const noexcept { return grid_layout_epoch_; }
+  std::uint64_t level_kinematics_epoch(int level) const noexcept {
+    if (level < 0 || level >= MAX_DEPTH_OF_HIERARCHY)
+      return 0u;
+    return level_kinematics_epoch_[level];
+  }
 
   // Mid-step mutations (tracks births & tombstone deletions independently).
   int append_host_particle(int level, int local_grid_idx, const Coord pos[3], const Real vel[3],
@@ -399,6 +412,8 @@ class RankParticleStore {
 
   enzo::target::Residency level_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
   enzo::target::Residency accel_residency_[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::uint64_t level_kinematics_epoch_[MAX_DEPTH_OF_HIERARCHY] = {};
+  std::uint64_t grid_layout_epoch_ = 0u;
   int level_offsets_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   int level_first_grid_[MAX_DEPTH_OF_HIERARCHY + 1] = {};
   std::vector<int> grid_offsets_;

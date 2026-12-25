@@ -51,6 +51,7 @@ struct ComovingGridDesc {
   const Real *d_ob;
   std::size_t fs;
   std::size_t ofs;
+  int ncells;
   Real coef;
   Real efac;
   Real vfac;
@@ -376,19 +377,28 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     return false;
   }
 
-  std::vector<ComovingGridDesc> h_descs;
-  std::vector<std::size_t> h_offs;
+  thread_local std::vector<ComovingGridDesc> h_descs;
+  thread_local std::vector<std::int32_t> h_toffs;
+  h_descs.clear();
+  h_toffs.clear();
   h_descs.reserve(static_cast<std::size_t>(NumberOfGrids));
-  h_offs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1);
-  h_offs.push_back(0);
+  h_toffs.reserve(static_cast<std::size_t>(NumberOfGrids) + 1u);
+  h_toffs.push_back(0);
 
-  std::size_t total_cells = 0;
   Real temp_units = Real(1.0);
   bool have_units = false;
   FLOAT last_tmid = FLOAT(-1.0);
   FLOAT last_a = FLOAT(1.0);
   FLOAT last_dadt = FLOAT(0.0);
   int max_rank = 1;
+
+  bool have_cached_fields = false;
+  int cached_nbf = -1;
+  int cached_ft[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+  int c_DensNum = -1, c_GENum = -1, c_Vel1Num = -1, c_Vel2Num = -1, c_Vel3Num = -1, c_TENum = -1;
+  int c_B1Num = -1, c_B2Num = -1, c_B3Num = -1, c_PhiNum = -1, c_CRNum = -1;
+  int c_DeNum = -1, c_HINum = -1, c_HIINum = -1, c_HeINum = -1, c_HeIINum = -1, c_HeIIINum = -1;
+  int c_HMNum = -1, c_H2INum = -1, c_H2IINum = -1, c_DINum = -1, c_DIINum = -1, c_HDINum = -1;
 
   for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
     if (Grids[g1] == NULL || Grids[g1]->GridData == NULL) {
@@ -426,20 +436,34 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
       max_rank = g->GridRank;
     }
 
-    int DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num, B2Num, B3Num, PhiNum, CRNum;
-    if (g->IdentifyPhysicalQuantities(DensNum, GENum, Vel1Num, Vel2Num, Vel3Num, TENum, B1Num,
-                                      B2Num, B3Num, PhiNum, CRNum) == FAIL) {
-      ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
-    }
-
-    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1;
-    int HMNum = -1, H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
-    if (MultiSpecies > 1) {
-      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
-        ENZO_FAIL("Error in IdentifySpeciesFields.");
+    const bool fields_match =
+        have_cached_fields && g->NumberOfBaryonFields == cached_nbf &&
+        std::memcmp(g->FieldType, cached_ft,
+                    static_cast<std::size_t>(cached_nbf) * sizeof(int)) == 0;
+    if (!fields_match) {
+      if (g->IdentifyPhysicalQuantities(c_DensNum, c_GENum, c_Vel1Num, c_Vel2Num, c_Vel3Num,
+                                        c_TENum, c_B1Num, c_B2Num, c_B3Num, c_PhiNum,
+                                        c_CRNum) == FAIL) {
+        ENZO_FAIL("Error in IdentifyPhysicalQuantities.");
       }
+      c_DeNum = c_HINum = c_HIINum = c_HeINum = c_HeIINum = c_HeIIINum = -1;
+      c_HMNum = c_H2INum = c_H2IINum = c_DINum = c_DIINum = c_HDINum = -1;
+      if (MultiSpecies > 1) {
+        if (g->IdentifySpeciesFields(c_DeNum, c_HINum, c_HIINum, c_HeINum, c_HeIINum, c_HeIIINum,
+                                     c_HMNum, c_H2INum, c_H2IINum, c_DINum, c_DIINum,
+                                     c_HDINum) == FAIL) {
+          ENZO_FAIL("Error in IdentifySpeciesFields.");
+        }
+      }
+      cached_nbf = g->NumberOfBaryonFields;
+      std::memcpy(cached_ft, g->FieldType, static_cast<std::size_t>(cached_nbf) * sizeof(int));
+      have_cached_fields = true;
     }
+    const int DensNum = c_DensNum, GENum = c_GENum, Vel1Num = c_Vel1Num, Vel2Num = c_Vel2Num,
+              Vel3Num = c_Vel3Num, TENum = c_TENum, B1Num = c_B1Num, B2Num = c_B2Num,
+              B3Num = c_B3Num, CRNum = c_CRNum;
+    const int DeNum = c_DeNum, HINum = c_HINum, HIINum = c_HIINum, HeINum = c_HeINum,
+              HeIINum = c_HeIINum, HeIIINum = c_HeIIINum, H2INum = c_H2INum, H2IINum = c_H2IINum;
 
     const bool has_old = (g->OldBaryonField[0] != NULL && g->OldBaryonSlab_ != NULL);
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
@@ -453,6 +477,7 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     gd.d_ob = has_old ? g->GetDeviceOldBaryonSlab() : nullptr;
     gd.fs = static_cast<std::size_t>(g->GetBaryonFieldStride());
     gd.ofs = has_old ? static_cast<std::size_t>(g->GetOldBaryonFieldStride()) : 0;
+    gd.ncells = static_cast<int>(sz);
     gd.coef = coef;
     gd.efac = (Real(1.0) - coef) / (Real(1.0) + coef);
     gd.vfac = (Real(1.0) - Real(0.5) * coef) / (Real(1.0) + Real(0.5) * coef);
@@ -477,12 +502,12 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
     gd.h2i = H2INum;
     gd.h2ii = H2IINum;
     h_descs.push_back(gd);
-    total_cells += sz;
-    h_offs.push_back(total_cells);
+    enzo::batch::append_tile_offset(h_toffs, static_cast<std::int64_t>(sz), 256);
   }
 
   const std::size_t ng = h_descs.size();
-  if (ng == 0 || total_cells == 0) {
+  const std::int32_t total_tiles = h_toffs.back();
+  if (ng == 0 || total_tiles <= 0) {
     return true;
   }
 
@@ -501,18 +526,24 @@ bool enzo::level::LevelPipeline::ComovingExpansionTermsLevelDevice(
 
   enzo::staging::StagingPack pack;
   const auto s_descs = pack.reserve<ComovingGridDesc>(h_descs);
-  const auto s_offs = pack.reserve<std::size_t>(h_offs);
+  const auto s_toffs = pack.reserve<std::int32_t>(h_toffs);
   pack.allocate();
   pack.copy_in(s_descs, h_descs);
-  pack.copy_in(s_offs, h_offs);
+  pack.copy_in(s_toffs, h_toffs);
   pack.upload(0, enzo::target::FieldGroupIndex::kCount);
 
   const auto *d_descs = pack.device_ptr(s_descs);
-  const auto *d_offs = pack.device_ptr(s_offs);
+  const auto *d_toffs = pack.device_ptr(s_toffs);
 
-  enzo::batch::for_each_segmented(d_offs, ng, total_cells, [=](std::size_t seg, std::size_t idx) {
-    apply_comoving_expansion_cell(d_descs[seg], idx, ep, gterm, need_p, idual_l, imethod_l, icr_l);
-  });
+  enzo::batch::for_each_tile_offsets_batch<256>(
+      d_toffs, ng, total_tiles, [=](std::int32_t seg, std::int32_t local_i32) {
+        const ComovingGridDesc &gd = d_descs[seg];
+        if (local_i32 >= gd.ncells) {
+          return;
+        }
+        apply_comoving_expansion_cell(gd, static_cast<std::size_t>(local_i32), ep, gterm, need_p,
+                                      idual_l, imethod_l, icr_l);
+      });
   return true;
 #else
   return false;

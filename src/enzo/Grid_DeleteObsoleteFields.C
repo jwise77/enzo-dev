@@ -42,7 +42,8 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
     FirstTime = false;
     return SUCCESS;
   }
-  if (MyProcessorNumber == ProcessorNumber) {
+  if (MyProcessorNumber == ProcessorNumber &&
+      DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons)) {
     this->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
   }
 
@@ -68,6 +69,14 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
           for (j = i; j < MAX_NUMBER_OF_BARYON_FIELDS - 1; j++)
             BaryonField[j] = BaryonField[j + 1];
           BaryonField[MAX_NUMBER_OF_BARYON_FIELDS - 1] = NULL;
+          if (i < 64) {
+            const std::uint64_t low_mask = (i == 0) ? std::uint64_t(0)
+                                                    : ((std::uint64_t(1) << i) - std::uint64_t(1));
+            ZeroBaryonFieldMask_ = (ZeroBaryonFieldMask_ & low_mask) |
+                                   ((ZeroBaryonFieldMask_ >> 1) & ~low_mask);
+            ZeroBaryonFieldHostPendingMask_ = (ZeroBaryonFieldHostPendingMask_ & low_mask) |
+                                              ((ZeroBaryonFieldHostPendingMask_ >> 1) & ~low_mask);
+          }
         }
 
         if (FirstTime) {
@@ -99,12 +108,14 @@ int grid::DeleteObsoleteFields(int *ObsoleteFields, int NumberOfObsoleteFields) 
         Real *expected = BaryonSlab_ + static_cast<std::size_t>(i) *
                                            static_cast<std::size_t>(BaryonFieldStride_);
         if (BaryonField[i] != NULL && BaryonField[i] != expected) {
-          std::memmove(expected, BaryonField[i], copy_bytes);
+          const bool is_pending =
+              (i < 64) && (((ZeroBaryonFieldHostPendingMask_ >> i) & std::uint64_t(1)) != 0);
+          if (!is_pending) {
+            std::memmove(expected, BaryonField[i], copy_bytes);
+          }
           BaryonField[i] = expected;
         }
       }
-      ZeroBaryonFieldMask_ = 0;
-      ZeroBaryonFieldHostPendingMask_ = 0;
     } else {
       this->RepackBaryonSlab(NumberOfBaryonFields, this->GetGridSize());
     }

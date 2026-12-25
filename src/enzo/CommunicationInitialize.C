@@ -16,6 +16,9 @@
 #endif /* USE_MPI */
 #ifdef _OPENMP
 #include <omp.h>
+#if defined(__unix__) || defined(__APPLE__)
+#include <dlfcn.h>
+#endif
 #ifdef __GLIBC__
 #include <malloc.h>
 #endif
@@ -161,9 +164,9 @@ int CommunicationInitialize(int *argc, char **argv[]) {
     }
   }
 #endif
-  if (MyProcessorNumber == ROOT_PROCESSOR && enzo::target::gpu_active() &&
-      omp_get_max_threads() > 4) {
+  if (enzo::target::gpu_active()) {
     const char *wp = std::getenv("OMP_WAIT_POLICY");
+    const char *bt = std::getenv("KMP_BLOCKTIME");
     bool is_passive = false;
     if (wp != nullptr && std::strlen(wp) == 7) {
       is_passive = true;
@@ -175,7 +178,20 @@ int CommunicationInitialize(int *argc, char **argv[]) {
         }
       }
     }
-    if (!is_passive) {
+#if defined(__unix__) || defined(__APPLE__)
+    /* Automatically disable OpenMP spin-wait when GPU offload is active unless
+       the user explicitly configured OMP_WAIT_POLICY or KMP_BLOCKTIME: spinning
+       host threads starve CUDA driver callback threads (cuLaunchHostFunc). */
+    if (!is_passive && (wp == nullptr || wp[0] == '\0') && (bt == nullptr || bt[0] == '\0')) {
+      using SetBlocktimeFn = void (*)(int);
+      auto set_bt = reinterpret_cast<SetBlocktimeFn>(dlsym(RTLD_DEFAULT, "kmp_set_blocktime"));
+      if (set_bt != nullptr) {
+        set_bt(0);
+        is_passive = true;
+      }
+    }
+#endif
+    if (MyProcessorNumber == ROOT_PROCESSOR && omp_get_max_threads() > 4 && !is_passive) {
       enzo::print(stderr,
                   "ADVISORY: GPU offload active with OMP_NUM_THREADS={} and "
                   "OMP_WAIT_POLICY={} (not PASSIVE). Consider OMP_WAIT_POLICY=PASSIVE "

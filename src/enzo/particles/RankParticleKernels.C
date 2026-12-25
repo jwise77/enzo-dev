@@ -496,53 +496,134 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     return false;
   }
 
-  std::vector<HierarchyEntry *> stack;
-  stack.reserve(128);
   [[maybe_unused]] bool any_cross_rank_descendant = false;
   bool any_local_standalone = false;
+  const int n_targets = EndGrid - StartGrid;
 
-  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-    if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr) {
-      return false;
-    }
-    grid *tg = Grids[g1]->GridData;
-    const int rank = tg->GetGridRank();
-    if (rank < 1 || rank > 3) {
-      return false;
-    }
-    const FLOAT tg_cw0 = tg->GetCellWidthSafe(0);
-    if (tg_cw0 <= FLOAT(0) || DepositPositionsParticleSmoothRadius > static_cast<Real>(tg_cw0)) {
-      return false;
-    }
-    const int tg_proc = tg->ReturnProcessorNumber();
-    if (tg_proc == MyProcessorNumber && tg->ReturnNumberOfParticles() > 0 &&
-        !tg->IsStoreBackedParticleSlice()) {
-      any_local_standalone = true;
-    }
-
-    stack.clear();
-    if (Grids[g1]->NextGridNextLevel != nullptr) {
-      stack.push_back(Grids[g1]->NextGridNextLevel);
-    }
-    while (!stack.empty()) {
-      HierarchyEntry *cur = stack.back();
-      stack.pop_back();
-      if (cur == nullptr || cur->GridData == nullptr) {
-        continue;
+  if (NumberOfProcessors == 1 && n_targets >= 2) {
+    int invalid_grid = 0;
+    int local_standalone_flag = 0;
+#ifdef _OPENMP
+#pragma omp parallel if (n_targets >= 2)
+#endif
+    {
+      std::vector<HierarchyEntry *> t_stack;
+      t_stack.reserve(128);
+      int t_invalid = 0;
+      int t_standalone = 0;
+      const int chunk = (n_targets < 64) ? 1 : 16;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, chunk)
+#endif
+      for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+        if (t_invalid != 0) {
+          continue;
+        }
+        if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr) {
+          t_invalid = 1;
+          continue;
+        }
+        grid *tg = Grids[g1]->GridData;
+        const int rank = tg->GetGridRank();
+        if (rank < 1 || rank > 3) {
+          t_invalid = 1;
+          continue;
+        }
+        const FLOAT tg_cw0 = tg->GetCellWidthSafe(0);
+        if (tg_cw0 <= FLOAT(0) ||
+            DepositPositionsParticleSmoothRadius > static_cast<Real>(tg_cw0)) {
+          t_invalid = 1;
+          continue;
+        }
+        if (tg->ReturnNumberOfParticles() > 0 && !tg->IsStoreBackedParticleSlice()) {
+          t_standalone = 1;
+        }
+        t_stack.clear();
+        if (Grids[g1]->NextGridNextLevel != nullptr) {
+          t_stack.push_back(Grids[g1]->NextGridNextLevel);
+        }
+        while (!t_stack.empty()) {
+          HierarchyEntry *cur = t_stack.back();
+          t_stack.pop_back();
+          if (cur == nullptr || cur->GridData == nullptr) {
+            continue;
+          }
+          grid *cg = cur->GridData;
+          if (cg->ReturnNumberOfParticles() > 0 && !cg->IsStoreBackedParticleSlice()) {
+            t_standalone = 1;
+          }
+          if (cur->NextGridThisLevel != nullptr) {
+            t_stack.push_back(cur->NextGridThisLevel);
+          }
+          if (cur->NextGridNextLevel != nullptr) {
+            t_stack.push_back(cur->NextGridNextLevel);
+          }
+        }
       }
-      grid *cg = cur->GridData;
-      if (cg->ReturnProcessorNumber() != tg_proc) {
-        any_cross_rank_descendant = true;
+      if (t_invalid != 0 || t_standalone != 0) {
+#ifdef _OPENMP
+#pragma omp critical(dep_rank_part_elig)
+#endif
+        {
+          if (t_invalid != 0) {
+            invalid_grid = 1;
+          }
+          if (t_standalone != 0) {
+            local_standalone_flag = 1;
+          }
+        }
       }
-      if (cg->ReturnProcessorNumber() == MyProcessorNumber && cg->ReturnNumberOfParticles() > 0 &&
-          !cg->IsStoreBackedParticleSlice()) {
+    }
+    if (invalid_grid != 0) {
+      return false;
+    }
+    any_local_standalone = (local_standalone_flag != 0);
+  } else {
+    std::vector<HierarchyEntry *> stack;
+    stack.reserve(128);
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      if (Grids[g1] == nullptr || Grids[g1]->GridData == nullptr) {
+        return false;
+      }
+      grid *tg = Grids[g1]->GridData;
+      const int rank = tg->GetGridRank();
+      if (rank < 1 || rank > 3) {
+        return false;
+      }
+      const FLOAT tg_cw0 = tg->GetCellWidthSafe(0);
+      if (tg_cw0 <= FLOAT(0) || DepositPositionsParticleSmoothRadius > static_cast<Real>(tg_cw0)) {
+        return false;
+      }
+      const int tg_proc = tg->ReturnProcessorNumber();
+      if (tg_proc == MyProcessorNumber && tg->ReturnNumberOfParticles() > 0 &&
+          !tg->IsStoreBackedParticleSlice()) {
         any_local_standalone = true;
       }
-      if (cur->NextGridThisLevel != nullptr) {
-        stack.push_back(cur->NextGridThisLevel);
+
+      stack.clear();
+      if (Grids[g1]->NextGridNextLevel != nullptr) {
+        stack.push_back(Grids[g1]->NextGridNextLevel);
       }
-      if (cur->NextGridNextLevel != nullptr) {
-        stack.push_back(cur->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *cur = stack.back();
+        stack.pop_back();
+        if (cur == nullptr || cur->GridData == nullptr) {
+          continue;
+        }
+        grid *cg = cur->GridData;
+        if (cg->ReturnProcessorNumber() != tg_proc) {
+          any_cross_rank_descendant = true;
+        }
+        if (cg->ReturnProcessorNumber() == MyProcessorNumber && cg->ReturnNumberOfParticles() > 0 &&
+            !cg->IsStoreBackedParticleSlice()) {
+          any_local_standalone = true;
+        }
+        if (cur->NextGridThisLevel != nullptr) {
+          stack.push_back(cur->NextGridThisLevel);
+        }
+        if (cur->NextGridNextLevel != nullptr) {
+          stack.push_back(cur->NextGridNextLevel);
+        }
       }
     }
   }
@@ -741,28 +822,79 @@ bool DepositRankParticlesToLevel(HierarchyEntry *Grids[], int StartGrid, int End
     }
   };
 
-  for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
-    grid *tg = Grids[g1]->GridData;
-    const FLOAT time_mid = (EvaluateTime < FLOAT(0))
-                               ? (tg->ReturnTime() + FLOAT(0.5) * tg->ReturnTimeStep())
-                               : EvaluateTime;
-    register_source_grid(tg, tg, g1, time_mid);
-    stack.clear();
-    if (Grids[g1]->NextGridNextLevel != nullptr) {
-      stack.push_back(Grids[g1]->NextGridNextLevel);
+  if (NumberOfProcessors == 1 && n_targets >= 2) {
+    /* Single-rank fast path: all target grids are local (no send_patches) and same-level
+       subtrees are disjoint, so src_descs[rel] writes are race-free across target grids. */
+    enzo_omp::ParallelExceptionGuard reg_exc;
+#ifdef _OPENMP
+#pragma omp parallel if (n_targets >= 2)
+#endif
+    {
+      std::vector<HierarchyEntry *> t_stack;
+      t_stack.reserve(128);
+      const int chunk = (n_targets < 64) ? 1 : 16;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, chunk)
+#endif
+      for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+        reg_exc.run([&]() -> int {
+          if (reg_exc.failed()) {
+            return SUCCESS;
+          }
+          grid *tg = Grids[g1]->GridData;
+          const FLOAT time_mid = (EvaluateTime < FLOAT(0))
+                                     ? (tg->ReturnTime() + FLOAT(0.5) * tg->ReturnTimeStep())
+                                     : EvaluateTime;
+          register_source_grid(tg, tg, g1, time_mid);
+          t_stack.clear();
+          if (Grids[g1]->NextGridNextLevel != nullptr) {
+            t_stack.push_back(Grids[g1]->NextGridNextLevel);
+          }
+          while (!t_stack.empty()) {
+            HierarchyEntry *cur = t_stack.back();
+            t_stack.pop_back();
+            if (cur == nullptr || cur->GridData == nullptr) {
+              continue;
+            }
+            register_source_grid(cur->GridData, tg, g1, time_mid);
+            if (cur->NextGridThisLevel != nullptr) {
+              t_stack.push_back(cur->NextGridThisLevel);
+            }
+            if (cur->NextGridNextLevel != nullptr) {
+              t_stack.push_back(cur->NextGridNextLevel);
+            }
+          }
+          return SUCCESS;
+        });
+      }
     }
-    while (!stack.empty()) {
-      HierarchyEntry *cur = stack.back();
-      stack.pop_back();
-      if (cur == nullptr || cur->GridData == nullptr) {
-        continue;
+    reg_exc.check_or_rethrow();
+  } else {
+    std::vector<HierarchyEntry *> stack;
+    stack.reserve(128);
+    for (int g1 = StartGrid; g1 < EndGrid; ++g1) {
+      grid *tg = Grids[g1]->GridData;
+      const FLOAT time_mid = (EvaluateTime < FLOAT(0))
+                                 ? (tg->ReturnTime() + FLOAT(0.5) * tg->ReturnTimeStep())
+                                 : EvaluateTime;
+      register_source_grid(tg, tg, g1, time_mid);
+      stack.clear();
+      if (Grids[g1]->NextGridNextLevel != nullptr) {
+        stack.push_back(Grids[g1]->NextGridNextLevel);
       }
-      register_source_grid(cur->GridData, tg, g1, time_mid);
-      if (cur->NextGridThisLevel != nullptr) {
-        stack.push_back(cur->NextGridThisLevel);
-      }
-      if (cur->NextGridNextLevel != nullptr) {
-        stack.push_back(cur->NextGridNextLevel);
+      while (!stack.empty()) {
+        HierarchyEntry *cur = stack.back();
+        stack.pop_back();
+        if (cur == nullptr || cur->GridData == nullptr) {
+          continue;
+        }
+        register_source_grid(cur->GridData, tg, g1, time_mid);
+        if (cur->NextGridThisLevel != nullptr) {
+          stack.push_back(cur->NextGridThisLevel);
+        }
+        if (cur->NextGridNextLevel != nullptr) {
+          stack.push_back(cur->NextGridNextLevel);
+        }
       }
     }
   }

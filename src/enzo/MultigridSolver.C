@@ -68,6 +68,7 @@ struct MGDevicePatchDesc {
   int fine_bottom = 0;
   int active = 1;
   int has_shell_overlap = 0;
+  int pot_dest_idx = -1;
   Real tol = Real(0.0);
   Real inv_size0 = Real(0.0);
   int dims[kMaxGpuMGDepth][3];
@@ -128,6 +129,10 @@ struct MGPersistentCtrl {
   int *light_patches = nullptr;
   int *light_shell_patches = nullptr;
   int *heavy_patches = nullptr;
+  int *persist_patches = nullptr;
+  int persist_beg[128] = {};
+  int persist_shell_end[128] = {};
+  int persist_all_end[128] = {};
   enzo::grav::MGRhsScaleDesc *rhs_scales = nullptr;
   enzo::grav::PotDestDesc *pot_dests = nullptr;
   enzo::grav::PotOverlapDesc *pot_overlaps = nullptr;
@@ -1093,12 +1098,50 @@ ENZO_MG_ALWAYS_INLINE bool mg_patch_converged(const MGDevicePatchDesc &pd, Real 
   return (p_norm <= rhs_tol);
 }
 
-ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int team_id,
+ENZO_MG_ALWAYS_INLINE void mg_grid_barrier(MGPersistentCtrl *d_ctrl, int n_teams, int tid,
+                                           int &epoch) noexcept {
+  mg_team_sync();
+  if (n_teams <= 1) {
+    ++epoch;
+    return;
+  }
+#if defined(__NVPTX__)
+  if (tid == 0) {
+    __nvvm_membar_gl();
+    int arrived = 0;
+    asm volatile("atom.add.s32 %0, [%1], 1;" : "=r"(arrived) : "l"(&d_ctrl->bar_cnt) : "memory");
+    const int target = epoch + 1;
+    if (arrived == n_teams - 1) {
+      enzo::grav::store_coherent(&d_ctrl->bar_cnt, 0);
+      __nvvm_membar_gl();
+      enzo::grav::store_coherent(&d_ctrl->bar_epoch, target);
+    } else {
+      while (enzo::grav::load_coherent(&d_ctrl->bar_epoch) != target) {
+      }
+    }
+    __nvvm_membar_gl();
+  }
+#elif defined(__AMDGCN__)
+  if (tid == 0) {
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    const int arrived = __atomic_fetch_add(&d_ctrl->bar_cnt, 1, __ATOMIC_ACQ_REL);
+    const int target = epoch + 1;
+    if (arrived == n_teams - 1) {
+      __atomic_store_n(&d_ctrl->bar_cnt, 0, __ATOMIC_RELAXED);
+      __atomic_store_n(&d_ctrl->bar_epoch, target, __ATOMIC_RELEASE);
+    } else {
+      while (__atomic_load_n(&d_ctrl->bar_epoch, __ATOMIC_ACQUIRE) != target) {
+      }
+    }
+  }
+#endif
+  ++epoch;
+  mg_team_sync();
+}
+
+ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, int p, int scr_slot,
                                                     int tid, int actual_nth, int pit_base,
                                                     int scr_stride) noexcept {
-  const int p =
-      (pit_base == 0) ? d_ctrl->light_patches[team_id] : d_ctrl->light_shell_patches[team_id];
-
   /* 1) Optional fused RHS scaling once before the first Schwarz iteration. */
   if (pit_base == 0 && d_ctrl->rhs_scales != nullptr && d_ctrl->max_rhs_sz > 0) {
     const enzo::grav::MGRhsScaleDesc &sl = d_ctrl->rhs_scales[p];
@@ -1113,7 +1156,7 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
   MGDevicePatchDesc &pd = d_ctrl->descs[p];
   const int max_it = d_ctrl->max_iter;
   Real *t_sq = d_ctrl->team_scr +
-               static_cast<std::size_t>(team_id) * static_cast<std::size_t>(2 * scr_stride);
+               static_cast<std::size_t>(scr_slot) * static_cast<std::size_t>(2 * scr_stride);
   Real *t_mn = t_sq + scr_stride;
 
   /* 2) Single-loop convergence check + V-cycle (zero duplicated norm/reduction code).
@@ -1121,7 +1164,7 @@ ENZO_MG_ALWAYS_INLINE void mg_light_patch_team_body(MGPersistentCtrl *d_ctrl, in
         (pot_dests == nullptr, e.g. EL_Grav after PrepareDensityField), check residual at
         step == -1 first so patches already within tol skip the V-cycle entirely. */
   const int start_step =
-      ((pit_base > 0 || d_ctrl->pot_dests == nullptr) && d_ctrl->num_light <= 1500) ? -1 : 0;
+      (d_ctrl->pot_dests == nullptr || (pit_base > 0 && d_ctrl->num_light <= 1500)) ? -1 : 0;
   bool converged = false;
 #pragma clang loop unroll(disable)
   for (int step = start_step; step < max_it + 200; ++step) {
@@ -1762,6 +1805,7 @@ int MultigridSolverPersistentDevice(
   };
   constexpr int kShellTile = 256;
   std::vector<PotShellTile> h_shell_tiles;
+  bool all_pot_dests_matched = true;
   if (num_pot_dests > 0 && h_pot_dests != nullptr && num_pot_overlaps > 0 &&
       h_pot_overlaps != nullptr && max_pot_shell > 0) {
     std::unordered_map<const Real *, int> sol_to_patch;
@@ -1778,7 +1822,15 @@ int MultigridSolverPersistentDevice(
         }
         auto it = sol_to_patch.find(h_pot_dests[d].d_dst);
         if (it != sol_to_patch.end()) {
-          h_descs[static_cast<std::size_t>(it->second)].has_shell_overlap = 1;
+          MGDevicePatchDesc &pd = h_descs[static_cast<std::size_t>(it->second)];
+          pd.has_shell_overlap = 1;
+          if (pd.pot_dest_idx >= 0) {
+            all_pot_dests_matched = false;
+          } else {
+            pd.pot_dest_idx = d;
+          }
+        } else {
+          all_pot_dests_matched = false;
         }
       }
     }
@@ -1830,6 +1882,68 @@ int MultigridSolverPersistentDevice(
   const int num_light = static_cast<int>(h_light_patches.size());
   const int num_light_shell = static_cast<int>(h_light_shell_patches.size());
   const int num_heavy = static_cast<int>(h_heavy_patches.size());
+
+  /* Single-launch persistent grid-stride Schwarz loop when all patches are light and
+     sibling boundary exchange is active across multiple Schwarz iterations: keeps each
+     patch permanently owned by one SM (100% L1-coherent across Schwarz iterations +
+     boundary updates) and replaces 2*num_pot_iters host launches with <2us GPU barriers. */
+  const bool has_pot_shell_pre = (num_pot_dests > 0 && h_pot_dests != nullptr &&
+                                  num_pot_overlaps > 0 && h_pot_overlaps != nullptr &&
+                                  !h_shell_tiles.empty());
+  const bool use_persistent_schwarz =
+      (num_heavy == 0 && has_pot_shell_pre && num_pot_iters > 1 && num_light > 0 &&
+       all_pot_dests_matched && nt > 0 && nt <= 128);
+  const int n_persist = use_persistent_schwarz ? std::min(nt, num_light) : 0;
+
+  thread_local std::vector<int> h_persist_patches;
+  h_persist_patches.clear();
+  if (use_persistent_schwarz) {
+    thread_local std::vector<std::vector<int>> team_sh;
+    thread_local std::vector<std::vector<int>> team_ns;
+    team_sh.resize(static_cast<std::size_t>(n_persist));
+    team_ns.resize(static_cast<std::size_t>(n_persist));
+    std::int64_t team_load[128] = {};
+    for (int t = 0; t < n_persist; ++t) {
+      team_sh[static_cast<std::size_t>(t)].clear();
+      team_ns[static_cast<std::size_t>(t)].clear();
+    }
+    auto pick_min_team = [&](int n_t) noexcept -> int {
+      int best = 0;
+      std::int64_t best_ld = team_load[0];
+      for (int t = 1; t < n_t; ++t) {
+        if (team_load[t] < best_ld) {
+          best_ld = team_load[t];
+          best = t;
+        }
+      }
+      return best;
+    };
+    for (int p : h_light_shell_patches) {
+      const int bt = pick_min_team(n_persist);
+      team_sh[static_cast<std::size_t>(bt)].push_back(p);
+      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
+    }
+    for (int p : h_light_patches) {
+      if (h_descs[static_cast<std::size_t>(p)].has_shell_overlap != 0) {
+        continue;
+      }
+      const int bt = pick_min_team(n_persist);
+      team_ns[static_cast<std::size_t>(bt)].push_back(p);
+      team_load[bt] += static_cast<std::int64_t>(h_descs[static_cast<std::size_t>(p)].size[0]);
+    }
+    h_persist_patches.reserve(static_cast<std::size_t>(num_light));
+    for (int t = 0; t < n_persist; ++t) {
+      h_ctrl.persist_beg[t] = static_cast<int>(h_persist_patches.size());
+      for (int p : team_sh[static_cast<std::size_t>(t)]) {
+        h_persist_patches.push_back(p);
+      }
+      h_ctrl.persist_shell_end[t] = static_cast<int>(h_persist_patches.size());
+      for (int p : team_ns[static_cast<std::size_t>(t)]) {
+        h_persist_patches.push_back(p);
+      }
+      h_ctrl.persist_all_end[t] = static_cast<int>(h_persist_patches.size());
+    }
+  }
   const int norm_tpp = (num_heavy <= 4) ? kNormTeams : ((num_heavy <= 16) ? 16 : 8);
   const int launch_nt = std::max(num_light, num_heavy * norm_tpp);
   h_ctrl.independent_patches = (num_heavy == 0) ? 1 : 0;
@@ -1896,11 +2010,13 @@ int MultigridSolverPersistentDevice(
   }
 
   /* Coalesce pyramid workspace + disjoint light/heavy scratch + norms into ONE device slab. */
+  const int light_scr_teams = use_persistent_schwarz ? n_persist : num_light;
   const std::size_t pyramid_bytes = enzo::target::align_up_bytes(total_ws_elems * sizeof(Real));
   const std::size_t light_scr_bytes =
-      (num_light > 0) ? enzo::target::align_up_bytes(
-                            static_cast<std::size_t>(2 * num_light * kLightTPB) * sizeof(Real))
-                      : 0;
+      (light_scr_teams > 0) ? enzo::target::align_up_bytes(
+                                  static_cast<std::size_t>(2 * light_scr_teams * kLightTPB) *
+                                  sizeof(Real))
+                            : 0;
   const std::size_t heavy_scr_bytes =
       (num_heavy > 0)
           ? enzo::target::align_up_bytes(static_cast<std::size_t>(2 * num_heavy * norm_tpp * kTPB) *
@@ -1921,6 +2037,7 @@ int MultigridSolverPersistentDevice(
   const auto sl_light = meta_pack.reserve(h_light_patches);
   const auto sl_light_shell = meta_pack.reserve(h_light_shell_patches);
   const auto sl_heavy = meta_pack.reserve(h_heavy_patches);
+  const auto sl_persist = meta_pack.reserve(h_persist_patches);
   const auto sl_active =
       meta_pack.reserve<int>((num_heavy > 0) ? static_cast<std::size_t>(num_patches) : 0);
   const auto sl_rhs_sc = meta_pack.reserve<MGRhsScaleDesc>(
@@ -1931,6 +2048,9 @@ int MultigridSolverPersistentDevice(
       meta_pack.reserve<PotOverlapDesc>((num_pot_overlaps > 0 && h_pot_overlaps != nullptr)
                                             ? static_cast<std::size_t>(num_pot_overlaps)
                                             : 0);
+  if (use_persistent_schwarz) {
+    h_shell_tiles.clear();
+  }
   const auto sl_psht = meta_pack.reserve(h_shell_tiles);
   const auto sl_hrhs_tiles = meta_pack.reserve(h_heavy_rhs_tiles);
   std::vector<enzo::staging::Slice<MGWorkTile>> sl_relax_tiles(
@@ -1972,6 +2092,7 @@ int MultigridSolverPersistentDevice(
   int *d_light_patches = meta_pack.device_ptr(sl_light);
   int *d_light_shell_patches = meta_pack.device_ptr(sl_light_shell);
   int *d_heavy_patches = meta_pack.device_ptr(sl_heavy);
+  int *d_persist_patches = meta_pack.device_ptr(sl_persist);
   int *d_active = meta_pack.device_ptr(sl_active);
   MGRhsScaleDesc *d_rhs_scales = meta_pack.device_ptr(sl_rhs_sc);
   PotDestDesc *d_pot_dests = meta_pack.device_ptr(sl_pdest);
@@ -1982,6 +2103,7 @@ int MultigridSolverPersistentDevice(
   meta_pack.copy_in(sl_light, h_light_patches);
   meta_pack.copy_in(sl_light_shell, h_light_shell_patches);
   meta_pack.copy_in(sl_heavy, h_heavy_patches);
+  meta_pack.copy_in(sl_persist, h_persist_patches);
   if (!sl_active.empty()) {
     int *h_act_init = meta_pack.host_ptr(sl_active);
     for (int p = 0; p < num_patches; ++p) {
@@ -2014,6 +2136,7 @@ int MultigridSolverPersistentDevice(
   h_ctrl.light_patches = d_light_patches;
   h_ctrl.light_shell_patches = d_light_shell_patches;
   h_ctrl.heavy_patches = d_heavy_patches;
+  h_ctrl.persist_patches = d_persist_patches;
   h_ctrl.rhs_scales = d_rhs_scales;
   h_ctrl.pot_dests = d_pot_dests;
   h_ctrl.pot_overlaps = d_pot_overlaps;
@@ -2105,7 +2228,9 @@ int MultigridSolverPersistentDevice(
       if (raw_id != team_id * kLightTPB + tid || team_id >= active_light) {
         continue;
       }
-      mg_light_patch_team_body(d_ctrl, team_id, tid, actual_nth, pit_base, kLightTPB);
+      const int p =
+          (pit_base == 0) ? d_ctrl->light_patches[team_id] : d_ctrl->light_shell_patches[team_id];
+      mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, pit_base, kLightTPB);
     }
   };
 
@@ -2351,8 +2476,9 @@ int MultigridSolverPersistentDevice(
   int h_unconverged = 0;
   std::vector<Real> h_nm;
 
-  const bool has_pot_shell = (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
-                              d_shell_tiles != nullptr && !h_shell_tiles.empty());
+  const bool has_pot_shell =
+      use_persistent_schwarz || (d_pot_dests != nullptr && d_pot_overlaps != nullptr &&
+                                 d_shell_tiles != nullptr && !h_shell_tiles.empty());
   const int outer_launches = has_pot_shell ? static_cast<int>(num_pot_iters) : 1;
   bool any_heavy_has_shell = false;
   for (int hp = 0; hp < num_heavy; ++hp) {
@@ -2367,6 +2493,51 @@ int MultigridSolverPersistentDevice(
     launch_heavy_rhs_scale();
   }
 
+  if (use_persistent_schwarz) {
+    const int total_threads = n_persist * kLightTPB;
+#pragma omp target teams distribute parallel for num_teams(n_persist) num_threads(kLightTPB) \
+    thread_limit(kLightTPB) dist_schedule(static, kLightTPB) schedule(static, 1) device(dev) \
+    is_device_ptr(d_ctrl) firstprivate(total_threads, n_persist, outer_launches)
+    for (int raw_id = 0; raw_id < total_threads; ++raw_id) {
+      const int actual_nth = omp_get_num_threads();
+      const int team_id = omp_get_team_num();
+      const int tid = omp_get_thread_num();
+      if (raw_id != team_id * kLightTPB + tid || team_id >= n_persist) {
+        continue;
+      }
+      const int beg = d_ctrl->persist_beg[team_id];
+      const int sh_end = d_ctrl->persist_shell_end[team_id];
+      const int all_end = d_ctrl->persist_all_end[team_id];
+      int epoch = 0;
+#pragma clang loop unroll(disable)
+      for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
+        const int end_k = (outer_it == 0) ? all_end : sh_end;
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < end_k; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          mg_light_patch_team_body(d_ctrl, p, team_id, tid, actual_nth, outer_it, kLightTPB);
+          mg_team_sync();
+        }
+        mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+#pragma clang loop unroll(disable)
+        for (int k = beg; k < sh_end; ++k) {
+          const int p = d_ctrl->persist_patches[k];
+          const int didx = d_ctrl->descs[p].pot_dest_idx;
+          if (didx >= 0) {
+            const enzo::grav::PotDestDesc &dd = d_ctrl->pot_dests[didx];
+            const int nsh = dd.n_shell;
+            for (int sh = tid; sh < nsh; sh += actual_nth) {
+              enzo::grav::apply_pot_boundary_shell_cell<true>(dd, d_ctrl->pot_overlaps, sh, true,
+                                                              outer_it > 0);
+            }
+          }
+        }
+        if (outer_it + 1 < outer_launches) {
+          mg_grid_barrier(d_ctrl, n_persist, tid, epoch);
+        }
+      }
+    }
+  } else
   for (int outer_it = 0; outer_it < outer_launches; ++outer_it) {
     /* 1) Light patches: 1 team (512 threads) per patch, runs CONCURRENTLY with heavy patches! */
     if (num_light > 0) {
