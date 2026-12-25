@@ -86,8 +86,7 @@ double EvalOneSidedBlackBodyEnergySeries(double x) noexcept {
     const double x5 = x4 * x;
     const double x7 = x5 * x * x;
     const double x9 = x7 * x * x;
-    const double low_part =
-        x3 / 3.0 - x4 / 8.0 + x5 / 60.0 - x7 / 5040.0 + x9 / 272160.0;
+    const double low_part = x3 / 3.0 - x4 / 8.0 + x5 / 60.0 - x7 / 5040.0 + x9 / 272160.0;
     return std::max(0.0, (pi * pi * pi * pi) / 15.0 - low_part);
   }
   double sum = 0.0;
@@ -99,10 +98,9 @@ double EvalOneSidedBlackBodyEnergySeries(double x) noexcept {
     }
     const double inv_n = 1.0 / dn;
     const double inv_n2 = inv_n * inv_n;
-    const double term =
-        (x * x * x * inv_n + 3.0 * x * x * inv_n2 + 6.0 * x * inv_n2 * inv_n +
-         6.0 * inv_n2 * inv_n2) *
-        std::exp(-nx);
+    const double term = (x * x * x * inv_n + 3.0 * x * x * inv_n2 + 6.0 * x * inv_n2 * inv_n +
+                         6.0 * inv_n2 * inv_n2) *
+                        std::exp(-nx);
     sum += term;
     if (n >= 4 && term <= 1.0e-13 * sum) {
       break;
@@ -127,8 +125,7 @@ double EvalOneSidedBlackBodyPhotonSeries(double x) noexcept {
     const double x4 = x3 * x;
     const double x6 = x4 * x2;
     const double x8 = x6 * x2;
-    const double low_part =
-        x2 / 2.0 - x3 / 6.0 + x4 / 48.0 - x6 / 4320.0 + x8 / 241920.0;
+    const double low_part = x2 / 2.0 - x3 / 6.0 + x4 / 48.0 - x6 / 4320.0 + x8 / 241920.0;
     return std::max(0.0, kTwoZeta3 - low_part);
   }
   double sum = 0.0;
@@ -140,8 +137,7 @@ double EvalOneSidedBlackBodyPhotonSeries(double x) noexcept {
     }
     const double inv_n = 1.0 / dn;
     const double inv_n2 = inv_n * inv_n;
-    const double term =
-        (x * x * inv_n + 2.0 * x * inv_n2 + 2.0 * inv_n2 * inv_n) * std::exp(-nx);
+    const double term = (x * x * inv_n + 2.0 * x * inv_n2 + 2.0 * inv_n2 * inv_n) * std::exp(-nx);
     sum += term;
     if (n >= 4 && term <= 1.0e-13 * sum) {
       break;
@@ -166,7 +162,8 @@ std::string ResolveIndividualStarTablePath(const std::string &filename,
   candidates.push_back(JoinPath("input/individual_stars", filename));
 #ifdef ENZO_DEFAULT_INPUT_DIR
   candidates.push_back(JoinPath(ENZO_DEFAULT_INPUT_DIR, filename));
-  candidates.push_back(JoinPath(std::string(ENZO_DEFAULT_INPUT_DIR) + "/individual_stars", filename));
+  candidates.push_back(
+      JoinPath(std::string(ENZO_DEFAULT_INPUT_DIR) + "/individual_stars", filename));
 #endif
 
   for (const std::string &cand : candidates) {
@@ -182,10 +179,11 @@ std::string ResolveIndividualStarTablePath(const std::string &filename,
     }
     tried += "'" + candidates[i] + "'";
   }
-  ENZO_VFAIL("ResolveIndividualStarTablePath: could not open stellar data table '{}'. "
-             "Searched: [{}]. Set IndividualStarTableDirectory to the directory containing the "
-             "table files.\n",
-             filename.c_str(), tried.c_str());
+  ENZO_VFAIL(
+      "ResolveIndividualStarTablePath: could not open stellar data table '{}'. "
+      "Searched: [{}]. Set IndividualStarTableDirectory to the directory containing the "
+      "table files.\n",
+      filename.c_str(), tried.c_str());
   return filename;
 }
 
@@ -216,10 +214,8 @@ double SplitMix64Uniform01(std::uint64_t seed, std::int64_t key_a, std::int64_t 
 
 double SplitMix64Normal01(std::uint64_t seed, std::int64_t key_a, std::int64_t key_b,
                           std::int64_t cycle, std::uint32_t stream) noexcept {
-  const double u1 =
-      std::max(1.0e-15, SplitMix64Uniform01(seed, key_a, key_b, cycle, stream));
-  const double u2 =
-      SplitMix64Uniform01(seed, key_a, key_b, cycle, stream ^ 0x80000000U);
+  const double u1 = std::max(1.0e-15, SplitMix64Uniform01(seed, key_a, key_b, cycle, stream));
+  const double u2 = SplitMix64Uniform01(seed, key_a, key_b, cycle, stream ^ 0x80000000U);
   return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * pi * u2);
 }
 
@@ -283,15 +279,14 @@ int ParsecZamsTable::ensure_loaded(const std::string &preferred_dir) {
 
       for (const RawRow &r : rows) {
         if (m_grid_.empty() || std::abs(r.m - m_grid_.back()) > 1.0e-9) {
-          if (std::find_if(m_grid_.begin(), m_grid_.end(),
-                           [&](double x) { return std::abs(x - r.m) <= 1.0e-9; }) ==
-              m_grid_.end()) {
+          if (std::find_if(m_grid_.begin(), m_grid_.end(), [&](double x) {
+                return std::abs(x - r.m) <= 1.0e-9;
+              }) == m_grid_.end()) {
             m_grid_.push_back(r.m);
           }
         }
         if (std::find_if(z_grid_.begin(), z_grid_.end(),
-                         [&](double x) { return std::abs(x - r.z) <= 1.0e-11; }) ==
-            z_grid_.end()) {
+                         [&](double x) { return std::abs(x - r.z) <= 1.0e-11; }) == z_grid_.end()) {
           z_grid_.push_back(r.z);
         }
       }
@@ -388,9 +383,10 @@ ParsecStellarPoint ParsecZamsTable::interpolate(double mass_msun, double metalli
     ENZO_FAIL("ParsecZamsTable::interpolate called before ensure_loaded().\n");
   }
   if (!allow_extrapolation && (mass_msun < m_grid_.front() || mass_msun > m_grid_.back())) {
-    ENZO_VFAIL("ParsecZamsTable::interpolate: stellar mass {} Msun outside PARSEC bounds [{}, {}] "
-               "Msun with extrapolation disabled.\n",
-               mass_msun, m_grid_.front(), m_grid_.back());
+    ENZO_VFAIL(
+        "ParsecZamsTable::interpolate: stellar mass {} Msun outside PARSEC bounds [{}, {}] "
+        "Msun with extrapolation disabled.\n",
+        mass_msun, m_grid_.front(), m_grid_.back());
   }
 
   const double m_eval = std::max(m_grid_.front(), std::min(m_grid_.back(), mass_msun));
@@ -411,8 +407,7 @@ ParsecStellarPoint ParsecZamsTable::interpolate(double mass_msun, double metalli
     const double v01 = arr[static_cast<std::size_t>(im * nz_ + (iz + 1))];
     const double v11 = arr[static_cast<std::size_t>((im + 1) * nz_ + (iz + 1))];
     const double v10 = arr[static_cast<std::size_t>((im + 1) * nz_ + iz)];
-    return (1.0 - t) * (1.0 - u) * v00 + (1.0 - t) * u * v01 + t * u * v11 +
-           t * (1.0 - u) * v10;
+    return (1.0 - t) * (1.0 - u) * v00 + (1.0 - t) * u * v01 + t * u * v11 + t * (1.0 - u) * v10;
   };
 
   ParsecStellarPoint pt{};
@@ -440,8 +435,9 @@ ParsecStellarPoint ParsecZamsTable::interpolate(double mass_msun, double metalli
   }
 
   const double m_eff = std::max(1.0e-3, mass_msun);
-  pt.surface_gravity_cgs =
-      (pt.radius_cm > 0.0) ? (GravConst * (m_eff * SolarMass) / (pt.radius_cm * pt.radius_cm)) : 0.0;
+  pt.surface_gravity_cgs = (pt.radius_cm > 0.0)
+                               ? (GravConst * (m_eff * SolarMass) / (pt.radius_cm * pt.radius_cm))
+                               : 0.0;
   return pt;
 }
 
@@ -473,11 +469,11 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
   }
 
   static constexpr const char *kBandFiles[6] = {
-      "q0_photon_rates.in",  "q1_photon_rates.in",   "q2_photon_rates.in",
-      "LW_energy_rates.in",  "FUV_energy_rates.in",  "IR_energy_rates.in",
+      "q0_photon_rates.in", "q1_photon_rates.in",  "q2_photon_rates.in",
+      "LW_energy_rates.in", "FUV_energy_rates.in", "IR_energy_rates.in",
   };
-  static constexpr double kDefaultZGrid[10] = {0.0,        0.001, 0.01, 0.02, 1.0 / 30.0,
-                                               0.1,        0.2,   0.5,  1.0,  2.0};
+  static constexpr double kDefaultZGrid[10] = {0.0, 0.001, 0.01, 0.02, 1.0 / 30.0,
+                                               0.1, 0.2,   0.5,  1.0,  2.0};
 
   int root_ok = 1;
   std::string err_msg;
@@ -511,10 +507,10 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
           continue;
         }
         Row r{};
-        const int nread = std::sscanf(
-            p, "%lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &r.t, &r.log_g, &r.vals[0],
-            &r.vals[1], &r.vals[2], &r.vals[3], &r.vals[4], &r.vals[5], &r.vals[6], &r.vals[7],
-            &r.vals[8], &r.vals[9]);
+        const int nread =
+            std::sscanf(p, "%lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf %lf", &r.t, &r.log_g,
+                        &r.vals[0], &r.vals[1], &r.vals[2], &r.vals[3], &r.vals[4], &r.vals[5],
+                        &r.vals[6], &r.vals[7], &r.vals[8], &r.vals[9]);
         if (nread == 12) {
           rows.push_back(r);
         }
@@ -523,15 +519,15 @@ int Ostar2002Table::ensure_loaded(const std::string &preferred_dir) {
 
       if (b == 0) {
         for (const Row &r : rows) {
-          if (std::find_if(teff_grid_.begin(), teff_grid_.end(),
-                           [&](double x) { return std::abs(x - r.t) <= 1.0e-6; }) ==
-              teff_grid_.end()) {
+          if (std::find_if(teff_grid_.begin(), teff_grid_.end(), [&](double x) {
+                return std::abs(x - r.t) <= 1.0e-6;
+              }) == teff_grid_.end()) {
             teff_grid_.push_back(r.t);
           }
           const double g_lin = std::pow(10.0, r.log_g);
-          if (std::find_if(g_grid_.begin(), g_grid_.end(),
-                           [&](double x) { return std::abs(x - g_lin) <= 1.0e-6 * g_lin; }) ==
-              g_grid_.end()) {
+          if (std::find_if(g_grid_.begin(), g_grid_.end(), [&](double x) {
+                return std::abs(x - g_lin) <= 1.0e-6 * g_lin;
+              }) == g_grid_.end()) {
             g_grid_.push_back(g_lin);
           }
         }
@@ -623,8 +619,9 @@ bool Ostar2002Table::try_interpolate_surface_flux(OstarBand band, double teff_k,
     return false;
   }
 
-  const double z_rel = std::max(z_solar_grid_.front(),
-                                std::min(z_solar_grid_.back(), metallicity / enzo::phys::Zsun_OSTAR2002));
+  const double z_rel =
+      std::max(z_solar_grid_.front(),
+               std::min(z_solar_grid_.back(), metallicity / enzo::phys::Zsun_OSTAR2002));
 
   const int it = FindLowerBracket(teff_grid_, teff_k);
   const int ig = FindLowerBracket(g_grid_, g_cgs);
@@ -650,12 +647,12 @@ bool Ostar2002Table::try_interpolate_surface_flux(OstarBand band, double teff_k,
     return false;
   }
 
-  const double t = (teff_k - teff_grid_[static_cast<std::size_t>(it)]) /
-                   (teff_grid_[static_cast<std::size_t>(it + 1)] -
-                    teff_grid_[static_cast<std::size_t>(it)]);
-  const double u = (g_cgs - g_grid_[static_cast<std::size_t>(ig)]) /
-                   (g_grid_[static_cast<std::size_t>(ig + 1)] -
-                    g_grid_[static_cast<std::size_t>(ig)]);
+  const double t =
+      (teff_k - teff_grid_[static_cast<std::size_t>(it)]) /
+      (teff_grid_[static_cast<std::size_t>(it + 1)] - teff_grid_[static_cast<std::size_t>(it)]);
+  const double u =
+      (g_cgs - g_grid_[static_cast<std::size_t>(ig)]) /
+      (g_grid_[static_cast<std::size_t>(ig + 1)] - g_grid_[static_cast<std::size_t>(ig)]);
   const double v = (z_rel - z_solar_grid_[static_cast<std::size_t>(iz)]) /
                    (z_solar_grid_[static_cast<std::size_t>(iz + 1)] -
                     z_solar_grid_[static_cast<std::size_t>(iz)]);
@@ -726,8 +723,8 @@ MultiBandStarRates Ostar2002Table::evaluate_bands(double teff_k, double radius_c
 
   // 1. Ionizing bands (HI, HeI, HeII)
   double q0_f = 0.0, q1_f = 0.0, q2_f = 0.0;
-  if (!(use_ostar && try_interpolate_surface_flux(OstarBand::kQ0HI, teff_k, g_cgs, metallicity,
-                                                  q0_f) &&
+  if (!(use_ostar &&
+        try_interpolate_surface_flux(OstarBand::kQ0HI, teff_k, g_cgs, metallicity, q0_f) &&
         try_interpolate_surface_flux(OstarBand::kQ1HeI, teff_k, g_cgs, metallicity, q1_f) &&
         try_interpolate_surface_flux(OstarBand::kQ2HeII, teff_k, g_cgs, metallicity, q2_f))) {
     q0_f = BlackBodyPhotonSurfaceFlux(teff_k, HI_ionizing_energy_eV);
@@ -796,20 +793,20 @@ MultiBandStarRates ComputePopIIIHegerWoosley2010Rates(double birth_mass_msun,
   const double x3 = x2 * x;
 
   double q_tot[8] = {};
-  if (m_fit <= 20.0) {
-    q_tot[0] = std::pow(10.0, -5.0609 * x3 + 15.862 * x2 - 9.2179 * x + 55.662);
-    q_tot[1] = std::pow(10.0, -10.422 * x3 + 33.760 * x2 - 27.641 * x + 60.530);
-    q_tot[2] = std::pow(10.0, -32.223 * x3 + 109.90 * x2 - 110.22 * x + 85.460);
-    q_tot[3] = std::pow(10.0, 4.9225 * x3 - 19.631 * x2 + 27.256 * x + 48.202);
-    q_tot[4] = std::pow(10.0, 29.740 * x3 - 107.61 * x2 + 130.69 * x + 9.2886);
-    q_tot[7] = std::pow(10.0, 12.162 * x3 - 44.666 * x2 + 56.103 * x + 37.338);
+  if (m_fit < 35.0) {
+    q_tot[0] = std::pow(10.0, -1.2618 * x3 + 4.8613 * x2 - 4.4976 * x + 63.507);
+    q_tot[1] = std::pow(10.0, -0.10090 * x3 - 0.22907 * x2 + 3.3247 * x + 58.788);
+    q_tot[2] = std::pow(10.0, 3.7096 * x3 - 16.701 * x2 + 28.367 * x + 43.733);
+    q_tot[3] = std::pow(10.0, -1.8868 * x3 + 7.6565 * x2 - 8.9860 * x + 65.457);
+    q_tot[4] = std::pow(10.0, -2.7242 * x3 + 11.538 * x2 - 15.151 * x + 68.400);
+    q_tot[7] = std::pow(10.0, -2.3146 * x3 + 9.6461 * x2 - 12.168 * x + 67.769);
   } else {
-    q_tot[0] = std::pow(10.0, 0.37120 * x3 - 2.3137 * x2 + 5.7107 * x + 55.870);
-    q_tot[1] = std::pow(10.0, 0.43375 * x3 - 2.8112 * x2 + 7.1292 * x + 54.053);
-    q_tot[2] = std::pow(10.0, 1.3208 * x3 - 8.4449 * x2 + 19.166 * x + 40.311);
-    q_tot[3] = std::pow(10.0, 0.56256 * x3 - 3.3106 * x2 + 7.3679 * x + 54.442);
-    q_tot[4] = std::pow(10.0, 0.14502 * x3 - 1.3913 * x2 + 4.3075 * x + 59.354);
-    q_tot[7] = std::pow(10.0, 0.67527 * x3 - 3.9873 * x2 + 8.6788 * x + 54.222);
+    q_tot[0] = std::pow(10.0, 1.6675 * x3 - 9.1524 * x2 + 17.875 * x + 51.583);
+    q_tot[1] = std::pow(10.0, 0.41553 * x3 - 2.8421 * x2 + 7.5444 * x + 56.596);
+    q_tot[2] = std::pow(10.0, 0.31015 * x3 - 3.1192 * x2 + 10.218 * x + 51.874);
+    q_tot[3] = std::pow(10.0, 4.7327 * x3 - 25.093 * x2 + 45.244 * x + 35.422);
+    q_tot[4] = std::pow(10.0, -33.190 * x3 + 173.86 * x2 - 299.88 * x + 233.27);
+    q_tot[7] = std::pow(10.0, -1.3126 * x3 + 6.2667 * x2 - 8.4472 * x + 66.389);
   }
 
   if (birth_mass_msun > 100.0) {
@@ -846,8 +843,7 @@ void ImfLookupTable::clear() noexcept {
 
 double ImfLookupTable::evaluate_dn_dlog10m(int imf_type, double m_msun,
                                            const IndividualStarParams &params,
-                                           double pop3_char_mass_msun,
-                                           double pop3_slope) noexcept {
+                                           double pop3_char_mass_msun, double pop3_slope) noexcept {
   if (!(m_msun > 0.0)) {
     return 0.0;
   }
@@ -907,8 +903,8 @@ void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upp
   d_log10_m_ = (log10_m_max - log10_m_min_) / static_cast<double>(kNumEntries - 1);
 
   cdf_.assign(static_cast<std::size_t>(kNumEntries), 0.0);
-  double f_a = evaluate_dn_dlog10m(imf_type, lower_mass_msun, params, pop3_char_mass_msun,
-                                   pop3_slope);
+  double f_a =
+      evaluate_dn_dlog10m(imf_type, lower_mass_msun, params, pop3_char_mass_msun, pop3_slope);
   double accum = 0.0;
   for (int i = 1; i < kNumEntries; ++i) {
     const double la = log10_m_min_ + static_cast<double>(i - 1) * d_log10_m_;
@@ -917,8 +913,7 @@ void ImfLookupTable::initialize(int imf_type, double lower_mass_msun, double upp
     const double m_b = std::pow(10.0, lb);
     const double f_mid =
         evaluate_dn_dlog10m(imf_type, m_mid, params, pop3_char_mass_msun, pop3_slope);
-    const double f_b =
-        evaluate_dn_dlog10m(imf_type, m_b, params, pop3_char_mass_msun, pop3_slope);
+    const double f_b = evaluate_dn_dlog10m(imf_type, m_b, params, pop3_char_mass_msun, pop3_slope);
     accum += (d_log10_m_ / 6.0) * (f_a + 4.0 * f_mid + f_b);
     cdf_[static_cast<std::size_t>(i)] = accum;
     f_a = f_b;
@@ -1044,9 +1039,9 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
   // that could divide 0/0 -> NaN).
   static constexpr int kNumKnots = 45;
   static constexpr double kTimesGyr[kNumKnots] = {
-      0.0, 0.1, 0.2, 0.3, 0.4,  0.5, 0.6,  0.7, 0.8,  0.9, 1.0,  1.1, 1.2,  1.3, 1.4,
-      1.5, 1.6, 1.7, 1.8, 1.9,  2.0, 2.5,  3.0, 3.5,  4.0, 4.5,  5.0, 5.5,  6.0, 6.5,
-      7.0, 7.5, 8.0, 8.5, 9.0,  9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0};
+      0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6,  0.7,  0.8,  0.9,  1.0,  1.1,  1.2,  1.3,  1.4,
+      1.5, 1.6, 1.7, 1.8, 1.9, 2.0, 2.5,  3.0,  3.5,  4.0,  4.5,  5.0,  5.5,  6.0,  6.5,
+      7.0, 7.5, 8.0, 8.5, 9.0, 9.5, 10.0, 10.5, 11.0, 11.5, 12.0, 12.5, 13.0, 13.5, 14.0};
 
   static constexpr double kLogRates[5][kNumKnots] = {
       // 0: Total
@@ -1123,9 +1118,8 @@ WhiteDwarfSNIaDraw SampleWhiteDwarfSNIaFate(PINT star_id, double birth_mass_msun
   // Deterministic testing override: fixed post-WD delay in Myr.
   if (params.wd_fixed_lifetime_myr > static_cast<Real>(0)) {
     draw.will_explode = true;
-    const double delay_code =
-        std::max(1.5 * dt_code,
-                 static_cast<double>(params.wd_fixed_lifetime_myr) * Myr_s / time_units_s);
+    const double delay_code = std::max(
+        1.5 * dt_code, static_cast<double>(params.wd_fixed_lifetime_myr) * Myr_s / time_units_s);
     draw.total_lifetime_code = std::max(0.0, current_age_code) + delay_code;
     if (snia_model == 2) {
       const double u_ch = SplitMix64Uniform01(params.effective_imf_seed(), star_id, 0x51A0, 0, 1U);
@@ -1246,8 +1240,9 @@ int EnsureIndividualStarTablesInitialized(bool need_radiation_tables) {
                                    static_cast<double>(params.imf_upper_mass_cutoff), params);
     }
     if (chem_cfg.pop3_formation != 0 && !PopIIIImfTable().is_initialized()) {
-      const double p3_lo =
-          (PopIIILowerMassCutoff > static_cast<Real>(0)) ? static_cast<double>(PopIIILowerMassCutoff) : 10.0;
+      const double p3_lo = (PopIIILowerMassCutoff > static_cast<Real>(0))
+                               ? static_cast<double>(PopIIILowerMassCutoff)
+                               : 10.0;
       const double p3_hi =
           (PopIIIUpperMassCutoff > p3_lo) ? static_cast<double>(PopIIIUpperMassCutoff) : 300.0;
       const double p3_char =

@@ -33,6 +33,7 @@
 #include "phys_constants.h"
 #include "EnzoEOS.h"
 #include "EnzoScratchPool.h"
+#include "star/IndividualStarParams.h"
 
 /* function prototypes */
 
@@ -214,6 +215,11 @@ int grid::GrackleWrapper() {
     if (ctx.colours.Metal == -1)
       grackle_commit_fields[n_commit++] = ctx.colours.SNColour;
   }
+  const bool want_pe_vheat =
+      (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 && ctx.rt.peHeating >= 0);
+  if (want_pe_vheat) {
+    grackle_stage_fields[n_stage++] = ctx.rt.peHeating;
+  }
 #ifdef TRANSFER
   if (RadiativeTransfer) {
     if (ctx.rt.kphHI >= 0)
@@ -319,6 +325,17 @@ int grid::GrackleWrapper() {
   // Put code here to assign fields to volumetric or specific
   // heating rate pointers
   //
+  if (want_pe_vheat) {
+    const Real pe_conv = (ctx.units.TimeUnits > Real(0.0))
+                             ? (ctx.units.DensityUnits * ctx.units.VelocityUnits *
+                                ctx.units.VelocityUnits / ctx.units.TimeUnits)
+                             : Real(1.0);
+    volumetric_heating_rate = scratch.alloc<Real>(static_cast<std::size_t>(size));
+    const Real *pe_src = BaryonField[ctx.rt.peHeating];
+    for (int i = 0; i < size; ++i) {
+      volumetric_heating_rate[i] = pe_src[i] * pe_conv;
+    }
+  }
 
   /* set up grackle fields object */
   grackle_field_data my_fields;
@@ -416,7 +433,8 @@ int grid::GrackleWrapper() {
           split_he ? BaryonField[ctx.rt.kphHeI] : nullptr,
           split_he ? BaryonField[ctx.species.HeII] : nullptr,
           split_he ? BaryonField[ctx.rt.kphHeII] : nullptr, volumetric_heating_rate,
-          (grackle_data->use_volumetric_heating_rate == 1), split_he, rt_heat_split, vheat_split);
+          want_pe_vheat || (grackle_data->use_volumetric_heating_rate == 1), split_he,
+          rt_heat_split, vheat_split);
       my_fields.RT_heating_rate = rt_heat_split.data();
       if (use_rt_vheat) {
         my_fields.volumetric_heating_rate = vheat_split.data();
@@ -432,6 +450,10 @@ int grid::GrackleWrapper() {
      z-slab OpenMP decomposition on large grids when outer threads are idle). */
 
   chemistry_data my_chem = *grackle_data;
+  if (want_pe_vheat) {
+    my_chem.use_volumetric_heating_rate = 1;
+    my_chem.photoelectric_heating = 0;
+  }
 #ifdef TRANSFER
   my_chem.radiative_transfer_intermediate_step = static_cast<std::int32_t>(rt_intermediate);
   if (use_rt_vheat) {
@@ -577,7 +599,9 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
     GrackleFieldBuffer buf_metal, buf_vol_heat, buf_spec_heat;
     GrackleFieldBuffer buf_rt_hi, buf_rt_hei, buf_rt_heii, buf_rt_h2;
     std::vector<gr_float> rt_heat_split, vheat_split;
+    std::vector<Real> pe_vheat_cgs;
     bool use_rt_vheat = false;
+    bool use_pe_vheat = false;
     int prep_error = 0;
     Real bad_metal_val = Real(0.0);
     Real bad_dens_val = Real(0.0);
@@ -697,6 +721,12 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         if (mf == -1)
           c.commit_fields[c.n_commit++] = snf;
       }
+    }
+    const int pe_num = (enzo::star::GlobalIndividualStarParams().fuv_heating != 0)
+                           ? FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields)
+                           : -1;
+    if (pe_num >= 0) {
+      st_fields[n_st++] = pe_num;
     }
     if (RadiativeTransfer) {
       int r_hi, r_g, r_hei, r_heii, r_h2, r_hm, r_h2ii;
@@ -854,7 +884,20 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
         c.buf_HDI.prepare((MultiSpecies > 2) ? g->BaryonField[HDINum] : NULL, sz);
     c.my_fields.metal_density = c.buf_metal.prepare(MetalPointer, sz);
     Real *null_heat = NULL;
-    c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(null_heat, sz);
+    Real *base_vheat = NULL;
+    if (pe_num >= 0 && g->BaryonField[pe_num] != NULL) {
+      c.use_pe_vheat = true;
+      c.pe_vheat_cgs.resize(static_cast<std::size_t>(sz));
+      const Real pe_conv = (TimeUnits > Real(0.0))
+                               ? (DensityUnits * VelocityUnits * VelocityUnits / TimeUnits)
+                               : Real(1.0);
+      const Real *pe_src = g->BaryonField[pe_num];
+      for (int idx = 0; idx < sz; ++idx) {
+        c.pe_vheat_cgs[static_cast<std::size_t>(idx)] = pe_src[idx] * pe_conv;
+      }
+      base_vheat = c.pe_vheat_cgs.data();
+    }
+    c.my_fields.volumetric_heating_rate = c.buf_vol_heat.prepare(base_vheat, sz);
     c.my_fields.specific_heating_rate = c.buf_spec_heat.prepare(null_heat, sz);
 
     int kphHINum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
@@ -882,7 +925,7 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
           split_he ? g->BaryonField[HeINum] : nullptr,
           split_he ? g->BaryonField[kphHeINum] : nullptr,
           split_he ? g->BaryonField[HeIINum] : nullptr,
-          split_he ? g->BaryonField[kphHeIINum] : nullptr, nullptr, false, split_he,
+          split_he ? g->BaryonField[kphHeIINum] : nullptr, base_vheat, c.use_pe_vheat, split_he,
           c.rt_heat_split, c.vheat_split);
       c.my_fields.RT_heating_rate = c.rt_heat_split.data();
       if (c.use_rt_vheat) {
@@ -958,6 +1001,10 @@ int grid::GrackleWrapperCoupledBatch([[maybe_unused]] grid *const *grids,
       const int k = planes[pidx].k;
       CoupledGridCtx &c = ctxs[gi];
       chemistry_data thr_chem = base_chem;
+      if (c.use_pe_vheat) {
+        thr_chem.use_volumetric_heating_rate = 1;
+        thr_chem.photoelectric_heating = 0;
+      }
       if (c.use_rt_vheat) {
         thr_chem.use_volumetric_heating_rate = 1;
       }

@@ -36,6 +36,7 @@
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "rt/DistributedSourceLET.h"
+#include "star/IndividualStarParams.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -121,8 +122,9 @@ double min_periodic_dist_sq_point_box(const Coord pt[3], const Coord bmin[3], co
 }
 
 bool should_open_multipole_bands(Real eff_size, const Coord com[3], const Coord com_lw[3],
-                                 const Coord com_hm[3], const Coord com_h2ii[3], double kdr2_lw,
-                                 double kdr2_hm, double kdr2_h2ii, const Coord bmin[3],
+                                 const Coord com_hm[3], const Coord com_h2ii[3],
+                                 const Coord com_fuv[3], double kdr2_lw, double kdr2_hm,
+                                 double kdr2_h2ii, double fuv_flux_r2, const Coord bmin[3],
                                  const Coord bmax[3], const Coord dw[3], const bool per[3],
                                  Real theta) noexcept {
   if (eff_size <= static_cast<Real>(0)) {
@@ -145,6 +147,10 @@ bool should_open_multipole_bands(Real eff_size, const Coord com[3], const Coord 
     min_d2 = std::min(min_d2, min_periodic_dist_sq_point_box(com_h2ii, bmin, bmax, dw, per));
     any_band = true;
   }
+  if (fuv_flux_r2 > 0.0) {
+    min_d2 = std::min(min_d2, min_periodic_dist_sq_point_box(com_fuv, bmin, bmax, dw, per));
+    any_band = true;
+  }
   if (!any_band) {
     min_d2 = min_periodic_dist_sq_point_box(com, bmin, bmax, dw, per);
   }
@@ -161,10 +167,12 @@ struct TopTreeSummaryWirePOD {
   Coord com_lw[3];
   Coord com_hm[3];
   Coord com_h2ii[3];
+  Coord com_fuv[3];
   Real eff_size;
   double kdr2_lw;
   double kdr2_hm;
   double kdr2_h2ii;
+  double fuv_flux_r2;
   PINT single_sort_id;
   std::int32_t owner_rank;
   std::int32_t node_idx;
@@ -186,10 +194,12 @@ struct SubtreeReplyWirePOD {
   Coord com_lw[3];
   Coord com_hm[3];
   Coord com_h2ii[3];
+  Coord com_fuv[3];
   Real eff_size;
   double kdr2_lw;
   double kdr2_hm;
   double kdr2_h2ii;
+  double fuv_flux_r2;
   PINT sort_id;
   std::int32_t src_rank;
   std::int32_t src_ord;
@@ -257,9 +267,10 @@ int build_local_target_boxes(grid *const *grids, int ngrids, Box3D out_boxes[4])
 
 #ifdef USE_MPI
 bool should_open_for_box_set(Real eff_size, const Coord com[3], const Coord com_lw[3],
-                             const Coord com_hm[3], const Coord com_h2ii[3], double kdr2_lw,
-                             double kdr2_hm, double kdr2_h2ii, const Box3D *boxes, int nboxes,
-                             const Coord dw[3], const bool per[3], Real theta) noexcept {
+                             const Coord com_hm[3], const Coord com_h2ii[3], const Coord com_fuv[3],
+                             double kdr2_lw, double kdr2_hm, double kdr2_h2ii, double fuv_flux_r2,
+                             const Box3D *boxes, int nboxes, const Coord dw[3], const bool per[3],
+                             Real theta) noexcept {
   if (eff_size <= static_cast<Real>(0)) {
     return false;
   }
@@ -270,8 +281,9 @@ bool should_open_for_box_set(Real eff_size, const Coord com[3], const Coord com_
     return false;
   }
   for (int b = 0; b < nboxes; ++b) {
-    if (should_open_multipole_bands(eff_size, com, com_lw, com_hm, com_h2ii, kdr2_lw, kdr2_hm,
-                                    kdr2_h2ii, boxes[b].lo, boxes[b].hi, dw, per, theta)) {
+    if (should_open_multipole_bands(eff_size, com, com_lw, com_hm, com_h2ii, com_fuv, kdr2_lw,
+                                    kdr2_hm, kdr2_h2ii, fuv_flux_r2, boxes[b].lo, boxes[b].hi, dw,
+                                    per, theta)) {
       return true;
     }
   }
@@ -290,6 +302,8 @@ void DistributedSourceLET::clear() noexcept {
   valid_ = false;
   global_source_count_ = 0;
   global_has_ir_or_h2ii_ = false;
+  global_has_fuv_ = false;
+  cached_ot_mode_sig_ = 0;
   cached_num_target_boxes_ = -1;
   local_leaves_.clear();
   leaf_perm_.clear();
@@ -306,15 +320,23 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   Real dens_u = 1, len_u = 1, temp_u = 1, time_u = 1, vel_u = 1;
   GetUnits(&dens_u, &len_u, &temp_u, &time_u, &vel_u, eval_photon_time);
 
-  const double unit_sigma_scale =
-      static_cast<double>(time_u) / (static_cast<double>(len_u) * static_cast<double>(len_u));
+  const double len_u_d = static_cast<double>(len_u);
+  const double len_u2 = len_u_d * len_u_d;
+  const double unit_sigma_scale = static_cast<double>(time_u) / len_u2;
   const double h2i_sigma = 3.71e-18 * unit_sigma_scale;
   const double inv_4pi = 1.0 / (4.0 * pi);
-  const double lconv =
-      static_cast<double>(time_u) /
-      (static_cast<double>(len_u) * static_cast<double>(len_u) * static_cast<double>(len_u));
+  const double lconv = static_cast<double>(time_u) / (len_u2 * len_u_d);
 
-  // 1. Rank-local living LW stars from RankStarTable.
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
+                          (!RadiativeTransfer && indiv_p.lw_radiation != 0);
+  const bool want_ot_fuv =
+      (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_ir =
+      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
+  const bool do_h2ii = (MultiSpecies > 1 && RadiativeTransferH2IIDiss == TRUE);
+
+  // 1. Rank-local living LW / FUV / IR stars from RankStarTable.
   auto &star_tbl = enzo::particles::RankStarTable::instance();
   const int nstars = star_tbl.num_local_stars();
   double lum[MAX_ENERGY_BINS];
@@ -322,8 +344,23 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   int nbins = 0;
   for (int i = 0; i < nstars; ++i) {
     const auto &rec = star_tbl.records()[static_cast<std::size_t>(i)];
-    if (!(rec.feedback_flag == NO_FEEDBACK || rec.feedback_flag == CONT_SUPERNOVA)) {
-      continue;
+    const bool is_indiv = (rec.type == IndividualStar || rec.type == IndividualStarPopIII ||
+                           rec.type == -IndividualStar || rec.type == -IndividualStarPopIII);
+    if (is_indiv) {
+      if (rec.type <= 0) {
+        continue;
+      }
+      if (!(rec.feedback_flag == NO_FEEDBACK || rec.feedback_flag == CONT_SUPERNOVA ||
+            rec.feedback_flag == INDIVIDUAL_STAR_STELLAR_WIND)) {
+        continue;
+      }
+      if (eval_photon_time < rec.birth_time || eval_photon_time > rec.birth_time + rec.lifetime) {
+        continue;
+      }
+    } else {
+      if (!(rec.feedback_flag == NO_FEEDBACK || rec.feedback_flag == CONT_SUPERNOVA)) {
+        continue;
+      }
     }
     Star s;
     star_tbl.record_to_star(i, s);
@@ -334,16 +371,45 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
     if (s.ComputePhotonRates(time_u, nbins, energies, lum) == FAIL) {
       ENZO_FAIL("DistributedSourceLET: Error in Star::ComputePhotonRates.\n");
     }
-    const double kdr2_lw = lum[3] * h2i_sigma * inv_4pi;
-    if (kdr2_lw > 0.0) {
+    const double kdr2_lw = want_ot_lw ? (lum[3] * h2i_sigma * inv_4pi) : 0.0;
+    double kdr2_hm = 0.0;
+    double kdr2_h2ii = 0.0;
+    double fuv_flux_r2 = 0.0;
+
+    if (want_ot_ir && nbins > 4 && lum[4] > 0.0) {
+      kdr2_hm += lum[4] * calc_ir_sigma_cgs(energies[4]) * unit_sigma_scale * inv_4pi;
+      if (do_h2ii) {
+        kdr2_h2ii += lum[4] * calc_h2ii_sigma_cgs(energies[4]) * unit_sigma_scale * inv_4pi;
+      }
+    }
+    if (want_ot_fuv && nbins > 7 && lum[7] > 0.0) {
+      const double l_fuv_erg_s =
+          lum[7] * (static_cast<double>(energies[7]) * static_cast<double>(erg_eV));
+      fuv_flux_r2 = (len_u2 > 0.0) ? (l_fuv_erg_s * inv_4pi / len_u2) : 0.0;
+      if (MultiSpecies > 1) {
+        kdr2_hm += lum[7] * calc_ir_sigma_cgs(energies[7]) * unit_sigma_scale * inv_4pi;
+        if (do_h2ii) {
+          kdr2_h2ii += lum[7] * calc_h2ii_sigma_cgs(energies[7]) * unit_sigma_scale * inv_4pi;
+        }
+      }
+    }
+    if (is_indiv && want_ot_lw && (want_ot_ir || want_ot_fuv) && lum[3] > 0.0 && do_h2ii) {
+      const double e_lw =
+          (energies[3] > Real(0.0)) ? static_cast<double>(energies[3]) : LW_photon_energy_eV;
+      kdr2_h2ii +=
+          lum[3] * calc_h2ii_sigma_cgs(static_cast<Real>(e_lw)) * unit_sigma_scale * inv_4pi;
+    }
+
+    if (kdr2_lw > 0.0 || kdr2_hm > 0.0 || kdr2_h2ii > 0.0 || fuv_flux_r2 > 0.0) {
       LocalPointLeaf lf{};
       for (int d = 0; d < 3; ++d) {
         lf.pos[d] = wrap_domain_coord(rec.pos[d], DomainLeftEdge[d], DomainRightEdge[d], dom_w_[d],
                                       per_[d]);
       }
       lf.kdr2_lw = kdr2_lw;
-      lf.kdr2_hm = 0.0;
-      lf.kdr2_h2ii = 0.0;
+      lf.kdr2_hm = kdr2_hm;
+      lf.kdr2_h2ii = kdr2_h2ii;
+      lf.fuv_flux_r2 = fuv_flux_r2;
       lf.sort_id = rec.id;
       lf.local_ord = static_cast<std::int32_t>(local_leaves_.size());
       local_leaves_.push_back(lf);
@@ -365,6 +431,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
       double sum_lw = 0.0;
       double sum_hm = 0.0;
       double sum_h2ii = 0.0;
+      double sum_fuv = 0.0;
       for (int eb = 0; eb < rs->EnergyBins; ++eb) {
         Real ir_sed = Real(0.0);
         Real lw_sed = Real(0.0);
@@ -383,8 +450,14 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
         sum_lw += lw_lum * h2i_sigma * inv_4pi;
         sum_hm += ir_lum * hm_sig * inv_4pi;
         sum_h2ii += (ir_lum + lw_lum) * h2ii_sig * inv_4pi;
+        if (want_ot_fuv && rs->Energy[eb] >= static_cast<Real>(FUV_threshold_energy_eV) &&
+            rs->Energy[eb] < Real(11.2) && len_u2 > 0.0) {
+          const double l_fuv_erg_s =
+              ir_lum * static_cast<double>(rs->Energy[eb]) * static_cast<double>(erg_eV);
+          sum_fuv += l_fuv_erg_s * inv_4pi / len_u2;
+        }
       }
-      if (sum_lw > 0.0 || sum_hm > 0.0 || sum_h2ii > 0.0) {
+      if (sum_lw > 0.0 || sum_hm > 0.0 || sum_h2ii > 0.0 || sum_fuv > 0.0) {
         LocalPointLeaf lf{};
         for (int d = 0; d < 3; ++d) {
           lf.pos[d] = wrap_domain_coord(rs->Position[d], DomainLeftEdge[d], DomainRightEdge[d],
@@ -393,6 +466,7 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
         lf.kdr2_lw = sum_lw;
         lf.kdr2_hm = sum_hm;
         lf.kdr2_h2ii = sum_h2ii;
+        lf.fuv_flux_r2 = sum_fuv;
         // High bit tag keeps AP sources deterministically ordered after regular stars.
         lf.sort_id = (static_cast<PINT>(1) << 58) | (static_cast<PINT>(MyProcessorNumber) << 32) |
                      static_cast<PINT>(ap_seq);
@@ -440,12 +514,14 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
   double wx_lw[3] = {0.0, 0.0, 0.0};
   double wx_hm[3] = {0.0, 0.0, 0.0};
   double wx_h2ii[3] = {0.0, 0.0, 0.0};
+  double wx_fuv[3] = {0.0, 0.0, 0.0};
   for (int i = begin; i < end; ++i) {
     const auto &lf = local_leaves_[static_cast<std::size_t>(indices[static_cast<std::size_t>(i)])];
-    const double w = lf.kdr2_lw + lf.kdr2_hm + lf.kdr2_h2ii;
+    const double w = lf.kdr2_lw + lf.kdr2_hm + lf.kdr2_h2ii + lf.fuv_flux_r2;
     node.kdr2_lw += lf.kdr2_lw;
     node.kdr2_hm += lf.kdr2_hm;
     node.kdr2_h2ii += lf.kdr2_h2ii;
+    node.fuv_flux_r2 += lf.fuv_flux_r2;
     w_tot += w;
     for (int d = 0; d < 3; ++d) {
       const double up =
@@ -454,6 +530,7 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
       wx_lw[d] += lf.kdr2_lw * up;
       wx_hm[d] += lf.kdr2_hm * up;
       wx_h2ii[d] += lf.kdr2_h2ii * up;
+      wx_fuv[d] += lf.fuv_flux_r2 * up;
     }
   }
   for (int d = 0; d < 3; ++d) {
@@ -473,6 +550,11 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     node.com_h2ii[d] =
         (node.kdr2_h2ii > 0.0)
             ? wrap_domain_coord(static_cast<Coord>(wx_h2ii[d] / node.kdr2_h2ii), DomainLeftEdge[d],
+                                DomainRightEdge[d], dom_w_[d], per_[d])
+            : node.com[d];
+    node.com_fuv[d] =
+        (node.fuv_flux_r2 > 0.0)
+            ? wrap_domain_coord(static_cast<Coord>(wx_fuv[d] / node.fuv_flux_r2), DomainLeftEdge[d],
                                 DomainRightEdge[d], dom_w_[d], per_[d])
             : node.com[d];
   }
@@ -501,6 +583,9 @@ std::int32_t DistributedSourceLET::build_octree_recursive(std::vector<int> &indi
     }
     if (lf.kdr2_h2ii > 0.0) {
       max_r2 = std::max(max_r2, periodic_dist_sq(lf.pos, node.com_h2ii));
+    }
+    if (lf.fuv_flux_r2 > 0.0) {
+      max_r2 = std::max(max_r2, periodic_dist_sq(lf.pos, node.com_fuv));
     }
   }
   node.eff_size = (end - begin <= 1 || max_r2 <= 0.0)
@@ -609,11 +694,13 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
       node.com_lw[d] = it.com_lw[d];
       node.com_hm[d] = it.com_hm[d];
       node.com_h2ii[d] = it.com_h2ii[d];
+      node.com_fuv[d] = it.com_fuv[d];
     }
     node.eff_size = it.eff_size;
     node.kdr2_lw = it.kdr2_lw;
     node.kdr2_hm = it.kdr2_hm;
     node.kdr2_h2ii = it.kdr2_h2ii;
+    node.fuv_flux_r2 = it.fuv_flux_r2;
     node.is_leaf = true;
     combined_nodes_[static_cast<std::size_t>(my_idx)] = node;
     return my_idx;
@@ -624,19 +711,22 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
   const Coord anchor_lw[3] = {first_it.com_lw[0], first_it.com_lw[1], first_it.com_lw[2]};
   const Coord anchor_hm[3] = {first_it.com_hm[0], first_it.com_hm[1], first_it.com_hm[2]};
   const Coord anchor_h2ii[3] = {first_it.com_h2ii[0], first_it.com_h2ii[1], first_it.com_h2ii[2]};
+  const Coord anchor_fuv[3] = {first_it.com_fuv[0], first_it.com_fuv[1], first_it.com_fuv[2]};
 
   double w_tot = 0.0;
   double wx[3] = {0.0, 0.0, 0.0};
   double wx_lw[3] = {0.0, 0.0, 0.0};
   double wx_hm[3] = {0.0, 0.0, 0.0};
   double wx_h2ii[3] = {0.0, 0.0, 0.0};
+  double wx_fuv[3] = {0.0, 0.0, 0.0};
   for (int i = begin; i < end; ++i) {
     const auto &it =
         combined_items_[static_cast<std::size_t>(indices[static_cast<std::size_t>(i)])];
-    const double w = it.kdr2_lw + it.kdr2_hm + it.kdr2_h2ii;
+    const double w = it.kdr2_lw + it.kdr2_hm + it.kdr2_h2ii + it.fuv_flux_r2;
     node.kdr2_lw += it.kdr2_lw;
     node.kdr2_hm += it.kdr2_hm;
     node.kdr2_h2ii += it.kdr2_h2ii;
+    node.fuv_flux_r2 += it.fuv_flux_r2;
     w_tot += w;
     for (int d = 0; d < 3; ++d) {
       wx[d] +=
@@ -652,6 +742,10 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
       if (it.kdr2_h2ii > 0.0) {
         wx_h2ii[d] += it.kdr2_h2ii * static_cast<double>(unwrap_near_anchor(
                                          it.com_h2ii[d], anchor_h2ii[d], dom_w_[d], per_[d]));
+      }
+      if (it.fuv_flux_r2 > 0.0) {
+        wx_fuv[d] += it.fuv_flux_r2 * static_cast<double>(unwrap_near_anchor(
+                                          it.com_fuv[d], anchor_fuv[d], dom_w_[d], per_[d]));
       }
     }
   }
@@ -672,6 +766,11 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     node.com_h2ii[d] =
         (node.kdr2_h2ii > 0.0)
             ? wrap_domain_coord(static_cast<Coord>(wx_h2ii[d] / node.kdr2_h2ii), DomainLeftEdge[d],
+                                DomainRightEdge[d], dom_w_[d], per_[d])
+            : node.com[d];
+    node.com_fuv[d] =
+        (node.fuv_flux_r2 > 0.0)
+            ? wrap_domain_coord(static_cast<Coord>(wx_fuv[d] / node.fuv_flux_r2), DomainLeftEdge[d],
                                 DomainRightEdge[d], dom_w_[d], per_[d])
             : node.com[d];
   }
@@ -707,6 +806,9 @@ std::int32_t DistributedSourceLET::build_combined_octree_recursive(
     }
     if (it.kdr2_h2ii > 0.0) {
       max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com_h2ii, node.com_h2ii)) + r_it);
+    }
+    if (it.fuv_flux_r2 > 0.0) {
+      max_r = std::max(max_r, std::sqrt(periodic_dist_sq(it.com_fuv, node.com_fuv)) + r_it);
     }
   }
   node.eff_size =
@@ -837,12 +939,23 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
   const std::uint64_t star_ep = enzo::stars::StarCacheEpoch();
   const std::uint64_t ap_ep = enzo::particles::RankActiveParticleTable::instance().epoch();
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const std::uint64_t ot_mode_sig =
+      (static_cast<std::uint64_t>(RadiativeTransfer != 0) << 0) |
+      (static_cast<std::uint64_t>(RadiativeTransferOpticallyThinH2 != 0) << 1) |
+      (static_cast<std::uint64_t>(indiv_p.lw_radiation != 0) << 2) |
+      (static_cast<std::uint64_t>(indiv_p.fuv_heating != 0) << 3) |
+      (static_cast<std::uint64_t>(indiv_p.ir_radiation != 0) << 4) |
+      (static_cast<std::uint64_t>(indiv_p.rt_optically_thin_fuv != 0) << 5) |
+      (static_cast<std::uint64_t>(indiv_p.rt_optically_thin_ir != 0) << 6) |
+      (static_cast<std::uint64_t>(indiv_p.pop3_radiation_model & 0x7) << 7) |
+      (static_cast<std::uint64_t>(indiv_p.blackbody_only != 0) << 10);
 
-  int local_cache_hit =
-      (valid_ && boxes_match && star_ep == cached_star_epoch_ && ap_ep == cached_ap_epoch_ &&
-       eval_photon_time == cached_photon_time_ && req_theta == theta_lw_)
-          ? 1
-          : 0;
+  int local_cache_hit = (valid_ && boxes_match && star_ep == cached_star_epoch_ &&
+                         ap_ep == cached_ap_epoch_ && ot_mode_sig == cached_ot_mode_sig_ &&
+                         eval_photon_time == cached_photon_time_ && req_theta == theta_lw_)
+                            ? 1
+                            : 0;
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1) {
     int global_hit = local_cache_hit;
@@ -894,23 +1007,28 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
   remote_essential_nodes_.clear();
   int local_has_ir = 0;
+  int local_has_fuv = 0;
   for (const auto &lf : local_leaves_) {
     if (lf.kdr2_hm > 0.0 || lf.kdr2_h2ii > 0.0) {
       local_has_ir = 1;
-      break;
+    }
+    if (lf.fuv_flux_r2 > 0.0) {
+      local_has_fuv = 1;
     }
   }
 
-  std::int64_t loc_meta[2] = {static_cast<std::int64_t>(local_leaves_.size()),
-                              static_cast<std::int64_t>(local_has_ir)};
-  std::int64_t glb_meta[2] = {loc_meta[0], loc_meta[1]};
+  std::int64_t loc_meta[3] = {static_cast<std::int64_t>(local_leaves_.size()),
+                              static_cast<std::int64_t>(local_has_ir),
+                              static_cast<std::int64_t>(local_has_fuv)};
+  std::int64_t glb_meta[3] = {loc_meta[0], loc_meta[1], loc_meta[2]};
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1) {
-    MPI_Allreduce(loc_meta, glb_meta, 2, enzo::mpi_type<std::int64_t>(), MPI_SUM, MPI_COMM_WORLD);
+    MPI_Allreduce(loc_meta, glb_meta, 3, enzo::mpi_type<std::int64_t>(), MPI_SUM, MPI_COMM_WORLD);
   }
 #endif
   global_source_count_ = static_cast<int>(glb_meta[0]);
   global_has_ir_or_h2ii_ = (glb_meta[1] > 0);
+  global_has_fuv_ = (glb_meta[2] > 0);
 
 #ifdef USE_MPI
   if (collective_exchange && NumberOfProcessors > 1 && global_source_count_ > 0 &&
@@ -927,11 +1045,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
         w.com_lw[d] = lf.pos[d];
         w.com_hm[d] = lf.pos[d];
         w.com_h2ii[d] = lf.pos[d];
+        w.com_fuv[d] = lf.pos[d];
       }
       w.eff_size = static_cast<Real>(0.0);
       w.kdr2_lw = lf.kdr2_lw;
       w.kdr2_hm = lf.kdr2_hm;
       w.kdr2_h2ii = lf.kdr2_h2ii;
+      w.fuv_flux_r2 = lf.fuv_flux_r2;
       w.single_sort_id = lf.sort_id;
       w.owner_rank = MyProcessorNumber;
       w.node_idx = lf.local_ord;
@@ -965,11 +1085,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
           rn.com_lw[d] = sw.com_lw[d];
           rn.com_hm[d] = sw.com_hm[d];
           rn.com_h2ii[d] = sw.com_h2ii[d];
+          rn.com_fuv[d] = sw.com_fuv[d];
         }
         rn.eff_size = sw.eff_size;
         rn.kdr2_lw = sw.kdr2_lw;
         rn.kdr2_hm = sw.kdr2_hm;
         rn.kdr2_h2ii = sw.kdr2_h2ii;
+        rn.fuv_flux_r2 = sw.fuv_flux_r2;
         rn.sort_id = sw.single_sort_id;
         rn.src_rank = sw.owner_rank;
         rn.src_ord = sw.node_idx;
@@ -991,11 +1113,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
           w.com_lw[d] = nd.com_lw[d];
           w.com_hm[d] = nd.com_hm[d];
           w.com_h2ii[d] = nd.com_h2ii[d];
+          w.com_fuv[d] = nd.com_fuv[d];
         }
         w.eff_size = nd.eff_size;
         w.kdr2_lw = nd.kdr2_lw;
         w.kdr2_hm = nd.kdr2_hm;
         w.kdr2_h2ii = nd.kdr2_h2ii;
+        w.fuv_flux_r2 = nd.fuv_flux_r2;
         w.single_sort_id =
             (nd.leaf_count == 1)
                 ? local_leaves_[static_cast<std::size_t>(
@@ -1143,11 +1267,11 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
         auto walk_remote_summary = [&](auto &&self, int rel_idx) -> void {
           const auto &sw = all_summaries[static_cast<std::size_t>(base + rel_idx)];
-          const bool need_open =
-              (sw.is_terminal_in_full_tree == 0U) &&
-              should_open_for_box_set(sw.eff_size, sw.com, sw.com_lw, sw.com_hm, sw.com_h2ii,
-                                      sw.kdr2_lw, sw.kdr2_hm, sw.kdr2_h2ii, my_boxes, n_my_boxes,
-                                      dom_w_, per_, req_theta);
+          const bool need_open = (sw.is_terminal_in_full_tree == 0U) &&
+                                 should_open_for_box_set(
+                                     sw.eff_size, sw.com, sw.com_lw, sw.com_hm, sw.com_h2ii,
+                                     sw.com_fuv, sw.kdr2_lw, sw.kdr2_hm, sw.kdr2_h2ii,
+                                     sw.fuv_flux_r2, my_boxes, n_my_boxes, dom_w_, per_, req_theta);
           if (!need_open) {
             LETRemoteNode rn{};
             for (int d = 0; d < 3; ++d) {
@@ -1155,11 +1279,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
               rn.com_lw[d] = sw.com_lw[d];
               rn.com_hm[d] = sw.com_hm[d];
               rn.com_h2ii[d] = sw.com_h2ii[d];
+              rn.com_fuv[d] = sw.com_fuv[d];
             }
             rn.eff_size = sw.eff_size;
             rn.kdr2_lw = sw.kdr2_lw;
             rn.kdr2_hm = sw.kdr2_hm;
             rn.kdr2_h2ii = sw.kdr2_h2ii;
+            rn.fuv_flux_r2 = sw.fuv_flux_r2;
             rn.sort_id = sw.single_sort_id;
             rn.src_rank = r;
             rn.src_ord = sw.node_idx;
@@ -1217,8 +1343,8 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
               const bool open_it =
                   (nd.leaf_count > 1) &&
                   should_open_for_box_set(nd.eff_size, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii,
-                                          nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii, rboxes, nb, dom_w_,
-                                          per_, rq.theta);
+                                          nd.com_fuv, nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii,
+                                          nd.fuv_flux_r2, rboxes, nb, dom_w_, per_, rq.theta);
               if (!open_it) {
                 SubtreeReplyWirePOD rp{};
                 for (int d = 0; d < 3; ++d) {
@@ -1226,11 +1352,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                   rp.com_lw[d] = nd.com_lw[d];
                   rp.com_hm[d] = nd.com_hm[d];
                   rp.com_h2ii[d] = nd.com_h2ii[d];
+                  rp.com_fuv[d] = nd.com_fuv[d];
                 }
                 rp.eff_size = nd.eff_size;
                 rp.kdr2_lw = nd.kdr2_lw;
                 rp.kdr2_hm = nd.kdr2_hm;
                 rp.kdr2_h2ii = nd.kdr2_h2ii;
+                rp.fuv_flux_r2 = nd.fuv_flux_r2;
                 rp.sort_id =
                     (nd.leaf_count == 1)
                         ? local_leaves_[static_cast<std::size_t>(
@@ -1252,11 +1380,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
                     rp.com_lw[d] = lf.pos[d];
                     rp.com_hm[d] = lf.pos[d];
                     rp.com_h2ii[d] = lf.pos[d];
+                    rp.com_fuv[d] = lf.pos[d];
                   }
                   rp.eff_size = static_cast<Real>(0.0);
                   rp.kdr2_lw = lf.kdr2_lw;
                   rp.kdr2_hm = lf.kdr2_hm;
                   rp.kdr2_h2ii = lf.kdr2_h2ii;
+                  rp.fuv_flux_r2 = lf.fuv_flux_r2;
                   rp.sort_id = lf.sort_id;
                   rp.src_rank = MyProcessorNumber;
                   rp.src_ord = lf.local_ord;
@@ -1286,11 +1416,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
         rn.com_lw[d] = rp.com_lw[d];
         rn.com_hm[d] = rp.com_hm[d];
         rn.com_h2ii[d] = rp.com_h2ii[d];
+        rn.com_fuv[d] = rp.com_fuv[d];
       }
       rn.eff_size = rp.eff_size;
       rn.kdr2_lw = rp.kdr2_lw;
       rn.kdr2_hm = rp.kdr2_hm;
       rn.kdr2_h2ii = rp.kdr2_h2ii;
+      rn.fuv_flux_r2 = rp.fuv_flux_r2;
       rn.sort_id = rp.sort_id;
       rn.src_rank = rp.src_rank;
       rn.src_ord = rp.src_ord;
@@ -1313,11 +1445,13 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
       rn.com_lw[d] = lf.pos[d];
       rn.com_hm[d] = lf.pos[d];
       rn.com_h2ii[d] = lf.pos[d];
+      rn.com_fuv[d] = lf.pos[d];
     }
     rn.eff_size = static_cast<Real>(0.0);
     rn.kdr2_lw = lf.kdr2_lw;
     rn.kdr2_hm = lf.kdr2_hm;
     rn.kdr2_h2ii = lf.kdr2_h2ii;
+    rn.fuv_flux_r2 = lf.fuv_flux_r2;
     rn.sort_id = lf.sort_id;
     rn.src_rank = MyProcessorNumber;
     rn.src_ord = lf.local_ord;
@@ -1380,6 +1514,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   valid_ = true;
   cached_star_epoch_ = star_ep;
   cached_ap_epoch_ = ap_ep;
+  cached_ot_mode_sig_ = ot_mode_sig;
   cached_photon_time_ = eval_photon_time;
   theta_lw_ = req_theta;
   cached_num_target_boxes_ = n_my_boxes;
@@ -1393,82 +1528,80 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
   return SUCCESS;
 }
 
-void DistributedSourceLET::emit_remote_node_proxies(
-    const LETRemoteNode &rn, std::vector<LETSourceProxyPOD> &out_proxies) const {
+namespace {
+
+inline void emit_4band_node_proxies(bool single_point, const Coord com[3], const Coord com_lw[3],
+                                    const Coord com_hm[3], const Coord com_h2ii[3],
+                                    const Coord com_fuv[3], double kdr2_lw, double kdr2_hm,
+                                    double kdr2_h2ii, double fuv_flux_r2,
+                                    std::vector<LETSourceProxyPOD> &out_proxies) {
   auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
     return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
   };
-  if (rn.sort_id >= 0 || (rn.kdr2_hm <= 0.0 && rn.kdr2_h2ii <= 0.0)) {
-    const Coord *c = (rn.kdr2_lw > 0.0) ? rn.com_lw : rn.com;
+  if (single_point) {
+    const Coord *c = (kdr2_lw > 0.0) ? com_lw : ((fuv_flux_r2 > 0.0) ? com_fuv : com);
     out_proxies.push_back(
-        LETSourceProxyPOD{c[0], c[1], c[2], rn.kdr2_lw, rn.kdr2_hm, rn.kdr2_h2ii});
+        LETSourceProxyPOD{c[0], c[1], c[2], kdr2_lw, kdr2_hm, kdr2_h2ii, fuv_flux_r2});
     return;
   }
-  const bool has_lw = (rn.kdr2_lw > 0.0);
-  const bool has_hm = (rn.kdr2_hm > 0.0);
-  const bool has_h2ii = (rn.kdr2_h2ii > 0.0);
-  if (has_lw && (!has_hm || same_coord(rn.com_lw, rn.com_hm)) &&
-      (!has_h2ii || same_coord(rn.com_lw, rn.com_h2ii))) {
-    out_proxies.push_back(LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw,
-                                            rn.kdr2_hm, rn.kdr2_h2ii});
+  const bool has_lw = (kdr2_lw > 0.0);
+  const bool has_hm = (kdr2_hm > 0.0);
+  const bool has_h2ii = (kdr2_h2ii > 0.0);
+  const bool has_fuv = (fuv_flux_r2 > 0.0);
+  const Coord *primary = has_lw ? com_lw : (has_fuv ? com_fuv : (has_hm ? com_hm : com));
+  if ((!has_lw || same_coord(primary, com_lw)) && (!has_hm || same_coord(primary, com_hm)) &&
+      (!has_h2ii || same_coord(primary, com_h2ii)) && (!has_fuv || same_coord(primary, com_fuv))) {
+    out_proxies.push_back(LETSourceProxyPOD{primary[0], primary[1], primary[2], kdr2_lw, kdr2_hm,
+                                            kdr2_h2ii, fuv_flux_r2});
     return;
   }
-  if (has_lw) {
-    out_proxies.push_back(
-        LETSourceProxyPOD{rn.com_lw[0], rn.com_lw[1], rn.com_lw[2], rn.kdr2_lw, 0.0, 0.0});
-  }
-  if (has_hm && has_h2ii && same_coord(rn.com_hm, rn.com_h2ii)) {
-    out_proxies.push_back(
-        LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0, rn.kdr2_hm, rn.kdr2_h2ii});
-  } else {
-    if (has_hm) {
-      out_proxies.push_back(
-          LETSourceProxyPOD{rn.com_hm[0], rn.com_hm[1], rn.com_hm[2], 0.0, rn.kdr2_hm, 0.0});
+  struct BandItem {
+    const Coord *c;
+    double lw;
+    double hm;
+    double h2ii;
+    double fuv;
+  };
+  BandItem items[4];
+  int n = 0;
+  auto push_band = [&](const Coord *bc, double lw, double hm, double h2ii, double fuv) {
+    for (int i = 0; i < n; ++i) {
+      if (same_coord(items[i].c, bc)) {
+        items[i].lw += lw;
+        items[i].hm += hm;
+        items[i].h2ii += h2ii;
+        items[i].fuv += fuv;
+        return;
+      }
     }
-    if (has_h2ii) {
-      out_proxies.push_back(LETSourceProxyPOD{rn.com_h2ii[0], rn.com_h2ii[1], rn.com_h2ii[2], 0.0,
-                                              0.0, rn.kdr2_h2ii});
-    }
+    items[n++] = BandItem{bc, lw, hm, h2ii, fuv};
+  };
+  if (has_lw)
+    push_band(com_lw, kdr2_lw, 0.0, 0.0, 0.0);
+  if (has_hm)
+    push_band(com_hm, 0.0, kdr2_hm, 0.0, 0.0);
+  if (has_h2ii)
+    push_band(com_h2ii, 0.0, 0.0, kdr2_h2ii, 0.0);
+  if (has_fuv)
+    push_band(com_fuv, 0.0, 0.0, 0.0, fuv_flux_r2);
+  for (int i = 0; i < n; ++i) {
+    out_proxies.push_back(LETSourceProxyPOD{items[i].c[0], items[i].c[1], items[i].c[2],
+                                            items[i].lw, items[i].hm, items[i].h2ii, items[i].fuv});
   }
+}
+
+}  // namespace
+
+void DistributedSourceLET::emit_remote_node_proxies(
+    const LETRemoteNode &rn, std::vector<LETSourceProxyPOD> &out_proxies) const {
+  emit_4band_node_proxies(rn.sort_id >= 0, rn.com, rn.com_lw, rn.com_hm, rn.com_h2ii, rn.com_fuv,
+                          rn.kdr2_lw, rn.kdr2_hm, rn.kdr2_h2ii, rn.fuv_flux_r2, out_proxies);
 }
 
 void DistributedSourceLET::emit_octree_node_proxies(
     const LETLocalOctreeNode &nd, std::vector<LETSourceProxyPOD> &out_proxies) const {
-  auto same_coord = [](const Coord a[3], const Coord b[3]) noexcept -> bool {
-    return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
-  };
-  if (nd.kdr2_hm <= 0.0 && nd.kdr2_h2ii <= 0.0) {
-    const Coord *c = (nd.kdr2_lw > 0.0) ? nd.com_lw : nd.com;
-    out_proxies.push_back(
-        LETSourceProxyPOD{c[0], c[1], c[2], nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii});
-    return;
-  }
-  const bool has_lw = (nd.kdr2_lw > 0.0);
-  const bool has_hm = (nd.kdr2_hm > 0.0);
-  const bool has_h2ii = (nd.kdr2_h2ii > 0.0);
-  if (has_lw && (!has_hm || same_coord(nd.com_lw, nd.com_hm)) &&
-      (!has_h2ii || same_coord(nd.com_lw, nd.com_h2ii))) {
-    out_proxies.push_back(LETSourceProxyPOD{nd.com_lw[0], nd.com_lw[1], nd.com_lw[2], nd.kdr2_lw,
-                                            nd.kdr2_hm, nd.kdr2_h2ii});
-    return;
-  }
-  if (has_lw) {
-    out_proxies.push_back(
-        LETSourceProxyPOD{nd.com_lw[0], nd.com_lw[1], nd.com_lw[2], nd.kdr2_lw, 0.0, 0.0});
-  }
-  if (has_hm && has_h2ii && same_coord(nd.com_hm, nd.com_h2ii)) {
-    out_proxies.push_back(
-        LETSourceProxyPOD{nd.com_hm[0], nd.com_hm[1], nd.com_hm[2], 0.0, nd.kdr2_hm, nd.kdr2_h2ii});
-  } else {
-    if (has_hm) {
-      out_proxies.push_back(
-          LETSourceProxyPOD{nd.com_hm[0], nd.com_hm[1], nd.com_hm[2], 0.0, nd.kdr2_hm, 0.0});
-    }
-    if (has_h2ii) {
-      out_proxies.push_back(LETSourceProxyPOD{nd.com_h2ii[0], nd.com_h2ii[1], nd.com_h2ii[2], 0.0,
-                                              0.0, nd.kdr2_h2ii});
-    }
-  }
+  emit_4band_node_proxies(nd.leaf_count <= 1, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii, nd.com_fuv,
+                          nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii, nd.fuv_flux_r2, out_proxies);
 }
 
 int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord bright[3],
@@ -1492,10 +1625,11 @@ int DistributedSourceLET::collect_for_box(const Coord bleft[3], const Coord brig
   while (sp > 0) {
     const std::int32_t nidx = stk[--sp];
     const auto &nd = combined_nodes_[static_cast<std::size_t>(nidx)];
-    const bool open_it = (nd.leaf_count > 1) &&
-                         should_open_multipole_bands(
-                             nd.eff_size, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii, nd.kdr2_lw,
-                             nd.kdr2_hm, nd.kdr2_h2ii, bleft, bright, dom_w_, per_, theta_lw_);
+    const bool open_it =
+        (nd.leaf_count > 1) &&
+        should_open_multipole_bands(nd.eff_size, nd.com, nd.com_lw, nd.com_hm, nd.com_h2ii,
+                                    nd.com_fuv, nd.kdr2_lw, nd.kdr2_hm, nd.kdr2_h2ii,
+                                    nd.fuv_flux_r2, bleft, bright, dom_w_, per_, theta_lw_);
     if (!open_it) {
       emit_octree_node_proxies(nd, out_proxies);
       continue;

@@ -24,6 +24,7 @@ extern "C" {
 #include "macros_and_parameters.h"
 #include "EnzoParamIO.h"
 #include "rt/DistributedSourceLET.h"
+#include "star/IndividualStarParams.h"
 #include "typedefs.h"
 #include "global_data.h"
 #include "RadiationSource.h"
@@ -105,6 +106,10 @@ int RadiativeTransferReadParameters(FILE *fptr) {
                             RadiativeTransferCoupledRateSolver);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2",
                             RadiativeTransferOpticallyThinH2);
+    ret += enzo::read_param(line, "RadiativeTransferOpticallyThinFUV",
+                            enzo::star::GlobalIndividualStarParams().rt_optically_thin_fuv);
+    ret += enzo::read_param(line, "RadiativeTransferOpticallyThinIR",
+                            enzo::star::GlobalIndividualStarParams().rt_optically_thin_ir);
     ret += enzo::read_param(line, "RadiativeTransferOpticallyThinH2CharLength",
                             RadiativeTransferOpticallyThinH2CharLength);
     ret += enzo::read_param(line, "RadiativeTransferNoIonisingRadiation",

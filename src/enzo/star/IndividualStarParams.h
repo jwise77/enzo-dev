@@ -34,49 +34,56 @@ enum class IndividualStarFeedbackKinematics : int {
 struct IndividualStarParams {
   // --- IMF & Star Formation ---
   int imf_type = 0;  // 0 = Salpeter (1955), 1 = Chabrier (2003), 2 = Kroupa (2001)
-  Real imf_lower_mass_cutoff = static_cast<Real>(1.0);   // [Msun]
-  Real imf_upper_mass_cutoff = static_cast<Real>(100.0); // [Msun]
-  Real imf_mass_floor = static_cast<Real>(-1.0);         // [Msun]; < 0 defaults to lower_mass_cutoff
-  int imf_seed = INT_UNDEFINED;                          // Stateless SplitMix64 base seed
-  Real salpeter_slope = static_cast<Real>(-1.35);        // dN / d(log10 M) slope (-1.35 -> dN/dM ~ M^-2.35)
-  Real kroupa_alpha1 = static_cast<Real>(-0.3);          // dN / dM slope for M < 0.08 Msun
-  Real kroupa_alpha2 = static_cast<Real>(-1.3);          // dN / dM slope for 0.08 <= M < 0.5 Msun
-  Real kroupa_alpha3 = static_cast<Real>(-2.3);          // dN / dM slope for M >= 0.5 Msun
-  Real mass_fraction = static_cast<Real>(0.5);           // Max stencil gas fraction converted per step
-  Real sf_gas_mass_threshold = static_cast<Real>(200.0); // [Msun]
-  Real temperature_threshold = static_cast<Real>(1.0e4); // [K]
-  Real secondary_overdensity_threshold = static_cast<Real>(-1.0); // < 0 -> StarMakerOverDensityThreshold
+  Real imf_lower_mass_cutoff = static_cast<Real>(1.0);    // [Msun]
+  Real imf_upper_mass_cutoff = static_cast<Real>(100.0);  // [Msun]
+  Real imf_mass_floor = static_cast<Real>(-1.0);  // [Msun]; < 0 defaults to lower_mass_cutoff
+  int imf_seed = INT_UNDEFINED;                   // Stateless SplitMix64 base seed
+  Real salpeter_slope =
+      static_cast<Real>(-1.35);                  // dN / d(log10 M) slope (-1.35 -> dN/dM ~ M^-2.35)
+  Real kroupa_alpha1 = static_cast<Real>(-0.3);  // dN / dM slope for M < 0.08 Msun
+  Real kroupa_alpha2 = static_cast<Real>(-1.3);  // dN / dM slope for 0.08 <= M < 0.5 Msun
+  Real kroupa_alpha3 = static_cast<Real>(-2.3);  // dN / dM slope for M >= 0.5 Msun
+  Real mass_fraction = static_cast<Real>(0.5);   // Max stencil gas fraction converted per step
+  Real sf_gas_mass_threshold = static_cast<Real>(200.0);  // [Msun]
+  Real temperature_threshold = static_cast<Real>(1.0e4);  // [K]
+  Real secondary_overdensity_threshold =
+      static_cast<Real>(-1.0);  // < 0 -> StarMakerOverDensityThreshold
   int check_velocity_div = 1;
-  int creation_stencil_size = 3;                         // Odd stencil width (cells per axis, e.g. 3 -> 3^3)
-  Real velocity_dispersion_kms = static_cast<Real>(1.0); // 1D stellar birth sigma_v [km/s]
+  int creation_stencil_size = 3;  // Odd stencil width (cells per axis, e.g. 3 -> 3^3)
+  Real velocity_dispersion_kms = static_cast<Real>(1.0);  // 1D stellar birth sigma_v [km/s]
 
   // --- Stellar Evolution, Winds, & Supernovae ---
-  Real agb_threshold = static_cast<Real>(8.0);             // [Msun]
-  Real wd_min_mass = static_cast<Real>(1.7);               // [Msun]
-  Real wd_max_mass = static_cast<Real>(8.0);               // [Msun]
-  Real snia_min_mass = static_cast<Real>(3.0);             // [Msun]
-  Real snia_max_mass = static_cast<Real>(8.0);             // [Msun]
-  Real snia_fraction = static_cast<Real>(0.043);           // Hubble-time integrated SNIa fraction per WD progenitor
-  Real dtd_slope = static_cast<Real>(1.20);                // Maoz et al. (2012) power-law DTD beta (> 0)
-  Real wd_fixed_lifetime_myr = static_cast<Real>(-1.0);    // [Myr]; > 0 forces deterministic WD delay for tests
-  Real snii_mass_cutoff = static_cast<Real>(8.0);          // [Msun]
-  Real direct_collapse_threshold = static_cast<Real>(25.0);// [Msun]
-  Real supernova_energy = static_cast<Real>(1.0);          // [10^51 erg] if > 0; < 0 uses StarEnergyToThermalFeedback * M_ej * c^2
-  Real type2_lower_mass = static_cast<Real>(11.0);         // Pop III CCSN min mass [Msun]
-  Real type2_upper_mass = static_cast<Real>(40.0);         // Pop III CCSN max mass [Msun]
-  Real pisn_lower_mass = static_cast<Real>(140.0);         // Pop III PISN min mass [Msun]
-  Real pisn_upper_mass = static_cast<Real>(260.0);         // Pop III PISN max mass [Msun]
-  Real pop3_pisn_energy = static_cast<Real>(-1.0);         // [10^51 erg] if > 0; < 0 uses Heger & Woosley formula
+  Real agb_threshold = static_cast<Real>(8.0);  // [Msun]
+  Real wd_min_mass = static_cast<Real>(1.7);    // [Msun]
+  Real wd_max_mass = static_cast<Real>(8.0);    // [Msun]
+  Real snia_min_mass = static_cast<Real>(3.0);  // [Msun]
+  Real snia_max_mass = static_cast<Real>(8.0);  // [Msun]
+  Real snia_fraction =
+      static_cast<Real>(0.043);  // Hubble-time integrated SNIa fraction per WD progenitor
+  Real dtd_slope = static_cast<Real>(1.20);  // Maoz et al. (2012) power-law DTD beta (> 0)
+  Real wd_fixed_lifetime_myr =
+      static_cast<Real>(-1.0);  // [Myr]; > 0 forces deterministic WD delay for tests
+  Real snii_mass_cutoff = static_cast<Real>(8.0);            // [Msun]
+  Real direct_collapse_threshold = static_cast<Real>(25.0);  // [Msun]
+  Real supernova_energy = static_cast<Real>(
+      1.0);  // [10^51 erg] if > 0; < 0 uses StarEnergyToThermalFeedback * M_ej * c^2
+  Real type2_lower_mass = static_cast<Real>(11.0);  // Pop III CCSN min mass [Msun]
+  Real type2_upper_mass = static_cast<Real>(40.0);  // Pop III CCSN max mass [Msun]
+  Real pisn_lower_mass = static_cast<Real>(140.0);  // Pop III PISN min mass [Msun]
+  Real pisn_upper_mass = static_cast<Real>(260.0);  // Pop III PISN max mass [Msun]
+  Real pop3_pisn_energy =
+      static_cast<Real>(-1.0);  // [10^51 erg] if > 0; < 0 uses Heger & Woosley formula
 
   int stellar_winds = 1;
-  Real stellar_wind_velocity_kms = static_cast<Real>(-1.0);      // [km/s]; < 0 uses Leitherer et al. (1992)
-  Real max_stellar_wind_velocity_kms = static_cast<Real>(3000.0);// [km/s]
-  Real agb_wind_velocity_kms = static_cast<Real>(20.0);          // [km/s]
-  Real feedback_radius_pc = static_cast<Real>(-1.0);             // [pc]; <= 0 uses feedback_stencil_size * dx
-  Real feedback_stencil_size = static_cast<Real>(3.0);           // [cells]
+  Real stellar_wind_velocity_kms =
+      static_cast<Real>(-1.0);  // [km/s]; < 0 uses Leitherer et al. (1992)
+  Real max_stellar_wind_velocity_kms = static_cast<Real>(3000.0);  // [km/s]
+  Real agb_wind_velocity_kms = static_cast<Real>(20.0);            // [km/s]
+  Real feedback_radius_pc = static_cast<Real>(-1.0);  // [pc]; <= 0 uses feedback_stencil_size * dx
+  Real feedback_stencil_size = static_cast<Real>(3.0);  // [cells]
   int feedback_overlap_sample = 16;
-  int feedback_mode = 0;                                         // IndividualStarFeedbackKinematics
-  Real feedback_kinetic_fraction = static_cast<Real>(0.0);       // Used when feedback_mode == 2
+  int feedback_mode = 0;                                    // IndividualStarFeedbackKinematics
+  Real feedback_kinetic_fraction = static_cast<Real>(0.0);  // Used when feedback_mode == 2
   int print_sn_stats = 0;
 
   // --- Yields & Abundances ---
@@ -85,16 +92,16 @@ struct IndividualStarParams {
   int extrapolate_yields = 1;  // Default 1: smoothly bridges [6, 13] Msun FRUITY-LC18 mass gap
   int output_chemical_tags = 1;
   int save_table_positions = 1;
-  Real rprocess_min_mass = static_cast<Real>(24.37); // [Msun]
-  Real rprocess_max_mass = static_cast<Real>(25.00); // [Msun]
-  Real rprocess_mass = static_cast<Real>(1.0);       // [Msun] tracer yield injected per r-process SN
+  Real rprocess_min_mass = static_cast<Real>(24.37);  // [Msun]
+  Real rprocess_max_mass = static_cast<Real>(25.00);  // [Msun]
+  Real rprocess_mass = static_cast<Real>(1.0);  // [Msun] tracer yield injected per r-process SN
   std::string table_directory = "input";
   std::string stellar_yields_filename = "IndividualStarYields.h5";
 
   // --- Multi-Band Radiation & FUV Photoelectric Heating ---
-  Real radiation_min_mass = static_cast<Real>(8.0);          // [Msun]
-  Real ot_radiation_mass = static_cast<Real>(8.0);           // [Msun]
-  Real ionizing_radiation_min_mass = static_cast<Real>(8.0); // [Msun]
+  Real radiation_min_mass = static_cast<Real>(8.0);           // [Msun]
+  Real ot_radiation_mass = static_cast<Real>(8.0);            // [Msun]
+  Real ionizing_radiation_min_mass = static_cast<Real>(8.0);  // [Msun]
   int blackbody_only = 0;
   Real bb_q0_factors[2] = {static_cast<Real>(0.13422), static_cast<Real>(2.91754)};
   Real bb_q1_factors[2] = {static_cast<Real>(6.63647e-3), static_cast<Real>(5.10396)};
@@ -105,28 +112,28 @@ struct IndividualStarParams {
   int lw_radiation = 0;
   int fuv_heating = 0;
   int ir_radiation = 0;
-  Real fuv_temperature_cutoff = static_cast<Real>(2.0e4); // [K]
-  int pop3_radiation_model = 0;                            // 0 = Schaerer (2002), 1 = Heger & Woosley (2010)
-  int use_fuv_background = 1;                              // Haardt & Madau (2012) redshift FUV floor
-  int pe_dust_model = 1;                                   // 0 = linear Z, 1 = Remy-Ruyer+14 + Wolfire+03 + shielding
-  Real pe_dust_efficiency = static_cast<Real>(0.0);        // <= 0 uses Wolfire et al. (2003); > 0 fixed epsilon
+  Real fuv_temperature_cutoff = static_cast<Real>(2.0e4);  // [K]
+  int pop3_radiation_model = 0;  // 0 = Schaerer (2002), 1 = Heger & Woosley (2010)
+  int use_fuv_background = 1;    // Haardt & Madau (2012) redshift FUV floor
+  int pe_dust_model = 1;         // 0 = linear Z, 1 = Remy-Ruyer+14 + Wolfire+03 + shielding
+  Real pe_dust_efficiency =
+      static_cast<Real>(0.0);  // <= 0 uses Wolfire et al. (2003); > 0 fixed epsilon
   int rt_optically_thin_fuv = TRUE;
   int rt_optically_thin_ir = TRUE;
 
   // --- AMR Must-Refine Flagging ---
-  int refine_to_level = -1;                                    // < 0 -> MustRefineParticlesRefineToLevel
-  int refine_buffer_size = 4;                                  // [cells] half-width
-  Real refine_to_physical_radius_pc = static_cast<Real>(-1.0); // [pc]
-  Real refine_time_myr = static_cast<Real>(0.1);               // [Myr] pre-SN refinement lead window
+  int refine_to_level = -1;    // < 0 -> MustRefineParticlesRefineToLevel
+  int refine_buffer_size = 4;  // [cells] half-width
+  Real refine_to_physical_radius_pc = static_cast<Real>(-1.0);  // [pc]
+  Real refine_time_myr = static_cast<Real>(0.1);  // [Myr] pre-SN refinement lead window
   int refine_for_radiation = 0;
-  Real max_refinement_physical_scale_pc = static_cast<Real>(-1.0); // [pc]
+  Real max_refinement_physical_scale_pc = static_cast<Real>(-1.0);  // [pc]
 
   void reset_defaults() { *this = IndividualStarParams{}; }
 
   std::uint64_t effective_imf_seed() const noexcept {
-    return (imf_seed != INT_UNDEFINED && imf_seed >= 0)
-               ? static_cast<std::uint64_t>(imf_seed)
-               : 0x20260401A5EED123ULL;
+    return (imf_seed != INT_UNDEFINED && imf_seed >= 0) ? static_cast<std::uint64_t>(imf_seed)
+                                                        : 0x20260401A5EED123ULL;
   }
 };
 

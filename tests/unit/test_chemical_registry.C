@@ -47,7 +47,9 @@
 #include "rk/RkProlongHP.h"
 
 int SetDefaultGlobalValues(TopGridData &MetaData);
-void my_exit(int status) { std::exit(status); }
+void my_exit(int status) {
+  std::exit(status);
+}
 
 namespace {
 
@@ -166,9 +168,9 @@ void TestPeriodicTableAndPredicates() {
   CheckTrue(std::strcmp(enzo::chem::StarAbundanceLabel(enzo::chem::pop3_element_field(6)),
                         "PopIII_C_fraction") == 0,
             "PopIII_C_fraction label");
-  CheckTrue(std::strcmp(enzo::chem::BaryonFieldLabel(MetalSNIaSChDensity),
-                        "SNIa_sCh_Metal_Density") == 0,
-            "SNIa_sCh_Metal_Density label");
+  CheckTrue(
+      std::strcmp(enzo::chem::BaryonFieldLabel(MetalSNIaSChDensity), "SNIa_sCh_Metal_Density") == 0,
+      "SNIa_sCh_Metal_Density label");
 
   CheckEqInt(FieldTypeIsDensity(FUVRate), FALSE, "FUVRate is not density");
   CheckEqInt(FieldTypeIsDensity(PeHeatingRate), FALSE, "PeHeatingRate is not density");
@@ -212,9 +214,8 @@ void TestFlexibleElementParsingAndStartupCapacityError() {
   CheckEqInt(z_list[18], 83, "Last symbol Bi -> 83");
 
   std::vector<int> z_nums;
-  CheckTrue(enzo::chem::ParseElementListParam(
-                "StellarYieldsAtomicNumbers = 1 2 6 8 26 26 -1 -1 0",
-                "StellarYieldsAtomicNumbers", z_nums),
+  CheckTrue(enzo::chem::ParseElementListParam("StellarYieldsAtomicNumbers = 1 2 6 8 26 26 -1 -1 0",
+                                              "StellarYieldsAtomicNumbers", z_nums),
             "Parse legacy atomic numbers with -1/0 sentinels and duplicates");
   CheckEqInt(static_cast<int>(z_nums.size()), 5, "Sentinels dropped & duplicates deduplicated");
 
@@ -307,7 +308,8 @@ void TestRKMultiElementMassConservationAndHPPositivity() {
   NColor = INT_UNDEFINED;
   NoMultiSpeciesButColors = FALSE;
   CheckEqInt(g.SetNumberOfColours(), SUCCESS, "SetNumberOfColours succeeds");
-  CheckEqInt(NSpecies, 5, "NSpecies strictly equals 5 primordial H/He ions (not polluted by metals)");
+  CheckEqInt(NSpecies, 5,
+             "NSpecies strictly equals 5 primordial H/He ions (not polluted by metals)");
   // NColor = 1 (Metallicity) + 12 (elements Z>=3) + 1 (AGB) + 2 (PopIII+PISN) + 5 (4 SNIa + SNII) + 1 (RProcess) = 22
   CheckEqInt(NColor, 22, "NColor holds all 22 metal, element, and channel tracer fields");
 
@@ -355,9 +357,9 @@ void TestRKMultiElementMassConservationAndHPPositivity() {
       g.AccessBaryonField(f_hei)[idx] = Real(0.22) * rho;
       g.AccessBaryonField(f_heii)[idx] = Real(0.01) * rho;
       g.AccessBaryonField(f_heiii)[idx] = Real(0.01) * rho;
-      g.AccessBaryonField(f_de)[idx] =
-          g.AccessBaryonField(f_hii)[idx] + Real(0.25) * g.AccessBaryonField(f_heii)[idx] +
-          Real(0.5) * g.AccessBaryonField(f_heiii)[idx];
+      g.AccessBaryonField(f_de)[idx] = g.AccessBaryonField(f_hii)[idx] +
+                                       Real(0.25) * g.AccessBaryonField(f_heii)[idx] +
+                                       Real(0.5) * g.AccessBaryonField(f_heiii)[idx];
 
       const Real z_loc = static_cast<Real>(0.02 * (1.0 + 0.8 * std::cos(phase)));
       g.AccessBaryonField(f_met)[idx] = z_loc * rho;

@@ -11,6 +11,7 @@
 #endif
 
 #include "rt/SuperSourceBuilder.h"
+#include "star/IndividualStarParams.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1002,13 +1003,33 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
   std::vector<EmitBin> active_bins;
   active_bins.reserve(static_cast<std::size_t>(energy_bins));
 
+  const auto &indiv_params = enzo::star::GlobalIndividualStarParams();
+  const bool fuv_heating_on = (indiv_params.fuv_heating != 0);
+  const bool ot_fuv = (indiv_params.rt_optically_thin_fuv != 0);
+  const bool ot_ir = (indiv_params.rt_optically_thin_ir != 0);
+
   for (int ebin = 0; ebin < energy_bins; ++ebin) {
     const Real energy = energy_arr[ebin];
     if (energy <= Real(0.0)) {
       continue;
     }
-    if (energy <= enzo_rt::kEnergyThresholds[iHI] && RadiativeTransferOpticallyThinH2 == 1) {
-      continue;
+    const bool is_fuv_bin =
+        (ebin == 7) || (fuv_heating_on && energy >= static_cast<Real>(FUV_threshold_energy_eV) &&
+                        energy < enzo_rt::kEnergyThresholds[LW] && ebin > 4);
+    if (is_fuv_bin) {
+      if (!fuv_heating_on || ot_fuv) {
+        continue;
+      }
+    } else if (energy >= enzo_rt::kEnergyThresholds[LW] &&
+               energy < enzo_rt::kEnergyThresholds[iHI]) {
+      if (RadiativeTransferOpticallyThinH2 == 1) {
+        continue;
+      }
+    } else if (energy < enzo_rt::kEnergyThresholds[LW]) {
+      if ((ebin == 4 && ot_ir && indiv_params.ir_radiation != 0) ||
+          (RadiativeTransferOpticallyThinH2 == 1 && (ebin != 4 || ot_ir))) {
+        continue;
+      }
     }
     if (RadiativeTransferNoIonisingRadiation == TRUE && energy >= enzo_rt::kEnergyThresholds[iHI]) {
       continue;
@@ -1019,7 +1040,9 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
                           static_cast<double>(dtPhoton) / static_cast<double>(base_packages));
 
     std::int32_t this_type = 0;
-    if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
+    if (is_fuv_bin) {
+      this_type = FUVPEHEATING;
+    } else if (energy >= Real(0.01) && energy < enzo_rt::kEnergyThresholds[LW]) {
       this_type = IR;
     } else if (energy < enzo_rt::kEnergyThresholds[iHI]) {
       this_type = LW;
@@ -1036,10 +1059,10 @@ int EmitPhotonRaysFromSpectrum(grid *host_grid, const enzo::Coord src_pos[3], in
       return FAIL;
     }
 
-    if (RadiativeTransferTraceSpectrum) {
+    if (RadiativeTransferTraceSpectrum && this_type != FUVPEHEATING) {
       this_type = TRACINGSPECTRUM;
     }
-    if (RadiativeTransferHydrogenOnly) {
+    if (RadiativeTransferHydrogenOnly && this_type >= iHI && this_type <= iHeII) {
       this_type = 0;
     }
 

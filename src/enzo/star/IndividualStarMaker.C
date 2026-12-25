@@ -37,7 +37,8 @@ namespace enzo::star {
 namespace {
 
 constexpr double kMeanMetalMolecularWeight = 16.0;
-constexpr double kIsothermalSoundSpeedSqPrefactor = 1.3095e8;  // k_B / (mu_iso * m_H) [cm^2 s^-2 K^-1]
+constexpr double kIsothermalSoundSpeedSqPrefactor =
+    1.3095e8;  // k_B / (mu_iso * m_H) [cm^2 s^-2 K^-1]
 constexpr double kInvSqrt3 = 0.57735026918962576451;
 
 double ComputePopIIILifetimeSeconds(double mass_msun) noexcept {
@@ -140,9 +141,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                g.ReturnTime()) == FAIL) {
     ENZO_FAIL("RunIndividualStarMakerOnGrid: Error in GetUnits.");
   }
-  const double mass_units_g = static_cast<double>(DensityUnits) *
-                              static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits) *
-                              static_cast<double>(LengthUnits);
+  const double mass_units_g = static_cast<double>(DensityUnits) * static_cast<double>(LengthUnits) *
+                              static_cast<double>(LengthUnits) * static_cast<double>(LengthUnits);
 
   const int nx = g.GetGridDimension(0);
   const int ny = g.GetGridDimension(1);
@@ -166,20 +166,19 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
   const Real sec_overdens_param = (params.secondary_overdensity_threshold >= static_cast<Real>(0))
                                       ? params.secondary_overdensity_threshold
                                       : StarMakerOverDensityThreshold;
-  const double fixed_od_thresh =
-      (MultiSpecies == 0) ? (static_cast<double>(StarMakerOverDensityThreshold) * mh *
-                             static_cast<double>(Mu) / static_cast<double>(DensityUnits))
-                          : 0.0;
+  const double fixed_od_thresh = (MultiSpecies == 0)
+                                     ? (static_cast<double>(StarMakerOverDensityThreshold) * mh *
+                                        static_cast<double>(Mu) / static_cast<double>(DensityUnits))
+                                     : 0.0;
   const double fixed_sec_od_thresh =
       (MultiSpecies == 0) ? (static_cast<double>(sec_overdens_param) * mh *
                              static_cast<double>(Mu) / static_cast<double>(DensityUnits))
                           : 0.0;
 
   const int stencil_half = std::max(0, (params.creation_stencil_size - 1) / 2);
-  const double effective_mass_floor_msun =
-      (params.imf_mass_floor > static_cast<Real>(0))
-          ? static_cast<double>(params.imf_mass_floor)
-          : static_cast<double>(params.imf_lower_mass_cutoff);
+  const double effective_mass_floor_msun = (params.imf_mass_floor > static_cast<Real>(0))
+                                               ? static_cast<double>(params.imf_mass_floor)
+                                               : static_cast<double>(params.imf_lower_mass_cutoff);
 
   const std::uint64_t rng_seed = params.effective_imf_seed();
   const std::int64_t grid_id_key = static_cast<std::int64_t>(g.GetGridID());
@@ -265,14 +264,15 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
               read_fraction_at(HINum, index) + read_fraction_at(HIINum, index) +
               0.5 * read_fraction_at(DeNum, index);
           if (MultiSpecies > 1) {
-            n_per_rho_mh += read_fraction_at(HMNum, index) +
-                            0.5 * (read_fraction_at(H2INum, index) + read_fraction_at(H2IINum, index));
+            n_per_rho_mh +=
+                read_fraction_at(HMNum, index) +
+                0.5 * (read_fraction_at(H2INum, index) + read_fraction_at(H2IINum, index));
           }
           if (eff_metal_num >= 0) {
             n_per_rho_mh += read_fraction_at(eff_metal_num, index) / kMeanMetalMolecularWeight;
           }
-          const double mu_cell = (n_per_rho_mh > 1.0e-30) ? (1.0 / n_per_rho_mh)
-                                                          : static_cast<double>(Mu);
+          const double mu_cell =
+              (n_per_rho_mh > 1.0e-30) ? (1.0 / n_per_rho_mh) : static_cast<double>(Mu);
           od_thresh = static_cast<double>(StarMakerOverDensityThreshold) * mu_cell * mh /
                       static_cast<double>(DensityUnits);
           sec_od_thresh = static_cast<double>(sec_overdens_param) * mu_cell * mh /
@@ -285,8 +285,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         const double center_mass_msun = rho_center * code_dens_to_msun;
         const double dm_here = (dmfield != nullptr) ? static_cast<double>(dmfield[index]) : 0.0;
-        const double dtot_cgs = std::max(rho_center + dm_here, 1.0e-60) *
-                                static_cast<double>(DensityUnits);
+        const double dtot_cgs =
+            std::max(rho_center + dm_here, 1.0e-60) * static_cast<double>(DensityUnits);
         const double tdyn_code =
             std::sqrt(3.0 * pi / (32.0 * GravConst * dtot_cgs)) / static_cast<double>(TimeUnits);
 
@@ -309,12 +309,12 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                       static_cast<double>(bf[Vel2Num][index + yo] - bf[Vel2Num][index]) / dy +
                       static_cast<double>(bf[Vel3Num][index + zo] - bf[Vel3Num][index]) / dz;
           } else {
-            vel_div = static_cast<double>(bf[Vel1Num][index + xo] - bf[Vel1Num][index - xo]) /
-                          (2.0 * dx) +
-                      static_cast<double>(bf[Vel2Num][index + yo] - bf[Vel2Num][index - yo]) /
-                          (2.0 * dy) +
-                      static_cast<double>(bf[Vel3Num][index + zo] - bf[Vel3Num][index - zo]) /
-                          (2.0 * dz);
+            vel_div =
+                static_cast<double>(bf[Vel1Num][index + xo] - bf[Vel1Num][index - xo]) /
+                    (2.0 * dx) +
+                static_cast<double>(bf[Vel2Num][index + yo] - bf[Vel2Num][index - yo]) /
+                    (2.0 * dy) +
+                static_cast<double>(bf[Vel3Num][index + zo] - bf[Vel3Num][index - zo]) / (2.0 * dz);
           }
           if (!(vel_div < 0.0)) {
             continue;
@@ -363,8 +363,7 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         }
 
         // Fix donor Bug #2: use `continue` (NEVER `break`, which aborted the rest of the x-row!).
-        const double max_convertible_msun =
-            bmass_msun * static_cast<double>(params.mass_fraction);
+        const double max_convertible_msun = bmass_msun * static_cast<double>(params.mass_fraction);
         if (num_sf_cells <= 0 ||
             max_convertible_msun < static_cast<double>(params.imf_upper_mass_cutoff) ||
             max_convertible_msun <= static_cast<double>(params.sf_gas_mass_threshold)) {
@@ -376,12 +375,12 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
                          static_cast<double>(time_step_code) / std::max(tdyn_code, 1.0e-30),
                      1.0);
         const double mass_to_stars_msun = star_fraction * bmass_msun;
-        const double pstar =
-            mass_to_stars_msun / static_cast<double>(params.sf_gas_mass_threshold);
+        const double pstar = mass_to_stars_msun / static_cast<double>(params.sf_gas_mass_threshold);
 
         std::uint32_t stream = 0U;
         const std::int64_t cell_key = static_cast<std::int64_t>(index);
-        const double r_sf = SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
+        const double r_sf =
+            SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
         if (!(r_sf < pstar)) {
           continue;
         }
@@ -419,13 +418,13 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
 
         if (form_pop3) {
           const auto &pop3_imf = PopIIIImfTable();
-          while (mass_counter_msun > 0.0 && (ii + static_cast<int>(draws.size())) < max_new_particles) {
+          while (mass_counter_msun > 0.0 &&
+                 (ii + static_cast<int>(draws.size())) < max_new_particles) {
             const double u_imf =
                 SplitMix64Uniform01(rng_seed, grid_id_key, cell_key, root_cycle, stream++);
-            const double m_draw =
-                (PopIIIInitialMassFunction != 0 && pop3_imf.is_initialized())
-                    ? pop3_imf.sample_mass_msun(u_imf)
-                    : static_cast<double>(PopIIIStarMass);
+            const double m_draw = (PopIIIInitialMassFunction != 0 && pop3_imf.is_initialized())
+                                      ? pop3_imf.sample_mass_msun(u_imf)
+                                      : static_cast<double>(PopIIIStarMass);
             if (sum_mass_msun + m_draw > 0.95 * bmass_msun && !draws.empty()) {
               break;
             }
@@ -471,27 +470,33 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
         }
 
         // Local 7-point density-weighted gas mean velocity.
-        const double rho7 = static_cast<double>(
-            bf[DensNum][index] + bf[DensNum][index - xo] + bf[DensNum][index + xo] +
-            bf[DensNum][index - yo] + bf[DensNum][index + yo] + bf[DensNum][index - zo] +
-            bf[DensNum][index + zo]);
+        const double rho7 = static_cast<double>(bf[DensNum][index] + bf[DensNum][index - xo] +
+                                                bf[DensNum][index + xo] + bf[DensNum][index - yo] +
+                                                bf[DensNum][index + yo] + bf[DensNum][index - zo] +
+                                                bf[DensNum][index + zo]);
         double umean = 0.0, vmean = 0.0, wmean = 0.0;
         if (rho7 > 0.0) {
           if (is_zeus) {
             auto zeus_avg = [&](int vnum, int step) -> double {
               return (0.5 * static_cast<double>(bf[vnum][index] + bf[vnum][index + step]) *
                           static_cast<double>(bf[DensNum][index]) +
-                      0.5 * static_cast<double>(bf[vnum][index - xo] + bf[vnum][index - xo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index - xo] + bf[vnum][index - xo + step]) *
                           static_cast<double>(bf[DensNum][index - xo]) +
-                      0.5 * static_cast<double>(bf[vnum][index + xo] + bf[vnum][index + xo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index + xo] + bf[vnum][index + xo + step]) *
                           static_cast<double>(bf[DensNum][index + xo]) +
-                      0.5 * static_cast<double>(bf[vnum][index - yo] + bf[vnum][index - yo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index - yo] + bf[vnum][index - yo + step]) *
                           static_cast<double>(bf[DensNum][index - yo]) +
-                      0.5 * static_cast<double>(bf[vnum][index + yo] + bf[vnum][index + yo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index + yo] + bf[vnum][index + yo + step]) *
                           static_cast<double>(bf[DensNum][index + yo]) +
-                      0.5 * static_cast<double>(bf[vnum][index - zo] + bf[vnum][index - zo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index - zo] + bf[vnum][index - zo + step]) *
                           static_cast<double>(bf[DensNum][index - zo]) +
-                      0.5 * static_cast<double>(bf[vnum][index + zo] + bf[vnum][index + zo + step]) *
+                      0.5 *
+                          static_cast<double>(bf[vnum][index + zo] + bf[vnum][index + zo + step]) *
                           static_cast<double>(bf[DensNum][index + zo])) /
                      rho7;
             };
@@ -500,14 +505,13 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             wmean = zeus_avg(Vel3Num, zo);
           } else {
             auto cell_avg = [&](int vnum) -> double {
-              return static_cast<double>(
-                         bf[vnum][index] * bf[DensNum][index] +
-                         bf[vnum][index - xo] * bf[DensNum][index - xo] +
-                         bf[vnum][index + xo] * bf[DensNum][index + xo] +
-                         bf[vnum][index - yo] * bf[DensNum][index - yo] +
-                         bf[vnum][index + yo] * bf[DensNum][index + yo] +
-                         bf[vnum][index - zo] * bf[DensNum][index - zo] +
-                         bf[vnum][index + zo] * bf[DensNum][index + zo]) /
+              return static_cast<double>(bf[vnum][index] * bf[DensNum][index] +
+                                         bf[vnum][index - xo] * bf[DensNum][index - xo] +
+                                         bf[vnum][index + xo] * bf[DensNum][index + xo] +
+                                         bf[vnum][index - yo] * bf[DensNum][index - yo] +
+                                         bf[vnum][index + yo] * bf[DensNum][index + yo] +
+                                         bf[vnum][index - zo] * bf[DensNum][index - zo] +
+                                         bf[vnum][index + zo] * bf[DensNum][index + zo]) /
                      rho7;
             };
             umean = cell_avg(Vel1Num);
@@ -545,8 +549,8 @@ int RunIndividualStarMakerOnGrid(grid &g, const Real *dmfield, const Real *tempe
             const ParsecStellarPoint spt = parsec.interpolate(dr.mass_msun, z_stencil, true);
             lifetime_code = spt.lifetime_s / static_cast<double>(TimeUnits);
           } else if (dr.ptype == -PARTICLE_TYPE_INDIVIDUAL_STAR_POPIII) {
-            lifetime_code = ComputePopIIILifetimeSeconds(dr.mass_msun) /
-                            static_cast<double>(TimeUnits);
+            lifetime_code =
+                ComputePopIIILifetimeSeconds(dr.mass_msun) / static_cast<double>(TimeUnits);
           }
 
           const double ux =

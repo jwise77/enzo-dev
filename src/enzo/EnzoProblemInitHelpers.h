@@ -176,6 +176,14 @@ class FieldSchema {
     return *this;
   }
 
+  FieldSchema &add_fuv_pe_heating(bool active) {
+    if (active) {
+      add(FUVRate, "FUV_FluxDensity");
+      add(PeHeatingRate, "Pe_heating_rate");
+    }
+    return *this;
+  }
+
   FieldSchema &add_rt_rates(bool rt_active, int multi_species, bool hydrogen_only,
                             bool include_h2ii_hm = true) {
 #ifdef TRANSFER

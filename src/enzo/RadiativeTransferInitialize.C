@@ -36,7 +36,9 @@
 // #include "MFProb.h"
 // #include "MFSplit.h"
 #include "NullProblem.h"
+#include "EnzoChemicalRegistry.h"
 #include "EnzoTableBroadcast.h"
+#include "star/IndividualStarParams.h"
 
 int RadiativeTransferReadParameters(FILE *fptr);
 int ReadPhotonSources(FILE *fptr, FLOAT CurrentTime);
@@ -55,6 +57,11 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
       candidates[ncand++] = ft;
     }
   };
+
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool want_fuv_pe = (indiv_p.fuv_heating != 0);
+  const bool want_standalone_lw = (!RadiativeTransfer && !RadiativeTransferFLD &&
+                                   indiv_p.lw_radiation != 0 && MultiSpecies > 1);
 
   if (RadiativeTransfer || StarParticleFeedback) {
     bool added_metallicity = false;
@@ -113,6 +120,13 @@ int ComputePendingRestartFields([[maybe_unused]] const int *existing_types,
       }
     }
   }
+  if (want_standalone_lw) {
+    push_cand(kdissH2I);
+  }
+  if (want_fuv_pe) {
+    push_cand(FUVRate);
+    push_cand(PeHeatingRate);
+  }
 
   int nadd = 0;
   for (int i = 0; i < ncand; ++i) {
@@ -167,6 +181,8 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   const char *MetalIaName = "MetalSNIa_Density";
   const char *ColourName = "SN_Colour";
   const char *RaySegName = "Ray_Segments";
+  const char *FUVRateName = "FUV_FluxDensity";
+  const char *PeHeatingName = "Pe_heating_rate";
   const char *Rad0Name = "Radiation0";
   const char *Rad1Name = "Radiation1";
   const char *Rad2Name = "Radiation2";
@@ -177,11 +193,15 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
   LevelHierarchyEntry *Temp;
   int NumberOfObsoleteFields;
   int ObsoleteFields[MAX_NUMBER_OF_BARYON_FIELDS];
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool want_ot_only =
+      (indiv_p.fuv_heating != 0) || (indiv_p.lw_radiation != 0 && MultiSpecies > 1);
 
-  if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0) {
+  if (RadiativeTransfer == FALSE && RadiativeTransferFLD == FALSE && StarParticleFeedback == 0 &&
+      !want_ot_only) {
     /* Check for radiation fields and delete them */
 
-    NumberOfObsoleteFields = 13;
+    NumberOfObsoleteFields = 15;
     ObsoleteFields[0] = kphHI;
     ObsoleteFields[1] = PhotoGamma;
     ObsoleteFields[2] = kphHeI;
@@ -195,6 +215,8 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
     ObsoleteFields[10] = RadPressure0;
     ObsoleteFields[11] = RadPressure1;
     ObsoleteFields[12] = RadPressure2;
+    ObsoleteFields[13] = FUVRate;
+    ObsoleteFields[14] = PeHeatingRate;
 
     for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
       for (Temp = LevelArray[level]; Temp; Temp = Temp->NextGridThisLevel)
@@ -292,10 +314,18 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
                 OldNumberOfBaryonFields, OldNumberOfBaryonFields + FieldsToAdd);
 
   // Add an extra 1 because we will need it for flagging/marking cells.
-  if (OldNumberOfBaryonFields + FieldsToAdd + 1 > MAX_NUMBER_OF_BARYON_FIELDS)
-    ENZO_FAIL(
-        "Exceeds MAX_NUMBER_OF_BARYON_FIELDS.  "
-        "Please increase and re-compile.");
+  if (OldNumberOfBaryonFields + FieldsToAdd + 1 > MAX_NUMBER_OF_BARYON_FIELDS) {
+    int ft_all[MAX_NUMBER_OF_BARYON_FIELDS] = {};
+    int n_stored = 0;
+    for (int k = 0; k < OldNumberOfBaryonFields && n_stored < MAX_NUMBER_OF_BARYON_FIELDS; ++k) {
+      ft_all[n_stored++] = ExistingTypes[k];
+    }
+    for (int k = 0; k < FieldsToAdd && n_stored < MAX_NUMBER_OF_BARYON_FIELDS; ++k) {
+      ft_all[n_stored++] = TypesToAdd[k];
+    }
+    enzo::chem::ValidateBaryonFieldCapacity(OldNumberOfBaryonFields + FieldsToAdd, ft_all, n_stored,
+                                            "RadiativeTransferInitialize");
+  }
 
   std::vector<grid *> all_grids;
   for (level = 0; level < MAX_DEPTH_OF_HIERARCHY; level++)
@@ -375,6 +405,12 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
       case RaySegments:
         DataLabel[OldNumberOfBaryonFields + i] = (char *)RaySegName;
         break;
+      case FUVRate:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)FUVRateName;
+        break;
+      case PeHeatingRate:
+        DataLabel[OldNumberOfBaryonFields + i] = (char *)PeHeatingName;
+        break;
     }  // ENDSWITCH
     if (debug)
       enzo::print("Adding new field {}\n", DataLabel[OldNumberOfBaryonFields + i]);
@@ -396,6 +432,10 @@ int RadiativeTransferInitialize(char *ParameterFile, HierarchyEntry &TopGrid, To
     ObsoleteFields[NumberOfObsoleteFields++] = kphHM;
   if (!enzo::rt::NeedsH2IIRadiationField())
     ObsoleteFields[NumberOfObsoleteFields++] = kdissH2II;
+  if (indiv_p.fuv_heating == 0) {
+    ObsoleteFields[NumberOfObsoleteFields++] = FUVRate;
+    ObsoleteFields[NumberOfObsoleteFields++] = PeHeatingRate;
+  }
 
   if (NumberOfObsoleteFields > 0 && !all_grids.empty()) {
     // Run index 0 serially so DeleteObsoleteFields updates global DataLabel/DataUnits once.

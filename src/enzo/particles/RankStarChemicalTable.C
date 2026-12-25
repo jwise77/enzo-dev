@@ -47,16 +47,15 @@ int Write1dDataset(hid_t loc_id, const char *name, hid_t file_type, hid_t mem_ty
   if (dspace < 0) {
     return FAIL;
   }
-  const hid_t dset = H5Dcreate2(loc_id, name, file_type, dspace, H5P_DEFAULT, H5P_DEFAULT,
-                                H5P_DEFAULT);
+  const hid_t dset =
+      H5Dcreate2(loc_id, name, file_type, dspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
   if (dset < 0) {
     H5Sclose(dspace);
     return FAIL;
   }
-  const herr_t st =
-      (count > 0 && data != nullptr)
-          ? H5Dwrite(dset, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data)
-          : static_cast<herr_t>(0);
+  const herr_t st = (count > 0 && data != nullptr)
+                        ? H5Dwrite(dset, mem_type, H5S_ALL, H5S_ALL, H5P_DEFAULT, data)
+                        : static_cast<herr_t>(0);
   H5Dclose(dset);
   H5Sclose(dspace);
   return (st < 0) ? FAIL : SUCCESS;
@@ -222,9 +221,8 @@ int RankStarChemicalTable::find_slot(PINT id) const noexcept {
 
 const StarChemicalEntryHeaderPOD *RankStarChemicalTable::find_header(PINT id) const noexcept {
   const int s = find_slot(id);
-  return (s >= 0 && s < static_cast<int>(headers_.size()))
-             ? &headers_[static_cast<std::size_t>(s)]
-             : nullptr;
+  return (s >= 0 && s < static_cast<int>(headers_.size())) ? &headers_[static_cast<std::size_t>(s)]
+                                                           : nullptr;
 }
 
 const Real *RankStarChemicalTable::find_fractions(PINT id) const noexcept {
@@ -568,67 +566,67 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
   }
   const int nt = num_tags();
 
-  auto gather_group_to_root =
-      [&](const std::vector<StarChemicalEntryHeaderPOD> &loc_h, const std::vector<Real> &loc_f,
-          std::int64_t glb_n64, std::vector<StarChemicalEntryHeaderPOD> &out_h,
-          std::vector<Real> &out_f) {
-        if (glb_n64 <= 0) {
-          return;
-        }
-        if (glb_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
-          ENZO_VFAIL("RankStarChemicalTable: count ({}) exceeds single-output MPI_Gatherv limit.\n",
-                     glb_n64);
-        }
+  auto gather_group_to_root = [&](const std::vector<StarChemicalEntryHeaderPOD> &loc_h,
+                                  const std::vector<Real> &loc_f, std::int64_t glb_n64,
+                                  std::vector<StarChemicalEntryHeaderPOD> &out_h,
+                                  std::vector<Real> &out_f) {
+    if (glb_n64 <= 0) {
+      return;
+    }
+    if (glb_n64 > static_cast<std::int64_t>(std::numeric_limits<int>::max())) {
+      ENZO_VFAIL("RankStarChemicalTable: count ({}) exceeds single-output MPI_Gatherv limit.\n",
+                 glb_n64);
+    }
 #ifdef USE_MPI
-        if (NumberOfProcessors > 1) {
-          const int loc_n = static_cast<int>(loc_h.size());
-          const int glb_n = static_cast<int>(glb_n64);
-          std::vector<int> counts;
-          std::vector<int> displs;
-          if (MyProcessorNumber == ROOT_PROCESSOR) {
-            counts.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
-            displs.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
-          }
-          MPI_Gather(&loc_n, 1, MPI_INT,
-                     (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr, 1, MPI_INT,
-                     ROOT_PROCESSOR, MPI_COMM_WORLD);
-          if (MyProcessorNumber == ROOT_PROCESSOR) {
-            for (int r = 1; r < NumberOfProcessors; ++r) {
-              displs[static_cast<std::size_t>(r)] =
-                  displs[static_cast<std::size_t>(r - 1)] + counts[static_cast<std::size_t>(r - 1)];
-            }
-            out_h.resize(static_cast<std::size_t>(glb_n));
-          }
-          const MPI_Datatype mpi_hdr = enzo::mpi::contiguous_type<StarChemicalEntryHeaderPOD>();
-          MPI_Gatherv((loc_n > 0) ? loc_h.data() : nullptr, loc_n, mpi_hdr,
-                      (MyProcessorNumber == ROOT_PROCESSOR) ? out_h.data() : nullptr,
-                      (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr,
-                      (MyProcessorNumber == ROOT_PROCESSOR) ? displs.data() : nullptr, mpi_hdr,
-                      ROOT_PROCESSOR, MPI_COMM_WORLD);
-          if (nt > 0) {
-            std::vector<int> fcounts;
-            std::vector<int> fdispls;
-            if (MyProcessorNumber == ROOT_PROCESSOR) {
-              fcounts.resize(static_cast<std::size_t>(NumberOfProcessors));
-              fdispls.resize(static_cast<std::size_t>(NumberOfProcessors));
-              for (int r = 0; r < NumberOfProcessors; ++r) {
-                fcounts[static_cast<std::size_t>(r)] = counts[static_cast<std::size_t>(r)] * nt;
-                fdispls[static_cast<std::size_t>(r)] = displs[static_cast<std::size_t>(r)] * nt;
-              }
-              out_f.resize(static_cast<std::size_t>(glb_n) * static_cast<std::size_t>(nt));
-            }
-            MPI_Gatherv((loc_n > 0) ? loc_f.data() : nullptr, loc_n * nt, enzo::mpi_type<Real>(),
-                        (MyProcessorNumber == ROOT_PROCESSOR) ? out_f.data() : nullptr,
-                        (MyProcessorNumber == ROOT_PROCESSOR) ? fcounts.data() : nullptr,
-                        (MyProcessorNumber == ROOT_PROCESSOR) ? fdispls.data() : nullptr,
-                        enzo::mpi_type<Real>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
-          }
-          return;
+    if (NumberOfProcessors > 1) {
+      const int loc_n = static_cast<int>(loc_h.size());
+      const int glb_n = static_cast<int>(glb_n64);
+      std::vector<int> counts;
+      std::vector<int> displs;
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        counts.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
+        displs.assign(static_cast<std::size_t>(NumberOfProcessors), 0);
+      }
+      MPI_Gather(&loc_n, 1, MPI_INT,
+                 (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr, 1, MPI_INT,
+                 ROOT_PROCESSOR, MPI_COMM_WORLD);
+      if (MyProcessorNumber == ROOT_PROCESSOR) {
+        for (int r = 1; r < NumberOfProcessors; ++r) {
+          displs[static_cast<std::size_t>(r)] =
+              displs[static_cast<std::size_t>(r - 1)] + counts[static_cast<std::size_t>(r - 1)];
         }
+        out_h.resize(static_cast<std::size_t>(glb_n));
+      }
+      const MPI_Datatype mpi_hdr = enzo::mpi::contiguous_type<StarChemicalEntryHeaderPOD>();
+      MPI_Gatherv((loc_n > 0) ? loc_h.data() : nullptr, loc_n, mpi_hdr,
+                  (MyProcessorNumber == ROOT_PROCESSOR) ? out_h.data() : nullptr,
+                  (MyProcessorNumber == ROOT_PROCESSOR) ? counts.data() : nullptr,
+                  (MyProcessorNumber == ROOT_PROCESSOR) ? displs.data() : nullptr, mpi_hdr,
+                  ROOT_PROCESSOR, MPI_COMM_WORLD);
+      if (nt > 0) {
+        std::vector<int> fcounts;
+        std::vector<int> fdispls;
+        if (MyProcessorNumber == ROOT_PROCESSOR) {
+          fcounts.resize(static_cast<std::size_t>(NumberOfProcessors));
+          fdispls.resize(static_cast<std::size_t>(NumberOfProcessors));
+          for (int r = 0; r < NumberOfProcessors; ++r) {
+            fcounts[static_cast<std::size_t>(r)] = counts[static_cast<std::size_t>(r)] * nt;
+            fdispls[static_cast<std::size_t>(r)] = displs[static_cast<std::size_t>(r)] * nt;
+          }
+          out_f.resize(static_cast<std::size_t>(glb_n) * static_cast<std::size_t>(nt));
+        }
+        MPI_Gatherv((loc_n > 0) ? loc_f.data() : nullptr, loc_n * nt, enzo::mpi_type<Real>(),
+                    (MyProcessorNumber == ROOT_PROCESSOR) ? out_f.data() : nullptr,
+                    (MyProcessorNumber == ROOT_PROCESSOR) ? fcounts.data() : nullptr,
+                    (MyProcessorNumber == ROOT_PROCESSOR) ? fdispls.data() : nullptr,
+                    enzo::mpi_type<Real>(), ROOT_PROCESSOR, MPI_COMM_WORLD);
+      }
+      return;
+    }
 #endif
-        out_h = loc_h;
-        out_f = loc_f;
-      };
+    out_h = loc_h;
+    out_f = loc_f;
+  };
 
   std::vector<StarChemicalEntryHeaderPOD> root_live_h, root_del_h;
   std::vector<Real> root_live_f, root_del_f;
@@ -640,17 +638,16 @@ int RankStarChemicalTable::write_hdf5(const char *output_basename, const TopGrid
 
   int root_ok = 1;
   if (MyProcessorNumber == ROOT_PROCESSOR) {
-    auto write_table_to_group = [&](hid_t grp_id,
-                                    const std::vector<StarChemicalEntryHeaderPOD> &hdrs,
-                                    const std::vector<Real> &fracs, bool include_death_time) -> bool {
+    auto write_table_to_group =
+        [&](hid_t grp_id, const std::vector<StarChemicalEntryHeaderPOD> &hdrs,
+            const std::vector<Real> &fracs, bool include_death_time) -> bool {
       const std::size_t n = hdrs.size();
       std::vector<std::size_t> order(n);
       for (std::size_t i = 0; i < n; ++i) {
         order[i] = i;
       }
-      std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
-        return hdrs[a].id < hdrs[b].id;
-      });
+      std::sort(order.begin(), order.end(),
+                [&](std::size_t a, std::size_t b) { return hdrs[a].id < hdrs[b].id; });
 
       const hsize_t hn = static_cast<hsize_t>(n);
       std::vector<PINT> col_id(n);

@@ -304,6 +304,9 @@ Star::Star(grid *_grid, int _id, int _level) {
         PopIIIFlag = 1U;
       }
     }
+    if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
+      WindMassEjected = BirthMass - Mass;
+    }
     EnsureIndividualStarProperties();
   }
 }
@@ -555,6 +558,9 @@ void Star::CopyFromParticle(grid *_grid, int _id, int _level) {
       if (chem_hdr->pop3_flag != 0U) {
         PopIIIFlag = 1U;
       }
+    }
+    if (enzo::abs(type) == PARTICLE_TYPE_INDIVIDUAL_STAR && BirthMass > Mass) {
+      WindMassEjected = BirthMass - Mass;
     }
     EnsureIndividualStarProperties();
   }

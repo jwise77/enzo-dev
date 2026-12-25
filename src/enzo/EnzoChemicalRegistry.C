@@ -37,10 +37,8 @@ namespace chem {
 namespace {
 
 #define ENZO_ELEM_ROW(Z, SYM, AMU, ASP09, LOD03)                                             \
-  {                                                                                          \
-    Z, SYM, SYM "_Density", SYM "_Density_2", SYM "_fraction", "PopIII_" SYM "_fraction",   \
-        AMU, ASP09, LOD03                                                                    \
-  }
+  {Z,   SYM,   SYM "_Density", SYM "_Density_2", SYM "_fraction", "PopIII_" SYM "_fraction", \
+   AMU, ASP09, LOD03}
 
 // Full IUPAC periodic table Z = 1..92 (H through U) with Asplund et al. (2009, ARA&A 47, 481,
 // Table 1 photospheric with meteoritic fallback) and Lodders (2003, ApJ 591, 1220) solar
@@ -355,8 +353,8 @@ double SolarLogAbundance(int atomic_number, int table) {
 
 double AtomicWeightAmu(int atomic_number) {
   if (atomic_number < 1 || atomic_number > kMaxAtomicNumber) {
-    ENZO_VFAIL("AtomicWeightAmu: atomic number {} out of supported range [1, {}].\n",
-               atomic_number, kMaxAtomicNumber);
+    ENZO_VFAIL("AtomicWeightAmu: atomic number {} out of supported range [1, {}].\n", atomic_number,
+               kMaxAtomicNumber);
   }
   return kPeriodicTableData[atomic_number].atomic_weight_amu;
 }
@@ -384,9 +382,9 @@ double ScaledSolarMassFraction(double metallicity_mass_frac, int atomic_number, 
 
 double LimongiAlphaEnhancementDex(int atomic_number) noexcept {
   switch (atomic_number) {
-    case 6:   // C
+    case 6:  // C
       return 0.18;
-    case 8:   // O
+    case 8:  // O
       return 0.47;
     case 12:  // Mg
       return 0.27;
@@ -469,7 +467,8 @@ double SNIaW7YieldMsun(int atomic_number) noexcept {
   }
 }
 
-bool ParseElementListParam(const char *line, const char *key, std::vector<int> &out_atomic_numbers) {
+bool ParseElementListParam(const char *line, const char *key,
+                           std::vector<int> &out_atomic_numbers) {
   const char *p = nullptr;
   if (!MatchKeyAndExtractRHS(line, key, p)) {
     return false;
@@ -558,7 +557,9 @@ bool ParseFractionListParam(const char *line, const char *key, std::vector<doubl
   return true;
 }
 
-void ResetGlobalConfigDefaults() noexcept { GlobalConfig().clear(); }
+void ResetGlobalConfigDefaults() noexcept {
+  GlobalConfig().clear();
+}
 
 int ReadChemicalRegistryParam(const char *line, ChemicalRegistryConfig &cfg) {
   int ret = 0;
@@ -595,13 +596,14 @@ int ReadChemicalRegistryParam(const char *line, ChemicalRegistryConfig &cfg) {
 
 void FinalizeChemicalRegistryConfig(int &multi_metals_flag, ChemicalRegistryConfig &cfg) {
   if (cfg.solar_table != 0 && cfg.solar_table != 1) {
-    ENZO_VFAIL("StellarYieldsSolarAbundanceTable = {} is invalid (expected 0=Asplund09 or "
-               "1=Lodders03).\n",
-               cfg.solar_table);
+    ENZO_VFAIL(
+        "StellarYieldsSolarAbundanceTable = {} is invalid (expected 0=Asplund09 or "
+        "1=Lodders03).\n",
+        cfg.solar_table);
   }
-  if (multi_metals_flag == 0 && (!cfg.atomic_numbers.empty() || cfg.track_agb_metal_density != 0 ||
-                                 cfg.track_wind_density != 0 || cfg.track_sn_metal_density != 0 ||
-                                 cfg.rprocess_model != 0)) {
+  if (multi_metals_flag == 0 &&
+      (!cfg.atomic_numbers.empty() || cfg.track_agb_metal_density != 0 ||
+       cfg.track_wind_density != 0 || cfg.track_sn_metal_density != 0 || cfg.rprocess_model != 0)) {
     multi_metals_flag = 2;
   }
 }

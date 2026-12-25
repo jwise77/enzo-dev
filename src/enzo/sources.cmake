@@ -81,6 +81,7 @@ set(ENZO_CORE_SOURCES
     lb/EnzoRebuildLoadBalance.C
     mpi/EnzoMpi.C
     mpi/EnzoMpiExchange.C
+    ChemicalEvolutionTestInitialize.C
     CommunicationBufferedSend.C
     CommunicationCombineGrids.C
     CommunicationInitialize.C

@@ -1986,10 +1986,20 @@ Simple Cooling Options
     routine, like the last one, is based on work done by Abel, Zhang
     and Anninos. Default: 0
 ``MultiMetals`` (external)
-    This was added so that the user could turn on or off additional
-    metal fields - currently there is the standard metallicity field
-    (Metal_Density) and two additional metal fields (Z_Field1 and
-    Z_Field2). Acceptable values are 1 or 0, Default: 0 (off).
+    Controls multi-field metallicity tracking. ``0`` disables extra metal
+    tracers; ``1`` enables legacy ``Z_Field1`` and ``Z_Field2`` colour fields;
+    ``2`` enables the extensible :math:`Z = 1..92` periodic-table chemical
+    element registry and nucleosynthetic source-channel tracers configured by
+    ``StellarYieldsElements`` or ``StellarYieldsAtomicNumbers`` (see
+    :ref:`extensible_chemical_element_registry`). Default: 0 (off).
+``StellarYieldsElements`` (external)
+    Whitespace- or comma-separated list of chemical element symbols (:math:`Z = 1..92`,
+    case-insensitive, e.g. ``H He C N O Mg Si Fe Sr Ba Eu``) tracked when
+    ``MultiMetals = 2``. Default: ``H He C N O Ne Mg Si S Ca Fe``.
+``StellarYieldsAtomicNumbers`` (external)
+    Alternative integer list of atomic numbers (:math:`1..92`) specifying tracked
+    elements when ``MultiMetals = 2`` (``StellarYieldsNumberOfSpecies`` is optional
+    and inferred automatically from the list length).
 ``ThreeBodyRate`` (external)
     Which Three Body rate should be used for H2 formation?: 0 = Abel, Bryan, Norman 2002, 1 = PSS83, 2= CW83, 3 = FH07, 4= G08.  (See `Turk et al 2011 <http://adsabs.harvard.edu/abs/2011ApJ...726...55T>`)
 ``CIECooling`` (external)
@@ -2281,6 +2291,8 @@ General Star Formation
       13 - Distributed stellar feedback model (So et al. 2014)
       14 - Cen & Ostriker (1992) stochastic star formation with kinetic feedback 
              / Simpson et al. (2015)
+      15 - Individual star particles with IMF sampling, multi-element yields,
+             and FUV photoelectric heating (bitmask value 32768; see Method 15)
 
 ``StarParticleFeedback`` (external)
     This parameter works the same way as ``StarParticleCreation`` but only
@@ -2724,6 +2736,30 @@ The parameters below are currently considered in ``StarParticleCreation`` method
 ``MagneticSupernovaDuration`` (external)
     The duration (in years) over which the total magnetic supernova energy is injected. This should be set to at least 5 times the minimum timestep of the simulation. Default: 5e4
 
+Individual Star Parameters (Method 15)
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The parameters below configure ``StarParticleCreation = 32768`` / ``StarParticleFeedback = 32768`` (:ref:`individual_star_particles`):
+
+``IndividualStarIMF`` (external)
+    Initial mass function: ``0`` = Salpeter, ``1`` = Chabrier (2003), ``2`` = Kroupa (2001). Default: 2.
+``IndividualStarIMFLowerMassCutoff`` / ``IndividualStarIMFUpperMassCutoff`` (external)
+    Lower and upper IMF mass bounds in :math:`M_\odot`. Defaults: ``0.08`` and ``120.0``.
+``IndividualStarIMFMassFloor`` (external)
+    Minimum mass in :math:`M_\odot` spawned as an individually tracked ``IndividualStar`` particle; stars below this floor are pooled into passive ``IndividualStarUnresolved`` particles when ``IndividualStarFollowUnresolved = 1``. Default: ``2.0``.
+``IndividualStarIMFSeed`` (external)
+    Base seed for the stateless rank-invariant SplitMix64 IMF/SNIa sampler. Default: ``1337``.
+``IndividualStarOutputChemicalTags`` (external)
+    When set to ``1``, writes star-only birth chemical abundance sidecar files ``<output>.star_abundances`` in HDF5 format (including ``/DeletedStarAbundances``). Default: ``0``.
+``IndividualStarStellarWinds`` / ``IndividualStarSNIaModel`` / ``IndividualStarRProcessModel`` (external)
+    Enable continuous AGB and massive-star winds (``1``), Type Ia supernovae (``0`` = off, ``1`` = Ruiter et al. 2011 4-channel DTD, ``2`` = Maoz et al. 2012 power-law DTD), and r-process enrichment (``0`` = off, ``1`` = NS-merger proxy).
+``IndividualStarPopIIIFormation`` / ``IndividualStarPopIIISeparateYields`` / ``PopIIIRadiationModel`` (external)
+    Enable Pop III transition below the Chiaki et al. (2017) C/Fe threshold, separate ``<Sym>_Density_2`` yield tracer fields, and Heger & Woosley (2010) Pop III multi-band radiation (``PopIIIRadiationModel = 1``; ``0`` = Schaerer 2002).
+``IndividualStarFUVHeating`` / ``IndividualStarLWRadiation`` / ``IndividualStarIRRadiation`` (external)
+    Enable spatial FUV (:math:`5.6\text{--}11.2\ \mathrm{eV}`) photoelectric heating, standalone optically thin Lyman-Werner dissociation, and infrared (:math:`\mathrm{H}^-` / :math:`\mathrm{H}_2^+`) radiation. Defaults: ``0``.
+``PhotoelectricHeatingDustModel`` / ``IndividualStarFUVTemperatureCutoff`` / ``UseFUVBackground`` (external)
+    Select dust-to-gas scaling (``1`` = Rémy-Ruyer et al. 2014 broken power-law; ``0`` = linear solar scaling), maximum gas temperature in K receiving photoelectric heating (default ``2.0e4``), and the Haardt & Madau (2012) metagalactic FUV background (default ``0``).
+
 
 
 .. _active_particles_parameters:
@@ -2979,6 +3015,16 @@ Radiative Transfer (Ray Tracing) Parameters
     Only used if ``MultiSpecies`` > 1.  If ``MultiSpecies`` > 1 and
     this option is off, the Lyman-Werner radiation
     field will be calculated with ray tracing. Default: 1.
+``RadiativeTransferOpticallyThinFUV`` (external)
+    When ``IndividualStarFUVHeating = 1``, ``1`` evaluates the :math:`5.6\text{--}11.2\ \mathrm{eV}`
+    FUV flux density via ``DistributedSourceLET``'s 4th multipole channel with local
+    cell dust self-shielding; ``0`` transports ``FUVPEHEATING`` photon packages via
+    Moray adaptive ray tracing using :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2 \cdot D(Z)`.
+    Default: 1.
+``RadiativeTransferOpticallyThinIR`` (external)
+    When ``IndividualStarIRRadiation = 1``, ``1`` evaluates infrared :math:`\mathrm{H}^-`
+    photodetachment in the optically thin :math:`1/r^2` LET solver; ``0`` transports
+    infrared rays via Moray ray tracing. Default: 1.
 ``RadiativeTransferOpticallyThinH2CharLength`` (external)
     This parameter controls the length over which the Jeans length self shielding
     prescription is performed. The default value is 0.25 which means that the

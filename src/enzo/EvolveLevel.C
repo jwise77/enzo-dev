@@ -93,6 +93,10 @@
 #include "macros_and_parameters.h"
 #include "EnzoOpenMP.h"
 #include "EnzoLevelPipeline.h"
+#ifdef TRANSFER
+#include "rt/DistributedSourceLET.h"
+#endif
+#include "star/IndividualStarParams.h"
 #include "SuperNova.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -313,10 +317,10 @@ static void EvictInactiveLevelOldFields(LevelHierarchyEntry *LevelArray[], int t
   if (!discard_device && evict_mode == 0) {
     return;
   }
-  const std::uint32_t mask = discard_device
-                                 ? (enzo::target::kOldBaryons | enzo::target::kOldAccel |
-                                    enzo::target::kGravMass)
-                                 : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
+  const std::uint32_t mask =
+      discard_device
+          ? (enzo::target::kOldBaryons | enzo::target::kOldAccel | enzo::target::kGravMass)
+          : (enzo::target::kOldBaryons | enzo::target::kOldAccel);
   std::size_t resident_bytes = 0;
   for (LevelHierarchyEntry *t = LevelArray[target_level]; t != NULL; t = t->NextGridThisLevel) {
     grid *g = t->GridData;
@@ -818,6 +822,37 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         }
       }
 
+#ifdef TRANSFER
+      /* Standalone optically thin FUV photoelectric heating & LW H2 dissociation when Moray
+         ray tracing is disabled (RadiativeTransfer == 0): collectively build DistributedSourceLET
+         across all ranks and evaluate 1/r^2 FUVRate, PeHeatingRate, and kdissH2I before cooling. */
+      {
+        const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+        if (!RadiativeTransfer && !RadiativeTransferFLD && NumberOfGrids > 0 &&
+            (indiv_p.fuv_heating != 0 || (indiv_p.lw_radiation != 0 && MultiSpecies > 1))) {
+          const FLOAT ot_eval_time =
+              Grids[0]->GridData->ReturnTime() + Real(0.5) * dtThisLevel[level];
+          std::vector<grid *> ot_local_grids;
+          ot_local_grids.reserve(static_cast<std::size_t>(local_grids));
+          for (int g1 = 0; g1 < NumberOfGrids; ++g1) {
+            if (Grids[g1]->GridData->ReturnProcessorNumber() == MyProcessorNumber) {
+              ot_local_grids.push_back(Grids[g1]->GridData);
+            }
+          }
+          enzo::rt::DistributedSourceLET::instance().ensure_built(
+              ot_local_grids.empty() ? nullptr : ot_local_grids.data(),
+              static_cast<int>(ot_local_grids.size()), ot_eval_time);
+          if (!ot_local_grids.empty()) {
+            if (grid::EvaluateOpticallyThinRadiationBatch(
+                    ot_local_grids.data(), static_cast<int>(ot_local_grids.size()), ot_eval_time,
+                    enzo::rt::DistributedSourceLET::instance().global_source_count()) == FAIL) {
+              ENZO_FAIL("Error in grid::EvaluateOpticallyThinRadiationBatch.\n");
+            }
+          }
+        }
+      }
+#endif
+
       /* Order grids by descending work (cells + weighted particles) so star-rich
          grids start first and dominant-grid levels switch to inner-loop threads. */
       std::vector<int> PhysicsGridOrder(NumberOfGrids);
@@ -995,10 +1030,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
         phys_part.Execute(run_phys_grid, true);
         if (LoadBalancing == 5) {
           const double t_phys_wall = std::max(0.0, ReturnWallTime() - t_phys_loop0);
-          const double eff_t =
-              (!enzo::target::gpu_active())
-                  ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
-                  : 1.0;
+          const double eff_t = (!enzo::target::gpu_active())
+                                   ? static_cast<double>(std::max<int>(1, enzo_omp::max_threads()))
+                                   : 1.0;
           const double t_star_local_wall = lb_local_star_thread_sec / eff_t;
           t_lb_phys_ap_sec += t_star_local_wall;
           t_lb_phys_mesh_sec += std::max(0.0, t_phys_wall - t_star_local_wall);
@@ -1042,7 +1076,8 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
       }
       if (LoadBalancing == 5) {
         const double t_dep_part = enzo::lb::ConsumeSubcycleDepPartSec(level);
-        [[maybe_unused]] const double t_star_barrier = enzo::lb::ConsumeSubcycleStarBarrierSec(level);
+        [[maybe_unused]] const double t_star_barrier =
+            enzo::lb::ConsumeSubcycleStarBarrierSec(level);
         const double t_mesh_clean =
             std::max(0.0, t_lb_pdf_sec - t_dep_part) + t_lb_hydro_sec + t_lb_phys_mesh_sec;
         const double t_part_clean = t_dep_part + t_lb_phys_part_sec;
@@ -1158,10 +1193,9 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
           row.actual_pot_s = t_lb_pdf_sec * w_frac;
           row.actual_cool_s = diag_cool_s[dgi];
           row.actual_star_s = diag_star_s[dgi];
-          row.actual_total_s =
-              (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
-                  ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
-                  : (diag_step_tot * w_frac);
+          row.actual_total_s = (row.actual_hydro_s + diag_phys_s[dgi] > 0.0)
+                                   ? (row.actual_hydro_s + diag_phys_s[dgi] + row.actual_pot_s)
+                                   : (diag_step_tot * w_frac);
           row.moved_last_lb = moved_lb;
           enzo::lb5diag::record_grid_timing(row);
         }

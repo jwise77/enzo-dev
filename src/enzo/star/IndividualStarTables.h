@@ -84,11 +84,11 @@ class ParsecZamsTable {
   int nz_ = 0;
   std::vector<double> m_grid_;
   std::vector<double> z_grid_;
-  std::vector<double> lum_lsun_;   // [nm_ * nz_], row-major (im * nz_ + iz)
-  std::vector<double> teff_k_;     // [nm_ * nz_]
-  std::vector<double> radius_cm_;  // [nm_ * nz_]
-  std::vector<double> lifetime_s_; // [nm_ * nz_]
-  std::vector<double> agb_start_s_;// [nm_ * nz_]
+  std::vector<double> lum_lsun_;     // [nm_ * nz_], row-major (im * nz_ + iz)
+  std::vector<double> teff_k_;       // [nm_ * nz_]
+  std::vector<double> radius_cm_;    // [nm_ * nz_]
+  std::vector<double> lifetime_s_;   // [nm_ * nz_]
+  std::vector<double> agb_start_s_;  // [nm_ * nz_]
 };
 
 // =====================================================================
@@ -96,12 +96,12 @@ class ParsecZamsTable {
 // =====================================================================
 
 enum class OstarBand : int {
-  kQ0HI = 0,     // HI ionizing photon surface flux [photons s^-1 cm^-2]
-  kQ1HeI = 1,    // HeI ionizing photon surface flux [photons s^-1 cm^-2]
-  kQ2HeII = 2,   // HeII ionizing photon surface flux [photons s^-1 cm^-2]
-  kLWEnergy = 3, // LW (11.2 - 13.6 eV) energy surface flux [erg s^-1 cm^-2]
-  kFUVEnergy = 4,// FUV (5.6 - 11.2 eV) energy surface flux [erg s^-1 cm^-2]
-  kIREnergy = 5, // IR (0.76 - 5.6 eV) energy surface flux [erg s^-1 cm^-2]
+  kQ0HI = 0,       // HI ionizing photon surface flux [photons s^-1 cm^-2]
+  kQ1HeI = 1,      // HeI ionizing photon surface flux [photons s^-1 cm^-2]
+  kQ2HeII = 2,     // HeII ionizing photon surface flux [photons s^-1 cm^-2]
+  kLWEnergy = 3,   // LW (11.2 - 13.6 eV) energy surface flux [erg s^-1 cm^-2]
+  kFUVEnergy = 4,  // FUV (5.6 - 11.2 eV) energy surface flux [erg s^-1 cm^-2]
+  kIREnergy = 5,   // IR (0.76 - 5.6 eV) energy surface flux [erg s^-1 cm^-2]
 };
 
 struct MultiBandStarRates {
@@ -239,7 +239,8 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept;
 struct WhiteDwarfSNIaDraw {
   bool will_explode = false;
   std::int8_t snia_channel = -1;  // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
-  double total_lifetime_code = 0.0;  // From MS birth! Explosion occurs at BirthTime + total_lifetime_code
+  double total_lifetime_code =
+      0.0;  // From MS birth! Explosion occurs at BirthTime + total_lifetime_code
 };
 
 // Deterministic SplitMix64 draw of WD fate and explosion time conditioned on t_explode > current_age.

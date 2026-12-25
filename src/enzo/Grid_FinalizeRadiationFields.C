@@ -31,8 +31,12 @@
 #include "ExternalBoundary.h"
 #include "fortran.def"
 #include "Grid.h"
+#include "CosmologyParameters.h"
+#include "EnzoEOS.h"
+#include "cooling/PhotoelectricHeating.h"
 #include "phys_constants.h"
 #include "EnzoOpenMP.h"
+#include "star/IndividualStarParams.h"
 
 #ifdef TRANSFER
 namespace {
@@ -82,7 +86,145 @@ inline Real finalize_rt_cell(std::size_t index, double d_factor, bool do_he, boo
   }
   return hi_val;
 }
+
+struct RTFinalizeFUVParams {
+  double flux_conv = 1.0;
+  double inv_pe_conv = 1.0;
+  double g_bg_code = 0.0;
+  double fuv_temp_cutoff = 2.0e4;
+  double pe_fixed_eff = 0.0;
+  double h_mass_frac = 0.76;
+  double dens_units = 1.0;
+  double temp_units = 1.0;
+  Real gamma_gas = Real(5.0 / 3.0);
+  Real mu_const = Real(0.6);
+  std::int32_t multi_species = 0;
+  std::int32_t pe_dust_model = 1;
+  std::uint8_t dual_energy = 0;
+  std::uint8_t is_mhd = 0;
+  std::uint8_t is_zeus = 0;
+  std::uint8_t active = 0;
+};
+
+inline void finalize_fuv_pe_cell(std::size_t index, const RTFinalizeFUVParams &fp, const Real *dens,
+                                 const Real *te, const Real *ge, const Real *vx, const Real *vy,
+                                 const Real *vz, const Real *bx, const Real *by, const Real *bz,
+                                 const Real *hi, const Real *hii, const Real *hei, const Real *heii,
+                                 const Real *heiii, const Real *hm, const Real *h2i,
+                                 const Real *h2ii, const Real *de, const Real *metal,
+                                 const Real *sn_colour, Real *fuv_rate, Real *pe_heating) noexcept {
+  if (fuv_rate == nullptr) {
+    if (pe_heating != nullptr) {
+      pe_heating[index] = Real(0.0);
+    }
+    return;
+  }
+  if (fp.g_bg_code > 0.0) {
+    fuv_rate[index] += static_cast<Real>(fp.g_bg_code);
+  }
+  if (pe_heating == nullptr) {
+    return;
+  }
+  const double g_cgs = static_cast<double>(fuv_rate[index]) * fp.flux_conv;
+  const Real rho = (dens != nullptr) ? dens[index] : Real(0.0);
+  if (!(g_cgs > 0.0) || !(rho > Real(0.0))) {
+    pe_heating[index] = Real(0.0);
+    return;
+  }
+  Real met = Real(0.0);
+  if (metal != nullptr) {
+    met += metal[index];
+  }
+  if (sn_colour != nullptr) {
+    met += sn_colour[index];
+  }
+  const double z_gas = static_cast<double>(met) / static_cast<double>(rho);
+  if (!(z_gas > 0.0)) {
+    pe_heating[index] = Real(0.0);
+    return;
+  }
+
+  const Real te_v = (te != nullptr) ? te[index] : Real(0.0);
+  const Real ge_v = (ge != nullptr) ? ge[index] : Real(0.0);
+  const Real vx_v = (vx != nullptr) ? vx[index] : Real(0.0);
+  const Real vy_v = (vy != nullptr) ? vy[index] : Real(0.0);
+  const Real vz_v = (vz != nullptr) ? vz[index] : Real(0.0);
+  const Real bx_v = (bx != nullptr) ? bx[index] : Real(0.0);
+  const Real by_v = (by != nullptr) ? by[index] : Real(0.0);
+  const Real bz_v = (bz != nullptr) ? bz[index] : Real(0.0);
+  const Real hi_v = (hi != nullptr) ? hi[index] : Real(0.0);
+  const Real hii_v = (hii != nullptr) ? hii[index] : Real(0.0);
+  const Real hei_v = (hei != nullptr) ? hei[index] : Real(0.0);
+  const Real heii_v = (heii != nullptr) ? heii[index] : Real(0.0);
+  const Real heiii_v = (heiii != nullptr) ? heiii[index] : Real(0.0);
+  const Real hm_v = (hm != nullptr) ? hm[index] : Real(0.0);
+  const Real h2i_v = (h2i != nullptr) ? h2i[index] : Real(0.0);
+  const Real h2ii_v = (h2ii != nullptr) ? h2ii[index] : Real(0.0);
+  const Real de_v = (de != nullptr) ? de[index] : Real(0.0);
+
+  const double t_cell = enzo::pe::ComputeCellTemperatureK(
+      rho, te_v, ge_v, vx_v, vy_v, vz_v, bx_v, by_v, bz_v, hi_v, hii_v, hei_v, heii_v, heiii_v,
+      hm_v, h2i_v, h2ii_v, de_v, met, static_cast<int>(fp.multi_species), fp.dual_energy != 0,
+      fp.is_mhd != 0, fp.is_zeus != 0, fp.gamma_gas, fp.mu_const, fp.temp_units);
+  if (!(t_cell < fp.fuv_temp_cutoff)) {
+    pe_heating[index] = Real(0.0);
+    return;
+  }
+
+  const double n_h_cgs = enzo::pe::ComputeCellHNumberDensityCgs(
+      rho, hi_v, hii_v, hm_v, h2i_v, h2ii_v, static_cast<int>(fp.multi_species), fp.h_mass_frac,
+      fp.dens_units);
+  const double q_pe_cgs = enzo::pe::ComputePhotoelectricHeatingRateCgs(
+      n_h_cgs, z_gas, g_cgs, /*dx_shield_cm=*/-1.0, static_cast<int>(fp.pe_dust_model),
+      fp.pe_fixed_eff);
+  pe_heating[index] = static_cast<Real>(q_pe_cgs * fp.inv_pe_conv);
+}
 ENZO_END_DECLARE_TARGET
+
+RTFinalizeFUVParams build_fuv_finalize_params(Real DensityUnits, Real LengthUnits,
+                                              Real TemperatureUnits, Real TimeUnits,
+                                              Real VelocityUnits) {
+  RTFinalizeFUVParams fp{};
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  if (indiv_p.fuv_heating == 0 || indiv_p.rt_optically_thin_fuv != 0) {
+    return fp;
+  }
+  fp.active = 1;
+  fp.dens_units = static_cast<double>(DensityUnits);
+  fp.temp_units = static_cast<double>(TemperatureUnits);
+  const double len_u = static_cast<double>(LengthUnits);
+  const double time_u = static_cast<double>(TimeUnits);
+  const double vel_u = static_cast<double>(VelocityUnits);
+  const double pe_conv = (time_u > 0.0) ? (fp.dens_units * vel_u * vel_u / time_u) : 1.0;
+  fp.flux_conv = pe_conv * len_u;
+  fp.inv_pe_conv = (pe_conv > 0.0) ? (1.0 / pe_conv) : 0.0;
+
+  double redshift = 0.0;
+  if (ComovingCoordinates) {
+    FLOAT a = FLOAT(1.0), dadt = FLOAT(0.0);
+    if (CosmologyComputeExpansionFactor(PhotonTime, &a, &dadt) == SUCCESS && a > FLOAT(0.0)) {
+      redshift = (1.0 + static_cast<double>(InitialRedshift)) / static_cast<double>(a) - 1.0;
+    }
+  } else if (RadiationFieldRedshift >= Real(0.0)) {
+    redshift = static_cast<double>(RadiationFieldRedshift);
+  }
+  const double g_bg_cgs =
+      enzo::pe::EvaluateHM2012FUVBackgroundCgs(redshift, indiv_p.use_fuv_background != 0);
+  fp.g_bg_code = (fp.flux_conv > 0.0) ? (g_bg_cgs / fp.flux_conv) : 0.0;
+  fp.fuv_temp_cutoff = static_cast<double>(indiv_p.fuv_temperature_cutoff);
+  fp.pe_fixed_eff = static_cast<double>(indiv_p.pe_dust_efficiency);
+  fp.h_mass_frac = (CoolData.HydrogenFractionByMass > Real(0.0))
+                       ? static_cast<double>(CoolData.HydrogenFractionByMass)
+                       : 0.76;
+  fp.gamma_gas = Gamma;
+  fp.mu_const = Mu;
+  fp.multi_species = static_cast<std::int32_t>(MultiSpecies);
+  fp.pe_dust_model = static_cast<std::int32_t>(indiv_p.pe_dust_model);
+  fp.dual_energy = (DualEnergyFormalism != 0) ? 1 : 0;
+  fp.is_mhd = enzo::eos::is_mhd_active() ? 1 : 0;
+  fp.is_zeus = enzo::eos::is_zeus_hydro() ? 1 : 0;
+  return fp;
+}
 
 struct RTFinalizeGridDesc {
   Real *d_slab = nullptr;
@@ -92,12 +234,20 @@ struct RTFinalizeGridDesc {
   std::int32_t nx = 0, ny = 0, nz = 0;
   Real factor = Real(1);
   std::int16_t f_hi = -1, f_hei = -1, f_heii = -1, f_h2i = -1, f_hm = -1, f_h2ii = -1;
+  std::int16_t f_hii = -1, f_heiii = -1, f_de = -1;
+  std::int16_t f_dens = -1, f_te = -1, f_ge = -1;
+  std::int16_t f_vx = -1, f_vy = -1, f_vz = -1;
+  std::int16_t f_bx = -1, f_by = -1, f_bz = -1;
+  std::int16_t f_metal = -1, f_sn_colour = -1;
+  std::int16_t f_fuv = -1, f_pe = -1;
   std::int16_t f_kphHI = -1, f_gamma = -1, f_kphHeI = -1, f_kphHeII = -1;
   std::int16_t f_kdissH2I = -1, f_kphHM = -1, f_kdissH2II = -1;
   std::int32_t max_kph_idx = -1;
+  std::uint8_t do_rt_div = 1;
   std::uint8_t do_he = 0;
   std::uint8_t do_ms2 = 0;
   std::uint8_t do_kdiss = 0;
+  std::uint8_t do_fuv = 0;
 };
 
 }  // namespace
@@ -108,13 +258,16 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     return SUCCESS;
 
 #ifdef TRANSFER
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool want_fuv_bg_only = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv == 0 &&
+                                 indiv_p.use_fuv_background != 0);
   if (!enzo::target::gpu_active()) {
     enzo_omp::ParallelExceptionGuard exc_guard;
 #ifdef _OPENMP
 #pragma omp parallel for if (ngrids > 1) schedule(dynamic, 1)
 #endif
     for (int gi = 0; gi < ngrids; gi++) {
-      if (grids[gi] != nullptr && grids[gi]->RadiationPresent() == TRUE) {
+      if (grids[gi] != nullptr && (grids[gi]->RadiationPresent() == TRUE || want_fuv_bg_only)) {
         exc_guard.run([&]() { return grids[gi]->FinalizeRadiationFields(); });
       }
     }
@@ -127,6 +280,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
   const Real DensityConversion = DensityUnits / mh;
+  const RTFinalizeFUVParams fuv_prm = build_fuv_finalize_params(
+      DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits);
 
   std::vector<RTFinalizeGridDesc> descs;
   std::vector<grid *> active_grids;
@@ -138,21 +293,31 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
   for (int gi = 0; gi < ngrids; gi++) {
     grid *g = grids[gi];
-    if (g == nullptr || MyProcessorNumber != g->ProcessorNumber || g->RadiationPresent() != TRUE)
+    if (g == nullptr || MyProcessorNumber != g->ProcessorNumber)
+      continue;
+    const bool rad_present = (g->RadiationPresent() == TRUE);
+    if (!rad_present && !want_fuv_bg_only)
       continue;
 
     g->RequireOnDevice(enzo::target::kBaryons, enzo::target::AccessMode::kReadWrite);
 
-    int DeNum = 0, HINum = 0, HIINum = 0, HeINum = 0, HeIINum = 0, HeIIINum = 0, HMNum = 0,
-        H2INum = 0, H2IINum = 0, DINum = 0, DIINum = 0, HDINum = 0;
-    if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
-                                 H2IINum, DINum, DIINum, HDINum) == FAIL) {
-      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
+        H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+    if (MultiSpecies >= 1 || rad_present) {
+      if (g->IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                                   H2IINum, DINum, DIINum, HDINum) == FAIL) {
+        ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+      }
+      if (MultiSpecies <= 1) {
+        HMNum = H2INum = H2IINum = -1;
+      }
     }
-    int kphHINum = 0, gammaNum = 0, kphHeINum = 0, kphHeIINum = 0, kdissH2INum = 0, kphHMNum = 0,
-        kdissH2IINum = 0;
-    g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
-                                       kphHMNum, kdissH2IINum);
+    int kphHINum = -1, gammaNum = -1, kphHeINum = -1, kphHeIINum = -1, kdissH2INum = -1,
+        kphHMNum = -1, kdissH2IINum = -1;
+    if (rad_present) {
+      g->IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                         kphHMNum, kdissH2IINum);
+    }
 
     Real CellVolume = Real(1.0);
     for (int dim = 0; dim < g->GridRank; dim++)
@@ -171,8 +336,11 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.nz = static_cast<std::int32_t>(g->GridEndIndex[2] - g->GridStartIndex[2] + 1);
     d.factor = DensityConversion * CellVolume;
     d.f_hi = static_cast<std::int16_t>(HINum);
+    d.f_hii = static_cast<std::int16_t>(HIINum);
     d.f_hei = static_cast<std::int16_t>(HeINum);
     d.f_heii = static_cast<std::int16_t>(HeIINum);
+    d.f_heiii = static_cast<std::int16_t>(HeIIINum);
+    d.f_de = static_cast<std::int16_t>(DeNum);
     d.f_h2i = static_cast<std::int16_t>(H2INum);
     d.f_hm = static_cast<std::int16_t>(HMNum);
     d.f_h2ii = static_cast<std::int16_t>(H2IINum);
@@ -183,11 +351,51 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
     d.f_kdissH2I = static_cast<std::int16_t>(kdissH2INum);
     d.f_kphHM = static_cast<std::int16_t>(kphHMNum);
     d.f_kdissH2II = static_cast<std::int16_t>(kdissH2IINum);
-    d.max_kph_idx =
-        (g->IndexOfMaximumkph >= 0) ? static_cast<std::int32_t>(g->IndexOfMaximumkph) : -1;
-    d.do_he = (RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
-    d.do_ms2 = (MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
+    d.max_kph_idx = (rad_present && g->IndexOfMaximumkph >= 0)
+                        ? static_cast<std::int32_t>(g->IndexOfMaximumkph)
+                        : -1;
+    d.do_rt_div = rad_present ? 1 : 0;
+    d.do_he = (rad_present && RadiativeTransferHydrogenOnly == FALSE) ? 1 : 0;
+    d.do_ms2 = (rad_present && MultiSpecies > 1 && !RadiativeTransferFLD) ? 1 : 0;
     d.do_kdiss = (d.do_ms2 && !RadiativeTransferUseH2Shielding) ? 1 : 0;
+
+    if (fuv_prm.active) {
+      const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+      const int f_pe = FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields);
+      if (f_fuv >= 0 || f_pe >= 0) {
+        d.do_fuv = 1;
+        d.f_fuv = static_cast<std::int16_t>(f_fuv);
+        d.f_pe = static_cast<std::int16_t>(f_pe);
+        d.f_dens =
+            static_cast<std::int16_t>(FindField(Density, g->FieldType, g->NumberOfBaryonFields));
+        int f_te = FindField(TotalEnergy, g->FieldType, g->NumberOfBaryonFields);
+        if (fuv_prm.is_zeus && f_te < 0) {
+          f_te = FindField(InternalEnergy, g->FieldType, g->NumberOfBaryonFields);
+        }
+        d.f_te = static_cast<std::int16_t>(f_te);
+        d.f_ge = fuv_prm.dual_energy ? static_cast<std::int16_t>(FindField(
+                                           InternalEnergy, g->FieldType, g->NumberOfBaryonFields))
+                                     : -1;
+        d.f_vx =
+            static_cast<std::int16_t>(FindField(Velocity1, g->FieldType, g->NumberOfBaryonFields));
+        d.f_vy =
+            static_cast<std::int16_t>(FindField(Velocity2, g->FieldType, g->NumberOfBaryonFields));
+        d.f_vz =
+            static_cast<std::int16_t>(FindField(Velocity3, g->FieldType, g->NumberOfBaryonFields));
+        if (fuv_prm.is_mhd) {
+          d.f_bx =
+              static_cast<std::int16_t>(FindField(Bfield1, g->FieldType, g->NumberOfBaryonFields));
+          d.f_by =
+              static_cast<std::int16_t>(FindField(Bfield2, g->FieldType, g->NumberOfBaryonFields));
+          d.f_bz =
+              static_cast<std::int16_t>(FindField(Bfield3, g->FieldType, g->NumberOfBaryonFields));
+        }
+        d.f_metal = static_cast<std::int16_t>(
+            FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields));
+        d.f_sn_colour =
+            static_cast<std::int16_t>(FindField(SNColour, g->FieldType, g->NumberOfBaryonFields));
+      }
+    }
 
     descs.push_back(d);
     active_grids.push_back(g);
@@ -220,7 +428,8 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
   auto *d_hi_max = pack.device_ptr(s_hi_max);
 
   enzo::batch::for_each_tile_offsets_batch<kTile>(
-      d_toffs, ng, h_toffs.back(), [d_descs, d_hi_max](std::int32_t lo, std::int32_t rem) noexcept {
+      d_toffs, ng, h_toffs.back(),
+      [d_descs, d_hi_max, fuv_prm](std::int32_t lo, std::int32_t rem) noexcept {
         const RTFinalizeGridDesc &d = d_descs[lo];
         const std::int32_t nxy = d.nx * d.ny;
         const std::int32_t nact = nxy * d.nz;
@@ -233,28 +442,41 @@ int grid::FinalizeRadiationFieldsBatch(grid *const *grids, int ngrids) {
 
         Real *const slab = d.d_slab;
         const std::int64_t fs = d.field_stride;
-        const bool do_he = (d.do_he != 0);
-        const bool do_ms2 = (d.do_ms2 != 0);
-        const bool do_kdiss = (d.do_kdiss != 0);
-        const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
-        const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
-        const Real hi_val = finalize_rt_cell(
-            index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss,
-            slab + static_cast<std::int64_t>(d.f_hi) * fs,
-            slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
-            slab + static_cast<std::int64_t>(d.f_gamma) * fs,
-            do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
-            do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
-            do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
-            do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
-            do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
-            do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
-            do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
-            do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
-            do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
-            do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
-        if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
-          d_hi_max[lo] = hi_val;
+        if (d.do_rt_div != 0) {
+          const bool do_he = (d.do_he != 0);
+          const bool do_ms2 = (d.do_ms2 != 0);
+          const bool do_kdiss = (d.do_kdiss != 0);
+          const bool do_kph_hm = (do_ms2 && d.f_kphHM >= 0 && d.f_hm >= 0);
+          const bool do_kdiss_h2ii = (do_ms2 && d.f_kdissH2II >= 0 && d.f_h2ii >= 0);
+          const Real hi_val = finalize_rt_cell(
+              index, static_cast<double>(d.factor), do_he, do_ms2, do_kdiss,
+              slab + static_cast<std::int64_t>(d.f_hi) * fs,
+              slab + static_cast<std::int64_t>(d.f_kphHI) * fs,
+              slab + static_cast<std::int64_t>(d.f_gamma) * fs,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_hei) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeI) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_heii) * fs) : nullptr,
+              do_he ? (slab + static_cast<std::int64_t>(d.f_kphHeII) * fs) : nullptr,
+              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_h2i) * fs) : nullptr,
+              do_kdiss ? (slab + static_cast<std::int64_t>(d.f_kdissH2I) * fs) : nullptr,
+              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_hm) * fs) : nullptr,
+              do_kph_hm ? (slab + static_cast<std::int64_t>(d.f_kphHM) * fs) : nullptr,
+              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_h2ii) * fs) : nullptr,
+              do_kdiss_h2ii ? (slab + static_cast<std::int64_t>(d.f_kdissH2II) * fs) : nullptr);
+          if (static_cast<std::int32_t>(index) == d.max_kph_idx) {
+            d_hi_max[lo] = hi_val;
+          }
+        }
+        if (d.do_fuv != 0) {
+          auto sptr = [&](std::int16_t f) -> Real * {
+            return (f >= 0) ? (slab + static_cast<std::int64_t>(f) * fs) : nullptr;
+          };
+          finalize_fuv_pe_cell(index, fuv_prm, sptr(d.f_dens), sptr(d.f_te), sptr(d.f_ge),
+                               sptr(d.f_vx), sptr(d.f_vy), sptr(d.f_vz), sptr(d.f_bx), sptr(d.f_by),
+                               sptr(d.f_bz), sptr(d.f_hi), sptr(d.f_hii), sptr(d.f_hei),
+                               sptr(d.f_heii), sptr(d.f_heiii), sptr(d.f_hm), sptr(d.f_h2i),
+                               sptr(d.f_h2ii), sptr(d.f_de), sptr(d.f_metal), sptr(d.f_sn_colour),
+                               sptr(d.f_fuv), sptr(d.f_pe));
         }
       });
 
@@ -296,21 +518,6 @@ int grid::FinalizeRadiationFields(void) {
   for (dim = 0; dim < GridRank; dim++)
     CellVolume *= CellWidth[dim][0];
 
-  /* Find Multi-species fields. */
-
-  int DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum, DINum, DIINum,
-      HDINum;
-  if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum, H2IINum,
-                            DINum, DIINum, HDINum) == FAIL) {
-    ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
-  }
-
-  /* Find radiative transfer fields. */
-
-  int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
-  IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum,
-                                  kdissH2IINum);
-
   /* Get units. */
 
   Real LengthUnits, TimeUnits, TemperatureUnits, VelocityUnits, DensityUnits;
@@ -319,45 +526,104 @@ int grid::FinalizeRadiationFields(void) {
     ENZO_FAIL("Error in GetUnits.\n");
   }
 
-  Real DensityConversion = DensityUnits / mh;
-  Real factor = DensityConversion * CellVolume;
+  const RTFinalizeFUVParams fuv_prm = build_fuv_finalize_params(
+      DensityUnits, LengthUnits, TemperatureUnits, TimeUnits, VelocityUnits);
+  const bool rad_present = (this->RadiationPresent() == TRUE);
 
-  const double d_factor = static_cast<double>(factor);
-  const bool do_he = (RadiativeTransferHydrogenOnly == FALSE);
-  const bool do_ms2 = (MultiSpecies > 1 && !RadiativeTransferFLD);
-  const bool do_kdiss = (do_ms2 && !RadiativeTransferUseH2Shielding);
-  const bool do_kph_hm = (do_ms2 && kphHMNum >= 0 && HMNum >= 0);
-  const bool do_kdiss_h2ii = (do_ms2 && kdissH2IINum >= 0 && H2IINum >= 0);
-  const Real *hi_p = BaryonField[HINum];
-  Real *kphHI_p = BaryonField[kphHINum];
-  Real *gamma_p = BaryonField[gammaNum];
-  const Real *hei_p = do_he ? BaryonField[HeINum] : nullptr;
-  Real *kphHeI_p = do_he ? BaryonField[kphHeINum] : nullptr;
-  const Real *heii_p = do_he ? BaryonField[HeIINum] : nullptr;
-  Real *kphHeII_p = do_he ? BaryonField[kphHeIINum] : nullptr;
-  const Real *h2i_p = do_kdiss ? BaryonField[H2INum] : nullptr;
-  Real *kdissH2I_p = do_kdiss ? BaryonField[kdissH2INum] : nullptr;
-  const Real *hm_p = do_kph_hm ? BaryonField[HMNum] : nullptr;
-  Real *kphHM_p = do_kph_hm ? BaryonField[kphHMNum] : nullptr;
-  const Real *h2ii_p = do_kdiss_h2ii ? BaryonField[H2IINum] : nullptr;
-  Real *kdissH2II_p = do_kdiss_h2ii ? BaryonField[kdissH2IINum] : nullptr;
+  int DeNum = -1, HINum = -1, HIINum = -1, HeINum = -1, HeIINum = -1, HeIIINum = -1, HMNum = -1,
+      H2INum = -1, H2IINum = -1, DINum = -1, DIINum = -1, HDINum = -1;
+  if (MultiSpecies >= 1 || rad_present) {
+    if (IdentifySpeciesFields(DeNum, HINum, HIINum, HeINum, HeIINum, HeIIINum, HMNum, H2INum,
+                              H2IINum, DINum, DIINum, HDINum) == FAIL) {
+      ENZO_FAIL("Error in grid->IdentifySpeciesFields.\n");
+    }
+    if (MultiSpecies <= 1) {
+      HMNum = H2INum = H2IINum = -1;
+    }
+  }
 
-  for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
-    for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
-      std::size_t index =
-          enzo::geo::grid_offset_3d(GridStartIndex[0], j, k, GridDimension[0], GridDimension[1]);
-      for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
-        finalize_rt_cell(index, d_factor, do_he, do_ms2, do_kdiss, hi_p, kphHI_p, gamma_p, hei_p,
-                         kphHeI_p, heii_p, kphHeII_p, h2i_p, kdissH2I_p, hm_p, kphHM_p, h2ii_p,
-                         kdissH2II_p);
-      }  // ENDFOR i
-    }  // ENDFOR j
-  }  // ENDFOR k
+  if (rad_present) {
+    int kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum, kphHMNum, kdissH2IINum;
+    IdentifyRadiativeTransferFields(kphHINum, gammaNum, kphHeINum, kphHeIINum, kdissH2INum,
+                                    kphHMNum, kdissH2IINum);
 
-  if (this->IndexOfMaximumkph >= 0)
-    this->MaximumkphIfront =
-        safe_rt_div(this->MaximumkphIfront,
-                    d_factor * static_cast<double>(BaryonField[HINum][IndexOfMaximumkph]));
+    Real DensityConversion = DensityUnits / mh;
+    Real factor = DensityConversion * CellVolume;
+
+    const double d_factor = static_cast<double>(factor);
+    const bool do_he = (RadiativeTransferHydrogenOnly == FALSE);
+    const bool do_ms2 = (MultiSpecies > 1 && !RadiativeTransferFLD);
+    const bool do_kdiss = (do_ms2 && !RadiativeTransferUseH2Shielding);
+    const bool do_kph_hm = (do_ms2 && kphHMNum >= 0 && HMNum >= 0);
+    const bool do_kdiss_h2ii = (do_ms2 && kdissH2IINum >= 0 && H2IINum >= 0);
+    const Real *hi_p = BaryonField[HINum];
+    Real *kphHI_p = BaryonField[kphHINum];
+    Real *gamma_p = BaryonField[gammaNum];
+    const Real *hei_p = do_he ? BaryonField[HeINum] : nullptr;
+    Real *kphHeI_p = do_he ? BaryonField[kphHeINum] : nullptr;
+    const Real *heii_p = do_he ? BaryonField[HeIINum] : nullptr;
+    Real *kphHeII_p = do_he ? BaryonField[kphHeIINum] : nullptr;
+    const Real *h2i_p = do_kdiss ? BaryonField[H2INum] : nullptr;
+    Real *kdissH2I_p = do_kdiss ? BaryonField[kdissH2INum] : nullptr;
+    const Real *hm_p = do_kph_hm ? BaryonField[HMNum] : nullptr;
+    Real *kphHM_p = do_kph_hm ? BaryonField[kphHMNum] : nullptr;
+    const Real *h2ii_p = do_kdiss_h2ii ? BaryonField[H2IINum] : nullptr;
+    Real *kdissH2II_p = do_kdiss_h2ii ? BaryonField[kdissH2IINum] : nullptr;
+
+    for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+      for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+        std::size_t index =
+            enzo::geo::grid_offset_3d(GridStartIndex[0], j, k, GridDimension[0], GridDimension[1]);
+        for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+          finalize_rt_cell(index, d_factor, do_he, do_ms2, do_kdiss, hi_p, kphHI_p, gamma_p, hei_p,
+                           kphHeI_p, heii_p, kphHeII_p, h2i_p, kdissH2I_p, hm_p, kphHM_p, h2ii_p,
+                           kdissH2II_p);
+        }  // ENDFOR i
+      }  // ENDFOR j
+    }  // ENDFOR k
+
+    if (this->IndexOfMaximumkph >= 0)
+      this->MaximumkphIfront =
+          safe_rt_div(this->MaximumkphIfront,
+                      d_factor * static_cast<double>(BaryonField[HINum][IndexOfMaximumkph]));
+  }
+
+  if (fuv_prm.active) {
+    const int f_fuv = FindField(FUVRate, FieldType, NumberOfBaryonFields);
+    const int f_pe = FindField(PeHeatingRate, FieldType, NumberOfBaryonFields);
+    if (f_fuv >= 0 || f_pe >= 0) {
+      auto hptr = [&](int f) -> Real * { return (f >= 0) ? BaryonField[f] : nullptr; };
+      const int f_dens = FindField(Density, FieldType, NumberOfBaryonFields);
+      int f_te = FindField(TotalEnergy, FieldType, NumberOfBaryonFields);
+      if (fuv_prm.is_zeus && f_te < 0) {
+        f_te = FindField(InternalEnergy, FieldType, NumberOfBaryonFields);
+      }
+      const int f_ge =
+          fuv_prm.dual_energy ? FindField(InternalEnergy, FieldType, NumberOfBaryonFields) : -1;
+      const int f_vx = FindField(Velocity1, FieldType, NumberOfBaryonFields);
+      const int f_vy = FindField(Velocity2, FieldType, NumberOfBaryonFields);
+      const int f_vz = FindField(Velocity3, FieldType, NumberOfBaryonFields);
+      const int f_bx = fuv_prm.is_mhd ? FindField(Bfield1, FieldType, NumberOfBaryonFields) : -1;
+      const int f_by = fuv_prm.is_mhd ? FindField(Bfield2, FieldType, NumberOfBaryonFields) : -1;
+      const int f_bz = fuv_prm.is_mhd ? FindField(Bfield3, FieldType, NumberOfBaryonFields) : -1;
+      const int f_metal = FindField(Metallicity, FieldType, NumberOfBaryonFields);
+      const int f_snc = FindField(SNColour, FieldType, NumberOfBaryonFields);
+
+      for (k = GridStartIndex[2]; k <= GridEndIndex[2]; k++) {
+        for (j = GridStartIndex[1]; j <= GridEndIndex[1]; j++) {
+          std::size_t index = enzo::geo::grid_offset_3d(GridStartIndex[0], j, k, GridDimension[0],
+                                                        GridDimension[1]);
+          for (i = GridStartIndex[0]; i <= GridEndIndex[0]; i++, index++) {
+            finalize_fuv_pe_cell(index, fuv_prm, hptr(f_dens), hptr(f_te), hptr(f_ge), hptr(f_vx),
+                                 hptr(f_vy), hptr(f_vz), hptr(f_bx), hptr(f_by), hptr(f_bz),
+                                 hptr(HINum), hptr(HIINum), hptr(HeINum), hptr(HeIINum),
+                                 hptr(HeIIINum), hptr(HMNum), hptr(H2INum), hptr(H2IINum),
+                                 hptr(DeNum), hptr(f_metal), hptr(f_snc), hptr(f_fuv), hptr(f_pe));
+          }
+        }
+      }
+    }
+  }
 
 #endif /* TRANSFER */
 

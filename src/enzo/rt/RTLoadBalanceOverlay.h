@@ -62,10 +62,14 @@ namespace enzo::rt {
 // zeroed buffers reduced onto `primary_proc[g]` at the end of `EvolvePhotonsSoADDA`).
 bool IsOverlayLocalTransportGridPtr(const grid *g, int my_proc) noexcept;
 
+inline constexpr std::size_t kMaxTier2SlotCap = 16;
+
 struct Tier2HostReplicaView {
   const enzo::Real *density = nullptr;
   const enzo::Real *fields[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const enzo::Real *de_field = nullptr;
+  const enzo::Real *metal = nullptr;
+  const enzo::Real *sn_colour = nullptr;
   const enzo::Real *temp_h2_shield = nullptr;
   const enzo::Real *temp_compton = nullptr;
   const enzo::Real *temp_h2ii = nullptr;
@@ -75,6 +79,7 @@ struct Tier2HostReplicaView {
   enzo::Real *kdissH2I = nullptr;
   enzo::Real *kphHM = nullptr;
   enzo::Real *kdissH2II = nullptr;
+  enzo::Real *fuv_rate = nullptr;
   enzo::Real *rpres[3] = {nullptr, nullptr, nullptr};
   enzo::Real *ray_segments = nullptr;
   std::uint8_t *ifront_mask = nullptr;
@@ -200,8 +205,7 @@ class RTLoadBalanceOverlay {
                                          double t_transport_sec, double t_coupled_sec,
                                          enzo::Coord grid_time, int loop_time,
                                          std::vector<CoalescedEmitter> &io_local_emitters,
-                                         bool &out_retiered,
-                                         double t_transport_compute_sec = -1.0,
+                                         bool &out_retiered, double t_transport_compute_sec = -1.0,
                                          bool allow_retier = true);
 
   // Tears down the Tier-1 / Tier-2 overlay once at `EvolvePhotons` exit, scattering mutated
@@ -242,8 +246,8 @@ class RTLoadBalanceOverlay {
     std::size_t shm_meta_offset = 0;
     std::size_t shm_sm_offset = 0;
     int n_abs_fields = 0;
-    std::array<int, 12> abs_field_types{};
-    std::array<std::size_t, 12> shm_abs_offsets{};
+    std::array<int, kMaxTier2SlotCap> abs_field_types{};
+    std::array<std::size_t, kMaxTier2SlotCap> shm_abs_offsets{};
     std::vector<grid *> host_subgrid_marker;
 
     // Rank-private CPU absorber fallback when `MPI_Win_allocate_shared` is unavailable:
@@ -252,7 +256,7 @@ class RTLoadBalanceOverlay {
 
     // Rank-private CPU rate accumulators (`n_acc_fields * grid_size`):
     int n_acc_fields = 0;
-    std::array<int, 12> acc_field_types{};
+    std::array<int, kMaxTier2SlotCap> acc_field_types{};
     std::vector<enzo::Real> host_acc_slab;
     std::vector<std::uint8_t> host_ifront_mask;
 

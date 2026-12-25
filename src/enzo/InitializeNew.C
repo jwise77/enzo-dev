@@ -124,6 +124,8 @@ int ProtostellarCollapseInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &To
                                    TopGridData &MetaData);
 int CoolingTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                           TopGridData &MetaData);
+int ChemicalEvolutionTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
+                                    TopGridData &MetaData);
 int OneZoneFreefallTestInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
                                   TopGridData &MetaData);
 int CosmologySimulationInitialize(FILE *fptr, FILE *Outfptr, HierarchyEntry &TopGrid,
@@ -708,6 +710,10 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
     ret = TestRadiatingStarParticleInitialize(fptr, Outfptr, TopGrid, MetaData, Initialdt);
 #endif /* TRANSFER */
 
+  // 260) Chemical evolution and individual-star feedback test
+  if (ProblemType == 260)
+    ret = ChemicalEvolutionTestInitialize(fptr, Outfptr, TopGrid, MetaData);
+
   if (ret == INT_UNDEFINED) {
     ENZO_VFAIL("Problem Type {} undefined.\n", ProblemType)
   }
@@ -837,7 +843,7 @@ int InitializeNew(char *filename, HierarchyEntry &TopGrid, TopGridData &MetaData
 
   // If using StarParticles, set the number to zero
   // (assuming it hasn't already been set)
-  if (NumberOfStarParticles != 0)
+  if (NumberOfStarParticles != 0 && ProblemType != 252 && ProblemType != 260)
     if (StarParticleCreation || StarParticleFeedback)
       NumberOfStarParticles = 0;
 

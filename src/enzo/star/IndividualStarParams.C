@@ -59,8 +59,8 @@ int ReadIndividualStarParam(const char *line, IndividualStarParams &p) {
   ret += enzo::read_param(line, "IndividualStarDTDSlope", p.dtd_slope);
   ret += enzo::read_param(line, "IndividualStarWDFixedLifetime", p.wd_fixed_lifetime_myr);
   ret += enzo::read_param(line, "IndividualStarSNIIMassCutoff", p.snii_mass_cutoff);
-  ret += enzo::read_param(line, "IndividualStarDirectCollapseThreshold",
-                          p.direct_collapse_threshold);
+  ret +=
+      enzo::read_param(line, "IndividualStarDirectCollapseThreshold", p.direct_collapse_threshold);
   ret += enzo::read_param(line, "IndividualStarSupernovaEnergy", p.supernova_energy);
   ret += enzo::read_param(line, "TypeIILowerMass", p.type2_lower_mass);
   ret += enzo::read_param(line, "TypeIIUpperMass", p.type2_upper_mass);
@@ -156,9 +156,10 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
     }
     if (!(p.imf_lower_mass_cutoff > static_cast<Real>(0)) ||
         !(p.imf_upper_mass_cutoff > p.imf_lower_mass_cutoff)) {
-      ENZO_VFAIL("Invalid IMF mass cutoffs: IndividualStarIMFLowerMassCutoff = {}, "
-                 "IndividualStarIMFUpperMassCutoff = {}.\n",
-                 p.imf_lower_mass_cutoff, p.imf_upper_mass_cutoff);
+      ENZO_VFAIL(
+          "Invalid IMF mass cutoffs: IndividualStarIMFLowerMassCutoff = {}, "
+          "IndividualStarIMFUpperMassCutoff = {}.\n",
+          p.imf_lower_mass_cutoff, p.imf_upper_mass_cutoff);
     }
     if (p.imf_mass_floor < p.imf_lower_mass_cutoff || p.imf_mass_floor > p.imf_upper_mass_cutoff) {
       ENZO_VFAIL("IndividualStarIMFMassFloor = {} must lie within [{}, {}] Msun.\n",
@@ -168,8 +169,7 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
       ENZO_VFAIL("IndividualStarMassFraction = {} must lie in (0, 1].\n", p.mass_fraction);
     }
     if (p.creation_stencil_size < 1) {
-      ENZO_VFAIL("IndividualStarCreationStencilSize = {} must be >= 1.\n",
-                 p.creation_stencil_size);
+      ENZO_VFAIL("IndividualStarCreationStencilSize = {} must be >= 1.\n", p.creation_stencil_size);
     }
     if (p.wd_min_mass > p.wd_max_mass || p.snia_min_mass > p.snia_max_mass) {
       ENZO_VFAIL("Invalid WD/SNIa mass windows: WD=[{}, {}], SNIa=[{}, {}].\n", p.wd_min_mass,
@@ -189,13 +189,15 @@ void FinalizeIndividualStarParams(IndividualStarParams &p) {
     }
     if (p.feedback_radius_pc <= static_cast<Real>(0) &&
         p.feedback_stencil_size <= static_cast<Real>(0)) {
-      ENZO_FAIL("Either IndividualStarFeedbackRadius (>0 pc) or IndividualStarFeedbackStencilSize "
-                "(>0 cells) must be positive.\n");
+      ENZO_FAIL(
+          "Either IndividualStarFeedbackRadius (>0 pc) or IndividualStarFeedbackStencilSize "
+          "(>0 cells) must be positive.\n");
     }
   }
   if (p.pop3_radiation_model != 0 && p.pop3_radiation_model != 1) {
-    ENZO_VFAIL("PopIIIRadiationModel = {} is invalid (expected 0=Schaerer02 or 1=HegerWoosley10).\n",
-               p.pop3_radiation_model);
+    ENZO_VFAIL(
+        "PopIIIRadiationModel = {} is invalid (expected 0=Schaerer02 or 1=HegerWoosley10).\n",
+        p.pop3_radiation_model);
   }
   if (p.pe_dust_model != 0 && p.pe_dust_model != 1) {
     ENZO_VFAIL("PhotoelectricHeatingDustModel = {} is invalid (expected 0 or 1).\n",

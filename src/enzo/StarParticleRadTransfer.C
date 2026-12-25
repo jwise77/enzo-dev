@@ -82,10 +82,15 @@ int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
       continue;
     }
 
+    for (int b = 0; b < MAX_ENERGY_BINS; ++b) {
+      energies[b] = Real(0.0);
+      Q[b] = 0.0;
+    }
     if (cstar.ComputePhotonRates(TimeUnits, nbins, energies, Q) == FAIL) {
       ENZO_FAIL("Error in ComputePhotonRates.\n");
     }
 
+    const double raw_q_lw = Q[3];
     double QTotal = 0.0;
     for (int j = 0; j < nbins; ++j) {
       QTotal += Q[j];
@@ -130,8 +135,8 @@ int StarParticleRadTransfer([[maybe_unused]] LevelHierarchyEntry *LevelArray[],
     RadSource->EnergyBins = nbins;
     RadSource->Energy = new Real[nbins];
     RadSource->SED = new Real[nbins];
-    if (RadiativeTransferOpticallyThinH2 && nbins > 3) {
-      RadSource->LWLuminosity = Q[3] * LConv;
+    if (RadiativeTransferOpticallyThinH2) {
+      RadSource->LWLuminosity = static_cast<Real>(raw_q_lw * LConv);
     } else {
       RadSource->LWLuminosity = Real(0.0);
     }

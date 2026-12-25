@@ -216,8 +216,8 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
       }
     }
   } else {
-    const double mdot = ComputeLeitherer1992WindMassLossMsunPerSec(mproj, pt.luminosity_lsun,
-                                                                   pt.teff_k, z_star);
+    const double mdot =
+        ComputeLeitherer1992WindMassLossMsunPerSec(mproj, pt.luminosity_lsun, pt.teff_k, z_star);
     out.m_eject_msun =
         std::min(mdot * dt_s, 0.99 * std::max(0.0, static_cast<double>(star.GetMassValue())));
     out.m_metal_msun = z_star * out.m_eject_msun;
@@ -231,8 +231,7 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
   if (out.is_agb_wind) {
     v_wind_kms = static_cast<double>(params.agb_wind_velocity_kms);
   } else if (params.stellar_wind_velocity_kms < static_cast<Real>(0)) {
-    v_wind_kms =
-        ComputeLeitherer1992WindVelocityKms(mproj, pt.luminosity_lsun, pt.teff_k, z_star);
+    v_wind_kms = ComputeLeitherer1992WindVelocityKms(mproj, pt.luminosity_lsun, pt.teff_k, z_star);
   } else {
     v_wind_kms = static_cast<double>(params.stellar_wind_velocity_kms);
   }
@@ -269,23 +268,23 @@ RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_
     const auto &yields = StellarYieldTableSet::instance();
     const bool extrap = (params.extrapolate_yields != 0);
     const double agb_thr = static_cast<double>(params.agb_threshold);
-    out.m_eject_msun = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star, -1,
-                                           agb_thr, extrap));
-    out.m_metal_msun = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star, 0,
-                                           agb_thr, extrap));
-    out.elem_msun[1] = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star, 1,
-                                           agb_thr, extrap));
-    out.elem_msun[2] = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star, 2,
-                                           agb_thr, extrap));
+    out.m_eject_msun =
+        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
+                                                    -1, agb_thr, extrap));
+    out.m_metal_msun =
+        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
+                                                    0, agb_thr, extrap));
+    out.elem_msun[1] =
+        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
+                                                    1, agb_thr, extrap));
+    out.elem_msun[2] =
+        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
+                                                    2, agb_thr, extrap));
     for (int z : chem_cfg.atomic_numbers) {
       if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        out.elem_msun[static_cast<std::size_t>(z)] = std::max(
-            0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star, z,
-                                               agb_thr, extrap));
+        out.elem_msun[static_cast<std::size_t>(z)] =
+            std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj,
+                                                        z_star, z, agb_thr, extrap));
       }
     }
     ApplySurfaceAbundanceReturn(star, /*is_agb_wind=*/false, params, chem_cfg, out);
@@ -293,15 +292,14 @@ RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_
     out.m_eject_msun =
         std::max(0.0, static_cast<double>(StarMassEjectionFraction) * remaining_star_mass_msun);
     out.m_metal_msun =
-        std::min(out.m_eject_msun,
-                 static_cast<double>(StarMetalYield) * out.m_eject_msun + z_star * out.m_eject_msun);
+        std::min(out.m_eject_msun, static_cast<double>(StarMetalYield) * out.m_eject_msun +
+                                       z_star * out.m_eject_msun);
   }
 
-  out.e_total_erg =
-      (params.supernova_energy < static_cast<Real>(0))
-          ? (out.m_eject_msun * SolarMass * static_cast<double>(StarEnergyToThermalFeedback) *
-             clight * clight)
-          : (static_cast<double>(params.supernova_energy) * 1.0e51);
+  out.e_total_erg = (params.supernova_energy < static_cast<Real>(0))
+                        ? (out.m_eject_msun * SolarMass *
+                           static_cast<double>(StarEnergyToThermalFeedback) * clight * clight)
+                        : (static_cast<double>(params.supernova_energy) * 1.0e51);
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(follow_yields, out);
   return out;
@@ -322,11 +320,10 @@ RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
       }
     }
   }
-  out.e_total_erg =
-      (params.supernova_energy < static_cast<Real>(0))
-          ? (out.m_eject_msun * SolarMass * static_cast<double>(StarEnergyToThermalFeedback) *
-             clight * clight)
-          : (static_cast<double>(params.supernova_energy) * 1.0e51);
+  out.e_total_erg = (params.supernova_energy < static_cast<Real>(0))
+                        ? (out.m_eject_msun * SolarMass *
+                           static_cast<double>(StarEnergyToThermalFeedback) * clight * clight)
+                        : (static_cast<double>(params.supernova_energy) * 1.0e51);
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(true, out);
   return out;
@@ -372,11 +369,27 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, const IndividualSt
                                                /*allow_mass_extrapolation=*/true));
       }
     }
+    if (is_pisn) {
+      // Heger & Woosley (2002) PISN tables (140 <= M <= 260 Msun) tabulate only the bare
+      // helium core (M_He ~= (13/24)*(M_ZAMS - 20), H = 0). Because a PISN leaves zero
+      // compact remnant, return the unprocessed primordial H+He outer envelope alongside
+      // the He core so total gas + star mass is strictly conserved.
+      const double m_star = std::max(0.0, static_cast<double>(star.GetMassValue()));
+      if (m_star > out.m_eject_msun) {
+        const double m_env = m_star - out.m_eject_msun;
+        const double fh_raw = (CoolData.HydrogenFractionByMass > static_cast<Real>(0))
+                                  ? static_cast<double>(CoolData.HydrogenFractionByMass)
+                                  : 0.76;
+        const double fh = std::clamp(fh_raw, 0.0, 1.0);
+        out.elem_msun[1] += fh * m_env;
+        out.elem_msun[2] += (1.0 - fh) * m_env;
+        out.m_eject_msun = m_star;
+      }
+    }
   } else {
-    out.m_eject_msun =
-        is_pisn ? std::max(0.0, static_cast<double>(star.GetMassValue()))
-                : std::max(0.0, static_cast<double>(StarMassEjectionFraction) *
-                                    static_cast<double>(star.GetMassValue()));
+    out.m_eject_msun = is_pisn ? std::max(0.0, static_cast<double>(star.GetMassValue()))
+                               : std::max(0.0, static_cast<double>(StarMassEjectionFraction) *
+                                                   static_cast<double>(star.GetMassValue()));
     if (is_pisn) {
       out.m_metal_msun = std::max(0.0, (13.0 / 24.0) * (mproj - 20.0));
     } else {
@@ -543,7 +556,8 @@ Real ComputeIndividualStarFeedbackRadiusCode(Real star_level_dx, Real length_uni
 }
 
 bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real dt_code,
-                                              Real star_level_dx, [[maybe_unused]] Real density_units,
+                                              Real star_level_dx,
+                                              [[maybe_unused]] Real density_units,
                                               Real length_units, Real time_units,
                                               [[maybe_unused]] Real velocity_units,
                                               const std::vector<field_type> &yield_channels,
@@ -562,7 +576,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
   }
   if (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2) {
     if (StellarYieldTableSet::instance().ensure_loaded() == FAIL) {
-      ENZO_FAIL("EvaluateAndAdvanceIndividualStarFeedback: failed to load IndividualStarYields.h5.");
+      ENZO_FAIL(
+          "EvaluateAndAdvanceIndividualStarFeedback: failed to load IndividualStarYields.h5.");
     }
   }
 
@@ -575,8 +590,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
 
   if (fb == INDIVIDUAL_STAR_STELLAR_WIND || fb == INDIVIDUAL_STAR_WIND_AND_SN) {
     const RawComponentYields w = ComputeWindComponent(
-        star, time_now, dt_code, time_units, /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN),
-        params, chem_cfg);
+        star, time_now, dt_code, time_units,
+        /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN), params, chem_cfg);
     if (w.m_eject_msun > 0.0 || w.e_total_erg > 0.0) {
       out_event.ejecta_mass_msun += w.m_eject_msun;
       out_event.wind_mass_msun += w.m_eject_msun;
@@ -703,7 +718,10 @@ void CheckIndividualStarMassEjectionValidity(const Star &star) {
                         mproj <= static_cast<double>(params.type2_upper_mass));
     const bool is_pi = (mproj >= static_cast<double>(params.pisn_lower_mass) &&
                         mproj <= static_cast<double>(params.pisn_upper_mass));
-    if (is_t2 || is_pi) {
+    if (is_pi) {
+      expected_sn = std::max(mproj, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj,
+                                                                  0.0, -1, agb_thr, true));
+    } else if (is_t2) {
       expected_sn =
           yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, -1, agb_thr, true);
     }

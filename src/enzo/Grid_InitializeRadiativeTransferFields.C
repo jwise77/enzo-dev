@@ -29,6 +29,7 @@
 #include "Fluxes.h"
 #include "GridList.h"
 #include "Grid.h"
+#include "star/IndividualStarParams.h"
 
 namespace {
 
@@ -160,6 +161,11 @@ int grid::InitializeRadiativeTransferFieldsBatch(grid *const *grids, int ngrids,
         const int RaySegNum = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         add_slot(RaySegNum);
       }
+      if (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 &&
+          enzo::star::GlobalIndividualStarParams().rt_optically_thin_fuv == 0) {
+        add_slot(FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields));
+        add_slot(FindField(PeHeatingRate, g->FieldType, g->NumberOfBaryonFields));
+      }
       g->RTFieldsDirty = FALSE;
     }
 
@@ -233,9 +239,9 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
   /* Always zero host buffer immediately so direct AccessBaryonField() callers observe zeros,
      while tagging slab-owned RT fields in ZeroBaryonFieldMask_ so discrete-GPU RequireOnDevice
      still skips PCIe H2D of zero fields and zeroes them via cuMemsetD8Async. */
-  const bool tag_dev_zero = enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
-                            !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) &&
-                            BaryonSlab_ != NULL;
+  const bool tag_dev_zero =
+      enzo::target::gpu_active() && !enzo::target::unified_memory_compiled() &&
+      !DeviceState_.is_device_valid(enzo::target::FieldGroupIndex::kBaryons) && BaryonSlab_ != NULL;
   auto zero_rt_field = [&](int fidx) noexcept {
     if (fidx < 0 || BaryonField[fidx] == NULL) {
       return;
@@ -276,6 +282,12 @@ int grid::InitializeRadiativeTransferFields(bool skip_kdiss_h2i) {
       int RaySegNum = FindField(RaySegments, FieldType, NumberOfBaryonFields);
       if (RaySegNum >= 0)
         zero_rt_field(RaySegNum);
+    }
+
+    if (enzo::star::GlobalIndividualStarParams().fuv_heating != 0 &&
+        enzo::star::GlobalIndividualStarParams().rt_optically_thin_fuv == 0) {
+      zero_rt_field(FindField(FUVRate, FieldType, NumberOfBaryonFields));
+      zero_rt_field(FindField(PeHeatingRate, FieldType, NumberOfBaryonFields));
     }
 
     RTFieldsDirty = FALSE;

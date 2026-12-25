@@ -220,9 +220,10 @@ double YieldGrid2D::interpolate(double mass_msun, double metallicity, int atomic
     ENZO_FAIL("YieldGrid2D::interpolate called on unloaded yield table.\n");
   }
   if (!allow_mass_extrapolation && (mass_msun < m_grid.front() || mass_msun > m_grid.back())) {
-    ENZO_VFAIL("YieldGrid2D::interpolate: stellar mass {} Msun outside table bounds [{}, {}] Msun "
-               "with IndividualStarExtrapolateYields = 0.\n",
-               mass_msun, m_grid.front(), m_grid.back());
+    ENZO_VFAIL(
+        "YieldGrid2D::interpolate: stellar mass {} Msun outside table bounds [{}, {}] Msun "
+        "with IndividualStarExtrapolateYields = 0.\n",
+        mass_msun, m_grid.front(), m_grid.back());
   }
   if (atomic_number > 0) {
     if (atomic_number > enzo::chem::kMaxAtomicNumber) {
@@ -344,7 +345,8 @@ double StellarYieldTableSet::interpolate_yield_msun(YieldTableKind kind, double 
     ENZO_FAIL("StellarYieldTableSet::interpolate_yield_msun called before ensure_loaded().\n");
   }
   if (kind == YieldTableKind::kPopIIISN) {
-    return pop3_.interpolate(birth_mass_msun, 0.0, atomic_number, /*allow_mass_extrapolation=*/true);
+    return pop3_.interpolate(birth_mass_msun, 0.0, atomic_number,
+                             /*allow_mass_extrapolation=*/true);
   }
   if (kind == YieldTableKind::kCoreCollapseSN) {
     return sn_.interpolate(birth_mass_msun, metallicity, atomic_number, allow_mass_extrapolation);

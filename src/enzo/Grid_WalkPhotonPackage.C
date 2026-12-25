@@ -62,6 +62,7 @@
 #include "rt/PausedRayMerger.h"
 #include "rt/RTLoadBalanceOverlay.h"
 #include "rt/SuperSourceBuilder.h"
+#include "star/IndividualStarParams.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
 
@@ -191,6 +192,8 @@ struct RTGridCtx {
   const Real *density = nullptr;
   const Real *fields[7] = {nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
   const Real *de_field = nullptr;
+  const Real *metal = nullptr;
+  const Real *sn_colour = nullptr;
   const Real *temp_h2_shield = nullptr;
   const Real *temp_compton = nullptr;
 #if USE_H2II_LOOKUP
@@ -202,6 +205,7 @@ struct RTGridCtx {
   Real *kdissH2I = nullptr;
   Real *kphHM = nullptr;
   Real *kdissH2II = nullptr;
+  Real *fuv_rate = nullptr;
   Real *rpres[3] = {nullptr, nullptr, nullptr};
   Real *ray_segments = nullptr;
   grid *const *subgrid_marker = nullptr;
@@ -707,8 +711,7 @@ template <typename UnpackFn, typename ActiveCountFn>
 bool drain_async_rt_active_rays(enzo::mpi::PhotonAsyncSession &session,
                                 const std::vector<RemotePhotonPacket> &outgoing_remote,
                                 std::int32_t &any_err, UnpackFn &&unpack_pkt,
-                                ActiveCountFn &&active_count,
-                                std::size_t min_coalesce_batch = 0) {
+                                ActiveCountFn &&active_count, std::size_t min_coalesce_batch = 0) {
   auto coalesce_small_batch = [&]() {
     if (min_coalesce_batch == 0 || any_err != 0) {
       return;
@@ -880,12 +883,24 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
   const int rt_max_t = enzo_omp::max_threads();
   const bool track_ifront = (RadiativeTransferHIIRestrictedTimestep != FALSE);
   const bool buf_kdiss = (MultiSpecies > 1 && RadiativeTransferOpticallyThinH2 == FALSE);
+  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
+  const bool fuv_ray_active = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv == 0);
+  const double fuv_code_factor =
+      fuv_ray_active ? (static_cast<double>(erg_eV) /
+                        (static_cast<double>(DensityUnits) * static_cast<double>(VelocityUnits) *
+                         static_cast<double>(VelocityUnits)))
+                     : 0.0;
+  const Real h_mass_frac =
+      (CoolData.HydrogenFractionByMass > Real(0.0)) ? CoolData.HydrogenFractionByMass : Real(0.76);
   int n_acc = 4;
   const int rpres_slot = RadiationPressure ? n_acc : -1;
   if (RadiationPressure)
     n_acc += 3;
   const int kdiss_slot = buf_kdiss ? n_acc : -1;
   if (buf_kdiss)
+    n_acc += 1;
+  const int fuv_slot = fuv_ray_active ? n_acc : -1;
+  if (fuv_ray_active)
     n_acc += 1;
 
   auto &rt_overlay = enzo::rt::RTLoadBalanceOverlay::instance();
@@ -979,6 +994,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
             ctx.kdissH2I = t2v.kdissH2I;
             ctx.kphHM = t2v.kphHM;
             ctx.kdissH2II = t2v.kdissH2II;
+            ctx.fuv_rate = t2v.fuv_rate;
+            ctx.metal = t2v.metal;
+            ctx.sn_colour = t2v.sn_colour;
             ctx.ray_segments = t2v.ray_segments;
             ctx.subgrid_marker = t2v.subgrid_marker;
             ctx.valid = true;
@@ -1024,6 +1042,14 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       ctx.kdissH2I = (MultiSpecies > 1 && kdissH2INum >= 0) ? g->BaryonField[kdissH2INum] : NULL;
       ctx.kphHM = (MultiSpecies > 1 && kphHMNum >= 0) ? g->BaryonField[kphHMNum] : NULL;
       ctx.kdissH2II = (MultiSpecies > 1 && kdissH2IINum >= 0) ? g->BaryonField[kdissH2IINum] : NULL;
+      if (fuv_ray_active) {
+        const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+        const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+        const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+        ctx.metal = (f_met >= 0) ? g->BaryonField[f_met] : NULL;
+        ctx.sn_colour = (f_snc >= 0) ? g->BaryonField[f_snc] : NULL;
+        ctx.fuv_rate = (f_fuv >= 0) ? g->BaryonField[f_fuv] : NULL;
+      }
 
       if (RadiationPressure) {
         int RPresNum1 = 0, RPresNum2 = 0, RPresNum3 = 0;
@@ -1175,6 +1201,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       prm.DomainWidth[d] = DomainWidth[d];
     }
     prm.rp_unit_denom = rp_unit_denom;
+    prm.fuv_code_factor = fuv_code_factor;
+    prm.h_mass_frac = h_mass_frac;
+    prm.fuv_ray_active = fuv_ray_active ? 1 : 0;
     prm.RadiationPressureScale = RadiationPressureScale;
     prm.RadiativeTransferPhotonMergeRadius = RadiativeTransferPhotonMergeRadius;
     prm.RadiativeTransferFluxBackgroundLimit = RadiativeTransferFluxBackgroundLimit;
@@ -1595,6 +1624,14 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       if (RadiativeTransferOutputRaySegments) {
         const int rs_num = FindField(RaySegments, g->FieldType, g->NumberOfBaryonFields);
         dc.f_ray_seg = (rs_num >= 0) ? static_cast<std::int16_t>(rs_num) : -1;
+      }
+      if (fuv_ray_active) {
+        const int f_met = FindField(Metallicity, g->FieldType, g->NumberOfBaryonFields);
+        const int f_snc = FindField(SNColour, g->FieldType, g->NumberOfBaryonFields);
+        const int f_fuv = FindField(FUVRate, g->FieldType, g->NumberOfBaryonFields);
+        dc.f_metal = (f_met >= 0) ? static_cast<std::int16_t>(f_met) : -1;
+        dc.f_sn_colour = (f_snc >= 0) ? static_cast<std::int16_t>(f_snc) : -1;
+        dc.f_fuv_rate = (f_fuv >= 0) ? static_cast<std::int16_t>(f_fuv) : -1;
       }
     }
 
@@ -2400,10 +2437,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       const double t_walk0 = enzo_omp::profile_wtime();
       PhotonPackageSoA *cur_q = &g_queue_a;
       PhotonPackageSoA *nxt_q = &g_queue_b;
-      const int nthr =
-          (rt_max_t > 1 && n_active >= 4u)
-              ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
-              : 1;
+      const int nthr = (rt_max_t > 1 && n_active >= 4u)
+                           ? std::min(rt_max_t, static_cast<int>((n_active + 1u) / 2u))
+                           : 1;
 
       std::size_t next_cap =
           std::max<std::size_t>(4 * n_active + 256 * static_cast<std::size_t>(nthr), 16384);
@@ -2524,6 +2560,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       phys_cache.tau_delete =
                           (ms_cm2 > 0.0) ? static_cast<Real>(enzo_rt::kTauDeletePhoton / ms_cm2)
                                          : Real(1.0e30);
+                    } else if (type == FUVPEHEATING) {
+                      phys_cache.MinTauIfront = Real(1.0e30);
+                      phys_cache.tau_delete = Real(2.0) * enzo_rt::kTauDeletePhoton;
                     } else {
                       phys_cache.MinTauIfront =
                           (type >= 0 && type <= H2II && phys_cache.sigma[type] > FLOAT(0.0))
@@ -2669,14 +2708,16 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                     }
 
                     /* Prepare per-thread sparse tile buffer or direct grid pointers */
-                    const bool use_buf =
-                        (ctx.use_thr_buf && nthr > 1 &&
-                         (type == iHI || type == iHeI || type == iHeII || type == XRAYS ||
-                          type == TRACINGSPECTRUM || (type == LW && kdiss_slot >= 0)));
+                    const bool use_buf = (ctx.use_thr_buf && nthr > 1 &&
+                                          (type == iHI || type == iHeI || type == iHeII ||
+                                           type == XRAYS || type == TRACINGSPECTRUM ||
+                                           (type == LW && (kdiss_slot >= 0 || fuv_slot >= 0)) ||
+                                           (type == FUVPEHEATING && fuv_slot >= 0)));
                     Real *acc_kph[3] = {ctx.kph[0], ctx.kph[1], ctx.kph[2]};
                     Real *acc_gamma = ctx.gamma;
                     Real *acc_rpres[3] = {ctx.rpres[0], ctx.rpres[1], ctx.rpres[2]};
                     Real *acc_kdiss = ctx.kdissH2I;
+                    Real *acc_fuv = ctx.fuv_rate;
                     uint8_t *acc_ifront = nullptr;
                     if (use_buf) {
                       const std::size_t off = thr.ensure_buf(cur_fid, ctx.size, n_acc);
@@ -2693,6 +2734,9 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                       }
                       if (kdiss_slot >= 0) {
                         acc_kdiss = base + static_cast<std::size_t>(kdiss_slot) * szu;
+                      }
+                      if (fuv_slot >= 0) {
+                        acc_fuv = base + static_cast<std::size_t>(fuv_slot) * szu;
                       }
                     } else {
                       thr.mark_direct_touch(cur_fid);
@@ -2890,6 +2934,61 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
                               ctx, cur_ray, index, ddr, ConvertToProperNumberDensity, sigma[H2II],
                               LengthUnits, slice_factor2, factor1, (nthr == 1));
                         }
+                        if (fuv_ray_active && acc_fuv != NULL) {
+                          const double p_unabs = enzo::max(
+                              0.0, static_cast<double>(cur_ray.Photons) - static_cast<double>(dP));
+                          if (p_unabs > 0.0) {
+                            const Real dfuv = static_cast<Real>(
+                                (p_unabs * static_cast<double>(factor1)) *
+                                static_cast<double>(ddr * ctx.Volume_inv) *
+                                (static_cast<double>(cur_ray.Energy) * fuv_code_factor));
+                            AddScalarField(acc_fuv, index, dfuv, no_atomic);
+                          }
+                        }
+                      } else if (type == FUVPEHEATING) {
+                        const Real rho_v = (density != NULL) ? density[index] : Real(0.0);
+                        const Real hi_v =
+                            (fields[HIField] != NULL) ? fields[HIField][index] : Real(0.0);
+                        const Real hii_v =
+                            (fields[HIIField] != NULL) ? fields[HIIField][index] : Real(0.0);
+                        const Real hm_v = (MultiSpecies > 1 && fields[HMField] != NULL)
+                                              ? fields[HMField][index]
+                                              : Real(0.0);
+                        const Real h2i_v = (MultiSpecies > 1 && fields[H2IField] != NULL)
+                                               ? fields[H2IField][index]
+                                               : Real(0.0);
+                        const Real h2ii_v = (MultiSpecies > 1 && fields[H2IIField] != NULL)
+                                                ? fields[H2IIField][index]
+                                                : Real(0.0);
+                        const double n_h_cgs = enzo::pe::ComputeCellHNumberDensityCgs(
+                            rho_v, hi_v, hii_v, hm_v, h2i_v, h2ii_v, MultiSpecies,
+                            static_cast<double>(h_mass_frac), static_cast<double>(DensityUnits));
+                        Real met_v = Real(0.0);
+                        if (ctx.metal != NULL) {
+                          met_v += ctx.metal[index];
+                        }
+                        if (ctx.sn_colour != NULL) {
+                          met_v += ctx.sn_colour[index];
+                        }
+                        const double z_gas =
+                            (rho_v > Real(0.0))
+                                ? (static_cast<double>(met_v) / static_cast<double>(rho_v))
+                                : 0.0;
+                        const double tau_fuv = enzo::pe::ComputeRaySegmentFUVOpticalDepth(
+                            n_h_cgs, static_cast<double>(ddr), static_cast<double>(LengthUnits),
+                            z_gas);
+                        dP = enzo_rt::DeviceAttenuatePhotons(cur_ray.Photons,
+                                                             static_cast<Real>(tau_fuv));
+                        if (acc_fuv != NULL) {
+                          const double p_avg = static_cast<double>(cur_ray.Photons) *
+                                               enzo::pe::PathAverageAttenuationFactor(tau_fuv);
+                          const Real dfuv = static_cast<Real>(
+                              (p_avg * static_cast<double>(factor1)) *
+                              static_cast<double>(ddr * ctx.Volume_inv) *
+                              (static_cast<double>(cur_ray.Energy) * fuv_code_factor));
+                          AddScalarField(acc_fuv, index, dfuv, no_atomic);
+                        }
+                        cur_ray.ColumnDensity += static_cast<Real>(tau_fuv);
                       } else if (type == IR) {
                         if (MultiSpecies >= 2 && fields[HMField] != NULL && ctx.kphHM != NULL) {
                           const FLOAT thisDensity = PopulationFractions[HMField] *
@@ -3387,6 +3486,7 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
       Real *dst_rp1 = ctx.rpres[1];
       Real *dst_rp2 = ctx.rpres[2];
       Real *dst_kdiss = ctx.kdissH2I;
+      Real *dst_fuv = ctx.fuv_rate;
 
       for (int k = 0; k < rc.contrib_count; k++) {
         const int t = contrib_threads[rc.contrib_begin + k];
@@ -3431,6 +3531,15 @@ int grid::EvolvePhotonsSoADDA(HierarchyEntry **Grids[], const int *nGrids, int l
 #endif
           for (int c = c0; c < c1; c++) {
             dst_kdiss[c] += src_kd[c];
+          }
+        }
+        if (fuv_slot >= 0 && dst_fuv != NULL) {
+          const Real *src_fuv = src_base + static_cast<std::size_t>(fuv_slot) * szu;
+#ifdef _OPENMP
+#pragma omp simd
+#endif
+          for (int c = c0; c < c1; c++) {
+            dst_fuv[c] += src_fuv[c];
           }
         }
       }

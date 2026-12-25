@@ -3243,6 +3243,8 @@ iveParticles;
 
   int AddH2Dissociation(int NumberOfSources);
   static int AddH2DissociationBatch(grid **Grids, int NumberOfGrids, int NumberOfSources);
+  static int EvaluateOpticallyThinRadiationBatch(grid **Grids, int NumberOfGrids, FLOAT EvalTime,
+                                                 int NumberOfSources = 0);
 
   int AddH2DissociationFromTree(void);
   int AddH2DissociationFromSources(void);

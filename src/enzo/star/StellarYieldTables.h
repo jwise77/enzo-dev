@@ -41,11 +41,11 @@ struct YieldGrid2D {
   int nm = 0;
   int nz = 0;
   int num_elem_cols = 0;
-  std::vector<double> m_grid;      // [nm]
-  std::vector<double> z_grid;      // [nz]
-  std::vector<double> mtot;        // [nm * nz] (im * nz + iz)
-  std::vector<double> metal_mtot;  // [nm * nz]
-  std::vector<double> elem_yields; // [num_elem_cols * nm * nz] ((col * nm + im) * nz + iz)
+  std::vector<double> m_grid;       // [nm]
+  std::vector<double> z_grid;       // [nz]
+  std::vector<double> mtot;         // [nm * nz] (im * nz + iz)
+  std::vector<double> metal_mtot;   // [nm * nz]
+  std::vector<double> elem_yields;  // [num_elem_cols * nm * nz] ((col * nm + im) * nz + iz)
   std::array<int, enzo::chem::kMaxAtomicNumber + 1> col_for_z{};
 
   YieldGrid2D() { col_for_z.fill(-1); }

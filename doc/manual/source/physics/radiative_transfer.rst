@@ -51,6 +51,33 @@ in both unigrid and adaptive mesh simulations.  In general, the
 adaptive ray-tracing method provides a more accurate solution for
 point-based radiation sources (i.e., it captures radiation shadowing
 more accurately), but the computational cost scales roughly with the
-number of sources.  The cost of the flux-limited diffusion solver, on
+the number of sources.  The cost of the flux-limited diffusion solver, on
 the other hand, has a cost that is independent of the number of
 sources, which can make it more efficient for large-volume calculations.
+
+Far-Ultraviolet (FUV) Transport & Photoelectric Heating
+-------------------------------------------------------
+*Source: cooling/PhotoelectricHeating.h, rt/DistributedSourceLET.C, rt/MorayDeviceKernels.h, Grid_AddH2DissociationFromSources.C*
+
+When ``IndividualStarFUVHeating = 1``, Enzo tracks far-ultraviolet
+(:math:`5.6\text{--}11.2\ \mathrm{eV}`) stellar radiation in ``FUV_FluxDensity``
+(``FUVRate``) and computes spatially varying dust-grain photoelectric heating in
+``Pe_heating_rate`` (``PeHeatingRate``, coupled directly into Enzo's single-source
+CPU/GPU ``RateCoolKernels`` and Grackle without uniform ``PhotoelectricHeating``
+double-counting) using `Wolfire et al. (2003)
+<https://ui.adsabs.harvard.edu/abs/2003ApJ...587..278W>`_ and the
+`Rémy-Ruyer et al. (2014)
+<https://ui.adsabs.harvard.edu/abs/2014A%26A...563A..31R>`_ broken power-law
+dust-to-gas ratio (:math:`D(Z_\odot = 0.014) = 1`):
+
+* **Optically Thin Barnes-Hut LET Mode** (default, ``RadiativeTransferOpticallyThinFUV = 1``,
+  also available when ``RadiativeTransfer = 0``): ``DistributedSourceLET`` carries
+  an independent 4th multipole channel (``fuv_flux_r2`` and FUV luminosity-weighted
+  center of mass ``com_fuv[3]``) with local cell dust self-shielding
+  :math:`\exp(-1.33 \times 10^{-21}\,D(Z)\,n_{\mathrm{H}}\,\Delta x)`.
+* **Moray Adaptive Ray-Tracing Mode** (``RadiativeTransfer = 1`` and
+  ``RadiativeTransferOpticallyThinFUV = 0``): ``FUVPEHEATING`` (:math:`8.4\ \mathrm{eV}`)
+  photon packages are attenuated along 3D Amanatides-Woo DDA segments by the
+  microscopic dust absorption cross-section per H nucleon
+  :math:`\sigma_{\mathrm{dust,FUV}} = 1.87 \times 10^{-21}\ \mathrm{cm}^2 \cdot D(Z)`
+  and accumulated via Lucy's path-length estimator :math:`\Delta\ell / V_{\mathrm{cell}}`.

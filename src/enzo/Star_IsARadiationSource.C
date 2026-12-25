@@ -20,16 +20,34 @@
 #include "Star.h"
 #include "Hierarchy.h"
 #include "TopGridData.h"
+#include <algorithm>
 #include "LevelHierarchy.h"
+#include "star/IndividualStarParams.h"
 
 bool Star::IsARadiationSource(FLOAT Time) {
+  if (type == IndividualStarWD || type == IndividualStarRemnant ||
+      type == IndividualStarUnresolved || type <= 0) {
+    return false;
+  }
+  const bool rule1 = (Time >= BirthTime && Time <= BirthTime + LifeTime && type > 0);
+  const bool rule3 = (Mass > tiny_number);
+  if (!rule1 || !rule3) {
+    return false;
+  }
+  if (type == IndividualStar || type == IndividualStarPopIII) {
+    const auto &p = enzo::star::GlobalIndividualStarParams();
+    Real min_m = p.radiation_min_mass;
+    if (p.fuv_heating != 0 || p.lw_radiation != 0 || p.ir_radiation != 0) {
+      min_m = std::min(min_m, p.ot_radiation_mass);
+    }
+    const Real m_eff = (BirthMass > Real(0.0)) ? BirthMass : Mass;
+    return m_eff >= min_m;
+  }
   const bool rule0 = (FeedbackFlag == NO_FEEDBACK || FeedbackFlag == CONT_SUPERNOVA ||
                       FeedbackFlag == MBH_THERMAL || FeedbackFlag == MBH_JETS);
-  const bool rule1 = (Time >= BirthTime && Time <= BirthTime + LifeTime && type > 0);
   const bool rule2 =
       ((type == BlackHole || type == MBH) && naccretions > 0 && accretion_rate != NULL)
           ? (accretion_rate[0] > tiny_number)
           : true;
-  const bool rule3 = (Mass > tiny_number);
-  return rule0 && rule1 && rule2 && rule3;
+  return rule0 && rule2;
 }

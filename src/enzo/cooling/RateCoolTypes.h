@@ -130,6 +130,7 @@ struct RateCoolFieldIdx {
   int kphHeII = -1;
   int kdissH2I = -1;
   int photogamma = -1;
+  int pe_heating = -1;
 };
 
 struct RateCoolParams {

@@ -1,0 +1,92 @@
+#
+# AMR PROBLEM DEFINITION FILE: ChemicalEvolutionTest (ProblemType = 260)
+#
+# End-to-end 32^3 + 1-level AMR individual-star wind, core-collapse SN,
+# multi-element (H, He, C, N, O, Mg, Si, Fe, Sr, Ba) yield injection,
+# and optically-thin FUV photoelectric heating verification deck.
+#
+ProblemType                    = 260
+TopGridRank                    = 3
+TopGridDimensions              = 32 32 32
+SelfGravity                    = 0
+TopGridGravityBoundary         = 0
+LeftFaceBoundaryCondition      = 3 3 3
+RightFaceBoundaryCondition     = 3 3 3
+ParticleBoundaryType           = 3
+
+#
+# Physical units (L = 200 pc, T = 1 Myr, rho = 1 m_H cm^-3)
+#
+LengthUnits                    = 6.17135516e20
+TimeUnits                      = 3.15576e13
+DensityUnits                   = 1.67262171e-24
+
+#
+# Hydrodynamics & AMR
+#
+HydroMethod                    = 0
+DualEnergyFormalism            = 1
+CourantSafetyNumber            = 0.4
+PPMDiffusionParameter          = 0
+PPMSteepeningParameter         = 0
+Gamma                          = 1.6666667
+
+StaticHierarchy                = 0
+RefineBy                       = 2
+MaximumRefinementLevel         = 1
+CellFlaggingMethod             = 4
+MinimumMassForRefinement       = 1.0e-6
+
+#
+# Time integration & I/O
+#
+Initialdt                      = 0.01
+StopTime                       = 0.12
+dtDataDump                     = 0.06
+DataDumpName                   = DD
+
+#
+# Chemistry, Cooling, & Extensible Chemical Element Registry
+#
+MultiSpecies                   = 1
+RadiativeCooling               = 1
+MetalCooling                   = 0
+MultiMetals                    = 2
+IndividualStarFollowStellarYields = 1
+StellarYieldsElements          = H He C N O Mg Si Fe Sr Ba
+
+#
+# Individual Star Feedback & FUV Photoelectric Heating
+#
+StarParticleCreation           = 32768
+StarParticleFeedback           = 32768
+StarParticleRadiativeFeedback  = 0
+IndividualStarTableDirectory   = ../../../input
+IndividualStarOutputChemicalTags = 1
+IndividualStarStellarWinds     = 1
+IndividualStarTrackWindDensity = 1
+IndividualStarTrackSNMetalDensity = 1
+IndividualStarFUVHeating       = 1
+IndividualStarLWRadiation      = 0
+PhotoelectricHeatingDustModel  = 1
+
+#
+# ChemicalEvolutionTest Initial Conditions (18 Msun star exploding as CCSN at t = 0.08 Myr)
+#
+ChemicalEvolutionTestNumberOfStars         = 1
+ChemicalEvolutionTestGasDistribution       = 0
+ChemicalEvolutionTestGasDensity            = 1.67262171e-24
+ChemicalEvolutionTestGasTemperature        = 1000.0
+ChemicalEvolutionTestGasMetallicity        = 0.002
+ChemicalEvolutionTestHIIFraction           = 0.001
+ChemicalEvolutionTestHeIIFraction          = 0.0
+ChemicalEvolutionTestHeIIIFraction         = 0.0
+ChemicalEvolutionTestRefineAtStart         = 1
+ChemicalEvolutionTestUseMetals             = 1
+ChemicalEvolutionTestScaledSolarAbundances = 1
+ChemicalEvolutionTestStarPosition          = 0.5 0.5 0.5
+ChemicalEvolutionTestStarVelocity          = 0.0 0.0 0.0
+ChemicalEvolutionTestStarMass              = 18.0
+ChemicalEvolutionTestStarMetallicity       = 0.002
+ChemicalEvolutionTestStarType              = 12
+ChemicalEvolutionTestStarLifetime          = 0.08

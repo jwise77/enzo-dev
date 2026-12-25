@@ -36,7 +36,7 @@ struct IndividualStarFeedbackEvent {
   double ejecta_h_msun = 0.0;
   double ejecta_he_msun = 0.0;
   bool completed_sn = false;
-  bool zero_remnant_mass = false;  // true for Type Ia SN & Pop III PISN
+  bool zero_remnant_mass = false;           // true for Type Ia SN & Pop III PISN
   std::vector<double> channel_yields_msun;  // aligned 1:1 with BuildIndividualStarYieldChannels()
 };
 

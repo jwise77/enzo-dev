@@ -149,9 +149,8 @@ void test_tables_and_physics_models() {
   // Verify April-2020 zero-corner Eddington limit falls back cleanly to Planck blackbody
   // and bounded [5.6, 11.2] eV FUV fallback does not include LW (> 11.2 eV).
   double corner_flux = -1.0;
-  const bool ok_corner =
-      ostar.try_interpolate_surface_flux(enzo::star::OstarBand::kQ0HI, 54000.0, 1.0e3, 0.017,
-                                         corner_flux);
+  const bool ok_corner = ostar.try_interpolate_surface_flux(enzo::star::OstarBand::kQ0HI, 54000.0,
+                                                            1.0e3, 0.017, corner_flux);
   check(!ok_corner, "Unpopulated high-Teff low-g Eddington corner returns false for BB fallback");
 
   const double f_fuv_band = enzo::star::BlackBodyBandSurfaceFlux(35000.0, 5.6, 11.2);
@@ -159,7 +158,8 @@ void test_tables_and_physics_models() {
   const double f_fuv_plus_lw = enzo::star::BlackBodyBandSurfaceFlux(35000.0, 5.6, 13.6);
   check(f_fuv_band > 0.0 && f_lw_band > 0.0 &&
             std::fabs((f_fuv_band + f_lw_band) - f_fuv_plus_lw) / f_fuv_plus_lw < 1.0e-12,
-        "Planck FUV [5.6,11.2] eV and LW [11.2,13.6] eV bands partition [5.6,13.6] eV without overlap");
+        "Planck FUV [5.6,11.2] eV and LW [11.2,13.6] eV bands partition [5.6,13.6] eV without "
+        "overlap");
 
   auto &params = enzo::star::GlobalIndividualStarParams();
   const auto o_rates = ostar.evaluate_bands(40000.0, 10.0 * 6.957e10, 1.0e4, 0.017, params);
@@ -178,8 +178,8 @@ void test_tables_and_physics_models() {
                                                     18.0, 0.01345, 8, 8.0, true);
   const double sn_superz = yields.interpolate_yield_msun(
       enzo::star::YieldTableKind::kCoreCollapseSN, 18.0, 0.04, 26, 8.0, true);
-  const double p3_pisn = yields.interpolate_yield_msun(enzo::star::YieldTableKind::kPopIIISN,
-                                                       200.0, 0.0, -1, 8.0, true);
+  const double p3_pisn = yields.interpolate_yield_msun(enzo::star::YieldTableKind::kPopIIISN, 200.0,
+                                                       0.0, -1, 8.0, true);
   const double p3_pisn_220 = yields.interpolate_yield_msun(enzo::star::YieldTableKind::kPopIIISN,
                                                            220.0, 0.0, -1, 8.0, true);
   check(agb_c > 1.0e-4, "FRUITY 3 Msun AGB carbon yield > 0");
@@ -187,7 +187,8 @@ void test_tables_and_physics_models() {
   check(std::isfinite(sn_superz) && sn_superz > 1.0e-3,
         "LC18 supersolar Z=0.04 CCSN Fe yield clamps cleanly");
   check(std::fabs(p3_pisn - 97.4838475) < 0.05 && p3_pisn_220 > 105.0,
-        "Heger & Woosley Pop III PISN He-core total ejecta (97.48 Msun at 200 Msun, >105 Msun at 220 Msun)");
+        "Heger & Woosley Pop III PISN He-core total ejecta (97.48 Msun at 200 Msun, >105 Msun at "
+        "220 Msun)");
 
   // IMF analytical moment & slope checks
   enzo::star::ImfLookupTable salp_imf;
@@ -222,7 +223,8 @@ void test_tables_and_physics_models() {
       ++n_10_100;
     }
   }
-  const double kroupa_ratio = static_cast<double>(n_10_100) / static_cast<double>(std::max(1, n_1_10));
+  const double kroupa_ratio =
+      static_cast<double>(n_10_100) / static_cast<double>(std::max(1, n_1_10));
   const double kroupa_exact_ratio = std::pow(10.0, -1.3);
   check(std::fabs(kroupa_ratio - kroupa_exact_ratio) / kroupa_exact_ratio < 1.5e-2,
         "Kroupa 2001 high-mass dN/dM ~ M^-2.3 (M*ln10 Jacobian fixed)");
@@ -273,9 +275,9 @@ void test_tables_and_physics_models() {
 void test_sidecars_hdf5_io_and_lifecycle() {
   static_assert(MAX_NUMBER_OF_PARTICLE_ATTRIBUTES == 4,
                 "RankParticleStore must remain at 4 attributes (0 B overhead on DM particles)");
-  static_assert(sizeof(enzo::particles::StarRecordPOD) ==
-                    sizeof(enzo::particles::StarRecordPODSizeCheckRef),
-                "StarRecordPOD must incur 0 B size increase");
+  static_assert(
+      sizeof(enzo::particles::StarRecordPOD) == sizeof(enzo::particles::StarRecordPODSizeCheckRef),
+      "StarRecordPOD must incur 0 B size increase");
 
   TopGridData meta{};
   SetDefaultGlobalValues(meta);
@@ -371,8 +373,8 @@ void test_sidecars_hdf5_io_and_lifecycle() {
       std::vector<Real> fracs(static_cast<std::size_t>(ntags));
       auto seed_chem = [&](PINT pid, int ptype, Real bmass, std::int8_t snia_ch) {
         for (int t = 0; t < ntags; ++t) {
-          fracs[static_cast<std::size_t>(t)] =
-              static_cast<Real>(1.0e-4 * static_cast<double>(t + 1) + 1.0e-6 * static_cast<double>(pid));
+          fracs[static_cast<std::size_t>(t)] = static_cast<Real>(
+              1.0e-4 * static_cast<double>(t + 1) + 1.0e-6 * static_cast<double>(pid));
         }
         enzo::particles::StarChemicalEntryHeaderPOD h{};
         h.id = pid;
@@ -528,7 +530,8 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
 
   auto &params = enzo::star::GlobalIndividualStarParams();
   params.reset_defaults();
-  params.feedback_radius_pc = static_cast<Real>(14.0);  // Spans multiple grids + AMR coarse-fine seam!
+  params.feedback_radius_pc =
+      static_cast<Real>(14.0);  // Spans multiple grids + AMR coarse-fine seam!
   params.feedback_overlap_sample = 16;
   params.feedback_mode = feedback_mode;
   params.feedback_kinetic_fraction = kinetic_frac;
@@ -694,8 +697,8 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
         const Coord dx0 = g->GetCellWidthSafe(0);
         const Coord dx1 = g->GetCellWidthSafe(1);
         const Coord dx2 = g->GetCellWidthSafe(2);
-        const double vc = static_cast<double>(dx0) * static_cast<double>(dx1) *
-                          static_cast<double>(dx2);
+        const double vc =
+            static_cast<double>(dx0) * static_cast<double>(dx1) * static_cast<double>(dx2);
 
         const Real *rho = g->AccessBaryonField(g->FindBaryonFieldIndex(Density));
         const Real *te = g->AccessBaryonField(g->FindBaryonFieldIndex(TotalEnergy));
@@ -860,9 +863,8 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
     ConservedDelta glb = loc;
 #ifdef USE_MPI
     if (NumberOfProcessors > 1) {
-      double s_in[9] = {loc.d_mass,       loc.d_mom[0], loc.d_mom[1],
-                        loc.d_mom[2],     loc.d_e_tot,  loc.d_e_mag,
-                        loc.before_e_mag, loc.d_h_mass, loc.d_he_mass};
+      double s_in[9] = {loc.d_mass,  loc.d_mom[0],     loc.d_mom[1], loc.d_mom[2], loc.d_e_tot,
+                        loc.d_e_mag, loc.before_e_mag, loc.d_h_mass, loc.d_he_mass};
       double s_out[9] = {};
       MPI_Allreduce(s_in, s_out, 9, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
       glb.d_mass = s_out[0];
@@ -989,7 +991,8 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
 
   check(std::fabs(delta.d_mass - exp_dm) / std::max(exp_dm, 1.0e-30) < kRelTol,
         "Exact total ejecta mass conservation across 2-level AMR & MPI seams");
-  const double p_scale = std::max({std::fabs(exp_dpx), std::fabs(exp_dpy), std::fabs(exp_dpz), 1.0e-12});
+  const double p_scale =
+      std::max({std::fabs(exp_dpx), std::fabs(exp_dpy), std::fabs(exp_dpz), 1.0e-12});
   check(std::fabs(delta.d_mom[0] - exp_dpx) / p_scale < kRelTol &&
             std::fabs(delta.d_mom[1] - exp_dpy) / p_scale < kRelTol &&
             std::fabs(delta.d_mom[2] - exp_dpz) / p_scale < kRelTol,
@@ -1007,10 +1010,9 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
 
   int checked_nonzero_channels = 0;
   for (int c = 0; c < n_ych; ++c) {
-    const double exp_yc =
-        (ev_a.channel_yields_msun[static_cast<std::size_t>(c)] +
-         ev_b.channel_yields_msun[static_cast<std::size_t>(c)]) *
-        msun_to_code_mass;
+    const double exp_yc = (ev_a.channel_yields_msun[static_cast<std::size_t>(c)] +
+                           ev_b.channel_yields_msun[static_cast<std::size_t>(c)]) *
+                          msun_to_code_mass;
     const double got_yc = delta.d_yields[static_cast<std::size_t>(c)];
     if (exp_yc > 0.0) {
       ++checked_nonzero_channels;
@@ -1022,7 +1024,8 @@ void run_multigrid_amr_conservation_case(int feedback_mode, Real kinetic_frac) {
     }
   }
   check(checked_nonzero_channels >= 12,
-        "Verified >= 12 active element & channel yields (C,N,O,Mg,Si,Fe,Sr,Ba,Eu + SNII + SNIa_sCh + RProcess)");
+        "Verified >= 12 active element & channel yields (C,N,O,Mg,Si,Fe,Sr,Ba,Eu + SNII + SNIa_sCh "
+        "+ RProcess)");
 
   for (int l = 0; l <= 1; ++l) {
     for (LevelHierarchyEntry *le = levels[l]; le != nullptr;) {
@@ -1159,8 +1162,9 @@ void test_individual_star_maker_on_grid() {
                                                  n_created, tg,
                                                  /*color_fields_are_fractions=*/false) == SUCCESS,
         "RunIndividualStarMakerOnGrid succeeded");
-  check(n_created >= 2,
-        "Stars formed past earlier sub-threshold clump in same x-row (break->continue fix verified)");
+  check(
+      n_created >= 2,
+      "Stars formed past earlier sub-threshold clump in same x-row (break->continue fix verified)");
 
   double gas_mass_after_msun = 0.0;
   for (int k = gd.GetGridStartIndex(2); k <= gd.GetGridEndIndex(2); ++k) {

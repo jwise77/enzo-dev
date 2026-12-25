@@ -31,6 +31,7 @@
 #include "EnzoTypes.h"
 #include "PhotonPackage.h"
 #include "RadiativeTransferRayTables.h"
+#include "cooling/PhotoelectricHeating.h"
 #include "phys_constants.h"
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -121,6 +122,7 @@ inline constexpr std::int32_t kPhotonLW = 3;
 inline constexpr std::int32_t kPhotonIR = 4;
 inline constexpr std::int32_t kPhotonXRay = 5;
 inline constexpr std::int32_t kPhotonH2II = 6;
+inline constexpr std::int32_t kPhotonFUV = 8;
 
 // Compact per-global-grid POD descriptor (1 device baryon base pointer + int16 field indices).
 struct RTDeviceGridCtx {
@@ -174,6 +176,9 @@ struct RTDeviceGridCtx {
   std::int16_t f_rpres1 = -1;
   std::int16_t f_rpres2 = -1;
   std::int16_t f_ray_seg = -1;
+  std::int16_t f_metal = -1;
+  std::int16_t f_sn_colour = -1;
+  std::int16_t f_fuv_rate = -1;
 
   std::uint8_t is_local = 0;
   std::uint8_t is_secondary_replica = 0;
@@ -199,6 +204,8 @@ struct MorayStepParams {
   enzo::Coord DomainRightEdge[3] = {1, 1, 1};
   enzo::Real DomainWidth[3] = {1, 1, 1};
   double rp_unit_denom = 1.0;
+  double fuv_code_factor = 0.0;
+  enzo::Real h_mass_frac = enzo::Real(0.76);
   enzo::Real RadiationPressureScale = enzo::Real(1);
   enzo::Coord RadiativeTransferPhotonMergeRadius = enzo::Coord(0);
   enzo::Real RadiativeTransferFluxBackgroundLimit = enzo::Real(0);
@@ -223,6 +230,7 @@ struct MorayStepParams {
   std::int32_t RadiationXRayComptonHeating = 0;
   std::int32_t RadiationFieldType = 0;
   std::int32_t geo_correction = 1;
+  std::int32_t fuv_ray_active = 0;
 
   HealpixRayTableDeviceView ray_table;
   SuperSourceDeviceView ss_table;
@@ -1612,6 +1620,8 @@ inline void RunMorayWavefrontGeneralDevice(
         min_tau_if = static_cast<enzo::Real>(kMinTauIfront / ms_cm2);
         tau_del = static_cast<enzo::Real>(kTauDeletePhoton / ms_cm2);
       }
+    } else if (type == kPhotonFUV) {
+      tau_del = enzo::Real(2.0) * kTauDeletePhoton;
     } else {
 #ifdef _OPENMP
 #pragma omp atomic write
@@ -1897,6 +1907,61 @@ inline void RunMorayWavefrontGeneralDevice(
                                       f1);
               }
             }
+            if (prm.fuv_ray_active != 0 && ctx.f_fuv_rate >= 0) {
+              const double p_unabs =
+                  enzo::max(0.0, static_cast<double>(r_phot) - static_cast<double>(dP));
+              if (p_unabs > 0.0) {
+                const enzo::Real dfuv =
+                    static_cast<enzo::Real>((p_unabs * static_cast<double>(f1)) *
+                                            static_cast<double>(ddr * ctx.Volume_inv) *
+                                            (static_cast<double>(r_energy) * prm.fuv_code_factor));
+                DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_fuv_rate) * fs + cidx], dfuv);
+              }
+            }
+          } else if (type == kPhotonFUV) {
+            const enzo::Real rho_v = (ctx.f_dens >= 0)
+                                         ? slab[static_cast<std::int64_t>(ctx.f_dens) * fs + cidx]
+                                         : enzo::Real(0.0);
+            const enzo::Real hi_v = (ctx.f_hi >= 0)
+                                        ? slab[static_cast<std::int64_t>(ctx.f_hi) * fs + cidx]
+                                        : enzo::Real(0.0);
+            const enzo::Real hii_v = (ctx.f_hii >= 0)
+                                         ? slab[static_cast<std::int64_t>(ctx.f_hii) * fs + cidx]
+                                         : enzo::Real(0.0);
+            const enzo::Real hm_v = (prm.MultiSpecies > 1 && ctx.f_hm >= 0)
+                                        ? slab[static_cast<std::int64_t>(ctx.f_hm) * fs + cidx]
+                                        : enzo::Real(0.0);
+            const enzo::Real h2i_v = (prm.MultiSpecies > 1 && ctx.f_h2i >= 0)
+                                         ? slab[static_cast<std::int64_t>(ctx.f_h2i) * fs + cidx]
+                                         : enzo::Real(0.0);
+            const enzo::Real h2ii_v = (prm.MultiSpecies > 1 && ctx.f_h2ii >= 0)
+                                          ? slab[static_cast<std::int64_t>(ctx.f_h2ii) * fs + cidx]
+                                          : enzo::Real(0.0);
+            const double n_h_cgs = enzo::pe::ComputeCellHNumberDensityCgs(
+                rho_v, hi_v, hii_v, hm_v, h2i_v, h2ii_v, static_cast<int>(prm.MultiSpecies),
+                static_cast<double>(prm.h_mass_frac), static_cast<double>(prm.DensityUnits));
+            enzo::Real met_v = enzo::Real(0.0);
+            if (ctx.f_metal >= 0) {
+              met_v += slab[static_cast<std::int64_t>(ctx.f_metal) * fs + cidx];
+            }
+            if (ctx.f_sn_colour >= 0) {
+              met_v += slab[static_cast<std::int64_t>(ctx.f_sn_colour) * fs + cidx];
+            }
+            const double z_gas = (rho_v > enzo::Real(0.0))
+                                     ? (static_cast<double>(met_v) / static_cast<double>(rho_v))
+                                     : 0.0;
+            const double tau_fuv = enzo::pe::ComputeRaySegmentFUVOpticalDepth(
+                n_h_cgs, static_cast<double>(ddr), static_cast<double>(prm.LengthUnits), z_gas);
+            dP = DeviceAttenuatePhotons(r_phot, static_cast<enzo::Real>(tau_fuv));
+            if (ctx.f_fuv_rate >= 0) {
+              const double p_avg =
+                  static_cast<double>(r_phot) * enzo::pe::PathAverageAttenuationFactor(tau_fuv);
+              const enzo::Real dfuv = static_cast<enzo::Real>(
+                  (p_avg * static_cast<double>(f1)) * static_cast<double>(ddr * ctx.Volume_inv) *
+                  (static_cast<double>(r_energy) * prm.fuv_code_factor));
+              DeviceAtomicAdd(&slab[static_cast<std::int64_t>(ctx.f_fuv_rate) * fs + cidx], dfuv);
+            }
+            r_col += static_cast<enzo::Real>(tau_fuv);
           } else if (type == kPhotonIR) {
             if (prm.MultiSpecies >= 2 && ctx.f_hm >= 0 && ctx.f_kphHM >= 0) {
               const enzo::Coord td = slab[static_cast<std::int64_t>(ctx.f_hm) * fs + cidx] *

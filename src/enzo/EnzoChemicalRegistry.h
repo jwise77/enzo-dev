@@ -60,8 +60,8 @@ struct ChemicalRegistryConfig {
   int pop3_formation = 0;                 // IndividualStarPopIIIFormation
   int track_wind_density = 0;             // IndividualStarTrackWindDensity
   int track_sn_metal_density = 0;         // IndividualStarTrackSNMetalDensity
-  int snia_model = 2;                     // IndividualStarSNIaModel (0=off, 1=powerlaw, 2=Ruiter 4ch)
-  int rprocess_model = 0;                 // IndividualStarRProcessModel
+  int snia_model = 2;      // IndividualStarSNIaModel (0=off, 1=powerlaw, 2=Ruiter 4ch)
+  int rprocess_model = 0;  // IndividualStarRProcessModel
   std::vector<double> galaxy_disk_fractions;
   std::vector<double> galaxy_halo_fractions;
 
@@ -162,11 +162,13 @@ void AppendChemicalTracersToSchema(enzo::init::FieldSchema &schema, int multi_me
 // Initializes registered chemical element & channel tracer fields on a grid using either explicit
 // per-element mass fractions (mapped onto cfg.atomic_numbers for Z >= 3), scaled-solar fractions
 // proportional to the cell's Metallicity / Density, or tiny_number * Density floor.
-void InitializeGridChemicalTracerFields(grid &g, const std::vector<double> *explicit_z_fractions = nullptr,
+void InitializeGridChemicalTracerFields(grid &g,
+                                        const std::vector<double> *explicit_z_fractions = nullptr,
                                         const ChemicalRegistryConfig &cfg = GlobalConfig());
 
 // Disk vs. halo chemical tracer initialization for GalaxySimulationInitializeGrid.
-void InitializeGalaxyGridChemicalTracerFields(grid &g, const std::vector<std::uint8_t> &is_disk_cell,
+void InitializeGalaxyGridChemicalTracerFields(grid &g,
+                                              const std::vector<std::uint8_t> &is_disk_cell,
                                               const ChemicalRegistryConfig &cfg = GlobalConfig());
 
 // Resets configured element densities to tiny_number * Density across the hierarchy on restart.
