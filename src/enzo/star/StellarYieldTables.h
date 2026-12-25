@@ -8,7 +8,7 @@
 /    (2002, 2010) Pop III (`/PopIII`) yields from `IndividualStarYields.h5`
 /    on ROOT_PROCESSOR only and broadcasts flat contiguous double arrays.
 /
-/    Fixes three donor PR #233 HDF5/interpolation bugs:
+/    Key HDF5 & interpolation invariants:
 /      1. Uses native HDF5 memory types (`H5T_NATIVE_INT`, `H5T_NATIVE_DOUBLE`)
 /         so 32-bit float/int on-disk datasets never overflow or corrupt memory.
 /      2. Indexes elements via direct O(1) `col_for_atomic_number[Z]` rather

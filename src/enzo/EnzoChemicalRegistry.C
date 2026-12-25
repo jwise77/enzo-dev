@@ -401,7 +401,7 @@ double LimongiAlphaEnhancementDex(int atomic_number) noexcept {
       return 0.35;
     case 20:  // Ca
       return 0.33;
-    case 22:  // Ti (fixed from donor PR #233 Z=23 V bug)
+    case 22:  // Ti (atomic number Z=22)
       return 0.23;
     default:
       return 0.0;
@@ -505,7 +505,7 @@ bool ParseElementListParam(const char *line, const char *key, std::vector<int> &
       }
       p = endptr;
       if (val < 0 || (val == 0 && !allow_zero)) {
-        // Legacy PR #233 parameter files pad unused entries with -1 (or 0 when !allow_zero).
+        // Legacy parameter files pad unused entries with -1 (or 0 when !allow_zero).
         continue;
       }
       if (val > kMaxAtomicNumber) {

@@ -217,9 +217,8 @@ ENZO_DSE_FORCEINLINE void dse_signed_min_image(Coord cell_coord, Coord src_coord
 }
 
 // Stack-array-free (maxLOCAL = 0) sub-cell fractional volume overlap in [0, 1] between cell box
-// [cx - 0.5*dx, cx + 0.5*dx]^ndim and sphere B(prx.pos, prx.radius). Fixes donor PR #233's 8x
-// cell-width bug ([cx - dx, cx + dx]) and fast-paths strictly exterior (0.0) and strictly interior
-// (1.0) cells in O(1) flops.
+// [cx - 0.5*dx, cx + 0.5*dx]^ndim and sphere B(prx.pos, prx.radius). Fast-paths strictly exterior
+// (0.0) and strictly interior (1.0) cells in O(1) flops.
 ENZO_DSE_FORCEINLINE double dse_sphere_cell_overlap(Coord cx, Coord cy, Coord cz,
                                                     const Coord dx_arr[3],
                                                     const SphereSourceProxyPOD &prx, int ndim,

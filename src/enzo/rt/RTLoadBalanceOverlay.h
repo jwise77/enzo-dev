@@ -1,13 +1,13 @@
 /***********************************************************************
 /
 /  NON-INVASIVE TWO-TIER ATPHR LOAD-BALANCING OVERLAY & NODE-SHARED
-/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER (PR 12)
+/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER
 /
 /  PURPOSE:
 /    1. Hoisted 1-shot Tier-1 primary thin-proxy overlay (set up once
 /       before `while (GridTime > PhotonTime)` and torn down once at exit):
 /       - Parks `home_proc[g]`'s full 28-field BaryonSlab_ in place (zero
-/         PR 9 level_neighborhood_plans invalidations!).
+/         level_neighborhood_plans invalidations!).
 /       - Packs ONLY active interior `nx * ny * nz` cells over MPI and
 /         unpacks on `primary_proc[g]` into standard ghost-padded
 /         `GridDimension` stride across `K_active` compact RT+chemistry

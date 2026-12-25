@@ -1,7 +1,7 @@
 /***********************************************************************
 /
 /  NON-INVASIVE TWO-TIER ATPHR LOAD-BALANCING OVERLAY & NODE-SHARED
-/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER (PR 12)
+/  REPLICA ENGINE FOR MORAY RADIATIVE TRANSFER
 /
 ************************************************************************/
 
@@ -50,7 +50,6 @@ extern "C" {
 #include "mpi/EnzoMpi.h"
 #include "mpi/EnzoMpiSparseNBX.h"
 #include "rt/MorayDeviceKernels.h"
-#include "star/IndividualStarParams.h"
 
 extern bool MorayCanComputeTempOnDevice() noexcept;
 
@@ -186,8 +185,7 @@ void select_tier2_fields([[maybe_unused]] const int *ft_arr, [[maybe_unused]] in
     }
   };
 
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool fuv_ray_active = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv == 0);
+  const bool fuv_ray_active = enzo::rt::IsRayTracedFUVActive();
 
   // Read-only absorber fields:
   push_abs(HIDensity);
@@ -1673,8 +1671,8 @@ int RTLoadBalanceOverlay::ApplyTier1Setup(
       });
 #endif  // USE_MPI
 
-  // Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without invalidating PR 9
-  // hydro/gravity neighborhood plans!).
+  // Synchronize `ProcessorNumber = primary_proc[fid]` across ALL ranks (without invalidating
+  // persistent hydro/gravity MPI neighborhood plans!).
   for (int fid = 0; fid < total_grids_; ++fid) {
     flat_grids_[static_cast<std::size_t>(fid)]->SetProcessorNumber(
         plan_.primary_proc[static_cast<std::size_t>(fid)]);

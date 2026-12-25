@@ -537,11 +537,12 @@ void Star::RestoreIndividualStarMetadataFromParticle(const grid *_grid, int _id)
   }
   const auto *chem_hdr = enzo::particles::RankStarChemicalTable::instance().find_header(Identifier);
   if (chem_hdr != nullptr) {
-    if (chem_hdr->birth_mass_msun > static_cast<Real>(0)) {
-      BirthMass = chem_hdr->birth_mass_msun;
+    const enzo::particles::StarProgenitorMetaPOD meta = chem_hdr->progenitor_meta();
+    if (meta.birth_mass_msun > static_cast<Real>(0)) {
+      BirthMass = meta.birth_mass_msun;
     }
-    SNIaChannel = chem_hdr->snia_channel;
-    if (chem_hdr->pop3_flag != 0U) {
+    SNIaChannel = meta.snia_channel;
+    if (meta.pop3_flag != 0U) {
       PopIIIFlag = 1U;
     }
   }

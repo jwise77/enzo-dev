@@ -5,8 +5,8 @@
 /  PURPOSE:
 /    Eliminates per-star blocking MPI_Allreduce shell loops, O(N_fb * N_grids)
 /    feedback scans, serial per-(star, grid) GPU launches, and O(N^2) global
-/    Allgatherv candidate merges across Star (PR 10D) and ActiveParticle
-/    (SmartStar / AccretingParticle, PR 10E) via three protocols:
+/    Allgatherv candidate merges across Star and ActiveParticle
+/    (SmartStar / AccretingParticle) via three protocols:
 /
 /      1. Multi-Grid Sinks (GatherMultiGridRadialShells & ExecuteMultiGridSinks):
 /         - 1-pass K-bin (K <= 16) radial shell histogram gather using

@@ -96,7 +96,6 @@
 #ifdef TRANSFER
 #include "rt/DistributedSourceLET.h"
 #endif
-#include "star/IndividualStarParams.h"
 #include "SuperNova.h"
 #include "typedefs.h"
 #include "EnzoHydroConfig.h"
@@ -827,10 +826,7 @@ int EvolveLevel(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int le
          ray tracing is disabled (RadiativeTransfer == 0): collectively build DistributedSourceLET
          across all ranks and evaluate 1/r^2 FUVRate, PeHeatingRate, and kdissH2I before cooling. */
       {
-        const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-        if (!RadiativeTransfer && !RadiativeTransferFLD && NumberOfGrids > 0 &&
-            (indiv_p.fuv_heating != 0 ||
-             ((indiv_p.lw_radiation != 0 || indiv_p.ir_radiation != 0) && MultiSpecies > 1))) {
+        if (enzo::rt::IsStandaloneOpticallyThinActive() && NumberOfGrids > 0) {
           const FLOAT ot_eval_time =
               Grids[0]->GridData->ReturnTime() + Real(0.5) * dtThisLevel[level];
           std::vector<grid *> ot_local_grids;

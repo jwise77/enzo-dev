@@ -47,6 +47,49 @@ struct RawComponentYields {
   bool is_snia = false;
 };
 
+inline void ScaleComponentYields(RawComponentYields &comp, double scale) noexcept {
+  comp.m_eject_msun *= scale;
+  comp.m_metal_msun *= scale;
+  comp.m_h_msun *= scale;
+  comp.m_he_msun *= scale;
+  for (double &v : comp.elem_msun) {
+    v *= scale;
+  }
+}
+
+inline double ComputeDefaultSupernovaEnergyErg(const IndividualStarParams &params,
+                                               double m_eject_msun) noexcept {
+  return (params.supernova_energy < static_cast<Real>(0))
+             ? (m_eject_msun * SolarMass * static_cast<double>(StarEnergyToThermalFeedback) *
+                clight * clight)
+             : (static_cast<double>(params.supernova_energy) * 1.0e51);
+}
+
+// Single-source yield-table interpolation across total ejecta (-1, when interpolate_total is
+// true), total metals (0), primordial H/He (1, 2), and all tracked Z >= 3 chemical elements.
+void InterpolateComponentTableYields(YieldTableKind kind, double mproj, double z_star,
+                                     double agb_thr, bool extrap, double scale,
+                                     bool interpolate_total,
+                                     const enzo::chem::ChemicalRegistryConfig &chem_cfg,
+                                     RawComponentYields &out) {
+  const auto &yields = StellarYieldTableSet::instance();
+  auto eval_col = [&](int atomic_number) -> double {
+    return scale * std::max(0.0, yields.interpolate_yield_msun(kind, mproj, z_star, atomic_number,
+                                                               agb_thr, extrap));
+  };
+  if (interpolate_total) {
+    out.m_eject_msun = eval_col(-1);
+  }
+  out.m_metal_msun = eval_col(0);
+  out.elem_msun[1] = eval_col(1);
+  out.elem_msun[2] = eval_col(2);
+  for (int z : chem_cfg.atomic_numbers) {
+    if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
+      out.elem_msun[static_cast<std::size_t>(z)] = eval_col(z);
+    }
+  }
+}
+
 void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
                                  const IndividualStarParams &params,
                                  const enzo::chem::ChemicalRegistryConfig &chem_cfg,
@@ -100,8 +143,7 @@ void ApplySurfaceAbundanceReturn(const Star &star, bool is_agb_wind,
         std::max(0.0, static_cast<double>(chem_tbl.get_element_fraction(star_id, z, false)));
     double mass_change = (star_frac - a_model) * m_ej_orig;
 
-    // Fix donor PR #233 sign bug (`if (mass_change > metal_mass)` wiped positive enrichments!):
-    // clamp only negative adjustments so individual element yield never drops below zero.
+    // Clamp only negative adjustments so individual element yield never drops below zero.
     if (comp.elem_msun[static_cast<std::size_t>(z)] + mass_change < 0.0) {
       mass_change = -comp.elem_msun[static_cast<std::size_t>(z)];
     }
@@ -187,34 +229,12 @@ RawComponentYields ComputeWindComponent(const Star &star, FLOAT time_now, Real d
 
     const double scale = (m_wind_tot > 0.0) ? (dm_wind / m_wind_tot) : 0.0;
     out.m_eject_msun = dm_wind;
-    out.m_metal_msun =
-        0.9999 * scale *
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kStellarWindOrAGB, mproj,
-                                                    z_star, 0, agb_thr, extrap));
-    out.elem_msun[1] =
-        0.9999 * scale *
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kStellarWindOrAGB, mproj,
-                                                    z_star, 1, agb_thr, extrap));
-    out.elem_msun[2] =
-        0.9999 * scale *
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kStellarWindOrAGB, mproj,
-                                                    z_star, 2, agb_thr, extrap));
-    for (int z : chem_cfg.atomic_numbers) {
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        out.elem_msun[static_cast<std::size_t>(z)] =
-            0.9999 * scale *
-            std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kStellarWindOrAGB, mproj,
-                                                        z_star, z, agb_thr, extrap));
-      }
-    }
+    InterpolateComponentTableYields(YieldTableKind::kStellarWindOrAGB, mproj, z_star, agb_thr,
+                                    extrap, 0.9999 * scale, /*interpolate_total=*/false, chem_cfg,
+                                    out);
     ApplySurfaceAbundanceReturn(star, out.is_agb_wind, params, chem_cfg, out);
     if (out.m_eject_msun > static_cast<double>(star.GetMassValue())) {
-      const double clamp_s = static_cast<double>(star.GetMassValue()) / out.m_eject_msun;
-      out.m_eject_msun *= clamp_s;
-      out.m_metal_msun *= clamp_s;
-      for (double &v : out.elem_msun) {
-        v *= clamp_s;
-      }
+      ScaleComponentYields(out, static_cast<double>(star.GetMassValue()) / out.m_eject_msun);
     }
   } else if (force_residual_dump && mproj >= static_cast<double>(params.wd_min_mass) &&
              mproj <= static_cast<double>(params.wd_max_mass)) {
@@ -278,28 +298,10 @@ RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_
   const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
 
   if (follow_yields) {
-    const auto &yields = StellarYieldTableSet::instance();
-    const bool extrap = (params.extrapolate_yields != 0);
-    const double agb_thr = static_cast<double>(params.agb_threshold);
-    out.m_eject_msun =
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
-                                                    -1, agb_thr, extrap));
-    out.m_metal_msun =
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
-                                                    0, agb_thr, extrap));
-    out.elem_msun[1] =
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
-                                                    1, agb_thr, extrap));
-    out.elem_msun[2] =
-        std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj, z_star,
-                                                    2, agb_thr, extrap));
-    for (int z : chem_cfg.atomic_numbers) {
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        out.elem_msun[static_cast<std::size_t>(z)] =
-            std::max(0.0, yields.interpolate_yield_msun(YieldTableKind::kCoreCollapseSN, mproj,
-                                                        z_star, z, agb_thr, extrap));
-      }
-    }
+    InterpolateComponentTableYields(YieldTableKind::kCoreCollapseSN, mproj, z_star,
+                                    static_cast<double>(params.agb_threshold),
+                                    params.extrapolate_yields != 0, /*scale=*/1.0,
+                                    /*interpolate_total=*/true, chem_cfg, out);
     ApplySurfaceAbundanceReturn(star, /*is_agb_wind=*/false, params, chem_cfg, out);
   } else {
     out.m_eject_msun =
@@ -309,10 +311,7 @@ RawComponentYields ComputeCCSNComponent(const Star &star, double remaining_star_
                                        z_star * out.m_eject_msun);
   }
 
-  out.e_total_erg = (params.supernova_energy < static_cast<Real>(0))
-                        ? (out.m_eject_msun * SolarMass *
-                           static_cast<double>(StarEnergyToThermalFeedback) * clight * clight)
-                        : (static_cast<double>(params.supernova_energy) * 1.0e51);
+  out.e_total_erg = ComputeDefaultSupernovaEnergyErg(params, out.m_eject_msun);
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(follow_yields, out);
   return out;
@@ -333,10 +332,7 @@ RawComponentYields ComputeSNIaComponent(const IndividualStarParams &params,
       }
     }
   }
-  out.e_total_erg = (params.supernova_energy < static_cast<Real>(0))
-                        ? (out.m_eject_msun * SolarMass *
-                           static_cast<double>(StarEnergyToThermalFeedback) * clight * clight)
-                        : (static_cast<double>(params.supernova_energy) * 1.0e51);
+  out.e_total_erg = ComputeDefaultSupernovaEnergyErg(params, out.m_eject_msun);
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(true, out);
   return out;
@@ -361,27 +357,9 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, const IndividualSt
 
   const bool follow_yields = (chem_cfg.follow_stellar_yields != 0 && MultiMetals == 2);
   if (follow_yields) {
-    const auto &yields = StellarYieldTableSet::instance();
-    const double agb_thr = static_cast<double>(params.agb_threshold);
-    out.m_eject_msun = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, -1, agb_thr,
-                                           /*allow_mass_extrapolation=*/true));
-    out.m_metal_msun = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, 0, agb_thr,
-                                           /*allow_mass_extrapolation=*/true));
-    out.elem_msun[1] = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, 1, agb_thr,
-                                           /*allow_mass_extrapolation=*/true));
-    out.elem_msun[2] = std::max(
-        0.0, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, 2, agb_thr,
-                                           /*allow_mass_extrapolation=*/true));
-    for (int z : chem_cfg.atomic_numbers) {
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        out.elem_msun[static_cast<std::size_t>(z)] = std::max(
-            0.0, yields.interpolate_yield_msun(YieldTableKind::kPopIIISN, mproj, 0.0, z, agb_thr,
-                                               /*allow_mass_extrapolation=*/true));
-      }
-    }
+    InterpolateComponentTableYields(YieldTableKind::kPopIIISN, mproj, /*z_star=*/0.0,
+                                    static_cast<double>(params.agb_threshold), /*extrap=*/true,
+                                    /*scale=*/1.0, /*interpolate_total=*/true, chem_cfg, out);
     if (is_pisn) {
       // Heger & Woosley (2002) PISN tables (140 <= M <= 260 Msun) tabulate only the bare
       // helium core (M_He ~= (13/24)*(M_ZAMS - 20), H = 0). Because a PISN leaves zero
@@ -403,102 +381,110 @@ RawComponentYields ComputePopIIISNComponent(const Star &star, const IndividualSt
     out.m_eject_msun = is_pisn ? std::max(0.0, static_cast<double>(star.GetMassValue()))
                                : std::max(0.0, static_cast<double>(StarMassEjectionFraction) *
                                                    static_cast<double>(star.GetMassValue()));
-    if (is_pisn) {
-      out.m_metal_msun = std::max(0.0, (13.0 / 24.0) * (mproj - 20.0));
-    } else {
-      out.m_metal_msun = static_cast<double>(StarMetalYield) * out.m_eject_msun;
-    }
+    out.m_metal_msun = is_pisn ? std::max(0.0, (13.0 / 24.0) * (mproj - 20.0))
+                               : (static_cast<double>(StarMetalYield) * out.m_eject_msun);
   }
 
   if (is_type2) {
     out.e_total_erg = static_cast<double>(params.supernova_energy) * 1.0e51;
+  } else if (params.pop3_pisn_energy < static_cast<Real>(0)) {
+    const double he_core = (13.0 / 24.0) * (mproj - 20.0);
+    out.e_total_erg = std::max(0.0, 5.0 + 1.304 * (he_core - 64.0)) * 1.0e51;
   } else {
-    if (params.pop3_pisn_energy < static_cast<Real>(0)) {
-      const double he_core = (13.0 / 24.0) * (mproj - 20.0);
-      out.e_total_erg = std::max(0.0, 5.0 + 1.304 * (he_core - 64.0)) * 1.0e51;
-    } else {
-      out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
-    }
+    out.e_total_erg = static_cast<double>(params.pop3_pisn_energy) * 1.0e51;
   }
   out.e_kinetic_natural_erg = out.e_total_erg;
   FinalizePrimordialHHePartition(follow_yields, out);
   return out;
 }
 
-void AccumulateComponentIntoChannels(const Star &star, const RawComponentYields &comp,
-                                     const IndividualStarParams &params,
-                                     const enzo::chem::ChemicalRegistryConfig &chem_cfg,
-                                     const std::vector<field_type> &yield_channels,
-                                     std::vector<double> &channel_yields_msun) {
+inline bool ComponentMatchesMetalOriginChannel(
+    field_type ft, const RawComponentYields &comp, double mproj, int snia_ch,
+    const IndividualStarParams &params,
+    const enzo::chem::ChemicalRegistryConfig &chem_cfg) noexcept {
+  switch (ft) {
+    case Metallicity:
+      return true;
+    case MetalAGBDensity:
+      return comp.is_wind && comp.is_agb_wind;
+    case MetalPopIIIDensity:
+      return comp.is_pop3;
+    case MetalPISNeDensity:
+      return comp.is_pop3 && comp.is_pisn;
+    case MetalWindIntermediateDensity:
+      return comp.is_wind && !comp.is_agb_wind &&
+             mproj <= static_cast<double>(params.direct_collapse_threshold);
+    case MetalWindMassiveDensity:
+      return comp.is_wind && mproj > static_cast<double>(params.direct_collapse_threshold);
+    case MetalSNIIDensity:
+      return !comp.is_wind && !comp.is_pop3 && comp.is_ccsn;
+    case MetalSNIaDensity:
+      return comp.is_snia && (chem_cfg.snia_model != 2 || snia_ch <= 0);
+    case MetalSNIaSChDensity:
+      return comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 1;
+    case MetalSNIaSDSDensity:
+      return comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 2;
+    case MetalSNIaHeRSDensity:
+      return comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 3;
+    default:
+      return false;
+  }
+}
+
+inline double ResolveChannelYieldMassMsun(
+    field_type ft, const RawComponentYields &comp, double mproj, int snia_ch, double rproc_scale,
+    const IndividualStarParams &params,
+    const enzo::chem::ChemicalRegistryConfig &chem_cfg) noexcept {
+  if (enzo::chem::is_primary_element_density(ft)) {
+    const int z = enzo::chem::element_atomic_number(ft);
+    return (z >= 3 && z <= enzo::chem::kMaxAtomicNumber)
+               ? comp.elem_msun[static_cast<std::size_t>(z)]
+               : 0.0;
+  }
+  if (enzo::chem::is_pop3_element_density(ft)) {
+    if (!comp.is_pop3) {
+      return 0.0;
+    }
+    const int z = enzo::chem::element_atomic_number(ft);
+    return (z >= 3 && z <= enzo::chem::kMaxAtomicNumber)
+               ? comp.elem_msun[static_cast<std::size_t>(z)]
+               : 0.0;
+  }
+  if (ft == MetalRProcessDensity) {
+    if (!comp.is_wind && !comp.is_pop3 && comp.is_ccsn &&
+        mproj >= static_cast<double>(params.rprocess_min_mass) &&
+        mproj <= static_cast<double>(params.rprocess_max_mass)) {
+      return rproc_scale * static_cast<double>(params.rprocess_mass);
+    }
+    return 0.0;
+  }
+  return ComponentMatchesMetalOriginChannel(ft, comp, mproj, snia_ch, params, chem_cfg)
+             ? comp.m_metal_msun
+             : 0.0;
+}
+
+void AccumulateEventComponent(const Star &star, const RawComponentYields &comp, bool is_wind_mass,
+                              double rproc_scale, const IndividualStarParams &params,
+                              const enzo::chem::ChemicalRegistryConfig &chem_cfg,
+                              const std::vector<field_type> &yield_channels,
+                              IndividualStarFeedbackEvent &out_event, double &e_kin_natural_sum) {
+  out_event.ejecta_mass_msun += comp.m_eject_msun;
+  if (is_wind_mass) {
+    out_event.wind_mass_msun += comp.m_eject_msun;
+  } else {
+    out_event.sn_mass_msun += comp.m_eject_msun;
+  }
+  out_event.total_energy_erg += comp.e_total_erg;
+  out_event.ejecta_metal_msun += comp.m_metal_msun;
+  out_event.ejecta_h_msun += comp.m_h_msun;
+  out_event.ejecta_he_msun += comp.m_he_msun;
+  e_kin_natural_sum += comp.e_kinetic_natural_erg;
+
   const double mproj = static_cast<double>(star.ReturnBirthMass());
   const int snia_ch = static_cast<int>(star.GetSNIaChannelValue());
-
   for (std::size_t ci = 0; ci < yield_channels.size(); ++ci) {
-    const field_type ft = yield_channels[ci];
-    if (ft == Metallicity) {
-      channel_yields_msun[ci] += comp.m_metal_msun;
-    } else if (enzo::chem::is_primary_element_density(ft)) {
-      const int z = enzo::chem::element_atomic_number(ft);
-      if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-        channel_yields_msun[ci] += comp.elem_msun[static_cast<std::size_t>(z)];
-      }
-    } else if (enzo::chem::is_pop3_element_density(ft)) {
-      if (comp.is_pop3) {
-        const int z = enzo::chem::element_atomic_number(ft);
-        if (z >= 3 && z <= enzo::chem::kMaxAtomicNumber) {
-          channel_yields_msun[ci] += comp.elem_msun[static_cast<std::size_t>(z)];
-        }
-      }
-    } else if (ft == MetalAGBDensity) {
-      if (comp.is_wind && comp.is_agb_wind) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalPopIIIDensity) {
-      if (comp.is_pop3) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalPISNeDensity) {
-      if (comp.is_pop3 && comp.is_pisn) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalWindIntermediateDensity) {
-      if (comp.is_wind && !comp.is_agb_wind &&
-          mproj <= static_cast<double>(params.direct_collapse_threshold)) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalWindMassiveDensity) {
-      if (comp.is_wind && mproj > static_cast<double>(params.direct_collapse_threshold)) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalSNIIDensity) {
-      if (!comp.is_wind && !comp.is_pop3 && comp.is_ccsn) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalSNIaDensity) {
-      if (comp.is_snia) {
-        if (chem_cfg.snia_model != 2 || snia_ch <= 0) {
-          channel_yields_msun[ci] += comp.m_metal_msun;
-        }
-      }
-    } else if (ft == MetalSNIaSChDensity) {
-      if (comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 1) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalSNIaSDSDensity) {
-      if (comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 2) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalSNIaHeRSDensity) {
-      if (comp.is_snia && chem_cfg.snia_model == 2 && snia_ch == 3) {
-        channel_yields_msun[ci] += comp.m_metal_msun;
-      }
-    } else if (ft == MetalRProcessDensity) {
-      if (!comp.is_wind && !comp.is_pop3 && comp.is_ccsn &&
-          mproj >= static_cast<double>(params.rprocess_min_mass) &&
-          mproj <= static_cast<double>(params.rprocess_max_mass)) {
-        channel_yields_msun[ci] += static_cast<double>(params.rprocess_mass);
-      }
-    }
+    out_event.channel_yields_msun[ci] += ResolveChannelYieldMassMsun(
+        yield_channels[ci], comp, mproj, snia_ch, rproc_scale, params, chem_cfg);
   }
 }
 
@@ -510,13 +496,7 @@ void ClampComponentYieldsToMassBudget(RawComponentYields &comp, double max_mass_
   }
   const double scale =
       (max_mass_msun > 0.0 && comp.m_eject_msun > 0.0) ? (max_mass_msun / comp.m_eject_msun) : 0.0;
-  comp.m_eject_msun *= scale;
-  comp.m_metal_msun *= scale;
-  comp.m_h_msun *= scale;
-  comp.m_he_msun *= scale;
-  for (double &v : comp.elem_msun) {
-    v *= scale;
-  }
+  ScaleComponentYields(comp, scale);
   out_rprocess_scale = scale;
 }
 
@@ -598,15 +578,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
         /*force_residual_dump=*/(fb == INDIVIDUAL_STAR_WIND_AND_SN || is_final_wind_dump), params,
         chem_cfg);
     if (w.m_eject_msun > 0.0 || w.e_total_erg > 0.0) {
-      out_event.ejecta_mass_msun += w.m_eject_msun;
-      out_event.wind_mass_msun += w.m_eject_msun;
-      out_event.total_energy_erg += w.e_total_erg;
-      out_event.ejecta_metal_msun += w.m_metal_msun;
-      out_event.ejecta_h_msun += w.m_h_msun;
-      out_event.ejecta_he_msun += w.m_he_msun;
-      e_kin_natural_sum += w.e_kinetic_natural_erg;
-      AccumulateComponentIntoChannels(star, w, params, chem_cfg, yield_channels,
-                                      out_event.channel_yields_msun);
+      AccumulateEventComponent(star, w, /*is_wind_mass=*/true, /*rproc_scale=*/1.0, params,
+                               chem_cfg, yield_channels, out_event, e_kin_natural_sum);
       cur_mass = std::max(0.0, cur_mass - w.m_eject_msun);
     }
     if (is_final_wind_dump) {
@@ -621,24 +594,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     RawComponentYields sn = ComputeCCSNComponent(star, cur_mass, params, chem_cfg);
     double rproc_scale = 1.0;
     ClampComponentYieldsToMassBudget(sn, cur_mass, rproc_scale);
-    out_event.ejecta_mass_msun += sn.m_eject_msun;
-    out_event.sn_mass_msun += sn.m_eject_msun;
-    out_event.total_energy_erg += sn.e_total_erg;
-    out_event.ejecta_metal_msun += sn.m_metal_msun;
-    out_event.ejecta_h_msun += sn.m_h_msun;
-    out_event.ejecta_he_msun += sn.m_he_msun;
-    e_kin_natural_sum += sn.e_kinetic_natural_erg;
-    const std::vector<double> ch_before = out_event.channel_yields_msun;
-    AccumulateComponentIntoChannels(star, sn, params, chem_cfg, yield_channels,
-                                    out_event.channel_yields_msun);
-    if (rproc_scale < 1.0) {
-      for (std::size_t ci = 0; ci < yield_channels.size(); ++ci) {
-        if (yield_channels[ci] == MetalRProcessDensity) {
-          out_event.channel_yields_msun[ci] =
-              ch_before[ci] + rproc_scale * (out_event.channel_yields_msun[ci] - ch_before[ci]);
-        }
-      }
-    }
+    AccumulateEventComponent(star, sn, /*is_wind_mass=*/false, rproc_scale, params, chem_cfg,
+                             yield_channels, out_event, e_kin_natural_sum);
     cur_mass = std::max(0.0, cur_mass - sn.m_eject_msun);
     out_event.completed_sn = true;
     any_sn = true;
@@ -646,15 +603,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     // W7 Type Ia supernova injects 1.38 Msun (including mass donated by the implicit subgrid
     // binary companion; see README.individual_stars and star_particles.rst).
     const RawComponentYields ia = ComputeSNIaComponent(params, chem_cfg);
-    out_event.ejecta_mass_msun += ia.m_eject_msun;
-    out_event.sn_mass_msun += ia.m_eject_msun;
-    out_event.total_energy_erg += ia.e_total_erg;
-    out_event.ejecta_metal_msun += ia.m_metal_msun;
-    out_event.ejecta_h_msun += ia.m_h_msun;
-    out_event.ejecta_he_msun += ia.m_he_msun;
-    e_kin_natural_sum += ia.e_kinetic_natural_erg;
-    AccumulateComponentIntoChannels(star, ia, params, chem_cfg, yield_channels,
-                                    out_event.channel_yields_msun);
+    AccumulateEventComponent(star, ia, /*is_wind_mass=*/false, /*rproc_scale=*/1.0, params,
+                             chem_cfg, yield_channels, out_event, e_kin_natural_sum);
     cur_mass = 0.0;
     out_event.completed_sn = true;
     out_event.zero_remnant_mass = true;
@@ -663,15 +613,8 @@ bool EvaluateAndAdvanceIndividualStarFeedback(Star &star, FLOAT time_now, Real d
     RawComponentYields p3 = ComputePopIIISNComponent(star, params, chem_cfg);
     double unused_rproc_scale = 1.0;
     ClampComponentYieldsToMassBudget(p3, cur_mass, unused_rproc_scale);
-    out_event.ejecta_mass_msun += p3.m_eject_msun;
-    out_event.sn_mass_msun += p3.m_eject_msun;
-    out_event.total_energy_erg += p3.e_total_erg;
-    out_event.ejecta_metal_msun += p3.m_metal_msun;
-    out_event.ejecta_h_msun += p3.m_h_msun;
-    out_event.ejecta_he_msun += p3.m_he_msun;
-    e_kin_natural_sum += p3.e_kinetic_natural_erg;
-    AccumulateComponentIntoChannels(star, p3, params, chem_cfg, yield_channels,
-                                    out_event.channel_yields_msun);
+    AccumulateEventComponent(star, p3, /*is_wind_mass=*/false, /*rproc_scale=*/1.0, params,
+                             chem_cfg, yield_channels, out_event, e_kin_natural_sum);
     cur_mass = p3.is_pisn ? 0.0 : std::max(0.0, cur_mass - p3.m_eject_msun);
     out_event.completed_sn = true;
     out_event.zero_remnant_mass = p3.is_pisn;

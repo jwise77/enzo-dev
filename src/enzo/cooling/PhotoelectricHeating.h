@@ -351,6 +351,25 @@ struct RaySegmentFUVResult {
   enzo::Real dfuv_rate = enzo::Real(0.0);
 };
 
+// Single-source Lucy (1999) path-length FUV energy-flux estimator shared by both 5.6 - 11.2 eV
+// FUV rays and unabsorbed 11.2 - 13.6 eV LW segment flux contributing to the 5.6 - 13.6 eV
+// Habing photoelectric band. Unlike species-ionizing/dissociating rays (HI, HeI, HeII, IR, LW),
+// which deposit absorbed photon counts dP (damped by Wise & Abel 2011's I-front corner factor
+// sf2 in [0.25, 1]) later divided by n_species * V_cell, Lucy's path-length estimator integrates
+// exact geometric chord lengths sum_c ddr = dr so spherical shells conserve L_FUV / (4*pi*r^2)
+// even when dust optical depth tau_FUV -> 0.
+inline enzo::Real EvaluatePathSegmentFUVRateIncrement(double path_avg_photons, enzo::Coord ddr,
+                                                      enzo::Real volume_inv, enzo::Real factor1,
+                                                      enzo::Real ray_energy_ev,
+                                                      double fuv_code_factor) noexcept {
+  if (!(path_avg_photons > 0.0) || !(fuv_code_factor > 0.0)) {
+    return enzo::Real(0.0);
+  }
+  return static_cast<enzo::Real>((path_avg_photons * static_cast<double>(factor1)) *
+                                 static_cast<double>(ddr * volume_inv) *
+                                 (static_cast<double>(ray_energy_ev) * fuv_code_factor));
+}
+
 // Single-source Moray ray-segment FUV optical-depth & path-averaged flux deposition helper shared
 // across CPU Grid_WalkPhotonPackage.C and GPU rt/MorayDeviceKernels.h.
 inline RaySegmentFUVResult EvaluateRaySegmentFUV(
@@ -366,24 +385,20 @@ inline RaySegmentFUVResult EvaluateRaySegmentFUV(
   res.tau_fuv =
       ComputeRaySegmentFUVOpticalDepth(n_h_cgs, static_cast<double>(ddr), len_units_cm, z_gas);
   const double p_avg = static_cast<double>(ray_photons) * PathAverageAttenuationFactor(res.tau_fuv);
-  res.dfuv_rate = static_cast<enzo::Real>((p_avg * static_cast<double>(factor1)) *
-                                          static_cast<double>(ddr * volume_inv) *
-                                          (static_cast<double>(ray_energy_ev) * fuv_code_factor));
+  res.dfuv_rate = EvaluatePathSegmentFUVRateIncrement(p_avg, ddr, volume_inv, factor1,
+                                                      ray_energy_ev, fuv_code_factor);
   return res;
 }
 
-inline enzo::Real EvaluateUnabsorbedLWFUVIncrement(enzo::Real ray_photons, enzo::Real absorbed_dp,
-                                                   enzo::Coord ddr, enzo::Real volume_inv,
-                                                   enzo::Real factor1, enzo::Real ray_energy_ev,
+inline enzo::Real EvaluateUnabsorbedLWFUVIncrement(enzo::Real ray_photons,
+                                                   enzo::Real absorbed_dp_unscaled, enzo::Coord ddr,
+                                                   enzo::Real volume_inv, enzo::Real factor1,
+                                                   enzo::Real ray_energy_ev,
                                                    double fuv_code_factor) noexcept {
   const double p_unabs =
-      enzo::max(0.0, static_cast<double>(ray_photons) - static_cast<double>(absorbed_dp));
-  if (!(p_unabs > 0.0)) {
-    return enzo::Real(0.0);
-  }
-  return static_cast<enzo::Real>((p_unabs * static_cast<double>(factor1)) *
-                                 static_cast<double>(ddr * volume_inv) *
-                                 (static_cast<double>(ray_energy_ev) * fuv_code_factor));
+      enzo::max(0.0, static_cast<double>(ray_photons) - static_cast<double>(absorbed_dp_unscaled));
+  return EvaluatePathSegmentFUVRateIncrement(p_unabs, ddr, volume_inv, factor1, ray_energy_ev,
+                                             fuv_code_factor);
 }
 
 ENZO_END_DECLARE_TARGET

@@ -1589,7 +1589,6 @@ int RankStarTable::apply_removals_collective(const std::vector<StarRemovalAction
 
 void RankStarTable::gather_mbh_io_records_root(double code_time,
                                                std::vector<MBHIORecordPOD> &out_root) const {
-  out_root.clear();
   std::vector<MBHIORecordPOD> local_mbh;
   for (const StarRecordPOD &r : records_) {
     if (r.type == PARTICLE_TYPE_MBH) {
@@ -1605,33 +1604,7 @@ void RankStarTable::gather_mbh_io_records_root(double code_time,
     }
   }
 
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    const int loc_n = static_cast<int>(local_mbh.size());
-    std::vector<int> counts(static_cast<std::size_t>(NumberOfProcessors), 0);
-    MPI_Gather(&loc_n, 1, MPI_INT, counts.data(), 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    int tot = 0;
-    std::vector<int> displs(static_cast<std::size_t>(NumberOfProcessors), 0);
-    if (MyProcessorNumber == ROOT_PROCESSOR) {
-      for (int r = 0; r < NumberOfProcessors; ++r) {
-        displs[static_cast<std::size_t>(r)] = tot;
-        tot += counts[static_cast<std::size_t>(r)];
-      }
-      out_root.resize(static_cast<std::size_t>(tot));
-    }
-    int global_tot = tot;
-    MPI_Bcast(&global_tot, 1, MPI_INT, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    if (global_tot > 0) {
-      const MPI_Datatype dt = enzo::mpi::contiguous_type<MBHIORecordPOD>();
-      MPI_Gatherv(loc_n > 0 ? local_mbh.data() : nullptr, loc_n, dt,
-                  MyProcessorNumber == ROOT_PROCESSOR ? out_root.data() : nullptr, counts.data(),
-                  displs.data(), dt, ROOT_PROCESSOR, MPI_COMM_WORLD);
-    }
-  } else
-#endif
-  {
-    out_root = std::move(local_mbh);
-  }
+  GatherPodRecordsToRoot(local_mbh, /*known_global_count=*/-1, out_root);
 
   if (MyProcessorNumber == ROOT_PROCESSOR && out_root.size() > 1) {
     std::sort(out_root.begin(), out_root.end(),

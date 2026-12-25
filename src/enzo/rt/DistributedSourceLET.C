@@ -36,7 +36,6 @@
 #include "particles/RankStarTable.h"
 #include "phys_constants.h"
 #include "rt/DistributedSourceLET.h"
-#include "star/IndividualStarParams.h"
 
 int GetUnits(Real *DensityUnits, Real *LengthUnits, Real *TemperatureUnits, Real *TimeUnits,
              Real *VelocityUnits, FLOAT Time);
@@ -307,43 +306,94 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
   const double inv_4pi = 1.0 / (4.0 * pi);
   const double lconv = static_cast<double>(time_u) / (len_u2 * len_u_d);
 
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_lw = (RadiativeTransfer && RadiativeTransferOpticallyThinH2) ||
-                          (!RadiativeTransfer && indiv_p.lw_radiation != 0);
-  const bool want_ot_fuv =
-      (indiv_p.fuv_heating != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_fuv != 0);
-  const bool want_ot_ir =
-      (indiv_p.ir_radiation != 0) && (!RadiativeTransfer || indiv_p.rt_optically_thin_ir != 0);
+  const bool want_ot_lw = enzo::rt::IsOpticallyThinLWActive();
+  const bool want_ot_fuv = enzo::rt::IsOpticallyThinFUVActive();
+  const bool ot_ir_bins = !enzo::rt::IsRayTracedIRActive();
+  const bool ot_fuv_gas_bins =
+      (MultiSpecies > 1) &&
+      (want_ot_fuv || (!enzo::rt::IsRayTracedFUVActive() && RadiativeTransfer &&
+                       RadiativeTransferOpticallyThinH2));
   const bool do_h2ii = (MultiSpecies > 1 && RadiativeTransferH2IIDiss == TRUE);
 
-  // 1. Rank-local living LW / FUV / IR stars from RankStarTable.
+  // Unified source-agnostic energy-band accumulator shared across RankStarTable stars and
+  // ActiveParticle RadiationSourceEntry sources. Bins are classified strictly by photon energy
+  // (< 5.6 eV IR, [5.6, 11.2) eV FUV, [11.2, 13.6) eV LW) with no per-star-type special cases.
+  auto accumulate_ot_spectrum_bands = [&](int n_bins, const Real *e_arr, const double *q_phot_s,
+                                          double legacy_out_of_band_lw_q_s, bool allow_lw_h2ii,
+                                          double band_out[kNumLETBands]) {
+    for (int b = 0; b < kNumLETBands; ++b) {
+      band_out[b] = 0.0;
+    }
+    for (int eb = 0; eb < n_bins; ++eb) {
+      const Real e_ev = e_arr[eb];
+      const double q_s = q_phot_s[eb];
+      if (!(e_ev > static_cast<Real>(0.0)) || !(q_s > 0.0) ||
+          e_ev >= static_cast<Real>(HI_ionizing_energy_eV)) {
+        continue;
+      }
+      if (e_ev >= static_cast<Real>(LW_threshold_energy_eV)) {
+        if (want_ot_lw) {
+          band_out[kLETBandLW] += q_s * h2i_sigma * inv_4pi;
+          if (do_h2ii && allow_lw_h2ii) {
+            band_out[kLETBandH2II] += q_s * calc_h2ii_sigma_cgs(e_ev) * unit_sigma_scale * inv_4pi;
+          }
+        }
+      } else if (e_ev >= static_cast<Real>(FUV_threshold_energy_eV)) {
+        if (want_ot_fuv && len_u2 > 0.0) {
+          const double l_fuv_erg_s = q_s * static_cast<double>(e_ev) * static_cast<double>(erg_eV);
+          band_out[kLETBandFUV] += l_fuv_erg_s * inv_4pi / len_u2;
+        }
+        if (ot_fuv_gas_bins) {
+          band_out[kLETBandHM] += q_s * calc_ir_sigma_cgs(e_ev) * unit_sigma_scale * inv_4pi;
+          if (do_h2ii) {
+            band_out[kLETBandH2II] += q_s * calc_h2ii_sigma_cgs(e_ev) * unit_sigma_scale * inv_4pi;
+          }
+        }
+      } else if (ot_ir_bins) {
+        band_out[kLETBandHM] += q_s * calc_ir_sigma_cgs(e_ev) * unit_sigma_scale * inv_4pi;
+        if (do_h2ii) {
+          band_out[kLETBandH2II] += q_s * calc_h2ii_sigma_cgs(e_ev) * unit_sigma_scale * inv_4pi;
+        }
+      }
+    }
+    if (want_ot_lw && legacy_out_of_band_lw_q_s > 0.0) {
+      band_out[kLETBandLW] += legacy_out_of_band_lw_q_s * h2i_sigma * inv_4pi;
+    }
+  };
+
+  auto emit_leaf_if_nonzero = [&](const Coord src_pos[3], const double band_r2[kNumLETBands],
+                                  PINT sort_id) {
+    if (!(band_r2[kLETBandLW] > 0.0 || band_r2[kLETBandHM] > 0.0 || band_r2[kLETBandH2II] > 0.0 ||
+          band_r2[kLETBandFUV] > 0.0)) {
+      return;
+    }
+    LocalPointLeaf lf{};
+    for (int d = 0; d < 3; ++d) {
+      lf.pos[d] =
+          wrap_domain_coord(src_pos[d], DomainLeftEdge[d], DomainRightEdge[d], dom_w_[d], per_[d]);
+    }
+    for (int b = 0; b < kNumLETBands; ++b) {
+      lf.band_r2[b] = band_r2[b];
+    }
+    lf.sort_id = sort_id;
+    lf.local_ord = static_cast<std::int32_t>(local_leaves_.size());
+    local_leaves_.push_back(lf);
+  };
+
+  // 1. Rank-local shining stars from RankStarTable.
   auto &star_tbl = enzo::particles::RankStarTable::instance();
   const int nstars = star_tbl.num_local_stars();
   double lum[MAX_ENERGY_BINS];
   Real energies[MAX_ENERGY_BINS];
   int nbins = 0;
+  const bool allow_star_lw_h2ii = enzo::rt::IsOpticallyThinIRActive() || want_ot_fuv;
   for (int i = 0; i < nstars; ++i) {
     const auto &rec = star_tbl.records()[static_cast<std::size_t>(i)];
-    const bool is_indiv = (rec.type == IndividualStar || rec.type == IndividualStarPopIII ||
-                           rec.type == -IndividualStar || rec.type == -IndividualStarPopIII);
-    if (is_indiv) {
-      if (rec.type <= 0) {
-        continue;
-      }
-      if (!(rec.feedback_flag == NO_FEEDBACK || rec.feedback_flag == CONT_SUPERNOVA ||
-            rec.feedback_flag == INDIVIDUAL_STAR_STELLAR_WIND)) {
-        continue;
-      }
-      if (eval_photon_time < rec.birth_time || eval_photon_time > rec.birth_time + rec.lifetime) {
-        continue;
-      }
-    } else {
-      if (!(rec.feedback_flag == NO_FEEDBACK || rec.feedback_flag == CONT_SUPERNOVA)) {
-        continue;
-      }
-    }
     Star s;
     star_tbl.record_to_star(i, s);
+    if (!s.IsARadiationSource(eval_photon_time)) {
+      continue;
+    }
     for (int eb = 0; eb < MAX_ENERGY_BINS; ++eb) {
       energies[eb] = static_cast<Real>(0.0);
       lum[eb] = 0.0;
@@ -351,108 +401,38 @@ void DistributedSourceLET::gather_local_luminous_sources(FLOAT eval_photon_time)
     if (s.ComputePhotonRates(time_u, nbins, energies, lum) == FAIL) {
       ENZO_FAIL("DistributedSourceLET: Error in Star::ComputePhotonRates.\n");
     }
-    const double kdr2_lw = want_ot_lw ? (lum[3] * h2i_sigma * inv_4pi) : 0.0;
-    double kdr2_hm = 0.0;
-    double kdr2_h2ii = 0.0;
-    double fuv_flux_r2 = 0.0;
-
-    if (want_ot_ir && nbins > 4 && lum[4] > 0.0) {
-      kdr2_hm += lum[4] * calc_ir_sigma_cgs(energies[4]) * unit_sigma_scale * inv_4pi;
-      if (do_h2ii) {
-        kdr2_h2ii += lum[4] * calc_h2ii_sigma_cgs(energies[4]) * unit_sigma_scale * inv_4pi;
-      }
-    }
-    if (want_ot_fuv && nbins > 7 && lum[7] > 0.0) {
-      const double l_fuv_erg_s =
-          lum[7] * (static_cast<double>(energies[7]) * static_cast<double>(erg_eV));
-      fuv_flux_r2 = (len_u2 > 0.0) ? (l_fuv_erg_s * inv_4pi / len_u2) : 0.0;
-      if (MultiSpecies > 1) {
-        kdr2_hm += lum[7] * calc_ir_sigma_cgs(energies[7]) * unit_sigma_scale * inv_4pi;
-        if (do_h2ii) {
-          kdr2_h2ii += lum[7] * calc_h2ii_sigma_cgs(energies[7]) * unit_sigma_scale * inv_4pi;
-        }
-      }
-    }
-    if (is_indiv && want_ot_lw && (want_ot_ir || want_ot_fuv) && lum[3] > 0.0 && do_h2ii) {
-      const double e_lw =
-          (energies[3] > Real(0.0)) ? static_cast<double>(energies[3]) : LW_photon_energy_eV;
-      kdr2_h2ii +=
-          lum[3] * calc_h2ii_sigma_cgs(static_cast<Real>(e_lw)) * unit_sigma_scale * inv_4pi;
-    }
-
-    if (kdr2_lw > 0.0 || kdr2_hm > 0.0 || kdr2_h2ii > 0.0 || fuv_flux_r2 > 0.0) {
-      LocalPointLeaf lf{};
-      for (int d = 0; d < 3; ++d) {
-        lf.pos[d] = wrap_domain_coord(rec.pos[d], DomainLeftEdge[d], DomainRightEdge[d], dom_w_[d],
-                                      per_[d]);
-      }
-      lf.band_r2[kLETBandLW] = kdr2_lw;
-      lf.band_r2[kLETBandHM] = kdr2_hm;
-      lf.band_r2[kLETBandH2II] = kdr2_h2ii;
-      lf.band_r2[kLETBandFUV] = fuv_flux_r2;
-      lf.sort_id = rec.id;
-      lf.local_ord = static_cast<std::int32_t>(local_leaves_.size());
-      local_leaves_.push_back(lf);
-    }
+    const double out_of_band_lw = (nbins <= 3) ? lum[3] : 0.0;
+    double band_r2[kNumLETBands] = {};
+    accumulate_ot_spectrum_bands(nbins, energies, lum, out_of_band_lw,
+                                 allow_star_lw_h2ii && (nbins > 3), band_r2);
+    emit_leaf_if_nonzero(rec.pos, band_r2, rec.id);
   }
 
   // 2. Rank-local active-particle radiation sources (SmartStar / RadiationParticle / Accreting).
   if (ProblemType != 50 && GlobalRadiationSources != NULL && lconv > 0.0) {
     std::int64_t ap_seq = 0;
+    std::vector<double> ap_q_s;
     for (RadiationSourceEntry *rs = GlobalRadiationSources->NextSource; rs != NULL;
          rs = rs->NextSource, ++ap_seq) {
       if (!rs->IsActiveParticle) {
         continue;
       }
       if (eval_photon_time < rs->CreationTime ||
-          eval_photon_time > rs->CreationTime + rs->LifeTime) {
+          eval_photon_time > rs->CreationTime + rs->LifeTime || rs->EnergyBins <= 0) {
         continue;
       }
-      double sum_lw = 0.0;
-      double sum_hm = 0.0;
-      double sum_h2ii = 0.0;
-      double sum_fuv = 0.0;
+      ap_q_s.resize(static_cast<std::size_t>(rs->EnergyBins));
+      const double tot_phot_s = static_cast<double>(rs->Luminosity) / lconv;
       for (int eb = 0; eb < rs->EnergyBins; ++eb) {
-        Real ir_sed = Real(0.0);
-        Real lw_sed = Real(0.0);
-        if (rs->Energy[eb] < static_cast<Real>(LW_threshold_energy_eV)) {
-          ir_sed = rs->SED[eb];
-        } else if (rs->Energy[eb] < static_cast<Real>(HI_ionizing_energy_eV)) {
-          lw_sed = rs->SED[eb];
-        }
-        if (ir_sed == Real(0.0) && lw_sed == Real(0.0)) {
-          continue;
-        }
-        const double hm_sig = calc_ir_sigma_cgs(rs->Energy[eb]) * unit_sigma_scale;
-        const double h2ii_sig = calc_h2ii_sigma_cgs(rs->Energy[eb]) * unit_sigma_scale;
-        const double ir_lum = static_cast<double>(ir_sed) * rs->Luminosity / lconv;
-        const double lw_lum = static_cast<double>(lw_sed) * rs->Luminosity / lconv;
-        sum_lw += lw_lum * h2i_sigma * inv_4pi;
-        sum_hm += ir_lum * hm_sig * inv_4pi;
-        sum_h2ii += (ir_lum + lw_lum) * h2ii_sig * inv_4pi;
-        if (want_ot_fuv && rs->Energy[eb] >= static_cast<Real>(FUV_threshold_energy_eV) &&
-            rs->Energy[eb] < static_cast<Real>(LW_threshold_energy_eV) && len_u2 > 0.0) {
-          const double l_fuv_erg_s =
-              ir_lum * static_cast<double>(rs->Energy[eb]) * static_cast<double>(erg_eV);
-          sum_fuv += l_fuv_erg_s * inv_4pi / len_u2;
-        }
+        ap_q_s[static_cast<std::size_t>(eb)] = static_cast<double>(rs->SED[eb]) * tot_phot_s;
       }
-      if (sum_lw > 0.0 || sum_hm > 0.0 || sum_h2ii > 0.0 || sum_fuv > 0.0) {
-        LocalPointLeaf lf{};
-        for (int d = 0; d < 3; ++d) {
-          lf.pos[d] = wrap_domain_coord(rs->Position[d], DomainLeftEdge[d], DomainRightEdge[d],
-                                        dom_w_[d], per_[d]);
-        }
-        lf.band_r2[kLETBandLW] = sum_lw;
-        lf.band_r2[kLETBandHM] = sum_hm;
-        lf.band_r2[kLETBandH2II] = sum_h2ii;
-        lf.band_r2[kLETBandFUV] = sum_fuv;
-        // High bit tag keeps AP sources deterministically ordered after regular stars.
-        lf.sort_id = (static_cast<PINT>(1) << 58) | (static_cast<PINT>(MyProcessorNumber) << 32) |
-                     static_cast<PINT>(ap_seq);
-        lf.local_ord = static_cast<std::int32_t>(local_leaves_.size());
-        local_leaves_.push_back(lf);
-      }
+      double band_r2[kNumLETBands] = {};
+      accumulate_ot_spectrum_bands(rs->EnergyBins, rs->Energy, ap_q_s.data(), 0.0, ot_ir_bins,
+                                   band_r2);
+      // High bit tag keeps AP sources deterministically ordered after regular stars.
+      const PINT ap_id = (static_cast<PINT>(1) << 58) |
+                         (static_cast<PINT>(MyProcessorNumber) << 32) | static_cast<PINT>(ap_seq);
+      emit_leaf_if_nonzero(rs->Position, band_r2, ap_id);
     }
   }
 
@@ -878,17 +858,7 @@ int DistributedSourceLET::ensure_built(grid *const *local_eval_grids, int num_lo
 
   const std::uint64_t star_ep = enzo::stars::StarCacheEpoch();
   const std::uint64_t ap_ep = enzo::particles::RankActiveParticleTable::instance().epoch();
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const std::uint64_t ot_mode_sig =
-      (static_cast<std::uint64_t>(RadiativeTransfer != 0) << 0) |
-      (static_cast<std::uint64_t>(RadiativeTransferOpticallyThinH2 != 0) << 1) |
-      (static_cast<std::uint64_t>(indiv_p.lw_radiation != 0) << 2) |
-      (static_cast<std::uint64_t>(indiv_p.fuv_heating != 0) << 3) |
-      (static_cast<std::uint64_t>(indiv_p.ir_radiation != 0) << 4) |
-      (static_cast<std::uint64_t>(indiv_p.rt_optically_thin_fuv != 0) << 5) |
-      (static_cast<std::uint64_t>(indiv_p.rt_optically_thin_ir != 0) << 6) |
-      (static_cast<std::uint64_t>(indiv_p.pop3_radiation_model & 0x7) << 7) |
-      (static_cast<std::uint64_t>(indiv_p.blackbody_only != 0) << 10);
+  const std::uint64_t ot_mode_sig = enzo::rt::OpticallyThinTransportModeSignature();
 
   int local_cache_hit = (valid_ && boxes_match && star_ep == cached_star_epoch_ &&
                          ap_ep == cached_ap_epoch_ && ot_mode_sig == cached_ot_mode_sig_ &&

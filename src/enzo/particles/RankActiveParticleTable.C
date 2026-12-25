@@ -35,6 +35,7 @@
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
 #include "particles/RankActiveParticleTable.h"
+#include "particles/RankParticleKernels.h"
 #include "particles/RankParticleRebin.h"
 #include "particles/RankParticleStore.h"
 #include "phys_constants.h"
@@ -1138,75 +1139,25 @@ int RankActiveParticleTable::apply_removals_collective(
 int RankActiveParticleTable::deposit_refinement_zones(
     LevelHierarchyEntry *LevelArray[], int level,
     const std::vector<APRefinementZonePOD> &local_zones) {
-  if (LevelArray == nullptr || level < 0 || level >= MaximumRefinementLevel ||
-      LevelArray[level] == nullptr) {
-    return SUCCESS;
-  }
-
-  auto &aabb = HierarchyAABBIndex::instance();
-  aabb.ensure_built(LevelArray, level, level);
-  const auto &lvl_leaves = aabb.level_leaves(level);
-  if (lvl_leaves.empty()) {
-    return SUCCESS;
-  }
-
-  std::vector<APRefinementZonePOD> rank_zones;
-  rank_zones.reserve(local_zones.size() + 8);
-  std::map<int, std::vector<APRefinementZonePOD>> peer_sends;
-  std::vector<int> leaves_buf;
-  std::vector<int> remote_ranks;
-
-  for (const APRefinementZonePOD &z : local_zones) {
-    if (z.radius <= static_cast<Real>(0)) {
+  std::vector<RefinementZonePOD> zones;
+  zones.reserve(local_zones.size());
+  for (const APRefinementZonePOD &az : local_zones) {
+    if (az.radius <= static_cast<Real>(0)) {
       continue;
     }
-    aabb.query_overlapping_grids(level, z.pos, static_cast<Coord>(z.radius),
-                                 /*include_ghost_reach=*/true, leaves_buf);
-    bool hits_local = false;
-    remote_ranks.clear();
-    for (int li : leaves_buf) {
-      const int owner = lvl_leaves[static_cast<std::size_t>(li)].owner_proc;
-      if (owner == MyProcessorNumber) {
-        hits_local = true;
-      } else if (owner >= 0 && owner < NumberOfProcessors) {
-        remote_ranks.push_back(owner);
-      }
-    }
-    if (hits_local) {
-      rank_zones.push_back(z);
-    }
-    if (!remote_ranks.empty()) {
-      std::sort(remote_ranks.begin(), remote_ranks.end());
-      remote_ranks.erase(std::unique(remote_ranks.begin(), remote_ranks.end()), remote_ranks.end());
-      for (int dst : remote_ranks) {
-        peer_sends[dst].push_back(z);
-      }
-    }
+    RefinementZonePOD z{};
+    z.pos[0] = az.pos[0];
+    z.pos[1] = az.pos[1];
+    z.pos[2] = az.pos[2];
+    z.radius = static_cast<Coord>(az.radius);
+    z.shape = static_cast<std::uint8_t>(RefinementZoneShape::kSphereL2);
+    z.include_ghost_reach = 1U;
+    zones.push_back(z);
   }
-
-#ifdef USE_MPI
-  if (NumberOfProcessors > 1) {
-    enzo::mpi::SparseExchangeNBXCollect<APRefinementZonePOD>(
-        peer_sends, enzo::mpi::Tag::kDepositPmFlagNbx, MPI_COMM_WORLD, rank_zones);
-  }
-#endif
-
-  for (const APRefinementZonePOD &z : rank_zones) {
-    aabb.query_overlapping_grids(level, z.pos, static_cast<Coord>(z.radius),
-                                 /*include_ghost_reach=*/true, leaves_buf);
-    for (int li : leaves_buf) {
-      const auto &lf = lvl_leaves[static_cast<std::size_t>(li)];
-      if (lf.owner_proc == MyProcessorNumber && lf.grid_ptr != nullptr) {
-        FLOAT pos_copy[3] = {z.pos[0], z.pos[1], z.pos[2]};
-        if (lf.grid_ptr->DepositRefinementZone(level, pos_copy, z.radius) == FAIL) {
-          ENZO_FAIL(
-              "RankActiveParticleTable::deposit_refinement_zones: DepositRefinementZone failed.\n");
-        }
-      }
-    }
-  }
-
-  return SUCCESS;
+  return ExchangeAndDepositRefinementZones(LevelArray, level, zones,
+                                           enzo::mpi::Tag::kDepositPmFlagNbx, INT_UNDEFINED,
+                                           INT_UNDEFINED, /*additive=*/true,
+                                           /*allocate_pmff_if_missing=*/false);
 }
 
 int RankActiveParticleTable::run_single_fof_pass(

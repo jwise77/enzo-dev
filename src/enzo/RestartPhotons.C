@@ -138,10 +138,8 @@ int RestartPhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], int
      kdissH2I was already populated in parallel on every grid (and returned from any Tier-1
      RTLoadBalanceOverlay primaries on teardown), so skip the redundant second full-hierarchy
      evaluation. Otherwise run the fallback pass in parallel across all local grids. */
-  const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_indiv_rt =
-      (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv != 0) ||
-      (indiv_p.ir_radiation != 0 && indiv_p.rt_optically_thin_ir != 0 && MultiSpecies > 1);
+  const bool want_ot_indiv_rt = enzo::rt::IsOpticallyThinFUVActive() ||
+                                (enzo::rt::IsOpticallyThinIRActive() && MultiSpecies > 1);
   const bool lw_already_computed =
       (evolve_photons_ran && ProblemType != 50 && LevelArray[MAX_DEPTH_OF_HIERARCHY - 1] == NULL &&
        enzo::abs(PhotonTime - SavedPhotonTime) <= static_cast<FLOAT>(4.0) * enzo::coord_epsilon);

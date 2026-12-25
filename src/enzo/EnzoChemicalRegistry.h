@@ -194,7 +194,7 @@ double AtomicMassCgs(int atomic_number);
 double ScaledSolarMassFraction(double metallicity_mass_frac, int atomic_number, int table = 0);
 
 // Limongi & Chieffi low-metallicity ([Fe/H] <= -1) alpha-enhancement in dex ([X/Fe]).
-// Fixes donor PR #233 typo where Ti (Z=22) was assigned to V (Z=23).
+// Maps Ti explicitly to atomic number Z=22 (distinct from V at Z=23).
 double LimongiAlphaEnhancementDex(int atomic_number) noexcept;
 
 // Thielemann et al. (1986) W7 Type Ia supernova yield in solar masses

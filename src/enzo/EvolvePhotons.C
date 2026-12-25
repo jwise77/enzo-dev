@@ -108,9 +108,9 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
   bool lw_retained_this_call = false;
   int prev_lw_num_sources = -1;
   const auto &indiv_p = enzo::star::GlobalIndividualStarParams();
-  const bool want_ot_fuv_rt = (indiv_p.fuv_heating != 0 && indiv_p.rt_optically_thin_fuv != 0);
+  const bool want_ot_fuv_rt = (RadiativeTransfer != FALSE) && enzo::rt::IsOpticallyThinFUVActive();
   const bool want_ot_ir_rt =
-      (indiv_p.ir_radiation != 0 && indiv_p.rt_optically_thin_ir != 0 && MultiSpecies > 1);
+      (RadiativeTransfer != FALSE) && enzo::rt::IsOpticallyThinIRActive() && (MultiSpecies > 1);
   const bool can_retain_lw =
       (RadiativeTransferOpticallyThinH2 == TRUE && ProblemType != 50 &&
        EnabledActiveParticlesCount == 0 && !enzo::rt::NeedsH2IIRadiationField() &&
@@ -488,7 +488,8 @@ int EvolvePhotons(TopGridData *MetaData, LevelHierarchyEntry *LevelArray[], FLOA
 
     /* Collect rank-local raw emitters (with instantaneous source ramping) and set up or refresh
        the hoisted Two-Tier ATPHR load-balancing overlay (keeping parked home BaryonSlabs intact,
-       preserving PR 9 neighborhood plans, and retaining optically thin LW across substeps 2+!). */
+       preserving persistent MPI neighborhood plans, and retaining optically thin LW across
+       substeps 2+!). */
     bool local_many_bins = false;
     collect_local_raw_sources(local_many_bins);
     int global_many_bins = local_many_bins ? 1 : 0;

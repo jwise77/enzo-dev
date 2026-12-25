@@ -49,8 +49,6 @@ void Star::ActivateNewStar(FLOAT Time, Real Timestep) {
         }
         break;
       case PopIII_CF:
-        type = static_cast<star_type>(StarType);
-        break;
       case IndividualStar:
       case IndividualStarWD:
       case IndividualStarRemnant:

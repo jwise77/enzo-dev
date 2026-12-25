@@ -29,9 +29,12 @@ bool Star::IsARadiationSource(FLOAT Time) {
       type == IndividualStarUnresolved || type <= 0) {
     return false;
   }
+  const bool rule0 = (FeedbackFlag == NO_FEEDBACK || FeedbackFlag == CONT_SUPERNOVA ||
+                      FeedbackFlag == MBH_THERMAL || FeedbackFlag == MBH_JETS ||
+                      FeedbackFlag == INDIVIDUAL_STAR_STELLAR_WIND);
   const bool rule1 = (Time >= BirthTime && Time <= BirthTime + LifeTime && type > 0);
   const bool rule3 = (Mass > tiny_number);
-  if (!rule1 || !rule3) {
+  if (!rule0 || !rule1 || !rule3) {
     return false;
   }
   if (type == IndividualStar || type == IndividualStarPopIII) {
@@ -43,11 +46,9 @@ bool Star::IsARadiationSource(FLOAT Time) {
     const Real m_eff = (BirthMass > Real(0.0)) ? BirthMass : Mass;
     return m_eff >= min_m;
   }
-  const bool rule0 = (FeedbackFlag == NO_FEEDBACK || FeedbackFlag == CONT_SUPERNOVA ||
-                      FeedbackFlag == MBH_THERMAL || FeedbackFlag == MBH_JETS);
   const bool rule2 =
       ((type == BlackHole || type == MBH) && naccretions > 0 && accretion_rate != NULL)
           ? (accretion_rate[0] > tiny_number)
           : true;
-  return rule0 && rule2;
+  return rule2;
 }

@@ -50,7 +50,7 @@ Both the adaptive ray-tracing and flux-limited diffusion methods work
 in both unigrid and adaptive mesh simulations.  In general, the
 adaptive ray-tracing method provides a more accurate solution for
 point-based radiation sources (i.e., it captures radiation shadowing
-more accurately), but the computational cost scales roughly with the
+more accurately), but the computational cost scales roughly with
 the number of sources.  The cost of the flux-limited diffusion solver, on
 the other hand, has a cost that is independent of the number of
 sources, which can make it more efficient for large-volume calculations.

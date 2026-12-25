@@ -219,7 +219,7 @@ bool IsAbovePopIIIChiakiThreshold(double c_mass_frac, double fe_mass_frac,
                                   double h_mass_frac) noexcept;
 
 // Cummings et al. (2019) MIST initial-to-final white-dwarf mass relation [Msun]
-// (fixes donor PR #233 gap at M == 3.60 Msun).
+// with closed continuity across the M = 3.60 Msun piecewise boundary.
 double ComputeCummings2019WDMassMsun(double birth_mass_msun) noexcept;
 
 // Leitherer et al. (1992) stellar wind terminal velocity [km/s] and mass-loss rate [Msun/s].

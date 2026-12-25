@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  UNIT & MULTI-RANK MPI TEST SUITE: PR 3 FUV RADIATION & PE HEATING
+/  UNIT & MULTI-RANK MPI TEST SUITE: FUV RADIATION & PHOTOELECTRIC HEATING
 /
 /  Verifies (at 1, 2, and 4 MPI ranks):
 /    1. OSTAR2002 trilinear FUV surface flux + bounded [5.6, 11.2] eV

@@ -635,7 +635,7 @@ bool Ostar2002Table::try_interpolate_surface_flux(OstarBand band, double teff_k,
   };
 
   // Unpopulated Eddington-limit (Teff, log g) grid points in the April-2020 un-logged OSTAR2002
-  // tables are stored as 0.0000E+00 (fixing donor PR #233's stale `== 1.0` check).
+  // tables are stored as 0.0000E+00.
   const double c000 = at(it, ig, iz);
   const double c010 = at(it, ig + 1, iz);
   const double c110 = at(it + 1, ig + 1, iz);
@@ -757,7 +757,7 @@ MultiBandStarRates Ostar2002Table::evaluate_bands(double teff_k, double radius_c
   out.l_lw_erg_s = area * lw_f;
   out.q_lw_photons_s = out.l_lw_erg_s / (LW_photon_energy_eV * erg_eV);
 
-  // 3. FUV band strictly bounded to [5.6, 11.2] eV (fixes donor PR #233 [5.6, 13.6] double-count!)
+  // 3. FUV band strictly bounded to [5.6, 11.2] eV (disjoint from the [11.2, 13.6] eV LW band).
   double fuv_f = 0.0;
   if (!(use_ostar &&
         try_interpolate_surface_flux(OstarBand::kFUVEnergy, teff_k, g_cgs, metallicity, fuv_f))) {
@@ -999,8 +999,8 @@ bool IsAbovePopIIIChiakiThreshold(double c_mass_frac, double fe_mass_frac,
 }
 
 double ComputeCummings2019WDMassMsun(double birth_mass_msun) noexcept {
-  // Cummings et al. (2019, ApJ 871, L18) MIST initial-final mass relation:
-  // Fixes donor PR #233 uninitialized gap at M == 3.60 Msun (`<= 3.60`).
+  // Cummings et al. (2019, ApJ 871, L18) MIST initial-final mass relation
+  // (continuous across the M = 3.60 Msun piecewise knot).
   if (birth_mass_msun < 2.85) {
     return 0.080 * birth_mass_msun + 0.489;
   }
@@ -1037,7 +1037,7 @@ double Ruiter2011SNIaDTD(double age_yr, int channel) noexcept {
   if (channel < 0 || channel >= 5) {
     return 0.0;
   }
-  // Strictly monotonic 45-knot time grid [Gyr] (deduplicates donor PR #233's repeated 2.0 Gyr knot
+  // Strictly monotonic 45-knot time grid [Gyr] for Ruiter et al. (2011) SNIa delay-time channels:
   // that could divide 0/0 -> NaN).
   static constexpr int kNumKnots = 45;
   static constexpr double kTimesGyr[kNumKnots] = {

@@ -1,19 +1,20 @@
 /***********************************************************************
 /
-/  STAR-ONLY RANK-LOCAL SOA CHEMICAL ABUNDANCE & METADATA TABLE
+/  SPECIAL-PARTICLE RANK-LOCAL SOA CHEMICAL ABUNDANCE & METADATA TABLE
 /
 /  PURPOSE:
 /    Stores birth mass, Pop III progenitor status, Ruiter et al. (2011)
 /    SNIa channel assignment, and arbitrary-element birth chemical mass
-/    fractions for ALL star particles on each MPI rank (active >= M_floor,
-/    passive unresolved < M_floor, white dwarfs, and remnants) keyed by
-/    64-bit PINT particle_index:
+/    fractions for special particles on each MPI rank (active stars,
+/    passive unresolved < M_floor stars, white dwarfs, remnants, and any
+/    PINT-indexed star / SmartStar / sink / MBH particle) via the shared
+/    `IdKeyedSlabStore` & `SpecialParticleSidecar.h` primitives:
 /
 /      - Zero memory overhead per dark-matter particle:
 /        RankParticleStore stays at MAX_NUMBER_OF_PARTICLE_ATTRIBUTES = 4.
 /      - Zero MPI collectives or CPU work when unused.
 /      - Migrates across MPI ranks in lockstep with RankParticleRebin
-/        and load-balance slice moves via SparseExchangeNBX.
+/        and load-balance slice moves via shared `IdKeyedSlabStore::migrate_nbx`.
 /      - Serializes to `<output>.star_abundances` HDF5 (including a
 /        `/DeletedStarAbundances` subgroup for remnant-less PISN / SNIa
 /        true deletions) and reloads across arbitrary M -> N rank restarts.
@@ -34,6 +35,7 @@
 
 #include "EnzoChemicalRegistry.h"
 #include "macros_and_parameters.h"
+#include "particles/SpecialParticleSidecar.h"
 #include "typedefs.h"
 
 class grid;
@@ -51,6 +53,15 @@ struct StarChemicalEntryHeaderPOD {
   std::int8_t snia_channel = -1;  // -1 = none, 0 = DDS, 1 = sCh, 2 = SDS, 3 = HeRS
   std::uint8_t pop3_flag = 0;     // 1 if Pop III progenitor
   std::uint8_t pad[2] = {0, 0};
+
+  StarProgenitorMetaPOD progenitor_meta() const noexcept {
+    return StarProgenitorMetaPOD{birth_mass_msun, snia_channel, pop3_flag, {0, 0}};
+  }
+  void set_progenitor_meta(const StarProgenitorMetaPOD &m) noexcept {
+    birth_mass_msun = m.birth_mass_msun;
+    snia_channel = m.snia_channel;
+    pop3_flag = m.pop3_flag;
+  }
 };
 
 struct PendingStarBirthRecord {
@@ -75,9 +86,9 @@ class RankStarChemicalTable {
   int find_tag_slot(field_type ft) const noexcept;
   int find_element_slot(int atomic_number, bool pop3_set = false) const noexcept;
 
-  int num_local_entries() const noexcept { return static_cast<int>(headers_.size()); }
-  bool empty() const noexcept { return headers_.empty(); }
-  int num_deleted_entries() const noexcept { return static_cast<int>(deleted_headers_.size()); }
+  int num_local_entries() const noexcept { return live_store_.size(); }
+  bool empty() const noexcept { return live_store_.empty(); }
+  int num_deleted_entries() const noexcept { return deleted_store_.size(); }
 
   // Insert or update a chemical record with a known 64-bit PINT id.
   int upsert_entry(const StarChemicalEntryHeaderPOD &hdr, const Real *fractions,
@@ -97,9 +108,13 @@ class RankStarChemicalTable {
   void prune_missing_store_entries();
 
   // O(1) lookup by 64-bit PINT id (returns -1 if absent on this rank).
-  int find_slot(PINT id) const noexcept;
-  const StarChemicalEntryHeaderPOD *find_header(PINT id) const noexcept;
-  const Real *find_fractions(PINT id) const noexcept;
+  int find_slot(PINT id) const noexcept { return live_store_.find_slot(id); }
+  const StarChemicalEntryHeaderPOD *find_header(PINT id) const noexcept {
+    return live_store_.find_header(id);
+  }
+  const Real *find_fractions(PINT id) const noexcept {
+    return live_store_.find_row(id, num_tags());
+  }
   Real get_element_fraction(PINT id, int atomic_number, bool pop3_set = false) const noexcept;
 
   bool is_snia_destined_wd(PINT id) const noexcept {
@@ -133,12 +148,8 @@ class RankStarChemicalTable {
   std::vector<field_type> schema_fields_;
   std::unordered_map<int, int> field_to_tag_slot_;
 
-  std::vector<StarChemicalEntryHeaderPOD> headers_;
-  std::vector<Real> fractions_;  // [headers_.size() * num_tags()]
-  std::unordered_map<PINT, int> id_to_slot_;
-
-  std::vector<StarChemicalEntryHeaderPOD> deleted_headers_;
-  std::vector<Real> deleted_fractions_;  // [deleted_headers_.size() * num_tags()]
+  IdKeyedSlabStore<StarChemicalEntryHeaderPOD, Real> live_store_;
+  IdKeyedSlabStore<StarChemicalEntryHeaderPOD, Real> deleted_store_;
 
   mutable std::mutex pending_mtx_;
   std::unordered_map<const grid *, std::deque<PendingStarBirthRecord>> pending_births_;

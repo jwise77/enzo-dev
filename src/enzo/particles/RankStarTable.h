@@ -35,6 +35,7 @@
 
 #include "macros_and_parameters.h"
 #include "particles/RankParticleStore.h"
+#include "particles/SpecialParticleSidecar.h"
 
 class Star;
 class grid;
@@ -132,6 +133,15 @@ struct IndividualStarSidecarPOD {
   std::uint8_t pop3_flag = 0;
   std::uint8_t properties_valid = 0;
   std::uint8_t pad = 0;
+
+  StarProgenitorMetaPOD progenitor_meta() const noexcept {
+    return StarProgenitorMetaPOD{birth_mass_msun, snia_channel, pop3_flag, {0, 0}};
+  }
+  void set_progenitor_meta(const StarProgenitorMetaPOD &m) noexcept {
+    birth_mass_msun = m.birth_mass_msun;
+    snia_channel = m.snia_channel;
+    pop3_flag = m.pop3_flag;
+  }
 };
 
 struct StarRemovalAction {

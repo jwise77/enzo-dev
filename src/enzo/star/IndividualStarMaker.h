@@ -6,7 +6,7 @@
 /    Forms individual star particles (Pop I/II >= M_floor, Pop III via
 /    Chiaki et al. 2017 C/Fe or total-Z threshold, and pooled passive
 /    unresolved < M_floor particles) from cold, Jeans-unstable, converging
-/    gas stencils while fixing donor PR #233's 6 star-maker bugs:
+/    gas stencils while enforcing six conservation and determinism invariants:
 /      1. Resets metal_mass & H2_mass before the 3^3 stencil sum (no
 /         double-counting of the central cell).
 /      2. Uses `continue` (not `break`) when a stencil lacks enough gas

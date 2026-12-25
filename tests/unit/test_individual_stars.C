@@ -1,6 +1,6 @@
 /***********************************************************************
 /
-/  UNIT & MULTI-RANK MPI TEST SUITE: PR 2 INDIVIDUAL STARS CORE
+/  UNIT & MULTI-RANK MPI TEST SUITE: INDIVIDUAL STARS CORE
 /
 /  Verifies (at 1, 2, and 4 MPI ranks):
 /    1. Rank-0 + MPI_Bcast loading of PARSEC ZAMS (`parsec_zams.in`),
@@ -79,6 +79,7 @@
 #include "mpi/EnzoMpi.h"
 #include "particles/DistributedSphereEngine.h"
 #include "particles/HierarchyAABBIndex.h"
+#include "particles/RankParticleKernels.h"
 #include "particles/RankParticleStore.h"
 #include "particles/RankStarChemicalTable.h"
 #include "particles/RankStarTable.h"
@@ -1740,6 +1741,64 @@ void test_direct_collapse_endpoint_and_multilevel_pre_table_must_refine() {
   // --- C2(a): 35 Msun star on fine level 1 whose feedback sphere defers to coarse level 0 ---
   check(star_tbl.rebuild_from_restart(levels) == SUCCESS,
         "RankStarTable::rebuild_from_restart enrolls 35 Msun level-1 star");
+
+  // Verify unified DepositParticleMassFlaggingField + ExchangeAndDepositRefinementZones on
+  // level 1 (> MustRefineParticlesRefineToLevel = 0) with zero force_host fallback:
+  // at t = 0.50 <= LifeTime (1.05), the single 35 Msun star's Method-4 mass is clamped below
+  // thresh4, so ONLY its individual-star must-refine zone flags cells above thresh4 — testing
+  // direct StampRefinementZonesIntoDevicePMFFBitmask on discrete GPUs and host PMFF on CPU!
+  {
+    MaximumRefinementLevel = 3;
+    params.refine_to_level = 3;
+    MustRefineParticlesRefineToLevel = 0;
+    g_sub->SetTime(Coord(0.50));
+    check(DepositParticleMassFlaggingField(levels, /*level=*/1, /*AllLocal=*/true) == SUCCESS,
+          "DepositParticleMassFlaggingField(level=1) succeeds via unified CPU/GPU zone stamping");
+    const Real thresh4_lvl1 =
+        static_cast<Real>(MinimumMassForRefinement[0] *
+                          enzo::pow(RefineBy, 1 * MinimumMassForRefinementLevelExponent[0]));
+    int lvl1_flagged_cells = 0;
+    const int sub_owner = (NumberOfProcessors > 1) ? 1 : 0;
+    if (MyProcessorNumber == sub_owner) {
+      grid *sub_arr[1] = {g_sub};
+      const std::uint32_t *d_bits = nullptr;
+      std::int64_t woff = -1;
+      if (enzo::particles::TryConsumeRankPMFFBitmask(/*level=*/1, sub_arr, 1, d_bits, &woff)) {
+        if (d_bits != nullptr && woff >= 0) {
+          const int nwords = (g_sub->GetGridSize() + 31) >> 5;
+          std::vector<std::uint32_t> h_bits(static_cast<std::size_t>(nwords), 0u);
+          enzo::device_pool::memcpy_d2h(h_bits.data(), d_bits + woff,
+                                        static_cast<std::size_t>(nwords) * sizeof(std::uint32_t));
+          for (std::uint32_t w : h_bits) {
+            lvl1_flagged_cells += __builtin_popcount(w);
+          }
+        }
+        enzo::particles::ReleaseRankPMFFBitmask();
+      } else {
+        const Real *pmff = g_sub->GetParticleMassFlaggingFieldHost();
+        if (pmff != nullptr) {
+          for (int c = 0; c < g_sub->GetGridSize(); ++c) {
+            if (pmff[c] > thresh4_lvl1) {
+              ++lvl1_flagged_cells;
+            }
+          }
+        }
+        g_sub->DeleteParticleMassFlaggingField();
+      }
+    }
+#ifdef USE_MPI
+    if (NumberOfProcessors > 1) {
+      MPI_Bcast(&lvl1_flagged_cells, 1, MPI_INT, sub_owner, MPI_COMM_WORLD);
+    }
+#endif
+    check(lvl1_flagged_cells > 0,
+          "Unified ExchangeAndDepositRefinementZones flags level-1 cells on both CPU and GPU "
+          "bitmask");
+    g_sub->SetTime(Coord(1.10));
+    MaximumRefinementLevel = 2;
+    params.refine_to_level = 2;
+  }
+
   G_TotalNumberOfStars = 1;
   meta.Time = Coord(1.10);
   g_root->SetTime(Coord(1.10));
