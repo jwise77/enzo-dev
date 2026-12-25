@@ -16,6 +16,7 @@
 #include <math.h>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoAccelKernels.h"
 #include "EnzoExec.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
@@ -106,56 +107,16 @@ int grid::ComputeAccelerationField(int DifferenceType, int level) {
                                static_cast<std::size_t>(i + st0);
       const std::size_t sy = static_cast<std::size_t>(sdim0);
       const std::size_t sz = splane;
-#if defined(GRAVITY_4S) && !defined(GRAVITY_6S)
-      const Real f1 = Real(-1.0) / (dx * Real(12.0));
-      const Real f2 = Real(-1.0) / (dy * Real(12.0));
-      const Real f3 = Real(-1.0) / (dz * Real(12.0));
-      d_acc[idx] = f1 * (-d_pot[sidx + 2] + Real(8.0) * d_pot[sidx + 1] -
-                         Real(8.0) * d_pot[sidx - 1] + d_pot[sidx - 2]);
+      d_acc[idx] =
+          enzo::accel::compute_potential_gradient_axis(d_pot, sidx, std::size_t(1), dx, iflag);
       if (rank > 1) {
         d_acc[static_cast<std::size_t>(astride) + idx] =
-            f2 * (-d_pot[sidx + 2 * sy] + Real(8.0) * d_pot[sidx + sy] -
-                  Real(8.0) * d_pot[sidx - sy] + d_pot[sidx - 2 * sy]);
+            enzo::accel::compute_potential_gradient_axis(d_pot, sidx, sy, dy, iflag);
       }
       if (rank > 2) {
         d_acc[static_cast<std::size_t>(2) * astride + idx] =
-            f3 * (-d_pot[sidx + 2 * sz] + Real(8.0) * d_pot[sidx + sz] -
-                  Real(8.0) * d_pot[sidx - sz] + d_pot[sidx - 2 * sz]);
+            enzo::accel::compute_potential_gradient_axis(d_pot, sidx, sz, dz, iflag);
       }
-#elif defined(GRAVITY_6S)
-      const Real f1 = Real(-1.0) / (dx * Real(60.0));
-      const Real f2 = Real(-1.0) / (dy * Real(60.0));
-      const Real f3 = Real(-1.0) / (dz * Real(60.0));
-      d_acc[idx] = f1 * (d_pot[sidx + 3] - Real(9.0) * d_pot[sidx + 2] +
-                         Real(45.0) * d_pot[sidx + 1] - Real(45.0) * d_pot[sidx - 1] +
-                         Real(9.0) * d_pot[sidx - 2] - d_pot[sidx - 3]);
-      if (rank > 1) {
-        d_acc[static_cast<std::size_t>(astride) + idx] =
-            f2 * (d_pot[sidx + 3 * sy] - Real(9.0) * d_pot[sidx + 2 * sy] +
-                  Real(45.0) * d_pot[sidx + sy] - Real(45.0) * d_pot[sidx - sy] +
-                  Real(9.0) * d_pot[sidx - 2 * sy] - d_pot[sidx - 3 * sy]);
-      }
-      if (rank > 2) {
-        d_acc[static_cast<std::size_t>(2) * astride + idx] =
-            f3 * (d_pot[sidx + 3 * sz] - Real(9.0) * d_pot[sidx + 2 * sz] +
-                  Real(45.0) * d_pot[sidx + sz] - Real(45.0) * d_pot[sidx - sz] +
-                  Real(9.0) * d_pot[sidx - 2 * sz] - d_pot[sidx - 3 * sz]);
-      }
-#else
-      const Real denom_scale = static_cast<Real>(iflag + 1);
-      const Real f1 = Real(-1.0) / (denom_scale * dx);
-      const Real f2 = Real(-1.0) / (denom_scale * dy);
-      const Real f3 = Real(-1.0) / (denom_scale * dz);
-      d_acc[idx] = f1 * (d_pot[sidx + static_cast<std::size_t>(iflag)] - d_pot[sidx - 1]);
-      if (rank > 1) {
-        d_acc[static_cast<std::size_t>(astride) + idx] =
-            f2 * (d_pot[sidx + static_cast<std::size_t>(iflag) * sy] - d_pot[sidx - sy]);
-      }
-      if (rank > 2) {
-        d_acc[static_cast<std::size_t>(2) * astride + idx] =
-            f3 * (d_pot[sidx + static_cast<std::size_t>(iflag) * sz] - d_pot[sidx - sz]);
-      }
-#endif
     });
   } else {
     FORTRAN_NAME(comp_accel)(

@@ -103,6 +103,7 @@ set(ENZO_CORE_SOURCES
     ConvertParticles2ActiveParticles.C
     comp_accel.F
     ComputePotentialFieldLevelZero.C
+    ComputePotentialFieldLevelZeroDevice.C
     ComputeRandomForcingNormalization.C
     ComputeTable.C
     ConstructFeedbackZone.C
@@ -424,6 +425,7 @@ set(ENZO_CORE_SOURCES
     Grid_CopyOverlappingMassField.C
     Grid_CopyParentToGravitatingFieldBoundary.C
     Grid_CopyPotentialField.C
+    PotentialFieldExchangeDevice.C
     Grid_CopyPotentialToBaryonField.C
     Grid_CopyZonesFromGridCountOnly.C
     Grid_CopyZonesFromGrid.C
@@ -444,6 +446,7 @@ set(ENZO_CORE_SOURCES
     Grid_DeleteFlaggingField.C
     Grid_DeleteObsoleteFields.C
     Grid_DepositBaryons.C
+    PrepareDensityFieldDevice.C
     Grid_DepositMustRefineParticles.C
     Grid_DepositParticlePositions.C
     Grid_DepositParticlePositionsLocal.C
@@ -751,6 +754,7 @@ set(ENZO_CORE_SOURCES
     power_of_2.F
     prefort2.F
     PrepareDensityField.C
+    PrepareDensityFieldDevice.C
     PrepareGravitatingMassField.C
     PrepareIsolatedGreensFunction.C
     PressurelessCollapseInitialize.C
@@ -1152,13 +1156,16 @@ set(ENZO_OMP_OFFLOAD_SOURCES
     Grid_ComputeAccelerations.C
     Grid_ComputeTimeStep.C
     Grid_CopyBaryonFieldToOldBaryonField.C
+    ComputePotentialFieldLevelZeroDevice.C
     Grid_CopyOverlappingMassField.C
     Grid_CopyParentToGravitatingFieldBoundary.C
     Grid_CopyPotentialField.C
+    PotentialFieldExchangeDevice.C
     Grid_CopyPotentialToBaryonField.C
     Grid_CopyZonesFromGrid.C
     Grid_CorrectForRefinedFluxes.C
     Grid_DepositBaryons.C
+    PrepareDensityFieldDevice.C
     Grid_DepositParticlePositions.C
     Grid_FlagCellsToBeRefinedByMass.C
     Grid_FlagCellsToBeRefinedBySlope.C

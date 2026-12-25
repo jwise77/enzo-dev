@@ -16,6 +16,7 @@
 #include <cstdint>
 #include "ErrorExceptions.h"
 #include "macros_and_parameters.h"
+#include "EnzoAccelKernels.h"
 #include "EnzoTarget.h"
 #include "typedefs.h"
 #include "global_data.h"
@@ -85,10 +86,11 @@ int grid::AddRadiationPressureAcceleration() {
       const std::int32_t r2 = static_cast<std::int32_t>(c - static_cast<std::int64_t>(kk) * nxy);
       const std::int32_t jj = r2 / nx;
       const std::int32_t ii = r2 - jj * nx;
-      const std::int32_t idx = ((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0);
-      d_accel[idx] += d_baryon[static_cast<std::int64_t>(rp0) * bstride + idx];
-      d_accel[astride + idx] += d_baryon[static_cast<std::int64_t>(rp1) * bstride + idx];
-      d_accel[2 * astride + idx] += d_baryon[static_cast<std::int64_t>(rp2) * bstride + idx];
+      const std::size_t idx =
+          static_cast<std::size_t>(((kk + gs2) * dim1 + (jj + gs1)) * dim0 + (ii + gs0));
+      enzo::accel::add_radiation_pressure_accel_cell(
+          d_accel, d_baryon, idx, static_cast<std::size_t>(astride),
+          static_cast<std::size_t>(bstride), rp0, rp1, rp2);
     }
     return SUCCESS;
   }

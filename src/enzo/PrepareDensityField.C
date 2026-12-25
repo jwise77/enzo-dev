@@ -1175,14 +1175,15 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
               FAIL) {
             ENZO_FAIL("Error in grid::SolveForPotentialBatch.\n");
           }
-          if (CopyGravPotential) {
-            for (int idx = 0; idx < nloc_pot; idx++)
-              batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
-          }
         }
         if (enzo::grav::ExchangeAndApplyPotentialFacesDevice(pot_plan, do_avg, level, h_send,
                                                              d_send, h_recv, d_recv) == FAIL) {
           ENZO_FAIL("Error in ExchangeAndApplyPotentialFacesDevice.\n");
+        }
+      }
+      if (CopyGravPotential && nloc_pot > 0) {
+        for (int idx = 0; idx < nloc_pot; idx++) {
+          batch_pot_ptrs[idx]->CopyPotentialToBaryonField();
         }
       }
       if (!enzo::target::unified_memory_compiled()) {
@@ -1200,7 +1201,7 @@ int PrepareDensityField(LevelHierarchyEntry *LevelArray[], int level, TopGridDat
         enzo::device_pool::free_host_slab(h_recv, recv_bytes);
       }
     } else if (use_host_pot_plan) {
-      /* Coalesced multi-rank CPU potential iterations via MPI_Ineighbor_alltoallv:
+      /* Coalesced multi-rank CPU potential iterations via direct P2P MPI:
          pack all outbound cross-rank boundary faces in parallel per peer, overlap
          rank-local shell copies while MPI is in flight, then parallel-apply inbound faces. */
       std::vector<std::uint8_t> has_sib_overlap(static_cast<std::size_t>(NumberOfGrids), 0U);

@@ -16,6 +16,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "EnzoDeviceIntrinsics.h"
+#include "EnzoHollowShell3D.h"
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 
@@ -97,51 +99,8 @@ struct MGRhsScaleDesc {
 };
 
 ENZO_BEGIN_DECLARE_TARGET
-template <typename T>
-#if defined(__clang__) || defined(__GNUC__)
-[[gnu::always_inline]]
-#endif
-inline T load_coherent(const T *p) noexcept {
-#if defined(__NVPTX__)
-  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
-                "load_coherent expects a 4- or 8-byte scalar type");
-  if constexpr (sizeof(T) == 4) {
-    std::uint32_t v = 0;
-    asm volatile("ld.cg.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
-    return __builtin_bit_cast(T, v);
-  } else {
-    std::uint64_t v = 0;
-    asm volatile("ld.cg.u64 %0, [%1];" : "=l"(v) : "l"(p) : "memory");
-    return __builtin_bit_cast(T, v);
-  }
-#elif defined(__AMDGCN__)
-  return __atomic_load_n(p, __ATOMIC_RELAXED);
-#else
-  return *p;
-#endif
-}
-
-template <typename T>
-#if defined(__clang__) || defined(__GNUC__)
-[[gnu::always_inline]]
-#endif
-inline void store_coherent(T *p, T val) noexcept {
-#if defined(__NVPTX__)
-  static_assert(sizeof(T) == 4 || sizeof(T) == 8,
-                "store_coherent expects a 4- or 8-byte scalar type");
-  if constexpr (sizeof(T) == 4) {
-    const std::uint32_t v = __builtin_bit_cast(std::uint32_t, val);
-    asm volatile("st.wt.u32 [%0], %1;" : : "l"(p), "r"(v) : "memory");
-  } else {
-    const std::uint64_t v = __builtin_bit_cast(std::uint64_t, val);
-    asm volatile("st.wt.u64 [%0], %1;" : : "l"(p), "l"(v) : "memory");
-  }
-#elif defined(__AMDGCN__)
-  __atomic_store_n(p, val, __ATOMIC_RELAXED);
-#else
-  *p = val;
-#endif
-}
+using enzo::device::load_coherent;
+using enzo::device::store_coherent;
 
 template <bool CoherentL2 = false>
 #if defined(__clang__) || defined(__GNUC__)
@@ -150,44 +109,13 @@ template <bool CoherentL2 = false>
 inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverlapDesc *d_overlaps,
                                           int idx_in, bool override_do_avg,
                                           bool do_avg_override) noexcept {
-  const int idx = static_cast<int>(idx_in);
   const int g0 = static_cast<int>(dd.gdim0);
   const int g1 = static_cast<int>(dd.gdim1);
   const int g2 = static_cast<int>(dd.gdim2);
-  const int nz_in = g2 - 2;
-  const int ny_in = g1 - 2;
-  const int n_zface = g0 * g1;
-  const int n_z = 2 * n_zface;
-  const int n_yface = g0 * nz_in;
-  const int n_y = 2 * n_yface;
   int i = 0;
   int j = 0;
   int k = 0;
-  if (idx < n_z) {
-    const int side = (idx >= n_zface) ? 1 : 0;
-    const int r = idx - side * n_zface;
-    j = r / g0;
-    i = r - j * g0;
-    k = side ? (g2 - 1) : 0;
-  } else if (idx < n_z + n_y) {
-    int r = idx - n_z;
-    const int side = (r >= n_yface) ? 1 : 0;
-    r -= side * n_yface;
-    const int kk = r / g0;
-    i = r - kk * g0;
-    k = 1 + kk;
-    j = side ? (g1 - 1) : 0;
-  } else {
-    int r = idx - n_z - n_y;
-    const int n_xface = ny_in * nz_in;
-    const int side = (r >= n_xface) ? 1 : 0;
-    r -= side * n_xface;
-    const int kk = r / ny_in;
-    const int jj = r - kk * ny_in;
-    k = 1 + kk;
-    j = 1 + jj;
-    i = side ? (g0 - 1) : 0;
-  }
+  enzo::shell3d::HollowShell3D::make_symmetric(g0, g1, g2, 1).decode(idx_in, i, j, k);
   const std::size_t tidx =
       (static_cast<std::size_t>(k) * static_cast<std::size_t>(g1) + static_cast<std::size_t>(j)) *
           static_cast<std::size_t>(g0) +
@@ -222,6 +150,18 @@ inline void apply_pot_boundary_shell_cell(const PotDestDesc &dd, const PotOverla
   }
 }
 ENZO_END_DECLARE_TARGET
+
+bool compute_potential_overlap_box(grid *dst, grid *src, const FLOAT EdgeOffset[MAX_DIMENSION],
+                                   bool only_boundary, int Start[MAX_DIMENSION],
+                                   int Dim[MAX_DIMENSION], int StartOther[MAX_DIMENSION],
+                                   int OtherDim[MAX_DIMENSION]);
+
+void finalize_pot_dests(std::vector<PotDestDesc> &dest_descs,
+                        std::vector<std::vector<PotOverlapDesc>> &overlaps_by_dest,
+                        std::vector<PotDestDesc> &out_dests,
+                        std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell,
+                        std::vector<std::size_t> *src_ov_buf_off = nullptr,
+                        std::vector<std::size_t> *out_ov_buf_off = nullptr);
 
 void ExtractCopyPotentialBatch(std::vector<PotDestDesc> &out_dests,
                                std::vector<PotOverlapDesc> &out_overlaps, int &out_max_n_shell);
