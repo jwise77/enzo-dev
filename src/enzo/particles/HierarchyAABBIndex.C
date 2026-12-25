@@ -5,6 +5,7 @@
 ************************************************************************/
 
 #include "particles/HierarchyAABBIndex.h"
+#include "particles/EnzoMorton3D.h"
 
 #include <algorithm>
 #include <cmath>
@@ -28,15 +29,6 @@ namespace enzo::particles {
 
 namespace {
 
-std::uint32_t expand_bits_10(std::uint32_t v) noexcept {
-  v &= 0x000003FFU;
-  v = (v * 0x00010001U) & 0xFF0000FFU;
-  v = (v * 0x00000101U) & 0x0F00F00FU;
-  v = (v * 0x00000011U) & 0xC30C30C3U;
-  v = (v * 0x00000005U) & 0x49249249U;
-  return v;
-}
-
 std::uint32_t morton3d_from_centroid(const Coord c[3], const Coord dleft[3], const Coord dwidth[3],
                                      int ndim) noexcept {
   std::uint32_t q[3] = {0U, 0U, 0U};
@@ -53,7 +45,7 @@ std::uint32_t morton3d_from_centroid(const Coord c[3], const Coord dleft[3], con
     const int qi = static_cast<int>(frac * 1024.0);
     q[d] = static_cast<std::uint32_t>((qi < 0) ? 0 : ((qi > 1023) ? 1023 : qi));
   }
-  return (expand_bits_10(q[0]) << 2U) | (expand_bits_10(q[1]) << 1U) | expand_bits_10(q[2]);
+  return encode_morton30_xyz_msb(q[0], q[1], q[2]);
 }
 
 std::uint64_t fnv1a_mix_u64(std::uint64_t h, std::uint64_t v) noexcept {

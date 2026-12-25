@@ -405,7 +405,7 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
 
   // Fast host-metadata scan for store-backed slices: h_type_ and h_id_ are always authoritative
   // on host in RankParticleStore, so grids with zero restart-star candidates need 0 B D2H/H2D,
-  // and grids with <= 256 candidates can point-read only those particles without pulling millions
+  // and grids with <= 4096 candidates can point-read only those particles without pulling millions
   // of dark-matter particles to host or dirtying the level for H2D re-upload.
   auto &store = RankParticleStore::instance();
   if (g->IsStoreBackedParticleSlice() && store.is_initialized()) {
@@ -449,10 +449,10 @@ int RankStarTable::enroll_grid_restart_stars(grid *g, int level) {
         const int ncand = static_cast<int>(cand_local_idx.size());
         std::vector<int> cand_slots(static_cast<std::size_t>(ncand));
         for (int c = 0; c < ncand; ++c) {
-          cand_slots[static_cast<std::size_t>(c)] = slice_b + cand_local_idx[static_cast<std::size_t>(c)];
+          cand_slots[static_cast<std::size_t>(c)] =
+              slice_b + cand_local_idx[static_cast<std::size_t>(c)];
         }
-        std::vector<RankParticleStore::SpecialStarStatePOD> states(
-            static_cast<std::size_t>(ncand));
+        std::vector<RankParticleStore::SpecialStarStatePOD> states(static_cast<std::size_t>(ncand));
         store.read_special_star_states_batch(cand_slots.data(), ncand, states.data());
         int added = 0;
         for (int c = 0; c < ncand; ++c) {
@@ -832,11 +832,10 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
       }
       rec.grid_id = cg->GetGridID();
       if (rec.type != 0 && rec.type != kDeletedParticleType) {
-        const bool need_sync =
-            (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
-            (cur_lvl_epoch[rec.level] == 0u) ||
-            (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
-            (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
+        const bool need_sync = (rec.level < 0 || rec.level >= MAX_DEPTH_OF_HIERARCHY) ||
+                               (cur_lvl_epoch[rec.level] == 0u) ||
+                               (cur_lvl_epoch[rec.level] != last_synced_level_epoch_[rec.level]) ||
+                               (rec.type == PARTICLE_TYPE_STAR && cg->ReturnStarParticlesDirty());
         if (!need_sync) {
           continue;
         }
@@ -861,7 +860,8 @@ int RankStarTable::discover_and_sync_local(LevelHierarchyEntry *LevelArray[], in
         if (!st.valid) {
           continue;
         }
-        StarRecordPOD &rec = records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
+        StarRecordPOD &rec =
+            records_[static_cast<std::size_t>(batch_rec_idx[static_cast<std::size_t>(bi)])];
         grid *cg = local_grid(rec.local_grid_idx);
         for (int d = 0; d < 3; ++d) {
           rec.pos[d] = st.pos[d];
@@ -1512,7 +1512,7 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
   std::int64_t local_mbh_count = 0;
   Real local_min_life = static_cast<Real>(1.0e20);
   for (const auto &r : recs) {
-    if (r.type == MBH) {
+    if (r.type == PARTICLE_TYPE_MBH) {
       ++local_mbh_count;
     }
     if (r.mass_msun > static_cast<Real>(1.0e-9)) {
@@ -1531,6 +1531,7 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
       double min_life;
     };
     static MPI_Op op_count_min = MPI_OP_NULL;
+    static int op_keyval = MPI_KEYVAL_INVALID;
     if (op_count_min == MPI_OP_NULL) {
       MPI_Op_create(
           [](void *invec, void *inoutvec, int *len, MPI_Datatype *) {
@@ -1545,6 +1546,21 @@ int RefreshGlobalStarCountAndMinLifetime(LevelHierarchyEntry *LevelArray[], bool
             }
           },
           /*commute=*/1, &op_count_min);
+      // Free the cached MPI_Op cleanly during MPI_Finalize().
+      if (op_keyval == MPI_KEYVAL_INVALID) {
+        MPI_Comm_create_keyval(
+            MPI_COMM_NULL_COPY_FN,
+            [](MPI_Comm, int, void *attr_val, void *) -> int {
+              auto *op = static_cast<MPI_Op *>(attr_val);
+              if (op != nullptr && *op != MPI_OP_NULL) {
+                MPI_Op_free(op);
+                *op = MPI_OP_NULL;
+              }
+              return MPI_SUCCESS;
+            },
+            &op_keyval, nullptr);
+      }
+      MPI_Comm_set_attr(MPI_COMM_SELF, op_keyval, &op_count_min);
     }
     StarCountMinLifeTriple loc_t{local_count, local_mbh_count, static_cast<double>(local_min_life)};
     StarCountMinLifeTriple glb_t = loc_t;

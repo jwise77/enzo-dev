@@ -965,8 +965,8 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
           buf, d_slab + static_cast<std::size_t>(fidx) * stride + pull_off, fbytes, lvl, kBaryons);
       return buf;
     };
-    cold_thresh =
-        cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+    constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
+    cold_thresh = cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
     f_dens = pull_field(dens_num);
     thresh_field = pull_field(ge_num);
     for (int d = 0; d < ndim && vel1_num >= 0; ++d) {
@@ -977,8 +977,8 @@ void eval_radial_queries_on_local_grid(grid *g, const HierarchyGridLeafPOD &leaf
   } else {
     g->RequireOnHost(enzo::target::kBaryons, enzo::target::AccessMode::kReadOnly);
     if (DualEnergyFormalism != 0 && ge_num >= 0) {
-      cold_thresh =
-          cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+      constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
+      cold_thresh = cold_temp_k / (temp_u * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
       thresh_field = g->AccessBaryonField(ge_num);
     } else {
       Real *tbuf = temp_scratch.alloc<Real>(static_cast<std::size_t>(grid_size));
@@ -2320,8 +2320,9 @@ int ExecuteMultiGridSources(LevelHierarchyEntry *LevelArray[], int call_level,
       csr_indices.insert(csr_indices.end(), valid_plist.begin(), valid_plist.end());
       gd.proxy_end = static_cast<std::int32_t>(csr_indices.size());
 
+      constexpr Real kDefaultIonizedMu = static_cast<Real>(0.6);
       gd.max_ge = static_cast<Real>(1.0e8) /
-                  (temp_u * (Gamma - static_cast<Real>(1.0)) * static_cast<Real>(0.6));
+                  (temp_u * (Gamma - static_cast<Real>(1.0)) * kDefaultIonizedMu);
       gd.fh = CoolData.HydrogenFractionByMass;
       gd.d_to_h = CoolData.DeuteriumToHydrogenRatio;
       gd.velocity_units = vel_u;

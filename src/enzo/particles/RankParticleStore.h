@@ -143,8 +143,7 @@ void GatherSpecialStarStatesDevice(const int *h_slots, int num_slots, int level,
                                    int nattr, const Coord *d_px, const Coord *d_py,
                                    const Coord *d_pz, const Real *d_vx, const Real *d_vy,
                                    const Real *d_vz, const Real *d_mass, const Real *d_a0,
-                                   const Real *d_a1, const Real *d_a2,
-                                   SpecialStarStatePOD *h_out);
+                                   const Real *d_a1, const Real *d_a2, SpecialStarStatePOD *h_out);
 
 void SpliceAppendsIntoDeviceStore(int prefix_particles, int old_suffix_count, int new_suffix_count,
                                   int ndim, int nattr, const DeviceSpliceGridRangePOD *h_ranges,
@@ -339,6 +338,19 @@ class RankParticleStore {
     int find(PINT key) const noexcept;
     void upsert(PINT key, int slot);
     bool erase(PINT key) noexcept;
+
+    bool is_live_at(std::size_t idx) const noexcept {
+      const PINT k = keys[idx];
+      return k != kEmptyKey && k != kTombstoneKey;
+    }
+
+    void tombstone_at(std::size_t idx) noexcept {
+      keys[idx] = kTombstoneKey;
+      slots[idx] = -1;
+      if (live_count > 0) {
+        --live_count;
+      }
+    }
 
    private:
     void rehash(std::size_t new_cap);
