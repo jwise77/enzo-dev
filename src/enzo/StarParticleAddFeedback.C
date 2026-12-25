@@ -20,6 +20,7 @@
 #endif /* USE_MPI */
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -85,6 +86,8 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
     double ejecta_dens = 0.0;
     double ejecta_metal_dens = 0.0;
     double ejecta_thermal_energy = 0.0;
+    double formation_colour_dens[enzo::particles::kNumColourChannels] = {};
+    bool use_homogenized_formation_metals = false;
     bool sphere_check = true;
     bool eligible = false;
     bool skip_mass_removal = false;
@@ -124,7 +127,7 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         mbh_recal_slots.push_back(i);
       }
       const int abs_t = enzo::abs(st.star.ReturnType());
-      if ((abs_t == PopII && fb == FORMATION && st.star.ReturnMass() > StarClusterMinimumMass) ||
+      if ((abs_t == PopII && fb == FORMATION && st.star.ReturnMass() >= StarClusterMinimumMass) ||
           (abs_t == PopIII && fb == FORMATION &&
            st.star.ReturnMass() >= st.star.ReturnFinalMass())) {
         st.skip_mass_removal = true;
@@ -193,10 +196,15 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
 #endif
   if (glb_has_shells != 0) {
     const std::size_t ns = shell_search_slots.size();
+    std::vector<double> cum_vol_code(ns, 0.0);
     std::vector<double> cum_mass(ns, 0.0);
     std::vector<double> cum_cold(ns, 0.0);
     std::vector<double> cum_z2(ns, 0.0);
     std::vector<double> cum_z3(ns, 0.0);
+    std::array<std::vector<double>, enzo::particles::kNumColourChannels> cum_col;
+    for (int c = 0; c < enzo::particles::kNumColourChannels; ++c) {
+      cum_col[static_cast<std::size_t>(c)].assign(ns, 0.0);
+    }
     std::vector<double> cum_mom(3 * ns, 0.0);
     std::vector<Real> accreted_mass(ns, static_cast<Real>(0));
     std::vector<Real> dyn_time(ns, static_cast<Real>(0));
@@ -268,10 +276,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         bool satisfied = false;
         for (int b = 0; b < q.num_bins; ++b) {
           st.radius = q.bin_edges[b + 1];
+          cum_vol_code[si] += h.vol_code[b];
           cum_mass[si] += h.mass_msun[b];
           cum_cold[si] += h.cold_mass_msun[b];
           cum_z2[si] += h.metal_z2_msun[b];
           cum_z3[si] += h.colour_z3_msun[b];
+          for (int c = 0; c < enzo::particles::kNumColourChannels; ++c) {
+            cum_col[static_cast<std::size_t>(c)][si] += h.colour_mass_msun[c][b];
+          }
           for (int d = 0; d < 3; ++d) {
             cum_mom[3 * si + static_cast<std::size_t>(d)] += h.mom_msun_codevel[d][b];
           }
@@ -303,10 +315,14 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
           }
 
           if (st.star.ReturnType() != MBH) {
-            const double r_cgs = static_cast<double>(st.radius) * static_cast<double>(LengthUnits);
-            st.ejecta_dens = (SolarMass * (cum_mass[si] - static_cast<double>(accreted_mass[si]))) /
-                             ((4.0 * pi / 3.0) * r_cgs * r_cgs * r_cgs) /
-                             static_cast<double>(DensityUnits);
+            const double rem_msun =
+                std::max(0.0, cum_mass[si] - static_cast<double>(accreted_mass[si]));
+            const double len_u = static_cast<double>(LengthUnits);
+            const double vol_cgs =
+                (cum_vol_code[si] > 0.0)
+                    ? (cum_vol_code[si] * len_u * len_u * len_u)
+                    : ((4.0 * pi / 3.0) * std::pow(static_cast<double>(st.radius) * len_u, 3.0));
+            st.ejecta_dens = (SolarMass * rem_msun) / vol_cgs / static_cast<double>(DensityUnits);
           }
 
           if (!too_small) {
@@ -379,6 +395,20 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         st.star.SetDeltaZ(z_avg);
         st.star.SetDeltaVelocity(v_avg);
 
+        if (cum_vol_code[si] > 0.0) {
+          const double f_rem = std::clamp(
+              (cum_mass[si] - static_cast<double>(accreted_mass[si])) / cum_mass[si], 0.0, 1.0);
+          const double len_u = static_cast<double>(LengthUnits);
+          const double vol_cgs = cum_vol_code[si] * len_u * len_u * len_u;
+          const double mass_to_code_dens =
+              SolarMass / (vol_cgs * static_cast<double>(DensityUnits));
+          for (int nc = 0; nc < enzo::particles::kNumColourChannels; ++nc) {
+            st.formation_colour_dens[nc] =
+                f_rem * cum_col[static_cast<std::size_t>(nc)][si] * mass_to_code_dens;
+          }
+          st.use_homogenized_formation_metals = true;
+        }
+
         const bool pos_time = (Time > static_cast<FLOAT>(0.0));
         const FLOAT t0 =
             pos_time ? static_cast<FLOAT>(0.0) : (Time - static_cast<FLOAT>(dtForThisStar));
@@ -386,11 +416,13 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         const Real span_code =
             pos_time ? static_cast<Real>(Time) : static_cast<Real>(dtForThisStar);
         const Real denom_t = span_code * TimeUnits;
-        const Real rate0 = (denom_t > static_cast<Real>(0))
-                               ? (static_cast<Real>(1.0001) * accreted_mass[si] / denom_t)
-                               : static_cast<Real>(0);
-        const Real sched_r[2] = {rate0, static_cast<Real>(0.0)};
-        st.star.SetAccretionSchedule(1, sched_t, sched_r);
+        if (denom_t > static_cast<Real>(0)) {
+          const Real rate0 = accreted_mass[si] / denom_t;
+          const Real sched_r[2] = {rate0, static_cast<Real>(0.0)};
+          st.star.SetAccretionSchedule(1, sched_t, sched_r);
+        } else {
+          st.star.SetAccretionMass(accreted_mass[si]);
+        }
       }
     }
   }
@@ -453,6 +485,12 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         prx.ejecta_density = st.ejecta_dens;
         prx.ejecta_metal_density = st.ejecta_metal_dens;
         prx.ejecta_thermal_energy = st.ejecta_thermal_energy;
+        if (fb == FORMATION && st.use_homogenized_formation_metals) {
+          for (int nc = 0; nc < enzo::particles::kNumColourChannels; ++nc) {
+            prx.formation_colour_dens[nc] = st.formation_colour_dens[nc];
+          }
+          prx.use_homogenized_formation_metals = 1;
+        }
         prx.radius = st.radius;
         prx.source_id = st.star.GetIDValue();
         prx.star_type = static_cast<std::int32_t>(st.star.ReturnType());
@@ -469,14 +507,38 @@ int StarParticleAddFeedback(TopGridData *MetaData, LevelHierarchyEntry *LevelArr
         } else {
           prx.mode = static_cast<std::int32_t>(enzo::particles::DistributedSourceMode::kColorField);
         }
-        local_proxies.push_back(prx);
 
-        if (fb == CONT_SUPERNOVA && st.star.ReturnMass() > static_cast<Real>(0)) {
-          const double old_mass = static_cast<double>(st.star.ReturnMass());
-          const double bub_vol = (4.0 * pi / 3.0) * std::pow(static_cast<double>(st.radius), 3.0);
-          const double ej_mass = st.ejecta_dens * static_cast<double>(DensityUnits) * bub_vol *
-                                 std::pow(static_cast<double>(LengthUnits), 3.0) / SolarMass;
-          st.star.AddMass(-static_cast<Real>(std::min(old_mass, ej_mass)));
+        bool push_proxy = true;
+        if (fb == CONT_SUPERNOVA) {
+          const auto vstats = enzo::particles::ComputeUncoveredSphereVolumeLBVH(
+              LevelArray, pos, st.radius, level, MAX_DEPTH_OF_HIERARCHY - 1,
+              static_cast<Real>(1.2));
+          if (vstats.leaf_cells <= 0 || vstats.leaf_volume_code <= 0.0) {
+            push_proxy = false;
+          } else {
+            const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(st.radius), 3.0);
+            prx.mass_volume_scale = v0_code / vstats.leaf_volume_code;
+            prx.energy_volume_scale =
+                (vstats.ramp_volume_code > 0.0) ? (v0_code / vstats.ramp_volume_code) : 0.0;
+            const double old_mass = static_cast<double>(st.star.ReturnMass());
+            const double ej_mass = st.ejecta_dens * static_cast<double>(DensityUnits) * v0_code *
+                                   std::pow(static_cast<double>(LengthUnits), 3.0) / SolarMass;
+            if (old_mass <= 0.0) {
+              prx.ejecta_density = 0.0;
+              prx.ejecta_metal_density = 0.0;
+            } else if (ej_mass > old_mass) {
+              const double mass_clamp = old_mass / ej_mass;
+              prx.ejecta_density *= mass_clamp;
+              prx.ejecta_metal_density *= mass_clamp;
+              prx.ejecta_thermal_energy /= mass_clamp;
+              st.star.AddMass(-static_cast<Real>(old_mass));
+            } else {
+              st.star.AddMass(-static_cast<Real>(ej_mass));
+            }
+          }
+        }
+        if (push_proxy) {
+          local_proxies.push_back(prx);
         }
       }
     }

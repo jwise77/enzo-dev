@@ -13,6 +13,7 @@
 /
 ************************************************************************/
 
+#include <algorithm>
 #include <cmath>
 #include <stdlib.h>
 #include <stdio.h>
@@ -61,7 +62,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
   FLOAT delx, dely, delz, radius2, Radius, DomainWidth[MAX_DIMENSION];
   Real coef, speed, maxVelocity;
   Real OldDensity;
-  Real r1, ramp, factor, newGE, fh;
+  Real r1, ramp, newGE, fh;
   double increase;
 
   if (MyProcessorNumber != ProcessorNumber)
@@ -158,16 +159,37 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
                                  Galaxy1ColourNum, Galaxy2ColourNum) == FAIL)
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
 
-  MetalNum = enzo::max(Metal2Num, SNColourNum);
-  MetallicityField = (MetalNum > 0) ? TRUE : FALSE;
-  if (MetalNum > 0 && SNColourNum > 0 && cstar->type == PopIII)
-    MetalNum = SNColourNum;
+  MetalNum = enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, cstar->type);
+  MetallicityField = (MetalNum >= 0) ? TRUE : FALSE;
 
   const int ncolor = 7;
   int MetalNumArray[ncolor] = {SNColourNum,  Metal2Num,        MetalIaNum,      MetalIINum,
                                MBHColourNum, Galaxy1ColourNum, Galaxy2ColourNum};
 
   Real BubbleVolume = (4.0 * pi / 3.0) * radius * radius * radius;
+
+  double sphere_mass_scale = enzo::subgrid::kFeedbackSphereDilution;
+  double sphere_energy_scale = enzo::subgrid::kFeedbackSphereDilution;
+  if (cstar->FeedbackFlag == SUPERNOVA || cstar->FeedbackFlag == CONT_SUPERNOVA ||
+      cstar->FeedbackFlag == MBH_THERMAL) {
+    const auto vstats = enzo::subgrid::AccumulateSingleGridFeedbackSphereVolume(
+        GridRank, GridStartIndex, GridEndIndex, CellLeftEdge, CellWidth, DomainWidth, periodic_axis,
+        cstar->pos, radius, static_cast<Real>(1.2));
+    const double v0_code = (4.0 * pi / 3.0) * std::pow(static_cast<double>(radius), 3.0);
+    if (vstats.leaf_cells > 0 && vstats.leaf_volume_code > 0.0) {
+      sphere_mass_scale = v0_code / vstats.leaf_volume_code;
+    }
+    if (vstats.leaf_cells > 0) {
+#ifdef USE_ONE_OVER_RSQUARED
+      if (cstar->FeedbackFlag == MBH_THERMAL && vstats.ramp_inv_r2_volume_code > 0.0) {
+        sphere_energy_scale = v0_code / vstats.ramp_inv_r2_volume_code;
+      } else
+#endif
+          if (vstats.ramp_volume_code > 0.0) {
+        sphere_energy_scale = v0_code / vstats.ramp_volume_code;
+      }
+    }
+  }
 
   /* GPU-resident spherical feedback deposition (0 B baryon D2H; preserves fixed 0.5*B^2 under MHD) */
   bool use_gpu_sphere =
@@ -218,6 +240,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.ejecta_density = EjectaDensity;
     sprm.ejecta_metal_density = EjectaMetalDensity;
     sprm.ejecta_thermal_energy = EjectaThermalEnergy;
+    sprm.mass_volume_scale = sphere_mass_scale;
+    sprm.energy_volume_scale = sphere_energy_scale;
     sprm.fh = fh;
     sprm.d_to_h = CoolData.DeuteriumToHydrogenRatio;
     sprm.velocity_units = VelocityUnits;
@@ -227,6 +251,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.use_mhd = enzo::hydro::is_mhd(HydroMethod) ? 1 : 0;
     sprm.multi_species = static_cast<std::int32_t>(MultiSpecies);
     sprm.metallicity_field = static_cast<std::int32_t>(MetallicityField);
+    sprm.star_type = static_cast<std::int32_t>(cstar->type);
     for (int d = 0; d < 3; d++) {
       sprm.periodic_axis[d] = periodic_axis[d] ? 1 : 0;
     }
@@ -257,7 +282,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
     sprm.f_di = static_cast<std::int16_t>(DINum);
     sprm.f_dii = static_cast<std::int16_t>(DIINum);
     sprm.f_hdi = static_cast<std::int16_t>(HDINum);
-    sprm.f_metal = static_cast<std::int16_t>(MetalNum);
+    sprm.f_metal = static_cast<std::int16_t>(
+        enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, NormalStar));
+    sprm.f_sn_colour = static_cast<std::int16_t>(SNColourNum);
     sprm.f_mbh_col = static_cast<std::int16_t>(MBHColourNum);
     for (int nc = 0; nc < 7; nc++)
       sprm.color_fields[nc] = static_cast<std::int16_t>(MetalNumArray[nc]);
@@ -322,24 +349,31 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
           if (radius2 <= outerRadius2) {
             r1 = sqrt(radius2) / radius;
             ramp = enzo::subgrid::SphericalTanhRamp(r1);
-            factor = static_cast<Real>(enzo::subgrid::kFeedbackSphereDilution);
 
             OldDensity = BaryonField[DensNum][index];
             const Real oldGE = cell_old_ge(index, OldDensity);
-            BaryonField[DensNum][index] += factor * EjectaDensity;
+            const Real drho = static_cast<Real>(sphere_mass_scale * EjectaDensity);
+            BaryonField[DensNum][index] += drho;
 
             if (!is_mbh_thermal) {
-              newGE = (OldDensity * oldGE + ramp * factor * EjectaDensity * EjectaThermalEnergy) /
-                      BaryonField[DensNum][index];
-            } else {
-              newGE = (OldDensity * oldGE + ramp * factor * EjectaThermalEnergy) /
-                      BaryonField[DensNum][index];
-#ifdef USE_ONE_OVER_RSQUARED
               newGE =
-                  (OldDensity * oldGE +
-                   ramp * factor * EjectaThermalEnergy *
-                       enzo::min(1.0 / radius2, 1.0 / (4.0 * CellWidth[0][0] * CellWidth[0][0]))) /
-                  BaryonField[DensNum][index];
+                  static_cast<Real>((static_cast<double>(OldDensity) * static_cast<double>(oldGE) +
+                                     static_cast<double>(ramp) * sphere_energy_scale *
+                                         EjectaDensity * EjectaThermalEnergy) /
+                                    static_cast<double>(BaryonField[DensNum][index]));
+            } else {
+              newGE = static_cast<Real>(
+                  (static_cast<double>(OldDensity) * static_cast<double>(oldGE) +
+                   static_cast<double>(ramp) * sphere_energy_scale * EjectaThermalEnergy) /
+                  static_cast<double>(BaryonField[DensNum][index]));
+#ifdef USE_ONE_OVER_RSQUARED
+              newGE = static_cast<Real>(
+                  (static_cast<double>(OldDensity) * static_cast<double>(oldGE) +
+                   static_cast<double>(ramp) * sphere_energy_scale * EjectaThermalEnergy *
+                       enzo::min(1.0 / static_cast<double>(radius2),
+                                 1.0 / (4.0 * static_cast<double>(CellWidth[0][0]) *
+                                        static_cast<double>(CellWidth[0][0])))) /
+                  static_cast<double>(BaryonField[DensNum][index]));
 #endif
 #ifdef CONSTANT_SPECIFIC
               newGE = (oldGE + EjectaThermalEnergy) * OldDensity / BaryonField[DensNum][index];
@@ -351,7 +385,9 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
 
             /* Update species and colour fields */
             const Real added_metals =
-                (MetallicityField == TRUE) ? (factor * EjectaMetalDensity) : Real(0);
+                (MetallicityField == TRUE)
+                    ? static_cast<Real>(sphere_mass_scale * EjectaMetalDensity)
+                    : Real(0);
             delta_fz = added_metals / OldDensity;
             increase = enzo::max(
                 static_cast<double>(BaryonField[DensNum][index]) / static_cast<double>(OldDensity) -
@@ -363,8 +399,8 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
             if (MetallicityField == TRUE)
               BaryonField[MetalNum][index] += added_metals;
 
-            if (is_mbh_thermal && MBHColourNum > 0)
-              BaryonField[MBHColourNum][index] += factor * EjectaDensity;
+            if (is_mbh_thermal && MBHColourNum >= 0 && MBHColourNum != DensNum)
+              BaryonField[MBHColourNum][index] += drho;
 
             CellsModified++;
           }  // END if inside radius
@@ -749,14 +785,23 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
             delx = enzo::min(delx, DomainWidth[0] - delx);
 
           radius2 = delx * delx + dely * dely + delz * delz;
-          if (radius2 <= radius * radius) {
+          if (radius2 < radius * radius) {
             radius2 =
                 enzo::max(radius2, 0.0625 * CellWidth[0][i] * CellWidth[0][i]);  // (0.25*dx)^2
 
-            if (MetallicityField == TRUE)
-              metallicity = BaryonField[MetalNum][index] / BaryonField[DensNum][index];
-            else
+            if (MetallicityField == TRUE && BaryonField[DensNum][index] > Real(0)) {
+              double z_dens_sum = 0.0;
+              if (SNColourNum >= 0 && SNColourNum != DensNum) {
+                z_dens_sum += static_cast<double>(BaryonField[SNColourNum][index]);
+              }
+              if (Metal2Num >= 0 && Metal2Num != DensNum && Metal2Num != SNColourNum) {
+                z_dens_sum += static_cast<double>(BaryonField[Metal2Num][index]);
+              }
+              metallicity = static_cast<Real>(std::clamp(
+                  z_dens_sum / static_cast<double>(BaryonField[DensNum][index]), 0.0, 1.0));
+            } else {
               metallicity = 0;
+            }
 
             fhz = fh * (1 - metallicity);
             fhez = (1 - fh) * (1 - metallicity);
@@ -796,7 +841,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
             }
 
             for (nc = 0; nc < ncolor; nc++) {
-              if (MetalNumArray[nc] > 0) {
+              if (MetalNumArray[nc] >= 0 && MetalNumArray[nc] != DensNum) {
                 BaryonField[MetalNumArray[nc]][index] *= rho_change;
               }
             }
@@ -844,7 +889,7 @@ int grid::AddFeedbackSphere(Star *cstar, int level, Real radius, Real DensityUni
           }
 
           radius2 = delx * delx + dely * dely + delz * delz;
-          if (radius2 <= radius * radius) {
+          if (radius2 < radius * radius) {
             BaryonField[ColorField][index] = BaryonField[DensNum][index];
 
             CellsModified++;

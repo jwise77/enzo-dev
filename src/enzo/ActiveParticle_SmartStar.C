@@ -530,6 +530,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
     ActiveParticleType_SmartStar *ss = nullptr;
     double imf_mass_msun = 0.0;
     double imf_rad_life = 0.0;
+    double cum_vol_code = 0.0;
     double cum_mass_msun = 0.0;
     double cum_cold_msun = 0.0;
     int shell_base = 0;
@@ -776,6 +777,7 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
             hit_stop = true;
             break;
           }
+          cand.cum_vol_code += hist.vol_code[b];
           cand.cum_mass_msun += hist.mass_msun[b];
           cand.cum_cold_msun += hist.cold_mass_msun[b];
           if (!(cand.cum_mass_msun > 0.0)) {
@@ -816,10 +818,13 @@ int ActiveParticleType_SmartStar::RemoveMassFromGridAfterFormation(
           }
 
           const double rem_mass_msun = std::max(cand.cum_mass_msun - stellar_mass_remove, 0.0);
-          chosen_rho_after = static_cast<Real>(
-              (SolarMass * rem_mass_msun) /
-              ((4.0 * pi / 3.0) * std::pow(static_cast<double>(Radius * LengthUnits), 3)) /
-              DensityUnits);
+          const double len_u = static_cast<double>(LengthUnits);
+          const double vol_cgs =
+              (cand.cum_vol_code > 0.0)
+                  ? (cand.cum_vol_code * len_u * len_u * len_u)
+                  : ((4.0 * pi / 3.0) * std::pow(static_cast<double>(Radius) * len_u, 3.0));
+          chosen_rho_after =
+              static_cast<Real>((SolarMass * rem_mass_msun) / vol_cgs / DensityUnits);
           chosen_radius = Radius;
           if (!sphere_too_small) {
             break;

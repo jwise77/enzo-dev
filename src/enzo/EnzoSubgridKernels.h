@@ -11,7 +11,9 @@
 #ifndef ENZO_SUBGRID_KERNELS_H_
 #define ENZO_SUBGRID_KERNELS_H_
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include "EnzoTarget.h"
 #include "macros_and_parameters.h"
 #include "typedefs.h"
@@ -26,7 +28,106 @@ ENZO_BEGIN_DECLARE_TARGET
 /* 1 / 1.2^3 dilution factor for uniform deposition in a 1.2 * R sphere. */
 inline constexpr double kFeedbackSphereDilution = 0.578704;
 inline constexpr double kFeedbackSphereRampNorm = 0.98;
+
+/* Target metal field resolver: PopIII -> SNColour (fallback Metallicity);
+   all other star types -> Metallicity (fallback SNColour). */
+inline int ResolveStarMetalField(int metal_num, int sn_colour_num, int star_type) noexcept {
+  const int abs_t = (star_type < 0) ? -star_type : star_type;
+  if (abs_t == PopIII) {
+    return (sn_colour_num >= 0) ? sn_colour_num : metal_num;
+  }
+  return (metal_num >= 0) ? metal_num : sn_colour_num;
+}
+
+/* Exact sigmoid identity for 0.98 * (0.5 - 0.5 * tanh(10 * (r/R - 1))),
+   shared by volume calibration and CPU/GPU deposition kernels without NVPTX
+   __nv_tanh call stack frames. */
+inline double FeedbackSphereRampDouble(double r_over_r0) noexcept {
+  const double two_x = 20.0 * (r_over_r0 - 1.0);
+  const double sig =
+      (two_x > 80.0) ? 0.0 : ((two_x < -80.0) ? 1.0 : (1.0 / (1.0 + std::exp(two_x))));
+  return kFeedbackSphereRampNorm * sig;
+}
 ENZO_END_DECLARE_TARGET
+
+struct DiscreteSphereVolumeStats {
+  double leaf_volume_code = 0.0;
+  double ramp_volume_code = 0.0;
+  double ramp_inv_r2_volume_code = 0.0;
+  std::int64_t leaf_cells = 0;
+};
+
+/* Accumulate discrete active-zone volume and ramp-weighted volumes on a single
+   grid for spherical feedback deposition inside r <= reach_multiplier * radius. */
+inline DiscreteSphereVolumeStats AccumulateSingleGridFeedbackSphereVolume(
+    int grid_rank, const int gs[MAX_DIMENSION], const int ge[MAX_DIMENSION],
+    const FLOAT *const cell_left[MAX_DIMENSION], const FLOAT *const cell_width[MAX_DIMENSION],
+    const FLOAT domain_width[MAX_DIMENSION], const bool periodic_axis[3],
+    const FLOAT star_pos[MAX_DIMENSION], Real radius,
+    Real reach_multiplier = static_cast<Real>(1.2)) noexcept {
+  DiscreteSphereVolumeStats stats;
+  if (radius <= static_cast<Real>(0) || grid_rank <= 0 || cell_width[0] == nullptr) {
+    return stats;
+  }
+  const double r_d = static_cast<double>(radius);
+  const double reach_d = static_cast<double>(reach_multiplier) * r_d;
+  const double max_r2 = reach_d * reach_d;
+  const double dx0 = static_cast<double>(cell_width[0][0]);
+  const double inv_r2_cap = 1.0 / std::max(4.0 * dx0 * dx0, 1.0e-60);
+
+  const int k_lo = (grid_rank > 2) ? gs[2] : 0;
+  const int k_hi = (grid_rank > 2) ? ge[2] : 0;
+  const int j_lo = (grid_rank > 1) ? gs[1] : 0;
+  const int j_hi = (grid_rank > 1) ? ge[1] : 0;
+  const int i_lo = gs[0];
+  const int i_hi = ge[0];
+
+  for (int k = k_lo; k <= k_hi; ++k) {
+    FLOAT delz = (grid_rank > 2)
+                     ? std::fabs(cell_left[2][k] + FLOAT(0.5) * cell_width[2][k] - star_pos[2])
+                     : FLOAT(0.0);
+    if (grid_rank > 2 && periodic_axis[2]) {
+      delz = enzo::min(delz, domain_width[2] - delz);
+    }
+    const double dz2 = static_cast<double>(delz * delz);
+    if (dz2 > max_r2) {
+      continue;
+    }
+    const double dz_w = (grid_rank > 2) ? static_cast<double>(cell_width[2][k]) : dx0;
+
+    for (int j = j_lo; j <= j_hi; ++j) {
+      FLOAT dely = (grid_rank > 1)
+                       ? std::fabs(cell_left[1][j] + FLOAT(0.5) * cell_width[1][j] - star_pos[1])
+                       : FLOAT(0.0);
+      if (grid_rank > 1 && periodic_axis[1]) {
+        dely = enzo::min(dely, domain_width[1] - dely);
+      }
+      const double dyz2 = dz2 + static_cast<double>(dely * dely);
+      if (dyz2 > max_r2) {
+        continue;
+      }
+      const double dy_w = (grid_rank > 1) ? static_cast<double>(cell_width[1][j]) : dx0;
+
+      for (int i = i_lo; i <= i_hi; ++i) {
+        FLOAT delx = std::fabs(cell_left[0][i] + FLOAT(0.5) * cell_width[0][i] - star_pos[0]);
+        if (periodic_axis[0]) {
+          delx = enzo::min(delx, domain_width[0] - delx);
+        }
+        const double r2 = dyz2 + static_cast<double>(delx * delx);
+        if (r2 <= max_r2) {
+          const double vcell = static_cast<double>(cell_width[0][i]) * dy_w * dz_w;
+          const double ramp = FeedbackSphereRampDouble(std::sqrt(r2) / r_d);
+          const double inv_r2 = (r2 > 0.0) ? std::min(1.0 / r2, inv_r2_cap) : inv_r2_cap;
+          stats.leaf_volume_code += vcell;
+          stats.ramp_volume_code += ramp * vcell;
+          stats.ramp_inv_r2_volume_code += ramp * inv_r2 * vcell;
+          ++stats.leaf_cells;
+        }
+      }
+    }
+  }
+  return stats;
+}
 
 /* Dimensionless isothermal Bondi accretion constant lambda_c = e^(3/2) / 4. */
 inline Real BondiLambdaC() {
@@ -110,8 +211,7 @@ inline GaussianAccretionSphereStats AccumulateGaussianAccretionSphere(
 
 /* Smooth spherical feedback ramp: 0.98 * (0.5 - 0.5 * tanh(10 * (r/R - 1))). */
 inline Real SphericalTanhRamp(Real r_over_r0) {
-  return static_cast<Real>(kFeedbackSphereRampNorm *
-                           (0.5 - 0.5 * std::tanh(10.0 * (r_over_r0 - 1.0))));
+  return static_cast<Real>(FeedbackSphereRampDouble(static_cast<double>(r_over_r0)));
 }
 
 struct SpeciesIndices {

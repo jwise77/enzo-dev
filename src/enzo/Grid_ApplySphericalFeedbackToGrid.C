@@ -66,10 +66,11 @@ int grid::ApplySphericalFeedbackToGrid(ActiveParticleType **ThisParticle, Real E
     ENZO_FAIL("Error in grid->IdentifyColourFields.\n");
   }
 
-  const int MetalNum = enzo::max(Metal2Num, SNColourNum);
-  const bool MetallicityField = (MetalNum >= 0);
-
   ActiveParticleType_SmartStar *SS = static_cast<ActiveParticleType_SmartStar *>(*ThisParticle);
+  const int metal_star_type = (SS->ParticleClass == POPIII) ? PopIII : NormalStar;
+  const int MetalNum =
+      enzo::subgrid::ResolveStarMetalField(Metal2Num, SNColourNum, metal_star_type);
+  const bool MetallicityField = (MetalNum >= 0);
   FLOAT DistanceToBoundary = huge_number;
   FLOAT *pos = SS->ReturnPosition();
   const Real average_density = SS->mass_in_accretion_sphere;  // mass stored as density
